@@ -17,8 +17,10 @@ then `terrain-render-13` if context carries. The first lines (STATE) are always 
   5357f3cc, a small residue at its far tip; the sea's views move further by 5357f3cc (the surf in sheltered water,
   the running edge and swash gated) and 2279b738 (the impact's foam, a local light's specular on the near sea). THE
   IMAGE GATE WAS NOT FLOWN BY ME: what moves is not yet named with its diff box.)
-- NOW (20:17Z): THE SEA STANDS AT 764c3bf7 (its ocean exactly 2279b738's); the ocean unit suite on its export queued
-  (cpu). NOTHING ELSE OF MINE QUEUED OR RUNNING (d2 stopped by its id before it started). THE LEAD's CORRECTION (received
+- FINAL (20:45Z): THE SEA STANDS AT 764c3bf7 (its ocean exactly 2279b738's); ocean unit 187 of 187 with boundaries on
+  its export (logs/b6-u5-unit.log). NOTHING OF MINE QUEUED OR RUNNING (f1 and d2 stopped by their ids before they
+  started); tree clean in my paths. NOT FLOWN BY ME: the golden flight (no change of mine reaches a height query or a
+  loader: src/render/terrain untouched), the image gate. THE LEAD's CORRECTION (received
   20:13Z): item 1(a) - the near view's foam sheet - rested on the pictures of 2026-12-03 and is WITHDRAWN; the impact's
   patch as accepted from the far view STANDS; the judge is the game's chase camera AS IT NOW FRAMES the splash (capsule
   with canopies, from about 120 m until the craft is 'splashed', then 8 m) and the crown spec's view beside it. KEPT
