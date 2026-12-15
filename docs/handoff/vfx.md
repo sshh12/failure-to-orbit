@@ -2,6 +2,24 @@
 
 ## ROUND 3 STATE (2026-12-15; read first, the first lines are always true)
 
+- (20:31Z) THE LEAD's ORDER BY THE SECOND CRITIC (docs/qa/v2/mission-pictures.review-2.md, today's pictures; its items 2, 3,
+  8, 11, 13, 21 read): (1) its 2, the Moon - (2) its 3, the entry lit by its own fire - (3) its 13, engines in vacuum -
+  (4) its 8 and 21, the canopies on the sea and the drogue's riser - (5) its 11, the lift-off cloud; then the lip's sliver
+  and the spray's colour. Items 1 and 2 are the round.
+  (1) WHAT MY 8c5bfa98 SHOWS where the critic saw nothing (the mission's own stops on the pages of 8c5bfa98, sheet
+  out/screens/vfx/r3/sheets/moon-before-after.png): at 30 m (58 kN) the first radial streaks; at 10 m a bright radial veil
+  with the lander's shadow on it; at 3 m and contact the ground hidden under the sheet to a band at the horizon; one second
+  after contact (the cut 0.55 s before) no sheet. THE LIFT-OFF (liftoff-before-after.png, qa-lunar-surface staged by the
+  test, +0.3 / +1 / +3 s): the burst of gold and silver foil and a ring of dust thrown sideways - before, nothing. THE
+  MISSION's PICTURE 11-lunar-liftoff-chase IS AT 50 m, some 7 s after ignition: by the law the ascent engine's 16 kN at
+  50 m presses the ground at 1 Pa, under the onset (2 Pa), and the burst has fallen - so that picture stays near empty by
+  the films too (Apollo 17's lift-off TV: the burst in the first seconds, calm ground below 50 m); the burst wants a
+  picture stop at ignition + 0.5 s (src/app/pictureStops.ts has none for the lift-off: the app's, not mine). The ascent
+  engine's own flame stays invisible by day (no flame invented, as the brief says); the burst is its mark.
+  (4) THE CANOPIES AND THE RISERS ARE THE EFFECTS' DRAWING (src/render/vfx/chutes.ts, canopyModel.ts): the upright fan
+  after the mains' cut and the drogue's straight glowing riser are mine to cure - no routing needed.
+  NOW: the cost pair, requeued as vfx-r3-cost2 at 20:30Z (the first, vfx-r3-cost, 20:28-20:30Z, gave NO NUMBER: my script
+  handed the grep "lunar descent|reentry" to a shell that took the pipe; mended to one plain word a run).
 - (20:16Z) THE LEAD's CORRECTION (today's flight is out/screens/mission-menu/, pages of 32e4dea3, which hold the effects
   of round 2 (0421518e) and none of this round's; the effects code it flew is my BEFORE arm's). TODAY's PICTURE OF EACH
   ITEM, one line each (crops out/screens/vfx/r3/sheets/today-crops.png, today-1.png, today-2.png):
