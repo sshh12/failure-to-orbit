@@ -1,6 +1,61 @@
 # Hand-off: map-view
 
-## FLIGHT-VIEW (round of 2026-12-08; map-view + flight-ui + the chase camera's framing)
+## MAP-READ (round of 2026-12-15: "a map is read, not admired"; review 2's faults 9 and 16)
+
+ROUND STATE (started 2026-12-15 20:30Z, machine time):
+- NOTHING OF THIS ROUND IS COMMITTED AS CODE YET. Running: the "before" pictures on pages of c234d8f3 (class gpu-shared,
+  tests/browser/map-view/mapRead.spec.ts, MAP_READ_TAG=before -> out/screens/map-view/read/before/): the game's own map
+  opened by the M key at qa-leo, qa-translunar, qa-lunar-orbit, qa-trans-earth, qa-entry (2560 x 1440), and the Earth's
+  and the Moon's layers alone in the integration lab (every feature / the ground alone / the air and clouds alone / the
+  plain colour map).
+- THE LEAD's LIST, in order: 1 the bodies on the map are the bodies (fault 9: the Earth's geography, a readable night,
+  the Moon's maria; first WHY the Earth is a smear, with a picture of each layer alone); 2 everything on the map is named
+  or explained (fault 16: (a) a key, (b) every body drawn named or not drawn, (c) the next events only, by the visible
+  path's own duration, and the entry's wrong "T-14d" at entry interface, (d) a scale bar and the central body's name,
+  (e) no flare, bloom ghost or exposure effect inside the map - a request to whoever owns the switch); 3 the day-night
+  line a smooth curve at every zoom; 4 before | after sheets at four moments (low Earth orbit, after the injection,
+  lunar orbit before the descent, on the way home).
+
+THE 18 MAP PICTURES OF TODAY's FLIGHT (out/screens/mission-menu/*-map.png, pages of 32e4dea3), looked at one by one,
+what a pilot can (+) and cannot (-) read from each:
+- 00-pad-map: + the pad (named in full), the two recovery zones; - the Earth is cream marbling over blue, no coast,
+  Hawaii itself not seen under its own pad marker; a grey line crosses the whole picture with no name (the Moon's
+  orbit, edge-on); the night side (left third) black inside a hairline; no scale, no key.
+- 01-liftoff-map: + "Impact ... miss 2 298 km T- 0:03" (the next event, right); - as 00; the impact's "+1" badge
+  hides what it folds.
+- 02-max-q-map: + impact T- 1:56; - as 00.
+- 03-stage-sep-1-map: + impact T- 4:46 beside the pad; - as 00.
+- 04-fairing-jettison-map: + as 03; - as 00.
+- 05-stage-sep-2-map: + the parking orbit in cyan around the limb, Pe T- 1:23:17; - the Pe label half under the test
+  banner; "Closest 393.6 Mm T- 19:53" names an approach to a body it does not name; the Earth a cloud marble with
+  texel-dotted clusters (x 1150-1250, y 600-680); the night limb black; no scale.
+- 06-earth-orbit-map: as 05 (the same instant); the pad's name runs under the banner.
+- 07-tli-complete-map: + EARTH and MOON named, the transfer (teal) to the Moon's sphere, "Enter Moon T- 2d 19:30",
+  "Exit Moon T- 4d 08:58"; - a purple ellipse and a grey one with no key; labels about the weeks after the flyby
+  ("Closest 438.4 Mm T- 33d", "DN 0.1 T- 34d", "Pe 94.42 Mm T- 35d", "Closest 489.4 Mm T- 36d") during a three-day
+  coast; the Earth a 6 px icon; no scale.
+- 08-moon-soi-enter-map: + MOON, the cyan hyperbola about it, Pe 115 km in the HUD; - green and orange lines across
+  both sides with no name (the Earth-frame legs before and after the encounter, drawn in the Moon's frame); a purple
+  leg "Pe 53.00 Mm T- 26d"; two "Exit Moon" labels, T- 1d and T- 26d; "AN 10.0 T- 20d"; the Moon a dot; no scale.
+- 09-lunar-orbit-map: + the Moon whole, its orbit in cyan, Pe T- 1:42:00; - THE DAY-NIGHT LINE A RULER-STRAIGHT EDGE
+  that does not pass through the disc's centre (so it is no great circle: not the terminator), torn only at its ends;
+  the night half black; the maria barely read under the relief; a grey line from corner to corner, unnamed.
+- 10-lunar-touchdown-map: + the Moon (the critic's "holds up best"), the landing pin named; - two pale discs left of
+  the Moon (x 697 y 792, x 567 y 991) with no name; the grey line unnamed; the night half black.
+- 11-lunar-liftoff-map: as 10, plus "Impact point".
+- 12-moon-soi-exit-map: + EARTH, MOON, the craft's cyan leg home; - a big grey ellipse unnamed (the craft's own Earth
+  orbit after the exit? no key says); the Moon's sphere a grey circle unnamed; LENS-FLARE GHOSTS (x 1800 y 225, x 1690
+  y 320, x 1500 y 510) and SUN RAYS (x 0-600, y 1100-1440) inside the map; no event label at all on the way home.
+- 13-earth-perigee-targeted-map: as 12 (the same instant, warp x100).
+- 14-entry-interface-map: + "Entry 10.99 km/s"; - its time "T- 14d 21:48" AT the entry interface (the next lap's
+  entry, one period on); the map frames the whole 499 Mm ellipse while the craft is 2 minutes from the air: the Earth
+  a 6 px icon with "+4" folded on it; "AN 67.6 T- 11d", "Ap 499.0 Mm T- 7d"; two pale discs (x 1886 y 346, x 2266
+  y 381) unnamed.
+- 15-drogue-deploy-map: + impact T- 0:28 and miss, the zones, the pad; - the Earth's day side clouds over blue, a
+  coast or two at the right limb; the night half black; the Moon a hand's width off with its sphere; two pale discs
+  (x 422 y 1046, x 264 y 1277) and one at x 2303 y 1039 unnamed; the grey line unnamed; no scale.
+- 16-main-deploy-map, 17-splashdown-map: as 15.
+
 
 ROUND 2 STATE (everything from here to "ROUND 1 STATE" is round 2's, 2026-12-08 and, after the cut, 2026-12-14/15):
 - THE IMAGE GATE MOVES 5 HUD CHECKPOINTS BY THIS ROUND - B34's cure (1cf8d271): at x1 under a warp cap the clock no
