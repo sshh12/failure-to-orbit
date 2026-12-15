@@ -235,9 +235,10 @@ async function shoot(page: Page, moment: Moment, what: string): Promise<Shot> {
   return shot;
 }
 
-/** A picture made smaller by an integer factor (box filter), as a PNG data URL. */
-function thumb(file: string, factor: number): string {
+/** A picture made smaller by an integer factor (box filter) toward a width, as a PNG data URL. */
+function thumb(file: string, width: number): string {
   const src = PNG.sync.read(fs.readFileSync(file));
+  const factor = Math.max(1, Math.floor(src.width / width));
   const w = Math.floor(src.width / factor);
   const h = Math.floor(src.height / factor);
   const out = new PNG({ width: w, height: h });
@@ -255,8 +256,7 @@ function thumb(file: string, factor: number): string {
 
 /** A sheet of pictures, drawn on a canvas in the page (labels in the page's font), saved as a PNG. */
 async function sheet(page: Page, file: string, title: string, rows: { label: string; cells: { label: string; file: string }[] }[], cellWidth = 640): Promise<void> {
-  const factor = Math.max(1, Math.floor(1280 / cellWidth));
-  const payload = rows.map((r) => ({ label: r.label, cells: r.cells.map((c) => ({ label: c.label, data: thumb(c.file, factor) })) }));
+  const payload = rows.map((r) => ({ label: r.label, cells: r.cells.map((c) => ({ label: c.label, data: thumb(c.file, cellWidth) })) }));
   const dataUrl = await page.evaluate(
     async ({ title, rows, cw }) => {
       const ch = Math.round((cw * 9) / 16);
@@ -408,6 +408,42 @@ test('cockpit-25: the displays against the panel at sweep-cockpit-leo', async ({
   }, boxes);
   console.log(`  cockpit-25 at sweep-cockpit-leo: ev100 ${out.ev100.toFixed(2)}; cd/m2 by box (p50 / p90 / p99): ${Object.entries(out.boxes).map(([k, v]) => `${k} ${v.p50} / ${v.p90} / ${v.p99}`).join('; ')}`);
   fs.writeFileSync(path.join(OUT, 'cockpit25.json'), JSON.stringify(out, null, 1));
+});
+
+/**
+ * THE LEAD's SHEET, before | after: today's mission (out/screens/mission-menu/, pages of 32e4dea3: the cockpit at its
+ * milestones) beside this spec's "after" of the same moment (the last run's pictures in out/screens/cockpit/windows/:
+ * the two exposures with stand-ins) and the chase view of that moment. Run alone: WINDOWS_MOMENTS=sheet.
+ */
+test("the lead's sheet: today's mission | after", async ({ page }) => {
+  test.skip(!wanted.includes('sheet'), 'run alone: WINDOWS_MOMENTS=sheet');
+  test.setTimeout(300_000);
+  const mission = path.join(process.cwd(), 'out', 'screens', 'mission-menu');
+  const rows: [string, string, string][] = [
+    ['06-earth-orbit-cockpit', 'orbit-game', "Earth orbit, the mission's attitude (the panes face black space; the Earth is under the craft)"],
+    ['06-earth-orbit-cockpit', 'orbit-day', 'Earth orbit by day with the Earth in the forward windows (FakeSim, rolled 180; the mission picture is the nearest)'],
+    ['00-pad-cockpit', 'pad', 'on the pad'],
+    ['10-lunar-touchdown-cockpit', 'moon', "on the Moon's surface, from the seat"],
+    ['10-lunar-touchdown-cockpit', 'moon-window', "on the Moon's surface, the head at the side window (the ground and the horizon)"],
+    ['14-entry-interface-peak-heating-cockpit', 'entry', "the entry's peak heating"],
+  ];
+  const missing = rows.flatMap(([m, w]) => [path.join(mission, `${m}.png`), path.join(OUT, `${w}-after.png`), path.join(OUT, `${w}-chase.png`)]).filter((f) => !fs.existsSync(f));
+  expect(missing, 'the pictures of the sheet').toEqual([]);
+  await page.setContent('<html><body style="background:#16181c"></body></html>');
+  await sheet(
+    page,
+    path.join(OUT, 'sheet-lead-before-after.png'),
+    "The cockpit: today's mission (pages of 32e4dea3) | after: the world at the chase view's EV, the cabin at its own (stand-ins for core-22) | the chase view",
+    rows.map(([m, w, what]) => ({
+      label: what,
+      cells: [
+        { label: `before: today's mission, ${m}`, file: path.join(mission, `${m}.png`) },
+        { label: `after: ${w}`, file: path.join(OUT, `${w}-after.png`) },
+        { label: `the chase view of the after's moment`, file: path.join(OUT, `${w}-chase.png`) },
+      ],
+    })),
+    560,
+  );
 });
 
 function byWhatOf(moment: string, what: string): string {
