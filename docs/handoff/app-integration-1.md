@@ -6,6 +6,21 @@ lead's word of 2026-12-03 for request shell-menu-10 only, five files of `src/she
 
 ## 0. STATE (read first; the newest line is the truth)
 
+### STATE OF BUILDER 9 (the lead's list of 2026-12-15 evening: the HUD's and the menu's faults of mission-pictures review 2 - 7, 17, 22 to 24 - and two of builder 8's; this round builder 9 also holds the packages flight-ui and shell-menu by the lead's leave, for the items of that list; src/map, src/ui/mfd/mfdPainter.ts and the cockpit's package are not mine)
+
+- 2026-12-15 20:36Z, BUILDER 9, STARTED (nothing built, nothing running). READ: PACKAGE_RULES, builder 8's STATE, the
+  heads and last STATEs of flight-ui.md and shell-menu.md, review 2 whole, lunar-direct.spec's head, STATUS 1-14. LOOKED
+  AT ALL 78 PICTURES of out/screens/mission-menu (pages of 32e4dea3): 30 whole, the other 48 as crops of the HUD's two
+  columns at full size. WHAT THEY SHOW OF MINE, BEYOND THE CRITIC'S LIST: (1) the ORBIT panel's APOAPSIS overruns too
+  ("131.8 km" ... "140.3 km" in the ascent, "-1.9 km" in the lunar descent), not only the periapsis; (2) the ORBIT panel
+  is shown where its numbers mean nothing - at lift-off ("APOAPSIS T- 0:00 77.3 m"), at 30 m over the Moon ("APOAPSIS
+  -1.9 km, PERIAPSIS -1 737.4 km") and afloat at +1 s ("APOAPSIS T- 0:00 -0.2 m"); (3) the maneuver pane reads
+  "BURNING T+ 2:56" with the throttle at 0 % after "TLI complete" (and "BURNING T+ 1:55" after "Lunar orbit"); (4) at
+  the lunar lift-off the TARGET panel scores the place being left ("IMPACT MISS 23.9 m"); (5) the RECOVERY panel's row
+  "ENTRY POINT 3 991 km · 344°" names a place but gives a distance from the zone's centre (to be read in the code);
+  (6) a stage card's action line wraps one word alone ("release drogues · deploy / mains"). Items in the lead's order
+  next: item 1 (the plates), then 2, then 3.
+
 ### STATE OF BUILDER 8 (the lead's list of 2026-12-15: the camera's and the HUD's faults of mission-pictures review 1; this round builder 8 also holds the package flight-ui - src/camera, src/ui, src/input, labs/flight-ui, tests/*/flight-ui - by the lead's leave, for the items of that list)
 
 - 2026-12-15 20:10Z, BUILDER 8, STOPPING AT A CLEAN TREE (nothing of mine uncommitted, nothing running). ITEM 5:
