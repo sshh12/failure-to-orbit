@@ -1,5 +1,31 @@
 # Hand-off: atmosphere-clouds
 
+## ROUND STATE (round 3, from 2026-12-15T20:35Z; the first lines are always true)
+
+- NOW (2026-12-15T20:40Z): item 1 - measuring where the cream of a sunlit cloud top is. Job w1 (gpu-shared,
+  pages of HEAD; no code of the package changed yet): `node tools/dev/heavy.mjs --class=gpu-shared -- npx
+  playwright test tests/browser/atmosphere/cloudWhite.spec.ts --project=functional` - the gate's leo-day page and
+  the lab's deck / broken field from 400 km and 13 km at sun 60 / 45 / 31 / 15, with and without the sky's fill,
+  under 10b and look 3: radiance, pre-exposed, display (screenshot and the curve's CPU twin).
+- THE BRIEF: the lead's, 2026-12-15 ~20:30Z: (1) a sunlit cloud top is WHITE (why cream: light or display; cure
+  or request to core); (2) weather, not flakes - structure at every scale, more than one kind, three heights, ALL
+  PROCEDURAL (the owner's rule: no real dataset), one weather from the pad to orbit; the judge = the Earth at six
+  distances by day and at a terminator, before | after, one sheet; (3) the ghost red of clouds.spec; (4) the
+  dawn-sea cumulus. Lines: unit green on an export of every code commit, functional no redder than 60 of 61,
+  every budget, the image gate compared (never recorded) in parts of at most eleven views, golden flight only if
+  the simulation's air is touched (it is not).
+- WHAT THE COVER FROM ORBIT IS TODAY (read before building): `data/tiles/earth/globals/cloudCoverage.png`, 8192 x
+  4096, coverage + cloud top, baked by `tools/bake/earth/clouds.py` from TWO REAL DATASETS
+  (`tools/bake/earth/sources.json`): clouds.matteason.co.uk's near-real-time IR composite equatorward of 55 deg
+  (LICENCE: "Unstated by the third-party service (derived from EUMETSAT/NOAA/JMA geostationary data). CAVEAT:
+  treat as unlicensed for redistribution") and Solar System Scope's 8k cloud texture poleward of 62 deg (CC BY 4.0,
+  based on NASA imagery); and its 2048 x 1024 reduction derived at packing (`tools/pack/derived.ts`). Both go
+  when the procedural field of item 2 is in (the owner's rule; request atmosphere-clouds-14 item 1 asks the same).
+- REQUEST atmosphere-clouds-17 (item 3) is answered by the core's round 9: the ghost pixels are the cloud edges
+  below the camera in the HDR target BEFORE the core's resolve (the core's history off reads no lower): it is
+  this package's own reprojection.
+- Commits of the round: (none yet).
+
 The sky of every body with an atmosphere, from the pad to the Moon's distance: scattering tables, one
 per-pixel march composited into the HDR target, volumetric clouds driven by the baked coverage map, cloud
 shadows for the deferred lighting, and the buffers every transparent draws through (`applyAtmosphere`).
