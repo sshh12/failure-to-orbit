@@ -10,11 +10,10 @@
  *
  * RUN (the day's budget and an address's share of it are made small, so that a suite can spend them):
  *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_PUB_BYTES_PER_DAY=8000000 \
- *     STACK_GAME_PUB_PER_ADDRESS_BYTES_PER_DAY=300000 STACK_GAME_TRUSTED_PROXIES=127.0.0.1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/pub.test.ts
+ *     STACK_GAME_PUB_PER_ADDRESS_BYTES_PER_DAY=300000 STACK_GAME_TRUSTED_PROXIES=edge npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/pub.test.ts
  *
- * (`TRUSTED_PROXIES`: the suite's readers name an address each by header, and a header is believed only from a
- * peer the deployment trusts, review 1, finding 4: here the test process is that proxy. The suite refuses a
- * stack without it. The production-like default, no header believed, is `switch.test.ts`'s.)
+ * (`TRUSTED_PROXIES=edge`, as in production: the suite's readers name an address each in `X-Real-IP`, and the test
+ * process is the edge. The suite refuses a stack without it. The default, no header believed, is `switch.test.ts`'s.)
  * Numbers: out/scratch/server-persistence/pub.json. HOST NUMBERS: Windows host Node processes and the embedded
  * Postgres; the 500 readers are loops in this one test process on the same machine.
  */
@@ -93,7 +92,7 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
     const defsHash = hashLibrary(defs);
     const documents = first.budgets.find((b) => b.route === 'documents')!;
     expect(documents.budgetBytes, 'this suite spends the day\'s budget: start the stack with STACK_GAME_PUB_BYTES_PER_DAY=8000000 STACK_GAME_PUB_PER_ADDRESS_BYTES_PER_DAY=300000').toBeLessThanOrEqual(50e6);
-    expect(process.env.STACK_GAME_TRUSTED_PROXIES, 'this suite\'s readers name their addresses by header: start the stack with STACK_GAME_TRUSTED_PROXIES=127.0.0.1').toBe('127.0.0.1');
+    expect(process.env.STACK_GAME_TRUSTED_PROXIES, 'this suite\'s readers name their addresses by header: start the stack with STACK_GAME_TRUSTED_PROXIES=edge').toBe('edge');
     expect(first.admission.operatorSwitch).toBe(true);
     const tag = String(Date.now() % 1_000_000);
 
