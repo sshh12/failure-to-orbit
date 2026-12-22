@@ -39,6 +39,58 @@ const LEVER_PER_TICK = 0.5 / 30;
 /** Seconds to move from one stick key to another. */
 const NEXT_KEY = 0.2;
 
+/** When the hand is at a key: it takes a change in after a moment, and gets to the key after another. */
+export class Fingers<A> {
+  private random: number;
+  private seen: { key: string; act: A | null; stick: boolean } = { key: '', act: null, stick: false };
+  private noticing: { at: number; key: string; act: A | null; stick: boolean } | null = null;
+  private doing = { key: '', stick: false };
+  private from = 0;
+  private acted = false;
+  private tapEnd = 0;
+  private nextTap = 0;
+
+  constructor(
+    private readonly hand: Hand,
+    seed: number,
+  ) {
+    this.random = seed * 7919 + 13;
+  }
+
+  /** What the hand does at `t`: the act of what it is shown (`key` tells one from the next) as it was last taken in; `first`: it has just got there. */
+  at(key: string, act: A | null, stick: boolean, t: number): { act: A; first: boolean } | null {
+    if (key !== (this.noticing ?? this.seen).key) this.noticing = { at: t + this.pick(this.hand.notice), key, act, stick };
+    if (this.noticing && t >= this.noticing.at) {
+      this.seen = this.noticing;
+      this.noticing = null;
+    }
+    if (this.seen.key !== this.doing.key) {
+      const steering = this.doing.stick && this.seen.stick;
+      this.doing = { key: this.seen.key, stick: this.seen.stick };
+      this.acted = false;
+      this.from = t + (steering ? NEXT_KEY : this.pick(this.hand.react));
+    }
+    if (t < this.from || this.seen.act === null) return null;
+    const first = !this.acted;
+    this.acted = true;
+    return { act: this.seen.act, first };
+  }
+
+  /** The key is down: taps follow each other in the hand's own rhythm. */
+  tapping(t: number): boolean {
+    if (t >= this.nextTap) {
+      this.tapEnd = t + this.pick(this.hand.tap);
+      this.nextTap = this.tapEnd + this.pick(this.hand.pause);
+    }
+    return t < this.tapEnd;
+  }
+
+  private pick([least, most]: Range): number {
+    this.random = (Math.imul(this.random, 1103515245) + 12345) & 0x7fffffff;
+    return least + (((this.random >> 8) % 10000) / 10000) * (most - least);
+  }
+}
+
 export class Novice implements Pilot {
   phase = 'guide';
   done = false;
@@ -47,24 +99,15 @@ export class Novice implements Pilot {
   readonly story: { step: GuideStep; tone: GuideAdvice['tone']; t: number; title: string }[] = [];
   /** The greatest load on the way, g. */
   maxG = 0;
-  private readonly hand: Hand;
-  private random: number;
+  private readonly fingers: Fingers<GuideAct>;
   private lever = 0;
   private start: number | null = null;
-  private seen: GuideAdvice | null = null;
-  private noticing: { at: number; advice: GuideAdvice | null } | null = null;
-  private doing = '';
-  private from = 0;
-  private acted = false;
-  private tapEnd = 0;
-  private nextTap = 0;
 
   constructor(
     private readonly guide: Pick<LaunchGuide, 'update'>,
     private readonly options: NoviceOptions = {},
   ) {
-    this.hand = options.hand ?? HANDS.tidy;
-    this.random = (options.seed ?? 1) * 7919 + 13;
+    this.fingers = new Fingers(options.hand ?? HANDS.tidy, options.seed ?? 1);
   }
 
   update(s: SimSnapshot, c: PlayerCommands): ControlInputs {
@@ -79,33 +122,14 @@ export class Novice implements Pilot {
       return { ...this.stick(null), ...wrong, throttle: this.lever };
     }
     if (advice?.step === 'orbit') this.done = true;
-    const act = this.done ? null : this.decide(advice, t);
-    if (!act) return this.stick(null);
-    if (act.kind === 'steer') return this.stick(act.hold || this.tapping(t) ? act.key : null);
+    const doing = this.done ? null : this.fingers.at(advice ? JSON.stringify([advice.step, advice.act]) : '', advice?.act ?? null, advice?.act?.kind === 'steer', t);
+    if (!doing) return this.stick(null);
+    const { act } = doing;
+    if (act.kind === 'steer') return this.stick(act.hold || this.fingers.tapping(t) ? act.key : null);
     if (act.kind === 'throttleUp' || act.kind === 'throttleDown') {
-      if (this.tapping(t)) this.lever = Math.max(0, Math.min(1, this.lever + (act.kind === 'throttleUp' ? LEVER_PER_TICK : -LEVER_PER_TICK)));
-    } else if (!this.acted) {
-      this.acted = true;
-      this.press(act, c);
-    }
+      if (this.fingers.tapping(t)) this.lever = Math.max(0, Math.min(1, this.lever + (act.kind === 'throttleUp' ? LEVER_PER_TICK : -LEVER_PER_TICK)));
+    } else if (doing.first) this.press(act, c);
     return this.stick(null);
-  }
-
-  /** What the hand is at: the act of the card as it was last taken in, once the hand has got there. */
-  private decide(advice: GuideAdvice | null, t: number): GuideAct | null {
-    if (keyOf(advice) !== keyOf(this.noticing ? this.noticing.advice : this.seen)) this.noticing = { at: t + this.pick(this.hand.notice), advice };
-    if (this.noticing && t >= this.noticing.at) {
-      this.seen = this.noticing.advice;
-      this.noticing = null;
-    }
-    const key = keyOf(this.seen);
-    if (key !== this.doing) {
-      const steering = this.doing.includes('steer') && this.seen?.act?.kind === 'steer';
-      this.doing = key;
-      this.acted = false;
-      this.from = t + (steering ? NEXT_KEY : this.pick(this.hand.react));
-    }
-    return t < this.from ? null : (this.seen?.act ?? null);
   }
 
   private press(act: GuideAct, c: PlayerCommands): void {
@@ -114,15 +138,6 @@ export class Novice implements Pilot {
     else if (act.kind === 'sasOn') c.setSasEnabled(true);
     else if (act.kind === 'fineOn') c.setFineControl(true);
     else if (act.kind === 'sas') c.setSasMode(act.mode);
-  }
-
-  /** The key is down: taps follow each other in the hand's own rhythm. */
-  private tapping(t: number): boolean {
-    if (t >= this.nextTap) {
-      this.tapEnd = t + this.pick(this.hand.tap);
-      this.nextTap = this.tapEnd + this.pick(this.hand.pause);
-    }
-    return t < this.tapEnd;
   }
 
   private stick(key: string | null): ControlInputs {
@@ -134,11 +149,4 @@ export class Novice implements Pilot {
       throttle: this.lever,
     };
   }
-
-  private pick([least, most]: Range): number {
-    this.random = (Math.imul(this.random, 1103515245) + 12345) & 0x7fffffff;
-    return least + (((this.random >> 8) % 10000) / 10000) * (most - least);
-  }
 }
-
-const keyOf = (a: GuideAdvice | null): string => (a ? JSON.stringify([a.step, a.act]) : '');

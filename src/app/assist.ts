@@ -1,6 +1,6 @@
 /**
  * Help for the pilot in the seat, between the frame loop and the HUD: SAS and fine control on at hand-over, the launch
- * guide's card, the autopilot to orbit, and a second thought before a tank that is still full is dropped. It reads
+ * guide's card, the autopilot to orbit, and a second thought before a key press that would ruin the flight. It reads
  * snapshots and acts through the player's own controls and commands, so it works on any `FlightSession`.
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
@@ -10,8 +10,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { keyLabel, type AxisBinding, type Binding, type FlightInputFrame, type UiAction } from '@/input';
-import { enginesThrust } from '@/pilot/generic/common';
-import { GUIDE_STAGES, LaunchGuide, type GuideAct, type GuideAdvice, type StickKey } from '@/pilot/launchGuide';
+import { GUIDE_STAGES, isReturn, LaunchGuide, type GuideAct, type GuideAdvice, type StickKey } from '@/pilot/launchGuide';
 import { OrbitAutopilot } from '@/pilot/orbitAutopilot';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import type { GuideAutopilotView, GuideCardView } from '@/ui';
@@ -32,7 +31,7 @@ export interface AssistOptions {
 }
 
 export interface FlightAssist {
-  /** Before the controller maps the frame: the assist's keys, a take-over by a flight key, a stage press held back. */
+  /** Before the controller maps the frame: the assist's keys, a take-over by a flight key, a press that ruins the flight held back. */
   input(f: FlightInputFrame, s: SimSnapshot): FlightInputFrame;
   /** The player's controls of this frame; true when the autopilot flies and they are not to be sent. */
   takes(controls: ControlInputs): boolean;
@@ -51,9 +50,9 @@ export interface FlightAssist {
 /** Seconds between two requests for the SAS and fine control on the pad, and how many are made: over a network the first may find no seat yet. */
 const READY_RETRY = 0.5;
 const READY_TRIES = 20;
-/** A second press within this long, s, drops the tank all the same. */
+/** A second press within this long, s, is meant. */
 const CONFIRM_TIME = 4;
-/** Propellant share above which a burning tank is not to be dropped by accident. */
+/** Propellant share above which the tank in use is not to be dropped by accident. */
 const FULL_TANK = 0.05;
 
 /** Seconds between two readings of the card: text that changes faster cannot be read. */
@@ -64,8 +63,6 @@ const REACH_PERIOD = 1;
 const BREAK_NEWS = 4;
 /** A piece that turns faster than this, rad/s, is not steered by anybody. */
 const SPINS = 0.5;
-/** Under this height above the ground, m, a piece of a ship may open its parachutes. */
-const CHUTE_HEIGHT = 5000;
 
 /** Keys that mean "I fly now" while the autopilot does. */
 const TAKES_OVER: ReadonlySet<string> = new Set<ButtonAction>(['stage', 'abort', 'throttleFull', 'throttleCut', 'toggleSas', 'toggleRcs']);
@@ -106,8 +103,12 @@ export function keysOfAct(bindings: readonly Binding[], act: GuideAct): GuideCar
       return one('Press', keyOf(bindings, 'toggleSas'));
     case 'fineOn':
       return one('Press', keyOf(bindings, 'toggleFineControl'));
+    case 'rcsOn':
+      return one('Press', keyOf(bindings, 'toggleRcs'));
     case 'sas':
       return one('Press', keyOf(bindings, `sas:${act.mode}`));
+    case 'roll':
+      return one('Tap', axis('roll', act.way));
     case 'steer':
       return one(act.hold ? 'Hold' : 'Tap', axis(STICK[act.key].action, STICK[act.key].sign));
   }
@@ -120,15 +121,66 @@ export function airLoadLimit(defs: DefLibrary, vehicleId: string): number | unde
   return Number.isFinite(least) ? least : undefined;
 }
 
-/** The share of propellant the next stage press would throw away with a burning tank; null when it wastes nothing. */
+/** The share of propellant the next stage press would throw away; null when it wastes nothing. */
 export function wastedTank(s: SimSnapshot): number | null {
   const { nextStage, stages } = s.staging;
-  const next = stages[nextStage];
-  const burning = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
-  const ship = s.vessels.find((v) => v.id === s.activeVesselId);
-  if (!next?.actionKinds.includes('shutdownEngines') || !next.actionKinds.includes('decouple') || !burning || !ship || enginesThrust(ship) <= 0) return null;
-  const left = burning.propellantFraction ?? 0;
+  const inUse = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
+  const left = stages[nextStage]?.actionKinds.includes('decouple') ? (inUse?.propellantFraction ?? 0) : 0;
   return left > FULL_TANK ? left : null;
+}
+
+/** Where a ship stays without its engines: nothing there is in such a hurry that an abort could not be asked about. */
+const STAYS: ReadonlySet<string> = new Set(['orbiting', 'escaping', 'landed', 'splashed']);
+
+/** A ship that is back on the ground this long after its engines stop, s, leaves nobody the time to light them again. */
+const FALL_TIME = 15;
+
+/** The ship has just left the ground, and without its engines it is back there before a hand can do anything about it. */
+function fallsBack(s: SimSnapshot, gravity: number): boolean {
+  const { verticalSpeed: up, altitudeRadar, throttle } = s.readouts;
+  const ship = s.vessels.find((v) => v.id === s.activeVesselId);
+  return ship?.situation === 'flying' && throttle > 0 && up > 1 && (up + Math.sqrt(up * up + 2 * gravity * Math.max(0, altitudeRadar))) / gravity < FALL_TIME;
+}
+
+/** Air of this pressure, Pa, breaks a ship that gathers speed across it. */
+const THICK_AIR = 1000;
+
+/** The nose turns out of the airflow, to where the air breaks the ship (`limit`: what its weakest joint takes, Pa rad). */
+function tearsApart(mode: string, s: SimSnapshot, limit: number): boolean {
+  const { dynamicPressure, angleOfAttack } = s.readouts;
+  const { markers } = s.navball;
+  const to = mode in markers ? markers[mode as keyof typeof markers] : null;
+  const ship = s.vessels.find((v) => v.id === s.activeVesselId);
+  if (!to || !ship || limit === Infinity) return false;
+  const now = Math.abs(angleOfAttack);
+  const off = v3.angle(markers.prograde, to);
+  // (A ship that has just lifted off is slow, but not for long.)
+  const starts = (ship.situation === 'prelaunch' || ship.situation === 'flying') && ship.aero.pressure > THICK_AIR && off > Math.PI / 4;
+  return now < Math.PI / 2 && off > now && (starts || dynamicPressure * off > limit);
+}
+
+/** What the ship at hand makes of a press. */
+export interface AtHand {
+  /** A tank with something left in it is not to go now. */
+  keepsTanks: boolean;
+  /** Of the world the ship is at, m/s^2. */
+  gravity: number;
+  /** Dynamic pressure times angle to the airflow at which it breaks, Pa rad. */
+  airLoad: number;
+}
+
+/** What a press would ruin, in words that end before the key is named again; null when it is as good as any. */
+export function ruins(action: ButtonAction, s: SimSnapshot, { keepsTanks, gravity, airLoad }: AtHand): string | null {
+  if (action.startsWith('sas:')) return tearsApart(action.slice(4), s, airLoad) ? 'The air is too thick to turn that way: the ship would break.' : null;
+  if (action === 'abort') return STAYS.has(s.vessels.find((v) => v.id === s.activeVesselId)?.situation ?? '') ? 'The ship is safe where it is, and an abort leaves it without its engines for good.' : null;
+  if (action === 'throttleCut') return fallsBack(s, gravity) ? 'The ship is still so low that it would fall back to the ground.' : null;
+  if (action !== 'stage') return null;
+  if (s.staging.stages[s.staging.nextStage]?.actionKinds.includes('deployParachute')) {
+    const light = s.readouts.chuteEnvelope;
+    return light === null ? 'There is no air here: the parachutes would be lost.' : light === 'unsafe' ? 'The parachutes would tear off: too high or too fast.' : null;
+  }
+  const left = keepsTanks ? wastedTank(s) : null;
+  return left === null ? null : `The tank in use is still ${Math.round(left * 100)} % full, and this press drops it.`;
 }
 
 export function createFlightAssist(o: AssistOptions): FlightAssist {
@@ -149,13 +201,20 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   let ready = { settled: true, tries: 0, wait: 0 };
   /** The assist, not the player, switched fine control on: it hands the full stick back in orbit. */
   let gentle = false;
-  let askedToDrop: { stage: number; until: number } | null = null;
+  let asked: { about: string; until: number } | null = null;
   let clock = 0;
   let card: GuideCardView | null = null;
   let cardDue = 0;
   /** Whether what is left of a broken ship can still reach orbit; looked at again when `due`. */
   let reach = { can: false, due: 0 };
   let brokeAt: number | null = null;
+  /** The guide has led the ship on its way down. */
+  let comingDown = false;
+  /** The planned burn is flown, and the engines still run. */
+  let burnDone = false;
+  /** What the ship takes of the air before it breaks, Pa rad. */
+  let airLoad = Infinity;
+  const air = Object.fromEntries(Object.values(defs.bodies).flatMap((b) => (b.atmosphere ? [[b.id, b.atmosphere.simTop]] : [])));
   const analyses = new Map<string, VehicleCapabilities>();
 
   const pilot = new OrbitAutopilot(session, (end, lever) => {
@@ -163,20 +222,21 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     o.notify(end.text, end.kind === 'gaveUp' ? 'caution' : 'info');
   });
 
-  /** Another ship under the pilot: the guide goes with a launch, or with a ship still on its way up. */
+  /** Another ship under the pilot: the guide goes with every ship that flies where ships are launched. */
   const board = (s: SimSnapshot): void => {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
     shipId = v ? v.id : null;
     const onPad = v?.situation === 'prelaunch';
-    const climbing = v !== undefined && (v.situation === 'flying' || v.situation === 'suborbital') && s.readouts.verticalSpeed > 0 && Object.values(defs.sites).some((x) => x.bodyId === v.bodyId);
+    const flies = v !== undefined && (v.situation === 'flying' || v.situation === 'suborbital') && Object.values(defs.sites).some((x) => x.bodyId === v.bodyId);
     // (What is left of a broken ship is guided too, also while it falls: it may still have an engine.)
     const piece = o.damage?.() != null;
-    guide = v && (onPad || climbing || piece || v.situation === 'orbiting') ? new LaunchGuide({ airLoadLimit: airLoadLimit(defs, v.vehicleId) }) : null;
+    guide = v && (onPad || flies || piece || v.situation === 'orbiting') ? new LaunchGuide({ airLoadLimit: airLoadLimit(defs, v.vehicleId), air }) : null;
+    airLoad = (v && airLoadLimit(defs, v.vehicleId)) ?? Infinity;
     advice = null;
     inOrbit = v?.situation === 'orbiting';
     ready = { settled: !onPad, tries: 0, wait: 0 };
-    gentle = false;
-    askedToDrop = null;
+    gentle = comingDown = burnDone = false;
+    asked = null;
     reach = { can: false, due: 0 };
   };
 
@@ -225,6 +285,11 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     if (refusal !== null) o.notify(refusal);
   };
 
+  const gravityAt = (s: SimSnapshot): number => {
+    const b = defs.bodies[s.vessels.find((v) => v.id === shipId)?.bodyId ?? ''];
+    return b ? b.mu / b.radius ** 2 : Infinity;
+  };
+
   const canStillReach = (s: SimSnapshot): boolean => {
     if (clock >= reach.due) reach = { can: advice?.step === 'cut' || guide?.canReachOrbit(s) === true, due: clock + REACH_PERIOD };
     return reach.can;
@@ -238,34 +303,40 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     const hope = goesOn
       ? `The part you are in has its own engine and can still reach orbit${{ spins: ': wait until the SAS has stopped the spin', fires: ': fire the next stage', flies: '' }[now]}.`
       : canopies
-        ? `The part you are in has parachutes. Below ${CHUTE_HEIGHT / 1000} km, fire stages until they open.`
+        ? 'The part you are in has parachutes: this card brings you down.'
         : 'What is left of it cannot reach orbit.';
-    const press = goesOn ? now === 'fires' : canopies && s.readouts.altitudeRadar < CHUTE_HEIGHT;
+    const press = goesOn && now === 'fires';
     return { ...noKeys, tone: 'warn', stage: advice?.stage ?? 0, title: 'The ship has come apart', text: `${cause}. ${hope}`, key: press && stage ? { verb: 'Press', caps: [stage] } : null, progress: null, again: true };
   };
 
   const noKeys = { heading: 'Launch guide', stages: GUIDE_STAGES, goals: [] };
+  const leads = (a: GuideAdvice, again: boolean): GuideCardView => {
+    const back = isReturn(a.step);
+    return { ...noKeys, heading: back ? 'Way down' : noKeys.heading, stages: back ? [] : noKeys.stages, tone: a.tone, stage: a.stage, title: a.title, text: a.text, key: a.act ? keysOfAct(bindings, a.act) : null, progress: a.progress, again };
+  };
   const cardOf = (s: SimSnapshot): GuideCardView | null => {
     const { status } = pilot;
     if (status) return { ...noKeys, heading: 'Autopilot flies', tone: 'wait', stage: advice?.stage ?? 0, title: status.now, text: `Next: ${status.next}. Touch the stick to take over.`, key: null, progress: null };
     if (!open) return null;
+    const situation = s.vessels.find((x) => x.id === shipId)?.situation;
+    if ((inOrbit || comingDown) && (situation === 'landed' || situation === 'splashed')) return { ...noKeys, stages: [], tone: 'done', stage: 0, title: 'You are down', text: inOrbit ? 'From orbit back to the ground, in one piece.' : 'The ship is lost, and everyone on board is safe.', key: null, progress: null, again: !inOrbit };
+    if (burnDone) return { ...noKeys, stages: [], tone: 'do', stage: 0, title: 'Cut the engines', text: 'The burn you planned is done.', key: keysOfAct(bindings, { kind: 'throttle', lever: 0 }), progress: null };
     const broken = inOrbit ? null : (o.damage?.() ?? null);
     if (broken) {
       const can = advice !== null && canStillReach(s);
       const own = s.vessels.find((x) => x.id === shipId);
       const spins = own !== undefined && v3.len(own.w) > SPINS;
       brokeAt ??= clock;
+      if (advice && isReturn(advice.step) && (advice.act?.kind === 'stage' || clock - brokeAt >= BREAK_NEWS)) return leads(advice, true);
       const fires = advice?.act?.kind === 'stage';
       if (!can || spins || fires || clock - brokeAt < BREAK_NEWS) return brokenCard(s, broken.cause, can, spins ? 'spins' : fires ? 'fires' : 'flies');
     }
-    if (inOrbit) {
-      const situation = s.vessels.find((x) => x.id === shipId)?.situation;
-      if (situation === 'landed' || situation === 'splashed') return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: 'You are down', text: 'From orbit back to the ground, in one piece.', key: null, progress: null };
+    if (inOrbit && !guide?.urgent) {
       const at = advice?.step === 'orbit' ? advice : null;
-      return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => keyOf(bindings, a)) };
+      return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => (a === 'throttleUp' ? axisKeyOf(bindings, 'throttleRate', 1) : a === 'push' ? axisKeyOf(bindings, 'translateY', 1) : keyOf(bindings, a))) };
     }
     if (!advice) return null;
-    return { ...noKeys, tone: advice.tone, stage: advice.stage, title: advice.title, text: advice.text, key: advice.act ? keysOfAct(bindings, advice.act) : null, progress: advice.progress, again: broken !== null || advice.step === 'spent' };
+    return leads(advice, broken !== null || advice.step === 'spent');
   };
 
   return {
@@ -273,16 +344,18 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       if (f.ui.has('ui:guide')) toggleGuide();
       if (f.ui.has('ui:autopilot')) toggleAutopilot();
       if (pilot.engaged && (f.axes.throttleRate !== 0 || [...f.pressed].some(takesOver))) pilot.release();
-      if (!f.pressed.has('stage') || !open || inOrbit || !guide) return f;
-      const { nextStage } = s.staging;
-      const left = wastedTank(s);
-      if (left === null || (askedToDrop !== null && askedToDrop.stage === nextStage && clock < askedToDrop.until)) {
-        askedToDrop = null;
-        return f;
+      const back = new Set<ButtonAction>();
+      // (A player who has put the card away knows; and on the way down, or where the card asks for it, the tank is to go.)
+      const keepsTanks = open && guide !== null && !comingDown && advice?.act?.kind !== 'stage';
+      for (const action of f.pressed) {
+        const why = ruins(action, s, { keepsTanks, gravity: gravityAt(s), airLoad: comingDown ? Infinity : airLoad });
+        const about = `${action} ${s.staging.nextStage}`;
+        if (why === null || (asked?.about === about && clock < asked.until)) continue;
+        asked = { about, until: clock + CONFIRM_TIME };
+        o.notify(`${why} Press ${keyOf(bindings, action) ?? 'it'} once more to do it anyway.`);
+        back.add(action);
       }
-      askedToDrop = { stage: nextStage, until: clock + CONFIRM_TIME };
-      o.notify(`The tank that burns now is still ${Math.round(left * 100)} % full. Press ${keyOf(bindings, 'stage') ?? 'again'} once more to drop it anyway.`);
-      return { ...f, pressed: new Set([...f.pressed].filter((a) => a !== 'stage')) };
+      return back.size === 0 ? f : { ...f, pressed: new Set([...f.pressed].filter((a) => !back.has(a))) };
     },
     takes(controls) {
       pilot.playerInput(controls);
@@ -311,7 +384,13 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
         toggleAutopilot();
       }
       makeReady(s, realDt);
-      advice = guide ? guide.update(s) : null;
+      if (s.events.some((e) => e.type === 'nodeCompleted' && e.vesselId === shipId)) {
+        burnDone = true;
+        if (!open && s.readouts.throttle > 0) o.notify(`The burn you planned is done: cut the engines (${keyOf(bindings, 'throttleCut') ?? 'throttle down'}).`);
+      }
+      if (s.readouts.throttle === 0) burnDone = false;
+      advice = guide ? guide.update(s, o.damage?.() != null && !canStillReach(s)) : null;
+      comingDown = advice !== null && isReturn(advice.step) ? true : comingDown && advice?.step !== 'orbit';
       if (advice?.step === 'orbit' && !inOrbit) {
         inOrbit = true;
         if (gentle && s.readouts.fineControl) session.commands.setFineControl(false);
@@ -326,7 +405,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     },
     get autopilot() {
       if (pilot.engaged) return { on: true, label: 'Take the controls', title: 'The autopilot flies: take the ship back (any stick key does it too)' };
-      if (!snapshot || inOrbit || !advice || o.damage?.() || OrbitAutopilot.refusal(snapshot) !== null) return null;
+      if (!snapshot || inOrbit || !advice || isReturn(advice.step) || o.damage?.() || OrbitAutopilot.refusal(snapshot) !== null) return null;
       return { on: false, label: 'Autopilot to orbit', title: 'Let the autopilot fly this ship into orbit; the stick takes it back at any time' };
     },
     toggleGuide,

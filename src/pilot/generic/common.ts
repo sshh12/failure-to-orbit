@@ -55,6 +55,11 @@ export function enginesThrust(v: VesselSnapshot): number {
   return f;
 }
 
+/** Whether an engine answers the lever: lit by its stage, not switched off for good, and with something left to burn. */
+export function engineReady(v: VesselSnapshot): boolean {
+  return v.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && !m.flameout && m.ignitionsLeft !== 0));
+}
+
 /**
  * Base of a generic pilot: the phase machine and the instruments. A subclass implements `start` and `tick`;
  * it reads `this.v` (the active vessel), `this.rd` (the read-outs), `this.body` (its SOI body), and writes

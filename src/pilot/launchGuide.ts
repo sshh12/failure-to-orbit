@@ -1,5 +1,6 @@
 /**
- * The launch guide: what a first-time pilot should do now, from the pad to orbit, one instruction at a time.
+ * The launch guide: what a first-time pilot should do now, from the pad to orbit and down again under parachutes, one
+ * instruction at a time.
  *
  * It reads the snapshot only and holds no script: every answer follows from what the ship is doing, so it recovers
  * by itself when the player does something else. The recipe is one that a slow and rough hand on the keys can fly with
@@ -8,14 +9,15 @@
  * of the climb needs it, burn all the way to orbit, and ease the throttle as the tanks empty. Vehicles differ in data the
  * snapshot states (thrust, stages, air loads), never by name.
  *
- * An instruction names an ACT, not a key: the interface puts the player's own binding beside it.
+ * An instruction names an ACT, not a key: the interface puts the player's own binding beside it. It asks for nothing that
+ * is done already, and for nothing that harms when it is done late or twice.
  */
 import type { SasMode } from '@/core/contracts/controls';
 import type { SimSnapshot, StageInfo, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { above, enginesThrust, horizon, horizontalOf } from './generic/common';
+import { above, engineReady, enginesThrust, horizon, horizontalOf } from './generic/common';
 import { reachesOrbit, steadyPitch, type Burn, type Climb } from './guidance';
 
 /** A stick deflection as the keys give it: one axis, one way. */
@@ -29,9 +31,12 @@ export type GuideAct =
   | { kind: 'stage' }
   | { kind: 'sasOn' }
   | { kind: 'fineOn' }
+  | { kind: 'rcsOn' }
   | { kind: 'sas'; mode: SasMode }
   /** Short taps of a stick key; `hold`: keep it down, the ship is slow to answer. */
-  | { kind: 'steer'; key: StickKey; hold: boolean };
+  | { kind: 'steer'; key: StickKey; hold: boolean }
+  /** Short taps of the roll key of that sign. */
+  | { kind: 'roll'; way: 1 | -1 };
 
 export type GuideStep =
   | 'sas'
@@ -56,7 +61,14 @@ export type GuideStep =
   | 'airload'
   | 'overspeed'
   | 'tooFlat'
-  | 'spent';
+  | 'spent'
+  | 'forward'
+  | ReturnStep;
+
+/** The steps of the way down. */
+export type ReturnStep = 'escape' | 'canopy' | 'enough' | 'drop' | 'backwards' | 'thrusters' | 'roll' | 'fall';
+const RETURN_STEPS: ReadonlySet<string> = new Set<ReturnStep>(['escape', 'canopy', 'enough', 'drop', 'backwards', 'thrusters', 'roll', 'fall']);
+export const isReturn = (step: GuideStep): boolean => RETURN_STEPS.has(step);
 
 /** What the card says now. `act` null = nothing to press; `progress` 0..1 = how far the wait or the correction is. */
 export interface GuideAdvice {
@@ -85,6 +97,8 @@ export interface LaunchGuideOptions {
   safePeriapsis?: number;
   /** Air load (dynamic pressure x angle of attack, Pa rad) the weakest joint of the vehicle takes, from its parts (default 3000). */
   airLoadLimit?: number;
+  /** Height of the air of every body that has any, m (default none: nobody comes down under parachutes). */
+  air?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -153,6 +167,33 @@ const KEY_SHARE = 0.5;
 const KEEP_SHARE = 0.3;
 /** For this long after a stage was fired its engines may flicker as they light, s. */
 const SETTLING_TIME = 3;
+/** Propellant share under which a tank counts as empty. */
+const DRY = 0.02;
+/**
+ * A path whose lowest point is under this share of the air's height ends on the ground; under the second it soon will, and
+ * from the third on it holds for days.
+ */
+const ENTRY_SHARE = 0.57;
+const GRAZE_SHARE = 0.75;
+const CLEAR_SHARE = 0.85;
+/** The order to cut comes this long before the path is as low as it is to be, s: a hand is slow, and a strong engine is not. */
+const CUT_LEAD = 3;
+/** A ship higher than this, m, is not told to get ready for the air yet. */
+const FAR = 1_000_000;
+/** A canopy is out this long after its stage was fired, s. */
+const CANOPY_TIME = 2;
+/** A fall faster than this, m/s, needs the heat shield. */
+const HOT_SPEED = 1000;
+/** A nose this far off the way it is to point needs thrusters, rad. */
+const OFF_NOSE = 20 * DEG;
+/** The lift of a capsule is brought up from this far off, rad, to this close, and never by a roll faster than this, rad/s: a spin kills. */
+const LIFT_ASK = 50 * DEG;
+const LIFT_DONE = 20 * DEG;
+const LIFT_SPIN = 20 * DEG;
+/** The lift turns with the capsule once the air holds it this far off the path, rad, against its thrusters. */
+const LIFT_TRIM = 8 * DEG;
+/** A nose this close to the path, rad, is steered from there by the climb. */
+const NEAR_PATH = 60 * DEG;
 const G0 = 9.80665;
 
 const km = (m: number): string => `${Math.round(m / 1000)} km`;
@@ -162,6 +203,7 @@ export class LaunchGuide {
   private readonly target: number;
   private readonly safePeriapsis: number;
   private readonly loadLimit: number;
+  private readonly air: Readonly<Record<string, number>>;
   private vesselId: string | null = null;
   /** Altitude of the pad, m (what "height" is counted from); null when the flight was joined in the air. */
   private padAltitude: number | null = null;
@@ -180,21 +222,39 @@ export class LaunchGuide {
   private holding = false;
   private held = false;
   private steering = false;
-  private last = { ut: 0, rate: 0 };
+  private last = { ut: Infinity, rate: 0, periapsis: 0 };
+  /** Rate at which the lowest point of the path comes down, m/s (never positive). */
+  private sinking = 0;
   private firedStages = 0;
   private lastStageUt = -Infinity;
+  /** When a stage was last fired that lights an engine. */
+  private lastLitUt = -Infinity;
+  /** The ship was in orbit, or was met on its way down: from here a low path is the way home. */
+  private arrived = false;
+  /** Orbit is out of reach, whatever engines the ship still has. */
+  private hopeless = false;
+  /** The orbit has come down into the air, and is not clear of it again yet. */
+  private raising = false;
+  /** On the way down under parachutes, and rolling the capsule there (the way of the roll). */
+  private falling = false;
+  private rolling: 1 | -1 | null = null;
 
   constructor(options: LaunchGuideOptions = {}) {
     this.target = options.targetAltitude ?? 200_000;
     this.safePeriapsis = options.safePeriapsis ?? 150_000;
     this.loadLimit = options.airLoadLimit ?? 3000;
+    this.air = options.air ?? {};
   }
 
-  /** The advice for this snapshot; null when the guide has nothing to say (no ship, or one that is not on its way to orbit). */
-  update(s: SimSnapshot): GuideAdvice | null {
+  /**
+   * The advice for this snapshot; null when the guide has nothing to say (no ship, or one that is not on its way to orbit
+   * or home). `hopeless`: the ship is damaged and cannot reach orbit any more, though an engine of it may still run.
+   */
+  update(s: SimSnapshot, hopeless = false): GuideAdvice | null {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
     if (!v || !v.controllable) return null;
     if (v.id !== this.vesselId) this.begin(v, s);
+    this.hopeless = hopeless;
     this.steering = false;
     const { pitch, yaw } = s.appliedControls;
     const rate = turnRate(v);
@@ -203,7 +263,9 @@ export class LaunchGuide {
       this.stick.gained += Math.max(0, rate - this.last.rate);
       if (this.stick.time > 8 * STICK_TIME) this.stick = { time: 0.5 * this.stick.time, gained: 0.5 * this.stick.gained };
     }
-    this.last = { ut: s.simUt, rate };
+    const { periapsisAltitude: periapsis } = s.readouts;
+    if (s.simUt > this.last.ut) this.sinking = Math.min(0, (periapsis - this.last.periapsis) / (s.simUt - this.last.ut));
+    this.last = { ut: s.simUt, rate, periapsis };
     const advice = this.advise(s, v);
     if (!this.steering) this.holding = this.held = false;
     return advice;
@@ -215,28 +277,39 @@ export class LaunchGuide {
     return v !== undefined && v.controllable && s.readouts.altitudeAsl > THIN_AIR_ALTITUDE && reachesOrbit({ ...this.climb(s, v), floor: THIN_AIR_ALTITUDE });
   }
 
+  /** The ship was in orbit and is in need of the guide again: it comes down, or it has to climb out of the air. */
+  get urgent(): boolean {
+    return this.falling || this.raising;
+  }
+
   private advise(s: SimSnapshot, v: VesselSnapshot): GuideAdvice | null {
     const r = s.readouts;
     const next = s.staging.nextStage;
     if (next !== this.firedStages) {
       this.stick = { time: 0, gained: 0 };
       this.holding = this.held = false;
-      if (next > this.firedStages) this.lastStageUt = s.simUt;
+      if (next > this.firedStages) {
+        this.lastStageUt = s.simUt;
+        // (A shell that is dropped while the engine below it still lights changes nothing about the engine.)
+        if (s.staging.stages.slice(this.firedStages, next).some((x) => x.thrustVac > 0)) this.lastLitUt = s.simUt;
+      }
       this.firedStages = next;
     }
     if (v.situation === 'prelaunch') return this.onPad(s);
     if (v.situation === 'landed' || v.situation === 'splashed') return null;
-    return this.inFlight(s, v);
+    const advice = this.inFlight(s, v);
+    return this.raising ? { ...advice, text: `Your path dips into the air, and this ship cannot land. ${advice.text}` } : advice;
   }
 
   private begin(v: VesselSnapshot, s: SimSnapshot): void {
     this.vesselId = v.id;
     this.padAltitude = v.situation === 'prelaunch' ? s.readouts.altitudeAsl : null;
-    this.tilted = this.easing = this.aside = false;
+    this.tilted = this.easing = this.aside = this.raising = this.falling = false;
+    this.arrived = v.situation === 'orbiting' || (v.situation !== 'prelaunch' && s.readouts.verticalSpeed < 0);
     this.pitchGoal = this.tilting = null;
     this.stick = { time: 0, gained: 0 };
     this.firedStages = s.staging.nextStage;
-    this.lastStageUt = -Infinity;
+    this.lastStageUt = this.lastLitUt = -Infinity;
   }
 
   private onPad(s: SimSnapshot): GuideAdvice {
@@ -251,8 +324,15 @@ export class LaunchGuide {
 
   private inFlight(s: SimSnapshot, v: VesselSnapshot): GuideAdvice {
     const r = s.readouts;
-    if (r.periapsisAltitude >= this.safePeriapsis) {
-      if (enginesThrust(v) > 0) return say('cut', ORBIT, 'do', 'Cut the engines', 'You are fast enough: this orbit stays up.', { kind: 'throttle', lever: 0 });
+    const down = this.descent(s, v);
+    this.falling = down !== null;
+    const back = down ?? this.rescue(s, v);
+    if (back) return back;
+    if (r.periapsisAltitude >= this.keeps(v)) {
+      this.arrived = true;
+      // (The lever and not the thrust: some engines run down for a minute.)
+      if (r.throttle > 0 && enginesThrust(v) > 0) return say('cut', ORBIT, 'do', 'Cut the engines', 'You are fast enough: this orbit stays up.', { kind: 'throttle', lever: 0 });
+      if (!Number.isFinite(r.apoapsisAltitudeAsl)) return say('orbit', ORBIT, 'done', 'You are on your way out', 'This path does not come back here.');
       return say('orbit', ORBIT, 'done', 'You are in orbit', `${km(r.periapsisAltitudeAsl)} by ${km(r.apoapsisAltitudeAsl)}. You can let go: the ship stays up here by itself.`);
     }
     const height = r.altitudeAsl - (this.padAltitude ?? 0);
@@ -268,6 +348,71 @@ export class LaunchGuide {
     // Out of the thick air the climb is steered; until then the airflow must stay on the nose.
     if (r.altitudeAsl > STEER_ALTITUDE && r.dynamicPressure < STEER_Q) return this.upper(s, v, stage);
     return this.boost(s, v, height);
+  }
+
+  /**
+   * The way down of a ship with parachutes that goes no further up: home from orbit, after an abort, or out of fuel. Null
+   * for any other.
+   */
+  private descent(s: SimSnapshot, v: VesselSnapshot): GuideAdvice | null {
+    const r = s.readouts;
+    const { stages, lockout } = s.staging;
+    const air = this.air[v.bodyId];
+    const modules = v.parts.flatMap((p) => p.modules);
+    const hangs = modules.some((m) => m.type === 'parachute' && (m.state === 'reefed' || m.state === 'full')) || (this.firedStages > 0 && deploysCanopy(stages[this.firedStages - 1]!) && s.simUt - this.lastStageUt < CANOPY_TIME);
+    if (air === undefined || !(hangs || stages.slice(this.firedStages).some(deploysCanopy))) return null;
+    const powered = engineReady(v) || laterPropulsive(stages, this.firedStages - 1);
+    const burnsDown = r.throttle > 0 && enginesThrust(v) > 0;
+    const low = r.periapsisAltitude + (burnsDown ? CUT_LEAD * this.sinking : 0) < ENTRY_SHARE * air;
+    // (From far out the path is still being aimed: only the burn that lowers it is judged there.)
+    const comesDown = hangs || (this.arrived || this.hopeless ? low && (r.altitudeAsl < FAR || (burnsDown && r.sasMode === 'retrograde')) : !powered);
+    if (!comesDown) return null;
+
+    if (modules.some((m) => m.type === 'les' && m.fired && !m.jettisoned)) return say('escape', ORBIT, 'wait', 'Getting the crew away', 'The escape tower pulls the capsule clear and then drops off by itself. Hands off.');
+    const next = stages[this.firedStages] ?? null;
+    if (next !== null && deploysCanopy(next) && r.chuteEnvelope === 'safe' && !lockout) {
+      const big = next.actionChutes.includes('main');
+      return say('canopy', ORBIT, 'do', big ? 'Open the big parachutes' : 'Open the small parachutes', big ? 'You are low and slow enough. They set you down gently.' : 'They slow the capsule down. The big ones follow lower down.', { kind: 'stage' });
+    }
+    if (burnsDown) return say('enough', ORBIT, 'do', 'Cut the engines', this.arrived ? 'Low enough: your path now goes through the air, and the air does the rest.' : 'This ship cannot reach orbit any more. It comes down under its parachutes.', { kind: 'throttle', lever: 0 });
+    if (next !== null && !deploysCanopy(next)) return say('drop', ORBIT, 'do', 'Drop all but the capsule', `Only the capsule comes down safely. Next to go: ${next.label.toLowerCase()}. ${this.arrived && r.altitudeAsl > air ? 'To stay up instead, point prograde and burn.' : ''}`.trim(), { kind: 'stage' });
+    if (hangs) return next === null ? say('fall', ORBIT, 'wait', 'Under the big parachutes', 'Nothing left to do: they set you down.') : say('fall', ORBIT, 'wait', 'Under the small parachutes', 'Leave the stage key alone: the big ones would still tear. This card says when.');
+    // (A slow fall heats nothing, and needs no aim.)
+    const hot = r.speedSurface > HOT_SPEED || r.altitudeAsl > THIN_AIR_ALTITUDE;
+    if (hot && (r.sasMode !== 'retrograde' || !r.sasEnabled)) return say('backwards', ORBIT, 'do', 'Point backwards', 'The heat shield is at the bottom of the capsule and has to go first.', { kind: 'sas', mode: 'retrograde' });
+    if (hot && !r.rcsEnabled && Math.PI - Math.abs(r.angleOfAttack) > OFF_NOSE && r.dynamicPressure > 0) return say('thrusters', ORBIT, 'do', 'Switch the thrusters on', 'Without them the capsule cannot turn its heat shield forward.', { kind: 'rcsOn' });
+    const lift = s.navball.markers.liftVector;
+    if (hot && lift !== null && r.dynamicPressure > 0 && Math.PI - Math.abs(r.angleOfAttack) > LIFT_TRIM && r.rcsEnabled) {
+      const up = quat.rotateInv(v.q, v3.normalize(v.r));
+      const off = Math.atan2(lift.z * up.x - lift.x * up.z, lift.x * up.x + lift.z * up.z);
+      if (this.rolling === null && Math.abs(off) > LIFT_ASK) this.rolling = off > 0 ? 1 : -1;
+      // (Over the far side the other way round is as short, and the way that was asked for goes on.)
+      else if (this.rolling !== null && Math.abs(off) < Math.PI / 2 && (off - STICK_LEAD * v.w.y) * this.rolling < LIFT_DONE) this.rolling = null;
+      if (this.rolling !== null && v.w.y * this.rolling < LIFT_SPIN) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Short taps until this card changes.', { kind: 'roll', way: this.rolling });
+    } else this.rolling = null;
+    return say('fall', ORBIT, 'wait', 'Hands off', `The air slows you down. Leave the stage key alone: this ${r.altitudeAsl > air ? 'high' : 'fast'} the parachutes would tear. This card says when.`);
+  }
+
+  /**
+   * The lowest point from which on an orbit counts, m. A ship that climbs out of the air again may be lower than an orbit is
+   * aimed at, and would burn all it has to lift the far side of its path over its own head.
+   */
+  private keeps(v: VesselSnapshot): number {
+    return this.raising ? Math.min(this.safePeriapsis, CLEAR_SHARE * (this.air[v.bodyId] ?? Infinity)) : this.safePeriapsis;
+  }
+
+  /**
+   * A ship without parachutes whose orbit has come down into the air is lost unless it climbs out again: from here the
+   * advice is the climb's, once the nose is somewhere near the path.
+   */
+  private rescue(s: SimSnapshot, v: VesselSnapshot): GuideAdvice | null {
+    const r = s.readouts;
+    const air = this.air[v.bodyId];
+    const low = air !== undefined && r.altitudeAsl < FAR && r.periapsisAltitude < GRAZE_SHARE * air;
+    const clear = r.periapsisAltitude >= this.keeps(v) && r.throttle === 0;
+    this.raising = this.arrived && (low || (this.raising && !clear)) && !s.staging.stages.slice(this.firedStages).some(deploysCanopy);
+    if (!this.raising || v3.angle(quat.rotate(v.q, { x: 0, y: 1, z: 0 }), v.v) < NEAR_PATH) return null;
+    return say('forward', ORBIT, r.sasMode === 'prograde' && r.sasEnabled ? 'wait' : 'warn', 'Point forward', 'The climb starts when the nose points along your path.', r.sasMode === 'prograde' && r.sasEnabled ? null : { kind: 'sas', mode: 'prograde' });
   }
 
   /** The classic mistakes low in the air, most urgent first. */
@@ -291,16 +436,23 @@ export class LaunchGuide {
     const r = s.readouts;
     const { stages } = s.staging;
     const next = stages[this.firedStages] ?? null;
-    if (this.firedStages > 1 && s.simUt - this.lastStageUt < SETTLING_TIME) return say('nextEngine', stage, 'wait', 'Next engine lighting', 'It takes a few seconds after the old stage has gone. Do not press again.');
+    const lit = s.simUt - this.lastLitUt;
+    const lighting = (): GuideAdvice => say('nextEngine', stage, 'wait', 'Engine lighting', 'It takes a few seconds. Leave the stage key alone: another press would drop it.');
+    if (this.firedStages > 1 && lit < SETTLING_TIME) return lighting();
     if (enginesThrust(v) > 0) {
       if (thin && s.simUt - this.lastStageUt > LIGHTING_TIME && !s.staging.lockout && next !== null && !propulsive(next) && laterPropulsive(stages, this.firedStages)) {
         return say('jettison', stage, 'do', 'Drop the dead weight', `The air is gone, so the shell around the payload is not needed any more: ${next.label.toLowerCase()}.`, { kind: 'stage' });
       }
       return this.pace(s, stage);
     }
-    if (r.throttle < 0.05) return this.open(s, stage, 'Open the throttle', 'The engines are off and you are not in orbit yet.');
-    if (s.simUt - this.lastStageUt < LIGHTING_TIME) return say('nextEngine', stage, 'wait', 'Next engine lighting', 'It takes a few seconds after the old stage has gone. Do not press again.');
-    if (next === null || !laterPropulsive(stages, this.firedStages - 1)) return say('spent', stage, 'warn', 'Out of fuel', 'There is not enough left for an orbit that stays up. Watch how the flight ends, or fly again now.');
+    const comes = engineReady(v) || lit < LIGHTING_TIME;
+    if (comes && r.throttle < 0.05) return this.open(s, stage, 'Open the throttle', 'The engines are off and you are not in orbit yet.');
+    if (comes) return lighting();
+    // (A stage whose engines were switched off states no propellant, whatever it holds.)
+    const share = this.stagesLeft(s)[0]?.propellantFraction ?? null;
+    const dry = share !== null ? share < DRY : v.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && m.flameout));
+    if (next === null || !laterPropulsive(stages, this.firedStages - 1)) return say('spent', stage, 'warn', dry ? 'Out of fuel' : 'The engines are off for good', `${dry ? 'There is not enough left' : 'Nothing on this ship lights them again'} for an orbit that stays up. Watch how the flight ends, or fly again now.`);
+    if (!dry) return say('spent', stage, 'warn', 'The engines are off for good', 'All that is left to try is the next stage: this one falls away and the engine above it lights.', { kind: 'stage' });
     return say('burnout', stage, 'do', 'Tank empty: drop it', 'Fire the next stage. It falls away and the engine above it lights.', { kind: 'stage' });
   }
 
@@ -505,6 +657,7 @@ export class LaunchGuide {
   }
 }
 
+const deploysCanopy = (s: StageInfo): boolean => s.actionKinds.includes('deployParachute');
 const propulsive = (s: StageInfo): boolean => s.thrustVac > 0 && s.deltaVVac > 0;
 
 function laterPropulsive(stages: readonly StageInfo[], after: number): boolean {

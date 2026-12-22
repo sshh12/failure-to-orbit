@@ -1,0 +1,112 @@
+/**
+ * What the card proposes in orbit, done by its words alone: coming home, meeting another ship, a planned burn; and what a
+ * full throttle or an orbit too low for a ship without parachutes comes to.
+ */
+import { describe, expect, it } from 'vitest';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { HANDS } from '../pilot/novice';
+import { crewed, defs, expectDown, inOrbit, launched, over } from './flights';
+import { Page } from './page';
+
+describe('in orbit', () => {
+  it('the engine of an upper stage burns to the last drop without breaking the ship', async () => {
+    const page = await launched('azimuth-pathfinder');
+    page.frame(['throttleFull']);
+    page.run(60);
+    expect(page.ship!.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && m.flameout))).toBe(true);
+    expect(page.damage).toEqual([]);
+  }, 120_000);
+
+  for (const vehicle of crewed)
+    for (const hand of ['slow', 'rough'] as const)
+      it(`"Come home" brings ${vehicle} down from the orbit of its climb with a ${hand} hand`, async () => {
+        const page = await launched(vehicle);
+        for (let i = 0; i < 6 && inOrbit(page); i++) page.pursue('home', 1500, { hand: HANDS[hand], stop: (p) => !inOrbit(p) });
+        page.follow(9000, { hand: HANDS[hand], stop: over });
+        expectDown(page);
+      }, 240_000);
+
+  /** The ship in orbit without its upper stage, which is the ship to meet: `back` metres ahead, with `drift` between them, m/s. */
+  async function behindAnother(vehicle: string, back: number, [u, l, c]: readonly [up: number, along: number, across: number]): Promise<Page> {
+    const page = await launched(vehicle);
+    page.frame(['stage']);
+    page.run(0.5);
+    if (/once more/.test(page.notes.at(-1) ?? '')) page.frame(['stage']);
+    page.run(20);
+    const me = page.ship!;
+    const other = page.snapshot.vessels.filter((v) => v.id !== me.id).reduce((a, b) => (v3.dist(b.r, me.r) < v3.dist(a.r, me.r) ? b : a));
+    const { mu } = defs.bodies[me.bodyId]!;
+    const { r, v } = other;
+    const across = v3.normalize(v3.cross(r, v));
+    const radius = v3.len(r);
+    /** The place `angle` further on along the round orbit through the other ship. */
+    const on = (angle: number): { up: Vec3; along: Vec3 } => {
+      const up = v3.add(v3.scale(v3.normalize(r), Math.cos(angle)), v3.scale(v3.normalize(v3.cross(across, r)), Math.sin(angle)));
+      return { up, along: v3.cross(across, up) };
+    };
+    const speed = Math.sqrt(mu / radius);
+    const there = on(0);
+    page.session.debug.setVesselState(other.id, me.bodyId, v3.scale(there.up, radius), v3.scale(there.along, speed));
+    const mine = on(-back / radius);
+    const drift = v3.add(v3.add(v3.scale(mine.up, u), v3.scale(mine.along, l)), v3.scale(across, c));
+    page.session.debug.setVesselState(me.id, me.bodyId, v3.scale(mine.up, radius), v3.add(v3.scale(mine.along, speed), drift));
+    page.session.commands.setTarget({ kind: 'vessel', id: other.id });
+    page.run(1);
+    return page;
+  }
+  const beside = (p: Page): boolean => p.snapshot.readouts.target!.range < 200 && p.snapshot.readouts.target!.relSpeed! < 4;
+
+  for (const [vehicle, way, back, drift] of [
+    ['solstice-kestrel', '3 km ahead that falls behind', 3000, [0, 12, 0]],
+    ['solstice-kestrel', '3 km ahead that drifts off sideways', 3000, [8, 0, 12]],
+    ['solstice-kestrel', '100 km ahead on the same orbit', 100_000, [0, 0, 0]],
+    ['solstice-pelican', '3 km ahead that draws away', 3000, [0, -12, 0]],
+  ] as const)
+    it(`"Meet another pilot" brings ${vehicle} beside a ship ${way}`, async () => {
+      const page = await behindAnother(vehicle, back, drift);
+      let lowest = Infinity;
+      for (let i = 0; i < 20 && !beside(page); i++) {
+        page.pursue('meet', 1500, { stop: beside });
+        lowest = Math.min(lowest, page.snapshot.readouts.periapsisAltitude);
+      }
+      expect(beside(page), `${page.snapshot.readouts.target!.range} m`).toBe(true);
+      expect(lowest).toBeGreaterThan(150_000);
+    }, 240_000);
+
+  it('a planned burn ends when it is flown: the ship does not turn round, and the card asks for the cut', async () => {
+    const page = await launched('solstice-pelican');
+    page.run(10);
+    const { commands } = page.session;
+    commands.setNode(commands.addNode(page.snapshot.simUt + 400), { dv: { prograde: 300, normal: 0, radial: 0 } });
+    page.frame(['sas:maneuver']);
+    page.run(390);
+    const before = page.snapshot.readouts.speedOrbital;
+    page.frame(['throttleFull']);
+    expect(page.until((p) => p.assist.card?.title === 'Cut the engines', 60)).toBe(true);
+    expect(page.assist.card?.key).toMatchObject({ caps: ['X'] });
+    page.run(5);
+    expect(page.snapshot.nodes).toEqual([]);
+    expect(page.snapshot.readouts.speedOrbital).toBeGreaterThan(before + 250);
+    expect(page.snapshot.navball.markers.prograde.y).toBeGreaterThan(0.95);
+    page.frame(['throttleCut']);
+    page.run(1);
+    expect(page.assist.card?.title).not.toBe('Cut the engines');
+  }, 120_000);
+
+  it('a ship without parachutes whose orbit has come down into the air is led out of it again', async () => {
+    const page = await Page.open(defs, 'fleet-albatross-departure', { frame: 1 / 30 });
+    page.run(1);
+    const { id, bodyId, r, v } = page.ship!;
+    const { mu } = defs.bodies[bodyId]!;
+    // At the top of an orbit that has its lowest point 60 km up.
+    const top = v3.len(r);
+    const low = top - page.snapshot.readouts.altitudeAsl + 60_000;
+    const level = v3.normalize(v3.cross(v3.cross(r, v), r));
+    page.session.debug.setVesselState(id, bodyId, r, v3.scale(level, Math.sqrt(mu * (2 / top - 2 / (top + low)))));
+    page.run(1);
+    page.follow(900, { stop: inOrbit });
+    expect(page.story.some((x) => /dips into the air/.test(x.card.text))).toBe(true);
+    expect(page.snapshot.readouts.periapsisAltitude).toBeGreaterThan(115_000);
+    expect(page.snapshot.readouts.throttle).toBe(0);
+  }, 120_000);
+});
