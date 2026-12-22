@@ -104,9 +104,7 @@ const gameRole = {
   kind: 'service' as const,
   async start(ctx: RoleContextLike): Promise<RoleHandleLike> {
     const settings = settingsFromEnv(ctx.env);
-    // THE ADDRESS EVERY LIMIT IS COUNTED ON (server/address.ts `requestAddress`, the one derivation; review 1's finding 4,
-    // review 2's 3 and 13): the socket's peer, and the last hop of `X-Forwarded-For` only when that peer is a proxy this
-    // deployment trusts (`TRUSTED_PROXIES`: none by default, needed in production, `edge` where the platform's edge is the only peer).
+    // The address every limit is counted on (server/address.ts).
     const addressOf = (req: http.IncomingMessage): string => requestAddress(req, settings.trustedProxies);
     const instance = randomBytes(4).toString('hex');
     const log = ctx.log;
@@ -398,7 +396,7 @@ const gameRole = {
         }
       });
     };
-    const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
+    const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, createBurst: settings.accountsBurst, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
 
     // THE SHARD, IN THE SHAPE THE DEPLOYMENT STATES (`ISLAND_WORKERS`; server/shard/host.ts): one isolate with the
     // universe in it, or THE UNIVERSE ON THIS THREAD and its islands in a worker (the directory seam's stage 5).
