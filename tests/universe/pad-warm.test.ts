@@ -166,6 +166,10 @@ describe('a pad\'s ground is made ready before the craft is built on it (request
     await rg.fly(0.1);
     expect(w.asked.length).toBe(before + 1);
     expect(rg.u.pilots.get('ann')!.vesselId).toBeNull();
+    // The session's link is back and it sends the request it has no answer to again: it waits on, and is not refused. Another launch is.
+    expect(rg.u.spawn('ann', 1, request, w.facts)).toMatchObject({ state: 'queued', position: 1 });
+    expect(rg.u.spawn('ann', 2, request, w.facts)).toMatchObject({ state: 'refused' });
+    expect(rg.u.queue).toHaveLength(1);
     // Its word: the next call answers warm.
     w.warmAt = w.asked.length + 1;
     await rg.fly(0.1);
