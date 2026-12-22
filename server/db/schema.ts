@@ -1,7 +1,7 @@
 /**
  * The schema of one lobby. One Postgres schema per lobby; every connection of a role sets `search_path` to it
  * (`./pool.ts`). It has one version: a change of a statement below, or of a document of the directory that a restart
- * reads, raises `SCHEMA_VERSION`, and a database of another version is refused until an operator wipes it (nothing here
+ * reads, raises `TABLES_VERSION`, and a database of another version is refused until an operator wipes it (nothing here
  * drops anything).
  *
  * WHAT IS HERE BEYOND THE TABLE OF 15.2, AND WHY. The directory's state reaches a store through the storage
@@ -32,9 +32,13 @@
  * (`./store.ts`): neither table ever holds more than the flights in progress and their last minute of play.
  */
 import type pg from 'pg';
+import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
+import { CODEC_VERSION } from '@/sim/vessel/codec';
 
 /** The version of `TABLES` and of the directory's documents in them. */
-export const SCHEMA_VERSION = 8;
+const TABLES_VERSION = 8;
+/** Of all a lobby holds: a start that cannot read the bytes of any flight or ship would set every one of them aside. */
+export const SCHEMA_VERSION = `${TABLES_VERSION}.${ISLAND_CODEC_VERSION}.${CODEC_VERSION}`;
 
 /** `vessel.state` (15.2: passive | reserved | cruising | island | tombstone), from the row's status. */
 export const VESSEL_STATE: Record<string, number> = { passive: 0, attended: 1, cruising: 2, unattended: 3, reduced: 4, tombstone: 5 };
@@ -91,12 +95,12 @@ const TABLES: readonly string[] = [
   `create table session_input (account_id text primary key, session text not null, seq bigint not null)`,
   // Rows no start could read, kept whole for an operator (server/shard/setAside.ts); `data` is the container of server/pack.ts.
   `create table set_aside (tbl text not null, key text not null, at timestamptz not null, build text, error text not null, vessels text[] not null, enc smallint not null, data bytea not null, primary key (tbl, key))`,
-  `create table schema_version (version int primary key, created_at timestamptz not null default now())`,
+  `create table schema_version (version text primary key, created_at timestamptz not null default now())`,
 ];
 
 export interface SchemaState {
   schema: string;
-  version: number;
+  version: string;
   /** Whether this call made the lobby (its database held none). */
   created: boolean;
 }
@@ -113,11 +117,11 @@ export function checkedIdent(name: string, what: string): string {
  * The version of the lobby the database holds, null where it holds none; one this build does not read is refused. A new
  * process asks before it calls itself healthy, so that a release of another version leaves the running one in place.
  */
-export async function lobbyVersion(c: pg.Client | pg.PoolClient, schemaName: string): Promise<number | null> {
+export async function lobbyVersion(c: pg.Client | pg.PoolClient, schemaName: string): Promise<string | null> {
   const schema = checkedIdent(schemaName, 'the lobby schema');
   const tables = (await c.query<{ name: string }>('select tablename as name from pg_tables where schemaname = $1', [schema])).rows.map((r) => r.name);
   if (tables.length === 0) return null;
-  const found = tables.includes('schema_version') ? (await c.query<{ version: number }>(`select version from ${schema}.schema_version`)).rows[0]?.version : undefined;
+  const found = tables.includes('schema_version') ? (await c.query<{ version: string }>(`select version from ${schema}.schema_version`)).rows[0]?.version : undefined;
   if (found !== SCHEMA_VERSION) {
     throw new Error(
       `the lobby ${schema} is of ${found === undefined ? 'a schema without a version' : `schema version ${found}`} and this build reads version ${SCHEMA_VERSION} only: ` +

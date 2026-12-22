@@ -256,7 +256,7 @@ export async function untilRunning({ service, latest, before, limitMs = 30 * 60_
     }
     if (status !== said) console.log(`${service}: ${(said = status)} after ${Math.round((Date.now() - t0) / 1000)} s`);
     if (RUNS.has(status)) return d.id;
-    const logs = d ? `: railway logs --service ${service} --lines 200 [--build] ${d.id}` : '';
+    const logs = d ? `: railway logs --service ${service} --lines 200 ${d.id} (with --build: the build's)` : '';
     if (ENDED.has(status)) throw new Error(`${service}: THIS DEPLOYMENT DOES NOT RUN (${status}); one that ran before it still does. Its log${logs}`);
     if (Date.now() - t0 > limitMs) throw new Error(`${service}: ${status} after ${Math.round(limitMs / 60_000)} minutes. Its log${logs}`);
   }

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { openSchema, SCHEMA_VERSION } from '../../../server/db/schema';
 
 /** A client of a database that holds `tables` (and the version `version`); `sent` is what it was asked, in order. */
-function database(tables: string[], version: number | null, failAt: RegExp | null = null): { c: pg.Client; sent: string[] } {
+function database(tables: string[], version: string | number | null, failAt: RegExp | null = null): { c: pg.Client; sent: string[] } {
   const sent: string[] = [];
   const query = (text: string): Promise<{ rows: unknown[] }> => {
     sent.push(text);
@@ -49,8 +49,8 @@ describe('the schema of a lobby at a start', () => {
 
   it('a lobby of another version, or of none, is refused with the way to wipe it, and nothing is changed', async () => {
     for (const [tables, version, said] of [
-      [['account', 'schema_version'], SCHEMA_VERSION - 1, `schema version ${SCHEMA_VERSION - 1}`],
-      [['account', 'schema_version'], SCHEMA_VERSION + 1, `schema version ${SCHEMA_VERSION + 1}`],
+      [['account', 'schema_version'], 7, 'schema version 7'],
+      [['account', 'schema_version'], `${SCHEMA_VERSION}1`, `schema version ${SCHEMA_VERSION}1`],
       [['account', 'schema_migration'], null, 'a schema without a version'],
     ] as const) {
       const { c, sent } = database([...tables], version);

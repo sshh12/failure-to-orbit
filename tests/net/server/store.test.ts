@@ -390,8 +390,8 @@ describe('the store over Postgres: what the contract does not ask', () => {
     await lobby.db.use('writer', async (c) => {
       expect(await openSchema(c, lobby.schema)).toEqual({ schema: lobby.schema, version: SCHEMA_VERSION, created: false });
       await c.query(`insert into account (id, callsign) values (gen_random_uuid(), 'Ann')`);
-      await c.query('update schema_version set version = $1', [SCHEMA_VERSION - 1]);
-      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`is of schema version ${SCHEMA_VERSION - 1} and this build reads version ${SCHEMA_VERSION} only: wipe it`));
+      await c.query('update schema_version set version = $1', ['7']);
+      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`is of schema version 7 and this build reads version ${SCHEMA_VERSION} only: wipe it`));
       expect((await c.query('select callsign from account')).rows).toEqual([{ callsign: 'Ann' }]);
     });
   });

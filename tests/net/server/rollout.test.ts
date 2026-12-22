@@ -16,10 +16,10 @@ it('a release that reads another schema version never becomes healthy, so the ru
   };
   try {
     expect(await rollOut()).toMatchObject({ healthy: true });
-    await lobby.db.use('spare', (c) => c.query('update schema_version set version = $1', [SCHEMA_VERSION - 1]));
+    await lobby.db.use('spare', (c) => c.query('update schema_version set version = $1', ['7']));
     const other = await rollOut();
     expect(other).toMatchObject({ healthy: false, exit: 1 });
-    expect(other.log).toContain(`is of schema version ${SCHEMA_VERSION - 1} and this build reads version ${SCHEMA_VERSION} only: wipe it`);
+    expect(other.log).toContain(`is of schema version 7 and this build reads version ${SCHEMA_VERSION} only: wipe it`);
   } finally {
     await lobby.dispose();
   }
