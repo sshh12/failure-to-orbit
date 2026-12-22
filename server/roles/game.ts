@@ -6,7 +6,7 @@
  *   start     the start check (15.2), and the isolate started: PREPARING until it has the definitions and the ground of
  *             the launch bodies; then STANDBY: healthy, the gateway refuses with `standby`, nothing is read or
  *             written. It asks for the lease every second.
- *   lease     the advisory lock taken: migrations, the token, the store read, the isolate told what the store held
+ *   lease     the advisory lock taken: the schema, the token, the store read, the isolate told what the store held
  *             (the restore), and ACTIVE when it says `ready`.
  *   drain     (SIGTERM through the program entry, or the stack's stop message) the gateway refuses new sockets,
  *             the shard freezes every clock at a tick boundary and checkpoints every island, the last batch is
@@ -16,8 +16,7 @@
  *             next token, the kept batches are written once, the clocks run on (`recover`, below).
  *   fault     the isolate ends or says `fatal`, or the lease's token moves: the process exits WITHOUT draining
  *             (the platform's restart policy starts it again, and it recovers from the store: the
- *             whole-universe crash of 15.4). The recovery of a dead isolate inside the process is not built
- *             yet (docs/handoff/server-persistence.md).
+ *             whole-universe crash of 15.4).
  *
  * Routes: POST /api/account (a new account with its device key), GET /ops.json and the operator's fault
  * command behind the operator's token and switch. server/ imports nothing of deploy/: what the entry hands a
@@ -30,7 +29,6 @@ import type pg from 'pg';
 import { WebSocketServer } from 'ws';
 import { DEFAULT_UNIVERSE_RULES, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
 import type { PackList } from '@/core/contracts/terrain';
-import type { StoredUniverse } from '@/core/contracts/universe';
 import { encodeDocument, WS_SERVER_OPTIONS } from '@/net';
 import { requestAddress } from '../address';
 import { Api } from '../api/api';
@@ -38,8 +36,8 @@ import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
 import { Db } from '../db/pool';
-import { migrate, startCheck } from '../db/schema';
-import { foreignTailReason, LeaseLost, PgStore } from '../db/store';
+import { openSchema, startCheck } from '../db/schema';
+import { LeaseLost, PgStore } from '../db/store';
 import { AdmissionQueue } from '../gate/admission';
 import { Gateway } from '../gate/gateway';
 import { gameHealth, type GameState, type HealthAnswer } from '../health';
@@ -48,7 +46,7 @@ import { Accounts } from '../gate/identity';
 import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
 import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
 import { Publisher, type DocumentSource } from '../pub/publisher';
-import { ShardHost, SplitShardHost, type ShardInit, type ShardLike } from '../shard/host';
+import { ShardHost, type ShardInit } from '../shard/host';
 import { tilesInForce, type TileOrigin } from '../shard/tiles';
 import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
 
@@ -125,10 +123,9 @@ const gameRole = {
     let gateway: Gateway | null = null;
     let metrics: ShardMetrics | null = null;
     let ready: Extract<FromShard, { t: 'ready' }> | null = null;
-    /** The decode sweep that keeps the lobby closed (state `closed`), with the rows it names. */
-    let closedBy: Extract<FromShard, { t: 'closed' }>['sweep'] | null = null;
-    /** A JOURNAL TAIL OF ANOTHER BUILD that keeps the lobby closed (review 2's finding 12): the reason, in words an operator acts on, and the islands. */
-    let tailRefused: { reason: string; islands: Awaited<ReturnType<PgStore['foreignTails']>> } | null = null;
+    /** The stored rows this start could not read and set aside (the store keeps them in `set_aside`). */
+    const asideRows: { table: string; key: string; error: string; vessels: string[] }[] = [];
+    let foreignTails: Awaited<ReturnType<PgStore['foreignTails']>> = [];
     /** What the stored checkpoints and vessels were written under, read back at the start (finding 12). */
     let storedUnder: Awaited<ReturnType<PgStore['writtenUnder']>> | null = null;
     let frozen: Extract<FromShard, { t: 'frozen' }> | null = null;
@@ -248,14 +245,12 @@ const gameRole = {
       void recoverAttempt();
     }
     /**
-     * THE CLOCKS NEVER RUN FAR AHEAD OF WHAT IS DURABLE (the lead's decision on review 1, finding 1). A writer that
-     * FAILS is heard (`onFault`); one that WAITS, behind a lock, on a volume that stalls, on a peer that went
-     * without a word, fails nothing, and the universe flew on with nothing written: a kill then rolled back as
-     * long as the wait had lasted. So the age of the oldest batch that was handed over and is not durable is
-     * watched: past `DURABLE_BOUND_MS` EVERY CLOCK FREEZES at the next tick boundary, the pilots are told
-     * `recovering`, new sockets are refused `standby` and health says degraded: the lost database's own path, less
-     * its last step, because nothing is lost yet: the lease is not touched and the transaction that waits is left
-     * to come back. WHEN IT LANDS (everything handed over is durable, the freeze's own batch with it) the clocks
+     * THE CLOCKS NEVER RUN FAR AHEAD OF WHAT IS DURABLE. A writer that FAILS is heard (`onFault`); one that WAITS,
+     * behind a lock or on a slow volume, fails nothing. Up to `DURABLE_BOUND_MS` the flights go on and only the
+     * telling of what waits for the commit is late; a kill then takes back at most that much flight. Past the bound
+     * EVERY CLOCK FREEZES at the next tick boundary, the pilots are told `recovering`, new sockets are refused
+     * `standby` and health says degraded: the lost database's own path, less its last step, because nothing is lost
+     * yet: the lease is not touched and the transaction that waits is left to come back. WHEN IT LANDS (everything handed over is durable, the freeze's own batch with it) the clocks
      * run again from the tick they froze at; nothing is rolled back and nothing was acknowledged meanwhile. If it
      * FAILS instead, or the lease session goes, `recover` takes over from the frozen state.
      */
@@ -306,8 +301,7 @@ const gameRole = {
       // its own pause for the isolate's.)
       const step = Math.min(100, now - silence.lookedAt);
       silence.lookedAt = now;
-      // (Nor while a worker that ended is being replaced under the living directory: its silence is the takeover's.)
-      if (metricsAt !== silence.seenAt || settings.isolateSilenceMs <= 0 || state !== 'active' || metrics === null || metrics.idle || metrics.frozen || asks.size > 0 || shard.restoring) {
+      if (metricsAt !== silence.seenAt || settings.isolateSilenceMs <= 0 || state !== 'active' || metrics === null || metrics.idle || metrics.frozen || asks.size > 0) {
         silence.seenAt = metricsAt;
         silence.ms = 0;
         return;
@@ -402,7 +396,7 @@ const gameRole = {
         }
       });
     };
-    const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
+    const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, createBurst: settings.accountsBurst, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
 
     // THE GROUND: the packs this process hands its clients, or a directory of the same bake (server/shard/tiles.ts).
     const packs = ctx.services?.packList ?? null;
@@ -411,47 +405,12 @@ const gameRole = {
     const tileOrigin: TileOrigin = settings.tilesDir !== null ? { kind: 'dir', root: settings.tilesDir } : { kind: 'packs', list: handedOut!, cacheDir: settings.tileCacheDir, cacheBytes: settings.tileCacheBytes };
     const tiles = await tilesInForce(tileOrigin, handedOut);
 
-    // THE SHARD, IN THE SHAPE THE DEPLOYMENT STATES (`ISLAND_WORKERS`; server/shard/host.ts): one isolate with the
-    // universe in it, or THE UNIVERSE ON THIS THREAD and its islands in a worker (the directory seam's stage 5).
-    // Either is told and says the same words (`ToShard`, `FromShard`), so nothing below knows which it is.
     const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
     const shardExit = (code: number): void => {
-      if (state !== 'draining' && state !== 'closed') die('the shard isolate ended', { code });
+      if (state !== 'draining' && state !== 'stopped') die('the shard isolate ended', { code });
     };
     const heapLimitMb = Number(ctx.env.ISOLATE_HEAP_MB ?? 1024);
-    // A WORKER THAT ENDS WHILE THE UNIVERSE STANDS ON THIS THREAD IS REPLACED (15.4: "a worker dies, the directory
-    // survives"; the universe's rule for a host that is gone, server/shard/host.ts `takeOver`): every batch the
-    // directory handed over is made durable, the store is read as at a restart when it holds them all, another
-    // worker restores the islands the universe holds for it, and the sessions keep their sockets. What it took,
-    // and what a pilot waited, is on /ops.json.
-    let takeover: { at: number; wallAt: number; code: number; islands: string[]; closed: string[]; pilots: string[]; sessions: number } | null = null;
-    let lastTakeover: Record<string, unknown> | null = null;
-    const storeUnderDirectory = {
-      flush: async (): Promise<void> => {
-        await store.flushNow();
-        if (store.stats.paused) throw new Error('the batches the directory handed over could not be written before the islands are restored');
-      },
-      read: async (): Promise<StoredUniverse> => {
-        const stored = await store.read();
-        if (!stored) throw new Error('the store holds no universe to restore the islands from');
-        return stored;
-      },
-    };
-    const shard: ShardLike =
-      settings.islandWorkers === 1
-        ? new SplitShardHost({
-            init: shardInit,
-            heapLimitMb,
-            onMessage: (m) => fromShard(m),
-            onExit: shardExit,
-            timed: (section, ms) => meter.add(section, ms),
-            store: storeUnderDirectory,
-            onTakeover: (what) => {
-              takeover = { at: performance.now(), wallAt: Date.now(), ...what };
-              log.warn('worker-ended', { code: what.code, islands: what.islands, closed: what.closed, pilots: what.pilots, sessions: what.sessions });
-            },
-          })
-        : new ShardHost({ init: shardInit, flushMs: settings.linkFlushMs, heapLimitMb, onMessage: (m) => fromShard(m), onExit: shardExit, timed: (section, ms) => meter.add(section, ms) });
+    const shard = new ShardHost({ init: shardInit, flushMs: settings.linkFlushMs, heapLimitMb, onMessage: (m) => fromShard(m), onExit: shardExit, timed: (section, ms) => meter.add(section, ms) });
 
     const upNow = (): number => (up.runs ? up.ms + (performance.now() - up.at) : up.ms);
     const setUp = (ms: number, runs: boolean): void => {
@@ -521,22 +480,11 @@ const gameRole = {
           metricsAt = performance.now();
           log.warn('shard-waits-for-tiles', { forMs: Math.round(m.forMs) });
           return;
-        case 'closed':
-          // THE DECODE SWEEP REFUSED STORED ROWS (7.2, 15.4): THE LOBBY STAYS CLOSED. The process keeps the lease (no
-          // other instance of this build would decode them either), opens no socket, answers `status.json` with
-          // maintenance, and names the rows here and on /ops. It does not exit: a restart would find the same rows.
-          rules = m.rules;
-          codec = { ...m.codec, defsHash: m.defsHash };
-          closedBy = m.sweep;
-          state = to('closed');
-          log.error('lobby-closed', { why: 'the decode sweep', refused: m.sweep.refusedCount, rows: m.sweep.refused.slice(0, 50), vessels: m.sweep.vessels, checkpoints: m.sweep.checkpoints });
-          return;
-        case 'tookOver': {
-          // ANOTHER WORKER HAS THE ISLANDS OF THE ONE THAT ENDED: where each stands again, and how long its pilots waited.
-          const t = takeover;
-          takeover = null;
-          lastTakeover = { at: t ? new Date(t.wallAt).toISOString() : null, code: t?.code ?? null, outageMs: t ? performance.now() - t.at : null, restoreMs: m.restoreMs, sessions: t?.sessions ?? null, held: t?.islands ?? null, closed: t?.closed ?? null, pilots: t?.pilots ?? null, islands: m.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash, behind: i.behind, held: i.held })), restoredInexact: m.restoredInexact };
-          log.warn('worker-took-over', lastTakeover);
+        case 'setAside': {
+          store.setAside(m.row);
+          const { table, key, error, vessels } = m.row;
+          asideRows.push({ table, key, error, vessels });
+          log.error('row-set-aside', { table, key, error, vessels });
           return;
         }
         case 'frozen':
@@ -593,21 +541,6 @@ const gameRole = {
         });
         shard.send({ t: 'seed', id, seeds }, true);
       });
-    /** MIGRATION BY VALUE between two hosts of the isolate (`ShardCore.migrate`), answered like a question. */
-    const migrateIslands = (): Promise<unknown> =>
-      new Promise((resolve, reject) => {
-        const id = nextAsk++;
-        const timer = setTimeout(() => {
-          asks.delete(id);
-          reject(new Error('the shard did not answer in 30 s'));
-        }, 30_000);
-        asks.set(id, (data) => {
-          clearTimeout(timer);
-          resolve(data);
-        });
-        shard.send({ t: 'migrate', id }, true);
-      });
-
     // THE ONE PUBLISHER AND THE API'S PUBLIC ROUTES (13.1, 16.1): in `game` the directory that builds a document
     // is the shard's isolate, asked over the role link; the publisher caches, stretches and bounds.
     const documents: DocumentSource = {
@@ -694,7 +627,7 @@ const gameRole = {
         }
         state = to('starting');
         const t0 = performance.now();
-        const schema = await db.use('lease', (c) => migrate(c, settings.schema));
+        const schema = await db.use('lease', (c) => openSchema(c, settings.schema));
         const before = await db.use('lease', async (c) => (await c.query<{ holder: string }>('select holder from lease where name = $1', ['directory'])).rows[0]?.holder ?? null);
         const got = await lease.takeToken();
         if (!got.held) throw new Error(`the lease's token could not be taken (${got.reason})`);
@@ -713,25 +646,18 @@ const gameRole = {
         const stored = await store.read();
         const inputs = stored ? await store.readSessionInputs() : [];
         const buildChanged = before !== null && before.split('/')[0] !== ctx.build.buildId;
-        // WHAT THE STORE WAS WRITTEN UNDER, AND WHOSE ITS TAIL IS (review 2's finding 12; request server-persistence-23 part 1).
+        // What the store was written under, and the islands whose last flight another build journalled: it is replayed here
+        // all the same (a crash and a new build must not keep everybody out), and an island that comes out of it with other
+        // vessels than the directory has is set aside.
         storedUnder = stored ? await store.writtenUnder() : null;
-        const foreign = stored ? await store.foreignTails(ctx.build.buildId) : [];
-        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, migrated: schema.applied, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreign.length, readMs: Math.round(performance.now() - t0) });
+        foreignTails = stored ? await store.foreignTails(ctx.build.buildId) : [];
+        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, lobbyCreated: schema.created, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreignTails.length, readMs: Math.round(performance.now() - t0) });
         renewTimer = setInterval(() => {
           lease.renew().catch((e: unknown) => log.warn('lease-renew-failed', { error: (e as Error).message }));
         }, settings.leaseRenewMs);
         renewTimer.unref();
-        if (foreign.length > 0) {
-          // A TAIL OF ANOTHER BUILD IS NEVER REPLAYED: it decodes, and replays to ANOTHER state under this build (a piece
-          // named by another rule, a step of another integrator). THE LOBBY STAYS CLOSED, as for rows the decode sweep
-          // refuses: the process keeps the lease (another instance of this build would refuse the same), opens no socket,
-          // answers `status.json` with maintenance, and names the tail and what to do here and on /ops.
-          tailRefused = { reason: foreignTailReason(ctx.build.buildId, foreign), islands: foreign };
-          state = to('closed');
-          log.error('lobby-closed', { why: 'a journal tail of another build', reason: tailRefused.reason, islands: foreign.slice(0, 50) });
-          return;
-        }
-        shard.send({ t: 'start', stored, buildChanged, inputs }, true);
+        if (foreignTails.length > 0) log.warn('journal-of-another-build', { islands: foreignTails.slice(0, 50) });
+        shard.send({ t: 'start', stored, buildChanged, inputs, foreignTails: foreignTails.map((t) => t.islandId) }, true);
         // The watch on durability (review 1, finding 1): often enough that the freeze follows the bound by a control tick or two.
         stallTimer = setInterval(() => {
           watchDurability();
@@ -911,19 +837,6 @@ const gameRole = {
             return send(res, 504, { error: (e as Error).message });
           }
         }
-        if (p === '/ops/migrate' && req.method === 'POST') {
-          // EVERY ISLAND TO A NEW HOST OF THE ISOLATE, BY VALUE (7.3): the move a rehearsal asks for by hand until the
-          // directory seam's real worker decides it. Refused unless the operator switch is on.
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          if (state !== 'active') return send(res, 503, { error: 'standby' });
-          try {
-            const answer = await migrateIslands();
-            log.warn('migrated', { answer });
-            return send(res, 200, answer);
-          } catch (e) {
-            return send(res, 504, { error: (e as Error).message });
-          }
-        }
         if (p === '/ops/admission' && req.method === 'POST') {
           // THE ADMISSION CAP LIFTED OR SET AT RUN TIME (a rehearsal's compute ramps). Refused unless the operator switch is on.
           if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
@@ -959,9 +872,11 @@ const gameRole = {
             lease: lease.stats,
             connections: db.open,
             ready: ready ? { restored: ready.restored, restoreMs: ready.restoreMs, outageMs: ready.outageMs, islands: ready.islands, restoredInexact: ready.restoredInexact } : null,
-            // THE DECODE SWEEP of this start (7.2): what was decoded, what the registry brought forward, and the rows that keep the lobby closed.
-            decodeSweep: closedBy ?? ready?.sweep ?? null,
-            tailRefused,
+            // The decode sweep of this start: what was decoded and what the registry brought forward.
+            decodeSweep: ready?.sweep ? { ...ready.sweep, refused: ready.sweep.refused.length } : null,
+            // Rows no start could read: of this start by name, and how many the store keeps in all.
+            setAside: { now: asideRows.slice(0, 200), kept: await store.keptAside() },
+            foreignTails,
             storedUnder,
             lastDrain,
             recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, forMs: performance.now() - recovery.t0 } : null },
@@ -969,12 +884,7 @@ const gameRole = {
             store: { ...store.stats, oldestUnwrittenMs: store.oldestUnwrittenMs(), retention: { ...store.retention }, commitMs: undefined, lagMs: undefined, durableSeq: store.durableSeq, commitP50: commit[Math.floor(commit.length / 2)] ?? null, commitP99: commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null, lagP50: lag[Math.floor(lag.length / 2)] ?? null, lagP99: lag[Math.min(lag.length - 1, Math.floor(lag.length * 0.99))] ?? null, lagMaxOfLast: lag[lag.length - 1] ?? null, lagSamples: lag.length, lagRecent: store.stats.lagMs.slice(-16).map((x) => Math.round(x)), commitRecent: store.stats.commitMs.slice(-16).map((x) => Math.round(x * 10) / 10), reserve: store.reserve.parts() },
             gateway: gateway ? { ...gateway.stats, inputs: gateway.inputs, bytesByClass: gateway.bytesByClass, bucketsKept: gateway.bucketsKept, limitsKept: gateway.limitsKept, sessions: gateway.sessionLines() } : null,
             mainThread: { totals: meter.totals(), lastMinute: meter.rate() },
-            // (Where the universe stands: 0 in the shard's one isolate, 1 on this thread with the islands in a worker; and
-            // what that shape counts of its own traffic: a link's containers, or the seam's exchanges, door calls and passes.)
-            islandWorkers: settings.islandWorkers,
             link: shard.stats,
-            // (A worker that ended under the living directory: the last one that was replaced, and one under way.)
-            takeover: { last: lastTakeover, now: takeover ? { forMs: performance.now() - takeover.at, code: takeover.code, islands: takeover.islands } : null },
             shard: metrics,
             // THE PLANNING ENDPOINT's thread: started with its first request; its own time and the main thread's per request.
             planning: { running: planning.running, ...planning.stats },
@@ -1008,16 +918,6 @@ const gameRole = {
           send(res, 202, { exiting: true });
           setTimeout(() => process.exit(137), 20);
           return true;
-        }
-        if (p === '/ops/fault/worker' && req.method === 'POST') {
-          // THE OPERATOR'S TERMINATE-WORKER COMMAND (28.7): the worker isolate is ended without a word. Refused unless
-          // the operator switch is on, and where the universe stands in the worker itself (its end is the whole
-          // universe's: that is `/ops/fault/exit`).
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          if (state !== 'active') return send(res, 409, { error: `the role is ${state}` });
-          const ended = shard.faultWorker();
-          log.warn('fault-command', { command: 'worker', ended });
-          return send(res, ended ? 202 : 409, ended ? { ended: true } : { error: 'no worker isolate that another could replace (ISLAND_WORKERS is 0, or one is being replaced)' });
         }
         res.writeHead(404, { 'Content-Length': '0' }).end();
         return true;
@@ -1066,9 +966,9 @@ const gameRole = {
 
     return {
       // HEALTHY AND READY, EACH TRUE OF EVERY STATE (review 2's finding 5 (b); server/health.ts says what each state
-      // answers): ready only while active; unhealthy when closed or stopped; recovering stays healthy (the platform
+      // answers): ready only while active; unhealthy when stopped; recovering stays healthy (the platform
       // restarting the process would turn a wait into a loss) and says why and for how long.
-      health: () => gameHealth(state, stateAt, performance.now(), { ...(recovery ? { why: recovery.why } : {}), ...(closedBy ? { refusedRows: closedBy.refusedCount } : {}), ...(tailRefused ? { foreignTail: tailRefused.reason } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
+      health: () => gameHealth(state, stateAt, performance.now(), { ...(recovery ? { why: recovery.why } : {}), ...(asideRows.length > 0 ? { rowsSetAside: asideRows.length } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
       fault: (why, fields) => die(why, fields),
       async drain(reason, deadlineMs) {
         const was = state;

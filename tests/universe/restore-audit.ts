@@ -17,7 +17,6 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { padsOf } from '@/universe/pads';
-import { anyRuleOff } from '@/universe/ruleSwitch';
 import { Universe, restoreUniverse } from '@/universe/universe';
 
 /** Members that are not state of the directory: what it is given, what it derives lazily, what is true inside one call only. */
@@ -157,7 +156,7 @@ export function auditing<R extends Restorable>(rg: R, every = Number(process.env
   let n = 0;
   const check = (): void => {
     // (Under a host of real islands the directory is flushed, run and drained at every tick of every island: every 97th time is looked at.)
-    if (busy || anyRuleOff() || ++n % (rg.u.hostJournals ? Math.max(every, 97) : every) !== 0) return;
+    if (busy || ++n % (rg.u.hostJournals ? Math.max(every, 97) : every) !== 0) return;
     busy = true;
     try {
       const d = auditRestore(rg);

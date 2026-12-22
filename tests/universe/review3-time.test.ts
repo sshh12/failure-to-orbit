@@ -9,12 +9,11 @@
  * F2. WHAT SLOWS OR STOPS TIME IS NEVER REFUSED FOR RATE; the request limit counts only what raises a rate, jumps, or asks
  *     another pilot something, and stepping the warp ladder key by key from 1x to its top is ordinary play and passes.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { forkVessel } from '@/universe/clockPlan';
 import { padsOf } from '@/universe/pads';
 import { LIGHT_FACTS, at, circular, fly, pick, rig, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 /** Ann and Bob seated on two light pads of one site, on the live clock (probe E). */
 async function twoOnPads(): Promise<{ rg: Rig; ann: string; bob: string }> {
@@ -36,7 +35,7 @@ async function twoOnPads(): Promise<{ rg: Rig; ann: string; bob: string }> {
 }
 
 describe('review 3, finding 1: a warp key on the pad (request -55, F1)', () => {
-  rule('U6.readFirst', 'A WARP KEY ON THE PAD ANSWERS ITS LIMIT AND MOVES NOBODY: Ann asks 2x on her pad on the live clock - "1x, Inside the launch range", and she, her craft and its pad interval stay on the live clock; Bob on the next pad is told nothing', async () => {
+  it('A WARP KEY ON THE PAD ANSWERS ITS LIMIT AND MOVES NOBODY: Ann asks 2x on her pad on the live clock - "1x, Inside the launch range", and she, her craft and its pad interval stay on the live clock; Bob on the next pad is told nothing', async () => {
     const { rg, ann } = await twoOnPads();
     const answer = rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 });
     const effects = rg.effects();
@@ -49,7 +48,7 @@ describe('review 3, finding 1: a warp key on the pad (request -55, F1)', () => {
     expect(rg.u.pilots.get('ann')!.clockId).toBe('live');
   });
 
-  rule(['U8.padRejoin', 'U8.ownRejoin'], 'FROM THE PAD SHE CAN ALWAYS GO BACK: Ann on a clock of her own level with the live clock on her pad (as the fault left a pilot) has the REJOIN key to the live clock, and her join of it is granted - she, her craft and its interval are the live clock\'s again', async () => {
+  it('FROM THE PAD SHE CAN ALWAYS GO BACK: Ann on a clock of her own level with the live clock on her pad (as the fault left a pilot) has the REJOIN key to the live clock, and her join of it is granted - she, her craft and its interval are the live clock\'s again', async () => {
     const { rg, ann } = await twoOnPads();
     const forked = forkVessel(rg.u, rg.u.vessel(ann)!, rg.u.liveTick(), 1, 'ann');
     expect(forked.ok).toBe(true);
@@ -67,7 +66,7 @@ describe('review 3, finding 1: a warp key on the pad (request -55, F1)', () => {
     expect(rg.u.timeRequest('bob', rg.u.liveTick(), { kind: 'jumpToTick', tick: rg.u.liveTick() + 120 * 60 })).toMatchObject({ ok: false });
   });
 
-  rule('U8.sameTick', 'A JOIN AT THE TICK SHE STANDS AT IS NO JUMP: Ann under thrust on a clock of her own level with the live clock joins the live clock', async () => {
+  it('A JOIN AT THE TICK SHE STANDS AT IS NO JUMP: Ann under thrust on a clock of her own level with the live clock joins the live clock', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'a', 'ann', s);
@@ -86,7 +85,7 @@ describe('review 3, finding 1: a warp key on the pad (request -55, F1)', () => {
 });
 
 describe('review 3, finding 2: the seventh time request of ten seconds (request -55, F2)', () => {
-  rule(['limits.slowFree', 'limits.climb'], 'THE LADDER KEY BY KEY, THEN STOP AND HOLD: Ann steps her warp from 1x to the top of the ladder a key every 0.3 s - every key granted; the stop and the hold after them are taken; a raise back to a rate she reached is counted, and past the limit refused, while the stop after it is still taken', async () => {
+  it('THE LADDER KEY BY KEY, THEN STOP AND HOLD: Ann steps her warp from 1x to the top of the ladder a key every 0.3 s - every key granted; the stop and the hold after them are taken; a raise back to a rate she reached is counted, and past the limit refused, while the stop after it is still taken', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 60_000_000));
     fly(rg, 'ann', 'a');

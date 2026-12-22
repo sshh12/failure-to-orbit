@@ -1,6 +1,6 @@
 /**
  * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (request universe-directory-29;
- * `IslandStream.followOut`, switch `stream.followOut`).
+ * `IslandStream.followOut`).
  *
  * A pilot whose craft is destroyed has no vessel from that step on, so no island is hers. The feed let go of the
  * island in that very pass and handed nothing from its cursor on: not the `destroy` that ended the craft, not
@@ -28,7 +28,6 @@ import type { JournalRow } from '@/core/contracts/universe';
 import type { AppliedOp } from '@/sim/island';
 import type { HostMessages } from '@/universe/messages';
 import { CAPSULE, FERRY, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { rigWithMessages } from './replica';
 
 interface Flown {
@@ -113,7 +112,7 @@ async function meet(closing: number, watcher: boolean, passes: number, leaves: n
 }
 
 describe('a session follows its island out when the island has ended its pilot\'s vessel (request universe-directory-29)', () => {
-  rule('stream.followOut', 'the pilot\'s craft is destroyed whole and the island ends: her session is handed everything the island said to its end, once and in its order, the destroy of her craft and the removal of what was left; then nothing', async () => {
+  it('the pilot\'s craft is destroyed whole and the island ends: her session is handed everything the island said to its end, once and in its order, the destroy of her craft and the removal of what was left; then nothing', async () => {
     const f = await meet(300, false, 60);
     // The scene: her craft is gone for good, the other is the directory's again, the island is closed.
     expect(f.gone).not.toBeNull();
@@ -143,7 +142,7 @@ describe('a session follows its island out when the island has ended its pilot\'
   // it; nothing else of this flight falls on the control tick. So the case asked for an operation AT the control tick and for
   // two passes of handing (red on 06b35ea5's and fb907dd0's exports); it did NOT come back green by itself on eea6fa04's and
   // 7d197a60's gates - those exports hold c8e418f1, F24's first restatement of it. It now holds the law and what follows from it.
-  rule('stream.followOut', 'the pilot\'s craft is destroyed and the island goes on with the pilot of the other: AN OUTCOME IS TOLD AT THE TICK IT HAPPENS - the outcome of the step that destroyed her craft is stamped with that step\'s tick, so her session is handed the island\'s log through the control tick that follows in the pass her craft was found gone, and then lets go; the other pilot is handed the log as before', async () => {
+  it('the pilot\'s craft is destroyed and the island goes on with the pilot of the other: AN OUTCOME IS TOLD AT THE TICK IT HAPPENS - the outcome of the step that destroyed her craft is stamped with that step\'s tick, so her session is handed the island\'s log through the control tick that follows in the pass her craft was found gone, and then lets go; the other pilot is handed the log as before', async () => {
     const f = await meet(300, true, 60);
     expect(f.gone).not.toBeNull();
     expect(f.rg.u.vessels.has('alpha')).toBe(false);

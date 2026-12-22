@@ -45,7 +45,7 @@ Done means all of these hold on the hosted deployment:
 | `src/session` | `LocalSession` (practice) and what both sessions share |
 | `src/app`, `src/shell` | The program, the menu and the spawn flow |
 | `src/render`, `src/ui`, `src/map`, `src/audio`, `src/camera`, `src/input` | Presentation |
-| `src/pilot` | Scripted pilots: the ascent autopilot, test pilots, bots |
+| `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, test pilots, bots |
 | `src/gate`, `src/bench` | Device check and automatic graphics settings |
 | `server` | Gateway, shard, directory host, Postgres store, public documents |
 | `deploy` | One image and its roles, the local stack, Railway scripts |
@@ -72,7 +72,8 @@ links. Ships, docked assemblies, debris and, later, stations and rovers are all 
 
 Vessels near each other share an **island**, the unit that is stepped at 120 Hz and the unit of replication. Islands
 form, merge and split as vessels approach and part. A vessel that is coasting alone is a conic **on rails** and costs
-almost nothing. A landed or parked vessel is a **row** in the directory.
+almost nothing; only while its pilot or its SAS turns it in real time is it stepped, since rails freeze the attitude.
+A landed or parked vessel is a **row** in the directory.
 
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are
 integrated. Bodies follow ephemerides fitted to JPL Horizons.

@@ -106,4 +106,18 @@ describe('the vessel the view follows, and the vessel the pilot sits in', () => 
     }
     bot.session.dispose();
   }, 120_000);
+
+  it('the first levers of a seat are said even where they change nothing: the server holds a pad for a pilot who has come to the craft', async () => {
+    const world = await World.create({ scenario: 'seat-a', defs: onOrbit(await library()) });
+    const craft = await world.server.addScenarioCraft('seat-a', 'ann', { seated: false });
+    const bot = world.addBot('ann', profileOf('rtt150', 3));
+    await world.seat(bot, craft.vesselId);
+    await world.run(2);
+    const s = bot.session;
+    expect(world.server.inputsApplied, 'nobody at the levers yet').toBe(0);
+    bot.pilot = () => ({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 });
+    await world.run(2);
+    expect(world.server.inputsApplied).toBe(1);
+    s.dispose();
+  }, 60_000);
 });

@@ -26,7 +26,6 @@ function where(s: ShipRecord, ctx: ScreenCtx): string {
 /** Why a ship cannot be resumed from here, or null when it can. */
 function resumeBlock(s: ShipRecord, shown: boolean, linkUp: boolean): string | null {
   if (!linkUp) return 'The universe cannot be reached now.';
-  if (s.sessionState === 'flownHere') return 'You are flying it in this session.';
   if (s.sessionState === 'flownElsewhere') return 'It is flown from another tab or device of yours.';
   if (s.sessionState === 'flownByOther') return `It is docked and ${s.flownBy !== null ? isolate(s.flownBy) : 'another pilot'} has the helm.`;
   if (!shown) return 'Its craft cannot be drawn yet: its models are still being built.';

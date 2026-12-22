@@ -25,7 +25,7 @@ function clockNaming(base: ClockMessage, n: number): ClockMessage {
 
 describe('a message to a session is encoded whatever its content', () => {
   it('THE BOUNDED ENCODER: a clock naming 201 vessels is carried with the first 64 (the wire\'s bound) and said so; the message handed in is not changed; a message the wire cannot carry otherwise is left out with the wire\'s own words', async () => {
-    const a = await makeRig(null, { rules: 'default', shape: 'one' });
+    const a = await makeRig(null, { rules: 'default' });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'PILOT1', token: 'tok-1', resume: false });
     await a.run(0.2);
     const told = a.messages.get(1)!.find((m): m is ClockMessage => m.type === 'clock')!;
@@ -52,12 +52,12 @@ describe('a message to a session is encoded whatever its content', () => {
   });
 
   it('THROUGH A SHARD: a clock naming 201 vessels in a session\'s frame - the pass does not throw, the session is told the clock with the wire\'s 64, and the shard says so in its log', async () => {
-    const a = await makeRig(null, { rules: 'default', shape: 'one' });
+    const a = await makeRig(null, { rules: 'default' });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'PILOT1', token: 'tok-1', resume: false });
     await a.run(0.2);
     const told = a.messages.get(1)!.find((m): m is ClockMessage => m.type === 'clock')!;
     // (The directory's half of the shard, in this isolate: the clock waits for the session's next frame there.)
-    const local = (a.core as unknown as { local: { seats: Map<number, { out: ServerMessage[] }>; wireBound: { cut: number; leftOut: number } } }).local;
+    const local = (a.core as unknown as { dir: { seats: Map<number, { out: ServerMessage[] }>; wireBound: { cut: number; leftOut: number } } }).dir;
     local.seats.get(1)!.out.push(clockNaming(told, 201));
     const before = a.messages.get(1)!.length;
     await a.run(1 / 30);

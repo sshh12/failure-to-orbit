@@ -10,7 +10,7 @@
  *    and undock move every pilot aboard, the held included; leaving hold changes nothing until the seat is given. Nobody is
  *    ever on no clock.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import type { Island, IslandInput, IslandMember } from '@/sim/island';
@@ -19,7 +19,6 @@ import { armPort } from '@/sim/vessel/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, beside, circular, fly, rig, ship, world, type Rig } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 /**
  * THE ONE FACT, as far as the directory's records can say it (the review's probe A, stricter than the fuzzer's "sits in X,
@@ -62,7 +61,7 @@ function islandWord(rg: HostRig, accountId: string): { vesselId: string | null; 
 }
 
 describe('review 3, finding 4: a seat queued in an island its vessel leaves by value (request -55, F4; request -51, path 2)', () => {
-  rule('seat.queuedTravels', "WHERE IS BOB: he attaches to the pair between two passes (his seat queued in the island, naming his station); before the pass Ann's warp key takes the pair to another island by value - the island the pair enters seats him IN HIS OWN CRAFT, the directory says the same at every pass, and his armPort on Ann's ferry is refused", async () => {
+  it("WHERE IS BOB: he attaches to the pair between two passes (his seat queued in the island, naming his station); before the pass Ann's warp key takes the pair to another island by value - the island the pair enters seats him IN HIS OWN CRAFT, the directory says the same at every pass, and his armPort on Ann's ferry is refused", async () => {
     const { defs, system } = await world();
     const { lib } = tandemLibrary(defs, 'station', 0);
     const rg = await hostRig(undefined, { padDuties: false, recordOps: true, shared: true }, { defs: lib, system, epochTick: EPOCH });
@@ -128,7 +127,7 @@ describe('review 3, finding 4: a seat queued in an island its vessel leaves by v
 });
 
 describe('review 3, finding 7: a pilot at hold whose ship a stranger claims (request -55, F7)', () => {
-  rule('hold.aboard', 'BOB HOLDS IN HIS SHIP; ANN\'s ISLAND BESIDE IT ADMITS IT AND ASKS ITS RESERVATION: refused while he holds, so nothing claims or docks it - he leaves hold and is seated in his ship on a clock; the one fact holds at every step', async () => {
+  it('BOB HOLDS IN HIS SHIP; ANN\'s ISLAND BESIDE IT ADMITS IT AND ASKS ITS RESERVATION: refused while he holds, so nothing claims or docks it - he leaves hold and is seated in his ship on a clock; the one fact holds at every step', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'bob-ship', 'bob', s);

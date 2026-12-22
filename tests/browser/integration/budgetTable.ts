@@ -1,7 +1,7 @@
 /**
  * The part of the summed GPU budget table (budget.perf.spec.ts, ARCHITECTURE 17.1 / 29.1) that needs no
  * browser: the whole-frame views, the named lead waivers, how a row is judged, how it is printed, and how a
- * table is compared with the recorded baseline. Unit-tested by tools/dev/budget-table.test.ts (vitest).
+ * table is compared with the recorded baseline.
  *
  * TWO KINDS OF ROW.
  *  - 'lines': a checkpoint of the table. Each loaded package is held to the sum of its lines, the frame (the
@@ -13,8 +13,8 @@
  * NAMED LEAD WAIVERS. A waiver is granted in the package's own perf spec (`leadWaiver`), with a ceiling in
  * that spec's own method (one pass, p50 or p99). The table does not re-measure a waived line a second way: at
  * a row where a package has a named waiver, the package over the sum of its lines is REPORTED with the
- * waiver and not asserted here; the frame total is asserted all the same. tools/dev/budget-table.test.ts
- * holds this list equal to what the two specs state. A waiver the lead grants on a line of THIS table
+ * waiver and not asserted here; the frame total is asserted all the same.
+ * A waiver the lead grants on a line of THIS table
  * (TABLE_WAIVERS: the pad's terrain) has its ceiling asserted here.
  *
  * LEAD LINES. Lines the lead has added to ARCHITECTURE 29.1 (LEAD_LINES: the cabin seen from outside).

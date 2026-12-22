@@ -1,6 +1,6 @@
 /**
  * REVIEW 1 OF THE PACKAGE (docs/qa/v2/universe-directory.review-1.md), THE EXPIRY FINDINGS, each as the
- * reviewer's run through `Universe`, with its mutation twin.
+ * reviewer's run through `Universe`.
  *
  * FINDING 2 (blocker): AN ACCOUNT WITH A SESSION IS IN SESSION. 15.5: "14 days after the owner's last session
  * ... any session of the owner renews all of the owner's craft." The code renewed at `connect` and at a seat
@@ -9,13 +9,12 @@
  * default rules (a session of 16 days; a logout on day 15) and the staging rules (a session of 20 minutes; its
  * logout).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WIRE_CONSTANTS, type UniverseRules } from '@/core/contracts/net';
 import { expiryOf } from '@/universe/expiry';
 import { censusEntryOf, shipsOf } from '@/universe/messages';
 import { circular, debris, fly, pick, rig, ship, world, type Rig } from './fixtures';
 import { hostRig } from './hostRig';
-import { rule } from './mutation';
 
 const DAY_S = 86400;
 
@@ -46,7 +45,7 @@ function pass(rg: Rig, seconds: number, step: number): { removed: string[]; laps
 const owners = (rg: Rig, id: string): (string | null)[] => rg.u.vessels.get(id)?.crafts.map((c) => c.ownerId) ?? ['<removed>'];
 
 describe('review 1, finding 2: an account with a session is in session', () => {
-  rule('expiry.inSession', 'default rules, a session of 16 days: the parked ship of a pilot who is online and flying is not removed, and its entry says "kept while its owner is online"', async () => {
+  it('default rules, a session of 16 days: the parked ship of a pilot who is online and flying is not removed, and its entry says "kept while its owner is online"', async () => {
     const rg = await annWithTwoShips();
     const e = rg.u.rules.expiry;
     expect(e.craftRetention + e.unownedCraftRetention).toBe(16 * DAY_S);
@@ -64,7 +63,7 @@ describe('review 1, finding 2: an account with a session is in session', () => {
     expect(rg.u.pilots.get('ann')).toMatchObject({ vesselId: 'flown', connected: true });
   });
 
-  rule('expiry.inSession', 'default rules, a logout on day 15: both ships stay hers and count their 14 days from the END of the session', async () => {
+  it('default rules, a logout on day 15: both ships stay hers and count their 14 days from the END of the session', async () => {
     const rg = await annWithTwoShips();
     const e = rg.u.rules.expiry;
     pass(rg, 15 * DAY_S, 3600);
@@ -92,7 +91,7 @@ describe('review 1, finding 2: an account with a session is in session', () => {
     expect(going.removed.sort()).toEqual(['flown:expired', 'parked:expired']);
   });
 
-  rule('expiry.inSession', 'staging rules, a session of 20 minutes: the parked ship is not removed at minute 16 while its owner flies; at logout the ship she flew is neither lapsed nor removed', async () => {
+  it('staging rules, a session of 20 minutes: the parked ship is not removed at minute 16 while its owner flies; at logout the ship she flew is neither lapsed nor removed', async () => {
     const staging = (await world()).defs.rules!.staging!;
     const e = staging.expiry;
     // The stage's numbers: every flight longer than its retention was deleted at logout.
@@ -119,7 +118,7 @@ describe('review 1, finding 2: an account with a session is in session', () => {
     expect(after.removed.sort()).toEqual(['flown:expired', 'parked:expired']);
   });
 
-  rule('expiry.inSession', 'the renewal of an open session is written ahead: the store holds a session time no older than one sweep', async () => {
+  it('the renewal of an open session is written ahead: the store holds a session time no older than one sweep', async () => {
     const rg = await annWithTwoShips();
     pass(rg, 2 * 3600, 600);
     rg.u.flush();
@@ -135,7 +134,7 @@ describe('review 1, finding 2: an account with a session is in session', () => {
  * live craft only. 15.5: removal "is shown as such, with its reason".
  */
 describe('review 1, finding 17: an owner who returns is told what was removed while away, when and why', () => {
-  rule(['expiry.removedList'], 'two ships of an owner who logs out: one is removed by its date 14 days later, one is recovered by the range; the owner comes back after 20 days and the `ships` message of her session states both, newest first, with the reason and the wall time; a resume states them again; the session after that one states nothing', async () => {
+  it('two ships of an owner who logs out: one is removed by its date 14 days later, one is recovered by the range; the owner comes back after 20 days and the `ships` message of her session states both, newest first, with the reason and the wall time; a resume states them again; the session after that one states nothing', async () => {
     const hosted = await hostRig(undefined, { padDuties: false });
     const rg = hosted;
     const e = rg.u.rules.expiry;
@@ -186,7 +185,7 @@ describe('review 1, finding 17: an owner who returns is told what was removed wh
     expect(rg.u.removedWhileAway('ann')).toEqual([]);
   });
 
-  rule(['expiry.removedList'], 'a ship removed while its owner HAS a session is not in the list (she was told then: vesselRemoved), another owner\'s removal is not hers, and the list is bounded: the newest 64 of an account', async () => {
+  it('a ship removed while its owner HAS a session is not in the list (she was told then: vesselRemoved), another owner\'s removal is not hers, and the list is bounded: the newest 64 of an account', async () => {
     const rg = await rig();
     ship(rg, 'hers', 'ann', circular(rg.mu, 7_200_000));
     ship(rg, 'his', 'bob', circular(rg.mu, 7_400_000));
@@ -218,7 +217,7 @@ describe('review 1, finding 17: an owner who returns is told what was removed wh
  * fault, and not only at `connect`.
  */
 describe('review 1, finding 19 (the rest): an owner has an account record from the moment a craft is its own', () => {
-  rule(['expiry.ownerOnRecord'], 'a ship of an owner the directory never heard of (no session yet) is not lapsed by the first sweep: the owner is on record, last seen when the craft became its own, and the ship is kept the owner\'s retention from then', async () => {
+  it('a ship of an owner the directory never heard of (no session yet) is not lapsed by the first sweep: the owner is on record, last seen when the craft became its own, and the ship is kept the owner\'s retention from then', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     expect(rg.u.accounts.has('nan')).toBe(false);
@@ -235,7 +234,7 @@ describe('review 1, finding 19 (the rest): an owner has an account record from t
     expect(rg.u.sweep().lapsed).toEqual(['hers']);
   });
 
-  rule(['expiry.connectSweep'], 'a session that opens sweeps first when a sweep is due: debris that is past its date while nobody swept is gone before the session is told of anything, and a sweep that is not due is not made', async () => {
+  it('a session that opens sweeps first when a sweep is due: debris that is past its date while nobody swept is gone before the session is told of anything, and a sweep that is not due is not made', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     debris(rg, 'old', circular(rg.mu, 7_300_000), rg.u.liveTick(), null, null);

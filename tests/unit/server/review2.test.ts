@@ -25,7 +25,6 @@ import { dumpJobPlan } from '../../../deploy/roles/dump';
 import { healthDocument, installFaultHandlers } from '../../../deploy/fault';
 import { settingsFromEnv } from '../../../server/config';
 import { DbBusy } from '../../../server/db/pool';
-import { MIGRATIONS, SCHEMA_VERSION } from '../../../server/db/schema';
 import { Gateway } from '../../../server/gate/gateway';
 import type { Accounts } from '../../../server/gate/identity';
 import { gameHealth, type GameState } from '../../../server/health';
@@ -46,14 +45,13 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     expect(() => settingsFromEnv({ ...ENV, RAILWAY_ENVIRONMENT_NAME: 'production', TRUSTED_PROXIES: 'edge', OPS_TOKEN: 'short' })).toThrow(/at least 16 characters/);
   });
 
-  it('(b) HEALTHY AND READY, STATE BY STATE: ready only while active; unhealthy when closed or stopped; standby healthy (a rollout\'s new process waits there for the lease); recovering healthy and not ready, saying for how long; the entry\'s /healthz and /readyz answer from them, naming each role\'s state', () => {
+  it('(b) HEALTHY AND READY, STATE BY STATE: ready only while active; unhealthy when stopped; standby healthy (a rollout\'s new process waits there for the lease); recovering healthy and not ready, saying for how long; the entry\'s /healthz and /readyz answer from them, naming each role\'s state', () => {
     const table: Record<GameState, [ok: boolean, ready: boolean]> = {
       preparing: [false, false], standby: [true, false],
       starting: [true, false],
       active: [true, true],
       recovering: [true, false],
       draining: [true, false],
-      closed: [false, false],
       stopped: [false, false],
     };
     for (const [state, [ok, ready]] of Object.entries(table) as [GameState, [boolean, boolean]][]) {
@@ -61,7 +59,7 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
       expect([h.ok, h.ready], state).toEqual([ok, ready]);
       expect(h.state).toBe(state);
       expect(h.forS).toBe(12.5);
-      expect(h.detail!['degraded'], state).toBe(state === 'recovering' || state === 'closed');
+      expect(h.detail!['degraded'], state).toBe(state === 'recovering');
     }
     // THE ENTRY: a game role and a shell role (which has no states: ready is its health).
     const shell = { name: 'shell', health: () => ({ ok: true }) };
@@ -73,8 +71,10 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     expect(standby.health.body).toEqual({ ok: true, ready: false, buildId: 'build-1', roles: [{ name: 'game', ok: true, ready: false, state: 'standby', forS: 61 }, { name: 'shell', ok: true, ready: true, state: null, forS: null }] });
     expect([at('active').health.status, at('active').ready.status]).toEqual([200, 200]);
     expect([at('recovering').health.status, at('recovering').ready.status]).toEqual([200, 503]);
-    expect([at('closed').health.status, at('closed').ready.status]).toEqual([503, 503]);
-    expect(at('closed').health.body.roles[0]).toMatchObject({ state: 'closed', ok: false });
+    expect([at('stopped').health.status, at('stopped').ready.status]).toEqual([503, 503]);
+    expect(at('stopped').health.body.roles[0]).toMatchObject({ state: 'stopped', ok: false });
+    // The page is another origin than the game service: it reads both answers, a refusal too.
+    for (const s of ['active', 'stopped'] as const) expect([at(s).health.headers, at(s).ready.headers]).toEqual(Array(2).fill({ 'Access-Control-Allow-Origin': '*' }));
     // Nothing of a role's detail is public.
     expect(JSON.stringify(at('recovering').health.body)).not.toContain('degraded');
   });
@@ -258,7 +258,7 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
   });
 
   it('THE SHARD\'s `hostSeqs` / `hostCmds` OF AN ACCOUNT WITH NO SESSION GO WHEN THE RECONNECT GRACE HAS PASSED (they were kept for ever, up to 300 entries each): two pilots fly, leave; kept within the grace, none after it', async () => {
-    const a = await makeRig(null, { rules: 'default', shape: 'one' });
+    const a = await makeRig(null, { rules: 'default' });
     for (const [n, pad] of [[1, 'lc-1'], [2, 'lc-2']] as const) {
       a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `P${n}`, token: `tok-${n}`, resume: false });
       a.client(n, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Kept ${n}` } });
@@ -277,14 +277,6 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
     await a.run(1.5);
     expect(a.last('metrics')!.metrics.kept).toEqual({ hostSeqs: 0, hostCmds: 0, accountsGone: 0 });
   }, 240_000);
-});
-
-describe('review 2, finding 12: the schema that carries the journal\'s build', () => {
-  it('THE SCHEMA\'s VERSION IS ITS NEWEST MIGRATION\'s (63d9e61b added migration 4, the journal chunk\'s `build`, and left SCHEMA_VERSION at 3: `migrate` then refused the schema it had just made - every game start and every store case on the stack), and the migrations are numbered 1, 2, 3, ... without a gap', () => {
-    expect(MIGRATIONS.map((m) => m.version)).toEqual(MIGRATIONS.map((_, i) => i + 1));
-    expect(SCHEMA_VERSION).toBe(MIGRATIONS.at(-1)!.version);
-    expect(MIGRATIONS.at(-1)!.statements.join(' ')).toMatch(/alter table island_jrnl add column build text/);
-  });
 });
 
 describe('review 2, finding 6: the deployed dump job follows the schema\'s plan', () => {

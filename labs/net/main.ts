@@ -588,7 +588,7 @@ async function boot(): Promise<void> {
     const own = session.correctionLog.reduce((m, c) => Math.max(m, c.own), 0);
     return { link: session.stores.link.get(), time: session.peek().time, corrections: stats.corrections.count, reversals: stats.reversals, maxCorrection: own, bytesIn: sockets.reduce((n, s) => n + s.bytesIn, 0), bytesOut: sockets.reduce((n, s) => n + s.bytesOut, 0) };
   };
-  testApi.extend({ sessionKind: 'net', net: probe, state: () => structuredClone(session.peek()) });
+  testApi.extend({ sessionKind: () => 'net', net: probe, state: () => structuredClone(session.peek()) });
   lab.net = () => {
     const sorted = [...frameMs].sort((a, b) => a - b);
     const p = probe();

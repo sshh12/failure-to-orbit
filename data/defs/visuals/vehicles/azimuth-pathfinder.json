@@ -10,5 +10,6 @@
     "interplanetary"
   ],
   "difficulty": "beginner",
-  "firstOffer": true
+  "firstOffer": true,
+  "badge": "Fly this first"
 }

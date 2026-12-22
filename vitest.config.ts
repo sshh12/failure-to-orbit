@@ -1,35 +1,41 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Headless tests (Node, no GPU). Unit tests live next to the code as `*.test.ts` (src, tools, server);
- * cross-module tests live in tests/unit; the universe rule, fuzz and adversarial suites in tests/universe. Two suites are behind a switch because they cost minutes or
- * need other processes:
- *   MISSION=1   tests/mission   the full headless mission                   npm run test:mission
- *   NET=1       tests/net       separate-process multi-client suites, run inside a local stack
- *                               (npm run stack -- [options] -- npm run test:net)
+ * Headless tests (Node, no GPU), beside the code or in tests/unit and tests/universe. The file name decides the tier:
+ *
+ *   *.test.ts        fast   npm test            every commit and CI; a file that takes more than about 5 s is slow
+ *   *.slow.test.ts   slow   npm run test:slow   before a deploy
+ *
+ * Naming a file or a directory (`npx vitest run tests/unit/docking`) runs both tiers of it. Two suites need more than
+ * Node and stand behind a switch their npm scripts set: MISSION=1 (npm run test:mission, the whole flight) and
+ * NET=1 (npm run test:net, real processes inside a local stack).
  */
+const UNIT = ['src/**/', 'server/**/', 'tools/**/', 'tests/unit/**/', 'tests/universe/**/'];
+const tier = (name: string, include: string[], exclude: string[] = []) => ({ extends: true as const, test: { name, include, exclude: [...configDefaults.exclude, ...exclude] } });
+
 const suite = process.env.MISSION ? 'mission' : process.env.NET ? 'net' : 'unit';
-const INCLUDE = {
-  mission: ['tests/mission/**/*.test.ts'],
-  net: ['tests/net/**/*.test.ts'],
-  unit: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts', 'tests/universe/**/*.test.ts', 'tools/**/*.test.ts', 'server/**/*.test.ts'],
-} as const;
-const TIMEOUT = { mission: 900_000, net: 600_000, unit: 30_000 } as const;
+const TIMEOUT = { mission: 900_000, net: 600_000, unit: 30_000 }[suite];
+
+if (!existsSync(path.join(repoRoot, 'data/tiles/earth/manifest.json'))) {
+  console.log('data/tiles is absent: the tests that fly over the baked planets skip themselves.');
+}
 
 export default defineConfig({
   resolve: { alias: { '@': path.join(repoRoot, 'src') } },
   test: {
     environment: 'node',
-    // Several agents run suites on this machine at once; the default (one worker per core) multiplied the
-    // real-data suites into tens of GB. Raise with VITEST_MAX_WORKERS only on a quiet machine.
+    // The real-data suites take gigabytes each: one worker per core exhausts the memory of a large machine.
     maxWorkers: Number(process.env.VITEST_MAX_WORKERS ?? 6),
-    include: [...INCLUDE[suite]],
-    exclude: ['node_modules/**', 'dist/**', 'spikes/**'],
-    testTimeout: TIMEOUT[suite],
-    passWithNoTests: false,
+    testTimeout: TIMEOUT,
+    hookTimeout: 60_000,
+    projects:
+      suite === 'unit'
+        ? [tier('fast', UNIT.map((d) => `${d}*.test.ts`), ['**/*.slow.test.ts']), tier('slow', UNIT.map((d) => `${d}*.slow.test.ts`))]
+        : [tier(suite, [`tests/${suite}/**/*.test.ts`])],
   },
 });

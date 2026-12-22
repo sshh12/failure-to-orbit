@@ -18,7 +18,6 @@ import { assemblyId, isAssemblyId } from '@/sim/vessel';
 import type { UniverseCore } from './core';
 import { handOver } from './islands';
 import type { Craft, IslandRec, VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { mayInteract } from './solid';
 
 /** A vessel that comes into being inside an island (a staged piece, a fragment, a piece after an undock). */
@@ -32,8 +31,6 @@ export interface BornVessel {
   v: Vec3;
   radius: number;
   massKg: number;
-  /** The tick of the island its holder bore it at, when the holder says it (`UniverseHost`): what the directory has heard of the island (`UniverseCore.heard`). The row stands at the island's record tick, as before. */
-  at?: number;
 }
 
 /** A row the directory holds (it was entered, or reopened, a moment ago) becomes a vessel of an island, handed over at the island's tick. */
@@ -54,11 +51,9 @@ export function enterIsland(u: UniverseCore, island: IslandRec, rec: VesselRec, 
  * VESSEL EVER BEARS AGAIN. A tombstone is otherwise a row its own craft may come back to: a craft that a dock
  * absorbed reopens its row when it leaves alone, an assembly's id is a function of ids and a tick. A welded
  * piece's craft does not come back, and its row is the one record of where its parts went (`mergedInto`): whatever
- * pointed at the id follows it. The island that welded it retires the id (`Island.retiredIds`, the island's bytes
- * since contact-docking's 3a66d9f1: a piece that breaks off later under the same root part is issued the next
- * generation, `<id>~2`); the directory holds the same line on its own records, whoever says otherwise (an island
- * that took the vessel in from another does not know what was retired there: request universe-directory-32,
- * section 3). Stated in the row itself, in the members a store already keeps: it names the vessel its parts went
+ * pointed at the id follows it. A piece that breaks off later under the same root part is issued the next generation,
+ * `<id>~2`, because the part's count goes with it; the directory holds the same line on its own records, whoever says
+ * otherwise. Stated in the row itself, in the members a store already keeps: it names the vessel its parts went
  * into and AN EMPTY LIST of what it became.
  */
 export function isRetired(rec: { readonly status: VesselRec['status']; readonly mergedInto: string | null; readonly splitInto: readonly string[] | null }): boolean {
@@ -80,7 +75,7 @@ export function bornInIsland(u: UniverseCore, islandId: string, v: BornVessel): 
   const island = u.islandRec(islandId);
   if (!island) return null;
   const existing = u.vessels.get(v.id);
-  if (existing && isRetired(existing) && !ruleOff('lineage.retired')) {
+  if (existing && isRetired(existing)) {
     u.effect({ kind: 'log', what: 'born', detail: `a vessel born in ${islandId} under the id "${v.id}" is not entered: a weld retired that id (its parts went into "${existing.mergedInto}"), and a tombstoned row is never reopened by another craft` });
     return null;
   }
@@ -282,11 +277,11 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
   });
   for (const p of pilots) {
     // A PILOT THE ISLAND HOLDS NO SEAT OF YET (his `seat` input waits in its queue for its stamp) GOES WHERE THAT INPUT
-    // WILL PUT HIM (request universe-directory-51; switch `seat.pendingCraft`): the piece that holds the craft it names,
+    // WILL PUT HIM (request universe-directory-51): the piece that holds the craft it names,
     // kept with his record (`PilotRec.seatCraft`) - the island applies it there at the stamp (contact-docking-23 item 1).
     // Until F24 he went to the keeper piece (Ann's ferry in the review's two-pilot dock) while the island seated him in
     // his own station: two answers to where he is, for the rest of the flight.
-    const craftId = seatCraft(p.accountId) ?? (ruleOff('seat.pendingCraft') ? null : (p.seatCraft ?? null));
+    const craftId = seatCraft(p.accountId) ?? (p.seatCraft ?? null);
     const index = pieces.findIndex((piece) => craftId !== null && piece.craftIds.includes(craftId));
     const rec = out[index >= 0 ? index : Math.max(0, keeper)]!;
     p.vesselId = rec.id;

@@ -26,6 +26,7 @@ import { randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 import { encodeIslandInput, type IslandInput } from '@/sim/island';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
+import { NARROW, NARROW_RULES } from './helpers/narrow';
 
 type Key = Extract<ServerMessage, { type: 'islandKey' }>;
 type Delta = Extract<ServerMessage, { type: 'islandDelta' }>;
@@ -218,7 +219,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
   it('THE STRUCTURE RESERVE PAYS A BREAK-UP\'S OUTCOMES AT ONCE: thirty of them leave in the flush they were offered in, the bucket is not touched, and the key after them names every member', () => {
     const sent: Sent[] = [];
     // The default limits: 6 kB/s sustained, 24 kB/s for 60 s in 600, 5 % of that burst reserved for structure (54,000 bytes).
-    const gw = withholding({}, (s) => sent.push(s));
+    const gw = withholding(NARROW, (s) => sent.push(s));
     gw.session.setOwnSlot(0);
     gw.at(1000);
     gw.push(key(120));
@@ -286,7 +287,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     const lines: string[] = [];
     for (const state of ['the structure reserve there', 'the structure reserve spent by a break-up a minute before'] as const) {
       const sent: Sent[] = [];
-      const gw = withholding({}, (s) => sent.push(s));
+      const gw = withholding(NARROW, (s) => sent.push(s));
       gw.session.setOwnSlot(WATCHER);
       gw.session.setDebris(Array.from({ length: MEMBERS - 1 }, (_, i) => idOf(i + 1)));
       let keyTick = 0;
@@ -563,7 +564,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
      */
     const blasted = (budget: BudgetOptions, pieces: number, bucketAt: number): { gw: TestGateway; ids: string[]; bucket: () => number; pumps: Pump[]; note: () => void; sent: Sent[] } => {
       const sent: Sent[] = [];
-      const gw = withholding(budget, (s) => sent.push(s));
+      const gw = withholding({ ...NARROW, ...budget }, (s) => sent.push(s));
       const ids = Array.from({ length: pieces + 1 }, (_, k) => idOf(k));
       /** What the bucket holds, bytes: the account's balance with the loan left out. */
       const bucket = (): number => gw.session.budget.balance + gw.session.budget.loan;
@@ -754,7 +755,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     };
 
     it('THE CAP IS SIX SECONDS OF THE SUSTAINED BUDGET (36 kB at the default rate: 30 kB any record\'s, the last second the own craft\'s): the loan of the largest blast of the client\'s nineteen seeds, 23.5 kB of other members\' state forms in four control ticks with the bucket a second in debt and no reserve, leaves in the flushes of its offers with NOTHING HELD FOR THE CAP; then the own craft\'s record leaves at its offer when the others\' 30 kB are drawn', () => {
-      const limits = DEFAULT_UNIVERSE_RULES.limits;
+      const limits = NARROW_RULES.limits;
       expect(limits.downstreamStructureBorrow).toBe(6);
       const RATE = limits.downstreamBytesPerSecond;
       const ANY = (limits.downstreamStructureBorrow - 1) * RATE;
@@ -840,7 +841,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
      */
     it('SEED 1116\'s SHAPE, A WRECK THAT OFFERS 2.5 TIMES THE BURST RATE FOR FOUR SECONDS: the loan\'s cap is reached and the debris that grinds is let go to whole members (the island told), never the own craft nor the craft a blast threw; that craft\'s one state form leaves within a quarter of a second, THE OWN CRAFT\'S `destroy` IN THE FLUSH OF ITS OFFER, and no state form that is sent waited more than 0.4 s', () => {
       const sent: Sent[] = [];
-      const gw = withholding({}, (s) => sent.push(s));
+      const gw = withholding(NARROW, (s) => sent.push(s));
       const N = 8;
       const DEBRIS = [2, 3, 4, 5, 6, 7];
       const ids = Array.from({ length: N }, (_, k) => idOf(k));
@@ -893,7 +894,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
       });
       const waitOf = (seq: number): number | null => waits.find((w) => w.o.seq === seq)?.wait ?? null;
       // MORE THAN THE LINK CARRIES: 2.5 times the burst rate for four seconds; the cap is reached, members are let go.
-      expect(offeredBytes / 4).toBeGreaterThan(2.4 * DEFAULT_UNIVERSE_RULES.limits.downstreamBurstBytesPerSecond);
+      expect(offeredBytes / 4).toBeGreaterThan(2.4 * NARROW_RULES.limits.downstreamBurstBytesPerSecond);
       expect(stats.capHeld).toBeGreaterThan(0);
       expect(stats.stateOutcomesLost).toBeGreaterThan(0);
       // WHO IS LET GO: debris, and nobody else: not the own craft, not the craft the blast threw.
@@ -921,7 +922,7 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
       const lines: string[] = [];
       for (const state of ['the structure reserve there', 'the reserve\'s upper half and the ordinary burst spent a minute before'] as const) {
         const sent: Sent[] = [];
-        const gw = withholding({}, (s) => sent.push(s), false);
+        const gw = withholding(NARROW, (s) => sent.push(s), false);
         gw.session.setOwnSlot(0);
         gw.session.setDebris(Array.from({ length: MEMBERS - 1 }, (_, i) => idOf(i + 1)));
         let keyTick = 0;

@@ -1,6 +1,6 @@
 /**
  * A PAD's GROUND IS MADE READY BEFORE THE CRAFT IS BUILT ON IT (request universe-directory-45, way (a), the lead's approval of
- * 2026-12-15; `pads.bookWarming`, `pads.padWarm`, `UniverseHost.warmPads`; switch `pad.warm`). On a directory whose host warms
+ * 2026-12-15; `pads.bookWarming`, `pads.padWarm`, `UniverseHost.warmPads`). On a directory whose host warms
  * a pad's ground (`UniverseDeps.warmsPads`: the server's shard) a launch that gets a free pad BOOKS it - an interval of its own,
  * phase 'warming', no vessel - and waits first in the queue while the host warms the ground (`HostOptions.warmPad`, asked at
  * every pass); at its word the launch is seated on that interval and the craft is built (`materialise`) on the warm ground.
@@ -22,7 +22,6 @@ import { padsOf } from '@/universe/pads';
 import type { VehicleFacts, VesselRec } from '@/universe/records';
 import { pick } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const SITE = 'ka-lae';
 const PAD = 'lc-1';
@@ -89,7 +88,7 @@ const booking = (rg: HostRig) => padsOf(rg.u).get(`${SITE}/${PAD}`)!.timetable.i
 const padState = (rg: HostRig): string => rg.u.padStates(SITE).find((p) => p.padId === PAD)!.state;
 
 describe('a pad\'s ground is made ready before the craft is built on it (request universe-directory-45, way (a))', () => {
-  rule('pad.warm', 'A LAUNCH ON A FREE PAD IS BOOKED, NOT SEATED: answered first in the queue (0 s, no reason); the pad\'s interval \'warming\', no vessel, the pad reserved; no row and nothing built; the host asked at every pass; at its word (the third pass) seated on the booked interval, answered `seatResult`, and only then the craft built and its island opened', async () => {
+  it('A LAUNCH ON A FREE PAD IS BOOKED, NOT SEATED: answered first in the queue (0 s, no reason); the pad\'s interval \'warming\', no vessel, the pad reserved; no row and nothing built; the host asked at every pass; at its word (the third pass) seated on the booked interval, answered `seatResult`, and only then the craft built and its island opened', async () => {
     const w = await warmRig(3);
     const { rg } = w;
     const answer = rg.u.spawn('ann', 1, request, w.facts);

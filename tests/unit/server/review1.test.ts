@@ -154,9 +154,8 @@ describe('review 1, findings 10 and 11: the door', () => {
 
 describe('review 1, findings 12 and 14: flush-now and the isolate\'s report', () => {
   it('FLUSH NOW: an island\'s advance that says so (a destructive outcome between two owners) makes the pass write its batch at once and mark it for the writer; no other batch is marked', async () => {
-    // (IN ONE ISOLATE IN EITHER SHAPE OF THE RIG: the case says the island's word itself, by the listeners of the
-    // core's host, and a core in a worker thread has no host this thread can reach.)
-    const a = await makeRig(null, { rules: 'default', shape: 'one' });
+    // (The case says the island's word itself, by the listeners of the core's host.)
+    const a = await makeRig(null, { rules: 'default' });
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
     a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'A' } });
     await a.run(0.5);

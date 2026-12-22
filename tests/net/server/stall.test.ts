@@ -6,7 +6,8 @@
  * fails. Before the cure the process stayed `active`, the pilot was sent 8.7 s of flight and told nothing, and a
  * kill rolled 8,675 ms back.
  *
- *  1. THE WAIT IS NOTICED WITHIN THE BOUND (`DURABLE_BOUND_MS`, 500): the process is `recovering`, the pilot is
+ *  0. COMMITS OF 0.7 s AND 2 s STOP NOBODY: the pilot's frames go on, and nothing is told as written meanwhile;
+ *  1. A WAIT PAST THE BOUND (`DURABLE_BOUND_MS`, 3000) IS A FREEZE: the process is `recovering`, the pilot is
  *     told `recovering`, the island stands at one tick, no frame is sent past it, nothing is acknowledged, and the
  *     public status says so;
  *  2. THE LOCK LET GO: the transaction lands, the clocks run again FROM THE FROZEN TICK: no island is sent anew,
@@ -30,7 +31,7 @@ import { control, endpoints, servedCommit, sleep, stackState, until } from './st
 
 const SCRIPT_S = 80;
 /** The bound the game role runs with (its default unless the stack was given another). */
-const BOUND_MS = Number(process.env.STACK_GAME_DURABLE_BOUND_MS ?? 500);
+const BOUND_MS = Number(process.env.STACK_GAME_DURABLE_BOUND_MS ?? 3000);
 /** What it takes to notice the bound and to stand: the watch's period, a pass, the link's flush, a frame on its way. */
 const NOTICE_MS = 200;
 const msOf = (ticks: number): number => (ticks * 1000) / TICKS_PER_SECOND;
@@ -93,6 +94,37 @@ describe('a batch writer that waits: combined shape, host stack, one isolate', (
       expect(client.durableTick).toBeGreaterThan(0);
       const entersBefore = client.counts.get('islandEnter') ?? 0;
 
+      // 0. SLOW COMMITS: the longest the pilot went without a newer frame, and the freezes counted.
+      const slow: { commitMs: number; longestWithoutAFrameMs: number; stalls: number; durableDuring: number }[] = [];
+      for (const commitMs of [0, 700, 2_000]) {
+        const stallsBefore = ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls;
+        const held = commitMs > 0 ? await hold() : null;
+        let at = performance.now();
+        let tick = client.frameTick;
+        let longest = 0;
+        const watch = setInterval(() => {
+          const now = performance.now();
+          longest = Math.max(longest, now - at);
+          if (client.frameTick > tick) [tick, at] = [client.frameTick, now];
+        }, 5);
+        await sleep(Math.min(commitMs, 350));
+        const durableAt = client.durableTick;
+        await sleep(Math.max(0, commitMs - 350));
+        const durableDuring = client.durableTick - durableAt;
+        await held?.release();
+        await sleep(2_000);
+        clearInterval(watch);
+        const durable = client.durableTick;
+        await until('the flight written again', () => client.durableTick > durable, 5_000, 10);
+        slow.push({ commitMs, longestWithoutAFrameMs: Math.round(longest), stalls: ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls - stallsBefore, durableDuring });
+      }
+      report.slowCommits = slow;
+      write();
+      console.log(JSON.stringify(slow));
+      for (const s of slow) if (s.commitMs + 500 < BOUND_MS) expect(s, `a commit of ${s.commitMs} ms`).toMatchObject({ stalls: 0 });
+      for (const s of slow) if (s.commitMs > 0) expect(s.durableDuring).toBe(0);
+      const stallsBefore = ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls;
+
       // 1. THE WAIT, NOTICED.
       const one = await hold();
       const t0 = performance.now();
@@ -132,7 +164,7 @@ describe('a batch writer that waits: combined shape, host stack, one isolate', (
       const c = await ops();
       const recovery = (c as unknown as { recovery: RecoveryOps }).recovery;
       expect(recovery.last).toMatchObject({ stall: true });
-      expect(recovery.stalls).toBe(1);
+      expect(recovery.stalls).toBe(stallsBefore + 1);
       // No island anew, the same lease, nothing rolled back.
       expect(client.counts.get('islandEnter') ?? 0).toBe(entersBefore);
       expect(c.lease.token).toBe(before.lease.token);

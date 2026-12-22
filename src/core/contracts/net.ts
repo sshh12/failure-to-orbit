@@ -132,7 +132,10 @@ export interface UniverseRules {
     /** 5.2: cooldown before an account may join an attended clock again without a link, and the longer one for a clock whose host forked away from it. Defaults 60 s, 30 min. */
     joinCooldown: number;
     joinCooldownAfterFork: number;
-    /** 5.2 / 15.4: how long the live clock is held after a restart on the same build, and when the build changed. Defaults 30 s, 90 s. */
+    /**
+     * How long the live clock is held at most after a restart for pilots whose flights were under way (not at all when
+     * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 20 s.
+     */
     resumeWindow: number;
     resumeWindowBuildChange: number;
     /** 5.9: width of a cohort bucket (the lead step of cohort clocks) and how far ahead cohort slots are offered. Defaults 5 min, 14 days. */
@@ -633,10 +636,6 @@ export interface UniverseRules {
      * leaves in the flush of its offer while the loan holds its bytes; the loan is repaid by the island's frames
      * (they run at their floors while one is open), so the bytes of a session over a long span do not rise. The
      * last second of it is the pilot's own craft's alone. Beyond it the budget's order and waiting apply.
-     * THE DEFAULT IS 6 (the lead's decision of 2026-12-03; it began at 4): at 6 kB/s any record may draw 30 kB
-     * and the own craft's 36 kB. The largest blast measured on the predicting client's harness wants 23.5 kB of
-     * loan for records that are not the own craft's, beside a whole structure reserve: four seconds held four of
-     * its records for the cap, five clear it with half a kilobyte to spare, six with 6.5 kB.
      * THIS FIELD IS THE SENDER'S: IT IS NOT CARRIED BY THE `rules` MESSAGE AND NO CLIENT READS IT (protocol 8's
      * layout is unchanged: src/net/codec/common.ts `statedLimits`; a receiver's `rules.limits` holds the default
      * document's value, whatever the server's document says, and uses it for nothing). It joins the wire at the
@@ -740,8 +739,8 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     forecastMaxPatches: 16,
     joinCooldown: 60,
     joinCooldownAfterFork: 30 * 60,
-    resumeWindow: 30,
-    resumeWindowBuildChange: 90,
+    resumeWindow: 10,
+    resumeWindowBuildChange: 20,
     cohortBucket: 5 * 60,
     cohortHorizon: 14 * DAY,
     cohortOfferWait: 60,
@@ -927,8 +926,9 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     inputSamplesPerFrame: 128,
     sendQueueBytes: 1024 * 1024,
     sendQueueAge: 10,
-    downstreamBytesPerSecond: 6000,
-    downstreamBurstBytesPerSecond: 24_000,
+    // (Half a megabit a second: what a crash breaks off is told within the tick instead of queueing for seconds.)
+    downstreamBytesPerSecond: 60_000,
+    downstreamBurstBytesPerSecond: 120_000,
     downstreamBurstSeconds: 60,
     downstreamBurstWindow: 600,
     deltaRateTarget: 30,
@@ -1603,8 +1603,6 @@ export const WIRE_CONSTANTS = {
   reconnectBackoffMs: [500, 1000, 2000, 4000, 8000] as readonly number[],
   reconnectSteadyMs: 15_000,
   reconnectJitter: 0.25,
-  /** Default hard downstream budget of one client socket, bytes per second (13.6, 29.2). */
-  downstreamBytesPerSecond: 6000,
   /** The client's replica never predicts further ahead of the server's clock than this (13.5). */
   maxPredictionMs: 500,
   /** A gateway closes a socket whose handshake has not reached the welcome in this long (refusal 'timeout'). */
@@ -1942,7 +1940,33 @@ export interface PlanMessage {
   data: Uint8Array;
 }
 
-/** Client -> server: a quick-comms phrase (decision 51), to one pilot or to the near tier (null). */
+/**
+ * What pilots can say to each other, by the id on the wire. A fixed list: strangers share the universe and nobody
+ * moderates it, so there is no free text.
+ */
+export const QUICK_PHRASES: Readonly<Record<string, string>> = {
+  hello: 'Hello!',
+  ready: 'Ready.',
+  go: 'Go!',
+  launching: 'Launching.',
+  wait: 'Wait for me.',
+  coming: 'On my way.',
+  follow: 'Follow me.',
+  dock: "Let's dock.",
+  hold: 'Hold still, I am docking.',
+  help: 'I need help.',
+  yes: 'Yes.',
+  no: 'No.',
+  thanks: 'Thanks!',
+  sorry: 'Sorry!',
+  nice: 'Nice flying!',
+  bye: 'Goodbye!',
+};
+
+/**
+ * Client -> server: a phrase of `QUICK_PHRASES` to one pilot, or to everybody online (null). It arrives, at the sender
+ * too, as a `feed` line of kind 'quick' with the sender's callsign.
+ */
 export interface QuickMessage {
   type: 'quick';
   phrase: string;
@@ -2506,7 +2530,7 @@ export interface RemovedShip {
   name: string;
   vehicleId: VehicleId;
   /** Why (15.5): the removal reasons of `vesselRemoved`, and 'destroyed' for a craft that flew its fate unattended. */
-  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed';
+  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
   /** Wall time of the removal, ms since the Unix epoch. */
   removedWallMs: number;
 }

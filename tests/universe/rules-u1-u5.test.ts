@@ -9,7 +9,6 @@ import { TICK_FOR_EVER } from '@/sim/orbit/conjunction';
 import { relocationDirections } from '@/universe/claims';
 import { isSolidFor, mayInteract, solidWindow, viewOf } from '@/universe/solid';
 import { DAY, EPOCH, TPS, YEAR, aboutBody, at, beside, circular, coast, craft, debris, fly, pick, rig, rulesWith, ship, towardMoon, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 /** The state of a passive vessel at a tick (Earth frame), shifted by an offset and a velocity difference. */
 function near(rg: Rig, vesselId: string, tick: number, offset: Vec3, dv: Vec3 = v3.zero()): { r: Vec3; v: Vec3 } {
@@ -38,7 +37,7 @@ async function stationAndFerry(owner = 'ann'): Promise<Rig> {
 }
 
 describe('U1: forward only', () => {
-  rule(['U1.head', 'U1.report'], 'a head never decreases: an island cannot report an earlier tick and a state cannot be set in the past', async () => {
+  it('a head never decreases: an island cannot report an earlier tick and a state cannot be set in the past', async () => {
     const rg = await stationAndFerry();
     rg.wait(5);
     const first = reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 3000, y: 0, z: 0 }));
@@ -54,7 +53,7 @@ describe('U1: forward only', () => {
     expect(() => rg.u.setState(rec, head - 1, rg.earth, false, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 })).toThrow(/U1/);
   });
 
-  rule('U1.jumpBack', 'nobody can jump back', async () => {
+  it('nobody can jump back', async () => {
     const rg = await stationAndFerry();
     const answer = rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'jumpToTick', tick: rg.u.liveTick() - 100 });
     expect(answer.ok).toBe(false);
@@ -63,7 +62,7 @@ describe('U1: forward only', () => {
 });
 
 describe('U2: the solid window', () => {
-  rule('U2.limit', 'a passive vessel is solid from its head to min(horizon, limit, chainEnd), and an echo outside', async () => {
+  it('a passive vessel is solid from its head to min(horizon, limit, chainEnd), and an echo outside', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     const parked = ship(rg, 'parked', 'sam', circular(rg.mu, 7_000_000), live + 1000);
@@ -81,7 +80,7 @@ describe('U2: the solid window', () => {
     expect(viewOf(rg.u, parked, rg.u.live, 'ann', limit + 1)).toMatchObject({ presence: 'projectedEcho', label: 'notAvailable' });
   });
 
-  rule('U2.exempt', 'the limit is infinite for the owner, for a linked pilot and for a vessel with no owned craft', async () => {
+  it('the limit is infinite for the owner, for a linked pilot and for a vessel with no owned craft', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     const parked = ship(rg, 'parked', 'sam', circular(rg.mu, 7_000_000));
@@ -98,7 +97,7 @@ describe('U2: the solid window', () => {
     expect(solidWindow(rg.u, parked, 'ann', far).endsBy).toBe('limit');
   });
 
-  rule('U2.minimum', 'the limit is the minimum over the owned craft: a 30-day ferry docked to a 6-year station makes a 30-day assembly', async () => {
+  it('the limit is the minimum over the owned craft: a 30-day ferry docked to a 6-year station makes a 30-day assembly', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     const t = rg.u.rules.time;
@@ -114,7 +113,7 @@ describe('U2: the solid window', () => {
     expect(solidWindow(rg.u, station, 'ann', live).toTick).toBe(live + t.advanceLimitStation * TPS);
   });
 
-  rule(['U2.liveAnchor', 'U2.guard'], 'the limit is anchored to the live clock, never to the head, and the guard band is a hard bound', async () => {
+  it('the limit is anchored to the live clock, never to the head, and the guard band is a hard bound', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     const t = rg.u.rules.time;
@@ -130,7 +129,7 @@ describe('U2: the solid window', () => {
     expect(w.endsBy).toBe('guard');
   });
 
-  rule(['U2.horizon', 'U2.chainEnd'], 'the window ends at the horizon (fate pending) and at the end of the computed chain (not computed this far ahead)', async () => {
+  it('the window ends at the horizon (fate pending) and at the end of the computed chain (not computed this far ahead)', async () => {
     const rg = await rig(undefined);
     const live = rg.u.liveTick();
     const s = circular(rg.mu, 6_771_000);
@@ -154,7 +153,7 @@ describe('U2: the solid window', () => {
     expect(viewOf(capped.u, probe, capped.u.live, 'ann', chain.endTick + 1)).toMatchObject({ presence: 'projectedEcho', label: 'notComputed' });
   });
 
-  rule('U2.reserved', 'a vessel reserved by another clock is an echo, with the offer that depends on who is ahead', async () => {
+  it('a vessel reserved by another clock is an echo, with the offer that depends on who is ahead', async () => {
     const rg = await stationAndFerry();
     const station = rg.u.vessel('station')!;
     const island = rg.u.islandOf('ferry')!;
@@ -172,7 +171,7 @@ describe('U2: the solid window', () => {
 });
 
 describe('U3: interaction', () => {
-  rule('U3', 'exists only on one clock, or between a vessel on a clock and a passive vessel its island has reserved inside its window', async () => {
+  it('exists only on one clock, or between a vessel on a clock and a passive vessel its island has reserved inside its window', async () => {
     const rg = await stationAndFerry();
     const station = rg.u.vessel('station')!;
     const ferry = rg.u.vessel('ferry')!;
@@ -201,7 +200,7 @@ describe('U3: interaction', () => {
 });
 
 describe('U4: the claim in three steps', () => {
-  rule(['U4.admit.distance', 'U4.admit.window'], 'ADMIT loads a copy inside the join distance and writes nothing: the head does not move, and other clocks may hold copies too', async () => {
+  it('ADMIT loads a copy inside the join distance and writes nothing: the head does not move, and other clocks may hold copies too', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     const head = rg.u.vessel('station')!.headTick;
@@ -237,7 +236,7 @@ describe('U4: the claim in three steps', () => {
   // the directory holds it at Y ... held for [reservation]", with no copy in it). A parked ship was destroyed while
   // one island held it inside its armed margin, unreserved and waiting: the copy left the record, the hold did
   // not, and a held island reports nothing at a later tick and asks for no copy it does not have.
-  rule('U4.removed.hold', 'a copy that holds its island (unreserved, inside the armed margin) is REMOVED from the universe: the hold goes with the copy, and the island steps again', async () => {
+  it('a copy that holds its island (unreserved, inside the armed margin) is REMOVED from the universe: the hold goes with the copy, and the island steps again', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 900, y: 0, z: 0 }));
@@ -259,7 +258,7 @@ describe('U4: the claim in three steps', () => {
     expect(island.tick).toBe(tick);
   });
 
-  rule(['U4.reserve.hold', 'U4.reserve.fence', 'U4.reserve.headStays'], 'RESERVE: an island never steps a tick with an unreserved copy inside the armed margin; the grant is in memory, epoch-fenced, and does not move the head', async () => {
+  it('RESERVE: an island never steps a tick with an unreserved copy inside the armed margin; the grant is in memory, epoch-fenced, and does not move the head', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     const head = rg.u.vessel('station')!.headTick;
@@ -289,7 +288,7 @@ describe('U4: the claim in three steps', () => {
     expect(reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 140, y: 0, z: 0 })).ok).toBe(true);
   });
 
-  rule('U4.reserve.window', 'RESERVE is refused outside the solid window (the limit of the craft\'s owner, anchored to the live clock: no claim past a carry limit)', async () => {
+  it('RESERVE is refused outside the solid window (the limit of the craft\'s owner, anchored to the live clock: no claim past a carry limit)', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'station', 'sam', s);
@@ -305,7 +304,7 @@ describe('U4: the claim in three steps', () => {
     expect(island.copies.has('station')).toBe(false);
   });
 
-  rule(['U4.commit.head', 'U4.commit.reservation'], 'COMMIT sets the head to the island tick and hands the vessel to the island; it is unconditional for the holder', async () => {
+  it('COMMIT sets the head to the island tick and hands the vessel to the island; it is unconditional for the holder', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     const head = rg.u.vessel('station')!.headTick;
@@ -331,7 +330,7 @@ describe('U4: the claim in three steps', () => {
     expect(v3.len(now.r)).toBeCloseTo(7_000_000, -1);
   });
 
-  rule('U4.release.delay', 'RELEASE: a fly-by within 1 km without contact leaves the head unchanged and releases the reservation after 10 s outside the armed margin', async () => {
+  it('RELEASE: a fly-by within 1 km without contact leaves the head unchanged and releases the reservation after 10 s outside the armed margin', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     const station = rg.u.vessel('station')!;
@@ -360,7 +359,7 @@ describe('U4: the claim in three steps', () => {
     expect(rg.storage.writes('reservation').at(-1)).toMatchObject({ vesselId: 'station', result: 'released' });
   });
 
-  rule(['U4.release.dissolve', 'U4.release.fence'], 'RELEASE when the island dissolves and when its epoch is fenced', async () => {
+  it('RELEASE when the island dissolves and when its epoch is fenced', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     const station = rg.u.vessel('station')!;
@@ -387,7 +386,7 @@ describe('U4: the claim in three steps', () => {
   // FOUND BY BUILDER 3D (the repeated stranger claim of 28.2, written whole): reserve at +0, jump on a clock of
   // one's own, commit where the jump lands. Before the fix the copy and its grant travelled with the island: the
   // commit put the head of another owner's ship 40 days ahead, past `liveTick + advanceLimit` (30 days).
-  rule('U4.release.jump', 'RELEASE at a jump: a reservation does not travel through a jump of its island, so a stranger cannot reserve a parked ship at +0, jump 40 days on a clock of its own and commit it there', async () => {
+  it('RELEASE at a jump: a reservation does not travel through a jump of its island, so a stranger cannot reserve a parked ship at +0, jump 40 days on a clock of its own and commit it there', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     const parked = ship(rg, 'parked', 'sam', s);
@@ -433,7 +432,7 @@ describe('U4: the claim in three steps', () => {
     expect(solidWindow(rg.u, parked, 'sam', live).toTick).toBe(TICK_FOR_EVER);
   });
 
-  rule(['U4.reserve.exclusive', 'U4.losing.remove', 'U4.losing.offer'], 'LOSING: the denied island loses its copy at the stamped tick and its pilot is offered a jump (behind) or hold and ask-to-advance (ahead)', async () => {
+  it('LOSING: the denied island loses its copy at the stamped tick and its pilot is offered a jump (behind) or hold and ask-to-advance (ahead)', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 190, y: 0, z: 0 }));
@@ -463,7 +462,7 @@ describe('U4: the claim in three steps', () => {
     expect(ahead.heldFor.has('reservation')).toBe(false);
   });
 
-  rule('U4.order', 'ORDER: a removal waits for the release of a reserved vessel, or enters the holding island as a remove input when it must act now', async () => {
+  it('ORDER: a removal waits for the release of a reserved vessel, or enters the holding island as a remove input when it must act now', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 190, y: 0, z: 0 }));
@@ -489,7 +488,7 @@ describe('U4: the claim in three steps', () => {
     expect(rg2.u.vessels.has('station')).toBe(false);
   });
 
-  rule('U4.order.fate', 'ORDER: the fate of a reserved vessel waits for the release (28.2: a fate arriving during a reservation)', async () => {
+  it('ORDER: the fate of a reserved vessel waits for the release (28.2: a fate arriving during a reservation)', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_500_000);
     const falling = { r: s.r, v: v3.scale(s.v, 0.93) };
@@ -516,7 +515,7 @@ describe('U4: the claim in three steps', () => {
     expect(pick(rg.effects(), 'reduced')).toEqual([expect.objectContaining({ vesselId: 'stage', clockId: 'live' })]);
   });
 
-  rule('U4.order.attach', 'ORDER: an owner who attaches to a reserved vessel is seated on the holder\'s clock, in the holder\'s island (28.2: the owner\'s attach arriving during a reservation)', async () => {
+  it('ORDER: an owner who attaches to a reserved vessel is seated on the holder\'s clock, in the holder\'s island (28.2: the owner\'s attach arriving during a reservation)', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 190, y: 0, z: 0 }));
@@ -536,7 +535,7 @@ describe('U4: the claim in three steps', () => {
     expect([...rg.u.islands.values()].filter((i) => i.vessels.has('station'))).toHaveLength(1);
   });
 
-  rule('U4.journal', 'grant, denial and release are journaled inputs of the island', async () => {
+  it('grant, denial and release are journaled inputs of the island', async () => {
     const rg = await stationAndFerry();
     const island = rg.u.islandOf('ferry')!;
     reportAt(rg, 'ferry', (t) => near(rg, 'station', t, { x: 190, y: 0, z: 0 }));
@@ -562,7 +561,7 @@ describe('U5: materialise', () => {
   // LEAD DECISION D-U5 of 2026-12-02: "recovered" at the timeout is a RELOCATION. The later arrival is moved along
   // the line of centres to Ra + Rb + jumpArrivalClearance, the relative velocity along that line taken out; a
   // pilot aboard keeps the ship and is told how far it was moved, an owner who is away is told when she is back.
-  rule(['U5.pair', 'U5.recover', 'U5.byCommit', 'U5.relocate', 'U5.movedList'], 'a ship that becomes solid inside a piloted one that was there before it: contact off for the pair, THE SHIP THAT CAME LATER is the later arrival, pilot aboard or not: pushed clear, and when 30 s do not clear it the island claims it (U4) and it is MOVED TO CLEARANCE along the line of centres (60 m between the centres: 6 + 4 + 50); the pilot who was there first is neither inhibited, moved nor told of a move; the absent owner keeps her ship and is told when she is back', async () => {
+  it('a ship that becomes solid inside a piloted one that was there before it: contact off for the pair, THE SHIP THAT CAME LATER is the later arrival, pilot aboard or not: pushed clear, and when 30 s do not clear it the island claims it (U4) and it is MOVED TO CLEARANCE along the line of centres (60 m between the centres: 6 + 4 + 50); the pilot who was there first is neither inhibited, moved nor told of a move; the absent owner keeps her ship and is told when she is back', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'victim', 'vic', s, rg.u.liveTick(), {}, 6);
@@ -629,7 +628,7 @@ describe('U5: materialise', () => {
     expect(rg.u.movedWhileAway('vic')).toEqual([]);
   });
 
-  rule(['U5.attendedMoves'], 'THE TIE-BREAK: two ships whose presence was committed at the same up-time, one with its pilot aboard: the commits cannot be ordered, and the ATTENDED one is the later arrival (it can move, and its owner is there to be told), whatever the ids', async () => {
+  it('THE TIE-BREAK: two ships whose presence was committed at the same up-time, one with its pilot aboard: the commits cannot be ordered, and the ATTENDED one is the later arrival (it can move, and its owner is there to be told), whatever the ids', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     // Both are entered in the same instant; the piloted one has the SMALLER id.
@@ -649,7 +648,7 @@ describe('U5: materialise', () => {
   // is never cleared in favour of an attended one", as the first rule) she was the later arrival at every
   // seating: inhibited for 30 s and moved 57 m, and the stranger's ship never moved. By the commit order she is
   // where she was all along: taking the seat commits nothing anew, and neither does leaving it.
-  rule(['U5.byCommit', 'U5.passiveCommit', 'U5.movedList'], 'N2, the returning owner, three seatings: (1) her clock has not reached the head of the ship a stranger parked inside hers AFTER her: nothing of his is there; (2) the pair opens with HIS ship as the later arrival, she leaves 20 s into it and nothing was moved; (3) the pair opens in the first second and at 30 s THE STRANGER\'S SHIP is moved 57 m: hers is where it was, she is told of no move, and he is told when he is back', async () => {
+  it('N2, the returning owner, three seatings: (1) her clock has not reached the head of the ship a stranger parked inside hers AFTER her: nothing of his is there; (2) the pair opens with HIS ship as the later arrival, she leaves 20 s into it and nothing was moved; (3) the pair opens in the first second and at 30 s THE STRANGER\'S SHIP is moved 57 m: hers is where it was, she is told of no move, and he is told when he is back', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     const t0 = rg.u.liveTick();
@@ -733,7 +732,7 @@ describe('U5: materialise', () => {
     expect(rg.u.movedWhileAway('olga')).toEqual([]);
   });
 
-  rule(['U5.pair', 'U5.recover', 'U5.relocate'], 'F4\'s case as it was (kept for the timeout\'s move of a PILOTED later arrival): a pilot who flies into a parked ship: the piloted ship came later, is pushed clear, and when 30 s do not clear it MOVED TO CLEARANCE along the line of centres (60 m between the centres: 6 + 4 + 50), its idle pilot still aboard and told; the parked ship is exactly as it was', async () => {
+  it('F4\'s case as it was (kept for the timeout\'s move of a PILOTED later arrival): a pilot who flies into a parked ship: the piloted ship came later, is pushed clear, and when 30 s do not clear it MOVED TO CLEARANCE along the line of centres (60 m between the centres: 6 + 4 + 50), its idle pilot still aboard and told; the parked ship is exactly as it was', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'victim', 'vic', s, rg.u.liveTick(), {}, 6);
@@ -806,7 +805,7 @@ describe('U5: materialise', () => {
   // "arrived now" when the live clock reached its head and was recovered 30 s later; the pilot's ship was untouched.
   // (Both halves of the decision name the pilot here: he is attended, and he committed his presence there later.
   // The twins of `U5.attendedMoves` and `U5.byCommit` are carried by the tests in which the two halves differ.)
-  rule(['U5.pair', 'U4.admit.window', 'U5.relocate'], 'review 1, finding 4: a pilot who comes to stand where a ship parked AHEAD of the live clock will be is the later arrival, whatever clock reaches the tick first: the absent owner\'s ship is neither removed nor moved, and the pilot who only sits there keeps his ship too: 30 s later it stands 60 m off', async () => {
+  it('review 1, finding 4: a pilot who comes to stand where a ship parked AHEAD of the live clock will be is the later arrival, whatever clock reaches the tick first: the absent owner\'s ship is neither removed nor moved, and the pilot who only sits there keeps his ship too: 30 s later it stands 60 m off', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     const t0 = rg.u.liveTick();
@@ -875,7 +874,7 @@ describe('U5: materialise', () => {
     expect(island.clearing.size).toBe(0);
   });
 
-  rule(['U5.claimed', 'U5.byCommit'], 'a claimed ship that overlaps another parked one is a pair like any other: of two ships parked inside each other the one that was parked second is the later arrival, whichever is touched', async () => {
+  it('a claimed ship that overlaps another parked one is a pair like any other: of two ships parked inside each other the one that was parked second is the later arrival, whichever is touched', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     const t0 = rg.u.liveTick();
@@ -923,7 +922,7 @@ describe('U5: materialise', () => {
   // LEAD DECISION D-U5, the search: "if that place is itself inside another solid vessel's clearance, try the
   // next clean place by a stated, deterministic search". A triple overlap: the piloted ship inside one parked
   // ship, and a second parked ship exactly where the line of centres would put it.
-  rule(['U5.relocate.search'], 'a place inside another solid vessel\'s clearance is not taken: the search goes on to the next clean one of its stated places (here the first across the line of centres), and two directories filled in different orders decide the same place', async () => {
+  it('a place inside another solid vessel\'s clearance is not taken: the search goes on to the next clean one of its stated places (here the first across the line of centres), and two directories filled in different orders decide the same place', async () => {
     const run = async (order: readonly string[]): Promise<{ dr: Vec3; distance: number; gaps: number[]; line: Vec3; between: Vec3 }> => {
       const rg = await rig();
       const s = circular(rg.mu, 7_000_000);
@@ -982,7 +981,7 @@ describe('U5: materialise', () => {
     expect(second.distance).toBe(first.distance);
   });
 
-  rule(['U5.relocate.velocity'], 'the relocated vessel does not keep closing: the relative velocity of the pair along the line of centres is taken out, and what it has across that line is kept', async () => {
+  it('the relocated vessel does not keep closing: the relative velocity of the pair along the line of centres is taken out, and what it has across that line is kept', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     const t0 = rg.u.liveTick();
@@ -1022,7 +1021,7 @@ describe('U5: materialise', () => {
     expect(rel.y).toBeCloseTo(0.3, 6);
   });
 
-  rule(['U5.relocate.active'], 'no clean place (two craft ON THE GROUND: the directory has no ground to put one on): an attended vessel whose pilot is giving control inputs is NEVER removed: the pair stands and is judged again 30 s later; a pilot who has given none for the idle time loses the ship, reason recovered', async () => {
+  it('no clean place (two craft ON THE GROUND: the directory has no ground to put one on): an attended vessel whose pilot is giving control inputs is NEVER removed: the pair stands and is judged again 30 s later; a pilot who has given none for the idle time loses the ship, reason recovered', async () => {
     const rg = await rig();
     const ground = { x: 0.3, y: 1.1, z: 120 };
     // A craft whose owner is away rests on the spot; the piloted one comes to stand on it AFTER it (the commit order: he is the later arrival).
@@ -1073,7 +1072,7 @@ describe('U5: materialise', () => {
   // APART (the lead's decision on the second review's finding N2): the pilot was there first, the ship was parked
   // where he will be AFTERWARDS: the echo-parked ship is the later arrival, the one that is inhibited and pushed.
   // Here the pilot moves aside by his own hand before the 30 s are over, and the pair ends by clearance.
-  rule(['U5.pair', 'U4.admit.window', 'U5.byCommit'], 'echo parking: a pilot a minute ahead on a clock of her own parks where another pilot\'s ship WILL be and leaves; the live clock cannot touch the parked ship before its head, and when it reaches it THE ECHO-PARKED SHIP IS THE LATER ARRIVAL (it was committed there after him); the pilot moves aside, the pair ends by clearance, nobody is recovered and the parked ship is as it was', async () => {
+  it('echo parking: a pilot a minute ahead on a clock of her own parks where another pilot\'s ship WILL be and leaves; the live clock cannot touch the parked ship before its head, and when it reaches it THE ECHO-PARKED SHIP IS THE LATER ARRIVAL (it was committed there after him); the pilot moves aside, the pair ends by clearance, nobody is recovered and the parked ship is as it was', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     const t0 = rg.u.liveTick();
@@ -1149,7 +1148,7 @@ describe('U5: materialise', () => {
   // THE ISLAND FUZZER'S SEED 294: U5 opens a pair for a vessel the newcomer "would reach ballistically within 30 s"
   // as well as for one it overlaps. Those two are apart when the pair begins: read at the next report, "until the
   // two have first been Ra + Rb + 5 m apart" ended the pair before they met, and contact was live for the meeting.
-  rule(['U5.clear.met'], 'a ship that becomes solid 35 m ahead of a piloted one that closes on it at 4.4 m/s: the pair is opened (it will be reached within 30 s) and STANDS while the two close and pass through each other; it ends when they are clear AND no longer reach each other', async () => {
+  it('a ship that becomes solid 35 m ahead of a piloted one that closes on it at 4.4 m/s: the pair is opened (it will be reached within 30 s) and STANDS while the two close and pass through each other; it ends when they are clear AND no longer reach each other', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     const t0 = rg.u.liveTick();
@@ -1196,7 +1195,7 @@ describe('U5: materialise', () => {
     expect(rg.u.vessels.has('appears')).toBe(true);
   });
 
-  rule(['U5.clear', 'U5.approach'], 'ends when the two have first been Ra + Rb + 5 m apart, and a vessel approached from afar is not a U5 pair', async () => {
+  it('ends when the two have first been Ra + Rb + 5 m apart, and a vessel approached from afar is not a U5 pair', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'victim', 'vic', s, rg.u.liveTick(), {}, 6);

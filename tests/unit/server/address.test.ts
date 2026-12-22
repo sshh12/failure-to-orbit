@@ -10,7 +10,7 @@ import { settingsFromEnv } from '../../../server/config';
 import { SlowHashes } from '../../../server/gate/identity';
 
 describe('six players behind one edge (review 2 of this package, finding 3)', () => {
-  it('A PRODUCTION PROCESS REFUSES TO START WITHOUT `TRUSTED_PROXIES`; `edge` makes every peer the edge: SIX PLAYERS BEHIND ONE EDGE ADDRESS ARE SIX ADDRESSES, each the `X-Real-IP` the edge wrote; `X-Forwarded-For` is never read there', () => {
+  it('A PRODUCTION PROCESS REFUSES TO START WITHOUT `TRUSTED_PROXIES`; `edge` makes every peer the edge: SIX PLAYERS BEHIND ONE EDGE ADDRESS ARE SIX ADDRESSES, each the `X-Real-IP` the edge states; `X-Forwarded-For`, whose last hop is the edge, is not read there', () => {
     // (A production process needs its operator's token too since review 2's finding 5: tests/unit/server/review2.test.ts.)
     const base = { DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '112588900000', OPS_TOKEN: '0123456789abcdef' };
     expect(() => settingsFromEnv({ ...base, ENVIRONMENT: 'production' })).toThrow(/TRUSTED_PROXIES is needed in an environment that names itself "production"/);
@@ -19,18 +19,26 @@ describe('six players behind one edge (review 2 of this package, finding 3)', ()
     // (Outside production the default stays none: the socket's own peer.)
     expect(trustedProxiesFor(undefined, 'staging')).toEqual([]);
     const EDGE = '100.64.0.3';
-    const req = (realIp: string | undefined, xff = `1.2.3.4, ${EDGE}`) => ({ socket: { remoteAddress: EDGE }, headers: { 'x-forwarded-for': xff, ...(realIp === undefined ? {} : { 'x-real-ip': realIp }) } });
+    const req = (ip: string | undefined, xff = `203.0.113.1, ${EDGE}`) => ({ socket: { remoteAddress: EDGE }, headers: { 'x-forwarded-for': xff, ...(ip === undefined ? {} : { 'x-real-ip': ip }) } });
     const edge = trustedProxiesOf('edge');
     const players = Array.from({ length: 6 }, (_, k) => requestAddress(req(`203.0.113.${10 + k}`), edge));
     expect(players).toEqual(['203.0.113.10', '203.0.113.11', '203.0.113.12', '203.0.113.13', '203.0.113.14', '203.0.113.15']);
-    // A named proxy is another matter: the last hop of its `X-Forwarded-For`, and `X-Real-IP` is a client's own text.
+    // A proxy that is named by its address appends the hop it saw to `X-Forwarded-For`; `X-Real-IP` is the client's own text there.
     expect(requestAddress(req('9.9.9.9', '1.2.3.4, 203.0.113.99'), trustedProxiesOf(EDGE))).toBe('203.0.113.99');
-    // No header (the edge's own probe): the peer.
+    // No `X-Real-IP` (the edge's own probe): the peer.
     expect(requestAddress(req(undefined), edge)).toBe(EDGE);
     // WITHOUT THE SETTING (the default outside production): all six are the edge - every per-address limit binds the world.
     expect(new Set(Array.from({ length: 6 }, (_, k) => requestAddress(req(`203.0.113.${10 + k}`), [])))).toEqual(new Set([EDGE]));
     // `edge` is the whole setting or nothing: in a list it is no address.
     expect(() => trustedProxiesOf('10.0.0.1, edge')).toThrow(/"edge" is not an address or a CIDR block/);
+  });
+});
+
+describe('the accounts an address may create', () => {
+  it('thirty an hour by default, twenty of them at once; both are settings', () => {
+    const base = { DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '112588900000' };
+    expect(settingsFromEnv(base)).toMatchObject({ accountsPerAddressHour: 30, accountsBurst: 20 });
+    expect(settingsFromEnv({ ...base, ACCOUNTS_PER_ADDRESS_HOUR: '60', ACCOUNTS_PER_ADDRESS_BURST: '5' })).toMatchObject({ accountsPerAddressHour: 60, accountsBurst: 5 });
   });
 });
 

@@ -122,7 +122,7 @@ const VIEWS: { name: string; url: string; frames: number; outside: boolean }[] =
 ];
 
 test("the shell's in-scatter for the transparents behind it: published for a camera outside the shell, nothing inside it (request atmosphere-clouds-16)", async ({ page, pageLog }) => {
-  const out: Record<string, unknown> = { commit: process.env['FTO_HARNESS_COMMIT'] ?? null };
+  const out: Record<string, unknown> = {};
   for (const v of VIEWS) {
     await openPage(page, v.url, { timeoutMs: 180_000 });
     await assertDiscreteGpu(page);

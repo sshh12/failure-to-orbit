@@ -2,8 +2,7 @@
  * The role manifest (ARCHITECTURE 16.1): role name -> the module that implements it. The program entry
  * (deploy/main.ts) starts the roles ROLES names from here. One implementation and one owner per role:
  * `shell`, `packs` and `dump` live under deploy/roles (platform-delivery; the dump's schema is
- * server-persistence's). The server roles are the hello stand-in until server-persistence points them at
- * server/ in wave 5 (it edits only the entries below; the launcher, the image and the entry stay as they are).
+ * server-persistence's), the server is `game` (server/).
  */
 import type { RoleModule } from './types';
 // A shard's worker isolate runs this same bundle: the module below does something only in such a thread (server/shard/entry.ts).
@@ -13,8 +12,6 @@ export interface RoleEntry {
   load: () => Promise<{ default: RoleModule }>;
   owner: string;
 }
-
-const hello = (): Promise<{ default: RoleModule }> => import('./hello');
 
 export const ROLE_MANIFEST: Record<string, RoleEntry> = {
   shell: { load: () => import('./shell'), owner: 'platform-delivery' },
@@ -26,14 +23,9 @@ export const ROLE_MANIFEST: Record<string, RoleEntry> = {
   derating: { load: () => import('../bench/derating'), owner: 'platform-delivery (measurement job, D7)' },
   standin: { load: () => import('./standin'), owner: 'platform-delivery (the compose form of the local stack only)' },
   game: { load: () => import('../../server/roles/game'), owner: 'server-persistence' },
-  gate: { load: hello, owner: 'server-persistence (hello stand-in until wave 5)' },
-  dir: { load: hello, owner: 'server-persistence (hello stand-in until wave 5)' },
-  sim: { load: hello, owner: 'server-persistence (hello stand-in until wave 5)' },
-  api: { load: hello, owner: 'server-persistence (hello stand-in until wave 5)' },
-  pub: { load: hello, owner: 'server-persistence (hello stand-in until wave 5)' },
 };
 
-/** Role names of a ROLES value (`shell`, `game`, `sim-1`: a numbered shard is the `sim` role). */
+/** Role names of a ROLES value (`shell,game`). */
 export function parseRoles(v: string | undefined): { name: string; role: string }[] {
   const names = (v ?? '')
     .split(',')
@@ -41,8 +33,7 @@ export function parseRoles(v: string | undefined): { name: string; role: string 
     .filter(Boolean);
   if (names.length === 0) throw new Error('ROLES is empty: name the roles this process runs (for example ROLES=shell or ROLES=game)');
   return names.map((name) => {
-    const role = /^sim-\d+$/.test(name) ? 'sim' : name;
-    if (!ROLE_MANIFEST[role]) throw new Error(`ROLES: unknown role "${name}" (known: ${Object.keys(ROLE_MANIFEST).join(', ')})`);
-    return { name, role };
+    if (!ROLE_MANIFEST[name]) throw new Error(`ROLES: unknown role "${name}" (known: ${Object.keys(ROLE_MANIFEST).join(', ')})`);
+    return { name, role: name };
   });
 }

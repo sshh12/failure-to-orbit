@@ -13,21 +13,14 @@ import type { SeatResult } from '@/core/contracts/session';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { DecodeSweepReport } from '../shard/decodeSweep';
+import type { SetAsideRow } from '../shard/setAside';
 
 /** What a shard is told. `session` is the gateway's number of a socket's session: unique for the life of the gateway process. */
 export type ToShard =
   /** The directory holds the lease and has read the store: the shard makes its universe from it (null: a new one). */
   /** `inputs`: the pilots' last durable input numbers the store held (`SessionInput`; absent: none). */
-  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[] }
-  /**
-   * THE ISOLATE THAT HELD THESE ISLANDS IS GONE AND THE DIRECTORY LIVES (15.4: "a worker dies, the directory
-   * survives"; the universe's rule for a host that is gone). Told to the isolate that takes them over, in place
-   * of `start`: it restores the islands named, and no other, from what the store holds (`stored`: read after
-   * every batch the directory had handed over was durable), and the sessions that stand are its to tell from
-   * here: their sockets were never lost, each is sent its island whole. Answered by `tookOver`.
-   */
-  /** `frozen`: the universe stood frozen when the isolate ended (a drain, a lost database): the clocks stand, and the isolate that takes over stands with them until it is told otherwise. */
-  | { t: 'takeover'; stored: StoredUniverse; islands: string[]; sessions: { session: number; accountId: string; token: string }[]; frozen: 'drain' | 'recovering' | null }
+  /** `foreignTails`: the islands whose journal after the last checkpoint another build wrote (it may replay to another state). */
+  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[] }
   /** A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe). */
   | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean }
   /** Client messages of a session the gateway's session layer accepted, as one frame of the wire codec. */
@@ -54,13 +47,7 @@ export type ToShard =
    * wire can make today, entered at the live tick and MARKED SEEDED (`../shard/seed.ts`). Answered by `answer`
    * with the same `id` and a `SeedAnswer`.
    */
-  | { t: 'seed'; id: number; seeds: Seed[] }
-  /**
-   * MIGRATION BY VALUE between two hosts of the isolate (7.3; `ShardCore.migrate`): every island leaves the host
-   * that holds it as its bytes and goes on in a new one. Answered by `answer` with `{ moved: { islandId, tick,
-   * hash, bytes }[]; refused: string[] }` (nothing moves while an island is in contact or soft capture, or frozen).
-   */
-  | { t: 'migrate'; id: number };
+  | { t: 'seed'; id: number; seeds: Seed[] };
 
 /** An orbit about a body as a scenario states one (`ScenarioStart` of kind `orbit`, without its kind). */
 export interface SeedOrbit {
@@ -219,13 +206,8 @@ export type FromShard =
   /** The universe stands (made new, or restored): what it runs on and how long the restore took. */
   /** `sweep`: the decode sweep that ran before a stored universe was restored (null: a new universe, nothing was stored). */
   | { t: 'ready'; restored: boolean; restoreMs: number; outageMs: number; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number }; liveClock: ClockState; upMs: number; islands: IslandLine[]; restoredInexact: string[]; sweep: DecodeSweepReport | null }
-  /**
-   * THE LOBBY STAYS CLOSED (7.2, 15.4): the decode sweep found stored rows this build cannot decode (`sweep.refused`
-   * names them). The shard has made no universe and makes none; the process opens no socket and answers no document.
-   */
-  | { t: 'closed'; sweep: DecodeSweepReport & { refusedCount: number }; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number } }
-  /** The answer to `takeover`: the islands of the isolate that is gone stand in this one, as they were restored (each at its last durable tick), and how long the restore took. */
-  | { t: 'tookOver'; restoreMs: number; islands: IslandLine[]; restoredInexact: string[] }
+  /** A stored row this build cannot read was taken out of the universe before it opened: the store keeps it with the batch that removes its ships. */
+  | { t: 'setAside'; row: SetAsideRow }
   /** The answer to `open`. */
   | { t: 'opened'; session: number; ok: true; liveClock: ClockState; upMs: number; seat: ResumedSeat }
   | { t: 'opened'; session: number; ok: false; text: string }

@@ -12,7 +12,7 @@
  * its stamp - and she is told nothing more of it ('dropped' never). The other side: an input of a pilot whose seat goes with
  * the vessel that leaves (the island closed under her) is still told 'dropped' (./input-route.test.ts, `ack.dropped`).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import type { InputFate } from '@/universe/host';
@@ -21,7 +21,6 @@ import { armPort } from '@/sim/vessel/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, world } from './fixtures';
 import { hostRig } from './hostRig';
-import { rule } from './mutation';
 
 /** A shard's pass, ticks of up-time. */
 const PASS = 12;
@@ -37,7 +36,7 @@ interface Told {
 }
 
 describe('what the host says of a queued input is what the island does with it (request universe-directory-54)', () => {
-  rule('ack.seatAddress', "THROUGH HER OWN UNDOCK: Ann's fine control, taken naming the mated pair and stamped after her undock, is answered 'queued' and never 'dropped' - the island applies it to her ferry at its stamp, the member her seat is in", async () => {
+  it("THROUGH HER OWN UNDOCK: Ann's fine control, taken naming the mated pair and stamped after her undock, is answered 'queued' and never 'dropped' - the island applies it to her ferry at its stamp, the member her seat is in", async () => {
     const { defs, system } = await world();
     const { lib } = tandemLibrary(defs, 'station', 0);
     const rg = await hostRig(undefined, { padDuties: false, recordOps: true, shared: true }, { defs: lib, system, epochTick: EPOCH });

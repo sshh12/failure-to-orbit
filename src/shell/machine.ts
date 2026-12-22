@@ -63,6 +63,8 @@ export type ShellEvent =
   | { type: 'depart' }
   /** The host ended the flight (a pad roll-back, a takeover, a destroyed vessel, a session lost): the camera rises back. */
   | { type: 'ended' }
+  /** The ship was lost and the player flies the same one again: straight to the transit, without the menu. */
+  | { type: 'again' }
   | { type: 'lock'; name: string }
   | { type: 'unlock' }
   | { type: 'back' }
@@ -86,6 +88,7 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
   // The host's ending of a flight is not a step of the player's: it applies under a card too and lets the card go
   // (review 2, N4: the lock refused it, the menu stayed on a flight that was over, and "Back to the flight" entered it).
   if (event.type === 'ended') return state.main === 'flight' || state.main === 'flightMenu' ? at({ main: 'leaving', lock: null }) : null;
+  if (event.type === 'again') return state.main === 'flight' || state.main === 'flightMenu' ? at({ main: 'transit', step: 'briefing', entry: 'launch', lock: null }) : null;
   if (state.lock !== null && event.type !== 'side') return null;
   switch (event.type) {
     case 'lock':
@@ -154,19 +157,6 @@ function back(state: ShellState): ShellState | null {
       // boot, gate, title, transit (its own table: skip, and back while a gate holds) and leaving take no back.
       return null;
   }
-}
-
-/**
- * Whether the calibration's plate can be shown NOW when the HOST asks for a run (`Shell.calibrate()`: the first
- * Play's): the menu proper is in view (the hub, no overlay over it), no card holds it, the universe is not blocked,
- * the page has a run to fly and none is in flight. Settings' own "Run it" asks nothing of this: its card is the
- * player's answer. Any other state (the title, a deploy step, the transit, a flight and its menu, leaving) cannot
- * show the plate without taking the place of something the player is answering or watching.
- */
-export function canCalibrateNow(state: ShellState, at: { running: boolean; runnable: boolean; card: boolean }): boolean {
-  if (at.running || !at.runnable || at.card) return false;
-  if (state.lock !== null || state.side.includes('blocked') || state.side.includes('calibrate')) return false;
-  return state.main === 'hub' && state.overlay === null;
 }
 
 /** A stable name for a state, for test hooks and the DOM's data-state: "hub/play", "deploy/pad", "flight". */

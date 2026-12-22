@@ -5,7 +5,7 @@
  * objects.
  *
  * WHAT IS IN IT: everything `encode` writes that is not the island's shape. The tick, the rate, the pending
- * merge tick, the jump in force (`Island.jumpTo`, island codec version 7), the rails-warp flag, the reference orbit; of every member the island's items about it (mode and
+ * merge tick, the jump in force (`Island.jumpTo`), the rails-warp flag, the reference orbit; of every member the island's items about it (mode and
  * tier, attendance, the helm's pilot, the tick of birth, the revision, the watch, regime and track flags, the
  * coast time, force-integrate, near-other, the admitted head, the reservation, the conic and its event, the host's
  * protection) and its vessel's state (src/sim/vessel/state.ts: every number, switch and enumeration a step, a command

@@ -576,8 +576,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     const stream: StreamBody = { id: def.id, tileset: terrain.tileset, tree, albedoLayer, nightLayer };
     const recordCtx: RecordContext = { tree, detailScales: [params.detailScale0M, params.detailScale1M, params.detailScale2M, params.detailScale3M], orbitalWavelength: params.orbitalWavelengthM, pads, albedoLayer, nightLayer };
     const regions = materialRegions(albedoLayer, params.imageryCalibrationLevel);
+    // (Null where this bake holds no imagery of the table's region: the ground there takes the set's own table.)
     const regionTable = regionTableOf(set.manifest, regions);
-    if (set.manifest.regions?.length && !regionTable) coreOf(ctx).reportError(`terrain: body "${def.id}": the region table "${set.manifest.regions[0]!.id}" of set "${set.manifest.id}" lies in none of the imagery's regions; its ground takes the set's table`);
     const materialData = buildMaterialUniform(set, params, sitePlans, regions, regionTable);
     const materialBuffer = device.createBuffer({ label: `terrain.material.${def.id}`, size: MATERIAL_UNIFORM_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(materialBuffer, 0, materialData);

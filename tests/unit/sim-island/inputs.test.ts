@@ -10,6 +10,8 @@
  *    island restored at any tick goes on as the one it was taken from.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { comStateOf, decodeIsland, type Island } from '@/sim/island';
 import { controls, input, islandAt, loadLibrary, orbiter, PILOT, setup, TICK0, type Setup } from './helpers';
@@ -72,6 +74,43 @@ describe('inputs and seats', () => {
     expect(v3.dist(a.r, c.r)).toBeGreaterThan(1);
     expect(v3.dist(a.r, b.r)).toBeLessThan(1e-3);
     expect(v3.dist(a.v, b.v)).toBeLessThan(1e-5);
+  });
+
+  it('a coasting ship turns by the stick and to a direction the SAS is told in real time, on an unchanged orbit; settled, or warped, it coasts again', () => {
+    const island = coasting();
+    // As a shared universe holds it: advanced on rails wherever nothing has to be integrated.
+    island.canonicalCut = true;
+    const v = island.member('alpha')!.vessel;
+    const nose = (): { x: number; y: number; z: number } => quat.rotate(v.q, { x: 0, y: 1, z: 0 });
+    const run = (ticks: number): void => {
+      for (const end = island.tick + ticks; island.tick < end; ) {
+        const before = island.tick;
+        if (!island.mustIntegrate()) island.advanceTo(end);
+        if (island.tick === before) island.step();
+      }
+    };
+    const give = (c: Parameters<typeof controls>[0]): void => void island.applyInput(input(island.tick, { kind: 'controls', vesselId: 'alpha', controls: controls(c), sasHold: null }));
+    const command = (c: object): void => void island.applyInput(input(island.tick, { kind: 'command', vesselId: 'alpha', command: c as never }));
+    command({ kind: 'rcs', on: true });
+    command({ kind: 'sas', on: true });
+    run(240);
+    expect(island.mustIntegrate()).toBe(false);
+    const orbit = island.member('alpha')!.orbit;
+    const from = nose();
+    give({ pitch: 1 });
+    run(240);
+    give({});
+    expect(v3.angle(from, nose()) / DEG).toBeGreaterThan(1);
+    command({ kind: 'sasMode', mode: 'retrograde' });
+    expect(island.mustIntegrate()).toBe(true);
+    // A warp does not wait for the turn.
+    island.applyInput(input(island.tick, { kind: 'rate', rate: 100 }));
+    expect(island.mustIntegrate()).toBe(false);
+    island.applyInput(input(island.tick, { kind: 'rate', rate: 1 }));
+    run(120 * 120);
+    expect(v3.angle(nose(), v3.neg(v3.normalize(island.stateOf('alpha')!.v))) / DEG).toBeLessThan(1);
+    expect(island.mustIntegrate()).toBe(false);
+    expect(island.member('alpha')!.orbit).toEqual(orbit);
   });
 
   it('inputs of one tick are applied by (account, sequence), whichever arrived first, and the queue is hashed in that order', () => {

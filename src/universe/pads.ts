@@ -41,7 +41,6 @@ import type { UniverseCore } from './core';
 import { capAllowsLaunch, removeVessel, slotsUsed, sweep, sweepDue } from './expiry';
 import { islandInput, stamp } from './islands';
 import { TPS, ticksOf, type ClockRec, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { takeSeat } from './sessions';
 import { timerKind } from './timers';
 import { PadTimetable, intervalName, type PadInterval } from './timetable';
@@ -92,7 +91,7 @@ export function classOf(u: UniverseCore, facts: VehicleFacts): PadClass | null {
   return null;
 }
 
-const fits = (pad: PadRec, facts: VehicleFacts): boolean => !pad.withdrawn && (ruleOff('pad.class') || (facts.massKg <= pad.maxLiftoffMass && facts.diameter <= pad.maxDiameter));
+const fits = (pad: PadRec, facts: VehicleFacts): boolean => !pad.withdrawn && (facts.massKg <= pad.maxLiftoffMass && facts.diameter <= pad.maxDiameter);
 
 /** The pads of a site a vehicle may use: its class and every larger one, the smallest class first, then by pad id. */
 export function usablePads(u: UniverseCore, siteId: string, facts: VehicleFacts): PadRec[] {
@@ -103,12 +102,12 @@ const cycleTicks = (u: UniverseCore): number => ticksOf(u.rules.pads.meanCycle);
 
 /** The clock of a slot: the live clock, the cohort clock of the bucket a tick falls in, or a named clock; null when the slot does not exist. */
 function clockOfSlot(u: UniverseCore, accountId: string, slot: SpawnSlot): ClockRec | null {
-  if (slot.kind === 'live' || (slot.kind === 'cohort' && ruleOff('pad.cohortClock'))) return u.live;
+  if (slot.kind === 'live') return u.live;
   const t = u.rules.time;
   if (slot.kind === 'cohort') {
     const bucket = ticksOf(t.cohortBucket);
     const k = Math.round((slot.tick - u.liveTick()) / bucket);
-    if (k < 0 || (k * t.cohortBucket > t.cohortHorizon && !ruleOff('pad.cohortHorizon'))) return null;
+    if (k < 0 || k * t.cohortBucket > t.cohortHorizon) return null;
     return cohortClock(u, k);
   }
   const clock = u.clockOf(slot.clockId) ?? null;
@@ -139,15 +138,13 @@ function restingRows(u: UniverseCore): VesselRec[] {
     const rec = u.vessels.get(id);
     if (rec && rec.landed && rec.pad === null) out.push(rec);
   }
-  if (!ruleOff('pad.restAttended')) {
-    // (By island and vessel id: who is told and recovered first does not follow the order things were made in.)
-    for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-      if (island.dissolved) continue;
-      for (const id of [...island.vessels].sort()) {
-        const rec = u.vessels.get(id);
-        // (A vehicle that has cleared its pad is at rest again when its island SAYS so, in a report after the clearance.)
-        if (rec && rec.landed && rec.pad === null && (rec.clearedTick === null || rec.headTick > rec.clearedTick)) out.push(rec);
-      }
+  // (By island and vessel id: who is told and recovered first does not follow the order things were made in.)
+  for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    if (island.dissolved) continue;
+    for (const id of [...island.vessels].sort()) {
+      const rec = u.vessels.get(id);
+      // (A vehicle that has cleared its pad is at rest again when its island SAYS so, in a report after the clearance.)
+      if (rec && rec.landed && rec.pad === null && (rec.clearedTick === null || rec.headTick > rec.clearedTick)) out.push(rec);
     }
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -190,7 +187,7 @@ export function earliestCohortSlot(u: UniverseCore, siteId: string, facts: Vehic
   const t = u.rules.time;
   const bucket = ticksOf(t.cohortBucket);
   const live = u.liveTick();
-  const buckets = Math.floor(t.cohortHorizon / t.cohortBucket) * (ruleOff('pad.cohortHorizon') ? 2 : 1);
+  const buckets = Math.floor(t.cohortHorizon / t.cohortBucket) * 1;
   const pads = usablePads(u, siteId, facts);
   for (let k = 1; k <= buckets; k++) {
     const tick = live + k * bucket;
@@ -219,11 +216,11 @@ export function padPlan(u: UniverseCore, pad: PadRec, now: number, resting?: rea
   }
   // A FINISHED interval is read by its end (review 1, finding 8): the ticks a rolled-back cohort seat used lie
   // ahead of the live clock; nothing stands there, and the pad is free where they end.
-  if (current.phase === 'done' && !ruleOff('queue.doneEnd')) return { tick: pad.timetable.firstFree(current.toTick, cycle), delay: null };
+  if (current.phase === 'done') return { tick: pad.timetable.firstFree(current.toTick, cycle), delay: null };
   if (current.phase === 'safing') return { tick: pad.timetable.firstFree(current.toTick, cycle, current), delay: null };
   const plain = Math.max(current.fromTick + cycle, now + ticksOf(u.rules.pads.safingTime));
   const booked = Math.max(current.toTick, plain);
-  if (now < current.fromTick + cycle || booked === plain || ruleOff('queue.booked')) return { tick: pad.timetable.firstFree(plain, cycle, current), delay: null };
+  if (now < current.fromTick + cycle || booked === plain) return { tick: pad.timetable.firstFree(plain, cycle, current), delay: null };
   return { tick: pad.timetable.firstFree(booked, cycle, current), delay: { kind: current.stayExtended ? 'stayExtended' : 'padOccupied', seconds: (booked - plain) / TPS } };
 }
 
@@ -272,12 +269,12 @@ export function padStates(u: UniverseCore, siteId: string, facts: VehicleFacts |
 function classesServed(c: PadClass): number[] {
   const out: number[] = [];
   for (let r = rank(c); r >= 0; r--) out.push(r);
-  return ruleOff('queue.classFirst') ? out.reverse() : out;
+  return out;
 }
 
 /** The request a pad takes among those that wait: the one that came first. */
 function firstWaiting(left: readonly QueueEntry[], takes: (q: QueueEntry) => boolean): QueueEntry | null {
-  return (ruleOff('queue.order') ? [...left].reverse() : left).find(takes) ?? null;
+  return left.find(takes) ?? null;
 }
 
 /** The requests of one site and clock that wait for a pad, in the order a freed pad of class `c` serves them (not one served by a booked pad whose ground warms: `QueueEntry.pad`). */
@@ -317,8 +314,6 @@ export function queuePlan(u: UniverseCore, siteId: string, clockId: string): Map
     if (list) list.push(q);
     else byRank.set(r, [q]);
   }
-  const reversed = ruleOff('queue.order');
-  if (reversed) for (const list of byRank.values()) list.reverse();
   const mark = new Map<number, number>();
   const placed = new Set<QueueEntry>();
   let remaining = left.length;
@@ -345,7 +340,7 @@ export function queuePlan(u: UniverseCore, siteId: string, clockId: string): Map
         if (pick) break;
       }
       if (!pick) continue;
-      out.set(pick, { position: position.get(pick) ?? 1, tick: ruleOff('queue.estimate') ? now : slot.free, delay: slot.delay });
+      out.set(pick, { position: position.get(pick) ?? 1, tick: slot.free, delay: slot.delay });
       placed.add(pick);
       remaining--;
       slot.free = slot.pad.timetable.firstFree(slot.free + cycle, cycle, slot.current);
@@ -395,16 +390,15 @@ export function tellQueue(u: UniverseCore, siteId: string, clockId: string, all 
     const told = entry.toldPosition !== 0;
     const grownMs = told ? readyMs - entry.toldReadyUpMs : 0;
     const moved = Math.abs(readyMs - entry.toldReadyUpMs) > u.rules.pads.safingTime * 1000;
-    const passed = grownMs > TICK_MS && quoted >= entry.toldReadyUpMs - TICK_MS && !ruleOff('queue.passed');
+    const passed = grownMs > TICK_MS && quoted >= entry.toldReadyUpMs - TICK_MS;
     let reason: LaunchDelay | null = at.delay;
     if (grownMs > TICK_MS) reason = { kind: at.delay?.kind ?? why ?? 'padOccupied', seconds: grownMs / 1000 };
-    if (ruleOff('queue.reason')) reason = null;
     const kind = reason?.kind ?? null;
     // (A reason that lapses while the estimate stands needs no message; a new one is stated.)
     // A PLACE IS TOLD WHEN IT MOVES BY A VISIBLE STEP (review 3, finding 8; request -55, F8): exactly up to 10, then when its
     // first two figures change - not one message per freed pad for every request behind (1,595 for one pad of 1,600). Switch
     // `queue.visibleStep`.
-    const samePlace = ruleOff('queue.visibleStep') ? entry.toldPosition === at.position : shownPlace(entry.toldPosition) === shownPlace(at.position);
+    const samePlace = shownPlace(entry.toldPosition) === shownPlace(at.position);
     if (!all && samePlace && !moved && !passed && (kind === null || kind === entry.toldReason)) continue;
     entry.toldPosition = at.position;
     entry.toldReadyUpMs = readyMs;
@@ -429,7 +423,7 @@ export function tellQueue(u: UniverseCore, siteId: string, clockId: string, all 
  * a request that never resumed after a restart was seated in its turn and its pad stood held until the pad's
  * disconnect grace rolled the seat back.
  */
-const quoteNow = (u: UniverseCore): number => (ruleOff('queue.upTime') ? u.wall : u.up);
+const quoteNow = (u: UniverseCore): number => u.up;
 
 /** What is left of a resume window on a clock that it holds, s. */
 function heldSeconds(u: UniverseCore, clock: ClockRec): number {
@@ -439,7 +433,7 @@ function heldSeconds(u: UniverseCore, clock: ClockRec): number {
 
 /** True for a waiting request whose session has lost its socket (it is in its reconnect grace: `sessions.socketLost`). */
 function absent(u: UniverseCore, entry: QueueEntry): boolean {
-  return u.pilots.get(entry.accountId)?.connected === false && !ruleOff('queue.absent');
+  return u.pilots.get(entry.accountId)?.connected === false;
 }
 
 /** The plan of a site changed otherwise than by a pad freeing (a stay extended, a vehicle cleared early): every queue of the site is told. */
@@ -505,12 +499,10 @@ function armQueueTimer(u: UniverseCore, siteId: string, clockId: string, made: Q
   const now = u.tickOf(clock);
   let up = upMsAtTick(clock, first > now ? first : now + ticksOf(u.rules.pads.safingTime));
   // AND WHEN THE TIME AN ENTRY WAS LAST TOLD COMES (lead decision F12): a plan that is later by then is told there, with its reason.
-  if (!ruleOff('queue.passed')) {
-    for (const q of waiting(u, siteId, clockId)) {
-      if (absent(u, q)) continue;
-      const toldUp = u.up + (q.toldReadyUpMs - quoteNow(u));
-      if (q.toldPosition !== 0 && toldUp > u.up && (up === null || toldUp < up)) up = toldUp;
-    }
+  for (const q of waiting(u, siteId, clockId)) {
+    if (absent(u, q)) continue;
+    const toldUp = u.up + (q.toldReadyUpMs - quoteNow(u));
+    if (q.toldPosition !== 0 && toldUp > u.up && (up === null || toldUp < up)) up = toldUp;
   }
   if (up !== null) u.arm(key, Math.max(up, u.up), QUEUE_DUE, siteId, clockId);
 }
@@ -546,7 +538,7 @@ function seatOnPad(u: UniverseCore, pilot: PilotRec, pad: PadRec, clock: ClockRe
     booked.seatedUpMs = u.up;
     u.touch('interval', was);
     interval = booked;
-  } else interval = pad.timetable.book(tick, ruleOff('pad.booking') ? 1 : cycleTicks(u), { vesselId: rec.id, accountId: pilot.accountId, clockId: clock.id, upMs: u.up });
+  } else interval = pad.timetable.book(tick, cycleTicks(u), { vesselId: rec.id, accountId: pilot.accountId, clockId: clock.id, upMs: u.up });
   writeInterval(u, pad, interval);
   takeSeat(u, pilot, rec, clock, tick);
   pilot.flown = false;
@@ -571,12 +563,12 @@ function seatOnPad(u: UniverseCore, pilot: PilotRec, pad: PadRec, clock: ClockRe
  * Elsewhere (a `LocalSession`, every rig that does not state it) a launch is seated at once, as before.
  */
 function warmFirst(u: UniverseCore): boolean {
-  return u.warmsPads && !ruleOff('pad.warm');
+  return u.warmsPads;
 }
 
 /** Book `pad` for the waiting `entry` while its ground is made ready: the interval, the host told (`armInterval`), the session told it is first. */
 function bookWarming(u: UniverseCore, entry: QueueEntry, pad: PadRec, clock: ClockRec, tick: number): void {
-  const interval = pad.timetable.book(tick, ruleOff('pad.booking') ? 1 : cycleTicks(u), { vesselId: null, accountId: entry.accountId, clockId: clock.id, upMs: u.up });
+  const interval = pad.timetable.book(tick, cycleTicks(u), { vesselId: null, accountId: entry.accountId, clockId: clock.id, upMs: u.up });
   interval.phase = 'warming';
   entry.pad = pad.key;
   writeInterval(u, pad, interval);
@@ -642,10 +634,10 @@ export function admitLaunch(u: UniverseCore): { ok: true } | { ok: false; reason
 export function spawn(u: UniverseCore, accountId: string, reqId: number, request: SpawnRequest, facts: VehicleFacts): SpawnAnswer {
   const refuse = (reason: string, alternative: { site: string; pad: string; slot: SpawnSlot } | null = null): SpawnAnswer => ({ state: 'refused', reason, alternative });
   // 6.2: the sweep "runs first, before the answer, when the next request arrives" (review 1, finding 19).
-  if (sweepDue(u) && !ruleOff('expiry.sweepFirst')) sweep(u);
+  if (sweepDue(u)) sweep(u);
   const pilot = u.pilot(accountId);
   if (!pilot) return refuse('No session');
-  if (u.queue.some((q) => q.accountId === accountId) && !ruleOff('queue.oneSpawn')) return refuse('A launch request of this session is already waiting');
+  if (u.queue.some((q) => q.accountId === accountId)) return refuse('A launch request of this session is already waiting');
   if (pilot.vesselId !== null) return refuse('Leave the present seat first');
   const site = u.defs.sites[request.site];
   if (!site) return refuse('No such site');
@@ -657,7 +649,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
     const other = [...padsOf(u).values()].find((p) => fits(p, facts));
     return refuse('No pad of this site takes the vehicle', other ? { site: other.siteId, pad: other.padId, slot: request.slot } : null);
   }
-  if (slotsUsed(u, accountId) >= u.rules.expiry.shipSlots && !ruleOff('expiry.slotCap')) return refuse(`All ${u.rules.expiry.shipSlots} ship slots are in use: abandon a ship that is not docked`);
+  if (slotsUsed(u, accountId) >= u.rules.expiry.shipSlots) return refuse(`All ${u.rules.expiry.shipSlots} ship slots are in use: abandon a ship that is not docked`);
   const cap = admitLaunch(u);
   if (!cap.ok) return refuse(cap.reason);
   const clock = clockOfSlot(u, accountId, request.slot);
@@ -665,7 +657,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   // THE QUEUE IS SERVED IN ORDER (review 1, finding 8): whoever waits for a pad of this site on this clock is
   // seated before a request that only now arrives. (A pad may have become free by the passing of ticks, with no
   // event to serve the queue: the newcomer took it, and the first in the queue waited a hold longer.)
-  if (!ruleOff('queue.served') && u.queue.some((q) => q.request.site === request.site && q.clockId === clock.id)) serveQueue(u, request.site, clock.id);
+  if (u.queue.some((q) => q.request.site === request.site && q.clockId === clock.id)) serveQueue(u, request.site, clock.id);
   const tick = u.tickOf(clock);
   const pad = freePad(u, request, facts, tick);
   if (pad && warmFirst(u)) {
@@ -680,7 +672,6 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
     const rec = seatOnPad(u, pilot, pad, clock, tick, request, facts);
     return { state: 'seated', vesselId: rec.id, clockId: clock.id, siteId: pad.siteId, padId: pad.padId };
   }
-  if (ruleOff('queue.waits')) return refuse('Every pad of the class is taken');
   const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
   u.queue.push(entry);
   // (One plan for the call: what is told, the timer and the answer are made of it.)
@@ -688,7 +679,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   tellQueue(u, request.site, clock.id, false, null, plan);
   armQueueTimer(u, request.site, clock.id, plan);
   const at = plan.get(entry);
-  return { state: 'queued', position: at?.position ?? entry.toldPosition, etaSeconds: at ? Math.max(0, (at.tick - tick) / TPS) : 0, padClass, reason: ruleOff('queue.reason') ? null : (at?.delay ?? null) };
+  return { state: 'queued', position: at?.position ?? entry.toldPosition, etaSeconds: at ? Math.max(0, (at.tick - tick) / TPS) : 0, padClass, reason: (at?.delay ?? null) };
 }
 
 /**
@@ -718,7 +709,7 @@ export function dropQueued(u: UniverseCore, entry: QueueEntry, reason: string): 
 /** The session of an account is gone (lost past the grace, or taken over): its waiting request goes with it. */
 export function sessionGone(u: UniverseCore, accountId: string): void {
   const entry = u.queue.find((q) => q.accountId === accountId);
-  if (entry && !ruleOff('queue.place')) dropQueued(u, entry, 'The session ended');
+  if (entry) dropQueued(u, entry, 'The session ended');
 }
 
 /** A pad is withdrawn, or the rules changed: requests that no pad of their site takes any more are refused with the reason. */
@@ -732,7 +723,7 @@ export function revalidateQueue(u: UniverseCore, reason: string): void {
 
 export function withdrawPad(u: UniverseCore, siteId: string, padId: string): boolean {
   const pad = padsOf(u).get(`${siteId}/${padId}`);
-  if (!pad || ruleOff('queue.withdrawn')) return false;
+  if (!pad) return false;
   pad.withdrawn = true;
   u.touch('pad', pad.key);
   // (A booking of it whose ground was being made ready goes, and its request waits for another pad in its place:
@@ -772,11 +763,9 @@ export function rulesChanged(u: UniverseCore): void {
       for (const interval of pad.timetable.intervals) if (interval.phase !== 'done') armInterval(u, pad, interval);
     }
   }
-  if (!ruleOff('queue.rulesChanged')) {
-    revalidateQueue(u, 'The vehicle no longer fits a pad of this site (the rules changed)');
-    for (const entry of [...u.queue]) {
-      if (slotsUsed(u, entry.accountId) >= u.rules.expiry.shipSlots && !ruleOff('expiry.slotCap')) dropQueued(u, entry, `The rules changed: all ${u.rules.expiry.shipSlots} ship slots are in use`);
-    }
+  revalidateQueue(u, 'The vehicle no longer fits a pad of this site (the rules changed)');
+  for (const entry of [...u.queue]) {
+    if (slotsUsed(u, entry.accountId) >= u.rules.expiry.shipSlots) dropQueued(u, entry, `The rules changed: all ${u.rules.expiry.shipSlots} ship slots are in use`);
   }
   for (const key of [...new Set(u.queue.map((q) => `${q.request.site}\n${q.clockId}`))].sort()) {
     const [siteId, clockId] = key.split('\n') as [string, string];
@@ -808,7 +797,7 @@ type PadTimer = (typeof PAD_TIMERS)[number];
  * interval is named by the vehicle that stands in it (an id is never reused).
  */
 function timerKey(kind: PadTimer, pad: PadRec, interval: PadInterval): string {
-  return `${kind}:${ruleOff('pad.intervalTimers') ? pad.key : interval.vesselId ?? `${pad.key}@${interval.fromTick}`}`;
+  return `${kind}:${interval.vesselId ?? `${pad.key}@${interval.fromTick}`}`;
 }
 
 function disarmInterval(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
@@ -862,16 +851,16 @@ export function armInterval(u: UniverseCore, pad: PadRec, interval: PadInterval)
     // THE HOST IS TOLD TO WARM THE PAD's GROUND (request universe-directory-45): here, at the booking, and wherever the
     // interval's timers are armed again (a rules change; `tellWarming` after a restore). The hold bounds the wait for its word.
     tellWarm(u, pad);
-    if (!ruleOff('pad.reservationHold')) u.arm(timerKey('padHold', pad, interval), interval.seatedUpMs + p.reservationHold * 1000, PAD_HOLD, pad.key, intervalName(interval));
+    u.arm(timerKey('padHold', pad, interval), interval.seatedUpMs + p.reservationHold * 1000, PAD_HOLD, pad.key, intervalName(interval));
     return;
   }
   if (interval.phase === 'reserved') {
-    if (!ruleOff('pad.reservationHold')) u.arm(timerKey('padHold', pad, interval), interval.seatedUpMs + p.reservationHold * 1000, PAD_HOLD, pad.key, intervalName(interval));
+    u.arm(timerKey('padHold', pad, interval), interval.seatedUpMs + p.reservationHold * 1000, PAD_HOLD, pad.key, intervalName(interval));
   } else if (interval.phase === 'occupied') {
     const until = stayUntil(u, interval);
     const up = until !== null && clock ? upMsAtTick(clock, until) : null;
     if (up !== null) u.arm(timerKey('padStay', pad, interval), Math.max(up, u.up), PAD_STAY, pad.key, intervalName(interval));
-    if (interval.flownUpMs !== null && !ruleOff('pad.stayCap')) u.arm(timerKey('padStayUp', pad, interval), interval.flownUpMs + p.maxStayUpTime * 1000, PAD_STAY_UP, pad.key, intervalName(interval));
+    if (interval.flownUpMs !== null) u.arm(timerKey('padStayUp', pad, interval), interval.flownUpMs + p.maxStayUpTime * 1000, PAD_STAY_UP, pad.key, intervalName(interval));
   } else {
     const up = clock ? upMsAtTick(clock, interval.toTick) : null;
     if (up === null) finishSafing(u, pad, interval);
@@ -974,7 +963,7 @@ export function flownTo(u: UniverseCore, accountId: string): boolean {
   pilot.flown = true;
   interval.phase = 'occupied';
   interval.flownUpMs = u.up;
-  if (!ruleOff('pad.maxStay')) setStay(u, pad, interval, u.tickOf(clock) + ticksOf(u.rules.pads.maxStay), false);
+  setStay(u, pad, interval, u.tickOf(clock) + ticksOf(u.rules.pads.maxStay), false);
   writeInterval(u, pad, interval);
   armInterval(u, pad, interval);
   return true;
@@ -993,7 +982,7 @@ function stayDue(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
   const rec = interval.vesselId !== null ? u.vessels.get(interval.vesselId) : null;
   // One extension while engines run (the island reports the vessel as integrated), unless the interval after it cut the stay.
   const cut = stayUntil(u, interval) !== interval.stayDeadlineTick;
-  if (!interval.stayExtended && rec?.integrated && !cut && !ruleOff('pad.extension')) {
+  if (!interval.stayExtended && rec?.integrated && !cut) {
     setStay(u, pad, interval, interval.stayDeadlineTick + ticksOf(u.rules.pads.stayExtension), true);
     writeInterval(u, pad, interval);
     armInterval(u, pad, interval);
@@ -1011,7 +1000,7 @@ function stayDue(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
  * interval occupied, its stay running.
  */
 export function clearOfPad(u: Pick<UniverseCore, 'rules'>, height: number, distance: number): boolean {
-  return ruleOff('pad.cleared') || (height > u.rules.pads.clearAltitude && distance > u.rules.pads.clearDistance);
+  return (height > u.rules.pads.clearAltitude && distance > u.rules.pads.clearDistance);
 }
 
 /** A point on the ground is inside a pad's keep-out radius (the great-circle distance on the body's reference sphere: the one measure range safety and the clearance of a pad share). */
@@ -1037,7 +1026,6 @@ function inKeepOut(u: Pick<UniverseCore, 'system'>, pad: Pick<PadRec, 'bodyId' |
  * host computed, null when its conic meets no ground): the two rules judge by the same measure.
  */
 export function threatensPad(u: Pick<UniverseCore, 'rules' | 'system'>, pad: Pick<PadRec, 'bodyId' | 'latitude' | 'longitude' | 'keepOutRadius'>, altitude: number, impact: { latitude: number; longitude: number } | null): boolean {
-  if (ruleOff('pad.threat')) return false;
   return altitude < u.rules.pads.rangeSafetyAltitude && impact !== null && inKeepOut(u, pad, impact);
 }
 
@@ -1055,7 +1043,7 @@ export function padCleared(u: UniverseCore, vesselId: string, tick: number): boo
   rec.clearedTick = tick;
   interval.phase = 'safing';
   interval.graceUntilUpMs = null;
-  pad.timetable.setEnd(interval, tick + (ruleOff('pad.safing') ? 0 : ticksOf(u.rules.pads.safingTime)));
+  pad.timetable.setEnd(interval, tick + ticksOf(u.rules.pads.safingTime));
   writeInterval(u, pad, interval);
   armInterval(u, pad, interval);
   // The wait behind it is known to the tick now: whoever waits is told when that moved the estimate.
@@ -1071,7 +1059,7 @@ export function padCleared(u: UniverseCore, vesselId: string, tick: number): boo
  * the row goes.
  */
 export function padVehicleGone(u: UniverseCore, rec: VesselRec): boolean {
-  if (rec.pad === null || ruleOff('pad.destroyed')) return false;
+  if (rec.pad === null) return false;
   const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
   const clock = rec.clockId !== null ? u.clockOf(rec.clockId) : null;
   return padCleared(u, rec.id, island ? island.tick : clock ? u.tickOf(clock) : rec.headTick);
@@ -1081,7 +1069,7 @@ export function padVehicleGone(u: UniverseCore, rec: VesselRec): boolean {
 function finishSafing(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
   if (interval.phase !== 'safing') return;
   const end = interval.toTick;
-  if (!ruleOff('pad.safing')) safe(u, pad, end);
+  safe(u, pad, end);
   endInterval(u, pad, interval, end, 'cleared');
 }
 
@@ -1093,11 +1081,11 @@ function safe(u: UniverseCore, pad: PadRec, tick: number): void {
   // A craft with its pilot aboard is no wreckage: the range tells its pilot and recovers it by `recoverResting`.
   for (const rec of restingRows(u)) {
     if (rec.headTick > tick || !insideKeepOut(u, pad, rec) || u.pilotsAboard(rec.id, true).length > 0) continue;
-    if (rec.reservation !== null && !ruleOff('U4.order.safing')) {
+    if (rec.reservation !== null) {
       const list = u.deferred.get(rec.id) ?? [];
       list.push({ kind: 'safing', reason: 'recovered' });
       u.deferred.set(rec.id, list);
-    } else removeVessel(u, rec, 'recovered', ruleOff('U4.order.safing') || rec.islandId !== null);
+    } else removeVessel(u, rec, 'recovered', rec.islandId !== null);
   }
 }
 
@@ -1107,7 +1095,6 @@ function safe(u: UniverseCore, pad: PadRec, tick: number): void {
  */
 export function recoverResting(u: UniverseCore): string[] {
   const out: string[] = [];
-  if (ruleOff('pad.rest')) return out;
   const after = ticksOf(u.rules.pads.restRecoveryTime);
   const pads = [...padsOf(u).values()];
   for (const rec of restingRows(u)) {
@@ -1140,7 +1127,7 @@ export function padSocketLost(u: UniverseCore, accountId: string): void {
   const pilot = u.pilot(accountId);
   const rec = pilot?.vesselId ? u.vessels.get(pilot.vesselId) : null;
   const found = rec ? intervalOf(u, rec) : null;
-  if (!found || found.interval.phase === 'safing' || ruleOff('pad.disconnect')) return;
+  if (!found || found.interval.phase === 'safing') return;
   const { pad, interval } = found;
   interval.graceUntilUpMs = u.up + u.rules.pads.disconnectGrace * 1000;
   writeInterval(u, pad, interval);
@@ -1160,7 +1147,7 @@ export function padSocketBack(u: UniverseCore, accountId: string): void {
   if (!entry) return;
   // A resume inside the grace keeps the place: the directory states it again. And the session is there again:
   // a pad that freed while it was not, and that nobody behind it took, is its own now (N7).
-  if (!ruleOff('queue.resume')) entry.toldPosition = 0;
+  entry.toldPosition = 0;
   serveQueue(u, entry.request.site, entry.clockId);
 }
 
@@ -1172,7 +1159,6 @@ export function padSocketBack(u: UniverseCore, accountId: string): void {
  */
 function launchersOf(rec: VesselRec): Set<string> {
   const out = new Set<string>([rec.id]);
-  if (ruleOff('pad.launchPad.piece')) return out;
   for (const c of rec.crafts) out.add(launchedCraftId(c.craftId));
   const tilde = rec.id.indexOf('~');
   if (tilde > 0 && !isAssemblyId(rec.id)) out.add(rec.id.slice(0, tilde));
@@ -1198,8 +1184,6 @@ function launchedFrom(u: UniverseCore, pad: PadRec, rec: VesselRec, tick: number
   const at = list.findIndex((i) => i.vesselId !== null && ids.has(i.vesselId));
   if (at < 0) return false;
   // (Before the decision: its own pad while its own interval was not done, and no longer.)
-  if (ruleOff('pad.launchPad')) return list[at]!.phase !== 'done' && list[at]!.vesselId === rec.id;
-  if (ruleOff('pad.launchPad.taken')) return true;
   for (let k = at + 1; k < list.length; k++) if (list[k]!.fromTick <= tick) return false;
   return true;
 }
@@ -1213,7 +1197,7 @@ function launchedFrom(u: UniverseCore, pad: PadRec, rec: VesselRec, tick: number
 export function rangeSafety(u: UniverseCore, vesselId: string, altitude: number, impact: { latitude: number; longitude: number }): boolean {
   const rec = u.vessels.get(vesselId);
   const island = rec?.islandId ? u.islandRec(rec.islandId) : null;
-  if (!rec || !island || altitude >= u.rules.pads.rangeSafetyAltitude || ruleOff('pad.rangeSafety')) return false;
+  if (!rec || !island || altitude >= u.rules.pads.rangeSafetyAltitude) return false;
   for (const pad of padsOf(u).values()) {
     if (pad.bodyId !== rec.bodyId || pad.key === rec.pad) continue;
     if (launchedFrom(u, pad, rec, island.tick)) continue;

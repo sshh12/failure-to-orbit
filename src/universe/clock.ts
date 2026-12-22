@@ -14,7 +14,6 @@
 import type { ClockKind, ClockState, TimeLimit, UniverseRules } from '@/core/contracts/net';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { msOf, type ClockRec } from './records';
-import { ruleOff } from './ruleSwitch';
 
 export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs: number, rate: number, hostAccountId: string | null): ClockRec {
   return {
@@ -43,7 +42,7 @@ export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs:
   };
 }
 
-/** The schedule of a clock: what its closed form reads (a pending change of rate included), and nothing else of the record (a mirror of the directory answers these of its own copy: ./mirror.ts). */
+/** The schedule of a clock: what its closed form reads (a pending change of rate included). */
 export type ClockSchedule = Readonly<Pick<ClockRec, 'kind' | 'tick0' | 'anchorUpMs' | 'rate' | 'untilTick' | 'pending'>>;
 
 /** Where the schedule stands at `upMs`. */
@@ -51,7 +50,7 @@ export const scheduleTick = (c: ClockSchedule, upMs: number): number => clockTic
 
 /** The committed tick of U7 (see the module comment). */
 export function committedTick(c: ClockSchedule, upMs: number, rules: UniverseRules): number {
-  if (c.kind !== 'private' || c.rate <= rules.time.physicsWarpMax || ruleOff('U7.stopWindow')) return clockTickAt(c, upMs);
+  if (c.kind !== 'private' || c.rate <= rules.time.physicsWarpMax) return clockTickAt(c, upMs);
   return clockTickAt(c, upMs - msOf(rules.time.stopWindow));
 }
 

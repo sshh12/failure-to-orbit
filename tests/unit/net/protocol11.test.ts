@@ -31,7 +31,6 @@ import { CORPUS_INPUTS, CORPUS_TICK, corpusMessage } from './protocol10Inputs';
 import { CORPUS_AHEAD, corpus11 } from './protocol11Corpus';
 
 const CORPUS = JSON.parse(fs.readFileSync(path.join(__dirname, 'corpus', 'protocol11.json'), 'utf8')) as { frames: { name: string; hex: string }[] };
-const CORPUS_10 = JSON.parse(fs.readFileSync(path.join(__dirname, 'corpus', 'protocol10-input.json'), 'utf8')) as { frames: { name: string; hex: string }[] };
 const fromHex = (h: string): Uint8Array => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
 const toHex = (b: Uint8Array): string => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const back = (m: ServerMessage) => decodeFrame(encodeFrame([m]), { source: 'server' });
@@ -85,18 +84,10 @@ function randomClock(g: Gen): ClockState {
 }
 
 describe('protocol 11', () => {
-  it('the version is 11; an `input` operation states its route, ONE VARINT - 1 byte under 128 ticks, 2 under 16,384, 3 beyond - against protocol 10\'s bytes', () => {
+  it('the version is 11; an `input` operation states its route, ONE VARINT - 1 byte under 128 ticks, 2 under 16,384, 3 beyond', () => {
     expect(WIRE_PROTOCOL_VERSION).toBe(11);
-    const sizes: string[] = [];
-    for (const ahead of [0, 1, 127, 128, 16_383, 16_384, 20_000]) {
-      const n = encodeMessage(corpusMessage(5, ahead).message).length;
-      sizes.push(`${ahead}: ${n} B`);
-    }
-    // (Protocol 10's frame of the same seat - the corpus of 10 - and this build's with each route.)
-    const seat10 = CORPUS_10.frames[5]!.hex.length / 2;
-    const seat11 = (ahead: number) => encodeFrame([corpusMessage(5, ahead).message]).length;
-    expect([seat11(0), seat11(127), seat11(128), seat11(16_383), seat11(16_384)].map((n) => n - seat10)).toEqual([1, 1, 2, 2, 3]);
-    console.log(`the seat's \`input\` operation by its route (ahead: bytes in a frame of other messages): ${sizes.join(', ')}; its frame of protocol 10 ${seat10} B`);
+    const bytes = (ahead: number): number => encodeFrame([corpusMessage(5, ahead).message]).length;
+    expect([127, 128, 16_383, 16_384].map((ahead) => bytes(ahead) - bytes(0))).toEqual([0, 1, 1, 2]);
   });
 
   it('THE CORPUS: the frames of every changed message this build wrote are read to the same messages and written again to the same bytes', () => {
@@ -134,7 +125,6 @@ describe('protocol 11', () => {
     expect(code(handInput(5, bytes, 0))).toBe('ok');
     expect(code(handInput(5, bytes, 5))).toBe('ok');
     expect(code(handInput(5, bytes, 6))).toBe('badValue');
-    for (const f of CORPUS_10.frames) expect(decodeFrame(fromHex(f.hex), { source: 'server' }).ok, f.name).toBe(false);
   });
 
   it('a random `islandOp` of the input kind states a route its stamp allows, of every width (the round-trip suites draw them)', () => {

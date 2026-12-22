@@ -11,7 +11,7 @@
 import type { PadState, UniverseRules } from '@/core/contracts/net';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { NumberFormat } from './format';
-import { formatSpan, retentionSentence } from './rulesView';
+import { retentionSentence } from './rulesView';
 
 export interface LeaveOutcome {
   /** The craft's state in one line ("ENGINES FIRING 64 % · SAS PROGRADE"), for the menu's header. */
@@ -112,7 +112,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
     }
   }
   if (v.crafts.length > 1) {
-    lines.push(`The assembly stays docked; the helm passes as the docking rules say (after ${formatSpan(rules.docking.helmRequestTimeout)} without input).`);
+    lines.push('The assembly stays docked; the helm passes to another pilot aboard, if there is one.');
   }
   if (s.time.clockKind === 'private' && s.time.relation !== 'live') lines.push('Its private clock holds where it is; nothing runs on while you are away.');
   // What renews what (ARCHITECTURE 15.5): the owner's last SESSION, and any session renews every craft.

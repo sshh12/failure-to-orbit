@@ -43,7 +43,7 @@ export class LaneExecutor {
   readonly counts: LaneCounts = { realTime: 0, batches: 0, skipped: 0, batchTicks: 0 };
 
   constructor(
-    /** The host's port: the `Universe` in one isolate, a mirror of it in a worker (the plan, the rules and the clocks are on it). */
+    /** The host's port (the plan, the rules and the clocks are on it). */
     private readonly u: DirectoryPort,
     private readonly host: UniverseHost,
     /** The trailing lane's batch, ticks (a setting: `TRAILING_BATCH_TICKS`). */

@@ -129,28 +129,28 @@ describe('the operator switch off: combined shape, host stack', () => {
       expect(sockets.refusedSocketsOfAddress).toBeGreaterThanOrEqual(300 - 16);
       expect(sockets.online).toBe(2);
 
-      // THE ADDRESS A LIMIT IS COUNTED ON, AS ON PRODUCTION'S DEFAULT (review 1, finding 4: no proxy is trusted, so a
-      // forwarding header is the sender's own text). THE REVIEWER'S CASE: twelve accounts, each with an `X-Real-IP`
-      // of its own, from this one socket address: five an hour is the limit, three were made above, so two more are
-      // made and ten are refused (it was 201 twelve times).
+      // THE ADDRESS A LIMIT IS COUNTED ON: no proxy is trusted here, so a forwarding header is the sender's own text.
+      // Thirty accounts, each with an `X-Real-IP` of its own, are one address's: twenty at once is its limit, four
+      // were made above, so sixteen more are made (one or two beyond, by the refill) and the rest are refused.
       const statuses: number[] = [];
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 30; i++) {
         const k = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
         const res = await fetch(`${api}/api/account`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `10.77.0.${i + 1}` }, body: JSON.stringify({ callsign: `hdr${i}x${tag}`.slice(0, 14), publicKey: Buffer.from(await webcrypto.subtle.exportKey('raw', k.publicKey)).toString('base64') }) });
         statuses.push(res.status);
         await res.arrayBuffer();
       }
-      // (Four accounts were made above since builder 8's queue case: one more is made, eleven are refused.)
-      expect(statuses.filter((s) => s === 201)).toHaveLength(1);
-      expect(statuses.filter((s) => s === 429)).toHaveLength(11);
+      const made = statuses.filter((s) => s === 201).length;
+      expect(made).toBeGreaterThanOrEqual(16);
+      expect(made).toBeLessThanOrEqual(18);
+      expect(statuses.filter((s) => s === 429)).toHaveLength(30 - made);
       // Recovery codes likewise: ten an hour from the one address whatever the headers say, and one slow hash for each wrong code.
       const tries = await Promise.all(Array.from({ length: 48 }, (_, i) => fetch(`${api}/api/recover`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `10.78.0.${i + 1}` }, body: JSON.stringify({ code: 'AAAAA-AAAAA-AAAAA-AAAAA', publicKey }) }).then(async (r) => (await r.arrayBuffer(), r.status))));
       expect(tries.filter((s) => s === 401).length + tries.filter((s) => s === 429).length).toBe(48);
       expect(tries.filter((s) => s === 401).length).toBeLessThanOrEqual(10);
       const door = (await ops()) as unknown as { accounts: { limited: number; recoverFailed: number; slowHashes: { run: number; waited: number; refused: number } } };
       expect(door.accounts.limited).toBeGreaterThanOrEqual(48);
-      // (One hash a wrong code, and three for the three accounts' own codes and the two more: never two for a guess.)
-      expect(door.accounts.slowHashes.run).toBeLessThanOrEqual(5 + 10);
+      // (One hash a wrong code, and one for each account's own code: never two for a guess.)
+      expect(door.accounts.slowHashes.run).toBeLessThanOrEqual(4 + made + 10);
     } finally {
       for (const c of clients) c.stop();
     }

@@ -13,24 +13,23 @@
  *
  * `HostMessages` held the first half by construction (an operation is in the island's log the moment its advance
  * reports it) and left the second to its caller (`take`, then `key` or `delta`). It is the stream's now
- * (`HostMessages.operationsTaken`, switch `stream.opsFirst`): no frame for a session that has operations still to
+ * (`HostMessages.operationsTaken`): no frame for a session that has operations still to
  * take.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { IslandOpMessage } from '@/core/contracts/net';
 import { quantizePose } from '@/net/codec/quant';
 import { crashToleranceOf } from '@/sim/contact/damage';
 import type { SessionKey } from '@/universe/messages';
 import { TPS } from './fixtures';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { Replica, rigWithMessages } from './replica';
 
 /** The speed the two craft meet at, m/s: above the crash tolerance of every part of both (asserted in the scene). */
 const CLOSING = 15;
 
 describe('the order of the stream: a frame of tick T is made after, and handed after, every operation stamped T or earlier', () => {
-  rule('stream.opsFirst', `two piloted craft of one island meet at ${CLOSING} m/s, ABOVE THE CRASH TOLERANCE OF EVERY PART OF BOTH, and break up (a \`split\` and a \`destroy\` at the tick of the collision), a frame asked at every tick: a session that has operations still to take is given NO key and no delta; once it has taken them, the key of that same tick names, slot by slot, the members its replica holds after those operations`, async () => {
+  it(`two piloted craft of one island meet at ${CLOSING} m/s, ABOVE THE CRASH TOLERANCE OF EVERY PART OF BOTH, and break up (a \`split\` and a \`destroy\` at the tick of the collision), a frame asked at every tick: a session that has operations still to take is given NO key and no delta; once it has taken them, the key of that same tick names, slot by slot, the members its replica holds after those operations`, async () => {
     const { rg, feed } = await rigWithMessages();
     const alpha = rg.parked('alpha', 'ann', 0, undefined, FERRY);
     const beta = rg.parked('beta', 'bob', 80, undefined, FERRY, -CLOSING);

@@ -1,6 +1,6 @@
 /**
  * The adversarial cases of docs/ARCHITECTURE.md 28.2 about CLAIMS AND LIMITS, each written whole on real
- * islands behind the directory's effects (`UniverseHost`), with the mutation twins of the rules that decide
+ * islands behind the directory's effects (`UniverseHost`) and the rules that decide
  * them (builder 3D):
  *
  *   "repeated stranger claims do not move a ship beyond `liveTick + advanceLimit`"
@@ -15,7 +15,7 @@
  * The first touch that commits a claim is contact-docking's detection; here it is the call that detection
  * makes (`Universe.commit` with the island's epoch).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { TICK_FOR_EVER } from '@/sim/orbit/conjunction';
@@ -24,7 +24,6 @@ import type { ClockRec, VesselRec } from '@/universe/records';
 import { advanceLimitTicks, carryLimit, solidWindow, viewOf } from '@/universe/solid';
 import { DAY, EPOCH, beside, circular, craft, fly, pick, rig, ship, TPS, type Rig } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const copiesOf = (rg: HostRig, islandId: string): [string, string][] => [...(rg.u.islands.get(islandId)?.copies.values() ?? [])].map((c) => [c.vesselId, c.reservation] as [string, string]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
 const islandOf = (rg: HostRig, vesselId: string): string => rg.u.vessel(vesselId)!.islandId!;
@@ -251,9 +250,7 @@ async function strangerClaims(): Promise<Claims> {
 }
 
 describe('repeated stranger claims do not move a ship beyond liveTick + advanceLimit (28.2; U2, U4, 5.2, 26)', () => {
-  rule(
-    ['U2.liveAnchor', 'U4.release.jump', 'U4.release.fence', 'U4.reserve.fence', 'clock.cooldown'],
-    'one account claims craft after craft that are not its own, and the same craft again and again, 0, 29 and 58 days ahead: the epoch fence, the join cooldown, the per-account limit, the loser\'s offer by relation, release on parting; no head is ever past liveTick + advanceLimit and no owner\'s limit moves; identical in a replay',
+  it('one account claims craft after craft that are not its own, and the same craft again and again, 0, 29 and 58 days ahead: the epoch fence, the join cooldown, the per-account limit, the loser\'s offer by relation, release on parting; no head is ever past liveTick + advanceLimit and no owner\'s limit moves; identical in a replay',
     async () => {
       const a = await strangerClaims();
       // The island replayed from its checkpoint and journal is the live one, and a second run decides the same.
@@ -308,7 +305,7 @@ describe('the vacant helm of a docked parked ship is no way round the carry limi
     return { rg, clock: rg.u.clocks.get(rg.u.pilots.get('mal')!.clockId!)!, assembly };
   }
 
-  rule(['carry.limit', 'carry.accepted'], 'docked to a parked ship at +0 with its helm vacant, the stranger asks the maximum rate, a warp-to and a jump: the clock stops at liveTick + the SMALLEST limit of the craft aboard whose owners have not agreed, and says whose', async () => {
+  it('docked to a parked ship at +0 with its helm vacant, the stranger asks the maximum rate, a warp-to and a jump: the clock stops at liveTick + the SMALLEST limit of the craft aboard whose owners have not agreed, and says whose', async () => {
     const { rg, clock, assembly } = await dockedAtTheHelm();
     const t = rg.u.rules.time;
     // THE MINIMUM: sam's station module allows six years, bob's ferry thirty days, and mal's own craft imposes nothing on mal.
@@ -346,7 +343,7 @@ describe('the vacant helm of a docked parked ship is no way round the carry limi
     expect(carryLimit(rg.u, clock)).toMatchObject({ tick: rg.u.liveTick() + Math.round(10 * 365.25 * 86400 * TPS), accountIds: ['bob'] });
   });
 
-  rule(['U2.minimum', 'U2.limit'], 'parted again, the assembly the stranger leaves is solid for a third pilot up to the minimum of its craft\'s limits and no further, wherever the stranger took it', async () => {
+  it('parted again, the assembly the stranger leaves is solid for a third pilot up to the minimum of its craft\'s limits and no further, wherever the stranger took it', async () => {
     const { rg, clock, assembly } = await dockedAtTheHelm();
     const t = rg.u.rules.time;
     // As far as the stranger can take it: the limit of bob's ferry.

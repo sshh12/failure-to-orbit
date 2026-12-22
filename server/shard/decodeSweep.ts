@@ -1,26 +1,17 @@
 /**
- * THE DECODE SWEEP AT START (docs/ARCHITECTURE.md 7.2, 15.4 "Load"): before a universe is made from what the
- * store held, EVERY STORED `dyn` AND EVERY ISLAND CHECKPOINT IS DECODED under the library this build runs,
- * through the migration registry of the vessel codec (src/sim/vessel/migrations: a part whose definition changed
- * since the blob was written is brought forward by its entry, or the blob is refused naming the part). A blob
- * written by an earlier codec version this build reads decodes as every other.
+ * The decode sweep at start: before a universe is made of what the store held, every stored vessel and every island
+ * checkpoint is decoded under the library this build runs. The rows that do not decode are named; the core sets each
+ * aside (`./setAside.ts`) and opens the universe without them.
  *
- * WHAT IT DECIDES: when any row does not decode THE LOBBY STAYS CLOSED and the rows are named (the table, the
- * key, the decoder's own sentence): the shard makes no universe, the gateway opens for nobody, `status.json`
- * says maintenance and `/ops` shows the list. Nothing is deleted and nothing is written: a row that does not
- * decode is somebody's ship, and the cure is a migration entry or the build before, never a guess.
- *
- * WHAT IT DOES NOT DO: it keeps nothing it decoded (the restore that follows decodes again what it needs: a
- * vessel when a host first asks for it, an island at once); it does not replay a journal (a journal is valid
- * only for the build that wrote it: the restore says what it could not replay, `restoredInexact`).
+ * It keeps nothing it decoded (the restore decodes again what it needs) and does not replay a journal: an island whose
+ * journal cannot be replayed is found by the restore (`UnreadableRow`) and set aside the same way.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import { decodeIsland, type IslandDeps } from '@/sim/island';
 import { decodeVessel, libraryResolver } from '@/sim/vessel';
-import type { MigrationRegistry } from '@/sim/vessel/migrations';
 
-/** A stored row that does not decode: where it is (`vessel_dyn` by vessel id, `island_ckpt` by island id) and why. */
+/** A stored row that cannot be read: where it is (`vessel_dyn` by vessel id, `island_ckpt` by island id) and why. */
 export interface RefusedRow {
   table: 'vessel_dyn' | 'island_ckpt';
   key: string;
@@ -28,42 +19,28 @@ export interface RefusedRow {
 }
 
 export interface DecodeSweepReport {
-  ok: boolean;
   /** Blobs decoded: vessels (`dyn`) and island checkpoints, and their bytes. */
   vessels: number;
   checkpoints: number;
   bytes: number;
-  /** How many vessel blobs each codec version wrote (the version in the blob's header). */
-  versions: Record<string, number>;
-  /** Vessels that were brought forward by the registry (a part's definition changed since), with the parts' steps. */
-  migrated: { key: string; parts: { part: string; defId: string; steps: string[] }[] }[];
-  /** Vessels written under another library hash than this build's (their definitions' presentation changed, or a migration ran). */
+  /** Vessels written under another library hash than this build's (their definitions' presentation changed). */
   otherLibrary: number;
   refused: RefusedRow[];
   ms: number;
 }
 
-/** How many refused rows a report carries by name (the count is always whole: `refusedCount`). */
-const NAMED_MAX = 200;
-
-export function decodeSweep(defs: DefLibrary, defsHash: string, stored: StoredUniverse, islandDeps: IslandDeps, now: () => number, migrations?: MigrationRegistry): DecodeSweepReport & { refusedCount: number } {
+export function decodeSweep(defs: DefLibrary, defsHash: string, stored: StoredUniverse, islandDeps: IslandDeps, now: () => number): DecodeSweepReport {
   const t0 = now();
   const resolver = libraryResolver(defs);
-  const report: DecodeSweepReport & { refusedCount: number } = { ok: true, vessels: 0, checkpoints: 0, bytes: 0, versions: {}, migrated: [], otherLibrary: 0, refused: [], refusedCount: 0, ms: 0 };
-  const refuse = (table: RefusedRow['table'], key: string, e: unknown): void => {
-    report.refusedCount++;
-    if (report.refused.length < NAMED_MAX) report.refused.push({ table, key, error: e instanceof Error ? e.message : String(e) });
-  };
+  const report: DecodeSweepReport = { vessels: 0, checkpoints: 0, bytes: 0, otherLibrary: 0, refused: [], ms: 0 };
+  const refuse = (table: RefusedRow['table'], key: string, e: unknown): void => void report.refused.push({ table, key, error: e instanceof Error ? e.message : String(e) });
   for (const id of [...stored.dyn.keys()].sort()) {
     const bytes = stored.dyn.get(id)!;
     report.bytes += bytes.length;
     try {
-      const decoded = decodeVessel(bytes, migrations ? { resolver, migrations } : { resolver });
+      const decoded = decodeVessel(bytes, { resolver });
       report.vessels++;
-      const v = String(decoded.report.version);
-      report.versions[v] = (report.versions[v] ?? 0) + 1;
       if (decoded.report.defsHash !== defsHash) report.otherLibrary++;
-      if (decoded.report.migrated.length > 0) report.migrated.push({ key: id, parts: decoded.report.migrated.map((m) => ({ part: m.part, defId: m.defId, steps: m.steps })) });
     } catch (e) {
       refuse('vessel_dyn', id, e);
     }
@@ -80,7 +57,6 @@ export function decodeSweep(defs: DefLibrary, defsHash: string, stored: StoredUn
       refuse('island_ckpt', id, e);
     }
   }
-  report.ok = report.refusedCount === 0;
   report.ms = now() - t0;
   return report;
 }

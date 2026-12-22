@@ -18,6 +18,7 @@ import { InputWindow } from '@/net/session/inputs';
 import { SCENE_CRAFT } from '@/net/testing/scenes';
 import { Sender } from '@/net/transport/sender';
 import { diff } from './cases/assert';
+import { NARROW } from './helpers/narrow';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
@@ -320,7 +321,7 @@ describe('island-core operations on the wire (outcome, pose) and the velocity re
     // No operation has a supersede key: a queue that does not know the operations around an outcome never drops one.
     expect(supersedeKey(outcome('alpha', 4, 1))).toBeNull();
 
-    const b = new DownstreamBudget({ burstSeconds: 0, ...NO_LOAN });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0, ...NO_LOAN });
     const offer = (m: ServerMessage, at: number) => b.offer(encodeMessage(m), budgetClassOf(m), supersedeKey(m), at, { op: operationRole(m) });
     const taken = (at: number) => b.take(at).map((x) => {
       const m = decodeFrame(assembleFrame([x.record]), { source: 'server' }).messages[0] as Extract<ServerMessage, { type: 'islandOp' }>;

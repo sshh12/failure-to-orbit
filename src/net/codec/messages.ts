@@ -357,7 +357,7 @@ export const MAX_STEPPED_RUN_TICKS = 2 ** 16;
 /**
  * THE HEAD OF AN ISLAND INPUT'S BYTES (protocol 10, the `input` operation): the island codec version (u16), the input's kind
  * (u8) and ITS TICK (a float64, little-endian, bytes 3 to 10) - the island's own layout (src/sim/island/codec.ts
- * `encodeIslandInput`, the same head in every version it reads), which is all the wire reads of the bytes: the stamp rule.
+ * `encodeIslandInput`), which is all the wire reads of the bytes: the stamp rule.
  */
 export const ISLAND_INPUT_HEAD_BYTES = 11;
 

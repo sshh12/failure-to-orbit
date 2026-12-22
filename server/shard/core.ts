@@ -6,17 +6,9 @@
  * journal, `HostMessages` words what each session must be sent; this file carries a client's messages to
  * those calls and their answers back, and moves up-time.
  *
- * WHERE THE DIRECTORY'S RECORDS LIVE (the directory seam's stage 5). This core holds THE HOST AND ITS ISLANDS and
- * reaches the one `Universe` two ways, and by nothing else: THE HOST'S PORT (`DirectoryPort`: the records as a
- * host reads them and the calls a host makes) and THE DOOR (`./directory.ts`, `DirectoryDoor`: what a session
- * says to the directory, the batches, the join of a session's stream, the documents).
- *
- *   ONE ISOLATE   (`new ShardCore(deps)` with no `directory`) the core makes the directory's half itself: the
- *                 port IS the `Universe`, the door is an object, and nothing crosses anything.
- *   IN A WORKER   (`deps.directory`, `./split.ts`) the `Universe` stands on the process's main thread: the port
- *                 is a mirror kept by the directory's replies, the door's calls are calls this isolate waits
- *                 for, and the session's stream is made HERE of the host alone (`IslandStream`) and joined
- *                 THERE with what the directory decided (`TakeJoin`).
+ * This core holds the host and its islands and reaches the one `Universe` two ways: the host's port
+ * (`DirectoryPort`) and the door (`./directory.ts`, `DirectoryDoor`: what a session says to the directory, the
+ * batches, the join of a session's stream, the documents).
  *
  * The DIRECTORY ROLE of 16.1, the lease, the single writer and the read of a restart, is the process's; it hands
  * a shard what the store held and is handed every batch.
@@ -31,7 +23,7 @@
  */
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type ClientMessage, type ServerMessage, type UniverseRules, type WireCommand } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type ClientMessage, type UniverseRules, type WireCommand } from '@/core/contracts/net';
 import type { SeatResult } from '@/core/contracts/session';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import type { CheckpointCadence, StoredUniverse, UniverseTimeSource } from '@/core/contracts/universe';
@@ -46,20 +38,20 @@ import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { ISLAND_CODEC_VERSION, type IslandCommand } from '@/sim/island';
 import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
-import { cloneVessel, structureOf, type Vessel } from '@/sim/vessel';
+import { structureOf, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
-import type { MigrationRegistry } from '@/sim/vessel/migrations';
-import { restoreHost, UniverseHost, type SeatInput } from '@/universe/host';
+import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
 import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
-import type { Effect, VehicleFacts } from '@/universe/records';
+import type { VehicleFacts } from '@/universe/records';
 import type { SessionInput } from '../db/store';
 import type { FromShard, IslandLine, ShardMetrics, ToShard } from '../link/messages';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
-import { decodeSweep, type DecodeSweepReport } from './decodeSweep';
-import { DirectoryCore, rulesOfSettings, type DirectoryDoor, type IslandPart, type SessionPart } from './directory';
+import { decodeSweep, type DecodeSweepReport, type RefusedRow } from './decodeSweep';
+import { setAside } from './setAside';
+import { DirectoryCore, rulesOfSettings, type IslandPart, type SessionPart } from './directory';
 import { homeGround, ShardGround, type PadGround } from './ground';
 import { LaneExecutor } from './lanes';
 import { seedVessels } from './seed';
@@ -100,27 +92,16 @@ export interface ShardDeps {
   /** A monotonic clock, ms, and the wall clock, ms since the Unix epoch. */
   now: () => number;
   wall: () => number;
-  /** The migration registry the decode sweep reads stored vessels through (absent: the released one, as every decode of the build). */
-  migrations?: MigrationRegistry;
-  /** One batch of what the shard says (called at most once per pass, and once per answer outside a pass). Not read where `directory` is given: what is said leaves where the directory stands. */
+  /** One batch of what the shard says (called at most once per pass, and once per answer outside a pass). */
   send: (messages: FromShard[]) => void;
   log: (event: string, fields?: Record<string, unknown>) => void;
-  /**
-   * THE DIRECTORY STANDS ELSEWHERE (the process's main thread; `./split.ts`): the door to it, the port a host of
-   * this isolate reaches it through (made when the universe stands: a mirror's first exchange asks for every
-   * record), where the stream of that host hands on what the directory decided for a session
-   * (`MirrorPort.told`), and the directory's up-time and wall time as this isolate reads them (shared memory).
-   * Absent: the directory stands here, and this core makes it.
-   */
-  directory?: { door: DirectoryDoor; port: () => DirectoryPort; told: (effect: Effect, at: number) => void; time: UniverseTimeSource };
 }
 
 /**
  * WRITE, THEN TELL (15.1; review 1, finding 3), for what THIS CORE passes on of the directory's answers (a seat,
  * a command's result, the acknowledgement of an input): held with the number of the batch that holds the
  * decision, told when the store says that batch is durable. Over the host's port (the universe's own `ToldGate`
- * is the same rule beside a `Universe`): in a worker the batch's number is the mirror's and the durable number
- * the one the writer's thread sets on shared memory.
+ * is the same rule beside a `Universe`).
  */
 class Told<T> {
   private readonly held: { at: number; item: T }[] = [];
@@ -214,22 +195,17 @@ const ISLAND_COMMANDS = new Set(['stage', 'abort', 'sas', 'sasMode', 'rcs', 'leg
 export class ShardCore {
   /** The directory's up-time and wall time as this isolate reads them: they stand for the length of a pass. */
   readonly time: UniverseTimeSource;
-  /** THE DOOR to the directory's half (`./directory.ts`): an object of this isolate, or calls a worker waits for. */
-  private readonly dir: DirectoryDoor;
-  /** The directory's half itself, where it stands in this isolate (null: it stands on another thread). */
-  private readonly local: DirectoryCore | null;
+  /** The directory's half (`./directory.ts`). */
+  private readonly dir: DirectoryCore;
   private system!: BodySystem;
   private rules!: UniverseRules;
-  /** THE HOST'S PORT: the `Universe` itself in one isolate, a mirror of it in a worker. Made when the universe stands. */
+  /** The host's port: the `Universe` itself. Made when the universe stands. */
   private port!: DirectoryPort;
   private host!: UniverseHost;
   /** The sessions' stream of the host's islands, made where the host stands. */
   private stream!: IslandStream;
   private readonly gate = new Told<FromShard>(() => this.port);
   private lanes!: LaneExecutor;
-  /** What every host of this isolate is made with (`migrate` makes a second). */
-  private hostOptions!: { terrain: TerrainProvider; recordOps: boolean; shared: boolean; canonicalPose: typeof canonicalPoseOp; checkpoints: CheckpointCadence; materialise: (rec: PortVessel) => Vessel | null; warmPad: (pad: { siteId: string; padId: string }) => boolean };
-  private migrations = 0;
   private frames!: BodyFrames;
   private ground!: ShardGround;
   private readonly padGrounds = new Map<string, PadGround[]>();
@@ -243,8 +219,6 @@ export class ShardCore {
   private readonly sessions = new Map<number, Session>();
   private readonly byAccount = new Map<string, Session>();
   private started = false;
-  /** The decode sweep that keeps the lobby closed (null: it is open, or not started). */
-  private closed: (DecodeSweepReport & { refusedCount: number }) | null = null;
   private frozen: 'drain' | 'recovering' | null = null;
   private freezeAsked: 'drain' | 'recovering' | null = null;
   private lastHeartbeatUp = 0;
@@ -311,15 +285,8 @@ export class ShardCore {
   private readonly seeded: string[] = [];
 
   constructor(private readonly deps: ShardDeps) {
-    if (deps.directory) {
-      this.local = null;
-      this.dir = deps.directory.door;
-      this.time = deps.directory.time;
-    } else {
-      this.local = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log });
-      this.dir = this.local;
-      this.time = this.local.time;
-    }
+    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log });
+    this.time = this.dir.time;
   }
 
   /** Something arrived: it is carried out by the next pass (`onWake` is told, so that an idle shard does not sleep on). */
@@ -518,8 +485,7 @@ export class ShardCore {
   /**
    * The craft of a row the directory seated on a pad and no host holds yet: built from its vehicle, on the pad's
    * final surface, at the row's tick. Built HERE, where the frames and the ground are; the craft ids and the
-   * row's state are the directory's, by two calls of the door (a host writes into no record it read: over a
-   * mirror the row it is handed is the mirror's copy).
+   * row's state are the directory's, by two calls of the door (a host writes into no record it read).
    */
   private materialise(rec: PortVessel): Vessel | null {
     if (rec.pad === null || rec.pad === undefined || !rec.landed || rec.crafts.length !== 1) return null;
@@ -550,7 +516,7 @@ export class ShardCore {
     return vessel;
   }
 
-  private async start(stored: StoredUniverse | null, buildChanged: boolean, inputs: readonly SessionInput[]): Promise<void> {
+  private async start(stored: StoredUniverse | null, buildChanged: boolean, inputs: readonly SessionInput[], foreignTails: readonly string[]): Promise<void> {
     const t0 = this.deps.now();
     const defs = this.deps.defs;
     this.system = createBodySystem(defs);
@@ -560,7 +526,6 @@ export class ShardCore {
     // A HOST OF A SHARED UNIVERSE (request server-persistence-17; `HostOptions.shared`): it reads the rules' bound of an
     // island's work (`contact.islandWorkPerTick`, a bucket) and lands its islands on the canonical cut.
     const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad) };
-    this.hostOptions = options;
     // THE GROUND THE SIMULATION IS PROMISED (`./ground.ts`): which bodies are home is `BodyFrames`' statement of the
     // library, read here and decided nowhere in server/. Every home body is in before anything of the universe is made.
     this.frames = new BodyFrames(this.system, this.deps.terrain);
@@ -568,25 +533,12 @@ export class ShardCore {
     await this.ground.wake();
     let outageMs = 0;
     let restoredLines: IslandLine[] = [];
-    // THE DECODE SWEEP (7.2, 15.4; `./decodeSweep.ts`): every stored vessel and island checkpoint decodes under this
-    // build's library, or no universe is made of the store and the lobby stays closed with the rows named.
-    let sweep: (DecodeSweepReport & { refusedCount: number }) | null = null;
-    if (stored) {
-      sweep = decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now, this.deps.migrations);
-      if (!sweep.ok) {
-        this.closed = sweep;
-        this.deps.log('decode-sweep-refused', { refused: sweep.refusedCount, rows: sweep.refused.slice(0, 20), vessels: sweep.vessels, checkpoints: sweep.checkpoints });
-        this.say({ t: 'closed', sweep, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION } });
-        return;
-      }
-    }
-    // THE ONE UNIVERSE IS MADE WHERE THE DIRECTORY STANDS (new, or restored of what the store held), and this
-    // isolate's hosts reach it through their port from here on.
+    const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
     this.dir.makeUniverse();
-    this.port = this.deps.directory ? this.deps.directory.port() : this.local!.u;
+    this.port = this.dir.u;
     if (stored) {
-      await this.holdSeatedPads();
-      this.host = await restoreHost({ universe: this.port, ...options }, stored);
+      for (const row of sweep!.refused) this.setAside(stored, row);
+      this.host = await this.restoredHost(stored, options, foreignTails);
       this.stream = this.streamOf(this.host);
       // (The islands as they were restored, before anything is said to them: what `ready` states, and what a
       // drain's `frozen` is compared with. The restart itself is an input: every pilot's socket is lost.)
@@ -608,78 +560,55 @@ export class ShardCore {
     this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
   }
 
-  /**
-   * THE ISOLATE THAT HELD THE ISLANDS IS GONE AND THE DIRECTORY LIVES: THIS ONE TAKES THEM OVER (15.4; the
-   * universe's rule for a host that is gone, src/universe/hostGone.ts). The universe is not made: it stands, with
-   * its clocks, its seats and its sessions, and holds the islands named, fenced, for this host. This isolate's
-   * port to it is made, the ground is held, THE ISLANDS NAMED AND NO OTHERS ARE RESTORED FROM WHAT THE STORE HOLDS
-   * (`restoreHost(.., { islands })`), each at its last durable tick, and the sessions that stand are this core's
-   * to tell: none of them lost its socket, so nothing is said to the directory of them, and each is sent its
-   * island whole next (the stream that knew what it held is gone with the host). THE HOST'S FIRST LOOK
-   * (`settle`) SAYS WHERE THE ISLANDS STAND (`holder.restored`): the directory follows each back and releases
-   * it, its pilots behind the clock they were on, on a clock of their own, with the rejoin offered; an island
-   * with nobody aboard is brought to its clock by the passes that follow. Nothing is run fast for anybody.
-   */
-  private async takeOver(m: Extract<ToShard, { t: 'takeover' }>): Promise<void> {
-    if (!this.deps.directory) throw new Error('shard: a takeover was told to a core whose directory stands in its own isolate (it ended with it)');
-    const t0 = this.deps.now();
-    const defs = this.deps.defs;
-    this.system = createBodySystem(defs);
-    this.rules = rulesOfSettings(defs, this.deps.settings);
-    const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad) };
-    this.hostOptions = options;
-    this.frames = new BodyFrames(this.system, this.deps.terrain);
-    this.ground = new ShardGround({ terrain: this.deps.terrain, ...homeGround(this.frames), pads: (siteId) => this.padGround(siteId), now: this.deps.now, log: this.deps.log });
-    await this.ground.wake();
-    this.port = this.deps.directory.port();
-    await this.holdSeatedPads();
-    this.host = await restoreHost({ universe: this.port, ...options }, m.stored, { islands: m.islands });
-    this.stream = this.streamOf(this.host);
-    this.lanes = new LaneExecutor(this.port, this.host, this.deps.settings.trailingBatchTicks);
-    this.watch(this.host);
-    if (this.host.restoredInexact.length > 0) this.deps.log('restore-inexact', { islands: this.host.restoredInexact });
-    const restored = this.islandLines();
-    for (const s of m.sessions) {
-      const session: Session = { n: s.session, accountId: s.accountId, token: s.token, key: null, frameTick: -1, ownSlot: undefined, secondAt: -Infinity, halfAt: -Infinity, nearAt: -Infinity, farAt: -Infinity, debrisTold: new Set() };
-      this.sessions.set(session.n, session);
-      this.byAccount.set(session.accountId, session);
-      // (Whatever replica the client holds was made of the dead host's stream: its next messages hold the island.)
-      this.stream.resync(session.accountId);
+  /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
+  private setAside(stored: StoredUniverse, row: RefusedRow): void {
+    this.say({ t: 'setAside', row: setAside(this.port, stored, row) });
+  }
+
+  /** The host of what the store holds. A row the restore finds it cannot read (a journal that does not replay) is set aside, and the host is made again without it. */
+  private async restoredHost(stored: StoredUniverse, options: Omit<HostOptions, 'universe'>, foreignTails: readonly string[]): Promise<UniverseHost> {
+    for (;;) {
+      let row: RefusedRow;
+      try {
+        await this.holdSeatedPads();
+        const host = await restoreHost({ universe: this.port, ...options }, stored);
+        // A tail another build wrote may have broken a ship into other pieces than the directory knows: such an island cannot go on.
+        const strange = foreignTails.find((id) => host.islands.has(id) && !this.sameMembers(host, id));
+        if (strange === undefined) return host;
+        host.dispose();
+        row = { table: 'island_ckpt', key: strange, error: 'its journal, written by another build, replays to other vessels than the directory has' };
+      } catch (e) {
+        if (!(e instanceof UnreadableRow) || !(e.table === 'island_ckpt' ? stored.islands : stored.vessels).has(e.key)) throw e;
+        row = { table: e.table, key: e.key, error: e.message };
+      }
+      this.setAside(stored, row);
     }
-    // THE UNIVERSE'S TIME IS READ ANEW BEFORE THE ISLANDS ARE RELEASED: the restore took wall time in which no pass
-    // read it (the ground, the islands: a second on a stack), and a pilot's clock runs again from the moment her
-    // island is released. Released at the time of the last pass before the restore, her clock would stand that
-    // much ahead of her island at the next pass, and the island would be run fast by it.
-    this.dir.beginPass();
-    this.host.settle();
-    this.port.flush(true);
-    this.lastHeartbeatUp = this.time.upMs();
-    // (A universe that stood frozen when its isolate ended stands frozen: up-time is the directory's and did not run.)
-    this.frozen = m.frozen;
-    this.started = true;
-    this.say({ t: 'tookOver', restoreMs: this.deps.now() - t0, islands: restored, restoredInexact: [...this.host.restoredInexact] });
+  }
+
+  private sameMembers(host: UniverseHost, islandId: string): boolean {
+    const known = this.port.islands.get(islandId);
+    const members = new Set(host.islands.get(islandId)!.island.members.map((m) => m.vessel.id));
+    return known !== undefined && [...known.vessels].every((id) => members.has(id)) && [...members].every((id) => known.vessels.has(id) || known.copies.has(id));
   }
 
   /**
-   * FLUSH NOW (ARCHITECTURE 7.4, 15.1; review 1, finding 12): an island's advance says so when a collision
+   * The sessions' stream of a host's islands, made where the host stands, with the host's half of `WITHHOLD_POSES`
+   * (no pose of a member whose outcome is due: the universe's rule, a setting of this shard). What the directory
+   * decided for a session is not the stream's to word: it says where it was told, to the directory's half.
+   */
+  private streamOf(host: UniverseHost): IslandStream {
+    // PROTOCOL 10's CARRIER (request server-persistence-20): every input the island takes of a carried kind is an
+    // `input` operation in place of the island said again; the session layer sends it as a control record
+    // (src/net/session/budget.ts, "CARRIED INPUTS").
+    return new IslandStream(host, { withholdDuePoses: this.deps.settings.withholdPoses === true, carryInputs: true, told: (e, at) => this.dir.effect(e, at) });
+  }
+
+  /**
+   * Flush now (ARCHITECTURE 7.4, 15.1): an island's advance says so when a collision
    * destroyed a part or broke a joint between vessels of two owners (`AdvanceReport.flushNow`: the island's rule,
    * read here and decided nowhere in server/). The pass that hears it makes its batch at once and marks it: the
    * writer commits it without waiting for its interval (`FromShard` `batch.now`).
    */
-  /**
-   * The sessions' stream of a host's islands, made where the host stands, with the host's half of `WITHHOLD_POSES`
-   * (no pose of a member whose outcome is due: the universe's rule, a setting of this shard). What the directory
-   * decided for a session is not the stream's to word: it says where it was told, to the directory's half (in
-   * one isolate a call; in a worker one exchange of the host's mirror, `MirrorPort.told`).
-   */
-  private streamOf(host: UniverseHost): IslandStream {
-    const local = this.local;
-    // PROTOCOL 10's CARRIER (request server-persistence-20): every input the island takes of a carried kind is an
-    // `input` operation in place of the island said again; the session layer sends it as a control record
-    // (src/net/session/budget.ts, "CARRIED INPUTS").
-    return new IslandStream(host, { withholdDuePoses: this.deps.settings.withholdPoses === true, carryInputs: true, told: local ? (e, at) => local.effect(e, at) : this.deps.directory!.told });
-  }
-
   private watch(host: UniverseHost): void {
     // (A HOST KEEPS EVERY ISLAND'S JOURNAL IN MEMORY UNLESS IT IS TOLD NOT TO, `UniverseHost.retainJournal`: for a
     // caller that replays it, `journalOf`. Nothing of a shard does: the rows go to the store, and until builder 9
@@ -909,7 +838,7 @@ export class ShardCore {
             if (!seqs) this.hostSeqs.set(s.accountId, (seqs = new Map()));
             seqs.set(r.seq, sample.seq);
             if (seqs.size > HOST_SEQS_KEPT) seqs.delete(seqs.keys().next().value!);
-            this.dir.inputRow({ at: u.writeSeq, accountId: s.accountId, session: s.token, seq: sample.seq, tick: r.receipt.appliedTick, atOnce: r.fate === 'atOnce' });
+            this.dir.inputRow({ at: u.writeSeq, accountId: s.accountId, session: s.token, seq: sample.seq });
             // (THE ROUTE, request server-persistence-5 A: `atOnce` = the island stood at the stamp or past it and applied the sample within the call; else it waits in the island's queue for its stamp.)
             this.gate.hold({ t: 'ack', session: s.n, seq: sample.seq, tick: r.receipt.appliedTick, atOnce: r.fate === 'atOnce' });
           } else this.refusedInput(s, sample.seq, r.acceptance.accepted ? r.receipt?.reason ?? 'not applied' : r.acceptance.reason);
@@ -963,6 +892,9 @@ export class ShardCore {
       case 'target':
         this.dir.setTarget(s.accountId, m.ref === null ? null : m.ref.kind === 'vessel' ? m.ref.id : m.ref.kind === 'port' ? m.ref.vesselId : null);
         return;
+      case 'quick':
+        this.dir.quick(s.n, m.phrase, m.toAccountId);
+        return;
       case 'subscribe':
         this.dir.subscribe(s.n, m.change);
         s.secondAt = -Infinity;
@@ -985,7 +917,7 @@ export class ShardCore {
         return;
       }
       default:
-        // `plan` and `quick` are not carried by this server yet; pings and the time sync never leave the gateway.
+        // `plan` is not carried by this server yet; pings and the time sync never leave the gateway.
         return;
     }
   }
@@ -1057,9 +989,6 @@ export class ShardCore {
         this.say({ t: 'answer', id: m.id, data: m.what === 'islands' ? this.islandLines() : m.what === 'state' ? this.state() : this.dir.document(m.what, this.frozen !== null) });
         return;
       }
-      case 'migrate':
-        this.say({ t: 'answer', id: m.id, data: this.migrate() });
-        return;
       case 'seed': {
         // THE SEEDING STEP (`./seed.ts`; the operator switch is the process's to check): refused while frozen.
         const answer = this.frozen ? { tick: Math.ceil(this.port.liveTick()), made: m.seeds.map(() => ({ ok: false as const, error: 'the universe is frozen' })) } : seedVessels({ defs: this.deps.defs, u: this.port, ids: { next: (vehicleId: string) => this.dir.craftId(vehicleId) }, host: this.host, log: this.deps.log }, m.seeds);
@@ -1068,7 +997,6 @@ export class ShardCore {
         return;
       }
       case 'start':
-      case 'takeover':
         return;
     }
   }
@@ -1077,7 +1005,7 @@ export class ShardCore {
   private state(): Record<string, unknown> {
     return {
       ...this.dir.state(),
-      lanes: { ...this.lanes.counts, lagCap: this.port.rules.time.lagCap, trailingBatchTicks: this.deps.settings.trailingBatchTicks, migrations: this.migrations },
+      lanes: { ...this.lanes.counts, lagCap: this.port.rules.time.lagCap, trailingBatchTicks: this.deps.settings.trailingBatchTicks },
       sweepsInPass: this.sweeps.inPass,
       flushNows: this.flushNows,
       replicasLost: this.replicasLost,
@@ -1092,57 +1020,6 @@ export class ShardCore {
   }
 
   /**
-   * MIGRATION BY VALUE BETWEEN TWO HOSTS OF THIS ISOLATE (7.3; the lanes' row of the brief): every island leaves
-   * the host that holds it as its bytes in the island codec (`UniverseHost.emigrate`) and goes on in a NEW host
-   * over the same directory (`immigrate`: the same tick, the same hash, its queue with it, its checkpoint in the
-   * store the bytes that arrived); the vessels the directory holds outside islands are handed over as they stand.
-   * All or nothing: while any island has a pair in contact or soft capture nothing moves (the universe refuses
-   * such an island) and the islands that could not are named. Every session is sent its island whole next (its
-   * replica is of the host that let go). WHICH worker an island should be on, and when, is the directory seam's
-   * real worker's to decide: this is the move itself, behind the operator's hand until then.
-   */
-  private migrate(): { moved: { islandId: string; tick: number; hash: string; bytes: number }[]; refused: string[] } {
-    const first = this.host;
-    const refused = [...first.islands.values()].filter((h) => h.island.captures.length > 0 || h.island.members.some((m) => m.vessel.hold === null && m.vessel.contact.anyContact)).map((h) => h.id).sort();
-    if (this.frozen || refused.length > 0) return { moved: [], refused: this.frozen ? [...first.islands.keys()].sort() : refused };
-    first.settle();
-    const second = new UniverseHost({
-      universe: this.port,
-      ...this.hostOptions,
-      materialise: (rec: PortVessel) => {
-        const at = first.vesselOf(rec.id);
-        return at ? cloneVessel(at.vessel) : this.materialise(rec);
-      },
-    });
-    const moved: { islandId: string; tick: number; hash: string; bytes: number }[] = [];
-    for (const id of [...first.islands.keys()].sort()) {
-      const m = first.emigrate(id);
-      if (m === null) throw new Error(`shard: island "${id}" was refused its migration after it was found free to go`);
-      // (Counted before the island arrives: its bytes are the checkpoint the receiving host writes, and over a
-      // mirror a checkpoint's bytes are handed over to the directory's thread, not copied.)
-      const bytes = m.bytes.length;
-      const h = second.immigrate(m);
-      moved.push({ islandId: id, tick: h.island.tick, hash: h.island.hash(), bytes });
-    }
-    first.dispose();
-    this.host = second;
-    this.watch(second);
-    // (The stream of the new host; what the directory's half kept for the sessions of the old one goes with it.)
-    this.dir.streamRenewed();
-    this.stream = this.streamOf(second);
-    this.lanes = new LaneExecutor(this.port, second, this.deps.settings.trailingBatchTicks);
-    for (const s of this.sessions.values()) {
-      s.key = null;
-      s.frameTick = -1;
-      this.stream.resync(s.accountId);
-    }
-    second.settle();
-    this.migrations++;
-    this.deps.log('migrated', { islands: moved.length, bytes: moved.reduce((n, m) => n + m.bytes, 0) });
-    return { moved, refused: [] };
-  }
-
-  /**
    * The freeze of a drain or of a lost database (15.4): the islands stand at this tick boundary, each is
    * checkpointed, and a last batch holds this up-time. It is called when the pass has brought every island to its
    * up-time, and up-time stands THERE: a restored island is then where its clock is, and takes no step before
@@ -1151,7 +1028,7 @@ export class ShardCore {
   private freeze(reason: 'drain' | 'recovering'): void {
     if (this.frozen) return;
     const t0 = this.deps.now();
-    this.dir.stopTime(reason);
+    this.dir.stopTime();
     this.frozen = reason;
     this.host.settle();
     this.host.checkpointAll();
@@ -1259,7 +1136,7 @@ export class ShardCore {
     return part;
   }
 
-  /** Whether the universe stands and this core makes passes of it (it was started or took a dead isolate's islands over, and the lobby is not closed): a pass of such a core begins with the pass's time. */
+  /** Whether the universe stands and this core makes passes of it (it was started or took a dead isolate's islands over): a pass of such a core begins with the pass's time. */
   get running(): boolean {
     return this.started;
   }
@@ -1314,18 +1191,11 @@ export class ShardCore {
   }
 
   private async passOnce(t0: number): Promise<number> {
-    if (this.closed) {
-      // THE LOBBY IS CLOSED (the decode sweep): there is no universe to ask; a question is answered with the sweep.
-      for (const m of this.inbox.splice(0)) if (m.t === 'ask' || m.t === 'seed' || m.t === 'migrate') this.say({ t: 'answer', id: m.id, data: { closed: true, sweep: this.closed } });
-      this.flushOut();
-      return Infinity;
-    }
     if (!this.started) {
-      const first = this.inbox.findIndex((m) => m.t === 'start' || m.t === 'takeover');
+      const first = this.inbox.findIndex((m) => m.t === 'start');
       if (first < 0) return Infinity;
-      const [m] = this.inbox.splice(first, 1) as [Extract<ToShard, { t: 'start' | 'takeover' }>];
-      if (m.t === 'start') await this.start(m.stored, m.buildChanged, m.inputs ?? []);
-      else await this.takeOver(m);
+      const [m] = this.inbox.splice(first, 1) as [Extract<ToShard, { t: 'start' }>];
+      await this.start(m.stored, m.buildChanged, m.inputs ?? [], m.foreignTails ?? []);
       this.flushOut();
       return 0;
     }
@@ -1370,9 +1240,7 @@ export class ShardCore {
       // is requested"): the universe runs it after an island's step, at a connect, a spawn and a census; a pilot in
       // the menu with nothing in the air is none of those, and what was past its date stood in My Ships until
       // somebody flew. When it is due and anybody is connected, it runs in the pass.
-      // (Whether one is due the directory beside this core says; a core in a worker asks its port alone, which
-      // answers "none is due" of the directory's last status and this pass's wall time without a message.)
-      if (this.sessions.size > 0 && (this.local === null || this.local.sweepDue())) {
+      if (this.sessions.size > 0 && this.dir.sweepDue()) {
         const report = this.port.sweepIfDue();
         if (report) {
           this.host.settle();
@@ -1424,8 +1292,7 @@ export class ShardCore {
     const second = (s: Session): boolean => (up - s.secondAt >= 1000 ? ((s.secondAt = up), true) : false);
     const half = (s: Session): boolean => (up - s.halfAt >= 500 ? ((s.halfAt = up), true) : false);
     const tTell = this.deps.now();
-    // EVERY SESSION'S ISLAND PART IS MADE FIRST, THEN ALL ARE HANDED OVER IN ONE CALL (a core in a worker waits for
-    // the directory's thread once a pass, not once a session; safe since the universe's d5c6ee43: making a
+    // EVERY SESSION'S ISLAND PART IS MADE FIRST, THEN ALL ARE HANDED OVER IN ONE CALL (making a
     // session's documents writes no row, so the session after it finds nothing provisional that it left). THE
     // ACCOUNT'S SHIPS, when the directory's half finds a session's due: the two figures of a ship that only the
     // holder of its vessel has (its crew, the delta-v it has left) are made here for the rows it names (request

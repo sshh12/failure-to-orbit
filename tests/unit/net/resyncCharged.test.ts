@@ -12,6 +12,7 @@ import { randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 import { encodeMessage } from '@/net/codec/framing';
 import { TestGateway } from './helpers/gateway';
+import { NARROW } from './helpers/narrow';
 
 /** The largest of five hundred random enters (the codec's own generator). */
 function enterOf(): Extract<ServerMessage, { type: 'islandEnter' }> {
@@ -27,8 +28,8 @@ describe('a resync is paid from the session\'s budget', () => {
   it('THE ENTER THAT ANSWERS A RESYNC IS CHARGED ITS BYTES; one that answers nothing is free (up to the allowance), and so is the next', () => {
     const enter = enterOf();
     const bytes = encodeMessage(enter).length;
-    const asked = new TestGateway({}, () => undefined);
-    const plain = new TestGateway({}, () => undefined);
+    const asked = new TestGateway(NARROW, () => undefined);
+    const plain = new TestGateway(NARROW, () => undefined);
     for (const gw of [asked, plain]) gw.at(1000);
     asked.session.messages([{ type: 'resync', island: enter.island, epoch: enter.epoch, tick: enter.tick, reason: 'ring' }]);
     expect(asked.session.resyncs.ring).toBe(1);

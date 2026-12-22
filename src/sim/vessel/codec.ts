@@ -17,9 +17,9 @@
  * state), PARTS (each part a length-prefixed record whose resource block and module blocks are
  * length-prefixed in turn), CARRIED (contact, wetness and wake state), LABELS (the names of the vessel and
  * of its craft: carried, never hashed). A block this build does not know is reported and skipped,
- * never mis-read. A module or resource block whose content does not fit the part's definition is an error
- * unless the migration registry (./migrations) holds the way from the fingerprint the blob was written
- * under to the current one.
+ * never mis-read. A module or resource block whose content does not fit the part's definition is an error,
+ * and so is a part whose definition has another fingerprint than the one the blob was written under. A blob
+ * of another codec version is refused.
  *
  * Definitions never travel by index into a library: vehicles and parts are resolved through an injected
  * `DefResolver`.
@@ -28,8 +28,7 @@
  * change of an unrelated definition does not move it), only on what the vessel is and on the SIMULATION
  * PROJECTION of the definitions its parts and craft use (src/core/defs/simProjection.ts).
  *
- * WHAT IS NOT IN THE HASH, since version 4 (lead decision of 2026-11-12, made at the tighten step after
- * sub-wave 3.2): the presentation fields of a definition. A vehicle is referenced by the hash of its
+ * Not in the hash: the presentation fields of a definition. A vehicle is referenced by the hash of its
  * simulation projection and a part by the fingerprint of its own, so cameras, the cockpit interior, display
  * names and labels, plume and sound references are not in either. A command part's record holds who sits
  * where and the g dose, nothing copied from a definition. The names of the vessel and of its craft are
@@ -44,57 +43,23 @@ import { partSimProjection, vehicleSimProjection } from '@/core/defs/simProjecti
 import { rememberStages } from '@/core/defs/stageWords';
 import { hashU32 } from '@/core/math/hash';
 import { cloneModuleState, commandRuntime, createCraft, createModuleRt, createModuleState, createPart, emptyVessel } from './assemble';
-import { defaultRooted, endedRecordsOf, identStated, originOf, readBefore, rootedOf, type PartOrigin } from './ident';
-import { launchedCraftId, pieceCraftId, singleCraftVesselId } from './ids';
-import { computeMassProps } from './massProps';
-import { MIGRATIONS, type MigrationRegistry, type SavedModule, type SavedPart } from './migrations';
-import { LEGACY_PART_FINGERPRINTS, LEGACY_VEHICLE_HASHES } from './migrations/legacyV3';
-import type { CarriedState, CommandRuntime, CraftRuntime, EndedRecord, HoldKind, ModuleRt, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
+import { defaultRooted, identStated, originOf, rootedOf, type PartOrigin } from './ident';
+import { launchedCraftId, singleCraftVesselId } from './ids';
+import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, ModuleRt, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
 
 /**
- * Version this build writes.
- *   1  the carried probe states as one flag byte per probe;
- *   2  the carried probe states as three bit sets;
- *   3  a craft carries its lineage (parent craft id) and the instance id of its root part; the vessel
- *      carries its sun sample; a command part carries its crew's g dose; the keys of every plain object
- *      (module states, command data, queued actions) are written in sorted order, so the bytes do not
- *      depend on the order in which code happened to set the fields.
- *   4  (the tighten step after sub-wave 3.2, 2026-11-24) presentation fields leave the hashed state: a
- *      vehicle reference carries the hash of the vehicle's SIMULATION PROJECTION and a part definition the
- *      fingerprint of its own (src/core/defs/simProjection.ts), where versions 1 to 3 hashed the whole
- *      vehicle and the whole module definitions; a command part's record is the seats of its crew and
- *      their g dose (versions 1 to 3 wrote the names, the cockpit id, the camera seat and the sensor mount
- *      that the assembler had copied from the definitions); the names of the vessel and of its craft are in
- *      the LABELS block and no longer in the CRAFTS and VESSEL blocks.
- *      READING 1 TO 3: a hash or a fingerprint of the old kind is brought to the new kind through the table
- *      recorded at this step (./migrations/legacyV3.ts), so a blob written before it reads without a
- *      migration whatever presentation field changes afterwards; what a command record copied from the
- *      definitions is dropped and read from the definitions, as for version 4.
- *   5  (contact-docking builder 16, 2026-12-08; way 2 of docs/handoff/contact-docking.md 17.3c, the lead's decision)
- *      THE ENDED IDS: the ids a weld had ended that the vessel could derive again, in a block of their own (ENDED, after
- *      CARRIED) written only when there were any.
- *   6  (contact-docking builder 22, 2026-12-08; request contact-docking-14, the design approved by the lead: VESSEL AND
- *      CRAFT IDS UNIQUE BY CONSTRUCTION, ./ident.ts) THE IDENTITY: every part's ORIGIN and COUNT, every craft's SOLO id,
- *      where each is not what its place says, in ONE OPTIONAL BLOCK (IDENT, after CARRIED; its strings interned after
- *      every other block's) WRITTEN ONLY WHEN IT STATES SOMETHING: a vessel none of whose parts passed through a weld
- *      has none, and its body is version 4's to the byte (so is its state hash). The ENDED block is not written; a
- *      version-6 blob that holds one is refused. THE BLOCK: a count, then for each craft that states (ascending
- *      index) its index and its solo id; a count, then for each part that states (ascending index) its index, one byte
- *      (1 the origin, 2 the count, 3 both), the origin as two strings (craft, name), the count. Refused: a default
- *      stated, an index out of order or out of range, a block that states nothing.
- *      READING 1 TO 5 (./ident.ts `readBefore`): a craft's solo id is the vessel's own where it is of one craft; the
- *      ENDED records of version 5 raise the counts of the parts they name (one that names no part aboard is dropped and
- *      named: `DecodeReport.endedDropped`); a piece whose id states a generation has rooted that many. WRITTEN IN
- *      VERSION 5: the counts as ENDED records (`endedRecordsOf`), for a vessel that states no origin and no solo id but
- *      its own id where it is of one craft (any other is refused); IN VERSIONS 1 TO 4: a vessel that states nothing.
- * Versions 1 and 2 were written by earlier states of THIS build during the package that introduced the
- * codec; no released build wrote them. Reading them proves the version dispatch and the conversions below
- * (a piece that carried a copy of its parent's craft record becomes a craft of its own), not compatibility
- * with a blob in the field.
+ * The one layout this build writes and reads; raise it with any change of the bytes. A blob of another version is
+ * refused: stored vessels are wiped with the lobby, not converted.
+ *
+ * The keys of every plain object (module states, command data, queued actions) are written in sorted order, so the
+ * bytes do not depend on the order in which code happened to set the fields.
+ *
+ * The IDENT block (after CARRIED; ./ident.ts) holds every part's origin and count and every craft's solo id where each
+ * is not what its place says, and is written only when it states something. A count, then for each craft that states
+ * (ascending index) its index and its solo id; a count, then for each part that states (ascending index) its index, one
+ * byte (1 the origin, 2 the count, 3 both), the origin as two strings (craft, name), the count.
  */
 export const CODEC_VERSION = 6;
-/** Versions this build reads. */
-export const CODEC_VERSIONS_READ: readonly number[] = [1, 2, 3, 4, 5, 6];
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -105,11 +70,9 @@ const BLOCK_CRAFTS = 3;
 const BLOCK_VESSEL = 4;
 const BLOCK_PARTS = 5;
 const BLOCK_CARRIED = 6;
-/** Names of the vessel and of its craft (version 4): in the blob, not in the state hash. */
+/** Names of the vessel and of its craft: in the blob, not in the state hash. */
 const BLOCK_LABELS = 7;
-/** The ended ids a vessel of version 5 kept (read into the counts of its parts; written in version 5 from them). */
-const BLOCK_ENDED = 8;
-/** The identity a vessel states (version 6; ./ident.ts): in the state hash; absent when it states nothing. */
+/** The identity a vessel states (./ident.ts): in the state hash; absent when it states nothing. */
 const BLOCK_IDENT = 9;
 
 // ------------------------------------------------------------------------------------------------ errors
@@ -205,7 +168,7 @@ const fingerprints = new WeakMap<PartDef, string>();
 /**
  * Fingerprint of a part definition: the hash of what its saved state depends on, which is the SIMULATION
  * PROJECTION of the definition (src/core/defs/simProjection.ts). A change of its modules' simulated fields,
- * its resources or its mass is a new fingerprint (and needs an entry in the migration registry); a change
+ * its resources or its mass is a new fingerprint (blobs written under the old one are refused); a change
  * of its looks, bounds, aerodynamics, cockpit, cameras, plume or sound is not.
  */
 export function partFingerprint(def: PartDef): string {
@@ -213,17 +176,6 @@ export function partFingerprint(def: PartDef): string {
   if (f === undefined) {
     f = contentHash(partSimProjection(def));
     fingerprints.set(def, f);
-  }
-  return f;
-}
-
-const legacyFingerprints = new WeakMap<PartDef, string>();
-/** The fingerprint of codec versions 1 to 3: over the whole module definitions, presentation fields included. */
-export function legacyPartFingerprint(def: PartDef): string {
-  let f = legacyFingerprints.get(def);
-  if (f === undefined) {
-    f = contentHash({ dryMass: def.dryMass, resources: def.resources ?? [], modules: def.modules, thermalSurfaces: def.thermal.surfaces.length });
-    legacyFingerprints.set(def, f);
   }
   return f;
 }
@@ -237,30 +189,6 @@ export function vehicleHash(vehicle: VehicleDef): string {
     vehicleHashes.set(vehicle, h);
   }
   return h;
-}
-
-/** The vehicle hash of codec versions 1 to 3: over the whole definition. */
-export function legacyVehicleHash(vehicle: VehicleDef): string {
-  return contentHash(vehicle);
-}
-
-/**
- * A fingerprint read from a blob of version 1 to 3, as the fingerprint of today's kind: through the table
- * recorded at the version step; or, for a definition the table does not hold (one written since), the
- * present fingerprint when the definition is, field for field, what the blob was written under. Anything
- * else stays what it was and is the registry's to bring forward, or a refusal.
- */
-function fingerprintOfLegacy(def: PartDef, written: string): string {
-  const recorded = LEGACY_PART_FINGERPRINTS[def.id]?.[written];
-  if (recorded !== undefined) return recorded;
-  return written === legacyPartFingerprint(def) ? partFingerprint(def) : written;
-}
-
-/** The same for a vehicle hash. */
-function vehicleHashOfLegacy(vehicle: VehicleDef, written: string): string {
-  const recorded = LEGACY_VEHICLE_HASHES[written];
-  if (recorded !== undefined) return recorded;
-  return written === legacyVehicleHash(vehicle) ? vehicleHash(vehicle) : written;
 }
 
 /** A vehicle named by its id and content, whoever holds it: the reference a state hash is computed with. */
@@ -462,8 +390,6 @@ export class Reader {
 class Strings {
   private readonly index = new Map<string, number>();
   readonly list: string[] = [];
-  /** Write the keys of plain objects in sorted order (version 3 on). */
-  sorted = false;
   ref(s: string): number {
     let i = this.index.get(s);
     if (i === undefined) {
@@ -485,7 +411,7 @@ const PLAIN_STRING = 4;
 const PLAIN_ARRAY = 5;
 const PLAIN_OBJECT = 6;
 
-/** Plain data (numbers, booleans, strings, null, arrays, objects) in a self-describing form: keys by string reference, in the order of the object. */
+/** Plain data (numbers, booleans, strings, null, arrays, objects) in a self-describing form: keys by string reference, sorted. */
 function writePlain(w: Writer, st: Strings, x: unknown): void {
   if (x === null || x === undefined) w.u8(PLAIN_NULL);
   else if (x === false) w.u8(PLAIN_FALSE);
@@ -502,8 +428,7 @@ function writePlain(w: Writer, st: Strings, x: unknown): void {
     for (const e of x) writePlain(w, st, e);
   } else {
     const o = x as Record<string, unknown>;
-    const keys = Object.keys(o).filter((k) => o[k] !== undefined);
-    if (st.sorted) keys.sort();
+    const keys = Object.keys(o).filter((k) => o[k] !== undefined).sort();
     w.u8(PLAIN_OBJECT);
     w.uint(keys.length);
     for (const k of keys) {
@@ -621,31 +546,6 @@ function embeddedDesign(json: string, craftId: string): VehicleDef {
   return d as unknown as VehicleDef;
 }
 
-/**
- * A vessel written before version 3 brought to the present model:
- *  - a craft without lineage: the craft of a vessel that does not hold its vehicle's root part was a piece
- *    that carried a copy of its parent's record under the parent's id; it becomes a craft of its own (the
- *    id a piece gets now, the parent recorded, its first part its root);
- *  - the g dose was the vessel's: every live crewed command part takes it.
- */
-function upgradeBeforeLineage(v: Vessel): void {
-  for (let ci = 0; ci < v.crafts.length; ci++) {
-    const c = v.crafts[ci]!;
-    const own = v.parts.filter((p) => p.craft === ci);
-    if (own.length === 0 || own.some((p) => p.instanceId === c.root)) continue;
-    const first = own[0]!;
-    c.parent = c.craftId;
-    c.craftId = pieceCraftId(c.craftId, first.instanceId);
-    c.root = first.instanceId;
-  }
-  for (const p of v.parts) {
-    const c = p.command;
-    if (!c) continue;
-    const m = p.modules[c.module];
-    c.gDose = m && m.type === 'command' && m.crew > 0 && m.crewAlive ? v.gDose : 0;
-  }
-}
-
 // ------------------------------------------------------------------------------------------------ encode
 
 const HOLDS: readonly (HoldKind | null)[] = [null, 'clamps', 'ground', 'asleep'];
@@ -675,21 +575,18 @@ const controlsOut = (w: Writer, c: ControlInputs): void => {
   w.num(c.throttle);
 };
 
-function writeCrafts(st: Strings, crafts: readonly CraftRuntime[], refs: VehicleRefSource, version: number): Writer {
+function writeCrafts(st: Strings, crafts: readonly CraftRuntime[], refs: VehicleRefSource): Writer {
   const w = new Writer();
   w.uint(crafts.length);
   for (const c of crafts) {
     w.uint(st.ref(c.craftId));
-    if (version >= 3) {
-      optStr(w, st, c.parent);
-      w.uint(st.ref(c.root));
-    }
+    optStr(w, st, c.parent);
+    w.uint(st.ref(c.root));
     const ref = refs.refOf(c.vehicle);
     if (ref.kind === 'library') {
       w.u8(0);
       w.uint(st.ref(ref.id));
-      // Versions 1 to 3 name the vehicle by the hash of the whole definition.
-      w.uint(st.ref(version >= 4 ? ref.hash : legacyVehicleHash(c.vehicle)));
+      w.uint(st.ref(ref.hash));
     } else {
       w.u8(1);
       const json = utf8.encode(canonicalJson(ref.design));
@@ -697,7 +594,6 @@ function writeCrafts(st: Strings, crafts: readonly CraftRuntime[], refs: Vehicle
       w.bytes(json);
     }
     optStr(w, st, c.ownerId);
-    if (version < 4) w.uint(st.ref(c.name));
     w.num(c.joinedTick);
     w.uint(c.nextStage);
     w.num(c.stageLockout);
@@ -716,12 +612,10 @@ function writeCrafts(st: Strings, crafts: readonly CraftRuntime[], refs: Vehicle
   return w;
 }
 
-function writeVesselCore(st: Strings, v: Vessel, version: number): Writer {
+function writeVesselCore(st: Strings, v: Vessel): Writer {
   const w = new Writer();
   w.uint(st.ref(v.id));
-  if (version < 4) w.uint(st.ref(v.name));
-  // THE HELM's ACCOUNT LEFT THE STATE (review 4's N4: who is at the helm is the island's, `IslandMember.pilot`): its slot stays
-  // in this layout, written as none, until the codec's next version - a vessel's bytes are what they were wherever it was none.
+  // (An unused slot of the layout, always none: who is at the helm is the island's, `IslandMember.pilot`.)
   optStr(w, st, null);
   w.uint(v.helm.craft);
   w.uint(v.helm.controlPart);
@@ -787,10 +681,8 @@ function writeVesselCore(st: Strings, v: Vessel, version: number): Writer {
   vec(w, v.properAccel);
   w.num(v.gDose);
   w.bool(v.crewAlive);
-  if (version >= 3) {
-    vec(w, v.sun.dir);
-    w.num(v.sun.visibility);
-  }
+  vec(w, v.sun.dir);
+  w.num(v.sun.visibility);
   w.bool(v.contact.anyContact);
   w.num(v.contact.maxForce);
   w.num(v.contact.waterSubmersion);
@@ -803,7 +695,7 @@ function writeVesselCore(st: Strings, v: Vessel, version: number): Writer {
   return w;
 }
 
-function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>, version: number): Writer {
+function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>): Writer {
   const w = new Writer();
   w.uint(v.parts.length);
   for (const p of v.parts) {
@@ -837,12 +729,10 @@ function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>, vers
     rec.num(p.stress);
     rec.bool(p.command !== null);
     if (p.command) {
-      if (version >= 4) {
-        // Who sits where, and their g dose: the state of a command part. The rest is the definitions'.
-        rec.uint(p.command.crew.length);
-        for (const c of p.command.crew) rec.uint(st.ref(c.seat));
-        rec.num(p.command.gDose);
-      } else writePlain(rec, st, p.command);
+      // Who sits where, and their g dose: the state of a command part. The rest is the definitions'.
+      rec.uint(p.command.crew.length);
+      for (const c of p.command.crew) rec.uint(st.ref(c.seat));
+      rec.num(p.command.gDose);
     }
     rec.uint(p.modules.length);
     for (let m = 0; m < p.modules.length; m++) {
@@ -857,35 +747,24 @@ function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>, vers
   return w;
 }
 
-function writeCarried(c: CarriedState | null, version: number): Writer {
+function writeCarried(c: CarriedState | null): Writer {
   const w = new Writer();
   w.bool(c !== null);
   if (!c) return w;
   w.uint(c.probes.length);
-  if (version === 1) {
-    for (const p of c.probes) {
-      w.u8((p.inContact ? 1 : 0) | (p.wet ? 2 : 0) | (p.hasAnchor ? 4 : 0));
-      if (p.hasAnchor) {
-        w.f64(p.ax);
-        w.f64(p.ay);
-        w.f64(p.az);
-      }
+  // Three bit sets (touching, wet, anchored), then the anchors of the anchored probes.
+  for (const pick of [(p: CarriedState['probes'][number]) => p.inContact, (p: CarriedState['probes'][number]) => p.wet, (p: CarriedState['probes'][number]) => p.hasAnchor]) {
+    for (let i = 0; i < c.probes.length; i += 8) {
+      let b = 0;
+      for (let k = 0; k < 8 && i + k < c.probes.length; k++) if (pick(c.probes[i + k]!)) b |= 1 << k;
+      w.u8(b);
     }
-  } else {
-    // Three bit sets (touching, wet, anchored), then the anchors of the anchored probes.
-    for (const pick of [(p: CarriedState['probes'][number]) => p.inContact, (p: CarriedState['probes'][number]) => p.wet, (p: CarriedState['probes'][number]) => p.hasAnchor]) {
-      for (let i = 0; i < c.probes.length; i += 8) {
-        let b = 0;
-        for (let k = 0; k < 8 && i + k < c.probes.length; k++) if (pick(c.probes[i + k]!)) b |= 1 << k;
-        w.u8(b);
-      }
-    }
-    for (const p of c.probes) {
-      if (!p.hasAnchor) continue;
-      w.f64(p.ax);
-      w.f64(p.ay);
-      w.f64(p.az);
-    }
+  }
+  for (const p of c.probes) {
+    if (!p.hasAnchor) continue;
+    w.f64(p.ax);
+    w.f64(p.ay);
+    w.f64(p.az);
   }
   w.uint(c.buoyWet.length);
   for (const b of c.buoyWet) w.bool(b);
@@ -909,7 +788,7 @@ function writeLabels(vessel: Vessel): Writer {
 }
 
 /**
- * The IDENT block (version 6; ./ident.ts): the solo id of every craft and the origin and count of every part THAT ARE NOT
+ * The IDENT block (./ident.ts): the solo id of every craft and the origin and count of every part THAT ARE NOT
  * WHAT THEIR PLACE SAYS. Null when nothing is (a field that holds its default states nothing: the bytes are those of the
  * canonical form whatever the object holds).
  */
@@ -947,12 +826,11 @@ function writeIdent(st: Strings, v: Vessel): Writer | null {
 }
 
 /**
- * The body of a blob (everything after the header) in a given layout version. `labels`: with the LABELS
- * block (a blob) or without it (what the state hash is taken of); versions 1 to 3 have the names inside.
+ * The body of a blob (everything after the header). `labels`: with the LABELS block (a blob) or without it (what the
+ * state hash is taken of).
  */
-function writeBody(vessel: Vessel, refs: VehicleRefSource, version: number, labels: boolean): Uint8Array {
+function writeBody(vessel: Vessel, refs: VehicleRefSource, labels: boolean): Uint8Array {
   const st = new Strings();
-  st.sorted = version >= 3;
   const defIndex = new Map<PartDef, number>();
   const defs = new Writer();
   const defList: PartDef[] = [];
@@ -965,29 +843,14 @@ function writeBody(vessel: Vessel, refs: VehicleRefSource, version: number, labe
   defs.uint(defList.length);
   for (const d of defList) {
     defs.uint(st.ref(d.id));
-    defs.uint(st.ref(version >= 4 ? partFingerprint(d) : legacyPartFingerprint(d)));
+    defs.uint(st.ref(partFingerprint(d)));
   }
-  const crafts = writeCrafts(st, vessel.crafts, refs, version);
-  const core = writeVesselCore(st, vessel, version);
-  const parts = writeParts(st, vessel, defIndex, version);
-  const carried = writeCarried(vessel.carried, version);
-  // THE IDENTITY (version 6) or, in version 5, the counts as ENDED records, only when there is something to state: their
-  // strings come after every other block's in the table.
-  let ended: Writer | null = null;
-  let ident: Writer | null = null;
-  if (version >= 6 && identStated(vessel)) ident = writeIdent(st, vessel);
-  else if (version === 5) {
-    const records = endedRecordsOf(vessel);
-    if (records.length > 0) {
-      ended = new Writer();
-      ended.uint(records.length);
-      for (const e of records) {
-        ended.uint(st.ref(e.lineage));
-        ended.uint(st.ref(e.root));
-        ended.uint(e.through);
-      }
-    }
-  }
+  const crafts = writeCrafts(st, vessel.crafts, refs);
+  const core = writeVesselCore(st, vessel);
+  const parts = writeParts(st, vessel, defIndex);
+  const carried = writeCarried(vessel.carried);
+  // The identity, only when there is something to state: its strings come after every other block's in the table.
+  const ident = identStated(vessel) ? writeIdent(st, vessel) : null;
   const strings = new Writer();
   strings.uint(st.list.length);
   for (const s of st.list) {
@@ -1007,15 +870,11 @@ function writeBody(vessel: Vessel, refs: VehicleRefSource, version: number, labe
     out.u8(tag);
     out.block(block);
   }
-  if (ended !== null) {
-    out.u8(BLOCK_ENDED);
-    out.block(ended);
-  }
   if (ident !== null) {
     out.u8(BLOCK_IDENT);
     out.block(ident);
   }
-  if (labels && version >= 4) {
+  if (labels) {
     out.u8(BLOCK_LABELS);
     out.block(writeLabels(vessel));
   }
@@ -1028,8 +887,6 @@ export interface EncodeOptions {
   defsHash: string;
   /** How each craft's vehicle is written. Default: by id and content hash. */
   refs?: VehicleRefSource;
-  /** Layout version to write (for the corpus of earlier versions). Default: CODEC_VERSION. */
-  version?: number;
   /**
    * Write the LABELS block (the names of the vessel and of its craft). Default true. The island codec writes
    * its vessels without it and carries the names in a section of its own that the island hash leaves out.
@@ -1037,37 +894,12 @@ export interface EncodeOptions {
   labels?: boolean;
 }
 
-/**
- * What of a vessel's identity a version before 6 cannot state (null: nothing). Version 5 states the counts (as ENDED
- * records) and, of a vessel of one craft, the solo id that is its own id (read back by R3); versions 1 to 4 that solo id
- * alone. No version before 6 states an origin, nor a solo id that is not the vessel's own.
- */
-function identBefore(v: Vessel, version: number): string | null {
-  for (const p of v.parts) {
-    const craft = v.crafts[p.craft]!;
-    const o = originOf(v, p);
-    if (o.craft !== launchedCraftId(craft.craftId) || o.name !== p.instanceId) return `states the origin of part "${p.instanceId}" (${o.craft}~${o.name})`;
-    if (version < 5 && rootedOf(v, p) !== defaultRooted(craft, p)) return `states the count of part "${p.instanceId}"`;
-  }
-  for (const c of v.crafts) {
-    if (c.solo === undefined || c.solo === singleCraftVesselId(c)) continue;
-    if (v.crafts.length !== 1 || c.solo !== v.id) return `states the solo id "${c.solo}" of craft "${c.craftId}"`;
-  }
-  return null;
-}
-
 /** The complete dynamic state of a vessel as bytes. */
 export function encodeVessel(vessel: Vessel, options: EncodeOptions): Uint8Array {
-  const version = options.version ?? CODEC_VERSION;
-  if (!CODEC_VERSIONS_READ.includes(version)) throw new Error(`vessel codec: cannot write version ${version}`);
-  if (version < 6) {
-    const why = identBefore(vessel, version);
-    if (why !== null) throw new Error(`vessel codec: "${vessel.id}" ${why}, which version ${version} cannot state (it came with version 6)`);
-  }
-  const body = writeBody(vessel, options.refs ?? REFS_BY_CONTENT, version, options.labels ?? true);
+  const body = writeBody(vessel, options.refs ?? REFS_BY_CONTENT, options.labels ?? true);
   const head = new Writer();
   for (const b of MAGIC) head.u8(b);
-  head.u16(version);
+  head.u16(CODEC_VERSION);
   const hash = utf8Of(options.defsHash);
   head.uint(hash.length);
   head.bytes(hash);
@@ -1081,29 +913,22 @@ export function encodeVessel(vessel: Vessel, options: EncodeOptions): Uint8Array
  * they may be called differently.
  */
 export function stateHash(vessel: Vessel, refs: VehicleRefSource = REFS_BY_CONTENT): string {
-  return hashBytes(writeBody(vessel, refs, CODEC_VERSION, false));
+  return hashBytes(writeBody(vessel, refs, false));
 }
 
 // ------------------------------------------------------------------------------------------------ decode
 
 export interface DecodeReport {
-  /** Codec version and library hash the blob was written with. */
-  version: number;
+  /** The library hash the blob was written with. */
   defsHash: string;
   /** Block tags this build does not know (skipped, not read). */
   unknownBlocks: number[];
-  /** Parts whose definition changed since the blob was written and that were brought forward by the registry. */
-  migrated: { part: string; defId: string; from: string; to: string; steps: string[] }[];
   /** Craft whose library vehicle has another content hash now than when the blob was written. */
   vehicleChanged: { craftId: string; vehicleId: string; written: string; current: string }[];
-  /** The ENDED records of a version-5 blob that named no part aboard (./ident.ts R4): dropped, nothing they guarded is lost (a part brings its own count). */
-  endedDropped: EndedRecord[];
 }
 
 export interface DecodeOptions {
   resolver: DefResolver;
-  /** Default: the registry of released migrations. */
-  migrations?: MigrationRegistry;
 }
 
 const vecIn = (r: Reader): { x: number; y: number; z: number } => ({ x: r.f64(), y: r.f64(), z: r.f64() });
@@ -1125,22 +950,20 @@ export function readHeader(bytes: Uint8Array): { version: number; defsHash: stri
 
 /**
  * Rebuild a vessel from bytes. Vehicles and parts are resolved through `options.resolver`; a part whose
- * definition has another fingerprint than the one the blob was written under goes through the migration
- * registry (resource amounts clamped to the new capacities, mass properties recomputed) or the decode
- * fails naming it. Throws `VesselDecodeError`; never returns a vessel it could not read whole.
+ * definition has another fingerprint than the one the blob was written under makes the decode
+ * fail naming it. Throws `VesselDecodeError`; never returns a vessel it could not read whole.
  */
 export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vessel: Vessel; report: DecodeReport } {
   const head = readHeader(bytes);
-  if (!CODEC_VERSIONS_READ.includes(head.version)) throw new VesselDecodeError('version', `codec version ${head.version} is not one this build reads (${CODEC_VERSIONS_READ.join(', ')})`);
-  const report: DecodeReport = { version: head.version, defsHash: head.defsHash, unknownBlocks: [], migrated: [], vehicleChanged: [], endedDropped: [] };
+  if (head.version !== CODEC_VERSION) throw new VesselDecodeError('version', `the blob is of codec version ${head.version} and this build reads version ${CODEC_VERSION} only`);
+  const report: DecodeReport = { defsHash: head.defsHash, unknownBlocks: [], vehicleChanged: [] };
   const blocks = new Map<number, Reader>();
   const r = new Reader(bytes, head.bodyAt);
   for (;;) {
     const tag = r.u8();
     if (tag === BLOCK_END) break;
     const block = r.block();
-    if (tag === BLOCK_ENDED && head.version >= 6) throw new VesselDecodeError('format', `a blob of version ${head.version} holds an ENDED block (version 5's; version 6 states the counts in its IDENT block)`);
-    if ((tag >= BLOCK_STRINGS && tag <= BLOCK_LABELS) || (tag === BLOCK_ENDED && head.version === 5) || (tag === BLOCK_IDENT && head.version >= 6)) blocks.set(tag, block);
+    if ((tag >= BLOCK_STRINGS && tag <= BLOCK_LABELS) || tag === BLOCK_IDENT) blocks.set(tag, block);
     else report.unknownBlocks.push(tag);
   }
   const need = (tag: number, name: string): Reader => {
@@ -1159,11 +982,9 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   const written: { id: string; fingerprint: string; def: PartDef }[] = [];
   for (let n = dr.uint(), i = 0; i < n; i++) {
     const id = str(strings, dr.uint());
-    const writtenAs = str(strings, dr.uint());
+    const fingerprint = str(strings, dr.uint());
     const def = options.resolver.part(id);
     if (!def) throw new VesselDecodeError('part', `part definition "${id}" is not known`);
-    // A fingerprint of versions 1 to 3 is of the whole module definitions: read it as today's kind.
-    const fingerprint = head.version >= 4 ? writtenAs : fingerprintOfLegacy(def, writtenAs);
     written.push({ id, fingerprint, def });
   }
 
@@ -1172,7 +993,8 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   const crafts: CraftRuntime[] = [];
   for (let n = cr.uint(), i = 0; i < n; i++) {
     const craftId = str(strings, cr.uint());
-    const lineage = head.version >= 3 ? { parent: optStrIn(cr, strings), root: str(strings, cr.uint()) } : null;
+    const parentCraft = optStrIn(cr, strings);
+    const root = str(strings, cr.uint());
     const kind = cr.u8();
     let vehicle: VehicleDef;
     if (kind === 0) {
@@ -1182,21 +1004,16 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
       if (!found) throw new VesselDecodeError('vehicle', `craft "${craftId}": vehicle "${id}" (content ${hash}) is not known`);
       vehicle = found;
       const current = vehicleHash(found);
-      // A hash of versions 1 to 3 is of the whole definition: compared as today's kind.
-      if (current !== (head.version >= 4 ? hash : vehicleHashOfLegacy(found, hash))) report.vehicleChanged.push({ craftId, vehicleId: id, written: hash, current });
+      if (current !== hash) report.vehicleChanged.push({ craftId, vehicleId: id, written: hash, current });
     } else if (kind === 1) {
       vehicle = embeddedDesign(utf8Decoder.decode(cr.bytes(cr.uint())), craftId);
     } else throw new VesselDecodeError('format', `craft "${craftId}": unknown vehicle reference kind ${kind}`);
     const c = createCraft(vehicle, { craftId });
     // The stage words of the craft's vehicle, from the part definitions the resolver has (not state).
     rememberStages(vehicle, (id) => options.resolver.part(id));
-    if (lineage) {
-      c.parent = lineage.parent;
-      c.root = lineage.root;
-    }
+    c.parent = parentCraft;
+    c.root = root;
     c.ownerId = optStrIn(cr, strings);
-    // From version 4 the name is in the LABELS block (read at the end); until it is read the craft is called as its vehicle.
-    if (head.version < 4) c.name = str(strings, cr.uint());
     c.joinedTick = cr.num();
     c.nextStage = cr.uint();
     c.stageLockout = cr.num();
@@ -1214,9 +1031,9 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   // Vessel-level state.
   const vr = need(BLOCK_VESSEL, 'vessel');
   const vesselId = str(strings, vr.uint());
-  const v = emptyVessel(vesselId, head.version >= 4 ? crafts[0]!.name : str(strings, vr.uint()), crafts[0]!);
+  const v = emptyVessel(vesselId, crafts[0]!.name, crafts[0]!);
   v.crafts = crafts;
-  // (The helm's account of before review 4's N4: read and dropped - who is at the helm is the island's.)
+  // (The unused slot.)
   optStrIn(vr, strings);
   v.helm = { craft: vr.uint(), controlPart: vr.uint() };
   for (let n = vr.uint(), i = 0; i < n; i++) v.links.push({ a: vr.uint(), b: vr.uint(), roll: vr.num() });
@@ -1272,7 +1089,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   v.properAccel = vecIn(vr);
   v.gDose = vr.num();
   v.crewAlive = vr.bool();
-  if (head.version >= 3) v.sun = { dir: vecIn(vr), visibility: vr.num() };
+  v.sun = { dir: vecIn(vr), visibility: vr.num() };
   v.contact = { anyContact: vr.bool(), maxForce: vr.num(), waterSubmersion: vr.num() };
   v.groundClearance = vr.num();
   v.restTimer = vr.num();
@@ -1284,8 +1101,6 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
 
   // Parts.
   const pr = need(BLOCK_PARTS, 'parts');
-  const migrations = options.migrations ?? MIGRATIONS;
-  let anyMigrated = false;
   for (let n = pr.uint(), i = 0; i < n; i++) {
     const rec = pr.block();
     const instanceId = str(strings, rec.uint());
@@ -1307,24 +1122,10 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
     const stress = rec.num();
     let command: PartRuntime['command'] = null;
     if (rec.bool()) {
-      // Saved: who sits where and their g dose. Versions 1 to 3 wrote the whole record, with what the
-      // assembler had copied from the definitions; that part is read from the definitions now.
-      let seats: string[];
-      let gDose: number;
-      if (head.version >= 4) {
-        seats = [];
-        for (let k = rec.uint(), j = 0; j < k; j++) seats.push(str(strings, rec.uint()));
-        gDose = rec.num();
-      } else {
-        const old = readPlain(rec, strings) as { crew?: unknown; gDose?: unknown } | null;
-        if (old === null || typeof old !== 'object' || !Array.isArray(old.crew)) throw new VesselDecodeError('block', `part "${instanceId}": its command record is not one this version reads`);
-        seats = old.crew.map((c) => {
-          const seat = (c as { seat?: unknown } | null)?.seat;
-          if (typeof seat !== 'string') throw new VesselDecodeError('block', `part "${instanceId}": a crew entry of its command record names no seat`);
-          return seat;
-        });
-        gDose = typeof old.gDose === 'number' ? old.gDose : 0;
-      }
+      // Saved: who sits where and their g dose; the rest is read from the definitions.
+      const seats: string[] = [];
+      for (let k = rec.uint(), j = 0; j < k; j++) seats.push(str(strings, rec.uint()));
+      const gDose = rec.num();
       command = commandFromSaved(crafts[craft]!.vehicle, instanceId, w.def, seats, gDose);
     }
     const modules: SavedModule[] = [];
@@ -1339,18 +1140,9 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
     if (rec.left !== 0) throw new VesselDecodeError('block', `part "${instanceId}": the part record has ${rec.left} bytes this version does not read`);
     if (!crafts[craft]) throw new VesselDecodeError('format', `part "${instanceId}": craft ${craft} does not exist`);
 
-    // The saved state belongs to the fingerprint it was written under: bring it to the current definition.
-    let saved: SavedPart = { instanceId, defId: w.id, fingerprint: w.fingerprint, resources, modules, temps };
     const current = partFingerprint(w.def);
-    if (saved.fingerprint !== current) {
-      const path = migrations.path(w.id, saved.fingerprint, current);
-      if (!path) throw new VesselDecodeError('fingerprint', `part "${instanceId}": definition "${w.id}" was ${saved.fingerprint} when this was written and is ${current} now, and the migration registry holds no way from one to the other`);
-      for (const step of path) saved = step.migrate(saved, w.def);
-      saved = { ...saved, fingerprint: current };
-      report.migrated.push({ part: instanceId, defId: w.id, from: w.fingerprint, to: current, steps: path.map((m) => m.describe) });
-      anyMigrated = true;
-    }
-    v.parts.push(partFromSaved(saved, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, command }));
+    if (w.fingerprint !== current) throw new VesselDecodeError('fingerprint', `part "${instanceId}": definition "${w.id}" was ${w.fingerprint} when this was written and is ${current} now`);
+    v.parts.push(partFromSaved({ instanceId, resources, modules, temps }, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, command }));
   }
   if (pr.left !== 0) throw new VesselDecodeError('block', `the parts block has ${pr.left} bytes this version does not read`);
   if (v.helm.craft >= crafts.length || (v.parts.length > 0 && v.helm.controlPart >= v.parts.length)) throw new VesselDecodeError('format', 'the helm names a craft or a part the vessel does not have');
@@ -1365,8 +1157,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
       at = v.parts[at]!.parent;
     }
   }
-  if (head.version < 3) upgradeBeforeLineage(v);
-  // The names (version 4): display strings, outside the hashed blocks. A blob without the block is named by its definitions.
+  // The names: display strings, outside the hashed blocks. A blob without the block is named by its definitions.
   const lr = blocks.get(BLOCK_LABELS);
   if (lr) {
     const text = (): string => utf8Decoder.decode(lr.bytes(lr.uint()));
@@ -1380,38 +1171,14 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
 
   // Carried state.
   const kr = need(BLOCK_CARRIED, 'carried');
-  v.carried = readCarried(kr, head.version);
-  if (head.version < 6) {
-    // BYTES OF BEFORE (./ident.ts `readBefore`): the ended records of version 5 (absent: none) - each a lineage, a root and
-    // the generation ended through, sorted and unique - raise the counts of the parts they name; with the solo id of a
-    // vessel of one craft and the generation its own id states.
-    const records: EndedRecord[] = [];
-    const er = blocks.get(BLOCK_ENDED);
-    if (er) {
-      for (let n = er.uint(), i = 0; i < n; i++) {
-        const e = { lineage: str(strings, er.uint()), root: str(strings, er.uint()), through: er.uint() };
-        const last = records[records.length - 1];
-        if (e.through < 1 || (last && (last.lineage > e.lineage || (last.lineage === e.lineage && last.root >= e.root)))) throw new VesselDecodeError('format', `the ended ids are not sorted, unique and of a generation from 1 ("${e.lineage}~${e.root}" through ${e.through})`);
-        records.push(e);
-      }
-      if (er.left !== 0) throw new VesselDecodeError('block', `the ended block has ${er.left} bytes this version does not read`);
-    }
-    report.endedDropped = readBefore(v, records);
-  } else {
-    const ir = blocks.get(BLOCK_IDENT);
-    if (ir) readIdent(ir, strings, v);
-  }
-  // A changed definition changes the mass: the saved mass properties no longer describe the vessel.
-  if (anyMigrated) {
-    computeMassProps(v);
-    // The lists of the carried state follow the structure of the part set; a changed definition may have another.
-    v.carried = null;
-  }
+  v.carried = readCarried(kr);
+  const ir = blocks.get(BLOCK_IDENT);
+  if (ir) readIdent(ir, strings, v);
   v.struct = null;
   return { vessel: v, report };
 }
 
-/** The IDENT block (version 6; `writeIdent`): one vessel, one body - a default stated, an index out of order or out of range, or a block that states nothing, is refused. */
+/** The IDENT block (`writeIdent`): one vessel, one body - a default stated, an index out of order or out of range, or a block that states nothing, is refused. */
 function readIdent(r: Reader, strings: readonly string[], v: Vessel): void {
   const bad = (why: string): never => {
     throw new VesselDecodeError('format', `the identity block ${why}`);
@@ -1454,31 +1221,23 @@ function readIdent(r: Reader, strings: readonly string[], v: Vessel): void {
   if (r.left !== 0) throw new VesselDecodeError('block', `the identity block has ${r.left} bytes this version does not read`);
 }
 
-function readCarried(r: Reader, version: number): CarriedState | null {
+function readCarried(r: Reader): CarriedState | null {
   if (!r.bool()) return null;
   const c: CarriedState = { probes: [], buoyWet: [], wake: [] };
   const n = r.uint();
-  if (version === 1) {
-    for (let i = 0; i < n; i++) {
-      const f = r.u8();
-      const hasAnchor = (f & 4) !== 0;
-      c.probes.push({ inContact: (f & 1) !== 0, wet: (f & 2) !== 0, hasAnchor, ax: hasAnchor ? r.f64() : 0, ay: hasAnchor ? r.f64() : 0, az: hasAnchor ? r.f64() : 0 });
+  for (let i = 0; i < n; i++) c.probes.push({ inContact: false, wet: false, hasAnchor: false, ax: 0, ay: 0, az: 0 });
+  const sets: ((p: CarriedState['probes'][number], on: boolean) => void)[] = [(p, on) => (p.inContact = on), (p, on) => (p.wet = on), (p, on) => (p.hasAnchor = on)];
+  for (const set of sets) {
+    for (let i = 0; i < n; i += 8) {
+      const b = r.u8();
+      for (let k = 0; k < 8 && i + k < n; k++) set(c.probes[i + k]!, (b & (1 << k)) !== 0);
     }
-  } else {
-    for (let i = 0; i < n; i++) c.probes.push({ inContact: false, wet: false, hasAnchor: false, ax: 0, ay: 0, az: 0 });
-    const sets: ((p: CarriedState['probes'][number], on: boolean) => void)[] = [(p, on) => (p.inContact = on), (p, on) => (p.wet = on), (p, on) => (p.hasAnchor = on)];
-    for (const set of sets) {
-      for (let i = 0; i < n; i += 8) {
-        const b = r.u8();
-        for (let k = 0; k < 8 && i + k < n; k++) set(c.probes[i + k]!, (b & (1 << k)) !== 0);
-      }
-    }
-    for (const p of c.probes) {
-      if (!p.hasAnchor) continue;
-      p.ax = r.f64();
-      p.ay = r.f64();
-      p.az = r.f64();
-    }
+  }
+  for (const p of c.probes) {
+    if (!p.hasAnchor) continue;
+    p.ax = r.f64();
+    p.ay = r.f64();
+    p.az = r.f64();
   }
   for (let k = r.uint(), i = 0; i < k; i++) c.buoyWet.push(r.bool());
   for (let k = r.uint(), i = 0; i < k; i++) c.wake.push(r.num());
@@ -1501,7 +1260,23 @@ function commandFromSaved(vehicle: VehicleDef, instanceId: string, def: PartDef,
   return command;
 }
 
-/** Build the runtime part from saved state that is at the current fingerprint of its definition; any misfit is a changed block. */
+/** A module's saved state as plain data: its `ModuleState` and the internal run-time record beside it. */
+interface SavedModule {
+  type: string;
+  state: Record<string, unknown>;
+  rt: Record<string, unknown>;
+}
+
+interface SavedPart {
+  instanceId: string;
+  /** Resource amounts, kg, in the order of the definition's tanks. */
+  resources: { resource: string; amount: number }[];
+  modules: SavedModule[];
+  /** Temperature of each thermal surface, K. */
+  temps: number[];
+}
+
+/** Build the runtime part from its saved state; any misfit with the definition is refused. */
 function partFromSaved(
   saved: SavedPart,
   def: PartDef,

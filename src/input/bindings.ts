@@ -29,9 +29,9 @@ export type ModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
 /**
  * Presentation actions (no vessel control: not in the ButtonAction contract), read from `FlightInputFrame.ui`:
  * the key help, the chase camera back to its default framing (`ChaseRig.resetView()`), and the cockpit eye to the
- * next couch (`CockpitRig.cycleSeat()`).
+ * next couch (`CockpitRig.cycleSeat()`), the launch guide's card and the autopilot to orbit (src/app/assist.ts).
  */
-export type UiAction = 'ui:keyHelp' | 'ui:resetCamera' | 'ui:nextSeat';
+export type UiAction = 'ui:keyHelp' | 'ui:resetCamera' | 'ui:nextSeat' | 'ui:guide' | 'ui:autopilot';
 
 interface BindingBase {
   /** KeyboardEvent.code of the key. */
@@ -247,6 +247,8 @@ export const DEFAULT_BINDINGS: readonly Binding[] = Object.freeze([
   button('Minus', 'mfdCycle:2'),
   // Presentation.
   button('Backquote', 'ui:keyHelp'),
+  button('F1', 'ui:guide'),
+  button('F4', 'ui:autopilot'),
   button('Home', 'ui:resetCamera'),
   button('KeyV', 'ui:nextSeat'),
 ]);
@@ -396,6 +398,8 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   'mfdCycle:1': { group: 'Cockpit displays', text: 'Centre display page' },
   'mfdCycle:2': { group: 'Cockpit displays', text: 'Right display page' },
   'ui:keyHelp': { group: 'Views', text: 'Key help' },
+  'ui:guide': { group: 'Views', text: 'Launch guide' },
+  'ui:autopilot': { group: 'Systems', text: 'Autopilot to orbit' },
   'ui:resetCamera': { group: 'Views', text: 'Reset camera' },
   'ui:nextSeat': { group: 'Views', text: 'Next couch (cockpit view)' },
 };

@@ -18,7 +18,7 @@ import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl,
 import { leaveOutcome, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
 import { delayWords } from './notices';
-import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padRows, type PadRow, type VehicleFit } from './pads';
+import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, type PadRow, type VehicleFit } from './pads';
 import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
@@ -261,14 +261,15 @@ const vehiclesOf = (ctx: ScreenCtx): VehicleDef[] => vehiclesIn(ctx.deps.defs);
 
 /**
  * THE CRAFT LIST AS "CHOOSE A CRAFT" OFFERS IT, in its order: the presentable first-offer vehicles (the light and
- * medium ones a new player is shown first, so new players do not all queue for the heavy pads), then the other
- * presentable ones, each group by name. The list opens on the first. (Exported for the host, which asks ahead
+ * medium ones a new player is shown first, the easiest to fly at the top), then the other presentable ones by name.
+ * The list opens on the first. (Exported for the host, which asks ahead
  * for the data of what the menu will open on.)
  */
 export function offeredVehicles(defs: DefLibrary): VehicleDef[] {
   const offered = new Set(presentableVehicleIds(defs));
   const all = vehiclesIn(defs);
-  const firstOffer = all.filter((v) => offered.has(v.id) && menuTextIn(defs, v.id)?.firstOffer === true);
+  const rank = (v: VehicleDef): number => ['beginner', 'intermediate', 'advanced'].indexOf(menuTextIn(defs, v.id)?.difficulty ?? 'advanced');
+  const firstOffer = all.filter((v) => offered.has(v.id) && menuTextIn(defs, v.id)?.firstOffer === true).sort((a, b) => rank(a) - rank(b));
   return [...firstOffer, ...all.filter((v) => offered.has(v.id) && !firstOffer.includes(v))];
 }
 
@@ -289,6 +290,19 @@ export function recommendedPad(defs: DefLibrary, states: readonly PadState[], cl
     }
   }
   return best ? { site: best.site, pad: best.pad } : null;
+}
+
+/**
+ * The launch that flies a lost ship again: the same vehicle and name, from the pad it left when that is free, else from
+ * another free one. Null when no pad takes it.
+ */
+export function launchAgain(defs: DefLibrary, lost: { vehicleId: string; name: string; site?: string; pad?: string }, session: ShellSession, cls: PadClass, fit: VehicleFit): SpawnRequest | null {
+  const { pads, presence, link } = session.stores;
+  const liveTick = presence.get().lobbies[0]?.liveTick ?? 0;
+  const from = lost.site !== undefined ? defs.sites[lost.site] : undefined;
+  const same = from && lost.pad !== undefined ? padAgain(from, lost.pad, pads.get(), cls, liveTick, fit, link.get().state === 'local') : null;
+  const to = from && same !== null ? { site: from.id, pad: same } : recommendedPad(defs, pads.get(), cls, liveTick, fit);
+  return to ? { vehicleId: lost.vehicleId, name: lost.name, ...to, slot: { kind: 'live' } } : null;
 }
 const rulesOf = (ctx: ScreenCtx): UniverseRules => ctx.session.stores.rules.get();
 /** The live tick the pad states are stated against: the lobby's (its pads' clock), else the snapshot's (a session without a lobby list). */
@@ -312,6 +326,8 @@ interface VehicleMenuText {
   difficulty: string;
   /** Shown first to a new player (fleet-data: the light and medium vehicles). */
   firstOffer?: boolean;
+  /** What the craft is for a new player, said on its row of the list. */
+  badge?: string;
 }
 const menuTextIn = (defs: DefLibrary, vehicleId: string): VehicleMenuText | null => (defs.sections[`visuals/vehicles/${vehicleId}`] as VehicleMenuText | undefined) ?? null;
 const menuTextOf = (ctx: ScreenCtx, vehicleId: string): VehicleMenuText | null => menuTextIn(ctx.deps.defs, vehicleId);
@@ -421,8 +437,9 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
   const link = deps.lobby.stores.link.get();
   const lobby = deps.lobby.stores.presence.get().lobbies[0] ?? null;
   switch (link.state) {
-    case 'offline':
     case 'connecting':
+      return 'Connecting to the universe. One moment.';
+    case 'offline':
       return 'The universe cannot be reached. Practice works offline.';
     case 'reconnecting':
       return 'Reconnecting to the universe. Practice works offline.';
@@ -431,7 +448,7 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
     case 'maintenance':
       return 'The universe is down for maintenance. Your ships are saved.';
     case 'incompatible':
-      return 'A new version is ready. Reload the page to join.';
+      return link.reason !== null ? clipText(link.reason, 160) : 'A new version is ready. Reload the page to join.';
     default:
       break;
   }
@@ -457,10 +474,14 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(presentableVehicleIds(deps.defs));
   const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
+  /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
+  const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);
+  const mine = closed === null ? aboard() : null;
+  const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. ${/^(landed|splashed|prelaunch)/i.test(mine.situation) ? 'It waits for you.' : 'It flies on without you.'}`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
   const idle = idleShips();
   const lobbies = deps.lobby.stores.presence.get().lobbies;
-  const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), 'sh-lead', closed);
+  const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), back ? 'sh-small' : 'sh-lead', closed);
   const resumeText = idle[0] ? null : 'No ship yet. A ship you fly is kept here.';
   const resume = card(ctx, 'resume', 'hub-resume', '', 'Resume', '', () => ctx.send({ type: 'tab', tab: 'ships' }), 'sh-small', closed !== null && idle.length > 0 ? 'Your ships wait until the universe is back.' : resumeText);
   const practice = card(ctx, 'practice', 'hub-practice', 'Offline', 'Practice', 'Your own pads, no network. Nothing is kept.', () => ctx.startPractice(), 'sh-small', deps.practice ? null : 'This page offers no Practice.');
@@ -470,7 +491,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();
@@ -493,9 +514,9 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     bar: 'tabs',
     prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back' }],
     // With the live flow closed the focus starts where the player can go: Practice.
-    focus: closed !== null && deps.practice ? 'practice' : 'launch',
+    focus: closed !== null && deps.practice ? 'practice' : mine ? 'return' : 'launch',
     hero: () => ({ subject: 'earth' }),
-    key: () => `${liveClosedReason(ctx) ?? ''}|${idleShips().length > 0}|${deps.lobby.stores.presence.get().lobbies.map((l) => l.id).join(',')}`,
+    key: () => `${liveClosedReason(ctx) ?? ''}|${aboard()?.vesselId ?? ''}|${idleShips().length > 0}|${deps.lobby.stores.presence.get().lobbies.map((l) => l.id).join(',')}`,
     live,
   };
 }
@@ -633,7 +654,8 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   const rows = new Map<string, HTMLElement>();
   for (const v of vehicles) {
     const { cls } = classOfVehicle(ctx, v);
-    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
+    const badge = menuTextOf(ctx, v.id)?.badge;
+    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${badge ? `${badge} · ` : ''}${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
     rows.set(v.id, r.row);
     list.append(r.row);
   }
@@ -1115,14 +1137,14 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
     ? [el('p', 'sh-body', 'Practice: your own pads and your own clock. Nothing is kept when you leave.')]
     : [
         el('p', 'sh-body', `The pad is held for you for ${spanOf(ctx, rules.pads.reservationHold)}. On it you have ${spanOf(ctx, rules.pads.maxStay)} before the craft goes back to the hangar.`),
-        el('p', 'sh-body', `Once it flies it is saved. ${retentionSentence(rules, deps.format)}`),
+        el('p', 'sh-body', `Once it has left the pad it is saved in My Ships. ${retentionSentence(rules, deps.format)}`),
         el('p', 'sh-body', 'Collisions are real.'),
       ];
   const phase = ctx.spawn.phase();
   const body = scrollBox(
     'briefing',
     phase.kind === 'refused' ? refusalCard(ctx, phase) : null,
-    el('label', 'sh-fieldset', el('span', 'sh-label', 'Name your craft · everyone sees it'), name),
+    el('label', 'sh-fieldset', el('span', 'sh-label', ctx.practice ? 'Name your craft' : 'Name your craft · everyone sees it'), name),
     vehicle.crew.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Crew'), el('p', 'sh-body', vehicle.crew.map((c) => c.name).join(' · '))) : null,
     vehicle.cockpit ? el('div', 'sh-group', el('div', 'sh-label', 'You start'), views) : el('div', 'sh-group', el('div', 'sh-label', 'You start'), el('p', 'sh-body', 'Outside: this craft has no cabin.')),
     el('div', 'sh-group', el('div', 'sh-label', 'When'), when),
@@ -1162,7 +1184,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   else foot.append(launch.root);
   const live = (): void => {
     const slot = sel.slot;
-    setText(when, slot.kind === 'live' ? 'Now, with everyone.' : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
+    setText(when, slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
     const own = ownOnPad();
     onPadGroup.hidden = own === null;
     setText(onPadLine, own !== null ? launchOverOwnCraft(clipText(own, 24)) : '');

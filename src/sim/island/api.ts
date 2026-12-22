@@ -200,11 +200,11 @@ export type ReservationState = 'none' | 'requested' | 'granted' | 'denied' | 'co
 export type IslandTimer =
   /**
    * The pilot's socket is declared lost: the latch and dead-man timers open - in the directory, which runs them on up-time
-   * and keeps the outage in its own records. CHANGES NO ISLAND STATE (island codec 9; request contact-docking-20: until then
+   * and keeps the outage in its own records. CHANGES NO ISLAND STATE (request contact-docking-20: until then
    * the seat noted the tick, `latchOpenTick`, which nothing in the island read): judged and stepped as every timer.
    */
   | 'socketLost'
-  /** The socket is back: the open timers close (the directory's) and the latched controls stand. CHANGES NO ISLAND STATE (island codec 9), as `socketLost`. */
+  /** The socket is back: the open timers close (the directory's) and the latched controls stand. CHANGES NO ISLAND STATE, as `socketLost`. */
   | 'socketBack'
   /** Solo island, end of the latch: rotation and translation zeroed and the throttle closed. */
   | 'latchEnd'
@@ -278,7 +278,7 @@ export type IslandInput =
    * THE HOST PROTECTS A MEMBER FROM EVERY WELD, or takes the protection back (`on` false): a vessel some session
    * targets or has selected, a row owned in a slot - what the island cannot read off the member. Applied at its tick
    * like every input; its result is THE MEMBER'S FLAG (`IslandMember.protected`), state in the island's bytes and
-   * hash (island codec version 3) and in the member's outcome blobs. Refused, changing nothing, for an id that is no
+   * hash and in the member's outcome blobs. Refused, changing nothing, for an id that is no
    * member ('No vessel'). The rule of what it protects from: `Island.weldable`. THE CAP (review 2's finding 4): the island
    * protects at most `contact.contactPairBudget` pieces of debris at once and refuses a protection of a piece beyond it
    * ('Protection cap: ...'): a protected piece keeps its pairs out of the weld backstop, so few may be. A craft is never
@@ -286,22 +286,20 @@ export type IslandInput =
    */
   | (InputBase & { kind: 'protect'; vesselId: string; on: boolean })
   /**
-   * THE HOST DECIDES A MEMBER'S MODE NOW (island codec version 6; until then the host's call `Island.settle`, which is now a
-   * thin sender of this input): on rails at once when nothing forces integration (a vessel that starts on a coast), else
+   * THE HOST DECIDES A MEMBER'S MODE NOW (`Island.settle` is a thin sender of this input): on rails at once when nothing forces integration (a vessel that starts on a coast), else
    * integrated; a vessel held on the body is 'landed'. Its result is state in the island's bytes and hash (the member's mode,
    * and on rails its conic and next event). Refused, changing nothing, for an id that is no member ('No vessel').
    */
   | (InputBase & { kind: 'settle'; vesselId: string })
   /**
-   * A U5 CLEARING PAIR MADE (`on`) OR TAKEN AWAY (island codec version 6; until then the host's call `Island.setClearing`,
-   * which is now a thin sender of this input): contact and capture are off between `a` and `b` until they are clear;
+   * A U5 CLEARING PAIR MADE (`on`) OR TAKEN AWAY (`Island.setClearing` is a thin sender of this input): contact and capture are off between `a` and `b` until they are clear;
    * `sinceTick` is the tick the exemption began (it may be before the input's: a pair the directory carries from an island
    * before). State in the island's bytes and hash (the clearing list). A pair made of an id that is no member is refused
    * ('No vessel'); a pair taken away that is not there changes nothing.
    */
   | (InputBase & { kind: 'clearing'; a: string; b: string; on: boolean; sinceTick: number })
   /**
-   * A CLOCK'S JUMP (island codec version 7; request contact-docking-9, the lead's decision of 2026-12-08): FROM THIS INPUT'S
+   * A CLOCK'S JUMP (request contact-docking-9, the lead's decision of 2026-12-08): FROM THIS INPUT'S
    * TICK THE ISLAND'S NEXT LANDING IS AT `toTick`, IN ONE ADVANCE. Its result is state in the island's bytes and hash: THE JUMP
    * IN FORCE (`Island.jumpTo`). WHAT IT MEANS, EXACTLY:
    *  - WHO GIVES IT: THE HOST ALONE, for a jump of the island's clock (U8 `jumpToTick`, U9 an advance), stamped WHERE THE
@@ -345,8 +343,7 @@ export type IslandInput =
   | (InputBase & { kind: 'jump'; toTick: number });
 
 /**
- * The account of the input an island's own call makes (`Island.settle`, `Island.setClearing`, the host's calls of before
- * island codec version 6): such an input is applied at once where the island stands, before anything queued for that tick
+ * The account of the input an island's own call makes (`Island.settle`, `Island.setClearing`): such an input is applied at once where the island stands, before anything queued for that tick
  * (as the call was), and is neither queued nor journaled as an input by the island. A host that sends the input itself
  * (journaled, carried to replicas) stamps it with its own account and sequence.
  */
@@ -404,7 +401,7 @@ export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputRepl
   remove: { replica: 'apply', steps: 'always', what: 'the membership: the member leaves (its departure)' },
   reservation: { replica: 'apply', steps: 'always', what: "an admitted copy's reservation, and with it what the weld rule may take (`Island.weldable`)" },
   destruct: { replica: 'authoritative', steps: 'always', what: "a range-safety destruct is told to a replica by the 'destroy' operation it makes (every part of the vessel, cause 'explosion', stamped at its tick) and the departure that follows; a replica follows that operation as it follows every other, and the input applied as well would destroy the vessel a second time" },
-  timer: { replica: 'apply', steps: 'always', what: "a seat's timers: her levers neutral or zeroed (the latch's end, the dead-man timers), her seat ended at the grace's end and a helm she held passed by rule; a socket lost or back changes nothing (island codec 9)" },
+  timer: { replica: 'apply', steps: 'always', what: "a seat's timers: her levers neutral or zeroed (the latch's end, the dead-man timers), her seat ended at the grace's end and a helm she held passed by rule; a socket lost or back changes nothing" },
   rate: { replica: 'apply', steps: 'always', what: "the island's clock rate (and with it the canonical cut's grid)" },
   mergeAt: { replica: 'apply', steps: 'always', what: 'the merge tick the island does not pass' },
   protect: { replica: 'apply', steps: 'always', what: "the member's protection from every weld (`Island.weldable`)" },
@@ -804,7 +801,7 @@ export interface PairRef {
 }
 
 /**
- * HOW A NASCENT PAIR WAS BORN (island codec version 3; the lead's decision of 2026-12-07 on the review's finding 3):
+ * HOW A NASCENT PAIR WAS BORN (the lead's decision of 2026-12-07 on the review's finding 3):
  * 'separation' - one craft's own hardware parted it (a decoupler, a fairing's jettison, a stage's drop) or a break
  * did (a joint that failed, a collision, a blast); 'undock' - a docked link between two ports was let go (the
  * command, a stage action that undocks, a link that broke), whoever owns the two sides. A pair of an island read from
@@ -910,7 +907,7 @@ export interface Island {
   /** A pending merge tick the island does not pass; null = none. */
   readonly mergeTick: number | null;
   /**
-   * THE JUMP IN FORCE (island codec version 7; request contact-docking-9): the tick a `jump` input named, the island's next
+   * THE JUMP IN FORCE (request contact-docking-9): the tick a `jump` input named, the island's next
    * landing under the canonical cut in place of the next tick of its grid (`nextCutTick` of schedule.ts); null = none. State,
    * in its bytes and its state copy; set only by the `jump` input and let go when the island stands at or past it - so
    * never at or behind the island's tick.
@@ -946,7 +943,7 @@ export interface Island {
    * makes no landing; and AN AUTHORITATIVE ISLAND DOES NOT LAND OFF THE CUT: `advanceTo(t)` with `t` short of the next
    * tick of the grid and of every event it knows before it moves (a queued input it will take - a `rate` input among
    * them, the merge tick, a conic's event) does not move - it stands where it stood, which is where its log and every
-   * replica stand too. A CLOCK'S JUMP (`jumpTo`, the `jump` input; island codec version 7) puts the next landing at the tick
+   * replica stand too. A CLOCK'S JUMP (`jumpTo`, the `jump` input) puts the next landing at the tick
    * it names in place of the grid's: one rails advance, however long. Unset (a LocalSession): the island lands where it
    * always landed.
    */
@@ -963,7 +960,7 @@ export interface Island {
   /**
    * Decide a member's mode now: on rails at once when nothing forces integration (a vessel that starts on a
    * coast), else integrated. Without it a free member is integrated until it has coasted `COAST_TIME_TO_RAILS`.
-   * A THIN SENDER OF THE `settle` INPUT (island codec version 6): the input of `ISLAND_CALL_ACCOUNT` applied at once where
+   * A THIN SENDER OF THE `settle` INPUT: the input of `ISLAND_CALL_ACCOUNT` applied at once where
    * the island stands, as the call always was (an id that is no member changes nothing). A host whose islands have replicas
    * sends the input itself (`applyInput`, journaled, carried as every input).
    */
@@ -988,7 +985,7 @@ export interface Island {
    * instants. Returns the report; `island.tick` says where it landed.
    */
   advanceTo(tick: number): AdvanceReport;
-  /** True when any member must be integrated at the next tick (no rails advance is possible). */
+  /** True when any member must be integrated, or is being turned by its pilot or SAS in real time, at the next tick (no rails advance is possible). */
   mustIntegrate(): boolean;
   /**
    * Why that member must be integrated at the next tick; null = it need not (or there is no such member). A
@@ -1057,10 +1054,10 @@ export interface Island {
    * link), a PIECE (its craft separated from another: a craft that was launched as one is somebody's ship,
    * wrecked or not), with no pilot, no seat, no attendance and no reservation; AND NOT PROTECTED BY THE HOST.
    * AN ADMITTED COPY (`admittedFromHead` not null) ONLY ONCE THE DIRECTORY HAS COMMITTED IT (reservation
-   * 'committed', island codec version 4; request contact-docking-5): a copy that is 'none' (admitted and never
+   * 'committed'; request contact-docking-5): a copy that is 'none' (admitted and never
    * reserved, or its reservation released while it stays admitted) is a copy of a passive vessel the directory
    * still holds, and is neither welded away nor takes a weld. (For the outcomes' debris tolerances a copy that is
-   * 'none' or 'committed' is debris, as every unreserved copy was until version 4.) The thresholds are the rules' `fragmentMergeMass` and `fragmentMergeDistance` (`contactTuning` of
+   * 'none' or 'committed' is debris.) The thresholds are the rules' `fragmentMergeMass` and `fragmentMergeDistance` (`contactTuning` of
    * src/sim/contact/tuning.ts). A replica is sent each weld as a `remove` and a `replace`; `AdvanceReport.merged`
    * has the lineage.
    *
@@ -1113,47 +1110,21 @@ export interface Island {
   stateOf(vesselId: string): { r: Vec3; v: Vec3 } | null;
   /**
    * The pilot's seat as the island holds it: the latched controls, the hold direction and the velocity reference; null = no such pilot.
-   * `craftId` is THE CRAFT SHE SITS IN (island codec version 2): the craft of the vessel's helm when she was
+   * `craftId` is THE CRAFT SHE SITS IN: the craft of the vessel's helm when she was
    * seated (or the craft her `seat` input named), kept through a dock (a craft keeps its id in an assembly). AT EVERY
    * DIVISION (an undock, a staging, a break) A SEAT GOES WITH ITS CRAFT: into the piece that holds her craft's command
    * part, in the craft that part is of now, at its helm if that piece has nobody at its helm (the lead's rule of
    * 2026-12-08). Null: a seat that states no craft (a version-1 body); it stays with the vessel object.
-   * `controlPart` is HER CONTROL POINT (island codec version 5): the part of her craft she flies it from, by its key;
+   * `controlPart` is HER CONTROL POINT: the part of her craft she flies it from, by its key;
    * null = her craft's command part. At the helm it is the helm's control part.
-   * (No tick of an outage since island codec 9: the directory keeps it, request contact-docking-20.)
+   * (No tick of an outage: the directory keeps it, request contact-docking-20.)
    */
   seatOf(accountId: string): { vesselId: string; craftId: string | null; controlPart: string | null; controls: ControlInputs; sasHold: Vec3 | null; reference: 'surface' | 'orbit' } | null;
-  /**
-   * THE VESSEL IDS THE ISLAND HAS RETIRED: ALWAYS NONE since island codec 8 (request contact-docking-14; kept one step:
-   * src/universe calls it and then carries nothing). AN ISSUED VESSEL ID IS NEVER ISSUED AGAIN FOR ANOTHER CRAFT, BY
-   * CONSTRUCTION: the vessel package names every piece a division brings into being by its root part's origin and count
-   * (src/sim/vessel/ident.ts), which are the part's own state, in the vessel's bytes - a part takes each value of its count
-   * once, so no id is made twice, whatever became of an id's first bearer (destroyed, welded away, in another island,
-   * stored). Nothing is remembered and nothing is looked up; the island issues nothing (`idGuard`).
-   */
-  retiredIds(): readonly string[];
-  /**
-   * RETIRED IDS OF BEFORE (a journal's `add` row with a `retired` list, a `host|retired/<vessel>` document - rows written
-   * before island codec 8; request universe-directory-41): each id `<L>~<r>` or `<L>~<r>~<n>` raises to its generation the
-   * count of every part of origin (L, r) in every member (src/sim/vessel/ident.ts `raiseByRecord`, as the reader of a
-   * body of version 2 to 5 does with its retired list). Returns the ids that name no part of any member (a launched
-   * craft's own, an assembly's, one of a part no member holds): they guard nothing - a part brings its own count. A call
-   * changes the members' vessels (state), so every holder must be given the same. It can go when universe-directory says
-   * no store holds a row of before the step.
-   */
-  retire(vesselIds: readonly string[]): readonly string[];
-  /**
-   * What the island's reading of bytes of before dropped (empty otherwise; not state): of a body of version 2 to 5 the ids
-   * of its retired list that named no part of any member; of a body of version 6 or 7 its members' ENDED records that
-   * named no part of their vessel, each as `<lineage>~<root> through <n> (<vessel id>)`.
-   */
-  readonly retiredDroppedOnRead: readonly string[];
   /**
    * THE ID GUARD (contact-docking-14, S8; NOT STATE, counted from this object's making): how often a division brought into
    * being a vessel of one craft whose solo id another member bore, and the island named it anew - its root part's count
    * raised to the first generation no member bears (the craft's solo id following), or, its root part gone, `<id>~<n>`.
-   * The construction excludes it for every part born under vessel codec 6: only bytes of before that hold two parts of one
-   * origin (a weld across wrecks made before the step) can reach it. 0 is the law.
+   * The construction excludes it: two parts never have one origin. 0 is the law.
    */
   readonly idGuard: number;
   /**
@@ -1322,7 +1293,7 @@ export interface Island {
   /** Add or clear an item of the three lists (contact-docking and the universe's materialisation; tests). A nascent pair added without an origin is a 'separation'. */
   setNascent(pair: PairRef, on: boolean, origin?: NascentOrigin): void;
   /**
-   * A THIN SENDER OF THE `clearing` INPUT (island codec version 6): the input of `ISLAND_CALL_ACCOUNT` applied at once where
+   * A THIN SENDER OF THE `clearing` INPUT: the input of `ISLAND_CALL_ACCOUNT` applied at once where
    * the island stands (`sinceTick` the pair's, else the island's tick); a pair made of an id that is no member changes
    * nothing. A host whose islands have replicas sends the input itself (`applyInput`, journaled, carried as every input).
    */

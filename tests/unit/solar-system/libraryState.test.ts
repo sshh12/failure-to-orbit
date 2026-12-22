@@ -1,22 +1,6 @@
 /**
- * THE STATE OF THE BODY LIBRARY: ONE LIBRARY, data/defs (MIGRATION_V2 step 4.4, package bodies-activation: the
- * Sun-rooted set of 32 bodies is live since a08688f8).
- *
- * Until 2026-12-03 the same 68 files stood a second time under data/staged, and this suite held every staged
- * file to its live copy while 32 test files read the staged copy OVER the live one: a change of a live
- * definition was invisible to them (review 1 of bodies-activation, finding 4). The second copy is removed.
- * What is held now:
- *
- *  - data/defs/bodies holds exactly the 32 bodies of ARCHITECTURE 8.1 and the table of radii, its root is the
- *    Sun as star and attractor, every body resolves through the loader, has a sphere of influence and appears
- *    in a body snapshot;
- *  - THE LOADERS THE SUITES CALL FOR "THE LIBRARY THE ACTIVATION MAKES LIVE" READ data/defs BY ITSELF
- *    (`loadLibraryOver()` of tools/sim/realWorld.ts, `stagedLibrary()` of the fleet's reach table, `loadStaged()`
- *    of this directory): each is the live library, field for field;
- *  - the library of before the activation stays available for comparison: three bodies, the Earth at the root;
- *  - the credits: every entry under a group of the Credits screen, no id twice, every baked body named as often
- *    as its tile set's manifest states sources (a giant's maps beside the table of radii); and the planet
- *    bake's own list (data/staged/credits.json, where it stands) wholly among them, field for field.
+ * The body library of data/defs: the 32 bodies resolve through the loader about one Sun, each has a sphere of influence
+ * and appears in a body snapshot; every credit stands under a group of the Credits screen and names what it must.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,9 +9,7 @@ import type { DefLibrary } from '../../../src/core/contracts/defs';
 import { fsDefSource } from '../../../src/core/defs/fsSource';
 import { loadDefs } from '../../../src/core/defs/loader';
 import { createBodySystem, type BodySystem } from '../../../src/sim/bodies/bodySystem';
-import { loadLibraryOver } from '../../../tools/sim/realWorld';
-import { stagedLibrary } from '../fleet/reachTable';
-import { BODY_LIST, loadShipped, loadStaged, repoRoot, utOf } from './fixtures';
+import { BODY_LIST, repoRoot, utOf } from './fixtures';
 
 const DEFS = path.join(repoRoot, 'data', 'defs');
 /** The planet bake's own list of its sources: its output, merged into the library's credits by the activation. */
@@ -55,20 +37,6 @@ describe('data/defs is the library, by itself', () => {
     const files = readdirSync(path.join(DEFS, 'bodies')).sort();
     expect(files).toEqual([...BODY_LIST.map((id) => `${id}.json`), 'radii.json'].sort());
     expect(Object.keys(live.bodies).length).toBe(32);
-  });
-
-  it('the loaders the suites call for "the library the activation makes live" read data/defs by itself', async () => {
-    for (const [name, lib] of [
-      ['loadLibraryOver() of tools/sim/realWorld.ts', await loadLibraryOver()],
-      ['stagedLibrary() of tests/unit/fleet/reachTable.ts', await stagedLibrary()],
-      ['loadStaged() of tests/unit/solar-system/fixtures.ts', (await loadStaged()).defs],
-    ] as const) {
-      expect(lib.rootBodyId, name).toBe(live.rootBodyId);
-      expect(lib.bodies, name).toEqual(live.bodies);
-      expect(lib.sites, name).toEqual(live.sites);
-      expect(Object.keys(lib.vehicles), name).toEqual(Object.keys(live.vehicles));
-      expect(Object.keys(lib.scenarios), name).toEqual(Object.keys(live.scenarios));
-    }
   });
 
   it('the credits: every entry grouped, no id twice, and the bake\'s own list wholly among them', () => {
@@ -118,15 +86,6 @@ describe('the live library: the Sun-rooted set of 32 bodies', () => {
       expect([shown.rRoot.x, shown.rRoot.y, shown.rRoot.z, shown.sunDistance].every(Number.isFinite), id).toBe(true);
       expect(shown.soiRadius, id).toBe(info.soiRadius);
     }
-  });
-
-  it('the library of before the activation is kept for comparison: three bodies, the Earth at the root, everything else the live library', async () => {
-    const before = await loadShipped();
-    expect(Object.keys(before.defs.bodies).sort()).toEqual(['earth', 'moon', 'sun']);
-    expect(before.defs.rootBodyId).toBe('earth');
-    expect(before.defs.sites).toEqual(live.sites);
-    expect(Object.keys(before.defs.vehicles)).toEqual(Object.keys(live.vehicles));
-    expect(Object.keys(before.defs.scenarios)).toEqual(Object.keys(live.scenarios));
   });
 
   it('every body that came with the activation and has baked data is named by the credits of its data', () => {

@@ -31,7 +31,7 @@ export const SEEDED_MARK = ' (seeded)';
 
 export interface SeedDeps {
   defs: DefLibrary;
-  /** The host's port (the `Universe` in one isolate, a mirror of it in a worker), and the directory's sequence of craft ids. */
+  /** The host's port, and the directory's sequence of craft ids. */
   u: DirectoryPort;
   ids: { next(vehicleId: string): string };
   host: UniverseHost;

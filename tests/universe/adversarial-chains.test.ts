@@ -10,12 +10,11 @@
  * On directory records: the claim is the directory's decision (admit, reserve, the first touch); an island
  * that far from every surface coasts, and its report is the one the rule suites make.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainHorizon, chainPatchAt, chainStateAt } from '@/sim/orbit/conjunction';
 import { solidWindow, viewOf } from '@/universe/solid';
 import { DAY, TPS, YEAR, aboutBody, beside, debris, fly, rig, rulesWith, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 /**
  * A state at `tick` at a low periapsis on an ellipse whose apoapsis is `over` times as far as the root body's
@@ -39,9 +38,7 @@ function aimed(rg: Rig, tick: number, over: number, lead = 0): { r: Vec3; v: Vec
 }
 
 describe('a debris piece on a free-return orbit, viewed and claimed ten days ahead (28.2; U2, U4, U14)', () => {
-  rule(
-    ['U14.cap', 'U2.chainEnd', 'U2.horizon', 'U2.limit', 'U4.admit.window'],
-    'the chain crosses two spheres of influence and is extended to what each viewer needs and no further (at most 16 patches); the horizon is searched over it; a viewer past its end sees "not computed this far ahead"; the claim ten days ahead is inside its owner\'s limit, and one 31 days ahead is not',
+  it('the chain crosses two spheres of influence and is extended to what each viewer needs and no further (at most 16 patches); the horizon is searched over it; a viewer past its end sees "not computed this far ahead"; the claim ten days ahead is inside its owner\'s limit, and one 31 days ahead is not',
     async () => {
       const rg = await rig();
       const t = rg.u.rules.time;

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { CensusDocument, LiveDocument, StatusDocument } from '@/core/contracts/net';
 import { decodeDocument, encodeDocument } from '@/net';
 import type { LobbyFacts } from '../../../server/link/messages';
-import { AddressCount, AddressWindow, DayBudget } from '../../../server/pub/budget';
+import { AddressCount, AddressRate, AddressWindow, DayBudget } from '../../../server/pub/budget';
 import { Publisher, PUBLISHER_DEFAULTS, type DocumentSource, type PublisherSettings, type PubRequest, type PubResponse } from '../../../server/pub/publisher';
 
 const T0 = Date.UTC(2026, 11, 3, 10, 0, 0);
@@ -265,5 +265,14 @@ describe('the budgets', () => {
     expect(c.take('a', now + 2000)).toBe(3598);
     expect(c.take('b', now + 2000)).toBeNull();
     expect(c.take('a', now + 3_600_001)).toBeNull();
+    // A burst, then the hour's rate: thirty an hour is one every two minutes.
+    const r = new AddressRate(30, 3);
+    expect([0, 1, 2].map(() => r.take('a', now))).toEqual([null, null, null]);
+    expect(r.take('a', now)).toBe(120);
+    expect(r.take('b', now)).toBeNull();
+    expect(r.take('a', now + 60_000)).toBe(60);
+    expect(r.take('a', now + 120_000)).toBeNull();
+    expect(r.take('a', now + 120_000)).toBe(120);
+    expect([0, 1, 2, 3].map(() => r.take('a', now + 7_200_000) === null)).toEqual([true, true, true, false]);
   });
 });

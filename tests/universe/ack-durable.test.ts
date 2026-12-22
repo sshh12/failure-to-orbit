@@ -6,15 +6,14 @@
  * it holds only in a `take` that made no batch, and an island under thrust makes one at every `take`. The first
  * shard core flew six seconds with one input and was told no acknowledgement.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { flyControlTicks, rigWithMessages, wireExact } from './replica';
 
 describe('an acknowledgement and its own batch (request universe-directory-12 item 2)', () => {
-  rule('ack.ownBatch', 'a store that commits one batch late: an island under thrust is told every acknowledgement, each when the batch of its journal row is durable and not before', async () => {
+  it('a store that commits one batch late: an island under thrust is told every acknowledgement, each when the batch of its journal row is durable and not before', async () => {
     const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.seat('ann', 'alpha');
@@ -72,7 +71,7 @@ describe('an acknowledgement and its own batch (request universe-directory-12 it
     rg.host.dispose();
   }, 120_000);
 
-  rule('ack.ownBatch', 'a store that takes batches and makes none durable is told no acknowledgement; when it settles, all of them', async () => {
+  it('a store that takes batches and makes none durable is told no acknowledgement; when it settles, all of them', async () => {
     const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.seat('ann', 'alpha');

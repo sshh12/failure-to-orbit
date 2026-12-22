@@ -3,6 +3,7 @@
  * own specs. Both are read-only with respect to physics: `setControls` and `commands` are the sink and the
  * commands the keyboard drives, the pilot acts through the same two, and nothing here reaches `Sim.debug`.
  */
+import type { PlayerCommands } from '@/core/contracts/controls';
 import type { RenderFeature } from '@/core/contracts/render';
 import type { TestApi } from '@/core/contracts/testApi';
 import { quat } from '@/core/math/quat';
@@ -190,7 +191,7 @@ declare global {
      */
     __features?: Readonly<Record<string, RenderFeature>>;
     /** The menu path's handle: the shell's state with the host's (menu.ts `hooks`), a menu or transit action run as its key would, the host ending the flight. */
-    __menu?: { hooks(): Record<string, unknown>; action(action: string): boolean; endFlight(end: FlightEnd): void; /** `Shell.calibrate()`: the host's entry to the calibration (false: refused, nothing done). */ calibrate(): boolean };
+    __menu?: { hooks(): Record<string, unknown>; action(action: string): boolean; endFlight(end: FlightEnd): void; };
     /** The graphics profile: whether the page started one (menu path), what the start found, the profile and the governor state the renderer has in force. */
     __graphics?: () => { started: boolean; state: ReturnType<AppGraphics['state']> | null; applied: ResolutionProfile | null; governor: GovernorReport };
     /**
@@ -198,7 +199,7 @@ declare global {
      * game draws now, the shots' data (files in of those needed, those the page does not have, those that failed),
      * the last run's result with what was stored, its progress lines and what each shot's scene waited for.
      */
-    __calibration?: () => { due: boolean; running: boolean; shot: string | null; resident: boolean; needs: ReturnType<AppGraphics['calibration']['runner']['needs']>; last: ReturnType<AppGraphics['calibration']['last']>; progress: string[]; idleLog: { shot: string; s: number; busy: string[] }[] } | null;
+    __calibration?: () => { running: boolean; shot: string | null; resident: boolean; needs: ReturnType<AppGraphics['calibration']['runner']['needs']>; last: ReturnType<AppGraphics['calibration']['last']>; progress: string[]; idleLog: { shot: string; s: number; busy: string[] }[] } | null;
     /** The GPU ballast of a page that asked for one (`&ballast=`): its iterations, read and set. */
     __ballast?: { iterations(): number; set(iterations: number): void; /** The ballast pass's GPU time, ms (median of the renderer's window); null before it was drawn. */ ms(): number | null };
   }
@@ -228,12 +229,12 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
       game.timings.reset();
     },
     setControls: (partial) => game.setTestControls(partial),
-    commands: game.sim.commands,
-    // The session of the page: an in-process universe on both paths (app-integration-2 adds 'net').
-    sessionKind: 'local',
+    // (The commands of whichever session flies when one is given.)
+    commands: new Proxy({} as PlayerCommands, { get: (_, name) => game.sim.commands[name as keyof PlayerCommands] }),
+    sessionKind: () => (game.sim.active === game.home ? 'local' : 'net'),
+    // The shared universe's stores on a page that has one, else the page's own.
     stores: () => {
-      const s = game.sim.stores;
-      if (!s) return null;
+      const s = game.link?.stores ?? game.home.stores;
       return structuredClone({ census: [...s.census.get().values()], pads: [...s.pads.get()], ships: [...s.ships.get()], assembly: s.assembly.get(), roster: [...s.roster.get()], rules: s.rules.get(), feed: [...s.feed.get()], prompts: [...s.prompts.get()], link: s.link.get() });
     },
     pilot,
@@ -378,7 +379,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     paused: () => game.paused,
     frames: () => game.frames,
     lever: () => game.controller.throttle,
-    simStats: () => ({ ...diagnosticsOf(game.sim).stats() }) as unknown as Record<string, number>,
+    simStats: () => ({ ...diagnosticsOf(game.home).stats() }) as unknown as Record<string, number>,
     inFlight: () => game.inFlight(),
     notifications: () => game.hud.notifications(),
     pilotReport: () => (game.pilot.pilot ? { ...game.pilot.pilot.report } : null),
@@ -456,11 +457,11 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
   window.__calibration = () => {
     const c = game.graphics?.calibration;
     if (!c) return null;
-    return { due: c.firstRunDue(), running: c.running(), shot: c.runner.scene()?.shotId ?? null, resident: c.runner.resident(), needs: c.runner.needs(), last: c.last(), progress: c.progress(), idleLog: c.runner.idleLog.map((x) => ({ ...x })) };
+    return { running: c.running(), shot: c.runner.scene()?.shotId ?? null, resident: c.runner.resident(), needs: c.runner.needs(), last: c.last(), progress: c.progress(), idleLog: c.runner.idleLog.map((x) => ({ ...x })) };
   };
   const ballast = game.ballast;
   if (ballast) window.__ballast = { iterations: () => ballast.iterations(), set: (n) => ballast.setIterations(n), ms: () => game.renderer.passStats()[BALLAST_PASS]?.p50 ?? null };
   // The menu path: the shell's state, what the menu's camera frames, the transit (tests/browser/app/menu.spec.ts).
   const menu = game.menu;
-  if (menu) window.__menu = { hooks: () => menu.hooks(), action: (action) => menu.shell.action(action), endFlight: (end) => menu.endFlight(end), calibrate: () => menu.shell.calibrate() };
+  if (menu) window.__menu = { hooks: () => menu.hooks(), action: (action) => menu.shell.action(action), endFlight: (end) => menu.endFlight(end) };
 }

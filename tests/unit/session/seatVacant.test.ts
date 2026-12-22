@@ -82,6 +82,7 @@ function rigOf(island: Island, active: Vessel): Rig {
       told.relimits++;
     },
     liveInput: () => undefined,
+    callsignOf: () => null,
   };
   const view = new Presenter(host, 'soiBody');
   return { island, plan, view, seat: new PilotSeat(host, PILOT), host: told, hints };

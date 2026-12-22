@@ -332,6 +332,7 @@ export interface SnapshotSource {
   planning: Planning;
   root: RenderRoot;
   figures: StageFigures;
+  callsignOf(accountId: string): string | null;
   /** The clock's tick, the presentation lag behind it (s, in [0, PHYSICS_DT); 0 for the state itself) and the revision counter. */
   tick: number;
   lag: number;
@@ -451,6 +452,7 @@ export function buildSnapshot(s: SnapshotSource): SimSnapshot {
       inAir: e.env.atmosphereAt(v3.len(e.r) - e.env.radius).density > 0,
       poseOnly: s.relevant ? !s.relevant(e) : false,
     });
+    for (const c of snap.crafts) if (c.ownerId !== null) c.ownerCallsign = s.callsignOf(c.ownerId);
     if (e.frame !== null) {
       // (The vessel package states the vessel's own `r`, `v`: here they are offsets.)
       snap.r = v3.clone(e.r);

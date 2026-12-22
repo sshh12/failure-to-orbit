@@ -129,7 +129,6 @@ describe('the role manifest', () => {
       { name: 'shell', role: 'shell' },
       { name: 'game', role: 'game' },
     ]);
-    expect(parseRoles('sim-2')[0]!.role).toBe('sim');
     expect(() => parseRoles('nope')).toThrow(/unknown role/);
     expect(() => parseRoles('')).toThrow(/ROLES is empty/);
   });

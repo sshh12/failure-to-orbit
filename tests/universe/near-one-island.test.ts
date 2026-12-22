@@ -12,7 +12,7 @@
  *   - AT ONCE when the second pilot takes the seat of a craft the first pilot's island holds a copy of (U8b (i)),
  *   - WITHIN ONE CONTROL TICK when the second craft has an island of its own (the merge by predicted approach).
  *
- * ONE FAULT WAS FOUND ON THE WAY AND IS MENDED (`UniverseHost.memberStateAt`, switch `merge.restingState`): an
+ * ONE FAULT WAS FOUND ON THE WAY AND IS MENDED (`UniverseHost.memberStateAt`): an
  * island whose engine has stopped RESTS, its member still in the integrated mode with no conic, and the merge
  * rule measured such a member WHERE IT STOOD AT ITS ISLAND'S TICK. Two craft that had each burned and stopped
  * rested at two ticks, each measured the other seconds of orbital motion away, and came inside the join distance
@@ -32,7 +32,6 @@ import { viewOf } from '@/universe/solid';
 import { controls, orbiter } from '../unit/sim-island/helpers';
 import { TPS } from './fixtures';
 import { FERRY, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { rigWithMessages } from './replica';
 
 /** The gap between the bounding spheres of the two piloted craft where each IS at the live clock's tick, m. */
@@ -153,7 +152,7 @@ describe('two piloted craft near each other on one clock are one island (6.1, 7.
     rg.host.dispose();
   }, 120_000);
 
-  rule('merge.restingState', 'two pilots who have each burned and stopped, at rest in two islands that stand at two ticks, closing at 300 m/s: each is measured where it IS at the tick asked for (the conic through its state at its island\'s tick, the one its island lands on: within a millimetre of a copy of the island brought there), and the two are one island before either is inside the join distance, never two islands inside the armed margin', async () => {
+  it('two pilots who have each burned and stopped, at rest in two islands that stand at two ticks, closing at 300 m/s: each is measured where it IS at the tick asked for (the conic through its state at its island\'s tick, the one its island lands on: within a millimetre of a copy of the island brought there), and the two are one island before either is inside the join distance, never two islands inside the armed margin', async () => {
     const { rg } = await rigWithMessages();
     const closing = 300;
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
@@ -206,7 +205,7 @@ describe('two piloted craft near each other on one clock are one island (6.1, 7.
   // was called exact. A craft that turns while its island rests carries its origin round its centre of mass; the
   // near tier stated it right (`memberShownAt`), and whoever took `memberStateAt` for the craft's place (the
   // client's harness takes it for the server's truth) read the watcher's picture 2.5 m off.
-  rule('merge.restingState', 'a craft that TURNS while its island rests after its burn, watched from 5 km: what `memberStateAt` calls exact is the craft\'s ORIGIN where a copy of its island brought to the tick has it, within a millimetre (the origin left un-turned is more than half a metre away), and it is the state the near tier shows the watcher (`memberShownAt`) to the bit', async () => {
+  it('a craft that TURNS while its island rests after its burn, watched from 5 km: what `memberStateAt` calls exact is the craft\'s ORIGIN where a copy of its island brought to the tick has it, within a millimetre (the origin left un-turned is more than half a metre away), and it is the state the near tier shows the watcher (`memberShownAt`) to the bit', async () => {
     const { rg } = await rigWithMessages();
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', 'bob', 5000, undefined, FERRY);

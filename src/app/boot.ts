@@ -24,14 +24,16 @@ import type { DefSource } from '@/core/defs/loader';
 import { loadDefs } from '@/core/defs/loader';
 import { acquireGpu } from '@/core/gpu/device';
 import type { TestApiController } from '@/core/testing/testApi';
-import { loadShellFonts, type SettingsHost } from '@/shell';
+import { loadShellFonts, pageStorage, type SettingsHost } from '@/shell';
 import type { BootProgressTracker } from './bootProgress';
 import type { PackSourceStats } from '@/terrain/packSource';
-import { resolveDelivery, type DeliveryReport } from './delivery';
+import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
 import { menuScenario, resolveScenario, type AppSettings } from './settings';
+import { createSoundSettings } from './sound';
 import { installGameTestHooks } from './testHooks';
+import { browserPlatform } from './universePlatform';
 
 declare global {
   interface Window {
@@ -168,7 +170,8 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   window.__deliveryRead = () => delivery.readStats();
 
   // Settings > Graphics: the model is put in place when the features have declared their settings (game.ts).
-  const settingsHost: SettingsHost = { graphics: null };
+  const sound = createSoundSettings(pageStorage(), settings.mute);
+  const settingsHost: SettingsHost = { graphics: null, sound };
   const game = await createGame({
     canvas,
     uiRoot,
@@ -176,6 +179,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     defs,
     scenarioId,
     settings,
+    sound,
     delivery,
     loading,
     reportError: testApi.reportError,
@@ -184,6 +188,8 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     ...(bootProgress
       ? {
           menu: {
+            // (A page that was given an endpoint document has a game server; the dev server's page alone has none, and offers Practice.)
+            universe: delivery.endpoints ? (reload) => browserPlatform(defs, deps.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
             boot: () => ({ steps: bootProgress.steps(), playReady: !bootProgress.active }),
             settings: settingsHost,
             cards: await cards,

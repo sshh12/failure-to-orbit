@@ -21,7 +21,6 @@ import type { UniverseCore } from './core';
 import { startFate, watchFate } from './fates';
 import { dissolveIsland, islandInput, stamp } from './islands';
 import { TPS, byId as recordsById, type AccountRec, type Craft, type VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 
 const ms = (seconds: number): number => (seconds >= Number.MAX_SAFE_INTEGER / 1000 ? Number.MAX_SAFE_INTEGER : seconds * 1000);
 
@@ -36,7 +35,7 @@ const ms = (seconds: number): number => (seconds >= Number.MAX_SAFE_INTEGER / 10
  * on day 16 with its owner online, and every ship of a long session lapsed at logout.)
  */
 export function inSession(u: UniverseCore, accountId: string): boolean {
-  return u.pilots.has(accountId) && !ruleOff('expiry.inSession');
+  return u.pilots.has(accountId);
 }
 
 /** The retention of an account's craft, ms: the rules', or what the pressure rule shortened it to. */
@@ -64,7 +63,7 @@ const hasCommand = (rec: VesselRec): boolean => rec.crafts.some((c) => c.command
 /** When a passive vessel is removed and by which rule; `atWallMs` null = kept indefinitely. */
 export function expiryOf(u: UniverseCore, rec: VesselRec): ExpiryView {
   const e = u.rules.expiry;
-  if (rec.status !== 'passive' && !ruleOff('expiry.passiveOnly')) return { atWallMs: null, rule: 'attended', reasonText: 'In flight: nothing in flight expires', protectedBy: null };
+  if (rec.status !== 'passive') return { atWallMs: null, rule: 'attended', reasonText: 'In flight: nothing in flight expires', protectedBy: null };
   if (rec.pad !== null) return { atWallMs: null, rule: 'pads', reasonText: 'On a pad: rolled back, not expired', protectedBy: null };
   let lastLapse = -1;
   let protector: string | null = null;
@@ -95,10 +94,10 @@ export function expiryOf(u: UniverseCore, rec: VesselRec): ExpiryView {
   }
   if (hasCommand(rec)) {
     const assembly = rec.crafts.length > 1;
-    return { atWallMs: ruleOff('expiry.unowned') ? null : cap(rec.expiryBaseWallMs + ms(assembly ? e.unownedAssemblyRetention : e.unownedCraftRetention)), rule: assembly ? 'unownedAssemblyRetention' : 'unownedCraftRetention', reasonText: 'Unowned: nobody can re-own it', protectedBy: null };
+    return { atWallMs: cap(rec.expiryBaseWallMs + ms(assembly ? e.unownedAssemblyRetention : e.unownedCraftRetention)), rule: assembly ? 'unownedAssemblyRetention' : 'unownedCraftRetention', reasonText: 'Unowned: nobody can re-own it', protectedBy: null };
   }
-  if (rec.landed || rec.kind === 'wreck') return { atWallMs: ruleOff('expiry.wreck') ? null : cap(rec.expiryBaseWallMs + ms(e.wreckRetention)), rule: 'wreckRetention', reasonText: 'A landed wreck', protectedBy: null };
-  return { atWallMs: ruleOff('expiry.debris') ? null : cap(rec.expiryBaseWallMs + ms(e.debrisRetention)), rule: 'debrisRetention', reasonText: 'Debris', protectedBy: null };
+  if (rec.landed || rec.kind === 'wreck') return { atWallMs: cap(rec.expiryBaseWallMs + ms(e.wreckRetention)), rule: 'wreckRetention', reasonText: 'A landed wreck', protectedBy: null };
+  return { atWallMs: cap(rec.expiryBaseWallMs + ms(e.debrisRetention)), rule: 'debrisRetention', reasonText: 'Debris', protectedBy: null };
 }
 
 /**
@@ -110,7 +109,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
   if (!u.vessels.has(rec.id)) return 'removed';
   // A tombstone is not a vessel: its row stays for lineage and for the craft that may undock into it again.
   if (rec.status === 'tombstone') return 'removed';
-  if (rec.reservation !== null && !rec.reservation.committed && !ruleOff('U4.order')) {
+  if (rec.reservation !== null && !rec.reservation.committed) {
     if (!now) {
       const list = u.deferred.get(rec.id) ?? [];
       list.push({ kind: 'remove', reason });
@@ -130,7 +129,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     // now. (It was left held: a held island reports nothing at a later tick and asks for no copy it does not
     // have, so it stood at that tick for good. The island fuzzer's seed 2497: a parked ship destroyed while one
     // island had it reserved and another held it inside its armed margin, waiting.)
-    if (!ruleOff('U4.removed.hold')) refreshHold(u, island);
+    refreshHold(u, island);
   }
   if (rec.islandId !== null) {
     const island = u.islandRec(rec.islandId);
@@ -152,7 +151,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     p.clockId = null;
     p.holding = false;
     u.effect({ kind: 'seat', accountId: p.accountId, vesselId: null, clockId: null });
-    u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text: `Recovered by the range (${reason})`, vesselIds: [rec.id], untilUpMs: null });
+    u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text: reason === 'unreadable' ? 'Your ship could not be read back after a server restart and was set aside' : `Recovered by the range (${reason})`, vesselIds: [rec.id], untilUpMs: null });
   }
   u.busy.delete(rec.id);
   u.denied.delete(rec.id);
@@ -166,7 +165,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
  * is beyond the distance.
  */
 export function isLost(u: UniverseCore, bodyId: string, r: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }): boolean {
-  return !ruleOff('expiry.lost') && u.system.boundaryOf(bodyId, r, v, u.rules.expiry.lostDistance) === 'lost';
+  return u.system.boundaryOf(bodyId, r, v, u.rules.expiry.lostDistance) === 'lost';
 }
 
 /** A reservation has ended: what waited for it is applied, in the order it came (U4). */
@@ -210,7 +209,7 @@ export function anchorCraft(u: UniverseCore, rec: VesselRec, wallMs = u.wall): C
     if (!best || c.joinedTick < best.joinedTick || (c.joinedTick === best.joinedTick && c.craftId < best.craftId)) best = c;
     if (c.ownerId !== null && lapseWallMs(u, c.ownerId) > wallMs && (!bestOwned || c.joinedTick < bestOwned.joinedTick || (c.joinedTick === bestOwned.joinedTick && c.craftId < bestOwned.craftId))) bestOwned = c;
   }
-  return ruleOff('expiry.anchor') ? best : bestOwned ?? best;
+  return bestOwned ?? best;
 }
 
 /** Craft that count against an account's ship slots: those it owns, and those it abandoned while docked for as long as their assembly exists. */
@@ -219,7 +218,7 @@ export function slotsUsed(u: UniverseCore, accountId: string): number {
   for (const id of u.owned.get(accountId) ?? []) {
     const rec = u.vessels.get(id);
     if (!rec) continue;
-    for (const c of rec.crafts) if (c.command && (c.ownerId === accountId || (c.abandonedBy === accountId && rec.crafts.length > 1 && !ruleOff('expiry.slots')))) n++;
+    for (const c of rec.crafts) if (c.command && (c.ownerId === accountId || c.abandonedBy === accountId && rec.crafts.length > 1)) n++;
   }
   return n;
 }
@@ -245,7 +244,6 @@ export function abandon(u: UniverseCore, accountId: string, craftId: string): bo
 /** Any session of an owner renews all of the owner's craft (and ends what the pressure rule shortened). */
 export function renew(u: UniverseCore, accountId: string): void {
   const a = u.account(accountId);
-  if (ruleOff('expiry.renew')) return;
   a.lastSessionWallMs = u.wall;
   a.pressureRetention = null;
   a.pressureAtWallMs = null;
@@ -265,7 +263,7 @@ export function renew(u: UniverseCore, accountId: string): void {
 /** U19: an outage longer than `outageExtensionThreshold` extends every expiry deadline by its length. */
 export function noteOutage(u: UniverseCore, fromWallMs: number, toWallMs: number): boolean {
   const length = toWallMs - fromWallMs;
-  if ((length <= u.rules.expiry.outageExtensionThreshold * 1000 && !ruleOff('U19.hour')) || ruleOff('U19.outage')) return false;
+  if (length <= u.rules.expiry.outageExtensionThreshold * 1000) return false;
   for (const a of u.accounts.values()) {
     a.lastSessionWallMs += length;
     if (a.pressureAtWallMs !== null) a.pressureAtWallMs += length;
@@ -317,7 +315,7 @@ export function sweep(u: UniverseCore): SweepReport {
 
   // The pressure rule first: it decides whose retention counts in this sweep.
   const threshold = Math.floor(e.pressureStart * e.lobbyObjectCap);
-  if (u.passiveCount > threshold && !ruleOff('pressure.engage')) {
+  if (u.passiveCount > threshold) {
     const owners: AccountRec[] = [];
     for (const [accountId, set] of u.owned) {
       const a = u.accountRec(accountId);
@@ -331,10 +329,9 @@ export function sweep(u: UniverseCore): SweepReport {
     }
     // Least likely to return first: a single session, then the oldest last session.
     owners.sort((a, b) => Number(b.sessions <= 1) - Number(a.sessions <= 1) || a.lastSessionWallMs - b.lastSessionWallMs || (a.id < b.id ? -1 : 1));
-    if (ruleOff('pressure.order')) owners.reverse();
     let projected = u.passiveCount;
     // THE NOTICE (lead decision D-B): a shortened retention is SET AHEAD, never applied in the sweep that decides it.
-    const notice = ruleOff('pressure.notice') ? 0 : ms(e.pressureNotice);
+    const notice = ms(e.pressureNotice);
     for (const a of owners) {
       if (projected <= threshold) break;
       const floor = a.sessions <= 1 ? e.pressureFloorSingleSession : e.pressureFloor;
@@ -348,7 +345,7 @@ export function sweep(u: UniverseCore): SweepReport {
         // Decided now: the date its craft go is the floor after its last session, and at least the notice from
         // here. Every entry of its craft shows it from this sweep on (the census and My Ships).
         a.pressureRetention = floor;
-        a.pressureAtWallMs = Math.max(ruleOff('pressure.floor') ? wall : a.lastSessionWallMs + ms(floor), wall + notice);
+        a.pressureAtWallMs = Math.max(a.lastSessionWallMs + ms(floor), wall + notice);
         report.pressured.push(a.id);
         for (const rec of rows) {
           const at = expiryOf(u, rec).atWallMs;
@@ -397,7 +394,7 @@ export function sweep(u: UniverseCore): SweepReport {
   // the report and the effects say first does not depend on the order the directory was filled in, so a
   // directory restored from its store sweeps as the one that never stopped.
   for (const rec of [...u.vessels.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    if (rec.status === 'tombstone' || (rec.status !== 'passive' && !ruleOff('expiry.passiveOnly'))) continue;
+    if (rec.status === 'tombstone' || rec.status !== 'passive') continue;
     if (rec.pad !== null) continue;
     // Owners that lapsed: their craft become unowned (unowned-attached inside an assembly).
     let lapsed = false;
@@ -405,7 +402,7 @@ export function sweep(u: UniverseCore): SweepReport {
     for (const c of rec.crafts) {
       if (c.ownerId === null) continue;
       const at = lapseWallMs(u, c.ownerId);
-      if (at <= wall && !u.pilots.has(c.ownerId) && !ruleOff('expiry.owned')) {
+      if (at <= wall && !u.pilots.has(c.ownerId)) {
         if (rec.reservation !== null) continue;
         // It is not the owner's from here: said to the owner when it comes back (review 1, finding 17).
         u.wentWhileAway(rec, c, c.ownerId, 'expired');
@@ -413,11 +410,6 @@ export function sweep(u: UniverseCore): SweepReport {
         lapsed = true;
         if (at > lastLapse) lastLapse = at;
       }
-    }
-    if (lapsed && ruleOff('expiry.docked') && rec.crafts.length > 1) {
-      // (The mutation: an assembly goes with the first of its owners to lapse.)
-      remove(rec, 'expired');
-      continue;
     }
     if (lapsed) {
       report.lapsed.push(rec.id);
@@ -464,18 +456,18 @@ export function sweep(u: UniverseCore): SweepReport {
   const oldestFirst = (a: VesselRec, b: VesselRec): number => a.expiryBaseWallMs - b.expiryBaseWallMs || (a.id < b.id ? -1 : 1);
   for (const [, list] of [...debrisByOwner].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     list.sort(oldestFirst);
-    for (let i = 0; i < list.length - e.debrisPerAccount && !ruleOff('expiry.debrisBudget'); i++) if (u.vessels.has(list[i]!.id)) remove(list[i]!, 'limit');
+    for (let i = 0; i < list.length - e.debrisPerAccount; i++) if (u.vessels.has(list[i]!.id)) remove(list[i]!, 'limit');
   }
   for (const [, list] of [...unownedBySoi].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const live = list.filter((r) => u.vessels.has(r.id)).sort(oldestFirst);
-    for (let i = 0; i < live.length - e.unownedPerSoi && !ruleOff('expiry.soiCap'); i++) remove(live[i]!, 'limit');
+    for (let i = 0; i < live.length - e.unownedPerSoi; i++) remove(live[i]!, 'limit');
   }
   // THE CAP BINDS (lead decision D-B): what the sweep's own rules leave above it goes, what is nobody's first.
-  if (!ruleOff('pressure.capBinds')) for (const id of relieveCap(u, e.lobbyObjectCap)) report.removed.push({ vesselId: id, reason: 'pressure' });
+  for (const id of relieveCap(u, e.lobbyObjectCap)) report.removed.push({ vesselId: id, reason: 'pressure' });
   // An account with no ships and no session for `accountRetention` is deleted.
   for (const a of [...u.accounts.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) {
     if (u.pilots.has(a.id) || (u.owned.get(a.id)?.size ?? 0) > 0) continue;
-    if (wall - a.lastSessionWallMs >= ms(e.accountRetention) && !ruleOff('expiry.account')) {
+    if (wall - a.lastSessionWallMs >= ms(e.accountRetention)) {
       u.accounts.delete(a.id);
       report.accountsDeleted.push(a.id);
     }
@@ -521,13 +513,13 @@ export function relieveCap(u: UniverseCore, upTo: number): string[] {
  */
 export function capAllowsLaunch(u: UniverseCore): { ok: true } | { ok: false; reason: string } {
   const e = u.rules.expiry;
-  if (u.passiveCount < e.lobbyObjectCap || ruleOff('pressure.capRefusal')) return { ok: true };
-  if (!ruleOff('pressure.capOnlyFloors')) relieveCap(u, e.lobbyObjectCap - 1);
+  if (u.passiveCount < e.lobbyObjectCap) return { ok: true };
+  relieveCap(u, e.lobbyObjectCap - 1);
   if (u.passiveCount < e.lobbyObjectCap) return { ok: true };
   return { ok: false, reason: 'The universe is full: every stored ship belongs to a pilot seen recently, or has its removal date ahead' };
 }
 
 /** Sampled arcs older than `arcRetention` are reduced to their end points: the tick before which a worldline keeps none (the store applies it). */
 export function arcCutoffTick(u: UniverseCore): number {
-  return ruleOff('expiry.arcs') ? Number.MIN_SAFE_INTEGER : u.liveTick() - Math.round(Math.min(u.rules.expiry.arcRetention, 1e12) * TPS);
+  return u.liveTick() - Math.round(Math.min(u.rules.expiry.arcRetention, 1e12) * TPS);
 }

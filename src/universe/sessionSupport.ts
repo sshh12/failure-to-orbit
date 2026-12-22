@@ -35,7 +35,7 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { comStateOf, createIsland, orbitOf, railsEventOf, type AddOptions, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { propagate } from '@/sim/orbit';
-import { cloneVessel, isControllable, rideBody, type Vessel } from '@/sim/vessel';
+import { isControllable, rideBody, type Vessel } from '@/sim/vessel';
 import type { HostedIsland, UniverseHost } from './host';
 import { appeared, dissolveIsland, handOver, stamp } from './islands';
 import { ManualTime } from './memory';

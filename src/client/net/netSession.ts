@@ -60,6 +60,12 @@ export interface NetSessionOptions {
   /** Open a transport for a connection attempt (`nextCandidate`: the last gateway was in standby; src/client/endpoints). */
   connect(attempt: number, nextCandidate: boolean): Transport;
   identity: SessionIdentity;
+  /**
+   * The stores and the census the session fills. A page keeps one of each for its life - its panels subscribe once -
+   * and hands them to every session it opens; absent, the session makes its own.
+   */
+  stores?: NetStores;
+  census?: ClientCensus;
   build: string;
   defsHash: string;
   cpuScore?: number | null;
@@ -259,8 +265,11 @@ const EVENT_WAIT_MS = 1000;
 
 /** How many provisional events of the server the session keeps until a `durable` clears them (`NetSession.provisionalOpen`): the server says `durable` once a second, a break-up tells some hundreds of events in one. */
 const PROVISIONAL_KEPT = 4096;
-/** A lever sample not acknowledged this long (beside the round trip) with the link up is taken for lost, ms. */
-const INPUT_LOST_MS = 2000;
+/**
+ * A lever sample not acknowledged this long (beside the round trip) with the link up is taken for lost, ms. Longer than
+ * the server flies on through a slow commit (`DURABLE_BOUND_MS`, 3 s), which holds acknowledgements back.
+ */
+const INPUT_LOST_MS = 4000;
 /** How many answered commands of the seat are kept for a second answer (`NetSession.commandAnswered`). */
 const ANSWERED_KEPT = 64;
 /** How long after the session is back a cruise's display still holds where the link was lost, waiting for the pilot's clock to be stated again, ms. */
@@ -292,6 +301,18 @@ interface Asked {
   answeredAtMs: number | null;
   clocksThen: number;
 }
+
+/** Why the pilot's flight is over, as `mission.failureReason` words it. */
+export const ROLLED_BACK = 'Your craft was rolled back from its pad';
+const LOST = 'Your craft was destroyed';
+const OWN_END_WORDS: Partial<Record<Extract<SimEvent, { type: 'vesselRemoved' }>['reason'], string>> = {
+  rolledBack: ROLLED_BACK,
+  burnedUp: 'Your craft burned up',
+  impact: 'Your craft was destroyed on impact',
+  pressure: 'Your craft was crushed by the air',
+  lost: 'Your craft flew out of the charted universe',
+  recovered: 'Your craft was recovered',
+};
 
 /** What every call of a session that was disposed throws. */
 const DISPOSED = 'the session was disposed';
@@ -375,7 +396,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   readonly far: FarSet;
   readonly near: NearSet;
   /** The relevant set and the public census, merged (`stores.census`), and the solid/echo rule (`classify` of ./census). */
-  readonly census = new ClientCensus();
+  readonly census: ClientCensus;
   readonly replica: PredictingReplica;
   readonly client: ClientSession;
   readonly driver: ClientDriver;
@@ -441,6 +462,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private activeRevision = 0;
   /** The pilot's own craft is gone from her island (`syncRoster`): the view lost it, and the island's stream has ended or ends within a control tick. False again when she sits in a vessel. */
   private ownGone = false;
+  /** Why the server removed the craft the pilot last sat in; null while it has not said so. */
+  private ownEnd: Extract<SimEvent, { type: 'vesselRemoved' }>['reason'] | null = null;
   /** Times the replica could not be reconciled from what arrived AFTER the pilot's craft was gone (nothing is asked there: `askResync`). */
   private unfitAfterGone = 0;
   private resolveReady!: () => void;
@@ -448,6 +471,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private latched: ControlInputs = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } };
   private sentControls: WireControls | null = null;
   private sentHold: Vec3 | null = null;
+  /**
+   * The first levers of a seat go out even where they change nothing: by them the server knows that the pilot has come
+   * to the craft (a pad is held for one who has not only for a while, and the craft then rolled back).
+   */
+  private firstLevers: 'awaited' | 'due' | 'said' = 'awaited';
   private holdWanted: Vec3 | null = null;
   private lastControlTick = -1;
   /** The tick at which the pilot's last input was queued in the replica (the island executes it at the next). */
@@ -530,6 +558,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    * dropped by it.
    */
   private readonly seatSends: RateWindow;
+  /** The pilot's seat requests (spawn, attach, detach, withdrawal) that wait for room in that window, in the order she made them. */
+  private readonly seatTurns: { send: () => void; fail: (reason: string) => void; spawn: boolean }[] = [];
+  private seatTurnTimer: ReturnType<Scheduler['setTimer']> | null = null;
   private readonly resyncReasons: string[] = [];
   private readonly bytes: NetStats['bytes'] = { island: 0, near: 0, relevant: 0, other: 0 };
   private readonly messageCounts: Record<string, number> = {};
@@ -621,6 +652,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.countBytes = opts.countBytes ?? false;
     this.drainUnderWatch = opts.drainUnderWatch ?? true;
     this.holdForeseen = opts.holdForeseen ?? true;
+    this.census = opts.census ?? new ClientCensus();
     this.system = createBodySystem(opts.defs);
     this.frames = new BodyFrames(this.system, opts.terrain, {}, this.rules.expiry.lostDistance);
     this.ownPolicy = new SessionPolicy(opts.terrain);
@@ -638,7 +670,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.inputs = { applyInput: (input) => this.seatInput(input) };
     this.lead = leadParams(this.rules);
     this.seatSends = new RateWindow(this.rules.limits.seatRequestsPerSecond, 1000);
-    this.net = createNetStores(this.rules);
+    this.net = opts.stores ?? createNetStores(this.rules);
     this.stores = this.net;
     this.ready = new Promise<void>((resolve) => (this.resolveReady = resolve));
     this.client = new ClientSession({ build: opts.build, defsHash: opts.defsHash, cpuScore: opts.cpuScore ?? null, accountId: this.accountId, rules: this.rules, random: opts.random ?? Math.random });
@@ -890,7 +922,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       surfaceTargets: this.surfaceTargets,
       terrain: { finalAt: (bodyId, dir) => this.policy.isFinalAt(bodyId, dir), pending: this.policy.pending() !== null, incompleteQueries: 0 },
       milestones: [],
-      mission: { failed: false, failureReason: null, crewAlive: true },
+      // (A craft that ended is a flight that is over: the HUD offers the way back on it, as after a failed mission.)
+      mission: { failed: this.ownGone, failureReason: this.ownGone ? (this.ownEnd !== null ? (OWN_END_WORDS[this.ownEnd] ?? LOST) : LOST) : null, crewAlive: !this.ownGone },
       cheatCounter: 0,
       liftoffUt: this.liftoffUt ?? this.recordedLiftoff(),
     };
@@ -1334,7 +1367,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       this.sentControls = wireOfControls(seat.controls);
       this.sentHold = seat.sasHold;
     }
-    if (sameWireControls(wire, this.sentControls) && sameHold(hold, this.sentHold)) return;
+    if (this.firstLevers !== 'due' && sameWireControls(wire, this.sentControls) && sameHold(hold, this.sentHold)) return;
     this.sentControls = wire;
     this.sentHold = hold;
     const seq = this.client.inputs.next;
@@ -1342,6 +1375,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // Queued in the replica's island for the next tick, as the server's island will hold it: that tick is its stamp.
     const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: this.activeId, controls: controlsOfWire(wire), sasHold: hold }, this.stampAhead());
     if (stamp === null) return;
+    this.firstLevers = 'said';
     this.queuedAt = tick;
     this.inputOwn.set(seq, { own, atMs: this.scheduler.now(), ackedAtMs: null });
     this.driver.enter((s) => s.input(wire, stamp, hold));
@@ -1481,6 +1515,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       }
       this.activeRevision = m.revision;
       this.ownGone = false;
+      this.ownEnd = null;
       if (!this.view.present) this.view.regain();
     } else if (unapplied) {
       // A SEAT THE SERVER ANSWERED THAT THE ISLAND HAS NOT APPLIED (`SeatState` 'awaiting', 'refused'): NO CRAFT OF HERS ENDED,
@@ -1627,8 +1662,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     return this.lockedWhileOnItsWay(this.follow(this.view.peek()));
   }
 
+  callsignOf(accountId: string): string | null {
+    return this.census.callsignOf(accountId);
+  }
+
   setControls(inputs: ControlInputs): void {
     this.live();
+    if (this.firstLevers === 'awaited') this.firstLevers = 'due';
     this.latched = { pitch: inputs.pitch, yaw: inputs.yaw, roll: inputs.roll, throttle: inputs.throttle, translate: { ...inputs.translate } };
   }
 
@@ -1833,6 +1873,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   /** An event of the server: shown now, unless this client showed it when it predicted it. */
   private serverEvent(event: SimEvent, tick: number): void {
     if (event.type === 'vesselRemoved') {
+      if (event.vesselId === this.activeId) this.ownEnd = event.reason;
       // (Told once: the island's own event and the fate's notice to the craft's owner are the same removal. A vessel
       // of that id that came into being AFTER it is another: the server welds a piece of debris into its neighbour
       // and may split the two again a tick later, under the id the piece had.)
@@ -2403,6 +2444,17 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         // names no resync; a request that stands is one more reason to wait and ask again: it is sent again when the window
         // lets it (`retryAfterMs`), unless its own deadline comes first (`resyncDue`).
         if (m.what === 'seat' && this.resyncStanding !== null) this.resyncStanding.deadlineMs = Math.min(this.resyncStanding.deadlineMs, this.scheduler.now() + m.retryAfterMs);
+        // (Requests bunched up on the way can still be dropped: the pilot is told, nobody waits for an answer that never comes.)
+        if (m.what === 'seat') {
+          const reason = 'The server was asked for too much at once. Try again.';
+          for (const id of m.ids) {
+            this.seatWaits.get(id)?.({ ok: false, reason, alternative: null });
+            this.resultWaits.get(id)?.({ ok: false, reason });
+            this.seatWaits.delete(id);
+            this.resultWaits.delete(id);
+            if (this.spawnReq?.reqId === id) this.spawnReq = null;
+          }
+        }
         applyStoreMessage(this.net, m);
         return;
       default:
@@ -2410,7 +2462,31 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     }
   }
 
+  /** Send a seat request when the gateway's window has room for it: at once, or after the ones before it. */
+  private seatTurn(send: () => void, fail: (reason: string) => void, spawn = false): void {
+    this.seatTurns.push({ send, fail, spawn });
+    if (this.seatTurnTimer === null) this.sendSeatTurns();
+  }
+
+  private sendSeatTurns(): void {
+    this.seatTurnTimer = null;
+    while (this.seatTurns.length > 0) {
+      const now = this.scheduler.now();
+      const free = this.seatSends.nextFreeAt(now);
+      if (free > now) {
+        // (A millisecond past it: the gateway counts by its own clock.)
+        this.seatTurnTimer = this.scheduler.setTimer(free - now + 1, () => this.sendSeatTurns());
+        return;
+      }
+      this.seatSends.admit(now);
+      this.seatTurns.shift()!.send();
+    }
+  }
+
   private failWaits(reason: string): void {
+    this.scheduler.clearTimer(this.seatTurnTimer);
+    this.seatTurnTimer = null;
+    for (const turn of this.seatTurns.splice(0)) turn.fail(reason);
     for (const [, resolve] of this.seatWaits) resolve({ ok: false, reason, alternative: null });
     this.seatWaits.clear();
     for (const [, resolve] of this.resultWaits) resolve({ ok: false, reason });
@@ -2701,48 +2777,70 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   private makeUniverse(): UniverseCommands {
     const result = (cmdId: number): Promise<CommandResult> => new Promise((resolve) => this.resultWaits.set(cmdId, resolve));
-    // (Each takes a place of the gateway's seat window, as a request for the island does: `seatSends`.)
-    const seatRequest = (): void => void this.seatSends.admit(this.scheduler.now());
     // (A seat asked for: where the session stood when it asked - an island that enters after it is judged, `seatInFreshIsland`.)
     const seatAsk = (): void => {
-      seatRequest();
+      this.firstLevers = 'awaited';
       this.seatRequestedFrom = { island: this.replica.islandId, enters: this.replica.stats.enters };
     };
     return {
       spawn: (request) =>
         new Promise<SeatResult>((resolve) => {
-          let reqId = 0;
-          seatAsk();
-          this.driver.enter((s) => (reqId = s.spawn(request)));
-          this.spawnReq = { reqId, request, resolve };
-          this.seatWaits.set(reqId, resolve);
+          this.seatTurn(
+            () => {
+              let reqId = 0;
+              seatAsk();
+              this.driver.enter((s) => (reqId = s.spawn(request)));
+              this.spawnReq = { reqId, request, resolve };
+              this.seatWaits.set(reqId, resolve);
+            },
+            (reason) => resolve({ ok: false, reason, alternative: null }),
+            true,
+          );
         }),
       cancelSpawn: () => {
+        const unsent = this.seatTurns.findIndex((t) => t.spawn);
+        if (unsent >= 0) {
+          this.seatTurns.splice(unsent, 1)[0]!.fail('The launch request was withdrawn');
+          return Promise.resolve({ ok: true });
+        }
         const waiting = this.spawnReq;
         if (!waiting) return Promise.resolve(refused('No launch request is waiting'));
         this.spawnReq = null;
         this.seatWaits.delete(waiting.reqId);
-        seatRequest();
-        this.driver.enter((s) => s.cancelSpawn(waiting.reqId));
+        this.seatTurn(
+          () => this.driver.enter((s) => s.cancelSpawn(waiting.reqId)),
+          () => undefined,
+        );
         this.net.launchQueue.set(null);
         waiting.resolve({ ok: false, reason: 'The launch request was withdrawn', alternative: null });
         return Promise.resolve({ ok: true });
       },
       attach: (vesselId, clockId) =>
         new Promise<SeatResult>((resolve) => {
-          let reqId = 0;
-          seatAsk();
-          this.driver.enter((s) => (reqId = s.attach(vesselId, clockId ?? null)));
-          this.seatWaits.set(reqId, resolve);
+          this.seatTurn(
+            () => {
+              let reqId = 0;
+              seatAsk();
+              this.driver.enter((s) => (reqId = s.attach(vesselId, clockId ?? null)));
+              this.seatWaits.set(reqId, resolve);
+            },
+            (reason) => resolve({ ok: false, reason, alternative: null }),
+          );
         }),
       detach: () => {
-        let reqId = 0;
-        seatRequest();
-        this.driver.enter((s) => (reqId = s.detach()));
-        // A DETACHED PILOT STAYS BETWEEN SHIPS (the lead's word of 2026-12-03): from the server's answer on the
-        // session sits in no vessel (`seated`), whatever the island it still holds says of a seat, until a spawn or
-        // an attach is answered with one.
-        return result(reqId).then((answer) => {
+        const answered = new Promise<CommandResult>((resolve) => {
+          this.seatTurn(
+            () => {
+              let reqId = 0;
+              this.driver.enter((s) => (reqId = s.detach()));
+              this.resultWaits.set(reqId, resolve);
+            },
+            (reason) => resolve({ ok: false, reason }),
+          );
+        });
+        // A detached pilot stays between ships: from the server's answer on the session sits in no vessel (`seated`),
+        // whatever the island it still holds says of a seat, until a spawn or an attach is answered with one.
+        return answered.then((answer) => {
           if (answer.ok) {
             this.detached = true;
             this.touch();

@@ -14,6 +14,7 @@ import { supersedeKey } from '@/net/codec/messages';
 import { budgetClassOf, DownstreamBudget } from '@/net/session/budget';
 import { Sender } from '@/net/transport/sender';
 import type { Transport } from '@/net/transport/types';
+import { NARROW } from './helpers/narrow';
 
 const vessel = (island: number): NearVessel => ({ vesselId: `v${island}`, island, coarse: false, px: 1, py: 2, pz: 3, vx: 0, vy: 0, vz: 0, attLargest: 3, qa: 0, qb: 0, qc: 0, throttle: 0, thrust: null, stage: 0, burning: false, flameout: false, controls: null });
 const near = (band: 'near' | 'far', tick: number, islands: number[] = [7]): NearMessage => ({ type: 'near', band, tick, vessels: islands.map(vessel) });
@@ -22,7 +23,7 @@ const name = (m: ServerMessage): string => (m.type === 'near' ? `near:${m.band}@
 
 describe('the order of the near tier', () => {
   it('in the downstream budget: a sample that waits when an origin is offered is dropped, a sample offered after it leaves after it, and neither band takes a place before it', () => {
-    const b = new DownstreamBudget({ burstSeconds: 0 });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0 });
     const table = new HandleTableOut();
     const named = new WeakMap<Uint8Array, string>();
     const offer = (m: ServerMessage, at: number): void => {

@@ -21,7 +21,7 @@
  * seconds run from that move; without it, the craft the list opens on. `HERO_LINK_MBIT` (default 50) puts the cold
  * start's link in front of the page; `HERO_QUERY` adds switches (`packcache=1` on the production page).
  *
- *   STACK_NAME=fto-app-integration-1 STACK_BOOT_PACK=<pack> npm run stack -- --page=build --shape=split -- node tools/dev/heavy.mjs --class=gpu-quiet -- npx playwright test tests/browser/app/heroArrival.perf.spec.ts --project=perf
+ *   STACK_NAME=fto-app-integration-1 STACK_BOOT_PACK=<pack> npm run stack -- --page=build -- node tools/dev/heavy.mjs --class=gpu-quiet -- npx playwright test tests/browser/app/heroArrival.perf.spec.ts --project=perf
  *
  * Record: out/app-integration-1/hero-arrival-<production|dev>[-<HERO_RUN>].json. Nothing is asserted on a time; the
  * line asserted is the lead's: no key of the craft offered while it is not drawn, and the arrival a cross-fade.
@@ -215,7 +215,7 @@ async function visit(page: Page, done: { t: number; bytes: number; path: string 
 test('"Choose a craft" on a cold page and a warm one: the seconds to the turntable\'s craft, what the wait is made of, the cross-fade', async ({ page }) => {
   const { done } = await linkLog(page);
   const extra = process.env.HERO_QUERY ?? '';
-  const url = `/?mute=1&scale=1&governor=off&calibrate=0${extra ? `&${extra}` : ''}`;
+  const url = `/?mute=1&scale=1&governor=off${extra ? `&${extra}` : ''}`;
   const rows: Record<string, unknown>[] = [];
   await withGpuLock(async () => {
     await openPage(page, url, { timeoutMs: 600_000 });

@@ -18,7 +18,6 @@ import { TPS, byId, msOf, ticksOf, type ClockRec, type VesselRec } from './recor
 
 /** One control tick, s: how far apart the rows of two vessels of one clock may stand. */
 const CONTROL_SECONDS = CONTROL_TICK_STEPS / TPS;
-import { ruleOff } from './ruleSwitch';
 import { solidWindow, type Viewer } from './solid';
 
 /** Periapsis and apoapsis radius of a coasting row from its state alone (no chain); `ra` is Infinity when open. */
@@ -80,7 +79,7 @@ function shellCandidates(u: UniverseCore, mover: VesselRec, chain: ForecastChain
   let kept = keptShells.get(u);
   if (!kept) keptShells.set(u, (kept = new Map()));
   const reach = mover.radius + margin;
-  if (single && !ruleOff('screen.kept')) {
+  if (single) {
     const known = kept.get(mover.id);
     const log = u.shellLog;
     // Kept for this very trajectory, and every row that entered the shell since is still in the log.
@@ -112,7 +111,7 @@ function shellCandidates(u: UniverseCore, mover: VesselRec, chain: ForecastChain
       near.push(id);
     }
     // (The plane depends on the interval: what is kept is sorted out without it, at the next long screening.)
-    if (single && !plane && !ruleOff('screen.kept')) {
+    if (single && !plane) {
       if (!kept.has(mover.id) && kept.size >= KEPT_SHELLS) kept.delete(kept.keys().next().value as string);
       kept.set(mover.id, { chain, bodyId: single.bodyId, reach, seq: u.shellSeq, near: near.sort() });
     }
@@ -128,7 +127,6 @@ function pathsApart(u: UniverseCore, patch: ChainPatch, rec: VesselRec, reach: n
   const b = bandOf(u, rec);
   const d = reach + rec.radius;
   if (band.rp > b.ra + d || b.rp > band.ra + d) return true;
-  if (ruleOff('screen.paths')) return false;
   const conic = u.chains.get(rec.id)?.patches[0]?.orbit.conic ?? conicFromState(u.system.body(rec.bodyId).mu, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz }, rec.headTick / TPS);
   return conicsApart(patch.orbit.conic, conic, d);
 }
@@ -139,7 +137,6 @@ function pathsApart(u: UniverseCore, patch: ChainPatch, rec: VesselRec, reach: n
  * out of the mover's reach for the whole interval.
  */
 function planeTest(u: UniverseCore, patch: ChainPatch, fromTick: number, toTick: number): ((rec: VesselRec, reach: number) => boolean) | null {
-  if (ruleOff('screen.plane')) return null;
   const c = patch.orbit.conic;
   const at = chainStateOfPatch(patch, Math.max(fromTick, patch.fromTick));
   if (!at || c.period === null) return null;
@@ -304,7 +301,7 @@ export function screenClock(u: UniverseCore, clock: ClockRec, fromTick: number, 
  * encounter before that tick is the accepted inconsistency (a) and is logged.
  */
 export function rescreenAgainst(u: UniverseCore, rec: VesselRec): void {
-  if (rec.status !== 'passive' || rec.landed || ruleOff('U10.rescreen')) return;
+  if (rec.status !== 'passive' || rec.landed) return;
   for (const clock of [...u.clocks.values()].sort(byId)) {
     if (clock.clearedTo === null || clock.rate <= u.rules.time.physicsWarpMax) continue;
     const now = committedTick(clock, u.up, u.rules);
@@ -327,7 +324,7 @@ export function rescreenAgainst(u: UniverseCore, rec: VesselRec): void {
     if (!first) continue;
     const displayed = scheduleTick(clock, u.up + msOf(u.rules.time.stopWindow) + msOf(u.rules.time.roundTripAllowance));
     let stop = first.tick - ticksOf(u.rules.time.encounterLeadTime);
-    if (stop < displayed && !ruleOff('U10.displayed')) {
+    if (stop < displayed) {
       if (first.tick < displayed) u.effect({ kind: 'log', what: 'inconsistency-a', detail: `clock ${clock.id}: an encounter with ${rec.id} at tick ${first.tick} lies before the displayed tick ${displayed}` });
       stop = displayed;
     }

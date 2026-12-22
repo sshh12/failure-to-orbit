@@ -1,8 +1,6 @@
 """Additive, atomic swap of a staged tile tree into a live tile set (work package site-bake).
 
-Standard library only, so that the unit test (tests/unit/site-bake/swap.test.ts) can run it with any Python 3 on a
-synthetic tile set while it reads the manifest concurrently; the bake's own swap (stage.py) calls swap_tree() and
-write_manifest_atomic().
+Standard library only. The bake's own swap (stage.py) calls swap_tree() and write_manifest_atomic().
 
     python -I tools/bake/earth/swaptree.py --stage <dir> --live <dir> --manifest <new manifest.json> [--delay-ms N]
 

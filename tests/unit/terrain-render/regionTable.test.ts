@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { LANDCOVER_CLASS, type TileManifest } from '@/core/contracts/terrain';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { DEG } from '@/core/math';
@@ -24,19 +24,24 @@ import {
   type SurfaceParams,
 } from '@/render/terrain/materials';
 import { MATERIAL_UNIFORM_FLOATS, MAX_CLASSES, MAX_MATERIALS } from '@/render/terrain/shaders/surface';
+import { hasTiles } from '../sim-island/lazyGround';
 
 const root = process.cwd();
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/assets/terrain/earth-volcanic-coast/set.json'), 'utf8')) as MaterialSetManifest;
-const tiles = JSON.parse(fs.readFileSync(path.join(root, 'data/tiles/earth/manifest.json'), 'utf8')) as TileManifest;
 const surface = JSON.parse(fs.readFileSync(path.join(root, 'data/defs/render/earth.surface.json'), 'utf8')) as { params: Record<string, number> };
 const params = Object.fromEntries(SURFACE_PARAM_KEYS.map((k) => [k, surface.params[k]!])) as SurfaceParams;
 const set = { manifest, index: new Map(manifest.materials.map((m, i) => [m.id, i])) } as unknown as MaterialSet;
-const regions = materialRegions(tiles.layers.albedo!, params.imageryCalibrationLevel);
 const location = (site: string) => JSON.parse(fs.readFileSync(path.join(root, `data/defs/sites/${site}.location.json`), 'utf8')) as { latDeg: number; lonDeg: number; pads?: Record<string, { latDeg: number; lonDeg: number }> };
 const dir = (p: { latDeg: number; lonDeg: number }) => latLonToDir(p.latDeg * DEG, p.lonDeg * DEG);
 
-describe("a region's own material table", () => {
-  const entry = regionTableOf(manifest, regions);
+describe.skipIf(!hasTiles('earth'))("a region's own material table", () => {
+  let regions: ReturnType<typeof materialRegions>;
+  let entry: ReturnType<typeof regionTableOf>;
+  beforeAll(() => {
+    const tiles = JSON.parse(fs.readFileSync(path.join(root, 'data/tiles/earth/manifest.json'), 'utf8')) as TileManifest;
+    regions = materialRegions(tiles.layers.albedo!, params.imageryCalibrationLevel);
+    entry = regionTableOf(manifest, regions);
+  });
 
   it('applies to the regional rectangle that holds its point: all of Madrakah, nothing of Ka Lae', () => {
     expect(regions.length).toBe(2);

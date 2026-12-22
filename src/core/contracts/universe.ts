@@ -103,7 +103,7 @@ export function clockUpMsAt(clock: Pick<ClockState, 'tick0' | 'anchorUpMs' | 'ra
 export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: string };
 
 /** Why a vessel was removed (ARCHITECTURE 15.5). */
-export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed';
+export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
 
 /** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline (ARCHITECTURE 3). */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';
@@ -386,7 +386,7 @@ export interface WorldlineRow {
 export interface JournalRow {
   islandId: string;
   epoch: number;
-  kind: 'input' | 'advance' | 'step' | 'add' | 'remove' | 'settle' | 'margins' | 'clearing' | 'pose' | 'refused';
+  kind: 'input' | 'advance' | 'step' | 'add' | 'remove' | 'margins' | 'pose' | 'refused';
   tick: number;
   input: unknown;
   /** The vessel of an `add`, by value, in the vessel codec (src/sim/vessel). Absent on every other row. */
@@ -535,8 +535,8 @@ export interface IslandPlan {
   acceptanceTicks: number;
   /** Smallest reach time to a solid vessel of another owner, s; null when there is none. */
   tau: number | null;
-  /** Why the island is held at `limitTick`, when it is (U18). `host`: the isolate that held it is gone and its islands are being restored (15.4; `Universe.hostGone`). */
-  heldFor: ('reservation' | 'terrain' | 'pilots' | 'merge' | 'host')[];
+  /** Why the island is held at `limitTick`, when it is (U18). */
+  heldFor: ('reservation' | 'terrain' | 'pilots' | 'merge')[];
   /** Above the rules' `physicsWarpMax`, or nothing in it needs integrating: advanced on rails. */
   rails: boolean;
   /** Above the vessel budget (7.2): it dilates (U18) and its neighbourhood is closed to new arrivals. Never a refusal. */

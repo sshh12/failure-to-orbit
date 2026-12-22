@@ -33,10 +33,8 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import type { IslandInput } from '@/sim/island';
 import { decodeIslandInput } from '@/sim/island/codec';
-import { clockMessageOf } from '@/universe/messages';
+import { HostMessages, clockMessageOf } from '@/universe/messages';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
-import { messagesOver } from './portRig';
 import { Replica, wireExact } from './replica';
 
 const PASS_MS = 1000 / 30;
@@ -54,7 +52,7 @@ interface Scene {
 
 async function scene(shared: boolean): Promise<Scene> {
   const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared, sharedDirectory: shared });
-  const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
+  const feed = new HostMessages(rg.host, { carryInputs: true });
   rg.parked('alpha', 'ann', 0, undefined, FERRY);
   rg.seat('ann', 'alpha');
   // (Her first request, 2x, takes her off the live clock onto a private clock of her own - a fork: an island of its own,
@@ -103,7 +101,7 @@ const ask = (rg: HostRig, rate: number): void => {
 const clockOf = (rg: HostRig) => rg.u.clocks.get(rg.u.pilots.get('ann')!.clockId!)!;
 
 describe('the rate change\'s lead on a shared universe (request universe-directory-49 B, lead-20)', () => {
-  rule('rate.lead', 'A CHANGE OF RATE ON A SHARED UNIVERSE: the word\'s pending change and the carried input name one tick a lead after the decision; the change at that tick, the schedule anchored again after it; a second decision replaces the first and supersedes its input; Ann\'s replica the island at every pass end', async () => {
+  it('A CHANGE OF RATE ON A SHARED UNIVERSE: the word\'s pending change and the carried input name one tick a lead after the decision; the change at that tick, the schedule anchored again after it; a second decision replaces the first and supersedes its input; Ann\'s replica the island at every pass end', async () => {
     const s = await scene(true);
     const { rg } = s;
     const lead = rg.u.rules.time.rateChangeLead;
@@ -162,7 +160,7 @@ describe('the rate change\'s lead on a shared universe (request universe-directo
     rg.host.dispose();
   }, 120_000);
 
-  rule('rate.withdrawn', 'A DECISION THAT TAKES EFFECT AT ONCE WHILE ANOTHER IS PENDING WITHDRAWS IT (U18\'s own pace): the word says no pending change and the new rate from now; the queued input of the withdrawn change is superseded at its stamp by one restating the rate the new schedule has there - again by every later plan before the stamp - and the island\'s rate is its clock\'s at every pass end, the withdrawn stamp passed; Ann\'s replica the island at every pass end', async () => {
+  it('A DECISION THAT TAKES EFFECT AT ONCE WHILE ANOTHER IS PENDING WITHDRAWS IT (U18\'s own pace): the word says no pending change and the new rate from now; the queued input of the withdrawn change is superseded at its stamp by one restating the rate the new schedule has there - again by every later plan before the stamp - and the island\'s rate is its clock\'s at every pass end, the withdrawn stamp passed; Ann\'s replica the island at every pass end', async () => {
     const s = await scene(true);
     const { rg } = s;
     // SHE FLIES (her island steps at every tick, so a pass that gives it less work than its steps leaves it behind).
@@ -242,7 +240,7 @@ describe('the rate change\'s lead on a shared universe (request universe-directo
     rg.host.dispose();
   }, 120_000);
 
-  rule('rate.lead', 'NO LEAD WHERE THE UNIVERSE IS NOT SHARED (a LocalSession\'s shape): the rate in force where it is decided, nothing pending; and on a shared one the lead is there', async () => {
+  it('NO LEAD WHERE THE UNIVERSE IS NOT SHARED (a LocalSession\'s shape): the rate in force where it is decided, nothing pending; and on a shared one the lead is there', async () => {
     const local = await scene(false);
     ask(local.rg, 4);
     const c = clockOf(local.rg);

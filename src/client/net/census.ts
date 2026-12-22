@@ -106,6 +106,8 @@ export class ClientCensus {
   /** Per sphere of influence: the document state held. */
   private readonly spheres = new Map<string, { seq: number; tick: number; wallMs: number; entries: Map<string, CensusEntry> }>();
   private merged: ReadonlyMap<string, CensusEntry> = new Map();
+  /** The callsigns the entries have stated, by account: they outlive the entry (a wreck keeps its owner's name). */
+  private readonly callsigns = new Map<string, string>();
   private dirty = false;
   /** Relevant-set deltas that named a base the client did not hold (each is a full set asked for by the next resume). */
   gaps = 0;
@@ -116,10 +118,22 @@ export class ClientCensus {
       const out = new Map<string, CensusEntry>();
       for (const s of this.spheres.values()) for (const [id, e] of s.entries) out.set(id, e);
       for (const [id, e] of this.relevant) out.set(id, e);
+      for (const e of out.values()) {
+        e.ownerIds.forEach((id, i) => {
+          const name = e.ownerCallsigns[i];
+          if (id !== null && name) this.callsigns.set(id, name);
+        });
+      }
       this.merged = out;
       this.dirty = false;
     }
     return this.merged;
+  }
+
+  /** The callsign of an account, once an entry has stated it. */
+  callsignOf(accountId: string): string | null {
+    this.get();
+    return this.callsigns.get(accountId) ?? null;
   }
 
   /** The entries of the relevant set alone (the near tier's structures come from them). */

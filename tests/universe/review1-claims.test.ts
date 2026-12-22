@@ -9,10 +9,9 @@
  * reserved copy did not hold the island, its reservation was let go every `reservationReleaseDelay` and asked
  * for again, and a copy the host had admitted beside another copy was parted at every report and admitted again.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '@/core/math/vec3';
 import { TPS, at, beside, circular, coast, fly, pick, rig, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 /** A tug with its pilot on a circular orbit and parked ships `along` metres from it on the same orbit's line. */
 async function tugAndParked(along: Record<string, number>): Promise<{ rg: Rig; islandId: string; report: () => boolean }> {
@@ -32,7 +31,7 @@ async function tugAndParked(along: Record<string, number>): Promise<{ rg: Rig; i
 }
 
 describe('seed 238 of the island fuzzer: a copy is measured against every other member of its island', () => {
-  rule('U4.reserve.member', 'a copy inside the armed margin of a RESERVED COPY holds the island until it is reserved itself, and keeps its reservation while it stands there', async () => {
+  it('a copy inside the armed margin of a RESERVED COPY holds the island until it is reserved itself, and keeps its reservation while it stands there', async () => {
     // The tug, a parked ship 150 m from it, and a second one 150 m beyond the first: 300 m from the tug (outside
     // the tug's armed margin of 200 m), 144 m from the first one's sphere (inside its margin).
     const { rg, islandId, report } = await tugAndParked({ near: 150, beyond: 300 });
@@ -63,7 +62,7 @@ describe('seed 238 of the island fuzzer: a copy is measured against every other 
     expect(rg.u.vessels.get('beyond')!.headTick).toBeLessThan(island.tick - hold * TPS);
   });
 
-  rule('U4.reserve.member', 'a copy the host admitted beside another copy is not parted while it hangs together with the island through that copy; one that no longer does leaves', async () => {
+  it('a copy the host admitted beside another copy is not parted while it hangs together with the island through that copy; one that no longer does leaves', async () => {
     // tug - 1,500 m - first - 900 m - second: the second is 2,400 m from the tug (beyond twice the join distance
     // of 1 km) and 894 m from the first copy.
     const { rg, islandId, report } = await tugAndParked({ first: 1500, second: 2400, far: 5000 });

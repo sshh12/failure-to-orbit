@@ -13,7 +13,7 @@
  * On directory records: the case is about the time rules (a jump is a decision of the directory; the pass at
  * 1x is an island coasting, reported as the suites of the rules report one).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { inPhaseTick } from '@/sim/orbit/conjunction';
@@ -21,7 +21,6 @@ import { scheduleTick } from '@/universe/clock';
 import { isSolidFor } from '@/universe/solid';
 import { planChainedJump } from '@/universe/timeRules';
 import { DAY, TPS, aboutBody, circular, coast, coastIsland, crossing, debris, fly, pick, rig, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 const level = (factor: number): number => WARP_LEVELS.indexOf(factor as (typeof WARP_LEVELS)[number]);
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
@@ -54,9 +53,7 @@ function clearArrival(rg: Rig, vesselId: string, tick: number): void {
 }
 
 describe('the chained in-phase jump through a crowded orbit (28.2; U8, U10)', () => {
-  rule(
-    ['U8.encounter', 'U8.arrival', 'U10.rescreen', 'U10.displayed'],
-    'a pilot asks for the jump that arrives in phase with her target, three days ahead through a shell of 300 passive objects: refused with the latest clean tick, the chain "jump, pass at 1x, jump" takes her there past every crosser, no jump lands inside a solid window, and a clearance she is warping under is shortened by a later commit but never to a displayed tick',
+  it('a pilot asks for the jump that arrives in phase with her target, three days ahead through a shell of 300 passive objects: refused with the latest clean tick, the chain "jump, pass at 1x, jump" takes her there past every crosser, no jump lands inside a solid window, and a clearance she is warping under is shortened by a later commit but never to a displayed tick',
     async () => {
       const rg = await rig();
       const t = rg.u.rules.time;

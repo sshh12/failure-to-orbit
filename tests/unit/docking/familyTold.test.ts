@@ -26,7 +26,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { tickOfInstant } from '@/sim/clock';
-import { createIsland, decodeIsland, ISLAND_CODEC_VERSION, type AppliedOp, type Island, type IslandInput } from '@/sim/island';
+import { createIsland, decodeIsland, type AppliedOp, type Island, type IslandInput } from '@/sim/island';
 import { encodeIsland } from '@/sim/island/codec';
 import type { IslandImpl } from '@/sim/island/island';
 import { G_DOSE_LIMIT, type Vessel } from '@/sim/vessel';
@@ -42,7 +42,7 @@ beforeAll(async () => {
   s = setup(await loadLibrary());
 });
 
-const replicated = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, ISLAND_CODEC_VERSION, 'replicated');
+const replicated = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, 'replicated');
 const same = (x: Uint8Array, y: Uint8Array): boolean => x.length === y.length && x.every((b, k) => b === y[k]);
 
 /** The family's state of a vessel: its surface, each crewed command part's crew, each canopy's state, each leg broken or not. */

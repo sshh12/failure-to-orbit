@@ -10,9 +10,6 @@
  *   npm run stack -- down                     clean up after a launcher that died: no process, no open port
  *
  * Options:
- *   --shape=combined|split|launch   the wiring of stage 0-1 (game + shell), stage 2 (gate, dir carrying api
- *                                   and pub, sim-1, sim-2, shell) or stage 3 (two gates, dir, sim-1, sim-2,
- *                                   api, pub, shell, packs), each process on its own port. Default combined
  *   --page=dev|build                the page: the Vite dev server (default; it also serves the plain-file
  *                                   tiles) or the shell role serving the production build OF THE COMMIT THE
  *                                   SERVER PROCESSES RUN (the working tree's with STACK_SERVE=worktree)
@@ -32,7 +29,7 @@
  * What it starts (host form): a real PostgreSQL 18 from embedded-postgres in data/stack/<name>/pg, created
  * with production's cluster settings (UTF8, the built-in C.UTF-8 locale) and refused if a data directory
  * was created otherwise; the bucket and mirror stand-in over data/packs (deploy/local/bucketStandIn.ts); the
- * role processes of the shape (the server bundle, as in the image); the page; the endpoint document
+ * role processes (`game` and `shell`: the server bundle, as in the image); the page; the endpoint document
  * data/stack/<name>/endpoints.json, the only way a client learns an address.
  *
  * Two locks keep it to one stack: the gate's slot (the launcher refuses to run outside it) and the
@@ -62,14 +59,7 @@ export const PORTS = {
   bucket: 47201,
   shell: 47202,
   game: 47203,
-  dir: 47204,
-  'sim-1': 47205,
-  'sim-2': 47206,
-  api: 47207,
-  pub: 47208,
-  packs: 47209,
-  'gate-2': 47210,
-  /** The launcher's control port (stop, kill, start a process of the shape). */
+  /** The launcher's control port (stop, kill, start a process of the stack). */
   ctl: 47212,
   pg: 47220,
   minio: 47221,
@@ -85,9 +75,7 @@ const STAND_IN = { bucket: 'packs', accessKeyId: 'stack-local', secretAccessKey:
 const LOCAL_EPOCH_TICK = '112588900000';
 const SLICE_BYTES = MEASURED_SLICE_BYTES;
 
-type Shape = 'combined' | 'split' | 'launch';
 interface Options {
-  shape: Shape;
   page: 'dev' | 'build';
   profile: 'acceptance' | 'load';
   rules: string;
@@ -123,44 +111,15 @@ export interface StackState {
   /** What the server processes run (`./headSnapshot.ts`): the latest commit's bundle and definitions, or the working tree with the escape. */
   served?: { mode: 'head' | 'worktree'; commit: string; subject: string; notServed: string[] };
   timings: Record<string, number>;
-  /** The launcher's control port and its token (a suite stops, kills and starts a process of the shape through it). */
+  /** The launcher's control port and its token (a suite stops, kills and starts a process of the stack through it). */
   control?: { url: string; token: string };
 }
 
-/** The processes of a shape (ARCHITECTURE 16.1, 16.4). */
-export function shapeProcesses(shape: Shape): ProcSpec[] {
-  const shell: ProcSpec = { name: 'shell', roles: 'shell', port: PORTS.shell, db: false, packs: true };
-  if (shape === 'combined') return [{ name: 'game', roles: 'game', port: PORTS.game, db: true, packs: true }, shell];
-  if (shape === 'split') {
-    return [
-      { name: 'gate', roles: 'gate', port: PORTS.game, db: false, packs: false },
-      { name: 'dir', roles: 'dir,api,pub', port: PORTS.dir, db: true, packs: true },
-      { name: 'sim-1', roles: 'sim-1', port: PORTS['sim-1'], db: false, packs: false },
-      { name: 'sim-2', roles: 'sim-2', port: PORTS['sim-2'], db: false, packs: false },
-      shell,
-    ];
-  }
-  return [
-    { name: 'gate', roles: 'gate', port: PORTS.game, db: false, packs: false },
-    { name: 'gate-2', roles: 'gate', port: PORTS['gate-2'], db: false, packs: false },
-    { name: 'dir', roles: 'dir', port: PORTS.dir, db: true, packs: false },
-    { name: 'sim-1', roles: 'sim-1', port: PORTS['sim-1'], db: false, packs: false },
-    { name: 'sim-2', roles: 'sim-2', port: PORTS['sim-2'], db: false, packs: false },
-    { name: 'api', roles: 'api', port: PORTS.api, db: true, packs: true },
-    { name: 'pub', roles: 'pub', port: PORTS.pub, db: false, packs: false },
-    shell,
-    { name: 'packs', roles: 'packs', port: PORTS.packs, db: false, packs: true },
-  ];
-}
-
-/** gate / api / pub candidates of a shape, in order (the endpoint document). */
-export function shapeEndpoints(shape: Shape): { gate: string[]; api: string[]; pub: string[]; mirrorPort: number } {
-  const u = (p: number): string => `http://127.0.0.1:${p}`;
-  // (The gateway of `game` accepts sockets on the process's one port: the entry's upgrade hook, 16.1.)
-  if (shape === 'combined') return { gate: [`ws://127.0.0.1:${PORTS.game}`], api: [u(PORTS.game)], pub: [u(PORTS.game)], mirrorPort: PORTS.shell };
-  if (shape === 'split') return { gate: [u(PORTS.game)], api: [u(PORTS.dir)], pub: [u(PORTS.dir)], mirrorPort: PORTS.shell };
-  return { gate: [u(PORTS.game), u(PORTS['gate-2'])], api: [u(PORTS.api)], pub: [u(PORTS.pub)], mirrorPort: PORTS.packs };
-}
+/** The role processes of the stack, as the hosting has them: the game process and the static front end. */
+export const STACK_PROCESSES: readonly ProcSpec[] = [
+  { name: 'game', roles: 'game', port: PORTS.game, db: true, packs: true },
+  { name: 'shell', roles: 'shell', port: PORTS.shell, db: false, packs: true },
+];
 
 // ------------------------------------------------------------------------------------------------ helpers
 
@@ -224,7 +183,7 @@ function parseArgs(argv: string[]): { opts: Options; command: string[] } {
   const sep = argv.indexOf('--');
   const own = sep >= 0 ? argv.slice(0, sep) : argv;
   const command = sep >= 0 ? argv.slice(sep + 1) : [];
-  const opts: Options = { shape: 'combined', page: 'dev', profile: 'acceptance', rules: 'local', fresh: false, mirror: 'slices', db: 'embedded', compose: false };
+  const opts: Options = { page: 'dev', profile: 'acceptance', rules: 'local', fresh: false, mirror: 'slices', db: 'embedded', compose: false };
   for (const a of own) {
     const m = /^--([a-z]+)(?:=(.*))?$/.exec(a);
     if (!m) throw new Error(`unknown argument ${a}`);
@@ -233,8 +192,7 @@ function parseArgs(argv: string[]): { opts: Options; command: string[] } {
       if (!allowed.includes(v as T)) throw new Error(`--${k} must be one of ${allowed.join(', ')}`);
       return v as T;
     };
-    if (k === 'shape') opts.shape = one(['combined', 'split', 'launch'] as const);
-    else if (k === 'page') opts.page = one(['dev', 'build'] as const);
+    if (k === 'page') opts.page = one(['dev', 'build'] as const);
     else if (k === 'profile') opts.profile = one(['acceptance', 'load'] as const);
     else if (k === 'rules') opts.rules = v ?? 'local';
     else if (k === 'fresh') opts.fresh = true;
@@ -615,7 +573,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     // 2. The bucket and mirror stand-in over data/packs
     standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), ...STAND_IN, port: PORTS.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
 
-    // 3. The server bundle and the roles of the shape: OF THE LATEST COMMIT, not of the working tree (`./headSnapshot.ts`)
+    // 3. The server bundle and the roles, of the latest commit, not of the working tree (`./headSnapshot.ts`)
     const served = serve(REPO, name, serveMode(process.env[SERVE_SWITCH]));
     exported = served.mode === 'head';
     for (const line of serveHeader(served, REPO)) say(line);
@@ -631,9 +589,11 @@ async function run(opts: Options, command: string[]): Promise<number> {
       useFile = `${clientDir}.use-${process.pid}`;
       fs.writeFileSync(useFile, JSON.stringify({ pid: process.pid, stack: name, since: new Date().toISOString() }));
     }
-    const ep = shapeEndpoints(opts.shape);
-    urls.mirror = `http://127.0.0.1:${ep.mirrorPort}/p/`;
-    urls.packList = `${ep.api[0]}/packs.json`;
+    const game = `http://127.0.0.1:${PORTS.game}`;
+    // (The gateway accepts sockets on the process's one port: the entry's upgrade hook.)
+    const gate = `ws://127.0.0.1:${PORTS.game}`;
+    urls.mirror = `http://127.0.0.1:${PORTS.shell}/p/`;
+    urls.packList = `${game}/packs.json`;
     const common: Record<string, string> = {
       HOST: '127.0.0.1',
       STACK_CONTROL_TOKEN: token,
@@ -653,9 +613,9 @@ async function run(opts: Options, command: string[]): Promise<number> {
       MIRROR_MODE: opts.mirror,
       MIRROR_SLICE_BYTES: String(SLICE_BYTES),
       BOOT_MANIFEST: boot.manifest,
-      ENDPOINT_GATE: ep.gate.join(','),
-      ENDPOINT_API: ep.api.join(','),
-      ENDPOINT_PUB: ep.pub.join(','),
+      ENDPOINT_GATE: gate,
+      ENDPOINT_API: game,
+      ENDPOINT_PUB: game,
     };
     const baseEnv = roleBaseEnv(process.env);
     // What the game role needs beside the database (server/config.ts). The operator switch is ON here and on
@@ -670,7 +630,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
       // What a suite sets for the game role (`STACK_GAME_<NAME>=value` reaches it as `<NAME>`): the idle level, a shortened interval.
       ...Object.fromEntries(Object.entries(process.env).flatMap(([k, v]) => (k.startsWith('STACK_GAME_') && v !== undefined ? [[k.slice('STACK_GAME_'.length), v]] : []))),
     };
-    /** Start (or start again) a process of the shape: the same bundle, environment and log file. */
+    /** Start (or start again) a process of the stack: the same bundle, environment and log file. */
     const startProc = (spec: ProcSpec): ChildProcess => {
       const env: Record<string, string | undefined> = { ...baseEnv, ...common, ROLES: spec.roles, PORT: String(spec.port) };
       if (spec.db) env.DATABASE_URL = pgUrl();
@@ -691,10 +651,9 @@ async function run(opts: Options, command: string[]): Promise<number> {
       writeState(state);
       return child;
     };
-    const specs = shapeProcesses(opts.shape);
-    for (const spec of specs) startProc(spec);
+    for (const spec of STACK_PROCESSES) startProc(spec);
 
-    // THE CONTROL PORT: what a suite does to a process of the shape where a container would be sent a signal
+    // THE CONTROL PORT: what a suite does to a process of the stack where a container would be sent a signal
     // (Windows cannot deliver SIGTERM to another process): `stop` is the drain by control message, `kill` the
     // death without a word, `start` the restart policy. The token is in the state file, which only this
     // machine reads (data/stack is not in the repository).
@@ -728,9 +687,9 @@ async function run(opts: Options, command: string[]): Promise<number> {
           say(`control: postgres restarted (${mode}; stop ${r.stopMs.toFixed(0)} ms, down ${r.downMs.toFixed(0)} ms, start ${r.startMs.toFixed(0)} ms)`);
           return reply(200, { ok: true, mode, ...r });
         }
-        const spec = specs.find((s) => s.name === url.searchParams.get('name'));
+        const spec = STACK_PROCESSES.find((s) => s.name === url.searchParams.get('name'));
         const entry = spec ? children.find((c) => c.name === spec.name) : undefined;
-        if (!spec || !entry) return reply(400, { ok: false, error: `no process "${url.searchParams.get('name')}" in the ${opts.shape} shape` });
+        if (!spec || !entry) return reply(400, { ok: false, error: `no process "${url.searchParams.get('name')}" in the stack` });
         const t = performance.now();
         if (action === 'stop') {
           await fetch(`http://127.0.0.1:${spec.port}/_ctl/stop`, { method: 'POST', headers: { 'x-stack-token': token }, signal: AbortSignal.timeout(5000) }).catch(() => undefined);
@@ -779,7 +738,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     const shellVersion = (await (await fetch(`${urls.shell}/version.json`)).json()) as { clientBuild: string | null };
     fs.writeFileSync(
       endpointsFile,
-      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild, gate: ep.gate, api: ep.api, pub: ep.pub, bootPack: { url: `${urls.shell}/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
+      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild, gate: [gate], api: [game], pub: [game], bootPack: { url: `${urls.shell}/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
     );
     if (opts.page === 'dev') {
       const out = fs.openSync(path.join(logsDir, 'page.log'), 'a');
@@ -796,7 +755,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     } else urls.page = urls.shell;
     timings.upMs = performance.now() - t0;
     writeState(state);
-    say(`up in ${(timings.upMs / 1000).toFixed(1)} s: ${opts.shape}, page ${urls.page}, endpoints ${path.relative(REPO, endpointsFile)}`);
+    say(`up in ${(timings.upMs / 1000).toFixed(1)} s: page ${urls.page}, endpoints ${path.relative(REPO, endpointsFile)}`);
 
     // 5. The command, or the foreground
     if (command.length === 0) {
@@ -858,7 +817,7 @@ function status(): number {
   const up = alive(lock.pid);
   console.log(`stack ${lock.name}: launcher pid ${lock.pid} ${up ? 'running' : 'DEAD (run `npm run stack -- down`)'} since ${lock.since}`);
   if (!s) return up ? 0 : 1;
-  console.log(`shape ${s.options.shape}, page ${s.urls.page}, profile ${s.options.profile}, postgres ${s.postgres.facts?.serverVersionNum ?? '?'} ${s.postgres.facts?.serverEncoding ?? ''}/${s.postgres.facts?.localeProvider ?? ''}`);
+  console.log(`page ${s.urls.page}, profile ${s.options.profile}, postgres ${s.postgres.facts?.serverVersionNum ?? '?'} ${s.postgres.facts?.serverEncoding ?? ''}/${s.postgres.facts?.localeProvider ?? ''}`);
   if (s.bootPack?.candidate) console.log(`${s.bootPack.candidate} (${BOOT_PACK_SWITCH}): what this stack measures is the candidate, not the deployed state`);
   const pids = [s.launcherPid, ...s.processes.map((p) => p.pid)];
   const mem = residentMemory(pids, postmasterPid(s.postgres.dir));
