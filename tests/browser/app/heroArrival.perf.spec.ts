@@ -19,7 +19,7 @@
  *
  * `HERO_CRAFT=<vehicle id>`: the craft is chosen by name on "Choose a craft" (menuDriver.ts `focusCraft`) and the
  * seconds run from that move; without it, the craft the list opens on. `HERO_LINK_MBIT` (default 50) puts the cold
- * start's link in front of the page; `HERO_QUERY` adds switches (`packcache=1` on the production page).
+ * start's link in front of the page; `HERO_QUERY` adds switches (`packcache=0` on the production page).
  *
  *   STACK_NAME=fto-app-integration-1 STACK_BOOT_PACK=<pack> npm run stack -- --page=build -- node tools/dev/heavy.mjs --class=gpu-quiet -- npx playwright test tests/browser/app/heroArrival.perf.spec.ts --project=perf
  *
