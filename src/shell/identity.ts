@@ -2,8 +2,8 @@
  * The identity screen: on the first Play the player picks a callsign in one field, prefilled with a suggestion, and
  * goes straight on. What a callsign may be is the service's word (`IdentityHost.check`); the screen shows the answer.
  *
- * THE RECOVERY CODE is not in the way: Settings > Callsign makes one when the player asks for it, and this module
- * shows it. A shown code cannot be lost by a key: the menu is locked (`ShellMachine` lock 'identity') until the
+ * THE RECOVERY CODE is not in the way: it is offered once after a flight, Settings > Callsign makes one whenever the
+ * player asks, and this module shows it. A shown code cannot be lost by a key: the menu is locked (`ShellMachine` lock 'identity') until the
  * player confirms "I have saved it", and the code then leaves the flow, the DOM and a download's blob.
  *
  * The flow's state lives across rebuilds in an `IdentityFlow` the shell keeps: choose -> creating -> done, or shown.
@@ -234,7 +234,7 @@ function recoveryView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, do
     a.click();
     setText(said, 'Saved to your downloads.');
   });
-  const saved = primary('recovery-saved', 'I have saved it', 'Back to Settings', () => {
+  const saved = primary('recovery-saved', 'I have saved it', 'Back to the menu', () => {
     // Confirmed: the code leaves the memory and the page before anything else happens.
     flow.recoveryCode = null;
     codeNode.textContent = '';

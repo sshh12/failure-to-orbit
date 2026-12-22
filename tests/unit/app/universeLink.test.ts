@@ -58,7 +58,7 @@ class Site {
     if (url === 'http://game/api/account') {
       if (this.refuses) return Promise.resolve(answer(this.refuses.status, { error: this.refuses.error }));
       const { callsign } = JSON.parse(String(init?.body)) as { callsign: string };
-      return Promise.resolve(answer(201, { accountId: `acc-${++this.accounts}`, callsign, recoveryCode: 'CODE-1' }));
+      return Promise.resolve(answer(201, { accountId: `acc-${++this.accounts}`, callsign }));
     }
     return Promise.resolve(answer(404, {}));
   };

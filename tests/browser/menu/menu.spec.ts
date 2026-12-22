@@ -8,7 +8,7 @@
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/menu --project=functional
  */
 import { expect, expectNoErrors, saveScreenshot, test } from '../harness';
-import { clipped, heroSettled, hooks, openLab, press, shot, smallText, waitFocus, waitMain, waitState } from './menuPage';
+import { clipped, heroSettled, hooks, openLab, press, shot, smallText, waitFocus, waitMain, waitModal, waitState } from './menuPage';
 
 test.setTimeout(15 * 60_000);
 
@@ -82,6 +82,38 @@ test('the deploy flow by keyboard only, with the focus at every step, to control
   for (const id of ['fm-settings', 'fm-controls', 'fm-rules', 'fm-leave']) await press(page, 'ArrowDown', undefined, id);
   await press(page, 'Enter', 'leaving');
   await waitState(page, 'hub/play');
+  await expectNoErrors(page, pageLog);
+});
+
+test('after the first flight a recovery code is offered once, and the code is shown until it is saved', async ({ page, pageLog }) => {
+  const flyAndLeave = async (): Promise<void> => {
+    await press(page, 'Enter', 'deploy/vehicle', 'vehicle-*');
+    await press(page, 'Enter', 'deploy/pad', 'pad-*');
+    await press(page, 'Enter', 'deploy/briefing', 'launch-commit');
+    await press(page, 'Enter', 'transit');
+    await waitMain(page, 'flight');
+    await press(page, 'Escape', 'flightMenu', 'fm-resume');
+    await page.locator('[data-focus="fm-leave"]').click();
+    await waitState(page, 'hub/play');
+  };
+  await openLab(page, '&queue=free&offer=1');
+  await press(page, 'Enter', 'hub/play', 'launch');
+  await flyAndLeave();
+  await waitModal(page, 'offerCode');
+  await page.waitForFunction(() => window.__shell!.hooks().modalReady);
+  await shot(page, 'modal-offer-code-1280');
+  expect(await clipped(page)).toEqual([]);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__shell!.hooks().lock === 'identity');
+  await expect(page.locator('[data-testid="recovery-code"]')).toHaveText(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/);
+  await shot(page, 'identity-offered-code-1280');
+  await page.keyboard.press('Enter');
+  await waitState(page, 'hub/play');
+  expect((await hooks(page)).lock).toBeNull();
+  await waitFocus(page, 'launch');
+  await flyAndLeave();
+  await page.waitForTimeout(1500);
+  expect((await hooks(page)).modal).toBeNull();
   await expectNoErrors(page, pageLog);
 });
 

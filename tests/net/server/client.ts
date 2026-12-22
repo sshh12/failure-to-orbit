@@ -86,20 +86,15 @@ export class WireClient {
     const pair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
     const publicKey = Buffer.from(await webcrypto.subtle.exportKey('raw', pair.publicKey)).toString('base64');
     const res = await fetch(`${endpoints().api[0]}/api/account`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ callsign, publicKey }) });
-    const body = (await res.json()) as { accountId?: string; callsign?: string; recoveryCode?: string; error?: string };
+    const body = (await res.json()) as { accountId?: string; callsign?: string; error?: string };
     if (res.status !== 201 || !body.accountId) throw new Error(`account "${callsign}" was not made: ${res.status} ${body.error ?? ''}`);
-    const client = new WireClient(body.accountId, body.callsign!, pair.privateKey, build, defsHash);
-    client.recoveryCode = body.recoveryCode ?? null;
-    return client;
+    return new WireClient(body.accountId, body.callsign!, pair.privateKey, build, defsHash);
   }
 
   /** A client of an account that exists, with a device key of it (a key bound by a recovery code). */
   static of(accountId: string, callsign: string, privateKey: webcrypto.CryptoKey, build: string, defsHash: string): WireClient {
     return new WireClient(accountId, callsign, privateKey, build, defsHash);
   }
-
-  /** The recovery code the account's creation answered (shown once). */
-  recoveryCode: string | null = null;
 
   /** The token of the session's last welcome (what a request of a player in flight carries: `authorization: Bearer`). */
   get token(): string | null {

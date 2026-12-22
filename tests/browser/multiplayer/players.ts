@@ -106,6 +106,17 @@ export async function inFlight(p: Player): Promise<void> {
   p.vesselId = f.mine!;
 }
 
+/** Leave the flight by its open menu. The recovery code that is offered after the first one is put off. */
+export async function leave({ page }: Player): Promise<void> {
+  await press(page, 'fm-leave');
+  await waitMain(page, 'hub');
+  await settle(page, 6);
+  if ((await hooks(page)).modal !== 'offerCode') return;
+  await saveScreenshot(page, SHOTS, 'recovery-code-offered');
+  await page.waitForFunction(() => window.__shell!.hooks().modalReady);
+  await press(page, 'modal-secondary');
+}
+
 export const sees = (a: Player, b: Player): Promise<void> =>
   expect
     .poll(async () => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.owner ?? null, { timeout: 60_000, message: `${a.callsign} sees the ship of ${b.callsign}` })

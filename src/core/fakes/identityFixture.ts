@@ -1,6 +1,6 @@
 /**
  * The identity seam as a fixture (decision 47; frontend-ux 5.4 and 6): an anonymous account
- * behind a device key, a callsign, a recovery code shown once. No network: the fixture stands in for the
+ * behind a device key, a callsign, a recovery code made when it is asked for. No network: the fixture stands in for the
  * account service the menu's identity screen calls (`IdentityHost` of src/shell, structurally), so the screen is
  * built and tested before the service exists (universe-directory and netcode-client fill the same seam).
  *
@@ -31,7 +31,7 @@ export interface IdentityFixtureOptions {
 export interface IdentityFixture {
   callsign(): string | null;
   check(name: string): Promise<CallsignCheck>;
-  create(name: string): Promise<{ recoveryCode: string }>;
+  create(name: string): Promise<void>;
   /** A callsign the service proposes (GENERATE). */
   generate(): string;
   /** The rule's words, for the field's caption. */
@@ -135,7 +135,6 @@ export function createIdentityFixture(opts: IdentityFixtureOptions = {}): Identi
         if (v.status !== 'available') throw new Error(v.status === 'taken' ? `The callsign ${name} is taken.` : `The callsign must be ${words}.`);
         callsign = name.trim().toUpperCase();
         taken.add(callsign);
-        return { recoveryCode: issue(callsign) };
       }),
     recover: (code) =>
       later(() => {

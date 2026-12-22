@@ -8,7 +8,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
 import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { arrive, choosesCallsign, flight, inFlight, launch, ops, press, sees, SHOTS, type Player } from './players';
+import { arrive, choosesCallsign, flight, inFlight, launch, leave, ops, press, sees, SHOTS, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
 
@@ -67,8 +67,7 @@ async function takesShip(p: Player, vesselId: string): Promise<void> {
   const { page } = p;
   await page.bringToFront();
   await key(page, 'Escape', 'flightMenu');
-  await press(page, 'fm-leave');
-  await waitMain(page, 'hub');
+  await leave(p);
   for (let i = 0; i < 6 && (await hooks(page)).state !== 'hub/ships'; i++) await key(page, 'KeyE');
   await press(page, `ship-${vesselId}`);
   await inFlight(p);

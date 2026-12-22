@@ -53,6 +53,7 @@ import { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, M
 import { createInputSystem, DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
 import { createLabApp, createLabPlanetFeature } from '@/render/core/lab';
 import { createSoundSettings } from '@/app/sound';
+import { pageStorage, readPrefs, writePrefs } from '@/shell/prefs';
 import { createShell, loadShellFonts, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
 import { createTerrainProvider, createFetchTileSource } from '@/terrain';
 import { createMfdPainter, createNavballRenderer } from '@/ui';
@@ -618,6 +619,8 @@ async function boot(): Promise<void> {
   const settingsHost: SettingsHost = { graphics: null, sound: createSoundSettings(null) };
   // The account: an existing one by default (Play goes straight to the deploy flow); &identity=new is the first Play.
   // &callsign=<string>: the account's callsign as the service states it (a test hands in a hostile one).
+  // &offer=1: the player was not offered a recovery code yet (the card comes after the first flight).
+  if (query.get('offer') !== '1') writePrefs(pageStorage(), { ...readPrefs(pageStorage()), codeOffered: true });
   const identity = createIdentityFixture({ callsign: query.get('identity') === 'new' ? null : (query.get('callsign') ?? 'PLOVER-7'), taken: ['KESTREL-41', 'ORION', 'VEGA'], answerSeconds: 0.25, accounts: [{ callsign: 'KESTREL-41', recoveryCode: LAB_RECOVERY_CODE }] });
   performance.mark('lab:title');
   const shell = createShell({

@@ -8,8 +8,9 @@
  * Callsigns: unique without regard to case (`citext`; what one may be: ./callsign.ts); one rename in thirty days.
  * Account creation and recovery attempts are limited per address and hour.
  *
- * THE RECOVERY CODE (25): 100 bits, shown once, stored as a slow hash (scrypt). Entering it on a new device
- * binds that device's key to the account and rotates the code. It is written as 20 characters of Crockford
+ * THE RECOVERY CODE: 100 bits, stored as a slow hash (scrypt). An account has none until its player asks for one, each
+ * new one ends the one before, and it is shown once. Entering it on a new device binds that device's key to the account;
+ * the device then asks for a new one. It is written as 20 characters of Crockford
  * base32 in four groups and read without regard to case, hyphens and spaces. The hash is also how the account
  * is found, so it is salted with one constant: a code of 100 random bits needs no salt of its own against a
  * table, and the slow hash bounds what a stolen dump gives away.
@@ -85,7 +86,7 @@ export function hashRecoveryCode(code: string): Promise<string> {
 }
 
 type Refused = { ok: false; status: number; reason: string; retryAfterS?: number };
-export type CreateResult = { ok: true; accountId: string; callsign: string; recoveryCode: string } | Refused;
+export type CreateResult = { ok: true; accountId: string; callsign: string } | Refused;
 export type RecoverResult = CreateResult;
 export type RenewResult = { ok: true; recoveryCode: string } | Refused;
 export type RenameResult = { ok: true; callsign: string } | Refused;
@@ -191,7 +192,8 @@ export class SlowHashes {
 
 const BUSY: Refused = { ok: false, status: 429, reason: 'Too many account requests at once: try again in a moment', retryAfterS: 2 };
 
-const SPENT: Refused = { ok: false, status: 401, reason: 'This proof was used already or has lapsed: ask for a new challenge' };
+const SPENT: Refused = { ok: false, status: 401, reason: 'That took too long: try again' };
+const STRANGER: Refused = { ok: false, status: 401, reason: 'The server does not know this browser' };
 
 export class Accounts {
   private readonly created: AddressRate;
@@ -248,7 +250,10 @@ export class Accounts {
     return null;
   }
 
-  /** A new account with its first device key and its recovery code. `unlimited`: the operator's bulk provisioning (no address limit). */
+  /**
+   * A new account with its first device key. The callsign of an account that has this very key is answered as its
+   * making was: the answer was lost, and the page asks again. `unlimited`: the operator's bulk provisioning (no address limit).
+   */
   async create(callsignGiven: string, publicKey: Uint8Array, address: string, now: number, unlimited = false): Promise<CreateResult> {
     const sign = checkCallsign(callsignGiven);
     if (!sign.ok) return { ok: false, status: 400, reason: sign.reason };
@@ -261,25 +266,22 @@ export class Accounts {
       }
     }
     const id = randomUUID();
-    const recoveryCode = newRecoveryCode();
-    const hash = await this.slow.run(() => hashRecoveryCode(recoveryCode));
-    if (hash === null) return BUSY;
     try {
       // (A write of the directory like every other: in a transaction that holds the lease's token, 15.3.)
       await this.write(async (c) => {
         await c.query('insert into account (id, callsign) values ($1::uuid, $2)', [id, sign.callsign]);
         await c.query(`insert into credential (account_id, kind, public_key, label) values ($1::uuid, 'deviceKey', $2, 'first device')`, [id, Buffer.from(publicKey)]);
-        await c.query('insert into recovery (account_id, code_hash) values ($1::uuid, $2)', [id, hash]);
       });
     } catch (e) {
-      if ((e as { code?: string }).code === '23505') return { ok: false, status: 409, reason: 'That callsign is taken' };
-      throw e;
+      if ((e as { code?: string }).code !== '23505') throw e;
+      const own = await this.db.use('reader', async (c) => (await c.query<{ id: string }>('select a.id from account a join credential k on k.account_id = a.id where a.callsign = $1 and k.public_key = $2 and k.revoked_at is null', [sign.callsign, Buffer.from(publicKey)])).rows[0]);
+      return own ? { ok: true, accountId: own.id, callsign: sign.callsign } : { ok: false, status: 409, reason: 'That callsign is taken' };
     }
     this.counts.created++;
-    return { ok: true, accountId: id, callsign: sign.callsign, recoveryCode };
+    return { ok: true, accountId: id, callsign: sign.callsign };
   }
 
-  /** A recovery code typed on a new device: its key is bound to the code's account, the code is dead and a new one is the answer. */
+  /** A recovery code typed on a new device: its key is bound to the code's account. The code goes on working until the device has a new one (`renew`), so an answer that is lost can be asked for again. */
   async recover(code: string, publicKey: Uint8Array, address: string, now: number): Promise<RecoverResult> {
     if (publicKey.length !== RAW_KEY_BYTES || publicKey[0] !== 4) return { ok: false, status: 400, reason: 'The device key must be an uncompressed P-256 point (65 bytes)' };
     // (Every attempt counts, the right ones too: a code is not something to try a thousand of.)
@@ -288,37 +290,23 @@ export class Accounts {
       this.counts.limited++;
       return { ok: false, status: 429, reason: 'Too many recovery codes were tried from this address in the last hour', retryAfterS: wait };
     }
-    const unknown: Refused = { ok: false, status: 401, reason: 'That recovery code is not known' };
-    if (normaliseRecoveryCode(code) === null) {
-      this.counts.recoverFailed++;
-      return unknown;
-    }
-    const hash = await this.slow.run(() => hashRecoveryCode(code));
+    const hash = normaliseRecoveryCode(code) === null ? '' : await this.slow.run(() => hashRecoveryCode(code));
     if (hash === null) return BUSY;
-    // (ONE slow hash for a code that is not known: the new code is hashed only when the old one is found.)
-    const known = await this.db.use('reader', async (c) => (await c.query('select 1 from recovery where code_hash = $1', [hash])).rows.length > 0);
-    if (!known) {
-      this.counts.recoverFailed++;
-      return unknown;
-    }
-    const recoveryCode = newRecoveryCode();
-    const next = await this.slow.run(() => hashRecoveryCode(recoveryCode));
-    if (next === null) return BUSY;
-    let found: { id: string; callsign: string } | null = null;
-    await this.write(async (c) => {
-      const row = (await c.query<{ id: string; callsign: string }>('select a.id, a.callsign from recovery r join account a on a.id = r.account_id where r.code_hash = $1 for update of r', [hash])).rows[0];
-      if (!row) return;
-      await c.query(`insert into credential (account_id, kind, public_key, label) values ($1::uuid, 'deviceKey', $2, 'recovered device')`, [row.id, Buffer.from(publicKey)]);
-      await c.query('update recovery set code_hash = $2, rotated_at = now() where account_id = $1::uuid', [row.id, next]);
-      found = row;
-    });
-    const got = found as { id: string; callsign: string } | null;
+    // (Looked up before the writer is asked: a code that is not known writes nothing.)
+    const got = await this.db.use('reader', async (c) => (await c.query<{ id: string; callsign: string }>('select a.id, a.callsign from recovery r join account a on a.id = r.account_id where r.code_hash = $1', [hash])).rows[0]);
     if (!got) {
       this.counts.recoverFailed++;
-      return unknown;
+      return { ok: false, status: 401, reason: 'That recovery code is not known' };
     }
+    await this.write(async (c) => {
+      await c.query(
+        `insert into credential (account_id, kind, public_key, label) select $1::uuid, 'deviceKey', $2, 'recovered device'
+          where not exists (select 1 from credential where account_id = $1::uuid and public_key = $2)`,
+        [got.id, Buffer.from(publicKey)],
+      );
+    });
     this.counts.recovered++;
-    return { ok: true, accountId: got.id, callsign: got.callsign, recoveryCode };
+    return { ok: true, accountId: got.id, callsign: got.callsign };
   }
 
   /**
@@ -328,7 +316,7 @@ export class Accounts {
    */
   async renew(accountId: string, nonce: unknown, signature: Uint8Array, now: number): Promise<RenewResult> {
     if (!this.challenges.spend(nonce, now)) return SPENT;
-    if (!(await this.signedBy(accountId, signature, `renew:${accountId}:${String(nonce)}`))) return { ok: false, status: 401, reason: 'This device key is not known' };
+    if (!(await this.signedBy(accountId, signature, `renew:${accountId}:${String(nonce)}`))) return STRANGER;
     const recoveryCode = newRecoveryCode();
     const hash = await this.slow.run(() => hashRecoveryCode(recoveryCode));
     if (hash === null) return BUSY;
@@ -348,23 +336,22 @@ export class Accounts {
     const sign = checkCallsign(callsignGiven);
     if (!sign.ok) return { ok: false, status: 400, reason: sign.reason };
     if (!this.challenges.spend(nonce, now)) return SPENT;
-    if (!(await this.signedBy(accountId, signature, `rename:${accountId}:${sign.callsign}:${String(nonce)}`))) return { ok: false, status: 401, reason: 'This device key is not known' };
-    let waitS: number | null = null;
+    if (!(await this.signedBy(accountId, signature, `rename:${accountId}:${sign.callsign}:${String(nonce)}`))) return STRANGER;
+    let tooSoon = false;
     try {
       await this.write(async (c) => {
         const row = (await c.query<{ renamed_ms: string | null }>('select extract(epoch from renamed_at) * 1000 as renamed_ms from account where id = $1::uuid for update', [accountId])).rows[0];
         const last = row && row.renamed_ms !== null ? Number(row.renamed_ms) : null;
-        if (last !== null && now - last < this.limits.renameDays * 86_400_000) {
-          waitS = Math.ceil((last + this.limits.renameDays * 86_400_000 - now) / 1000);
-          return;
-        }
+        tooSoon = last !== null && now - last < this.limits.renameDays * 86_400_000;
+        if (tooSoon) return;
         await c.query('update account set callsign = $2, renamed_at = to_timestamp($3::float8 / 1000) where id = $1::uuid', [accountId, sign.callsign, now]);
       });
     } catch (e) {
       if ((e as { code?: string }).code === '23505') return { ok: false, status: 409, reason: 'That callsign is taken' };
       throw e;
     }
-    if (waitS !== null) return { ok: false, status: 429, reason: `A callsign can be changed once in ${this.limits.renameDays} days`, retryAfterS: waitS };
+    // (Not 429: a page takes that for a busy address and asks the next one, with a nonce that is spent.)
+    if (tooSoon) return { ok: false, status: 409, reason: `A callsign can be changed once in ${this.limits.renameDays} days` };
     this.counts.renamed++;
     return { ok: true, callsign: sign.callsign };
   }
@@ -376,7 +363,7 @@ export class Accounts {
    */
   async delete(accountId: string, nonce: unknown, signature: Uint8Array, now: number): Promise<DeleteResult> {
     if (!this.challenges.spend(nonce, now)) return SPENT;
-    if (!(await this.signedBy(accountId, signature, `delete:${accountId}:${String(nonce)}`))) return { ok: false, status: 401, reason: 'This device key is not known' };
+    if (!(await this.signedBy(accountId, signature, `delete:${accountId}:${String(nonce)}`))) return STRANGER;
     await this.write(async (c) => {
       await c.query('delete from account where id = $1::uuid', [accountId]);
     });

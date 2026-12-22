@@ -149,8 +149,8 @@ describe('the operator switch off: combined shape, host stack', () => {
       expect(tries.filter((s) => s === 401).length).toBeLessThanOrEqual(10);
       const door = (await ops()) as unknown as { accounts: { limited: number; recoverFailed: number; slowHashes: { run: number; waited: number; refused: number } } };
       expect(door.accounts.limited).toBeGreaterThanOrEqual(48);
-      // (One hash a wrong code, and one for each account's own code: never two for a guess.)
-      expect(door.accounts.slowHashes.run).toBeLessThanOrEqual(4 + made + 10);
+      // (One hash a wrong code: never two for a guess.)
+      expect(door.accounts.slowHashes.run).toBeLessThanOrEqual(10);
     } finally {
       for (const c of clients) c.stop();
     }

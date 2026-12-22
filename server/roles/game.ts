@@ -817,7 +817,7 @@ const gameRole = {
               continue;
             }
             const r = await accounts.create(a.callsign, new Uint8Array(Buffer.from(a.publicKey, 'base64')), 'operator', Date.now(), true);
-            made.push(r.ok ? { accountId: r.accountId, callsign: r.callsign, recoveryCode: r.recoveryCode } : { error: r.reason });
+            made.push(r.ok ? { accountId: r.accountId, callsign: r.callsign } : { error: r.reason });
           }
           log.warn('bulk-accounts', { asked: body.accounts.length, made: made.filter((m) => !(m as { error?: string }).error).length });
           return send(res, 200, { accounts: made });

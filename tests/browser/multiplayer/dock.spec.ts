@@ -7,8 +7,8 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
-import { hooks, key, settle, waitMain } from '../app/menuDriver';
-import { arrive, control, flight, inFlight, launch, ops, press, SHOTS, type Player } from './players';
+import { hooks, key, settle } from '../app/menuDriver';
+import { arrive, control, flight, inFlight, launch, leave, ops, press, SHOTS, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
 
@@ -41,8 +41,7 @@ async function takesShip(p: Player, vesselId: string): Promise<void> {
 async function leaves(p: Player): Promise<void> {
   await p.page.bringToFront();
   await key(p.page, 'Escape', 'flightMenu');
-  await press(p.page, 'fm-leave');
-  await waitMain(p.page, 'hub');
+  await leave(p);
 }
 
 /** Hands on the thrusters, eyes on the card: toward the dot, the roll to zero, and in once the dot is in the ring. */

@@ -25,6 +25,8 @@ export interface MenuPrefs {
   uiScale: number;
   /** The player's own choice of "less motion"; absent = the system's preference decides. */
   reducedMotion: boolean;
+  /** The player of this browser was offered a recovery code, or has one. */
+  codeOffered: boolean;
 }
 
 /** The page's own storage, or null where the browser refuses it (reading the property can throw). */
@@ -56,6 +58,7 @@ export function readPrefs(storage: KeyValueStore | null): Partial<MenuPrefs> {
   if (typeof d['craftName'] === 'string') out.craftName = Array.from(d['craftName']).slice(0, NAME_MAX).join('');
   if (typeof d['uiScale'] === 'number' && UI_SCALES.some((s) => Math.abs(s - (d['uiScale'] as number)) < 1e-6)) out.uiScale = d['uiScale'];
   if (typeof d['reducedMotion'] === 'boolean') out.reducedMotion = d['reducedMotion'];
+  if (typeof d['codeOffered'] === 'boolean') out.codeOffered = d['codeOffered'];
   return out;
 }
 

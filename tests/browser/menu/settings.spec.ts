@@ -290,7 +290,7 @@ test('a stale calibration is said plainly; nothing measured shows no cost; the c
   const hooksNow = (): Promise<{ state: string; lock: string | null }> => page.evaluate(() => window.__shell!.hooks());
   await page.waitForFunction(() => window.__shell!.hooks().lock === 'identity');
   const code = page.locator('[data-testid="recovery-code"]');
-  await expect(page.locator('[data-testid="recovery"]')).toContainText('Save your new recovery code');
+  await expect(page.locator('[data-testid="recovery"]')).toContainText('Save your recovery code');
   await expect(page.locator('[data-testid="recovery"]')).toContainText('Welcome back, KESTREL-41');
   await expect(page.locator('[data-testid="recovery"]')).toContainText('The code you typed is used up');
   const first = (await code.innerText()).trim();
@@ -321,7 +321,7 @@ test('a stale calibration is said plainly; nothing measured shows no cost; the c
   await expect(page.locator('.sh-dialog')).toContainText('stops working at once');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__shell!.hooks().lock === 'identity');
-  await expect(page.locator('[data-testid="recovery"]')).toContainText('The code you saved before no longer works');
+  await expect(page.locator('[data-testid="recovery"]')).toContainText('A code you saved before no longer works');
   const second = (await code.innerText()).trim();
   expect(second).not.toBe(first);
   expect(await page.evaluate(([a, b]) => [window.__shell!.identity.knows(a!), window.__shell!.identity.knows(b!)], [first, second])).toEqual([false, true]);
