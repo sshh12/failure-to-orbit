@@ -57,6 +57,8 @@ interface Gone {
   /** Frames after the server said the pilot's craft was removed in which something of it with parts was drawn, or the snapshot named it active. */
   drawnAfter: number;
   activeAfter: number;
+  /** The mission time in the last frame she sat in the craft. */
+  metAtLoss: number;
 }
 
 async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone> {
@@ -95,10 +97,11 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
     }
     return levers(k < 12 + 30 * 4 ? 1 : 0);
   };
-  const g: Gone = { world, bot, ownId: craft.vesselId, last: bot.session.peek(), made: 0, heard: 0, removed, drawnAfter: 0, activeAfter: 0 };
+  const g: Gone = { world, bot, ownId: craft.vesselId, last: bot.session.peek(), made: 0, heard: 0, removed, drawnAfter: 0, activeAfter: 0, metAtLoss: 0 };
   let toldAtFrame = -1;
   bot.onFrame = (snap) => {
     g.last = snap;
+    if (snap.activeVesselId !== null) g.metAtLoss = snap.readouts.met;
     if (toldAtFrame < 0 && snap.events.some((e) => e.type === 'vesselRemoved' && e.vesselId === g.ownId)) toldAtFrame = bot.frames;
     // (From the frame AFTER the one that told of it: the frame that tells it is the last that may still show the craft.)
     if (toldAtFrame < 0 || bot.frames <= toldAtFrame) return;
@@ -144,6 +147,9 @@ for (const scene of ['alone', 'breakup'] as const) {
         expect(g.last.activeVesselId, line).toBeNull();
         expect((g.last as SimSnapshot & { followedVesselId?: string | null }).followedVesselId, line).toBe(g.ownId);
         expect(g.activeAfter, line).toBe(0);
+        // THE MISSION CLOCK stands at the time of the loss (the lander never lifted off: it has none).
+        if (scene === 'breakup') expect(g.metAtLoss, line).toBeGreaterThan(3);
+        expect(g.last.readouts.met, line).toBe(g.metAtLoss);
         // NOTHING THAT IS NOT THERE: no part of the craft is drawn from the frame after its removal was told, and no vessel the server removed is drawn with parts now.
         expect(g.drawnAfter, line).toBe(0);
         expect(g.last.vessels.filter((v) => v.parts.length > 0 && g.removed.has(v.id)).map((v) => v.id), line).toEqual([]);
