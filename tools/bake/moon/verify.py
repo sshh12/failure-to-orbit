@@ -31,7 +31,7 @@ from moon.tiles import TileReader  # noqa: E402
 # LOLA benchmarks of docs/research/moon-sky-data.md: PDS ldem_64 pixel values (row 0 = 90 N, column 0 = 0 E,
 # pixel centres at (c + 0.5) / 64 deg), located by reading the file (see the hand-off). The last field names
 # the reference the 60 m acceptance uses. Tycho is judged against the PDS ldem_256 pixel at the same place
-# (lead decision, docs/requests/bake-moon-sky-1.md): ldem_64 is offset by 1-2 pixels of 118 m in longitude
+# (lead decision): ldem_64 is offset by 1-2 pixels of 118 m in longitude
 # against the 256 ppd products, and this benchmark sits on the steep central peak, where that offset is
 # 80-90 m of height. On flat ground (the other three) the offset is invisible and ldem_64 stays the reference.
 BENCHMARKS = [
@@ -241,7 +241,7 @@ def coverage_edges(reader: TileReader, per_tile: int = 1500) -> dict:
 
 
 def source_coverage(reader: TileReader, model: RegionModel) -> dict:
-    """The height layer's sourceCoverage (docs/requests/terrain-core-1.md, -4.md): inside coverage; every level
+    """The height layer's sourceCoverage: inside coverage; every level
     whose band's source resolves detail finer than its parent (region.source_detail_levels) lists every tile
     where that source has weight > 0; every other level lists none."""
     from moon.region import source_detail_levels
@@ -526,7 +526,7 @@ def deshading(reader: TileReader) -> dict:
     lw = np.log([r["ratioRawWac"] for r in rows])
     corr = float(np.corrcoef(lf, lw)[0, 1])
     mean_ratio = float(np.exp(lf.mean()))
-    # Acceptance (lead decision, docs/requests/bake-moon-sky-2.md): residual ILLUMINATION, not albedo symmetry.
+    # Acceptance (lead decision): residual ILLUMINATION, not albedo symmetry.
     # The prescribed SVS base has real west/east wall albedo differences beyond 5 % on 11 of these craters
     # (dark-halo ejecta, mare/highland contacts, rays), so the per-crater count is reported, not judged.
     # Residual shading would push every ratio the mosaic's way: the mean ratio would leave 1 and the

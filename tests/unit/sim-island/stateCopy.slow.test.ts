@@ -1,5 +1,5 @@
 /**
- * THE ISLAND'S STATE COPY (request island-core-12): `Island.saveState()` / `Island.restoreState()`.
+ * THE ISLAND'S STATE COPY: `Island.saveState()` / `Island.restoreState()`.
  *
  * THE PROOF IS THE CODEC'S OWN: a `restoreState` of a `saveState` followed by N calls is the island that
  * `decodeIsland` makes of the bytes `encode` gave at the save, followed by the same calls: the same bytes right

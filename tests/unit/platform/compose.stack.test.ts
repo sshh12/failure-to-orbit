@@ -1,5 +1,5 @@
 /**
- * The compose form of the local stack (ARCHITECTURE 16.4; the brief's compose acceptance), run INSIDE it:
+ * The compose form of the local stack (the brief's compose acceptance), run INSIDE it:
  *
  *   STACK_NAME=fto-platform-delivery npm run stack -- --compose --fresh -- npx vitest run --no-file-parallelism tests/unit/platform/localStack.stack.test.ts tests/unit/platform/compose.stack.test.ts
  *   (one file after the other: the in-stack suite kills the container's Postgres on purpose)

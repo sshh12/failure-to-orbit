@@ -129,7 +129,7 @@ export async function recordGpuMade(page: Page, opts: { textures?: boolean } = {
       queue[kind] = function (...args: unknown[]) {
         const size = args[args.length - 1] as number[] | { width: number; height?: number; depthOrArrayLayers?: number } | undefined;
         const [w, h, n] = Array.isArray(size) ? [size[0] ?? 1, size[1] ?? 1, size[2] ?? 1] : [size?.width ?? 1, size?.height ?? 1, size?.depthOrArrayLayers ?? 1];
-        // The destination texture's label after the size (request fleet-pads-2: whose the write is; the size stays
+        // The destination texture's label after the size (whose the write is; the size stays
         // the second word of the line, which the read-outs sum as megapixels).
         const destination = (kind === 'writeTexture' ? args[0] : args[1]) as { texture?: { label?: string } } | undefined;
         made.push({ kind, label: `${w}x${h}x${n} ${destination?.texture?.label || '(no label)'}`, at: performance.now() });

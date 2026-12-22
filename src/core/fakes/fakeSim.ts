@@ -11,7 +11,7 @@
  * launch sites: the root of v1's library, and never the root of a tree that is not the home body), where v1's
  * FakeSim had it (`renderRoot: 'rootBody'`); `createFakeSession` puts it at the active vessel's SOI body as a
  * session does. The two differ in the scenes at the Moon only, and there the same picture comes from positions
- * 384,000 km larger (docs/handoff/presentation-sweep.md, D7). Pass `renderRoot` to choose.
+ * 384,000 km larger (D7). Pass `renderRoot` to choose.
  *
  * THE FIGURES. `createFakeSim` states v1's stand-in constants whatever parts and vehicle it is given
  * (`figures: 'standIn'`: 50 t, a 55 m bounding radius, the centre of mass at the origin, the stack of

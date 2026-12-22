@@ -1,12 +1,12 @@
 /**
- * The objects of a clock outside its island (src/sim/island/far.ts; ARCHITECTURE 6.2, 7.3).
+ * The objects of a clock outside its island (src/sim/island/far.ts).
  *  - A piece in the Reduced tier steps at 2 Hz. Whoever compares it with states of a tick, or takes it into
  *    an island at a tick, gets its state AT that tick, not at its last half-second step (fix round, finding
  *    4; request lead-12: at 11 km/s the stale state was 1,833 m behind).
  *  - The Reduced tier is for debris only (lead decision, fix round, finding 8): a vessel somebody can
  *    command, or with crew aboard, a deployed chute, a docked craft, or one the host protects, is never a
  *    2 Hz point mass. `receive` refuses it; one whose conic meets the air asks its host for a run.
- *  - A far set that a restored host makes again takes each member AS IT WAS (`adopt`, request island-core-10):
+ *  - A far set that a restored host makes again takes each member AS IT WAS (`adopt`):
  *    the vessel by value and the fields the set kept about it, nothing decided anew. Made so at seeded points of
  *    these flights it is the live set in every field and in everything the next advances do; `add` would decide
  *    another tier in the request's two cases, which are flown here.

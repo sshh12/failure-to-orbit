@@ -1,5 +1,5 @@
 /**
- * THE CANONICAL CUT AT THE CLIENT'S REPLICA (request netcode-client-9; the lead's decision of 2026-12-08 on contact-docking's
+ * THE CANONICAL CUT AT THE CLIENT'S REPLICA (the lead's decision of 2026-12-08 on contact-docking's
  * review 2, finding 5, and its correction of the same day: contact-docking's 0563925c and 27d08111). In a shared universe an
  * island on rails lands only at the grid of its rate (`cutStride(rate)`: the control interval times the rate), every tick it
  * steps, every tick a record of its log names and every tick its rate changes - `landingsBetween`, the one rule the host and

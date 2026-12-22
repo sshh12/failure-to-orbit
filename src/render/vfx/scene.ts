@@ -1,5 +1,5 @@
 /**
- * THE SCENE THE EFFECTS BELONG TO (request app-integration-31).
+ * THE SCENE THE EFFECTS BELONG TO.
  *
  * Everything the effects keep from frame to frame - the particles, the pad's cloud, the trails, fireballs,
  * canopies, foam, the dust sheets, the director's memory - was emitted by one scene and belongs to it. A scene

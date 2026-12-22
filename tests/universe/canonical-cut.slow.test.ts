@@ -1,5 +1,5 @@
 /**
- * A SHARED HOST LANDS ITS ISLANDS ON THE CANONICAL CUT (request universe-directory-40; the lead's decision on contact's
+ * A SHARED HOST LANDS ITS ISLANDS ON THE CANONICAL CUT (the lead's decision on contact's
  * review 2, finding 5, and its correction: contact-docking's 0563925c and 27d08111 - `Island.canonicalCut`,
  * `cutStride`, `nextGridTick`, `landingsBetween`). Switch `host.cut`.
  *

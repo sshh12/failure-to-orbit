@@ -184,7 +184,7 @@ declare global {
   interface Window {
     __app?: AppDebug;
     /**
-     * ONLY WITH `coredebug=1` in the page's address (request app-integration-39; as the core's own `__core`): the
+     * ONLY WITH `coredebug=1` in the page's address (as the core's own `__core`): the
      * render feature objects the app registered, unwrapped, by id (the core holds the timing wrappers). For
      * measurements that switch a feature's own parts between two captures (the sky's `parts`); the game never
      * reads it.
@@ -220,7 +220,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     page: { kind: 'app', name: 'main', scenarioId: game.scenarioId },
     state: () => structuredClone(game.snapshot()),
     milestones: () => structuredClone(game.snapshot().milestones),
-    // Idle: nothing of the renderer's is under way, and at a frozen start the camera stands (request lead-6).
+    // Idle: nothing of the renderer's is under way, and at a frozen start the camera stands.
     // (A feature that has not started yet is work in progress: the renderer does not know of it until its start is over.)
     isIdle: () => game.starting().length === 0 && game.renderer.isIdle() && game.cameraRest().atRest,
     perf: () => game.renderer.perfSnapshot(),
@@ -246,8 +246,8 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     // Footage only (cinema.ts): the lens and the camera limits of a take, changed during it.
     setCinema: (options) => game.setCinema(options),
     setDeterministic: (on) => game.setDeterministic(on),
-    // Frame-exact capture for the reference images (request lead-3): exactly `frames` of the game's frames at
-    // the fixed step, the last one held (RENDER_API section 13).
+    // Frame-exact capture for the reference images: exactly `frames` of the game's frames at
+    // the fixed step, the last one held.
     renderExact: (frames) => game.renderExact(frames),
     setPaused: (p) => game.setPaused(p),
     hdrStats: () => game.renderer.readHdrStats(),

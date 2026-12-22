@@ -2,7 +2,7 @@
  * WGSL of the cockpit feature. The chunk "cockpit_cabin" holds the per-frame cabin uniforms and the light
  * transport inside the cabin; the pipelines below include it.
  *
- * Interior light (docs/handoff/cockpit.md, section "Light"). Every interior pixel is lit here and written
+ * Interior light (section "Light"). Every interior pixel is lit here and written
  * as emission; the G-buffer gets ambient occlusion 0, and the core's sun never reaches the cabin because
  * the window openings are closed in the core's cascades (feature.ts, drawShadow):
  *  - the sun: the core's BRDFs (brdfStandardDirect / brdfClothDirect) times the cabin's own sun shadow map
@@ -216,7 +216,7 @@ var<workgroup> wShared: vec4f;
     var total = cabin.bounce.y * sunT * cloudT * cabin.sunColor.rgb + vec3f(cabin.bounce.z);
     for (var k = 0u; k < ${MAX_CABIN_POLYS}u; k++) { total += wFlux[k]; }
     // Display brightness follows the light the cabin receives (ambient sensor), never below the night floor, and
-    // a display's white never stands over a white card (albedo 0.9) in the cabin's light (request cockpit-25: a
+    // a display's white never stands over a white card (albedo 0.9) in the cabin's light (a
     // real display is dimmed to its surround; the square root alone kept it a third bright at a tenth of the light).
     let eCabin = luminance(total) * cabin.bounce.x / max(cabin.bounce.w, 1e-3);
     let card = 0.9 * eCabin / PI;
@@ -324,7 +324,7 @@ const LEGEND_PLATE = 0.3;
 const LEGEND_INK_BLOCK = 0.94;
 /// The lit cap's lettering coverage is the atlas's ink times this (bold paint: thin strokes filtered at a distance).
 const LEGEND_INK_GAIN = 1.8;
-/// The least share of its stated luminance an instrument's light is dimmed to (request cockpit-25).
+/// The least share of its stated luminance an instrument's light is dimmed to.
 const INSTRUMENT_DIM_FLOOR = 0.25;
 
 const POLY_WINDOW = 0u;
@@ -1045,7 +1045,7 @@ fn cabinSunIlluminance(amb: CabinAmbient) -> vec3f {
 /// The cabin's white is a white card under the cabin's mean illuminance (the ambient pass, cabinAmb[0].y)
 /// times SUN_SHOULDER_KEY, the share of it an interior exposure puts at display white. NOT the frame's
 /// exposure: a luminance that depends on the exposure feeds the meter its own result, and the exposure of a
-/// frame-exact capture then depends on the exposure before it (request lead-5: the app's cockpit view on the
+/// frame-exact capture then depends on the exposure before it (the app's cockpit view on the
 /// pad, sun in the cabin, drifted over twelve captures).
 const SUN_SHOULDER_KNEE = 0.7;
 const SUN_SHOULDER_GAIN = 0.4;
@@ -1450,7 +1450,7 @@ fn shade(in: VOut, eye: vec3f, decal: bool, probe: bool) -> Shaded {
     // legend went pale on a bright plate - the image gate's sweep-cockpit-leo at 1280 x 720.)
     let legend = select(1.0, LEGEND_PLATE * (1.0 - LEGEND_INK_BLOCK * saturate(ink * LEGEND_INK_GAIN)), isLabel);
     // An instrument's light (a lamp's cap, a readout's segments; not a flood) is dimmed to the panel's light below,
-    // once the light this point receives is known (request cockpit-25).
+    // once the light this point receives is known.
     instrumentLight = C.emit.rgb * lit * legend;
     instrumentShown = select(0.0, luminance(C.emit.rgb) * select(1.0, LEGEND_PLATE, isLabel), C.prevOffset.w > 0.5);
     if (isLabel) {
@@ -1606,7 +1606,7 @@ fn shade(in: VOut, eye: vec3f, decal: bool, probe: bool) -> Shaded {
 /// add nothing to it. Ambient occlusion 0 removes the core's ambient, planetshine and probe; the core's sun
 /// is held off by the closed shell in its cascades (SHADOW_WGSL). What the cascades cannot resolve (a
 /// receiver a few millimetres inside the shell, the filter's noise at its edge), and the local lights other
-/// features register outside the hull (a plume's, request app-integration-5), must not show either, so the
+/// features register outside the hull (a plume's), must not show either, so the
 /// record is a black, fully rough METAL: no diffuse response and a Fresnel reflectance of 0 (Schlick with
 /// f0 = 0: about 1/1000 of a dielectric's specular, none at all head-on), and never the cloth path, whose
 /// shadow lookup turns the normal toward the sun and so steps out of the shell (it lit the blankets' rims).

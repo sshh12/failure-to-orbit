@@ -555,7 +555,7 @@ export class SoundModel {
       if (t.running > 0 || t.ignition || t.shutdown) this.lastSounding.set(c.key, this.time);
       if (t.running > 0 || t.ignition || t.shutdown || held) out.push(t);
     }
-    // The other clusters of the active vessel that can still fire stand by (request app-integration-13: the
+    // The other clusters of the active vessel that can still fire stand by (the
     // nodes of a voice, its delay line above all, cost about a millisecond, which must not fall in the frame
     // of an ignition). In the order of the vessel's parts, so the list is stable from frame to frame.
     const sounding = new Set(out.map((t) => t.key));

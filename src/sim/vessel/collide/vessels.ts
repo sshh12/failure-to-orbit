@@ -1,5 +1,5 @@
 /**
- * Distance between two vessels as they stand (ARCHITECTURE 7.4): the closest pair of their colliders, with
+ * Distance between two vessels as they stand: the closest pair of their colliders, with
  * the parts, the closest points and the normal. Both vessels' `r` are positions in ONE frame (an island's:
  * BCI of its body, or offsets from its reference point); only their difference is used.
  */

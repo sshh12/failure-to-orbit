@@ -23,7 +23,7 @@
  * WHAT THE REQUEST SAW IN THE CLIENT'S PILE IS NOT THE ISLAND'S (hand-off 29.1): the host's island reported every outcome of
  * `meridian-lunar` (the leg's `jointBroken` at its step, one at every control tick of the following), and the replica of the
  * client was not given them in time - the session's downstream budget held the member's whole outcomes as latest-wins records
- * 0.8 to 2 s, past the harness's half-second settle (request netcode-client-16). This case holds the island's half of the law.
+ * 0.8 to 2 s, past the harness's half-second settle. This case holds the island's half of the law.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeIsland, type AppliedOp, type IslandDeps } from '@/sim/island';

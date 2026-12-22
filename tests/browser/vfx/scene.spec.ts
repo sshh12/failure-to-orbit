@@ -1,5 +1,5 @@
 /**
- * vfx: THE EFFECTS BELONG TO THE SCENE THAT MADE THEM (request app-integration-31: a lift-off's exhaust cloud
+ * vfx: THE EFFECTS BELONG TO THE SCENE THAT MADE THEM (a lift-off's exhaust cloud
  * stood on the pad of the next scene - the calibration's next shot, the menu's turntable, the player's first
  * craft - for the four minutes it lingers, and nothing aged while no vessel was in focus).
  *

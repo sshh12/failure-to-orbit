@@ -6,7 +6,7 @@
  * replica's island's tick) went back 7 to 13 ticks: every vessel of that frame drawn a tenth of a second earlier than in the frame
  * before. TRACED BY BUILDER 21 (out/scratch/netcode-client/b21/probes/f11clock.test.ts, seed 1023): `advance` restored the ring
  * for an outcome that ENDS THE ISLAND's LAST MEMBER and replayed from there - and `run` stands an island that holds no member
- * where it is (it moves nothing, and its ground is not asked for: builder 14, request netcode-client-11), so the replay stood at
+ * where it is (it moves nothing, and its ground is not asked for: builder 14), so the replay stood at
  * the outcome's tick, 7 ticks below the tick the replica had stood at and the picture had drawn.
  *
  * THE LINE: AN ISLAND THAT HOLDS NO MEMBER STANDS WHERE THE REPLICA STOOD, NEVER LOWER (`PredictingReplica.tick`): a replay or

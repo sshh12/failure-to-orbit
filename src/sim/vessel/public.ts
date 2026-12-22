@@ -1,7 +1,7 @@
 /**
  * FROZEN facade of the vessel package for the vehicle, cockpit and vfx teams (labs and tests) - the only
- * module of src/sim they may import (docs/ARCHITECTURE.md section 2). Nothing here needs a
- * VesselEnvironment. The signatures below must not change; see docs/handoff/sim-vessel.md.
+ * module of src/sim they may import. Nothing here needs a
+ * VesselEnvironment. The signatures below must not change.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { PartSnapshot } from '@/core/contracts/sim';
@@ -23,7 +23,7 @@ export type { Vessel } from './types';
  * simulation), spent solid motors are empty, deployed legs / parachutes are in their end state.
  * The vessel sits at the origin with identity attitude; placing it in the world is the orchestrator's job.
  *
- * The vessel is one craft (ARCHITECTURE 7.2). `craft` says who it is: its id from the universe's id source,
+ * The vessel is one craft. `craft` says who it is: its id from the universe's id source,
  * its owner, name, the tick it was made at and its lend policy; without it the craft id (and so the vessel
  * id) is the vehicle id, nobody owns it and it lends by the default policy, which is what a lab's display
  * vessel needs.

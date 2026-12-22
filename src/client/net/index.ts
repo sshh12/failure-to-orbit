@@ -1,5 +1,5 @@
 /**
- * The network session of the client (docs/ARCHITECTURE.md 13.5, 17.1): `NetSession` implements the
+ * The network session of the client: `NetSession` implements the
  * `FlightSession` contract over a gateway; `PredictingReplica` is the island in predict mode with its ring and
  * its log. Imports src/core, src/sim and src/net only; runs unchanged in Chrome and in Node.
  */

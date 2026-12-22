@@ -11,7 +11,7 @@ const repoRoot = path.dirname(fileURLToPath(import.meta.url));
  * Dev server notes:
  *  - Any `labs/<name>/index.html` is reachable at /labs/<name>/ (Vite serves every HTML file under the root).
  *  - Never hard-code the port in tests: tests/browser/globalSetup.ts starts its own server on a free port.
- *  - /endpoints.json is the endpoint document of the local stack (ARCHITECTURE 16.4): served from the file
+ *  - /endpoints.json is the endpoint document of the local stack: served from the file
  *    named by STACK_ENDPOINTS, 404 without it (the app then offers Practice only).
  *  - The stack's page is built by `npm run stack:client` (data/stack/client/<source hash>/), that of `npm run check`
  *    and CI by `npm run build` (out/ci/client/). Both use this configuration unchanged (tools/dev/build-client.mjs).
@@ -20,7 +20,7 @@ export default defineConfig({
   root: repoRoot,
   resolve: { alias: { '@': path.join(repoRoot, 'src') } },
   // gatePlugin: in a build the capability gate is compiled into index.html and the program becomes an entry
-  // chunk that only the gate names (request capability-settings-1; tools/server/gatePlugin.ts).
+  // chunk that only the gate names (tools/server/gatePlugin.ts).
   plugins: [gameDataPlugin(repoRoot), stackEndpointsPlugin(ISOLATION_HEADERS), gatePlugin(repoRoot)],
   // The project has no runtime npm dependencies, so there is nothing to pre-bundle. Without this, a cold
   // server globbed every *.html under the root to find entries, which walked data/ (hundreds of thousands

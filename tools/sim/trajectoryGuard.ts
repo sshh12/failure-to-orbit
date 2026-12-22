@@ -1,5 +1,5 @@
 /**
- * The trajectory guard of the mission (MIGRATION_V2 principle 4, step 3.2): tests/mission/trajectory-guard.json.
+ * The trajectory guard of the mission: tests/mission/trajectory-guard.json.
  *
  * Recorded once on the tick-grid tree from the flight `npm run test:mission` flies (`lunar-direct`, the real
  * tiles, the scripted pilot), it holds:

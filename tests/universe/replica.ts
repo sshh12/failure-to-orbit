@@ -90,7 +90,7 @@ export class Replica {
   private states: { tick: number; slot: number; controls: WireControlState }[] = [];
   private told: { tick: number; event: SimEvent }[] = [];
   /**
-   * WHERE THE REPLICA LANDS ON RAILS (request universe-directory-40): 'stamps' - at the records' stamps and where it is
+   * WHERE THE REPLICA LANDS ON RAILS: 'stamps' - at the records' stamps and where it is
    * asked to stand, as before; 'canonical' - BY THE CANONICAL CUT, at every tick of the grid of its island's rate besides
    * (src/sim/island/schedule.ts `nextGridTick`, `landingsBetween`), as a shared host lands its islands; the hashes it
    * keeps are then of the replicated form (`Island.replicatedHash`).
@@ -222,7 +222,7 @@ export class Replica {
       this.runsHeard++;
     } else if (m.type === 'islandOp' && m.body.op === 'input') {
       this.inputs++;
-      // A CARRIED INPUT IS PLACED BY ITS ROUTE, AS THE CLIENT PLACES IT (protocol 11's `ahead`, request lead-25; universe
+      // A CARRIED INPUT IS PLACED BY ITS ROUTE, AS THE CLIENT PLACES IT (protocol 11's `ahead`; universe
       // F23): ONE THE SERVER'S ISLAND QUEUED (`ahead` > 0) was queued when that island stood at `tick - ahead`, and this
       // island holds it in its queue FROM THE SAME TICK (the queue is state: in the bytes and the replicated hash) - at once
       // when it stands there already, else when it gets there (`to`); its queue applies it at its tick in the canonical

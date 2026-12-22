@@ -1,5 +1,5 @@
 /**
- * The page's entry chunk stays small (src/app/main.ts; request bodies-activation-3): what the capability gate
+ * The page's entry chunk stays small (src/app/main.ts): what the capability gate
  * requests first is main.ts and what it imports STATICALLY. This test walks that graph in the sources and
  * fails when it reaches the renderer, the simulation, the session, the shell or any other part of the program
  * that belongs to the large chunk (src/app/boot.ts, asked for with `import()` once the boot's progress is on

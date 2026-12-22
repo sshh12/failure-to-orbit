@@ -1,5 +1,5 @@
 /**
- * THE ENDS OF FOLLOWINGS, AS THE SHARD READS THEM (request server-persistence-25, the lead's decision point 1;
+ * THE ENDS OF FOLLOWINGS, AS THE SHARD READS THEM (the lead's decision point 1;
  * server/shard/closing.ts): the last outcome an island reported of a member before its word on the member went null is
  * marked, once - whether the word went null with an outcome of its own (the member put right as it left the contact) or
  * at an advance without one (it left where a replica held it to the bit; it left the island; the island closed). An

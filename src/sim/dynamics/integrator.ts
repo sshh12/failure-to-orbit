@@ -58,7 +58,7 @@ let sInvMass = 0;
 const acc = [0, 0, 0];
 const body: BodyState = { rx: 0, ry: 0, rz: 0, vx: 0, vy: 0, vz: 0, m: [1, 0, 0, 0, 1, 0, 0, 0, 1], wx: 0, wy: 0, wz: 0 };
 const overheated: number[] = [];
-/** Where the touchdown and splash events of a predict-mode step go (ARCHITECTURE 6.4: never predicted). */
+/** Where the touchdown and splash events of a predict-mode step go (never predicted). */
 const unconfirmed: SimEvent[] = [];
 // The island's reference point for the step in hand (VesselEnvironment.origin): its state and acceleration
 // at the step start, and the time into the step of the evaluation in hand. Unused without an origin.
@@ -74,7 +74,7 @@ let sRAx = 0;
 let sRAy = 0;
 let sRAz = 0;
 
-/** How a step is taken (ARCHITECTURE 6.2, 6.4, 7.4). Absent = exactly v1's step. */
+/** How a step is taken. Absent = exactly v1's step. */
 export interface StepOptions {
   /** 'predict' suppresses threshold transitions: nothing is destroyed, no joint breaks, no canopy fails, no touchdown is confirmed. Default 'authoritative'. */
   mode?: 'authoritative' | 'predict';
@@ -202,7 +202,7 @@ function newRun(own: boolean): SubstepRun {
 const soloRun = newRun(false);
 
 /**
- * Battin's form of the gravity difference of Encke's method (ARCHITECTURE section 4): the acceleration of a
+ * Battin's form of the gravity difference of Encke's method: the acceleration of a
  * point at offset p from a reference point at R, both attracted by mu at the origin, less the acceleration of
  * the reference point, evaluated without the cancellation of two nearly equal vectors. With
  * q = p.(p + 2R) / R.R and s = (1 + q)^(3/2): -mu / (|R|^3 s) x (p - F R), F = s - 1 = q (3 + 3q + q^2) / (1 + s).
@@ -555,7 +555,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   const com = mp.com;
   if (!(mp.mass > 0)) return ctx;
 
-  // THE WAKE, ON BOTH SIDES (request contact-docking-21): what it reads - the levers (inputs both apply at one tick) and the
+  // THE WAKE, ON BOTH SIDES: what it reads - the levers (inputs both apply at one tick) and the
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
   // tick on - is the server's to the bit on every replica; the server's island tells it at its tick all the same (`awake`).
   if (vessel.hold === 'asleep' && wantsThrust(vessel, st, controls)) {
@@ -966,7 +966,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   stepThermal(vessel, st, env, rho, speed, hx, hy, hz, airTemp, dt, overheated, predict);
   let structureChanged = false;
   if (predict) {
-    // Threshold outcomes are the server's (ARCHITECTURE 6.4): a leg does not collapse and nothing is crushed here.
+    // Threshold outcomes are the server's: a leg does not collapse and nothing is crushed here.
     cOut.collapsedLegs.length = 0;
     cOut.crashedParts.length = 0;
   }
@@ -985,7 +985,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   if (vessel.destroyed || structureChanged) return ctx;
 
   // Sleep: resting on the ground, slow, not rotating relative to it, nothing thrusting or pending, for SLEEP_TIME.
-  // THE COUNT IS BOTH SIDES', THE SLEEP THE SERVER'S (request contact-docking-21; the lead's ruling 5 of netcode-client-17):
+  // THE COUNT IS BOTH SIDES', THE SLEEP THE SERVER'S (the lead's ruling 5 of netcode-client-17):
   // a predicting replica counts the rest by the same rule - continuous state of the vessel, like the splash timer or a
   // temperature, which it holds to the bit wherever it holds the vessel to the bit - and NEVER PUTS THE VESSEL TO SLEEP: the
   // decision is a threshold outcome, and the server's island tells it at its tick (the `asleep` outcome, the member whole:

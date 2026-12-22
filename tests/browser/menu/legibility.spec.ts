@@ -125,15 +125,12 @@ test('the states of waiting and of trouble are as legible: identity, the queue a
   await openLab(page, '&queue=full&identity=new&ack=0');
   await press(page, 'Enter', 'hub/play', 'launch');
   await press(page, 'Enter', 'hub/play/identity', 'callsign');
-  await page.keyboard.type('kestrel-41');
+  await page.locator('[data-focus="callsign"]').fill('kestrel-41');
   await expect(page.locator('[data-testid="callsign-verdict"] [data-suggestion]').first()).toBeVisible();
   await measure(page, screens, 'identity-taken', 'states');
   await page.locator('[data-focus="callsign"]').fill('heron-9');
-  await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('is free');
+  await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('✓ HERON-9');
   await measure(page, screens, 'identity-free', 'states');
-  await page.keyboard.press('Enter');
-  await waitFocus(page, 'recovery-saved');
-  await measure(page, screens, 'identity-recovery', 'states');
   await press(page, 'Enter', 'deploy/vehicle', 'vehicle-*');
   await press(page, 'Enter', 'deploy/pad', 'pad-*');
   await heroSettled(page, 30);

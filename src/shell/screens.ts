@@ -1,5 +1,5 @@
 /**
- * The menu's screens, first half (ARCHITECTURE 23; frontend-ux 5): title, Play, the lobby, the Hangar and the
+ * The menu's screens, first half (frontend-ux 5): title, Play, the lobby, the Hangar and the
  * choice of a craft, the choice of a site and pad, the briefing with the launch queue, the transit and the
  * flight menu. `screensMore.ts` holds My Ships, the rules, Credits, Controls and Settings.
  *
@@ -63,8 +63,8 @@ export interface ScreenView {
   key?(): string;
   /** Patch the text that changes, in place (at most at 10 Hz). */
   live?(): void;
-  /** The focus moved to this control (a detail follows it, a site is looked at). */
-  onFocus?(id: string): void;
+  /** The focus moved to this control. `picked`: by a key or a click, so a list's choice follows it; the pointer passing over chooses nothing. */
+  onFocus?(id: string, picked: boolean): void;
   /** Pads marked on the live globe: the shell moves each element to its pad every frame. */
   markers?: { siteId: string; padId: string; el: HTMLElement }[];
   /**
@@ -346,7 +346,7 @@ export function heroName(ctx: ScreenCtx, h: Hero): string {
 }
 
 /**
- * The view a launched craft's flight begins in (request shell-menu-11; the transit intent's `startView`): the
+ * The view a launched craft's flight begins in (the transit intent's `startView`): the
  * player's choice for a craft with a cabin (`VehicleDef.cockpit`), outside for every other.
  */
 export function startViewFor(defs: DefLibrary, vehicleId: string, chosen: 'chase' | 'cockpit'): 'chase' | 'cockpit' {
@@ -631,7 +631,7 @@ function stageStrip(ctx: ScreenCtx, v: VehicleDef, toggle: () => void): { root: 
 /**
  * The fleet, the Hangar's and the deploy flow's: the vehicles that can be SHOWN (every part has a visual:
  * `presentableVehicleIds`, the lead's decision of 2026-11-24) are listed and can be chosen; the others are ONE
- * line ("7 more craft are being built"). Enter on a craft goes on with it: to the pads.
+ * line ("7 more craft are being built"). A click or a move by key chooses a craft; Enter or a click on the chosen one goes on with it.
  */
 export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   const { deps } = ctx;
@@ -641,6 +641,12 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   const vehicles = offeredVehicles(deps.defs);
   const building = all.length - vehicles.length;
   if (!ctx.sel.vehicleId || !offered.has(ctx.sel.vehicleId)) ctx.sel.vehicleId = vehicles[0]?.id ?? null;
+  /** Another craft: its read-outs, its stages in the strip and the craft itself (a rebuild the player asked for). */
+  const choose = (id: string): void => {
+    ctx.sel.vehicleId = id;
+    ctx.sel.exploded = false;
+    ctx.rebuild();
+  };
   const goOn = (v: VehicleDef): void => {
     ctx.sel.vehicleId = v.id;
     if (inDeploy) ctx.send({ type: 'step', step: 'pad' });
@@ -655,7 +661,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   for (const v of vehicles) {
     const { cls } = classOfVehicle(ctx, v);
     const badge = menuTextOf(ctx, v.id)?.badge;
-    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${badge ? `${badge} · ` : ''}${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
+    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${badge ? `${badge} · ` : ''}${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => (v.id === ctx.sel.vehicleId ? goOn(v) : choose(v.id)));
     rows.set(v.id, r.row);
     list.append(r.row);
   }
@@ -707,15 +713,10 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     key: () => `${vehicles.map((v) => v.id).join(',')}|${ctx.sel.vehicleId ?? ''}|${inDeploy || liveClosedReason(ctx) === null}`,
     // (The craft drawn or not, at the text clock: the STAGES card and the burn cells follow it; the prompts are read anew.)
     live: () => strip?.offer(drawn()),
-    onFocus: (id) => {
-      if (!id.startsWith('vehicle-') || id === 'vehicle-go') return;
+    onFocus: (id, picked) => {
+      if (!picked || !id.startsWith('vehicle-') || id === 'vehicle-go') return;
       const vid = id.slice('vehicle-'.length);
-      if (vid !== ctx.sel.vehicleId && offered.has(vid)) {
-        // Another craft: its read-outs here, its stages in the strip (a rebuild the player asked for).
-        ctx.sel.vehicleId = vid;
-        ctx.sel.exploded = false;
-        ctx.rebuild();
-      }
+      if (vid !== ctx.sel.vehicleId && offered.has(vid)) choose(vid);
     },
   };
 }
@@ -1067,10 +1068,10 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
       return `${ctx.sel.siteId}|${site ? rowsOf(site).filter((r) => r.usable).map((r) => r.padId).join(',') : ''}|${o.offerCohort && o.cohortTick !== null}|${p.kind === 'refused' ? `${p.cause}:${p.reason}` : ''}`;
     },
     live,
-    onFocus: (id) => {
+    onFocus: (id, picked) => {
       if (id.startsWith('site-')) {
         const sid = id.slice('site-'.length);
-        if (sid !== ctx.sel.siteId && sites.some((s) => s.id === sid)) {
+        if (picked && sid !== ctx.sel.siteId && sites.some((s) => s.id === sid)) {
           ctx.sel.siteId = sid;
           ctx.rebuild();
         }
@@ -1079,7 +1080,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
         const padId = id.slice(`pad-${site.id}-`.length);
         markFocus(padId);
         const r = usable.find((x) => x.padId === padId);
-        if (r && go) {
+        if (picked && r && go) {
           padInFocus = r;
           setText(go.sub, r.name);
         }
@@ -1109,7 +1110,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   name.dataset['focus'] = 'craft-name';
   name.setAttribute('aria-label', 'Name of your craft');
   name.addEventListener('input', () => (sel.craftName = name.value));
-  // Where the flight begins (request shell-menu-11): OUTSIDE or the CABIN, offered only for a craft with a cabin
+  // Where the flight begins: OUTSIDE or the CABIN, offered only for a craft with a cabin
   // (`VehicleDef.cockpit`); a craft without one begins outside and is offered no choice (`startViewFor`).
   const views = el('div', 'sh-seg');
   const viewButtons = (vehicle.cockpit ? (['chase', 'cockpit'] as const) : []).map((view) => {
@@ -1286,8 +1287,8 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
   let shown = '';
   const live = (): void => {
     const snap = deps.snapshot();
-    // A craft that has not cleared its pad goes back to the hangar when it is left, flown or not, on every universe
-    // (request session-switch-14; requests shell-menu-13 and shell-menu-15): off its clamps it is the pads store that
+    // A craft that has not cleared its pad goes back to the hangar when it is left, flown or not, on every universe:
+    // off its clamps it is the pads store that
     // says it still stands on its pad.
     const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId)) : null;
     const vessel = snap && snap.activeVesselId !== null ? snap.vessels.find((v) => v.id === snap.activeVesselId) : undefined;

@@ -1,6 +1,6 @@
 /**
  * THE DOCKING PILOT: a craft flown to a docking port BY INSTRUMENTS, through the controls a player has and
- * nothing else (ARCHITECTURE 7.5; the brief's rule for every scripted flight). It reads the snapshot it is
+ * nothing else (the brief's rule for every scripted flight). It reads the snapshot it is
  * handed: the docking instrument (`Readouts.docking`: the alignment, the roll to the nearest step, the per-limit
  * flags of the capture envelope, the phase), the target card (`Readouts.target`), the two vessels as the snapshot
  * shows them (their states, their parts' poses) and the docking port definitions of the two ports' parts: from those
@@ -29,7 +29,7 @@
  *             longer than `gateWait`: back to the stand-off, align again and approach again, up to `attempts`
  *             approaches in all.
  *
- * THE CONTROL (finding [6] of review 1, request contact-docking-4):
+ * THE CONTROL (finding [6] of review 1):
  *  - EVERY ERROR IS RESOLVED IN THE FRAME THE THRUSTERS ACT IN: the place and the velocity are measured in the target
  *    port's frame (its axis, its lateral plane), the velocity wanted there is made, and their difference is turned into
  *    the craft's own axes (the levers' frame, `ControlInputs.translate`) by the craft's attitude as it is at that look:

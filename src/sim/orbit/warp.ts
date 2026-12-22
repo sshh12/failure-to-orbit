@@ -1,5 +1,5 @@
 /**
- * Time-warp maths as pure functions (docs/research/sim-design.md section 5). The world applies the
+ * Time-warp maths as pure functions. The world applies the
  * results (it also knows mustIntegrate, rotation and control-input rules); nothing here has state.
  *
  *  - Altitude caps: rails level i (i > MAX_PHYSICS_WARP_INDEX) needs altitude >= warpAltitudeLimits[i - 4].

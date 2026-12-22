@@ -138,8 +138,8 @@ export function closestApproachToBody(system: BodySystem, patches: readonly Patc
 }
 
 /**
- * The two apsides of the osculating orbit as the altimeter will read them there (request solar-system-sim-6;
- * review 1, finding 4): above the body's SURFACE OF REFERENCE under the apsis point (the spheroid of its shape at
+ * The two apsides of the osculating orbit as the altimeter will read them there
+ * (review 1, finding 4): above the body's SURFACE OF REFERENCE under the apsis point (the spheroid of its shape at
  * that latitude; less the sea level where the body has an ocean), the convention of `Readouts.altitudeAsl`, of
  * the atmosphere and of the floor. `apoapsisAltitude` and `periapsisAltitude` of `computeOrbitalReadouts` are
  * above the reference radius (the orbital element's convention, which pilots read); on a body without a shape

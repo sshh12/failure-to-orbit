@@ -1,5 +1,5 @@
 /**
- * createTileSource(spec): one constructor for every kind of TileSourceSpec (ARCHITECTURE 10.2). The fs and
+ * createTileSource(spec): one constructor for every kind of TileSourceSpec. The fs and
  * fetch kinds are the existing sources unchanged; the pack kind is packSource.ts (tested in
  * tests/unit/platform/packs.test.ts on every mode).
  */

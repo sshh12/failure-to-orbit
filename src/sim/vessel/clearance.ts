@@ -1,6 +1,6 @@
 /**
  * Clearance between two vessels: the minimum distance between their colliders, negative when they
- * interpenetrate. THIS IS THE COLLIDER LIBRARY (./collide; ARCHITECTURE 7.4): the query the island's
+ * interpenetrate. THIS IS THE COLLIDER LIBRARY (./collide): the query the island's
  * pair pass, the nascent pairs, the vehicle validation and the staging tests all ask is one and the same
  * distance, measured on the same pieces. (Until contact-docking this file had envelopes and a distance of its
  * own, by alternating projections: exact to about a millimetre and long by up to that for parallel faces.)

@@ -92,12 +92,12 @@ interface FactoryCall {
 const ADAPTERS: Record<FeaturePackage, FactoryCall[]> = {
   terrain: [{ name: 'createTerrainFeature', args: (env) => [env.ctx, () => env.terrain] }],
   // The decks and rings of the bodies without a surface (planet-render). The browser tests' page server serves
-  // only the JSON files of /defs/: the maps are read from the server's own path to data/defs (request lead-19).
+  // only the JSON files of /defs/: the maps are read from the server's own path to data/defs.
   giants: [{ name: 'createGiantsFeature', args: () => [{ mapsUrl: '/data/defs' }] }],
   vehicle: [
     // With a cockpit feature the capsule's windows are the cockpit's: its interior is scene geometry behind
     // its own transparent glazing, so the vehicle must not close them with its opaque outer panes while the
-    // camera is outside (docs/requests/cockpit-8.md). Whoever composes the app's features does the same.
+    // camera is outside. Whoever composes the app's features does the same.
     // (&norebase=ghosts: the origin test's switch, tests/browser/integration/origin.spec.ts part 3.)
     { name: 'createVesselVisualFeature', args: (env, present) => [{ exteriorGlass: !present.includes('cockpit'), debugNoGhostRebase: (env.query.get('norebase') ?? '').split(',').includes('ghosts') }] },
     { name: 'createSiteFeature', args: () => [] },

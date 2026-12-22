@@ -1,5 +1,5 @@
 /**
- * Public API of the audio package (docs/handoff/audio.md).
+ * Public API of the audio package.
  *
  *   createAudioEngine(options?)        the live AudioEngine of src/core/contracts/audio.ts
  *   parseAudioConfig(defs)             validated audio sections (audio/assets, engines, events, environment, mix, ui)

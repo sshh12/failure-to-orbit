@@ -1,6 +1,6 @@
 /**
- * The order of material texture loads (src/render/core/mesh/textureLoads.ts; requests vehicle-pad-14 and
- * fleet-pads-1): reduced copies first on the link, the full map replacing the reduced one in place, full maps
+ * The order of material texture loads (src/render/core/mesh/textureLoads.ts):
+ * reduced copies first on the link, the full map replacing the reduced one in place, full maps
  * decoded a few at a time, every texture made when its decode ends (never in a frame), its writes - bands of
  * level 0, then its mip chain a level a frame - under a budget of BYTES a frame shared with the features' own
  * writes, and shown only when every level is whole. Counted on a network, a decoder, a GPU and a clock that are

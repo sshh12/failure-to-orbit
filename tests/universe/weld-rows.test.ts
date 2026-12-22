@@ -1,5 +1,5 @@
 /**
- * THE DIRECTORY'S ROWS FOLLOW A WELD OF DEBRIS (request universe-directory-26, the rows; `UniverseHost.welded`,
+ * THE DIRECTORY'S ROWS FOLLOW A WELD OF DEBRIS (the rows; `UniverseHost.welded`,
  * `lineage.weld`).
  *
  * The island welds a piece of debris into another of its vessels when it holds more vessels than its budget (or

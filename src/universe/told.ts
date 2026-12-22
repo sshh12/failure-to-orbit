@@ -1,5 +1,5 @@
 /**
- * WRITE, THEN TELL (docs/ARCHITECTURE.md 15.1; review 1, finding 3; `ToldAt` of the contract). Whatever the
+ * WRITE, THEN TELL (review 1, finding 3; `ToldAt` of the contract). Whatever the
  * directory decided, an answer of a call, an effect, a message made of either, is held here with the number of
  * the batch that holds the decision, and comes out when the store says that batch is durable. A crash before
  * that restores a universe in which the decision was never taken, and nobody was told it was.

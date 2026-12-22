@@ -1,5 +1,5 @@
 /**
- * The settings on this device and the first minute (frontend-ux 9.6; ARCHITECTURE 23, 24; review findings 4
+ * The settings on this device and the first minute (frontend-ux 9.6; review findings 4
  * and 18, lead decision 3): one record per ADAPTER; the game always starts on the stored profile; another
  * browser version, another display or another benchmark version makes the calibration stale (offered, never
  * forced) and changes nothing that is applied; a new calibration has the player's own choices applied on top

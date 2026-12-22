@@ -1,5 +1,5 @@
 /**
- * B33 (docs/qa/v2/trailer-platform-feedback.md; request app-integration-37), THE BOARD'S PICTURE AFTER A LEAVE: the
+ * B33, THE BOARD'S PICTURE AFTER A LEAVE: the
  * trailer's own repro on the menu path - the title, Launch with the craft the list opens on, the transit, the
  * hand-over, Esc, Leave, WITHOUT FLYING - then back to "Choose a pad": what the pad board says of the pad that was
  * flown to, and what the pads store says. THE LEAD'S LINE (2026-12-08): a craft that never flew and is left is rolled

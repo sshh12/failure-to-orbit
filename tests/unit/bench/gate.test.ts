@@ -1,5 +1,5 @@
 /**
- * The capability gate's classification tables (frontend-ux 14, ARCHITECTURE 24): fake navigator.gpu objects
+ * The capability gate's classification tables (frontend-ux 14): fake navigator.gpu objects
  * lacking each feature or limit give the right reason; a browser that never answers ends in `deviceFailed`
  * (review finding 2); mobile and iPadOS fixtures give mobile and a 2-in-1 without its keyboard does not
  * (finding 16); every vendor and architecture name of Dawn's GPU list has its class (finding 5); the key of

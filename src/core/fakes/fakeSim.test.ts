@@ -116,7 +116,7 @@ describe('FakeSim', () => {
     }
     expect(engine('burning').ignitionAge).toBe(0);
     for (let i = 0; i < 120; i++) sim.advance(1 / 60);
-    // Two seconds later the age is two seconds (it used to stay at 1/60 s for ever: request vfx-2).
+    // Two seconds later the age is two seconds (it used to stay at 1/60 s for ever).
     expect(engine('burning').ignitionAge).toBeCloseTo(2, 6);
     expect(engine('burning').shutdownAge).toBe(-1);
     expect(engine('burning').thrust).toBeGreaterThan(0);
@@ -145,7 +145,7 @@ describe('FakeSim', () => {
     expect(sim.snapshot().vessels[0]!.vehicleId).toBe(vehicleId);
     // The default stays "no vehicle": the placeholder vessel belongs to none.
     expect(createFakeSim(defs, { scene: 'lowOrbit' }).snapshot().vessels[0]!.vehicleId).toBe('');
-    // The vessel's name can be given (request map-view-7); its id stays.
+    // The vessel's name can be given; its id stays.
     const named = createFakeSim(defs, { scene: 'lowOrbit', vesselName: 'Kestrel' }).snapshot().vessels[0]!;
     expect(named.name).toBe('Kestrel');
     expect(named.id).toBe('fake-vessel');

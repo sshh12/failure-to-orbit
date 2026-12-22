@@ -1,5 +1,5 @@
 /**
- * THE SHELL's IN-SCATTER, PUBLISHED (request atmosphere-clouds-16, core-19's second half; round picture-stability 8, item
+ * THE SHELL's IN-SCATTER, PUBLISHED (core-19's second half; round picture-stability 8, item
  * 3): the shared resource 'atmosphere.shellScatter' read back on a held frame - rgb the in-scatter the atmosphere's
  * composite added to each pixel (pre-exposed), a = 1 where the pixel's ray crosses a shell - for a camera OUTSIDE the
  * shell: Saturn's limb from 1,000 km over its deck (the request's lab view: the shell's top 600 km) and the Earth from

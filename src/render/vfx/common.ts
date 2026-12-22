@@ -10,7 +10,7 @@
  *
  * It also holds THE FEATURE'S PIPELINES (`pipes`, the core's PipelineSet): every pipeline of the package is added
  * to it while the feature starts and created from the end of that start on, ahead and asynchronously - none with
- * the synchronous call, none in a frame (request vfx-12: twenty-six were created synchronously in the start, and
+ * the synchronous call, none in a frame (twenty-six were created synchronously in the start, and
  * the display stood 1.2 s behind it). The two noise volumes are generated when the pipelines exist. A frame asks
  * `drawable()` first and draws nothing of the effects before.
  */

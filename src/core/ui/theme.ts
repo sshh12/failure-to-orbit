@@ -12,7 +12,7 @@ export const UI_FONT_FAMILY = "Bahnschrift, 'DIN Alternate', 'Segoe UI', system-
 /**
  * CSS colours. `panel` and `panelStrong` are the plates' fills with their alpha: 0.97 and 0.985, so that a
  * hard edge of the scene behind a plate (sunlit ground against black sky) survives as a step of 8 levels
- * at most, not as a line across a row of text (request flight-ui-2; they were 0.86 and 0.94).
+ * at most, not as a line across a row of text (they were 0.86 and 0.94).
  */
 export const UI_COLORS = {
   /** Values and primary text. */

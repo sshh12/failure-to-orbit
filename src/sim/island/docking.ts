@@ -1,5 +1,5 @@
 /**
- * Docking inside one island (ARCHITECTURE 7.5; docs/research/v2/fleet-docking.md 3.2 to 3.5; work package
+ * Docking inside one island (docs/research/v2/fleet-docking.md 3.2 to 3.5; work package
  * contact-docking): what stands between two ports as the island's items (`Island.captures`, in its codec), the
  * capture, the soft capture's timers, the hard dock, the undock and the strength of a docked link.
  *
@@ -20,7 +20,7 @@
  * input every holder of the island applies at its tick): the link is removed, the forest divides, the spring
  * acts at the port point, both ports go into cooldown and the pieces are a nascent pair.
  *
- * WHAT THE ISLAND REPORTS FOR THE DIRECTORY'S ROWS (ARCHITECTURE 3; the island keeps no row):
+ * WHAT THE ISLAND REPORTS FOR THE DIRECTORY'S ROWS (the island keeps no row):
  *  - a hard dock: the `merge` operation (`vesselId` = the base by the id it had BEFORE; the absorbed member's
  *    slot; the two port part indices; the roll step) stamped with the tick of the merge, and ONE event
  *    `docked { vesselId: the merged vessel's id (the assembly's), partId, otherPartId: the two ports' part
@@ -329,7 +329,7 @@ function atTheFaces(m: PortMeasure, range: number, reach: number): boolean {
  * At the head of a step of the AUTHORITATIVE island, on the states of the tick: cooldowns that are over, and
  * every pair of ports that has come to the faces (`atTheFaces`) is judged ONCE: inside the envelope it is
  * captured; outside, both ports cool down and the event names the limit; a port that another craft has taken
- * (in this very step: the pairs are judged in the order of the vessel ids, ARCHITECTURE 6.1) answers
+ * (in this very step: the pairs are judged in the order of the vessel ids) answers
  * 'occupied'. All of it stamped with the tick.
  */
 export function dockingHead(island: IslandImpl): void {
@@ -524,7 +524,7 @@ function hardDock(island: IslandImpl, c: CaptureConstraint, e: Ends, tell: boole
     p.state.peer = null;
     p.state.progress = 0;
   }
-  // A PILOT STAYS WITH HER CRAFT (the lead's rule of 2026-12-03; request contact-docking-2). A base whose helm is
+  // A PILOT STAYS WITH HER CRAFT (the lead's rule of 2026-12-03). A base whose helm is
   // vacant is flown, from the dock on, by the absorbed vessel's pilot (`absorbed`): THE HELM SHE HAD COMES WITH HER
   // - her craft's stage stack and the part she flies from, where the merged vessel has them - and not the base's
   // (a station's own control part and stage stack, which nobody was flying). An undock then finds the helm in the
@@ -597,7 +597,7 @@ export function undockPort(island: IslandImpl, rec: Rec, part: number, impulse =
 // ------------------------------------------------------------------------------ the strength of a link
 
 /**
- * The strength of the docked links of a member after its step (ARCHITECTURE 7.5; fleet-docking.md 3.4): the
+ * The strength of the docked links of a member after its step (fleet-docking.md 3.4): the
  * assembly is rigid, so the load through a link is what accelerates the LIGHTER of the two sides it joins:
  * the force `m_side x |proper acceleration|` against `hard.maxForce`, and the torque `I_side x |angular
  * acceleration|` (I_side: that side's parts as point masses about its own centre of mass; the angular

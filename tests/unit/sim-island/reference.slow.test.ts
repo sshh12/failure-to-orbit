@@ -1,5 +1,5 @@
 /**
- * The island in the star's sphere of influence (ARCHITECTURE section 4): it integrates offsets from its
+ * The island in the star's sphere of influence: it integrates offsets from its
  * reference orbit (Encke's method with Battin's f(q)), on the staged Sun-rooted library. Heliocentric
  * float64 positions resolve a millimetre at 30 AU; the offsets do not lose that.
  */

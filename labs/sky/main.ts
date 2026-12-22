@@ -21,7 +21,7 @@
  *   mwSize=<n>          largest Milky Way face size in VRAM (SkyFeatureOptions.milkyWayFaceSize; default 1024)
  *   mwDetail=0          no luminance detail layer (SkyFeatureOptions.milkyWayDetail; default on)
  *   night=1             the star behind the vessel's body (vessel in its shadow)
- *   heavy=<n>           GPU ballast iterations (perf specs keep the GPU busy, RENDER_API section 14)
+ *   heavy=<n>           GPU ballast iterations (perf specs keep the GPU busy)
  *   hud=0               no text overlay
  *
  * Specs drive the rest through window.__sky (this page) and window.__lab (the lab app).

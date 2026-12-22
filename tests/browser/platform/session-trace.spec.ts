@@ -1,5 +1,5 @@
 /**
- * The recorded first session (platform-delivery D8; ARCHITECTURE 10.4, 30): a clean profile opens the game,
+ * The recorded first session (platform-delivery D8): a clean profile opens the game,
  * boots, and the scripted test pilot flies one launch to orbit (lunar-direct to EARTH_ORBIT, at most 12 minutes
  * of wall time). Every request the page makes is recorded with its time, path, status and body size, and the
  * trace is written to docs/capacity/traces/first-session-<date>.json. The trace is the input of:

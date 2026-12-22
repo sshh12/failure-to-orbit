@@ -208,7 +208,7 @@ test('soot and frost lie on the paint, each as a graded density, and the clear c
   const sooted = await face(1, 0);
   await saveScreenshot(page, 'render-core', 'mesh-soot-full');
   const frosted = await face(0, 1);
-  // Soot is a density (request vehicle-pad-7). A quarter of the weight: a tan veil, the paint shows through.
+  // Soot is a density. A quarter of the weight: a tan veil, the paint shows through.
   const quarter = await face(0.25, 0);
   await saveScreenshot(page, 'render-core', 'mesh-soot-quarter');
   // Half the weight: dark grey, in streaks along the flow, with no bare paint and no black cut-out in it.
@@ -216,7 +216,7 @@ test('soot and frost lie on the paint, each as a graded density, and the clear c
   await saveScreenshot(page, 'render-core', 'mesh-soot-half');
   const halfFrost = await face(0, 0.5);
   await saveScreenshot(page, 'render-core', 'mesh-frost-half');
-  // A thin coat (request vehicle-pad-6) is a veil: every pixel hazed, no bare paint between the cells.
+  // A thin coat is a veil: every pixel hazed, no bare paint between the cells.
   const thinFrost = await face(0, 0.35);
   await saveScreenshot(page, 'render-core', 'mesh-frost-thin');
   const covered = half.luma.filter((v) => v < 0.5 * level).length / half.luma.length;

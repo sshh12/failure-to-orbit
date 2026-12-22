@@ -274,8 +274,8 @@ export const BASE_REACH = 4;
 /**
  * Coverage of the height layer's optional `sourceCoverage`: per sparse level, the rectangles of tiles whose data
  * is genuinely finer than the parent level (the bakes extend `coverage` one or more tiles beyond the source data
- * and fill that margin with parent-identical data). `TileLayerManifest.sourceCoverage` of the contract
- * (docs/requests/terrain-core-1.md), written by both bakes. The effective level E keys on these
+ * and fill that margin with parent-identical data). `TileLayerManifest.sourceCoverage` of the contract,
+ * written by both bakes. The effective level E keys on these
  * rectangles (weights computed exactly like the coverage weight), the data blend D keeps using `coverage`.
  * Absent: null (E keys on `coverage`, the contract's COVERAGE_BLEND_TILES recursion). Every source tile must lie
  * in `coverage` at a sparse level, otherwise the manifest is rejected.

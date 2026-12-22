@@ -1,5 +1,5 @@
 /**
- * RINGSHINE (request core-18; round picture-stability 7, item 2): the light a ringed body's rings put on its own deck. In
+ * RINGSHINE (round picture-stability 7, item 2): the light a ringed body's rings put on its own deck. In
  * Cassini's backlit pictures (PIA08329, PIA17172, PIA10476 "Saturn by Ringshine") the night hemisphere that faces the
  * rings' lit face glows in their light, with a dark band where the rings overhead lie in the planet's shadow; the frame's
  * planetshine is light from bodies (`planetshineAt`) and the rings are none.
@@ -37,7 +37,7 @@ export const RINGSHINE_RADIAL = 32;
 export const RINGSHINE_AZIMUTH = 48;
 /**
  * Where the ringshine lights the deck: where the sun is under the point's horizon, none where it stands `RINGSHINE_DAY_SIN`
- * (3 degrees) over it, a smoothstep in the sine between (request core-18: the giants' day side must not change; there the
+ * (3 degrees) over it, a smoothstep in the sine between (the giants' day side must not change; there the
  * sun is a hundred times the rings' light).
  */
 export const RINGSHINE_NIGHT_SIN = 0;

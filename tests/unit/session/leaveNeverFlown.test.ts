@@ -1,5 +1,5 @@
 /**
- * A CRAFT THAT NEVER FLEW AND IS LEFT IS ROLLED BACK AND ITS PAD IS FREE AT ONCE (request session-switch-12; the
+ * A CRAFT THAT NEVER FLEW AND IS LEFT IS ROLLED BACK AND ITS PAD IS FREE AT ONCE (the
  * lead's word of 2026-12-08: "from the transit as from the pad, by the same path Leave takes"). The app's own case,
  * tests/unit/app/leaveUnflown.test.ts, leaves the seat from the transit and from the pad after 60 frames at rest;
  * these are the session's: what "flown" is (src/session/local.ts `onPad`: a lever off rest that reached the seat,

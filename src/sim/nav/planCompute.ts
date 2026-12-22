@@ -1,5 +1,5 @@
 /**
- * THE PLANNING COMPUTATION (ARCHITECTURE 6.3): one `PlanRequest` in, one `PlanResult` out, by the pure
+ * THE PLANNING COMPUTATION: one `PlanRequest` in, one `PlanResult` out, by the pure
  * functions of src/sim/orbit and src/sim/nav and nothing else. The in-process provider, the planning worker
  * and the API's handler all call `computePlan`; `createPlanningService` of src/session (the in-process service
  * of a `LocalSession`) calls the same functions with the same options, and

@@ -1,5 +1,5 @@
 /**
- * The far sea is ONE picture on every load (request lead-9). Each reference checkpoint with the sea to the horizon
+ * The far sea is ONE picture on every load. Each reference checkpoint with the sea to the horizon
  * is opened on fresh page loads and captured as the image gate captures it (the first-capture rule: a lead-in, then
  * two captures that must be identical); every load's picture must be the first load's, bit for bit.
  *
@@ -38,7 +38,7 @@ const QUERY = process.env.OCEAN_STATES_QUERY ?? '';
  * Views that are no checkpoint of the manifest. `near-sea-stepped`: the framing of request lead-7 as exact.spec.ts
  * asserts it (a ground camera 3 km east of the pad, 60 m above the sea, looking at the ascending vehicle over the
  * near sea; 180 steps of 1/60 s with the loop stopped, then frozen; without the atmosphere package, whose own state
- * differs from load to load after a stepped simulation: request ocean-12).
+ * differs from load to load after a stepped simulation).
  */
 const OWN_VIEWS: Record<string, { page: string; setup: Parameters<typeof runBaselineSteps>[1]; frames: number }> = {
   'near-sea-stepped': {

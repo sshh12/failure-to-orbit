@@ -56,21 +56,21 @@ describe('UniverseRules: the default document', () => {
     expect([r.contact.subSteps, r.contact.solverIterations, r.contact.restitution, r.contact.restitutionMinSpeed, r.contact.friction]).toEqual([4, 8, 0.2, 0.3, 0.5]);
     expect([r.contact.nascentClearance, r.contact.hypervelocitySpeed, r.contact.hypervelocitySpecificEnergy, r.contact.explosionImpulsePerKg]).toEqual([0.05, 250, 40_000, 150]);
     expect([r.contact.maxFragmentsPerCollision, r.contact.fragmentMassLimit, r.contact.fragmentLifetime]).toEqual([12, 50, 60]);
-    // The authoritative island's eighteen (request server-persistence-13): the pair pass, the damage regimes, the law of a contact's outcomes, fragment merging, the cost backstop.
+    // The authoritative island's eighteen: the pair pass, the damage regimes, the law of a contact's outcomes, fragment merging, the cost backstop.
     expect([r.contact.speculativeMargin, r.contact.sweepSlack, r.contact.contactReach, r.contact.impactTolerance]).toEqual([0.01, 0.05, 0.005, 0.002]);
     expect([r.contact.penetrationSlop, r.contact.correctionFraction, r.contact.correctionMaxSpeed]).toEqual([0.005, 0.2, 0.5]);
     expect([r.contact.impactTime, r.contact.hypervelocityReferenceSpeed, r.contact.explosionReachMinDeltaV, r.contact.restRollingTime]).toEqual([0.05, 1000, 0.001, 0.25]);
     expect([r.contact.outcomePositionTolerance, r.contact.outcomeVelocityTolerance, r.contact.outcomeAngleTolerance, r.contact.outcomeFollowTime]).toEqual([0.0002, 0.0002, 0.00002, 1]);
     expect([r.contact.fragmentMergeMass, r.contact.fragmentMergeDistance, r.contact.contactPairBudget]).toEqual([5000, 5, 8]);
-    // The tolerance of a piece of debris in a lasting contact (request server-persistence-15): m, m/s.
+    // The tolerance of a piece of debris in a lasting contact: m, m/s.
     expect([r.contact.debrisOutcomePositionTolerance, r.contact.debrisOutcomeVelocityTolerance]).toEqual([0.25, 1]);
     // The host's bound of an island's work (requests universe-directory-36 and -49 C, lead-22): units of a microsecond of a step
     // on the development core, a tick of real time - a quarter of a 120 Hz tick on the reference class.
     expect(r.contact.islandWorkPerTick).toBe(833);
-    // Its weights (request lead-22, protocol 11): units of a microsecond of a step on the development core - a step, a free vessel step, a probe sub-step, a pair sub-step, a pair in the contact regime, the pair pass's own work (0 until counted).
+    // Its weights (protocol 11): units of a microsecond of a step on the development core - a step, a free vessel step, a probe sub-step, a pair sub-step, a pair in the contact regime, the pair pass's own work (0 until counted).
     expect([r.contact.workPerStep, r.contact.workPerFreeStep, r.contact.workPerProbeSubstep, r.contact.workPerPairSubstep, r.contact.workPerContactPair, r.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 18.372, 0, 3.968]);
     expect(Object.keys(r.contact)).toHaveLength(41);
-    // The lead of a change of rate on a shared clock (request lead-20, protocol 11): s of up-time - the news's way out at a
+    // The lead of a change of rate on a shared clock (protocol 11): s of up-time - the news's way out at a
     // 300 ms round trip (26 ticks) and a replica's draw-ahead (18 ticks), restated from 0.25 on 2026-12-15.
     expect(r.time.rateChangeLead).toBe(0.4);
     // The sender's two (the structural loan's cap, the backlog rule's time): seconds.

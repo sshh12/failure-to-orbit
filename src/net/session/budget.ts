@@ -1,5 +1,5 @@
 /**
- * The per-client downstream budget (ARCHITECTURE 13.6, 29.2), with the lead's decisions of 2026-11-16 and of
+ * The per-client downstream budget, with the lead's decisions of 2026-11-16 and of
  * 2026-12-01.
  *
  * ONE BUCKET. `bytesPerSecond` is the SUSTAINED average per client, not an instantaneous cap: while
@@ -96,7 +96,7 @@
  * FRAMES CAN REPAY). The control records, the operations and the outcomes are the stream's INELASTIC part: each
  * must arrive, in its order, and a blast offers tens of kilobytes of them within a few control ticks. The frames
  * (keys, deltas, slow messages, the near tier, class 3) are its ELASTIC part: the next one replaces the last.
- * WHAT THE CLIENT'S TRACES SHOWED (requests server-persistence-12; seeds 21 and 450 of its line): with the bucket
+ * WHAT THE CLIENT'S TRACES SHOWED (seeds 21 and 450 of its line): with the bucket
  * a second in debt the blast's events waited in the control lane, a pump that leaves a control record waiting
  * looked no further, and the own craft's split behind it left 2 to 7 pumps late though the structure reserve
  * held its bytes; then a key pinned ahead of an operation, which only the bucket may pay, held the lane again.
@@ -131,7 +131,7 @@
  * beyond its cap by is what waited in the lane ahead of it, and the frames repay it like the rest
  * (`stats.carriedForced`).
  *
- * RECORDS AND POSITIONS (request server-persistence-25; the lead's decision of 2026-12-15, points 1 and 2). A WHOLE
+ * RECORDS AND POSITIONS (the lead's decision of 2026-12-15, points 1 and 2). A WHOLE
  * outcome is one of two things, and the session says which (`OfferInfo.record`, src/net/session/server.ts):
  *   - A RECORD: WHAT ENDS OR CHANGES WHAT A MEMBER IS - an outcome that names a kind that changes the member (a
  *     break, a part destroyed, a crew lost, a canopy failed, a splashdown confirmed, a sleep or a wake), the first
@@ -338,13 +338,13 @@ export interface OfferInfo {
   /** An operation or an outcome OF THE SESSION'S OWN CRAFT: it is never held behind another member's outcome nor for the bucket ("THE OWN CRAFT" in the module comment). */
   own?: boolean;
   /**
-   * A CARRIED INPUT (protocol 10's `input` operation; request server-persistence-20): a CONTROL RECORD of the operations'
+   * A CARRIED INPUT (protocol 10's `input` operation): a CONTROL RECORD of the operations'
    * lane - no outcome, never replaced, and NEVER HELD FOR THE LOAN'S CAP ("CARRIED INPUTS" in the module comment). With
    * `op` only.
    */
   carried?: boolean;
   /**
-   * A RECORD (request server-persistence-25, the lead's decision point 1): a WHOLE `outcome` that ends or changes what its
+   * A RECORD (the lead's decision point 1): a WHOLE `outcome` that ends or changes what its
    * member is - reliable and in order in the operations' lane, never replaced, never let go, paid as a carried input
    * ("RECORDS AND POSITIONS" in the module comment). An outcome without it is a POSITION (latest-wins). With `op` only.
    */
@@ -625,7 +625,7 @@ export class DownstreamBudget {
     }
     const q = this.laneOf(cls, key);
     if (info.nearOrigin) {
-      // THE ORDER OF THE NEAR TIER (request server-persistence-4, item 2): a `near` sample is an offset from its
+      // THE ORDER OF THE NEAR TIER: a `near` sample is an offset from its
       // island's reference orbit, and says no more of the orbit than the island's number. A sample that still
       // waits was made against the orbit this record replaces: it is dropped (a latest-wins record: the next of
       // its band is a period away). What is offered from here on is queued BEHIND the origin (nothing is left
@@ -849,7 +849,7 @@ export class DownstreamBudget {
   }
 
   /**
-   * A CARRIED INPUT IS NEVER HELD FOR THE CAP (request server-persistence-20; "CARRIED INPUTS" in the module comment):
+   * A CARRIED INPUT IS NEVER HELD FOR THE CAP ("CARRIED INPUTS" in the module comment):
    * the head of the control lane or of the operations' lane cannot be paid by the ordinary rules, nor on the loan as
    * far as any record may draw it, nor by the own craft's claim, and a carried input waits in the operations' lane:
    * the first of them leaves now with what must precede it (as the own craft's structural operation does:

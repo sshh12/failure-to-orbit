@@ -1,5 +1,5 @@
 /**
- * The identity seam as a fixture (ARCHITECTURE 25, decision 47; frontend-ux 5.4 and 6): an anonymous account
+ * The identity seam as a fixture (decision 47; frontend-ux 5.4 and 6): an anonymous account
  * behind a device key, a callsign, a recovery code shown once. No network: the fixture stands in for the
  * account service the menu's identity screen calls (`IdentityHost` of src/shell, structurally), so the screen is
  * built and tested before the service exists (universe-directory and netcode-client fill the same seam).
@@ -38,7 +38,7 @@ export interface IdentityFixture {
   rule(): string;
   /**
    * Bind this browser to the account a recovery code belongs to; a code no account has answers with the service's
-   * words. The code is ROTATED on use (ARCHITECTURE 25): the one that was typed is forgotten and the answer carries
+   * words. The code is ROTATED on use: the one that was typed is forgotten and the answer carries
    * the account's new one.
    */
   recover(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string } | { ok: false; reason: string }>;

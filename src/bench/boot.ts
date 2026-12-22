@@ -1,5 +1,5 @@
 /**
- * The graphics side of the first minute (ARCHITECTURE 23, 24, 29.2), for the app shell: which profile the
+ * The graphics side of the first minute, for the app shell: which profile the
  * renderer starts on, whether a calibration is due or offered, and what is stored after a measurement or a
  * change on the settings screen.
  *
@@ -197,7 +197,7 @@ export function storeCalibration(input: GraphicsBootInput, result: CalibrationRe
   }
   if (result.outcome === 'calibrated' && !measuredResult(result, input.table)) throw new Error('graphics store: the calibration result holds a shot that measured nothing; it is not stored');
   const cpuScore = result.cpuScore !== null && Number.isFinite(result.cpuScore) && result.cpuScore > 0 ? result.cpuScore : null;
-  // The run's own duration and the cost model it ended with travel with the record (request shell-menu-7).
+  // The run's own duration and the cost model it ended with travel with the record.
   const runMs = Number.isFinite(result.wallMs) && result.wallMs >= 0 ? result.wallMs : null;
   const canvasPx = canvasOf(result.displayPx);
   return record(input, previous, {

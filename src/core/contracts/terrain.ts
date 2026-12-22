@@ -115,7 +115,7 @@ export type LandcoverClassName = keyof typeof LANDCOVER_CLASS;
 /**
  * Standard layer names. A tile set may omit layers that make no sense for the body.
  * `watermask` (frt1-u8, 256 x 256, same coverage as `albedo`): 0 = land, 255 = open water, values between
- * for anti-aliased shorelines. Render-only (physics decides water from the height, ARCHITECTURE section 1).
+ * for anti-aliased shorelines. Render-only (physics decides water from the height).
  */
 export const TILE_LAYER = { height: 'height', albedo: 'albedo', watermask: 'watermask', night: 'night', landcover: 'landcover' } as const;
 
@@ -195,7 +195,7 @@ export interface TileSource {
 }
 
 /**
- * Where tile bytes come from (v2; ARCHITECTURE 10.2, 10.4). Plain data, so a tile worker receives it in its
+ * Where tile bytes come from (v2). Plain data, so a tile worker receives it in its
  * init message and the same worker code streams from any source. `createTileSource(spec)` in src/terrain
  * turns it into a `TileSource`.
  *   fs     a directory of plain tile files (Node only: vitest and tools)
@@ -289,7 +289,7 @@ export interface TerrainProvider {
    * direction and `lambdaMin` ALONE: the same answer whenever it answers at all, whatever finer tiles other
    * requests left resident, before and after a release and a reload, in every provider over the same
    * library and data. It is what a read-out, the trigger of the terrain regime and the events of a conic
-   * take (docs/handoff/island-core.md, invariant 12). Throws `TerrainNotLoadedError` on a body that is not
+   * take (invariant 12). Throws `TerrainNotLoadedError` on a body that is not
    * loaded: "throws before, the value after", never a value that moves with a load.
    */
   stableHeightAt(bodyId: string, dir: Vec3, lambdaMin: number): number;
@@ -481,7 +481,7 @@ export interface RockField {
 }
 
 // ------------------------------------------------------------------------------------------------- packs
-// The delivery format of baked data (ARCHITECTURE 10.4): the JSON header of a pack index object and the
+// The delivery format of baked data: the JSON header of a pack index object and the
 // pack list. Types only: the binary records, the Morton order, the boot pack and the validation are in
 // src/terrain/packIndex.ts, which re-exports everything below. A client reads the pack list from
 // `TileSourceSpec.packListUrl`, and the tile source reads the index of each set it names.
@@ -532,7 +532,7 @@ export interface TilePackIndex {
 }
 
 /**
- * The pack list (ARCHITECTURE 10.4): what a client reads from `TileSourceSpec.packListUrl`. Signed once per
+ * The pack list: what a client reads from `TileSourceSpec.packListUrl`. Signed once per
  * UTC day by the role that holds the packs credential; never compiled into the client.
  *   mirrors   ordered candidates. `objects` maps a content hash to its own (presigned) URL; otherwise the URL
  *             is `base + hash` (mode `ranges`) or `base + hash + '/' + n` (mode `slices`, slice n of

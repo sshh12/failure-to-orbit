@@ -3,7 +3,7 @@ import { assertDiscreteGpu, expect, expectNoErrors, openPage, test, withGpuLock 
 
 /**
  * Budgets of the flight-ui package, measured under the machine-wide GPU lock:
- *  - HUD main-thread cost under 0.5 ms per frame on average (ARCHITECTURE 17: UI <= 0.5 ms). This is the
+ *  - HUD main-thread cost under 0.5 ms per frame on average (UI <= 0.5 ms). This is the
  *    WHOLE cost the HUD puts on the renderer's main thread: its JavaScript (update, navball encode + submit)
  *    plus the style recalculation, layout, paint and canvas commit its DOM changes cause. It is measured with
  *    the Chrome DevTools Protocol's Performance metrics (main-thread CPU time of every task), A/B against the
@@ -11,10 +11,10 @@ import { assertDiscreteGpu, expect, expectNoErrors, openPage, test, withGpuLock 
  *    the hidden HUD's own update (it still renders the shared navball texture for the cockpit). Two scenes:
  *    a coast in low orbit with a planned node, and a powered atmospheric ascent at full throttle (more panels,
  *    every readout moving).
- *  - navball GPU time (ARCHITECTURE 17.1) under 0.05 ms p99 for the shared 512 x 512 texture ('ui.navball');
+ *  - navball GPU time under 0.05 ms p99 for the shared 512 x 512 texture ('ui.navball');
  *    the HUD's native-resolution copy ('ui.navball.hud') is reported alongside.
  *
- * Method for GPU time (docs/handoff/render-core.md 4.1): an RTX-class GPU that only has this lab's fraction of a
+ * Method for GPU time: an RTX-class GPU that only has this lab's fraction of a
  * millisecond of work per frame drops into a low clock state, and a 0.01 ms pass then reads several times
  * slower with a p99 that jumps from run to run (measured on this machine: navball idle p99 0.025 to 0.077 ms
  * from run to run, 0.008 ms with the ballast; p50 0.014 idle against 0.0065 ms with the ballast). The

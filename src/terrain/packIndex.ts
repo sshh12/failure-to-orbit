@@ -1,5 +1,5 @@
 /**
- * The tile pack format (ARCHITECTURE 10.4): what `tools/pack` writes and what the pack source reads. Pure
+ * The tile pack format: what `tools/pack` writes and what the pack source reads. Pure
  * data and arithmetic: no I/O, no clock, so the packer (Node) and the client (main thread, workers) share
  * one definition of every byte. `TilePackIndex` is defined here by `platform-delivery`; the lead lifts it
  * into `src/core/contracts/terrain.ts` afterwards.

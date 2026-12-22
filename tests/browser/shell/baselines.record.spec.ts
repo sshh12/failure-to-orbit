@@ -14,7 +14,7 @@
  * records every checkpoint of tests/browser/baselines.manifest.json that is not recorded yet (BASELINE_ONLY=a,b
  * limits it to the named ones; a checkpoint that is already recorded is re-recorded only when it is named
  * there). Per checkpoint: three fresh loads, each opened with openCheckpoint (its page, then its setup
- * steps) and captured under the FIRST-CAPTURE RULE (request core-7): a lead-in frame-exact capture that is
+ * steps) and captured under the FIRST-CAPTURE RULE: a lead-in frame-exact capture that is
  * thrown away, then two that must be identical to the bit; the second is the load's capture. A checkpoint
  * that is not frame-exact FAILS as such, with the number of differing pixels, and nothing is recorded for
  * it. The first load's capture goes into data/baselines/<name>.png, the tolerance is three times the largest
@@ -36,7 +36,7 @@
  * frame-exact. Skipped while nothing is recorded or data/baselines is not on this machine.
  *
  * AN EXACT CHECKPOINT GETS UP TO THREE LOADS (BASELINE_EXACT_TRIES) and passes when one of them is its
- * reference to the bit. The reason is a finding of 2026-11-16 (request lead-9): on one and the same tree a
+ * reference to the bit. The reason is a finding of 2026-11-16: on one and the same tree a
  * picture with the far sea under the horizon ends, about one load in eight, with a thin line of that sea
  * drawn differently; with some nine such pictures in the set, a run that asked every first load to match
  * failed two times in three with nothing changed. A change in the code moves every load, so it still
@@ -100,7 +100,7 @@ test.describe('reference images: every recorded checkpoint compares clean agains
     //
     // An EXACT checkpoint gets up to EXACT_TRIES fresh loads and passes when one of them is the reference to
     // the bit. A few pictures have more than one state on one and the same tree (the far sea under the
-    // horizon: about one load in eight, request lead-9); a change in the code moves every load. A load that
+    // horizon: about one load in eight); a change in the code moves every load. A load that
     // was another state is printed and listed at the end as OTHER STATE: it does not fail the run, and it is
     // reported to the lead. A checkpoint that is compared within a tolerance gets one load.
     const failed: string[] = [];

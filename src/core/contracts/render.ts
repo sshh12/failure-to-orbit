@@ -73,7 +73,7 @@ export const OCEAN_WETNESS_BYTES = 16 + OCEAN_WETNESS_SLOTS * 48;
 export const PLASMA_WINDOW_BYTES = 16;
 
 /**
- * v2: the menu's panel rectangles for the core SCRIM STEP (ARCHITECTURE 18.8): inside each rectangle the
+ * v2: the menu's panel rectangles for the core SCRIM STEP: inside each rectangle the
  * tonemap pass replaces the scene by a blurred, dimmed sample of the bloom pyramid, which is the backdrop
  * of a DOM panel (CSS `backdrop-filter` over the canvas is banned). Uniform buffer of UI_SCRIM_BYTES:
  *   vec4f header: x = number of rectangles in use (0..UI_SCRIM_SLOTS), yzw = 0
@@ -98,7 +98,7 @@ export const MATERIAL_ID = {
   cloth: 4,
   display: 5,
   /**
-   * A surface of a closed interior that is lit by its own feature (request core-22): its light is complete in RT5,
+   * A surface of a closed interior that is lit by its own feature: its light is complete in RT5,
    * pre-exposed by the frame's CABIN exposure (`FrameContext.cabinExposure`). The deferred pass adds RT5 and nothing
    * else; with the renderer's two exposures on, the meter counts such a pixel as the cabin's and every other as the
    * outside's.
@@ -220,12 +220,12 @@ export interface PbrMaterialDef {
   translucency?: number;
   /**
    * Smallest sun-shadow filter radius on this surface, m (shading 'terrain' and 'regolith' only; stored in
-   * G-buffer RT4.a with `encodeShadowSoftness`; request terrain-render-4). Absent or 0 = the default lookup.
+   * G-buffer RT4.a with `encodeShadowSoftness`). Absent or 0 = the default lookup.
    * Softens every shadow falling on the surface, a vessel's included: for coarse ground seen from afar.
    */
   shadowSoftness?: number;
   /**
-   * Alpha test (request vehicle-pad-4): fragments whose base-colour texture alpha is below this value are not
+   * Alpha test: fragments whose base-colour texture alpha is below this value are not
    * drawn, in the G-buffer and in the shadow maps (bar grating, perforated plate). Absent = opaque. The test is
    * dithered by half the alpha's screen-space gradient, so the cut edge is anti-aliased by the TAA.
    */
@@ -265,15 +265,15 @@ export interface SharedResourceMap {
    */
   'atmosphere.aerialPerspective': GPUTextureView;
   /**
-   * Per-channel transmittance of the same froxels (request atmosphere-clouds-4): 32 x 32 x 32 rgba16float,
+   * Per-channel transmittance of the same froxels: 32 x 32 x 32 rgba16float,
    * same slice mapping as 'atmosphere.aerialPerspective'; rgb = transmittance of the path from the eye to the
    * froxel per channel, a = 1 (the publisher's mark). `applyAtmosphere()` uses it when a = 1, else the mean
    * of 'atmosphere.aerialPerspective'.a. Default: rgb 1, a 0 (not published).
    */
   'atmosphere.aerialTransmittance': GPUTextureView;
   /**
-   * The shell's in-scatter along each pixel's WHOLE ray through the shell, for a camera OUTSIDE the shell (request
-   * atmosphere-clouds-16, for core-19: a transparent behind a body's limb, beyond the aerial-perspective volume's range):
+   * The shell's in-scatter along each pixel's WHOLE ray through the shell, for a camera OUTSIDE the shell
+   * (for core-19: a transparent behind a body's limb, beyond the aerial-perspective volume's range):
    * rgba16float at render resolution; rgb = the in-scatter the atmosphere's composite added to the pixel (pre-exposed:
    * the composite's own `add`, before anything behind the shell), a = 1 where the pixel's ray crosses the shell, 0 where
    * not. Written only in a frame whose camera is outside every shell the atmosphere draws. A transparent drawn behind the
@@ -299,7 +299,7 @@ export interface SharedResourceMap {
    * PLACEMENT of both cloud shadow maps is not a shared resource: it is CPU data that changes every frame
    * (the near map follows the camera), so the publishing feature passes it to the render core in `prepare`,
    * every frame, with `coreOf(ctx).setCloudShadowParams({ near, far })` (src/render/core public API, types
-   * `CloudShadowNear` / `CloudShadowFar`; docs/RENDER_API.md section 7). The core writes it into the frame
+   * `CloudShadowNear` / `CloudShadowFar`). The core writes it into the frame
    * uniforms (`cloudNear0..2`, `cloudFar`) after all `prepare` hooks; `null` switches a term off, which is
    * also the default. This is the only path: there is no 'clouds.shadowParams' key.
    */
@@ -319,8 +319,8 @@ export interface SharedResourceMap {
    * Half-resolution rg32float, metres from the eye along the pixel's ray: r = where the cloud in front of
    * the pixel BEGINS, g = where it ENDS (or has become opaque). 3.0e38 in both where there is none, which
    * is also the default. `applyAtmosphere()` attenuates a transparent fragment by 'clouds.screen'.a in
-   * proportion to how far into that span it lies: not at all in front of r, fully behind g (request
-   * atmosphere-clouds-1; a publisher that writes r alone gets a step at r). "r < 3.0e38" is the test for
+   * proportion to how far into that span it lies: not at all in front of r, fully behind g
+   * (a publisher that writes r alone gets a step at r). "r < 3.0e38" is the test for
    * "a cloud covers this pixel".
    */
   'clouds.depth': GPUTextureView;
@@ -335,7 +335,7 @@ export interface SharedResourceMap {
    * Hand-over between the far (deferred, G-buffer) sea surface and the near forward wave surface.
    * Uniform buffer, 16 bytes: i32 bodyIndex (index into the frame body list, -1 = no near field),
    * f32 fadeStart, f32 fadeEnd (metres from the eye), f32 reserved. Default: bodyIndex -1, radii 0.
-   * Rules (ARCHITECTURE section 10.2): the far-water writer discards its sea-level sheet where the eye
+   * Rules: the far-water writer discards its sea-level sheet where the eye
    * distance is below fadeStart; the forward pass draws out to fadeEnd with opacity 1 inside fadeStart
    * falling to 0 at fadeEnd, and with displacement, refraction and shore foam already zero at fadeStart.
    */
@@ -368,7 +368,7 @@ export interface SharedResourceMap {
    */
   'ocean.wetness': GPUBuffer;
   /**
-   * The reentry plasma sheath as a cabin window sees it (request cockpit-13). Uniform buffer of
+   * The reentry plasma sheath as a cabin window sees it. Uniform buffer of
    * PLASMA_WINDOW_BYTES (one vec4f), published by the vfx feature in prepare every frame: rgb = luminance of
    * the sheath seen through a lee-side window, cd/m^2, linear sRGB (the mean over its streaks and flicker),
    * for the vessel the camera is in, else the active vessel; a = that vessel's plasmaIntensity (0..1).
@@ -380,7 +380,7 @@ export interface SharedResourceMap {
   /** Array texture of cockpit multi-function displays. */
   'ui.mfd': GPUTextureView;
   /**
-   * v2: the menu's panel rectangles for the core's scrim step (ARCHITECTURE 18.8): a uniform buffer of
+   * v2: the menu's panel rectangles for the core's scrim step: a uniform buffer of
    * UI_SCRIM_BYTES in the layout documented at UI_SCRIM_SLOTS above. Default: a zero header (no rectangle).
    */
   'ui.scrimRects': GPUBuffer;
@@ -418,7 +418,7 @@ export interface SharedResourceMap {
    * preTransparent and drawTransparent. In prepare / compute / drawShadow they still hold the previous frame.
    * NEVER set a bind group that contains them inside drawGBuffer: they are that pass's attachments and WebGPU
    * rejects the pass, even when no draw uses the group. Read with textureLoad at the fragment's pixel.
-   * What they hold for water (ARCHITECTURE section 10.2): outside 'ocean.nearField'.fadeStart the far sheet
+   * What they hold for water: outside 'ocean.nearField'.fadeStart the far sheet
    * (MATERIAL_ID.water, imagery colour in albedo, encoded depth in material.a, sea-surface normal); inside
    * it the sheet is discarded, so they hold the seabed. This is how the forward water pass shades the band
    * between fadeStart and fadeEnd with exactly the inputs the deferred sheet had.
@@ -448,7 +448,7 @@ export interface SharedResourceMap {
    * depth). Texel x of layer i is at radius inner + (x + 0.5) / 512 x (outer - inner) of BodyUniform.rings (x, y);
    * a body without rings has tau 0. Published by the core every frame from the definitions (RingRenderDef.opticalDepth);
    * neutral default 1 x 1 x 1, tau 0. Read it through the scene binding set 'rings' and the chunk 'rings'
-   * (ringSunTransmittance); RENDER_API section 8.
+   * (ringSunTransmittance).
    */
   'rings.opticalDepth': GPUTextureView;
 }
@@ -486,7 +486,7 @@ export interface PerfRecorder {
 export type QualityLevelName = 'low' | 'medium' | 'high' | 'ultra';
 
 /**
- * The quality profile (v2; ARCHITECTURE 18.8, 24): replaces the six fixed fields of `QualitySettings` from
+ * The quality profile (v2): replaces the six fixed fields of `QualitySettings` from
  * wave 4.1 (`capability-settings`). Ultra keeps the v1 look. The governor's budget is 0.66 x 1000 / targetFps.
  */
 export interface QualityProfile {
@@ -563,7 +563,7 @@ export interface VesselPose {
 export interface LocalLight {
   /**
    * 'point': omni. 'capsule': a line source from posRelCam to endRelCam (the nearest point of the segment
-   * lights). 'spot' (request vehicle-pad-2): a point source whose beam is `dirRelCam` with the half angles
+   * lights). 'spot': a point source whose beam is `dirRelCam` with the half angles
    * `cone`; `intensity` is the value on the axis.
    */
   kind: 'point' | 'capsule' | 'spot';
@@ -575,7 +575,7 @@ export interface LocalLight {
   /** Influence radius, m. */
   range: number;
   /**
-   * Radius of the emitting sphere (point, spot) or tube (capsule), m; default 0 (request vfx-5). The
+   * Radius of the emitting sphere (point, spot) or tube (capsule), m; default 0. The
    * illuminance is floored at that of the source's surface (1 / max(d^2, radius^2)) and a surface whose
    * horizon cuts the source still receives the part above it. 0 gives exactly the point / line behaviour.
    */
@@ -588,7 +588,7 @@ export interface LocalLight {
    */
   cone?: [inner: number, outer: number];
   /**
-   * Spot only (request vehicle-pad-2): the light casts shadows. The core gives the SPOT_SHADOW_MAX (2) brightest
+   * Spot only: the light casts shadows. The core gives the SPOT_SHADOW_MAX (2) brightest
    * such spots at the camera a perspective shadow map each, rendered every frame from the core mesh system's
    * casters (vehicles, site structures: mesh batches with castShadow); the others stay unshadowed.
    */
@@ -672,7 +672,7 @@ export interface FrameContext {
   exposure: number;
   ev100: number;
   /**
-   * THE CABIN's EXPOSURE (request core-22): with the renderer's two exposures on, an INTERIOR view is exposed for the
+   * THE CABIN's EXPOSURE: with the renderer's two exposures on, an INTERIOR view is exposed for the
    * outside (`exposure` / `ev100`: the world through the windows as an exterior camera of the same light exposes it)
    * and its cabin for itself: a feature that writes MATERIAL_ID.interior pixels writes their light pre-exposed by
    * `cabinExposure`. Equal to `exposure` / `ev100` in exterior and map views and with the two exposures off.
@@ -681,7 +681,7 @@ export interface FrameContext {
   cabinEv100: number;
   /**
    * GPU load governor, 0.5..1. The core lowers it when the measured GPU frame time approaches the budget
-   * (ARCHITECTURE section 17) and raises it back with hysteresis. Features with scalable sample counts
+   * and raises it back with hysteresis. Features with scalable sample counts
    * (cloud and atmosphere march steps, plume and smoke march steps, particle counts) multiply them by this
    * BEFORE the core resorts to lowering the render resolution. Always 1 during deterministic screenshots.
    */

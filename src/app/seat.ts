@@ -1,6 +1,6 @@
 /**
  * A readable name for a cabin seat, for the toast the game shows when the player changes couches (the `ui:nextSeat`
- * key, request core-6): the cockpit layout's label of the seat where it has one, else the name of the crew
+ * key): the cockpit layout's label of the seat where it has one, else the name of the crew
  * member the craft states for that seat, else the seat's id.
  *
  * The cabin is the craft's own (`cabinOf`: its command part and the layout id the snapshot states), and so is

@@ -1,6 +1,6 @@
 /**
- * A WATCHER IS TOLD OF ANOTHER PILOT'S INPUT WHEN IT IS JOURNALED (request universe-directory-13; ARCHITECTURE
- * 14, the near tier "with inputs"). A client predicts ahead of the server, so its inputs reach the server one
+ * A WATCHER IS TOLD OF ANOTHER PILOT'S INPUT WHEN IT IS JOURNALED
+ * (the near tier "with inputs"). A client predicts ahead of the server, so its inputs reach the server one
  * input margin BEFORE the tick they are stamped for and wait in the island's queue. The control frame of such an
  * input used to be made when the island had left that tick: a watcher (itself ahead of the server) drew the
  * other craft without the input for its lead, the margin and the way back. The frame now leaves with the

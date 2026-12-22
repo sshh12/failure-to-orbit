@@ -1,5 +1,5 @@
 /**
- * THE DROPPED-FORM PATH, FROM THE CLIENT'S SIDE (request server-persistence-16; contact-docking's d3dced20; the
+ * THE DROPPED-FORM PATH, FROM THE CLIENT'S SIDE (contact-docking's d3dced20; the
  * harness's sender since netcode-client's 86d2b000; the lead's item at the close of the fix round). When a
  * session's downstream budget lets a STATE-FORM outcome of a member go, the gateway tells the island so
  * (`replicaLost` on the link, `Island.outcomeLost` in the island: tests/net/client/harness/server.ts): the member's

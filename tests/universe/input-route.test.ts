@@ -1,5 +1,5 @@
 /**
- * AN ACKNOWLEDGEMENT SAYS WHAT HAPPENED AND AT WHICH TICK (request universe-directory-17, netcode-client;
+ * AN ACKNOWLEDGEMENT SAYS WHAT HAPPENED AND AT WHICH TICK (netcode-client;
  * builder F10). `UniverseHost.input` answered every accepted input "applied at tick T" and no more:
  *
  *   ITEM 2, THE ROUTE. An input that finds its island BEFORE its stamp is queued, and a quiescent island makes
@@ -241,8 +241,8 @@ describe('an acknowledgement says what happened and at which tick (request unive
     ]);
   }, 120_000);
 
-  // RESTATED BY universe F24 (2026-12-15) FOR THE ISLAND's LAW OF contact-docking's 0b2e11a2 (request contact-docking-23 item 1:
-  // A PILOT's INPUT IS ADDRESSED TO HER SEAT). Until then Ann's levers naming Bob's ship were refused ('Not aboard this vessel');
+  // RESTATED BY universe F24 (2026-12-15) FOR THE ISLAND's LAW OF contact-docking's 0b2e11a2
+  // (A PILOT's INPUT IS ADDRESSED TO HER SEAT). Until then Ann's levers naming Bob's ship were refused ('Not aboard this vessel');
   // from 0b2e11a2 they are hers - applied to the ship her seat is in, whatever id they state - and red here on b35f2623's export
   // (green on 2803e142's). The island refuses such an input from an account WITH NO SEAT in it: Cy's, here.
   it('an input the island does not take is told refused and is not acknowledged as applied', async () => {

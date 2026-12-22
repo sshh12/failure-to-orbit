@@ -1,5 +1,5 @@
 /**
- * The island (docs/ARCHITECTURE.md 6.2, 7.1-7.4, 7.6; ./api.ts): N vessels on one clock's tick grid in one
+ * The island (./api.ts): N vessels on one clock's tick grid in one
  * frame, stepped by one loop. The per-vessel state machine, the exact rails advance, the hand-overs, the
  * step loop and the terrain triggers are v1's `World` algorithms, moved here unchanged in numerics: an
  * island of one with no reference orbit produces exactly the numbers of v1's `stepVessel` on the tick grid.
@@ -133,7 +133,7 @@ export const LINK_GRID_FROM = 48;
 /** `linkedTo`: members whose reach is within this factor of the smallest are in the grid; one beyond it is tried against every member. */
 export const LINK_REACH_SPREAD = 8;
 
-/** The pilot's seat: what the island latches for one account (ARCHITECTURE 7.2). */
+/** The pilot's seat: what the island latches for one account. */
 export interface Seat {
   accountId: string;
   vesselId: string;
@@ -240,8 +240,8 @@ function seatPart(pieces: readonly Rec[], craftId: string): { rec: Rec; craftId:
 }
 
 /**
- * A seat's craft LIVES in `v`: a command part of the craft `craftId` is aboard - the part she sits in (request
- * contact-docking-16: the helm follows life; a seat whose craft has none is not at the helm and is passed no helm).
+ * A seat's craft LIVES in `v`: a command part of the craft `craftId` is aboard - the part she sits in
+ * (the helm follows life; a seat whose craft has none is not at the helm and is passed no helm).
  */
 function craftCommandsIn(v: Vessel, craftId: string): boolean {
   for (const p of v.parts) if (p.command !== null && v.crafts[p.craft]!.craftId === craftId) return true;
@@ -253,7 +253,7 @@ const OUTCOME_ORDER: readonly ThresholdOutcome[] = ['partDestroyed', 'jointBroke
 
 /**
  * THE THRESHOLDS TOLD AT THEIR TICK (`IslandImpl.toldAtTick`): each a decision of the server about a member's own state that a
- * predicting island does not make - the sleep and the wake (request contact-docking-21) and THE FAMILY (request
+ * predicting island does not make - the sleep and the wake and THE FAMILY (request
  * contact-docking-23 C): a splashdown confirmed, a crew lost, a canopy failed; and a leg's collapse (`legCollapsed`: a
  * `jointBroken` of a leg). The step that decides one writes the member's `outcome` at its end, stamped with its tick. The other
  * kinds stay with the control tick: what they change of a member comes with their own operations at their tick (a part
@@ -288,7 +288,7 @@ const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const NONE_ENDED: readonly string[] = Object.freeze([]);
 const sameNumbers = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const sameStrings = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
-/** The canonical order of inputs (ARCHITECTURE 6.1): tick, account id, sequence. */
+/** The canonical order of inputs: tick, account id, sequence. */
 export const inputOrder = (a: IslandInput, b: IslandInput): number => a.tick - b.tick || byId(a.accountId, b.accountId) || a.seq - b.seq;
 /** A `jump` to `toTick` is taken where the island (or its stamp) stands at `tick`: a whole tick after it - never into the past or nowhere. */
 export const jumpAccepted = (toTick: number, tick: number): boolean => Number.isInteger(toTick) && toTick > tick;
@@ -736,7 +736,7 @@ export class IslandImpl implements Island {
     return true;
   }
 
-  /** The armed-margin condition of two free members on their states at the island's tick (ARCHITECTURE 6.2). */
+  /** The armed-margin condition of two free members on their states at the island's tick. */
   nearNow(p: Rec, q: Rec): boolean {
     this.fresh(p);
     this.fresh(q);
@@ -808,7 +808,7 @@ export class IslandImpl implements Island {
     if (records) for (const r of records) put(r.newVesselIds);
   }
 
-  /** The anchor: the lowest vessel id among the attended members, else the lowest id (ARCHITECTURE 5.1). */
+  /** The anchor: the lowest vessel id among the attended members, else the lowest id. */
   private anchor(): Rec | null {
     // (An attended member is never Armed.)
     for (const r of this.active) if (r.attended) return r;
@@ -826,7 +826,7 @@ export class IslandImpl implements Island {
     return this.refCache;
   }
 
-  /** True when an island about `bodyId` integrates offsets from a reference orbit: the sphere of influence of the root star (ARCHITECTURE section 4). */
+  /** True when an island about `bodyId` integrates offsets from a reference orbit: the sphere of influence of the root star. */
   private usesReference(bodyId: string): boolean {
     return this.deps.system.rootId === bodyId && this.deps.system.starId === bodyId;
   }
@@ -895,7 +895,7 @@ export class IslandImpl implements Island {
   // ------------------------------------------------------------------------------------ the ground
 
   /**
-   * THE GROUND OF AN AWAY BODY (docs/handoff/island-core.md, invariant 12; src/core/contracts/terrain.ts: an
+   * THE GROUND OF AN AWAY BODY (invariant 12; src/core/contracts/terrain.ts: an
    * unloaded body has no heights, only bounds). A home body (`BodyEnvBase.home`) is served for the life of the
    * terrain authority and its surface always answers. Of any other body the island has the ground only while it
    * HOLDS the body under its own slot, and it holds it while a member is WITHIN REACH OF THE GROUND:
@@ -1152,7 +1152,7 @@ export class IslandImpl implements Island {
   private midStep = false;
 
   /**
-   * The reference orbit follows the anchor (ARCHITECTURE 7.3), looked at on the control-tick cadence: it is
+   * The reference orbit follows the anchor, looked at on the control-tick cadence: it is
    * replaced when the anchor's centre of mass has moved `claim.referenceOffsetMax` from the reference point (a
    * long burn), and when the anchor has finished a burn. "Finished" is read off the state, not off a
    * history: the anchor coasts (on its conic, or integrated with no thrust and no thruster force) and is off
@@ -1423,8 +1423,8 @@ export class IslandImpl implements Island {
   }
 
   /**
-   * The sphere-of-influence hand-over of the whole island at one instant with one body state (ARCHITECTURE
-   * 7.3): the anchor's event instant `ev.ut`. Members on a conic are propagated to that instant, shifted and
+   * The sphere-of-influence hand-over of the whole island at one instant with one body state:
+   * the anchor's event instant `ev.ut`. Members on a conic are propagated to that instant, shifted and
    * given their orbit about the new body from there; a member that is integrated or held is at the tick
    * `tickUt` and is shifted with the same body state.
    */
@@ -1611,7 +1611,7 @@ export class IslandImpl implements Island {
 
   mustIntegrate(): boolean {
     // An input that is due and not applied yet may start a burn: the next step applies it and then knows. ONE THAT WILL
-    // BE REFUSED FORCES NO STEP (request contact-docking-6): a rails advance applies it (refuses it, told as ever).
+    // BE REFUSED FORCES NO STEP: a rails advance applies it (refuses it, told as ever).
     if (this.dueInputMayStep()) return true;
     for (const rec of this.active) if (this.memberMustIntegrate(rec, this.envAt(rec, this.ut), this.ut) || this.turning(rec)) return true;
     return false;
@@ -1825,7 +1825,7 @@ export class IslandImpl implements Island {
       }
       this.outcomes.clear();
     } else if (this.toldAtTick.size > 0) {
-      // A SLEEP AND A WAKE ARE TOLD AT THEIR TICK (request contact-docking-21; the lead's ruling 5 of netcode-client-17: what
+      // A SLEEP AND A WAKE ARE TOLD AT THEIR TICK (the lead's ruling 5 of netcode-client-17: what
       // the server decides for a craft at a tick, the replica has at that tick), AND SO IS THE FAMILY (request
       // contact-docking-23 C: a splashdown confirmed, a crew lost, a canopy failed, a leg collapsed): a member whose step decided
       // one is written now, whole, with every kind it had since the last control tick - not at the next control tick, where a
@@ -1901,7 +1901,7 @@ export class IslandImpl implements Island {
     w.parted = queryCounters.parted;
   }
   /**
-   * THE PAIR WORK SINCE `markWork`, into `PairWorkCounters` (request contact-docking-18): what the pass swept, advanced and
+   * THE PAIR WORK SINCE `markWork`, into `PairWorkCounters`: what the pass swept, advanced and
    * solved (its own counters), and the pairs of pieces the distance queries took within reach - every query made between the
    * two calls is this island's (a step is one synchronous call; the colliders count every query they answer). A count, never
    * a time: the same on every machine and in every replay of the same ticks.
@@ -2134,7 +2134,7 @@ export class IslandImpl implements Island {
   /**
    * THE SHADOWS TAKE THE STEP'S OPERATIONS AS A REPLICA DOES (`following`; the lead's order of 2026-12-03: the first
    * burst of a break-up). A replica steps its members alone to the new tick and then applies the operations
-   * stamped with it in the order of the report (docs/handoff/island-core.md 1.4): a `split` it did not make
+   * stamped with it in the order of the report: a `split` it did not make
    * itself cuts its copy of the member, a `destroy` destroys the parts of its copy and its blast pushes the other
    * members it holds. The same is done here on the twins, with the vessel code's own functions from the twin's
    * own state, exactly as `applyIslandOp` does it on a replica: the pieces a twin is cut into are what the replica
@@ -2640,7 +2640,7 @@ export class IslandImpl implements Island {
    */
   private pairGroups(): (Map<Rec, Rec[]> & { pairs: [Rec, Rec][] }) | null {
     if (this.active.length < 2) return null;
-    // CONTACT IS THE AUTHORITATIVE ISLAND'S ALONE (ARCHITECTURE 6.4, 7.4): a predicting island does not ask the pass.
+    // CONTACT IS THE AUTHORITATIVE ISLAND'S ALONE: a predicting island does not ask the pass.
     // It would solve contacts between states the server is still to correct (a piece of a break-up it made a step
     // late stands tens of metres from the server's at orbital speed), and what such a contact pushed, a member the
     // server never saw touched, would stay wrong: the server has nothing to send for it. Every member the server's
@@ -2875,7 +2875,7 @@ export class IslandImpl implements Island {
   }
 
   /**
-   * The damage of the tick's collisions (ARCHITECTURE 7.4; src/sim/contact/damage.ts): for every pair of the
+   * The damage of the tick's collisions (src/sim/contact/damage.ts): for every pair of the
    * group with impacts, in the island's pair order, what the rules destroy and break is made on the two vessels
    * through their own steps' collectors, so that the events, the new vessels and the operations (`destroy` with
    * the cause 'collision', `split` for broken joints) leave with the step like every other structural change.
@@ -2966,7 +2966,7 @@ export class IslandImpl implements Island {
       this.report.events.push({ type: 'collision', ut, vesselId: p.idB, otherVesselId: p.idA, relSpeed: p.relSpeed, partsDestroyed: p.destroyed.slice() });
       if (p.plan.regime !== 'contact') {
         out.whole.push(p.a, p.b);
-        // Destructive between two owners: the host commits it at once (ARCHITECTURE 15.1).
+        // Destructive between two owners: the host commits it at once.
         if (p.twoOwners) this.report.flushNow = true;
       }
     }
@@ -3086,8 +3086,8 @@ export class IslandImpl implements Island {
   }
 
   /**
-   * An explosion reaches the other vessels of the island (ARCHITECTURE 7.4; docs/research/v2/fleet-docking.md
-   * 4.6): each `explosion` event among `events` (made by `source`'s parts; the pieces of `source` were pushed
+   * An explosion reaches the other vessels of the island:
+   * each `explosion` event among `events` (made by `source`'s parts; the pieces of `source` were pushed
    * where the parts were destroyed) gives every other free member the share of its impulse that the member's
    * presented area cuts out of the sphere at its distance, capped like a piece's, when that changes its
    * velocity by at least the reach threshold. Members in slot order; a member on a conic leaves it. The
@@ -3189,7 +3189,7 @@ export class IslandImpl implements Island {
   // ------------------------------------------------------------------------------- periodic upkeep
 
   /**
-   * A body without a surface (ARCHITECTURE 8.3): a member below the body's floor is destroyed, cause
+   * A body without a surface: a member below the body's floor is destroyed, cause
    * 'overstress'. A threshold outcome: the authoritative mode produces it, the predict mode never does.
    */
   private checkFloor(): void {
@@ -3433,7 +3433,7 @@ export class IslandImpl implements Island {
   }
 
   /**
-   * The armed margin (ARCHITECTURE 6.2): free members closer to each other than `armedMarginBase +
+   * The armed margin: free members closer to each other than `armedMarginBase +
    * armedClosingTime x closing speed`, between their bounding spheres, are integrated (Full tier). A
    * quiescent member that nobody attends, outside the margin of every other member and above the terrain
    * gate, is ARMED: not stepped, not placed, not looked at until an event of its conic or a test of its
@@ -3486,7 +3486,7 @@ export class IslandImpl implements Island {
 
   private watchThresholds(): void {
     for (const rec of this.active) rec.thresholdWatch = rec.mode === 'integrated' && underThresholdWatch(rec.vessel);
-    // A COLLISION AHEAD is a threshold too (ARCHITECTURE 6.2, 7.4): two members whose bounding spheres meet within the
+    // A COLLISION AHEAD is a threshold too: two members whose bounding spheres meet within the
     // watch time (`time.watchGroundTime`, as a probe within that time of the ground), closing along their line of
     // centres faster than a contact can rest (`contact.restitutionMinSpeed`: a docking approach is slower and is not
     // watched). Both are flagged: what the contact destroys is the server's to say, of either.
@@ -3564,7 +3564,7 @@ export class IslandImpl implements Island {
    * THE RULE READS THE MEMBER'S STATE AND NOTHING THE ISLAND REMEMBERS. It used to look only at the members
    * that "came since the last look", a memory `encode` does not write: an island decoded between a vessel's
    * coming and that look left it out of the regime until the next control tick, where the island that was
-   * never encoded had it in (request island-core-11). (About a home body the regimes are looked at where they
+   * never encoded had it in. (About a home body the regimes are looked at where they
    * always were, on the control-tick cadence: nothing moves there.)
    */
   private regimeLook(): void {
@@ -3763,7 +3763,7 @@ export class IslandImpl implements Island {
       // The anchor's crossing was put off for a companion that left its conic at this landing (`advanceOnRails`:
       // "the island hands over at the tick, when every state is one instant's"). That tick is this landing: every
       // state is of it now. Kept for the next step it would be the memory of a call, which `encode` does not
-      // write: an island decoded at the landing would never hand over (request island-core-11).
+      // write: an island decoded at the landing would never hand over.
       const ev = this.pendingHandOver;
       this.pendingHandOver = null;
       const saved = this.tick;
@@ -3880,8 +3880,8 @@ export class IslandImpl implements Island {
   }
 
   /**
-   * A DUE INPUT MAY MAKE THE ISLAND STEP (`mustIntegrate`), unless it will be refused when it is applied (request
-   * contact-docking-6, the lead's decision: a refused input forces no step; a replica is never told of it). Decided here,
+   * A DUE INPUT MAY MAKE THE ISLAND STEP (`mustIntegrate`), unless it will be refused when it is applied
+   * (the lead's decision: a refused input forces no step; a replica is never told of it). Decided here,
    * before the island decides to integrate, from what an advance on rails does not change - the seats, the helms, the
    * membership, a member's command authority: the levers and the navball's reference of an account that is not at the
    * helm of the vessel the input names (`applyNow`'s 'Not at the helm', and for the levers its command authority) will
@@ -3909,8 +3909,8 @@ export class IslandImpl implements Island {
    * An input of a kind that steps only when it will be applied (`INPUT_REPLICATION`'s 'accepted': the levers and the
    * navball's reference) will CHANGE NOTHING THE STEP READS when applied now - the conditions of `applyNow`, read without
    * applying: refused (a reference off the helm, a vessel she is not aboard, the levers at a helm without authority), or
-   * the levers of a seat that is not at the helm, which are RECORDED for her seat and steer nothing (request
-   * contact-docking-16: what a refused lever meant for the schedule holds for a recorded one - it forces no step, and under
+   * the levers of a seat that is not at the helm, which are RECORDED for her seat and steer nothing
+   * (what a refused lever meant for the schedule holds for a recorded one - it forces no step, and under
    * the canonical cut it is applied at the next landing). Throws for an input of any other kind: no rule here judges one ahead.
    */
   private refusedAtTheHelm(input: IslandInput): boolean {
@@ -3923,7 +3923,7 @@ export class IslandImpl implements Island {
   }
 
   /**
-   * WHERE AN INPUT IS APPLIED: ITS ADDRESS, RESOLVED WHEN IT IS APPLIED (request contact-docking-23, the lead's design on ruling
+   * WHERE AN INPUT IS APPLIED: ITS ADDRESS, RESOLVED WHEN IT IS APPLIED (the lead's design on ruling
    * 3(b) of netcode-client-17; `IslandInput` has the law). A PILOT's INPUT IS HERS, NOT A VESSEL ID's - the same code on the
    * server's island and in every replica, so both apply it to one member and neither translates an id:
    *  - `command`, `controls`, `reference` OF AN ACCOUNT WITH A SEAT IN THIS ISLAND: the member her seat is in. Her seat is moved
@@ -4001,7 +4001,7 @@ export class IslandImpl implements Island {
     // (A replica that holds a queued input of a kind it does not apply - it came in the island's bytes - refuses it here, changing nothing.)
     const replicaRefusal = this.replicaRefuses(input);
     if (replicaRefusal !== null) return { appliedTick: this.tick, accepted: false, reason: replicaRefusal };
-    // THE INPUT's ADDRESS, RESOLVED NOW (`addressOf`; request contact-docking-23): a pilot's command, levers and reference go to
+    // THE INPUT's ADDRESS, RESOLVED NOW (`addressOf`): a pilot's command, levers and reference go to
     // the member her seat is in, a seat naming a craft to the member that holds it. Where that is not the vessel the input names
     // (the sender's belief at her press), it is counted - not state: how often the law mattered.
     const target = this.addressOf(input);
@@ -4023,9 +4023,9 @@ export class IslandImpl implements Island {
         const seat = this.seats.get(input.accountId);
         const rec = target;
         if (!seat || !rec || seat.vesselId !== rec.vessel.id) return refuse('Not aboard this vessel');
-        // A SEAT'S LEVERS ARE HERS AND ARE WHAT SHE LAST SAID, AT THE HELM OR NOT (request contact-docking-16, the lead's
+        // A SEAT'S LEVERS ARE HERS AND ARE WHAT SHE LAST SAID, AT THE HELM OR NOT (the lead's
         // decision on review 3's finding 5): never refused for not being at the helm - recorded for her seat. Several
-        // accounts may sit in one vessel and the helm alone steers it (ARCHITECTURE 7.5, "one helm or none": `controlsOf`
+        // accounts may sit in one vessel and the helm alone steers it ("one helm or none": `controlsOf`
         // reads the seat at the helm), so a lever of a seat off the helm changes nothing the step reads (it forces no step:
         // `refusedAtTheHelm`); when her craft is her own again (an undock, the helm passed to her by rule) the vessel takes
         // the levers her seat holds then - a neutral said while docked is neutral at the undock.
@@ -4084,7 +4084,7 @@ export class IslandImpl implements Island {
         if (input.aboard) {
           // The craft she sits in: the one the input names (a craft of this member, by its address), else the craft of the vessel's helm.
           const craftId = input.craftId ?? null;
-          // THE ISLAND'S OWN RULE FOR A CRAFT NAMED (request contact-docking-16, O6): A CRAFT ANOTHER ACCOUNT SITS IN IS HERS -
+          // THE ISLAND'S OWN RULE FOR A CRAFT NAMED (O6): A CRAFT ANOTHER ACCOUNT SITS IN IS HERS -
           // a seat in it for this account is refused. The directory seats an account in her own craft (by ownership, the
           // universe's to choose) and never two accounts in one craft, so this refuses nothing the directory would ask.
           if (craftId !== null) for (const other of this.seats.values()) if (other.accountId !== input.accountId && other.craftId === craftId) return refuse("Another pilot's craft");
@@ -4132,7 +4132,7 @@ export class IslandImpl implements Island {
         if (rec.pilot === null || rec.pilot !== input.accountId) return refuse('Not at the helm');
         const seat = input.pilot === null ? undefined : this.seats.get(input.pilot);
         if (!seat || seat.vesselId !== v.id) return refuse('The helm is handed to a pilot aboard');
-        // THE HELM IS TAKEN AT A SEAT'S OWN CONTROL PART (request contact-docking-16, the lead's decision on review 3's
+        // THE HELM IS TAKEN AT A SEAT'S OWN CONTROL PART (the lead's decision on review 3's
         // finding 6, O5): HER craft (the one her seat sits in; the craft named must be it) and a part of it she may fly
         // from - her control point, or the part named, which must be a command part or a docking port of her craft (as
         // the `controlPoint` command's). A seat whose craft is destroyed takes no helm. Who may ask and when is the host's
@@ -4226,7 +4226,7 @@ export class IslandImpl implements Island {
         if (!rec) return refuse('No vessel');
         if (!seat && input.timer !== 'graceEnd') return refuse('No such pilot');
         switch (input.timer) {
-          // THE OUTAGE IS THE DIRECTORY'S, NOT THE ISLAND'S (request contact-docking-20, the lead's ruling 5 of
+          // THE OUTAGE IS THE DIRECTORY'S, NOT THE ISLAND'S (the lead's ruling 5 of
           // netcode-client-17): the directory keeps when a pilot's socket was lost (`pilot.lostUpMs`) and runs the latch's and
           // the dead-man timers on up-time, and what they do to the seat comes here as their own inputs ('latchEnd',
           // 'deadManRotation', 'deadManThrottle', 'graceEnd'). These two CHANGE NO STATE: judged (a member, a seat) and
@@ -4531,7 +4531,7 @@ export class IslandImpl implements Island {
     /**
      * A hard dock made `base`'s vessel of the two: the absorbed member is gone (no departure: nothing left the
      * island), every seat that was in it is a seat in the merged vessel, a vacant helm of the base goes to the
-     * absorbed vessel's pilot (ARCHITECTURE 7.5: a vacant helm is granted at once to a pilot aboard; whom the
+     * absorbed vessel's pilot (a vacant helm is granted at once to a pilot aboard; whom the
      * helm policy admits is the host's to say with a `helm` input), and the merged vessel is sent whole at the
      * control tick (a replica made it of two vessels it held within the tolerances).
      */
@@ -4550,7 +4550,7 @@ export class IslandImpl implements Island {
     },
     /**
      * An undock divided a member: the pieces are members born at this tick and nascent pairs of it and of each other.
-     * A PILOT STAYS WITH HER CRAFT (the lead's rule of 2026-12-03; request contact-docking-2): the member's vessel
+     * A PILOT STAYS WITH HER CRAFT (the lead's rule of 2026-12-03): the member's vessel
      * object goes with the piece that holds the assembly's first part, the HELM with the piece that holds the part
      * it is flown from (`controlKey`: the control part before the division; `separateVessel`), and EVERY SEAT with
      * the piece that holds the craft she sits in (`reseat`): the pilot at the helm flies on in the craft she sat
@@ -4637,7 +4637,7 @@ export class IslandImpl implements Island {
    * leaves it - a division that takes her away (`reseat`), her seat vacated (`seat` with `aboard` false, the reconnect
    * grace ended), her seat taken into another vessel - the helm goes AT ONCE, the island's own decision at that tick, to
    * THE PILOT ABOARD WHOSE CRAFT HOLDS THE VESSEL'S ROOT PART; when nobody's does, to the first pilot aboard in the order of
-   * accounts (a vacant helm is granted at once to a pilot aboard, ARCHITECTURE 7.5); nobody aboard: it stays vacant, and the
+   * accounts (a vacant helm is granted at once to a pilot aboard); nobody aboard: it stays vacant, and the
    * first pilot seated takes it. She takes it at her craft and her control point, and it is told (`helmChanged`). No
    * request and no host input: the `helm` input stays for a deliberate hand-over, by the holder to a pilot aboard.
    */
@@ -4676,7 +4676,7 @@ export class IslandImpl implements Island {
   // the vessel's state, src/sim/vessel/types.ts.)
 
   /**
-   * THE HELM FOLLOWS LIFE (request contact-docking-16, the lead's decision on review 3's finding 6, O3): when the parts of a
+   * THE HELM FOLLOWS LIFE (the lead's decision on review 3's finding 6, O3): when the parts of a
    * member change, a pilot at its helm whose craft is destroyed - no command part of her craft is aboard any more (a
    * collision's destroy, an impact, a blast) - leaves the helm IN THAT TICK, by the rule that passes a helm (`passHelm`), to
    * the next seat the rule names or to none (told by `helmChanged` either way). Her seat stays where it is; her levers are
@@ -4993,12 +4993,12 @@ function clampControls(inputs: ControlInputs): ControlInputs {
   return c;
 }
 
-/** Fractions of the threshold watch (ARCHITECTURE 6.2): within 10 % of a temperature limit, above 80 % of a joint limit, a probe within 2 s of the ground. */
+/** Fractions of the threshold watch: within 10 % of a temperature limit, above 80 % of a joint limit, a probe within 2 s of the ground. */
 export const WATCH_TEMPERATURE_FRACTION = 0.9;
 export const WATCH_JOINT_FRACTION = 0.8;
 export const WATCH_GROUND_TIME = 2;
 
-/** True when a vessel is close to a threshold outcome (ARCHITECTURE 6.2, "threshold watch"). */
+/** True when a vessel is close to a threshold outcome ("threshold watch"). */
 export function underThresholdWatch(v: Vessel): boolean {
   const st = structureOf(v);
   if (v.gLoad > WATCH_JOINT_FRACTION * st.minJointG) return true;
@@ -5029,7 +5029,7 @@ export function pairReach(claim: IslandDeps['rules']['claim'], a: { r: Vec3; v: 
   return { distance, closingSpeed, joinDistance, joins: distance < joinDistance, parted: distance > claim.islandPartFactor * joinDistance, tau: reachTime(distance - joinDistance, closingSpeed, claim.reachAcceleration) };
 }
 
-/** Time to close `gap` metres at `closingSpeed` with the worst-case mutual acceleration (ARCHITECTURE 6.2), s. */
+/** Time to close `gap` metres at `closingSpeed` with the worst-case mutual acceleration, s. */
 export function reachTime(gap: number, closingSpeed: number, acceleration: number): number {
   if (gap <= 0) return 0;
   // gap = u t + a t^2 / 2 with u the closing speed (negative = opening): the positive root.

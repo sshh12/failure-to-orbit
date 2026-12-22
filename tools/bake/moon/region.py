@@ -20,7 +20,7 @@ Source-coverage rectangles (the height layer's `sourceCoverage`, requested in do
 tiles touching the area where band k's source data actually lies (the disc; the source's valid footprint
 without marginM), without coverageMarginTiles - where a level holds data finer than its parent. A level whose
 source pixel is coarser than its parent level's sample spacing adds no finer detail and lists no tiles
-(source_detail_levels, docs/requests/terrain-core-4.md).
+(source_detail_levels).
 
 A source may carry `seamCorrection` (correct_column_seam): a stereo-model seam running along the columns of a
 DTM is tracked as one path and replaced by a smooth ramp before anything else reads the source; and
@@ -561,8 +561,7 @@ def band_tiles(model: RegionModel, k: int, level: int, source_only: bool = False
 def source_detail_levels(model: RegionModel) -> dict[int, dict]:
     """Per regional level: does its band's source hold detail finer than the parent level's data? The parent's
     data reach wavelengths of two parent postings; the source adds shorter ones only where its ground pixel (the
-    larger of kx, ky at the raster centre) is finer than the parent's sample spacing at the region centre
-    (docs/requests/terrain-core-4.md). SLDEM2015 (59 m) at Tranquility: yes for level 8 (parent 93 m), no for
+    larger of kx, ky at the raster centre) is finer than the parent's sample spacing at the region centre. SLDEM2015 (59 m) at Tranquility: yes for level 8 (parent 93 m), no for
     level 9 (parent 47 m); the NAC DTM (2 m): yes for 10-12."""
     c = model.region["centre"]
     d = cube.lat_lon_to_dir(math.radians(c["latDeg"]), math.radians(c["lonDeg"]))

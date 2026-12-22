@@ -1,5 +1,5 @@
 /**
- * The same-start reference of the tick-grid step (MIGRATION_V2 step 3.1; lead decision in
+ * The same-start reference of the tick-grid step (lead decision in
  * docs/requests/sim-core-v2-1.md): the ascent of `lunar-direct` as the v1 clock flew it from the
  * tick-aligned start, kept in tests/mission/reference-v1-aligned.json, and the comparison of a flight with it.
  *

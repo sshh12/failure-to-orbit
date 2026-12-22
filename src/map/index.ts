@@ -1,6 +1,5 @@
 /**
- * Public API of the map view package (src/map). See docs/handoff/map-view.md.
- */
+ * Public API of the map view package (src/map).  */
 export { createMapView, type MapViewApi, type MapViewHandle, type MapViewOptions } from './mapView';
 export { MapController, HANDLES, dragDelta, modifierFactor, type HandleName, type MapStats, type PanelField, type PanelState, type ScreenRect } from './controller';
 export { layoutGizmo, GIZMO_MIN_SEPARATION } from './gizmo';

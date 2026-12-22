@@ -6,7 +6,7 @@
  * pad 1,100 m apart in a row to the north-west, no definition file changes).
  *
  * Asserted: the site feature has a runtime and a state for every pad and draws them all; the terrain holds a
- * ground plan for the first four (MAX_SITES: the known limit, request presentation-sweep-6) and none for the
+ * ground plan for the first four (MAX_SITES: the known limit) and none for the
  * fifth. Pictures (looked at): out/screens/presentation-sweep/multi-pad-*.png.
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/integration/multi-pad.spec.ts --project=functional
@@ -66,7 +66,7 @@ test('a site of five pads: a runtime, structures and a levelled disc per pad, a 
   expect(row.padIds).toEqual(row.synthetic!.padIds);
   expect(row.states, 'every pad has its own state').toEqual(new Array(PADS).fill(true));
   expect(row.drawn.pads, 'pads drawn with the whole row in the frame').toBe(PADS);
-  // The terrain's material holds four plans (MAX_SITES): the fifth pad stands on bare ground (request presentation-sweep-6).
+  // The terrain's material holds four plans (MAX_SITES): the fifth pad stands on bare ground.
   expect(row.plans).toBe(4);
   await expectNoErrors(page, pageLog);
 

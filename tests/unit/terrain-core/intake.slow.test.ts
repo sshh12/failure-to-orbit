@@ -1,5 +1,5 @@
 /**
- * THE INTAKE OF TILES (src/terrain/intake.ts; request app-integration-33), IN COUNTS - no line here is a time.
+ * THE INTAKE OF TILES (src/terrain/intake.ts), IN COUNTS - no line here is a time.
  * THE TURN IS GIVEN: the height authority owns no clock; every turn in this file is the test's (an immediate, or
  * one the test holds back), handed in as `yieldTurn`.
  *

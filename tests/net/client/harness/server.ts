@@ -63,8 +63,8 @@ interface Gate {
   /**
    * Host input number -> the client's number of every input the universe told QUEUED (a lever sample's wire
    * number, a command's id), kept until its stamp has passed: an input that waits in an island's queue when its
-   * vessel leaves the island is never applied, and the universe says so once more (`HostMessages.dropped`,
-   * request universe-directory-17 item 1; the session layer's lines: request server-persistence-5, B).
+   * vessel leaves the island is never applied, and the universe says so once more (`HostMessages.dropped`;
+   * the session layer's lines: request server-persistence-5, B).
    */
   queuedOf: Map<number, { wireSeq: number | null; cmdId: number | null; stampTick: number }>;
   lastWireSeq: number;
@@ -77,7 +77,7 @@ interface Gate {
 }
 
 /**
- * The near tier and the relevant set as a gateway sends them (ARCHITECTURE 14, tiers B and C1). EVERY NUMBER
+ * The near tier and the relevant set as a gateway sends them (tiers B and C1). EVERY NUMBER
  * IS THE RULES DOCUMENT'S (`UniverseRules.limits`, protocol 8: `nearReach`, `nearBand`, `nearRate`,
  * `nearFarRate`, `nearWarmTau`, `relevantDistance`); a suite switches the tier on with `{}`. `reach` raises the
  * tier's reach over the rule's for the one line that follows a spent stage to its impact (past the rule's
@@ -191,7 +191,7 @@ export class InProcessServer implements ServerHost {
   readonly resting = new Set<string>();
   /** The server's islands at the ticks it hashed, bytes and all, and the members it held to a contact tolerance there (`WorldServer.tickRecord`): the newest 2 x `poseSeconds` of ticks. */
   private readonly ticks = new ServerTicks(this.poseSeconds * TICKS_PER_SECOND * 2);
-  /** Every outcome the host's islands reported (`WorldServer.outcomes`; request netcode-client-16). */
+  /** Every outcome the host's islands reported (`WorldServer.outcomes`). */
   readonly outcomes = new OutcomeLog();
   /**
    * The ticks at which the server's island FOLLOWED A MEMBER THROUGH A CONTACT (`<islandId>@<tick>`; `Island.inContact`,
@@ -307,7 +307,7 @@ export class InProcessServer implements ServerHost {
     // (The host's own withheld-pose rule is its option since the universe's 0a3bc5f7: on with the session layer's.)
     this.followOut = opts.followOut ?? followOutSetting();
     const streamOptions = { withholdDuePoses: this.contact.withhold, ...(this.followOut !== undefined ? { followOut: this.followOut } : {}) };
-    // THE PRODUCT'S STREAM (`carrierSetting`; request netcode-client-12): the universe's `IslandStream` with its own carrier on.
+    // THE PRODUCT'S STREAM (`carrierSetting`): the universe's `IslandStream` with its own carrier on.
     this.feed = new HostMessages(this.host, { ...streamOptions, carryInputs: this.carrier });
     this.host.taps.push({
       // (What the island took of a kind the operation carries, seen at the host. One it queued waits in its queue - and in its
@@ -508,7 +508,7 @@ export class InProcessServer implements ServerHost {
   /**
    * A session's budget let go of a state-form outcome of this member (`ServerHost.replicaLost`, the session layer's
    * name for it): THE SENDER DID NOT DELIVER AN OUTCOME, which the island is told by `Island.outcomeLost` since
-   * contact-docking's d3dced20 (request server-persistence-16) - as `replicaLost`, the member's next outcome is
+   * contact-docking's d3dced20 - as `replicaLost`, the member's next outcome is
    * whole, AND a member the island no longer follows (a piece that left its contact, was put right once and let
    * go) is due a whole outcome at once. `Island.replicaLost` is "the replica's copy is void", said of every
    * member when a session is sent the island whole; with it a piece whose last word was dropped was told state
@@ -639,7 +639,7 @@ export class InProcessServer implements ServerHost {
           if (this.leversDropped.includes(sample.seq)) continue;
           const a = this.host.input(accountId, { kind: 'controls', vesselId, controls: controlsOfWire(sample), sasHold: sample.sasHold }, sample.applyTick);
           if (a.acceptance.accepted && a.receipt && a.fate !== 'refused') {
-            // THE ROUTE IS TOLD (request server-persistence-5, A): queued for its stamp, or applied at once in the call.
+            // THE ROUTE IS TOLD (A): queued for its stamp, or applied at once in the call.
             gate.applied.set(a.seq, { wireSeq: sample.seq, tick: a.receipt.appliedTick, atOnce: a.fate === 'atOnce' });
             if (a.fate === 'queued') gate.queuedOf.set(a.seq, { wireSeq: sample.seq, cmdId: null, stampTick: a.receipt.appliedTick });
             this.inputsApplied++;
@@ -753,7 +753,7 @@ export class InProcessServer implements ServerHost {
     // (The compact contact outcome is the island's switch, set as the shard sets it: on every island the host holds.)
     if (this.contact.compact) for (const h of this.host.islands.values()) if (!h.island.compactOutcomes) h.island.compactOutcomes = true;
     // THE CANONICAL CUT (`cutSetting`): `Island.canonicalCut` on every island the host runs, before its pass, and on every
-    // island it opens within one (`islandOpened`), as the host of a shared universe sets it (request universe-directory-40).
+    // island it opens within one (`islandOpened`), as the host of a shared universe sets it.
     // (A setting, not state: an island the host decodes or receives has it unset until here.)
     if (this.cut) for (const h of this.host.islands.values()) if (!h.island.canonicalCut) h.island.canonicalCut = true;
     await this.host.runAwaited({ upMs: this.scheduler.now() });
@@ -819,8 +819,8 @@ export class InProcessServer implements ServerHost {
         const near = now - gate.lastNearAt >= 1000 / limits.nearRate - 1e-6;
         const far = now - gate.lastFarAt >= 1000 / limits.nearFarRate - 1e-6;
         if (near || far) {
-          // (The band and the warm-up are the rules' and the host reads them itself since ee535ed1, request
-          // netcode-client-3; the reach is stated because a test may widen a session's.)
+          // (The band and the warm-up are the rules' and the host reads them itself since ee535ed1;
+          // the reach is stated because a test may widen a session's.)
           const n = this.feed.near(accountId, { reach, attitude: nearAttitude });
           for (const o of n.origins) gate.driver.push(o);
           if (near) {
@@ -847,7 +847,7 @@ export class InProcessServer implements ServerHost {
   commandsDroppedQueued = 0;
 
   /**
-   * THE INPUT THAT IS NEVER APPLIED (request universe-directory-17 item 1, built by the universe in 2e3cded7;
+   * THE INPUT THAT IS NEVER APPLIED (built by the universe in 2e3cded7;
    * the session layer's lines: request server-persistence-5, B, by polling as the shard does). An input the
    * universe told QUEUED whose vessel left its island before the island came to the stamp (a rate above the
    * physics warp hands the craft to the directory) is handed out once by `HostMessages.dropped`: a lever

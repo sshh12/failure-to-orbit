@@ -116,7 +116,7 @@ export interface MapFilter {
   echoes: boolean;
 }
 
-/** The census layer of one frame (v2; ARCHITECTURE 21). */
+/** The census layer of one frame (v2). */
 export interface MapCensus {
   /** Objects by vessel id (`ClientStores.census`). */
   entries: ReadonlyMap<string, CensusEntry>;
@@ -134,7 +134,7 @@ export interface CockpitControls {
 }
 
 /**
- * The settings screen's model (v2; ARCHITECTURE 23, 24): what the shell stores per adapter fingerprint and
+ * The settings screen's model (v2): what the shell stores per adapter fingerprint and
  * hands to the renderer, the audio engine and the input layer. Any manual change of a graphics level makes
  * the preset 'custom' and keeps the predicted cost on screen.
  */

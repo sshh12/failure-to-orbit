@@ -1,5 +1,5 @@
 /**
- * Session-local handles for strings (ARCHITECTURE 13.1: "ids on the wire are session-local u32 handles; the
+ * Session-local handles for strings ("ids on the wire are session-local u32 handles; the
  * mapping to string ids is sent once"). The server side gives each new string the next handle and queues the
  * assignment for a `handles` message, which is sent (reliably) before the first message that uses it; the
  * client side applies `handles` messages in frame order and resolves handles. Handle 0 is never assigned.

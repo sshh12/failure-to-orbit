@@ -1,5 +1,5 @@
 /**
- * WHAT THE HOST SAYS OF A QUEUED INPUT IS WHAT THE ISLAND DOES WITH IT (request universe-directory-54; the island's law of an
+ * WHAT THE HOST SAYS OF A QUEUED INPUT IS WHAT THE ISLAND DOES WITH IT (the island's law of an
  * input's address, contact-docking-23, 0b2e11a2: a pilot's command, levers and reference are addressed to HER SEAT at the
  * stamp and applied in the member that seat is in, whatever became of the id the input named). `UniverseHost.dropQueued`
  * told a pilot 'dropped' of every input queued under an id that left the island's rows - a dock or an undock renames the

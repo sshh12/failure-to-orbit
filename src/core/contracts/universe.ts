@@ -1,6 +1,6 @@
 /**
- * What the shared universe (src/universe) is given from outside, and what it hands to the roles that host it
- * (docs/ARCHITECTURE.md sections 3, 5, 6, 15). Written and owned by the `universe-directory` package.
+ * What the shared universe (src/universe) is given from outside, and what it hands to the roles that host it.
+ * Written and owned by the `universe-directory` package.
  *
  * The universe is headless and pure: it reads no clock, starts no timer and writes no file. Everything
  * that is not a function of its own state and its arguments is INJECTED through this file:
@@ -15,7 +15,7 @@
  *                        which island may be stepped to which tick (`IslandPlan`). The executors (real-time,
  *                        trailing and deferred lanes) live in server/.
  *
- * Time bases (ARCHITECTURE 3, U19): a TICK is 1/120 s of universe time; UP-TIME is in milliseconds; WALL time
+ * Time bases (U19): a TICK is 1/120 s of universe time; UP-TIME is in milliseconds; WALL time
  * is in milliseconds since the Unix epoch. "No such tick" is null, never Infinity (the JSON rule of net.ts).
  */
 import type { BodyId, VehicleId } from './defs';
@@ -51,7 +51,7 @@ export interface UniverseTimeSource {
  * `up` before the anchor reads `tick0` (a schedule never runs backwards). The product is formed so that a
  * rate of 10,000,000 over a year of up-time stays inside the exact integers of a float64.
  *
- * A PENDING CHANGE OF RATE (`ClockState.pending`, protocol 11; request lead-20): the closed form above up to
+ * A PENDING CHANGE OF RATE (`ClockState.pending`, protocol 11): the closed form above up to
  * `pending.upMs` - never past `pending.tick` - and from it the same form anchored at the change:
  *
  *   tick(up) = min(untilTick, pending.tick + floor(pending.rate x 120 x (up - pending.upMs) / 1000))   (up >= pending.upMs)
@@ -99,13 +99,13 @@ export function clockUpMsAt(clock: Pick<ClockState, 'tick0' | 'anchorUpMs' | 'ra
 
 // --------------------------------------------------------------------------------------------- storage
 
-/** Who has authority over a vessel (ARCHITECTURE 5.1, 6.1): the directory itself or one island. */
+/** Who has authority over a vessel: the directory itself or one island. */
 export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: string };
 
-/** Why a vessel was removed (ARCHITECTURE 15.5). */
+/** Why a vessel was removed. */
 export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
 
-/** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline (ARCHITECTURE 3). */
+/** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline. */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';
 
 /** One craft of a row as it is stored: who owns it and what its owner allows. */
@@ -149,7 +149,7 @@ export interface VesselRow {
   clockId: string | null;
   /** The reservation in force (U4): the island, its clock and the epoch that fences it. */
   reservation: { islandId: string; clockId: string; epoch: number; committed: boolean } | null;
-  /** Tombstone links (ARCHITECTURE 3) and the tick of the operation. */
+  /** Tombstone links and the tick of the operation. */
   mergedInto: string | null;
   splitInto: string[] | null;
   lineageTick: number | null;
@@ -263,7 +263,7 @@ export const DIRECTORY_TABLES: readonly DirectoryTable[] = ['meta', 'account', '
  * island passes on rails, or rests through, are not counted: their replay costs microseconds whatever their
  * number, and an island that coasts for an hour writes no checkpoint for it. It is
  * the executor's to choose (`HostOptions.checkpoints`); the default is the architecture's 60 s and a tail of
- * journal no larger than a few checkpoints of a small island (docs/handoff/universe-directory.md, "F3").
+ * journal no larger than a few checkpoints of a small island ("F3").
  */
 export interface CheckpointCadence {
   ticks: number;
@@ -343,7 +343,7 @@ export interface StoredUniverse {
   outages: { fromWallMs: number; toWallMs: number }[];
 }
 
-/** One committed or forecast stretch of a worldline (ARCHITECTURE 5.1, U14). */
+/** One committed or forecast stretch of a worldline (U14). */
 export interface WorldlineRow {
   vesselId: string;
   kind: 'conic' | 'arc' | 'landed' | 'forecast';
@@ -357,7 +357,7 @@ export interface WorldlineRow {
 }
 
 /**
- * One call on an island, as the journal keeps it (ARCHITECTURE 7.2, 15.3; island-core hand-off 1.6: an island's
+ * One call on an island, as the journal keeps it (island-core hand-off 1.6: an island's
  * state is a function of its starting bytes and THE SEQUENCE OF CALLS). Replayed in order on the island of a
  * checkpoint, the rows after it reproduce the island hash.
  *
@@ -460,7 +460,7 @@ export type DirectoryWrite =
  * The store the directory writes ahead to. `write` takes one batch in order and returns when the storage
  * has TAKEN it (an in-process store keeps it at once; a server queues it for the database);
  * `durableSeq` is the sequence number of the last batch that is durable, which is what releases
- * provisional events to clients (ARCHITECTURE 15.1).
+ * provisional events to clients.
  */
 export interface UniverseStorage {
   /** `seq` counts from 1 without gaps; `upMs` and `wallMs` are the directory up-time and the wall time the batch was handed over at. */
@@ -511,7 +511,7 @@ export interface IslandFacts {
 }
 
 /**
- * What one island may do now (ARCHITECTURE 6.1, 6.2). An executor steps or advances the island from `tick`
+ * What one island may do now. An executor steps or advances the island from `tick`
  * toward `targetTick` and never past `limitTick`; it must have reached `dueTick` by now. An island in the
  * DEFERRED lane (an un-paced run) has no schedule: `targetTick` is null, and it is stepped whenever a core is
  * free, as far as `limitTick` allows (null = nothing bounds it).
@@ -543,7 +543,7 @@ export interface IslandPlan {
   overBudget: boolean;
 }
 
-/** Where an input stamped for `stampTick` is applied (ARCHITECTURE 6.2), or why it is dropped. */
+/** Where an input stamped for `stampTick` is applied, or why it is dropped. */
 export type InputAcceptance =
   | { accepted: true; appliedTick: number; retimed: boolean }
   | { accepted: false; reason: 'beyondClock' | 'unknownIsland' | 'fenced' };

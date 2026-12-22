@@ -1,6 +1,6 @@
 /**
  * THE TIME SYNC IS THE CONNECTION'S (src/net/session/client.ts, `onWelcome`). The directory's up-time does not
- * run while the directory is down (ARCHITECTURE 15.4: "up-time timers do not run across an outage"), so the
+ * run while the directory is down ("up-time timers do not run across an outage"), so the
  * mapping from a client's clock to up-time moves by the length of every outage. The minimum-round-trip filter
  * kept the samples of the connection before, and whenever one of them had the smallest round trip the resumed
  * pilot stamped its inputs ahead by the outage: the gateway dropped every one as beyond the allowance (the

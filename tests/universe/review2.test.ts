@@ -1,6 +1,6 @@
 /**
- * THE SECOND REVIEW'S FINDINGS THAT HAVE NO SUITE OF THEIR OWN (docs/qa/v2/universe-directory.review-2.md, section
- * 2; builder F6). N1 is in carry-replan.test.ts, N2 in rules-u1-u5.test.ts and clearing.test.ts.
+ * THE SECOND REVIEW'S FINDINGS THAT HAVE NO SUITE OF THEIR OWN
+ * (builder F6). N1 is in carry-replan.test.ts, N2 in rules-u1-u5.test.ts and clearing.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';

@@ -1,6 +1,6 @@
 /**
- * AN ISLAND'S STEP IS BOUNDED BY ITS HOST BY COUNTS THE ISLAND REPORTS, NEVER BY A CLOCK (request
- * universe-directory-36; review 1's finding 5; `RunOptions.workPerTick`).
+ * AN ISLAND'S STEP IS BOUNDED BY ITS HOST BY COUNTS THE ISLAND REPORTS, NEVER BY A CLOCK
+ * (review 1's finding 5; `RunOptions.workPerTick`).
  *
  * The island cannot bound its own step in time (a clock is no input of a deterministic island), and its cost
  * backstop bounds pairs, not time. THE HOST CAN: a caller of the executor gives each island, for every tick it is

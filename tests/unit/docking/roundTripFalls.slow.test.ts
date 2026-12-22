@@ -1,5 +1,5 @@
 /**
- * AN ISLAND'S STATE IS ITS BYTES, IN THE GROUND'S CONTACTS (request contact-docking-13; builder 20; the harness and the law:
+ * AN ISLAND'S STATE IS ITS BYTES, IN THE GROUND'S CONTACTS (builder 20; the harness and the law:
  * roundTrip.ts). Every flight is flown as it is and with its island encoded and decoded before every tick: at every tick
  * the two are the same bytes, from the start to rest (or to the flight's counted bound).
  *

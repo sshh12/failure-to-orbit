@@ -1,5 +1,5 @@
 /**
- * PLANNING (brief `netcode-client`; ARCHITECTURE 6.3): the request as data, the one computation, the three
+ * PLANNING (brief `netcode-client`): the request as data, the one computation, the three
  * providers (in process, a worker, the API's endpoint behind its interface with the in-process handler), the
  * chooser's table, the service that keys every result by vessel and target revision, and the acceptance:
  * "a client under the weak-client threshold shows the same closest approaches as local computation (1 m,

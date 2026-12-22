@@ -1,6 +1,6 @@
 /**
  * Vite plugin (lead-owned root configuration): serves `/endpoints.json`, the endpoint document a client
- * reads to find the server roles (ARCHITECTURE 13.1, 16.4).
+ * reads to find the server roles.
  *
  *  - With the environment variable STACK_ENDPOINTS naming a file (the local stack's launcher sets it when
  *    it starts the dev server), `/endpoints.json` answers with that file, read again on every request (a

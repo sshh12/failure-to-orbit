@@ -1,5 +1,5 @@
 /**
- * Transfer planning between bodies that orbit one parent (ARCHITECTURE 8.4, 21; the planning service and the
+ * Transfer planning between bodies that orbit one parent (the planning service and the
  * transfer pilot): Hohmann numbers, the phase angle, the departure and capture burns of the patched-conic
  * method, and the search for transfer windows by Lambert arcs between the bodies' real ephemerides.
  *

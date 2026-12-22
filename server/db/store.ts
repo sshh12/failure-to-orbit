@@ -1,5 +1,5 @@
 /**
- * THE STORE OVER POSTGRES (docs/ARCHITECTURE.md 15.2, 15.3): `UniverseStorage` of the storage contract
+ * THE STORE OVER POSTGRES: `UniverseStorage` of the storage contract
  * (src/core/contracts/universe.ts), held to it by `tests/universe/storage-contract.ts`.
  *
  * THE SINGLE BATCH WRITER. `write` takes a batch of the directory and returns at once; while anything waits, ALL

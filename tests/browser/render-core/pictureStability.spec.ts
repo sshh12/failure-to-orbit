@@ -1,6 +1,6 @@
 /**
- * THE PICTURE'S STABILITY IN HERO VIEWS (round picture-stability; requests core-12, vfx-13, sky-lighting-13;
- * docs/qa/v2/trailer-platform-feedback.md 2.2 and 2.3): K consecutive frames of the real game, its own frame
+ * THE PICTURE'S STABILITY IN HERO VIEWS (round picture-stability):
+ * K consecutive frames of the real game, its own frame
  * loop (not `deterministic=1`), at 2560 x 1440 as the trailer's takes were filmed (`scale=1&governor=off`),
  * judged for SINGLE-FRAME BLINKS (blinkMeter.ts: a pixel brighter in frame i than in both frames i - 1 and
  * i + 1 by more than T levels; T = 16 and 32) and with the exposure over the frames. A measure, not a gate: it
@@ -286,7 +286,7 @@ interface CoreHandle {
  *   exposure   the exposure held where it stands (`renderer.setExposureOverride`)
  *   flare      no lens flare (`__test.setCinema({ flare: false })`)
  *   specular   the standard BRDF without its specular terms (`corespec=0` in the page's address)
- *   probe      the sky's environment probe (`__features['sky'].parts.probe = false`; request app-integration-39)
+ *   probe      the sky's environment probe (`__features['sky'].parts.probe = false`)
  *   impostors  the far bodies' images (`__features['sky'].parts.impostors = false`)
  */
 const SWITCHES: Record<string, (page: Page, off: boolean) => Promise<void>> = {
@@ -301,7 +301,7 @@ const SWITCHES: Record<string, (page: Page, off: boolean) => Promise<void>> = {
       r.setExposureOverride(o ? r.exposureInfo().ev100 : null);
     }, off),
   flare: (page, off) => page.evaluate((o) => void window.__test!.setCinema!({ flare: o ? false : null }), off),
-  // The sky's own parts (request app-integration-39: the app publishes its registered features, unwrapped, at `__features` with coredebug=1).
+  // The sky's own parts (the app publishes its registered features, unwrapped, at `__features` with coredebug=1).
   probe: (page, off) => page.evaluate((o) => void ((window as unknown as { __features: Record<string, { parts: Record<string, boolean> }> }).__features['sky']!.parts['probe'] = !o), off),
   impostors: (page, off) => page.evaluate((o) => void ((window as unknown as { __features: Record<string, { parts: Record<string, boolean> }> }).__features['sky']!.parts['impostors'] = !o), off),
   specular: async () => {},

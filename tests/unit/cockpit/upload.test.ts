@@ -1,5 +1,5 @@
 /**
- * THE CABIN'S UPLOAD UNDER A BUDGET A STEP (request cockpit-24), IN COUNTS. The Kestrel's cabin as the worker
+ * THE CABIN'S UPLOAD UNDER A BUDGET A STEP, IN COUNTS. The Kestrel's cabin as the worker
  * builds it, written by the feature's own upload (feature.ts `uploadModel`) to a device that only records: per
  * step (one `next()`, one frame) the bytes handed over (buffer writes; four bytes a texel of a band of the painted
  * atlas) and the atlas's rows copied. No step hands over more than UPLOAD_STEP_BYTES or copies more than

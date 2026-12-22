@@ -1,5 +1,5 @@
 /**
- * The shader library's tracked builds and `warm` (request app-integration-11) against a device that only
+ * The shader library's tracked builds and `warm` against a device that only
  * counts: which creations are asked for, in which order, and what `get()` returns.
  */
 import { describe, expect, it } from 'vitest';

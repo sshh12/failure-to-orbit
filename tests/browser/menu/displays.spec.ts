@@ -140,8 +140,8 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await expect(detail).toContainText('Why it was removed');
   // The rule's own number, from the document in force (the default rules keep a ship 14 days).
   await expect(detail).toContainText(/You had not visited for 14\sdays/);
-  // A removed craft offers nothing but the way back: no Resume, Rename, Abandon or Map, and Enter does nothing.
-  await expect(page.locator('.sh-prompts')).not.toContainText('Resume');
+  // A removed craft offers nothing but the way back: no Fly, Rename, Abandon or Map, and Enter does nothing.
+  await expect(page.locator('.sh-prompts')).not.toContainText('Fly');
   await expect(page.locator('.sh-prompts')).not.toContainText('Rename');
   await expect(page.locator('.sh-prompts')).not.toContainText('Abandon');
   await expect(page.locator('[data-focus="ship-resume"]')).toHaveAttribute('aria-disabled', 'true');
@@ -164,7 +164,7 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await expect(detail).toContainText('Why it is kept');
   // The news stands at the head of the screen too, whatever the window's height.
   await expect(page.locator('.sh-subtitle')).toContainText('3 removed while you were away');
-  await expect(page.locator('.sh-prompts')).toContainText('Resume');
+  await expect(page.locator('.sh-prompts')).toContainText('Fly');
   // A hostile name: markup, a right-to-left override and far too long. It is text, isolated and clipped.
   const rebuilds = (await hooks(page)).rebuilds;
   await page.evaluate(() => {

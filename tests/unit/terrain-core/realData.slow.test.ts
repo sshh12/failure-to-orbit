@@ -26,7 +26,7 @@ const HAS_MOON = existsSync(path.join(TILES, 'moon', 'manifest.json'));
 const HAS_EARTH = existsSync(path.join(TILES, 'earth', 'manifest.json'));
 const POINTS = 1000;
 
-/** ldem_64 pixels of the LOLA benchmarks (docs/research/moon-sky-data.md 0.1; tools/bake/moon/verify.py). */
+/** ldem_64 pixels of the LOLA benchmarks (tools/bake/moon/verify.py). */
 const BENCHMARKS = [
   { name: 'Tranquility', row: 5717, col: 1502, ref: -1925.0 },
   { name: 'Tycho floor', row: 8531, col: 22310, ref: -1295.5 },
@@ -119,7 +119,7 @@ function tileBorderSuite(body: string, R: () => number, defsP: () => DefLibrary)
 }
 
 /**
- * Texture across the coverage margins and source rings of every regional level (docs/requests/terrain-core-1.md).
+ * Texture across the coverage margins and source rings of every regional level.
  * Statistic: RMS slope over a baseline b of the band-pass height H(b/4) - H(4 b), b = 1 and 4 postings of level
  * L, six baselines around each point, divided by the same statistic of the PARENT-LEVEL surface (the manifest
  * without level L and deeper) at the SAME points, so regional differences of the terrain cancel.
@@ -133,7 +133,7 @@ function tileBorderSuite(body: string, R: () => number, defsP: () => DefLibrary)
  *    with no source tiles at level L; data and every other level's ring unchanged), ratio 1.
  *    The ring-start assertion used to be the ratio against the parent-level surface (0.8-1.25). That held
  *    only while the source rectangles of the levels did not share boundaries. Since the Earth bake lists
- *    exactly the tiles that hold land (docs/requests/terrain-core-4.md), the source sets of levels 8-12 share
+ *    exactly the tiles that hold land, the source sets of levels 8-12 share
  *    the coast: 0.1 level-9 tile inside the level-9 boundary lies 0.8 level-12 tile inside the level-12
  *    boundary, where the level-12 ring is almost complete (E about 11.8) and full-weight 10 m land data has
  *    replaced the model. The ratio against the parent there (Earth level 9: 0.80 at one posting) is real
@@ -183,8 +183,8 @@ async function ringTexture(body: string, defs: DefLibrary, R: number): Promise<{
       cells.push(`margin ${w}: ${r.map((x) => x.toFixed(2)).join('/')}`);
     }
     const ringStart: number[] = [];
-    // A level whose source is no finer than its parent lists no source tiles (docs/requests/terrain-core-4.md,
-    // Moon level 9): it has no source ring, the whole level is margin and E stays at the parent level.
+    // A level whose source is no finer than its parent lists no source tiles
+    // (Moon level 9): it has no source ring, the whole level is margin and E stays at the parent level.
     const hasSource = (sc[String(L)] ?? []).length > 0;
     if (!hasSource) cells.push('no source tiles at this level (source no finer than the parent level)');
     const sp = hasSource ? boundaryPoints(srcLayer, L, 40, prng(600 + L)) : [];
@@ -242,7 +242,7 @@ function coverageSuite(body: string, R: () => number, defsP: () => DefLibrary): 
     // its own pair of providers, dropped when its levels are done, and within a region the points of a
     // level take the slots of the level before. So what is pinned is one level of one region; before, one
     // provider kept the boundary tiles of every level of every region, which the two regions' no longer
-    // fit into its cache budget (request site-bake-2). The points: POINTS per level and region, where it
+    // fit into its cache budget. The points: POINTS per level and region, where it
     // was POINTS per level over all regions; the first region's are the ones drawn before.
     const faces = [...new Set(levels.flatMap((L) => layer.coverage[String(L)]!.map((r) => r.face)))].sort((a, b) => a - b);
     let checked = 0;
@@ -417,7 +417,7 @@ describe.skipIf(!HAS_EARTH)('real Earth tiles', () => {
         return Math.max(Math.abs(tp.heightAt('earth', d) - h0), Math.abs(tp.heightAt('earth', d, 0.3) - h0));
       };
       const shape = p.shape;
-      // The exactly flat part: the whole disc, or (request terrain-render-6) the core of a shaped pad.
+      // The exactly flat part: the whole disc, or the core of a shaped pad.
       const flat = shape ? shape.coreRadius : p.flatRadius;
       let worst = 0;
       for (let i = 0; i < 2000; i++) {

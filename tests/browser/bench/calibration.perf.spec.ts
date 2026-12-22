@@ -147,7 +147,7 @@ test('the calibration on the reference GPU: seed preset first, refused until res
     // THE LINE AND ITS UNIT (review 2, finding 10): what a player has to DOWNLOAD before the pre-flight check can
     // start is under 150 MB, megabytes of 10^6 bytes of response bodies (transfer). On disk the same files are a
     // few megabytes more (150.9 MB in the reviewer's run against 145.6 MB transferred); 95 MB of it are the
-    // vehicle's PNG textures, which are another package's to compress (request capability-settings-6).
+    // vehicle's PNG textures, which are another package's to compress.
     expect(shotsMb).toBeLessThan(150);
     console.log(`[bench] needs: boot ${needs.boot.paths.length} files ${mb(needs.boot.bytes)} MB; ${needs.shots.map((n) => `${n.shotId} ${n.paths.length} files ${mb(n.bytes)} MB`).join(', ')}; the calibration needs ${shotsMb.toFixed(1)} MB resident`);
     for (const [id, c] of Object.entries(categories)) console.log(`[bench]   ${id}: ${Object.entries(c).map(([k, v]) => `${k} ${v.files} files ${v.mb.toFixed(1)} MB`).join('; ')}`);

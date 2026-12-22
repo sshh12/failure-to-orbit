@@ -1,5 +1,5 @@
 /**
- * The pack kind of TileSource (ARCHITECTURE 10.4): tile bytes read by HTTP range from content-addressed packs
+ * The pack kind of TileSource: tile bytes read by HTTP range from content-addressed packs
  * through an ordered mirror list. Works unchanged on the main thread, in module workers and in Node (it only
  * needs `fetch`, `AbortSignal.timeout` and, for the optional cache, the origin-private file system).
  *

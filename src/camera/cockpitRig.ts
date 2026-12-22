@@ -2,11 +2,11 @@
  * Cockpit rig (mode 'cockpit', kind 'interior'): the eye sits at a seat of the active vessel's command part
  * with a cabin (CraftSnapshot.commandPart / .cockpit; `VehicleDef.cameras.cockpit` for a snapshot without
  * craft), resolved every frame through the part's pose (PartSnapshot.localPos/localRot) and the seat of that
- * part's `command` module, so the eye follows the capsule through staging. Which seat (request cockpit-21):
+ * part's `command` module, so the eye follows the capsule through staging. Which seat:
  * the one the player chose with `cycleSeat` while the active vessel stays the same, else the cockpit
  * layout's `camera.defaultSeat`, else the craft's own camera seat. Mouse look rotates about the seat's up and right axes within
  * limits, starting from the rest pitch (`restPitch`: a couch lies on its back and its windows stand above the
- * couch's own line of sight; request cockpit-18); the wheel narrows / widens the field of view. A small head sway follows the proper acceleration
+ * couch's own line of sight); the wheel narrows / widens the field of view. A small head sway follows the proper acceleration
  * (the head lags behind sudden accelerations and settles back; sustained thrust leaves a few millimetres).
  *
  * Poses come from the snapshot as given (already interpolated to presentation time); positions are float64
@@ -100,7 +100,7 @@ interface CockpitLayoutSeats {
 const layoutOf = (defs: DefLibrary, host: CockpitHost): CockpitLayoutSeats | undefined => listSections<CockpitLayoutSeats>(defs, 'visuals/cockpits/')[host.cockpitId];
 
 /**
- * The seat the view starts in (request cockpit-21): the cockpit layout's `camera.defaultSeat` (presentation
+ * The seat the view starts in: the cockpit layout's `camera.defaultSeat` (presentation
  * data: which couch the player's eye is at), or the craft's own camera seat when the layout names none.
  */
 export function cockpitDefaultSeatId(defs: DefLibrary, host: CockpitHost): string | null {
@@ -131,7 +131,7 @@ export function resolveSeatPose(defs: DefLibrary, vessel: VesselSnapshot, seatId
 
 const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
 
-/** Rest pitch of the seat's view, rad: the forward windows in the upper third of the frame, the displays in its lower half (request cockpit-18). */
+/** Rest pitch of the seat's view, rad: the forward windows in the upper third of the frame, the displays in its lower half. */
 export const COCKPIT_REST_PITCH = 20 * DEG;
 
 /** The cockpit rig: the flight camera rig, its look angles, the seat it sits in and the step to the next one. */

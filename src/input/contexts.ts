@@ -1,5 +1,5 @@
 /**
- * Input contexts (ARCHITECTURE 19, additions for v2; frontend-ux 3.4): one binding table per context.
+ * Input contexts (additions for v2; frontend-ux 3.4): one binding table per context.
  *
  *   menu      the DOM menu over the live scene (focus moves, activate, back, tabs, screen actions, turntable)
  *   transit   the camera flight from the menu to the pad or to a ship (skip, and back while a gate holds)

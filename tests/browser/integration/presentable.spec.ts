@@ -1,5 +1,5 @@
 /**
- * Vehicles that cannot be shown yet (lead decision of 2026-11-24; requests fleet-data-2, capability-settings-2).
+ * Vehicles that cannot be shown yet (lead decision of 2026-11-24).
  * A vehicle is PRESENTABLE when every one of its parts has a visual definition (src/core/access/presentable.ts).
  * The library holds vehicles whose models are a later package's, and a page that starts the vessel feature must
  * neither build, log nor throw anything for them:

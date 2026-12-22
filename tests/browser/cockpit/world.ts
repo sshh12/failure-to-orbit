@@ -34,7 +34,7 @@ export interface Recipe {
   /**
    * The view aimed at the window through which the body below shows most (the lab picks it), the eye moved
    * this share of the way from the seat to the window (0 = in the seat; leaning to the window the Earth
-   * fills more of the frame and the renderer's interior metering weighs it, request cockpit-7).
+   * fills more of the frame and the renderer's interior metering weighs it).
    */
   windowBelow?: number;
   fovDeg: number;
@@ -280,8 +280,8 @@ export const WORLD_VIEWS: WorldView[] = [
   // through another window on the console.
   { name: 'world-leo-earth-side-window', query: 'scene=lowOrbit&roll=180', recipe: { sun: { onto: { display: 0 } }, windowBelow: 0.35, fovDeg: 70 }, checks: { maxBlack: 0.3 } },
   { name: 'world-leo-sun-patch-console', query: 'scene=lowOrbit&roll=180', recipe: { sun: { onto: { display: 0 }, through: 'side-right' }, seat: { yaw: -24, pitch: 4 }, fovDeg: 60 }, checks: {} },
-  // The same orbit as the PLAYER first sees it: the vehicle's cockpit seat (the pilot's centre couch since
-  // request cockpit-18) at the camera rig's rest pitch of 20 degrees: both forward windows with the Earth in
+  // The same orbit as the PLAYER first sees it: the vehicle's cockpit seat (the pilot's centre couch)
+  // at the camera rig's rest pitch of 20 degrees: both forward windows with the Earth in
   // them over the three displays and the caution panel, the sun patch across the console.
   {
     name: 'world-leo-pilot-seat',
@@ -292,8 +292,8 @@ export const WORLD_VIEWS: WorldView[] = [
   // The night side: the sun behind the Earth, nothing toggled: the cabin under its floods at their standby
   // level and its displays (what a player sees who has touched nothing).
   { name: 'world-night-displays-floods', query: 'scene=lowOrbit&roll=180', recipe: { sun: 'eclipse', seat: { yaw: 0, pitch: 20 }, fovDeg: 70 }, checks: { dark: true, maxBlack: 0.25 } },
-  // The climb with the engines at full thrust: the plume's lights stay outside the hull, the pages read
-  // (request app-integration-5).
+  // The climb with the engines at full thrust: the plume's lights stay outside the hull, the pages read.
+  //
   { name: 'world-ascent-plume-displays', query: 'scene=ascent&throttle=1', recipe: { seat: { yaw: 0, pitch: 20 }, fovDeg: 70 }, checks: {} },
   // Entry: the shock layer outside the windows, the floods on.
   { name: 'world-reentry-plasma', query: 'scene=reentry', recipe: { lights: true, seat: { yaw: 0, pitch: 30 }, fovDeg: 70 }, checks: { dark: true, litPanes: ['fwd-left', 'fwd-right'] } },

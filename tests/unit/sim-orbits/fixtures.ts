@@ -23,7 +23,7 @@ export function utOf(year: number, month: number, day: number, hour = 0, minute 
 /**
  * The body the suites fly about (the Earth), its first attractor child (the Moon) and the star, discovered from
  * data BY ROLE. `root` is the LAUNCH BODY: the body of the library's launch sites. Until the activation of the
- * Sun-rooted set (MIGRATION_V2 step 4.4) that was the root of the body tree, hence the name; since then the
+ * Sun-rooted set that was the root of the body tree, hence the name; since then the
  * tree's root is the star and the launch body is one of its planets. The numbers the suites hold are unchanged.
  */
 export function mainIds(system: BodySystem): { root: string; moon: string; star: string } {

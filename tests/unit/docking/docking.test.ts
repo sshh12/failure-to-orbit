@@ -1,5 +1,5 @@
 /**
- * Docking inside one island (ARCHITECTURE 7.5; docs/research/v2/fleet-docking.md 3.3 to 3.5; work package
+ * Docking inside one island (docs/research/v2/fleet-docking.md 3.3 to 3.5; work package
  * contact-docking): the soft capture's compliant constraint, the hard dock as a merge at a tick, the undock
  * with the spring at the port point, momentum through all three, and the port state machine.
  */

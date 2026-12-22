@@ -37,7 +37,7 @@ export interface LabAppOptions {
   /**
    * How the features are started (default: one after the other, each start awaited before the next begins).
    * A page that starts them as a host with stages does - side by side, with `renderer.stageBegins()` and
-   * `stageRegistered()` (request core-11; labs/render-core/start) - does it here: `start(feature)` is the
+   * `stageRegistered()` (labs/render-core/start) - does it here: `start(feature)` is the
    * kit's own start of one feature (`renderer.addFeature`, noted in the page's performance timeline).
    */
   startFeatures?: (renderer: CoreRenderer, features: readonly RenderFeature[], start: (feature: RenderFeature) => Promise<void>) => Promise<void>;
@@ -137,7 +137,7 @@ export async function createLabApp(options: LabAppOptions): Promise<LabApp> {
     };
     if (options.startFeatures) await options.startFeatures(renderer, featureList, startFeature);
     else for (const f of featureList) await startFeature(f);
-    // Every pipeline that was started ahead exists before the first frame (RENDER_API section 5).
+    // Every pipeline that was started ahead exists before the first frame.
     await renderer.warm();
 
     const controls = { ...NEUTRAL_CONTROLS, translate: v3.zero() };
@@ -280,7 +280,7 @@ export async function createLabApp(options: LabAppOptions): Promise<LabApp> {
       resetPerf: () => renderer.resetPerf(),
       hdrStats: () => renderer.readHdrStats(),
       setDeterministic: (on) => app.setDeterministic(on),
-      // Frame-exact capture for the reference images (TestApi.renderExact, request lead-3): the core restarts
+      // Frame-exact capture for the reference images (TestApi.renderExact): the core restarts
       // the temporal sequences, renders exactly `frames` of this page's frames at the fixed step and holds the last.
       renderExact: (frames) => renderer.renderExact(frames, () => renderFrame(1 / 60)),
       setPaused: (p) => app.setPaused(p),

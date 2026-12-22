@@ -1,5 +1,5 @@
 /**
- * Ballast for the budget runs (docs/RENDER_API.md section 14): a fullscreen march that keeps the GPU as busy
+ * Ballast for the budget runs: a fullscreen march that keeps the GPU as busy
  * as the full game's frame, so that it does not clock down and inflate every pass time.
  *
  * It is encoded LAST in the frame: in the overlay hook, which in perf attribution mode is a pass of its own

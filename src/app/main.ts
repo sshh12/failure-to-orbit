@@ -6,7 +6,7 @@
  * path) and only then asks for the program (boot.ts: the renderer, the simulation, the shell and everything
  * else, one large chunk).
  *
- * WHY TWO CHUNKS (request bodies-activation-3): the first paint after the gate is this module and what it
+ * WHY TWO CHUNKS: the first paint after the gate is this module and what it
  * imports statically, a few tens of kilobytes, so the page's first status line does not wait for the megabytes
  * of the program, and what the boot set's budget counts as the first paint is small. Nothing here may import the
  * renderer, the simulation or the shell statically (tests/unit/app/entry.test.ts holds the list).

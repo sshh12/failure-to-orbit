@@ -436,8 +436,8 @@ ${
 
 /**
  * The composite's draws: 'dual' = one draw with dual-source blending, 'mul' / 'add' = the two draws of the fallback,
- * 'scatter' = the shell's in-scatter for the transparents behind it ('atmosphere.shellScatter', request
- * atmosphere-clouds-16): the same `add` into a target of its own, with a = 1 where the composite changes the pixel (its
+ * 'scatter' = the shell's in-scatter for the transparents behind it ('atmosphere.shellScatter'):
+ * the same `add` into a target of its own, with a = 1 where the composite changes the pixel (its
  * transmittance under 1 or its in-scatter over 0: for a camera outside the shell, where the pixel's ray crosses it).
  */
 export type CompositeMode = 'dual' | 'mul' | 'add' | 'scatter';

@@ -1,5 +1,5 @@
 /**
- * THE REPLICA'S REPLAY BY ITS SERVER'S SCHEDULE (request contact-docking-6; the lead's law: WHERE AN AUTHORITATIVE ISLAND
+ * THE REPLICA'S REPLAY BY ITS SERVER'S SCHEDULE (the lead's law: WHERE AN AUTHORITATIVE ISLAND
  * INTEGRATES IS PART OF WHAT ITS REPLICAS ARE TOLD; protocol 9's `stepped` record). At the replica's level, where nobody
  * else is needed: the client's `PredictingReplica` (`followSchedule` on) is fed what a stream of protocol 9 carries - the
  * server's operations, the runs of its steps (`AdvanceReport.stepped`, as `stepped` records stamped first + count) and a

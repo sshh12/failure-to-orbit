@@ -1,5 +1,5 @@
 /**
- * The time requests of a pilot (docs/ARCHITECTURE.md 5.2, U6-U11, U17; 26 for the per-account limits):
+ * The time requests of a pilot (U6-U11, U17; 26 for the per-account limits):
  * rate, warp-to, jump to a tick or onto a clock, hold, link, follow, meet, the reply to a proposal, and the
  * ask-to-advance of a visitor (U9).
  *
@@ -52,7 +52,7 @@ function timeMessageAllowed(u: UniverseCore, accountId: string): boolean {
  * in the window (`AccountRec.timeClimb`, from its first raise) is not counted, so stepping from 1x to the top of the ladder
  * passes; a raise back to a rate already reached in that window is counted. One account's plans in a window are so at most
  * the ladder's length and the limit. The session layers (src/net/session) apply the same three classes from what they see of
- * the requests themselves: request server-persistence-27.
+ * the requests themselves.
  *   'free'   never counted, never refused;
  *   'climb'  not counted while it climbs above the window's top; counted otherwise;
  *   'count'  counted.

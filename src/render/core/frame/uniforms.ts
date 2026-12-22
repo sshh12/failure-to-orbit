@@ -89,7 +89,7 @@ export interface FrameUniformExtras {
   cloudShadow: CloudShadowParams;
   /** Planetshine per receiver: index = frame body index, last = free space at the camera. */
   shine: ShineLight[][];
-  /** Spot lights that have a shadow map this frame, and its index (request vehicle-pad-2). */
+  /** Spot lights that have a shadow map this frame, and its index. */
   spotShadowIndex?: ReadonlyMap<LocalLight, number>;
   defs: DefLibrary;
   near: number;
@@ -151,11 +151,11 @@ export function packBody(f: Float32Array, o: number, pose: BodyPose, def: BodyDe
     const cl = r.clouds;
     f.set([atm?.absorberHalfWidth ?? 0, atm?.groundAlbedo ?? 0, cl ? radius + cl.bottomAltitude : 0, cl ? radius + cl.topAltitude : 0], o + 52);
   }
-  // A body with a shape (request core-14): the scales of its sphere space, R / a across the spin axis (fixedZ) and
+  // A body with a shape: the scales of its sphere space, R / a across the spin axis (fixedZ) and
   // R / c along it, and the flag; all 0 for a sphere.
   const shape = def?.shape;
   if (shape) f.set([radius / shape.equatorialRadius, radius / shape.polarRadius, 1, 0], o + 56);
-  // A body with rings and their render data (request core-15): the annulus in its equatorial plane (the plane of
+  // A body with rings and their render data: the annulus in its equatorial plane (the plane of
   // fixedZ through the centre) whose optical depth the lighting reads (lighting/deferred.ts, ringSunTransmittance).
   const ring = def?.rings?.[0];
   if (ring && r?.rings) f.set([ring.innerRadius, ring.outerRadius, ring.opticalDepthScale, 1], o + 60);
@@ -231,7 +231,7 @@ export function packFrameUniforms(f: Float32Array, u: Uint32Array, frame: FrameC
       const o = OFFSET.shine + (r * SHINE_PER_RECEIVER + k) * 8;
       const light = list[k]!;
       // dir.w = frame index of the shining body (-1: not a frame body), illuminance.a = its angular radius:
-      // the occlusion test of shineVisibility() (request sky-lighting-8).
+      // the occlusion test of shineVisibility().
       let shiningIndex = -1;
       for (let i = 0; i < bodyCount; i++) if (frame.bodies[i]!.id === light.bodyId) shiningIndex = i;
       put3(f, o, light.dir, shiningIndex);
@@ -243,7 +243,7 @@ export function packFrameUniforms(f: Float32Array, u: Uint32Array, frame: FrameC
     const o = OFFSET.lights + i * LIGHT_UNIFORM_FLOATS;
     put3(f, o, l.posRelCam, l.range);
     // A spot keeps its position in endKind.xyz: a shader with its own copy of the old loop sees a point light.
-    // endKind.w: 0 point, 1 capsule, 2 spot, 3 + k a spot with shadow map k (request vehicle-pad-2).
+    // endKind.w: 0 point, 1 capsule, 2 spot, 3 + k a spot with shadow map k.
     const shadowMap = x.spotShadowIndex?.get(l);
     put3(f, o + 4, l.kind === 'capsule' ? (l.endRelCam ?? l.posRelCam) : l.posRelCam, l.kind === 'capsule' ? 1 : l.kind === 'spot' ? (shadowMap !== undefined ? 3 + shadowMap : 2) : 0);
     f.set([l.intensity[0], l.intensity[1], l.intensity[2], Math.max(l.radius ?? 0, 0)], o + 8);

@@ -1,6 +1,6 @@
 /**
- * EXPIRY WITH AN INJECTED WALL CLOCK, ON THE STAGING RULES, THROUGH A REAL SHARD CORE (ARCHITECTURE 15.5, 6.2;
- * the brief's expiry row and the idle row's last sentence). The rules are the universe's (src/universe/expiry.ts,
+ * EXPIRY WITH AN INJECTED WALL CLOCK, ON THE STAGING RULES, THROUGH A REAL SHARD CORE
+ * (the brief's expiry row and the idle row's last sentence). The rules are the universe's (src/universe/expiry.ts,
  * with its own suites); what is proven HERE is the server's part: the wall clock the shard is given is the one
  * the rules read, the sweep runs where the server lets it run (before the first document of a quiet spell, and
  * in the passes of a busy shard), what it decides leaves in a batch with its reason, and up-time, not wall time,

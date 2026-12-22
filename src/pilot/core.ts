@@ -1,7 +1,7 @@
 /**
  * Shared machinery of scripted pilots: the per-tick view of the snapshot, phase bookkeeping with a
  * transition log and timeouts, time-warp requests, manual pointing, and the generic "plan a node, then
- * fly it" routine (docs/research/sim-design.md 16.2, phases 5 and 6).
+ * fly it" routine (phases 5 and 6).
  *
  * A pilot reads only the SimSnapshot it is handed (what the HUD and the map show) and static definition
  * data, and acts only through ControlInputs and PlayerCommands.

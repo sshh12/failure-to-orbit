@@ -1,6 +1,6 @@
 /**
  * The rows of an instance's transform written into a kept array (src/render/core/mesh/instanceRows.ts) are, TO
- * THE BIT, the rows the mesh batch built from mat3.fromQuat (request app-integration-28: no array an instance).
+ * THE BIT, the rows the mesh batch built from mat3.fromQuat (no array an instance).
  */
 import { describe, expect, it } from 'vitest';
 import { mat3, quat, type Quat, type Vec3 } from '@/core/math';

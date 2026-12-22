@@ -1,5 +1,5 @@
 /**
- * Body orientation (docs/ARCHITECTURE.md section 3, sim-design 2.2):
+ * Body orientation (sim-design 2.2):
  *
  *   R(BCBF -> BCI) = Rz(alpha0 + 90 deg) Rx(90 deg - delta0) Rz(W),   W = W0 + rate (ut - epoch)
  *

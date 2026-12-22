@@ -2,7 +2,7 @@
  * THE API'S TWO ROUTES OF BUILDER 8 (server/api/api.ts), in process: `GET /packs.json`, the pack list of the
  * program entry's service in the shape a client's terrain pack source reads (`PackList` of
  * src/terrain/packIndex.ts), and `POST /api/plan`, the planning endpoint, against a handler of the shape of the
- * client's `PlanningHandler.handle` (request lead-17: server/ cannot import the real one today).
+ * client's `PlanningHandler.handle` (server/ cannot import the real one today).
  */
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';

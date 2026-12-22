@@ -1,5 +1,5 @@
 /**
- * The colliders of a vessel (ARCHITECTURE 7.4): the convex pieces of its parts in VES under a bounding-volume
+ * The colliders of a vessel: the convex pieces of its parts in VES under a bounding-volume
  * tree, kept with the vessel's structure cache, and the queries between the colliders of two vessels.
  *
  * The set is DERIVED: it is built on demand from the part set, the part poses and the deployment of the legs,

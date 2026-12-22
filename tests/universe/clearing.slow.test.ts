@@ -1,5 +1,5 @@
 /**
- * U5 ON REAL ISLANDS: THE PRODUCER OF THE CLEARING EFFECT (request universe-directory-1; hand-off, section 4).
+ * U5 ON REAL ISLANDS: THE PRODUCER OF THE CLEARING EFFECT (hand-off, section 4).
  * A vessel that becomes solid inside another one of a flown island: the directory decides the pair, which of
  * the two arrived later, the acceleration and the tick (`claims.beginClearing`), and `UniverseHost` carries the
  * decision to the island in its `clearing` case. What this file fixes is that hand-over, exactly as it stands:

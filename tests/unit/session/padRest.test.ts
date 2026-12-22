@@ -1,6 +1,6 @@
 /**
  * A PAD IS OCCUPIED BY WHAT RESTS ON IT, NOT BY ITS HISTORY (the lead's ruling of 2026-12-08 on the leave round's miss
- * 2; request session-switch-14). In a LocalSession a craft of hers AT REST inside a pad's keep-out - whichever pad it
+ * 2). In a LocalSession a craft of hers AT REST inside a pad's keep-out - whichever pad it
  * left - makes the pad read 'occupied', named (src/session/local.ts `restingInKeepOut`: the directory's own word for at
  * rest, a row `landed`, and its range's keep-out measure, the great-circle distance against the pad's `keepOutRadius`);
  * a launch to that pad RECOVERS it first, as the shared range recovers a craft resting in a keep-out (to the hangar
@@ -104,7 +104,7 @@ describe("a craft of hers at rest inside a pad's keep-out occupies the pad; a la
     const id = await hopAndSetDown(sim, 'lc-1', 'lc-1');
     expect(padOf(sim, 'lc-1'), 'occupied by what rests on it').toMatchObject({ state: 'occupied', vesselId: id });
 
-    // LEFT THERE IT IS KEPT (it cleared its pad: request session-switch-14), and it still occupies the pad.
+    // LEFT THERE IT IS KEPT (it cleared its pad), and it still occupies the pad.
     expect(await sim.universe.detach()).toEqual({ ok: true });
     expect(sim.directory.vessels.has(id)).toBe(true);
     expect(padOf(sim, 'lc-1')).toMatchObject({ state: 'occupied', vesselId: id });

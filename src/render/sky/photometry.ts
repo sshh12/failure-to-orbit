@@ -11,7 +11,7 @@ import type { Vec3, Vec3Tuple } from '@/core/math';
 /**
  * Point-spread function of every point source (stars, bodies smaller than a few pixels): a Gaussian core plus
  * power-law wings, as a lens (and an eye) images a point. Core: sigma 1.0 px (rendering-design 9 asked for
- * 0.7 px; at 1.0 px the temporal resolve's jitter ripple is half as large, docs/requests/sky-lighting-1.md).
+ * 0.7 px; at 1.0 px the temporal resolve's jitter ripple is half as large).
  * Wings: a Moffat profile (1 + r^2 / alpha^2)^-1.5, the r^-3 envelope of a diffraction pattern, holding
  * STAR_WING_SHARE of the energy; that share is taken out of the core, so the image still integrates to the
  * source's illuminance / pixel solid angle. The wings are what makes a bright star a larger image than a faint
@@ -30,8 +30,8 @@ export const STAR_WING_MAX_PX = 48;
 /**
  * Hand-over of a distant body from its analytic far image to its geometry, in DISPLAY pixels (so dynamic
  * resolution does not switch the representation). The far image has full weight while the body's sunlit part
- * is narrower than IMPOSTOR_LIT_FULL_PX (thin bright geometry loses energy in the temporal resolve:
- * docs/requests/sky-lighting-1.md), fades out to IMPOSTOR_LIT_NONE_PX, and is never used above
+ * is narrower than IMPOSTOR_LIT_FULL_PX (thin bright geometry loses energy in the temporal resolve),
+ * fades out to IMPOSTOR_LIT_NONE_PX, and is never used above
  * IMPOSTOR_DIAMETER_NONE_PX (fading from IMPOSTOR_DIAMETER_FULL_PX), where the body's own detail matters.
  */
 export const IMPOSTOR_LIT_FULL_PX = 4;

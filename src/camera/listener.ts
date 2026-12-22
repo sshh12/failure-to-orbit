@@ -32,8 +32,8 @@ export const OBSERVER_FOOTPRINT_MARGIN = 2;
  * footprint of its base, the same stack lying on its side that of its length). The ground within the
  * footprint is then at distance zero, and beyond it the levels fall off as they would for a camera at the
  * vessel's foot. The bounding sphere about the centre of mass that was used before is mostly air for a tall
- * vehicle: 40 m of bias around a 5 m base asked for five times the finest tiles the gear can touch (request
- * app-integration-7). A vessel whose parts have no envelope keeps the bounding sphere.
+ * vehicle: 40 m of bias around a 5 m base asked for five times the finest tiles the gear can touch.
+ * A vessel whose parts have no envelope keeps the bounding sphere.
  */
 export function vesselGroundObserver(defs: DefLibrary, v: VesselSnapshot): LodObserver {
   const com = vesselComRoot(v);

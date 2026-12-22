@@ -1,5 +1,5 @@
 /**
- * THE PLANNING ENDPOINT ON THE STACK (docs/ARCHITECTURE.md 6.3; the brief's API line): `POST <api>/api/plan` of
+ * THE PLANNING ENDPOINT ON THE STACK (the brief's API line): `POST <api>/api/plan` of
  * the game process, with a live session's token, answers a plan request from the simulation's own functions
  * (src/sim/nav) on the process's planning thread (server/api/planThread.ts), and the answer is the one this
  * process computes from the same request, to the byte. Combined shape, host stack, one isolate:

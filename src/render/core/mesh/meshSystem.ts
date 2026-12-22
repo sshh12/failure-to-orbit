@@ -32,7 +32,7 @@ struct ShadowPassUniforms {
 `;
 
 /**
- * Alpha test shared by the G-buffer and the cut-out shadow shader (request vehicle-pad-4). Near (a texel
+ * Alpha test shared by the G-buffer and the cut-out shadow shader. Near (a texel
  * covers a pixel or more) the cut is at `cutoff`, dithered by half the alpha's screen-space gradient so that
  * the TAA anti-aliases the edge. Far (several texels per pixel, coarse mips) the mip-averaged alpha is the
  * share of the surface that is solid, and a fixed cut would make a 70 % open grating vanish (its average
@@ -175,7 +175,7 @@ fn blackbody(T: f32) -> vec3f {
     if (select(nz, 1.0 - nz, I.params2.y > 0.5) >= fade) { discard; }
   }
   let base = textureSample(baseColorTex, anisoRepeat, v.uv);
-  // Alpha test of cut-out materials (request vehicle-pad-4). (Derivatives first: they need uniform control flow.)
+  // Alpha test of cut-out materials. (Derivatives first: they need uniform control flow.)
   let alphaWidth = fwidth(base.a);
   let texelsPerPixel = cutoutFootprint(v.uv, vec2f(textureDimensions(baseColorTex)));
   if (material.cutout.x > 0.0) {
@@ -203,7 +203,7 @@ fn blackbody(T: f32) -> vec3f {
   var coat = 1.0;
   if (shading == MATERIAL_STANDARD) {
     // Edge wear exposes bare, slightly rough metal; soot and frost are driven per instance, each as a density
-    // (requests vehicle-pad-7, vehicle-pad-11).
+    //.
     let wear = v.masks.r * 0.6;
     albedo = mix(albedo, vec3f(0.56, 0.57, 0.58), wear);
     metallic = mix(metallic, 1.0, wear);
@@ -220,7 +220,7 @@ fn blackbody(T: f32) -> vec3f {
     albedo = mix(albedo * mix(vec3f(1.0), vec3f(0.42, 0.38, 0.33), sootVeil), vec3f(0.022, 0.021, 0.020), soot * 0.96);
     roughness = mix(roughness, 0.92, smoothstep(0.0, 0.7, sootDensity));
     metallic *= 1.0 - smoothstep(0.15, 0.9, sootDensity);
-    // Frost is a coat with a thickness, not a mask (request vehicle-pad-11): the weight, modulated by a
+    // Frost is a coat with a thickness, not a mask: the weight, modulated by a
     // quarter in runnels of 8 cm x 1.2 m. A thin coat is a translucent haze (the paint and its markings show
     // through, greyed); from a weight of about 0.6 the coat is opaque rime, cool white and dead matte.
     // Nothing has an edge unless the weight has one.
@@ -281,7 +281,7 @@ ${INSTANCE_WGSL}
 }
 `;
 
-/** Shadow pass of cut-out materials (request vehicle-pad-4): the alpha test of the G-buffer shader, with uv. */
+/** Shadow pass of cut-out materials: the alpha test of the G-buffer shader, with uv. */
 const SHADOW_CUTOUT_SHADER = /* wgsl */ `
 #include "frame"
 #include "shadow_pass"
@@ -391,8 +391,8 @@ export interface MeshBatch {
   /** Call from `drawShadow`: draws body-fixed casters always and moving casters only when `cascade.everyFrame`. */
   drawShadow(pass: GPURenderPassEncoder, cascade: ShadowCascadeView): void;
   /**
-   * Every caster inside a perspective frustum (a spot light's shadow map; the core calls it for every batch,
-   * request vehicle-pad-2). Group 1 (the shadow pass uniform) is bound by the caller.
+   * Every caster inside a perspective frustum (a spot light's shadow map; the core calls it for every batch).
+   * Group 1 (the shadow pass uniform) is bound by the caller.
    */
   drawSpotShadow(pass: GPURenderPassEncoder, viewProj: Mat4, frameIndex: number): void;
   /** Instances and triangles submitted to the G-buffer in the last frame. */
@@ -405,12 +405,12 @@ export interface MeshSystem {
   /** Register a procedural texture that PbrMaterialDef.textures can name by id. */
   registerProceduralTexture(id: string, texture: ProceduralTexture): void;
   createBatch(label: string): MeshBatch;
-  /** Draw every live batch's casters into a spot-light shadow map (the core's own pass; request vehicle-pad-2). */
+  /** Draw every live batch's casters into a spot-light shadow map (the core's own pass). */
   drawSpotShadows(pass: GPURenderPassEncoder, viewProj: Mat4, frameIndex: number): void;
   /**
    * Declare the reduced copy of a texture (a smaller file made from the same bake): `idOrUrl` as
    * PbrMaterialDef.textures names the map, `coarse` the reduced file. A texture asked for after this is shown
-   * from its reduced copy first and replaced in place when the full map is in (request vehicle-pad-14).
+   * from its reduced copy first and replaced in place when the full map is in.
    */
   registerCoarseTexture(idOrUrl: string, coarse: string): void;
   /**
@@ -419,14 +419,14 @@ export interface MeshSystem {
    */
   isIdle(): boolean;
   /**
-   * Texture loads started so far and still outstanding, for a progress display (request app-integration-11);
+   * Texture loads started so far and still outstanding, for a progress display;
    * `unseen`: of the outstanding ones, those of which nothing is on screen yet (no reduced copy either).
    */
   loads(): { pending: number; total: number; unseen: number };
   /**
    * Textures are written to the GPU in the renderer's frames, in pieces (bands of rows of level 0, then the mip
-   * chain a level a frame) under a BUDGET OF BYTES A FRAME (default TEXTURE_UPLOAD_BYTES_PER_FRAME; request
-   * fleet-pads-1): a frame writes pieces while they fit, its first piece always. A page that nobody watches
+   * chain a level a frame) under a BUDGET OF BYTES A FRAME (default TEXTURE_UPLOAD_BYTES_PER_FRAME):
+   * a frame writes pieces while they fit, its first piece always. A page that nobody watches
    * frames of (a loading screen, a held transit) may raise it.
    */
   setTextureUploadBytes(bytes: number): void;
@@ -487,7 +487,7 @@ interface GpuLod {
 interface ModelImpl extends ModelHandle {
   lods: GpuLod[];
   materials: GpuMaterial[];
-  /** Some material is alpha-tested: the shadow pass draws per material group (request vehicle-pad-4). */
+  /** Some material is alpha-tested: the shadow pass draws per material group. */
   cutout: boolean;
   lodPixels: readonly number[];
   uid: number;
@@ -643,7 +643,7 @@ export function createMeshSystem(args: {
       depthStencil: { format: RENDER_FORMATS.shadow, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 },
     });
   });
-  // Cut-out materials (request vehicle-pad-4): position and uv, the base colour's alpha tested in the fragment.
+  // Cut-out materials: position and uv, the base colour's alpha tested in the fragment.
   const shadowCutoutPipeline: Tracked<GPURenderPipeline> = shaders.tracked(() => {
     const module = shaders.createModule('mesh.shadow.cutout', SHADOW_CUTOUT_SHADER);
     return device.createRenderPipeline({
@@ -683,7 +683,7 @@ export function createMeshSystem(args: {
   };
 
   let nextModelUid = 1;
-  /** Every live batch: the core draws them all into the spot-light shadow maps (request vehicle-pad-2). */
+  /** Every live batch: the core draws them all into the spot-light shadow maps. */
   const batches = new Set<MeshBatch>();
   const system: MeshSystem = {
     drawSpotShadows(pass, viewProj, frameIndex) {
@@ -968,7 +968,7 @@ export function createMeshSystem(args: {
         drawSpotShadow(pass, viewProj, frameIndex) {
           // Only a batch filled this frame (a feature that was switched off keeps last frame's instances).
           if (!frame || frame.frameIndex !== frameIndex) return;
-          // A perspective frustum (request vehicle-pad-2): every caster whose bounding sphere is inside its six planes.
+          // A perspective frustum: every caster whose bounding sphere is inside its six planes.
           const m = viewProj;
           const planes: number[][] = [];
           const row = (i: number): number[] => [m[i]!, m[4 + i]!, m[8 + i]!, m[12 + i]!];
@@ -1023,7 +1023,7 @@ export function createMeshSystem(args: {
               let j = i + 1;
               while (j < g.count && visible(j)) j++;
               if (g.model.cutout) {
-                // Per material group: cut-out materials through the alpha-tested pipeline (request vehicle-pad-4).
+                // Per material group: cut-out materials through the alpha-tested pipeline.
                 for (const mg of lod.groups) {
                   if (mg.count === 0) continue;
                   const mat = g.model.materials[mg.material]!;

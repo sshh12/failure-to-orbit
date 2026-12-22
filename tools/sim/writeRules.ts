@@ -1,5 +1,5 @@
 /**
- * Writes the rules files of data/defs/rules (MIGRATION_V2 step 3.6; src/core/contracts/net.ts,
+ * Writes the rules files of data/defs/rules (src/core/contracts/net.ts,
  * `UniverseRules`). A rules file is stored as OVERRIDES of the contract's default document: it states its
  * id, its version and the fields in which it differs; the loader holds the complete document
  * (`completeRules` in src/core/defs/loader.ts). A field the contract gains needs no change here.

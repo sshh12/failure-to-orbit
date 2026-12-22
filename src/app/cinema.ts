@@ -14,7 +14,7 @@
  * docs/qa/v2/trailer-platform-feedback.md 5.2.)
  *
  * The flare in the map view: a map pulled back beyond the game's own reach has the star's glare and the lens
- * flare's ghosts over it (docs/requests/home-by-role-4.md, item 1), so while a map reach of the footage's own is
+ * flare's ghosts over it, so while a map reach of the footage's own is
  * set the map view draws no flare unless asked to (`mapFlare: true`, `&mapflare=1`).
  */
 import { MAP_MIN_DISTANCE, type ChaseCinema, type MapCinema } from '@/camera';

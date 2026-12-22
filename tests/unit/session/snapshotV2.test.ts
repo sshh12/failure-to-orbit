@@ -1,5 +1,5 @@
 /**
- * The session speaks the v2 snapshot (MIGRATION_V2 step 3.5; ARCHITECTURE section 3 and 7.2): the render
+ * The session speaks the v2 snapshot: the render
  * root at the active vessel's SOI body with a frame epoch and a rebase when it changes, a private clock,
  * the revision, craft blocks with stage figures and chase hints, part keys. The members of v1 they replaced
  * are gone (the tighten step after sub-wave 3.2), and `renderRoot: 'rootBody'` of `createSession` is what
@@ -206,7 +206,7 @@ describe('craft blocks and part keys', () => {
     expect(craft.id).toBe(v.id);
     expect(craft).toMatchObject({ vehicleId: 'meridian-lunar', name: vehicle.name, ownerId: null, ownerCallsign: null, commandPart: 'capsule', chase: vehicle.cameras.chase });
     // The cockpit of the command part, resolved: the interior id and the camera seat the vehicle names for it,
-    // and the crew by seat as the vehicle lists them (request presentation-sweep-3).
+    // and the crew by seat as the vehicle lists them.
     expect(craft.cockpit).toEqual({ id: vehicle.cockpit, cameraSeat: vehicle.cameras.cockpit!.seat, sensorMount: null, crew: vehicle.crew.map((m) => ({ seat: m.seat, name: m.name })) });
     // The staging panel says what each stage burns and what its chute actions do: the session's whole path
     // (the world's snapshot, not only the vessel's facade) carries the words of the vehicle the craft was built from.
@@ -228,7 +228,7 @@ describe('craft blocks and part keys', () => {
       const placement = vehicle.parts.find((x) => x.id === p.instanceId)!;
       expect(p.stageGroup).toBe(placement.stageGroup);
       expect(p.stageLabel).toBe(vehicle.stageGroups.find((g) => g.id === placement.stageGroup)!.label);
-      // The place of the group in the vehicle's own list of flow groups (request presentation-sweep-10).
+      // The place of the group in the vehicle's own list of flow groups.
       expect(p.stageOrder).toBe(vehicle.stageGroups.findIndex((g) => g.id === placement.stageGroup));
       expect(p.stageOrder).toBeGreaterThanOrEqual(0);
     }

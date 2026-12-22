@@ -1,5 +1,5 @@
 /**
- * A HELD CRAFT IS COUNTED IN AN ISLAND's WORK (request lead-26, the lead's second answer, 2, and decision of 2026-12-15;
+ * A HELD CRAFT IS COUNTED IN AN ISLAND's WORK (the lead's second answer, 2, and decision of 2026-12-15;
  * `host.workBetween`). A craft asleep or in its clamps costs some microseconds a step that no count
  * named: the island counts it (`counters.heldSteps`, contact-docking's fb907dd0) and the host weighs it by `workPerFreeStep`
  * until the next protocol step gives it a weight of its own. THE SCENE: contact-docking's craft on its pad in its clamps

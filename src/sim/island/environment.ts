@@ -204,8 +204,8 @@ export class IslandEnv implements VesselEnvironment {
   }
 
   /**
-   * NO QUERY OF A STEP OR OF A READ-OUT DEPENDS ON WHAT THE TERRAIN CACHE HOLDS (docs/handoff/island-core.md 1.5,
-   * invariant 12). `handOver` is the radar altitude at which the terrain regime begins for a member of an island
+   * NO QUERY OF A STEP OR OF A READ-OUT DEPENDS ON WHAT THE TERRAIN CACHE HOLDS
+   * (invariant 12). `handOver` is the radar altitude at which the terrain regime begins for a member of an island
    * (the rules' `terrain.requestRadarAltitude`; `regimeAltitude` raises it on a body whose real ground stands
    * higher over its stable surface than that covers), null for an environment outside any island (the far set).
    *

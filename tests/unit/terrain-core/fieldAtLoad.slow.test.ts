@@ -1,5 +1,5 @@
 /**
- * THE FIELD BY PLACE BUILT IN THE LOAD (request app-integration-33, item 2; `TerrainProviderOptions.fieldAtLoad`):
+ * THE FIELD BY PLACE BUILT IN THE LOAD (`TerrainProviderOptions.fieldAtLoad`):
  * the Earth's field (393,216 cells) was built by the first `stableSurfaceBoundAt` that needed it, 4 to 10 ms of
  * one synchronous call (the spawn's slice "the bound by place"). With the option it is built when the body is
  * loaded, in steps (`buildSurfaceField`), each step a slice of its own of the intake when the host gave a turn.

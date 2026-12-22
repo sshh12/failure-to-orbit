@@ -1,5 +1,5 @@
 /**
- * IDENTITY (docs/ARCHITECTURE.md 25): an account is a record with one or more credentials; today the one kind
+ * IDENTITY: an account is a record with one or more credentials; today the one kind
  * is `deviceKey`, an ECDSA P-256 public key the client made on first Play. To connect, the client signs
  * `nonce || serverId || build` (the server's nonce bytes, then the two strings in UTF-8) with SHA-256; the
  * signature is the 64 bytes r || s that WebCrypto makes. No cookie, no password, NO E-MAIL; anonymous by the

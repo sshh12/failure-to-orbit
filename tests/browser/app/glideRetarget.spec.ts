@@ -138,7 +138,7 @@ test('a menu glide whose target changes on its way (the craft, the pad) flies on
   await assertDiscreteGpu(page);
   await key(page, 'Enter', 'hub/play');
   // The turntables of the light and the medium class are seen whole once (each arrives under its cover, menu.ts
-  // `cover`; a craft stands on a pad of its class, request app-integration-42): the Pathfinder on its light pad, then
+  // `cover`; a craft stands on a pad of its class): the Pathfinder on its light pad, then
   // the Kestrel LF on its medium pad.
   await key(page, 'Enter', 'deploy/vehicle');
   await heroSettled(page);

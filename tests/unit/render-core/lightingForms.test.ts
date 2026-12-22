@@ -1,6 +1,6 @@
 /**
- * The two forms of the deferred lighting's fragment shader (lighting/deferred.ts `LightingForm`; request
- * core-11): read as text. They differ only in where the direct BRDF is called - at each kind of light, or once
+ * The two forms of the deferred lighting's fragment shader (lighting/deferred.ts `LightingForm`):
+ * read as text. They differ only in where the direct BRDF is called - at each kind of light, or once
  * in a loop over the lights - and state every light by the same expressions.
  */
 import { describe, expect, it } from 'vitest';

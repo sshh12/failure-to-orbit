@@ -130,7 +130,7 @@ def coverage_tiles(region: dict, level: int) -> list[tuple[int, int, int]]:
 def source_tiles(region: dict, level: int) -> list[tuple[int, int, int]]:
     """Tiles of `level` that touch the area where the regional source has non-zero weight (the area of interest
     plus the source feather, no margin): the candidates for the manifest's `sourceCoverage`
-    (docs/requests/terrain-core-1.md, -4.md; a subset of the coverage). heights.layer_manifest keeps those
+    (a subset of the coverage). heights.layer_manifest keeps those
     that hold land."""
     return _tiles_within(region, level, (radius_km(region, level) + float(region["featherKm"])) * 1000.0)
 

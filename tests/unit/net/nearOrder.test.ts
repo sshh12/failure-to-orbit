@@ -1,5 +1,5 @@
 /**
- * THE ORDER OF THE NEAR TIER (request server-persistence-4, item 2; no wire change). A `near` sample is an offset
+ * THE ORDER OF THE NEAR TIER (no wire change). A `near` sample is an offset
  * from its island's reference orbit and names the orbit by the island's number alone, so a sample must be read
  * against the `nearOrigin` it was made against: an older sample must not arrive after the origin that replaced
  * its orbit (the client measured a clamp drawn 166 km underground for one frame), and a sample made against a

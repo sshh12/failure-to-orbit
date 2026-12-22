@@ -1,5 +1,5 @@
 /**
- * The flight menu's "If you leave now" (ARCHITECTURE 23, U16; frontend-ux 5.16), computed from the snapshot and
+ * The flight menu's "If you leave now" (U16; frontend-ux 5.16), computed from the snapshot and
  * the rules in force. What U16 does on an explicit leave: the throttle is closed at the leave tick; then a
  * quiescent vessel becomes passive at its head, and any other is flown to rest by an unattended run with no
  * invented input (no stage fired, no chute opened); a private clock holds. The lines say which of these
@@ -60,8 +60,8 @@ export function standsOnItsPad(pads: readonly Pick<PadState, 'vesselId' | 'state
  * `cycleActiveVessel` and a launch from the seat roll such a craft back and free its pad) and a server's (the
  * directory gives the pad up at the leave: src/universe/sessions.ts `leaveSeat` -> pads.ts `padGivenUp`) do it alike.
  * A craft that has cleared its pad keeps the sentences of where it is.
- * HISTORY: from 2026-12-03 (request shell-menu-10) a craft that WAS flown "stays on its pad" and was kept in My
- * Ships, and until 2026-12-08 (requests session-switch-12, shell-menu-13) a never-flown one waited on its pad on the
+ * HISTORY: from 2026-12-03 a craft that WAS flown "stays on its pad" and was kept in My
+ * Ships, and until 2026-12-08 a never-flown one waited on its pad on the
  * page's own universe; both sentences are gone with those behaviours. The fifth argument was `seatFlown` (flown or
  * not) until request shell-menu-15. FOR app-integration-2: where a server holds the pad for the reservation's
  * seconds after a leave, the sentence follows `PadState.state` and those seconds.
@@ -82,7 +82,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
 
   if (v.situation === 'prelaunch' || onItsPad === true) {
     statusParts.unshift(situationWord(v.situation, r, formatApsis));
-    // Rolled back at the leave, flown or not, not kept: a craft that has not cleared its pad is no ship of the account (ARCHITECTURE 9.4, 15.5).
+    // Rolled back at the leave, flown or not, not kept: a craft that has not cleared its pad is no ship of the account.
     lines.push(practice ? `${name} is taken off the pad. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
     return { status: statusParts.join(' · '), lines, tone: 'calm' };
   }
@@ -115,7 +115,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
     lines.push('The assembly stays docked; the helm passes to another pilot aboard, if there is one.');
   }
   if (s.time.clockKind === 'private' && s.time.relation !== 'live') lines.push('Its private clock holds where it is; nothing runs on while you are away.');
-  // What renews what (ARCHITECTURE 15.5): the owner's last SESSION, and any session renews every craft.
+  // What renews what: the owner's last SESSION, and any session renews every craft.
   lines.push(practice ? 'This is Practice: nothing is kept when you leave.' : `It is saved in My Ships. ${retentionSentence(rules, fmt)}`);
   return { status: statusParts.join(' · '), lines, tone: caution ? 'caution' : 'calm' };
 }

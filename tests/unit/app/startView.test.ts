@@ -1,5 +1,5 @@
 /**
- * B29 (docs/qa/v2/trailer-platform-feedback.md; requests app-integration-37 and shell-menu-11): THE BRIEFING'S "YOU
+ * B29: THE BRIEFING'S "YOU
  * START: OUTSIDE | CABIN" CHOICE, THE HOST'S SIDE (src/app/handOverView.ts), built so that it works the day the shell's
  * `transit` intent carries it:
  * - the intent's `startView` is read ('cockpit' the cabin, anything else or nothing the chase view, as every hand-over

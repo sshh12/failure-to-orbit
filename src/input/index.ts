@@ -1,7 +1,6 @@
 /**
  * Public API of src/input (flight-ui package): binding table, input system, flight controller, unload guard.
- * See docs/handoff/flight-ui.md.
- */
+ *  */
 export {
   ALL_AXIS_ACTIONS,
   ALL_BUTTON_ACTIONS,

@@ -13,7 +13,7 @@
  *   something is.
  * - A PART'S TOLERANCE is its probes' own (`Probe.crash`, on water `Probe.crashWater`: the definitions' of an authored contact
  *   point, a leg pad's included; the structural 6 m/s of a probe the engine synthesises from the bounds and of a leg's hinge).
- * - THE LAW (the lead's, request contact-docking-15): A PART IS DESTROYED OR BREAKS OFF WHEN THE SPEED AT WHICH IT MEETS WHAT IT
+ * - THE LAW (the lead's): A PART IS DESTROYED OR BREAKS OFF WHEN THE SPEED AT WHICH IT MEETS WHAT IT
  *   HITS IS OVER ITS CRASH TOLERANCE, whatever happened to the legs before it - the WHOLE speed. A part's meeting is OVER when
  *   both `approachSpeed` and `afterSpeed` exceed its probe's tolerance (`afterSpeed` absent: the part was gone at the end of
  *   that tick); EDGE when only `approachSpeed` does.
@@ -439,7 +439,7 @@ export function fall(defs: DefLibrary, d: Drop): FallResult {
     if (touchdownTick >= 0 && tick - touchdownTick >= AFTER_S * TPS) break;
     if (touchdownTick < 0 && tick >= fallTicks + AFTER_S * TPS) break;
   }
-  // THE LAW BY THE WHOLE SPEED (request contact-docking-15).
+  // THE LAW BY THE WHOLE SPEED.
   const over = (m: Meet): boolean => m.approachSpeed > m.tol && (m.afterSpeed === null || m.afterSpeed > m.tol);
   const parts: PartFate[] = [...instance].map(([inst, def]) => {
     const list = meets.get(inst) ?? [];

@@ -122,7 +122,7 @@ test('real vehicle parts drive the engine voices; engines that do not fire get n
   // ignite() lights every throttleable engine of the vehicle: one voice per firing (vessel, profile) cluster.
   expect(lit.engineVoices).toBeGreaterThan(0);
   expect(lit.engineVoices).toBeLessThanOrEqual(4);
-  // Every one of them stood by: the ignition made no voice (request app-integration-13; the cost of the
+  // Every one of them stood by: the ignition made no voice (the cost of the
   // frames around it is recorded, 0.44 ms of a voice's millisecond is its delay line).
   expect(lit.engineVoices + lit.standbyVoices, 'voices sounding + still standing by').toBe(idle.standbyVoices);
   expect(lit.delayLines, 'delay lines after the ignition').toBe(idle.delayLines);

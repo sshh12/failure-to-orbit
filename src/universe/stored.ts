@@ -1,5 +1,5 @@
 /**
- * WHAT A STORE HOLDS, AS CODE (docs/ARCHITECTURE.md 15.1, 15.4; review 1, finding 3): the rules by which a
+ * WHAT A STORE HOLDS, AS CODE (review 1, finding 3): the rules by which a
  * batch of `DirectoryWrite`s becomes the `StoredUniverse` a restart reads, stated once. `MemoryStorage` is this
  * file and nothing else; a store over a database is held to it by `tests/universe/storage-contract.ts`
  * (the same batches, the same `StoredUniverse`).

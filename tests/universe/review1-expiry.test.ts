@@ -1,5 +1,5 @@
 /**
- * REVIEW 1 OF THE PACKAGE (docs/qa/v2/universe-directory.review-1.md), THE EXPIRY FINDINGS, each as the
+ * REVIEW 1 OF THE PACKAGE, THE EXPIRY FINDINGS, each as the
  * reviewer's run through `Universe`.
  *
  * FINDING 2 (blocker): AN ACCOUNT WITH A SESSION IS IN SESSION. 15.5: "14 days after the owner's last session

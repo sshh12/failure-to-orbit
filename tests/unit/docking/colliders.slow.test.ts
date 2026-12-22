@@ -1,5 +1,5 @@
 /**
- * The collider library (ARCHITECTURE 7.4; work package contact-docking): the distance between convex pieces
+ * The collider library (work package contact-docking): the distance between convex pieces
  * against closed forms (parallel and nearly parallel faces among them), the pieces of real parts, the
  * bounding-volume tree against every pair, and the clearance query it replaces.
  */

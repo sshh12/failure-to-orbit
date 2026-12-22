@@ -1,5 +1,5 @@
 /**
- * Check (a): far and near water with the real terrain and the ocean feature (ARCHITECTURE 10.2).
+ * Check (a): far and near water with the real terrain and the ocean feature.
  *
  *  - Climb from 2 m to 400 km above open ocean with frozen time: nothing pops. The camera rises by a
  *    constant factor per step, so the image changes smoothly; a hand-over that is not continuous (the near

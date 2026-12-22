@@ -1,5 +1,5 @@
 /**
- * TWO EXPOSURES IN AN INTERIOR VIEW (request core-22, round picture-stability 9; post/exposure.ts `outsideMeterInput`,
+ * TWO EXPOSURES IN AN INTERIOR VIEW (round picture-stability 9; post/exposure.ts `outsideMeterInput`,
  * `cabinMeterInput`, `MeterInput.cabinSamples`). The lead's law: in the cockpit the eye sees both - the world through the
  * windows exposed as the chase view of the same moment exposes it, the cabin as rule 9 exposes it. On cabins made up here:
  * the outside is metered as an exterior camera meters a frame of what the windows show (its shares against its own

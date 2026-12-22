@@ -1,5 +1,5 @@
 /**
- * The cheap copy of a vessel's complete dynamic state for a rollback ring (docs/ARCHITECTURE.md 7.2): a
+ * The cheap copy of a vessel's complete dynamic state for a rollback ring: a
  * capture is taken at a tick, the vessel is stepped on, and the capture is put back when the ticks since
  * must be re-run. Unlike the codec there are no bytes, no definition lookups and, while the vessel still
  * has the very structure cache the capture was taken under, no rebuild of it: the state is written back

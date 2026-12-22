@@ -77,7 +77,7 @@ export interface HolderCalls {
   split(islandId: string, vesselIds: readonly string[], epoch: number): IslandRec | null;
   born(islandId: string, v: BornVessel, epoch: number): VesselRec | null;
   /**
-   * TWO MEMBERS OF THE ISLAND HARD-DOCKED AT `tick` (7.5; ARCHITECTURE 3; request universe-directory-28): `baseId`
+   * TWO MEMBERS OF THE ISLAND HARD-DOCKED AT `tick` (7.5): `baseId`
    * and `otherId` are the rows the two vessels had. The directory makes the rows follow by its own rule of ids
    * (./lineage.ts, `dock`): the row that is no vessel any more is a tombstone that names the assembly, its craft
    * are the assembly's, the pilots that were aboard either are aboard it. The row of the assembly, or null when
@@ -93,7 +93,7 @@ export interface HolderCalls {
   undocked(islandId: string, assemblyVesselId: string, pieces: readonly Piece[], seats: readonly (readonly [string, string])[], tick: number, epoch: number): VesselRec[];
   /**
    * THE ISLAND WELDED THE PIECE OF DEBRIS `vesselId` INTO ITS VESSEL `intoVesselId` AT `tick` (`AdvanceReport.merged`;
-   * ./lineage.ts, `weld`; request universe-directory-26): the piece's row is a tombstone that names the vessel
+   * ./lineage.ts, `weld`): the piece's row is a tombstone that names the vessel
    * that holds its parts. The staying row, or null when the two are not both vessels of the island.
    */
   welded(islandId: string, vesselId: string, intoVesselId: string, tick: number, epoch: number): VesselRec | null;
@@ -605,7 +605,7 @@ export class Universe extends UniverseCore {
   }
 
   /**
-   * THE HOST's WORD THAT THE GROUND UNDER A PAD IS WARM (request universe-directory-45, way (a); `padKey` is `site/pad`, as
+   * THE HOST's WORD THAT THE GROUND UNDER A PAD IS WARM (`padKey` is `site/pad`, as
    * the effect `padWarm` names it): the launch booked on it is seated now (`pads.padWarm`). False when the pad has no booking
    * whose ground was being made ready (its request was withdrawn meanwhile: nothing to do).
    */

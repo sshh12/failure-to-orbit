@@ -1,5 +1,5 @@
 /**
- * THE LABEL ATLAS PAINTED IN THE CABIN'S WORKER AND COPIED IN BANDS IS THE ATLAS AS IT WAS (request cockpit-24).
+ * THE LABEL ATLAS PAINTED IN THE CABIN'S WORKER AND COPIED IN BANDS IS THE ATLAS AS IT WAS.
  * On the cockpit lab: the atlas the feature holds - painted on the worker's OffscreenCanvas with the system's fonts
  * (atlas.ts), transferred as an ImageBitmap, copied a band of 256 rows a frame - against the atlas made as the
  * feature made it until cockpit-24 - painted on the page's main thread and copied whole - texel for texel of

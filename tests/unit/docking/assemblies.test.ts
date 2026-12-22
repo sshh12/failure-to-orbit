@@ -1,5 +1,5 @@
 /**
- * Docked assemblies inside one island (ARCHITECTURE 7.5; docs/research/v2/fleet-docking.md 3.4, 3.5; work package
+ * Docked assemblies inside one island (work package
  * contact-docking): a side-port undock gives the computed push and turn; a ring of three is one vessel; a
  * 1 MN burn through a type C port breaks the link and a Pelican's push does not.
  */

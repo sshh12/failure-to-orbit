@@ -67,7 +67,7 @@ interface Told {
 interface Spec {
   /**
    * `pad`, `pile`: of a scenario (below). `weld`: contact-docking's SHARED SCENE "a pile a host welds"
-   * (tests/unit/docking/wreckScenes.ts `pileAHostWelds`, 9074a58a, request contact-docking-10; its guarantees at that
+   * (tests/unit/docking/wreckScenes.ts `pileAHostWelds`, 9074a58a; its guarantees at that
    * file's top), entered by value at one tick, flown under the scene's own rules (the pair budget stated at 1).
    * `tens`: contact-docking's SHARED SCENE "a wreck of tens of outcomes" (`wreckOfTens`, 22c51866), entered the same way,
    * flown under the scene's rules with the limits stated here.
@@ -307,10 +307,10 @@ async function fly(defs: DefLibrary, spec: Spec): Promise<Flight> {
   const enterTicks: number[] = [];
   const op = replica.op.bind(replica);
   replica.op = (m: IslandOpMessage) => {
-    // A `stepped` RECORD (protocol 9; the law: docs/requests/contact-docking-6.decision.md) is the server's schedule,
+    // A `stepped` RECORD (protocol 9; the law) is the server's schedule,
     // which this replica FOLLOWS (the session makes it with `followSchedule`, src/sim/island/schedule.ts the one rule
     // both sides read): no operation of the island, so the comparison of operations leaves it out by its kind.
-    // AN `input` OPERATION (protocol 10, netcode-client's a0b3442c; docs/requests/universe-directory-43.md) is the stream's
+    // AN `input` OPERATION (protocol 10, netcode-client's a0b3442c) is the stream's
     // carrier of an island input the replica replays (a directory's reservation of a copy, a settle, ...): no report of
     // the island either, so it is kept apart in the same way (`Flight.inputsHeard`).
     if (m.body.op === 'stepped') runsHeard.push({ first: m.body.first, count: m.body.count, atMs: now() });
@@ -716,7 +716,7 @@ describe('a wreck through the session layer to a predicting replica: the same fl
   }, 240_000);
 
   /**
-   * THE OPERATION THAT ENDS THE PILOT'S OWN CRAFT REACHES ITS SESSION (request universe-directory-29, found by this
+   * THE OPERATION THAT ENDS THE PILOT'S OWN CRAFT REACHES ITS SESSION (found by this
    * proof: the assembler handed a session whose pilot had no vessel nothing more of its island, so neither that
    * `destroy` nor what followed it arrived, and the replica kept its own craft and the members that were left for
    * good; this case stated it as an expected failure). ANSWERED BY THE UNIVERSE: `MessagesOptions.followOut`

@@ -119,7 +119,7 @@ function beachMesh(size: number, cells: number, height: (x: number, y: number) =
 /**
  * Flat annulus in the site's ENU plane (z = 0 at its own origin), inner / outer radius in m: the stray water
  * fragments of the hand-over check (a terrain defect seen in the integrated app: sheet fragments left inside
- * fadeStart at the seabed's altitude, request terrain-render-cs-1).
+ * fadeStart at the seabed's altitude).
  */
 function annulusMesh(inner: number, outer: number, rings: number, segments: number): MeshData {
   const pos: number[] = [];

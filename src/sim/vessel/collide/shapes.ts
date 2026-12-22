@@ -1,5 +1,5 @@
 /**
- * The collision pieces of a part (ARCHITECTURE 7.4; docs/research/v2/fleet-docking.md 4.1), in VES:
+ * The collision pieces of a part, in VES:
  *
  *  - one jettisoned fairing panel (`PartRuntime.panel`) is the solid sector of its panel between
  *    PANEL_INNER_FRACTION and 1.0 of the bounds radius over the full height, covered by PANEL_WEDGES convex

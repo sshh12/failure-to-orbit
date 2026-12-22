@@ -77,7 +77,7 @@ describe("the client's case (tests/unit/client/slots.test.ts: the scenario lande
 });
 
 /**
- * THE LAW BY THE WHOLE SPEED (request contact-docking-15): a part that meets the surface - sideways, on a slope, on water - faster
+ * THE LAW BY THE WHOLE SPEED: a part that meets the surface - sideways, on a slope, on water - faster
  * than its tolerance is destroyed or breaks off. Every flight goes on to rest or for 100 s (a craft on a steep slope may slide on
  * for good); on land nothing falls through (1 m: the depth's own bound is the flat drops'; on the sea a craft floats in it).
  */

@@ -1,9 +1,9 @@
 /**
- * Navigation to a VESSEL target (ARCHITECTURE 21; TargetReadout in src/core/contracts/sim.ts): the relative
+ * Navigation to a VESSEL target (TargetReadout in src/core/contracts/sim.ts): the relative
  * state of two vessels in float64 without cancellation, the target's local-vertical frame (LVLH), the velocity
  * relative to the target in the control frame, and the readout the view states for a vessel or port target.
  *
- * Precision (ARCHITECTURE 4): the two states are never differenced through the system root. Each is a
+ * Precision: the two states are never differenced through the system root. Each is a
  * state in BCI of its sphere-of-influence body; when the two bodies differ, the offset between the bodies
  * is taken through their lowest common ancestor (BodySystem.stateRelative), so two craft about one planet
  * keep the planet frame's grid (0.9 nm in low orbit), and two craft in one island are differenced in the
@@ -79,7 +79,7 @@ export function lvlhFrame(r: Vec3, v: Vec3): LvlhFrame | null {
 /**
  * Largest range at which a target's LVLH frame is stated, as a share of the target's distance from its body
  * centre: beyond a tenth of the orbit radius the straight-line offsets of a curved frame mislead (the
- * proximity plot's frame; ARCHITECTURE 21).
+ * proximity plot's frame).
  */
 export const LVLH_MAX_RANGE_SHARE = 0.1;
 

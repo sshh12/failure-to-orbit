@@ -1,6 +1,6 @@
 /**
- * AN ACKNOWLEDGEMENT LEAVES WHEN THE BATCH THAT HOLDS ITS JOURNAL ROW IS DURABLE (15.1, write then tell; request
- * universe-directory-12 item 2). `HostMessages.take` hands the pending batch to the store and then releases what
+ * AN ACKNOWLEDGEMENT LEAVES WHEN THE BATCH THAT HOLDS ITS JOURNAL ROW IS DURABLE (15.1, write then tell).
+ * `HostMessages.take` hands the pending batch to the store and then releases what
  * is durable. It released an `inputAck` only when THE BATCH IT HAD JUST MADE was durable: with a store that is
  * durable at `write` that always holds, with one that commits later (any database; the server's is 250 ms late)
  * it holds only in a `take` that made no batch, and an island under thrust makes one at every `take`. The first

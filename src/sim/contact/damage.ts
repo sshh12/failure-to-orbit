@@ -1,10 +1,10 @@
 /**
- * What a collision between two vessels destroys (ARCHITECTURE 7.4; docs/research/v2/fleet-docking.md 4.5):
+ * What a collision between two vessels destroys:
  * a pure function of the two vessels as they stand after the tick and of the tick's impacts as the pair pass
  * recorded them. It decides; the island executes (parts destroyed with the cause 'collision', joints cut),
  * so that every outcome is an operation of the island's journal.
  *
- * THE CRASH LAW (request contact-docking-15, the lead's decision of 2026-12-08; the same law as the ground's,
+ * THE CRASH LAW (the lead's decision of 2026-12-08; the same law as the ground's,
  * src/sim/dynamics/contact.ts): A PART IS DESTROYED WHEN THE SPEED AT WHICH IT MEETS WHAT IT HITS IS OVER ITS CRASH
  * TOLERANCE (`crashToleranceOf`: `PartDef.crashTolerance`, else the lowest of its contact points', else
  * `contact.defaultCrashTolerance`). Against another vessel that speed is THE PART'S VESSEL'S CHANGE OF VELOCITY IN AN

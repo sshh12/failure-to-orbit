@@ -245,14 +245,14 @@ interface FlightUiLabApi {
   marker(name: string): { px: number; py: number; visible: boolean } | null;
   hudLandingRows(): [string, string][] | null;
   mfdRows(page: MfdPage): { label: string; value: string }[];
-  /** Per-paint main-thread ms of the ORB page while its orbit turns and tilts (request cockpit-17). */
+  /** Per-paint main-thread ms of the ORB page while its orbit turns and tilts. */
   orbPaintMs(n: number): number[];
   mfdSection(page: MfdPage): { heading: string; rows: { label: string; value: string }[] } | null;
   notifications(): string[];
   hudTiming(): { last: number; mean: number; textUpdates: number };
   /** Show / hide the HUD (as F2 does) without a key press. */
   setHudVisible(on: boolean): void;
-  /** Turn on, at run time, looks the HUD first shows later in a flight (the warm-up's trace, request flight-ui-12). */
+  /** Turn on, at run time, looks the HUD first shows later in a flight (the warm-up's trace). */
   setLate(l: Partial<LateLooks>): void;
   /** A HUD notification, as a refusal or a milestone gives one. */
   notify(message: string, tone?: 'caution' | 'info'): void;
@@ -524,8 +524,8 @@ async function boot(): Promise<void> {
   };
 
   /**
-   * What the HUD first shows later in a flight, set at run time by `__flightUi.setLate` (the warm-up's trace,
-   * request flight-ui-12), on top of the URL's: the staging lock, a skin near its limit (the entry panel in any
+   * What the HUD first shows later in a flight, set at run time by `__flightUi.setLate` (the warm-up's trace),
+   * on top of the URL's: the staging lock, a skin near its limit (the entry panel in any
    * phase), a prediction on the landing target's panel, the mission failed.
    */
   const late: LateLooks = { lockout: false, thermal: false, predicted: null, failed: false };
@@ -691,7 +691,7 @@ async function boot(): Promise<void> {
     releaseKeyboardCapture: () => input.releaseKeyboardCapture(),
     // capturepill=0: clean footage without the capture switch.
     showCaptureControl: params.get('capturepill') !== '0',
-    // warm=0: the HUD's later looks not rastered ahead (the A/B of the warm-up's trace, request flight-ui-12).
+    // warm=0: the HUD's later looks not rastered ahead (the A/B of the warm-up's trace).
     warmAhead: params.get('warm') !== '0',
     keyHelp: keyHelpEntries(input.bindings),
     keyFor,

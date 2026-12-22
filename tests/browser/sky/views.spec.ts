@@ -213,7 +213,7 @@ for (const v of [
   { name: 'pbr-spheres-leo-day', url: '/labs/sky/?scene=lowOrbit&spheres=1&clouds=1&cloudUnder=1&hud=0&orbit=0,14,8', sun: { elevationDeg: 40, azimuthDeg: 100, fromCamera: true } as Place, moon: null },
   // Night side with the Moon set (40 deg under the vessel's horizon, behind the Earth): starlight and the Milky Way
   // from above, the black night side below; nothing may light the spheres from under the horizon (round 1: the
-  // core's planetshine had no occlusion test, request sky-lighting-8).
+  // core's planetshine had no occlusion test).
   { name: 'pbr-spheres-leo-night', url: '/labs/sky/?scene=lowOrbit&spheres=1&clouds=1&cloudUnder=1&hud=0&orbit=0,14,8&night=1', sun: null, moon: { elevationDeg: -40, azimuthDeg: 30, fromCamera: true } as Place },
   // The same with the Moon (gibbous, opposite the sun) 35 deg above the horizon to the camera's right, just out of the
   // frame; the camera looks up (the lab's stand-in planet takes no moonlight, the probe's Earth does: the limb is kept

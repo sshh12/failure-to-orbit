@@ -1,5 +1,5 @@
 /**
- * THE PAGE'S ONE READER OF PACKS (ARCHITECTURE 10.4; docs/handoff/cold-start.md section 2): one pack source,
+ * THE PAGE'S ONE READER OF PACKS: one pack source,
  * asked by many contexts through message ports.
  *
  * Why one. A pack source of its own per context (the page, and each of eight tile workers) reads the pack list
@@ -21,7 +21,7 @@
  * `Worker` all fit; Node's `MessageChannel` in the tests). Bytes travel as transferred buffers: the reader sends a
  * copy of its own (what it holds may be a view into a merged range, the boot pack or its memory of recent reads).
  *
- * THE ANSWERS, PACED (`ReaderPacing`, request app-integration-33; the page's reader has it, sharedReader.ts): a
+ * THE ANSWERS, PACED (`ReaderPacing`; the page's reader has it, sharedReader.ts): a
  * reader without it posts every answer as a message of its own the moment the source has it - a body's resident
  * pyramid answered from the reader's memory is hundreds of messages in one burst, each a task of the asking
  * thread, all queued ahead of whatever that thread does next (a frame). With it a port has at most `inFlight`

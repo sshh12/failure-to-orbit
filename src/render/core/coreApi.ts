@@ -34,8 +34,8 @@ export interface FullscreenPipelineDesc {
 }
 
 /**
- * What a feature with accumulation of its own adds to its RenderFeature (request lead-3; RENDER_API section
- * 13, "Frame-exact capture"). The core calls `resetTemporal` when every temporal sequence starts again at
+ * What a feature with accumulation of its own adds to its RenderFeature
+ * ("Frame-exact capture"). The core calls `resetTemporal` when every temporal sequence starts again at
  * its origin (CoreRenderer.renderExact), before the first frame of the restarted sequences: the feature drops
  * its histories (reprojection, accumulation, foam, progressive maps) and restarts its phases (round robins,
  * noise rotations) so that the frames that follow depend on the scene alone, not on the frames before.
@@ -73,7 +73,7 @@ export interface CoreApi {
    * visible part in cd/m^2 (not pre-exposed), `coverage` the fraction of the frame it covers.
    * Rule: docs/RENDER_API.md section 13 (under the sun a hint cannot raise the exposure target further
    * than half a stop above sunny 16).
-   * `inside` (request cockpit-19): the hint is for an INTERIOR view, from whoever knows the cabin's windows:
+   * `inside`: the hint is for an INTERIOR view, from whoever knows the cabin's windows:
    * `luminance` is what the panes show of the emitter, `coverage` the share of the frame those panes cover.
    * It then counts as part of the outside seen through the windows (the cabin is keyed low beside it and the
    * panes are shown at their own exposure, as a sunlit world in them is); exterior and map views ignore it,
@@ -86,18 +86,18 @@ export interface CoreApi {
    * puts its light on what stands about it (a plume's flame on the steam, the stack, the ground). By night, where what it
    * lights is the only lit thing in view and it is not the scene, its hint may hold the exposure only two stops more
    * openly: the flame goes to white through the shoulder and what it lights reads. Leave it out for an emitter that is
-   * the subject and lights nothing (an entry's sheath). Rule: docs/RENDER_API.md section 13.1, rule 11.
+   * the subject and lights nothing (an entry's sheath). Rule.
    */
   addEmissiveHint(luminance: number, coverage: number, inside?: boolean, region?: { x0: number; y0: number; x1: number; y1: number }, lights?: boolean): void;
   /**
-   * Tell the meter of a SUNLIT TRANSPARENT in view (request core-17): a surface the sun lights that you draw in the
+   * Tell the meter of a SUNLIT TRANSPARENT in view: a surface the sun lights that you draw in the
    * transparent pass (a ring system, a lit veil), which the meter's histogram - taken before that pass - cannot see.
    * Call from `prepare`, every frame it is in view; several calls add up. `luminance` = the mean luminance of its
    * visible lit pixels in cd/m^2 (not pre-exposed), `coverage` = the fraction of the frame it covers. The meter counts
    * it as lit geometry of that luminance and as sunlit surface (post/exposure.ts `LitHint`): the rules under the sun and
    * the incident-light bound hold it as they hold a sunlit hull; it is not an emitter and raises no prior. In an
    * interior view it is part of what is seen beyond the cabin. Rule: docs/RENDER_API.md section 13, "Sunlit transparents".
-   * `geometry` (request core-23, round picture-stability 9): the told surface is OPAQUE GEOMETRY in the G-buffer, which the
+   * `geometry` (round picture-stability 9): the told surface is OPAQUE GEOMETRY in the G-buffer, which the
    * histogram already holds (a giant's cloud deck: its lit disc) - it is told for rule 10 alone (the evidence of a told
    * surface in the sun's beam and its seat, section 13.1) and adds no pixel and no sunlit share.
    */
@@ -114,7 +114,7 @@ export interface CoreApi {
    */
   sequenceIndex(): number;
   /**
-   * The quality levels in force (src/render/core/quality.ts, RENDER_API section 20): `params(settingId)` of a
+   * The quality levels in force (src/render/core/quality.ts): `params(settingId)` of a
    * setting the feature declared in `RenderFeature.quality` (read it where it is used: a live setting
    * changes from one frame to the next), `onRebuild(settingId, fn)` for a 'rebuild' setting.
    */

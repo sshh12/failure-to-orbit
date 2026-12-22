@@ -1,5 +1,5 @@
 /**
- * B29 IN THE BROWSER (requests app-integration-37 and shell-menu-11): THE BRIEFING'S "YOU START" CHOICE IS APPLIED.
+ * B29 IN THE BROWSER: THE BRIEFING'S "YOU START" CHOICE IS APPLIED.
  * The shell's transit intent carries `startView` (929f03d8) and the host's hand-over takes it (src/app/handOverView.ts):
  *   - the lunar stack (a cabin): CABIN chosen on the briefing -> the flight begins in the cabin (`viewMode()` 'cockpit',
  *     the transit's record `startView` 'cockpit'); a picture in the middle of the hand-over's blend (still outside:

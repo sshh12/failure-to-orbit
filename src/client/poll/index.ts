@@ -1,5 +1,5 @@
 /**
- * THE POLLER OF THE PUBLIC DOCUMENTS (docs/ARCHITECTURE.md 13.1, 14 tier C2): what is the same for every
+ * THE POLLER OF THE PUBLIC DOCUMENTS (14 tier C2): what is the same for every
  * viewer comes over HTTP from the publisher (`pub` of the endpoint document), never over the socket.
  *
  *   live.json        presence, lobbies, the feed, the pads with the wait per class: the menu's picture. Polled
@@ -253,7 +253,7 @@ export class PublicPoller {
   }
 }
 
-/** Weak-client mode (ARCHITECTURE 6.3, `UniverseRules.planning.weakClientCpuScore`): a client whose calibration score is below the rule's plans on the server and takes the lighter paths. No score, or no threshold in the rules: not weak. */
+/** Weak-client mode (`UniverseRules.planning.weakClientCpuScore`): a client whose calibration score is below the rule's plans on the server and takes the lighter paths. No score, or no threshold in the rules: not weak. */
 export function isWeakClient(cpuScore: number | null | undefined, weakClientCpuScore: number | null): boolean {
   return cpuScore != null && weakClientCpuScore !== null && cpuScore < weakClientCpuScore;
 }

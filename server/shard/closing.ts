@@ -1,5 +1,5 @@
 /**
- * THE ENDS OF FOLLOWINGS, WATCHED WHERE THE ISLANDS ARE STEPPED (request server-persistence-25; the lead's decision of
+ * THE ENDS OF FOLLOWINGS, WATCHED WHERE THE ISLANDS ARE STEPPED (the lead's decision of
  * 2026-12-15, point 1: "the last outcome of a member before the island's word on it goes null (the end of a following)
  * ... is reliable and in order").
  *

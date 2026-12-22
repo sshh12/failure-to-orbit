@@ -1,5 +1,5 @@
 /**
- * B20 of the trailer's feedback (request terrain-render-12): ragged black blotches along the lunar terminator at low sun.
+ * B20 of the trailer's feedback: ragged black blotches along the lunar terminator at low sun.
  * The image gate's checkpoint `lunar-orbit-low-sun` (100 km lunar orbit, the sun 8 degrees up ahead of the vessel) shows
  * them in its own reference. This takes that view, frame-exact, on the pages of the run (with
  * out/scratch/second-site/b2/at.mjs: pages of named commits, e.g. variants of the Moon's surface data), into

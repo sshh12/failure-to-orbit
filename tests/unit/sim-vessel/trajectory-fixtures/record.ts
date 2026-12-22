@@ -1,6 +1,6 @@
 /**
- * Records the six trajectory fixtures (fixtures.ts) into this directory. It ran once, on the tick-grid tree
- * (MIGRATION_V2 step 3.2), and REFUSES to overwrite a recording: the fixtures are never re-recorded. A new
+ * Records the six trajectory fixtures (fixtures.ts) into this directory. It ran once, on the tick-grid tree,
+ * and REFUSES to overwrite a recording: the fixtures are never re-recorded. A new
  * fixture (a name without a file) can be added by running it again.
  *
  *   npx tsx tests/unit/sim-vessel/trajectory-fixtures/record.ts

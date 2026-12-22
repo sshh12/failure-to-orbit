@@ -1,5 +1,5 @@
 /**
- * A PILOT's FIRST CHANGE OF RATE AWAY FROM THE LIVE CLOCK (request netcode-client-19, filed by server-persistence's builder 20 from a
+ * A PILOT's FIRST CHANGE OF RATE AWAY FROM THE LIVE CLOCK (filed by server-persistence's builder 20 from a
  * two-pilot flight on the stack). Since the server's directory states `shared: true` (5836f1e9), her first change forks her ship
  * onto a clock of her own (src/universe/timeRules.ts `setRate` -> `forkVessel`): the clock's word names the change PENDING the
  * rules' lead ahead, and HER ISLAND IS SENT WHOLE with the change's `rate` input in its queue - no `input` operation carries it.

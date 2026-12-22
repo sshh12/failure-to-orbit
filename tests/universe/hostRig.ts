@@ -72,7 +72,7 @@ export interface HostRig extends Rig {
   restore(stored?: StoredUniverse, terrain?: TerrainProvider): Promise<void>;
 }
 
-export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, asked: Partial<Omit<HostOptions, 'universe'>> & { sharedDirectory?: boolean; /** The directory's `UniverseDeps.warmsPads` (request universe-directory-45): a launch waits for its pad's ground. */ warmsPads?: boolean } = {}, given: { defs: DefLibrary; system: BodySystem; epochTick: number } | null = null): Promise<HostRig> {
+export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, asked: Partial<Omit<HostOptions, 'universe'>> & { sharedDirectory?: boolean; /** The directory's `UniverseDeps.warmsPads`: a launch waits for its pad's ground. */ warmsPads?: boolean } = {}, given: { defs: DefLibrary; system: BodySystem; epochTick: number } | null = null): Promise<HostRig> {
   const { sharedDirectory: askedDirectory, warmsPads = false, ...options } = asked;
   // (`HOST_RIG_SHARED=1`: every host of the rig is a host of a shared universe, as the server's are - the rules' work
   // bound and THE CANONICAL CUT - unless the case states `shared` itself: the suites and the fuzz lanes flown so.)

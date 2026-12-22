@@ -8,7 +8,7 @@
  *
  * The test skips itself while ANOTHER feature is busy where the frames of a capture begin (the core then
  * returns the capture as not idle and no picture can be taken: so it was with the terrain until the core
- * asked before the last restart, request atmosphere-clouds-13), and runs as soon as none is. The atmosphere
+ * asked before the last restart), and runs as soon as none is. The atmosphere
  * being busy there is a failure.
  *
  * A function, not a spec: `exact.spec.ts` defines the test with it.

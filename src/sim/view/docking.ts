@@ -1,5 +1,5 @@
 /**
- * THE DOCKING INSTRUMENT (`Readouts.docking`; ARCHITECTURE 7.5, 21; request session-switch-8): the helm's control
+ * THE DOCKING INSTRUMENT (`Readouts.docking`): the helm's control
  * port against the targeted port, in THE NUMBERS THE ISLAND JUDGES A CAPTURE BY. The measure is `measurePorts`
  * of src/sim/contact/capture.ts between the two port frames as the vessels stand, taken from the target port
  * (the read-out is "in the target port's frame"); the six flags are `withinEnvelope` against the pair's

@@ -1,5 +1,5 @@
 /**
- * The wire layer (docs/ARCHITECTURE.md section 13; brief `wire-protocol`): message codec and framing,
+ * The wire layer (brief `wire-protocol`): message codec and framing,
  * transports, the session layer for both ends, time sync and the input-margin loop, the latency injector, the
  * downstream budget, the recorder. Imports src/core only; runs unchanged in Chrome, in Node and in a worker.
  * The message TYPES are in src/core/contracts/net.ts (the wire-message section).

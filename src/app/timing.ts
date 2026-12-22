@@ -1,6 +1,6 @@
 /**
  * Main-thread time of the app's frame function, of its stages and of every render feature's hooks, as rolling
- * windows (ARCHITECTURE 17: CPU main thread per frame p99 <= 6 ms; sim <= 1.5 ms at 4x physics warp; UI <= 0.5 ms).
+ * windows (CPU main thread per frame p99 <= 6 ms; sim <= 1.5 ms at 4x physics warp; UI <= 0.5 ms).
  *
  * The render core's `PerfSnapshot.features[*].cpuMs` is a p99 per feature over its own window: it says which
  * feature is expensive, not what a slow frame was made of. For the attribution of the budget misses the app
@@ -17,8 +17,8 @@
  * `pilot`: THE SCRIPTED TEST PILOT'S OWN TIME inside the simulation's advance - its control ticks (each a
  * `peek()`, which builds a snapshot, and the pilot's update) and its look after the frame. A player's frame has
  * none of it: one snapshot is built a frame, by `snapshot()`. With the pilot flying at warp 4 the advance makes
- * two control ticks a frame and so three snapshot builds, which were all booked to `sim` (request
- * app-integration-28, the session's answer: the vertical climb's `sim` 0.72 / 1.92 ms median / p99 with the
+ * two control ticks a frame and so three snapshot builds, which were all booked to `sim`
+ * (the session's answer: the vertical climb's `sim` 0.72 / 1.92 ms median / p99 with the
  * pilot's ticks, 0.49 / 1.44 without). They are the test driver's cost and are shown as such: `sim` is what a
  * player's frame pays.
  */

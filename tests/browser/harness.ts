@@ -11,7 +11,7 @@
  *    the display awake, because Chrome paces frames at about 57.5 Hz while the monitor sleeps (see
  *    keepDisplayAwake). A spec that judges requestAnimationFrame pacing measures the harness clock first
  *    (measureHarnessClock) and judges only on a nominal one (expectNominalClock).
- *  - Reference images (ARCHITECTURE 31.3): open a checkpoint with openCheckpoint and compare with
+ *  - Reference images: open a checkpoint with openCheckpoint and compare with
  *    compareToBaseline / expectBaseline; only the lead records (recordBaseline). A reference capture is a
  *    lead-in that is thrown away and two captures that must be identical to the bit (baselineLogic.ts).
  */
@@ -263,7 +263,7 @@ export let lastDisplayIdleSeconds: number | null = null;
 /**
  * Keep the display awake until the returned function is called (Windows; elsewhere a no-op).
  *
- * Why (request app-integration-8, measured 2026-11-11 with tests/browser/shell/frame-clock.perf.spec.ts): on
+ * Why (measured 2026-11-11 with tests/browser/shell/frame-clock.perf.spec.ts): on
  * Windows, Chrome's GPU process takes its frame clock from the monitor's vertical blank
  * (IDXGIOutput::WaitForVBlank). While the monitor SLEEPS that wait returns at once, and Chrome falls back to
  * sleeping one frame interval rounded up to a whole millisecond (17 ms), which with the scheduling overhead
@@ -424,7 +424,7 @@ export function expectNominalClock(clock: FrameClockStats, label = 'harness cloc
 // ------------------------------------------------------------------------------------- reference images
 
 /**
- * Reference images (ARCHITECTURE 31.3). The lead records one PNG per checkpoint in deterministic mode into
+ * Reference images. The lead records one PNG per checkpoint in deterministic mode into
  * data/baselines/ (git-ignored) and tracks tests/browser/baselines.manifest.json: per checkpoint the page it
  * is captured from, the file, its sha256 and its tolerance. Packages that touch the renderer compare with
  * compareToBaseline / expectBaseline and never record.
@@ -451,7 +451,7 @@ export function expectNominalClock(clock: FrameClockStats, label = 'harness cloc
  * capture that difference is what the GPU itself does not repeat, which is nothing or nearly nothing; a
  * checkpoint whose loads differ visibly is not accepted as a reference until the cause is found.
  *
- * The first-capture rule (request core-7; baselineLogic.ts): the capture of a load, for a recording and for
+ * The first-capture rule (baselineLogic.ts): the capture of a load, for a recording and for
  * a comparison alike, is a lead-in that is thrown away and two more captures that must be identical to the
  * bit; the second of them is used. A page whose two captures differ is not frame-exact and fails as such.
  *
@@ -482,7 +482,7 @@ export interface BaselineComparison extends ImageDifference {
   /** Written when the comparison fails: the capture and a difference image (differences amplified 8x), for looking at. */
   actualFile: string | null;
   diffFile: string | null;
-  /** How the discarded lead-in capture differed from the capture that was compared (request core-7); null when the caller supplied the capture. */
+  /** How the discarded lead-in capture differed from the capture that was compared; null when the caller supplied the capture. */
   leadIn: ExactPair | null;
 }
 

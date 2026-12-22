@@ -1,5 +1,5 @@
 /**
- * Body ephemerides (docs/research/sim-design.md 2.3). Every ephemeris is a pure function of `ut` giving the
+ * Body ephemerides. Every ephemeris is a pure function of `ut` giving the
  * body's state relative to its parent in the parent's BCI axes (= ROOT axes).
  *
  *  - 'kepler': fixed mean elements (no nodal regression, so the conic stays exact for prediction), referred
@@ -142,7 +142,7 @@ export class KeplerEphemeris implements OrbitEphemeris {
 }
 
 /**
- * A Kepler orbit with the v2 members of `KeplerOrbitDef` (ARCHITECTURE 8.2, 8.3): secular rates of a, e, i, the
+ * A Kepler orbit with the v2 members of `KeplerOrbitDef`: secular rates of a, e, i, the
  * node and the argument of periapsis per Julian century, linear from `epochUt`, and the fitted mean motion
  * `meanMotionDegPerDay` (absent: sqrt(mu / a^3) with a at the instant, as the reference evaluator does). The
  * velocity is the EXACT time derivative of the position, the rates' terms included (the convention of

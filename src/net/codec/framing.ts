@@ -1,5 +1,5 @@
 /**
- * Batch framing (ARCHITECTURE 13.1): one transport message is a FRAME holding a batch,
+ * Batch framing: one transport message is a FRAME holding a batch,
  *
  *     varint count, then per message { u8 type code, varint length, payload }
  *

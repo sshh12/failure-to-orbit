@@ -48,7 +48,7 @@ export function consoleFrameAt(ctx: CabinContext, sections: SectionFrame[], x: n
 }
 
 /**
- * How the console meets the hull (request cockpit-lead-1). The face plate of every section ends where the
+ * How the console meets the hull. The face plate of every section ends where the
  * conical wall closes in: its hull-side edge follows the wall's curvature at a constant stand-off, clear of
  * the insulation blankets' crowns, and carries a seal bead toward the wall. The body behind the plate stands
  * a little further off, clear of the ring frames it passes, and follows the wall back as the cone narrows:

@@ -1,11 +1,11 @@
 /**
  * Every render feature of the game, built through each package's public factory exactly as its hand-off
- * documents it (docs/handoff/core-support.md section 6 item 8; labs/integration/features.ts builds the same set
+ * documents it (labs/integration/features.ts builds the same set
  * for the integration lab), plus the map view's overlay.
  *
  * Registration order: opaque geometry first (terrain, the giants' decks and rings, vessels, launch site), then water, sky, atmosphere and
  * clouds, the effects, and the cockpit last; `RenderFeature.order` decides the order inside each hook (the
- * cockpit's glass, order 100, after the plumes and the plasma, ARCHITECTURE 10.0; the map overlay, order 100,
+ * cockpit's glass, order 100, after the plumes and the plasma; the map overlay, order 100,
  * after everything).
  */
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -32,9 +32,9 @@ import { startsBeforeFirstFrame } from './startStages';
 export const MILKY_WAY_FACE_SIZE = 2048;
 
 /**
- * The base under which the giants' maps are served (`<base>/render/<path>` of their descriptors; request
- * app-integration-40): the definitions' own '/defs', once the page server and the build serve the binary files of
- * data/defs/render (request lead-19, part 3). Until then a giant that becomes a frame body says that its map is not
+ * The base under which the giants' maps are served (`<base>/render/<path>` of their descriptors):
+ * the definitions' own '/defs', once the page server and the build serve the binary files of
+ * data/defs/render. Until then a giant that becomes a frame body says that its map is not
  * there (an error per giant; the deck is not drawn without its map). No body of the home system's frames is a giant:
  * the feature loads nothing while none is a frame body.
  */
@@ -101,10 +101,10 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   const terrain = createTerrainFeature(ctx, () => deps.terrain, { tileSource: deps.tileSource, readerReady: deps.readerReady });
   const giants = createGiantsFeature({ mapsUrl: GIANT_MAPS_URL });
   // The cockpit shows its interior through its own transparent glazing, also from outside: the vehicle must not
-  // close the capsule's windows with its opaque outer panes (request cockpit-8).
+  // close the capsule's windows with its opaque outer panes.
   const vessels = createVesselVisualFeature({ exteriorGlass: false });
   // A pad is flattened to its elevation across its complex (PadDef.flatRadius): every structure stands on its
-  // pad's plane, the factory's default (docs/handoff/vehicle-pad.md, "Integration").
+  // pad's plane, the factory's default ("Integration").
   const site = createSiteFeature();
   const ocean = createOceanFeature();
   const sky = createSkyFeature({ milkyWayFaceSize: MILKY_WAY_FACE_SIZE });

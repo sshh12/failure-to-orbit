@@ -1,5 +1,5 @@
 /**
- * The map's encounter anchors on the two body libraries (request home-by-role-1, item 1; the lead's decision
+ * The map's encounter anchors on the two body libraries (the lead's decision
  * of 2026-12-02): AN EXIT UPWARD IS NO ENCOUNTER. An encounter is an entry into a sphere of influence, and its
  * patches are drawn about the body where it will be met (a ghost); the fall back into the sphere the trajectory
  * came from is not one, and its patches go on about that body where the list draws it already. In the library of

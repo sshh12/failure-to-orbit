@@ -80,7 +80,7 @@ describe('a pilot stays with her craft', () => {
       expect(left.attended).toBe(false);
       expect(island.member(assemblyId)).toBeNull();
     }
-    // Her levers reach her ferry and nothing else. A PILOT's INPUT IS ADDRESSED TO HER SEAT (request contact-docking-23): levers
+    // Her levers reach her ferry and nothing else. A PILOT's INPUT IS ADDRESSED TO HER SEAT: levers
     // naming the station are HERS - the stated id is her belief and decides nothing - latched in her seat in her ferry; the
     // station, which nobody flies, is steered by nobody.
     for (const island of [server, replica]) {

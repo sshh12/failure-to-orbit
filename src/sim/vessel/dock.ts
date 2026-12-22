@@ -1,5 +1,5 @@
 /**
- * Docking as a structural operation (docs/ARCHITECTURE.md 7.2, docs/research/v2/fleet-docking.md 3.4, 3.5):
+ * Docking as a structural operation:
  * the momentum-conserving merge of two vessels through a pair of port parts, and the undock that removes a
  * link and lets the component pass of split.ts divide the forest.
  *

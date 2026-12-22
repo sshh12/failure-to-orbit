@@ -1,5 +1,5 @@
 /**
- * ANY LENS, NO ERROR AND NO FAILED PAGE (request terrain-render-15). A long lens (the camera's field of view 8
+ * ANY LENS, NO ERROR AND NO FAILED PAGE. A long lens (the camera's field of view 8
  * degrees at 2560 x 1440; 16 from a ground camera at night) made the terrain's uploads fail validation and, at 8
  * degrees, the page fail on an always-resident tile that found no layer. What holds now, and the cases:
  *

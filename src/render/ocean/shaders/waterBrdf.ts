@@ -1,7 +1,7 @@
 /**
  * The shared water shading function: registered as the overridable chunk "brdf_water", so the deferred
  * lighting of the far sea-level sheet and the ocean's forward near-field pass evaluate the SAME code with the
- * same inputs. Fixed signatures (docs/RENDER_API.md section 5): brdfWaterDirect(s, l), brdfWaterAmbient(s, a),
+ * same inputs. Fixed signatures: brdfWaterDirect(s, l), brdfWaterAmbient(s, a),
  * plus waterAlpha(s) and waterBodyColor(s).
  *
  * Model
@@ -577,7 +577,7 @@ var<private> waterFarWeight: f32 = 1.0;
 // Factor on the weight of the drawn glitter (1; a forward pass's profiling switch sets 0).
 var<private> waterGlintScale: f32 = 1.0;
 // Factor on the tint the imagery colour gives the water column (waterOptics; 1 = the body's imageryTint). The near
-// field's pass sets it where the colour it hands in is a BED the terrain drew (request ocean-23), not the colour of
+// field's pass sets it where the colour it hands in is a BED the terrain drew, not the colour of
 // water: there the bed is seen through the column by the bottom term, and the column takes nothing of its colour.
 var<private> waterTintScale: f32 = 1.0;
 
@@ -855,7 +855,7 @@ fn waterFoamCoverage(s: Surface) -> f32 {
 fn waterFoamAlbedo(s: Surface) -> f32 { return waterBodyParam(s, 1u).x * mix(1.0, s.clearcoat, min(s.clearcoatRoughness, 1.0)); }
 /// How the foam takes the light from direction 'l' on its normal 'n': light spreads inside the bubbles, so the terminator
 /// is soft (a quarter wrapped round). The SURF'S share of the foam (the forward pass hands it in as clearcoatRoughness
-/// above 1, request ocean-24) takes no more light than falls on it: the wrap goes with that share, so a layer of it
+/// above 1) takes no more light than falls on it: the wrap goes with that share, so a layer of it
 /// lying flat in a low sun is no brighter than a white card lying beside it, and never brighter than one square to
 /// the sun.
 fn waterFoamCos(s: Surface, n: vec3f, l: vec3f) -> f32 {
@@ -951,14 +951,14 @@ fn waterBodyAmbient(s: Surface, a: AmbientInput) -> WaterBody {
 }
 
 /// The sky a water surface mirrors along 'dir' (cd/m^2), blurred over a GGX lobe of alpha 'alpha': the sky the
-/// camera would see in that direction (lead decision of 2026-12-02; request core-9), as near as what is published
+/// camera would see in that direction (lead decision of 2026-12-02), as near as what is published
 /// allows (request ocean-14 asks the atmosphere for the drawn sky by direction). Where the sun reaches the water,
 /// the published sky (waterSkyTable) as it is, sunlit clouds included. Where a cloud keeps the sun off the water
 /// (waterCloudAlong, waterCloudMirror), the cloud that the sea's mirrored ray meets is looked up THERE, not over
 /// the water point (a cumulus in the sun's beam shades the water and hides nothing of the sky the water mirrors;
 /// one that stands in the mirrored direction does): its under-side, a diffuse sheet that sends down what the
 /// lighting says the cloud passes on, E / pi in every direction (the cloud march draws a deck that even from
-/// overhead to the horizon: 2,586 to 2,643 cd/m^2 in the splashdown under overcast, request core-9; until this
+/// overhead to the horizon: 2,586 to 2,643 cd/m^2 in the splashdown under overcast; until this
 /// round the mirror halved it towards the horizon, and the far sea stood at a sixth of its sky), with the sky
 /// behind it by the share the cloud lets through along the ray. The published tables are not that sky under
 /// cloud: they carry a cloud base of their own model and the SUNLIT air of a clear day in front of it; mirrored

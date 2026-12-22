@@ -1,5 +1,5 @@
 /**
- * THE DIRECTORY RESTORED AFTER A RESTART (docs/ARCHITECTURE.md 15.4, 5.2, 5.9, U16, U19; review 1, finding 3):
+ * THE DIRECTORY RESTORED AFTER A RESTART (U16, U19; review 1, finding 3):
  * what a store holds is the directory, and what a player is told at a restart is what the architecture says.
  *
  * (That every LATER DECISION of a restored directory is the decision of the one that never stopped is the

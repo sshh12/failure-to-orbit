@@ -1,5 +1,5 @@
 /**
- * THE RULES' BOUND OF AN ISLAND'S STEP IS IN EFFECT ON THE SERVER (request server-persistence-17; contact-docking's
+ * THE RULES' BOUND OF AN ISLAND'S STEP IS IN EFFECT ON THE SERVER (contact-docking's
  * review 2, finding 4, line D: "the host's bound is not passed by the server"). The shard makes every host it runs
  * a host of a shared universe (`HostOptions.shared`, server/shard/core.ts), and such a
  * host reads the rules' `contact.islandWorkPerTick` (a bucket: an island steps only while its allowance covers

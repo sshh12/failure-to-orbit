@@ -1,6 +1,6 @@
 /**
- * A terrain provider created over a shard-wide decoded-tile store (src/terrain/sharedStore.ts; ARCHITECTURE
- * 10.5): every query answers bit for bit as over the tile source, the shared samples are never written (seam
+ * A terrain provider created over a shard-wide decoded-tile store (src/terrain/sharedStore.ts):
+ * every query answers bit for bit as over the tile source, the shared samples are never written (seam
  * reconciliation copies a shared tile first: about 11,700 seam writes per body here), every tile the provider
  * caches is held once in the store, and the provider's own cache holds bookkeeping only. The store here is the test's own (SharedArrayBuffer-backed,
  * decoding from a tile source); server-persistence implements the shard's.

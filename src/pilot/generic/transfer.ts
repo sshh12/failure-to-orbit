@@ -1,5 +1,5 @@
 /**
- * The generic interplanetary transfer pilot (ARCHITECTURE 8.4, 31.4; used by the acceptance flights and by
+ * The generic interplanetary transfer pilot (used by the acceptance flights and by
  * bots). From a parking orbit about the origin it plans with maneuver nodes as a player does in the map view
  * and flies every burn through the FlightSession (PlayerCommands and ControlInputs only):
  *

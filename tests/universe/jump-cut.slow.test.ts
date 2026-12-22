@@ -1,5 +1,5 @@
 /**
- * A CLOCK'S JUMP IS ONE LANDING (request contact-docking-9, the lead's decision; the island's side contact-docking's
+ * A CLOCK'S JUMP IS ONE LANDING (the lead's decision; the island's side contact-docking's
  * 66b3bf75, island codec version 7: the `jump` input, `Island.jumpTo`, `nextCutTick`). F18's probe as a case: Ann alone in
  * her capsule on a host of a shared universe (the canonical cut), her clock jumped 60 s, an hour and 30 days ahead
  * (`jumpToTick`), then passes of one control tick. Switch `host.jump`.

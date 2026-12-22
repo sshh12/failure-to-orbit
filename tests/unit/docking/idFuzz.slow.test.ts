@@ -1,5 +1,5 @@
 /**
- * THE FUZZ THAT WOULD HAVE FOUND REVIEW 3's FINDING 1 (request contact-docking-14; the design's section 6, its probe `d-fuzz`
+ * THE FUZZ THAT WOULD HAVE FOUND REVIEW 3's FINDING 1 (the design's section 6, its probe `d-fuzz`
  * - on the code before the step a vessel id was issued again in 32 of 40 flights, the first at operation 30 at the median).
  *
  * THE WORLD: WRECKS launches of ONE vehicle (the same part names), three pieces of each (the apex cover, the escape tower of

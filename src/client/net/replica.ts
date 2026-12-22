@@ -1,6 +1,6 @@
 /**
- * THE PREDICTING REPLICA (docs/ARCHITECTURE.md 13.4, 13.5; docs/handoff/island-core.md 1.4;
- * docs/handoff/wire-protocol.md 0.8 point 6; docs/handoff/universe-directory.md 0.A): the island code itself
+ * THE PREDICTING REPLICA
+ * (docs/handoff/universe-directory.md 0.A): the island code itself
  * in predict mode, standing AHEAD of the server, fed by what the wire carries and by the pilot's own inputs.
  *
  * What it keeps:
@@ -32,7 +32,7 @@
  * did; when the schedule of those ticks arrives the two are compared and the first tick at which they differ is
  * replayed like any other arrival for the past (cause 'schedule').
  *
- * WHERE IT LANDS IS THE CANONICAL CUT (`ReplicaOptions.canonicalCut`, default true; request netcode-client-9; the lead's
+ * WHERE IT LANDS IS THE CANONICAL CUT (`ReplicaOptions.canonicalCut`, default true; the lead's
  * decision of 2026-12-08 on contact-docking's review 2, finding 5, and its correction of the same day: contact-docking's
  * 0563925c and 27d08111). A rails advance cut elsewhere gives other bits (a turning member's attitude is carried per
  * advance; the upkeep, and the Armed tier with it, runs at every landing), so the replica lands where its server does: at
@@ -40,7 +40,7 @@
  * at any warp), every tick it steps, every tick a record of its log names (an operation's stamp, a run's first tick and
  * stamp) and every tick its rate changes (its `rate` input, carried, foretold by the clock's word `clockRate`; the island's rate is its own state, in
  * its bytes) - `landingsBetween` of src/sim/island/schedule.ts, the one rule both sides read. A CLOCK'S JUMP IS ONE LANDING
- * (island codec version 7, request contact-docking-9): the host's `jump` input, carried, puts the island's next landing at
+ * (island codec version 7): the host's `jump` input, carried, puts the island's next landing at
  * its `toTick` in one rails advance; WHERE ITS ISLAND LANDS NEXT THE REPLICA ASKS THE ISLAND (`Island.nextCutTick`: its grid,
  * or its jump in force) and derives no grid of its own; the landings it puts to its server's are `landingsBetween` with the
  * carried jumps beside the rates (`checkSchedule`). Its islands are under
@@ -132,7 +132,7 @@ export interface Correction {
    * THE WRECK ARRIVING: the vessels the server's threshold operations that brought this replay about are of (an
    * `outcome`, a `destroy`: the craft that broke and every piece the break brought into being). What they
    * moved by is no error of the prediction: the replica held the craft whole at its limits until the server
-   * said what broke (ARCHITECTURE 6.4).
+   * said what broke.
    */
   wreck: ReadonlySet<string>;
 }
@@ -229,7 +229,7 @@ export interface ReplicaStats {
    * input is carried and the word is the only one. `restated`: words that name the rate in force before their tick (a clock
    * anchored again at the rate it ran at: a JUMP of the clock, builder 15) with no rate input carried for their tick - such a
    * word announces no input and changes nothing; one that a carried rate input of its tick contradicts is still `contradicted`.
-   * `entered`: of the `agreed`, those whose input came in the queue of an island sent (`enteredRates`; request netcode-client-19).
+   * `entered`: of the `agreed`, those whose input came in the queue of an island sent (`enteredRates`).
    */
   rateWords: { told: number; agreed: number; unmatched: number; contradicted: number; above: number; restated: number; entered: number };
   /**
@@ -271,7 +271,7 @@ export interface ReplicaStats {
 }
 
 /**
- * WHAT THE REPLICA's ISLAND DID WITH THE INPUTS IT APPLIED (`Island.counters.inputs`, request contact-docking-23; not state, an
+ * WHAT THE REPLICA's ISLAND DID WITH THE INPUTS IT APPLIED (`Island.counters.inputs`; not state, an
  * island decoded begins at nought), summed over every island object the replica has run (one a restore decoded, one the server
  * sent): `rebound` inputs applied to another member than the vessel they state - a pilot's command, lever or reference addressed
  * to the member her seat is in (EVERY REPLAY COUNTS AGAIN: applications, not inputs) - and `refusedAtStamp` queued inputs the
@@ -390,7 +390,7 @@ interface PoseTable {
 }
 
 export interface ReplicaOptions {
-  /** How far back the ring is DENSE, ticks (ARCHITECTURE 13.5: the last second): one state in `ringStride` ticks of an island that is integrated, every state of one on rails. */
+  /** How far back the ring is DENSE, ticks (the last second): one state in `ringStride` ticks of an island that is integrated, every state of one on rails. */
   ringTicks: number;
   /**
    * One state in this many ticks is kept of an island that is being integrated. DEFAULT 1: A STATE AT EVERY
@@ -400,7 +400,7 @@ export interface ReplicaOptions {
    * the server's frames: `onGrid`) a restore reaches a tick between two states by restoring the one before it
    * and stepping, at most three steps more: the frame of a session with two craft fell from a p99 of 8.3 ms
    * to 2.2 ms. IT IS NOT THE DEFAULT BECAUSE ONE FLIGHT OF 18 DOES NOT HOLD ON IT: the powered descent at
-   * 150 ms with stalls, after the resync it asks for (request universe-directory-17 item 2), differed from the
+   * 150 ms with stalls, after the resync it asks for, differed from the
    * server at 4,061 of 4,088 compared states and had six corrections beyond tolerance outside a stall's
    * second, where on the dense ring it has 48 and none (the hand-off's first lines; not traced).
    */
@@ -439,19 +439,19 @@ export interface ReplicaOptions {
    */
   followSchedule?: boolean;
   /**
-   * THE CANONICAL CUT (the header; request netcode-client-9): in a shared universe an island on rails lands only at the grid
+   * THE CANONICAL CUT (the header): in a shared universe an island on rails lands only at the grid
    * of its rate, every tick it steps, every tick a record of its log names and every tick its rate changes
    * (`landingsBetween`, the one rule the host and every replica read). True: every island the replica holds is under
    * `Island.canonicalCut`, the ticks it was told are followed with `followSchedule(.., { cut: 'canonical' })`, a frame that
    * stands off the cut is not carried on, the ring keeps one rails state a landing on the grid, and the schedule is checked in
-   * landings as in steps. DEFAULT TRUE, AS THE HOST OF A SHARED UNIVERSE LANDS (request universe-directory-40; the suites'
+   * landings as in steps. DEFAULT TRUE, AS THE HOST OF A SHARED UNIVERSE LANDS (the suites'
    * server sets it on every island it runs, tests/net/client/harness/server.ts). False: the stamps' cut, as before 27d08111.
    */
   canonicalCut?: boolean;
 }
 
 /**
- * HOW THE RING COPIES THE ISLAND AND TAKES A COPY BACK (request island-core-12, decided by the lead on
+ * HOW THE RING COPIES THE ISLAND AND TAKES A COPY BACK (decided by the lead on
  * 2026-12-03). The ring's cost was this and nothing else of the replica's: measured with ten craft of nine
  * parts, a codec copy is 0.6 to 0.9 ms and a decode 0.3 to 0.5 ms where a step is 0.09 ms. The island offers
  * `Island.saveState()` / `Island.restoreState()` (contact-docking's 241731b6), a copy of its DYNAMIC state
@@ -619,7 +619,7 @@ const SLOW_FRACTION_GRID = 65535;
 const SLOW_KELVIN_GRID = 10;
 
 const byTickSeq = (a: IslandOpMessage, b: IslandOpMessage): number => a.tick - b.tick || a.seq - b.seq;
-/** The island's canonical order of inputs (ARCHITECTURE 6.1; `Island.applyInput`): tick, account id, sequence. */
+/** The island's canonical order of inputs (`Island.applyInput`): tick, account id, sequence. */
 const islandInputOrder = (a: IslandInput, b: IslandInput): number => a.tick - b.tick || (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0) || a.seq - b.seq;
 
 export class PredictingReplica {
@@ -688,7 +688,7 @@ export class PredictingReplica {
   private readonly poses = new Map<number, PoseTable>();
   private ops: IslandOpMessage[] = [];
   /**
-   * THE SERVER'S SCHEDULE (protocol 9; request contact-docking-6): the runs of ticks at which the server's island
+   * THE SERVER'S SCHEDULE (protocol 9): the runs of ticks at which the server's island
    * integrated, as its `stepped` records state them (joined: `joinRuns`), from the island that was sent on.
    */
   private runs: SteppedRun[] = [];
@@ -723,7 +723,7 @@ export class PredictingReplica {
    */
   private rates: RateRecord[] = [];
   /**
-   * THE ISLAND'S JUMPS BY ITS RECORDS (a clock's jump is one landing, request contact-docking-9; island codec version 7): the
+   * THE ISLAND'S JUMPS BY ITS RECORDS (a clock's jump is one landing; island codec version 7): the
    * jump in force at the tick the island was sent (`enter`, its bytes' `jumpTo`), every later one a `jump` input the server's
    * island applied, carried (`noteJump`) - read with the rates by `landingsBetween` where the replica puts its landings to its
    * server's (`checkSchedule`). Where the island goes next it reads itself (`Island.nextCutTick`).
@@ -734,8 +734,8 @@ export class PredictingReplica {
   /** The clock's words not yet held against the carried rate input of their tick (`checkRateWords`), and the last word told (`clockRate`). */
   private rateWords: RateRecord[] = [];
   /**
-   * THE `rate` INPUTS THE ISLAND SENT HELD IN ITS QUEUE (`enter`), by their stamp: carried in its bytes, not by an operation (request
-   * netcode-client-19: a pilot's first change of rate away from the live clock forks her ship onto a clock of her own, and her island
+   * THE `rate` INPUTS THE ISLAND SENT HELD IN ITS QUEUE (`enter`), by their stamp: carried in its bytes, not by an operation
+   * (a pilot's first change of rate away from the live clock forks her ship onto a clock of her own, and her island
    * is sent whole with the change's input in its queue). The word of such a tick is held against it as against a carried one.
    */
   private readonly enteredRates = new Map<number, number>();
@@ -853,7 +853,7 @@ export class PredictingReplica {
   }
 
   /**
-   * THE CLOCK'S WORD WITH ITS PENDING CHANGE (protocol 11, `ClockState.pending`; request lead-20): the rate from `tick0`
+   * THE CLOCK'S WORD WITH ITS PENDING CHANGE (protocol 11, `ClockState.pending`): the rate from `tick0`
    * (`clockRate`) and, where a change is pending, THE ANNOUNCEMENT OF THE ISLAND'S `rate` INPUT STAMPED AT ITS TICK - predicted
    * at that tick as a word is (the island takes it at that tick; a tick the replica has passed is replayed from) and held
    * against the carried input of that tick (`checkRateWords`). A word states the schedule from its anchor on: a change that an
@@ -1064,7 +1064,7 @@ export class PredictingReplica {
   /**
    * THE STREAM OF THE ISLAND HELD HANDS NOTHING MORE THAT COMES PAST A TICK: the pilot's own craft is gone, and a session
    * that follows its island out is handed the operation that ended it and what the island reports up to the control tick
-   * that follows, without a frame (request universe-directory-29; the universe's `MessagesOptions.followOut`). What the
+   * that follows, without a frame (the universe's `MessagesOptions.followOut`). What the
    * replica holds is all there will be: it is applied (a replay from the first tick that held it), and nothing is held
    * from now on until an island is sent again (`enter`) - or a frame says that the pilot watches it on (`frame`).
    */
@@ -1851,8 +1851,8 @@ export class PredictingReplica {
    * The server applied the input `id` at `appliedTick` (null: at its stamp). An input the server applied at
    * another tick than its stamp is moved there (a re-time: a correction, never a reversal).
    *
-   * `atOnce`: THE ROUTE, AS THE SERVER NAMES IT (request universe-directory-17 item 2, built in 2e3cded7 and
-   * carried by the session layer since request server-persistence-5: an `inputAck` names an input under `late`
+   * `atOnce`: THE ROUTE, AS THE SERVER NAMES IT (built in 2e3cded7 and
+   * carried by the session layer: an `inputAck` names an input under `late`
    * when the island stood AT its stamp or past it and applied it within the call, WITHOUT a step made for it,
    * also when that tick is the stamp; under `stamped` when the island held it in its queue and stepped to the
    * stamp for it). The replica queued it; an at-once input is applied at once at that tick instead, which at the
@@ -1999,7 +1999,7 @@ export class PredictingReplica {
   /**
    * THE SERVER SAYS ITS ISLAND NEVER APPLIED THE OWN COMMAND `id` (its second answer, not ok - `reason`): ruling 3(c) of request
    * netcode-client-17, the server's answer against the replica's own outcome where the answer allows it (the one answer that says
-   * "not applied" after an "applied"). Both islands address the command by her seat (request contact-docking-23), so they cannot
+   * "not applied" after an "applied"). Both islands address the command by her seat, so they cannot
    * differ by the gap of a craft's id.
    *
    * THE WORD IS JUDGED AT THE SETTLED STAMP, NOT WHEN IT ARRIVES (builder 21; builder 20's fca6bf4b judged it at once and broke
@@ -2091,7 +2091,7 @@ export class PredictingReplica {
 
   /**
    * THE STREAM OF THE ISLAND HELD ENDED FOR HER AT OR BEFORE `tick` (`judgeDropped`): the clock's word puts the island above the
-   * physics warp there - her craft is no island's from that tick (ARCHITECTURE 6.1: above the physics warp an attended vessel is
+   * physics warp there - her craft is no island's from that tick (above the physics warp an attended vessel is
    * held by the directory; the wire has no "island left", and nothing of the island comes after it) - or the stream ended with
    * her craft (`streamEnds`: what the replica holds is all there will be).
    */
@@ -2131,7 +2131,7 @@ export class PredictingReplica {
   }
 
   /**
-   * THE VESSEL AN OWN INPUT ACTS ON, READ FROM THE ISLAND's OWN SEAT (request contact-docking-23: the island applies a pilot's
+   * THE VESSEL AN OWN INPUT ACTS ON, READ FROM THE ISLAND's OWN SEAT (the island applies a pilot's
    * command, lever or reference to the member her seat is in at its stamp, whatever vessel id it states, on the server's island
    * and in this one alike; with no seat of hers, the member it names). A READ FOR THE GUARD of a toggle (`guardOf`,
    * `applyOwnNow`) - the input itself is always given to the island as it was given, and the island addresses it.
@@ -2588,7 +2588,7 @@ export class PredictingReplica {
     let landings = 0;
     while (island.tick < target) {
       const now = island.tick;
-      // AN ISLAND THAT HOLDS NO MEMBER STANDS (builder 14; slots.test's hard landing, request netcode-client-11): nothing in
+      // AN ISLAND THAT HOLDS NO MEMBER STANDS (builder 14; slots.test's hard landing): nothing in
       // it moves, and there is no ground to ask for. Its last member's departure let the island's body go; advanced on, its
       // ground gate asked for it again (an authority that serves the home body lazily: the gate asks for it whoever is
       // aboard). It is empty only when the pilot's craft is gone - the server ends her island's stream with what ended it and

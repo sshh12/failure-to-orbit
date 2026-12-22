@@ -1,5 +1,5 @@
 /**
- * Deterministic search for a scenario start time (docs/research/sim-design.md 15.3).
+ * Deterministic search for a scenario start time.
  *
  *   npx tsx tools/sim/findStartTime.ts [--site <id>] [--pad <id>] [--pad-elevation <m>] [--target <bodyId>]
  *        [--landing-body <bodyId>] [--landing-lat <deg>] [--landing-lon <deg>]

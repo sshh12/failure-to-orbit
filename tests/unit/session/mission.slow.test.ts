@@ -1,5 +1,5 @@
 /**
- * THE MISSION ON `createLocalSession` (the acceptance of universe-directory; MIGRATION_V2 step 4.2): the
+ * THE MISSION ON `createLocalSession` (the acceptance of universe-directory): the
  * scripted pilot flies `lunar-direct` on the in-process universe, on the real tiles, and the flight is
  * judged against the trajectory guard recorded on the single-clock host (tests/mission/trajectory-guard.json):
  * the attended craft and the first vessel it shed bit for bit at 400 control ticks, the debris by fate

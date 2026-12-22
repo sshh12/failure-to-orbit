@@ -33,7 +33,7 @@ const SHAPE = { sphere: 0, ring: 1, cylinder: 2, disc: 3 } as const;
  * shift in NDC units. The step finds the terrain next to a particle in last frame's depth, which was drawn
  * through that camera's projection, shift included: the ray through the point `ndc` of that frame is
  * `forward + right * ((ndc.x - shift[0]) * tanX) + up * ((ndc.y - shift[1]) * tanY)`, the frame chunk's
- * `ndcRay` with last frame's values (RENDER_API 19.5).
+ * `ndcRay` with last frame's values.
  */
 export function prevCameraUniforms(camera: CameraState, renderSize: readonly [number, number]): { right: [number, number, number]; up: [number, number, number]; forward: [number, number, number]; tanX: number; tanY: number; shift: [number, number] } {
   const q = camera.qViewToRoot;
@@ -348,7 +348,7 @@ fn glow(T: f32) -> vec3f {
       lum += probe.sun.rgb * (lit * glint * select(chipGlint, 12.0, kind == KIND_ICE));
     }
     if (kind == KIND_DROPLET) {
-      // A drop is clear water (request vfx-14, the law of spray: sprayLight.ts): it throws the sun's light forward,
+      // A drop is clear water (the law of spray: sprayLight.ts): it throws the sun's light forward,
       // takes the sky's and the sea's light about it, and flashes when it lines up with the sun - NEVER BRIGHTER
       // THAN A WHITE CARD IN THAT LIGHT (a lens that brings the sun to the eye is held at the card, not above it).
       let glint = pow(saturate(sin(p.seed * 113.0 + p.age * (14.0 + 45.0 * p.seed))), 16.0);

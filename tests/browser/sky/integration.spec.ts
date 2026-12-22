@@ -4,7 +4,7 @@ import { assertRealImage, expect, saveScreenshot, test, waitIdle } from '../harn
 import { expectClean, openIntegration, requireFeatures } from '../integration/helpers';
 
 /**
- * The sky with the real Earth (request sky-lighting-5; both visual critics of round 1): the integration lab of
+ * The sky with the real Earth (both visual critics of round 1): the integration lab of
  * core-support (labs/integration: terrain, ocean, atmosphere and clouds, vehicle, sky, every package present),
  * driven from here, at the settled AUTOMATIC exposure. The sky lab's stand-in Earth has no atmosphere; these
  * are the views the flare, the probe's lighting and the night sky are judged on.
@@ -586,7 +586,7 @@ for (const variant of ['moonless', 'moonlit'] as const) {
     console.log(
       `LEO night (${variant}): EV100 ${ev.toFixed(2)}; galactic longitude ${target.longitude} deg at ${target.elevation.toFixed(1)} deg elevation, at pixel ${px ? `${px.x.toFixed(0)}, ${px.y.toFixed(0)}` : '-'}: mean ${band.toFixed(1)}/255 over 60 px`,
     );
-    // The airglow band on the limb (request sky-lighting-9): the brightest 5-row strip between 40 px above and 60 px
+    // The airglow band on the limb: the brightest 5-row strip between 40 px above and 60 px
     // below where the limb crosses the middle of the frame (dip under the horizontal, camera pitched 6 deg up), over
     // the columns 560-1000 (away from the twilight towards the sun's azimuth).
     const dip = await page.evaluate(() => {

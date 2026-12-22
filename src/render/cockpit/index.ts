@@ -1,7 +1,6 @@
 /**
  * Public API of src/render/cockpit (cockpit package): the capsule interior feature, its controls, the
- * layout registry and the pure model builder. See docs/handoff/cockpit.md.
- */
+ * layout registry and the pure model builder.  */
 export { ABLATE, createCockpitFeature, type CockpitFeature, type CockpitFeatureOptions, type CockpitFrameStats } from './feature';
 export { DisplayPacer, type PacingRule } from './pacing';
 export { createCockpitControls, type CockpitControlsImpl } from './controls';

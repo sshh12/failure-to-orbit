@@ -1,5 +1,5 @@
 /**
- * The headless mission (docs/ARCHITECTURE.md 18.1): the scripted pilot flies `lunar-direct` from the pad to
+ * The headless mission: the scripted pilot flies `lunar-direct` from the pad to
  * splashdown through the real Sim and the real TerrainProvider on the real baked tiles, calling only
  * `ready`, `terrainPending`, `step` / `advanceRails`, `peek`, `setControls` and `commands`. Every milestone
  * and gate is asserted from the milestone records and the observer of ./harness.ts.
@@ -10,7 +10,7 @@
  * it was recorded on; `MISSION_UPDATE_GOLDEN=1 npm run test:mission` records it anew after a re-bake or an
  * intended change of the simulation).
  *
- * The flight is also held against the two references of the tick-grid step (MIGRATION_V2 step 3.1; lead
+ * The flight is also held against the two references of the tick-grid step (lead
  * decision in docs/requests/sim-core-v2-1.md): the ascent of the v1 clock from the same start, state by state
  * (tests/mission/reference-v1-aligned.json), and the v1 baseline inside twice the spread of the v1 control
  * flights (tests/mission/baseline-v1.json, tests/mission/controls-v1.json; tools/dev/mission-baseline.ts).
@@ -444,7 +444,7 @@ describe('lunar-direct flown headless from the pad to splashdown', () => {
   });
 
   it('trajectory guard: the attended craft at 400 ticks is bit-identical to the recording', () => {
-    // tests/mission/trajectory-guard.json (MIGRATION_V2 principle 4): recorded on the tick-grid tree and once
+    // tests/mission/trajectory-guard.json: recorded on the tick-grid tree and once
     // more, by lead decision, with the tick-pure rule; pinned by tools/dev/guard-pins.test.ts. Body-centred position, velocity, attitude and mass as float64 bit patterns.
     const guard = readGuard();
     expect(guard.samples).toHaveLength(400);

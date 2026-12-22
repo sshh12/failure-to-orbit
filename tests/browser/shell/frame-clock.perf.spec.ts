@@ -1,5 +1,5 @@
 /**
- * The frame clock of the browser harness itself (request app-integration-8, lead-owned).
+ * The frame clock of the browser harness itself (lead-owned).
  *
  * Measures the requestAnimationFrame cadence of pages that do almost nothing, in the same Chrome and with the
  * same flags as every other spec, so that a perf spec's rAF numbers can be read against what the harness gives
@@ -12,7 +12,7 @@
  * Each case records, per frame, the timestamp Chrome hands the callback (the compositor's frame time) and
  * performance.now() at the callback, and reports the distribution of both deltas.
  *
- * Finding (2026-11-11, docs/research/webgpu-harness.md section 3a): while the monitor sleeps, every page
+ * Finding (2026-11-11): while the monitor sleeps, every page
  * that presents frames runs at about 57.5 Hz (17.4 ms), headless or headed, at any size; with the display
  * awake it runs at 60.00 Hz. So the spec measures in two phases:
  *

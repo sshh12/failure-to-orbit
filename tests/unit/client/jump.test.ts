@@ -1,5 +1,5 @@
 /**
- * A CLOCK'S JUMP AT THE CLIENT'S REPLICA (request contact-docking-9, the lead's decision of 2026-12-08: A JUMP IS ONE LANDING,
+ * A CLOCK'S JUMP AT THE CLIENT'S REPLICA (the lead's decision of 2026-12-08: A JUMP IS ONE LANDING,
  * TOLD AS AN ISLAND INPUT; island codec version 7, contact-docking's 66b3bf75). The host gives the island `{ kind: 'jump';
  * toTick }` at the jump's stamp S, where the island stands, naming the tick T the directory holds it at, and makes ONE rails
  * advance to T (`Island.jumpTo`; the island's own form of this case is tests/unit/docking/jump.test.ts). The stream carries the

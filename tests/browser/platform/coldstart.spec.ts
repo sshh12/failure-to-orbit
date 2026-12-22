@@ -1,5 +1,5 @@
 /**
- * The boot set (ARCHITECTURE 10.4, 29.2 "Cold start"): the first-paint chunks of the production client build
+ * The boot set (29.2 "Cold start"): the first-paint chunks of the production client build
  * and the boot pack, at most 25 MB, loaded cold (clean profile, no cache) over a 50 Mbit/s throttle in under
  * 8 s, from the local stack's shell serving `npm run stack:client`'s build and the boot pack it loaded from the
  * bucket stand-in. The title itself is assembled later (app-integration-1): here the page's own requests beyond

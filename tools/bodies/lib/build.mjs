@@ -17,7 +17,7 @@ const src = (s) => ({ url: s.url, retrievedAt: s.retrievedAt });
 
 /** Tile edge of the deepest render level, metres: the Earth (level 20) and Moon (level 18) precedent. */
 const DEEPEST_TILE_EDGE_M = 10;
-/** BodyTerrainDef.residentLevel of a generated body (the contract's rule, request bodies-ephemeris-3). */
+/** BodyTerrainDef.residentLevel of a generated body (the contract's rule). */
 const RESIDENT_LEVEL = 3;
 
 export function buildLibrary(S, live, bake) {
@@ -219,7 +219,7 @@ function radiiRow(id, meanM, pck, naif) {
 
 /**
  * The render sections of a body without a surface (a giant), written by planet-render as files of
- * data/defs/render and referenced here (rounds 1 and 2 of planet-render; request lead-19): its scattering shell
+ * data/defs/render and referenced here (rounds 1 and 2 of planet-render): its scattering shell
  * (`render.atmosphere`, render/<id>.atmosphere.json), its cloud deck (`render.deck`, render/<id>.deck.json) and,
  * for a body with rings, their render data (`render.rings`, render/<id>.rings.json). Nothing for any other body.
  */

@@ -1,5 +1,5 @@
 /**
- * Runtime ids (docs/ARCHITECTURE.md section 3, "Ids"; the piece ids of contact-docking-14, ./ident.ts).
+ * Runtime ids ("Ids"; the piece ids of contact-docking-14, ./ident.ts).
  *
  *   craft that was launched                 craftId, issued by an injected CraftIdSource; never changes
  *   craft that left another as a piece      <parent craft id>.<instance id of its root part>   when its solo id is

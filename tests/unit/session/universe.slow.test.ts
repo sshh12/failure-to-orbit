@@ -120,7 +120,7 @@ describe('universe.spawn in Practice', () => {
     }
     expect(launched).toBe(vehicles.length * 2);
     // The last one flies: a live input is the session's flying to it; the pad is occupied, and free once the craft has
-    // CLEARED it (request session-switch-14: the rules' pads.clearAltitude over it; until then the pad was free once
+    // CLEARED it (the rules' pads.clearAltitude over it; until then the pad was free once
     // the craft had left its clamps, and 150 m up it was free).
     const last = previous!;
     sim.setControls(controls({ throttle: 1 }));

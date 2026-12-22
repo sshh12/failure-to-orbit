@@ -52,7 +52,7 @@ describe('the operator switch off: combined shape, host stack', () => {
 
     // THE PACK LIST AT THE API (builder 8): `<api>/packs.json` is the entry's list (on the stack: the bucket stand-in
     // and the slice mirror over data/packs), as a page of another origin reads it; the planning route says that
-    // this server has no handler (request lead-17).
+    // this server has no handler.
     const packs = await fetch(`${api}/packs.json`);
     expect(packs.status).toBe(200);
     expect(packs.headers.get('access-control-allow-origin')).toBe('*');

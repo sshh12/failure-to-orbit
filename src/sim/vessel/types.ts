@@ -1,6 +1,5 @@
 /**
- * Runtime vessel model shared by src/sim/vessel, src/sim/dynamics and src/sim/control
- * (docs/ARCHITECTURE.md 7.2; docs/research/v2/fleet-docking.md 2.7).
+ * Runtime vessel model shared by src/sim/vessel, src/sim/dynamics and src/sim/control.
  *
  * A vessel is one rigid body made of the parts of one or more CRAFT. Each craft keeps its own part tree
  * with its own root (`parent = -1`); docked joints are `links` between port parts, never parent pointers,
@@ -180,8 +179,8 @@ export interface ProbeState {
 }
 
 /**
- * State that lives between steps and belongs to the vessel, not to its structure cache (ARCHITECTURE 7.2,
- * "State is whole"): the contact flags and friction anchors of the probes, which buoyancy spheres are
+ * State that lives between steps and belongs to the vessel, not to its structure cache
+ * ("State is whole"): the contact flags and friction anchors of the probes, which buoyancy spheres are
  * under water, and the thermal wake factors. Each list is in the order of the structure it belongs to
  * (`probes`: the structural probes, then the feet of each leg set; `buoyWet`: the buoyancy spheres;
  * `wake`: the thermal entries) and has exactly that structure's lengths. A change of the part set starts
@@ -260,7 +259,7 @@ export type SurfaceState = 'none' | 'prelaunch' | 'landed' | 'splashed';
 
 export interface Vessel {
   /**
-   * Runtime id (ARCHITECTURE section 3): for a vessel of one craft its craft's SOLO id (`CraftRuntime.solo`: the craft id
+   * Runtime id: for a vessel of one craft its craft's SOLO id (`CraftRuntime.solo`: the craft id
    * of a launched craft, `<origin craft>~<origin name>[~<count>]` of a piece's root part, ./ident.ts),
    * `a~<lowest id>~<tick>` for a vessel of two or more craft.
    */
@@ -372,7 +371,7 @@ export interface StepContext extends StepResult {
   events: SimEvent[];
   spawned: Vessel[];
   /**
-   * Predict mode (ARCHITECTURE 6.4): threshold transitions are suppressed. A joint's stress and a crew's dose
+   * Predict mode: threshold transitions are suppressed. A joint's stress and a crew's dose
    * stop at their limits, nothing is destroyed, no canopy fails, no touchdown is confirmed.
    */
   predict?: boolean;

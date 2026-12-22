@@ -1,5 +1,5 @@
 /**
- * The shell (ARCHITECTURE 23): the state machine, the screens, the menu's keys, spatial focus, the history trap
+ * The shell: the state machine, the screens, the menu's keys, spatial focus, the history trap
  * and the plates' scrim, over the live canvas.
  *
  *   const shell = createShell(deps);            // the title appears at once and reports the boot progress
@@ -211,7 +211,7 @@ export function createShell(deps: ShellDeps): Shell {
   /** The calibration while it runs: its last progress in words. */
   let calibrating: { words: string } | null = null;
   let lastPrefs = '';
-  /** The next screens rastered ahead (`warmAhead`, request shell-menu-12): where that stands, for the test hook. */
+  /** The next screens rastered ahead (`warmAhead`): where that stands, for the test hook. */
   const warm: WarmState & { screens: string[]; pictures: number } = {
     state: deps.warmAhead === false ? 'off' : 'waiting',
     roots: 0,
@@ -270,6 +270,8 @@ export function createShell(deps: ShellDeps): Shell {
   let note: { text: string; left: number } | null = null;
   let pointerDown = false;
   let pointerMoved = false;
+  /** The focus is where the pointer passed, not where a key or a click put it. */
+  let focusPointed = false;
   let shown = '';
   let lastName = '';
   let barKey = '';
@@ -1040,7 +1042,7 @@ export function createShell(deps: ShellDeps): Shell {
     // A head count only beside a server that answers (a local universe has none to state).
     const up = link.state === 'online';
     // A number only while it is known: no stale round trip and no stale head count beside a lost link. The words
-    // and the dot are link.ts's: a local universe is a neutral state, not a fault (request shell-menu-10).
+    // and the dot are link.ts's: a local universe is a neutral state, not a fault.
     setText(whoLink, linkWords(link, practiceOn(), (n) => deps.format.number(n)));
     whoDot.className = `sh-dot ${LINK_DOT_CLASS[linkTone(link.state, practiceOn())]}`;
     // Hidden AND emptied: a stale head count is not in the page at all while the link is down.
@@ -1361,7 +1363,7 @@ export function createShell(deps: ShellDeps): Shell {
     v.live?.();
     if (!modal) {
       const remembered = v.focusNow ? null : changed ? focusMemory.get(name) : focusId;
-      setFocus(remembered && byFocusId(root, remembered) ? remembered : (v.focus && byFocusId(root, v.focus) ? v.focus : firstFocusable()), changed);
+      setFocus(remembered && byFocusId(root, remembered) ? remembered : (v.focus && byFocusId(root, v.focus) ? v.focus : firstFocusable()), changed, !(focusPointed && remembered === focusId));
     }
     refreshScrollCues(root);
     scrimFollow = SCRIM_FOLLOW_S;
@@ -1424,7 +1426,7 @@ export function createShell(deps: ShellDeps): Shell {
   const tick = (): void => {
     textRefreshes++;
     stale = false;
-    // The link's side states (ARCHITECTURE 23) follow the link: a lost connection that is being retried, a full
+    // The link's side states follow the link: a lost connection that is being retried, a full
     // lobby's admission queue. They overlay the main state and rebuild nothing (the banner says what they mean).
     const link = deps.lobby.stores.link.get();
     machine.send({ type: 'side', side: 'reconnecting', on: link.state === 'reconnecting' });
@@ -1442,7 +1444,7 @@ export function createShell(deps: ShellDeps): Shell {
 
   // ------------------------------------------------------------------------------------------ the next screens, rastered ahead
   /**
-   * CHROME'S RASTER PIPELINES FOR THE NEXT SCREENS EXIST BEFORE THE KEY (request shell-menu-12). Chrome's GPU
+   * CHROME'S RASTER PIPELINES FOR THE NEXT SCREENS EXIST BEFORE THE KEY. Chrome's GPU
    * process compiles a raster pipeline (Skia Graphite on D3D11) for each kind of paint the first time a frame
    * rasters it - a rounded box with a picture, a picture in a rounded clip, a gradient in a rounded box - and its
    * raster WAITS for the compile: at the title's key the hub and "Choose a craft" stood 50 to 100 ms three times
@@ -1669,9 +1671,11 @@ export function createShell(deps: ShellDeps): Shell {
 
   const firstFocusable = (): string | null => (modal ? modal.root : rail).querySelector<HTMLElement>('[data-focus]')?.dataset['focus'] ?? root.querySelector<HTMLElement>('.sh-stage [data-focus]')?.dataset['focus'] ?? null;
 
-  const setFocus = (id: string | null, scroll: boolean): void => {
+  /** `picked` is false while the pointer only passes over a control: that lights it and chooses nothing. */
+  const setFocus = (id: string | null, scroll: boolean, picked = true): void => {
     for (const e of Array.from(root.querySelectorAll('.is-focus'))) e.classList.remove('is-focus');
     focusId = id;
+    focusPointed = !picked;
     if (!id) return;
     const e = byFocusId(modal ? modal.root : root, id);
     if (!e) return;
@@ -1679,7 +1683,7 @@ export function createShell(deps: ShellDeps): Shell {
     if (document.activeElement !== e) e.focus({ preventScroll: true });
     // A long list scrolls inside its box to keep a focus moved by KEY in view (never under a resting pointer).
     if (scroll) revealInScroll(e);
-    view?.onFocus?.(id);
+    view?.onFocus?.(id, picked);
   };
 
   const focusables = (): { id: string; rect: DOMRect }[] =>
@@ -1890,7 +1894,7 @@ export function createShell(deps: ShellDeps): Shell {
     const t = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-focus]');
     if (!t || !root.contains(t) || t.dataset['focus'] === focusId) return;
     if (modal && !modal.root.contains(t)) return;
-    setFocus(t.dataset['focus']!, false);
+    setFocus(t.dataset['focus']!, false, false);
   };
   let pointerAt = { x: NaN, y: NaN };
   const onPointerMove = (e: PointerEvent): void => {
@@ -1916,7 +1920,8 @@ export function createShell(deps: ShellDeps): Shell {
       setFocus(focusId, false);
       return;
     }
-    setFocus(t.dataset['focus']!, false);
+    // (The focus a press gives comes before its click, and the click does the choosing.)
+    setFocus(t.dataset['focus']!, false, !pointerDown);
   };
   const onPointerDown = (): void => {
     pointerDown = true;

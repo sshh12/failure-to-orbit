@@ -1,5 +1,5 @@
 /**
- * The browser entry point with the scripted pilot (docs/ARCHITECTURE.md 18.2): `Sim.advance(realDt,
+ * The browser entry point with the scripted pilot: `Sim.advance(realDt,
  * onControlTick)` gives the pilot the same 30 Hz cadence of simulation time as the headless loop, so the
  * same pilot flies the same leg to the same state through either door - and still brings the capsule
  * home when the frames do not wait for the terrain (the browser never does).

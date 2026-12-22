@@ -120,8 +120,8 @@ describe('the picture of a crash at 150 ms', () => {
    * which an outcome is unsent (counted) and the island is asked for again, WHILE THE ZERO-REVERSAL LINE HOLDS
    * ALL THE SAME (asserted above for every seed). Should the stated-pose stream stop overtaking its outcomes,
    * this case fails and says so: the line then holds there too, and the case is the compact one.
-   * RESTATED BY BUILDER 12: the island asked for again is STATED, no longer held. Under the canonical cut (request
-   * netcode-client-9, a4b47578) seed 6's flight on the stated-pose stream still overtakes its outcomes (8 of 91,
+   * RESTATED BY BUILDER 12: the island asked for again is STATED, no longer held. Under the canonical cut
+   * (a4b47578) seed 6's flight on the stated-pose stream still overtakes its outcomes (8 of 91,
    * by up to 25 ticks) and asks for no island: the replica held the members the overtaken frames stated within its
    * bounds there. What makes the stream's known fault is the overtaking, and that stays held.
    *
@@ -131,7 +131,7 @@ describe('the picture of a crash at 150 ms', () => {
    * outcome that exists and arrives after a frame of its own tick or a later one had stated its member
    * (`watchOutcomeOrder`): unchanged by that commit.
    *
-   * RESTATED BY BUILDER 16 (request netcode-client-13; the crash law of contact-docking's 9fbf205a, ONE LAW BY THE WHOLE SPEED A
+   * RESTATED BY BUILDER 16 (the crash law of contact-docking's 9fbf205a, ONE LAW BY THE WHOLE SPEED A
    * PART MEETS). THE STATED-POSE STREAM NO LONGER OVERTAKES THIS SEED'S OUTCOMES, AS THIS CASE SAID IT WOULD FAIL AND SAY: by the
    * law the stack falling back on its pad breaks at once into fewer pieces (40 outcomes heard where there were 91; 16 collisions
    * where there were 44; 2 staging events of 3), and no frame states a member whose outcome is unsent; the replica's agreement

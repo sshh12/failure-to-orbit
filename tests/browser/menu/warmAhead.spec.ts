@@ -1,5 +1,5 @@
 /**
- * THE NEXT SCREENS RASTERED AHEAD (request shell-menu-12; shell.ts `warmAhead`): Chrome compiles a raster pipeline
+ * THE NEXT SCREENS RASTERED AHEAD (shell.ts `warmAhead`): Chrome compiles a raster pipeline
  * (Skia Graphite on D3D11, `CreatePipelineAsyncEvent::InitializeImpl` labelled `RP((...` in its GPU process) for each
  * kind of paint the first time a frame rasters it, and its raster waits for the compile; at the title's key the hub
  * and "Choose a craft" stood 50 to 100 ms three times (app-integration-1, run l2t).

@@ -1,5 +1,5 @@
 /**
- * DOCKING BY INSTRUMENTS, THROUGH THE CONTROLS ONLY (request session-switch-8; ARCHITECTURE 7.5, 21): the
+ * DOCKING BY INSTRUMENTS, THROUGH THE CONTROLS ONLY: the
  * session's and the pilots' shares of docking inside one island, flown in a `LocalSession` as a player's
  * client flies it: a snapshot, the levers, `PlayerCommands`, a step. Nothing here places a vessel, sets a
  * state or reaches into the island after the scenario has started.
@@ -17,7 +17,7 @@
  * kg: the ferry is the dock's base and keeps its vessel id); `DOCK_TARGET=station` runs them against the
  * fleet's station core. THE PILOT'S FLIGHT is flown against both, each its own case: at the station (15 t,
  * heavier than the ferry) the ferry's vessel is absorbed at the hard dock, the session seats the pilot on the
- * assembly, and at the undock she leaves in her ferry (requests universe-directory-28 and contact-docking-2).
+ * assembly, and at the undock she leaves in her ferry.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
@@ -178,9 +178,9 @@ describe('the session\'s share of docking: the instrument and the commands', () 
  * THE FLIGHT, against both targets (each its own case):
  *  - 'buoy' (an avionics ring of 750 kg): the ferry is the dock's base and keeps its vessel object and id;
  *  - 'station' (the fleet's Atoll core, 15 t): THE FERRY IS THE ABSORBED ONE. At the hard dock the pilot's vessel
- *    is the assembly (the session follows the `docked` event the host has followed: request universe-directory-28)
+ *    is the assembly (the session follows the `docked` event the host has followed)
  *    and she flies it from her own port; at the undock she leaves IN HER FERRY (the island seats the pilot at
- *    the helm in the piece that holds the part she flies from: request contact-docking-2), a vessel of the
+ *    the helm in the piece that holds the part she flies from), a vessel of the
  *    ferry's own id again, and the station is a vessel of its own id again, held as a target.
  */
 describe.each(['buoy', 'station'] as const)('the docking pilot at a %s', (target) => {

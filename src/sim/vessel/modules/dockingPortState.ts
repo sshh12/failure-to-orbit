@@ -1,5 +1,5 @@
 /**
- * The state of a docking port as data (docs/ARCHITECTURE.md 7.5; docs/research/v2/fleet-docking.md 3.1-3.3):
+ * The state of a docking port as data:
  * a part with a `dockingPort` module (DockingPortModuleDef) carries a module state (DockingPortState) that
  * says whether the port is armed and whether it can take a capture now. A part may carry more than one port
  * (the H-C adapter has a face of each type); each module has its own face node and its own state.

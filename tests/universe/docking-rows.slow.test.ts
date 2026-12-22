@@ -1,6 +1,6 @@
 /**
- * THE HOST FOLLOWS A HARD DOCK AND AN UNDOCK (request universe-directory-28; ARCHITECTURE 3, 7.5;
- * `UniverseHost.docked` and `.undocked`).
+ * THE HOST FOLLOWS A HARD DOCK AND AN UNDOCK
+ * (`UniverseHost.docked` and `.undocked`).
  *
  * Docking inside one island is the island's (src/sim/island/docking.ts): at a hard dock it merges two members
  * into one, the absorbed member is gone without a departure, and the merged vessel has the id the rule of ids
@@ -63,7 +63,7 @@ interface Look {
 async function flight(target: 'station' | 'buoy'): Promise<{ looks: Look[]; done: boolean; threw: string | null }> {
   const { lib, scenario } = tandemLibrary(defs, target);
   const sim = await makeSim(lib, scenario, flatTerrain(lib));
-  // THE TARGET'S PORT IS ARMED BY ITS OWNER (request universe-directory-39; craft sovereignty, contact-docking's
+  // THE TARGET'S PORT IS ARMED BY ITS OWNER (craft sovereignty, contact-docking's
   // c5b034cf: the docking pilot arms only its own port): by value in the session's island at the start, and one
   // step so that the view sees it, as the scenario's owner would have.
   armTargetPort(sim);

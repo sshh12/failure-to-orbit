@@ -1,5 +1,5 @@
 /**
- * The terrain feature's tile source as plain data (ARCHITECTURE 10.2, 10.4): one `TileSourceSpec` names where
+ * The terrain feature's tile source as plain data: one `TileSourceSpec` names where
  * the tile bytes come from, and the main thread and every tile worker turn it into a `TileSource` with
  * `createTileSource` of src/terrain. The default is the plain files of `RenderContext.tilesUrl`.
  */

@@ -1,5 +1,5 @@
 /**
- * The renderer is origin-agnostic (ARCHITECTURE section 3; the presentation sweep's acceptance lines).
+ * The renderer is origin-agnostic (the presentation sweep's acceptance lines).
  *
  * 1. THE SAME FRAME AT TWO ORIGINS. The lunar checkpoints of the reference images are the frames: there the
  *    library's root body and the centre of the vessel's SOI body are 384,000 km apart. Each is opened as its
@@ -30,7 +30,7 @@
  *    temporal sequence of the core and of the features (`resetTemporal`) and renders REBASE_LEAD + 1 frames in
  *    one task. In those frames the time runs, the scene is staged, the origin is replaced before the last
  *    one, and the last one is the frame compared. What a feature keeps a phase of beyond the 64 frames the
- *    sequences are aligned to (the atmosphere does when it is stepped by hand: request presentation-sweep-8)
+ *    sequences are aligned to (the atmosphere does when it is stepped by hand)
  *    starts over with the capture, and TWO RUNS WITHOUT A REPLACEMENT ARE ONE PICTURE TO THE BIT: that is the
  *    precondition of every comparison of a picture, asserted as 0 differing pixels. (As the reference-image
  *    gate does, request lead-9: a view with the sea to the horizon has a rare second state between loads, a
@@ -502,7 +502,7 @@ for (const scene of REBASE_SCENES.filter((s) => only.length === 0 || only.includ
     let control = first;
     let again = second;
     if (firstPair.maxAbs > 0) {
-      // The rare second state of a load (request lead-9): another load decides which two are the picture.
+      // The rare second state of a load: another load decides which two are the picture.
       const third = await runScene(page, pageLog, scene, { replace: false });
       console.log(`${tag}: OTHER STATE: the first two runs without a replacement differ (${describe(firstPair)}); a third was taken`);
       fs.mkdirSync(outDir, { recursive: true });

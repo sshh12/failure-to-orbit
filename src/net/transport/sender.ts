@@ -1,5 +1,5 @@
 /**
- * Back-pressure-aware sending (ARCHITECTURE 13.1): messages are queued as encoded records and handed to the
+ * Back-pressure-aware sending: messages are queued as encoded records and handed to the
  * transport in frames when its buffered amount is below a high-water mark. A 'latest' message (a key, a
  * delta, the near tier, a list-like view model) replaces a queued message with the same supersede key IN
  * PLACE (never moving behind what followed it), and a key removes the queued deltas it obsoletes; a
@@ -30,7 +30,7 @@ export interface SenderOptions {
 /**
  * The supersede keys of the records that are read against what a reliable record establishes: an island's keys
  * and deltas, near part and far part (the member list its operations change), and the near tier's two bands
- * (the reference orbit a `nearOrigin` replaces: request server-persistence-4, item 2).
+ * (the reference orbit a `nearOrigin` replaces).
  */
 const ISLAND_FRAME = /^(island(Key|Delta|DeltaFar)|near):/;
 

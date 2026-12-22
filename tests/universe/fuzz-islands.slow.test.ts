@@ -1,5 +1,5 @@
 /**
- * THE SECOND LANE OF THE FUZZER, ON REAL ISLANDS (ARCHITECTURE 28.2; lead remark (d)): seeded sequences of the
+ * THE SECOND LANE OF THE FUZZER, ON REAL ISLANDS (lead remark (d)): seeded sequences of the
  * model-based fuzzer's operations driving `UniverseHost` through the rig of the island suites (./hostRig.ts):
  * real vessels of the definition library on one low orbit, the directory's effects carried out on islands of
  * src/sim/island, the in-process executor bringing every island to its clock. After EVERY operation, and after
@@ -963,7 +963,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // is 2 (or 3) ticks ahead of its clock"; traced with FUZZ_ISLAND_TRACE, f21/t201.trace and t485.trace): a pile of seven
   // (eight) craft under the work bound falls behind and holds again pass after pass; at a `holdsAgain` between two
   // control ticks its clock was re-anchored at the island's last report (201: ..628, the island at ..630; 485: the same
-  // two ticks, Bob's clock at 3x) - the fall's own fault on the way back. NOT the rate change's lead (request lead-20):
+  // two ticks, Bob's clock at 3x) - the fall's own fault on the way back. NOT the rate change's lead:
   // no rate decision is in either step. The island is reported where it stands before it holds again.
   it('seeds 201 and 485 on hosts of a shared universe hold every invariant (an island that holds real time again between two control ticks: its clock runs on from where it stands; the bound as it stood when the seeds were found)', async () => {
     const failed: string[] = [];

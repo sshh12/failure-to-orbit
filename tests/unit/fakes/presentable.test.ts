@@ -1,6 +1,6 @@
 /**
- * Which vehicles of a library can be shown (src/core/access/presentable.ts; lead decision of 2026-11-24,
- * requests fleet-data-2 and capability-settings-2): a vehicle is presentable when every one of its parts has
+ * Which vehicles of a library can be shown (src/core/access/presentable.ts; lead decision of 2026-11-24):
+ * a vehicle is presentable when every one of its parts has
  * a visual definition. On a small library made here (a vehicle with all its models, one with a part that has
  * none, one with a part the library does not know) and on the library of the repository.
  */

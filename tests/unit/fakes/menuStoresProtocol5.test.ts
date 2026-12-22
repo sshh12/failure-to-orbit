@@ -3,7 +3,7 @@
  *  - `LaunchQueueEntry.reason` (`LaunchDelay`): whenever the estimate GROWS the entry states a kind and the
  *    seconds it adds; while the estimate is the planned one it states none;
  *  - what was removed while the account had no session (`RemovedShip`; the store is the shell session's until
- *    `ClientStores` carries it: request shell-menu-8);
+ *    `ClientStores` carries it);
  *  - the ships of an owner who is online: no date, and the directory's sentence (src/universe/expiry.ts).
  */
 import fs from 'node:fs';
@@ -104,7 +104,7 @@ describe('what was removed while the account had no session', () => {
     const removed = menuRemovedFixture(defs, NOW);
     const f = createMenuFixture(defs, { removed });
     expect(f.removedShips.get()).toEqual(removed);
-    // The contract's member (request shell-menu-8) is that same store; the stand-in beside `stores` goes when the shell reads the member.
+    // The contract's member is that same store; the stand-in beside `stores` goes when the shell reads the member.
     expect(f.stores.removedShips).toBe(f.removedShips);
     expect(createMenuFixture(defs).stores.removedShips?.get()).toEqual([]);
     // A store like the others: a new list is a new version, and listeners hear of it.

@@ -109,7 +109,7 @@ describe('the render data of the bodies without a surface', () => {
       const raw = readJson(`render/${id}.deck.json`) as { $photometry?: string };
       expect(raw.$photometry, `${id}: $photometry`).toBeTruthy();
     }
-    // The rings' optical depth for the shadow (request core-15) is the strip's: its mean transmittance agrees.
+    // The rings' optical depth for the shadow is the strip's: its mean transmittance agrees.
     const saturn = defs.bodies['saturn']!;
     const tau = saturn.render.rings!.opticalDepth;
     expect(tau.length).toBe(512);

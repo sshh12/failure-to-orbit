@@ -1,5 +1,5 @@
 /**
- * Check (b): transparents inside the real atmosphere and under the real cloud map (ARCHITECTURE 10.3).
+ * Check (b): transparents inside the real atmosphere and under the real cloud map.
  *
  *  - A launch under an overcast part of the cloud map: once the vehicle has climbed through the deck, its
  *    plume and trail are hidden from a camera on the ground. Measured as the difference between the frame
@@ -16,8 +16,8 @@
  *    aerial-perspective volume of the render contract carries ONE transmittance per froxel ("a = mean
  *    transmittance"), so a transparent is dimmed alike in red, green and blue, by the mean of the three:
  *    that mean is what the test expects, and the missing reddening is recorded for the hand-off.
- *  - Above an overcast deck nothing is in the deck's shade (the near cloud-shadow map is depth-resolved:
- *    request atmosphere-clouds-3). The capsule, flown above the deck with the sun through a window on the
+ *  - Above an overcast deck nothing is in the deck's shade (the near cloud-shadow map is depth-resolved).
+ * The capsule, flown above the deck with the sun through a window on the
  *    panel, is looked at from the seat and from outside with the near cloud shadow on and off (the lab's
  *    switch): neither the hull, lit by the core, nor the cabin, lit by the cockpit's own shader, may change.
  */

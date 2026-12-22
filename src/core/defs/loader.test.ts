@@ -66,7 +66,7 @@ describe('definition loader', () => {
     expect(rayleigh[2]).toBeGreaterThan(rayleigh[1]);
     expect(rayleigh[1]).toBeGreaterThan(rayleigh[0]);
     expect(earth.terrain?.amplification.model).toBe('earth-landcover');
-    // The count is the lead's data (ocean-5 / ocean-6: eight); the consumers take 1 to MAX_SWELL = 8 (request lead-1).
+    // The count is the lead's data (ocean-5 / ocean-6: eight); the consumers take 1 to MAX_SWELL = 8.
     expect(earth.ocean?.swell.length).toBeGreaterThan(0);
     expect(earth.ocean!.swell.length).toBeLessThanOrEqual(8);
     for (const c of earth.ocean!.swell) expect(Math.hypot(...c.dir)).toBeCloseTo(1, 9);
@@ -310,7 +310,7 @@ describe('definition loader', () => {
       expect(Object.keys(lib.rules!).sort()).toEqual(['default', 'local', 'staging']);
       expect(lib.rules!['default']).toEqual(plain(DEFAULT_UNIVERSE_RULES));
       const wall = Object.keys(UNIVERSE_RULE_TIMERS).filter((p) => UNIVERSE_RULE_TIMERS[p] === 'wall');
-      // Twelve since protocol 5 (commit 8cfc33db: `expiry.pressureNotice`, request universe-directory-7).
+      // Twelve since protocol 5 (commit 8cfc33db: `expiry.pressureNotice`).
       expect(wall.length).toBe(12);
       const differing = (id: string): string[] => {
         const doc = plain(lib.rules![id]) as Record<string, Record<string, unknown>>;
@@ -482,7 +482,7 @@ describe('definition loader', () => {
     await expect(loadDefs(memorySource(files([good[0], good[0]])))).rejects.toThrow(/duplicate milestone/);
     await expect(loadDefs(memorySource(files([{ id: 'X', trigger: { kind: 'soiEnter', bodyId: 'zzz' } }])))).rejects.toThrow(/unknown body/);
     await expect(loadDefs(memorySource(files([good[1], good[0]])))).rejects.toThrow(/prerequisite/);
-    // A display title is optional (request flight-ui-5); when present it is a non-empty string.
+    // A display title is optional; when present it is a non-empty string.
     const titled = (await loadDefs(memorySource(files([{ ...good[0], title: 'Lift-off' }, good[1]])))).scenarios['s']!.milestones;
     expect(titled[0]!.title).toBe('Lift-off');
     expect(titled[1]!.title).toBeUndefined();

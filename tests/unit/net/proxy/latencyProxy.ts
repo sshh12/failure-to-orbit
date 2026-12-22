@@ -1,5 +1,5 @@
 /**
- * The latency injector as a stand-alone proxy process (ARCHITECTURE 28.4: "a proxy that injects delay,
+ * The latency injector as a stand-alone proxy process ("a proxy that injects delay,
  * jitter and TCP-style stalls per client"). A TCP proxy: every accepted connection is piped to the target
  * through the injector's delay lines (src/net/injector/proxy.ts), so it carries a WebSocket or a role link
  * unchanged. Each connection gets the profile with its own seed (seed + connection index).

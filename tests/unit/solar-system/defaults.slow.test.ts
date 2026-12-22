@@ -5,7 +5,7 @@
  * defaults below are what every other caller still gets:
  *  - `PredictOptions.encounterRevolutions` (src/sim/orbit/patches.ts): DEFAULT_ENCOUNTER_REVOLUTIONS = 1 (v1's
  *    window: a closed patch is searched for an encounter over its first revolution) and
- *    THREE_PERIOD_ENCOUNTER_SEARCH = 3 (ARCHITECTURE 8.4): an orbit about the Earth that meets the Moon on its
+ *    THREE_PERIOD_ENCOUNTER_SEARCH = 3: an orbit about the Earth that meets the Moon on its
  *    second revolution is 'closed' under the first and ends in the Moon's sphere under the second;
  *  - `TerrainProviderOptions.preload` (src/terrain/provider.ts): 'all' and 'launchSystems' preload the same
  *    bodies on the library of before the activation and answer the same heights there; on the Sun-rooted library

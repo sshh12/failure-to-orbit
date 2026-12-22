@@ -52,11 +52,11 @@ export interface CoreShaderLibrary extends ShaderLibrary {
    * `warm` is creating (with the `warm` calls that have not built their items yet). 0 = nothing is compiling.
    */
   pendingCompilations(): number;
-  /** The same with the number of modules and pipelines started so far, for a progress display (request app-integration-11). */
+  /** The same with the number of modules and pipelines started so far, for a progress display. */
   compilations(): { pending: number; total: number };
   /**
-   * Create the pipelines of these tracked items ahead, off the main thread, and then build the items
-   * (request app-integration-11). `await shaders.warm([a, b, c])` stands where `a.get(); b.get(); c.get();`
+   * Create the pipelines of these tracked items ahead, off the main thread, and then build the items.
+   * `await shaders.warm([a, b, c])` stands where `a.get(); b.get(); c.get();`
    * stood at the end of an `init`: the items are built when it resolves, and what `get()` returns is what it
    * would have returned without it.
    *
@@ -73,7 +73,7 @@ export interface CoreShaderLibrary extends ShaderLibrary {
    * asynchronously is left to `get()`, which reports it as it always did; on a device without the
    * asynchronous calls `warm` is the plain `get()`s.
    *
-   * A CHUNK REPLACED WHILE AN ITEM'S PIPELINES ARE BEING CREATED IS FOLLOWED AT ONCE (request core-11): the
+   * A CHUNK REPLACED WHILE AN ITEM'S PIPELINES ARE BEING CREATED IS FOLLOWED AT ONCE: the
    * creation of the new source begins at the registration, beside the stale one, which the browser cannot
    * take back; the stale one is not waited for, it no longer counts as outstanding, and its result is dropped
    * when it comes. (It was waited for: the cold start's run c12 had the deferred lighting created twice, one

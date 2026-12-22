@@ -82,7 +82,7 @@ function sparseLevelsOf(layer: TileLayerManifest): number[] {
 
 /**
  * Fractional level whose detail the imagery really carries at a direction: bakes feather each sparse
- * imagery level into its parent over the outer quarter tile of its coverage (ARCHITECTURE 7.1), which is the
+ * imagery level into its parent over the outer quarter tile of its coverage, which is the
  * recursion E_L = E_(L-1) + w_L (L - E_(L-1)) on the imagery layer's own coverage.
  */
 export function imageryLevelAt(layer: TileLayerManifest, dir: Vec3): number {

@@ -1,6 +1,6 @@
 /**
  * planet-render round 3: what the acceptance lines need of photographs and papers - numbers, each with the picture's
- * or the paper's id, where it was read and how it was measured (request planet-render-1: "the photographs are not
+ * or the paper's id, where it was read and how it was measured ("the photographs are not
  * committed: what a line needs of a photograph is a number"). The photographs themselves were fetched by review 1
  * (out/scratch/planet-render-review-1/refs/, with SOURCES.txt; git-ignored); the measures are measure.ts's, run on
  * them decoded from their JPEG to 8-bit RGB as published (no crop unless said).

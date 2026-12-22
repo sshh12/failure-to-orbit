@@ -1,5 +1,5 @@
 /**
- * The reference-image tooling of tests/browser/harness.ts (ARCHITECTURE 31.3), lead-owned.
+ * The reference-image tooling of tests/browser/harness.ts, lead-owned.
  *
  *  1. Always (no browser needed): the difference measure itself, on synthetic images: identical images, a
  *     faint change everywhere, a one-pixel-row change, a size mismatch; and the tracked manifest's shape.

@@ -17,14 +17,14 @@
  *    origin is where the server's craft's origin is AT THE SAME TICK, to `SAME_TICK_M` (a frame is drawn up to a tick
  *    behind the tick it names, and the fastest of these falls is 0.1 m a tick). So no part of the picture's own share
  *    is below the ground. THE LOWEST POINT DRAWN (the lowest end of any part's bounds, as the lab page measures it), and
- *    so the server's craft's at that tick, is STATED per flight, not held. WHAT THE SERVER'S CRAFT DOES THERE (request
- *    netcode-client-10, on contact-docking's c4a1810e, "WHAT A CONTACT DOES CHANGES"): its legs collapse at the touchdown
+ *    so the server's craft's at that tick, is STATED per flight, not held. WHAT THE SERVER'S CRAFT DOES THERE
+ *    (on contact-docking's c4a1810e, "WHAT A CONTACT DOES CHANGES"): its legs collapse at the touchdown
  *    and what is left of each is a rigid structural contact at the length its strut had; at these seeds (7.75 to 7.8 m/s)
  *    the remains meet the ground faster than the structural crash tolerance (6 m/s), the gear is destroyed in that tick,
  *    the craft falls about 1.1 m onto its descent stage, which its own impact destroys, and the rest comes to rest - no
  *    part of its contact geometry more than the contact's own give (0.25 m) in the ground at any tick. Before that commit
- *    a collapsed leg carried nothing and the craft fell on through the ground, its gear up to 1.07 m in (request
- *    contact-docking-7), and this line held that the whole craft was drawn below the ground in some frame; it holds no
+ *    a collapsed leg carried nothing and the craft fell on through the ground, its gear up to 1.07 m in,
+ * and this line held that the whole craft was drawn below the ground in some frame; it holds no
  *    longer, and is not asked (a part's bounds are not its contact geometry: the bounds of a gear in its stroke reach below
  *    its pads, 0.38 m at a soft touchdown, contact-docking's hand-off 19.1).
  *  - ZERO REVERSALS, and the zero-reversal line's own faults (`faultsOf`).

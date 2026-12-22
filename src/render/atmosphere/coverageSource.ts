@@ -13,7 +13,7 @@
  * 404 included: the production page of 2026-12-03 served no `/tiles` at all, the old loader took the manifest's
  * 404 for "no clouds for this body", and the planet was drawn bare without a word), a manifest that is not JSON.
  *
- * COARSE FIRST (request atmosphere-clouds-14): a manifest that names, beside the map `<name>`, a global
+ * COARSE FIRST: a manifest that names, beside the map `<name>`, a global
  * `<name>Coarse` has a REDUCED COVER, a smaller picture of the same map (tools/pack/derived.ts makes it when
  * the set is packed, from the baked map itself). The layer loads it first, draws on it, and replaces it in
  * place by the full map. A manifest without it (the dev server's plain files) is loaded as before, the full

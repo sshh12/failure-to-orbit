@@ -220,7 +220,7 @@ describe('small-fragment expiry', () => {
 });
 
 /**
- * THE SESSION HAS NO DEBRIS CAP OF ITS OWN (session-switch, MIGRATION_V2 step 4.3). The single-clock host kept
+ * THE SESSION HAS NO DEBRIS CAP OF ITS OWN (session-switch). The single-clock host kept
  * at most 24 uncontrollable vessels (`MAX_DEBRIS`) and removed the oldest outside its bubble in the very step
  * that made a twenty-fifth; that host and its cap are deleted. The budget of debris is the directory's rule
  * (`expiry.debrisPerAccount`, with the retention and the pressure rule: src/universe/expiry.ts,

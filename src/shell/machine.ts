@@ -1,5 +1,5 @@
 /**
- * The app shell's state machine (ARCHITECTURE 23; frontend-ux 3.1):
+ * The app shell's state machine (frontend-ux 3.1):
  *
  *   boot -> gate -> title -> hub(PLAY | HANGAR | MY SHIPS | UNIVERSE | SETTINGS | CREDITS)
  *        -> deploy(vehicle -> pad -> briefing) -> transit -> flight <-> flightMenu -> leaving -> hub
@@ -81,7 +81,7 @@ const withSide = (side: readonly SideState[], s: SideState, on: boolean): SideSt
 /** The next state, or null when `event` does not apply in `state`. */
 export function transition(state: ShellState, event: ShellEvent): ShellState | null {
   const at = (patch: Partial<ShellState>): ShellState => ({ ...state, ...patch });
-  // A blocked page (an unsupported device, ARCHITECTURE 24) takes no event but its own clearing.
+  // A blocked page (an unsupported device) takes no event but its own clearing.
   if (state.side.includes('blocked') && !(event.type === 'side' && event.side === 'blocked')) return null;
   // A modal card holds the menu: only its release and the side states (the link's, recorded under it) apply.
   if (event.type === 'unlock') return state.lock !== null ? at({ lock: null }) : null;

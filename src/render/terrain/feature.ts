@@ -39,7 +39,7 @@ export interface TerrainFeatureOptions {
   streamer?: Partial<StreamerOptions>;
   /**
    * Where the feature reads tiles from, on the main thread and in its workers alike (`createTileSource` of
-   * src/terrain; ARCHITECTURE 10.2). Default: the plain files of `RenderContext.tilesUrl`
+   * src/terrain). Default: the plain files of `RenderContext.tilesUrl`
    * (`{ kind: 'fetch', baseUrl: ctx.tilesUrl }`). A `pack` spec streams from packs; give the height
    * authority of `terrainProviderFactory` a source of the same spec, so that what is drawn and what is
    * collided with are the same bytes.
@@ -125,7 +125,7 @@ export interface TerrainDebug {
      * (caster walks and draws of the terrain), `gbuffer`. `hooks - upload` is what the budget line
      * "quadtree + cascades" covers; uploads have their own line.
      *
-     * THE PREPARE HOOK'S OWN BREAKDOWN (request app-integration-27: what the app's timer books as
+     * THE PREPARE HOOK'S OWN BREAKDOWN (what the app's timer books as
      * `terrain.prepare`): `prepare` = the whole hook, and its parts, which add up to it: `select` (the camera
      * selections of every body), `prefetch` (the request-only passes), `stream` (as above, `upload` of it),
      * `records` (the tiles' records and camera rows), `lists` (the draw lists nearest first, the body
@@ -152,7 +152,7 @@ export interface TerrainDebug {
   setStreamDelay(ms: number): void;
   /**
    * Upload budget per frame: tiles and milliseconds (default 8 tiles, 2 ms: StreamerOptions). A loading screen
-   * may raise it while nobody watches the frames (request app-integration-11) and must set it back.
+   * may raise it while nobody watches the frames and must set it back.
    */
   setUploadBudget(tiles: number, ms: number): void;
   /**
@@ -189,7 +189,7 @@ export interface TerrainDebug {
   /** Ids of the bodies drawn. */
   bodies(): string[];
   /**
-   * What the latest camera selection of a body wants and has (request app-integration-11), per level
+   * What the latest camera selection of a body wants and has, per level
    * 0..maxRenderLevel: `wanted[l]` = tiles of level l the selection uses (drawn, parents of drawn tiles, and
    * tiles it asked for), `resident[l]` = those of them that are READY; `wantedLevel` = the deepest level
    * wanted, `residentLevel` = the deepest level down to which every wanted tile is resident. A tile that was
@@ -890,7 +890,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     };
     // After a cut the view is asked for whole, not one level per round trip, until it is complete.
     if (cut) b.eager = true;
-    // A VIEW AT REST KEEPS ITS SELECTION (request app-integration-27; core-2 part 3): the tree is walked again
+    // A VIEW AT REST KEEPS ITS SELECTION (core-2 part 3): the tree is walked again
     // only when something the selection depends on has changed - the observers (beyond a tenth of a
     // millimetre of where they stood at the walk), the frustum, K, the caps, a tile that arrived or went, a
     // tile that may be asked for again - or when the last walk still wanted or faded something.
@@ -923,8 +923,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       b.kept = b.unkept === WALK_WHY.kept ? { frame: frameIndex, version: b.tree.version, K: b.K, cap: b.cap, observers: obs.map((o) => ({ ...o })), planes: frustum.planes.map((pl) => ({ ...pl })) } : null;
     }
 
-    // The view a vessel on the surface was last looked at from stays resident while the camera is in the map
-    // (request app-integration-6): leaving the map shows the ground as it was left.
+    // The view a vessel on the surface was last looked at from stays resident while the camera is in the map:
+    // leaving the map shows the ground as it was left.
     const map = frame.camera.kind === 'map';
     if (!map) {
       let nearest = Infinity;
@@ -961,7 +961,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       b.prefetchDue = 0;
       return;
     }
-    // (And only while the view at hand is nearly streamed in: request terrain-render-13. While the camera's own
+    // (And only while the view at hand is nearly streamed in. While the camera's own
     // selection wants two rounds of the workers' bakes or more, what a pass ahead asks for queues behind them and is
     // let go again, and its walk of a whole view - 2.5 to 5 ms in single frames of the ascent at 4x, where the camera's
     // own view wanted tiles in 212 frames of 236 - is spent for nothing. It runs again in the first frame that wants less.)
@@ -969,7 +969,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       b.prefetchDue = 0;
       return;
     }
-    // A frame that has tiles to upload is full already (request app-integration-27: nothing of the hook that
+    // A frame that has tiles to upload is full already (nothing of the hook that
     // can wait runs beside the uploads): the pass moves to the next frame, PREFETCH_LATE_FRAMES at most (what
     // it asked for last time is kept for twelve frames).
     if (streamer.waiting > 0 && b.prefetchLate < PREFETCH_LATE_FRAMES) {
@@ -1203,8 +1203,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
    * surface of that kind is defined, whether or not this page's source serves its set), every feature of the
    * first stage has registered its chunks when the first start ends and the core's deferred lighting is
    * compiled once on them (registered behind the boot pack's wait, the lighting had already been compiled on
-   * the default chunks and was compiled again: the app's staged cold start, runs c12 and c13; request
-   * terrain-render-11). And EVERY PIPELINE OF THE PACKAGE BEGINS HERE, ahead of the tile sets, the manifests,
+   * the default chunks and was compiled again: the app's staged cold start, runs c12 and c13).
+   * And EVERY PIPELINE OF THE PACKAGE BEGINS HERE, ahead of the tile sets, the manifests,
    * the material sets and the bakes: the layouts, the set, the feature's three pipelines, the rock field's two
    * and the ground cover's three, then `ready()` - the browser compiles them on its worker threads while the
    * start reads its data.
@@ -1298,7 +1298,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
 
   const feature: TerrainFeature = {
     id: options.id ?? 'terrain',
-    // Its setting 'terrain' (quality.ts; RENDER_API section 20).
+    // Its setting 'terrain' (quality.ts).
     quality: TERRAIN_QUALITY,
     order: options.order ?? -50,
 
@@ -1648,7 +1648,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     },
 
     /**
-     * The temporal sequences start again (RENDER_API section 13: before a frame-exact capture, with a step in
+     * The temporal sequences start again (before a frame-exact capture, with a step in
      * the frame index). What the terrain carries from frame to frame and what a restart does with it:
      *  - the level ranges ease towards their target (K): snapped by the next selection;
      *  - a tile fades in when it was not drawn the frame before: the frame before is, once, the last frame

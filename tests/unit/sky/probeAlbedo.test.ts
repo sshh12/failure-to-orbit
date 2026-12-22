@@ -1,5 +1,5 @@
 /**
- * THE SKY PROBE'S ALBEDO MAPS (src/render/sky/probe.ts; request home-by-role-1, item 4; the lead's decision of
+ * THE SKY PROBE'S ALBEDO MAPS (src/render/sky/probe.ts; the lead's decision of
  * 2026-12-02), on BOTH body libraries whichever is live. The probe fetched the albedoLowRes map of every body
  * with a baked tile set when the page started: two maps on the library of three bodies, 27 on the library of the
  * whole solar system (55 files, 15.05 MB, for 5 files and 0.78 MB), and its four slots went to the first four

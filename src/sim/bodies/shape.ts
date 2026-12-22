@@ -1,12 +1,12 @@
 /**
- * Body shape, surface kind and the default rails warp limits (ARCHITECTURE 8.3, 8.4; decision 40).
+ * Body shape, surface kind and the default rails warp limits (decision 40).
  *
  *  - `surfaceRadius(body, dirFixed)`: the reference (datum) surface under a body-fixed unit direction: the
  *    oblate spheroid of `BodyDef.shape` (equatorial radius a, polar radius c: r = 1 / sqrt((x^2 + y^2) / a^2 +
  *    z^2 / c^2)) or the sphere of `BodyDef.radius`. It is what altitude, atmosphere sampling, warp limits and the
  *    floor of a body without a surface are measured from. Terrain heights are NOT added to it: a baked height
- *    layer is relative to the mean radius and already carries the body's shape (docs/handoff/planet-bake.md
- *    section 7), so the radar altitude stays |r| - (radius + terrain height).
+ *    layer is relative to the mean radius and already carries the body's shape,
+ * so the radar altitude stays |r| - (radius + terrain height).
  *  - `surface: 'none'` (the giants): no solid surface; a vessel below `atmosphere.floorAltitude` above the
  *    reference surface is destroyed (cause 'overstress').
  *  - `warpAltitudeLimits`: one lowest altitude per rails warp level. A body that states none gets the default

@@ -1,5 +1,5 @@
 /**
- * A region's own material table (request terrain-render-14): the Earth's set states the ground of the second
+ * A region's own material table: the Earth's set states the ground of the second
  * launch site (Madrakah, the Arabian Sea coast of Al Wusta) in a table of its own over the same texture layers.
  * On the game's own files: where the table applies (the imagery's regional rectangle that holds its point, and
  * only that one), that the rest of the uniform is byte for byte what it was without it (the first site draws

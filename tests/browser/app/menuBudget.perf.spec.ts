@@ -1,5 +1,5 @@
 /**
- * THE v2 BUDGET COLUMNS THAT EXIST IN THE INTEGRATED APP (ARCHITECTURE 29.1, "v2 checkpoints"; app-integration-1's
+ * THE v2 BUDGET COLUMNS THAT EXIST IN THE INTEGRATED APP ("v2 checkpoints"; app-integration-1's
  * acceptance): MENU / TURNTABLE, TRANSIT and MAP, measured on the menu path in real Chrome on the discrete GPU at
  * 2560 x 1440, the renderer pinned at the Ultra default (`&scale=1&governor=off`: the columns are stated there),
  * under the GPU lock. Per scene: the GPU frame's p99 against the 11.0 ms budget, and each owner's line against
@@ -25,7 +25,7 @@ test.use({ viewport: { width: 2560, height: 1440 } });
 test.setTimeout(20 * 60_000);
 
 const FRAME_BUDGET_MS = 11;
-/** The columns by render feature id: the sums of each owner's rows (ARCHITECTURE 29.1), ms. */
+/** The columns by render feature id: the sums of each owner's rows, ms. */
 const COLUMNS: Record<string, Record<string, number>> = {
   // core fixed 3.0; terrain G-buffer 1.5 + shadow 0.4; vehicles 0.5 + shadows 0.3; atmosphere 0.9 + clouds 1.3; ocean 0.1; sky 0.3; overlays 0.25
   menu: { core: 3.0, terrain: 1.9, vehicle: 0.8, site: 0, cockpit: 0, atmosphere: 2.2, ocean: 0.1, sky: 0.3, vfx: 0, map: 0.25 },

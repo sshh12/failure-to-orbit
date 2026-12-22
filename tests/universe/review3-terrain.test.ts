@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDING 3, BY THE LEAD's LAW F3 OF REQUEST
+ * REVIEW 3 OF THE PACKAGE, FINDING 3, BY THE LEAD's LAW F3 OF REQUEST
  * universe-directory-55 (decided against ARCHITECTURE 5.6 rule 6 as built). The review's probe C-terrain
  * (out/scratch/universe-directory-review-3/c-terrain.test.ts) made a case, in the lab of ./lazy-terrain.test.ts: the staged
  * library, the baked tiles of Mimas, `runAwaited` as the shard's lanes, a store with no room for Mimas.

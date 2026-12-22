@@ -2,7 +2,7 @@
  * THE SHELL'S SESSION BEFORE THE SESSION EXISTS.
  *
  * The title must be on the page from the program, the definitions and the type alone (the cold start: 25 MB and
- * 8 s; ARCHITECTURE 29.2), and the page's local universe cannot be made that early: it needs the height
+ * 8 s), and the page's local universe cannot be made that early: it needs the height
  * authority, whose pinned pyramid is the largest read of the boot. The shell is made of `{ stores, universe }`
  * (`ShellSession`), so this module gives it those two BEFORE the session: stores that hold what an empty local
  * universe states (no craft, no pad stated yet, nobody else, the rules document a `LocalSession` runs under, the

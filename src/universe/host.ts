@@ -1,6 +1,6 @@
 /**
- * UniverseHost: the directory's decisions carried out on REAL ISLANDS (docs/ARCHITECTURE.md 6.1, 6.2, 7.2,
- * 7.3). The directory (`Universe`) never steps anything; it decides and hands out effects. This host holds
+ * UniverseHost: the directory's decisions carried out on REAL ISLANDS.
+ * The directory (`Universe`) never steps anything; it decides and hands out effects. This host holds
  * the islands of src/sim/island behind those effects, steps them as the scheduler allows, tells the
  * directory what they did, and keeps the journal.
  *
@@ -98,8 +98,8 @@ import type { DirectoryPort, PortVessel } from './port';
 export type SeatInput = { [K in 'controls' | 'reference' | 'command']: Omit<Extract<IslandInput, { kind: K }>, 'tick' | 'accountId' | 'seq'> }['controls' | 'reference' | 'command'];
 
 /**
- * WHAT BECAME OF AN INPUT THE DIRECTORY ACCEPTED (`UniverseHost.input`, `HostListener.inputApplied`; request
- * universe-directory-17). The applied tick alone does not say it: an input that finds its island BEFORE its
+ * WHAT BECAME OF AN INPUT THE DIRECTORY ACCEPTED (`UniverseHost.input`, `HostListener.inputApplied`).
+ * The applied tick alone does not say it: an input that finds its island BEFORE its
  * stamp and one that finds it AT its stamp are both "applied at the stamp", and by island-core's invariant 9
  * they do not leave the same island (a coasting island makes one step for the first and none for the second).
  */
@@ -155,7 +155,7 @@ export interface HostListener {
   islandOpened?(islandId: string, clockId: string, reason: string): void;
   islandClosed?(islandId: string): void;
   /**
-   * WHAT BECAME OF A PILOT'S INPUT, AND AT WHICH TICK (the acknowledgement of 6.2; request universe-directory-17):
+   * WHAT BECAME OF A PILOT'S INPUT, AND AT WHICH TICK (the acknowledgement of 6.2):
    * told once when the input is given (`fate` 'queued', 'atOnce' or 'refused', `appliedTick` the tick it is or
    * will be applied at), and ONCE MORE, with `fate` 'dropped' and the tick its vessel left the island at, for an
    * input that was told 'queued' and is never applied.
@@ -168,7 +168,7 @@ export interface HostListener {
   /** A row of an island's journal as the host writes it: every call that changes the island, in order. */
   journal?(islandId: string, row: JournalRow): void;
   /**
-   * THE ISLAND'S ANSWER TO AN INPUT THE HOST JOURNALED (request universe-directory-43: a stream carries what the island
+   * THE ISLAND'S ANSWER TO AN INPUT THE HOST JOURNALED (a stream carries what the island
    * TOOK, as it took it): told right after the island's call on the input of the 'input' row told just before, and BEFORE
    * anything that call made is told (its operations, its events). `receipt.appliedTick` after the island's tick: queued
    * for that tick (or refused, `accepted` false); else the call was made where the island stands, and it applied, with
@@ -180,7 +180,7 @@ export interface HostListener {
 
 /**
  * What a caller of the executor bounds (`UniverseHost.run`, `runAwaited`). AN ISLAND'S STEP IS BOUNDED BY ITS HOST BY
- * COUNTS THE ISLAND REPORTS, NEVER BY A CLOCK (request universe-directory-36; review 1's finding 5: a pile of
+ * COUNTS THE ISLAND REPORTS, NEVER BY A CLOCK (review 1's finding 5: a pile of
  * wreckage costs what its pairs cost, and what the weld rule may not take, launched craft in one pile, is bounded by
  * nothing). An island that is not given what it needs to reach its due tick in the call is BEHIND by the rule that
  * exists (U18 'overload': it dilates, its pilots are told, every other island holds its clock), and holds again when
@@ -297,7 +297,7 @@ export interface HostOptions {
    * THIS HOST FLIES ISLANDS OF A SHARED UNIVERSE (the server's shard cores; never a `LocalSession`, whose player's
    * own machine steps her own island): what the rules bound for such a host is read. Today the work of an island
    * in a call of the executor (the rules' `contact.islandWorkPerTick`, where the caller states no
-   * `RunOptions.workPerTick`; request universe-directory-36). Default false.
+   * `RunOptions.workPerTick`). Default false.
    */
   shared?: boolean;
   /**
@@ -307,8 +307,8 @@ export interface HostOptions {
    */
   materialise?(rec: PortVessel): Vessel | null;
   /**
-   * THE GROUND UNDER A PAD BOOKED FOR A LAUNCH, MADE READY BEFORE THE CRAFT IS BUILT ON IT (request universe-directory-45,
-   * way (a); a directory that states `UniverseDeps.warmsPads` tells its host each such pad, the effect `padWarm`): asked
+   * THE GROUND UNDER A PAD BOOKED FOR A LAUNCH, MADE READY BEFORE THE CRAFT IS BUILT ON IT
+   * (a directory that states `UniverseDeps.warmsPads` tells its host each such pad, the effect `padWarm`): asked
    * for the pad at every pass, before the islands fly, until it answers true - the collision surface under the pad is
    * warm - and the directory is then told (`DirectoryPort.padWarm`), which seats the launch; the host builds its craft
    * in the settle that follows (`materialise`). The server's shard warms a slice a call (as 6c12b057's wait did) and
@@ -477,7 +477,7 @@ interface ShellGrid {
 }
 
 /**
- * THE ISLANDS OF ONE CLOCK ABOUT ONE BODY BY CELL (ARCHITECTURE 7.3: "a coarse spatial hash of attended vessels
+ * THE ISLANDS OF ONE CLOCK ABOUT ONE BODY BY CELL ("a coarse spatial hash of attended vessels
  * per clock"): every member where it stood when the grid was made. It is made again when an island of it
  * stands at a later tick than any did then, or the set of islands changed: once a control tick, whatever the
  * number of islands. A cell is as wide as two islands can close on each other, at twice the fastest member's
@@ -512,7 +512,7 @@ interface CarriedSeat {
   controls: ControlInputs;
   sasHold: Vec3 | null;
   reference: 'surface' | 'orbit';
-  /** The craft of the vessel she sits in, when it is not the craft of the vessel's helm (request universe-directory-34: every pilot sits in her own craft); absent: the helm's craft. */
+  /** The craft of the vessel she sits in, when it is not the craft of the vessel's helm (every pilot sits in her own craft); absent: the helm's craft. */
   craftId?: string;
 }
 
@@ -619,7 +619,7 @@ export class UniverseHost {
   /** `HostOptions.shared`. */
   private readonly shared: boolean;
   /**
-   * A SHARED HOST LANDS ITS ISLANDS ON THE CANONICAL CUT (request universe-directory-40; contact-docking's 0563925c and
+   * A SHARED HOST LANDS ITS ISLANDS ON THE CANONICAL CUT (contact-docking's 0563925c and
    * 27d08111: `Island.canonicalCut`, the host's setting and no state, set on every island it makes, decodes or
    * receives): an island on rails lands only on the grid of its rate (the multiples of `cutStride(island.rate)`), at
    * every tick it steps and at every tick a record of its log names (`landingsBetween`), whatever a pass's length. A
@@ -630,7 +630,7 @@ export class UniverseHost {
     return this.shared;
   }
   private readonly materialise: ((rec: PortVessel) => Vessel | null) | null;
-  /** `HostOptions.warmPad`; and the pads whose ground is made ready, by `site/pad` (request universe-directory-45: `warmPads`). */
+  /** `HostOptions.warmPad`; and the pads whose ground is made ready, by `site/pad` (`warmPads`). */
   private readonly warmPad: NonNullable<HostOptions['warmPad']> | null;
   private readonly warming = new Map<string, Extract<Effect, { kind: 'padWarm' }>>();
   private readonly ownerOf: ((vessel: Vessel, craftId: string) => string | null) | null;
@@ -734,7 +734,7 @@ export class UniverseHost {
     // The host's part of every batch is handed over at the head of the directory's `flush` (`UniverseCore.hostWrites`).
     // (`stateless`: a host that writes nothing ahead is never restored, so its directory collects and encodes no state for its batches: request session-switch-2.)
     this.u.hostWrites = { write: () => this.writeAhead(), unwritten: () => this.unwrittenIslands.size > 0 || this.unwrittenFars.size > 0 || (this.cadence !== null && this.seqUnwritten.size > 0), stateless: this.cadence === null };
-    // THE VESSEL CODEC IS MADE HERE, WHERE NO FRAME WAITS FOR IT (request session-switch-10): it holds the hash of the
+    // THE VESSEL CODEC IS MADE HERE, WHERE NO FRAME WAITS FOR IT: it holds the hash of the
     // whole definition library (13 to 15 ms), which the first vessel a host put into an island paid inside the turn
     // that seated a pilot. A function of the definitions alone: nothing is written or decided by making it.
     void this.codec;
@@ -822,7 +822,7 @@ export class UniverseHost {
 
   // ------------------------------------------------------------------------------------ PERSISTENCE
   //
-  // WHAT A RESTART NEEDS OF THE HOST (ARCHITECTURE 15.1, 15.3, 15.4; review 1, finding 3). `restoreHost` makes a
+  // WHAT A RESTART NEEDS OF THE HOST (review 1, finding 3). `restoreHost` makes a
   // host again from the store alone, over the directory `restoreUniverse` made from the same store, and the
   // host that comes back goes on as the one that wrote the last batch: the same hashes, the same decisions.
   //
@@ -1159,8 +1159,8 @@ export class UniverseHost {
           await replay(h);
         } catch (error) {
           if (!(error instanceof ReplayLanding)) unreadable(f.id)(error);
-          // THE ISLAND DID NOT LAND AN ADVANCE WHERE THE ISLAND THAT WROTE THE JOURNAL DID (request island-core-11:
-          // a decoded island's Armed schedule is not the one it grew). A restart must not fail on it: the island is
+          // THE ISLAND DID NOT LAND AN ADVANCE WHERE THE ISLAND THAT WROTE THE JOURNAL DID
+          // (a decoded island's Armed schedule is not the one it grew). A restart must not fail on it: the island is
           // made again from its checkpoint and brought, row by row, to the ticks the rows were written at
           // (`replayRow`, tolerant). It holds every input and every member at the ticks the directory knows; what
           // only the order of steps and advances decides (invariant 9: an attitude's last bits, a sun sample) may
@@ -1555,7 +1555,7 @@ export class UniverseHost {
   /**
    * AN INPUT THE HOST GIVES AN ISLAND: its journal row (holding `kept`, the caller's own copy where the caller may
    * change the input afterwards), the island's call, and THE ISLAND'S ANSWER TOLD to the taps before anything the call
-   * made is (`HostListener.inputTaken`: what a stream carries is what the island took, request universe-directory-43).
+   * made is (`HostListener.inputTaken`: what a stream carries is what the island took).
    * Every input the host journals is given here; the caller absorbs the receipt's report.
    */
   giveInput(h: HostedIsland, input: IslandInput, kept: IslandInput = input): InputReceipt {
@@ -1636,7 +1636,7 @@ export class UniverseHost {
       return this.giveInput(h, input, kept);
     });
     journaled.set('settle', (vesselId: string): void => {
-      // AN ISLAND INPUT SINCE ISLAND CODEC VERSION 6 (request universe-directory-41): stamped as the host's other inputs,
+      // AN ISLAND INPUT SINCE ISLAND CODEC VERSION 6: stamped as the host's other inputs,
       // journaled as an 'input' row and replayed as every input.
       const input: IslandInput = { tick: h.island.tick, accountId: DIRECTORY_ACCOUNT, seq: this.u.nextInputSeq(h.id) ?? 0, kind: 'settle', vesselId };
       const receipt = this.giveInput(h, input);
@@ -1710,12 +1710,12 @@ export class UniverseHost {
 
   /** Tell the directory what the far sets and the islands said, run its timers, and carry out what it decided. */
   settle(): void {
-    // A VESSEL THAT WAITS TO MOVE INTO ITS ISLAND (`moveIn`) IS MOVED IN BY ANY LOOK OF THE HOST, THIS ONE INCLUDED
-    // (request universe-directory-18): whoever holds its clock while the craft is outside its island, and makes no
+    // A VESSEL THAT WAITS TO MOVE INTO ITS ISLAND (`moveIn`) IS MOVED IN BY ANY LOOK OF THE HOST, THIS ONE INCLUDED:
+    // whoever holds its clock while the craft is outside its island, and makes no
     // step meanwhile, gives the host its turn here, and finds the craft in its island when the body is in.
     if (this.movingIn.size > 0 && !this.restoring) this.moveInWaiting();
     // (The islands of a host that was gone, restored here: the directory is told where they stand before anything else is said of them.)
-    // NOTHING PER STEP THAT IS NOT NEEDED PER STEP (request session-switch-2): this is called after every step of
+    // NOTHING PER STEP THAT IS NOT NEEDED PER STEP: this is called after every step of
     // every island. Nothing was said, no timer is due, the directory decided nothing: there is nothing to carry out
     // (the loop below would take an empty list, find no timer and drain nothing).
     if (this.deferredCalls.length === 0 && this.u.effects.length === 0 && !this.u.timersDue()) return;
@@ -2054,7 +2054,7 @@ export class UniverseHost {
         return;
       }
       case 'padWarm':
-        // A PAD WHOSE GROUND IS TO BE MADE READY (request universe-directory-45): asked of `HostOptions.warmPad` at every pass (`warmPads`).
+        // A PAD WHOSE GROUND IS TO BE MADE READY: asked of `HostOptions.warmPad` at every pass (`warmPads`).
         this.warming.set(`${e.siteId}/${e.padId}`, e);
         this.tell('effect', e);
         return;
@@ -2064,7 +2064,7 @@ export class UniverseHost {
   }
 
   /**
-   * THE PADS WHOSE GROUND IS MADE READY, ASKED ONCE A PASS BEFORE THE ISLANDS FLY (request universe-directory-45, way (a)):
+   * THE PADS WHOSE GROUND IS MADE READY, ASKED ONCE A PASS BEFORE THE ISLANDS FLY:
    * each is asked of `HostOptions.warmPad` (absent: warm at once) and, when it answers warm, the directory is told
    * (`padWarm`: it seats the launch booked on it, and the settle that follows builds the craft on the warm ground). The
    * list is the host's own and is not kept: a directory restored from its store tells it again (`pads.tellWarming`).
@@ -2343,7 +2343,7 @@ export class UniverseHost {
     let passing = 0;
     for (const s of seats) {
       const at = (): { tick: number; accountId: string; seq: number } => ({ tick: h.island.tick, accountId: s.accountId, seq: (rec ? this.u.nextInputSeq(h.id) : null) ?? passing++ });
-      // (In the craft she sat in where it was not the helm's: request universe-directory-34. The helm's seat was
+      // (In the craft she sat in where it was not the helm's. The helm's seat was
       // made by the `add` in the helm's craft; one that sat elsewhere is put back in her own.)
       if (!s.helm || s.craftId !== undefined) give(s.craftId !== undefined ? { ...at(), kind: 'seat', vesselId, aboard: true, craftId: s.craftId } : { ...at(), kind: 'seat', vesselId, aboard: true });
       if (!s.helm) continue;
@@ -2610,8 +2610,8 @@ export class UniverseHost {
   }
 
   /**
-   * WHERE A MEMBER IS AT `tick`, AND HOW IT IS TURNED, FOR WHOEVER DRAWS IT (the near tier of another session;
-   * request universe-directory-19): `memberStateAt`, and a free member the island integrates CARRIED ON from the
+   * WHERE A MEMBER IS AT `tick`, AND HOW IT IS TURNED, FOR WHOEVER DRAWS IT (the near tier of another session):
+   * `memberStateAt`, and a free member the island integrates CARRIED ON from the
    * island's tick along the conic through its centre of mass there. An island whose engine has just stopped is quiescent
    * and RESTS (`rests`): it is not stepped, its tick stands, and its member is still integrated, with no conic,
    * until something advances it. The conic it is given then (`Island.advanceTo`: on rails at the tick it stands
@@ -2721,7 +2721,7 @@ export class UniverseHost {
     const far = this.far(h.clockId);
     far.terrainHeld();
     if (this.movingIn.size > 0 && this.awaitsMoveIn(h)) return false;
-    // A JUMP IS ONE LANDING (request contact-docking-9, the lead's decision): under the canonical
+    // A JUMP IS ONE LANDING (the lead's decision): under the canonical
     // cut the island is told where its next landing is - the `jump` input, stamped WHERE IT STANDS (stamped at the
     // directory's tick it would name its own tick and be refused) - and its one rails advance lands there in one call.
     // The input is the fact (state in the island's bytes, journaled, carried to replicas); the advance is a landing the
@@ -2925,7 +2925,7 @@ export class UniverseHost {
       this.takenAfterOps = null;
     }
     // THE DIRECTORY'S ROWS FOLLOW A DOCK AND AN UNDOCK BEFORE ANYBODY IS TOLD OF IT (7.5: "the directory makes that
-    // change ... before the `docked` event is released"; request universe-directory-28): `docked`, `undocked`.
+    // change ... before the `docked` event is released"): `docked`, `undocked`.
     let parted: Set<string> | null = null;
     if (report.events.length > 0) {
       for (const e of report.events) {
@@ -2973,7 +2973,7 @@ export class UniverseHost {
       this.tell('born', h.id, a.vesselId, a.fromVesselId);
     }
     if (report.arrivals.length > 0) this.seatsFollow(h, report.arrivals);
-    // THE ROWS FOLLOW A WELD (`AdvanceReport.merged`; request universe-directory-26): after the vessels born in this
+    // THE ROWS FOLLOW A WELD (`AdvanceReport.merged`): after the vessels born in this
     // advance have their rows (a piece may be welded into one of them), in the island's order.
     // EACH INTO THE VESSEL THAT HOLDS ITS PARTS AT THE END OF THE REPORT (review 4 of contact-docking, finding N1; switch
     // `host.weldChain`): within one advance a piece may be born, take pieces and be welded on itself - it never had a
@@ -3056,7 +3056,7 @@ export class UniverseHost {
   }
 
   /**
-   * THE HOST FOLLOWS A HARD DOCK (request universe-directory-28; ARCHITECTURE 3, 7.5). The island merged two of its
+   * THE HOST FOLLOWS A HARD DOCK. The island merged two of its
    * members into one (src/sim/island/docking.ts): the absorbed member is gone WITHOUT a departure, every seat that
    * was in it is a seat in the merged vessel, and the merged vessel has the id the rule of ids gives it (an
    * assembly keeps its id; two single craft become `a~<lower id>~<tick>`). Nothing told the directory: the row of
@@ -3150,7 +3150,7 @@ export class UniverseHost {
   }
 
   /**
-   * THE HOST FOLLOWS A WELD OF DEBRIS (request universe-directory-26). The island welds a piece of debris into
+   * THE HOST FOLLOWS A WELD OF DEBRIS. The island welds a piece of debris into
    * another of its vessels when a step has more pairs in contact than the rules allow or the island holds more
    * vessels than its budget (src/sim/island: `AdvanceReport.merged`, with a departure of the piece whose reason,
    * 'removed', is no fate, and a `vesselRemoved { reason: 'limit' }` event for its pilots). Nothing told the
@@ -3425,7 +3425,7 @@ export class UniverseHost {
   }
 
   /**
-   * WHAT THE HOST KEEPS APART FROM EVERY WELD (request universe-directory-26, item 1). Since contact-docking's
+   * WHAT THE HOST KEEPS APART FROM EVERY WELD. Since contact-docking's
    * 42c12e25 the island's `protect` input sets the member's flag, which is ISLAND STATE (its bytes, its hash, the
    * member's outcome): a replay of the journal and a restored host have it from the journal and
    * the bytes, and nothing of it is kept beside the island. What the island cannot read off a member and the host
@@ -3446,7 +3446,7 @@ export class UniverseHost {
       const want = piece && this.protects(v);
       if (want !== m.protected) changes.push({ vesselId: v.id, on: want });
     }
-    // THE ISLAND'S PROTECTION CAP (request universe-directory-40 item 3; contact's 0563925c: at most `contactPairBudget`
+    // THE ISLAND'S PROTECTION CAP (contact's 0563925c: at most `contactPairBudget`
     // pieces protected at once, a `protect` beyond it refused): a refused protection is not asked again - and not
     // journaled again - every look, but once more when a place frees (the island protects fewer than when it refused).
     // Transient: a restored host asks once again.
@@ -3514,7 +3514,7 @@ export class UniverseHost {
     if (gone.length > 0) this.drain();
   }
 
-  /** Formation about an island (ARCHITECTURE 7.3; the module comment). */
+  /** Formation about an island (the module comment). */
   form(h: HostedIsland): void {
     const island = h.island;
     const u = this.u;
@@ -3956,7 +3956,7 @@ export class UniverseHost {
       // (Its instantaneous impact point: searched only below the range's altitude, once for the two rules that judge by it.)
       const judged = !row.landed && altitude < u.rules.pads.rangeSafetyAltitude;
       const impact = judged ? this.impactPoint(island.bodyId, s.r, s.v, island.ut) : null;
-      // ON ITS PAD'S RECORD UNTIL THE RULE'S CONDITION (9.4; request universe-directory-12): its height over the
+      // ON ITS PAD'S RECORD UNTIL THE RULE'S CONDITION (9.4): its height over the
       // pad's point and its distance from it, the point turned to this instant with its body, AND NO LONGER A THREAT
       // TO THE PAD (`threatensPad`: above the range's altitude, or its impact point outside the pad's keep-out).
       // (About another body than its pad's it has left the pad by any measure.)
@@ -4005,7 +4005,7 @@ export class UniverseHost {
     // (The number is written with the batch of the input it names, ONCE PER BATCH with the newest: `writeAhead`. A restart does not issue it again.)
     this.seqUnwritten.add(accountId);
     const full = { ...input, tick: acceptance.appliedTick, accountId, seq } as IslandInput;
-    // THE ROUTE (request universe-directory-17, item 2; the island's own rule, `Island.applyInput`): stamped for a
+    // THE ROUTE (the island's own rule, `Island.applyInput`): stamped for a
     // later tick than the island stands at it is QUEUED and applied at its stamp by a step made there; otherwise
     // it is applied AT ONCE, with whatever is still queued for this tick, and no step is made for it.
     const queued = full.tick > h.island.tick;
@@ -4042,7 +4042,7 @@ export class UniverseHost {
   }
 
   /**
-   * AN INPUT THAT WAS ANSWERED "QUEUED" AND IS NEVER APPLIED IS SAID SO (request universe-directory-17, item 1). The
+   * AN INPUT THAT WAS ANSWERED "QUEUED" AND IS NEVER APPLIED IS SAID SO. The
    * island's queue is the island's: when a vessel leaves its island before the tick an input of its seat was
    * queued for (a rate above the physics warp hands it to the directory at the island's tick; a merge moves it to
    * another island; it is removed), and when the island is closed (`vesselId` null), nothing applies that input
@@ -4051,7 +4051,7 @@ export class UniverseHost {
    * islands' queues were answered from their documents (`hostedDoc`).
    * THE ISLAND APPLIES A PILOT's INPUT AT HER SEAT (contact-docking-23, 0b2e11a2: a command, her levers and her reference
    * are addressed to the seat she holds at the stamp, applied in the member that seat is in, whatever became of the id the
-   * input named). So what the host says of a queued input is what the island does with it (request universe-directory-54):
+   * input named). So what the host says of a queued input is what the island does with it:
    * an input whose pilot still holds a seat in the island - the vessel it named was renamed by a dock or an undock, or it
    * leaves while her seat is in another member - is NOT dropped: it stays queued, kept under the member her seat is in now
    * (so that the departure of THAT member, or her leaving the helm, still says so), and the island applies it at its stamp.
@@ -4179,7 +4179,7 @@ export class UniverseHost {
         // (The up-time of the pass that gave: what the buckets beside the islands are written against, `hostedDoc`.)
         this.passUpTick = now;
         const w = (h.work ??= { bucket: 0, at: now - Math.max(1, plan.dueTick - from), step: firstStepWork(h.island.members.length, contact) });
-        // A CALL THAT GIVES NOTHING TAKES NOTHING (request universe-directory-42): a call at the up-time of the last
+        // A CALL THAT GIVES NOTHING TAKES NOTHING: a call at the up-time of the last
         // refill, or before it - `runAwaited`'s next round after a terrain answer, the shard's trailing lane behind its
         // real-time lane - leaves the bucket as the last refill left it. (Capped there to its next step, it cut what the
         // pass had been given: a launch from a pad that waited for ground in its first round made 3 of its 4 steps in
@@ -4231,7 +4231,7 @@ export class UniverseHost {
           }
           let stop = Math.min(limit, look);
           if (h.island.canonicalCut) {
-            // ON THE CANONICAL CUT (request universe-directory-40) THE PASS ENDS ON A LANDING: where the island's next
+            // ON THE CANONICAL CUT THE PASS ENDS ON A LANDING: where the island's next
             // landing - the next tick of the grid of its rate (`nextGridTick`), an event of its own, its merge tick - is
             // beyond the tick the pass asks of it, it stands where it stands (on rails, short of its due tick by less
             // than a stride, never stepped to catch up) and the pass is not short (`onCut`).
@@ -4512,7 +4512,7 @@ function heldReport(): AdvanceReport {
 }
 
 /**
- * Replay a journal on the island of a checkpoint (ARCHITECTURE 15.3, 28.2 "Replay"): the calls of the rows,
+ * Replay a journal on the island of a checkpoint (28.2 "Replay"): the calls of the rows,
  * in order. Throws when a rails advance does not land on its recorded tick. Returns the island; compare
  * `hash()` with the live island's.
  */
@@ -4536,7 +4536,7 @@ export class UnreadableRow extends Error {
   }
 }
 
-/** A replayed rails advance landed on another tick than the one its row records (the island answered the call otherwise than the island that wrote the row: request island-core-11). */
+/** A replayed rails advance landed on another tick than the one its row records (the island answered the call otherwise than the island that wrote the row). */
 export class ReplayLanding extends Error {}
 
 /**
@@ -4648,7 +4648,7 @@ function rowBytes(row: JournalRow): number {
 }
 
 /**
- * THE HOST OF A UNIVERSE THAT WAS RUNNING BEFORE (ARCHITECTURE 15.4; review 1, finding 3): `options.universe`
+ * THE HOST OF A UNIVERSE THAT WAS RUNNING BEFORE (review 1, finding 3): `options.universe`
  * is the directory `restoreUniverse` made from `stored`, and the host that comes back holds what the host
  * that wrote the store's last batch held:
  *

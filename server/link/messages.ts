@@ -1,5 +1,5 @@
 /**
- * THE ONE MESSAGE SCHEMA BETWEEN ROLES (docs/ARCHITECTURE.md 16.1): what the gateway and the directory's
+ * THE ONE MESSAGE SCHEMA BETWEEN ROLES: what the gateway and the directory's
  * writer say to a shard and what a shard says back, BATCHED: a role sends one batch per flush interval, a shard
  * one per pass, each batch one container (`../pack.ts`) on whatever carries it (`./port.ts`: a `MessagePort`
  * inside one process; the length-prefixed stream between services takes the same bytes).
@@ -29,7 +29,7 @@ export type ToShard =
   | { t: 'lost'; session: number; over: boolean }
   /** The store's last durable batch moved. */
   | { t: 'durable'; seq: number }
-  /** A session's budget let go of a state-form outcome of this member (`ServerHost.replicaLost` of the session layer): the island is told that a sender did not deliver an outcome (`Island.outcomeLost`): it no longer knows what a replica holds of the member, its next outcome is whole, and a member it has no twin of or that is held on the body is told whole at the next control tick (docs/requests/server-persistence-9.md, -16). */
+  /** A session's budget let go of a state-form outcome of this member (`ServerHost.replicaLost` of the session layer): the island is told that a sender did not deliver an outcome (`Island.outcomeLost`): it no longer knows what a replica holds of the member, its next outcome is whole, and a member it has no twin of or that is held on the body is told whole at the next control tick (-16). */
   | { t: 'replicaLost'; island: number; vesselId: string }
   /** Freeze every clock at this tick boundary, write final checkpoints and a last batch, and say `frozen` (a drain; a Postgres restart). */
   | { t: 'freeze'; reason: 'drain' | 'recovering' }
@@ -219,12 +219,12 @@ export type FromShard =
   /** These vessels are debris or wrecks by the directory's rows (said before the frame that carries an outcome of one: the session ranks their outcomes after every other member's, `ServerSession.setDebris`). */
   | { t: 'debris'; session: number; ids: string[] }
   /**
-   * These outcomes ENDED A FOLLOWING (request server-persistence-25; server/shard/closing.ts): each the last outcome its island
+   * These outcomes ENDED A FOLLOWING (server/shard/closing.ts): each the last outcome its island
    * reported of the member before its word on it went null - said before the frame that may carry one; the session sends
    * each as a RECORD (`ServerSession.setClosing`; src/net/session/budget.ts, "RECORDS AND POSITIONS"). `island` is the wire's.
    */
   | { t: 'closing'; session: number; marks: { island: number; vesselId: string; tick: number }[] }
-  /** The vessel id of each entry of the key in the frame that follows (`KeyFrame.vesselIds`): the session withholds and ranks by id (`ServerSession.setKeyMembers`; request server-persistence-8). */
+  /** The vessel id of each entry of the key in the frame that follows (`KeyFrame.vesselIds`): the session withholds and ranks by id (`ServerSession.setKeyMembers`). */
   | { t: 'keyMembers'; session: number; ids: string[] }
   /** Input `seq` of the session (the client's own number) was applied at `tick` and is durable. */
   | { t: 'ack'; session: number; seq: number; tick: number; atOnce: boolean }
