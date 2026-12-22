@@ -15,7 +15,7 @@ import { Fingers, HANDS, type Hand } from '../pilot/novice';
 
 export type Press = ButtonAction | UiAction;
 
-const NO_AXES: Record<AxisAction, number> = { pitch: 0, yaw: 0, roll: 0, translateX: 0, translateY: 0, translateZ: 0, throttleRate: 0, cameraYaw: 0, cameraPitch: 0, cameraZoom: 0 };
+export const NO_AXES: Record<AxisAction, number> = { pitch: 0, yaw: 0, roll: 0, translateX: 0, translateY: 0, translateZ: 0, throttleRate: 0, cameraYaw: 0, cameraPitch: 0, cameraZoom: 0 };
 
 export const memory = (kept: Record<string, string> = {}): Pick<Storage, 'getItem' | 'setItem'> & { kept: Record<string, string> } => ({
   kept,
@@ -53,7 +53,7 @@ export class Page {
   maxG = 0;
   t = 0;
   private readonly dt: number;
-  private readonly bindings: readonly Binding[];
+  readonly bindings: readonly Binding[];
 
   private constructor(
     readonly session: ReturnType<typeof createSession>,
@@ -139,88 +139,129 @@ export class Page {
     }
   }
 
-  /**
-   * Does the steps of a goal of the card, one after the other, with the keys they show and each with the hand's delay. It
-   * reads them as a player does: it waits for what a step says to wait for, holds a key until what the step names is there,
-   * and leaves out a step that is gone when its turn comes. One pass, or until the card leads by itself again.
-   */
-  pursue(id: string, seconds: number, { hand = HANDS.slow, stop = () => false }: Following = {}): void {
+  /** Does the steps of a goal of the card (`stepsOf`), one pass or until the card leads by itself again. */
+  pursue(id: string, seconds: number, o: Following = {}): void {
     const end = this.t + seconds;
-    const over = (): boolean => this.t >= end || stop(this);
-    const steps = (): readonly { text: string; keys: readonly string[] }[] => this.assist.card?.goals.find((g) => g.id === id)?.steps ?? [];
-    const reach = (hand.notice[1] + hand.react[1] + hand.notice[0] + hand.react[0]) / 2;
-    const late = (hand.react[0] + hand.react[1]) / 2;
-    const drift = (): number => this.snapshot.readouts.target?.relSpeed ?? 0;
-    // (Some steps count along in their text: a step is known by its first words.)
-    const name = (text: string): string => text.replace(/[\d.,]+/g, '').slice(0, 24);
-    const done = new Set<string>();
-    while (!over()) {
-      const step = steps().find((x) => !done.has(name(x.text)));
-      if (!step) break;
-      // (An order that comes back is an order.)
-      if (/^Cut the engines/.test(steps()[0]!.text)) {
-        this.run(late);
-        this.frame(['throttleCut']);
+    for (const { press, axes } of stepsOf(this, id, o.hand, () => this.t >= end || (o.stop?.(this) ?? false))) this.frame(press, axes);
+  }
+}
+
+/** What a player at the keys sees, and the keys there are. */
+export interface Seat {
+  readonly assist: Pick<FlightAssist, 'card'>;
+  readonly snapshot: SimSnapshot;
+  readonly bindings: readonly Binding[];
+  /** Seconds since the page opened. */
+  readonly t: number;
+}
+
+/** What the player does in a frame. `beside`: presses the button with this word on it, in the list of pilots. */
+export interface Doing {
+  press?: readonly Press[];
+  axes?: Partial<Record<AxisAction, number>>;
+  beside?: string;
+}
+
+/** How far the nose is from where the SAS turns it, rad. */
+function offHold({ readouts: { sasMode }, navball: { markers } }: SimSnapshot): number {
+  const at = sasMode in markers ? markers[sasMode as keyof typeof markers] : null;
+  return at ? Math.acos(Math.max(-1, Math.min(1, at.y))) : 0;
+}
+
+/**
+ * The steps of a goal of the card, done one after the other with the keys they show and each with the hand's delay, frame by
+ * frame. It reads them as a player does: it waits for what a step says to wait for, holds a key until what the step names is
+ * there, and leaves out a step that is gone when its turn comes.
+ */
+export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () => boolean): Generator<Doing, void> {
+  const steps = (): readonly { text: string; keys: readonly string[] }[] => p.assist.card?.goals.find((g) => g.id === id)?.steps ?? [];
+  const reach = (hand.notice[1] + hand.react[1] + hand.notice[0] + hand.react[0]) / 2;
+  const late = (hand.react[0] + hand.react[1]) / 2;
+  const drift = (): number => p.snapshot.readouts.target?.relSpeed ?? 0;
+  /** So, frame after frame, until it is so or `seconds` are over. */
+  function* until(so: () => boolean, seconds: number, doing: Doing = {}): Generator<Doing, void> {
+    for (const end = p.t + seconds; p.t < end && !so(); ) yield doing;
+  }
+  const run = (seconds: number, doing?: Doing): Generator<Doing, void> => until(() => false, seconds, doing);
+  // (Some steps count along in their text: a step is known by its first words.)
+  const name = (text: string): string => text.replace(/[\d.,]+/g, '').slice(0, 24);
+  const done = new Set<string>();
+  while (!over()) {
+    const step = steps().find((x) => !done.has(name(x.text)));
+    if (!step) break;
+    // (An order that comes back is an order.)
+    if (/^Cut the engines/.test(steps()[0]!.text)) {
+      yield* run(late);
+      yield { press: ['throttleCut'] };
+      break;
+    }
+    const { text } = step;
+    const stands = (): boolean => steps().some((x) => name(x.text) === name(text));
+    done.add(name(text));
+    if (/until this line changes/.test(text) && step.keys.length === 0) {
+      yield* until(() => over() || !steps().some((x) => x.text === text), 2000);
+      // (What stands there now is new.)
+      break;
+    }
+    if (/[Ss]peed time up/.test(text)) {
+      while (stands() && !over()) {
+        yield { press: ['warpUp'] };
+        yield* run(1);
+      }
+      break;
+    }
+    // What the held key or the open throttle is for: the drift under a limit, or the closing speed up to one.
+    const [, limit] = /reads (\d+) m\/s/.exec(text) ?? [];
+    const rises = limit !== undefined && drift() < Number(limit);
+    const reached = (): boolean => (rises ? drift() >= Number(limit) : drift() <= Number(limit ?? 0.4));
+    let best = drift();
+    const [, km] = /reads under (\d+) km/.exec(text) ?? [];
+    const meets = (): boolean => (p.snapshot.readouts.target?.closestApproaches ?? []).some((x) => x.distance < Number(km) * 1000) || p.snapshot.readouts.periapsisAltitudeAsl < 160_000;
+    const reading = (): boolean => {
+      if (km) return meets();
+      best = Math.min(best, drift());
+      return reached() || (!rises && drift() > best + 0.3);
+    };
+    let ready = reach;
+    for (const cap of step.keys) {
+      // (A hand that waits for a number is ready when it comes.)
+      yield* run(ready);
+      if (over()) break;
+      if (!stands()) {
+        // (Gone before the hand was there: it may come back.)
+        if (cap === step.keys[0]) done.delete(name(text));
         break;
       }
-      const { text } = step;
-      done.add(name(text));
-      if (/until this line changes/.test(text) && step.keys.length === 0) this.until(() => over() || steps()[0]?.text !== text, 2000);
-      if (/[Ss]peed time up/.test(text)) {
-        while (this.snapshot.warp.factor < 100 && this.snapshot.warp.index < this.snapshot.warp.maxIndex && !over()) {
-          this.frame(['warpUp']);
-          this.run(1);
-        }
-        this.until(() => over() || steps()[0]?.text !== text, 200);
-        if (/slow time down/i.test(steps()[0]?.text ?? '')) continue;
-        this.frame(['warpStop']);
-        this.run(late);
-        continue;
-      }
-      // What the held key or the open throttle is for: the drift under a limit, or the closing speed up to one.
-      const [, limit] = /reads (\d+) m\/s/.exec(text) ?? [];
-      const rises = limit !== undefined && drift() < Number(limit);
-      const reached = (): boolean => (rises ? drift() >= Number(limit) : drift() <= Number(limit ?? 0.4));
-      let best = drift();
-      const [, km] = /reads under (\d+) km/.exec(text) ?? [];
-      const meets = (): boolean => (this.snapshot.readouts.target?.closestApproaches ?? []).some((x) => x.distance < Number(km) * 1000) || this.snapshot.readouts.periapsisAltitudeAsl < 160_000;
-      const reading = (): boolean => {
-        if (km) return meets();
-        best = Math.min(best, drift());
-        return reached() || (!rises && drift() > best + 0.3);
-      };
-      let watching = false;
-      for (const cap of step.keys) {
-        // (A hand that waits for a number is ready when it comes.)
-        this.run(watching ? late : reach);
-        if (over()) break;
-        if (!steps().some((x) => name(x.text) === name(text))) {
-          // (Gone before the hand was there: it may come back.)
-          if (cap === step.keys[0]) done.delete(name(text));
+      const b = p.bindings.find((x) => keyLabel(x.code) === cap && !x.requiresKeyboardLock)!;
+      if (b.kind === 'button') {
+        yield { press: [b.action] };
+        const [, button] = /press (\w+) beside the name/.exec(text) ?? [];
+        if (button) {
+          yield* run(reach);
+          yield { beside: button };
+          yield* until(() => over() || !stands(), 60);
           break;
         }
-        const b = this.bindings.find((x) => keyLabel(x.code) === cap && !x.requiresKeyboardLock)!;
-        if (b.kind === 'button') {
-          this.frame([b.action]);
-          if (/wait until the nose/.test(text) || (b.action.startsWith('sas:') && step.keys.length > 1)) this.until((p) => over() || p.offHold() < 0.06, 300);
-        } else if (b.action === 'throttleRate') {
-          this.run(0.3, { throttleRate: b.value });
-          while (!over() && !(/reads/.test(text) ? reading() : steps()[0]?.text.startsWith('Cut the engines'))) this.frame();
-          if (!/reads/.test(text)) break;
-          watching = true;
-        } else {
-          while (!over() && (id === 'meet' ? !reading() : steps().length > 0)) this.frame([], { [b.action]: b.value });
-          this.run(late, { [b.action]: b.value });
+        if (/once more if you are asked/.test(text)) {
+          yield* run(late);
+          if (stands()) yield { press: [b.action] };
         }
+        if (/wait until the nose/.test(text) || (b.action.startsWith('sas:') && step.keys.length > 1)) yield* until(() => over() || offHold(p.snapshot) < 0.06, 300);
+      } else if (b.action === 'throttleRate') {
+        yield* run(0.3, { axes: { throttleRate: b.value } });
+        if (/at once/.test(text)) {
+          yield* run(0.4);
+          yield { press: ['throttleCut'] };
+          break;
+        }
+        while (!over() && !(/reads/.test(text) ? reading() : steps()[0]?.text.startsWith('Cut the engines'))) yield {};
+        if (!/reads/.test(text)) break;
+        ready = late;
+      } else {
+        const axes = { [b.action]: b.value };
+        while (!over() && (id === 'meet' ? !reading() : stands())) yield { axes };
+        yield* run(late, { axes });
       }
     }
-  }
-
-  /** How far the nose is from where the SAS turns it, rad. */
-  private offHold(): number {
-    const { sasMode } = this.snapshot.readouts;
-    const { markers } = this.snapshot.navball;
-    const at = sasMode in markers ? markers[sasMode as keyof typeof markers] : null;
-    return at ? Math.acos(Math.max(-1, Math.min(1, at.y))) : 0;
   }
 }

@@ -1,11 +1,10 @@
 /**
- * What the card proposes in orbit, done by its words alone: coming home, meeting another ship, a planned burn; and what a
- * full throttle or an orbit too low for a ship without parachutes comes to.
+ * What the card proposes in orbit, done by its words alone: meeting another ship, a stop at the moon and the way back, a
+ * planned burn; and what a full throttle or an orbit too low for a ship without parachutes comes to.
  */
 import { describe, expect, it } from 'vitest';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { HANDS } from '../pilot/novice';
-import { crewed, defs, expectDown, inOrbit, launched, over } from './flights';
+import { defs, inOrbit, launched, over } from './flights';
 import { Page } from './page';
 
 describe('in orbit', () => {
@@ -16,15 +15,6 @@ describe('in orbit', () => {
     expect(page.ship!.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && m.flameout))).toBe(true);
     expect(page.damage).toEqual([]);
   }, 120_000);
-
-  for (const vehicle of crewed)
-    for (const hand of ['slow', 'rough'] as const)
-      it(`"Come home" brings ${vehicle} down from the orbit of its climb with a ${hand} hand`, async () => {
-        const page = await launched(vehicle);
-        for (let i = 0; i < 6 && inOrbit(page); i++) page.pursue('home', 1500, { hand: HANDS[hand], stop: (p) => !inOrbit(p) });
-        page.follow(9000, { hand: HANDS[hand], stop: over });
-        expectDown(page);
-      }, 240_000);
 
   /** The ship in orbit without its upper stage, which is the ship to meet: `back` metres ahead, with `drift` between them, m/s. */
   async function behindAnother(vehicle: string, back: number, [u, l, c]: readonly [up: number, along: number, across: number]): Promise<Page> {

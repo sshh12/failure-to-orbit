@@ -3,14 +3,18 @@
  * is stated for the ship at hand and for what it does now: a step that is done is gone, and a key is shown only where it
  * does what the step says. Where the ship cannot do it the card says so and names one of the library that can.
  */
-import type { ButtonAction } from '@/core/contracts/controls';
+import { shipTitle } from '@/core/access/snapshotAccess';
+import type { ButtonAction, SasMode } from '@/core/contracts/controls';
 import type { BodyDef, DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
-import { clamp, DEG } from '@/core/math/scalar';
+import { clamp, DEG, G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { spanText } from '@/core/spans';
 import { engineReady } from '@/pilot/generic/common';
 import { ENTRY_SHARE } from '@/pilot/launchGuide';
+import { nextRadiusCrossing } from '@/sim/orbit/events';
+import { makeOrbit } from '@/sim/orbit/kepler';
 import type { GuideGoal, GuideGoalStep } from '@/ui';
 
 type ModuleType = DefLibrary['parts'][string]['modules'][number]['type'];
@@ -43,10 +47,59 @@ function descentDeltaV(mu: number, top: number, bottom: number, low: number): nu
   return Math.max(0, at(bottom) - at(low));
 }
 
+/** A path round a world: how low it comes, as a distance from the middle, m, and how far it is from round (its eccentricity). */
+interface Path {
+  low: number;
+  e: number;
+}
+
+/** The path of a ship at `r` that flies at `v`, once it is faster by `dv` along its way, m/s. */
+function pathWith(mu: number, r: Vec3, v: Vec3, dv: number): Path {
+  const speed = v3.len(v);
+  const p = (v3.len(v3.cross(r, v)) * (1 + dv / speed)) ** 2 / mu;
+  const e = Math.sqrt(Math.max(0, 1 + (((speed + dv) ** 2 - (2 * mu) / v3.len(r)) * p) / mu));
+  return { low: p / (1 + e), e };
+}
+
+/** How steeply a path comes down through the height `r` (a distance from the middle, m), rad: it decides how hard the fall is. */
+function entryAngle(mu: number, { low, e }: Path, r: number): number {
+  const p = low * (1 + e);
+  return Math.acos(Math.min(1, Math.sqrt(mu * p) / (r * Math.sqrt(Math.max(0, mu * (2 / r - (1 - e * e) / p))))));
+}
+
+/** The least change of speed up to `most`, m/s, from which on `there` holds. */
+function changeUntil(there: (dv: number) => boolean, most: number): number {
+  let [short, enough] = [0, most];
+  if (there(0)) return 0;
+  for (let i = 0; i < 24; i++) {
+    const dv = (short + enough) / 2;
+    if (there(dv)) enough = dv;
+    else short = dv;
+  }
+  return enough;
+}
+
+/**
+ * The ship the player is on the way to in the shared universe, where faster time takes the player into the future alone and
+ * the other ship goes out of view (`lost`): one with a pilot (`flown`) comes along when that one is invited, one that nobody
+ * flies is there again when the player is close to it. `ut`: when the player is to be there, s; `ahead`: it was the player who left.
+ */
+export interface Rendezvous {
+  vesselId: string;
+  craftId: string;
+  name: string;
+  flown: boolean;
+  ut: number;
+  ahead: boolean;
+  lost: boolean;
+}
+
 /** From here on two ships are steered by their drift, m; before, by their orbits. */
 const CLOSE = 5_000;
 /** This long before two ships meet, s, time runs normally. */
-const SOON = 600;
+const SOON = 300;
+/** A meeting that is over for this long, s, has come to nothing. */
+const MISSED = 1800;
 /** The orbits over which the map looks for the place where two paths meet. */
 const IN_SIGHT = 3;
 /** A ship that catches up within this many orbits is on its way: more speed makes the meeting too fast to stop at. */
@@ -84,14 +137,31 @@ const STEADY = 1 * DEG;
 const LOW_PASS = 30_000;
 /** A ring farther out than this share of the reach of a world's pull does not hold. */
 const FAR_PASS = 0.3;
-/**
- * A path into the air from far out that goes down to under this share of its height kills a crew whose capsule happens to
- * lie so that its lift points down; at the second it does not, whichever way it lies.
- */
-const STEEP_SHARE = 0.5;
+/** The lowest point of a path into the air from far out, as a share of the air's height: gentle for the crew, and yet it does not come out again as fast. */
 const GENTLE_SHARE = 0.54;
 /** An orbit rounder than this is a ring. */
 const RING = 0.25;
+/**
+ * Coming home. A path steeper than this in the upper air is put right while the ship is still far out, until it is this
+ * share of it; one steeper than the third kills a crew, wherever the slowest hand ends the burn (rad).
+ */
+const STEEP = 4.2 * DEG;
+const PUT_RIGHT = 0.85;
+const DEADLY = 5.2 * DEG;
+/** Of the height of the air: where a path comes down through it. */
+const UPPER_AIR = 0.7;
+/** From an orbit higher than this, m, a path that only just touches the air takes days to come down: it is taken lower, from the first share of the air's height to under the second. */
+const FAR = 1_000_000;
+const LOWERED_SHARE = 0.51;
+/** The order to cut comes this many times what a late hand adds before the end of the burn, and the slowest hand is this many times later. */
+const EARLY = 2;
+const SLOWEST = 2.5;
+/** A burn that costs this many times as much here as at the top of the path, and this much more, m/s, waits until the ship is there. */
+const WASTE = 1.5;
+const WASTED = 50;
+/** Nobody holds a key for longer than this, s. */
+const HOLDS = 600;
+
 /** The ship is made ready for a burn or for the air this long before, s, and one whose thrusters are weak for it this much earlier. */
 const READY = 300;
 const SLUGGISH = 3;
@@ -102,89 +172,133 @@ const DULL = 120;
 /** An action of the steps: a key that is pressed, the key that opens the throttle bit by bit, or the one that pushes forward with the thrusters. */
 export type GoalAction = ButtonAction | 'throttleUp' | 'push';
 type Step = (text: string, ...actions: GoalAction[]) => GuideGoalStep;
+type Marker = keyof SimSnapshot['navball']['markers'] & SasMode;
+
+/** The ship that is the target, or that the targeted port is on. */
+function targetOf(s: SimSnapshot): VesselSnapshot | undefined {
+  const ref = s.readouts.target?.ref;
+  return s.vessels.find((x) => x.id === (ref?.kind === 'vessel' ? ref.id : ref?.kind === 'port' ? ref.vesselId : null));
+}
 
 /**
- * How the ship moves by small steps. `push`: of its thrusters along the nose, m/s^2, and `dry` where those have nothing left.
+ * How the ship moves by small steps. `push`: of its thrusters along the nose, m/s^2, `gives`: what they can add before they run
+ * dry, m/s, and `dry` where they have.
  * `late`: the speed its engine still adds, opened that far, after the moment it should have been cut, m/s: the hand is late,
  * and the engine runs down (infinite without one).
  */
-function handling(defs: DefLibrary, v: VesselSnapshot): { push: number; dry: boolean; late: (lever: number) => number } {
+function handling(defs: DefLibrary, v: VesselSnapshot): { push: number; gives: number; dry: boolean; late: (lever: number) => number } {
   let push = 0;
   let dry = false;
+  const tanks = new Map<string, number>();
   const engines: { thrust: number; least: number; for: number }[] = [];
   for (const p of v.parts) {
     defs.parts[p.def]!.modules.forEach((m, i) => {
       const state = p.modules[i];
       if (m.type === 'rcs' && state?.type === 'rcs' && state.enabled) {
         const forward = m.thrusters.reduce((sum, t) => sum + t.thrust * Math.max(0, -quat.rotate(p.localRot, v3.new(...t.dir)).y), 0);
-        const fed = v.parts.some((x) => x.craftId === p.craftId && x.stageGroup === p.stageGroup && (x.resources[m.resource] ?? 0) > 0);
-        if (fed) push += forward;
-        else dry ||= forward > 0;
+        const holds = v.parts.reduce((sum, x) => sum + (x.craftId === p.craftId && x.stageGroup === p.stageGroup ? (x.resources[m.resource] ?? 0) : 0), 0);
+        if (holds > 0 && forward > 0) {
+          push += forward;
+          tanks.set(`${p.craftId} ${p.stageGroup} ${m.resource}`, holds * m.isp * G0);
+        } else dry ||= forward > 0;
       }
       if (m.type === 'engine' && state?.type === 'engine' && state.active && !state.flameout) engines.push({ thrust: m.thrustVac, least: m.throttleable ? m.minThrottle : 1, for: HAND + m.spoolDown });
     });
   }
-  return { push: push / v.mass, dry, late: (lever) => (engines.length > 0 ? engines.reduce((sum, e) => sum + e.thrust * (e.least + (1 - e.least) * lever) * e.for, 0) / v.mass : Infinity) };
+  return { push: push / v.mass, gives: [...tanks.values()].reduce((sum, x) => sum + x, 0) / v.mass, dry, late: (lever) => (engines.length > 0 ? engines.reduce((sum, e) => sum + e.thrust * (e.least + (1 - e.least) * lever) * e.for, 0) / v.mass : Infinity) };
 }
 
-/** The way to a ship that is far off: into its plane, then along its orbit until the paths meet. `push`: of the own thrusters, m/s^2. */
-function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, push: number, step: Step): GuideGoalStep[] {
+/** What the way to another ship is told with. */
+interface Guide {
+  step: Step;
+  /** Time runs until `until`, s. `there`: the two ships are close to each other then. */
+  pass(until: number, why: string, there?: boolean): GuideGoalStep[];
+  /** The nose is where this hold turns it, and rests there. */
+  aimed(mode: Marker): boolean;
+  /** The other ship does not come along when time runs faster. */
+  stays: boolean;
+  /** The step that comes before any burn: the engine in use is no good for one. */
+  lighter: GuideGoalStep | null;
+  push: number;
+  late(lever: number): number;
+}
+
+/** The way to a ship that is far off: into its plane, then along its orbit until the paths meet. */
+function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, aimed, stays, lighter, push, late }: Guide): GuideGoalStep[] {
   const r = s.readouts;
   const t = r.target!;
-  const id = t.ref.kind === 'vessel' ? t.ref.id : t.ref.kind === 'port' ? t.ref.vesselId : null;
-  const it = s.vessels.find((x) => x.id === id);
+  const it = targetOf(s);
   if (!it || it.bodyId !== v.bodyId || t.relativeInclination === null) return [step('It is at another world. Fly there first.')];
   const own = v3.normalize(v3.cross(v.r, v.v));
   const turn = (to: Vec3): number => Math.atan2(v3.dot(own, v3.cross(v.r, to)), v3.dot(v.r, to));
+  const radius = v3.len(v.r);
+  const burning = r.throttle > 0 || s.appliedControls.translate.y > 0;
+  const later = step('Then this card says when to burn.');
+  /** The nose to where the burn goes, and the burn once it is there. */
+  const burn = (mode: Marker, why: string, fire: GuideGoalStep): GuideGoalStep[] => [
+    ...(s.navball.mode === 'orbit' ? [] : [step('Press until the navball says Orbit.', 'toggleNavballMode')]),
+    ...(r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')]),
+    step(`${why}, and wait until the nose is there.`, `sas:${mode}`),
+    burning ? fire : aimed(mode) ? (lighter ?? fire) : later,
+  ];
+  const little = step('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp', 'throttleCut');
+
+  const tilt = 2 * v3.len(v.v) * Math.sin(t.relativeInclination / 2);
+  if (r.throttle > 0 && /normal/.test(r.sasMode) && (t.relativeInclination < SAME_PLANE || tilt < late(r.throttle))) return [step('Cut the engines.', 'throttleCut')];
   if (t.relativeInclination > SAME_PLANE) {
-    if (2 * v3.len(v.v) * Math.sin(t.relativeInclination / 2) > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${Math.round(t.relativeInclination / DEG)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
+    if (tilt > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${Math.round(t.relativeInclination / DEG)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
     // (The ship rises through the other plane on the far side of this line. A crossing just behind is still the one to burn at.)
     const down = turn(v3.cross(own, v3.normalize(v3.cross(it.r, it.v))));
     const sinks = down > -Math.PI / 4 && down < (3 * Math.PI) / 4;
+    const wait = ((sinks ? down : down - Math.sign(down) * Math.PI) * radius * radius) / v3.len(v3.cross(v.r, v.v));
     const at = sinks ? 'DN' : 'AN';
-    return [step(`First into its plane: when you pass ${at} on the map, burn ${sinks ? 'normal' : 'anti-normal'} until the angle beside ${at} is near 0°, then cut.`, sinks ? 'sas:normal' : 'sas:antinormal', 'throttleFull', 'throttleCut')];
+    if (!burning && wait > READY) return pass(s.simUt + wait - READY, `First into its plane. The place for that burn is ${at} on the map, ${spanText(wait)} from here.`);
+    const starts = burning || wait < tilt / late(1);
+    return burn(sinks ? 'normal' : 'antinormal', 'First into its plane: point across the orbit', !starts ? step(`Wait: the burn starts at ${at} on the map.`) : tilt > STRONG * late(1) ? step('Full power, until this card tells you to cut the engines.', 'throttleFull', 'throttleCut') : little);
   }
-  const nearest = Math.min(Infinity, ...t.closestApproaches.map((x) => x.distance));
   const meeting = t.closestApproaches.find((x) => x.distance < CLOSE);
   if (meeting) {
-    if (meeting.ut - s.simUt > SOON) return [step('Your paths meet. Speed time up until this line changes.', 'warpUp')];
+    if (meeting.ut - s.simUt > SOON) return pass(meeting.ut - SOON, `Your paths meet in ${spanText(meeting.ut - s.simUt)}.`, true);
     return [s.warp.index > 0 ? step('Nearly there: slow time down to normal.', 'warpStop') : step('You are nearly there. Wait until this line changes.')];
   }
-  const radius = v3.len(v.r);
   const axis = (x: VesselSnapshot): number => 1 / (2 / v3.len(x.r) - v3.dot(x.v, x.v) / mu);
+  const period = 2 * Math.PI * Math.sqrt(axis(v) ** 3 / mu);
   // (How far ahead it is along the orbit, and how much of that goes with every time round.)
   let gap = turn(it.r) * radius;
   const orbits = (): number => gap / (3 * Math.PI * (axis(it) - axis(v)));
   const sink = gap > 0 && r.periapsisAltitudeAsl > LOWEST + 5000;
   if (gap > 0 && !sink && orbits() < 0) gap -= 2 * Math.PI * radius;
   const left = orbits();
-  if (left > IN_SIGHT && (left < MANY || (gap > 0 && !sink))) return [step(`You gain on it with every orbit, and about ${Math.round(left)} are left. Speed time up.`, 'warpUp')];
+  // (One wait is all that a ship that stays behind is to cost: the paths are made to meet at once.)
+  if (left > IN_SIGHT && (left < (stays ? 0 : MANY) || (gap > 0 && !sink))) return pass(s.simUt + (left - IN_SIGHT + 0.5) * period, `You gain on it with every orbit, and about ${Math.round(left)} are left.`);
   // (Two paths meet only where they are equally high: a burn anywhere else moves the meeting and brings it no nearer.)
   const height = v3.len(it.r) - radius + r.altitudeAsl;
   const below = r.apoapsisAltitudeAsl < height - CLOSE / 2;
   if (below || r.periapsisAltitudeAsl > height + CLOSE / 2)
-    return [
-      ...(s.navball.mode === 'orbit' ? [] : [step('Press until the navball says Orbit.', 'toggleNavballMode')]),
-      step(`Your path does not reach its height yet. Point ${below ? 'forward' : 'backwards'}, and wait until the nose is there.`, below ? 'sas:prograde' : 'sas:retrograde'),
-      step(`Open the throttle a little, and cut when ${below ? 'Ap' : 'Pe'} on the map reads ${Math.round(height / 1000)} km.`, 'throttleUp', 'throttleCut'),
-    ];
-  if (Math.abs(r.altitudeAsl - height) > CLOSE / 2) return [step('Speed time up until you are as high as it is: this line changes there.', 'warpUp')];
+    return burn(below ? 'prograde' : 'retrograde', `Your path does not reach its height yet. Point ${below ? 'forward' : 'backwards'}`, step(`Open the throttle a little, and cut when ${below ? 'Ap' : 'Pe'} on the map reads ${Math.round(height / 1000)} km.`, 'throttleUp', 'throttleCut'));
   const way = sink ? 'retrograde' : 'prograde';
+  const equal = Math.abs(r.altitudeAsl - height) < (burning ? 2 * CLOSE : CLOSE / 2);
+  if (!equal) {
+    const orbit = makeOrbit(v.bodyId, mu, v.r, v.v, s.simUt);
+    const there = clamp(radius + height - r.altitudeAsl, radius + r.periapsisAltitudeAsl - r.altitudeAsl + 1, radius + r.apoapsisAltitudeAsl - r.altitudeAsl - 1);
+    const at = Math.min(...([1, -1] as const).map((d) => nextRadiusCrossing(orbit, there, d, s.simUt) ?? Infinity));
+    if (at - s.simUt > READY) return pass(at - READY, `The next burn is where you are as high as it is, ${spanText(at - s.simUt)} from here.`);
+  }
   // (The lowest point has come down as far as it may, or the ship is past the other one: never round with the engines running.)
   if (r.throttle > 0 && r.sasMode !== way) return [step('Cut the engines.', 'throttleCut')];
-  const near = Math.abs(gap) / (3 * IN_SIGHT * 2 * Math.PI * Math.sqrt(radius ** 3 / mu)) < PATIENCE * push;
-  return [
-    ...(s.navball.mode === 'orbit' ? [] : [step('Press until the navball says Orbit.', 'toggleNavballMode')]),
-    ...(r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')]),
-    step(sink ? 'It is ahead of you, and lower is faster. Point backwards, and wait until the nose is there.' : 'It is to come up from behind, and higher is slower. Point forward, and wait until the nose is there.', `sas:${way}`),
-    near || left > 0 && left <= IN_SIGHT
-      ? step(`Hold the key until Target on the map reads under ${CLOSE / 1000} km: the thrusters push gently.`, 'push')
-      : step('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp', 'throttleCut'),
-  ];
+  const near = Math.abs(gap) / (3 * IN_SIGHT * period) < PATIENCE * push;
+  return burn(
+    way,
+    sink ? 'It is ahead of you, and lower is faster. Point backwards' : 'It is to come up from behind, and higher is slower. Point forward',
+    !equal ? step('Wait: the burn starts where you are as high as it is.') : near || (left > 0 && left <= IN_SIGHT) ? step(`Hold the key until Target on the map reads under ${CLOSE / 1000} km: the thrusters push gently.`, 'push') : little,
+  );
 }
 
-/** The next goals of the active ship, which is in orbit. `keyFor`: the label of the key of an action. */
-export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: GoalAction) => string | null): GuideGoal[] {
+/**
+ * The next goals of the active ship, which is in orbit. `keyFor`: the label of the key of an action. `trip`: what is kept
+ * from one look to the next, of a meeting with another pilot.
+ */
+export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: GoalAction) => string | null, trip: { with: Rendezvous | null } = { with: null }): GuideGoal[] {
   const v = s.vessels.find((x) => x.id === s.activeVesselId);
   if (!v) return [];
   const step: Step = (text, ...actions) => ({ text, keys: actions.map(keyFor).filter((k): k is string => k !== null) });
@@ -195,12 +309,12 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const other = second && second.id !== v.vehicleId ? second.title : null;
   const { stages, nextStage } = s.staging;
   const ahead = stages.slice(nextStage);
-  const { push, dry, late } = handling(defs, v);
+  const { push, gives, dry, late } = handling(defs, v);
   const thrusters = r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')];
 
   const orbitBall = s.navball.mode === 'target' ? [step('Press until the navball says Orbit.', 'toggleNavballMode')] : [];
   // (A burn is ordered when the nose is there and stays there: a heavy ship swings past, and it is a burn to somewhere else.)
-  const aimed = (mode: 'maneuver' | 'retrograde'): boolean => r.sasEnabled && r.sasMode === mode && v3.len(v.w) < STEADY && (s.navball.markers[mode]?.y ?? -1) > Math.cos(AIMED);
+  const aimed = (mode: Marker): boolean => r.sasEnabled && r.sasMode === mode && v3.len(v.w) < STEADY && (s.navball.markers[mode]?.y ?? -1) > Math.cos(AIMED);
   const later = step('Then this card says when to burn.');
   const brakes = (text: string, action: GoalAction): GuideGoalStep => (aimed('retrograde') ? step(text, action) : later);
   /** Time runs faster and slower again until `wait` seconds are over; null when they are. */
@@ -229,9 +343,11 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const away = base !== undefined && base !== v.bodyId ? defs.bodies[base] : undefined;
   const radius = v3.len(v.r);
   const ground = radius - r.altitudeAsl;
-  const top = Number.isFinite(r.apoapsisAltitudeAsl) ? ground + r.apoapsisAltitudeAsl : radius;
-  const short = body.atmosphere !== null && r.deltaVTotal < descentDeltaV(body.mu, top, ground + r.periapsisAltitudeAsl, ground + body.atmosphere.simTop / 2);
+  const top = Number.isFinite(r.apoapsisAltitudeAsl) ? ground + r.apoapsisAltitudeAsl : Infinity;
   const fresh = engineReady(v) || !ahead.some((x) => x.thrustVac > 0 && x.deltaVVac > 0) ? [] : [step('The tank in use is empty: fire the next stage.', 'stage')];
+  const inUse = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
+  /** The stage in use left behind, where the engine above it takes over. (Only with the nose where the next burn goes: a ship that flies back runs into it.) */
+  const lighter = inUse && ahead[0] && ahead[0].thrustVac > 0 && ahead[0].actionKinds.includes('decouple') ? step('The engine in use is too strong for this. Leave its stage behind, and press once more if you are asked.', 'stage') : null;
   const countdown = r.nodeBurn?.timeToBurnStart ?? 0;
   const missing = r.nodeBurn?.dvRemainingMag ?? 0;
   const reads = (lever: number): string => `Cut when Δv remaining reads ${lever < 1 ? Math.max(1, Math.round(late(lever))) : 5 * Math.max(1, Math.round(late(lever) / 5))} m/s.`;
@@ -257,18 +373,49 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
             ? (ride(countdown - READY / 5) ?? [step('Wait: the burn starts when the countdown ends.')])
             : fires()),
   ];
-  const backwards = [
-    ...fresh,
-    ...thrusters,
-    // (With the ball on a target the hold goes by the drift to it.)
-    ...orbitBall,
-    step('Point backwards along your path, and wait until the nose is there.', 'sas:retrograde'),
-  ];
   const back = away ? passes(away.id) : null;
   const air = body.atmosphere?.simTop ?? 0;
   const gentle = (b: BodyDef): string => `${Math.round((GENTLE_SHARE * (b.atmosphere?.simTop ?? 0)) / 5000) * 5} km`;
-  /** From far out the path home already goes through the air. */
-  const falls = !away && r.periapsisAltitude < ENTRY_SHARE * air;
+  // (With the ball on a target the hold goes by the drift to it.)
+  const turned = (mode: 'prograde' | 'retrograde', why: string): GuideGoalStep[] => [...fresh, ...thrusters, ...orbitBall, step(`${why}, and wait until the nose is there.`, `sas:${mode}`)];
+  /** Down from an orbit here: the burn that takes the path into the air, with what cannot take it too far, and the way in. */
+  const descend = (): GuideGoalStep[] => {
+    const angle = (dv: number): number => entryAngle(body.mu, pathWith(body.mu, v.r, v.v, dv), ground + UPPER_AIR * air);
+    const pushes = s.appliedControls.translate.y > 0;
+    const burns = (mode: 'prograde' | 'retrograde', why: string, burn: GuideGoalStep): GuideGoalStep[] => [...(ride(0) ?? []), ...turned(mode, why), fresh.length === 0 && (aimed(mode) || pushes) ? burn : later];
+    /** A burn of `dv` m/s with the strongest engine whose slowest cut does no harm (`safe`: of what it then adds in all); else with the thrusters, or bit by bit. */
+    const fire = (dv: number, safe: (most: number) => boolean): GuideGoalStep | null => {
+      const [full, little] = [1, LITTLE].map((lever) => left > dv && safe(Math.max(dv, EARLY * late(lever)) + SLOWEST * late(lever)));
+      if (full) return step('Full power, until this card tells you to cut the engines.', 'throttleFull');
+      if (little) return step('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp');
+      if (lighter && ahead[0]!.deltaVVac > dv) return lighter;
+      if (dv < gives && (dv < HOLDS * push || left < dv)) return step(`Hold the key for about ${spanText(Math.max(5, dv / push))}, until this line changes: the thrusters push gently.`, 'push');
+      return left > dv ? step('Open the throttle a little, and cut it again at once. This card says when it is enough.', 'throttleUp', 'throttleCut') : null;
+    };
+    const path = pathWith(body.mu, v.r, v.v, 0);
+    const high = top - ground > FAR;
+    const lowest = (high ? (pushes ? LOWERED_SHARE : GENTLE_SHARE) : ENTRY_SHARE) * air;
+    const cut = step('Cut the engines.', 'throttleCut');
+    if (r.periapsisAltitude < lowest) {
+      const lifts = r.sasMode === 'prograde' && (pushes || r.throttle > 0);
+      const good = PUT_RIGHT * STEEP;
+      if (angle(0) > (lifts ? good : STEEP)) {
+        if (s.nodes.length > 0) return planned;
+        if (r.throttle > 0) return [lifts && angle(EARLY * late(r.throttle)) > good ? step('Keep the engines running until this card tells you to cut them.') : cut];
+        const dv = changeUntil((x) => angle(x) < good, v3.len(v.v));
+        const burn = fire(dv, (most) => most < 2 * dv);
+        if (burn) return burns('prograde', 'You come in too steeply: the fall would be too hard for the crew. Point forward', burn);
+      }
+      if (r.throttle > 0) return [cut];
+      return [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])];
+    }
+    const lose = changeUntil((dv) => pathWith(body.mu, v.r, v.v, -dv).low < ground + lowest, v3.len(v.v));
+    const atTop = Number.isFinite(top) ? descentDeltaV(body.mu, top, path.low, ground + lowest) : lose;
+    const wait = (r.timeToApoapsis ?? 0) - READY;
+    if (r.throttle === 0 && !pushes && lose > WASTE * atTop + WASTED && wait > 0) return [step(`The burn home is at the highest point of your path (Ap on the map), ${spanText(wait + READY)} from here: there it takes the least.`), ...(ride(wait) ?? [])];
+    const burn = fire(lose, (most) => angle(-most) < DEADLY);
+    return burn ? [...burns('retrograde', 'Point backwards along your path', burn), step('From there this card leads you down, one step at a time.')] : [step('Nothing is left to slow this ship down with: it stays up here.')];
+  };
   const home: GuideGoalStep[] = !canopies
     ? [step(`This ship has no parachutes: it stays up here.${other ? ` ${other} brings its crew home.` : ''}`)]
     : away
@@ -277,34 +424,50 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
         : back !== null && back.low < away.radius // (The rest is put right on the way, where a short burst does it.)
           ? [step(`You are on your way to ${away.name}.`), ...(ride(back.from - s.simUt) ?? [])]
           : [step(`First back to ${away.name}: plan a burn on the map that brings the path down to ${gentle(away)} above it, no lower.`, 'toggleMap'), step('There this card leads you down.')]
-      : falls
-        ? r.periapsisAltitude < STEEP_SHARE * air && top > 2 * ground && left > 0
-          ? s.nodes.length > 0
-            ? planned
-            : [step(`You come in too steeply: the fall would be too hard for the crew. Plan a small burn on the map that lifts the lowest point of the path to ${gentle(body)}.`, 'toggleMap')]
-          : [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])]
-        : short
-          ? push === 0
-            ? [step('Nothing is left to slow this ship down with: it stays up here.')]
-            : [...backwards, step('This ship has no engine left, but its thrusters will do. Wait for the highest point of the path (Ap on the map).'), step('There hold the key for some minutes, until this card leads you down.', 'push')]
-          : [...backwards, top > 2 * ground
-              ? brakes('Open the throttle a little, until this card tells you to cut the engines: this far out a short burst does it.', 'throttleUp')
-              : brakes('Full power, until this card tells you to cut the engines.', 'throttleFull'), step('From there this card leads you down, one step at a time.')];
+      : descend();
 
   const t = r.target;
+  const it = targetOf(s);
+  const stays = s.time.clockId !== null;
+  if (it && stays) trip.with = { vesselId: it.id, craftId: it.helm.craftId, name: shipTitle(it, v.helm.accountId), flown: it.helm.accountId !== null, ut: s.simUt, ahead: false, lost: false };
+  else if (t !== null || (trip.with !== null && s.simUt > trip.with.ut + MISSED)) trip.with = null;
+  if (!it && trip.with) {
+    const w = trip.with;
+    const inView = s.vessels.some((x) => x.id === w.vesselId || x.crafts.some((c) => c.id === w.craftId));
+    if (!inView) w.lost = true;
+    if (s.warp.index > 0) w.ahead = true;
+    // (One that was let go in view, one that two docked ships are now, or one that is no more.)
+    if (!w.lost || (!w.flown && !w.ahead)) trip.with = null;
+  }
+  const gone = it ? null : trip.with;
+  const pass = (until: number, why: string, there = false): GuideGoalStep[] => {
+    if (!stays) return [step(why), ...(ride(until - s.simUt) ?? [])];
+    const { flown, name } = trip.with!;
+    trip.with!.ut = until;
+    if (until - s.simUt < SOON) return [step(why), s.warp.index > 0 ? step('Slow time down to normal.', 'warpStop') : step('Wait until this line changes.')];
+    if (!flown && !there) return [step(`${why} Do not speed time up: ${name} would go out of view.`), step('Wait until this line changes.')];
+    return [step(`${why} You go there alone: ${flown ? `${name} is out of view until you invite them to your time, and this card says when` : `${name} is in view again when you are close to it`}.`), ...(ride(until - s.simUt) ?? [])];
+  };
+  /** On with a ship that went out of view. */
+  const regain = ({ vesselId, flown, name: who, ut, ahead: mine }: Rendezvous): GuideGoalStep[] => {
+    if (s.vessels.some((x) => x.id === vesselId)) return [step(`${who} is in view again. Press until it is your target.`, 'cycleTarget')];
+    if (!mine) return [step(`${who} is out of view now. Open the list of pilots: at another time than yours, the button beside the name brings you together.`, 'toggleRoster')];
+    return [
+      ...(ride(ut - s.simUt) ?? [flown ? step(`You are ahead of ${who} now. Open the list of pilots and press Invite beside the name: ${who} then comes to your time.`, 'toggleRoster') : step(`${who} is in view again when you are close to it. Wait until this line changes.`)]),
+      step(`This card goes on when ${who} is there.`),
+    ];
+  };
   const meet: GuideGoalStep[] = [];
   const near = t !== null && t.relSpeed !== null;
   if (near && s.warp.index > 0 && t.range < CLOSE) meet.push(step('Slow time down to normal first.', 'warpStop'));
   if (push === 0 && dry) meet.push(step('The thrusters of this ship are empty: it cannot close in on another one. Let the other ship come to you.'));
   else if (push < LEAST_PUSH) meet.push(step(`This ship is hard to bring close to another one: its thrusters are too weak. Stay in this orbit and let a lighter ship come to you${other ? `, such as ${other}` : ''}.`));
+  else if (gone) meet.push(...regain(gone));
   else if (!near) meet.push(step('Target another ship: in the list of pilots, or with a click on the map.', 'toggleRoster', 'toggleMap'), step('This card then says how to get there.'));
   else {
-    const inUse = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
-    const next = ahead[0];
-    if (inUse && next && next.thrustVac > 0 && next.actionKinds.includes('decouple') && inUse.thrustVac / r.mass > TOO_STRONG)
-      meet.push(step('The engine in use is too strong for this. Leave its stage behind, and press once more if you are asked.', 'stage'));
-    else meet.push(...fresh);
-    if (t.range > CLOSE) meet.push(...approach(s, v, body.mu, push, step));
+    const strong = lighter && inUse!.thrustVac / r.mass > TOO_STRONG ? lighter : null;
+    if (!strong) meet.push(...fresh);
+    if (t.range > CLOSE) meet.push(...approach(s, v, body.mu, { step, pass, aimed, stays, lighter: strong, push, late }));
     else {
       if (s.navball.mode !== 'target') meet.push(step('Press until the navball says Target: the ball and the holds then go by your drift against the other ship.', 'toggleNavballMode'));
       const speed = t.relSpeed!;
@@ -318,7 +481,8 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       if (!onCourse) {
         // (The engine is cut early by what it adds after the cut, and takes no drift that is smaller than its own least step.)
         const cut = Math.max(1, Math.round(late(LITTLE)));
-        meet.push(...thrusters, step('Point against the drift, and wait until the nose is there.', 'sas:retrograde'), ...(speed > Math.max(2 * cut, PATIENCE * push) || r.throttle > 0 ? [step(`Open the throttle a little, and cut when the speed under the ball reads ${cut} m/s.`, 'throttleUp', 'throttleCut')] : []), step('Hold the key until it reads near zero: the thrusters push gently.', 'push'));
+        const brake = strong && r.throttle === 0 ? strong : step(`Open the throttle a little, and cut when the speed under the ball reads ${cut} m/s.`, 'throttleUp', 'throttleCut');
+        meet.push(...thrusters, step('Point against the drift, and wait until the nose is there.', 'sas:retrograde'), ...(r.throttle > 0 || speed > Math.max(brake === strong ? 0 : 2 * cut, PATIENCE * push) ? [brake] : []), step('Hold the key until it reads near zero: the thrusters push gently.', 'push'));
       } else if (speed > 0.7 * closing) meet.push(step('You are closing in. Hands off until this line changes.'));
       else meet.push(...thrusters, step('Point at the other ship, and wait until the nose is there.', 'sas:target'), step(`Hold the key until the speed reads ${closing} m/s: the thrusters push you there.`, 'push'));
     }
@@ -354,7 +518,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
                 ? [...fresh, step('Brake until this card tells you to cut the engines.')]
                 : r.verticalSpeed < 0 && until > ready
                   ? [...(ride(until - ready) ?? []), step('At the lowest point of your path you brake, and this card says how.')]
-                  : [...(ride(0) ?? []), ...backwards, r.verticalSpeed < 0 && until > 0 ? step('Wait: at the lowest point of the path the burn starts.') : brake > STRONG * late(1) ? brakes('Full power, until this card tells you to cut the engines.', 'throttleFull') : brakes('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp')];
+                  : [...(ride(0) ?? []), ...turned('retrograde', 'Point backwards along your path'), r.verticalSpeed < 0 && until > 0 ? step('Wait: at the lowest point of the path the burn starts.') : brake > STRONG * late(1) ? brakes('Full power, until this card tells you to cut the engines.', 'throttleFull') : brakes('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp')];
     goals.unshift({ id: 'stay', title: `Stop at ${body.name}`, steps: stay });
   }
 

@@ -14,7 +14,7 @@ import { GUIDE_STAGES, isReturn, LaunchGuide, type GuideAct, type GuideAdvice, t
 import { OrbitAutopilot } from '@/pilot/orbitAutopilot';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import type { GuideAutopilotView, GuideCardView } from '@/ui';
-import { nextGoals } from './goals';
+import { nextGoals, type Rendezvous } from './goals';
 
 export const GUIDE_PREFS_KEY = 'fto.guide.v1';
 
@@ -244,6 +244,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   let burnDone = false;
   /** What the ship takes of the air before it breaks, Pa rad. */
   let airLoad = Infinity;
+  let trip: { with: Rendezvous | null } = { with: null };
   const air = Object.fromEntries(Object.values(defs.bodies).flatMap((b) => (b.atmosphere ? [[b.id, b.atmosphere.simTop]] : [])));
   const analyses = new Map<string, VehicleCapabilities>();
 
@@ -267,6 +268,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     ready = { settled: !onPad, tries: 0, wait: 0 };
     gentle = comingDown = burnDone = false;
     asked = null;
+    trip = { with: null };
     reach = { can: false, due: 0 };
   };
 
@@ -363,7 +365,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     }
     if (inOrbit && !guide?.urgent) {
       const at = advice?.step === 'orbit' ? advice : null;
-      return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => (a === 'throttleUp' ? axisKeyOf(bindings, 'throttleRate', 1) : a === 'push' ? axisKeyOf(bindings, 'translateY', 1) : keyOf(bindings, a))) };
+      return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => (a === 'throttleUp' ? axisKeyOf(bindings, 'throttleRate', 1) : a === 'push' ? axisKeyOf(bindings, 'translateY', 1) : keyOf(bindings, a)), trip) };
     }
     if (!advice) return null;
     return leads(advice, broken !== null || advice.step === 'spent');
