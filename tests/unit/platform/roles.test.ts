@@ -110,7 +110,7 @@ describe('the egress meter', () => {
       expect(served, route).toBeGreaterThan(0);
       expect(m.admit(route, bytes, 'somebody else'), route).not.toBeNull();
     }
-    // A first visit of 130 MB each, then four more after updates that replaced the files named by their content (7.5 MB), and the page each time.
+    // The whole build (175 MB) each, then four more visits after deploys that changed the program (7.5 MB), and the page each time.
     const m = new EgressMeter({ ...shellBudgetsFromEnv({}), ...at });
     const take = (route: string, bytes: number): void => {
       for (let left = bytes; left > 0; left -= 1e6) {
@@ -121,7 +121,7 @@ describe('the egress meter', () => {
     };
     for (let player = 0; player < 8; player++) {
       for (let visit = 0; visit < 5; visit++) {
-        take('client', visit === 0 ? 130e6 : 7.5e6);
+        take('client', visit === 0 ? 175e6 : 7.5e6);
         take('public', 30e3);
       }
     }

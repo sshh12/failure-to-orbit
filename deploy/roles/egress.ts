@@ -201,10 +201,10 @@ export class EgressMeter {
  * other public response of any role (the page, the endpoint document, /healthz: metered by the program entry); the
  * share of them that one address may take; and the concurrent responses of the mirror and the boot pack.
  *
- * WHAT ONE ADDRESS MAY TAKE never stops a player: a first visit is about 130 MB and a later one, or one after an
- * update, the 7.5 MB of files that are named by their content, so eight players behind one address who each come five
- * times in a day take 8 x (130 + 4 x 7.5) MB = 1.28 GB, and one player with a browser that keeps nothing 5 x 130 MB =
- * 0.65 GB. The page itself is some 25 kB a visit.
+ * WHAT ONE ADDRESS MAY TAKE never stops a player: a build is 175 MB, of which a first visit fetches some 130, and a
+ * visit after a deploy fetches at least the program (7.5 MB, named by its content). Eight players behind one address,
+ * each with a whole build and four such returns in a day, take 8 x (175 + 4 x 7.5) MB = 1.64 GB; one player whose
+ * browser keeps nothing takes 5 x 175 MB = 0.88 GB in five visits. The page itself is some 25 kB a visit.
  */
 export function shellBudgetsFromEnv(env: Record<string, string | undefined>): EgressOptions {
   const num = (name: string, def: number): number => {
@@ -223,7 +223,7 @@ export function shellBudgetsFromEnv(env: Record<string, string | undefined>): Eg
     },
     // (The boot pack has none: past its day it is a redirect to the bucket's copy, and nobody is turned away.)
     perAddress: {
-      client: num('EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY', 1.5e9),
+      client: num('EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY', 2e9),
       mirror: num('EGRESS_MIRROR_PER_ADDRESS_BYTES_PER_DAY', 1.5e9),
       public: num('EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY', 100e6),
     },

@@ -617,6 +617,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       if (spec.roles.split(',').includes('game')) Object.assign(env, gameEnv);
       if (spec.name === 'shell' && clientDir) env.STATIC_DIR = clientDir;
       if (spec.name === 'shell') env.SHELL_SOURCE_MAPS = '1'; // the local stack only: production never sets it
+      // (Every browser of the stack comes from this machine's one address.)
+      if (spec.name === 'shell') Object.assign(env, { EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY: '1e12', EGRESS_MIRROR_PER_ADDRESS_BYTES_PER_DAY: '1e12', EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY: '1e12' });
       const out = fs.openSync(path.join(logsDir, `${spec.name}.log`), 'a');
       const child = spawn(process.execPath, [bundle], { cwd: REPO, env, stdio: ['ignore', out, out], windowsHide: true });
       fs.closeSync(out);
