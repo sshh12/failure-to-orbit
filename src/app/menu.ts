@@ -797,7 +797,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const startGlide = (then: (() => void) | null = null): void => {
     arriving = true;
     // (Before the first frame there is no pose to glide from: the first frame stands where the screen wants it.)
-    if (snap) glide = { from: current(), fromLens: lens, t: 0, then };
+    // (What waits for the end of a glide waits for the end of the one that takes its place.)
+    if (snap) glide = { from: current(), fromLens: lens, t: 0, then: then ?? glide?.then ?? null };
     else then?.();
   };
   const startTransit = (request: SpawnRequest, startView: StartView): void => {
@@ -831,7 +832,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       ground: 'awaited',
     };
     lastTransit = null;
+    const due = glide?.then;
     glide = null;
+    due?.();
     deps.transitBegins?.(request, s.bodyId);
   };
   /** The view leaves the lost craft for the menu's orbit, where a transit is planned from. */
