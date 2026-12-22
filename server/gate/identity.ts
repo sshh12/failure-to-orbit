@@ -312,7 +312,7 @@ export class Accounts {
   /**
    * A new recovery code for the account whose device key signed utf8('renew:' + accountId + ':' + nonce), `nonce`
    * one of this server's challenges, spent here; the old code stops working. (The sentence names no key: a
-   * renewal binds none. What binds a device is the code itself at `recover`, which is single-use too.)
+   * renewal binds none. What binds a device is the code itself at `recover`, for as long as it is the account's.)
    */
   async renew(accountId: string, nonce: unknown, signature: Uint8Array, now: number): Promise<RenewResult> {
     if (!this.challenges.spend(nonce, now)) return SPENT;

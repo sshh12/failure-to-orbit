@@ -71,9 +71,9 @@ export interface IdentityHost {
   rule(): string;
   create(name: string): Promise<unknown>;
   /**
-   * Bind this browser to the account a recovery code belongs to (Settings > Callsign). The code is used up: the
-   * answer carries the account's new one, which the menu shows until the player confirms it is saved (null: the
-   * account is theirs and the new code did not arrive). Absent = the page cannot take a code.
+   * Bind this browser to the account a recovery code belongs to (Settings > Callsign). The answer carries
+   * the account's new code, which ends the typed one and which the menu shows until the player confirms it is saved
+   * (null: the account is theirs, no new code arrived and the typed one goes on working). Absent = the page cannot take a code.
    */
   recover?(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string | null } | { ok: false; reason: string }>;
   /** A recovery code for this account; one made before stops working. Absent = the page offers none. */
