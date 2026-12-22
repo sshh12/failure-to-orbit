@@ -84,11 +84,13 @@ const usd = (n: number): string => `$${n.toFixed(2)}`;
 const num = (n: number | null): string => (n === null ? 'not measured' : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toPrecision(3));
 
 /** The operator's page as text: the cost lines, the budgets, the triggers and what cannot be seen from here. */
-export function opsText(o: { role: string; build: string; state: string; at: string; memorySource: string; cost: CostLines; triggers: Trigger[]; budgets: BudgetLine[]; cannotSee: readonly string[]; workspace: { at: string; reading: unknown } | null }): string {
+export function opsText(o: { role: string; build: string; state: string; at: string; memorySource: string; cost: CostLines; triggers: Trigger[]; budgets: BudgetLine[]; cannotSee: readonly string[]; workspace: { at: string; reading: unknown } | null; held: { why: string; attempts: number; error: string | null; forS: number } | null; setAside: { now: readonly { table: string; key: string; error: string; vessels: readonly string[] }[]; kept: number | null } }): string {
   const c = o.cost;
   const lines = [
     `${o.role} ${o.build}: ${o.state} at ${o.at}`,
     '',
+    ...(o.held ? [`EVERY FLIGHT IS HELD FOR THE DATABASE for ${Math.round(o.held.forS)} s: ${o.held.why} (attempt ${o.held.attempts})`, `  the database says: ${o.held.error ?? 'nothing yet'}`, ''] : []),
+    ...(o.held || (o.setAside.kept === 0 && o.setAside.now.length === 0) ? [] : [`ROWS SET ASIDE: ${o.setAside.kept ?? 'the database does not say how many'} kept, ${o.setAside.now.length} at this start`, ...o.setAside.now.slice(0, 20).map((r) => `  ${r.table} ${r.key}, ships ${r.vessels.join(' ') || 'none'}: ${r.error}`), '']),
     `THE GAME'S OWN COST LINES (list prices; this service only; memory is ${o.memorySource === 'cgroup' ? 'the cgroup\'s memory.current, as billed' : 'the resident set of a host process, NOT a billed number'})`,
     `  month to date    memory ${usd(c.memory)}  CPU ${usd(c.cpu)}  egress ${usd(c.egress)}  total ${usd(c.total)}  over ${c.coveredHours.toFixed(1)} h measured`,
     `  projected, 730 h memory ${usd(c.projected.memory)}  CPU ${usd(c.projected.cpu)}  egress ${usd(c.projected.egress)}  total ${usd(c.projected.total)}  (mean ${c.meanGb.toFixed(3)} GB, ${c.meanVcpu.toFixed(4)} vCPU, ${c.egressGbPerDay.toFixed(3)} GB of egress a day)`,

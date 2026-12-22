@@ -11,6 +11,7 @@
  * holds both puts them in order), the frame a session is sent, the public documents and the census. NO RULE OF
  * THE GAME IS HERE and nothing of an island: what reads a host is in the shard's core, where the host stands.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type CensusDocument, type ClockMessage, type ClockState, type CommandResultMessage, type DurableMessage, type FeedEvent, type IslandDeltaMessage, type IslandKeyMessage, type IslandSlowMessage, type ServerMessage, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
@@ -361,6 +362,13 @@ export class DirectoryCore implements DirectoryDoor {
     const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true };
     this.universe = this.stored ? restoreUniverse(deps, this.stored) : new Universe(deps);
     this.stored = null;
+    // The store carries the rules the universe was last run under. The ones in force are this process's: before the host
+    // is made, which reads them of the universe.
+    const before = this.universe.rules;
+    if (!isDeepStrictEqual(before, this.rules)) {
+      this.deps.log('rules-changed', { stored: { id: before.id, version: before.version }, inForce: { id: this.rules.id, version: this.rules.version } });
+      this.universe.setRules(this.rules);
+    }
     this.docs = new DirectoryDocuments(this.universe);
   }
 

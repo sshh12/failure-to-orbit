@@ -1998,9 +1998,7 @@ export class UniverseHost {
         return;
       }
       case 'removed': {
-        const known = this.fates.get(e.vesselId);
-        this.fates.delete(e.vesselId);
-        let fate = known ?? null;
+        let fate = this.fates.get(e.vesselId) ?? null;
         const h = this.islandOfMember(e.vesselId);
         if (h) {
           const m = h.island.member(e.vesselId)!;
@@ -2087,6 +2085,7 @@ export class UniverseHost {
   }
 
   private forget(vesselId: string, fate: HostFate): void {
+    this.fates.delete(vesselId);
     this.home.delete(vesselId);
     this.carried.delete(vesselId);
     this.putCarried(vesselId);

@@ -5,17 +5,23 @@
  *                                                              pack, the ground both sides stand on, and a flight
  *   npx tsx tools/dev/smoke.ts --game=http://127.0.0.1:8080    a game process alone (no shell): the server and a flight
  *
+ *   --commit=<c>  the release that must be served, page and game (default: HEAD of this checkout; the local stack, whose
+ *                 processes know no commit, then passes with any)
  *   --read-only   no account and no flight
- *   --wait=<s>    how long the game may take to serve (default 60)
+ *   --wait=<s>    how long the page and the game may take to be that release and to serve (default 60)
  *
  * The flight: a new account, a pad, the launch, eight seconds of thrust as the server states it, then the craft is
  * abandoned and the account deleted, so nothing of it stays in the universe. One line per check; exit 1 at the first
  * that fails. Nothing here needs a credential.
  */
+import { spawnSync } from 'node:child_process';
 import { webcrypto } from 'node:crypto';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClockState, type LiveDocument, type ServerMessage, type StatusDocument, type WireCommand } from '@/core/contracts/net';
 import type { SeatResult } from '@/core/contracts/session';
 import type { PackList } from '@/core/contracts/terrain';
+import { fetchDefSource } from '@/core/defs/fetchSource';
+import { hashLibrary } from '@/core/defs/hash';
+import { loadDefs } from '@/core/defs/loader';
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
 import { otherGround } from '@/client/ground';
 import { ClientDriver, ClientSession, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
@@ -31,6 +37,8 @@ const readOnly = args.includes('--read-only');
 const waitMs = Number(option('wait') ?? 60) * 1000;
 const shell = args.find((a) => !a.startsWith('--'))?.replace(/\/+$/, '') ?? null;
 const gameUrl = option('game')?.replace(/\/+$/, '') ?? null;
+const wanted = option('commit') ?? 'HEAD';
+const commit = spawnSync('git', ['rev-parse', '--verify', `${wanted}^{commit}`], { encoding: 'utf8' }).stdout?.trim() || wanted;
 
 const started = performance.now();
 const passed = (what: string, detail = ''): void => console.log(`ok    ${((performance.now() - started) / 1000).toFixed(1).padStart(5)} s  ${what}${detail ? `: ${detail}` : ''}`);
@@ -47,8 +55,31 @@ async function until<T>(what: string | (() => string), ask: () => T | null | und
   }
 }
 
-/** The shell: the page a browser may isolate, its endpoint document, its boot pack. */
-async function checkShell(base: string): Promise<EndpointDocument> {
+interface Release {
+  buildId: string;
+  commit: string | null;
+}
+const named = (r: Release): string => `commit ${r.commit ?? 'unknown'}, build ${r.buildId}`;
+const isWanted = (r: Release): boolean => r.commit === commit || (option('commit') === null && r.buildId.startsWith('host-'));
+
+interface Version extends Release {
+  bootLoaded: boolean;
+  bootStale: string[];
+}
+
+/** The shell: the page of the wanted release that a browser may isolate, its endpoint document, its boot pack. */
+async function checkShell(base: string): Promise<{ endpoints: EndpointDocument; version: Version }> {
+  let last = 'no answer';
+  const version = await until(() => `the page of commit ${commit} (last: ${last})`, async () => {
+    try {
+      const v = (await (await get(`${base}/version.json`)).json()) as Version;
+      last = named(v);
+      return isWanted(v) ? v : null;
+    } catch (err) {
+      last = (err as Error).message;
+      return null;
+    }
+  }, waitMs, 1000);
   const page = await get(`${base}/`);
   const html = await page.text();
   need(page.status === 200, `the page answered ${page.status}`);
@@ -59,10 +90,9 @@ async function checkShell(base: string): Promise<EndpointDocument> {
   const main = await get(new URL(script, `${base}/`).href);
   need(main.status === 200 && (main.headers.get('content-type') ?? '').includes('javascript'), `${script} answered ${main.status}`);
   await main.body?.cancel();
-  const version = (await (await get(`${base}/version.json`)).json()) as { buildId: string; commit: string | null; bootLoaded: boolean; bootStale: string[] };
   need(version.bootLoaded, 'the shell has not loaded its boot pack');
   if (version.bootStale.length > 0) console.log(`note  the boot pack holds other tiles than the packs (${version.bootStale.join(', ')}): players wait longer for the first view`);
-  passed('the page', `build ${version.buildId}, commit ${version.commit ?? 'unknown'}`);
+  passed('the page', named(version));
   const endpoints = parseEndpointDocument(await (await get(`${base}/endpoints.json`)).json());
   for (const name of ['gate', 'api', 'pub'] as const) need(endpoints[name].length > 0, `/endpoints.json names no ${name}`);
   if (base.startsWith('https:')) for (const url of [...endpoints.gate, ...endpoints.api, ...endpoints.pub]) need(/^(wss|https):/.test(url), `a secure page cannot use ${url}`);
@@ -70,26 +100,36 @@ async function checkShell(base: string): Promise<EndpointDocument> {
   const boot = await get(new URL(endpoints.bootPack.url, `${base}/`).href, { Range: 'bytes=0-3' });
   need(boot.status === 206 && (await boot.text()) === 'FPB1', `the boot pack answered ${boot.status}`);
   passed('the endpoints and the boot pack', `gate ${endpoints.gate[0]}, boot pack ${(endpoints.bootPack.bytes / 1e6).toFixed(1)} MB`);
-  return endpoints;
+  return { endpoints, version };
 }
 
-/** The game's documents: it serves, and the packs it hands out are the ground it stands on. */
-async function checkGame(e: EndpointDocument): Promise<StatusDocument> {
+/** The game serves and is of the wanted release. Its build (`build` is the page's) is the server's program alone: a release that changes only tiles keeps it, so the commit is asked too. */
+async function checkGame(e: EndpointDocument, build: string | null): Promise<StatusDocument> {
   let last = 'no answer';
-  const status = await until(() => `the game at ${e.pub[0]} open (last: ${last})`, async () => {
+  const status = await until(() => `the game at ${e.api[0]} of commit ${commit}${build === null ? '' : ` and the page's build ${build}`}, open (last: ${last})`, async () => {
     try {
+      // (Asked first: once a new process is ready the old one is gone, so the document read next is the new one's.)
+      const ready = await get(`${e.api[0]}/readyz`);
+      const release = (await ready.json()) as Release;
+      last = `${named(release)}, /readyz ${ready.status}`;
+      if (ready.status !== 200 || !isWanted(release) || (build !== null && release.buildId !== build)) return null;
       const doc = (await (await get(`${e.pub[0]}/status.json`)).json()) as StatusDocument;
-      last = doc.state;
+      last = `${named(release)}, ${doc.state}`;
       return doc.state === 'open' ? doc : null;
     } catch (err) {
       last = (err as Error).message;
       return null;
     }
   }, waitMs, 1000);
-  const ready = await get(`${e.api[0]}/readyz`);
-  need(ready.status === 200, `/readyz answered ${ready.status}`);
-  passed('the game serves', `build ${status.build}, ${status.online} online, cap ${status.softCap}`);
+  passed('the game serves', `${last}, ${status.online} online, cap ${status.softCap}`);
   return status;
+}
+
+/** Page and game must have the same definitions, or every visitor is told that the server runs another version. */
+async function checkDefinitions(base: string, status: StatusDocument): Promise<void> {
+  const own = hashLibrary(await loadDefs(fetchDefSource(`${base}/defs`)));
+  need(own === status.defsHash, `the page has other definitions (${own}) than the game (${status.defsHash}): they are of different releases`);
+  passed('one release', `page and game have the definitions ${own}`);
 }
 
 async function checkPacks(e: EndpointDocument, status: StatusDocument, origin: string | null): Promise<void> {
@@ -198,7 +238,8 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
     try {
       await sleep(500);
       await command({ kind: 'stage' });
-      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * TICKS_PER_SECOND, 40_000);
+      // (Just after a deploy every flight stands until the pilots who flew are back, as long as the rules let it.)
+      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * TICKS_PER_SECOND, (DEFAULT_UNIVERSE_RULES.time.resumeWindowBuildChange + 40) * 1000);
     } finally {
       clearInterval(levers);
     }
@@ -216,11 +257,13 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
 
 async function main(): Promise<void> {
   if ((shell === null) === (gameUrl === null)) {
-    console.error('usage: npx tsx tools/dev/smoke.ts <shell url> | --game=<game url> [--read-only] [--wait=<s>]');
+    console.error('usage: npx tsx tools/dev/smoke.ts <shell url> | --game=<game url> [--commit=<commit>] [--read-only] [--wait=<s>]');
     process.exit(2);
   }
-  const endpoints = shell ? await checkShell(shell) : { v: 1, build: '', gate: [gameUrl!.replace(/^http/, 'ws')], api: [gameUrl!], pub: [gameUrl!], bootPack: { url: '', hash: '', bytes: 0 } };
-  const status = await checkGame(endpoints);
+  const page = shell ? await checkShell(shell) : null;
+  const endpoints = page?.endpoints ?? { v: 1, build: '', gate: [gameUrl!.replace(/^http/, 'ws')], api: [gameUrl!], pub: [gameUrl!], bootPack: { url: '', hash: '', bytes: 0 } };
+  const status = await checkGame(endpoints, page?.version.buildId ?? null);
+  if (shell) await checkDefinitions(shell, status);
   await checkPacks(endpoints, status, shell ? new URL(shell).origin : null);
   if (!readOnly) await fly(endpoints, status);
   console.log('PASSED');

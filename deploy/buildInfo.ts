@@ -1,17 +1,16 @@
 /**
- * Build identity. A journal is valid only for the build that wrote it, and at stage 0
- * Railway builds the image itself, so the build computes a `buildId` from the Node image digest and the hash
- * of the server bundle; CI builds the same Dockerfile at the same commit and records its `buildId`, and the
- * rollout refuses a deployment whose `buildId` differs. Every role prints it at start.
+ * Build identity. A journal is valid only for the build that wrote it, and Railway builds the image itself, so
+ * the build computes a `buildId` from the Node image digest and the hash of the server bundle. Every role prints
+ * it at start.
  *
  * The image writes build-info.json next to the bundle (deploy/build/stamp.mjs). Outside the image (the
  * local stack's host processes) there is no image digest: the id is `host-<bundle hash>`.
  *
  * What equal buildIds prove, and what they do not: the same Node base image (by digest) and the same server
  * bundle, byte for byte. NOT the client build the shell serves (it has its own id, `clientBuild` in
- * /version.json: the hash of everything the client is built from, tools/dev/build-client.mjs) and not the
- * Debian packages of the runtime stage (pg_dump: pinned by version in deploy/Dockerfile). A rollout compares
- * buildId AND clientBuild.
+ * /version.json: the hash of everything the client is built from, tools/dev/build-client.mjs), not the
+ * definitions and the pack sets the image carries, and not the Debian packages of the runtime stage (pg_dump:
+ * held to its major in deploy/Dockerfile). Which release a process is of, its `commit` says (tools/dev/smoke.ts).
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';

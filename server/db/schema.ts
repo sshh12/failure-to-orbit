@@ -1,7 +1,7 @@
 /**
  * The schema of one lobby. One Postgres schema per lobby; every connection of a role sets `search_path` to it
  * (`./pool.ts`). It has one version: a change of a statement below, or of a document of the directory that a restart
- * reads, raises `SCHEMA_VERSION`, and a database of another version is refused until an operator wipes it (nothing here
+ * reads, raises `TABLES_VERSION`, and a database of another version is refused until an operator wipes it (nothing here
  * drops anything).
  *
  * WHAT IS HERE BEYOND THE TABLE OF 15.2, AND WHY. The directory's state reaches a store through the storage
@@ -27,15 +27,18 @@
  *
  * `island_jrnl` holds CHUNKS: the journal rows of one island in one transaction, packed and deflated (15.3: "a
  * journal chunk"), `seq` the first row's number and `seq_to` the last's, `build` the build that wrote them (a tail of
- * another build is replayed, and its island set aside when it replays to other vessels). `island_ckpt.state` null closes the
- * island (the contract's `bytes: null`). Both are insert-only and partitioned on `at` (the hour; five minutes);
- * `event_log` by day. Partitions are created by the writer when it first writes into a period and dropped by
- * the retention rule (`./store.ts`), nothing in them is ever updated.
+ * another build is replayed, and its island set aside when it replays to other vessels). `island_ckpt` holds one row per
+ * island that is open. The writer deletes what a checkpoint covers with the checkpoint, and both of an island that closes
+ * (`./store.ts`): neither table ever holds more than the flights in progress and their last minute of play.
  */
 import type pg from 'pg';
+import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
+import { CODEC_VERSION } from '@/sim/vessel/codec';
 
 /** The version of `TABLES` and of the directory's documents in them. */
-export const SCHEMA_VERSION = 7;
+const TABLES_VERSION = 8;
+/** Of all a lobby holds: a start that cannot read the bytes of any flight or ship would set every one of them aside. */
+export const SCHEMA_VERSION = `${TABLES_VERSION}.${ISLAND_CODEC_VERSION}.${CODEC_VERSION}`;
 
 /** `vessel.state` (15.2: passive | reserved | cruising | island | tombstone), from the row's status. */
 export const VESSEL_STATE: Record<string, number> = { passive: 0, attended: 1, cruising: 2, unattended: 3, reduced: 4, tombstone: 5 };
@@ -72,16 +75,12 @@ const TABLES: readonly string[] = [
   `create table clock (id text primary key, kind smallint not null, tick0 float8 not null, anchor_uptime_ms float8 not null, rate float8 not null, until_tick float8, members jsonb)`,
   `create table pad_slot (site_id text not null, pad_id text not null, vessel_id text not null, tick_from float8 not null, tick_to float8, account_id text, state smallint not null, primary key (site_id, pad_id, vessel_id))`,
   `create table island_ckpt (
-     island_id text not null, ord bigint not null, tick float8 not null, epoch bigint not null, journal_seq bigint not null,
-     codec_version int not null, defs_hash text not null, enc smallint not null, state bytea, host text not null,
-     terrain_levels jsonb, at timestamptz not null) partition by range (at)`,
-  `create index island_ckpt_island on island_ckpt (island_id, ord desc)`,
+     island_id text primary key, tick float8 not null, epoch bigint not null, journal_seq bigint not null,
+     codec_version int not null, defs_hash text not null, enc smallint not null, state bytea not null, host text not null, at timestamptz not null)`,
   `create table island_jrnl (
      island_id text not null, seq bigint not null, seq_to bigint not null, tick_from float8 not null, tick_to float8 not null,
-     rows int not null, data bytea not null, at timestamptz not null, build text) partition by range (at)`,
-  `create index island_jrnl_island on island_jrnl (island_id, seq)`,
+     rows int not null, data bytea not null, at timestamptz not null, build text, primary key (island_id, seq))`,
   `create table plan (craft_id text not null, account_id text not null, nodes jsonb, target jsonb, primary key (craft_id, account_id))`,
-  `create table event_log (seq bigserial, at timestamptz not null, tick float8, kind text not null, data jsonb) partition by range (at)`,
   `create table rules (version int primary key, doc jsonb not null, activated_at timestamptz not null default now())`,
   `create table report (id bigserial primary key, at timestamptz not null default now(), reporter text, subject text, kind text, context jsonb)`,
   `create table lease (name text primary key, holder text not null, token bigint not null, renewed_at timestamptz not null)`,
@@ -96,12 +95,12 @@ const TABLES: readonly string[] = [
   `create table session_input (account_id text primary key, session text not null, seq bigint not null)`,
   // Rows no start could read, kept whole for an operator (server/shard/setAside.ts); `data` is the container of server/pack.ts.
   `create table set_aside (tbl text not null, key text not null, at timestamptz not null, build text, error text not null, vessels text[] not null, enc smallint not null, data bytea not null, primary key (tbl, key))`,
-  `create table schema_version (version int primary key, created_at timestamptz not null default now())`,
+  `create table schema_version (version text primary key, created_at timestamptz not null default now())`,
 ];
 
 export interface SchemaState {
   schema: string;
-  version: number;
+  version: string;
   /** Whether this call made the lobby (its database held none). */
   created: boolean;
 }
@@ -115,21 +114,32 @@ export function checkedIdent(name: string, what: string): string {
 }
 
 /**
+ * The version of the lobby the database holds, null where it holds none; one this build does not read is refused. A new
+ * process asks before it calls itself healthy, so that a release of another version leaves the running one in place.
+ */
+export async function lobbyVersion(c: pg.Client | pg.PoolClient, schemaName: string): Promise<string | null> {
+  const schema = checkedIdent(schemaName, 'the lobby schema');
+  const tables = (await c.query<{ name: string }>('select tablename as name from pg_tables where schemaname = $1', [schema])).rows.map((r) => r.name);
+  if (tables.length === 0) return null;
+  const found = tables.includes('schema_version') ? (await c.query<{ version: string }>(`select version from ${schema}.schema_version`)).rows[0]?.version : undefined;
+  if (found !== SCHEMA_VERSION) {
+    throw new Error(
+      `the lobby ${schema} is of ${found === undefined ? 'a schema without a version' : `schema version ${found}`} and this build reads version ${SCHEMA_VERSION} only: ` +
+        `wipe it (the operator's job \`wipe\` with WIPE=${schema}; on the local stack \`npm run stack -- --fresh\`), or start the build that wrote it`,
+    );
+  }
+  return found;
+}
+
+/**
  * The lobby's schema, made in one transaction where the database holds none. One of another version is refused, with
- * nothing changed. Only the holder of the writer lease calls it: a standby reads nothing and writes nothing.
+ * nothing changed. Only the holder of the writer lease calls it: a standby writes nothing.
  */
 export async function openSchema(c: pg.Client | pg.PoolClient, schemaName: string): Promise<SchemaState> {
   const schema = checkedIdent(schemaName, 'the lobby schema');
   await c.query('create extension if not exists citext');
-  const tables = (await c.query<{ name: string }>('select tablename as name from pg_tables where schemaname = $1', [schema])).rows.map((r) => r.name);
-  if (tables.length > 0) {
-    const found = tables.includes('schema_version') ? (await c.query<{ version: number }>(`select version from ${schema}.schema_version`)).rows[0]?.version : undefined;
-    if (found !== SCHEMA_VERSION) {
-      throw new Error(
-        `the lobby ${schema} is of ${found === undefined ? 'a schema without a version' : `schema version ${found}`} and this build reads version ${SCHEMA_VERSION} only: ` +
-          `wipe it (the operator's job \`wipe\` with WIPE=${schema}; on the local stack \`npm run stack -- --fresh\`), or start the build that wrote it`,
-      );
-    }
+  const found = await lobbyVersion(c, schema);
+  if (found !== null) {
     await c.query(`set search_path to ${schema}, public`);
     return { schema, version: found, created: false };
   }

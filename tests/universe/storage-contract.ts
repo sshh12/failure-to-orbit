@@ -210,6 +210,21 @@ export function storageContract(name: string, make: () => StoreUnderTest | Promi
       await s.dispose?.();
     });
 
+    it('an island that closed and was opened again under its id holds what came after, also when both were taken before either was written', async () => {
+      const step = (seq: number): DirectoryWrite => ({ kind: 'journal', row: { islandId: 'i7', epoch: 1, kind: 'step', tick: seq, input: null, seq } });
+      const mark = (journalSeq: number, bytes: number[] | null): DirectoryWrite => ({ kind: 'checkpoint', checkpoint: { islandId: 'i7', epoch: 1, tick: 1, journalSeq, bytes: bytes && Uint8Array.from(bytes), host: null } });
+      const s = await make();
+      s.storage.write({ seq: 1, upMs: 1, wallMs: 1001, writes: [mark(0, [1]), step(0), step(1), step(2)] });
+      await settled(s);
+      s.storage.write({ seq: 2, upMs: 2, wallMs: 1002, writes: [step(3), mark(4, null)] });
+      s.storage.write({ seq: 3, upMs: 3, wallMs: 1003, writes: [mark(0, [2]), step(0)] });
+      await settled(s);
+      const island = (await s.storage.read())!.islands.get('i7')!;
+      expect([...island.checkpoint!.bytes!]).toEqual([2]);
+      expect(island.journal.map((r) => r.seq)).toEqual([0]);
+      await s.dispose?.();
+    });
+
     it('every number is read back to the bit, the sign of a zero included; a document of 60 kB is read back whole', async () => {
       const s = await make();
       const numbers = [0, -0, 1 / 3, -1e-310, 5e-324, 1.7976931348623157e308, 2 ** 53 - 1, -(2 ** 53 - 1), 112_588_900_000.5, 0.1 + 0.2];

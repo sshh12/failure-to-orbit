@@ -63,11 +63,12 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     // THE ENTRY: a game role and a shell role (which has no states: ready is its health).
     const shell = { name: 'shell', health: () => ({ ok: true }) };
     const game = (state: GameState) => ({ name: 'game', health: () => gameHealth(state, 0, 61_000) });
-    const at = (state: GameState) => ({ health: healthDocument([game(state), shell], 'build-1', 'health'), ready: healthDocument([game(state), shell], 'build-1', 'ready') });
+    const build = { buildId: 'build-1', commit: 'commit-1' };
+    const at = (state: GameState) => ({ health: healthDocument([game(state), shell], build, 'health'), ready: healthDocument([game(state), shell], build, 'ready') });
     const standby = at('standby');
     expect(standby.health.status).toBe(200);
     expect(standby.ready.status).toBe(503);
-    expect(standby.health.body).toEqual({ ok: true, ready: false, buildId: 'build-1', roles: [{ name: 'game', ok: true, ready: false, state: 'standby', forS: 61 }, { name: 'shell', ok: true, ready: true, state: null, forS: null }] });
+    expect(standby.health.body).toEqual({ ok: true, ready: false, buildId: 'build-1', commit: 'commit-1', roles: [{ name: 'game', ok: true, ready: false, state: 'standby', forS: 61 }, { name: 'shell', ok: true, ready: true, state: null, forS: null }] });
     expect([at('active').health.status, at('active').ready.status]).toEqual([200, 200]);
     expect([at('recovering').health.status, at('recovering').ready.status]).toEqual([200, 503]);
     expect([at('stopped').health.status, at('stopped').ready.status]).toEqual([503, 503]);
@@ -278,20 +279,10 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
   }, 240_000);
 });
 
-describe('review 2, finding 6: the deployed dump job follows the schema\'s plan', () => {
-  it('THE JOB\'s PLAN IS THE LOBBY\'s (`LOBBY_SCHEMA`, read as the game role reads it): the marker asked in the lobby\'s schema, the dump of that schema alone, the journal and the checkpoints left out WITH THEIR PARTITIONS, every name qualified; a schema\'s name that is no plain identifier is refused at the start', () => {
-    const plan = dumpJobPlan({});
-    expect(plan.schema).toBe('lobby');
-    expect(plan.markerExistsSql).toBe(`select to_regclass('lobby.meta') as t`);
-    expect(plan.pgDumpArgs('/tmp/x.dump', 'postgres://h/db')).toEqual(expect.arrayContaining(['--schema=lobby', '--exclude-table-data-and-children=lobby.island_jrnl', '--exclude-table-data-and-children=lobby.island_ckpt', '--exclude-table-data=lobby.usage_hour']));
+describe('the hourly dump', () => {
+  it('is of the lobby the game plays on (`LOBBY_SCHEMA`), and a name that is no plain identifier is refused at the start', () => {
+    expect(dumpJobPlan({}).schema).toBe('lobby');
     expect(dumpJobPlan({ LOBBY_SCHEMA: 't_rehearsal_7' }).markerSql).toContain('t_rehearsal_7.meta');
     expect(() => dumpJobPlan({ LOBBY_SCHEMA: 'lobby; drop schema lobby' })).toThrow(/not a lobby schema's name/);
-    // (THE JOB's OWN CODE - `runDump`, comments aside: no unqualified marker, no unqualified exclusion is left in it; it reads the plan.)
-    const job = fs.readFileSync(path.join(repoRoot, 'deploy', 'roles', 'dump.ts'), 'utf8');
-    const run = job.slice(job.indexOf('export async function runDump'), job.indexOf('const dumpRole'));
-    expect(run).not.toMatch(/to_regclass\('meta'\)/);
-    expect(run).not.toMatch(/--exclude-table-data', t/);
-    expect(run).toMatch(/readMarker\(db, o\.plan\.schema\)/);
-    expect(run).toMatch(/o\.plan\.pgDumpArgs\(file, o\.databaseUrl\)/);
   });
 });

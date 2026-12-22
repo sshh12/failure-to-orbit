@@ -211,12 +211,13 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     again(Math.min(12 * RETRY_MS, Math.max(RETRY_MS, 1000 * (limit?.retryAfterS ?? 0))));
   };
 
-  /** This page is older than the server: one reload for that server, then the plain word. */
+  /** This page is older than the server: one reload for that server and the page served now, then the plain word until another page is served. */
   const outdated = (server: string): void => {
+    const pair = `${server} with page ${endpoints.current?.build ?? 'unknown'}`;
     let reloaded = true;
     try {
-      reloaded = platform.tab === null || platform.tab.getItem(RELOADED_FOR) === server;
-      platform.tab?.setItem(RELOADED_FOR, server);
+      reloaded = platform.tab === null || platform.tab.getItem(RELOADED_FOR) === pair;
+      platform.tab?.setItem(RELOADED_FOR, pair);
     } catch {
       // A browser that remembers nothing would reload for ever: say it instead.
     }

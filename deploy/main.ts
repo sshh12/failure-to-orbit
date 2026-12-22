@@ -108,7 +108,7 @@ async function main(): Promise<void> {
         if (p === '/healthz' || p === '/readyz') {
           // Public: whether each role is healthy (/healthz, the platform's check) or serving (/readyz), its state and how
           // long it has stood in it; nothing of its detail (errors stay in the log). deploy/fault.ts `healthDocument`.
-          const d = healthDocument(handles.map(({ name, h }) => ({ name, health: () => h.health() })), build.buildId, p === '/healthz' ? 'health' : 'ready');
+          const d = healthDocument(handles.map(({ name, h }) => ({ name, health: () => h.health() })), build, p === '/healthz' ? 'health' : 'ready');
           json(res, d.status, d.body, d.headers);
           return;
         }

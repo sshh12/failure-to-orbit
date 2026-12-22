@@ -1025,6 +1025,8 @@ export class UniverseCore {
     this.chains.delete(rec.id);
     this.coasts.delete(rec.id);
     this.deferred.delete(rec.id);
+    // (The store drops the live part with the row.)
+    this.changed.written.get('mirror')?.delete(rec.id);
     this.write({ kind: 'removed', vesselId: rec.id, reason, wallMs: this.wall });
     for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
     this.effect({ kind: 'removed', vesselId: rec.id, reason, tick });

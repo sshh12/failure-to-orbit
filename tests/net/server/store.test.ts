@@ -1,7 +1,7 @@
 /**
  * The store over Postgres against the storage contract (tests/universe/storage-contract.ts: the same batches,
  * the same `StoredUniverse`, the directory restored from it), and what the contract cannot ask of a store in
- * memory: the lease's fence on every write transaction, the kept batch after a fault, the partitions, the
+ * memory: the lease's fence on every write transaction, the kept batch after a fault, what the tables keep, the
  * marker of the dump job, the start check and the encoding.
  *
  * Runs on the host stack's embedded Postgres 18, each case in a lobby schema of its own.
@@ -12,7 +12,7 @@ import type { DirectoryWrite } from '@/core/contracts/universe';
 import { Lease } from '../../../server/db/lease';
 import { Db } from '../../../server/db/pool';
 import { openSchema, SCHEMA_VERSION } from '../../../server/db/schema';
-import { LeaseLost, periodOf, PgStore } from '../../../server/db/store';
+import { LeaseLost, PgStore } from '../../../server/db/store';
 import { storageContract } from '../../universe/storage-contract';
 import { scratchLobby, sleep, stackState } from './stack';
 
@@ -175,11 +175,27 @@ describe('the store over Postgres: what the contract does not ask', () => {
       store2.write({ seq: 2, upMs: 5, wallMs: 1005, writes: [doc(200)] });
       await store2.flushNow();
       expect((await store2.read())!.rows.get('meta')!.get('sweep')).toEqual({ lastSweepWallMs: 200 });
-      // A process that held token 1 and lost its session may not take the lease back as if nothing had happened.
+      // A process that held token 1 and lost its session may not take the lease back as if nothing had happened: not while
+      // the other has the lock, and not after.
+      await expect(lobby.lease.takeToken(1n)).rejects.toThrow(/lease session was lost/);
+      await db2.close();
+      expect(await lobby.lease.tryLock()).toBe(true);
       expect(await lobby.lease.takeToken(1n)).toEqual({ held: false, reason: 'superseded' });
     } finally {
       await db2.close();
     }
+  });
+
+  it('a directory whose lease session dies the moment after it took the lock is no directory: the token is not to be had without the lock, and both are when it asks again', async () => {
+    const { lobby } = await makeStore('locked');
+    expect(await lobby.lease.tryLock()).toBe(true);
+    const pid = await lobby.db.use('lease', async (c) => (await c.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid);
+    await lobby.db.use('spare', (c) => c.query('select pg_terminate_backend($1)', [pid]));
+    for (let k = 0; k < 100 && lobby.db.has('lease'); k++) await sleep(20);
+    await expect(lobby.lease.takeToken(1n)).rejects.toThrow(/lease session was lost/);
+    await expect(lobby.lease.renew()).rejects.toThrow(/lease session was lost/);
+    expect(await lobby.lease.tryLock()).toBe(true);
+    expect(await lobby.lease.takeToken(1n)).toMatchObject({ held: true, token: 2n });
   });
 
   it('a transaction that fails writes nothing and its batches are written once when the store is resumed', async () => {
@@ -211,131 +227,86 @@ describe('the store over Postgres: what the contract does not ask', () => {
     expect(read.islands.get('i1')!.journal.length).toBe(1);
   });
 
-  it('partitions are made with the first row of a period and dropped by the retention rule, never while an open island needs them', async () => {
-    const { lobby, store, wall } = await makeStore('parts');
+  /** Rows the journal and the checkpoints hold, per island. */
+  const held = async (lobby: { db: Db }): Promise<{ journal: Record<string, number>; checkpoints: string[] }> =>
+    lobby.db.use('spare', async (c) => ({
+      journal: Object.fromEntries((await c.query<{ id: string; n: string }>('select island_id as id, count(*) as n from island_jrnl group by 1 order by 1')).rows.map((r) => [r.id, Number(r.n)])),
+      checkpoints: (await c.query<{ id: string }>('select island_id as id from island_ckpt order by 1')).rows.map((r) => r.id),
+    }));
+  const ckpt = (islandId: string, journalSeq: number, bytes: Uint8Array | null = new Uint8Array([journalSeq % 251])): DirectoryWrite => ({ kind: 'checkpoint', checkpoint: { islandId, epoch: 1, tick: journalSeq, journalSeq, bytes, host: null } });
+  const step = (islandId: string, seq: number): DirectoryWrite => ({ kind: 'journal', row: { islandId, epoch: 1, kind: 'step', tick: seq, input: null, seq } });
+
+  it('A MONTH OF FLIGHTS LEAVES WHAT A RESTART NEEDS: flights that ended leave no journal and no checkpoint, one that stands open all the month keeps its checkpoint and the tail after it, one that flies on keeps the last of each', async () => {
+    const { lobby, store, faults, wall } = await makeStore('month');
     const t0 = Date.UTC(2031, 0, 1, 10, 2, 0);
     wall.ms = t0;
-    const partitions = async (): Promise<string[]> =>
-      lobby.db.use('reader', async (c) => (await c.query<{ relname: string }>(`select k.relname from pg_inherits i join pg_class k on k.oid = i.inhrelid join pg_class p on p.oid = i.inhparent where k.relkind = 'r' and p.relnamespace = (select oid from pg_namespace where nspname = current_schema()) order by 1`)).rows.map((r) => r.relname));
-    const ckpt = (islandId: string, journalSeq: number, bytes: Uint8Array | null): DirectoryWrite => ({ kind: 'checkpoint', checkpoint: { islandId, epoch: 1, tick: 1, journalSeq, bytes, host: null } });
-    const step = (islandId: string, seq: number): DirectoryWrite => ({ kind: 'journal', row: { islandId, epoch: 1, kind: 'step', tick: seq, input: null, seq } });
-    expect(await partitions()).toEqual([]);
-    // Two islands open at 10:02; `rest` never writes again (it coasts), `busy` checkpoints at 13:31 and 13:37.
-    store.write({ seq: 1, upMs: 1, wallMs: t0, writes: [ckpt('rest', 0, new Uint8Array([1])), step('rest', 0), ckpt('busy', 0, new Uint8Array([2])), step('busy', 0)] });
-    await store.flushNow();
-    wall.ms = Date.UTC(2031, 0, 1, 13, 31, 0);
-    store.write({ seq: 2, upMs: 2, wallMs: wall.ms, writes: [step('busy', 1), ckpt('busy', 2, new Uint8Array([3]))] });
-    await store.flushNow();
-    wall.ms = Date.UTC(2031, 0, 1, 13, 37, 0);
-    store.write({ seq: 3, upMs: 3, wallMs: wall.ms, writes: [step('busy', 2), ckpt('busy', 3, new Uint8Array([4]))] });
-    await store.flushNow();
-    expect(await partitions()).toEqual(['island_ckpt_203101011000', 'island_ckpt_203101011330', 'island_ckpt_203101011335', 'island_jrnl_2031010110', 'island_jrnl_2031010113']);
-    // (Made by the writer on its own path: nobody made them ahead in this case.)
-    expect(store.retention.madeOnWriter).toBe(5);
-    // 14:00: `rest` is still open and its only checkpoint is in the 10:00 partitions: nothing may go.
-    wall.ms = Date.UTC(2031, 0, 1, 14, 0, 0);
-    expect(await store.dropExpired()).toEqual([]);
-    expect((await store.read())!.islands.get('rest')!.journal.length).toBe(1);
-    // 16:00, `rest` STILL OPEN AND COASTING: the 13:00 journal holds only rows of `busy` before its newest checkpoint, which
-    // nobody needs - it goes (review 2's finding 9: by the oldest open island's checkpoint it was pinned); the 10:00 journal,
-    // where `rest`'s tail is, stays, and so do the checkpoints from `rest`'s on.
-    wall.ms = Date.UTC(2031, 0, 1, 16, 0, 0);
-    expect(await store.dropExpired()).toEqual(['island_jrnl_2031010113']);
-    expect((await store.read())!.islands.get('rest')!.journal.length).toBe(1);
-    expect((await store.read())!.islands.get('busy')!.journal).toEqual([]);
-    // `rest` closes; three hours later the 10:00 partitions hold nothing an open island needs.
-    store.write({ seq: 4, upMs: 4, wallMs: wall.ms, writes: [ckpt('rest', 1, null)] });
-    await store.flushNow();
-    wall.ms = Date.UTC(2031, 0, 1, 17, 0, 0);
-    expect((await store.dropExpired()).sort()).toEqual(['island_ckpt_203101011000', 'island_jrnl_2031010110']);
+    let seq = 0;
+    const batch = async (...writes: DirectoryWrite[]): Promise<void> => {
+      store.write({ seq: ++seq, upMs: seq, wallMs: wall.ms, writes });
+      await store.flushNow();
+    };
+    // `rest` coasts from the first day on: a checkpoint, three rows after it, and never another word.
+    await batch(ckpt('rest', 0), ckpt('busy', 0));
+    for (let k = 0; k < 3; k++) await batch(step('rest', k));
+    for (let day = 0; day < 30; day++) {
+      wall.ms = t0 + day * 86_400_000;
+      const id = `flight-${day}`;
+      await batch(ckpt(id, 0), step(id, 0), step('busy', 4 * day));
+      await batch(step(id, 1), step('busy', 4 * day + 1));
+      await batch(step(id, 2), ckpt(id, 2), step('busy', 4 * day + 2), ckpt('busy', 4 * day + 3), step('busy', 4 * day + 3));
+      await batch(step(id, 3), ckpt(id, 4, null));
+    }
+    expect(faults).toEqual([]);
+    expect(await held(lobby)).toEqual({ journal: { busy: 1, rest: 3 }, checkpoints: ['busy', 'rest'] });
     const read = (await store.read())!;
-    expect(read.islands.has('rest')).toBe(false);
-    expect(read.islands.get('busy')!.checkpoint!.journalSeq).toBe(3);
-    expect(periodOf(Date.UTC(2031, 0, 1, 13, 37, 0), 5).suffix).toBe('203101011335');
+    expect(read.islands.get('rest')!.journal.map((r) => r.seq)).toEqual([0, 1, 2]);
+    expect(read.islands.get('rest')!.checkpoint!.journalSeq).toBe(0);
+    expect(read.islands.get('busy')!.checkpoint!.journalSeq).toBe(119);
+    expect(read.islands.get('busy')!.journal.map((r) => r.seq)).toEqual([119]);
   });
 
-  it('THE RETENTION RULE NEVER HOLDS THE WRITER UP (review 1, finding 2): while a reader holds its lock on a partition (what a dump holds for as long as it runs) the drop is given up within its lock timeout, a batch handed over meanwhile is durable at once, and the next sweep drops the partition', async () => {
-    const { lobby, store, wall, faults } = await makeStore('retn');
-    wall.ms = Date.UTC(2031, 0, 1, 10, 0, 0);
-    // A day of the event log that the retention rule lets go of forty days later.
-    store.write({ seq: 1, upMs: 1, wallMs: wall.ms, writes: [{ kind: 'outage', fromWallMs: 1, toWallMs: 2 }] });
+  it('A CRASH IN THE MIDDLE OF A CHECKPOINT OR OF A CLOSE LOSES NOTHING: whichever statement fails, the island is read as it stood before the batch, and as the batch says once it is written', async () => {
+    const { lobby, store, faults } = await makeStore('midway', 60_000);
+    store.write({ seq: 1, upMs: 1, wallMs: 1001, writes: [ckpt('a', 0), step('a', 0), step('a', 1), ckpt('b', 0), step('b', 0)] });
     await store.flushNow();
-    wall.ms += 40 * 86_400_000;
-    store.write({ seq: 2, upMs: 2, wallMs: wall.ms, writes: [{ kind: 'outage', fromWallMs: 3, toWallMs: 4 }] });
+    const whole = (await store.read())!;
+    store.write({ seq: 2, upMs: 2, wallMs: 1002, writes: [step('a', 2), ckpt('a', 3), step('a', 3), ckpt('b', 1, null)] });
+    for (const [table, when] of [['island_ckpt', 'insert or update or delete'], ['island_jrnl', 'delete'], ['island_jrnl', 'insert'], ['store_head', 'update']] as const) {
+      await lobby.db.use('spare', async (c) => {
+        await c.query(`create or replace function ${lobby.schema}.crash() returns trigger language plpgsql as $$ begin raise exception 'the power went'; end $$`);
+        await c.query(`create trigger crash before ${when} on ${table} for each row execute function ${lobby.schema}.crash()`);
+      });
+      store.resume();
+      await store.flushNow();
+      expect(faults.at(-1)?.message, `${table}, ${when}`).toBe('the power went');
+      expect((await store.read())!.islands, `${table}, ${when}`).toEqual(whole.islands);
+      await lobby.db.use('spare', (c) => c.query(`drop trigger crash on ${table}`));
+    }
+    store.resume();
     await store.flushNow();
-    expect(store.durableSeq).toBe(2);
-    // What pg_dump holds on every table it dumps: ACCESS SHARE, here for four seconds.
+    expect(await held(lobby)).toEqual({ journal: { a: 1 }, checkpoints: ['a'] });
+    expect((await store.read())!.islands.get('a')!.journal.map((r) => r.seq)).toEqual([3]);
+  });
+
+  it('A BACKUP NEVER HOLDS THE GAME UP: while a reader holds its lock on every table (what pg_dump holds for as long as it runs) a checkpoint, a close and a new flight are durable at once', async () => {
+    const { lobby, store, faults } = await makeStore('reader');
+    store.write({ seq: 1, upMs: 1, wallMs: 1001, writes: [ckpt('a', 0), step('a', 0), ckpt('b', 0)] });
+    await store.flushNow();
     const dump = new pg.Client({ connectionString: stackState().postgres.url });
     await dump.connect();
     try {
-      await dump.query('begin');
-      await dump.query(`lock table ${lobby.schema}.event_log_20310101 in access share mode`);
+      await dump.query('begin isolation level repeatable read read only');
+      for (const t of (await dump.query<{ t: string }>('select tablename as t from pg_tables where schemaname = $1', [lobby.schema])).rows) await dump.query(`lock table ${lobby.schema}.${t.t} in access share mode`);
       const t0 = performance.now();
-      const drop = store.dropExpired();
-      // A batch handed over while the drop asks for its lock: it is durable long before the reader lets go.
-      await new Promise((r) => setTimeout(r, 50));
-      store.write({ seq: 3, upMs: 3, wallMs: wall.ms, writes: [{ kind: 'outage', fromWallMs: 5, toWallMs: 6 }] });
-      await store.flushNow();
-      const batchMs = performance.now() - t0;
-      expect(store.durableSeq).toBe(3);
-      // (The reviewer's case before the cure: 4,009 ms, 5 ms after the reader let go.)
-      expect(batchMs, 'ms from the drop\'s start to the batch durable').toBeLessThan(1500);
-      // The drop came back WITHOUT the partition, within its lock timeout, and said so; nothing faulted.
-      expect(await drop).toEqual([]);
+      store.write({ seq: 2, upMs: 2, wallMs: 1002, writes: [step('a', 1), ckpt('a', 2), ckpt('b', 0, null), ckpt('c', 0), step('c', 0)] });
+      await Promise.race([store.flushNow(), sleep(3000)]);
+      expect(store.durableSeq).toBe(2);
       expect(performance.now() - t0).toBeLessThan(1500);
-      expect(store.retention).toMatchObject({ dropped: 0, passedOver: 1, lastPassedOver: 'event_log_20310101' });
       expect(faults).toEqual([]);
-      expect(store.stats.paused).toBe(false);
-      await dump.query('rollback');
     } finally {
       await dump.end().catch(() => undefined);
     }
-    // THE NEXT SWEEP, the reader gone: the partition is dropped.
-    expect(await store.dropExpired()).toEqual(['event_log_20310101']);
-    expect(store.retention).toMatchObject({ dropped: 1, passedOver: 1 });
-  });
-
-  it('THE PARTITIONS ARE MADE AHEAD, OUTSIDE THE BATCH\'s PATH (review 2 of server-persistence, finding 10): while a reader holds ACCESS SHARE on the journal and the checkpoints (what pg_dump holds for as long as it runs) the next half hour\'s partitions are made all the same (attached, never created under the parent\'s exclusive lock), and THE FIRST BATCH INTO A NEW PERIOD IS DURABLE AT ONCE; the twin, a store nobody made them ahead for: that batch waits for the reader, as the reviewer measured', async () => {
-    const ckpt = (islandId: string, journalSeq: number): DirectoryWrite => ({ kind: 'checkpoint', checkpoint: { islandId, epoch: 1, tick: journalSeq, journalSeq, bytes: new Uint8Array([journalSeq + 1]), host: null } });
-    const step = (islandId: string, seq: number): DirectoryWrite => ({ kind: 'journal', row: { islandId, epoch: 1, kind: 'step', tick: seq, input: null, seq } });
-    const seen: Record<string, { durableInMs: number | null; made: string[]; retention: unknown }> = {};
-    for (const ahead of [true, false]) {
-      const { lobby, store, wall, faults } = await makeStore(ahead ? 'ahead' : 'noahead');
-      // A batch at 10:59 in the 10:00 hour (its partitions made by the writer: nobody made them ahead yet).
-      wall.ms = Date.UTC(2031, 0, 1, 10, 59, 0);
-      store.write({ seq: 1, upMs: 1, wallMs: wall.ms, writes: [ckpt('i', 0), step('i', 0)] });
-      await store.flushNow();
-      const dump = new pg.Client({ connectionString: stackState().postgres.url });
-      await dump.connect();
-      try {
-        await dump.query('begin');
-        await dump.query(`lock table ${lobby.schema}.island_jrnl, ${lobby.schema}.island_ckpt in access share mode`);
-        // UNDER THE READER's LOCK: the partitions of the next half hour (the game role makes them at its start and once a minute).
-        const made = ahead ? await store.makeAhead() : [];
-        // 11:00:01, A NEW PERIOD of the journal and of the checkpoints.
-        wall.ms = Date.UTC(2031, 0, 1, 11, 0, 1);
-        const t0 = performance.now();
-        store.write({ seq: 2, upMs: 2, wallMs: wall.ms, writes: [step('i', 1), ckpt('i', 1)] });
-        const flushed = store.flushNow().then(() => performance.now() - t0);
-        const durableInMs = await Promise.race([flushed, sleep(1500).then(() => null)]);
-        seen[ahead ? 'ahead' : 'twin'] = { durableInMs, made, retention: { ...store.retention } };
-        await dump.query('rollback');
-        await flushed;
-        expect(store.durableSeq).toBe(2);
-        expect(faults).toEqual([]);
-      } finally {
-        await dump.end().catch(() => undefined);
-      }
-    }
-    console.log(`finding 10: ${JSON.stringify(seen)}`);
-    // MADE AHEAD: under the reader's lock, every period of the next half hour (journal 11:00; checkpoints 11:00 to 11:25; the day's event log).
-    expect(seen['ahead']!.made).toEqual(expect.arrayContaining(['island_jrnl_2031010111', 'island_ckpt_203101011100', 'island_ckpt_203101011125', 'event_log_20310101']));
-    expect(seen['ahead']!.durableInMs, 'the first batch of the new period, partitions made ahead').not.toBeNull();
-    expect(seen['ahead']!.durableInMs!).toBeLessThan(500);
-    // (The writer made the 10:00 hour's two itself - the first batch, before anybody made them ahead - and none after.)
-    expect(seen['ahead']!.retention).toMatchObject({ madeOnWriter: 2, aheadPassedOver: 0 });
-    // THE TWIN: the same batch on the writer's own path waits for the reader (the finding as it stood).
-    expect(seen['twin']!.durableInMs, 'the twin: the batch waits behind the reader').toBeNull();
+    expect(await held(lobby)).toEqual({ journal: { c: 1 }, checkpoints: ['a', 'c'] });
   });
 
   it('a row set aside is kept with the batch that removes its ship, and read back whole', async () => {
@@ -361,16 +332,14 @@ describe('the store over Postgres: what the contract does not ask', () => {
     const wall = { ms: Date.UTC(2031, 0, 1, 10, 0, 0) };
     const a = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: 5, codec: () => ({ vessel: 6, island: 8, defsHash: 'lib-a' }), build: 'build-a', wallMs: () => wall.ms });
     await a.open();
-    const ckpt = (islandId: string, journalSeq: number): DirectoryWrite => ({ kind: 'checkpoint', checkpoint: { islandId, epoch: 1, tick: 100 + journalSeq, journalSeq, bytes: new Uint8Array([journalSeq + 1]), host: null } });
-    const step = (islandId: string, seq: number): DirectoryWrite => ({ kind: 'journal', row: { islandId, epoch: 1, kind: 'step', tick: 100 + seq, input: null, seq } });
-    // Island i: a checkpoint at journal 0, then a tail of rows 0 to 4 (ticks 100 to 104); island j: a checkpoint and no tail past it.
-    a.write({ seq: 1, upMs: 1, wallMs: wall.ms, writes: [ckpt('i', 0), ckpt('j', 3), step('j', 0), step('j', 1), step('j', 2)] });
+    // Island i: a checkpoint at journal 0, then a tail of rows 0 to 4; island j: a checkpoint and no tail past it.
+    a.write({ seq: 1, upMs: 1, wallMs: wall.ms, writes: [ckpt('i', 0), step('j', 0), step('j', 1), step('j', 2), ckpt('j', 3)] });
     await a.flushNow();
     for (let s = 0; s < 5; s++) a.write({ seq: 2 + s, upMs: 2 + s, wallMs: wall.ms, writes: [step('i', s)] });
     await a.flushNow();
     expect(await a.foreignTails('build-a')).toEqual([]);
     const toB = await a.foreignTails('build-b');
-    expect(toB).toEqual([{ islandId: 'i', builds: ['build-a'], rows: 5, seqFrom: 0, seqTo: 4, tickFrom: 100, tickTo: 104 }]);
+    expect(toB).toEqual([{ islandId: 'i', builds: ['build-a'], rows: 5, seqFrom: 0, seqTo: 4, tickFrom: 0, tickTo: 4 }]);
     // What the blobs were written under, read back.
     expect(await a.writtenUnder()).toEqual({ checkpoints: [{ codec: 8, defsHash: 'lib-a', count: 2 }], dyn: [] });
     // A checkpoint that covers the tail (a drain's): no tail is anybody's.
@@ -421,8 +390,8 @@ describe('the store over Postgres: what the contract does not ask', () => {
     await lobby.db.use('writer', async (c) => {
       expect(await openSchema(c, lobby.schema)).toEqual({ schema: lobby.schema, version: SCHEMA_VERSION, created: false });
       await c.query(`insert into account (id, callsign) values (gen_random_uuid(), 'Ann')`);
-      await c.query('update schema_version set version = $1', [SCHEMA_VERSION - 1]);
-      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`is of schema version ${SCHEMA_VERSION - 1} and this build reads version ${SCHEMA_VERSION} only: wipe it`));
+      await c.query('update schema_version set version = $1', ['7']);
+      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`is of schema version 7 and this build reads version ${SCHEMA_VERSION} only: wipe it`));
       expect((await c.query('select callsign from account')).rows).toEqual([{ callsign: 'Ann' }]);
     });
   });

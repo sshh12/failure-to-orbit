@@ -5,18 +5,14 @@
  *  1. refuses to run unless `pg_dump`'s major equals the server's (the image installs the PGDG
  *     postgresql-client-18 beside Node for this);
  *  2. reads the change marker `<lobby>.meta.change_seq` and skips when it has not moved since the newest dump (an
- *     empty universe uploads nothing although its lease row is rewritten every 5 s). THE PLAN IS THE SCHEMA's
- *     (server/db/dump.ts `dumpPlan`, review 2 of server-persistence, finding 6: this job asked `to_regclass('meta')`
- *     on the database's default search path and excluded unqualified parents, in a database whose tables are
- *     `lobby.*` - it found no marker and dumped at every due run): every name qualified with the lobby's schema
- *     (`LOBBY_SCHEMA`, read as the game role reads it: server/config.ts `lobbySchemaOf`). A lobby before its
+ *     empty universe uploads nothing although its lease row is rewritten every 5 s). Every name is qualified with the
+ *     lobby's schema (`LOBBY_SCHEMA`, read as the game role reads it: server/config.ts `lobbySchemaOf`). A lobby before its
  *     first start has no `meta`, which is logged, and every due run dumps;
  *  3. keeps to the upload budget (1.5 GB a day by default): the interval is the shortest of 1, 2, 3, 4, 6, 8,
  *     12 and 24 hours at which a day of dumps of the newest dump's size fits the budget, and a run inside
  *     that interval, or one whose upload would pass today's budget, is skipped;
- *  4. dumps the lobby's schema with the plan's `pg_dump` arguments (custom format; the rows of the journal and
- *     the checkpoints left out WITH THEIR PARTITIONS, those of usage_hour) and uploads it as
- *     dumps/<UTC time>-<marker>.dump; the plan's restore order puts it back (`RESTORE_ORDER`);
+ *  4. dumps the lobby's schema (server/db/dump.ts `dumpPlan`) and uploads it as dumps/<UTC time>-<marker>.dump;
+ *     the job `restore` puts it back (./lobby.ts);
  *  5. prunes: keeps the newest 24, the newest of each of the last 14 UTC days and the newest of each of the
  *     last 8 ISO weeks, and deletes every other key under dumps/ (buckets have no lifecycle rules).
  *

@@ -19,8 +19,8 @@
  * started does: killing the wrapper on Windows does not kill what its command started, and a browser left behind still
  * uses the GPU. The slot of a dead holder is reclaimed. Waiters are served in the order they came.
  *
- * HEAVY_LOCK_DIR puts the files elsewhere, so that several checkouts share one gate. A job waits for
- * HEAVY_MIN_FREE_GB (12) of free memory, but not longer than HEAVY_MAX_WAIT_MIN (45).
+ * HEAVY_LOCK_DIR puts the files elsewhere, so that several checkouts share one gate. Beside another job, a job waits for
+ * HEAVY_MIN_FREE_GB (12) of free memory, but not longer than HEAVY_MAX_WAIT_MIN (45); alone it starts at once.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -188,16 +188,24 @@ function behindSomeone() {
   return false;
 }
 
+/** Whether a job runs that this one is not a part of. Alone on the machine, waiting would free no memory. */
+function besideOthers() {
+  return Object.keys(CAPS).some((c) => Array.from({ length: CAPS[c] }, (_, i) => slotFile(c, i)).some((file) => {
+    const h = heldAbove.includes(path.basename(file)) ? null : readHolder(file);
+    return h !== null && holdersOf(file, h).length > 0;
+  }));
+}
+
 async function waitForSlot() {
   let lastNote = t0;
   for (;;) {
     fs.writeFileSync(ticketFile, label);
     const waitedMin = (Date.now() - t0) / 60_000;
     const freeGb = os.freemem() / GB;
-    if ((freeGb >= MIN_FREE_GB || waitedMin >= MAX_WAIT_MIN) && !behindSomeone()) {
+    if ((freeGb >= MIN_FREE_GB || waitedMin >= MAX_WAIT_MIN || !besideOthers()) && !behindSomeone()) {
       const file = tryAcquire(cls, label);
       if (file) {
-        if (freeGb < MIN_FREE_GB) console.error(`heavy: starting below the memory floor after ${waitedMin.toFixed(0)} min (free ${freeGb.toFixed(1)} GB)`);
+        if (freeGb < MIN_FREE_GB) console.error(`heavy: starting below the memory floor (free ${freeGb.toFixed(1)} GB)`);
         return file;
       }
     }

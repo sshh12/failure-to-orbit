@@ -7,9 +7,10 @@
  *                                                    project's usage per service (railway usage projects), and
  *                                                    each service's memory and CPU over the last hour
  *   node deploy/railway/usage.mjs report [--from=<iso>] [--to=<iso>]
- *                                                    the window between two readings (default: the first and
- *                                                    the last): U = the game's usage in the window, projected to
- *                                                    730 hours, per service; judged as U + $5 against $30 (idle);
+ *                                                    the window between two readings of one billing period
+ *                                                    (default: the newest one's, from its first reading or, with
+ *                                                    one reading, from its start): U = the game's usage in the
+ *                                                    window, projected to 730 hours, per service; judged as U + $5 against $30 (idle);
  *                                                    the workspace bill max($5, U + the other project's
  *                                                    projection) beside it
  *
@@ -19,19 +20,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PROJECT, railwayBin } from './provision.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOG = path.join(REPO, 'docs', 'capacity', 'railway-usage.jsonl');
-const PROJECT = '7cc16fa5-1790-44e6-8087-4e75673a5a7a';
 
-function railwayBin() {
-  if (process.env.RAILWAY_BIN) return process.env.RAILWAY_BIN;
-  if (process.platform === 'win32' && process.env.APPDATA) {
-    const exe = path.join(process.env.APPDATA, 'npm', 'node_modules', '@railway', 'cli', 'bin', 'railway.exe');
-    if (fs.existsSync(exe)) return exe;
-  }
-  return 'railway';
-}
 const rwJson = (args) => {
   const r = spawnSync(railwayBin(), [...args, '--json'], { cwd: REPO, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true });
   if (r.status !== 0) throw new Error(`railway ${args.join(' ')}: ${r.stderr || r.stdout}`);
@@ -57,11 +50,24 @@ function snapshot() {
   console.log(JSON.stringify(row, null, 1));
 }
 
+/**
+ * The two readings a report stands on. Railway counts usage from the start of each billing period, so two readings of
+ * different periods have no difference that means anything.
+ */
+export function readingsOf(rows, from, to) {
+  const b = to ? [...rows].reverse().find((r) => r.at <= to) : rows[rows.length - 1];
+  if (!b) throw new Error('no reading in the window');
+  const { start } = b.workspace.period;
+  const a = from ? rows.find((r) => r.at >= from) : rows.find((r) => r.workspace.period.start === start);
+  if (a && a.workspace.period.start !== start) throw new Error(`the readings of ${a.at} and ${b.at} are of different billing periods: take --from and --to inside one (the newer one's began ${start})`);
+  if (a && a.at < b.at) return { a, b };
+  if (from) throw new Error('need two readings in the window');
+  return { a: { at: new Date(start).toISOString(), game: { usage: 0, services: {} } }, b };
+}
+
 function report(from, to) {
   const rows = fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const a = from ? rows.find((r) => r.at >= from) : rows[0];
-  const b = to ? [...rows].reverse().find((r) => r.at <= to) : rows[rows.length - 1];
-  if (!a || !b || a === b) throw new Error('need two readings in the window');
+  const { a, b } = readingsOf(rows, from, to);
   const hours = (Date.parse(b.at) - Date.parse(a.at)) / 3600_000;
   const k = 730 / hours;
   const per = {};
@@ -86,7 +92,9 @@ function report(from, to) {
 
 const [cmd] = process.argv.slice(2);
 const opt = (n) => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3);
-if (cmd === 'snapshot') snapshot();
+if (path.resolve(process.argv[1] ?? '') !== fileURLToPath(import.meta.url)) {
+  // Imported: nothing to run.
+} else if (cmd === 'snapshot') snapshot();
 else if (cmd === 'report') report(opt('from'), opt('to'));
 else {
   console.error('usage: node deploy/railway/usage.mjs snapshot | report [--from=<iso>] [--to=<iso>]');
