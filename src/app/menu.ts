@@ -45,7 +45,10 @@ import {
   padFrameFixed,
   padSunlitEv,
   rootToFixed,
+  TRANSIT_S,
+  TRANSIT_TURN_IN_S,
   transitExposure,
+  transitMayWait,
   transitPace,
   transitPathLength,
   transitPose,
@@ -95,8 +98,6 @@ const SITE_SPAN = 0.2;
 const BRIEFING_STACK_HEIGHT = 40;
 /** Seconds the view takes from the menu to a ship that is resumed (a log-distance arc to wherever it is). */
 export const RESUME_BLEND_S = 3;
-/** How long a transit whose craft is ready waits over the pad for the ground in view: on a slow link the last tiles come under the flight. */
-const GROUND_WAIT_S = 8;
 /** How far around a pad its ground must be in before the camera comes down to it, m. */
 const GROUND_AROUND = 1000;
 /** Seconds the view takes from the transit's last pose into the chase rig's. */
@@ -140,9 +141,8 @@ interface TransitRun {
   startView: StartView;
   /** The player has asked for the autopilot on the way. */
   autopilot: boolean;
-  /** The ground of the pad and around it was in, as fine as the view over it wants it (or has been waited for long enough), and the seconds waited. */
-  groundIn: boolean;
-  groundWait: number;
+  /** The ground of the pad and around it: waited for at the hold, seen drawn as fine as the view wants it, or given up (its last tiles come in under the flight). */
+  ground: 'awaited' | 'in' | 'late';
 }
 
 export interface MenuDeps {
@@ -202,12 +202,11 @@ export interface MenuDeps {
   stageArrival(): { vesselsWaiting: number; partsBuilding: number; siteBuilding: number; heightsAsked: number; heightsAnswered: number; mapsUnseen: number; seaIn: boolean };
   /**
    * THE GROUND OF THE CAMERA'S VIEW of `bodyId`, as the terrain's selection for the last frame's camera has it (the
-   * turntable's arrival under cover: builder 7): the tiles it wants and those of them that are resident, the deepest
-   * level it wants, `allIn` when every wanted tile is resident; at each of the body-fixed directions `at`, the level
-   * of the deepest tile drawn there (-1: none); and the detail scales of the body's material set the camera can show
-   * and those shown.
+   * turntable's arrival under cover: builder 7): the tiles it wants and those of them that are resident; for each of
+   * the body-fixed directions `at`, whether the ground there is drawn as fine as the view wants it there; and the
+   * detail scales of the body's material set the camera can show and those shown.
    */
-  viewGround(bodyId: string, at: readonly Vec3[]): { wanted: number; resident: number; wantedLevel: number; allIn: boolean; levelsAt: number[]; scalesShown: number; scalesNeeded: number };
+  viewGround(bodyId: string, at: readonly Vec3[]): { wanted: number; resident: number; settled: boolean[]; scalesShown: number; scalesNeeded: number };
   /** The stage's cross-fade's counts (stageFade.ts), for the test hooks; null where the page has none. */
   fadeStats?(): { kept: number; fades: number; fading: boolean } | null;
   /** The camera the flight's rigs presented last (a leave rises from it); null before the first flight. */
@@ -475,8 +474,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       endLookHeight: mount + stackHeight * 0.5,
       startEv,
       padEv,
-      // From orbit about ten seconds; from the briefing's view of the pad a short glide.
-      duration: Math.min(10, Math.max(4.5, 1.2 + 0.93 * Math.log(h0 / endZ))),
+      // (From orbit the longest; from the briefing's view of the pad a short glide.)
+      duration: Math.min(TRANSIT_S, Math.max(4.5, 1.2 + 0.93 * Math.log(h0 / endZ))),
     };
   };
   /**
@@ -608,10 +607,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /** Which turntable a vessel is: its display pad, or the vessel itself. */
   const turntableKey = (vessel: VesselSnapshot): string => (vessel.presentation === true && display ? `pad:${display.padId}` : `vessel:${vessel.id}`);
   /**
-   * THE GROUND UNDER THE PAD (the lead's word: "the pad's own disc ... at the level the camera's distance needs, not the
-   * body's every tile"): the tile drawn at the craft's foot is of the deepest level the view wants, and so - or one
-   * level coarser, their distance being the camera's - are those under the camera and as far beyond the craft. The
-   * rest of the view (the horizon's tiles) refines in place behind the arrival, as a glide's does. Body-fixed directions.
+   * THE GROUND UNDER THE PAD, not the view's every tile: at the craft's foot, under the camera and as far beyond the
+   * craft. The rest of the view (the horizon's tiles) refines in place behind the arrival, as a glide's does.
+   * Body-fixed directions.
    */
   const groundPoints = (vessel: VesselSnapshot): Vec3[] => {
     const body = snap?.bodies.find((b) => b.id === vessel.bodyId);
@@ -621,7 +619,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const under = v3.normalize(rootToFixed(body, lastPose.positionRoot));
     return [foot, under, v3.normalize(v3.sub(v3.scale(foot, 2), under))];
   };
-  const groundIn = (g: ReturnType<MenuDeps['viewGround']>): boolean => g.wanted > 0 && g.levelsAt.length > 0 && g.levelsAt[0]! >= g.wantedLevel && g.levelsAt.every((l) => l >= g.wantedLevel - 1);
+  const groundIn = (g: ReturnType<MenuDeps['viewGround']>): boolean => g.settled.length > 0 && g.settled.every(Boolean);
   /** The pad's centre and four points around it, as directions from the body's centre. */
   const padSurroundings = (s: LaunchSiteDef, pad: string): Vec3[] => {
     const { e, n, u } = padFrame(s, pad);
@@ -635,9 +633,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const parts = vessel.parts.length;
     const built = a.vesselsWaiting > 0 ? Math.max(0, parts - a.partsBuilding) : parts;
     const whole = cover?.phase === 'held' && a.vesselsWaiting === 0 && a.mapsUnseen === 0 && a.seaIn && groundIn(g) && g.scalesShown >= g.scalesNeeded && !arriving;
-    // (The pieces: the craft's parts, and the points under the pad at their level.)
-    const points = g.levelsAt.filter((l, i) => l >= g.wantedLevel - (i === 0 ? 0 : 1)).length;
-    return { whole, done: built + points, total: parts + Math.max(1, g.levelsAt.length) };
+    // (The pieces: the craft's parts, and the points of the ground under the pad.)
+    return { whole, done: built + g.settled.filter(Boolean).length, total: parts + Math.max(1, g.settled.length) };
   };
 
   const drawnStage = (): HeroShown => {
@@ -829,8 +826,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       elapsed: 0,
       startView,
       autopilot: false,
-      groundIn: false,
-      groundWait: 0,
+      ground: 'awaited',
     };
     lastTransit = null;
     glide = null;
@@ -1003,7 +999,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           if (i.again && transit) {
             // From the hold over the pad: the dive from orbit was seen before the first launch.
             transit.u = holdProgress(transit.plan);
-            transit.elapsed = Infinity;
+            transit.elapsed = TRANSIT_TURN_IN_S;
             transit.speed = 2.5;
           }
           return;
@@ -1072,11 +1068,11 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const arrived = tr.vesselId === null || seatIn !== deps.lobby || deps.seated(tr.vesselId);
     const craftWaits = !tr.acknowledged || !arrived || !gates.ground || !gates.models;
     // (Looked at from just above the hold: a flight that finds its ground in does not stop there.)
-    if (!tr.groundIn && tr.u > 0.9 * hold) {
-      if (!craftWaits) tr.groundWait += dt;
-      tr.groundIn = tr.groundWait > GROUND_WAIT_S || groundIn(deps.viewGround(tr.site.bodyId, padSurroundings(tr.site, tr.request.pad)));
+    if (tr.ground === 'awaited' && tr.u > 0.9 * hold) {
+      if (groundIn(deps.viewGround(tr.site.bodyId, padSurroundings(tr.site, tr.request.pad)))) tr.ground = 'in';
+      else if (!transitMayWait(tr.plan, tr.elapsed)) tr.ground = 'late';
     }
-    const gatesOpen = craftWaits || !tr.groundIn;
+    const gatesOpen = craftWaits || tr.ground === 'awaited';
     tr.holding = gatesOpen && tr.u >= hold;
     if (tr.holding) tr.holdAngle += 0.5 * DEG * dt;
     else {
@@ -1145,10 +1141,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     if (a.vesselsWaiting > 0) out.push(`the craft's parts (${a.partsBuilding} building)`);
     if (a.mapsUnseen > 0) out.push(`maps not on screen (${a.mapsUnseen})`);
     if (!a.seaIn) out.push('the near sea');
-    if (!groundIn(g)) out.push(`the ground under the pad (levels ${g.levelsAt.join(', ')} of ${g.wantedLevel})`);
+    if (!groundIn(g)) out.push(`the ground under the pad (${g.settled.filter(Boolean).length} of ${g.settled.length} places)`);
     if (g.scalesShown < g.scalesNeeded) out.push(`the ground's material scales (${g.scalesShown} of ${g.scalesNeeded})`);
     // (Not waited for: the view's other tiles, which refine in place.)
-    if (!g.allIn) out.push(`refining: the view's tiles (${g.resident} of ${g.wanted})`);
+    if (g.resident < g.wanted) out.push(`refining: the view's tiles (${g.resident} of ${g.wanted})`);
     if (arriving) out.push('the exposure');
     return out;
   };
@@ -1396,7 +1392,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       homeSite: site.id,
       homePad: homePad.id,
       transit: transit ? { u: transit.u, holding: transit.holding, acknowledged: transit.acknowledged, site: transit.request.site, pad: transit.request.pad } : null,
-      lastTransit: lastTransit ? { steps: lastTransit.steps.slice(), bounds: lastTransit.bounds.slice(), frameMs: lastTransit.frameMs.slice(), handOverEv: lastTransit.handOverEv, handOverTarget: lastTransit.handOverTarget, secondsSince: (performance.now() - lastTransit.handOverAt) / 1000, evNow: ev(), site: lastTransit.request.site, pad: lastTransit.request.pad, startView: lastTransit.startView } : null,
+      lastTransit: lastTransit ? { steps: lastTransit.steps.slice(), bounds: lastTransit.bounds.slice(), frameMs: lastTransit.frameMs.slice(), handOverEv: lastTransit.handOverEv, handOverTarget: lastTransit.handOverTarget, secondsSince: (performance.now() - lastTransit.handOverAt) / 1000, evNow: ev(), site: lastTransit.request.site, pad: lastTransit.request.pad, startView: lastTransit.startView, ground: lastTransit.ground } : null,
       sun: { elevationDeg: sunElevation(site), night: isNight(site) },
       context: input.context,
     }),

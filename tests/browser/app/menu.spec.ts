@@ -129,6 +129,7 @@ test('by keyboard from the title to the pad: craft, pad, briefing, the transit, 
   const over = t.steps.filter((s, i) => s > t.bounds[i]! * 1.05 + 0.5).length;
   console.log(`transit to ${t.site}/${t.pad}: ${t.steps.length} frames, the worst ${worst.toFixed(1)} ms, ${t.frameMs.filter((x) => x >= 33).length} of 33 ms or more; ${over} steps over the path's bound; exposure at the hand-over EV ${t.handOverEv.toFixed(2)} for a meter of ${t.handOverTarget.toFixed(2)}`);
   expect(over, "the camera's steps stay on the path").toBe(0);
+  expect(t.ground, 'the flight came down on ground that was in, it did not give up waiting for it').toBe('in');
   expect(flight.owns, 'the flight has the view').toBe(false);
   expect(flight.context).toBe('flight');
   expect(flight.flown, 'the shell named the craft that is flown').not.toBeNull();

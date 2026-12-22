@@ -4,7 +4,7 @@
  * Float64, no GPU: the streaming layer supplies tile data and reads `wanted`; the feature turns `items`
  * into instance records.
  */
-import type { FaceId, TileKey } from '@/core/geo/cubeSphere';
+import { dirToTile, type FaceId, type TileKey } from '@/core/geo/cubeSphere';
 import type { Vec3 } from '@/core/math';
 import { capMaxLevel, levelRange, type MorphWindow, type ReliefFloor } from './lod';
 import { frameDir, shellBoundSphere, tileFrame, tileId, type BoundSphere, type TileFrame } from './tileMath';
@@ -629,6 +629,19 @@ export class BodyQuadtree {
       n.capFrame = frameIndex;
       n.lastCovered = frameIndex;
       if (n.selectedFrame === before) n.selectedFrame = frameIndex;
+    }
+  }
+
+  /**
+   * Did the camera selection of frame `frameIndex` draw the ground at a direction as fine as it wants it there? Asked
+   * of the tiles over that place: how fine the view wants its finest ground says nothing of another place (a craft
+   * wants its own foot of ground far finer than the camera wants what lies a kilometre on).
+   */
+  settledAt(dir: Vec3, frameIndex: number): boolean {
+    for (let level = 0; ; level++) {
+      const n = this.node(dirToTile(dir, level).key);
+      if (!n || n.neededFrame !== frameIndex) return level > 0;
+      if (n.lastCovered !== frameIndex) return false;
     }
   }
 

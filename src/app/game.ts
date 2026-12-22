@@ -47,7 +47,7 @@ import type { GpuHandle } from '@/core/gpu/device';
 import { createAudioEngine, type GameAudioEngine } from '@/audio';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { padLocationOf } from '@/core/defs/sites';
-import { dirToLatLon, latLonToDir } from '@/core/geo/cubeSphere';
+import { latLonToDir } from '@/core/geo/cubeSphere';
 import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -637,19 +637,14 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       // What the stage's data has come to, after a frame (menu.ts `heroShown`): the
       // vessels not drawn yet and their parts on the way, the pads' structures being built, the height reads.
       stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen, seaIn: features.ocean.isIdle?.() !== false }),
-      // The ground of the camera's view (the turntable's arrival under cover): the rule the title's key is offered
-      // on (`viewPending`: every tile the selection wants resident) and the material scales the camera can show.
+      // The ground of the camera's view, for the turntable's arrival under cover and a transit above its pad.
       viewGround(bodyId, at) {
         const debug = features.terrain.debug;
         const res = debug.residency(bodyId);
         const wanted = res ? res.wanted.reduce((a, n) => a + n, 0) : 0;
         const resident = res ? res.resident.reduce((a, n) => a + n, 0) : 0;
         const m = debug.materials()[bodyId];
-        const levelsAt = at.map((dir) => {
-          const { lat, lon } = dirToLatLon(dir);
-          return debug.readyTileAt(bodyId, (lat * 180) / Math.PI, (lon * 180) / Math.PI)?.level ?? -1;
-        });
-        return { wanted, resident, wantedLevel: res?.wantedLevel ?? 0, allIn: res !== null && wanted > 0 && res.residentLevel >= res.wantedLevel && resident >= wanted, levelsAt, scalesShown: m?.shown ?? 0, scalesNeeded: m?.needed ?? 0 };
+        return { wanted, resident, settled: at.map((dir) => debug.settledAt(bodyId, dir)), scalesShown: m?.shown ?? 0, scalesNeeded: m?.needed ?? 0 };
       },
       fadeStats: () => stageFade?.stats() ?? null,
       // The craft and the pad the shell's screen is about, asked for when its focus is on them (menu.ts

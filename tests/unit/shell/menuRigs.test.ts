@@ -5,7 +5,7 @@
  * the line where the framing puts them.
  */
 import { describe, expect, it } from 'vitest';
-import { belowHoldExposure, holdPointFixed, holdProgress, MENU_EXPOSURE, MENU_ORBIT, menuEye, menuExposureHint, menuFraming, padFrameFixed, TRANSIT_DARK_PACE, transitExposure, transitPace, TRANSIT_TURN_IN_S, transitPathLength, transitSample, transitTurnIn, turntableDrifts, type TransitPlan } from '@/camera/menuRigs';
+import { belowHoldExposure, holdPointFixed, holdProgress, MENU_EXPOSURE, MENU_ORBIT, menuEye, menuExposureHint, menuFraming, padFrameFixed, TRANSIT_DARK_PACE, TRANSIT_S, transitExposure, transitMayWait, transitPace, TRANSIT_TURN_IN_S, transitPathLength, transitSample, transitTurnIn, turntableDrifts, type TransitPlan } from '@/camera/menuRigs';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
@@ -48,6 +48,18 @@ describe('the transit path', () => {
     const turned = transitSample(plan, u, 30 * DEG);
     expect(turned.altitude).toBeCloseTo(s.altitude, 6);
     expect(v3.len(v3.sub(turned.positionFixed, s.positionFixed))).toBeGreaterThan(0);
+  });
+
+  it('waits at its hold for ground that never comes only until it can still be on the pad ten seconds after Launch', () => {
+    for (const duration of [4.5, 7, TRANSIT_S]) {
+      const dive = { ...plan, duration };
+      const down = (1 - holdProgress(dive)) * duration;
+      // The time to the hold at the dive's own pace, then a wait in vain, frame by frame.
+      let elapsed = duration - down;
+      while (transitMayWait(dive, elapsed)) elapsed += 1 / 60;
+      expect(elapsed + down).toBeLessThan(10);
+      expect(elapsed + down).toBeGreaterThanOrEqual(TRANSIT_S - 1e-9);
+    }
   });
 
   it('bounds a frame step by the path length between its two points, and a step off the path exceeds it', () => {
