@@ -311,6 +311,8 @@ describe('requests', () => {
     expect(done).not.toContain('the long file');
     await Promise.all(view);
     expect(Buffer.from(await file).equals(long)).toBe(true);
+    // Asked for before the view, it does not wait for the end of it.
+    expect(done.at(-1)).toBe('the view');
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

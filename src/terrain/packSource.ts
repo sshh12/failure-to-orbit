@@ -12,9 +12,8 @@
  * - What is wanted waits until a request may leave (at most `maxConcurrent` are out), what a player waits for (`first`)
  *   before the rest and else the oldest first, and takes its neighbours in the pack with it: ranges closer than
  *   `coalesceGapBytes` are merged into one of at most `maxRangeBytes`. The slower the link answers, the more is merged.
- *   A long file goes in pieces, each behind what waits already: nothing waits for the whole of it. In slice mode a
- *   range maps to the slices it touches, and fetched slices are kept in memory (`sliceCacheBytes`) for the neighbours
- *   that follow.
+ *   A long file goes in pieces, one at a time, so nothing waits for the whole of it. In slice mode a range maps to the
+ *   slices it touches, and fetched slices are kept in memory (`sliceCacheBytes`) for the neighbours that follow.
  * - Failover, per request: the next mirror is tried on 429, any 5xx, a timeout or network error, a 404 for an
  *   object the index promises, any other 4xx, and a body whose length is not the one the index implies; a
  *   403 (an expired signature) first refreshes the pack list ONCE and retries the same mirror, then moves on.
@@ -66,8 +65,8 @@ const FULL_LINK_BYTES = 8 * 1024 * 1024;
 const SMALL_READ_BYTES = 64 * 1024;
 /** For what is `first`, while the link has room, a gap of so many `coalesceGapBytes` costs less than a request of its own. */
 const FIRST_GAPS = 2;
-/** A file longer than this is read in pieces of it. */
-const FILE_PIECE_BYTES = 4 * 1024 * 1024;
+/** What is longer than this (a global map) is fetched in pieces of it. */
+const PIECE_BYTES = 4 * 1024 * 1024;
 /** The largest read the memory of recent reads keeps (tiles and index sections; not a sky face or a global map). */
 export const MEMORY_ENTRY_MAX_BYTES = 1024 * 1024;
 
@@ -169,6 +168,8 @@ interface Want {
   hash: string;
   offset: number;
   length: number;
+  /** The pieces of a long one that are here. */
+  pieces: Uint8Array[];
   resolve: (b: Uint8Array) => void;
   reject: (e: unknown) => void;
 }
@@ -476,17 +477,18 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   /**
    * The want whose turn it is; undefined while none may leave. On a full link every byte delays the others: small reads,
    * which wait for the answer and not for the bytes, go beside the large ones, and what nobody asked for as `first`
-   * waits for what somebody did.
+   * waits for what somebody did; a piece of a long file, which fills the link by itself, waits for it on any link.
    */
   const nextWant = (full: boolean): Want | undefined => {
     const first = pending.filter((w) => urgent.has(w.key));
     if (first.length > 0) return (full ? first.find((w) => w.length <= SMALL_READ_BYTES) : undefined) ?? first[0];
-    return full && urgent.size > 0 ? undefined : pending[0];
+    if (urgent.size > 0) return full ? undefined : pending.find((w) => w.length <= PIECE_BYTES);
+    return pending[0];
   };
 
   /** `next` and every other want whose range joins it, in the order of their offsets; taken out of `pending`. */
   const takeRun = (next: Want, gap: number): Want[] => {
-    const near = pending.filter((w) => w.hash === next.hash).sort((x, y) => x.offset - y.offset || x.length - y.length);
+    const near = next.length > PIECE_BYTES ? [next] : pending.filter((w) => w.hash === next.hash && w.length <= PIECE_BYTES).sort((x, y) => x.offset - y.offset || x.length - y.length);
     let lo = near.indexOf(next);
     let hi = lo + 1;
     let start = next.offset;
@@ -511,14 +513,21 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       const next = nextWant(full);
       if (!next) break;
       const run = takeRun(next, urgent.has(next.key) && !full ? gap * FIRST_GAPS : gap);
-      const start = run[0]!.offset;
-      const end = run.reduce((m, w) => Math.max(m, w.offset + w.length), 0);
+      const long = next.length > PIECE_BYTES;
+      const start = run[0]!.offset + next.pieces.length * PIECE_BYTES;
+      const end = long ? Math.min(start + PIECE_BYTES, next.offset + next.length) : run.reduce((m, w) => Math.max(m, w.offset + w.length), 0);
       sending++;
       bytesOnWay += end - start;
       fetchRange(run[0]!.hash, start, end)
         .then(
           (bytes) => {
-            for (const w of run) w.resolve(bytes.subarray(w.offset - start, w.offset - start + w.length));
+            if (!long) for (const w of run) w.resolve(bytes.subarray(w.offset - start, w.offset - start + w.length));
+            else if (next.pieces.push(bytes) * PIECE_BYTES < next.length) pending.unshift(next);
+            else {
+              const all = new Uint8Array(next.length);
+              next.pieces.forEach((p, i) => all.set(p, i * PIECE_BYTES));
+              next.resolve(all);
+            }
           },
           (err) => {
             for (const w of run) w.reject(err);
@@ -570,7 +579,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       stats.fromNetwork++;
       stats.bytesNeeded += length;
       const bytes = await new Promise<Uint8Array>((resolve, reject) => {
-        pending.push({ key, hash, offset, length, resolve, reject });
+        pending.push({ key, hash, offset, length, pieces: [], resolve, reject });
         schedule();
       });
       remember(key, bytes);
@@ -678,12 +687,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     const st = await loadSet(set);
     const e = st.header.files[rel];
     if (!e) throw new Error(`pack source: set "${set}" has no file ${rel}`);
-    const [pack, offset, length] = e;
-    const { hash } = st.header.packs[pack]!;
-    if (length <= FILE_PIECE_BYTES) return readBytes(hash, offset, length);
-    const whole = new Uint8Array(length);
-    for (let at = 0; at < length; at += FILE_PIECE_BYTES) whole.set(await readBytes(hash, offset + at, Math.min(FILE_PIECE_BYTES, length - at)), at);
-    return whole;
+    return readBytes(st.header.packs[e[0]]!.hash, e[1], e[2]);
   };
 
   /** The manifests read, with the index object of the set each belongs to. */
