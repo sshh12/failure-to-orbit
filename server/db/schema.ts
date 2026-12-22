@@ -1,7 +1,8 @@
 /**
  * The schema of one lobby. One Postgres schema per lobby; every connection of a role sets `search_path` to it
- * (`./pool.ts`). It has one version: a change of a statement below, or of a document of the
- * directory that a restart reads, raises `SCHEMA_VERSION`, and a database of another version is refused until an operator wipes it (nothing here drops anything).
+ * (`./pool.ts`). It has one version: a change of a statement below, or of a document of the directory that a restart
+ * reads, raises `SCHEMA_VERSION`, and a database of another version is refused until an operator wipes it (nothing here
+ * drops anything).
  *
  * WHAT IS HERE BEYOND THE TABLE OF 15.2, AND WHY. The directory's state reaches a store through the storage
  * contract of src/core/contracts/universe.ts (`DirectoryWrite`, `StoredUniverse`), which was settled after 15.2
