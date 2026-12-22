@@ -157,7 +157,7 @@ export type AuthResult =
 /** The host's answer to `resume` (which carries the signature as well as the token). */
 export type ResumeResult =
   | { ok: true; accountId: string; callsign: string; session: string; liveClock: ClockState; serverMs: number; upMs: number; seat: ResumedSeat; limits?: AccountLimits; budget?: BudgetAccount }
-  | { ok: false; reason?: 'resume' | 'auth' | 'rateLimited'; text: string; retryAfterMs?: number | null };
+  | { ok: false; reason?: 'resume' | 'auth' | 'rateLimited' | 'full'; text: string; retryAfterMs?: number | null };
 
 /** What the host must check before it answers: the signature of nonce || serverId || build by the account's device key. */
 export interface IdentityProof {

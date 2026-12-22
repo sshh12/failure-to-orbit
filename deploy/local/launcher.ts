@@ -601,6 +601,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       LOBBY_EPOCH_TICK: process.env.STACK_EPOCH_TICK ?? LOCAL_EPOCH_TICK,
       OPS_TOKEN: token,
       OPERATOR_SWITCH: 'on',
+      // (Every pilot of the stack comes from this machine's one address.)
+      SESSIONS_PER_ADDRESS: '1000',
       ...(process.env.STACK_RULES_FILE ? { RULES_FILE: path.resolve(REPO, process.env.STACK_RULES_FILE) } : {}),
       // (The definitions are the commit's too; with the escape the role reads the working tree's, its default.)
       ...(served.mode === 'head' ? { DEFS_DIR: path.join(served.root, 'data', 'defs') } : {}),

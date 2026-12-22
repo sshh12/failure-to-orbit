@@ -1254,6 +1254,9 @@ export function createShell(deps: ShellDeps): Shell {
       default:
         break;
     }
+    if (link.state === 'queued' && link.queuePosition === null && link.reason !== null) {
+      return { key: `noPlace|${offer}`, label: 'Waiting for a place', text: () => reason(''), practice: offer, tone: '' };
+    }
     if (link.state === 'queued' || lobby?.status === 'queued') {
       return {
         key: `admission|${offer}`,

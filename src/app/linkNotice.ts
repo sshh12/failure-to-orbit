@@ -17,7 +17,7 @@ export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'r
     case 'connecting':
       return 'THE SERVER WAS UPDATED · JOINING IT AGAIN';
     case 'queued':
-      return 'THE UNIVERSE IS FULL · WAITING FOR A PLACE';
+      return (link.reason ?? 'The universe is full · Waiting for a place').toUpperCase();
     case 'takenOver':
       return 'FLOWN FROM ANOTHER TAB OR DEVICE';
     default:

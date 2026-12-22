@@ -112,7 +112,7 @@ export interface GatewayStats {
   bytesOut: number;
   /** New sessions refused `full` at the admission cap. */
   refusedFull: number;
-  /** Sockets that have no welcome yet, now; and sockets refused before their upgrade because that many stood already (in all, from their address). */
+  /** Sockets that have no welcome yet, now; and sockets refused because as many stood already (in all before their upgrade; from their address before it, or at the sessions one address may have). */
   beforeWelcome: number;
   refusedSockets: number;
   refusedSocketsOfAddress: number;
@@ -405,6 +405,20 @@ export class Gateway implements ServerHost {
     old.driver.enter((s) => s.takeOver());
   }
 
+  /**
+   * The refusal of an address from which as many OTHER accounts are in as may be at once; null while there is room. Asked
+   * of a resume too: it passes the admission queue, and sessions dropped and taken up again would pile up past the number.
+   */
+  private addressFull(conn: Conn, accountId: string): { ok: false; reason: 'full'; text: string; retryAfterMs: number } | null {
+    const queue = this.opts.admission;
+    if (!queue) return null;
+    const others = new Set<string>();
+    for (const c of this.conns.values()) if (c.open && c.address === conn.address && c.accountId !== null && c.accountId !== accountId) others.add(c.accountId);
+    if (others.size < queue.settings.perAddress) return null;
+    this.stats.refusedSocketsOfAddress++;
+    return { ok: false, reason: 'full', text: `${others.size} pilots are in the game from your network address, as many as may be at once. You get a place as soon as one of them leaves; the game keeps trying.`, retryAfterMs: queue.settings.retryMs };
+  }
+
   // ------------------------------------------------------------------------------ the session layer's host
 
   verifyAuth(req: IdentityProof, driver: ServerDriver): void {
@@ -412,6 +426,8 @@ export class Gateway implements ServerHost {
       req,
       driver,
       (conn, account) => {
+        const crowded = this.addressFull(conn, account.accountId);
+        if (crowded) return driver.authResult({ ...crowded, queue: null });
         // THE ADMISSION CAP: a new session of an account that is not in is refused once the lobby is full (no
         // admission queue is kept yet: the client is told when to ask again, and watches from the public documents).
         const cap = this.opts.admissionCap?.() ?? null;
@@ -460,7 +476,11 @@ export class Gateway implements ServerHost {
     this.identify(
       req,
       driver,
-      (conn, account) => this.open(conn, account, req.session, 'resume'),
+      (conn, account) => {
+        const crowded = this.addressFull(conn, account.accountId);
+        if (crowded) driver.resumeResult(crowded);
+        else this.open(conn, account, req.session, 'resume');
+      },
       () => driver.resumeResult({ ok: false, reason: 'auth', text: 'This device key is not known.' }),
       (retryAfterMs) => driver.resumeResult({ ok: false, reason: 'rateLimited', text: 'The server is busy: trying again in a moment.', retryAfterMs }),
     );
