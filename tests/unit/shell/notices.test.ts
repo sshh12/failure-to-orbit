@@ -62,8 +62,6 @@ describe('what was removed while the owner was away', () => {
     const at = { removedWallMs: NOW - 3600_000 };
     expect(plain(removedWords({ reason: 'expired', ...at }, NOW, rules, fmt).why)).toContain('for 14 days');
     expect(plain(removedWords({ reason: 'expired', ...at }, NOW, fast, fmt).why)).toContain('for 3 days');
-    // A ship whose time ran out is not gone yet: it stays, nobody's, for the time the rules give one.
-    expect(plain(removedWords({ reason: 'expired', ...at }, NOW, rules, fmt).why)).toContain('no longer yours. It stays where it was for another 2 days');
     expect(plain(removedWords({ reason: 'lost', ...at }, NOW, rules, fmt).why)).toContain('100 AU');
     expect(plain(removedWords({ reason: 'lost', ...at }, NOW, fast, fmt).why)).toContain('2 AU');
     expect(plain(removedWords({ reason: 'pressure', ...at }, NOW, rules, fmt).why)).toContain('70 % of its 50 000');
@@ -75,6 +73,13 @@ describe('what was removed while the owner was away', () => {
     expect(plain(removedWords({ reason: 'recovered', ...at }, NOW, rules, fmt).why)).toContain('for 60 s');
     expect(plain(removedWords({ reason: 'recovered', ...at }, NOW, fast, fmt).why)).toContain('for 30 s');
     expect(plain(removedWords({ reason: 'limit', ...at }, NOW, rules, fmt).why)).toContain('24 pieces of debris a pilot, 5 000 unowned objects');
+  });
+
+  it('a ship whose time ran out is nobody\'s before it is gone: the sentence says which of the two is true now', () => {
+    const lapsed = (hoursAgo: number): string => plain(removedWords({ reason: 'expired', removedWallMs: NOW - hoursAgo * 3600_000 }, NOW, rules, fmt).why);
+    expect(lapsed(1)).toContain('no longer yours. It is removed in 47 h, or later if it is docked to a ship somebody owns.');
+    expect(lapsed(47.5)).toContain('It is removed in 30 min, or later');
+    expect(lapsed(24 * 30)).toContain('no longer yours. It was removed 2 days after that, unless it is docked to a ship somebody owns.');
   });
 
   it('says when, coarsely, and never a time in the future', () => {

@@ -408,8 +408,8 @@ export function sweep(u: UniverseCore): SweepReport {
       const at = lapseWallMs(u, c.ownerId);
       if (at <= wall && !u.pilots.has(c.ownerId)) {
         if (rec.reservation !== null) continue;
-        // It is not the owner's from here: said to the owner when it comes back (review 1, finding 17).
-        u.wentWhileAway(rec, c, c.ownerId, 'expired');
+        // It is not the owner's from its date on, which may be days before the sweep that finds it: said to the owner when it comes back.
+        u.wentWhileAway(rec, c, c.ownerId, 'expired', at);
         disown(u, rec, c, null);
         lapsed = true;
         if (at > lastLapse) lastLapse = at;

@@ -150,26 +150,19 @@ describe('review 1, finding 17: an owner who returns is told what was removed wh
     rg.wait(3 * DAY_S);
     const tugGone = rg.time.wallMs();
     rg.u.remove('tug', 'recovered');
-    // Day 14 and a little: the ferry is past its date and the sweep takes it.
+    // The ferry's ownership lapses its retention after the session ended (15.5), and nobody is there to have the
+    // universe swept until a day and a half later: she is told the date it lapsed, not the sweep's.
     const loggedOut = rg.time.wallMs() - 3 * DAY_S * 1000;
-    // The ferry's ownership lapses 14 days after the session ended (15.5): it is not hers from that sweep on,
-    // whatever time the unowned craft is kept after it. A sweep a day.
-    let ferryGone = 0;
-    for (let day = 0; day < 60 && rg.u.vessel('ferry')?.crafts[0]?.ownerId === 'ann'; day++) {
-      rg.wait(DAY_S);
-      rg.u.sweep();
-      ferryGone = rg.time.wallMs();
-    }
+    rg.wait(e.craftRetention - 3 * DAY_S + 1.5 * DAY_S);
+    rg.u.sweep();
     expect(rg.u.vessel('ferry')?.crafts[0]?.ownerId ?? null).toBeNull();
-    expect(ferryGone - loggedOut).toBeGreaterThanOrEqual(e.craftRetention * 1000);
-    expect(ferryGone - loggedOut).toBeLessThanOrEqual((e.craftRetention + 2 * DAY_S) * 1000);
-    // Day 20: she comes back. Nothing of hers is left; the message says what went, when and why.
+    // Day 21: she comes back. Nothing of hers is left; the message says what went, when and why.
     rg.wait(6 * DAY_S);
     rg.u.connect('ann');
     const told = shipsOf(rg.host, 'ann');
     expect(told.ships).toEqual([]);
     expect(told.removed).toEqual([
-      { craftId: 'ferry', vesselId: 'ferry', name: 'ferry', vehicleId: 'meridian-lunar', reason: 'expired', removedWallMs: ferryGone },
+      { craftId: 'ferry', vesselId: 'ferry', name: 'ferry', vehicleId: 'meridian-lunar', reason: 'expired', removedWallMs: loggedOut + e.craftRetention * 1000 },
       { craftId: 'tug', vesselId: 'tug', name: 'tug', vehicleId: 'meridian-lunar', reason: 'recovered', removedWallMs: tugGone },
     ]);
     // A resume inside the grace states it again: the list is the session's until the session ends.

@@ -1048,14 +1048,14 @@ export class UniverseCore {
 
   /**
    * A ship is no longer its owner's: it ended, or its ownership lapsed (15.5: the craft is unowned from then on, and
-   * goes on its own date). Kept for its owner's return (`Universe.removedWhileAway`), the newest `removedShipsMax`
-   * of an account.
+   * goes on its own date), at `wallMs`. Kept for its owner's return (`Universe.removedWhileAway`), the newest
+   * `removedShipsMax` of an account.
    */
-  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: RemovalReason): void {
+  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: RemovalReason, wallMs = this.wall): void {
     if (!craft.command) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);
-    list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: this.wall });
+    list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: Math.round(wallMs) });
     const over = list.length - WIRE_CONSTANTS.removedShipsMax;
     if (over <= 0) return;
     list.splice(0, over);
