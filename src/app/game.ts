@@ -670,10 +670,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         const v = followedVesselOf(snapshot);
         // The flight begins where the player chose to sit (B29, handOverView.ts): in the cabin when the craft has one
         // (the view manager refuses the switch for a craft without), else in the chase view from outside; the
-        // transit ends on its pose and the lever is closed.
+        // transit ends on its pose. The lever is where the ship has it: closed on a pad, open in a climb taken up again.
         if (!(startView === 'cockpit' && views.setMode('cockpit', snapshot))) views.setMode('chase', snapshot);
         chase.resetView();
-        controller.setThrottle(0);
+        controller.setThrottle(snapshot.appliedControls.throttle);
         hudUnderMenu = null;
         hud.setVisible(settings.hud);
         // The flight begins: a rehearsal that is not over is given up (this flight runs its code itself).

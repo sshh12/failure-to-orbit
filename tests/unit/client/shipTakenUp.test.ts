@@ -1,4 +1,4 @@
-/** The mission time on the HUD is the ship's own: from its lift-off, whatever the pilot flew before and whoever saw it leave. */
+/** What a pilot finds in a ship: her own mission time, whatever was flown before and whoever saw her leave, and her engines as they run. */
 import { describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { makeShardRig } from '../../net/client/harness/shard';
@@ -6,8 +6,8 @@ import { library, profileOf, World } from '../../net/client/harness/world';
 
 const LAUNCH = 'fleet-azimuth-pathfinder';
 
-describe('the mission clock', () => {
-  it('starts at nought for the next launch, and a ship that is taken up again shows her own time, also in another session', async () => {
+describe('the ship under the pilot', () => {
+  it('has a mission clock at nought for the next launch; a ship that another page takes up again shows her own time and keeps her engines running', async () => {
     const base = await library();
     const scenario = { ...base.scenarios[LAUNCH]!, milestones: [] };
     const defs: DefLibrary = { ...base, scenarios: { ...base.scenarios, [LAUNCH]: scenario } };
@@ -58,6 +58,10 @@ describe('the mission clock', () => {
     await world.seat(again, seated!);
     await world.run(1);
     expect(again.session.peek().readouts.met).toBeCloseTo(before + (world.scheduler.now() - since) / 1000, 0);
+    // (No lever was moved on this page yet.)
+    await world.run(3);
+    expect(again.session.peek().readouts.throttle).toBe(1);
+    expect(again.session.peek().readouts.thrust).toBeGreaterThan(0);
     bot.session.dispose();
     again.session.dispose();
   }, 120_000);

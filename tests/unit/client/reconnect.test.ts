@@ -345,7 +345,7 @@ describe('reconnect and resume', () => {
    * met: the FIRST session flew on after `takenOver`, `seated`, with the throttle open that the second pilot had
    * closed, and drew its craft 661 m from where the second session drew it ten seconds on.
    */
-  it('TAKEN OVER: a second session of the account takes the flight and FLIES IT (the island is sent, her seat is in it, her lever closes the server\'s throttle); the first is told, STOPS FLYING AND SAYS SO (not seated, the picture stands, commands are refused with the reason), and does not reconnect', async () => {
+  it('TAKEN OVER: a second session of the account takes the flight and FLIES IT (the island is sent, her seat is in it, the engines run on until she moves her lever); the first is told, STOPS FLYING AND SAYS SO (not seated, the picture stands, commands are refused with the reason), and does not reconnect', async () => {
     const f = await burning();
     const sockets = f.bot.link.length;
     const second = f.world.addBot('ann', profileOf('rtt50', 9));
@@ -359,8 +359,8 @@ describe('reconnect and resume', () => {
     expect(ready, `the second session holds no island with its seat: link ${second.session.stores.link.get().state}, islands entered ${second.stats.enters}, messages ${JSON.stringify(second.stats.messages)}`).toBe(true);
     expect(second.stats.enters).toBe(1);
     expect(second.session.seated).toBe(true);
-    // (Her levers are hers from her first turn: they stand neutral, and the throttle the first session held open is closed.)
-    expect(f.throttle()).toBe(0);
+    // (Nobody moved a lever on the second page yet.)
+    expect(f.throttle()).toBe(1);
     second.pilot = () => levers(0.5);
     // THE FIRST SESSION, from the moment it was told: where its picture stood.
     const first = f.bot.session;

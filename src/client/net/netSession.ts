@@ -1370,6 +1370,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     const island = this.replica.island!;
     const seat = island.seatOf(this.accountId);
     if (!seat || seat.vesselId !== this.activeId) return;
+    // (A ship that is taken up again flies with her engines as they run, until her pilot has said otherwise.)
+    if (this.firstLevers === 'awaited') this.latched = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate }, throttle: seat.controls.throttle };
     const wire = wireOfControls(this.latched);
     const hold = wireHold(this.holdNow());
     if (this.sentControls === null) {
