@@ -26,6 +26,12 @@ describe('the pad of a launch', () => {
     expect(row).toMatchObject({ free: false, liveWaitSeconds: 300 });
   });
 
+  it('the only empty pad is not called free while it is booked', () => {
+    const full = states(null).map((s) => (s.padId === first!.id ? { ...s, nextLiveTick: 1000 + 300 * TICKS_PER_SECOND } : { ...s, state: 'occupied' as const, nextLiveTick: null }));
+    expect(padRows([site], full, first!.class, 1000).filter((r) => r.free)).toEqual([]);
+    expect(recommendedPad([site], full, first!.class, 1000)).toMatchObject({ free: false });
+  });
+
   it('a craft that was put on another pad than the one asked for is told that one', () => {
     const asked = { site: site.id, pad: first!.id, vehicleId: 'x' } as unknown as Parameters<typeof grantedRequest>[0];
     expect(grantedRequest(asked, 'mine', states(second!.id, 'mine'))).toEqual({ ...asked, pad: second!.id });

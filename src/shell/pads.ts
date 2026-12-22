@@ -53,6 +53,9 @@ export interface ClassOutlook {
   horizonFull: boolean;
 }
 
+/** The live tick may be this much older than the pads' report, s: an open slot within it is now. (One that is booked ahead opens minutes later.) */
+const NOW_WITHIN = 30;
+
 const waitSeconds = (tick: number | null, liveTick: number): number | null => (tick === null ? null : Math.max(0, (tick - liveTick) / TICKS_PER_SECOND));
 
 /**
@@ -75,13 +78,13 @@ export function padTakes(limits: { maxLiftoffMass: number; maxDiameter: number }
 /** The pads of `sites` with the lobby's states, the site order of the definitions and each site's pad order. */
 export function padRows(sites: readonly LaunchSiteDef[], states: readonly PadState[], vehicleClass: PadClass, liveTick: number, fit?: VehicleFit): PadRow[] {
   const rows: PadRow[] = [];
-  // (The states are published together, and `liveTick` may be older than they are: the first open slot of them all is now.)
-  const now = Math.max(liveTick, Math.min(...states.flatMap((s) => (s.state === 'free' && s.nextLiveTick !== null ? [s.nextLiveTick] : []))));
+  // (Where no live tick is told, the first open slot of them all is now.)
+  const now = liveTick > 0 ? liveTick : Math.min(...states.flatMap((s) => (s.state === 'free' && s.nextLiveTick !== null ? [s.nextLiveTick] : [])));
   for (const site of sites) {
     for (const pad of padsOf(site)) {
       const state = states.find((s) => s.siteId === site.id && s.padId === pad.id) ?? null;
       const limits = fit ? padLimitsOf(pad, fit.rules) : null;
-      const free = state !== null && state.state === 'free' && (state.nextLiveTick === null || state.nextLiveTick <= now);
+      const free = state !== null && state.state === 'free' && (state.nextLiveTick === null || state.nextLiveTick <= now + NOW_WITHIN * TICKS_PER_SECOND);
       rows.push({
         siteId: site.id,
         padId: pad.id,
