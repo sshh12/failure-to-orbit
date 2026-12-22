@@ -18,6 +18,7 @@ import { estimateClock, initialLead, leadParams, nextLead, offsetOf, rttOf, cloc
 import { ManualScheduler } from '@/net/time/scheduler';
 import { createLoopbackPair } from '@/net/transport/loopback';
 import { Sender } from '@/net/transport/sender';
+import { NARROW } from './helpers/narrow';
 
 const rules = DEFAULT_UNIVERSE_RULES;
 const live: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
@@ -235,7 +236,7 @@ describe('the downstream budget', () => {
   const rec = (n: number) => new Uint8Array(n);
 
   it('(a) 6 kB/s sustained; 24 kB/s while the island waits, for at most 60 s in any 600 s', () => {
-    const b = new DownstreamBudget();
+    const b = new DownstreamBudget(NARROW);
     // A near tier that wants 24 kB/s for 20 minutes (400 B at 60 Hz, latest-wins).
     const perSecond: number[] = [];
     for (let t = 0; t <= 1_200_000; t += 1000 / 60) {
@@ -255,7 +256,7 @@ describe('the downstream budget', () => {
 
   it('(b) near deltas take what the budget leaves, between the floor and the target; contact deltas go at 60 Hz from the burst', () => {
     const rate = (size: number, opts = { burstSeconds: 0 }, extra: (b: DownstreamBudget, t: number) => void = () => undefined): number => {
-      const b = new DownstreamBudget(opts);
+      const b = new DownstreamBudget({ ...NARROW, ...opts });
       let n = 0;
       for (let t = 0; t < 20_000; t += 1000 / 60) {
         b.offer(rec(size), 1, 'islandDelta:1', t);
@@ -282,7 +283,7 @@ describe('the downstream budget', () => {
     expect(crowded).toBeGreaterThanOrEqual(9.9);
     expect(crowded).toBeLessThanOrEqual(10.1);
     // Contact: 60 Hz while the burst allowance lasts.
-    const contact = new DownstreamBudget();
+    const contact = new DownstreamBudget(NARROW);
     let n = 0;
     for (let t = 0; t < 10_000; t += 1000 / 60) {
       contact.offer(rec(160), 1, 'islandDelta:1', t, { contact: true });
@@ -293,7 +294,7 @@ describe('the downstream budget', () => {
   });
 
   it('what is shed in which order: outcomes to their share, far deltas and the near-tier message to the far floor, class 3 to its share, the near deltas last', () => {
-    const b = new DownstreamBudget({ burstSeconds: 0, ...NO_LOAN });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0, ...NO_LOAN });
     const got = { near: 0, far: 0, tier: 0, census: 0, outcomes: 0 };
     let member = 0;
     const FROM = 20_000;
@@ -329,7 +330,7 @@ describe('the downstream budget', () => {
     console.log(`shed order, near deltas of 300 B: ${line(got)}`);
     // With near deltas of 500 B the floors no longer all fit beside 10 Hz of them (5 kB/s + 600 + 300 + 400 + 1500):
     // the outcomes give way first (nothing is left for them), then the near-tier message; the near deltas keep 10 Hz.
-    const tight = new DownstreamBudget({ burstSeconds: 0 });
+    const tight = new DownstreamBudget({ ...NARROW, burstSeconds: 0 });
     const t2 = { near: 0, far: 0, tier: 0, census: 0, outcomes: 0 };
     for (let t = 0; t < FROM + SPAN * 1000; t += 1000 / 60) {
       tight.offer(rec(500), 1, 'islandDelta:1', t);
@@ -360,7 +361,7 @@ describe('the downstream budget', () => {
   });
 
   it('a share of the burst allowance is reserved for structure: operations and the outcomes pinned before them draw it when the bucket and the ordinary burst cannot pay, the outcomes that wait their turn its upper half, deltas and class 3 never', () => {
-    const b = new DownstreamBudget({ burstSeconds: 60, burstStructureShare: 0.05 });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 60, burstStructureShare: 0.05 });
     const RESERVE = 60 * 0.05 * (24_000 - 6000);
     expect(b.structureLeft(0)).toBe(RESERVE);
     const STEP = 1000 / 60;
@@ -433,7 +434,7 @@ describe('the downstream budget', () => {
   });
 
   it('(c) a record with a key replaces the waiting one IN PLACE; a key removes the deltas it obsoletes, near part and far part; reliable records keep their order', () => {
-    const b = new DownstreamBudget();
+    const b = new DownstreamBudget(NARROW);
     b.take(0);
     // Drain the bucket so everything below the island's own records waits.
     b.offer(rec(6000), 1, null, 0);
@@ -455,7 +456,7 @@ describe('the downstream budget', () => {
   });
 
   it('(d) an island enter is free up to 256 kB and charged beyond; (e) class 3 keeps its floor under an island that wants everything', () => {
-    const b = new DownstreamBudget({ burstSeconds: 0 });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0 });
     b.take(0);
     b.offer(rec(200 * 1024), 1, null, 0, { islandEnter: true });
     b.offer(rec(500), 3, null, 0);
@@ -465,7 +466,7 @@ describe('the downstream budget', () => {
     expect(b.take(1)).toHaveLength(0);
     expect(b.take(1000)).toHaveLength(1);
     // An island that wants 30 kB/s of deltas and a relevant set that wants 9 kB/s.
-    const s = new DownstreamBudget({ burstSeconds: 0 });
+    const s = new DownstreamBudget({ ...NARROW, burstSeconds: 0 });
     for (let t = 0; t <= 100_000; t += 1000 / 60) {
       s.offer(rec(500), 1, 'islandDelta:1', t);
       if (Math.round(t / (1000 / 60)) % 6 === 0) s.offer(rec(900), 3, null, t);
@@ -478,7 +479,7 @@ describe('the downstream budget', () => {
   });
 
   it('control records go first but into a bounded debt', () => {
-    const b = new DownstreamBudget({ burstSeconds: 0, ...NO_LOAN });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0, ...NO_LOAN });
     for (let i = 0; i < 1000; i++) b.offer(rec(100), 0, null, 0);
     // One bucket plus one second of debt: 120 records of 100 B, then they wait.
     expect(b.take(0).length).toBe(120);

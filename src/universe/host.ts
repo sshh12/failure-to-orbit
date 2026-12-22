@@ -845,6 +845,9 @@ export class UniverseHost {
   }
 
   /** Tell the listener and every tap. */
+  /** The inputs an island takes while a step's report is followed, told once the report is (`absorb`); null outside it. */
+  private takenAfterOps: Parameters<NonNullable<HostListener['inputTaken']>>[] | null = null;
+
   private tell<K extends keyof HostListener>(what: K, ...args: Parameters<NonNullable<HostListener[K]>>): void {
     // (Called after every step: no closure is made for it.)
     const own = this.listener[what] as ((...a: unknown[]) => void) | undefined;
@@ -1946,7 +1949,8 @@ export class UniverseHost {
   giveInput(h: HostedIsland, input: IslandInput, kept: IslandInput = input): InputReceipt {
     this.row(h, 'input', h.island.tick, kept);
     const receipt = h.island.applyInput(input);
-    this.tell('inputTaken', h.id, input, receipt);
+    if (this.takenAfterOps) this.takenAfterOps.push([h.id, input, receipt]);
+    else this.tell('inputTaken', h.id, input, receipt);
     return receipt;
   }
 
@@ -3353,7 +3357,15 @@ export class UniverseHost {
     const island = h.island;
     this.touched(h);
     // (Before the dock and the welds are followed: a copy the advance touched is the island's vessel from here.)
-    this.firstTouch(h, report);
+    // THE COMMIT IS TOLD AFTER WHAT THE STEP REPORTED: the island was given it after the step, and an outcome of the step
+    // holds the copy as it was before it; told first, a replica would put the grant back over the commit.
+    const taken: Parameters<NonNullable<HostListener['inputTaken']>>[] = [];
+    this.takenAfterOps = taken;
+    try {
+      this.firstTouch(h, report);
+    } finally {
+      this.takenAfterOps = null;
+    }
     // THE DIRECTORY'S ROWS FOLLOW A DOCK AND AN UNDOCK BEFORE ANYBODY IS TOLD OF IT (7.5: "the directory makes that
     // change ... before the `docked` event is released"; request universe-directory-28): `docked`, `undocked`.
     let parted: Set<string> | null = null;
@@ -3365,6 +3377,7 @@ export class UniverseHost {
     }
     if (report.events.length > 0) this.tell('events', { islandId: h.id, clockId: h.clockId, bodyId: island.bodyId, tick: island.tick }, report.events);
     if (report.ops.length > 0) this.tell('ops', h.id, report.ops);
+    for (const t of taken) this.tell('inputTaken', ...t);
     for (const a of report.arrivals) {
       const m = island.member(a.vesselId);
       if (!m) continue;

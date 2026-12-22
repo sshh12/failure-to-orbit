@@ -636,10 +636,6 @@ export interface UniverseRules {
      * leaves in the flush of its offer while the loan holds its bytes; the loan is repaid by the island's frames
      * (they run at their floors while one is open), so the bytes of a session over a long span do not rise. The
      * last second of it is the pilot's own craft's alone. Beyond it the budget's order and waiting apply.
-     * THE DEFAULT IS 6 (the lead's decision of 2026-12-03; it began at 4): at 6 kB/s any record may draw 30 kB
-     * and the own craft's 36 kB. The largest blast measured on the predicting client's harness wants 23.5 kB of
-     * loan for records that are not the own craft's, beside a whole structure reserve: four seconds held four of
-     * its records for the cap, five clear it with half a kilobyte to spare, six with 6.5 kB.
      * THIS FIELD IS THE SENDER'S: IT IS NOT CARRIED BY THE `rules` MESSAGE AND NO CLIENT READS IT (protocol 8's
      * layout is unchanged: src/net/codec/common.ts `statedLimits`; a receiver's `rules.limits` holds the default
      * document's value, whatever the server's document says, and uses it for nothing). It joins the wire at the
@@ -930,8 +926,9 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     inputSamplesPerFrame: 128,
     sendQueueBytes: 1024 * 1024,
     sendQueueAge: 10,
-    downstreamBytesPerSecond: 6000,
-    downstreamBurstBytesPerSecond: 24_000,
+    // (Half a megabit a second: what a crash breaks off is told within the tick instead of queueing for seconds.)
+    downstreamBytesPerSecond: 60_000,
+    downstreamBurstBytesPerSecond: 120_000,
     downstreamBurstSeconds: 60,
     downstreamBurstWindow: 600,
     deltaRateTarget: 30,
@@ -1606,8 +1603,6 @@ export const WIRE_CONSTANTS = {
   reconnectBackoffMs: [500, 1000, 2000, 4000, 8000] as readonly number[],
   reconnectSteadyMs: 15_000,
   reconnectJitter: 0.25,
-  /** Default hard downstream budget of one client socket, bytes per second (13.6, 29.2). */
-  downstreamBytesPerSecond: 6000,
   /** The client's replica never predicts further ahead of the server's clock than this (13.5). */
   maxPredictionMs: 500,
   /** A gateway closes a socket whose handshake has not reached the welcome in this long (refusal 'timeout'). */

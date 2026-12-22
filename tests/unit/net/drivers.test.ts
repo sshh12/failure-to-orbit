@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ClientMessage, ClockState, ServerMessage, WireMessage, WireMessageType } from '@/core/contracts/net';
-import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
+import { WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
 import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
 import { MESSAGE_SPECS, randomMessage } from '@/net/codec/messages';
@@ -17,8 +17,9 @@ import { ClientDriver, ServerDriver, type ServerHost } from '@/net/session/drive
 import { ManualScheduler } from '@/net/time/scheduler';
 import { createLoopbackPair, type LoopbackTransport } from '@/net/transport/loopback';
 import { CLOSE, type Transport } from '@/net/transport/types';
+import { NARROW_RULES } from './helpers/narrow';
 
-const rules = DEFAULT_UNIVERSE_RULES;
+const rules = NARROW_RULES;
 const live: ClockState = {
   id: 'live',
   kind: 'live',

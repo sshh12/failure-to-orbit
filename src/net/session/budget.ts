@@ -2,9 +2,9 @@
  * The per-client downstream budget (ARCHITECTURE 13.6, 29.2), with the lead's decisions of 2026-11-16 and of
  * 2026-12-01.
  *
- * ONE BUCKET. `bytesPerSecond` (6 kB/s) is the SUSTAINED average per client, not an instantaneous cap: while
+ * ONE BUCKET. `bytesPerSecond` is the SUSTAINED average per client, not an instantaneous cap: while
  * records of the island or of the near-tier message wait, the bucket refills at `burstBytesPerSecond`
- * (24 kB/s), for at most `burstSeconds` (60 s) in any `burstWindowSeconds` (600 s). An `islandEnter` is outside
+ * for at most `burstSeconds` (60 s) in any `burstWindowSeconds` (600 s). An `islandEnter` is outside
  * the bucket up to `islandEnterFreeBytes` (256 kB); the excess is charged.
  *
  * A SHARE OF THAT BURST ALLOWANCE IS RESERVED FOR STRUCTURE (`burstStructureShare`; lead decision of

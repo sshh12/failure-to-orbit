@@ -6,7 +6,7 @@
  * fails. Before the cure the process stayed `active`, the pilot was sent 8.7 s of flight and told nothing, and a
  * kill rolled 8,675 ms back.
  *
- *  0. COMMITS OF 0.7 s AND 2 s STOP NOBODY: the pilot's frames go on and only the acknowledgements wait;
+ *  0. COMMITS OF 0.7 s AND 2 s STOP NOBODY: the pilot's frames go on, and nothing is told as written meanwhile;
  *  1. A WAIT PAST THE BOUND (`DURABLE_BOUND_MS`, 3000) IS A FREEZE: the process is `recovering`, the pilot is
  *     told `recovering`, the island stands at one tick, no frame is sent past it, nothing is acknowledged, and the
  *     public status says so;
@@ -95,7 +95,7 @@ describe('a batch writer that waits: combined shape, host stack, one isolate', (
       const entersBefore = client.counts.get('islandEnter') ?? 0;
 
       // 0. SLOW COMMITS: the longest the pilot went without a newer frame, and the freezes counted.
-      const slow: { commitMs: number; longestWithoutAFrameMs: number; stalls: number; ackedDuring: number }[] = [];
+      const slow: { commitMs: number; longestWithoutAFrameMs: number; stalls: number; durableDuring: number }[] = [];
       for (const commitMs of [0, 700, 2_000]) {
         const stallsBefore = ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls;
         const held = commitMs > 0 ? await hold() : null;
@@ -108,21 +108,21 @@ describe('a batch writer that waits: combined shape, host stack, one isolate', (
           if (client.frameTick > tick) [tick, at] = [client.frameTick, now];
         }, 5);
         await sleep(Math.min(commitMs, 350));
-        const ackedAt = client.ackedInputs;
+        const durableAt = client.durableTick;
         await sleep(Math.max(0, commitMs - 350));
-        const ackedDuring = client.ackedInputs - ackedAt;
+        const durableDuring = client.durableTick - durableAt;
         await held?.release();
         await sleep(2_000);
         clearInterval(watch);
-        const acked = client.ackedInputs;
-        await until('acknowledged again', () => client.ackedInputs > acked, 5_000, 10);
-        slow.push({ commitMs, longestWithoutAFrameMs: Math.round(longest), stalls: ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls - stallsBefore, ackedDuring });
+        const durable = client.durableTick;
+        await until('the flight written again', () => client.durableTick > durable, 5_000, 10);
+        slow.push({ commitMs, longestWithoutAFrameMs: Math.round(longest), stalls: ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls - stallsBefore, durableDuring });
       }
       report.slowCommits = slow;
       write();
       console.log(JSON.stringify(slow));
       for (const s of slow) if (s.commitMs + 500 < BOUND_MS) expect(s, `a commit of ${s.commitMs} ms`).toMatchObject({ stalls: 0 });
-      for (const s of slow) if (s.commitMs > 0) expect(s.ackedDuring).toBe(0);
+      for (const s of slow) if (s.commitMs > 0) expect(s.durableDuring).toBe(0);
       const stallsBefore = ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls;
 
       // 1. THE WAIT, NOTICED.
