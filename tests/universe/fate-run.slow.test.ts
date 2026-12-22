@@ -147,9 +147,10 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
       expect(seen.closed).toContain(own!.id);
       expect(rg.host.islands.has(own!.id)).toBe(false);
       expect(rg.u.vessels.get('s')?.status ?? 'tombstone').toBe('tombstone');
-      // Its owner, when she comes back, is told what became of it, and nothing of the pieces it shed on the way down.
+      // Its owner, when she comes back, is told what became of it: the heat burst a tank and killed its crew. The empty
+      // capsule's fall to the ground, and what it shed on the way, is no news of the ship.
       rg.u.connect('ann', 'ANN');
-      expect(rg.u.removedWhileAway('ann').map((r) => [r.vesselId, r.reason])).toEqual([['s', 'impact']]);
+      expect(rg.u.removedWhileAway('ann').map((r) => [r.vesselId, r.reason])).toEqual([['s', 'burnedUp']]);
       rg.host.dispose();
     },
     300_000,

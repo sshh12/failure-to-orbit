@@ -87,7 +87,7 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
     case 'lost':
       return { ago, label: 'Lost in deep space', why: `It flew more than ${reach(e.lostDistance)} from the centre of the system and was lost.` };
     case 'burnedUp':
-      return { ago, label: 'Burned up', why: 'It came down into the atmosphere while you were not aboard, and burned up.' };
+      return { ago, label: 'Burned up', why: 'It came down into the atmosphere while you were not aboard, and the heat destroyed it.' };
     case 'impact':
       return { ago, label: 'Destroyed on impact', why: 'It crashed into the surface while you were not aboard. Nothing that is left of it can be flown.' };
     case 'collision':
