@@ -9,6 +9,7 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { makeShardRig, type ShardRig } from '../../net/client/harness/shard';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
+import { KESTREL, STILL } from './meetScene';
 
 const levers = (throttle: number, pitch = 0): ControlInputs => ({ pitch, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle });
 
@@ -95,5 +96,42 @@ describe('the game opened a second time while a ship flies', () => {
     expect((u.tickOf(clock()) - stood) / 120).toBeGreaterThan(4);
     expect((u.tickOf(clock()) - stood) / 120).toBeLessThan(7);
     expect(page.session.snapshot().activeVesselId).toBe(vesselId);
+  }, 120_000);
+
+  it('in time warp, with a friend who has joined her: his picture goes on at 1x without standing, he is told why, and his warp key works', async () => {
+    const world = await World.on({ scenario: 'qa-leo', defs: await library() }, makeShardRig);
+    await world.server.start();
+    const { u } = world.server;
+    for (const id of ['ann', 'cat']) u.account(id);
+    const seed = (ownerId: string, trueAnomalyDeg: number) => ({ form: 'vehicles' as const, orbit: { bodyId: 'earth', periapsisAltitude: 1_200_000, apoapsisAltitude: 1_200_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg }, crafts: [{ vehicleId: KESTREL.vehicleId, stagesAlreadyFired: KESTREL.stagesAlreadyFired, ownerId, name: ownerId }] });
+    const made = (await world.server.seed(seed('ann', 0), seed('cat', 60))).made.map((m) => (m.ok ? m.vesselId : ''));
+    const [ann, cat] = [world.addBot('ann', profileOf('rtt150', 3)), world.addBot('cat', profileOf('rtt150', 4))];
+    await world.seat(ann, made[0]!);
+    await world.seat(cat, made[1]!);
+    ann.pilot = cat.pilot = () => STILL;
+    const clock = (who: string) => u.clocks.get(u.pilots.get(who)!.clockId!)!;
+    ann.session.commands.setWarpLevel(WARP_LEVELS.indexOf(1000));
+    await world.run(3);
+    cat.session.commands.jump!({ clockId: clock('ann').id });
+    await world.run(3);
+    expect([clock('cat'), cat.session.peek().time.rate]).toEqual([clock('ann'), 1000]);
+
+    let tick = -1;
+    let since = 0;
+    let stood = 0;
+    cat.onFrame = (_s, session) => {
+      const now = world.scheduler.now();
+      if (session.replica.tick !== tick) [tick, since] = [session.replica.tick, now];
+      else stood = Math.max(stood, (now - since) / 1000);
+    };
+    menu(world);
+    await world.run(10);
+    expect(stood, 'the longest his picture stood, s').toBeLessThan(0.5);
+    expect(cat.session.peek().time.rate).toBe(1);
+    expect(Math.abs(cat.session.replica.tick - u.tickOf(clock('cat'))) / 120, 'his picture and the server, s').toBeLessThan(0.5);
+    expect(cat.session.stores.feed.get().map((e) => e.text)).toContain('ANN is away from the controls: time goes on at 1x. You can warp on without them');
+    cat.session.commands.setWarpLevel(WARP_LEVELS.indexOf(50));
+    await world.run(2);
+    expect(clock('cat').rate).toBe(50);
   }, 120_000);
 });
