@@ -289,6 +289,31 @@ describe.skipIf(!HAS_ALL)('lazy per-body residency on the baked tile sets', () =
     expect(tp.bodyLoaded('earth')).toBe(true);
   }, 120_000);
 
+  it('the ground of a place is asked for beside the levels of its body, not after them', async () => {
+    const files = createFsTileSource(TILES);
+    const asked = new Set<string>();
+    let answer = (): void => undefined;
+    const answers = new Promise<void>((resolve) => (answer = resolve));
+    const held: TileSource = {
+      ...files,
+      tile: async (set, layer, key) => {
+        asked.add(`${layer}/${key.level}`);
+        await answers;
+        return files.tile(set, layer, key);
+      },
+    };
+    const tp = await createTerrainProvider(staged, held, { preload: [] });
+    const dir = { x: 0.3, y: 0.5, z: Math.sqrt(1 - 0.34) };
+    const body = tp.loadBody('mars', 'home');
+    const disc = tp.loadDisc('mars', dir, 2000, 'pad');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const levels = [...asked].filter((k) => k.startsWith('height/')).length;
+    expect(levels).toBeGreaterThan(AWAY_RESIDENT_LEVEL + 1);
+    answer();
+    expect([await body, await disc]).toEqual([{ ok: true }, { ok: true }]);
+    expect(tp.residency('mars', dir).complete).toBe(true);
+  }, 60_000);
+
   it("every staged body's small pyramid loads, honours its resident level and answers inside its elevation range", async () => {
     const tp = await createTerrainProvider(staged, createFsTileSource(TILES), { preload: 'launchSystems' });
     const lazyIds = tp.bodyIds.filter((id) => !tp.preloadedIds.includes(id));
