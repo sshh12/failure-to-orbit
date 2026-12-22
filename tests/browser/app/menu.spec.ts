@@ -190,7 +190,7 @@ async function leaveTheFlight(page: Page): Promise<string> {
   let h = await key(page, 'Escape', 'flightMenu');
   for (let i = 0; i < 8 && h.focus !== 'fm-leave'; i++) h = await key(page, 'ArrowDown');
   expect(h.focus).toBe('fm-leave');
-  const said = await page.evaluate(() => (document.body.innerText.replace(/\s+/g, ' ').match(/[^.]*(?:Practice keeps|This is Practice|saved in My Ships)[^.]*\./g) ?? []).join('.').replace(/\.+/g, '.'));
+  const said = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').replace(/^.*If you leave now/i, ''));
   await page.keyboard.press('Enter');
   await waitMain(page, 'hub', 60_000);
   await heroSettled(page);

@@ -30,6 +30,8 @@ export interface PadRow {
   state: PadState | null;
   /** True when the chosen vehicle's class may use the pad. */
   usable: boolean;
+  /** True when a launch now gets this pad. One that stands empty may be booked for the minutes to come, by a pilot who flies ahead of the live clock. */
+  free: boolean;
   /** Seconds until its next live slot from the live tick (0 = free now), null when none inside the cohort horizon or unknown. */
   liveWaitSeconds: number | null;
 }
@@ -73,10 +75,13 @@ export function padTakes(limits: { maxLiftoffMass: number; maxDiameter: number }
 /** The pads of `sites` with the lobby's states, the site order of the definitions and each site's pad order. */
 export function padRows(sites: readonly LaunchSiteDef[], states: readonly PadState[], vehicleClass: PadClass, liveTick: number, fit?: VehicleFit): PadRow[] {
   const rows: PadRow[] = [];
+  // (The states are published together, and `liveTick` may be older than they are: the first open slot of them all is now.)
+  const now = Math.max(liveTick, Math.min(...states.flatMap((s) => (s.state === 'free' && s.nextLiveTick !== null ? [s.nextLiveTick] : []))));
   for (const site of sites) {
     for (const pad of padsOf(site)) {
       const state = states.find((s) => s.siteId === site.id && s.padId === pad.id) ?? null;
       const limits = fit ? padLimitsOf(pad, fit.rules) : null;
+      const free = state !== null && state.state === 'free' && (state.nextLiveTick === null || state.nextLiveTick <= now);
       rows.push({
         siteId: site.id,
         padId: pad.id,
@@ -84,7 +89,8 @@ export function padRows(sites: readonly LaunchSiteDef[], states: readonly PadSta
         class: pad.class,
         state,
         usable: padHosts(pad.class, vehicleClass) && (!fit || !limits || padTakes(limits, fit)),
-        liveWaitSeconds: state === null ? null : state.state === 'free' ? 0 : waitSeconds(state.nextLiveTick, liveTick),
+        free,
+        liveWaitSeconds: state === null ? null : free ? 0 : waitSeconds(state.nextLiveTick, liveTick),
       });
     }
   }
@@ -100,9 +106,8 @@ export function recommendedPad(sites: readonly LaunchSiteDef[], states: readonly
   let best: { site: string; pad: string; free: boolean; rank: number } | null = null;
   for (const r of padRows(sites, states, cls, liveTick, fit)) {
     if (!r.usable) continue;
-    const free = r.state?.state === 'free';
-    const rank = free && r.class === cls ? 0 : free ? 1 : 2;
-    if (!best || rank < best.rank) best = { site: r.siteId, pad: r.padId, free, rank };
+    const rank = r.free && r.class === cls ? 0 : r.free ? 1 : 2;
+    if (!best || rank < best.rank) best = { site: r.siteId, pad: r.padId, free: r.free, rank };
   }
   return best && { site: best.site, pad: best.pad, free: best.free };
 }
@@ -123,7 +128,7 @@ export function classOutlook(sites: readonly LaunchSiteDef[], states: readonly P
   return {
     vehicleClass,
     padCount: rows.length,
-    freeNow: rows.filter((r) => r.state?.state === 'free').length,
+    freeNow: rows.filter((r) => r.free).length,
     liveWaitSeconds,
     cohortTick,
     offerCohort: cohortTick !== null && (liveWaitSeconds === null || liveWaitSeconds > rules.time.cohortOfferWait),
@@ -150,7 +155,7 @@ export function launchesPerHour(padCount: number, cycleSeconds: number | null): 
  * a launch clears away), else a free one of the same site, else null (the caller asks `recommendedPad`).
  */
 export function padAgain(site: LaunchSiteDef, padId: string, states: readonly PadState[], vehicleClass: PadClass, liveTick: number, fit: VehicleFit, local: boolean): string | null {
-  const open = padRows([site], states, vehicleClass, liveTick, fit).filter((r) => r.usable && (r.state?.state === 'free' || ownCraftOnPad(r.state, local, []) !== null));
+  const open = padRows([site], states, vehicleClass, liveTick, fit).filter((r) => r.usable && (r.free || ownCraftOnPad(r.state, local, []) !== null));
   return (open.find((r) => r.padId === padId) ?? open.find((r) => r.class === vehicleClass) ?? open[0])?.padId ?? null;
 }
 

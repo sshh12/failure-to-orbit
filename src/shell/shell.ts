@@ -1359,6 +1359,8 @@ export function createShell(deps: ShellDeps): Shell {
       heroKey = '';
       lastName = name;
       focusId = null;
+      // (The flight menu opens on "Back to the flight" each time: the row it was closed on may be the one that leaves.)
+      focusMemory.delete('flightMenu');
       publishScrim(true);
       return;
     }

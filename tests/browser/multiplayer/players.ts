@@ -71,8 +71,8 @@ export async function choosesCallsign(p: Player): Promise<void> {
   await press(page, 'callsign-confirm');
 }
 
-/** The first Play with its callsign, a craft, the pad that is offered (free, where other pilots stand on the first `nth`), and the launch. */
-export async function launch(p: Player, nth: number): Promise<void> {
+/** The first Play with its callsign, a craft, the pad that is offered (a free one, also where `others` pads are taken), and the launch. */
+export async function launch(p: Player, others: number): Promise<void> {
   const { page } = p;
   await press(page, 'launch');
   if (await page.locator('[data-focus="callsign"]').isVisible()) await choosesCallsign(p);
@@ -82,7 +82,7 @@ export async function launch(p: Player, nth: number): Promise<void> {
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/pad');
   await heroSettled(page);
-  for (let i = 0; i < nth; i++) await expect(page.locator('[data-focus^="pad-"]').nth(i)).toContainText(/in use|taken/i);
+  await expect.poll(() => page.locator('[data-focus^="pad-"]').filter({ hasText: /in use|taken/i }).count()).toBeGreaterThanOrEqual(others);
   const offered = page.locator('.sh-list .is-selected');
   await expect(offered).toContainText(/free/i);
   const pad = await offered.getAttribute('data-focus');

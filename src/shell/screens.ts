@@ -843,7 +843,7 @@ function padStateWords(ctx: ScreenCtx, r: PadRow): { mark: string; value: string
   const wait = r.liveWaitSeconds !== null && r.liveWaitSeconds > 0 ? formatEstimate(r.liveWaitSeconds) : null;
   switch (r.state.state) {
     case 'free':
-      return { mark: 'sh-free', value: 'Free', caption: 'now' };
+      return r.free ? { mark: 'sh-free', value: 'Free', caption: 'now' } : { mark: 'sh-busy', value: 'Taken', caption: wait ?? 'by another launch' };
     case 'reserved':
       return { mark: 'sh-busy', value: 'Taken', caption: wait ?? 'by a briefing' };
     case 'occupied': {
@@ -965,7 +965,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
   // The screen's one primary action, as every screen of the flow has it: on to the briefing of the pad in focus. That is
   // the pad chosen before while nobody stands on it, else the one that is recommended here.
   const chosen = usable.find((r) => r.padId === ctx.sel.padId) ?? null;
-  const taken = chosen !== null && chosen.state !== null && chosen.state.state !== 'free';
+  const taken = chosen !== null && chosen.state !== null && !chosen.free;
   const here = site ? recommendedPad([site], states(), cls, liveTickOf(ctx), fit) : null;
   let padInFocus = chosen !== null && !(taken && here?.free) ? chosen : (usable.find((r) => r.padId === here?.pad) ?? null);
   const moved = chosen !== null && padInFocus !== chosen;
@@ -1047,7 +1047,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
         c.img.style.backgroundImage = url ? `url("${encodeURI(url)}")` : '';
       }
       if (map && c.site.id === site?.id) setMapLook(map, solar ? solar.sunElevationDeg : null);
-      const free = rowsOf(c.site).filter((r) => r.usable && r.state?.state === 'free').length;
+      const free = rowsOf(c.site).filter((r) => r.usable && r.free).length;
       const can = rowsOf(c.site).filter((r) => r.usable).length;
       // Local solar time and the sun's elevation (whole degrees; negative under the horizon: the night; review 2, N16).
       // Short enough for one line of a card at 1280 x 720 ("02:14 local · sun −55°").

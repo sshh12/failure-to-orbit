@@ -114,7 +114,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
   if (v.crafts.length > 1) {
     lines.push('The assembly stays docked; the helm passes to another pilot aboard, if there is one.');
   }
-  if (s.time.clockKind === 'private' && s.time.relation !== 'live') lines.push('Its private clock holds where it is; nothing runs on while you are away.');
+  if (s.time.clockKind === 'private' && s.time.relation !== 'live') lines.push('Time stands still for it while you are away.');
   // What renews what: the owner's last SESSION, and any session renews every craft.
   lines.push(practice ? 'This is Practice: nothing is kept when you leave.' : `It is saved in My Ships. ${retentionSentence(rules, fmt)}`);
   return { status: statusParts.join(' · '), lines, tone: caution ? 'caution' : 'calm' };

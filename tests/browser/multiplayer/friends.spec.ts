@@ -160,7 +160,8 @@ test('two friends find each other by link, in the list and in time, and talk', a
   // Back at normal speed he reads that he is ahead, and how the two meet again; the menu says it for as long as it is so.
   await expect(bob.page.locator('.hud .toasts')).toContainText(/ahead of the live clock\. To meet others, press .+ and invite them to your time/);
   await picture(bob, 'friends-told-apart');
-  await key(bob.page, 'Escape', 'flightMenu');
+  // (He left a flight from this menu before: it opens on the way back all the same.)
+  expect((await key(bob.page, 'Escape', 'flightMenu')).focus).toBe('fm-resume');
   await expect(bob.page.locator('[data-testid="time-apart"]')).toContainText(/ahead of the live clock.*choose Invite/);
   await expect(bob.page.locator('[data-shell]')).not.toContainText('Live ·');
   await picture(bob, 'friends-menu-ahead');
