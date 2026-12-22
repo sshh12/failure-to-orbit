@@ -378,7 +378,7 @@
     }
   ],
   "joint": {
-    "maxAccelG": 7,
+    "maxAccelG": 10,
     "maxQAlpha": 3000
   },
   "modules": [

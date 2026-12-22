@@ -150,8 +150,8 @@ describe('engines against ambient pressure', () => {
     };
     const rows: [string, number, number, number, number, number, number, number, number | null][] = [
       // id, thrustVac, ispVac, minThrottle, gimbal, exit pressure, exit diameter, spoolUp, maxIgnitions
-      ['atlas-9m', 4174000, 350, 0.5, 6, 70000, 1.9, 1.2, 3],
-      ['vela-2', 1100000, 445, 0.6, 5, 12000, 2.6, 0.8, 3],
+      ['atlas-9m', 4174000, 350, 0.5, 6, 70000, 1.9, 1.2, null],
+      ['vela-2', 1100000, 445, 0.6, 5, 12000, 2.6, 0.8, null],
       ['vela-2v', 1000000, 452, 0.6, 5, 6000, 2.9, 0.8, null],
       ['lyra-d', 200000, 360, 0.1, 6, 8000, 1.7, 0.25, null],
       ['lyra-a', 60000, 355, 0.2, 4, 10000, 0.9, 0.25, null],

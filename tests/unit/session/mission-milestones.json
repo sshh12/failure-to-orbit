@@ -1,6 +1,6 @@
 {
- "description": "The milestones of lunar-direct observed by the single-clock host (World, MissionWatch): ids, times and data as float64 bit patterns. Recorded by tests/unit/session/recordMilestones.ts.",
- "hash": "d534fd6218d2189d",
+ "description": "The milestones of lunar-direct observed by the session of createSession (the objectives observer of src/universe): ids, times and data as float64 bit patterns. Recorded by tests/unit/session/recordMilestones.ts.",
+ "hash": "c511b28698638109",
  "steps": 596915,
  "milestones": [
   {

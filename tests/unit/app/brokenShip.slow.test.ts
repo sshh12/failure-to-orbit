@@ -16,7 +16,10 @@ import { Novice } from '../pilot/novice';
 const TICK = 1 / 30;
 
 it('what is left of a ship flies on to orbit by the keys of the card', async () => {
-  const defs = await loadDefs(fsDefSource('data/defs'));
+  const library = await loadDefs(fsDefSource('data/defs'));
+  // An upper stage whose own engine tears it from its payload.
+  const stage = library.parts['azimuth-s2']!;
+  const defs = { ...library, parts: { ...library.parts, [stage.id]: { ...stage, joint: { ...stage.joint, maxAccelG: 7 } } } };
   const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
   await session.ready;
   const loss = new FlightLossWatch();

@@ -27,15 +27,6 @@
   "stateHash": "fca5541104f6c0e2"
  },
  {
-  "file": "stack-mid-staging.v6.bin",
-  "scene": "stack-mid-staging",
-  "version": 6,
-  "defsHash": "5b8bd5fb547d4b1c",
-  "bytes": 7866,
-  "parts": 38,
-  "stateHash": "99972572bb668b03"
- },
- {
   "file": "coasting.v6.bin",
   "scene": "coasting",
   "version": 6,
@@ -43,15 +34,6 @@
   "bytes": 2131,
   "parts": 5,
   "stateHash": "9ed07eb77ef87f5c"
- },
- {
-  "file": "stack-ascent.v6.bin",
-  "scene": "stack-ascent",
-  "version": 6,
-  "defsHash": "5b8bd5fb547d4b1c",
-  "bytes": 8100,
-  "parts": 38,
-  "stateHash": "a6c9b38a178654e6"
  },
  {
   "file": "coasting-ended.v6.bin",
@@ -72,69 +54,6 @@
   "stateHash": "cf78afc46e97017f"
  },
  {
-  "file": "fleet-pad-azimuth-pathfinder.v6.bin",
-  "scene": "fleet-pad-azimuth-pathfinder",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 3064,
-  "parts": 17,
-  "stateHash": "4a1bebfa4ee3260b"
- },
- {
-  "file": "fleet-pad-solstice-kestrel.v6.bin",
-  "scene": "fleet-pad-solstice-kestrel",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 4804,
-  "parts": 26,
-  "stateHash": "4729583bcad1bf47"
- },
- {
-  "file": "fleet-pad-solstice-atoll.v6.bin",
-  "scene": "fleet-pad-solstice-atoll",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 4440,
-  "parts": 27,
-  "stateHash": "7f8d052555197dc8"
- },
- {
-  "file": "fleet-pad-solstice-pelican.v6.bin",
-  "scene": "fleet-pad-solstice-pelican",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 3946,
-  "parts": 23,
-  "stateHash": "6981ab873d257623"
- },
- {
-  "file": "fleet-pad-meridian-egret.v6.bin",
-  "scene": "fleet-pad-meridian-egret",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 6267,
-  "parts": 40,
-  "stateHash": "9a6d8b919ed9797a"
- },
- {
-  "file": "fleet-pad-meridian-albatross.v6.bin",
-  "scene": "fleet-pad-meridian-albatross",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 6159,
-  "parts": 43,
-  "stateHash": "4bf7c2c6bcdd64b6"
- },
- {
-  "file": "fleet-pad-meridian-pelican-heavy.v6.bin",
-  "scene": "fleet-pad-meridian-pelican-heavy",
-  "version": 6,
-  "defsHash": "6fbbecdb1eb75e18",
-  "bytes": 5930,
-  "parts": 38,
-  "stateHash": "cdcc06ce78ed5f2d"
- },
- {
   "file": "fleet-orbit-kestrel-lf.v6.bin",
   "scene": "fleet-orbit-kestrel-lf",
   "version": 6,
@@ -151,5 +70,86 @@
   "bytes": 2110,
   "parts": 9,
   "stateHash": "7a249b6cf0879c0a"
+ },
+ {
+  "file": "stack-mid-staging.v6.bin",
+  "scene": "stack-mid-staging",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 7851,
+  "parts": 38,
+  "stateHash": "b2d5c180602bdfa8"
+ },
+ {
+  "file": "stack-ascent.v6.bin",
+  "scene": "stack-ascent",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 8085,
+  "parts": 38,
+  "stateHash": "3b2dd2a854dbab50"
+ },
+ {
+  "file": "fleet-pad-azimuth-pathfinder.v6.bin",
+  "scene": "fleet-pad-azimuth-pathfinder",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 3058,
+  "parts": 17,
+  "stateHash": "400271859093556c"
+ },
+ {
+  "file": "fleet-pad-solstice-kestrel.v6.bin",
+  "scene": "fleet-pad-solstice-kestrel",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 4802,
+  "parts": 26,
+  "stateHash": "70780eb4b83e042d"
+ },
+ {
+  "file": "fleet-pad-solstice-atoll.v6.bin",
+  "scene": "fleet-pad-solstice-atoll",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 4438,
+  "parts": 27,
+  "stateHash": "7231f073f3346254"
+ },
+ {
+  "file": "fleet-pad-solstice-pelican.v6.bin",
+  "scene": "fleet-pad-solstice-pelican",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 3944,
+  "parts": 23,
+  "stateHash": "b0c43a69a366deb3"
+ },
+ {
+  "file": "fleet-pad-meridian-egret.v6.bin",
+  "scene": "fleet-pad-meridian-egret",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 6252,
+  "parts": 40,
+  "stateHash": "9fa97f93dc117612"
+ },
+ {
+  "file": "fleet-pad-meridian-albatross.v6.bin",
+  "scene": "fleet-pad-meridian-albatross",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 6144,
+  "parts": 43,
+  "stateHash": "3afa408d0964da6b"
+ },
+ {
+  "file": "fleet-pad-meridian-pelican-heavy.v6.bin",
+  "scene": "fleet-pad-meridian-pelican-heavy",
+  "version": 6,
+  "defsHash": "c5af3e592e2fa5e4",
+  "bytes": 5915,
+  "parts": 38,
+  "stateHash": "0d689c8eaaee4102"
  }
 ]

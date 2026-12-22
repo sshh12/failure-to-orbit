@@ -107,7 +107,7 @@
       "throttleable": true,
       "spoolUp": 0.6,
       "spoolDown": 0.3,
-      "maxIgnitions": 5,
+      "maxIgnitions": null,
       "propellants": [
         {
           "resource": "LOX",
