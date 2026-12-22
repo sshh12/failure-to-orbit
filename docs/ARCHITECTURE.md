@@ -92,6 +92,10 @@ solid to anyone who arrives after its last commit. Nothing tunnels through warp:
 drops to 1x before an encounter. The rules live in `src/universe/timeRules.ts` and `clockPlan.ts`. The engine also has
 meetings, ask-to-advance, hold and follow; the interface does not offer them.
 
+An invitation (`commands.invite`) is a prompt on the other pilot's screen; accepting it is their own jump, screened as
+any other. A launch may start on the live clock or on the clock of a pilot who is flying (`SpawnSlot` kind `clock`): that
+is how a friend's link (`?join=<callsign>`) brings somebody to a friend who is ahead.
+
 ## 7. Network
 
 One WebSocket per player. The client stamps inputs with ticks and runs its own island ahead of the server by about one
@@ -99,6 +103,10 @@ round trip. Corrections restore and replay from a one-second ring. Outcomes that
 touchdown, docking) are never predicted; they are shown when the server says so. Ships in other islands arrive as
 interpolated samples. When a client is in any doubt it asks for the island again: a full launch stack is about 7 kB.
 Do not add reconciliation special cases to avoid a resync.
+
+What pilots know of each other is in two stores of the link: the roster (who is online, their ship, place and time
+against mine) and the feed (news of pilots, and quick phrases, both limited by the server). There is no free text between
+players: phrases are chosen from `QUICK_PHRASES`.
 
 Public, slow-moving facts (who is online, the ship census, pad boards) are cacheable HTTP documents from the `pub`
 module, not socket traffic.
