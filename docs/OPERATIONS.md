@@ -9,7 +9,7 @@ Node 24 and an installed Chrome or Edge with WebGPU.
 ```sh
 npm install
 npx tsx tools/pack/cli.ts pull                   # terrain, sky and boot pack from the hosted game into data/packs: about 17 GB
-npm run stack -- --page=build                    # page, server, Postgres and a stand-in for the bucket; http://127.0.0.1:47200
+npm run stack -- --page=build                    # page, server, Postgres and a stand-in for the bucket; http://127.0.0.1:47202
 npm run stack -- --page=build -- <command>       # the same around a command; then everything stops
 npm run stack -- status | down
 ```
@@ -38,14 +38,18 @@ workspace spending limit: it would stop that project too.
 
 **Why the platform checks `/healthz` and not `/readyz`.** Only one game process may hold the universe. In a deploy the new one
 loads its ground, reports healthy and waits; Railway then stops the old one, and the new one takes over. It is *ready* only
-after that, so a check of `/readyz` would wait for ever. A process that cannot read its definitions or its ground never becomes
-healthy, so a bad deploy leaves the old one running. People and `smoke.ts` look at `/readyz`.
+after that, so a check of `/readyz` would wait for ever. A process that cannot read its definitions, its ground or the stored
+universe (written by another version of the tables or codecs) never becomes healthy, so a bad deploy leaves the old one running.
+People and `smoke.ts` look at `/readyz`.
 
 ## 3. First deploy
 
 Done: the page is https://failure-to-orbit.up.railway.app, the game https://failure-to-orbit-game.up.railway.app. To do it again
 from nothing, with the `railway` CLI logged in and linked (`railway link`), follow the steps below. Keep the page's domain: pilots'
 keys live in the browser under it, so a change costs every pilot their account unless they kept their recovery code.
+
+In a new project, first: `railway init`, `railway bucket create packs --region iad` and `railway bucket create dumps --region iad`;
+then put the new project's and its environment's ids (`railway status --json`) into `deploy/railway/provision.mjs`.
 
 ```sh
 railway bucket credentials --bucket packs --json | node deploy/railway/env-from-bucket.mjs PACKS   # once: the key, into .env
@@ -61,9 +65,9 @@ node deploy/railway/provision.mjs services
 node deploy/railway/provision.mjs ops pgsettings && railway logs --service ops
 railway restart --service postgres && node deploy/railway/provision.mjs ops-delete
 
-# 4. The program. `deploy` uploads the committed files of HEAD and Railway builds them.
-node deploy/railway/provision.mjs deploy game
+# 4. The program. `deploy` uploads the committed files of HEAD, Railway builds them, and it returns when they run.
 node deploy/railway/provision.mjs deploy shell
+node deploy/railway/provision.mjs deploy game
 node deploy/railway/provision.mjs deploy dump
 
 # 5. From outside: page, documents, packs, CORS, wss, account, pad, launch; it cleans up after itself.
@@ -79,7 +83,7 @@ preferred for the mirror's address, and bucket CORS follows (`provision.mjs cors
 
 `deploy/pack-sets.json` is the one statement of the tiles in force. The image carries it, the game stands on it and hands it to
 clients as `/packs.json`, and `/status.json` states each set's content hash. To change tiles: bake, pack, `check`, upload,
-`verify`, commit the two files, deploy `game`, then `shell`.
+`verify`, commit the two files, then update (section 5).
 
 - `upload` skips what is there, sends indexes last and retries; it refuses a set that is unchecked or was packed from other
   tiles than `data/tiles` holds now. `verify` fails when an object is missing or a set or the boot pack is of other tiles.
@@ -90,20 +94,31 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 
 | Task | How |
 |---|---|
-| Update | Commit, then `provision.mjs deploy game`, `deploy shell`; then `smoke.ts`. Pilots reconnect to the new process |
-| Roll back | `provision.mjs deploy <service> <older commit>`; deploy `game` and `shell` from the same one. Across a change of stored format, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal` |
-| State | `/readyz`; `curl -H "x-ops-token: <token>" https://<game>/ops`: load, budgets, thresholds, cost. `/metrics` for Prometheus |
-| Cost | `node deploy/railway/usage.mjs snapshot`, then `report` |
-| Wipe the universe | `railway down --service game`; `provision.mjs ops wipe lobby`; read the log; `ops-delete`; `deploy game` |
+| Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
+| Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of stored format, wipe too |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal` |
+| State | `/readyz`; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
+| Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
+| Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
 | Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
 | New key for `dumps` | `node deploy/railway/rotate-dumps.mjs` (also renews the Modal secret) |
+
+**An update, step by step.** `deploy` waits, and exits 1 with the log's address when the new process does not run; stop there: the
+old one still does. The page goes first: a page asks the game which version it runs and reloads once into whatever `shell`
+serves, so the new page has to be there when the new game answers. In between, open pages play on, and a new visitor reads
+"another version" and joins by itself within a minute of the game's change. If `game` then fails, put the page back:
+`deploy shell <older commit>`. A `game` that fails with `is of schema version ... wipe it` in its log needs the row *Wipe*.
+
+**The database is away or full.** The game holds every flight where it is, keeps what is not written yet and tries until it can;
+`/readyz` answers 503 and `/ops` says what the database says. Do not restart the game: that loses what it keeps. Give the volume
+room or bring `postgres` back, and it goes on by itself.
 
 **Back up.** The hourly dump is skipped when nothing changed. Kept: 24 hourly, 14 daily, 8 weekly. A dump is the whole
 universe: after a restore the flights that were in progress go on from the moment of the copy.
 
 **Restore.** `railway down --service game`; `ops wipe lobby`; `ops restore` for the newest copy, or `ops restore <key>`; read the
-log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds the universe. Try it once before it is needed.
+log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds the universe. A copy of another stored version
+needs the commit that wrote it. Try it once before it is needed.
 
 **`row-set-aside` in the log.** The starting game could not read a stored row, moved it with all that was stored of its ships to
 the table `set_aside`, and opened without them; My Ships tells the owner. The line and `/ops` (`setAside`) name the row, the error
