@@ -9,7 +9,7 @@
  */
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { cancelSpawn, flownTo, liftedOff, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { cancelSpawn, flownTo, liftedOff, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
 import { timerKind } from './timers';
 import type { Vec3 } from '@/core/math/vec3';
@@ -132,6 +132,7 @@ export class Universe extends UniverseCore {
   protected override settled(): void {
     if (this.awaiting && !awaitsPilots(this)) this.resumed();
     settleCarry(this);
+    settlePads(this);
   }
 
   /** From a restart on, while the live clock stands for pilots who have not come back (`restarted`). */

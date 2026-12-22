@@ -35,7 +35,7 @@ import { reanchor, scheduleTick } from './clock';
 import { dropClockIfEmpty, forkVessel, mayLeave, newPrivateClock, planClock, rebind, settle, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
-import { padGivenUp, padSocketBack, padSocketLost, sessionGone } from './pads';
+import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { repaceFrom } from './fates';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
@@ -340,7 +340,8 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
   // A vehicle on its pad does not stay there without its pilot (9.4; session.ts: "the session gives the pad up
   // earlier with detach()"): rolled back to the hangar, no debris, the pad freed. The removal takes the seat.
   const onPad = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (onPad && onPad.pad !== null && u.pilotsAboard(onPad.id, true).length === 1) padGivenUp(u, onPad, explicit ? 'You left the craft on its pad: it was rolled back to the hangar' : 'The session ended on the pad: the craft was rolled back to the hangar');
+  // (One that has lifted off is given up by its pilot's own word only: without her it flies on like any other.)
+  if (onPad && onPad.pad !== null && (explicit || standsOnPad(onPad)) && u.pilotsAboard(onPad.id, true).length === 1) padGivenUp(u, onPad, explicit ? 'You left the craft on its pad: it was rolled back to the hangar' : 'The session ended on the pad: the craft was rolled back to the hangar');
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   const release = (): void => {

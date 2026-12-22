@@ -61,7 +61,7 @@ export class VesselRec {
    * whoever changes it (`UniverseCore.touchRow`): the crafts, a member of the reservation, the kind; and the
    * state vector and what an island reports with it (`UniverseCore.setState`, `touchLive`).
    */
-  watch: { rows: Set<string>; live: Set<string>; /** 5.2: the clocks whose carried craft changed (`UniverseCore.carryLooks`). */ clocks: Set<string> } | null = null;
+  watch: { rows: Set<string>; live: Set<string>; /** 5.2: the clocks whose carried craft changed (`UniverseCore.carryLooks`). */ clocks: Set<string>; /** The vehicles on a pad that were put on another clock (`pads.settlePads`). */ pads: Set<string> } | null = null;
 
   private rowChanged(): void {
     this.watch?.rows.add(this.id);
@@ -117,6 +117,7 @@ export class VesselRec {
     return this._clockId;
   }
   set clockId(v: string | null) {
+    if (this._pad !== null && v !== this._clockId) this.watch?.pads.add(this.id);
     this._clockId = v;
     this.rowChanged();
   }

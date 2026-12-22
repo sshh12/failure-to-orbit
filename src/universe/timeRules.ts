@@ -17,7 +17,7 @@ import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToCl
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
 import { joinDistance, toPassive } from './islands';
-import { padClockOf } from './pads';
+import { padHolds } from './pads';
 import { TPS, byAccount, byVessel, msOf, ticksOf, type ClockRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
 import { craftText } from './pilotList';
 import { screenAgainstClock, screenVessel } from './screening';
@@ -301,14 +301,14 @@ function shipText(u: UniverseCore, vesselId: string): string {
 }
 
 /**
- * REVIEW 3, FINDING 1 (request -55, F1): A PILOT ON A CLOCK OF HER OWN THAT IS NOT AHEAD OF THE CLOCK HER PAD's INTERVAL IS
- * OF CAN ALWAYS GO BACK TO IT FROM THE PAD. That is no leaving of the pad (5.9: the interval's ticks are that clock's; what
- * review 1's finding 9 forbids is a pad left on another clock's ticks): it puts the vehicle back where its booking is.
+ * A PILOT WHO STANDS ON HER PAD ON A CLOCK OF HER OWN (her island fell behind, the friend whose time she launched at warped on)
+ * MAY GO TO A CLOCK THAT IS NOT BEHIND HER WHILE THE PAD IS BOOKED FOR HER THERE: she stands on it at that tick too, and
+ * nobody else does.
  */
 function padRejoin(u: UniverseCore, rec: VesselRec, clock: ClockRec, toClockId: string): boolean {
   if (clock.kind !== 'private' || clock.members.size !== 1) return false;
   const to = u.clocks.get(toClockId);
-  return to !== undefined && padClockOf(u, rec) === toClockId && u.tickOf(clock) <= u.tickOf(to);
+  return to !== undefined && u.tickOf(clock) <= u.tickOf(to) && padHolds(u, rec, u.tickOf(to));
 }
 
 /**

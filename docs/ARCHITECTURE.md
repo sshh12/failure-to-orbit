@@ -103,6 +103,10 @@ An invitation (`commands.invite`) is a prompt on the other pilot's screen; accep
 any other. A launch may start on the live clock or on the clock of a pilot who is flying (`SpawnSlot` kind `clock`): that
 is how a friend's link (`?join=<callsign>`) brings somebody to a friend who is ahead.
 
+A pad is booked in the time of the rocket that stands on it, and the booking goes with the rocket to whatever clock it is
+put on. The range takes a rocket off its pad when its stay is over, and never one that has lifted off: the pad waits
+until that one is clear.
+
 ## 7. Network
 
 One WebSocket per player. The client stamps inputs with ticks and runs its own island ahead of the server by about one
