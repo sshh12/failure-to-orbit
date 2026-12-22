@@ -1124,10 +1124,9 @@ export class PgStore implements UniverseStorage {
   }
 
   /**
-   * WHAT THE STORED BLOBS WERE WRITTEN UNDER, read back (review 2, finding 12: `codec_version` and `defs_hash` were written
-   * and never read): the newest checkpoint of every open island, and every vessel's `dyn`, counted by codec version and
-   * library hash. The decode sweep reads every one of them under this build (older codec versions through their
-   * migrations); this is what the start states of them.
+   * WHAT THE STORED BLOBS WERE WRITTEN UNDER, read back: the newest checkpoint of every open island, and every vessel's
+   * `dyn`, counted by codec version and library hash. A codec reads its own version alone: the decode sweep sets a row
+   * of another one aside. This is what the start states of them.
    */
   async writtenUnder(): Promise<{ checkpoints: { codec: number; defsHash: string; count: number }[]; dyn: { codec: number; defsHash: string; count: number }[] }> {
     return this.opts.db.use('reader', async (c) => {

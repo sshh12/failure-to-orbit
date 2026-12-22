@@ -204,11 +204,11 @@ function operatorDoorOf(env: Env): { opsToken: string | null; operatorSwitch: bo
   const on = env.OPERATOR_SWITCH === 'on';
   const named = (env.ENVIRONMENT ?? env.RAILWAY_ENVIRONMENT_NAME ?? '').trim().toLowerCase();
   const production = named === 'production' || named === 'prod';
-  if (on && production) throw new Error(`OPERATOR_SWITCH=on in an environment that names itself "${named}": the operator switch (bulk provisioning, the fault commands, a lifted admission cap) is for rehearsal environments and the local stack only (ARCHITECTURE 16.2, 28.7)`);
+  if (on && production) throw new Error(`OPERATOR_SWITCH=on in an environment that names itself "${named}": the operator switch (bulk provisioning, the fault commands, a lifted admission cap) is for rehearsal environments and the local stack only`);
   // THE OPERATOR IS NEVER BLIND WHERE IT MATTERS (review 2, finding 5 (a)): without a token /ops, /ops.json and /metrics
   // answer 404, and the thresholds a human reads there are read by nobody. A process that names itself production refuses
-  // to start without one, as it does without `TRUSTED_PROXIES` (the runbook seals a generated token).
-  if (token === null && production) throw new Error(`OPS_TOKEN is needed in an environment that names itself "${named}": without it the operator's door (/ops, /ops.json, /metrics) answers 404 and nobody can see the server. Set a token of at least ${OPS_TOKEN_MIN} characters (the runbook generates and seals one)`);
+  // to start without one, as it does without `TRUSTED_PROXIES`.
+  if (token === null && production) throw new Error(`OPS_TOKEN is needed in an environment that names itself "${named}": without it the operator's door (/ops, /ops.json, /metrics) answers 404 and nobody can see the server. Set a token of at least ${OPS_TOKEN_MIN} characters (deploy/railway/provision.mjs makes one)`);
   return { opsToken: token, operatorSwitch: on };
 }
 
@@ -216,7 +216,7 @@ function operatorDoorOf(env: Env): { opsToken: string | null; operatorSwitch: bo
 function admissionCapOf(env: Env): number | null {
   const v = env.ADMISSION_CAP;
   if (v === 'off') {
-    if (env.OPERATOR_SWITCH !== 'on') throw new Error('ADMISSION_CAP=off lifts the admission cap: only a rehearsal environment with OPERATOR_SWITCH=on may (ARCHITECTURE 16.2, 26)');
+    if (env.OPERATOR_SWITCH !== 'on') throw new Error('ADMISSION_CAP=off lifts the admission cap: only a rehearsal environment with OPERATOR_SWITCH=on may');
     return null;
   }
   const n = numberOf(env, 'ADMISSION_CAP', 20);

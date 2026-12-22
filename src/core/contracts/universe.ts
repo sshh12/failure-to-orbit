@@ -476,10 +476,10 @@ export interface UniverseStorage {
 }
 
 /**
- * WRITE, THEN TELL (15.1; review 1, finding 3). Nothing the directory decided may reach a player before the
+ * WRITE, THEN TELL. Nothing the directory decided may reach a player before the
  * batch that holds it is durable: an answer of a call, an effect, a message built from either. The number of
  * that batch is `Universe.writeSeq` read after the call (or after `drainEffects`); it may be passed on when
- * `storage.durableSeq` has reached it (`ToldGate` of src/universe/told.ts holds what waits). With a store that
+ * `storage.durableSeq` has reached it (`DirectoryDocuments` of src/universe/messages.ts holds what waits). With a store that
  * is durable at `write` (the in-process one) that is after the next `flush()`.
  */
 export type ToldAt = number;

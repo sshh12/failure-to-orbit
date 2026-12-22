@@ -117,6 +117,6 @@ export function requestAddress(req: { socket: { remoteAddress?: string | undefin
  */
 export function trustedProxiesFor(text: string | undefined, named: string): TrustedProxy[] {
   const env = named.trim().toLowerCase();
-  if ((env === 'production' || env === 'prod') && (text ?? '').trim() === '') throw new Error(`TRUSTED_PROXIES is needed in an environment that names itself "${env}": without it every per-address limit counts the platform's edge, and one client's requests spend everybody's. Set the proxies' addresses or blocks, or "${EDGE_ONLY}" where the platform's edge is the only peer (the runbook's hosting)`);
+  if ((env === 'production' || env === 'prod') && (text ?? '').trim() === '') throw new Error(`TRUSTED_PROXIES is needed in an environment that names itself "${env}": without it every per-address limit counts the platform's edge, and one client's requests spend everybody's. Set the proxies' addresses or blocks, or "${EDGE_ONLY}" where the platform's edge is the only peer (Railway)`);
   return trustedProxiesOf(text);
 }
