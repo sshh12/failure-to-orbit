@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { healthDocument } from '../../../deploy/fault';
 import { repoRoot } from '../../../tools/sim/realWorld';
 
 const load = <T>(file: string): Promise<T> => import(pathToFileURL(path.join(repoRoot, 'deploy', 'railway', file)).href) as Promise<T>;
@@ -35,8 +36,9 @@ describe('a deploy', () => {
 });
 
 describe('the smoke test', () => {
-  /** What it prints of a page and a game that say these versions. */
-  const smoke = async (page: { buildId: string; commit: string }, game: { build: string }): Promise<{ code: number | null; said: string }> => {
+  type Release = { buildId: string; commit: string | null };
+  /** What it prints of a page and a game of these releases (no page: the game is asked alone), when `asked` is the release. */
+  const smoke = async (page: Release | null, game: Release, asked: string[] = ['--commit=this-release']): Promise<{ code: number | null; said: string }> => {
     const server = http.createServer((req, res) => {
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       const url = req.url!;
@@ -46,29 +48,46 @@ describe('the smoke test', () => {
       else if (url === '/version.json') json({ ...page, bootLoaded: true, bootStale: [] });
       else if (url === '/endpoints.json') json({ v: 1, build: 'client', gate: [base.replace('http', 'ws')], api: [base], pub: [base], bootPack: { url: '/boot', hash: 'h', bytes: 4 } });
       else if (url === '/boot') res.writeHead(206).end('FPB1');
-      else if (url === '/status.json') json({ state: 'open', build: game.build, defsHash: 'd', online: 0, softCap: 20, tiles: {} });
-      else if (url === '/readyz') json({});
-      else res.writeHead(404).end();
+      else if (url === '/status.json') json({ state: 'open', build: game.buildId, defsHash: 'd', online: 0, softCap: 20, tiles: {} });
+      else if (url === '/readyz') {
+        const { status, body } = healthDocument([{ name: 'game', health: () => ({ ok: true }) }], game, 'ready');
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      } else res.writeHead(404).end();
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const child = spawn(process.execPath, ['--import', 'tsx', 'tools/dev/smoke.ts', `http://127.0.0.1:${(server.address() as AddressInfo).port}`, '--read-only', '--commit=this-release', '--wait=1'], { cwd: repoRoot });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const child = spawn(process.execPath, ['--import', 'tsx', 'tools/dev/smoke.ts', page ? base : `--game=${base}`, '--read-only', '--wait=1', ...asked], { cwd: repoRoot });
     let said = '';
     for (const s of [child.stdout, child.stderr]) s.on('data', (d: Buffer) => (said += d.toString()));
     const code = await new Promise<number | null>((r) => child.once('close', r));
     server.close();
     return { code, said };
   };
+  const wanted = { buildId: 'b-new', commit: 'this-release' };
+  const failed = (of: string, last: string): object => ({ code: 1, said: expect.stringMatching(new RegExp(`FAIL {2}the ${of} of commit this-release.*\\(last: .*${last}`)) as string });
 
-  it('fails on a page of another commit than the one released, and on a game of another build than the page', async () => {
-    const [stale, mixed, whole] = await Promise.all([
-      smoke({ buildId: 'b-old', commit: 'last-week' }, { build: 'b-old' }),
-      smoke({ buildId: 'b-new', commit: 'this-release' }, { build: 'b-old' }),
-      smoke({ buildId: 'b-new', commit: 'this-release' }, { build: 'b-new' }),
+  it('fails unless the page and the game are both of the released commit, also when the release changed no line of the server', async () => {
+    const [page, game, program, whole] = await Promise.all([
+      smoke({ buildId: 'b-old', commit: 'last-week' }, { buildId: 'b-old', commit: 'last-week' }),
+      // (A release of new tiles: the program that serves them is the same.)
+      smoke(wanted, { buildId: 'b-new', commit: 'last-week' }),
+      smoke(wanted, { buildId: 'b-old', commit: 'this-release' }),
+      smoke(wanted, wanted),
     ]);
-    expect(stale).toMatchObject({ code: 1, said: expect.stringContaining('FAIL  the page of commit this-release (last: commit last-week') as string });
-    expect(mixed).toMatchObject({ code: 1, said: expect.stringMatching(/FAIL {2}the game at .* with the page's build b-new \(last: open, build b-old\)/) as string });
-    expect(whole.said).toContain('the game serves: build b-new');
-  }, 30_000);
+    expect(page).toMatchObject(failed('page', 'commit last-week'));
+    expect(game).toMatchObject(failed('game at .*', 'commit last-week'));
+    expect(program).toMatchObject(failed('game at .*', 'build b-old'));
+    expect(whole.said).toContain('the game serves: commit this-release, build b-new');
+  }, 60_000);
+
+  it('holds a game that is asked alone to the commit too; only the local stack, which knows none, passes when none is named', async () => {
+    const local = { buildId: 'host-1', commit: null };
+    const [old, right, unnamed, named] = await Promise.all([smoke(null, { buildId: 'b-new', commit: 'last-week' }), smoke(null, wanted), smoke(null, local, []), smoke(null, local)]);
+    expect(old).toMatchObject(failed('game at .*', 'commit last-week'));
+    expect(right).toMatchObject({ code: 0, said: expect.stringContaining('PASSED') as string });
+    expect(unnamed).toMatchObject({ code: 0, said: expect.stringContaining('PASSED') as string });
+    expect(named).toMatchObject(failed('game at .*', 'commit unknown'));
+  }, 60_000);
 });
 
 it('the cost report never mixes two billing periods: usage starts at nothing in each', async () => {

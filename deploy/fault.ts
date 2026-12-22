@@ -4,8 +4,8 @@
  *
  * HEALTH AND READINESS (`healthDocument`): `/healthz` is 200 when every role is healthy - the platform's health check, which a
  * rollout's new process must pass while it waits for the lease in standby - and `/readyz` is 200 when every role serves now.
- * Both bodies name each role's state and how long it has stood in it (server/health.ts says what each state answers); nothing
- * of a role's detail is public (it stays on the operator's door).
+ * Both bodies name the release (build and commit), each role's state and how long it has stood in it (server/health.ts says what
+ * each state answers); nothing of a role's detail is public (it stays on the operator's door).
  *
  * AN UNCAUGHT EXCEPTION OR AN UNHANDLED REJECTION (`installFaultHandlers`): until this the entry had no handler, and a throw on
  * the main thread (for one, the store's "batches are numbered without gaps" inside the link's message handler) ended the
@@ -15,7 +15,7 @@
  * it and it recovers from the store's whole batches). A role with no such door, or one already ending, is ended by the exit
  * that follows (`graceMs`).
  */
-import type { RoleHealth } from './roles/types';
+import type { BuildIdentity, RoleHealth } from './roles/types';
 
 export interface HealthPart {
   name: string;
@@ -26,14 +26,14 @@ export interface HealthPart {
 }
 
 /** The public body and status of `/healthz` (`which` = 'health') or `/readyz` ('ready') for the roles of the process; a page of another origin (the shell's) may read both. */
-export function healthDocument(roles: readonly { name: string; health: () => RoleHealth }[], buildId: string, which: 'health' | 'ready'): { status: number; headers: Record<string, string>; body: { ok: boolean; ready: boolean; buildId: string; roles: HealthPart[] } } {
+export function healthDocument(roles: readonly { name: string; health: () => RoleHealth }[], { buildId, commit }: Pick<BuildIdentity, 'buildId' | 'commit'>, which: 'health' | 'ready'): { status: number; headers: Record<string, string>; body: { ok: boolean; ready: boolean; buildId: string; commit: string | null; roles: HealthPart[] } } {
   const parts = roles.map(({ name, health }) => {
     const h = health();
     return { name, ok: h.ok, ready: h.ready ?? h.ok, state: h.state ?? null, forS: h.forS ?? null };
   });
   const ok = parts.every((p) => p.ok);
   const ready = parts.every((p) => p.ready);
-  return { status: (which === 'health' ? ok : ready) ? 200 : 503, headers: { 'Access-Control-Allow-Origin': '*' }, body: { ok, ready, buildId, roles: parts } };
+  return { status: (which === 'health' ? ok : ready) ? 200 : 503, headers: { 'Access-Control-Allow-Origin': '*' }, body: { ok, ready, buildId, commit, roles: parts } };
 }
 
 export type FaultDoor = (why: string, fields: Record<string, unknown>) => void;

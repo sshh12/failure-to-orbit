@@ -63,11 +63,12 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     // THE ENTRY: a game role and a shell role (which has no states: ready is its health).
     const shell = { name: 'shell', health: () => ({ ok: true }) };
     const game = (state: GameState) => ({ name: 'game', health: () => gameHealth(state, 0, 61_000) });
-    const at = (state: GameState) => ({ health: healthDocument([game(state), shell], 'build-1', 'health'), ready: healthDocument([game(state), shell], 'build-1', 'ready') });
+    const build = { buildId: 'build-1', commit: 'commit-1' };
+    const at = (state: GameState) => ({ health: healthDocument([game(state), shell], build, 'health'), ready: healthDocument([game(state), shell], build, 'ready') });
     const standby = at('standby');
     expect(standby.health.status).toBe(200);
     expect(standby.ready.status).toBe(503);
-    expect(standby.health.body).toEqual({ ok: true, ready: false, buildId: 'build-1', roles: [{ name: 'game', ok: true, ready: false, state: 'standby', forS: 61 }, { name: 'shell', ok: true, ready: true, state: null, forS: null }] });
+    expect(standby.health.body).toEqual({ ok: true, ready: false, buildId: 'build-1', commit: 'commit-1', roles: [{ name: 'game', ok: true, ready: false, state: 'standby', forS: 61 }, { name: 'shell', ok: true, ready: true, state: null, forS: null }] });
     expect([at('active').health.status, at('active').ready.status]).toEqual([200, 200]);
     expect([at('recovering').health.status, at('recovering').ready.status]).toEqual([200, 503]);
     expect([at('stopped').health.status, at('stopped').ready.status]).toEqual([503, 503]);

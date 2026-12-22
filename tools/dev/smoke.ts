@@ -5,7 +5,8 @@
  *                                                              pack, the ground both sides stand on, and a flight
  *   npx tsx tools/dev/smoke.ts --game=http://127.0.0.1:8080    a game process alone (no shell): the server and a flight
  *
- *   --commit=<c>  the release that must be served, page and game (default: HEAD of this checkout)
+ *   --commit=<c>  the release that must be served, page and game (default: HEAD of this checkout; the local stack, whose
+ *                 processes know no commit, then passes with any)
  *   --read-only   no account and no flight
  *   --wait=<s>    how long the page and the game may take to be that release and to serve (default 60)
  *
@@ -54,9 +55,14 @@ async function until<T>(what: string | (() => string), ask: () => T | null | und
   }
 }
 
-interface Version {
+interface Release {
   buildId: string;
   commit: string | null;
+}
+const named = (r: Release): string => `commit ${r.commit ?? 'unknown'}, build ${r.buildId}`;
+const isWanted = (r: Release): boolean => r.commit === commit || (option('commit') === null && r.buildId.startsWith('host-'));
+
+interface Version extends Release {
   bootLoaded: boolean;
   bootStale: string[];
 }
@@ -67,9 +73,8 @@ async function checkShell(base: string): Promise<{ endpoints: EndpointDocument; 
   const version = await until(() => `the page of commit ${commit} (last: ${last})`, async () => {
     try {
       const v = (await (await get(`${base}/version.json`)).json()) as Version;
-      last = `commit ${v.commit ?? 'unknown'}, build ${v.buildId}`;
-      // (A local stack runs from no image and knows no commit.)
-      return v.commit === commit || v.buildId.startsWith('host-') ? v : null;
+      last = named(v);
+      return isWanted(v) ? v : null;
     } catch (err) {
       last = (err as Error).message;
       return null;
@@ -87,7 +92,7 @@ async function checkShell(base: string): Promise<{ endpoints: EndpointDocument; 
   await main.body?.cancel();
   need(version.bootLoaded, 'the shell has not loaded its boot pack');
   if (version.bootStale.length > 0) console.log(`note  the boot pack holds other tiles than the packs (${version.bootStale.join(', ')}): players wait longer for the first view`);
-  passed('the page', `build ${version.buildId}, commit ${version.commit ?? 'unknown'}`);
+  passed('the page', named(version));
   const endpoints = parseEndpointDocument(await (await get(`${base}/endpoints.json`)).json());
   for (const name of ['gate', 'api', 'pub'] as const) need(endpoints[name].length > 0, `/endpoints.json names no ${name}`);
   if (base.startsWith('https:')) for (const url of [...endpoints.gate, ...endpoints.api, ...endpoints.pub]) need(/^(wss|https):/.test(url), `a secure page cannot use ${url}`);
@@ -98,26 +103,29 @@ async function checkShell(base: string): Promise<{ endpoints: EndpointDocument; 
   return { endpoints, version };
 }
 
-/** The game serves; `build` is the page's, which one release shares. */
+/** The game serves and is of the wanted release. Its build (`build` is the page's) is the server's program alone: a release that changes only tiles keeps it, so the commit is asked too. */
 async function checkGame(e: EndpointDocument, build: string | null): Promise<StatusDocument> {
   let last = 'no answer';
-  const status = await until(() => `the game at ${e.pub[0]} open${build === null ? '' : ` with the page's build ${build}`} (last: ${last})`, async () => {
+  const status = await until(() => `the game at ${e.api[0]} of commit ${commit}${build === null ? '' : ` and the page's build ${build}`}, open (last: ${last})`, async () => {
     try {
+      // (Asked first: once a new process is ready the old one is gone, so the document read next is the new one's.)
+      const ready = await get(`${e.api[0]}/readyz`);
+      const release = (await ready.json()) as Release;
+      last = `${named(release)}, /readyz ${ready.status}`;
+      if (ready.status !== 200 || !isWanted(release) || (build !== null && release.buildId !== build)) return null;
       const doc = (await (await get(`${e.pub[0]}/status.json`)).json()) as StatusDocument;
-      last = `${doc.state}, build ${doc.build}`;
-      return doc.state === 'open' && (build === null || doc.build === build) ? doc : null;
+      last = `${named(release)}, ${doc.state}`;
+      return doc.state === 'open' ? doc : null;
     } catch (err) {
       last = (err as Error).message;
       return null;
     }
   }, waitMs, 1000);
-  const ready = await get(`${e.api[0]}/readyz`);
-  need(ready.status === 200, `/readyz answered ${ready.status}`);
-  passed('the game serves', `build ${status.build}, ${status.online} online, cap ${status.softCap}`);
+  passed('the game serves', `${last}, ${status.online} online, cap ${status.softCap}`);
   return status;
 }
 
-/** The build is the server's program alone: page and game must also have the same definitions, or every visitor is told that the server runs another version. */
+/** Page and game must have the same definitions, or every visitor is told that the server runs another version. */
 async function checkDefinitions(base: string, status: StatusDocument): Promise<void> {
   const own = hashLibrary(await loadDefs(fetchDefSource(`${base}/defs`)));
   need(own === status.defsHash, `the page has other definitions (${own}) than the game (${status.defsHash}): they are of different releases`);
