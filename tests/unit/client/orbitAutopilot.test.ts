@@ -3,8 +3,10 @@
  * public controls alone; and it gives the ship back at the first touch of the stick.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createFlightAssist } from '@/app/assist';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { DEFAULT_BINDINGS } from '@/input';
 import { OrbitAutopilot, type AutopilotEnd } from '@/pilot/orbitAutopilot';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { library, profileOf, World, type Bot } from '../../net/client/harness/world';
@@ -75,4 +77,19 @@ describe('autopilot to orbit at 150 ms', () => {
     await world.run(5);
     expect(bot.session.peek().readouts.thrust).toBeGreaterThan(0);
   }, 200_000);
+});
+
+describe('the hand-over on the pad at 150 ms', () => {
+  it('the SAS is on, on the server too, and the guide says what to press first', async () => {
+    const { world, bot } = await seated('fleet-azimuth-pathfinder');
+    const id = bot.session.activeVesselId!;
+    const onServer = (): boolean | undefined => world.server.host.islandOfMember(id)?.island.member(id)?.vessel.sas.enabled;
+    expect(onServer()).toBe(false);
+    const assist = createFlightAssist({ defs, session: bot.session, bindings: DEFAULT_BINDINGS, storage: null, notify: () => undefined, setThrottle: () => undefined });
+    bot.onFrame = (s) => assist.update(s, 1 / 60, true);
+    await world.run(2);
+    expect(bot.session.peek().readouts.sasEnabled).toBe(true);
+    expect(onServer()).toBe(true);
+    expect(assist.card?.key).toEqual({ verb: 'Press', caps: ['Z'] });
+  });
 });
