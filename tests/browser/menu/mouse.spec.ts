@@ -103,6 +103,9 @@ test('a row the keys went to is the one that is chosen, and Enter goes on with i
   await press(page, 'Enter', 'deploy/pad', 'pad-*');
   const chosen = page.locator('.sh-list .is-selected');
   const first = await chosen.getAttribute('data-focus');
+  // The offered pad is read whole: the cue that the list goes on does not lie over it.
+  const cue = page.locator('.sh-scrollbox[data-more="true"] > .sh-more');
+  if ((await cue.count()) > 0) expect((await chosen.boundingBox())!.y + (await chosen.boundingBox())!.height).toBeLessThanOrEqual((await cue.boundingBox())!.y + 1);
   await press(page, 'ArrowDown');
   await expect(chosen).not.toHaveAttribute('data-focus', first!);
   const second = await chosen.getAttribute('data-focus');
@@ -114,7 +117,7 @@ test('a row the keys went to is the one that is chosen, and Enter goes on with i
 });
 
 test('My Ships by a click on its tab: Enter flies the ship it names', async ({ page, pageLog }) => {
-  await openLab(page, '&queue=free');
+  await openLab(page, '&queue=free&resume=1');
   await press(page, 'Enter', 'hub/play', 'launch');
   await click(page, 'tab-ships', 'hub/ships');
   expect(await foot(page)).toMatchObject({ text: expect.stringContaining('Fly this ship'), enter: true });
