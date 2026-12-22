@@ -6,8 +6,8 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
-import { hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { arrive, BOOT_MS, choosesCallsign, flight, inFlight, leave, ops, press, SHOTS, type Player } from './players';
+import { hooks, key, settle, waitState } from '../app/menuDriver';
+import { arrive, BOOT_MS, choosesCallsign, inFlight, leave, ops, press, SHOTS, type Player } from './players';
 
 const last = (page: Page) => page.locator('#fatal.visible');
 const ground = (page: Page) => page.evaluate(() => window.__app!.terrainResidency()!);
@@ -103,18 +103,14 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(2);
   await backInShip(p, ship);
 
-  // THE CARD IS LOST SOON AFTER: no reload by itself, a word instead, and the button leads to the menu, where the ship waits.
+  // THE CARD IS LOST SOON AFTER: no reload by itself, a word and a button instead. (What the next page is given is the
+  // browser's to say: it may keep the card from every page until it is started again.)
   await loseTheCard(page);
   await expect(last(page)).toContainText('The graphics card stopped answering');
   await saveScreenshot(page, SHOTS, 'card-lost-again');
+  await page.waitForTimeout(3000);
+  expect(loads).toBe(2);
   await last(page).getByRole('button').click();
   await expect.poll(() => loads, { timeout: BOOT_MS }).toBe(3);
-  await booted(page);
-  await settle(page, 60);
-  expect((await hooks(page)).main).toBe('title');
-  await page.keyboard.press('Enter');
-  await waitMain(page, 'hub');
-  await expect.poll(async () => (await flight(page)).link.state, { timeout: 60_000 }).toBe('online');
-  await expect.poll(() => page.evaluate((id) => window.__test!.stores!()!.ships.some((s) => s.vesselId === id), ship), { timeout: 60_000 }).toBe(true);
   expect(p.errors).toEqual([]);
 });

@@ -78,7 +78,8 @@ export function copyFor(reason: GateReason, report: GateReport, ctx: CopyContext
       return {
         headline: 'Your browser is not using a graphics card',
         body: reason === 'noAdapter' ? 'The browser gave this page no graphics adapter.' : 'The browser offers only a software renderer, which cannot run the game.',
-        steps: steps(ACCELERATION_STEP, driverStep(os), dualGpuStep(os)),
+        // (A browser whose graphics process ended a few times gives no page a card until it is started again.)
+        steps: steps(reason === 'noAdapter' ? 'If the game ran a moment ago: close every window of the browser and open it again.' : null, ACCELERATION_STEP, driverStep(os), dualGpuStep(os)),
       };
     case 'missingFeature':
     case 'lowLimits':

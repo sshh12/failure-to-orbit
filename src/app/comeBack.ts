@@ -74,7 +74,7 @@ export function stoppedScreen(why: 'graphics' | 'fault', flight: FlightBefore, a
     title: why === 'graphics' ? 'The graphics card stopped answering' : 'The game stopped',
     lines: [
       why === 'graphics'
-        ? 'The browser lost the graphics card, twice within a few minutes. Close other programs that use it, or restart the browser, before you go on.'
+        ? 'The browser lost the graphics card twice within a few minutes. If loading the page again does not help, close every window of the browser and open it again.'
         : allowed
           ? 'Something in the game went wrong. Loading the page again puts it right most of the time.'
           : 'Something in the game went wrong again. Load the page again, and take your ship up from My Ships.',
