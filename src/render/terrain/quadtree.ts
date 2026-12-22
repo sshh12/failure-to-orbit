@@ -107,7 +107,8 @@ export class TileNode {
   itemCount = 0;
   /** Request priority of the current frame (streaming). */
   priority = 0;
-  wantedFrame = -1;
+  /** (Long before the first frame: a tile nobody has wanted is not one wanted lately.) */
+  wantedFrame = -1000;
   /**
    * Warp cap under which the tile is drawn (the largest cap of the observers within the range of its level)
    * and the frame of the camera selection that set it: the tile's morph floor is capMorph(level, cap).

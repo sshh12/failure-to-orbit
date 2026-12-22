@@ -10,8 +10,9 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { RenderContext } from '@/core/contracts/render';
 import { registerCore, type CoreApi } from '@/render/core/coreApi';
 import { createShaderLibrary } from '@/render/core/shaders/library';
-import { TileStreamer } from '@/render/terrain/streamer';
-import type { WorkerInit } from '@/render/terrain/workerProtocol';
+import { BodyQuadtree } from '@/render/terrain/quadtree';
+import { TileStreamer, type StreamBody } from '@/render/terrain/streamer';
+import type { TileJob, TileResult, WorkerInit } from '@/render/terrain/workerProtocol';
 
 vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 vi.stubGlobal('GPUBufferUsage', { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 });
@@ -131,6 +132,49 @@ describe('TileStreamer: what needs no data is made by the constructor; the worke
     streamer.start(['earth']);
     expect(() => streamer.start(['moon'])).toThrow(/already told/);
     expect(RecordingWorker.made.map((w) => w.posted.length)).toEqual([1, 1]);
+    streamer.dispose();
+  });
+});
+
+describe('TileStreamer: the order of what is streamed', () => {
+  it('what a view wants leaves before the coarse tiles nobody looks at, and no worker waits idle for one answer', () => {
+    const { ctx, defs, errors } = setUp();
+    const streamer = new TileStreamer(ctx, defs, { workers: 2, tileLayers: 256, imageLayers: 256, nightLayers: 16 }, { kind: 'fetch', baseUrl: '/tiles' });
+    const noImages = { format: 'webp', globalMaxLevel: -1, coverage: {} } as unknown as StreamBody['albedoLayer'];
+    const body = (id: string): StreamBody => ({ id, tileset: id, tree: new BodyQuadtree(1e6, -1e3, 1e3), albedoLayer: noImages, nightLayer: undefined });
+    const [far, seen] = [body('far'), body('seen')];
+    streamer.start(['far', 'seen']);
+    for (const b of [far, seen]) streamer.addBody(b);
+    for (const w of RecordingWorker.made) w.onmessage!({ data: { type: 'ready' } });
+    streamer.setResidentLevels(far, 2, 2);
+    streamer.setResidentLevels(seen, 2, 3);
+    // The view of frame 1: a tile of the planet at hand on each level down to 5.
+    const view = [1, 2, 3, 4, 5].map((level) => seen.tree.ensureNode({ face: 2, level, x: 0, y: 0 }));
+    const sent: string[] = [];
+    let frame = 1;
+    const answerAll = (): void => {
+      for (const w of RecordingWorker.made) {
+        const jobs = (w.posted.splice(0) as (TileJob | WorkerInit)[]).filter((m): m is TileJob => m.type === 'tile');
+        for (const j of jobs) sent.push(`${j.bodyId}/${j.key.level}/${j.key.face}/${j.key.x}/${j.key.y}`);
+        for (const j of jobs) w.onmessage!({ data: { type: 'tile', id: j.id, complete: true, bakeMs: 1, imageMs: 1, albedo: null, night: null } as unknown as TileResult });
+      }
+    };
+    for (; frame < 100; frame++) {
+      for (const [i, n] of view.entries()) {
+        n.wantedFrame = n.neededFrame = n.lastTouched = frame;
+        n.priority = 10 - i;
+        seen.tree.wanted.push(n);
+      }
+      streamer.update(frame);
+      if (frame === 1) for (const w of RecordingWorker.made) expect(w.posted.filter((m) => (m as TileJob).type === 'tile').length).toBeGreaterThan(1);
+      answerAll();
+    }
+    const roots = 12;
+    expect(sent.slice(roots, roots + view.length)).toEqual(view.map((n) => `seen/${n.key.level}/2/0/0`));
+    // Nothing is left out for it: every always-resident tile and the level loaded ahead follow.
+    expect(new Set(sent).size).toBe(sent.length);
+    expect(sent.length).toBe(2 * (6 + 24 + 96) + 384 + 2);
+    expect(errors).toEqual([]);
     streamer.dispose();
   });
 });

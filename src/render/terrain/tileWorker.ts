@@ -151,7 +151,20 @@ function nightRed(tileset: string, key: TileKey): Promise<Uint8Array | null> {
   return p;
 }
 
+/** The names under which the jobs in hand hold their heights resident, those of finished ones first in use again. */
+const slots: string[] = [];
+let slotsMade = 0;
+
 async function runJob(job: TileJob): Promise<void> {
+  const slot = slots.pop() ?? `render${slotsMade++}`;
+  try {
+    await runJobIn(slot, job);
+  } finally {
+    slots.push(slot);
+  }
+}
+
+async function runJobIn(slot: string, job: TileJob): Promise<void> {
   const p = provider!;
   const t0 = performance.now();
   let t1 = t0;
@@ -160,7 +173,7 @@ async function runJob(job: TileJob): Promise<void> {
   // tile's own night image): a pack source collects what is asked together into one ranged request per run
   // of bytes, and the layers of a tile lie next to each other in a pack. Over plain files the requests
   // simply overlap.
-  const baked = p.prepareTile(job.bodyId, job.key, 'render').then(() => {
+  const baked = p.prepareTile(job.bodyId, job.key, slot).then(() => {
     const b = p.bakeTile(job.bodyId, job.key);
     t1 = performance.now();
     return b;
