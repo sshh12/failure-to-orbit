@@ -36,6 +36,7 @@ async function followsLink(browser: Browser, callsign: string, friend: Player): 
   const p = await arrive(browser, callsign, { query: `&join=${friend.callsign}`, viewport });
   const { page } = p;
   await expect(page.locator('[data-focus="join-friend"]')).toContainText(`Fly with ${friend.callsign}`);
+  await settle(page, 60);
   await saveScreenshot(page, SHOTS, `${callsign}-link`);
   await press(page, 'join-friend');
   await choosesCallsign(p);
@@ -74,7 +75,7 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await sees(mira, bob);
   const near = await bob.page.evaluate(() => {
     const s = window.__test!.state()!;
-    const [me, other] = [s.vessels.find((v) => v.id === s.activeVesselId)!, s.vessels.find((v) => v.helm.callsign === 'MIRA')!];
+    const [me, other] = [s.vessels.find((v) => v.id === s.activeVesselId)!, s.vessels.find((v) => v.crafts[0]?.ownerCallsign === 'MIRA')!];
     return Math.hypot(me.r.x - other.r.x, me.r.y - other.r.y, me.r.z - other.r.z);
   });
   expect(near, 'a pad of the same site, m').toBeLessThan(20_000);
@@ -89,10 +90,13 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await tap(bob, 'o');
   await expect(hud(bob.page, 'pilot-list')).toBeHidden();
 
+  // Whose hands are on each ship is known on both pages.
+  await expect.poll(() => bob.page.evaluate(() => window.__test!.state()!.vessels.map((v) => v.helm.callsign))).toEqual(expect.arrayContaining(['MIRA', 'BOB']));
+
   // Two ships in one orbit, 4 km apart, that no flight of this test would reach in time.
   const accounts = await bob.page.evaluate(() => {
     const s = window.__test!.state()!;
-    return s.vessels.filter((v) => v.helm.accountId !== null).map((v) => ({ callsign: v.helm.callsign, id: v.helm.accountId }));
+    return s.vessels.map((v) => ({ callsign: v.helm.callsign, id: v.helm.accountId }));
   });
   const orbit = (trueAnomalyDeg: number) => ({ bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg });
   const ferry = (callsign: string, at: number) => ({ form: 'vehicles', orbit: orbit(at), crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: accounts.find((x) => x.callsign === callsign)!.id, name: `${callsign} up there` }] });
