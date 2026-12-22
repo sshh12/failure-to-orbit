@@ -48,7 +48,7 @@ import { delayWords } from './notices';
 import { formatSpan, isNever } from './rulesView';
 import * as S from './screens';
 import * as M from './screensMore';
-import { createSpawnFlow, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
+import { createSpawnFlow, padIsBooked, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
 import type { FlightEnd, ShellDeps, ShellSession } from './types';
 
 /** The HUD's text refresh rate: live text on the menu changes at most this often (frontend-ux 4.11). */
@@ -581,7 +581,7 @@ export function createShell(deps: ShellDeps): Shell {
     // request (one that still waits under a resume's flight, review 2 N2) never turns that flight round.
     const itsFlight = st.main === 'transit' && active && st.entry === 'launch' && transitRequest !== null && (p.kind === 'idle' || sameRequest(transitRequest, p.request));
     if (p.kind === 'queued' || p.kind === 'requesting') {
-      if (p.kind === 'queued' && itsFlight) {
+      if (p.kind === 'queued' && itsFlight && !padIsBooked(p.entry)) {
         // The class is full: the camera rises back and the briefing shows the queue in the place of Launch.
         deps.intent({ kind: 'riseBack', reason: null });
         send({ type: 'waitForPad' });

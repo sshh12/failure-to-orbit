@@ -53,6 +53,12 @@ export type SpawnPhase =
   | { kind: 'seated'; request: SpawnRequest; vesselId: string; clockId: string | null }
   | { kind: 'refused'; request: SpawnRequest; reason: string; cause: RefusalCause; alternative: Extract<SeatResult, { ok: false }>['alternative'] };
 
+/**
+ * True while a queued request has a pad of its own and only the ground under it is being made ready: the directory then
+ * states the first place, no wait and no reason. Nobody is waited for, so the flight to the pad goes on.
+ */
+export const padIsBooked = (e: LaunchQueueEntry): boolean => e.position === 1 && e.etaSeconds <= 0 && !e.reason;
+
 export interface SpawnFlow {
   phase(): SpawnPhase;
   /** The request that is pending (out or queued), or null. */
