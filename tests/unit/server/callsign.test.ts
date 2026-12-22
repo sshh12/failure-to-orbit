@@ -42,7 +42,7 @@ describe('what a ship may be called', async () => {
   });
 
   it('ordinary names pass, and so does the name the page proposes for every craft', () => {
-    for (const good of ['Kestrel', 'First in', 'Apollo-11', 'Second try 2', 'X', 'Observer Mk 3', 'Scunthorpe', 'Raccoon']) expect(launch(good), good).toBeNull();
+    for (const good of ['Kestrel', 'First in', 'Apollo-11', 'Second try 2', 'X', 'Observer Mk 3', 'Scunthorpe', 'Raccoon', 'Failure is an option']) expect(launch(good), good).toBeNull();
     for (const v of Object.values(defs.vehicles)) expect(launch(v.name.split(/[\s/]+/)[0]!), v.name).toBeNull();
   });
 });

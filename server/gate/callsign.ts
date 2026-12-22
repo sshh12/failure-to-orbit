@@ -1,11 +1,14 @@
 /**
  * WHAT A PLAYER MAY CALL HERSELF AND HER SHIP, since every other player reads both. A callsign: 3 to 14 characters of A-Z,
  * 0-9 and '-', the first a letter; no word that reads as the game or its operators speaking; none of a short list of
- * slurs. A ship's name: the same characters in either case, with single spaces between words, under the same lists. The list is a door mat, not a filter of language: it holds
- * the plain spellings and the digits people write for letters, and errs towards letting a name pass.
+ * slurs. A ship's name: the same characters in either case, with single spaces between words, under the same lists. The
+ * lists are a door mat, not a filter of language: they hold the plain spellings and the digits people write for letters,
+ * and err towards letting a name pass.
  */
 const CALLSIGN = /^[A-Z][A-Z0-9-]{2,13}$/;
-const RESERVED = ['ADMIN', 'ADMINISTRATOR', 'MOD', 'MODERATOR', 'OPERATOR', 'SERVER', 'SYSTEM', 'SUPPORT', 'STAFF', 'OFFICIAL', 'FTO', 'FAILURE', 'CAPCOM', 'MISSIONCONTROL', 'NULL', 'UNDEFINED', 'ANONYMOUS'];
+/** Who would speak for the game: no callsign, and not the first word of a ship's name, where a sentence could follow. */
+const SPEAKERS = ['ADMIN', 'ADMINISTRATOR', 'MOD', 'MODERATOR', 'OPERATOR', 'SERVER', 'SYSTEM', 'SUPPORT', 'STAFF', 'OFFICIAL', 'FTO', 'CAPCOM', 'MISSIONCONTROL'];
+const RESERVED = [...SPEAKERS, 'FAILURE', 'NULL', 'UNDEFINED', 'ANONYMOUS'];
 /** Refused wherever they stand in a name. */
 const SLURS = ['NIGGER', 'NIGGA', 'FAGGOT', 'TRANNY', 'WETBACK', 'TOWELHEAD', 'SANDNIG', 'RETARD', 'HITLER', 'SIEGHEIL', 'RAPIST', 'PEDOPHIL', 'FUCK'];
 /** Refused as a word of their own only: each is a part of ordinary names or words. */
@@ -21,7 +24,7 @@ function slurIn(words: string[], joined: string): boolean {
   const all = [...words, joined].flatMap((w) => [w, folded(w), folded(w.replace(/[0-9]+$/, ''))]);
   return SLURS.some((s) => folded(joined).includes(s)) || SLUR_WORDS.some((s) => all.includes(s));
 }
-const reserved = (word: string): boolean => RESERVED.includes(word) || RESERVED.includes(folded(word));
+const among = (list: readonly string[], word: string): boolean => list.includes(word) || list.includes(folded(word));
 
 export type CallsignVerdict = { ok: true; callsign: string } | { ok: false; reason: string };
 
@@ -30,7 +33,7 @@ export function checkCallsign(given: string): CallsignVerdict {
   const callsign = given.trim().toUpperCase();
   if (!CALLSIGN.test(callsign)) return { ok: false, reason: 'A callsign has 3 to 14 characters of A-Z, 0-9 and -, the first a letter' };
   const joined = callsign.replace(/-/g, '');
-  if (reserved(joined)) return { ok: false, reason: 'That callsign is reserved' };
+  if (among(RESERVED, joined)) return { ok: false, reason: 'That callsign is reserved' };
   if (slurIn(callsign.split('-'), joined)) return { ok: false, reason: 'That callsign is not allowed here' };
   return { ok: true, callsign };
 }
@@ -43,7 +46,6 @@ export function shipNameRefusal(name: string): string | null {
   if (name.length > SHIP_NAME_MAX || !SHIP_NAME.test(name)) return `A ship's name has up to ${SHIP_NAME_MAX} characters: letters from A to Z, digits, hyphens and single spaces, a letter first`;
   const words = name.toUpperCase().split(/[ -]/);
   const joined = words.join('');
-  // (A sentence is the game's when it begins as the game would.)
-  if (reserved(joined) || reserved(words[0]!)) return 'That ship name reads as the game speaking: choose another';
+  if (among(RESERVED, joined) || among(SPEAKERS, words[0]!)) return 'That ship name reads as the game speaking: choose another';
   return slurIn(words, joined) ? 'That ship name is not allowed here' : null;
 }
