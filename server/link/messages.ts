@@ -13,12 +13,14 @@ import type { SeatResult } from '@/core/contracts/session';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { DecodeSweepReport } from '../shard/decodeSweep';
+import type { SetAsideRow } from '../shard/setAside';
 
 /** What a shard is told. `session` is the gateway's number of a socket's session: unique for the life of the gateway process. */
 export type ToShard =
   /** The directory holds the lease and has read the store: the shard makes its universe from it (null: a new one). */
   /** `inputs`: the pilots' last durable input numbers the store held (`SessionInput`; absent: none). */
-  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[] }
+  /** `foreignTails`: the islands whose journal after the last checkpoint another build wrote (it may replay to another state). */
+  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[] }
   /** A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe). */
   | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean }
   /** Client messages of a session the gateway's session layer accepted, as one frame of the wire codec. */
@@ -204,11 +206,8 @@ export type FromShard =
   /** The universe stands (made new, or restored): what it runs on and how long the restore took. */
   /** `sweep`: the decode sweep that ran before a stored universe was restored (null: a new universe, nothing was stored). */
   | { t: 'ready'; restored: boolean; restoreMs: number; outageMs: number; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number }; liveClock: ClockState; upMs: number; islands: IslandLine[]; restoredInexact: string[]; sweep: DecodeSweepReport | null }
-  /**
-   * THE LOBBY STAYS CLOSED (7.2, 15.4): the decode sweep found stored rows this build cannot decode (`sweep.refused`
-   * names them). The shard has made no universe and makes none; the process opens no socket and answers no document.
-   */
-  | { t: 'closed'; sweep: DecodeSweepReport & { refusedCount: number }; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number } }
+  /** A stored row this build cannot read was taken out of the universe before it opened: the store keeps it with the batch that removes its ships. */
+  | { t: 'setAside'; row: SetAsideRow }
   /** The answer to `open`. */
   | { t: 'opened'; session: number; ok: true; liveClock: ClockState; upMs: number; seat: ResumedSeat }
   | { t: 'opened'; session: number; ok: false; text: string }

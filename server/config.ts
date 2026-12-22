@@ -38,9 +38,10 @@ export interface ServerSettings {
   batchMs: number;
   batchMarginMs: number;
   /**
-   * THE CLOCKS NEVER RUN FAR AHEAD OF WHAT IS DURABLE (the lead's decision on review 1, finding 1): how long the
-   * oldest batch handed to the writer may stay unwritten before every clock is frozen, ms (500: one batch in
-   * flight and one being made). A writer that waits is then a freeze the pilots are told of, never a loss.
+   * How long the oldest batch handed to the writer may stay unwritten before every clock is frozen, ms. Until then a
+   * slow commit delays only what waits for it (decisions, acknowledgements) and the flights go on; it is also the most
+   * flight a crash can take back. Below the time a client gives a lever sample before it takes it for lost
+   * (`INPUT_LOST_MS`, src/client/net/netSession.ts).
    */
   durableBoundMs: number;
   /** How long a `DROP` of the retention rule may wait for its lock before it is given up until the next sweep, ms (200: under the bound above). */
@@ -77,8 +78,12 @@ export interface ServerSettings {
   socketsBeforeWelcomePerAddress: number;
   /** THE OPERATOR SWITCH (16.2, 28.7): bulk provisioning, the fault commands and a lifted admission cap. On for rehearsal environments and the local stack only. */
   operatorSwitch: boolean;
-  /** Accounts one address may create in an hour, and recovery codes it may try (26); days between two renames (25). */
+  /**
+   * Accounts one address may create: `accountsBurst` at once (a household, a class, a party behind one address),
+   * refilled at `accountsPerAddressHour`; the recovery codes it may try in an hour.
+   */
   accountsPerAddressHour: number;
+  accountsBurst: number;
   recoverPerAddressHour: number;
   /** The slow hash of a recovery code as a bounded resource (review 1, finding 4): how many run at once and how many more may wait; beyond, 429. */
   slowHashesAtOnce: number;
@@ -96,10 +101,10 @@ export interface ServerSettings {
   statementTimeoutMs: { spare: number; reader: number };
   /**
    * WHO MAY NAME A CLIENT'S ADDRESS (`TRUSTED_PROXIES`; server/address.ts): the peers whose forwarding header is
-   * believed. Default: none, every limit is counted on the socket's own address. What Railway's edge sends, and
-   * from where, is unverified: deploy-loadtest's to establish, and this is then a variable of the deployment.
+   * believed. Default: none, every limit is counted on the socket's own address.
    */
   trustedProxies: TrustedProxy[];
+  /** Days between two renames of an account. */
   renameDays: number;
   /**
    * THE ADMISSION CAP (16.2: 20 at stage 0): sessions beyond it are refused `full`. Null: LIFTED, which only the
@@ -221,6 +226,7 @@ export function lobbySchemaOf(env: Env): string {
 export function settingsFromEnv(env: Env): ServerSettings {
   const epoch = Number(need(env, 'LOBBY_EPOCH_TICK'));
   if (!Number.isSafeInteger(epoch) || epoch < 0) throw new Error(`LOBBY_EPOCH_TICK must be a whole tick, not "${env.LOBBY_EPOCH_TICK}"`);
+  const accountsPerAddressHour = numberOf(env, 'ACCOUNTS_PER_ADDRESS_HOUR', 30);
   return {
     databaseUrl: need(env, 'DATABASE_URL'),
     schema: lobbySchemaOf(env),
@@ -234,7 +240,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
     host: env.HOST ?? '0.0.0.0',
     batchMs: numberOf(env, 'BATCH_MS', 250),
     batchMarginMs: numberOf(env, 'BATCH_MARGIN_MS', 50),
-    durableBoundMs: numberOf(env, 'DURABLE_BOUND_MS', 500),
+    durableBoundMs: numberOf(env, 'DURABLE_BOUND_MS', 3000),
     retentionLockTimeoutMs: numberOf(env, 'RETENTION_LOCK_TIMEOUT_MS', 200),
     leaseRenewMs: numberOf(env, 'LEASE_RENEW_MS', 5000),
     standbyPollMs: numberOf(env, 'STANDBY_POLL_MS', 1000),
@@ -248,7 +254,8 @@ export function settingsFromEnv(env: Env): ServerSettings {
     ...operatorDoorOf(env),
     socketsBeforeWelcome: numberOf(env, 'SOCKETS_BEFORE_WELCOME', 256),
     socketsBeforeWelcomePerAddress: numberOf(env, 'SOCKETS_BEFORE_WELCOME_PER_ADDRESS', 16),
-    accountsPerAddressHour: numberOf(env, 'ACCOUNTS_PER_ADDRESS_HOUR', 5),
+    accountsPerAddressHour,
+    accountsBurst: numberOf(env, 'ACCOUNTS_PER_ADDRESS_BURST', Math.ceil((accountsPerAddressHour * 2) / 3)),
     recoverPerAddressHour: numberOf(env, 'RECOVER_PER_ADDRESS_HOUR', 10),
     slowHashesAtOnce: numberOf(env, 'SLOW_HASHES_AT_ONCE', 2),
     slowHashesWaiting: numberOf(env, 'SLOW_HASHES_WAITING', 8),

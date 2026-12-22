@@ -18,6 +18,7 @@ import type { SeatInput } from '@/universe/host';
 import { UNCARRIED, UNCARRIED_BEFORE_PROTOCOL_10 } from '@/universe/messages';
 import { FERRY } from './hostRig';
 import { Replica, ServerHashes, flyControlTicks, rigWithMessages, wireExact } from './replica';
+import { NARROW_LIMITS } from '../unit/net/helpers/narrow';
 
 const SECONDS = 60;
 
@@ -147,14 +148,14 @@ describe('an islandEnter is not a way to say that something changed', () => {
       total += rate;
     }
     expect(perSecond.has('islandEnter')).toBe(false);
-    expect(total).toBeLessThan(limits.downstreamBytesPerSecond);
+    expect(total).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond);
     // The other pilot's whole minute at the controls costs the watcher less than a tenth of its budget.
-    expect(perSecond.get('controlFrame')!).toBeLessThan(limits.downstreamBytesPerSecond / 10);
+    expect(perSecond.get('controlFrame')!).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond / 10);
     // At the near tier's floor (a delta every third control tick) the same minute:
     const atFloor = total - (perSecond.get('islandDelta') ?? 0) * (1 - limits.deltaRateFloor / 30);
     console.info(
       `two pilots, one island, ${SECONDS} s: ${inputs} inputs of the pilot (${frames} control frames, 1 stage off its event), ${compared} control ticks compared; ` +
-        `the watcher is sent ${total.toFixed(0)} B/s of ${limits.downstreamBytesPerSecond} (${[...perSecond].map(([t, r]) => `${t} ${r.toFixed(0)}`).join(', ')}); with deltas at the floor of ${limits.deltaRateFloor} Hz ${atFloor.toFixed(0)} B/s`,
+        `the watcher is sent ${total.toFixed(0)} B/s of ${NARROW_LIMITS.downstreamBytesPerSecond} (${[...perSecond].map(([t, r]) => `${t} ${r.toFixed(0)}`).join(', ')}); with deltas at the floor of ${limits.deltaRateFloor} Hz ${atFloor.toFixed(0)} B/s`,
     );
   }, 900_000);
 

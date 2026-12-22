@@ -52,7 +52,7 @@ export const RESTORE_ORDER = [
   'the start check of the cluster: UTF8, the built-in locale provider, fsync and synchronous_commit on (server/db/schema.ts)',
   'pg_restore of the copy, whole or not at all (--single-transaction --exit-on-error), without owners and privileges',
   'the lease\'s row is the copy\'s: the process that starts takes the token after it, as after any restart',
-  'the game role is started: it reads the store (no journal, no checkpoint: no island is open), runs the decode sweep and opens, or stays closed and names the rows',
+  'the game role is started: it reads the store (no journal, no checkpoint: no island is open), runs the decode sweep and opens; a row it cannot read is set aside and named',
   'the directory\'s own read is the test: every passive record of the copy is there (tests/unit/server/dump.test.ts on the host; the same with a real copy in the pinned image)',
 ] as const;
 

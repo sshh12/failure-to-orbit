@@ -16,6 +16,7 @@ import type { IslandOpBody, ServerMessage, WireThresholdOutcome } from '@/core/c
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { assembleFrame, decodeFrame } from '@/net/codec/framing';
 import { TestGateway, type Sent } from './helpers/gateway';
+import { NARROW } from './helpers/narrow';
 
 type Op = Extract<ServerMessage, { type: 'islandOp' }>;
 const decodeOne = (record: Uint8Array): ServerMessage => decodeFrame(assembleFrame([record]), { source: 'server' }).messages[0] as ServerMessage;
@@ -43,7 +44,7 @@ function left(sent: Sent[]): string[] {
  */
 function atTheCap(): { gw: TestGateway; sent: Sent[] } {
   const sent: Sent[] = [];
-  const gw = new TestGateway({ burstSeconds: 0 }, (s) => sent.push(s), DEFAULT_UNIVERSE_RULES, false);
+  const gw = new TestGateway({ ...NARROW, burstSeconds: 0 }, (s) => sent.push(s), DEFAULT_UNIVERSE_RULES, false);
   gw.at(1000);
   for (let k = 1; k <= 20; k++) gw.push(whole(`debris-${k}`, 10 + k, 100, []));
   gw.at(1033);

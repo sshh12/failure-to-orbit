@@ -12,7 +12,7 @@ import type { DirectoryWrite } from '@/core/contracts/universe';
 import { Lease } from '../../../server/db/lease';
 import { Db } from '../../../server/db/pool';
 import { openSchema, SCHEMA_VERSION } from '../../../server/db/schema';
-import { foreignTailReason, LeaseLost, periodOf, PgStore } from '../../../server/db/store';
+import { LeaseLost, periodOf, PgStore } from '../../../server/db/store';
 import { storageContract } from '../../universe/storage-contract';
 import { scratchLobby, sleep, stackState } from './stack';
 
@@ -338,6 +338,23 @@ describe('the store over Postgres: what the contract does not ask', () => {
     expect(seen['twin']!.durableInMs, 'the twin: the batch waits behind the reader').toBeNull();
   });
 
+  it('a row set aside is kept with the batch that removes its ship, and read back whole', async () => {
+    const lobby = await scratchLobby('aside');
+    lobbies.push(lobby);
+    const store = new PgStore({ db: lobby.db, leaseName: 'directory', token: () => lobby.lease.token, intervalMs: 5, codec: () => ({ vessel: 6, island: 8, defsHash: 'lib-a' }), build: 'build-a', wallMs: () => Date.UTC(2031, 0, 1) });
+    await store.open();
+    store.write({ seq: 1, upMs: 1, wallMs: 1, writes: [{ kind: 'dyn', vesselId: 'v', bytes: new Uint8Array([1, 2, 3]) }] });
+    await store.flushNow();
+    store.setAside({ table: 'vessel_dyn', key: 'v', error: 'cut short', vessels: ['v'], data: new Uint8Array([9, 8, 7]) });
+    store.write({ seq: 2, upMs: 2, wallMs: 2, writes: [{ kind: 'dyn', vesselId: 'v', bytes: null }] });
+    await store.flushNow();
+    expect((await store.read())!.dyn.size).toBe(0);
+    expect(await store.keptAside()).toBe(1);
+    const row = await lobby.db.use('reader', async (c) => (await c.query<{ error: string; vessels: string[]; build: string; enc: number; data: Buffer }>('select error, vessels, build, enc, data from set_aside')).rows[0]!);
+    expect(row).toMatchObject({ error: 'cut short', vessels: ['v'], build: 'build-a', enc: 0 });
+    expect([...row.data]).toEqual([9, 8, 7]);
+  });
+
   it('A JOURNAL TAIL OF ANOTHER BUILD IS NAMED (review 2 of server-persistence, finding 12; request -23 part 1): every chunk carries the build that wrote it; the tail after an island\'s newest checkpoint written by build A is another\'s to build B, with its rows, ticks and journal numbers, and nothing to A; a checkpoint that covers it ends it; what the checkpoints and the vessels were written under is read back', async () => {
     const lobby = await scratchLobby('tail');
     lobbies.push(lobby);
@@ -354,8 +371,6 @@ describe('the store over Postgres: what the contract does not ask', () => {
     expect(await a.foreignTails('build-a')).toEqual([]);
     const toB = await a.foreignTails('build-b');
     expect(toB).toEqual([{ islandId: 'i', builds: ['build-a'], rows: 5, seqFrom: 0, seqTo: 4, tickFrom: 100, tickTo: 104 }]);
-    const reason = foreignTailReason('build-b', toB);
-    expect(reason).toMatch(/1 open island\(s\) \(i\) ends in 5 row\(s\).*written by build build-a.*this is build build-b.*Start build build-a/);
     // What the blobs were written under, read back.
     expect(await a.writtenUnder()).toEqual({ checkpoints: [{ codec: 8, defsHash: 'lib-a', count: 2 }], dyn: [] });
     // A checkpoint that covers the tail (a drain's): no tail is anybody's.

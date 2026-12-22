@@ -12,7 +12,7 @@
  * THE GAME IS HERE and nothing of an island: what reads a host is in the shard's core, where the host stands.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, type CensusDocument, type ClockState, type CommandResultMessage, type DurableMessage, type FeedEvent, type IslandDeltaMessage, type IslandKeyMessage, type IslandSlowMessage, type ServerMessage, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type CensusDocument, type ClockState, type CommandResultMessage, type DurableMessage, type FeedEvent, type IslandDeltaMessage, type IslandKeyMessage, type IslandSlowMessage, type ServerMessage, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import type { StoredUniverse, UniverseStorage, UniverseTimeSource } from '@/core/contracts/universe';
 import type { Vec3 } from '@/core/math/vec3';
@@ -186,6 +186,8 @@ export interface DirectoryDoor {
   flownTo(accountId: string): void;
   subscribe(session: number, change: { padSites?: readonly string[]; relevantDistance?: number }): void;
   names(session: number, vessels: readonly string[], accounts: readonly string[]): void;
+  /** A phrase of `QUICK_PHRASES`, to one pilot or to everybody online (null). */
+  quick(session: number, phrase: string, toAccountId: string | null): void;
 
   /** `materialise`: a craft id of the directory's sequence, and the row standing where the craft that was built for it does. */
   craftId(vehicleId: string): string;
@@ -281,6 +283,8 @@ export class DirectoryCore implements DirectoryDoor {
   private book: CensusBook | null = null;
   /** The newest lines of the feed the directory made for any connected pilot, oldest first: `live.json`'s ticker. */
   private readonly ticker: FeedEvent[] = [];
+  /** How many quick phrases were said (a line's id is made of it). */
+  private quickSaid = 0;
   /** Public documents answered, and the sweeps that ran before one (6.2) with what they removed. */
   private readonly documents = { asked: 0, sweeps: 0, swept: 0 };
   /** THE CENSUS'S BOUND (`census`): per sphere the snapshot and the deltas of the second; whether this pass has made its one build; and what was built, answered from what was kept, and made to wait a pass. */
@@ -463,6 +467,22 @@ export class DirectoryCore implements DirectoryDoor {
 
   names(session: number, vessels: readonly string[], accounts: readonly string[]): void {
     this.seats.get(session)?.out.push(nameInfoOf(this.u, vessels, accounts));
+  }
+
+  quick(session: number, phrase: string, toAccountId: string | null): void {
+    const from = this.seats.get(session);
+    if (!from) return;
+    const to = toAccountId === null ? null : this.byAccount.get(toAccountId);
+    if (to === undefined) {
+      from.out.push({ type: 'notice', kind: 'info', text: 'That pilot is not online.', untilUpMs: null });
+      return;
+    }
+    const callsign = this.u.callsignOf(from.accountId);
+    const vesselId = this.u.pilots.get(from.accountId)?.vesselId ?? null;
+    const wallMs = Math.round(this.time.wallMs());
+    const line: FeedEvent = { id: `quick-${wallMs}-${++this.quickSaid}`, wallMs, tick: Math.floor(this.u.liveTick()), kind: 'quick', text: QUICK_PHRASES[phrase]!, vesselIds: vesselId === null ? [] : [vesselId], callsigns: [callsign], provisional: false };
+    // (The sender hears it too: that is how it knows the phrase was said.)
+    for (const s of this.seats.values()) if (to === null || s === to || s === from) s.out.push({ type: 'feed', events: [line] });
   }
 
   craftId(vehicleId: string): string {

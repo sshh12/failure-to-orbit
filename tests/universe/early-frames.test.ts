@@ -19,6 +19,7 @@ import { v3 } from '@/core/math/vec3';
 import type { SeatInput } from '@/universe/host';
 import { FERRY } from './hostRig';
 import { Replica, ServerHashes, flyControlTicks, rigWithMessages, wireExact } from './replica';
+import { NARROW_LIMITS } from '../unit/net/helpers/narrow';
 
 /** The control frames of a batch `take` handed out: deltas of one vessel with the controls group alone. */
 const framesOf = (batch: readonly ServerMessage[]): IslandDeltaMessage[] => batch.filter((m): m is IslandDeltaMessage => m.type === 'islandDelta');
@@ -145,11 +146,11 @@ describe('a watcher is told of another pilot\'s input when it is journaled (requ
         total += rate;
       }
       expect(perSecond.has('islandEnter')).toBe(false);
-      expect(total).toBeLessThan(limits.downstreamBytesPerSecond);
-      expect(perSecond.get('controlFrame')!).toBeLessThan(limits.downstreamBytesPerSecond / 10);
+      expect(total).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond);
+      expect(perSecond.get('controlFrame')!).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond / 10);
       console.info(
         `two pilots, one island, ${SECONDS} s, every input stamped ahead: ${inputs} inputs of the pilot, ${told} told ahead by ${(leadTicks / told).toFixed(1)} ticks in the mean (${onKey} with a key or a delta made at their tick), ${compared} control ticks compared and ${server.unsettled} with an input waiting in the island's queue; ` +
-          `the watcher is sent ${total.toFixed(0)} B/s of ${limits.downstreamBytesPerSecond} (${[...perSecond].map(([t, r]) => `${t} ${r.toFixed(0)}`).join(', ')})`,
+          `the watcher is sent ${total.toFixed(0)} B/s of ${NARROW_LIMITS.downstreamBytesPerSecond} (${[...perSecond].map(([t, r]) => `${t} ${r.toFixed(0)}`).join(', ')})`,
       );
       rg.host.dispose();
     },

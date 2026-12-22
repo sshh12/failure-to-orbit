@@ -151,7 +151,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     p.clockId = null;
     p.holding = false;
     u.effect({ kind: 'seat', accountId: p.accountId, vesselId: null, clockId: null });
-    u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text: `Recovered by the range (${reason})`, vesselIds: [rec.id], untilUpMs: null });
+    u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text: reason === 'unreadable' ? 'Your ship could not be read back after a server restart and was set aside' : `Recovered by the range (${reason})`, vesselIds: [rec.id], untilUpMs: null });
   }
   u.busy.delete(rec.id);
   u.denied.delete(rec.id);

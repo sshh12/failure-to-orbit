@@ -17,6 +17,7 @@ import { vesselClearance, type Vessel } from '@/sim/vessel';
 import { hostRig } from '../../universe/hostRig';
 import { loadLibrary, PILOT, setup, type Setup } from '../sim-island/helpers';
 import { BREAK_AFTER_TOUCH, BREAK_AFTER_WELD, islandOf, PILE_PAIR_BUDGET, pileAHostWelds, pileAHostWeldsAndBreaks, pileTheWeldRuleTakes, shedPieces, TENS_START_GAP, u5Gap, WELD_EVERY, WELD_PAIRS, wreckOfTens, wreckRules, type BreakScene, type SharedScene, type WeldScene } from './wreckScenes';
+import { NARROW_LIMITS } from '../net/helpers/narrow';
 
 let s: Setup;
 let pieces: Vessel[];
@@ -288,12 +289,12 @@ describe('the shared scenes', () => {
     const told: number[] = [];
     for (const sec of first.values()) told[sec] = (told[sec] ?? 0) + 1;
     const peak = Math.max(...Array.from(perSecond, (x) => x ?? 0));
-    console.log(`the wreck of tens of outcomes: ${f.outcomes.length} outcomes (${f.outcomes.reduce((n, o) => n + o.bytes, 0)} B) of ${members.size} members; outcome bytes a second ${Array.from(perSecond, (x) => x ?? 0).join(' ')} (the rules' rate ${DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond}); members first told a second ${Array.from(told, (x) => x ?? 0).join(' ')}; events ${[...f.events].map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    console.log(`the wreck of tens of outcomes: ${f.outcomes.length} outcomes (${f.outcomes.reduce((n, o) => n + o.bytes, 0)} B) of ${members.size} members; outcome bytes a second ${Array.from(perSecond, (x) => x ?? 0).join(' ')} (the rules' rate ${NARROW_LIMITS.downstreamBytesPerSecond}); members first told a second ${Array.from(told, (x) => x ?? 0).join(' ')}; events ${[...f.events].map(([k, n]) => `${k} ${n}`).join(', ')}`);
     expect(f.outcomes.length).toBeGreaterThan(50);
     expect(f.outcomes.length).toBeLessThan(200);
     expect(members.size).toBeGreaterThanOrEqual(20);
     expect(members.has('alpha')).toBe(true);
-    expect(peak).toBeLessThan(DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond / 2);
+    expect(peak).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond / 2);
     // A few at a time: in no second are more than a quarter of the members touched first.
     expect(Math.max(...Array.from(told, (x) => x ?? 0))).toBeLessThanOrEqual(Math.ceil(members.size / 4));
     for (const k of ['partDestroyed', 'jointBroken', 'explosion', 'vesselRemoved']) expect(f.events.get(k) ?? 0, k).toBe(0);
@@ -337,7 +338,7 @@ describe('the shared scenes', () => {
       const b = f.island.member(covers[2 * k + 1]!)?.vessel;
       if (a && b) resting.push(`pair ${k}: ${(vesselClearance(a, b) * 1000).toFixed(2)} mm apart, ${(Math.abs(a.v.z - b.v.z) * 1000).toFixed(3)} mm/s`);
     }
-    console.log(`the pile a host welds, a bare island: start gap ${scene.startGap} m, closing ${scene.closing} m/s, meets ${scene.meets.map((t) => t.toFixed(2)).join(', ')} s, ${scene.ticks} ticks; welds ${f.welds.map((w, i) => `${w.vesselId} into ${w.intoVesselId} (${w.rule}) at ${f.weldTicks[i]}`).join('; ')}; at rest ${resting.join('; ')}; outcome bytes a second ${perSecond.join(' ')} (half the rules' rate ${scene.rules.limits.downstreamBytesPerSecond / 2}); events ${[...f.events].map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    console.log(`the pile a host welds, a bare island: start gap ${scene.startGap} m, closing ${scene.closing} m/s, meets ${scene.meets.map((t) => t.toFixed(2)).join(', ')} s, ${scene.ticks} ticks; welds ${f.welds.map((w, i) => `${w.vesselId} into ${w.intoVesselId} (${w.rule}) at ${f.weldTicks[i]}`).join('; ')}; at rest ${resting.join('; ')}; outcome bytes a second ${perSecond.join(' ')} (half the rules' rate ${NARROW_LIMITS.downstreamBytesPerSecond / 2}); events ${[...f.events].map(([k, n]) => `${k} ${n}`).join(', ')}`);
     expect(f.welds.length).toBeGreaterThanOrEqual(scene.welds);
     for (const w of f.welds) {
       expect(w.rule).toBe('contact');
@@ -359,7 +360,7 @@ describe('the shared scenes', () => {
     expect(f.collisions.filter((c) => c.split(' ').includes('alpha'))).toEqual([]);
     expect(f.island.member('alpha')).not.toBeNull();
     for (const k of ['partDestroyed', 'jointBroken', 'explosion']) expect(f.events.get(k) ?? 0, k).toBe(0);
-    expect(Math.max(...perSecond)).toBeLessThan(scene.rules.limits.downstreamBytesPerSecond / 2);
+    expect(Math.max(...perSecond)).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond / 2);
     expect(f.island.members).toHaveLength(scene.members.length - f.welds.length);
     expect(fly(pileAHostWelds(s, pieces), true).island.hash()).toBe(f.island.hash());
   });
@@ -386,7 +387,7 @@ describe('the shared scenes', () => {
       expect(f.alphaTouched, name).toEqual([]);
       expect(f.alphaAtEnd, name).toBe(true);
       expect(f.destructive, name).toBe(0);
-      expect(Math.max(...perSecond), name).toBeLessThan(scene.rules.limits.downstreamBytesPerSecond / 2);
+      expect(Math.max(...perSecond), name).toBeLessThan(NARROW_LIMITS.downstreamBytesPerSecond / 2);
     };
     const { scene, f } = await flyHosted(true, pileAHostWelds, holdsItsStart);
     holds('a shared host', scene, f);

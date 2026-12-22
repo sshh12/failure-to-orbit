@@ -16,6 +16,7 @@ import { budgetOptionsOf, ServerSession } from '@/net/session/server';
 import { Sender } from '@/net/transport/sender';
 import type { Transport } from '@/net/transport/types';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
+import { NARROW, NARROW_RULES } from './helpers/narrow';
 
 const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
 const LEVERS: WireControls = { throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 };
@@ -227,7 +228,7 @@ describe('protocol 7', () => {
   });
 
   it('a control frame that waits is not replaced by the island\'s next delta, not made useless by a key, keeps its order among the operations, and takes nothing of the structure reserve', () => {
-    const b = new DownstreamBudget({ burstSeconds: 60, burstStructureShare: 0.5, ...NO_LOAN });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 60, burstStructureShare: 0.5, ...NO_LOAN });
     const offer = (m: ServerMessage, at: number): void => {
       const control = m.type === 'islandDelta' && isControlFrame(m);
       const isFrame = (m.type === 'islandKey' || m.type === 'islandDelta') && !control;
@@ -291,7 +292,7 @@ describe('protocol 7', () => {
   });
 
   it('THE ORDER OF THE STREAM: a delta that waits when an operation of its island is offered is dropped, a key that waits leaves before it, and another island\'s frames are left alone', () => {
-    const b = new DownstreamBudget({ burstSeconds: 0 });
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0 });
     const offer = (m: ServerMessage, at: number): void => {
       const isFrame = m.type === 'islandKey' || m.type === 'islandDelta' || m.type === 'islandSlow' || m.type === 'islandEnter';
       b.offer(encodeMessage(m), budgetClassOf(m), supersedeKey(m), at, { obsoletes: obsoletedKeys(m), op: operationRole(m), island: isFrame || m.type === 'islandOp' ? m.island : null, frame: isFrame });
@@ -384,7 +385,7 @@ describe('protocol 7', () => {
    * account's bucket, as the gateway does; without, every socket has a bucket and a burst of its own.
    */
   function storm(everyS: number, account: BudgetAccount | null): { bytes: number; sessions: number; burstSeconds: number } {
-    const l = DEFAULT_UNIVERSE_RULES.limits;
+    const l = NARROW_RULES.limits;
     const record = new Uint8Array(400);
     let bytes = 0;
     let burstSeconds = 0;
@@ -394,7 +395,7 @@ describe('protocol 7', () => {
     for (let t = 0; t <= windowMs; t += 33) {
       if (b === null || Math.floor(t / (everyS * 1000)) !== Math.floor((t - 33) / (everyS * 1000))) {
         if (b) burstSeconds += b.stats.burstSeconds;
-        b = new DownstreamBudget({});
+        b = new DownstreamBudget(NARROW);
         if (account) b.adopt(account, t);
         sessions++;
       }
@@ -406,7 +407,7 @@ describe('protocol 7', () => {
   }
 
   it('THE RECONNECT STORM: with the account\'s bucket an account that reconnects every 5 s (and every second) gets the sustained budget and ONE burst allowance in the window, no more; without it, a fresh bucket and burst per socket', () => {
-    const l = DEFAULT_UNIVERSE_RULES.limits;
+    const l = NARROW_RULES.limits;
     const windowS = l.downstreamBurstWindow;
     const sustained = l.downstreamBytesPerSecond * windowS;
     const oneBurst = l.downstreamBurstSeconds * (l.downstreamBurstBytesPerSecond - l.downstreamBytesPerSecond);
@@ -432,7 +433,7 @@ describe('protocol 7', () => {
   it('the account\'s bucket through the gateway session: a second session of the account goes on in the first one\'s debt, and the time away refills at the sustained rate only', () => {
     const account = new BudgetAccount();
     const open = (now: number): ServerSession => {
-      const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules: DEFAULT_UNIVERSE_RULES, nonce: () => new Uint8Array(8) }, now, now);
+      const s = new ServerSession({ build: 'b', defsHash: 'd', serverId: 'gw', rules: NARROW_RULES, nonce: () => new Uint8Array(8) }, now, now);
       s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
       s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2) }]);
       s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: LIVE, serverMs: 0, upMs: 0, budget: account });
@@ -444,8 +445,8 @@ describe('protocol 7', () => {
     // A reliable record of the island's class of twice the bucket: the account is a second of budget in debt.
     const slow: ServerMessage = { type: 'islandSlow', island: 1, tick: 0, vessels: Array.from({ length: 450 }, (_, i) => ({ slot: i, resources: [{ part: 1, index: 0, fraction: 0 }, { part: 2, index: 0, fraction: 0 }, { part: 3, index: 0, fraction: 0 }], temps: [{ part: 1, kelvin: 300 }, { part: 2, kelvin: 300 }] })) };
     const size = encodeMessage(slow).length;
-    expect(size).toBeGreaterThan(DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond);
-    expect(size).toBeLessThan(1.9 * DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond);
+    expect(size).toBeGreaterThan(NARROW_RULES.limits.downstreamBytesPerSecond);
+    expect(size).toBeLessThan(1.9 * NARROW_RULES.limits.downstreamBytesPerSecond);
     first.push(slow);
     expect(first.drain().some((a) => a.kind === 'send')).toBe(true);
     expect(account.tokens).toBeLessThan(0);
@@ -454,7 +455,7 @@ describe('protocol 7', () => {
     // The second session, half a second later: the same bucket, refilled by half a second of the sustained rate.
     const second = open(500);
     expect(second.budget.waitingCount).toBe(0);
-    const refilled = debt + 0.5 * DEFAULT_UNIVERSE_RULES.limits.downstreamBytesPerSecond;
+    const refilled = debt + 0.5 * NARROW_RULES.limits.downstreamBytesPerSecond;
     expect(account.tokens!).toBeLessThanOrEqual(refilled);
     expect(account.tokens!).toBeGreaterThan(refilled - 400);
   });

@@ -612,6 +612,12 @@ export class CensusBook {
   }
 }
 
+/**
+ * How far past a flying ship's head its state still says where it is, ticks (one second). An island is stepped up to its
+ * clock, so its ships' heads stand a few ticks short of the clock's tick most of the time.
+ */
+const HEAD_REACH = TPS;
+
 /** Where a row is about `bodyId` at `tick` on its committed coast (no chain is kept for a clear orbit); null when it is not there. */
 function coastAt(u: Universe, rec: VesselRec, bodyId: string, tick: number): { r: Vec3; v: Vec3 } | null {
   if (rec.landed) {
@@ -625,6 +631,13 @@ function coastAt(u: Universe, rec: VesselRec, bodyId: string, tick: number): { r
     if (rec.bodyId !== bodyId) return null;
     const at = propagate(makeOrbit(bodyId, u.system.body(bodyId).mu, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz }, rec.headTick / TPS), Math.max(tick, rec.headTick) / TPS);
     return { r: at.r, v: at.v };
+  }
+  // (Close to its head a straight line is good to metres. A forecast chain is not asked there: that of a ship in thrust or
+  // in air is no path it flies, and may end at the head itself, which made the ship nowhere and hid everybody from its pilot.)
+  const ahead = Math.max(0, tick - rec.headTick);
+  if (ahead <= HEAD_REACH) {
+    const dt = ahead / TPS;
+    return rec.bodyId === bodyId ? { r: { x: rec.x + rec.vx * dt, y: rec.y + rec.vy * dt, z: rec.z + rec.vz * dt }, v: { x: rec.vx, y: rec.vy, z: rec.vz } } : null;
   }
   const s = u.reading(() => localState(u, rec, Math.max(tick, u.headOf(rec))));
   return s && s.bodyId === bodyId ? { r: s.r, v: s.v } : null;
@@ -1975,7 +1988,7 @@ export class IslandStream implements HostListener {
   gone(fate: HostFate): void {
     const told = this.removalTold.get(fate.vesselId);
     this.removalTold.delete(fate.vesselId);
-    const reason = fate.reason === 'destroyed' ? null : fate.reason;
+    const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' ? null : fate.reason;
     if (reason === null) return;
     const rec = fate.vessel;
     const owners = new Set<string>();

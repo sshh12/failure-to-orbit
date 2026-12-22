@@ -1030,8 +1030,8 @@ export class UniverseCore {
    */
   wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: RemovalReason): void {
     // (An owner whose session is there but whose socket is lost is told nothing now: it is told when it resumes,
-    // or by its next session. At a restart that is every owner.)
-    if (this.pilots.get(ownerId)?.connected) return;
+    // or by its next session. At a restart that is every owner, and a row is set aside as unreadable only there.)
+    if (reason !== 'unreadable' && this.pilots.get(ownerId)?.connected) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);
     list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: this.wall });

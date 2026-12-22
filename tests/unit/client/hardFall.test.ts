@@ -25,6 +25,7 @@ import type { KindCounts } from '../../net/client/harness/compare';
 import { watchHolds } from '../../net/client/harness/holds';
 import { contactSettings } from '../../net/client/harness/server';
 import { comparisonLine, holdComparison, library, profileOf, World } from '../../net/client/harness/world';
+import { NARROW_LIMITS } from '../net/helpers/narrow';
 
 const COMPACT = contactSettings().compact;
 const DESTRUCTIVE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['partDestroyed', 'explosion', 'jointBroken']);
@@ -52,7 +53,7 @@ describe(`a hard fall onto a lander on a link whose burst is spent (${COMPACT ? 
   for (const h of [20, 22, 26]) {
     it(`from ${h} m: the legs break, every settled tick is the server's by the comparison's law (an outcome not yet delivered settles nothing; one the budget replaced excuses its member to the later stamp), every kind under its ceiling, nothing reversed; the budget's hold said`, async () => {
       const defs = await library();
-      const rules: UniverseRules = { ...DEFAULT_UNIVERSE_RULES, limits: { ...DEFAULT_UNIVERSE_RULES.limits, downstreamBurstSeconds: 0 } };
+      const rules: UniverseRules = { ...DEFAULT_UNIVERSE_RULES, limits: { ...DEFAULT_UNIVERSE_RULES.limits, ...NARROW_LIMITS, downstreamBurstSeconds: 0 } };
       const base = defs.scenarios['qa-powered-descent']!;
       if (base.start.kind !== 'state') throw new Error('qa-powered-descent: not a state start');
       const bodyId = base.start.bodyId;

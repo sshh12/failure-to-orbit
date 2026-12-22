@@ -228,7 +228,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         summary: `Up to ${n(k.maxCraftPerAssembly)} craft in one station`,
         lines: [
           line('docking.hardDockDwell', `Ports latch when they are held together for ${span(k.hardDockDwell)}: within ${n(k.hardDockOffset * 1000)}${NBSP}mm, ${n(k.hardDockAngleDeg)}° and ${n(k.hardDockSpeed * 1000)}${NBSP}mm/s.`),
-          line('docking.helmRequestTimeout', `One pilot flies a docked station. Ask for the helm: it passes when the pilot agrees, or after ${span(k.helmRequestTimeout)} without input from them.`),
+          line('', 'One pilot flies a docked station. When they leave it, the helm passes to another pilot aboard.'),
           line('docking.maxCraftPerAssembly', `A station holds at most ${n(k.maxCraftPerAssembly)} craft and ${n(k.maxPartsPerAssembly)} parts.`),
           line('docking.portCooldownTime', `After undocking, the two ports refuse each other for ${span(k.portCooldownTime)} or until they are ${metres(k.portCooldownDistance)} apart.`),
         ],

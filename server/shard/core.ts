@@ -41,7 +41,7 @@ import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
-import { restoreHost, UniverseHost, type SeatInput } from '@/universe/host';
+import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
 import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
@@ -49,7 +49,8 @@ import type { SessionInput } from '../db/store';
 import type { FromShard, IslandLine, ShardMetrics, ToShard } from '../link/messages';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
-import { decodeSweep, type DecodeSweepReport } from './decodeSweep';
+import { decodeSweep, type DecodeSweepReport, type RefusedRow } from './decodeSweep';
+import { setAside } from './setAside';
 import { DirectoryCore, rulesOfSettings, type IslandPart, type SessionPart } from './directory';
 import { homeGround, ShardGround, type PadGround } from './ground';
 import { LaneExecutor } from './lanes';
@@ -218,8 +219,6 @@ export class ShardCore {
   private readonly sessions = new Map<number, Session>();
   private readonly byAccount = new Map<string, Session>();
   private started = false;
-  /** The decode sweep that keeps the lobby closed (null: it is open, or not started). */
-  private closed: (DecodeSweepReport & { refusedCount: number }) | null = null;
   private frozen: 'drain' | 'recovering' | null = null;
   private freezeAsked: 'drain' | 'recovering' | null = null;
   private lastHeartbeatUp = 0;
@@ -517,7 +516,7 @@ export class ShardCore {
     return vessel;
   }
 
-  private async start(stored: StoredUniverse | null, buildChanged: boolean, inputs: readonly SessionInput[]): Promise<void> {
+  private async start(stored: StoredUniverse | null, buildChanged: boolean, inputs: readonly SessionInput[], foreignTails: readonly string[]): Promise<void> {
     const t0 = this.deps.now();
     const defs = this.deps.defs;
     this.system = createBodySystem(defs);
@@ -534,23 +533,12 @@ export class ShardCore {
     await this.ground.wake();
     let outageMs = 0;
     let restoredLines: IslandLine[] = [];
-    // THE DECODE SWEEP (7.2, 15.4; `./decodeSweep.ts`): every stored vessel and island checkpoint decodes under this
-    // build's library, or no universe is made of the store and the lobby stays closed with the rows named.
-    let sweep: (DecodeSweepReport & { refusedCount: number }) | null = null;
-    if (stored) {
-      sweep = decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now);
-      if (!sweep.ok) {
-        this.closed = sweep;
-        this.deps.log('decode-sweep-refused', { refused: sweep.refusedCount, rows: sweep.refused.slice(0, 20), vessels: sweep.vessels, checkpoints: sweep.checkpoints });
-        this.say({ t: 'closed', sweep, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION } });
-        return;
-      }
-    }
+    const sweep: DecodeSweepReport | null = stored ? decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now) : null;
     this.dir.makeUniverse();
     this.port = this.dir.u;
     if (stored) {
-      await this.holdSeatedPads();
-      this.host = await restoreHost({ universe: this.port, ...options }, stored);
+      for (const row of sweep!.refused) this.setAside(stored, row);
+      this.host = await this.restoredHost(stored, options, foreignTails);
       this.stream = this.streamOf(this.host);
       // (The islands as they were restored, before anything is said to them: what `ready` states, and what a
       // drain's `frozen` is compared with. The restart itself is an input: every pilot's socket is lost.)
@@ -570,6 +558,37 @@ export class ShardCore {
     this.started = true;
     const live = this.dir.liveClock();
     this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
+  }
+
+  /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
+  private setAside(stored: StoredUniverse, row: RefusedRow): void {
+    this.say({ t: 'setAside', row: setAside(this.port, stored, row) });
+  }
+
+  /** The host of what the store holds. A row the restore finds it cannot read (a journal that does not replay) is set aside, and the host is made again without it. */
+  private async restoredHost(stored: StoredUniverse, options: Omit<HostOptions, 'universe'>, foreignTails: readonly string[]): Promise<UniverseHost> {
+    for (;;) {
+      let row: RefusedRow;
+      try {
+        await this.holdSeatedPads();
+        const host = await restoreHost({ universe: this.port, ...options }, stored);
+        // A tail another build wrote may have broken a ship into other pieces than the directory knows: such an island cannot go on.
+        const strange = foreignTails.find((id) => host.islands.has(id) && !this.sameMembers(host, id));
+        if (strange === undefined) return host;
+        host.dispose();
+        row = { table: 'island_ckpt', key: strange, error: 'its journal, written by another build, replays to other vessels than the directory has' };
+      } catch (e) {
+        if (!(e instanceof UnreadableRow) || !(e.table === 'island_ckpt' ? stored.islands : stored.vessels).has(e.key)) throw e;
+        row = { table: e.table, key: e.key, error: e.message };
+      }
+      this.setAside(stored, row);
+    }
+  }
+
+  private sameMembers(host: UniverseHost, islandId: string): boolean {
+    const known = this.port.islands.get(islandId);
+    const members = new Set(host.islands.get(islandId)!.island.members.map((m) => m.vessel.id));
+    return known !== undefined && [...known.vessels].every((id) => members.has(id)) && [...members].every((id) => known.vessels.has(id) || known.copies.has(id));
   }
 
   /**
@@ -873,6 +892,9 @@ export class ShardCore {
       case 'target':
         this.dir.setTarget(s.accountId, m.ref === null ? null : m.ref.kind === 'vessel' ? m.ref.id : m.ref.kind === 'port' ? m.ref.vesselId : null);
         return;
+      case 'quick':
+        this.dir.quick(s.n, m.phrase, m.toAccountId);
+        return;
       case 'subscribe':
         this.dir.subscribe(s.n, m.change);
         s.secondAt = -Infinity;
@@ -895,7 +917,7 @@ export class ShardCore {
         return;
       }
       default:
-        // `plan` and `quick` are not carried by this server yet; pings and the time sync never leave the gateway.
+        // `plan` is not carried by this server yet; pings and the time sync never leave the gateway.
         return;
     }
   }
@@ -1114,7 +1136,7 @@ export class ShardCore {
     return part;
   }
 
-  /** Whether the universe stands and this core makes passes of it (it was started or took a dead isolate's islands over, and the lobby is not closed): a pass of such a core begins with the pass's time. */
+  /** Whether the universe stands and this core makes passes of it (it was started or took a dead isolate's islands over): a pass of such a core begins with the pass's time. */
   get running(): boolean {
     return this.started;
   }
@@ -1169,17 +1191,11 @@ export class ShardCore {
   }
 
   private async passOnce(t0: number): Promise<number> {
-    if (this.closed) {
-      // THE LOBBY IS CLOSED (the decode sweep): there is no universe to ask; a question is answered with the sweep.
-      for (const m of this.inbox.splice(0)) if (m.t === 'ask' || m.t === 'seed') this.say({ t: 'answer', id: m.id, data: { closed: true, sweep: this.closed } });
-      this.flushOut();
-      return Infinity;
-    }
     if (!this.started) {
       const first = this.inbox.findIndex((m) => m.t === 'start');
       if (first < 0) return Infinity;
       const [m] = this.inbox.splice(first, 1) as [Extract<ToShard, { t: 'start' }>];
-      await this.start(m.stored, m.buildChanged, m.inputs ?? []);
+      await this.start(m.stored, m.buildChanged, m.inputs ?? [], m.foreignTails ?? []);
       this.flushOut();
       return 0;
     }

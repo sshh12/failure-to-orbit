@@ -29,8 +29,9 @@ import { advance, coastingEntry, deltaOf, keyOf, SCENE_CRAFT, scenePoses, type M
 import { loadLibrary, setup } from '../sim-island/helpers';
 import { flyBreakup, type FlownStep } from './helpers/breakup';
 import { TestGateway } from './helpers/gateway';
+import { NARROW_RULES } from './helpers/narrow';
 
-const limits = wireLimits(DEFAULT_UNIVERSE_RULES);
+const limits = wireLimits(NARROW_RULES);
 const ISLAND = 7;
 const RATE = limits.downstreamBytesPerSecond;
 const FLOOR = limits.deltaRateFloor;

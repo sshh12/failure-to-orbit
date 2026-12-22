@@ -15,15 +15,18 @@
  */
 import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
-import { pick } from './fixtures';
+import { pick, rulesWith } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { wireExact } from './replica';
+
+/** A window longer than the latch of a solo flight (10 s), so that the two are told apart. */
+const RULES = rulesWith({ time: { resumeWindow: 30 } });
 
 const THROTTLE = wireExact({ throttle: 0.2 }).throttle;
 
 /** ann burns in her ferry; the process dies and comes up `down` ms later. Returns the rig and where the island stood. */
 async function restartedInABurn(down = 20_000): Promise<{ rg: HostRig; islandId: string; tick: number; speed: number }> {
-  const rg = await hostRig(undefined, { padDuties: false });
+  const rg = await hostRig(RULES, { padDuties: false });
   rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
   const { islandId } = rg.seat('ann', 'alpha');
   rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: wireExact({ throttle: 0.2 }), sasHold: null });
@@ -55,13 +58,10 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.settle();
     expect([...rec.heldFor]).toEqual([]);
     expect(throttleOf(rg)).toBe(THROTTLE);
-    // The resume window still holds the live clock (30 s): the island stands with it, on it, and is not behind.
-    await rg.fly(10);
-    expect(rg.host.islands.get(islandId)!.island.tick).toBe(tick);
-    expect(rg.u.pilot('ann')).toMatchObject({ connected: true, clockId: 'live' });
+    // Nobody else is awaited: the live clock runs again at once, and the burn goes on with it from the recovered tick.
+    expect(rg.u.liveHeldUntilUpMs).toBeNull();
     expect(rg.u.live.behind ?? false).toBe(false);
-    // The window ends: the burn goes on from the recovered tick, with the live clock, its pilot at the helm.
-    await rg.fly(12);
+    await rg.fly(4);
     const island = rg.host.islands.get(islandId)!.island;
     expect(island.tick).toBe(rg.u.liveTick());
     expect(island.tick).toBeGreaterThan(tick + 3 * 120);
@@ -137,7 +137,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
 
   /** ann on a private clock of her own at 1x (she warped and came back to 1x: U6), burning; the process dies and comes up `down` ms later. */
   async function restartedOnAPrivateClock(down = 20_000) {
-    const rg = await hostRig(undefined, { padDuties: false });
+    const rg = await hostRig(RULES, { padDuties: false });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.seat('ann', 'alpha');
     expect(rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 })).toMatchObject({ ok: true });
@@ -176,9 +176,8 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.settle();
     expect([...rec.heldFor]).toEqual([]);
     expect(throttleOf(rg)).toBe(THROTTLE);
-    // AT 1x FROM THE RECOVERED TICK, AT ONCE: 12 s after the restart the live clock is still held by its resume
-    // window (30 s), and this clock is not the live clock.
-    expect(rg.u.liveHeldUntilUpMs).not.toBeNull();
+    // AT 1x FROM THE RECOVERED TICK, AT ONCE. (The live clock never waited: she was not on it.)
+    expect(rg.u.liveHeldUntilUpMs).toBeNull();
     await rg.fly(5);
     const island = rg.host.islands.get(islandId)!.island;
     expect(Math.abs(island.tick - (tick + 5 * 120))).toBeLessThanOrEqual(12);
@@ -212,7 +211,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
   }, 300_000);
 
   it('ON A COHORT CLOCK, a pilot who resumes 45 s after the restart: the cohort stands with the live clock for the resume window and the island with it; when the window ends the island is behind on a clock of its own, held; from her resume it steps at 1x from the recovered tick, and the one key rejoins the cohort', async () => {
-    const rg = await hostRig(undefined, { padDuties: false });
+    const rg = await hostRig(RULES, { padDuties: false });
     const cohort = rg.u.cohortClock(1);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.u.connect('ann', 'ANN');
@@ -264,7 +263,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
   }, 300_000);
 
   it('ON A SHARED CLOCK, two pilots in one island, one who resumes after 12 s and one after 20 s: the shared clock runs on through the restart, the island is behind on a clock of its own AT ONCE, held, and does not move until the LAST of its pilots is back; then it steps at 1x from the recovered tick with both aboard', async () => {
-    const rg = await hostRig(undefined, { padDuties: false });
+    const rg = await hostRig(RULES, { padDuties: false });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     // (BESIDE alpha, not ahead of it: request universe-directory-22, contact-docking's builder 2. +Y is the ferry's
     // thrust axis; 150 m ahead on it, alpha's burn of ten seconds flew it INTO beta, and since vessel-to-vessel
@@ -335,7 +334,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
   }, 300_000);
 
   it('a quiescent island is not held: it goes on with the live clock when the resume window ends, and its pilot\'s latch of U16 runs from the restart as after any lost socket', async () => {
-    const rg = await hostRig(undefined, { padDuties: false });
+    const rg = await hostRig(RULES, { padDuties: false });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     const { islandId } = rg.seat('ann', 'alpha');
     await rg.fly(3);

@@ -248,9 +248,9 @@ describe('the shard core', () => {
     expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId, lastInputSeq: 4 } });
     lines = await b.islands();
     expect(lines[0]!.pilots).toEqual([{ accountId: 'acc-1', connected: true }]);
-    // The live clock is held for the resume window: the island stands, and the session holds it again (it is sent whole).
+    // Nobody else is awaited: the flight goes on at once from the recovered tick, and the session holds its island again (it is sent whole).
     await b.run(2);
-    expect((await b.islands())[0]!.tick).toBe(before.tick);
+    expect((await b.islands())[0]!.tick).toBeGreaterThan(before.tick + 200);
     expect(b.messages.get(2)!.some((m) => m.type === 'islandEnter')).toBe(true);
     expect(b.messages.get(2)!.some((m) => m.type === 'notice' || m.type === 'clock')).toBe(true);
   }, 120_000);

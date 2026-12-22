@@ -11,6 +11,7 @@ import { DEFAULT_UNIVERSE_RULES, wireLimits, type TimeRequest } from '@/core/con
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { RateWindow, TimeWindow } from '@/net/session/limits';
 import { NO_LOAN, TestGateway } from './helpers/gateway';
+import { NARROW } from './helpers/narrow';
 
 const L = wireLimits(DEFAULT_UNIVERSE_RULES);
 const fresh = (): TimeWindow => new TimeWindow(L.timeMessages, L.timeMessageWindow * 1000);
@@ -68,7 +69,7 @@ describe('the time-request window counts what the directory counts (request serv
   });
 
   it('THROUGH THE SERVER\'s SESSION (the gateway\'s `ServerSession`): seven presses up the ladder and a STOP in four seconds are none of them dropped for rate', () => {
-    const gw = new TestGateway({ ...NO_LOAN }, () => undefined);
+    const gw = new TestGateway({ ...NARROW, ...NO_LOAN }, () => undefined);
     gw.at(1000);
     for (let i = 1; i <= 8; i++) {
       gw.session.messages([{ type: 'time', cmdId: i, tick: 0, request: rate(i <= 7 ? i : 0) }]);

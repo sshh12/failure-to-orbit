@@ -28,6 +28,7 @@ import { controls, orbiter } from '../unit/sim-island/helpers';
 import { TPS } from './fixtures';
 import { FERRY } from './hostRig';
 import { Replica, overTheWire, rigWithMessages, sameIsland, wireExact } from './replica';
+import { NARROW_LIMITS } from '../unit/net/helpers/narrow';
 
 // (The client's side of a session, the replica and its rule: tests/universe/replica.ts.)
 
@@ -245,7 +246,7 @@ describe('the session\'s own vessel, by id and by slot, for the wire\'s near tie
       expect(h.island.members.every((m) => m.mode === 'integrated')).toBe(true);
       // The real gateway session with a quarter of the sustained budget.
       const sent: { atMs: number; slots: number[]; far: boolean }[] = [];
-      const gw = new TestGateway({ ...budgetOptionsOf(limits), bytesPerSecond: limits.downstreamBytesPerSecond / 4, burstBytesPerSecond: limits.downstreamBytesPerSecond / 4 }, (s) => {
+      const gw = new TestGateway({ ...budgetOptionsOf(limits), bytesPerSecond: NARROW_LIMITS.downstreamBytesPerSecond / 4, burstBytesPerSecond: NARROW_LIMITS.downstreamBytesPerSecond / 4 }, (s) => {
         if (s.type !== 'islandDelta') return;
         const res = decodeFrame(assembleFrame([s.record]), { source: 'server' });
         if (!res.ok || res.messages[0]?.type !== 'islandDelta') throw new Error('not a delta');
@@ -288,7 +289,7 @@ describe('the session\'s own vessel, by id and by slot, for the wire\'s near tie
     // Untold, every member counts as near: nothing is cut, and the own vessel's poses arrive less often at the same budget.
     expect(untold.far).toBe(0);
     expect(untold.ownRate).toBeLessThan(told.ownRate);
-    console.info(`near tier at ${limits.downstreamBytesPerSecond / 4} B/s, six members: told the own slot ${told.ownRate.toFixed(1)} Hz for the own vessel (near part ${told.near.toFixed(1)} Hz, far part ${told.far.toFixed(1)} Hz); untold ${untold.ownRate.toFixed(1)} Hz`);
+    console.info(`near tier at ${NARROW_LIMITS.downstreamBytesPerSecond / 4} B/s, six members: told the own slot ${told.ownRate.toFixed(1)} Hz for the own vessel (near part ${told.near.toFixed(1)} Hz, far part ${told.far.toFixed(1)} Hz); untold ${untold.ownRate.toFixed(1)} Hz`);
   }, 600_000);
 });
 

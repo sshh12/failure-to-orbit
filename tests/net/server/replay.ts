@@ -73,7 +73,7 @@ export async function replayStore(defs: DefLibrary, schema = 'lobby'): Promise<R
   });
   core.receive([{ t: 'start', stored, buildChanged: false, inputs }]);
   await core.pass();
-  const fatal = said.find((m) => m.t === 'fatal' || m.t === 'closed');
+  const fatal = said.find((m) => m.t === 'fatal' || m.t === 'setAside');
   if (fatal) throw new Error(`the replay of the store did not open: ${JSON.stringify(fatal).slice(0, 600)}`);
   const ready = said.find((m): m is Extract<FromShard, { t: 'ready' }> => m.t === 'ready');
   if (!ready) throw new Error('the replay of the store said no `ready`');

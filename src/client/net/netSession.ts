@@ -259,8 +259,11 @@ const EVENT_WAIT_MS = 1000;
 
 /** How many provisional events of the server the session keeps until a `durable` clears them (`NetSession.provisionalOpen`): the server says `durable` once a second, a break-up tells some hundreds of events in one. */
 const PROVISIONAL_KEPT = 4096;
-/** A lever sample not acknowledged this long (beside the round trip) with the link up is taken for lost, ms. */
-const INPUT_LOST_MS = 2000;
+/**
+ * A lever sample not acknowledged this long (beside the round trip) with the link up is taken for lost, ms. Longer than
+ * the server flies on through a slow commit (`DURABLE_BOUND_MS`, 3 s), which holds acknowledgements back.
+ */
+const INPUT_LOST_MS = 4000;
 /** How many answered commands of the seat are kept for a second answer (`NetSession.commandAnswered`). */
 const ANSWERED_KEPT = 64;
 /** How long after the session is back a cruise's display still holds where the link was lost, waiting for the pilot's clock to be stated again, ms. */

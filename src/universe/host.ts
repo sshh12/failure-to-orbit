@@ -741,6 +741,9 @@ export class UniverseHost {
   }
 
   /** Tell the listener and every tap. */
+  /** The inputs an island takes while a step's report is followed, told once the report is (`absorb`); null outside it. */
+  private takenAfterOps: Parameters<NonNullable<HostListener['inputTaken']>>[] | null = null;
+
   private tell<K extends keyof HostListener>(what: K, ...args: Parameters<NonNullable<HostListener[K]>>): void {
     // (Called after every step: no closure is made for it.)
     const own = this.listener[what] as ((...a: unknown[]) => void) | undefined;
@@ -1107,13 +1110,16 @@ export class UniverseHost {
       for (const [id, s] of stored.islands) {
         if (!s.checkpoint || s.checkpoint.bytes === null) continue;
         const doc = hosted.get(id) as HostedDoc | undefined;
-        if (!doc) throw new Error(`universe host: the store holds a checkpoint of island "${id}" and nothing of what its host kept beside it`);
+        if (!doc) throw new UnreadableRow('island_ckpt', id, 'the store holds its checkpoint and nothing of what its host kept beside it');
         found.push({ id, bytes: s.checkpoint.bytes, tick: s.checkpoint.tick, journalSeq: s.checkpoint.journalSeq, rows: s.journal, doc });
       }
       found.sort((a, b) => a.doc[9] - b.doc[9]);
       for (const f of found) {
         const island = decodeIsland(this.islandDeps, f.bytes);
-        if (island.tick !== f.tick) throw new Error(`universe host: the checkpoint of island "${f.id}" is of tick ${island.tick}, not of ${f.tick}`);
+        if (island.tick !== f.tick) {
+          island.dispose();
+          throw new UnreadableRow('island_ckpt', f.id, `the checkpoint is of tick ${island.tick}, not of ${f.tick}`);
+        }
         island.recordOps = this.recordOps;
         island.canonicalCut = this.cut;
         const d = f.doc;
@@ -1144,12 +1150,15 @@ export class UniverseHost {
           await pending;
         }
       };
+      const unreadable = (id: string) => (error: unknown): never => {
+        throw new UnreadableRow('island_ckpt', id, `its journal cannot be replayed: ${error instanceof Error ? error.message : String(error)}`);
+      };
       for (const f of found) {
         const h = this.islands.get(f.id)!;
         try {
           await replay(h);
         } catch (error) {
-          if (!(error instanceof ReplayLanding)) throw error;
+          if (!(error instanceof ReplayLanding)) unreadable(f.id)(error);
           // THE ISLAND DID NOT LAND AN ADVANCE WHERE THE ISLAND THAT WROTE THE JOURNAL DID (request island-core-11:
           // a decoded island's Armed schedule is not the one it grew). A restart must not fail on it: the island is
           // made again from its checkpoint and brought, row by row, to the ticks the rows were written at
@@ -1163,8 +1172,8 @@ export class UniverseHost {
           h.tail = [...f.rows];
           h.stepped = 0;
           h.inexact = true;
-          this.restoredInexact.push(`${h.id}: ${error.message}`);
-          await replay(h);
+          this.restoredInexact.push(`${h.id}: ${(error as Error).message}`);
+          await replay(h).catch(unreadable(f.id));
         }
       }
 
@@ -1172,7 +1181,7 @@ export class UniverseHost {
       const reduced: { far: FarSet; object: FarObject; tick: number }[] = [];
       for (const [id, doc] of table('far')) {
         const bytes = stored.dyn.get(id);
-        if (!bytes) throw new Error(`universe host: the store holds the far member "${id}" and not its vessel`);
+        if (!bytes) throw new UnreadableRow('vessel_dyn', id, 'the store says it is flown outside an island and does not hold the vessel');
         const made = this.restoreFar(id, doc, bytes);
         const to = stepped.get(id);
         if (made && to !== undefined && to > made.object.reducedTick) reduced.push({ ...made, tick: to });
@@ -1552,7 +1561,8 @@ export class UniverseHost {
   giveInput(h: HostedIsland, input: IslandInput, kept: IslandInput = input): InputReceipt {
     this.row(h, 'input', h.island.tick, kept);
     const receipt = h.island.applyInput(input);
-    this.tell('inputTaken', h.id, input, receipt);
+    if (this.takenAfterOps) this.takenAfterOps.push([h.id, input, receipt]);
+    else this.tell('inputTaken', h.id, input, receipt);
     return receipt;
   }
 
@@ -2905,7 +2915,15 @@ export class UniverseHost {
     const island = h.island;
     this.touched(h);
     // (Before the dock and the welds are followed: a copy the advance touched is the island's vessel from here.)
-    this.firstTouch(h, report);
+    // THE COMMIT IS TOLD AFTER WHAT THE STEP REPORTED: the island was given it after the step, and an outcome of the step
+    // holds the copy as it was before it; told first, a replica would put the grant back over the commit.
+    const taken: Parameters<NonNullable<HostListener['inputTaken']>>[] = [];
+    this.takenAfterOps = taken;
+    try {
+      this.firstTouch(h, report);
+    } finally {
+      this.takenAfterOps = null;
+    }
     // THE DIRECTORY'S ROWS FOLLOW A DOCK AND AN UNDOCK BEFORE ANYBODY IS TOLD OF IT (7.5: "the directory makes that
     // change ... before the `docked` event is released"; request universe-directory-28): `docked`, `undocked`.
     let parted: Set<string> | null = null;
@@ -2917,6 +2935,7 @@ export class UniverseHost {
     }
     if (report.events.length > 0) this.tell('events', { islandId: h.id, clockId: h.clockId, bodyId: island.bodyId, tick: island.tick }, report.events);
     if (report.ops.length > 0) this.tell('ops', h.id, report.ops);
+    for (const t of taken) this.tell('inputTaken', ...t);
     for (const a of report.arrivals) {
       const m = island.member(a.vesselId);
       if (!m) continue;
@@ -4492,6 +4511,17 @@ export function replayJournal(deps: IslandDeps, checkpoint: Uint8Array, rows: re
   return island;
 }
 
+/** The store holds something of ONE island or vessel that no restore can be made of; the rest of the store is sound. A restore without that row may succeed. */
+export class UnreadableRow extends Error {
+  constructor(
+    readonly table: 'vessel_dyn' | 'island_ckpt',
+    readonly key: string,
+    why: string,
+  ) {
+    super(why);
+  }
+}
+
 /** A replayed rails advance landed on another tick than the one its row records (the island answered the call otherwise than the island that wrote the row: request island-core-11). */
 export class ReplayLanding extends Error {}
 
@@ -4624,6 +4654,12 @@ function rowBytes(row: JournalRow): number {
  */
 export async function restoreHost(options: HostOptions, stored: StoredUniverse): Promise<UniverseHost> {
   const host = new UniverseHost(options);
-  await host.restoreFrom(stored);
+  try {
+    await host.restoreFrom(stored);
+  } catch (e) {
+    // (What the failed host held of the terrain goes back: another may be made of the same store.)
+    host.dispose();
+    throw e;
+  }
   return host;
 }

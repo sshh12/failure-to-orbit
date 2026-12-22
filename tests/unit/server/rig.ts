@@ -34,6 +34,8 @@ export interface RigOptions {
   /** The trailing lane's batch, ticks (`ShardSettings.trailingBatchTicks`; 30 unless given). */
   trailingBatchTicks?: number;
   storedInputs?: Map<string, SessionInput>;
+  /** The islands whose journal another build wrote (`start`). */
+  foreignTails?: string[];
   /** THE COMPACT CONTACT OUTCOME (`ShardSettings.compactOutcomes`, a deployment's `COMPACT_OUTCOMES=on`): the shard's islands report state-form outcomes where they are exact. Off unless given, as every server has it. */
   compactOutcomes?: boolean;
 }
@@ -63,9 +65,11 @@ export interface Rig {
   messages: Map<number, ServerMessage[]>;
   stored: StoredUniverse;
   inputs: Map<string, SessionInput>;
+  /** How long a commit takes from now on, ms of the rig's clock (0 at first: a batch is durable when it is said). */
+  commitMs: number;
   now(): number;
   wall(): number;
-  /** Passes for `seconds` of the test's clock, a control tick at a time; every batch is durable at once. */
+  /** Passes for `seconds` of the test's clock, a control tick at a time. */
   run(seconds: number): Promise<void>;
   /** Both clocks stand `seconds` later and one pass is made there (a process that slept on its one timer); resolves with what the pass asks to sleep, ms. */
   jump(seconds: number): Promise<number>;
@@ -117,6 +121,8 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
   const handles = new HandleTableIn();
   const store = stored ?? emptyStored();
   let asks = 0;
+  /** The batches handed over whose commit has not come back (`Rig.commitMs`), in order. */
+  const commits: { seq: number; atMs: number }[] = [];
   const logged: Record<string, unknown>[] = [];
   const settings: ShardSettings = { rulesName: o.rules ?? 'local', rulesDoc: o.rulesDoc ?? null, epochTick: RIG_EPOCH, cadence: o.cadence ?? DEFAULT_CHECKPOINT_CADENCE, idleHeartbeatS: 5, idleReleaseS: o.idleReleaseS ?? 600, readyAheadS: 60, trailingBatchTicks: o.trailingBatchTicks ?? 30, shipsEveryS: 10, padGroundMarginM: 600, ...(o.compactOutcomes ? { compactOutcomes: true } : {}) };
   const log = (event: string, fields?: Record<string, unknown>): void => void logged.push({ event, ...fields });
@@ -126,7 +132,8 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
       if (m.t === 'batch') {
         applyBatch(store, m.batch);
         for (const i of m.inputs ?? []) inputs.set(i.accountId, i);
-        core.receive([{ t: 'durable', seq: m.batch.seq }]);
+        if (out.commitMs > 0 || commits.length > 0) commits.push({ seq: m.batch.seq, atMs: now + out.commitMs });
+        else core.receive([{ t: 'durable', seq: m.batch.seq }]);
       } else if (m.t === 'server') {
         const decoded = decodeFrame(m.frame, { source: 'server', handles });
         if (!decoded.ok) throw new Error(`a server frame of the link does not decode: ${decoded.error.code}`);
@@ -150,11 +157,13 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
     messages,
     stored: store,
     inputs,
+    commitMs: 0,
     now: () => now,
     wall: () => RIG_WALL0 + now + skew,
     async run(seconds) {
       const until = now + seconds * 1000;
       while (now < until) {
+        while (commits.length > 0 && commits[0]!.atMs <= now) core.receive([{ t: 'durable', seq: commits.shift()!.seq }]);
         await core.pass();
         now = now + 1000 / 30;
       }
@@ -200,7 +209,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
     },
     restart: (outageS, more = {}) => makeRig(store, { ...o, ...more, startAtMs: now, wallSkewMs: skew + outageS * 1000, storedInputs: inputs }),
   };
-  out.tell({ t: 'start', stored, buildChanged: false, inputs: [...inputs.values()] });
+  out.tell({ t: 'start', stored, buildChanged: false, inputs: [...inputs.values()], ...(o.foreignTails ? { foreignTails: o.foreignTails } : {}) });
   await core.pass();
   return out;
 }

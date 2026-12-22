@@ -133,7 +133,6 @@ export class AddressWindow {
   }
 }
 
-/** Events per client address in a sliding window (account creation, recovery attempts: 26). */
 /**
  * THE BUDGET OF ONE LIVE SESSION'S TOKEN (review 1, finding 9). A request that carries the token of a session
  * whose socket stands is outside the ANONYMOUS budgets (a player in flight keeps the census when the day's
@@ -173,6 +172,31 @@ export class TokenRate {
   }
 }
 
+/** Events per client address: `burst` at once, refilled at `perHour` (account creation). */
+export class AddressRate {
+  private readonly buckets = new Map<string, { left: number; at: number }>();
+
+  constructor(
+    readonly perHour: number,
+    readonly burst: number,
+    private readonly maxAddresses = 10_000,
+  ) {}
+
+  /** Null when the address may go on (and the event is counted); else the seconds until it may. */
+  take(address: string, now: number): number | null {
+    const perMs = this.perHour / 3_600_000;
+    const b = this.buckets.get(address);
+    const left = Math.min(this.burst, b ? b.left + Math.max(0, now - b.at) * perMs : this.burst);
+    // (Written again, the address is the newest of the map; the oldest goes when it is full.)
+    this.buckets.delete(address);
+    if (this.buckets.size >= this.maxAddresses) this.buckets.delete(this.buckets.keys().next().value!);
+    const allowed = left >= 1;
+    this.buckets.set(address, { left: allowed ? left - 1 : left, at: now });
+    return allowed ? null : Math.max(1, Math.ceil((1 - left) / perMs / 1000));
+  }
+}
+
+/** Events per client address in a sliding window (recovery attempts, proofs). */
 export class AddressCount {
   private readonly byAddress = new Map<string, number[]>();
 

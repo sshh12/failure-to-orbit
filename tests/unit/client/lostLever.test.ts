@@ -8,7 +8,7 @@
  * server holds the craft at rest on its pad, AND A KEY STATES STEPPED MEMBERS ONLY: nothing the server sends
  * says that what the client draws is not there.
  *
- * WHAT THE CLIENT DOES MEANWHILE, and what a player sees: for two seconds and a round trip after the lever
+ * WHAT THE CLIENT DOES MEANWHILE, and what a player sees: for four seconds and a round trip after the lever
  * was sent the client flies alone. On this stack the clamps hold through that time, so the craft is not drawn
  * away from the server's; the nine engines are drawn lit, and shown as ignitions that the server never makes:
  * NINE REVERSALS, the only way known to make one (the zero-reversal line's flights do not lose a sample).
@@ -82,11 +82,11 @@ beforeAll(async () => {
 }, 120_000);
 
 describe('a lever sample the gateway dropped without a word', () => {
-  it('for two seconds and a round trip the client flies on a lever the server does not hold: its engines are lit, the server\'s are not', () => {
+  it('for four seconds and a round trip the client flies on a lever the server does not hold: its engines are lit, the server\'s are not', () => {
     expect(world.server.leversDropped.length, summary).toBe(1);
     expect(lostAtMs, summary).not.toBeNull();
-    expect(lostAtMs! - sentAtMs, summary).toBeGreaterThan(2100);
-    expect(lostAtMs! - sentAtMs, summary).toBeLessThan(2400);
+    expect(lostAtMs! - sentAtMs, summary).toBeGreaterThan(4100);
+    expect(lostAtMs! - sentAtMs, summary).toBeLessThan(4400);
     const alone = frames.filter((f) => f.atMs >= stagedAtMs + 500 && f.atMs < lostAtMs!);
     expect(alone.length, summary).toBeGreaterThan(30);
     expect(Math.max(...alone.map((f) => f.thrust)), summary).toBeGreaterThan(1e6);
@@ -142,7 +142,7 @@ describe('a lever sample the server says it dropped (`inputDropped`, protocol 7;
     expect(w.server.leversDropped.length, text).toBe(1);
     expect(stats.inputsDropped, text).toBe(1);
     expect(stats.inputsLost, text).toBe(0);
-    // One round trip and a frame, where the client's own rule took two seconds and a round trip.
+    // One round trip and a frame, where the client's own rule took four seconds and a round trip.
     expect(takenBack, text).not.toBeNull();
     expect((takenBack as unknown as number) - sent, text).toBeLessThan(150 + 60);
     expect(stats.reversals, text).toBe(0);

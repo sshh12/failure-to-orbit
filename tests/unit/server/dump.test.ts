@@ -94,11 +94,11 @@ describe('the dump of a lobby: its content, restored', () => {
 
     // THE RESTORE: a process started on it, an hour later.
     const b = await makeRig(copy, { rules: 'default', startAtMs: a.now() + 1000, wallSkewMs: 3_600_000 });
-    expect(b.last('closed'), 'the decode sweep of a restored copy').toBeUndefined();
+    expect(b.last('setAside'), 'the decode sweep of a restored copy').toBeUndefined();
     const ready = b.last('ready')!;
     expect(ready.restored).toBe(true);
     expect(ready.islands).toEqual([]);
-    expect(ready.sweep).toMatchObject({ ok: true, refused: [], vessels: 3, checkpoints: 0 });
+    expect(ready.sweep).toMatchObject({ refused: [], vessels: 3, checkpoints: 0 });
     // EVERY PASSIVE RECORD IS BACK: the three ferries, row and vessel, to the byte.
     const state = await b.state();
     for (const id of ferries) {

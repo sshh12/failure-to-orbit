@@ -13,18 +13,20 @@
  *                   copies for SQL (the dump's reader, /ops, a census query); nothing reads them back into a row
  *   vessel_dyn      `vessel.dyn` of 15.2 in a table of its own: the contract keeps a vessel's bytes whether or
  *                   not its row stands (a `removed` write does not delete them: the host that wrote them does)
+ *   set_aside       rows a start could not read, with everything the store held of their ships
  *   vessel_removed  the ids that were removed, with the reason (15.2's tombstones: an id is never issued again)
  *   craft, clock, pad_slot   derived from the `vessel` rows and the `clock` / `padInterval` events of a batch
  *   outage          the outages a restart noted (U19)
  *   store_head      the last durable batch of the storage contract: its number and the up-time and wall time
  *                   it was handed over at (a restored directory goes on from them)
+ *   set_aside       the rows no start could read, kept whole for an operator (server/shard/setAside.ts)
  *   session_input   per account, the client's own number of its last input whose journal row is durable, and
  *                   the session it is of (what a resume after a restart retires; beside the storage contract:
  *                   the universe numbers an account's inputs itself, the wire speaks the client's numbers)
  *
  * `island_jrnl` holds CHUNKS: the journal rows of one island in one transaction, packed and deflated (15.3: "a
  * journal chunk"), `seq` the first row's number and `seq_to` the last's, `build` the build that wrote them (a tail of
- * another build is refused at a restore, never replayed). `island_ckpt.state` null closes the
+ * another build is replayed, and its island set aside when it replays to other vessels). `island_ckpt.state` null closes the
  * island (the contract's `bytes: null`). Both are insert-only and partitioned on `at` (the hour; five minutes);
  * `event_log` by day. Partitions are created by the writer when it first writes into a period and dropped by
  * the retention rule (`./store.ts`), nothing in them is ever updated.
@@ -91,6 +93,8 @@ const TABLES: readonly string[] = [
   // The number of a pilot's last durable input, in the client's own numbering, with the session it is of: written in the
   // transaction of the batch that holds the input's journal row, one row per account.
   `create table session_input (account_id text primary key, session text not null, seq bigint not null)`,
+  // Rows no start could read, kept whole for an operator (server/shard/setAside.ts); `data` is the container of server/pack.ts.
+  `create table set_aside (tbl text not null, key text not null, at timestamptz not null, build text, error text not null, vessels text[] not null, enc smallint not null, data bytea not null, primary key (tbl, key))`,
   `create table schema_version (version int primary key, created_at timestamptz not null default now())`,
 ];
 
