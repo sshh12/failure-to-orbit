@@ -55,6 +55,8 @@ import { validateTileManifest } from './tileSource';
 
 /** Reads after a failure during which a mirror is tried after the others. */
 export const PENALTY_READS = 64;
+/** The most reads between two askings for a newer list that did not help: addresses may have expired while the network was away. */
+const RENEWAL_READS_MOST = 1024;
 /** Index objects are read in blocks of this size (the header usually fits the first). */
 const INDEX_BLOCK = 64 * 1024;
 /** Index blocks kept for the sections beside the ones read. */
@@ -318,7 +320,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       }
       const last = renewedFor.get(mirror);
       if (last && read < last.next) return null;
-      const pause = last ? last.pause * 2 : PENALTY_READS;
+      const pause = last ? Math.min(RENEWAL_READS_MOST, last.pause * 2) : PENALTY_READS;
       renewedFor.set(mirror, { next: read + pause, pause });
       return await loadList();
     } catch {

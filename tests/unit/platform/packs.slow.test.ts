@@ -357,6 +357,32 @@ describe('failover', () => {
     expect(lists).toBeLessThanOrEqual(8);
   });
 
+  it('addresses that expired during a long outage are renewed soon after it, not after as long again', async () => {
+    const svc = listService(['bucket'], 'slices');
+    let waits = 0;
+    let away = false;
+    let renewed = false;
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (away) throw new TypeError('Failed to fetch');
+      if (String(input).endsWith('/packs.json')) {
+        renewed = true;
+        return new Response(JSON.stringify(await svc.get()), { status: 200 });
+      }
+      // (A browser is not told that an address expired: the read just fails.)
+      if (!renewed) throw new TypeError('Failed to fetch');
+      return fetch(input, init);
+    }) as typeof fetch;
+    const src = untilReached(createPackTileSource({ packListUrl: `${standIn.url}/packs.json`, fetch: f }), async () => {
+      if (++waits === 20_000) away = false;
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+    await src.manifest('fixture-moon');
+    away = true;
+    renewed = false;
+    expect(await src.tile('fixture-moon', tile.layer, tile.key)).not.toBeNull();
+    expect(waits - 20_000).toBeLessThan(1500);
+  });
+
   it('a page that has no list yet asks for one a few times a minute, however many reads wait for it', async () => {
     const svc = listService(['bucket', 'mirror'], 'slices');
     let lists = 0;
