@@ -48,6 +48,13 @@ export function horizontalOf(v: Vec3, up: Vec3, fallback: Vec3): Vec3 {
   return v3.len(h) > 1e-6 ? v3.normalize(h) : fallback;
 }
 
+/** Thrust of a vessel's engines now, N. The read-out counts the attitude thrusters too: over an empty tank it is not zero while they work. */
+export function enginesThrust(v: VesselSnapshot): number {
+  let f = 0;
+  for (const p of v.parts) for (const m of p.modules) if (m.type === 'engine') f += m.thrust;
+  return f;
+}
+
 /**
  * Base of a generic pilot: the phase machine and the instruments. A subclass implements `start` and `tick`;
  * it reads `this.v` (the active vessel), `this.rd` (the read-outs), `this.body` (its SOI body), and writes

@@ -48,6 +48,7 @@ import { delayWords } from './notices';
 import { formatSpan, isNever } from './rulesView';
 import * as S from './screens';
 import * as M from './screensMore';
+import { grantedRequest } from './pads';
 import { createSpawnFlow, padIsBooked, sameRequest, type SpawnFlow, type SpawnPhase } from './spawnFlow';
 import type { FlightEnd, ShellDeps, ShellSession } from './types';
 
@@ -272,6 +273,8 @@ export function createShell(deps: ShellDeps): Shell {
   let pointerMoved = false;
   /** The focus is where the pointer passed, not where a key or a click put it. */
   let focusPointed = false;
+  /** The control in focus was clicked: Enter is not its, but the way back leads to it. */
+  let focusClicked = false;
   let shown = '';
   let lastName = '';
   let barKey = '';
@@ -457,6 +460,12 @@ export function createShell(deps: ShellDeps): Shell {
 
   // ------------------------------------------------------------------------------------------ the launch request
   const requestLine = (r: SpawnRequest): HTMLElement => S.requestWords(ctx(), r);
+  /** The request with the pad its craft really stands on: a universe whose pad was taken gave another. */
+  const seatedRequest = (r: SpawnRequest, vesselId = seatOf(r)): SpawnRequest => (vesselId === null ? r : grantedRequest(r, vesselId, session().stores.pads.get()));
+  const seatOf = (r: SpawnRequest): string | null => {
+    const p = flow().phase();
+    return p.kind === 'seated' && sameRequest(p.request, r) ? p.vesselId : null;
+  };
 
   const goToPad = (): void => {
     const p = padReady;
@@ -525,7 +534,7 @@ export function createShell(deps: ShellDeps): Shell {
       {
         name: 'padReady',
         title: 'Your pad is ready',
-        body: [el('p', 'sh-body', requestLine(p.request)), 'Your craft stands on the pad.'],
+        body: [el('p', 'sh-body', requestLine(seatedRequest(p.request, p.vesselId))), 'Your craft stands on the pad.'],
         live: () => {
           const held = holdWords();
           return held !== null ? `It is held for you for ${held} more. Then the pad goes to the next launch.` : null;
@@ -968,7 +977,7 @@ export function createShell(deps: ShellDeps): Shell {
       case 'deploy':
         return st.step === 'vehicle' ? S.vehicleScreen(c, true) : st.step === 'pad' ? S.padScreen(c) : S.briefingScreen(c);
       case 'transit':
-        return S.transitScreen(c, resumeName, transitRequest);
+        return S.transitScreen(c, resumeName, () => transitRequest && seatedRequest(transitRequest));
       case 'flightMenu':
         if (overlayPanel === 'controls') return M.controlsScreen(c);
         if (overlayPanel === 'rules') return M.universeScreen(c);
@@ -1091,15 +1100,16 @@ export function createShell(deps: ShellDeps): Shell {
   };
   const renderPrompts = (v: S.ScreenView, st: ShellState): void => {
     const table = st.main === 'transit' ? 'transit' : 'menu';
-    // While the focus stands on a control of the side column (the request's chip, the ready pad's, a banner's), Enter
-    // is that control's, whatever the screen calls its own Enter ("Read", "Resume"): the bar says "Select".
-    const onSide = focusId !== null && (byFocusId(side, focusId) ?? null) !== null;
+    // While Enter is another control's than the screen's own button (one the keys went to, the request's chip, a
+    // banner's), whatever the screen calls its Enter ("Launch", "Fly"): the bar says "Select".
+    const main = primaryButton();
+    const elsewhere = (main !== null && enterTarget() !== main) || (focusId !== null && byFocusId(side, focusId) !== null);
     const list = modal
       ? []
       : v
           .prompts()
           .filter((p) => !(p.action === 'menu:secondary' && bannerOwnsKey()))
-          .map((p) => (onSide && p.action === 'menu:activate' ? { ...p, text: 'Select' } : p))
+          .map((p) => (elsewhere && p.action === 'menu:activate' ? { ...p, text: 'Select' } : p))
           .slice(0, 5);
     const key = `${table}|${list.map((p) => `${p.action}:${p.text}`).join('|')}`;
     if (key === promptKey) return;
@@ -1219,7 +1229,18 @@ export function createShell(deps: ShellDeps): Shell {
     const reason = (fallback: string): string => (link.reason !== null ? `⁨${clipText(link.reason, 160)}⁩` : fallback);
     switch (link.state) {
       case 'reconnecting':
-        return { key: `reconnecting|${offer}`, label: 'Connection lost · reconnecting', text: () => `${reason('The universe is not answering.')}${deps.lobby.stores.link.get().graceRemaining !== null ? ` Your session is held for another ${span(Math.ceil(deps.lobby.stores.link.get().graceRemaining!))}.` : ''}`, practice: offer, tone: 'warn' };
+        // (The link's own reason is for the pilot in flight, and for whoever reads a log: a socket's closing code.)
+        return {
+          key: `reconnecting|${inMenu}|${offer}`,
+          label: 'Connection lost · reconnecting',
+          text: () => {
+            if (inMenu) return 'The server does not answer. The game keeps trying.';
+            const held = deps.lobby.stores.link.get().graceRemaining;
+            return `Your craft flies on as you last set it. ${held !== null && held > 0 ? `Your seat is held for another ${span(Math.ceil(held))}.` : 'Your seat is not held any more: it flies without you.'}`;
+          },
+          practice: offer,
+          tone: 'warn',
+        };
       case 'connecting':
         return { key: `connecting|${offer}`, label: 'Connecting', text: () => reason('Joining the universe.'), practice: offer, tone: '' };
       case 'offline':
@@ -1320,7 +1341,11 @@ export function createShell(deps: ShellDeps): Shell {
     textClock = 0;
     shown = name;
     const changed = name !== lastName;
-    if (focusId && lastName) focusMemory.set(lastName, focusId);
+    // (A control the pointer only rested on was not chosen: a screen that is come back to opens on what was.)
+    if (lastName) {
+      if (focusId && (!focusPointed || focusClicked)) focusMemory.set(lastName, focusId);
+      else focusMemory.delete(lastName);
+    }
     // A rebuild of the same screen keeps every scroll position.
     const scrolls = new Map<string, number>();
     if (!changed) for (const s of Array.from(root.querySelectorAll<HTMLElement>('[data-scroll]'))) scrolls.set(s.dataset['scroll']!, s.scrollTop);
@@ -1340,6 +1365,8 @@ export function createShell(deps: ShellDeps): Shell {
       heroKey = '';
       lastName = name;
       focusId = null;
+      // (The flight menu opens on "Back to the flight" each time: the row it was closed on may be the one that leaves.)
+      focusMemory.delete('flightMenu');
       publishScrim(true);
       return;
     }
@@ -1380,6 +1407,7 @@ export function createShell(deps: ShellDeps): Shell {
     liveChip();
     liveBanner();
     claimKey();
+    claimEnter();
     renderPrompts(view, st);
     liveArrival(view);
   };
@@ -1674,6 +1702,7 @@ export function createShell(deps: ShellDeps): Shell {
   /** `picked` is false while the pointer only passes over a control: that lights it and chooses nothing. */
   const setFocus = (id: string | null, scroll: boolean, picked = true): void => {
     for (const e of Array.from(root.querySelectorAll('.is-focus'))) e.classList.remove('is-focus');
+    if (id !== focusId) focusClicked = false;
     focusId = id;
     focusPointed = !picked;
     if (!id) return;
@@ -1684,6 +1713,28 @@ export function createShell(deps: ShellDeps): Shell {
     // A long list scrolls inside its box to keep a focus moved by KEY in view (never under a resting pointer).
     if (scroll) revealInScroll(e);
     view?.onFocus?.(id, picked);
+    claimEnter();
+  };
+
+  /** The button at the foot of the screen (or the card's own answer) that carries the Enter cap; null on a screen without one. */
+  const primaryButton = (): HTMLElement | null => (modal ? byFocusId(modal.root, 'modal-primary') : railFoot.querySelector<HTMLElement>('.sh-primary'));
+  /**
+   * WHAT ENTER ACTS ON is what the button with the Enter cap says, unless the player has gone to another control by key:
+   * a pointer that rests on a control, or a click that is over, does not claim it. A row that is chosen already is what
+   * the button is about. (An act that cannot be undone keeps Enter on its way out.)
+   */
+  const enterTarget = (): HTMLElement | null => {
+    const main = primaryButton();
+    const at = focusId ? byFocusId(modal ? modal.root : root, focusId) : null;
+    if (!main) return at instanceof HTMLInputElement ? null : at;
+    if (modal?.spec.irreversible && focusPointed) return byFocusId(modal.root, 'modal-secondary') ?? main;
+    const goesOn = !at || focusPointed || at instanceof HTMLInputElement || at.classList.contains('is-selected') || at.getAttribute('aria-selected') === 'true';
+    return goesOn ? main : at;
+  };
+  /** The Enter cap stands on the button only while Enter is its. */
+  const claimEnter = (): void => {
+    const main = primaryButton();
+    main?.querySelector('.sh-key')?.classList.toggle('sh-key-off', enterTarget() !== main);
   };
 
   const focusables = (): { id: string; rect: DOMRect }[] =>
@@ -1722,10 +1773,8 @@ export function createShell(deps: ShellDeps): Shell {
       if (!armed(modal)) return true;
       switch (action) {
         case 'menu:activate': {
-          const e = focusId ? byFocusId(modal.root, focusId) : null;
-          if (e && !(e instanceof HTMLInputElement) && e.dataset['focus'] !== 'modal-primary') {
-            if (e.getAttribute('aria-disabled') !== 'true') activate(e);
-          } else void runModal();
+          const e = enterTarget();
+          if (e && e.getAttribute('aria-disabled') !== 'true') activate(e);
           return true;
         }
         case 'menu:back':
@@ -1799,16 +1848,8 @@ export function createShell(deps: ShellDeps): Shell {
       case 'menu:right':
         return move('right');
       case 'menu:activate': {
-        const e = focusId ? byFocusId(root, focusId) : null;
-        if (!e || e.getAttribute('aria-disabled') === 'true' || e instanceof HTMLInputElement) {
-          // Enter in a text field, or on a control that cannot act, is the screen's primary action.
-          const main = view?.focus ? byFocusId(root, view.focus) : null;
-          const foot = railFoot.querySelector<HTMLElement>('[data-focus]');
-          const target = e instanceof HTMLInputElement ? (foot ?? main) : null;
-          if (!target || target.getAttribute('aria-disabled') === 'true') return false;
-          activate(target);
-          return true;
-        }
+        const e = enterTarget();
+        if (!e || e.getAttribute('aria-disabled') === 'true') return false;
         activate(e);
         return true;
       }
@@ -1913,8 +1954,8 @@ export function createShell(deps: ShellDeps): Shell {
     }
   };
   const onPointerOver = (e: PointerEvent): void => {
-    // The pointer moves the focus only when the POINTER moved: a list scrolling under a resting pointer does not.
-    if (!pointerMoved) return;
+    // The pointer moves the focus only when the POINTER moved: a list scrolling under a resting pointer does not, nor a new screen under one.
+    if (!pointerMoved || (e.clientX === pointerAt.x && e.clientY === pointerAt.y)) return;
     hover(e.target);
   };
   const onFocusIn = (e: FocusEvent): void => {
@@ -1938,6 +1979,10 @@ export function createShell(deps: ShellDeps): Shell {
   const beginByClick = (e: MouseEvent, inRoot: boolean): void => {
     if (machine.state().main !== 'title' || modal || !deps.boot().playReady || tooSmall()) return;
     if (inRoot ? !onControl(e) : !e.composedPath().includes(root)) begin();
+  };
+  /** (Before the control's own handler, which may leave the screen.) */
+  const onControlClick = (e: MouseEvent): void => {
+    focusClicked = focusId !== null && (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-focus]')?.dataset['focus'] === focusId;
   };
   const onRootClick = (e: MouseEvent): void => beginByClick(e, true);
   const onDocClick = (e: MouseEvent): void => beginByClick(e, false);
@@ -1977,6 +2022,7 @@ export function createShell(deps: ShellDeps): Shell {
   root.addEventListener('pointermove', onPointerMove, { passive: true });
   root.addEventListener('pointerover', onPointerOver);
   root.addEventListener('focusin', onFocusIn);
+  root.addEventListener('click', onControlClick, { capture: true });
   root.addEventListener('click', onRootClick);
 
   const canvasRect = (): DOMRect => deps.canvas.getBoundingClientRect();
@@ -2070,6 +2116,10 @@ export function createShell(deps: ShellDeps): Shell {
       transitText = null;
       isHolding = false;
       holding = 0;
+      // (Where the next launch of this craft begins: at the pad it left, not at the one that was asked for.)
+      transitRequest = transitRequest && seatedRequest(transitRequest);
+      if (transitRequest) Object.assign(sel, { siteId: transitRequest.site, padId: transitRequest.pad });
+      focusMemory.delete('deploy/pad');
       flow().acknowledge();
       send({ type: 'seated' });
       render();

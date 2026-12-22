@@ -1,87 +1,144 @@
 /**
- * A first-time player who knows nothing but what the guide card says: reads it, presses the one key it names after a
- * human delay, taps the stick where it asks for taps, and otherwise keeps the hands off.
+ * A first-time player who knows nothing but what the guide card says: takes it in after a moment, presses the one key it
+ * names after a human delay, taps the stick where it asks for taps, and otherwise keeps the hands off. The hands differ:
+ * how long they take, and how long and how evenly they press.
  */
 import type { ControlInputs, Pilot, PlayerCommands } from '@/core/contracts/controls';
 import type { SimSnapshot } from '@/core/contracts/sim';
-import type { GuideAdvice, GuideStep, LaunchGuide } from '@/pilot/launchGuide';
+import type { GuideAct, GuideAdvice, GuideStep, LaunchGuide } from '@/pilot/launchGuide';
 
-/** Seconds from a new instruction to the key, and the rhythm of a tapped key. */
-const REACTION = 1.2;
-const TAP = 0.25;
-const TAP_PERIOD = 0.9;
+type Range = readonly [least: number, most: number];
+
+export interface Hand {
+  /** Seconds until a change on the card is noticed, and from there to the key. */
+  notice: Range;
+  react: Range;
+  /** Seconds a tapped key stays down, and between two taps. */
+  tap: Range;
+  pause: Range;
+}
+
+export const HANDS = {
+  tidy: { notice: [0.1, 0.1], react: [1.2, 1.2], tap: [0.25, 0.25], pause: [0.65, 0.65] },
+  slow: { notice: [0.5, 1.2], react: [1.5, 3.5], tap: [0.15, 0.4], pause: [0.4, 1.0] },
+  /** Lets go of a key late, and takes long to find the next one. */
+  late: { notice: [0.8, 2.0], react: [2.5, 5.0], tap: [0.15, 0.4], pause: [0.4, 1.2] },
+  /** Short taps are up to a second long. */
+  rough: { notice: [0.3, 1.0], react: [0.8, 3.0], tap: [0.2, 1.0], pause: [0.2, 0.8] },
+} satisfies Record<string, Hand>;
+
+export interface NoviceOptions {
+  hand?: Hand;
+  seed?: number;
+  /** Overrides what the player does (a mistake), or undefined to follow the card. */
+  mistake?: (advice: GuideAdvice | null, c: PlayerCommands, t: number) => Partial<ControlInputs> | undefined;
+}
+
+/** The lever's keys move it by half its way in a second; a control tick is a thirtieth. */
+const LEVER_PER_TICK = 0.5 / 30;
+/** Seconds to move from one stick key to another. */
+const NEXT_KEY = 0.2;
 
 export class Novice implements Pilot {
   phase = 'guide';
   done = false;
   failure: string | null = null;
-  /** Every instruction in the order it was given (repeats left out), with the time and the height. */
-  readonly story: { step: GuideStep; t: number; altitude: number; title: string }[] = [];
+  /** Every instruction in the order it was given (repeats left out), with the time. */
+  readonly story: { step: GuideStep; tone: GuideAdvice['tone']; t: number; title: string }[] = [];
+  /** The greatest load on the way, g. */
+  maxG = 0;
+  private readonly hand: Hand;
+  private random: number;
   private lever = 0;
-  private asked = '';
-  private since = 0;
-  private acted = false;
   private start: number | null = null;
+  private seen: GuideAdvice | null = null;
+  private noticing: { at: number; advice: GuideAdvice | null } | null = null;
+  private doing = '';
+  private from = 0;
+  private acted = false;
+  private tapEnd = 0;
+  private nextTap = 0;
 
   constructor(
-    private readonly guide: LaunchGuide,
-    /** Overrides what the player does with the advice (a mistake), or undefined to follow it. */
-    private readonly mistake?: (s: SimSnapshot, advice: GuideAdvice | null, c: PlayerCommands, t: number) => Partial<ControlInputs> | undefined,
-  ) {}
+    private readonly guide: Pick<LaunchGuide, 'update'>,
+    private readonly options: NoviceOptions = {},
+  ) {
+    this.hand = options.hand ?? HANDS.tidy;
+    this.random = (options.seed ?? 1) * 7919 + 13;
+  }
 
   update(s: SimSnapshot, c: PlayerCommands): ControlInputs {
     this.start ??= s.simUt;
     const t = s.simUt - this.start;
-    const out: ControlInputs = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: this.lever };
-    const a = this.guide.update(s);
-    const wrong = this.mistake?.(s, a, c, t);
+    this.maxG = Math.max(this.maxG, s.readouts.gLoad);
+    const advice = this.guide.update(s);
+    if (advice && this.story.at(-1)?.title !== advice.title) this.story.push({ step: advice.step, tone: advice.tone, t, title: advice.title });
+    const wrong = this.options.mistake?.(advice, c, t);
     if (wrong) {
       if (wrong.throttle !== undefined) this.lever = wrong.throttle;
-      return { ...out, throttle: this.lever, ...wrong };
+      return { ...this.stick(null), ...wrong, throttle: this.lever };
     }
-    if (!a) return out;
-    if (this.story[this.story.length - 1]?.step !== a.step) this.story.push({ step: a.step, t, altitude: s.readouts.altitudeAsl, title: a.title });
-    if (a.step === 'orbit') {
-      this.done = true;
-      return out;
+    if (advice?.step === 'orbit') this.done = true;
+    const act = this.done ? null : this.decide(advice, t);
+    if (!act) return this.stick(null);
+    if (act.kind === 'steer') return this.stick(act.hold || this.tapping(t) ? act.key : null);
+    if (act.kind === 'throttleUp' || act.kind === 'throttleDown') {
+      if (this.tapping(t)) this.lever = Math.max(0, Math.min(1, this.lever + (act.kind === 'throttleUp' ? LEVER_PER_TICK : -LEVER_PER_TICK)));
+    } else if (!this.acted) {
+      this.acted = true;
+      this.press(act, c);
     }
-    const key = JSON.stringify([a.step, a.act?.kind === 'steer' ? a.act.key : a.act]);
-    if (key !== this.asked) {
-      // (Taps go on in their rhythm while the card keeps asking for the stick.)
-      this.asked = key;
-      this.since = t;
+    return this.stick(null);
+  }
+
+  /** What the hand is at: the act of the card as it was last taken in, once the hand has got there. */
+  private decide(advice: GuideAdvice | null, t: number): GuideAct | null {
+    if (keyOf(advice) !== keyOf(this.noticing ? this.noticing.advice : this.seen)) this.noticing = { at: t + this.pick(this.hand.notice), advice };
+    if (this.noticing && t >= this.noticing.at) {
+      this.seen = this.noticing.advice;
+      this.noticing = null;
+    }
+    const key = keyOf(this.seen);
+    if (key !== this.doing) {
+      const steering = this.doing.includes('steer') && this.seen?.act?.kind === 'steer';
+      this.doing = key;
       this.acted = false;
+      this.from = t + (steering ? NEXT_KEY : this.pick(this.hand.react));
     }
-    if (!a.act || t - this.since < (a.act.kind === 'steer' ? 0.4 : REACTION)) return out;
-    if (a.act.kind === 'steer') {
-      if (a.act.hold || t % TAP_PERIOD < TAP) {
-        if (a.act.key === 'pitchUp') out.pitch = 1;
-        else if (a.act.key === 'pitchDown') out.pitch = -1;
-        else if (a.act.key === 'yawRight') out.yaw = 1;
-        else out.yaw = -1;
-      }
-      return out;
+    return t < this.from ? null : (this.seen?.act ?? null);
+  }
+
+  private press(act: GuideAct, c: PlayerCommands): void {
+    if (act.kind === 'throttle') this.lever = act.lever;
+    else if (act.kind === 'stage') c.stage();
+    else if (act.kind === 'sasOn') c.setSasEnabled(true);
+    else if (act.kind === 'fineOn') c.setFineControl(true);
+    else if (act.kind === 'sas') c.setSasMode(act.mode);
+  }
+
+  /** The key is down: taps follow each other in the hand's own rhythm. */
+  private tapping(t: number): boolean {
+    if (t >= this.nextTap) {
+      this.tapEnd = t + this.pick(this.hand.tap);
+      this.nextTap = this.tapEnd + this.pick(this.hand.pause);
     }
-    if (a.act.kind === 'throttleDown') this.lever = Math.max(0.3, this.lever - 0.5 / 30);
-    if (this.acted) return { ...out, throttle: this.lever };
-    this.acted = a.act.kind !== 'throttleDown';
-    switch (a.act.kind) {
-      case 'throttle':
-        this.lever = a.act.lever;
-        break;
-      case 'stage':
-        c.stage();
-        break;
-      case 'sasOn':
-        c.setSasEnabled(true);
-        break;
-      case 'sas':
-        c.setSasMode(a.act.mode);
-        break;
-      case 'rcsOn':
-        c.setRcsEnabled(true);
-        break;
-    }
-    return { ...out, throttle: this.lever };
+    return t < this.tapEnd;
+  }
+
+  private stick(key: string | null): ControlInputs {
+    return {
+      pitch: key === 'pitchUp' ? 1 : key === 'pitchDown' ? -1 : 0,
+      yaw: key === 'yawRight' ? 1 : key === 'yawLeft' ? -1 : 0,
+      roll: 0,
+      translate: { x: 0, y: 0, z: 0 },
+      throttle: this.lever,
+    };
+  }
+
+  private pick([least, most]: Range): number {
+    this.random = (Math.imul(this.random, 1103515245) + 12345) & 0x7fffffff;
+    return least + (((this.random >> 8) % 10000) / 10000) * (most - least);
   }
 }
+
+const keyOf = (a: GuideAdvice | null): string => (a ? JSON.stringify([a.step, a.act]) : '');

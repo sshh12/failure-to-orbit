@@ -97,11 +97,13 @@ export function createGuideCard(o: GuideCardOptions): GuideCard {
   let goalsAre = '';
   let openGoal: string | null = null;
 
+  /** One goal that is open stands alone: its steps need the room of the others. */
   const drawGoals = (list: readonly GuideGoal[]): void => {
+    if (!list.some((g) => g.id === openGoal)) openGoal = null;
     goals.replaceChildren(
-      ...list.map((g) => {
+      ...list.filter((g) => openGoal === null || g.id === openGoal).map((g) => {
         const open = openGoal === g.id;
-        const toggle = hudButton([g.title], 'ggoal', open ? 'Close' : 'How to do it', () => {
+        const toggle = hudButton([g.title, ...(open ? [el('span', 'gback', ['Back'])] : [])], 'ggoal', open ? 'Close' : 'How to do it', () => {
           openGoal = open ? null : g.id;
           drawGoals(list);
         });

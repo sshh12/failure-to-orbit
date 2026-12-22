@@ -26,6 +26,8 @@ export interface IdentityFlow {
   checking: boolean;
   /** When the name last changed (performance.now ms); the check waits CHECK_AFTER_S after it. */
   typedAt: number;
+  /** The name was confirmed before its check had answered: it goes on by itself when it is free. */
+  confirmed: boolean;
   /** A code that was asked for, until the player confirms it is saved; null otherwise. */
   recoveryCode: string | null;
   /** Where the code came from: a recovery used up the typed one, or a new one was asked for in Settings. */
@@ -33,7 +35,7 @@ export interface IdentityFlow {
   error: string | null;
 }
 
-export const newIdentityFlow = (): IdentityFlow => ({ phase: 'choose', name: '', check: null, checkedName: '', checking: false, typedAt: 0, recoveryCode: null, why: 'renewed', error: null });
+export const newIdentityFlow = (): IdentityFlow => ({ phase: 'choose', name: '', check: null, checkedName: '', checking: false, typedAt: 0, confirmed: false, recoveryCode: null, why: 'renewed', error: null });
 
 /** The flow of a code that replaces one (after a recovery, or a new code from Settings). */
 export const replacedCodeFlow = (recoveryCode: string, why: 'recovered' | 'renewed'): IdentityFlow => ({ ...newIdentityFlow(), phase: 'shown', recoveryCode, why });
@@ -70,6 +72,7 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
     flow.typedAt = performance.now() - CHECK_AFTER_S * 1000;
     flow.check = null;
     flow.checkedName = '';
+    flow.confirmed = false;
     flow.error = null;
     paint();
   };
@@ -78,13 +81,22 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
     flow.typedAt = performance.now();
     flow.check = null;
     flow.checkedName = '';
+    flow.confirmed = false;
     flow.error = null;
     paint();
   });
   const generate = button('callsign-generate', 'Suggest one', () => setName(host.generate()));
   const create = (): void => {
     const name = flow.name.trim();
-    if (!(flow.check?.status === 'available' && flow.checkedName === name) || flow.phase !== 'choose') return;
+    if (flow.phase !== 'choose' || !name) return;
+    if (flow.checkedName !== name) {
+      flow.confirmed = true;
+      flow.typedAt = -Infinity;
+      live();
+      return;
+    }
+    flow.confirmed = false;
+    if (flow.check?.status !== 'available') return;
     flow.phase = 'creating';
     flow.error = null;
     // No key leaves the screen while the account is being made.
@@ -134,9 +146,11 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
       verdict.append('A callsign is ', playerText(c.reason, 120), '.');
     }
     const ok = c?.status === 'available' && flow.phase === 'choose';
-    confirm.root.setAttribute('aria-disabled', String(!ok));
+    // (Also while the check is out: a press then counts, and goes on when the name turns out to be free.)
+    const unchecked = flow.phase === 'choose' && name !== '' && flow.checkedName !== name;
+    confirm.root.setAttribute('aria-disabled', String(!ok && !unchecked));
     setText(confirm.text, flow.phase === 'creating' ? 'Creating your callsign…' : ok ? `Fly as ${name.toUpperCase()}` : 'Fly with this callsign');
-    setText(confirm.sub, ok ? 'No sign-up, no email' : flow.phase === 'creating' ? 'One moment' : 'No sign-up, no email');
+    setText(confirm.sub, flow.phase === 'creating' || flow.confirmed ? 'One moment' : 'No sign-up, no email');
   };
   const live = (): void => {
     const name = flow.name.trim();
@@ -152,12 +166,14 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
         flow.checkedName = name;
         flow.check = r;
         paint();
+        if (flow.confirmed) create();
       },
       (e: unknown) => {
         flow.checking = false;
         if (flow.name.trim() !== name) return;
         flow.checkedName = name;
         flow.check = null;
+        flow.confirmed = false;
         flow.error = `The callsign could not be checked (${e instanceof Error ? e.message : String(e)}). Change it to try again.`;
         paint();
       },
@@ -180,13 +196,11 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
     bar: 'none',
     // F and the letters type into the field: the bar states only the keys that act here.
     prompts: () => (flow.phase === 'creating' ? [] : [{ action: 'menu:activate', text: 'Confirm' }, { action: 'menu:back', text: 'Back' }]),
+    // (Going back takes back a press that still waited for the check.)
     actions: {
-      'menu:activate': () => {
-        const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['focus'] : undefined;
-        // Enter in the field (or on the confirm button) confirms; on another control it activates that control.
-        if (focused !== undefined && focused !== 'callsign' && focused !== 'callsign-confirm') return false;
-        create();
-        return true;
+      'menu:back': () => {
+        flow.confirmed = false;
+        return false;
       },
     },
     focus: 'callsign',

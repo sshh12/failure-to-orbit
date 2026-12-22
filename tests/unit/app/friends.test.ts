@@ -215,20 +215,41 @@ describe('time', () => {
     expect(p.friends.view.time).toEqual({ live: false, label: '14 min ahead of live' });
   });
 
-  it('the first warp away from a pilot who is near is held back once, with who is left behind', () => {
+  it('the first warp away from pilots who fly at the same time is held back once, with who is left behind, however far off they are', () => {
     const p = new Page();
+    p.roster.set([pilotOnline('IVO'), pilotOnline('MIRA'), pilotOnline('ANA', { vesselId: null, clockId: null }), pilotOnline('TOMAS', { clockId: 'c2', timeOffset: 5 * MINUTES })]);
     p.ships = [ship('MIRA', { x: 4000, y: 0, z: 0 })];
     expect(p.frame('warpUp')).toEqual([]);
-    expect(p.notes).toEqual([expect.stringMatching(/^Warping takes you ahead of MIRA\. They can join you later\./)]);
+    expect(p.notes).toEqual([expect.stringMatching(/^Warping takes you ahead of MIRA and IVO\. They can join you later, you cannot go back\./)]);
     expect(p.frame('warpUp')).toEqual(['warpUp']);
     expect(p.kept[WARP_WARNING_KEY]).toBe('seen');
   });
 
   it('a pilot alone warps at once', () => {
     const p = new Page();
+    p.roster.set([pilotOnline('ANA', { vesselId: null, clockId: null })]);
     p.ships = [ship('MIRA', { x: 4000, y: 0, z: 0 }, v3.zero(), false)];
     expect(p.frame('warpUp')).toEqual(['warpUp']);
     expect(p.notes).toEqual([]);
+  });
+
+  it('a warp that ends ahead of the others says so once, with the way to meet again', () => {
+    const p = new Page();
+    p.roster.set([pilotOnline('MIRA', { timeOffset: -3 * MINUTES })]);
+    p.ahead = 3 * MINUTES;
+    p.warp = 5;
+    p.frame();
+    expect(p.notes).toEqual([]);
+    p.warp = 1;
+    p.frame();
+    p.frame();
+    expect(p.notes).toEqual([expect.stringMatching(/^You are 3 min ahead of the live clock\. .*invite them to your time/)]);
+    // Whoever is in a friend's time is not alone in it.
+    const q = new Page();
+    q.roster.set([pilotOnline('MIRA', { clockId: 'own' })]);
+    q.ahead = 3 * MINUTES;
+    q.frame();
+    expect(q.notes).toEqual([]);
   });
 });
 

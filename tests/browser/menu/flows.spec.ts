@@ -13,7 +13,7 @@
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/menu/flows.spec.ts --project=functional
  */
 import { expect, expectNoErrors, test } from '../harness';
-import { clipped, heroSettled, hooks, openLab, press, settle, shot, waitFocus, waitMain, waitModal, waitState } from './menuPage';
+import { click, clipped, heroSettled, hooks, openLab, press, settle, shot, waitFocus, waitMain, waitModal, waitState } from './menuPage';
 
 test.setTimeout(15 * 60_000);
 
@@ -584,9 +584,7 @@ test('the briefing of a pad whose structures are not modelled yet shows its SITE
   const site = (await page.evaluate(() => window.__shell!.sites[0]!))!;
   const [modelled, bare] = [site.pads[0]!, site.pads[1]!];
   // The second pad stands bare: from the transit's hold it is a slab, so its briefing frames the site.
-  await page.locator(`[data-focus="pad-${site.id}-${bare.id}"]`).hover();
-  await waitFocus(page, `pad-${site.id}-${bare.id}`);
-  await press(page, 'Enter', 'deploy/briefing', 'launch-commit');
+  await click(page, `pad-${site.id}-${bare.id}`, 'deploy/briefing');
   await heroSettled(page, 40);
   const hero = await page.evaluate(() => window.__shell!.hero());
   expect(hero.subject).toBe('site');
@@ -604,9 +602,7 @@ test('the briefing of a pad whose structures are not modelled yet shows its SITE
   await shot(page, 'briefing-bare-pad-1280');
   // The pad that has its model is its own hero: the pad from the hold, no markers.
   await press(page, 'Escape', 'deploy/pad');
-  await page.locator(`[data-focus="pad-${site.id}-${modelled.id}"]`).hover();
-  await waitFocus(page, `pad-${site.id}-${modelled.id}`);
-  await press(page, 'Enter', 'deploy/briefing', 'launch-commit');
+  await click(page, `pad-${site.id}-${modelled.id}`, 'deploy/briefing');
   await heroSettled(page, 40);
   expect((await page.evaluate(() => window.__shell!.hero())).subject).toBe('pad');
   await expect(page.locator('.sh-stage .sh-marker')).toHaveCount(0);

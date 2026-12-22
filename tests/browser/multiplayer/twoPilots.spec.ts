@@ -42,6 +42,8 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   expect(p.vesselId).not.toBe(lost);
   await expect(card).toBeHidden();
   await expect(page.locator('.hud [data-testid="guide"]')).toBeVisible();
+  // Nothing that was said of the lost ship is read over the new one.
+  await expect(page.locator('.hud:not(.hud-warm) .toasts')).not.toContainText('destroyed');
   await saveScreenshot(page, SHOTS, `${p.callsign}-flies-again`);
   // The autopilot flies it off the pad over the network, with no other key.
   await page.keyboard.press('F4');

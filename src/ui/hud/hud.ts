@@ -1668,6 +1668,8 @@ export function createHud(opts: HudOptions): HudImpl {
       if (v && !visible) forceText = true;
       visible = v;
       root.hidden = !v;
+      // (What it said of one flight is not read in the next.)
+      if (!v) for (const t of [...toasts]) dropToast(t);
     },
     notify: (m, tone) => notify(m, tone ?? 'caution'),
     setKeyboardLocked(locked, fullscreen = locked) {

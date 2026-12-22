@@ -128,7 +128,7 @@ test('Back from every screen, every hub tab, the credits, the rules and the cont
   await shot(page, 'hub-universe-pads-1280');
   // The controls reference is reached from Settings, and Back returns there.
   await press(page, 'KeyE', 'hub/settings', 'sec-graphics');
-  for (const id of ['sec-display', 'sec-controls']) await press(page, 'ArrowDown', undefined, id);
+  for (const id of ['sec-display', 'sec-sound', 'sec-controls']) await press(page, 'ArrowDown', undefined, id);
   await press(page, 'Enter', 'hub/settings/controls');
   await expect(page.locator('[data-testid="controls"]')).toContainText('Previous tab');
   await shot(page, 'hub-controls-1280');

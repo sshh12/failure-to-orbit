@@ -139,8 +139,8 @@ for (const [label, hostile] of [
     await press(page, 'Escape', 'deploy/pad');
     await page.waitForFunction(() => window.__shell!.hooks().chip === true);
     await check(page, 'the request chip on the pad screen', hostile);
-    // A lost link: the banner states the link's own reason.
-    await page.evaluate((s) => window.__shell!.fixture.setLink('reconnecting', s), hostile);
+    // Maintenance: the banner states the server's own reason.
+    await page.evaluate((s) => window.__shell!.fixture.setLink('maintenance', s), hostile);
     await page.waitForFunction(() => document.querySelector('[data-testid="link-banner"]') !== null);
     await check(page, 'the link banner', hostile);
     await page.evaluate(() => window.__shell!.fixture.setLink('online'));

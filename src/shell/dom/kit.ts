@@ -502,8 +502,10 @@ export function revealInScroll(e: HTMLElement): void {
   const b = box.getBoundingClientRect();
   const r = e.getBoundingClientRect();
   const margin = 4;
+  // (The cue lies over the foot of the list: a control under it is not in view.)
+  const bottom = b.bottom - Math.max(margin, box.parentElement?.querySelector<HTMLElement>(':scope > .sh-more')?.offsetHeight ?? 0);
   if (r.top < b.top + margin) box.scrollTop -= b.top + margin - r.top;
-  else if (r.bottom > b.bottom - margin) box.scrollTop += r.bottom - (b.bottom - margin);
+  else if (r.bottom > bottom) box.scrollTop += r.bottom - bottom;
   if (box.scrollLeft !== 0) box.scrollLeft = 0;
 }
 

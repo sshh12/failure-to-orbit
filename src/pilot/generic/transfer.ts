@@ -52,6 +52,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { PilotCore, type PilotLogEntry } from '../core';
+import { enginesThrust } from './common';
 import { compassSearch, minNormNewton, type Budget, type NodeVars, type Plan } from '../planner';
 import {
   aimDeparture,
@@ -627,7 +628,7 @@ export class TransferPilot extends PilotCore {
     }
     // No plan on a state still under thrust: PilotCore ends a manoeuvre while slow engines spool down (tens of
     // metres per second still to come), and near escape that moves the next perigee by hours.
-    if (this.enginesThrust() > 0) {
+    if (enginesThrust(this.v) > 0) {
       this.setWarp(0);
       return;
     }
@@ -973,13 +974,6 @@ export class TransferPilot extends PilotCore {
     return ejectionBurn(mu, this.v.r, this.v.v, vinf, 0)?.deltaV ?? null;
   }
 
-  /** Thrust of the vessel's engines now, N (what the spool lag leaves after a throttle cut included). */
-  private enginesThrust(): number {
-    let f = 0;
-    for (const p of this.v.parts) for (const ms of p.modules) if (ms.type === 'engine') f += ms.thrust;
-    return f;
-  }
-
   /** The armed engines as a finite burn is planned on them (their slowest spool times), with their minimum thrust fraction. */
   private burnEngine(): (BurnEngine & { minThrottle: number }) | null {
     const eng = this.armedEngines();
@@ -1230,7 +1224,7 @@ export class TransferPilot extends PilotCore {
       case 'burn': {
         this.ensureSas(h.hold);
         const eng = this.armedEngines();
-        const thrust = this.enginesThrust();
+        const thrust = enginesThrust(this.v);
         if (!eng || !(this.rd.mass > 0)) {
           this.fail('no armed engine during the burn');
           return;
@@ -1252,7 +1246,7 @@ export class TransferPilot extends PilotCore {
       case 'tail': {
         this.out.throttle = 0;
         this.cruiseWarp(false);
-        if (this.enginesThrust() > 0) return;
+        if (enginesThrust(this.v) > 0) return;
         this.ensureSas('stability');
         const flown = h.deltaVBefore - this.rd.deltaVTotal;
         this.dvFlown[h.label] = (this.dvFlown[h.label] ?? 0) + flown;

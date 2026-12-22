@@ -148,7 +148,7 @@ test('two friends find each other by link, in the list and in time, and talk', a
   // The first warp away from her is said before it is made. BOB is then alone in her future.
   await expect(hud(bob.page, 'time-chip')).toHaveText('LIVE');
   await tap(bob, '.');
-  await expect(bob.page.locator('.hud .toasts')).toContainText('Warping takes you ahead of MIRA. They can join you later.');
+  await expect(bob.page.locator('.hud .toasts')).toContainText('Warping takes you ahead of MIRA. They can join you later, you cannot go back.');
   await picture(bob, 'friends-warp-warning');
   for (let i = 0; i < 4; i++) {
     await tap(bob, '.');
@@ -157,6 +157,16 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await expect.poll(async () => (await time(bob)).offset / 120, { timeout: 120_000, message: 'BOB is minutes ahead, s' }).toBeGreaterThan(150);
   await tap(bob, '/');
   await expect(hud(bob.page, 'time-chip')).toContainText('min ahead of live');
+  // Back at normal speed he reads that he is ahead, and how the two meet again; the menu says it for as long as it is so.
+  await expect(bob.page.locator('.hud .toasts')).toContainText(/ahead of the live clock\. To meet others, press .+ and invite them to your time/);
+  await picture(bob, 'friends-told-apart');
+  // (He left a flight from this menu before: it opens on the way back all the same.)
+  expect((await key(bob.page, 'Escape', 'flightMenu')).focus).toBe('fm-resume');
+  await expect(bob.page.locator('[data-testid="time-apart"]')).toContainText(/ahead of the live clock.*choose Invite/);
+  await expect(bob.page.locator('[data-shell]')).not.toContainText('Live ·');
+  await picture(bob, 'friends-menu-ahead');
+  await key(bob.page, 'Escape');
+  await waitMain(bob.page, 'flight');
   expect((await time(bob)).clockId).not.toBe((await time(mira)).clockId);
   await hud(bob.page, 'time-chip').hover();
   await picture(bob, 'friends-ahead');

@@ -84,7 +84,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
   if (v.situation === 'prelaunch' || onItsPad === true) {
     statusParts.unshift(situationWord(v.situation, r, formatApsis));
     // Rolled back at the leave, flown or not, not kept: a craft that has not cleared its pad is no ship of the account.
-    lines.push(practice ? `${name} is taken off the pad. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
+    lines.push(practice ? `${name} goes back to the hangar. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
     return { status: statusParts.join(' · '), lines, tone: 'calm' };
   }
   if (powered) {
