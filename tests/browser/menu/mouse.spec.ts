@@ -96,6 +96,33 @@ test('Enter does what the button with its cap says, wherever the pointer rests',
   await expectNoErrors(page, pageLog);
 });
 
+test('a row the pointer only rested on is not the chosen one when the player comes back to its screen', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free&resume=1');
+  await press(page, 'Enter', 'hub/play');
+  await click(page, 'launch', 'deploy/vehicle');
+  const chosen = page.locator('.sh-list .is-selected');
+  const restOn = async (rows: string): Promise<string> => {
+    const kept = (await chosen.getAttribute('data-focus'))!;
+    await page.locator(`.sh-list [data-focus^="${rows}"]:not(.is-selected):not([aria-disabled="true"])`).first().hover();
+    return kept;
+  };
+  const craft = await restOn('vehicle-');
+  await press(page, 'Enter', 'deploy/pad');
+  const pad = await restOn('pad-');
+  await press(page, 'Enter', 'deploy/briefing');
+  await press(page, 'Escape', 'deploy/pad');
+  await expect(chosen).toHaveAttribute('data-focus', pad);
+  await press(page, 'Escape', 'deploy/vehicle');
+  await expect(chosen).toHaveAttribute('data-focus', craft);
+  await press(page, 'Escape', 'hub/play');
+  await click(page, 'tab-ships', 'hub/ships');
+  const ship = await restOn('ship-');
+  await press(page, 'KeyE');
+  await press(page, 'KeyQ', 'hub/ships');
+  await expect(chosen).toHaveAttribute('data-focus', ship);
+  await expectNoErrors(page, pageLog);
+});
+
 test('a row the keys went to is the one that is chosen, and Enter goes on with it', async ({ page, pageLog }) => {
   await openLab(page, '&queue=free');
   await press(page, 'Enter', 'hub/play', 'launch');
@@ -134,5 +161,22 @@ test('a callsign confirmed before its check has answered goes on by itself', asy
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/vehicle');
   await expect(page.locator('.sh-who')).toContainText('HERON-9');
+  await expectNoErrors(page, pageLog);
+});
+
+test('going back takes back a callsign that still waited for its check: the next launch asks again', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free&identity=new');
+  await press(page, 'Enter', 'hub/play', 'launch');
+  await press(page, 'Enter', 'hub/play/identity', 'callsign');
+  await page.locator('[data-focus="callsign"]').fill('heron-9');
+  await page.keyboard.press('Enter');
+  await press(page, 'Escape', 'hub/play');
+  // (Longer than the check takes to answer.)
+  await page.waitForTimeout(3000);
+  expect((await hooks(page)).state).toBe('hub/play');
+  await press(page, 'Enter', 'hub/play/identity', 'callsign');
+  await page.waitForTimeout(1500);
+  expect((await hooks(page)).state).toBe('hub/play/identity');
+  await press(page, 'Enter', 'deploy/vehicle');
   await expectNoErrors(page, pageLog);
 });

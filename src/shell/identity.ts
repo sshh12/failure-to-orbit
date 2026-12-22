@@ -196,6 +196,13 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
     bar: 'none',
     // F and the letters type into the field: the bar states only the keys that act here.
     prompts: () => (flow.phase === 'creating' ? [] : [{ action: 'menu:activate', text: 'Confirm' }, { action: 'menu:back', text: 'Back' }]),
+    // (Going back takes back a press that still waited for the check.)
+    actions: {
+      'menu:back': () => {
+        flow.confirmed = false;
+        return false;
+      },
+    },
     focus: 'callsign',
     hero: () => ({ subject: 'earth' }),
     key: () => 'choose',

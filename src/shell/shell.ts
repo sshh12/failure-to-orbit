@@ -273,6 +273,8 @@ export function createShell(deps: ShellDeps): Shell {
   let pointerMoved = false;
   /** The focus is where the pointer passed, not where a key or a click put it. */
   let focusPointed = false;
+  /** The control in focus was clicked: Enter is not its, but the way back leads to it. */
+  let focusClicked = false;
   let shown = '';
   let lastName = '';
   let barKey = '';
@@ -1339,7 +1341,11 @@ export function createShell(deps: ShellDeps): Shell {
     textClock = 0;
     shown = name;
     const changed = name !== lastName;
-    if (focusId && lastName) focusMemory.set(lastName, focusId);
+    // (A control the pointer only rested on was not chosen: a screen that is come back to opens on what was.)
+    if (lastName) {
+      if (focusId && (!focusPointed || focusClicked)) focusMemory.set(lastName, focusId);
+      else focusMemory.delete(lastName);
+    }
     // A rebuild of the same screen keeps every scroll position.
     const scrolls = new Map<string, number>();
     if (!changed) for (const s of Array.from(root.querySelectorAll<HTMLElement>('[data-scroll]'))) scrolls.set(s.dataset['scroll']!, s.scrollTop);
@@ -1696,6 +1702,7 @@ export function createShell(deps: ShellDeps): Shell {
   /** `picked` is false while the pointer only passes over a control: that lights it and chooses nothing. */
   const setFocus = (id: string | null, scroll: boolean, picked = true): void => {
     for (const e of Array.from(root.querySelectorAll('.is-focus'))) e.classList.remove('is-focus');
+    if (id !== focusId) focusClicked = false;
     focusId = id;
     focusPointed = !picked;
     if (!id) return;
@@ -1969,6 +1976,10 @@ export function createShell(deps: ShellDeps): Shell {
     if (machine.state().main !== 'title' || modal || !deps.boot().playReady || tooSmall()) return;
     if (inRoot ? !onControl(e) : !e.composedPath().includes(root)) begin();
   };
+  /** (Before the control's own handler, which may leave the screen.) */
+  const onControlClick = (e: MouseEvent): void => {
+    focusClicked = focusId !== null && (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-focus]')?.dataset['focus'] === focusId;
+  };
   const onRootClick = (e: MouseEvent): void => beginByClick(e, true);
   const onDocClick = (e: MouseEvent): void => beginByClick(e, false);
   // History trap: one entry is kept above the page's; Back (and the mouse's back button, which is the browser's
@@ -2007,6 +2018,7 @@ export function createShell(deps: ShellDeps): Shell {
   root.addEventListener('pointermove', onPointerMove, { passive: true });
   root.addEventListener('pointerover', onPointerOver);
   root.addEventListener('focusin', onFocusIn);
+  root.addEventListener('click', onControlClick, { capture: true });
   root.addEventListener('click', onRootClick);
 
   const canvasRect = (): DOMRect => deps.canvas.getBoundingClientRect();
