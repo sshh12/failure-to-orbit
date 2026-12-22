@@ -102,15 +102,16 @@ export class FlightLossWatch {
         else if (this.met?.what === 'launch pad') this.note(this.hitGround());
         return;
       case 'collision': {
-        // What it left behind keeps its id as the stem: close to the ground that is the clamps it stood on, and
-        // higher up bumping into a dropped piece is not the cause of anything.
-        if (e.otherVesselId.startsWith(`${this.shipId}~`)) {
+        // What it left behind (nobody commands it): close to the ground that is the clamps it stood on, and higher up
+        // bumping into a dropped piece is not the cause of anything.
+        const other = s.vessels.find((x) => x.id === e.otherVesselId);
+        const own = s.vessels.find((x) => x.id === this.shipId);
+        if (other && other.vehicleId === (own ?? other).vehicleId && other.crafts.every((c) => c.commandPart === null)) {
           if (this.low()) this.met = { speed: e.relSpeed, what: 'launch pad' };
           return;
         }
         if (e.partsDestroyed.length === 0) return;
-        const other = s.vessels.find((x) => x.id === e.otherVesselId)?.name;
-        this.note({ cause: `Collided with ${other ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null });
+        this.note({ cause: `Collided with ${other?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null });
         return;
       }
       case 'partDestroyed':
