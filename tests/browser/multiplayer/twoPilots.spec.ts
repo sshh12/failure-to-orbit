@@ -1,14 +1,15 @@
 /**
  * Two players in the shared universe, on the whole local stack: the server process, Postgres and the built page.
  * Two browser contexts of one Chrome, each with its own account, launch from two pads and see each other; one reloads
- * in flight and gets its ship back; the server restarts and both fly on.
+ * in flight and gets its ship back; the server restarts and both fly on; one leaves its ship and takes it up again from
+ * My Ships.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
 import fs from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
 import { assertDiscreteGpu, expect, openPage, saveScreenshot, test } from '../harness';
-import { heroSettled, hooks, settle, waitMain, waitState } from '../app/menuDriver';
+import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 
 const BOOT_MS = 300_000;
 const SHOTS = 'multiplayer';
@@ -188,5 +189,22 @@ test('two players launch side by side, see each other, survive a reload and a re
   await saveScreenshot(b.page, SHOTS, 'b-after-restart');
   expect((await hooks(a.page)).main).toBe('flight');
   expect((await hooks(b.page)).main).toBe('flight');
+
+  // B leaves the ship high enough that it coasts for a minute, finds it in My Ships and flies it again.
+  await b.page.bringToFront();
+  await expect.poll(() => b.page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'KESTREL-2 climbs' }).toBeGreaterThan(5000);
+  await key(b.page, 'Escape', 'flightMenu');
+  await expect(b.page.locator('[data-shell]')).toContainText('It is saved in My Ships.');
+  await press(b.page, 'fm-leave');
+  await waitMain(b.page, 'hub');
+  for (let i = 0; i < 6 && (await hooks(b.page)).state !== 'hub/ships'; i++) await key(b.page, 'KeyE');
+  await expect(b.page.locator(`[data-focus="ship-${b.vesselId}"]`)).toBeVisible({ timeout: 30_000 });
+  await saveScreenshot(b.page, SHOTS, 'b-my-ships');
+  const left = b.vesselId;
+  await press(b.page, `ship-${left}`);
+  await inFlight(b);
+  expect(b.vesselId, 'the ship that was left').toBe(left);
+  await saveScreenshot(b.page, SHOTS, 'b-resumed');
+  await sees(a, b);
   expect([...a.errors, ...b.errors]).toEqual([]);
 });

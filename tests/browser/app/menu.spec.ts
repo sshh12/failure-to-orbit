@@ -190,7 +190,7 @@ async function leaveTheFlight(page: Page): Promise<string> {
   let h = await key(page, 'Escape', 'flightMenu');
   for (let i = 0; i < 8 && h.focus !== 'fm-leave'; i++) h = await key(page, 'ArrowDown');
   expect(h.focus).toBe('fm-leave');
-  const said = await page.evaluate(() => (document.body.innerText.replace(/\s+/g, ' ').match(/[^.]*(?:hangar|Practice keeps|stays where it is|flies on|unattended)[^.]*\.(?:[^.]*My Ships[^.]*\.)?/g) ?? []).join(' '));
+  const said = await page.evaluate(() => (document.body.innerText.replace(/\s+/g, ' ').match(/[^.]*(?:taken off the pad|Practice keeps|This is Practice|saved in My Ships)[^.]*\./g) ?? []).join('.').replace(/\.+/g, '.'));
   await page.keyboard.press('Enter');
   await waitMain(page, 'hub', 60_000);
   await heroSettled(page);
@@ -218,34 +218,28 @@ const padOfCraft = (page: Page, vesselId: string): Promise<{ siteId: string; pad
   page.evaluate((id) => (window.__test!.stores!()?.pads ?? []).find((p) => p.vesselId === id && p.state !== 'free') ?? null, vesselId);
 
 /*
- * THE LEAVE RULE ON THE MENU PATH (request app-integration-43, the lead's rulings (a) and (b) of 2026-12-08: one rule in
- * every universe, the line the pad's CLEARANCE - above the rules' `pads.clearAltitude` over the pad's point and more than
- * `pads.clearDistance` from it): a craft that has not cleared its pad goes back to the hangar when its pilot leaves it,
- * flown or not; one that has cleared it is kept, and My Ships resumes it.
+ * No universe answers these pages, so the launch is Practice: what is left is not kept, on its pad or past it. A ship
+ * that is kept and flown again needs the server: tests/browser/multiplayer/twoPilots.spec.ts.
  */
-test('leave and resume a parked ship: a craft flown on its pad and left goes back to the hangar; one that has cleared its pad is in My Ships, Enter resumes it, the view flies to it and the flight has it again', async ({ page, pageLog, request }) => {
+test('leave a Practice flight: a craft on its pad is taken off it and the pad is free; one that has cleared its pad is not kept either, and the flight menu says so', async ({ page, pageLog, request }) => {
   const { query } = await menuQuery(request);
   await openPage(page, `/?${query}`, { timeoutMs: BOOT_MS });
   await assertDiscreteGpu(page);
-  // (b) THE CRAFT FLOWN ON ITS PAD: the throttle lever moved and closed again (a live input; nothing ignites before the
-  // first stage), then Leave: it has not cleared its pad, so it goes back to the hangar and the pad is free.
+  // On the pad, after a live input that ignites nothing.
   const onPad = await toThePad(page);
   const padBefore = await padOfCraft(page, onPad);
+  expect(padBefore, 'the craft stands on a pad').not.toBeNull();
   await page.keyboard.down('ShiftLeft');
   await page.waitForFunction(() => window.__app!.lever() > 0.05, undefined, { polling: 50, timeout: 10_000 });
   await page.keyboard.up('ShiftLeft');
   await page.keyboard.press('KeyX');
-  const saidOnPad = await leaveTheFlight(page);
-  const shipsAfter = (await page.evaluate(() => window.__test!.stores!()))!.ships;
-  const padAfter = padBefore ? await page.evaluate((p) => (window.__test!.stores!()?.pads ?? []).find((r) => r.siteId === p.siteId && r.padId === p.padId) ?? null, padBefore) : null;
-  console.log(`the leave rule: flown on ${padBefore ? `${padBefore.siteId}/${padBefore.padId}` : '(no pad)'} and left; the flight menu said: "${saidOnPad}"; My Ships ${JSON.stringify(shipsAfter.map((s) => s.vesselId))}; the pad ${JSON.stringify(padAfter)}`);
-  expect(saidOnPad, 'the flight menu says the craft goes back to the hangar').toMatch(/goes back to the hangar and the pad is released/);
-  expect(shipsAfter.map((s) => s.vesselId), 'a craft that has not cleared its pad is not kept, flown or not').not.toContain(onPad);
-  expect(padAfter?.state, 'its pad is free at once').toBe('free');
+  expect(await leaveTheFlight(page)).toMatch(/is taken off the pad\. Practice keeps nothing\./);
+  const after = (await page.evaluate(() => window.__test!.stores!()))!;
+  expect(after.ships.map((s) => s.vesselId)).not.toContain(onPad);
+  expect(after.pads.find((r) => r.siteId === padBefore!.siteId && r.padId === padBefore!.padId)?.state, 'its pad is free at once').toBe('free');
   await shoot(page, 'leave-rule-1-hub-after-the-leave-on-the-pad');
 
-  // (a) A CRAFT THAT HAS CLEARED ITS PAD: full throttle and the first stage, flown until the pads store names it on no
-  // pad any more (the clearance: some tens of seconds of the first stage), then Leave: kept, in My Ships, resumed.
+  // Past the pad's clearance: full throttle and the first stage, until the pads store names the craft on no pad.
   const flown = await launchFromHub(page);
   await page.keyboard.down('ShiftLeft');
   await page.waitForFunction(() => window.__app!.lever() > 0.99, undefined, { polling: 50, timeout: 15_000 });
@@ -254,33 +248,16 @@ test('leave and resume a parked ship: a craft flown on its pad and left goes bac
   await page
     .waitForFunction((id) => !(window.__test!.stores!()?.pads ?? []).some((p) => p.vesselId === id && p.state !== 'free'), flown, { polling: 250, timeout: 240_000 })
     .catch(async () => Promise.reject(new Error(`the craft did not clear its pad: ${JSON.stringify(await padOfCraft(page, flown))}, altitude ${await page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl)} m`)));
-  const cleared = await page.evaluate(() => ({ altitude: window.__test!.state()!.readouts.altitudeAsl, met: window.__test!.state()!.readouts.met }));
-  console.log(`the leave rule: ${flown} cleared its pad at ${cleared.altitude.toFixed(0)} m, ${cleared.met.toFixed(1)} s after launch`);
-  await shoot(page, 'leave-rule-2-cleared');
-  const saidCleared = await leaveTheFlight(page);
-  console.log(`the leave rule: the flight menu said of the cleared craft: "${saidCleared}"`);
-  expect(saidCleared, 'a cleared craft is not sent back to the hangar').not.toMatch(/goes back to the hangar/);
-  let h = await key(page, 'KeyE');
-  h = await key(page, 'KeyE', 'hub/ships');
-  for (let i = 0; i < 6 && h.focus !== `ship-${flown}`; i++) h = await key(page, 'ArrowDown');
-  expect(h.focus, 'the ship that was flown is in the list').toBe(`ship-${flown}`);
-  await heroSettled(page);
-  await shoot(page, 'my-ships');
-  // The shell offers a resume only while its lobby's link is 'online' (src/shell/shell.ts `linkUp`); the page's
-  // lobby is the local universe, whose link is 'local' (request shell-menu-10).
-  expect((await page.locator('[data-testid="ship-detail"]').textContent()) ?? '', 'My Ships offers the resume on the local universe (request shell-menu-10)').not.toMatch(/cannot be reached/i);
-  await page.keyboard.press('Enter');
-  await waitMain(page, 'flight', 120_000).catch(async () => Promise.reject(new Error(`the resume did not reach the flight: ${JSON.stringify(await hooks(page))}`)));
-  expect((await state(page)).activeVesselId, 'the pilot sits in the resumed ship').toBe(flown);
-  expect(await page.evaluate(() => window.__app!.hudVisible())).toBe(true);
-  await settle(page, 240);
-  await shoot(page, 'flight-resumed');
+  expect(await leaveTheFlight(page)).toMatch(/This is Practice: nothing is kept when you leave\./);
+  await key(page, 'KeyE');
+  await key(page, 'KeyE', 'hub/ships');
+  await expect(page.locator(`[data-focus="ship-${flown}"]`), 'My Ships lists no Practice craft').toHaveCount(0);
   await expectNoErrors(page, pageLog);
 });
 
 test("by mouse through Practice with every server but the page's own files refused: the title, the hub, the craft, the pad, the briefing, the launch, control on the pad", async ({ page, pageLog, request }) => {
-  const { query, empty } = await menuQuery(request);
-  // PRACTICE NEEDS NO SERVER: the page's universe is its own. Every request that is not for the page's own
+  const { query } = await menuQuery(request);
+  // Practice needs no server: the page's universe is its own. Every request that is not for the page's own
   // origin, and the endpoint document itself (the one address a client would find a universe through), is
   // refused here and counted: the page must reach the pad without asking for any of them.
   const origin = new URL(appUrl('/')).origin;
@@ -325,7 +302,12 @@ test("by mouse through Practice with every server but the page's own files refus
   expect(flight.owns, 'the flight has the view').toBe(false);
   expect(flight.flown, 'the shell named the craft that is flown').not.toBeNull();
   expect((await state(page)).activeVesselId, 'the pilot sits in the craft the launch seated').toBe(flight.flown);
-  if (empty) expect(flight.lastTransit?.pad, 'the launch went to the home pad').toBe(flight.homePad);
+  // The pad screen recommends a pad of the craft's own size, and the craft stands on the one the launch went to.
+  const stands = await page.evaluate((id) => (window.__test!.stores!()?.pads ?? []).find((p) => p.vesselId === id) ?? null, flight.flown);
+  const vehicleId = await page.evaluate((id) => window.__test!.state()!.vessels.find((v) => v.id === id)!.crafts[0]!.vehicleId, flight.flown);
+  const craft = (await (await request.get(appUrl(`/defs/vehicles/${vehicleId}.json`))).json()) as { padInterface: { class: string } };
+  expect(stands?.padId, 'the craft stands on the pad of the launch').toBe(flight.lastTransit?.pad);
+  expect(stands?.class, `a pad of the size of ${vehicleId}`).toBe(craft.padInterface.class);
   await page.waitForFunction(() => !window.__app!.viewBlending(), undefined, { timeout: 20_000 });
   await settle(page, 90);
   expect(await page.evaluate(() => window.__app!.hudVisible()), 'the HUD comes with the flight').toBe(true);
