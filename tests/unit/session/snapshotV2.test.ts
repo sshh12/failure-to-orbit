@@ -14,6 +14,7 @@ import { homeBodyId } from '@/core/defs/home';
 import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createSession, diagnosticsOf } from '@/session';
+import { PILOT_ACCOUNT } from '@/session/api';
 import * as simPackage from '@/sim';
 import { nearestTick } from '@/sim/clock';
 import { active, controls, flatTerrain, loadLibrary, makeSim, orbitScenario, stepUntil } from './fixtures';
@@ -220,7 +221,7 @@ describe('craft blocks and part keys', () => {
     expect(craft.staging.stages).toEqual(s.staging.stages);
     expect(craft.staging.stages.length).toBe(vehicle.stages.length);
     expect(v.links).toEqual([]);
-    expect(v.helm).toEqual({ accountId: null, callsign: null, craftId: v.id, controlPart: `${v.id}/capsule` });
+    expect(v.helm).toEqual({ accountId: PILOT_ACCOUNT, callsign: PILOT_ACCOUNT, craftId: v.id, controlPart: `${v.id}/capsule` });
     expect(v.presence).toBe('solid');
     expect(v.timeOffset).toBe(0);
     for (const p of v.parts) {

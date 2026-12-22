@@ -78,6 +78,11 @@ A landed or parked vessel is a **row** in the directory.
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are
 integrated. Bodies follow ephemerides fitted to JPL Horizons.
 
+Two docked ships are one vessel with one **helm**. The heavier ship's pilot keeps it; when that pilot leaves, it passes
+to the other pilot aboard. The helm alone steers; each pilot still fires, lights and undocks their own craft, so nobody
+can be held. Undocking gives each pilot their own ship back. Capture needs both ports open, and each is its owner's to
+open.
+
 ## 6. Time in a shared universe
 
 Three rules, which are all a player needs:
@@ -99,6 +104,9 @@ round trip. Corrections restore and replay from a one-second ring. Outcomes that
 touchdown, docking) are never predicted; they are shown when the server says so. Ships in other islands arrive as
 interpolated samples. When a client is in any doubt it asks for the island again: a full launch stack is about 7 kB.
 Do not add reconciliation special cases to avoid a resync.
+
+A pilot whose ship ended keeps being sent its island until they leave it or it closes: the page draws the others where
+the server has them instead of flying them on by itself.
 
 Public, slow-moving facts (who is online, the ship census, pad boards) are cacheable HTTP documents from the `pub`
 module, not socket traffic.
