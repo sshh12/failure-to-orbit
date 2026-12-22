@@ -1,5 +1,5 @@
 /**
- * WHICH BODIES' ORBIT LINES A MAP VIEW DRAWS (src/map/bodyOrbits.ts; request home-by-role-1, item 3; the lead's
+ * WHICH BODIES' ORBIT LINES A MAP VIEW DRAWS (src/map/bodyOrbits.ts; the lead's
  * decision of 2026-12-02), on BOTH body libraries whichever is live. With the star at the root of the tree every
  * planet is an attractor with a parent, and the map drew ten orbit lines where it drew one: the Earth's own
  * orbit about the Sun went through the Earth in every view of the home system.

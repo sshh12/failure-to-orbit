@@ -1,5 +1,5 @@
 /**
- * Reach (ARCHITECTURE 8.1, 9.1): the delta-v a craft needs from a low parking orbit about the launch body to a
+ * Reach: the delta-v a craft needs from a low parking orbit about the launch body to a
  * bound orbit about any body of the library, as a pure function of the definitions. fleet-data's
  * `analyzeVehicle` builds its can-reach ladder on it and the activation package its reachability table.
  *
@@ -12,7 +12,7 @@
  *    best window departing in the search span, or a Hohmann transfer between the mean orbits), the departure
  *    burn from the parking orbit (or from the refuel point) and the capture into a BOUND CAPTURE ELLIPSE
  *    (periapsis at the low orbit altitude, apoapsis CAPTURE_APOAPSIS_SOI_SHARE of the sphere of influence;
- *    "orbit" at a giant is such an ellipse: ARCHITECTURE 9.1);
+ *    "orbit" at a giant is such an ellipse);
  *  - a moon of such a body: the cheaper of (A) a flyby with periapsis at the moon's orbit and the capture at the
  *    moon, and (B) a capture at the planet into an ellipse whose apoapsis touches the moon's orbit, then the
  *    capture at the moon (solar-system.md 6.2); the moon's orbit is a low circular one;

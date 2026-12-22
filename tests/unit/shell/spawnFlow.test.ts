@@ -3,7 +3,7 @@
  * universes: the queue's place and its stale mark, leaving it, a request that is not yet answered and is
  * withdrawn, another offer while one waits (cancel, then spawn; a seat that lands during the cancel stands), a
  * place lost to a takeover or past the grace, a promise that rejects, and an entry the flow finds in the store.
- * Each case is a finding of the review of 2026-11-24 (docs/qa/v2/shell-menu.review-1.md, Part B: 3, 4, 9, 12).
+ * Each case is a finding of the review of 2026-11-24 (Part B: 3, 4, 9, 12).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CommandResult } from '@/core/contracts/controls';

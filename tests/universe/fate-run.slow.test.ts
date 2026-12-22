@@ -1,6 +1,6 @@
 /**
- * U13 ON REAL ISLANDS, UNDER `UniverseHost` WITH SEVERAL CLOCKS (the lead's decision of 2026-11-30; ARCHITECTURE
- * 6.2): every commandable ship nobody attends that meets the air runs in ITS OWN island at full fidelity,
+ * U13 ON REAL ISLANDS, UNDER `UniverseHost` WITH SEVERAL CLOCKS (the lead's decision of 2026-11-30):
+ * every commandable ship nobody attends that meets the air runs in ITS OWN island at full fidelity,
  * whatever body it is about, to its fate; its owner's warp is bounded by it and the limit names the craft.
  *
  * Found by builder F3 and mended by F4: the island the directory opens for such a fate stands at the ship's

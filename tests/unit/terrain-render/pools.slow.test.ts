@@ -1,6 +1,6 @@
 /**
- * What keeps a view inside the fixed tile pools and the ground under a vessel at full depth (requests
- * app-integration-6 and -7): one warp cap per observer, the ground speed that feeds it, the live demand of
+ * What keeps a view inside the fixed tile pools and the ground under a vessel at full depth:
+ * one warp cap per observer, the ground speed that feeds it, the live demand of
  * the selection and the factor on K that fits it into the pools.
  */
 import { describe, expect, it } from 'vitest';
@@ -178,7 +178,7 @@ describe('one warp cap per observer', () => {
     // The camera 100 km up, 150 km from the vessel, at a high clock rate (cap 0.5): inside the vessel's
     // ranges of levels 3 to 6. A tile within the vessel's range took the vessel's cap, and its children under
     // the CAMERA were then wanted and drawn (fully morphed) though the vessel is nowhere near them: in a
-    // lunar orbit at 1000x that was 518 tiles uploaded in 217 frames (request app-integration-27).
+    // lunar orbit at 1000x that was 518 tiles uploaded in 217 frames.
     const SWEEP_CAP = 0.5;
     const ves = vessel();
     const face = (Math.PI * R) / 2;

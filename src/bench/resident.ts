@@ -1,5 +1,5 @@
 /**
- * What the calibration's shots need before it may start (ARCHITECTURE 23, 24, 29.2), recorded on the
+ * What the calibration's shots need before it may start, recorded on the
  * reference machine by tests/browser/bench/calibration.perf.spec.ts (`NEEDS_RECORD=1`) into
  * src/bench/needs.json. The list is a module of its own, loaded only by `loadNeeds()` when the app starts to
  * stream the calibration's data behind the title: it is not in the quality table and not in the main bundle.

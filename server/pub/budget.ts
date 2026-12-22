@@ -1,5 +1,5 @@
 /**
- * THE BYTE BUDGETS OF THE ROUTES THAT NEED NO ADMISSION (docs/ARCHITECTURE.md 13.1, 16.2, 26): bytes sent to
+ * THE BYTE BUDGETS OF THE ROUTES THAT NEED NO ADMISSION: bytes sent to
  * anonymous requests are counted per route and UTC day against a daily budget, and per client address in a
  * sliding window. Both are settings. The counting is in process and reset at 00:00 UTC; the day's use is handed
  * back at a start from `usage_hour` (`restore`), so that a restart does not open a spent budget again.

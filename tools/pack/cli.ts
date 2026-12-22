@@ -1,5 +1,5 @@
 /**
- * tools/pack: build and upload tile packs (ARCHITECTURE 10.4). Run through the heavy gate:
+ * tools/pack: build and upload tile packs. Run through the heavy gate:
  *
  *   node tools/dev/heavy.mjs --class=bake -- npx tsx tools/pack/cli.ts tiles [--sets=earth,moon]
  *       every baked tile set under data/tiles (or the named ones) into data/packs/<set>/ (incremental), each
@@ -32,7 +32,7 @@
  *       deployment hands its players into data/packs (all of them: about 17 GB), what the local stack runs on; needs
  *       no credential, resumes, replaces nothing
  *
- * Disk: a pack is not written when it would leave less than 25 GB free (PACKAGE_RULES 13d); data/packs is
+ * Disk: a pack is not written when it would leave less than 25 GB free; data/packs is
  * capped at 20 GB in total and the run stops before passing it.
  */
 import fs from 'node:fs';
@@ -110,8 +110,8 @@ const tileSets = (): string[] =>
 /** The plain file sets that are packed from a directory of the repository. */
 const FILE_SETS: Record<string, string> = { sky: 'data/sky' };
 /**
- * The set `assets` of 2026-11-12, packed from public/assets of that day's working tree and named by no build
- * (request platform-delivery-4 item 1). It is not packed any more (`files --build=...` packs the build's own
+ * The set `assets` of 2026-11-12, packed from public/assets of that day's working tree and named by no build.
+ * It is not packed any more (`files --build=...` packs the build's own
  * set, ./buildSet.ts); its source is still known, so that `check --sets=assets` says how far it is from today's.
  */
 const LEGACY_ASSETS = 'assets';

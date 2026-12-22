@@ -1,5 +1,5 @@
 /**
- * The menu's screens, first half (ARCHITECTURE 23; frontend-ux 5): title, Play, the lobby, the Hangar and the
+ * The menu's screens, first half (frontend-ux 5): title, Play, the lobby, the Hangar and the
  * choice of a craft, the choice of a site and pad, the briefing with the launch queue, the transit and the
  * flight menu. `screensMore.ts` holds My Ships, the rules, Credits, Controls and Settings.
  *
@@ -346,7 +346,7 @@ export function heroName(ctx: ScreenCtx, h: Hero): string {
 }
 
 /**
- * The view a launched craft's flight begins in (request shell-menu-11; the transit intent's `startView`): the
+ * The view a launched craft's flight begins in (the transit intent's `startView`): the
  * player's choice for a craft with a cabin (`VehicleDef.cockpit`), outside for every other.
  */
 export function startViewFor(defs: DefLibrary, vehicleId: string, chosen: 'chase' | 'cockpit'): 'chase' | 'cockpit' {
@@ -1110,7 +1110,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   name.dataset['focus'] = 'craft-name';
   name.setAttribute('aria-label', 'Name of your craft');
   name.addEventListener('input', () => (sel.craftName = name.value));
-  // Where the flight begins (request shell-menu-11): OUTSIDE or the CABIN, offered only for a craft with a cabin
+  // Where the flight begins: OUTSIDE or the CABIN, offered only for a craft with a cabin
   // (`VehicleDef.cockpit`); a craft without one begins outside and is offered no choice (`startViewFor`).
   const views = el('div', 'sh-seg');
   const viewButtons = (vehicle.cockpit ? (['chase', 'cockpit'] as const) : []).map((view) => {
@@ -1287,8 +1287,8 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
   let shown = '';
   const live = (): void => {
     const snap = deps.snapshot();
-    // A craft that has not cleared its pad goes back to the hangar when it is left, flown or not, on every universe
-    // (request session-switch-14; requests shell-menu-13 and shell-menu-15): off its clamps it is the pads store that
+    // A craft that has not cleared its pad goes back to the hangar when it is left, flown or not, on every universe:
+    // off its clamps it is the pads store that
     // says it still stands on its pad.
     const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId)) : null;
     const vessel = snap && snap.activeVesselId !== null ? snap.vessels.find((v) => v.id === snap.activeVesselId) : undefined;

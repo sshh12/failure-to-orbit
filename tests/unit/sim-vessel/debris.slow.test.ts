@@ -144,7 +144,7 @@ describe('single-part fragments meet the ground', () => {
     }
     console.log(`${log.join('\n')}\nbroken by toppling over: ${broke.join('; ') || 'none'}`);
     // Toppling breaks stay a small share of the drops, whatever the size of the library (9 of 100 drops with
-    // the 25 parts of the lunar stack; request fleet-data-7): each one is judged above, this is the tripwire.
+    // the 25 parts of the lunar stack): each one is judged above, this is the tripwire.
     expect(broke.length).toBeLessThan(0.1 * ATTITUDES.length * Object.keys(defs.parts).length);
   }, 240000);
 

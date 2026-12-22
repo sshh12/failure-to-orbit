@@ -1,5 +1,5 @@
 /**
- * THE HUD'S LATER LOOKS RASTERED AHEAD (request flight-ui-12; flight-ui-11's B35; src/ui/hud/hud.ts `warm`,
+ * THE HUD'S LATER LOOKS RASTERED AHEAD (flight-ui-11's B35; src/ui/hud/hud.ts `warm`,
  * src/ui/hud/warmRoots.ts). Chrome's GPU process compiles a raster pipeline (Skia Graphite on D3D11,
  * `CreatePipelineAsyncEvent::InitializeImpl` labelled `RP((...`) for each kind of paint the first time a frame
  * rasters it, and the frame's raster waits for it: 33 to 77 ms in the mission's `tli:align` when the HUD first

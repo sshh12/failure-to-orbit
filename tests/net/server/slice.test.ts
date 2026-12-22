@@ -465,7 +465,7 @@ describe('the vertical slice: combined shape, host stack', () => {
       report.process = { rssMB: o.memory.rssBytes / 2 ** 20, mainHeapMB: o.memory.heapUsedBytes / 2 ** 20, isolateHeapMB: (o.shard?.heapUsedBytes ?? 0) / 2 ** 20, passP50Ms: o.shard?.passP50, passP99Ms: o.shard?.passP99, shardBusy: o.shard?.busy, socketBytesOut: o.gateway?.bytesOut, cpuUserS: o.cpu.user / 1e6, cpuSystemS: o.cpu.system / 1e6, connections: o.connections };
     }
 
-    // THE FLIGHT TO ORBIT BY REPLAY IS A MEASURED MISS (docs/handoff/server-persistence.md): `SLICE_ORBIT=1` runs it.
+    // THE FLIGHT TO ORBIT BY REPLAY IS A MEASURED MISS: `SLICE_ORBIT=1` runs it.
     if (ORBIT) {
       // 2. TO ORBIT, by the script's end; the server's own account of the orbit (the `ships` message).
       await flyTo(reference.script.at(-1)!.offset, reference.simSeconds + 300);

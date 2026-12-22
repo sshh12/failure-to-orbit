@@ -1,6 +1,6 @@
 /**
- * A HARD FALL ONTO A LANDER, ON A LINK WHOSE BURST IS SPENT (request contact-docking-19 and contact-docking's answer, request
- * netcode-client-16; the lead's ruling 4 of request netcode-client-17 and the budget's numbers the lead asked for). The scene
+ * A HARD FALL ONTO A LANDER, ON A LINK WHOSE BURST IS SPENT (request contact-docking-19 and contact-docking's answer;
+ * the lead's ruling 4 of request netcode-client-17 and the budget's numbers the lead asked for). The scene
  * is server-persistence's (builder 17's pile) as contact-docking's builder 24 set it up again (out/scratch/contact-docking/b24/
  * serverPile.test.ts): two landers of `qa-powered-descent` on the Moon's flat stand-in, Bob's (nobody aboard) standing 10 m up
  * and Ann's coming down on it from `h` metres, her levers neutral, behind 50 ms; THE RULES' DOWNSTREAM BURST AT 0 (a product

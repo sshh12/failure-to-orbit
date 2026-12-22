@@ -1,5 +1,5 @@
 /**
- * THE IDLE STATE, THE WARM LEVEL (docs/ARCHITECTURE.md 6.2; server/shard/ground.ts), on the host stack, combined
+ * THE IDLE STATE, THE WARM LEVEL (server/shard/ground.ts), on the host stack, combined
  * shape, one isolate, asserted from the game process's own metrics (`/ops.json`):
  *
  *   a busy server's Deploy (a second pilot on a site whose pads are held), then both pilots give their craft up
@@ -22,7 +22,7 @@
  *
  *   STACK_NAME=fto-server-persistence NET=1 IDLE_EXPIRY=1 IDLE_SPELL_S=150 STACK_GAME_IDLE_RELEASE_S=20 npm run stack -- --fresh --rules=staging -- npx vitest run tests/net/server/idle.test.ts
  *
- * NOT IN IT (docs/handoff/server-persistence.md): the light level (no isolate), a fate inside the spell, the
+ * NOT IN IT: the light level (no isolate), a fate inside the spell, the
  * pinned image's cgroup number. The numbers: out/scratch/server-persistence/idle.json (idle-expiry.json with `IDLE_EXPIRY=1`).
  */
 import fs from 'node:fs';

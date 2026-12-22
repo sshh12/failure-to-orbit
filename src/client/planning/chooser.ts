@@ -1,5 +1,5 @@
 /**
- * THE CHOOSER (ARCHITECTURE 6.3: "a table in `UniverseRules`, not an optimiser"): where one planning request
+ * THE CHOOSER ("a table in `UniverseRules`, not an optimiser"): where one planning request
  * runs. The rows, first match wins:
  *
  *   | the key is in the cache                                                  | the cache    |

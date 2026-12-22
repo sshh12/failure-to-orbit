@@ -22,10 +22,10 @@ export interface StandOptions {
   denseOnly?: boolean;
   /** Size of the slab, m. */
   slabSize?: number;
-  /** PbrMaterialDef.shadowSoftness of the slab (m; request terrain-render-4). Default: none. */
+  /** PbrMaterialDef.shadowSoftness of the slab (m). Default: none. */
   slabShadowSoftness?: number;
   /**
-   * A 3 x 3 m bar-grating panel 2 m above the slab at (14, -10) (request vehicle-pad-4): 'cutout' with
+   * A 3 x 3 m bar-grating panel 2 m above the slab at (14, -10): 'cutout' with
    * `alphaCutoff` 0.5 (bars 4.7 cm wide every 37.5 cm both ways: 77 % open), 'opaque' the same without it.
    * Default: none.
    */
@@ -33,7 +33,7 @@ export interface StandOptions {
   /**
    * Twelve 0.3 m plates on the tower's south face whose second level of detail is EMPTY (no triangle: "nothing
    * from this far", as a vehicle's window glass and a pad's small panels are built), taking over below 40 px
-   * (request shell-menu-5: such a caster in a shadow pass). Default: none.
+   * (such a caster in a shadow pass). Default: none.
    */
   farEmpty?: boolean;
   id?: string;

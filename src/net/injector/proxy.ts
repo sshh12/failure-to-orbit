@@ -1,12 +1,12 @@
 /**
- * The injector as a stand-alone proxy (ARCHITECTURE 28.4: "a proxy that injects delay, jitter and TCP-style
+ * The injector as a stand-alone proxy ("a proxy that injects delay, jitter and TCP-style
  * stalls per client"): a TCP-level pipe between an accepted client connection and its upstream connection,
  * each direction through a delay line. Working on bytes, it carries a WebSocket, a role link or anything else
  * unchanged. This module is the proxy's logic over structurally typed streams; the process that listens and
  * dials (Node `net`) is `tests/unit/net/proxy/latencyProxy.ts`, because src/net imports no Node module.
  *
  * A pipe is scriptable while it runs (profile changes, stalls, a drop), and one per client may get its own
- * profile (`profileFor`), as the bot fleet's latency mix needs (ARCHITECTURE 28.7).
+ * profile (`profileFor`), as the bot fleet's latency mix needs.
  */
 import type { Scheduler, TimerHandle } from '../time/scheduler';
 import type { ByteStreamLike } from '../transport/stream';

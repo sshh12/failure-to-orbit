@@ -1,5 +1,5 @@
 /**
- * The client half of the session layer (ARCHITECTURE 13.2, 13.6, U16): a pure state machine with no I/O.
+ * The client half of the session layer (U16): a pure state machine with no I/O.
  * The driver (driver.ts) feeds it what happened (a transport opened or closed, decoded messages, a signature,
  * the time) and carries out what it asks (open a transport, send, close, sign, deliver a message to the app,
  * report the link state). `netcode-client` builds `NetSession` on it; the same transcripts that drive it
@@ -74,7 +74,7 @@ export type ClientAction =
   | { kind: 'open'; attempt: number; nextCandidate: boolean }
   | { kind: 'send'; message: ClientMessage }
   | { kind: 'close'; code: number; reason: string }
-  /** Sign nonce || serverId || build with the device key (ARCHITECTURE 25); answer with `signed`. */
+  /** Sign nonce || serverId || build with the device key; answer with `signed`. */
   | { kind: 'sign'; nonce: Uint8Array; serverId: string; build: string }
   /** A server message for the app (everything but the session's own: challenge, ping, pong, time-sync replies). */
   | { kind: 'deliver'; message: ServerMessage }
@@ -594,7 +594,7 @@ export class ClientSession {
         this.beginBackoff(0);
         break;
       case 'standby':
-        // The next candidate at once (a stage move, ARCHITECTURE 13.1); when that one is in standby too,
+        // The next candidate at once (a stage move); when that one is in standby too,
         // the ordinary backoff, so a list of candidates all in standby is not hammered.
         this.nextCandidate = true;
         this.beginBackoff(this.standbyStreak++ === 0 ? 0 : backoffMs(this.attempt++, this.cfg.random));

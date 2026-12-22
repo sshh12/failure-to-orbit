@@ -1,5 +1,5 @@
 /**
- * A scenario stands on a pad of its site (MIGRATION_V2 step 3.6; ARCHITECTURE 9.3): `ScenarioDef.pad`
+ * A scenario stands on a pad of its site: `ScenarioDef.pad`
  * names it, absent = the site's first pad, which stands at the site's reference point. The pad gives the
  * place, the heading, the mount height and the surface target.
  */

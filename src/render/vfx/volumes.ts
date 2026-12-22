@@ -30,7 +30,7 @@ export interface EmitterHint {
   cap?: number;
   /**
    * Told in daylight too (round picture-stability 2, B09: the entry's sheath). A flame is not told by day (the sun
-   * sets the exposure and the flame clips, requests vfx-4 and vfx-8); an emitter that can fill the frame is the
+   * sets the exposure and the flame clips); an emitter that can fill the frame is the
    * scene whatever the sun (METER2 rules 4 and 7), and the meter can expose for it only if it is told of it.
    */
   daylight?: boolean;
@@ -41,7 +41,7 @@ export interface EmitterHint {
    */
   region?: { x0: number; y0: number; x1: number; y1: number };
   /**
-   * The emitter LIGHTS THE SCENE about it (request vfx-17; the core's meter rule 11, CoreApi.addEmissiveHint `lights`):
+   * The emitter LIGHTS THE SCENE about it (the core's meter rule 11, CoreApi.addEmissiveHint `lights`):
    * a plume's flame, whose light the effects put on the steam, the stack and the ground. Not the steam's glow (it is
    * what the flame lights), not the entry's sheath (the subject, it lights nothing).
    */
@@ -78,7 +78,7 @@ export function boxRegion(corners: readonly Vec3[], view: ArrayLike<number>, pro
 }
 
 /**
- * The part of the frame a flame's box covers (request vfx-17: the plume's hint tells its region): the box from `origin`
+ * The part of the frame a flame's box covers (the plume's hint tells its region): the box from `origin`
  * along `axis` for `length` metres, `radius` to either side along `side1` and `side2` (unit vectors, relative to the eye,
  * ROOT axes), through boxRegion.
  */
@@ -185,7 +185,7 @@ fn volumeUpsample(uv: vec2f, fullDepth: f32, zCap: f32, capped: f32) -> vec4f {
       v *= smoothstep(vfx.misc.z, vfx.misc.z + ${VFX_CABIN_FADE.toFixed(1)}, viewZFromDepth(d) * rayLen);
     }
   }
-  // THE SPRAY's 'ratio' VIEW IS THE SPRAY's ALONE (request vfx-14; sprayLight.ts): where the image holds the spray's
+  // THE SPRAY's 'ratio' VIEW IS THE SPRAY's ALONE (sprayLight.ts): where the image holds the spray's
   // mark, its values over its own coverage of the taps, opaque. Blended as a picture (v + scene x (1 - a)), a pixel whose
   // taps held the spray all but a few ten-thousandths let the scene under it through - the sun's glitter on the sea at
   // sunset, thousands of times the card, read as the crown's own (+1 s: 1.51 of the card at 10 px).

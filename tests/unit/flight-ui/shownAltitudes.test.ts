@@ -1,6 +1,6 @@
 /**
  * The apsides a player is shown are above the body's TRUE (flattened) surface (the condition of the second
- * review of solar-system-sim for switching the other bodies on; its finding 4; request solar-system-sim-6).
+ * review of solar-system-sim for switching the other bodies on; its finding 4).
  *
  * A snapshot states each apsis twice: above the body's reference radius (`Readouts.apoapsisAltitude`,
  * `periapsisAltitude`: the orbital element's convention, which pilots and planners read) and above the surface

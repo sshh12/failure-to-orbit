@@ -210,7 +210,7 @@ describe.skipIf(!hasTiles(FIRST, SECOND))('the seat of a craft that waits outsid
     sim.dispose();
   }, 240_000);
 
-  // THE TWO HALVES TOGETHER (request universe-directory-18, built by universe-directory's F9, rider (f)): the host
+  // THE TWO HALVES TOGETHER (built by universe-directory's F9, rider (f)): the host
   // moves the craft into the island of its seat once its ground is in, at any look (`UniverseHost.settle` among
   // them, which the session calls while it waits), and the session takes it from there.
   it('when the ground is in, the craft enters its island and the pilot has it (the levers of the next frame, the directory and the host consistent)', async () => {

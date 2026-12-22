@@ -1,5 +1,5 @@
 /**
- * THE WRITER LEASE (docs/ARCHITECTURE.md 15.3): the directory is the single writer of every table, and proves
+ * THE WRITER LEASE: the directory is the single writer of every table, and proves
  * it. Two things together:
  *
  *   the advisory lock   held by the LEASE session for as long as that connection lives. A second directory

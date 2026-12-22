@@ -144,7 +144,7 @@ describe('every result stored as held is a fixed point of the governor (review 2
     const lowest = (r: Row): boolean => r.result.profile.pixelCap <= table.solver.pixelCaps[0]! && Object.values(r.result.profile.levels).every((l) => l === 'low');
     const notHeld = rows.filter((r) => !r.result.confirm.held);
     const mine = held.filter((r) => r.m.noise > 0).length;
-    // The numbers of the hand-off's table (docs/handoff/capability-settings.md, review 2, finding 2).
+    // The numbers of the hand-off's table (review 2, finding 2).
     console.log(
       `held sweep: ${rows.length} calibrated, ${held.length} held (${held.length - mine} of the reviewer's 378, ${mine} of the 126 noisy), ${notHeld.length} not held, all ${notHeld.filter(lowest).length} of them at the lowest profile; held and truly over the share ${overShare.length}, over the pressure line ${overPressure.length}; ` +
         `not at the top for 95 % of 60 s: ${notSteady.length}; not back at the top after a one-second doubling: ${notBack.length}; most confirmation flights ${flights}`,

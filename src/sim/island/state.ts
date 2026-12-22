@@ -1,5 +1,5 @@
 /**
- * THE ISLAND'S STATE COPY (request island-core-12, decided by the lead on 2026-12-03): `Island.saveState()` and
+ * THE ISLAND'S STATE COPY (decided by the lead on 2026-12-03): `Island.saveState()` and
  * `Island.restoreState()`, a copy of the island's DYNAMIC state for a rollback ring, without ids, definitions
  * or structure, written into typed arrays that are reused between saves and put back into the island's own
  * objects.

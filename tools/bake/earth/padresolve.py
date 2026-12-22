@@ -1,4 +1,4 @@
-"""Pad resolution of a launch site (work package site-bake; ARCHITECTURE 9.3): the pads of the launch complex on
+"""Pad resolution of a launch site (work package site-bake): the pads of the launch complex on
 real, flat, dry ground clear of the shore, by the rule that placed LC-1.
 
     python -I tools/bake/earth/bake.py pads --region earth-madrakah --site madrakah --nominal 19.0,57.8
@@ -10,7 +10,7 @@ Inputs are ARGUMENTS only: the site id, the nominal point the complex is resolve
 where they are. No site file is read (the sites are renamed in parallel by sim-core-v2).
 
 Ground: the BAKED tiles of the region, staged or live (stage.py): height = bilinear interpolation of the level-12
-vertex grid, i.e. the collision surface and the rendered surface (ARCHITECTURE 10.2); water = height below sea
+vertex grid, i.e. the collision surface and the rendered surface; water = height below sea
 level or water mask >= 50 % (the coastline of the ocean and inland water); land cover = level-12 classes.
 Beyond the finest coverage (ocean rays far out) the global level 7 answers.
 
@@ -28,14 +28,14 @@ its numbers (the region's siteResolution; LC-1's are those of earth-ka-lae.json)
          BUILT_MARGIN_M.
   A LAUNCH CORRIDOR  the sector of launch azimuths CORRIDOR_AZ out to CORRIDOR_KM is free of built-up land and of
          every other pad's keep-out disc, and the pad's own keep-out disc lies in no other pad's corridor
-         (ARCHITECTURE 9.4: range safety destroys a vehicle whose impact point enters another pad's keep-out radius),
+         (range safety destroys a vehicle whose impact point enters another pad's keep-out radius),
          so pads string out ACROSS the launch direction.
   NOT EXCLUDED  outside every --exclude circle: ground rejected after LOOKING at the level-12 imagery (a wadi bed, a
          road, a borrow pit; recorded with its reason in the pads file).
 LC-1's site-selection test, the open ocean sector (every azimuth of oceanAzimuthDeg reaches the sea within
 oceanReachKm, then no land out to openOceanKm), is gated with --strict (the full rule that placed LC-1: Madrakah)
 and otherwise reported (Ka Lae, where with it gated no second pad exists within 45 km of LC-1).
-Spacing (ARCHITECTURE 9.3): heavy pads at least 2.5 km apart, medium 1.5 km, light 1 km. Each pad owns a disc of
+Spacing: heavy pads at least 2.5 km apart, medium 1.5 km, light 1 km. Each pad owns a disc of
 half its class spacing and no two discs overlap, i.e. pads of classes a and b are at least (s_a + s_b) / 2 apart:
 exactly the class spacing between pads of one class, 1.75 km between a heavy and a light pad.
 Placement: heavy pads first, then medium, then light; each pad on the passing point of a 30 m grid (gridM) nearest
@@ -72,7 +72,7 @@ WET = [CLASS["water"], CLASS["wetland"]]
 BARE = ("bareRock", "sand", "sparseScrub")
 BUILT = CLASS["builtUp"]
 # flatten disc and keep-out radius per class (m): heavy = LC-1's pad (450 / 900), light = fleet-docking 5.1
-# (150 / 300), medium between; keep-out radii = UniverseRules.pads.keepOutRadius defaults (ARCHITECTURE 9.4)
+# (150 / 300), medium between; keep-out radii = UniverseRules.pads.keepOutRadius defaults
 PAD_RADII = {"heavy": {"flat": 450.0, "blend": 900.0, "keepOut": 600.0},
              "medium": {"flat": 300.0, "blend": 600.0, "keepOut": 450.0},
              "light": {"flat": 150.0, "blend": 300.0, "keepOut": 300.0}}

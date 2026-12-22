@@ -1,6 +1,6 @@
 /**
- * A REAL VEHICLE LAUNCHED FROM A PAD UNDER THE PAD DUTIES (ARCHITECTURE 9.4; request universe-directory-12 item 1,
- * the lead's decisions of 2026-12-02). Until the first server nothing had flown one: `LocalSession` runs with
+ * A REAL VEHICLE LAUNCHED FROM A PAD UNDER THE PAD DUTIES
+ * (the lead's decisions of 2026-12-02). Until the first server nothing had flown one: `LocalSession` runs with
  * `padDuties: false` and never calls `Universe.spawn`, and the pad suites say `padCleared` themselves on rows
  * without islands. Here the directory seats the vehicle (`Universe.spawn`), the host takes its vessel in
  * (`HostOptions.materialise`, as a shard does) and flies it.
@@ -438,7 +438,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       rg.host.input('bob', { kind: 'controls', vesselId: seat.vesselId!, controls: controls({ throttle: 0 }), sasHold: null });
       // IT TURNS AND COMES DOWN WHERE IT WENT UP.
       let apex = 0;
-      // THE ALTITUDE OF EVERY PIECE OF THE LAUNCHER, slice by slice (request universe-directory-22, contact-docking's
+      // THE ALTITUDE OF EVERY PIECE OF THE LAUNCHER, slice by slice (contact-docking's
       // builder 2): the tumbling stack sheds pieces, and since vessel-to-vessel contact is real (the pair pass,
       // c6404a10) the pieces of a break-up are solid to each other and no longer fall through one another within a
       // hundred metres: the range's first notice names a piece the stack shed, the launcher 151 m above it. The

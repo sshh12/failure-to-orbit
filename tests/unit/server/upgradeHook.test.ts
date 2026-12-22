@@ -1,5 +1,5 @@
 /**
- * THE UPGRADE HOOK OF THE PROGRAM ENTRY'S ROUTER (request platform-delivery-2; deploy/roles/types.ts
+ * THE UPGRADE HOOK OF THE PROGRAM ENTRY'S ROUTER (deploy/roles/types.ts
  * `UpgradeTable`, wired by deploy/main.ts to the `upgrade` event of the process's one HTTP server): a role
  * registers ONE handler for a path and from then on owns the WebSockets that arrive there, on the port the
  * process's routes are served on.

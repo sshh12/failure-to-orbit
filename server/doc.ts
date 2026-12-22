@@ -1,5 +1,5 @@
 /**
- * Documents as text, to the bit (docs/ARCHITECTURE.md 15.2; the storage contract of src/core/contracts/universe.ts:
+ * Documents as text, to the bit (the storage contract of src/core/contracts/universe.ts:
  * "numbers must come back to the bit, the sign of a zero included"). `JSON.stringify` writes -0 as `0`, and a
  * Postgres `jsonb` keeps neither the sign of a zero nor the text of a number, so every document a store or a
  * role link carries is this text: JSON in which a negative zero is written `-0` (which `JSON.parse` reads back

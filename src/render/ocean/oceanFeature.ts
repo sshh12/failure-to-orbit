@@ -1,6 +1,6 @@
 /**
  * createOceanFeature: how water is shaded everywhere (the shared `brdf_water` chunk), the FFT wind waves, the
- * near-field forward surface and its hand-over with the terrain's far sheet (ARCHITECTURE 10.2), refraction
+ * near-field forward surface and its hand-over with the terrain's far sheet, refraction
  * and foam, vessel interaction, and the 'ocean.wetness' slots. Per-body data only: bodies without an ocean
  * cost nothing, and with the camera higher than fadeEnd above the sea no compute or draw runs at all.
  */
@@ -48,7 +48,7 @@ export const OCEAN_FEATURE_ID = 'ocean';
  * The near field's debug views (surfaceWgsl.ts, the end of the fragment). whiteCard: the lit white reference of each
  * pixel, a white Lambertian card square to the sun in the sun under that pixel's air, cloud and sky (cd/m^2, through
  * the exposure as the picture is); foamRadiance: what the pixel would show wholly covered by its foam; surfAge: the
- * surf's fresh band, its coverage and its mean age (request ocean-24); impact: where an impact acts - its foam's
+ * surf's fresh band, its coverage and its mean age; impact: where an impact acts - its foam's
  * density, the rebound's height over the hull radius, the aerated water (round terrain-sea 5: the splashdown's measure);
  * wall: where the swell's run-up against a steep face fires (the rule's weight, the band's geometry, the foam it makes).
  * The five last are the measuring pipeline's alone.
@@ -130,7 +130,7 @@ export interface OceanDebug {
   setDebugView(view: keyof typeof OCEAN_DEBUG_VIEWS): void;
   /**
    * The sea's clock this many seconds after the snapshot's (0 = the snapshot's own). Debug hook: a sequence of the
-   * sea in motion on a page whose session is held (the surf's foam judged in motion, request ocean-24).
+   * sea in motion on a page whose session is held (the surf's foam judged in motion).
    */
   setTimeOffset(seconds: number): void;
   /** Scale the refraction offset (1 = the data). Debug hook for the refraction check. */
@@ -174,7 +174,7 @@ export interface OceanDebug {
   surfaceProbe(): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor };
 
   /**
-   * What the latest frame's sea was made from, as hashes (fingerprint.ts; request lead-9): the frame (camera,
+   * What the latest frame's sea was made from, as hashes (fingerprint.ts): the frame (camera,
    * time, exposure, render size), the ocean's own state (the uniform block as uploaded, the patch list, the chart
    * and the baked field's place, every level of the baked field, the foam map, the wave fields with their mips,
    * the wake, the lace) and each shared resource its passes read (FINGERPRINT_INPUTS, with the count of its
@@ -369,7 +369,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
   const swellPrevPhase = new Float32Array(MAX_SWELL);
   let disposed = false;
   /**
-   * THE NEAR SEA IS BEGUN BEHIND THE FIRST FRAME, NOT IN THE START (request ocean-21, the cold start's run c14: the
+   * THE NEAR SEA IS BEGUN BEHIND THE FIRST FRAME, NOT IN THE START (the cold start's run c14: the
    * title's first frame waited 6.4 s for `ocean.surface`, of which the menu's orbit draws nothing - the host's
    * `renderer.warm()` waits for every creation begun, and `init` began all of the package's; request ocean-20: the
    * start built the near sea's tables on the main thread, one task of 539 to 706 ms). What a first picture needs
@@ -1415,7 +1415,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
     },
 
     /**
-     * Every temporal sequence starts again (RENDER_API section 13, frame-exact capture; request lead-7): after this
+     * Every temporal sequence starts again (frame-exact capture): after this
      * the sea of the next frames is a function of the snapshot, the camera and the count of frames alone. Dropped:
      * the foam map's history (whitecaps and what they left: the next frame starts it from the wave field of the
      * snapshot, as a level that comes into view does), the FFT's previous frame, the impacts gathered from earlier

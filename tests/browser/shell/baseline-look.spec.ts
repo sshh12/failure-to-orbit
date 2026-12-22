@@ -1,5 +1,5 @@
 /**
- * Which display curve the checkpoints' pages run (the render core's look switch, RENDER_API 13.1): the
+ * Which display curve the checkpoints' pages run (the render core's look switch): the
  * chain of custody of a recording or of a gate run that is made under a stated look.
  *
  *   BASELINE_EXPECT_LOOK=1 VITE_CORE_LOOK=1 node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/shell/baseline-look.spec.ts tests/browser/shell/baselines.record.spec.ts --project=functional

@@ -732,7 +732,7 @@ SETS = {
         "rockMaterial": "aa",
         # The ground of the second launch site, the Arabian Sea coast of Al Wusta (Madrakah), made of the same
         # layers: pale desert - gravel and limestone plains, sand sheets, the darker crust of sabkha near the
-        # shore (request terrain-render-14). The region is the imagery's regional rectangle that holds the point.
+        # shore. The region is the imagery's regional rectangle that holds the point.
         # Its mosaic is pale (land luminance p10 / p50 / p90 = 0.29 / 0.48 / 0.64 around the pad row, against
         # 0.015 / 0.042 / 0.091 at Ka Lae), so it has a reference of its own. The layers play other parts here:
         # black-sand = the sand sheets (its far and aerial layers are wind-streaked sand), scrub-soil = the gravel

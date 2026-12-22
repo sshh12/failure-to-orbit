@@ -1,5 +1,5 @@
 /**
- * The way into this program's worker threads: a shard's isolate (docs/ARCHITECTURE.md 16.1: "one isolate per
+ * The way into this program's worker threads: a shard's isolate ("one isolate per
  * worker thread", each with its own definition library) and the planning endpoint's thread (6.3). The program is
  * one bundle, so a worker thread runs the same file as the process: the role manifest loads this module in every
  * thread, and it does something only in a thread that was started as one of the two (`workerData.kind`). The

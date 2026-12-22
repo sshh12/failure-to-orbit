@@ -1,5 +1,5 @@
 /**
- * Bodies as the island, its host and the view evaluate them (ARCHITECTURE section 3, "State at a tick is a
+ * Bodies as the island, its host and the view evaluate them ("State at a tick is a
  * function of the tick"; src/sim/clock.ts).
  *
  * Everything here is a fixed function of the instant: a body's orientation is the orientation at the clock
@@ -123,7 +123,7 @@ export class BodyFrames {
 
   /**
    * Altitude of a BCI position about `bodyId` at `ut` above the body's reference surface: the spheroid of a
-   * body with a shape (ARCHITECTURE 8.3), the sphere of its radius otherwise (then exactly `|r| - radius`).
+   * body with a shape, the sphere of its radius otherwise (then exactly `|r| - radius`).
    */
   altitudeAt(bodyId: string, r: Vec3, ut: number): number {
     const base = this.bases.get(bodyId)!;
@@ -134,7 +134,7 @@ export class BodyFrames {
   /**
    * The sun sample of a point at BCI position `r` about `bodyId` at `ut` (`Vessel.sun`), computed in the
    * frame of the body's planet system: far from the root body the root-frame position would lose the digits
-   * a sunrise needs (request solar-system-sim-1; the same numbers to the bit on a root-centred library).
+   * a sunrise needs (the same numbers to the bit on a root-centred library).
    */
   sunSample(bodyId: string, r: Vec3, ut: number): { dir: Vec3; visibility: number } {
     return { dir: this.system.sunDirectionAt(bodyId, r, ut).dir, visibility: this.system.sunVisibilityAt(bodyId, r, ut) };

@@ -1,5 +1,5 @@
 /**
- * The pack sweep and the trace replay (platform-delivery acceptance; ARCHITECTURE 10.4). Run INSIDE the local
+ * The pack sweep and the trace replay (platform-delivery acceptance). Run INSIDE the local
  * stack, which provides the bucket stand-in and the shell's mirror:
  *
  *   STACK_NAME=fto-platform-delivery npm run stack -- -- npx tsx tests/unit/platform/pack-sweep.ts sweep [--sets=moon,earth]

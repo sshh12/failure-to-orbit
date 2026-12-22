@@ -1,5 +1,5 @@
 /**
- * The capture envelope (ARCHITECTURE 7.5; docs/research/v2/fleet-docking.md 3.2; work package contact-docking):
+ * The capture envelope (work package contact-docking):
  * measured between the two port frames when the faces come within range; inside every limit the latches close
  * (soft capture); outside one the ports are colliders, both cool down and the event names the limit. For both
  * port types, 1 % inside and 1 % outside each of the six limits (the closing band at both ends).

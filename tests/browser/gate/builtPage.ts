@@ -1,6 +1,6 @@
 /**
  * The production client build made IN MEMORY (Vite's API with `write: false`): nothing is written to dist/ or
- * anywhere else, so a work package may run it (PACKAGE_RULES 9). It is the project's own configuration
+ * anywhere else, so a work package may run it. It is the project's own configuration
  * unchanged (vite.config.ts with the gate plugin registered); source maps are left out.
  * Used by tests/unit/bench/gatePlugin.test.ts (the shape of the built page) and tests/browser/gate/built.spec.ts
  * (the built page in Chrome).

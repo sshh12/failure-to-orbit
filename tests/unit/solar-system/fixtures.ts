@@ -68,7 +68,7 @@ export function loadShipped(): Promise<World> {
 }
 
 /**
- * The Sun-rooted library of 32 bodies. SINCE THE ACTIVATION (MIGRATION_V2 step 4.4) it is the LIVE library:
+ * The Sun-rooted library of 32 bodies. SINCE THE ACTIVATION it is the LIVE library:
  * data/defs by itself, as the game and the server load it. The suites still call it "staged", which it was until
  * then (data/staged laid over data/defs by the loader's overlay source); libraryState.test.ts holds which state
  * data/defs is in and every staged file to its live copy.

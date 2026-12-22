@@ -1,5 +1,5 @@
 /**
- * A vessel or docking-port target as the view shows it (ARCHITECTURE 21; `Readouts.target`, the navball's
+ * A vessel or docking-port target as the view shows it (`Readouts.target`, the navball's
  * target direction and relative markers, the directions the SAS target modes hold). The numbers are the
  * navigation functions' (src/sim/nav/target.ts); this says which two states they are given: centre of mass
  * to centre of mass, or port to port when the helm's control part is a docking port and a port is targeted.

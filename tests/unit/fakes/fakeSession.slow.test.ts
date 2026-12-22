@@ -1,5 +1,5 @@
 /**
- * The fake session against the real one (ARCHITECTURE 17.1: "each of its scenes has a conformance test against
+ * The fake session against the real one ("each of its scenes has a conformance test against
  * the output of a real LocalSession in the same situation: field presence, units, frames, value ranges"), and
  * the scenes of the shared universe, which no session produces yet, against the contract and themselves.
  *
@@ -1143,7 +1143,7 @@ describe('conformance: the comparison finds a wrong value', () => {
         // Standing: the orbit of the point on the turning ground. In flight at the Moon: the inclination to its equator.
         'readouts.apoapsisAltitude',
         'readouts.periapsisAltitude',
-        // their twins above the surface of reference (request solar-system-sim-6): the same numbers, no body here has a shape
+        // their twins above the surface of reference: the same numbers, no body here has a shape
         'readouts.apoapsisAltitudeAsl',
         'readouts.periapsisAltitudeAsl',
         'readouts.timeToApoapsis',
@@ -1591,8 +1591,8 @@ describe('the fake session: scenes of the shared universe', () => {
 });
 
 /**
- * The docking scene, step by step (review finding 3). What a docked vessel is, is the simulation's definition
- * (docs/handoff/sim-core-v2.md, step 3; ARCHITECTURE 7.5): the heavier vessel is the base (equal mass: the
+ * The docking scene, step by step (review finding 3). What a docked vessel is, is the simulation's definition:
+ * the heavier vessel is the base (equal mass: the
  * lower id), its craft come first, its helm stays (a vacant one is granted to the pilot aboard), the arriving
  * craft's parts are re-expressed in the base's frame as their own tree, a link joins the two port parts, the
  * vessel has an assembly id and the absorbed one is a tombstone.

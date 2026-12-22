@@ -12,8 +12,8 @@
  * 150 ms; the word and the input reach it 26 ticks after the decision, before it stands at the change). A second in, the
  * server decides 1x -> 4x (the physics warp's top):
  *   'pending'     the word with the change pending 30 ticks ahead, the input queued there and carried;
- *   'superseded'  the same, then before it takes effect a second decision REPLACES it (the universe's planner's rule, request
- *                 universe-directory-49): the second word names a change to 2x 30 ticks after the second decision and no
+ *   'superseded'  the same, then before it takes effect a second decision REPLACES it (the universe's planner's rule):
+ * the second word names a change to 2x 30 ticks after the second decision and no
  *                 longer the first; the island's input for the first is superseded by one of the same stamp restating 1x,
  *                 and the second's is queued at its own stamp - both carried;
  *   'no lead'     THE TWIN, protocol 10's form: the change at once - the word anchored at the decision at 4x, the input

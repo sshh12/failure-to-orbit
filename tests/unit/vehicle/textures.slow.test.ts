@@ -1,6 +1,6 @@
 /**
- * WHEN the vehicle's and the launch complex's textures are asked for, and how many megabytes that is
- * (request vehicle-pad-14). Counted on a mesh store that records what it is asked: the features' models are
+ * WHEN the vehicle's and the launch complex's textures are asked for, and how many megabytes that is.
+ * Counted on a mesh store that records what it is asked: the features' models are
  * generated at their start, and no texture is asked for until a vessel with the part, or a pad, is in the
  * scene. The megabytes are the files' sizes on disk (public/assets/vehicle and its coarse/ copies), printed.
  */
@@ -41,7 +41,7 @@ function recordingStore() {
   const asked = new Set<string>();
   const coarse = new Map<string, string>();
   let models = 0;
-  // THE FRAME'S ONE BUDGET OF BYTES (RENDER_API 10.1), kept as the render core keeps it: the store's own maps
+  // THE FRAME'S ONE BUDGET OF BYTES, kept as the render core keeps it: the store's own maps
   // written in bands at the frame's beginning (`uploadFrame`, before the features' `prepare`; here when a batch
   // begins a frame of a new index) and every feature's own writes taken from what they left (`takeUploadBytes`).
   // A map is put in its loads by `loadMap`; its pixels are not kept.
@@ -305,7 +305,7 @@ describe('when the site feature asks for textures', () => {
     console.log(`the launch complex with a craft on it: ${withCraft} maps, ${mb(store.asked, coarseTextureFile).toFixed(2)} MB reduced, ${mb(store.asked).toFixed(2)} MB full`);
     // From 800 km the pad was taken in with the coarsest LOD of every structure only. The camera at the pad: it
     // is drawn at once, and its finer LODs are written over the next frames, no frame writing more than 1 MiB
-    // (request vehicle-pad-16) unless one structure alone is larger.
+    // unless one structure alone is larger.
     const near = overPad(pad, site.id, first.id, 300);
     const models = store.models();
     feature.prepare!(frameOf(pad, near, next++));

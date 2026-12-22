@@ -7,7 +7,7 @@
  * stop: w_des = sign(theta) min(maxRate, sqrt(2 k a |theta|), |theta| / tau). The command is the rate
  * error over the estimated authority. The same law flies the 2 750 t launch stack and the 5 t capsule.
  *
- * Sign conventions (ARCHITECTURE section 3): pitch + = nose toward +Z (rotation about +X), yaw + = nose
+ * Sign conventions: pitch + = nose toward +Z (rotation about +X), yaw + = nose
  * toward +X (rotation about -Z), roll + = rotation about +Y.
  */
 import { quat, type Quat } from '@/core/math/quat';

@@ -1,6 +1,5 @@
 /**
- * Which vehicles of a library can be SHOWN (lead decision of 2026-11-24; requests fleet-data-2,
- * capability-settings-2 and fleet-data-3).
+ * Which vehicles of a library can be SHOWN (lead decision of 2026-11-24).
  *
  * A vehicle is PRESENTABLE when every one of its parts has a visual definition (`PartDef.visual`, which is
  * null until the part's model is authored: the fleet's data lands a wave before its models). This is derived

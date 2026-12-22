@@ -1,11 +1,11 @@
 /**
  * THE NUMBERS OF THE PAIR PASS, THE DAMAGE REGIMES, THE LAW OF A CONTACT'S OUTCOMES AND FRAGMENT MERGING AS THE
- * RULES STATE THEM (ARCHITECTURE 7.4; the brief: every number of the damage regimes is a rule field).
+ * RULES STATE THEM (the brief: every number of the damage regimes is a rule field).
  *
  * Nothing in src/sim states one of these numbers: the pass, the damage plan and the island take them from
  * `contactTuning(rules)`, and that is `rules.contact`: the contract has every one of them as a field of
- * `UniverseRules.contact`, with the values flown in its default document (request server-persistence-13,
- * answered by the server's commit 47ba10d8). There is no stand-in: a rule set that does not state one of them
+ * `UniverseRules.contact`, with the values flown in its default document
+ * (answered by the server's commit 47ba10d8). There is no stand-in: a rule set that does not state one of them
  * as a finite number is refused by the field's name.
  */
 import type { UniverseRules } from '@/core/contracts/net';
@@ -40,7 +40,7 @@ export const CONTACT_TUNING_FIELDS = [
   // THE COST BACKSTOP OF CONTACT (`IslandImpl.weldTouching`): the pairs of members the pass may solve in one step.
   'contactPairBudget',
   // THE GRINDING PAIR (`debrisOutcomeTolerance`): how far (m) and how fast (m/s) a piece of debris in a lasting contact may
-  // differ from what a replica predicts of it before it is told (request server-persistence-15: the contract's fields).
+  // differ from what a replica predicts of it before it is told (the contract's fields).
   'debrisOutcomePositionTolerance',
   'debrisOutcomeVelocityTolerance',
 ] as const satisfies readonly (keyof UniverseRules['contact'])[];

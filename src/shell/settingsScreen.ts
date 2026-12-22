@@ -517,7 +517,7 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
           if (code === '') return 'Type the code you saved.';
           const r = await recover.call(identity, code);
           if (!r.ok) return r.reason;
-          // The typed code is used up (ARCHITECTURE 25): the new one is shown as at creation, and holds the menu until it is saved.
+          // The typed code is used up: the new one is shown as at creation, and holds the menu until it is saved.
           return () => x.showNewCode(r.recoveryCode, 'recovered');
         },
       },

@@ -1,6 +1,6 @@
 /**
  * DOCKING OVER THE WIRE: THE NETWORK SESSION TELLS THE STORY A LOCAL SESSION TELLS (review 1 of netcode-client,
- * finding 4, with the lead's word after contact-docking's e6726150 and 2206abb1; request server-persistence-14).
+ * finding 4, with the lead's word after contact-docking's e6726150 and 2206abb1).
  *
  * The scene is tests/unit/docking/dockSession.ts': a crew ferry mated port to port to a target in low orbit, the
  * pilot in the ferry's capsule, flown by a `NetSession` behind a 150 ms link against the in-process server.
@@ -31,9 +31,9 @@
  *    builder 9 flew it, `NetSession.undockedInto`). Two craft within the pair pass's margin are followed through
  *    a contact on the server, and held to the tolerances there, not to the bit (`Bot.hashes.inContact`).
  *    WITH A SECOND PILOT in the station (Bob owns it; his attach seats him in his own craft since the universe's
- *    d944acd5, request universe-directory-34): each leaves every undock in her own craft. NO ISLAND IS SENT FOR
+ *    d944acd5): each leaves every undock in her own craft. NO ISLAND IS SENT FOR
  *    THE DOCK OR A PARTING; the islands a session is sent because the wire has no carrier for another pilot's seat
- *    or undock (request universe-directory-6) are counted by their reason, exactly, and what each cost its pilot
+ *    or undock are counted by their reason, exactly, and what each cost its pilot
  *    is stated (`watchEnters`).
  */
 import { deflateRawSync } from 'node:zlib';
@@ -334,7 +334,7 @@ describe('two pilots through a hard dock and an undock over the wire, each a Net
     expect(flight.phases, line).toEqual(['away', 'back', 'captured', 'docked', 'stayed', 'left']);
     expect(flight.undocks.map((u) => u.ok), line).toEqual([true, true]);
     expect(dock, line).toBeDefined();
-    // A CARRIED INPUT'S ROUTE IS STATED (protocol 11, `ahead`; request lead-25): each replica places every input it is carried by
+    // A CARRIED INPUT'S ROUTE IS STATED (protocol 11, `ahead`): each replica places every input it is carried by
     // the route its operation states - a queued one into its island's queue where the server's island stood (counted `queued`;
     // `placedBack` where the replica stood past that tick and replayed from it) - and nothing is held for a frame (protocol 10's
     // rule and its count are gone). The replica is its server's at every settled tick and asks for nothing: asserted above and
@@ -413,8 +413,8 @@ describe('two pilots through a hard dock and an undock over the wire, each a Net
     // lights': Ann's first undock costs Bob one, Bob's undock costs Ann one). THESE COUNTS ARE EXACT ON PURPOSE: the
     // day the wire carries a seat or an undock the count falls and this case turns red, to be restated with the
     // request's commit named. RESTATED (builder 13): PROTOCOL 10 CARRIES THEM (THE WIRE CHANGES: PROTOCOL 10, a0b3442c; the
-    // replica's apply in the commit after it) and the universe's own stream sends them (request universe-directory-43,
-    // `MessagesOptions.carryInputs`; builder 15): THE ENTERS FALL FROM 3 TO 1 FOR ANN AND FROM 2 TO 1 FOR BOB (each her first),
+    // replica's apply in the commit after it) and the universe's own stream sends them
+    // (`MessagesOptions.carryInputs`; builder 15): THE ENTERS FALL FROM 3 TO 1 FOR ANN AND FROM 2 TO 1 FOR BOB (each her first),
     // as request netcode-client-8 asked; `NET_CARRIER=enter` flies the stream of before, and the counts of before hold there.
     // A SESSION SENDS NO INPUT ITS ISLAND WILL REFUSE: no reference of a pilot who is not at the helm (Bob's seat gave one every
     // 150 ms while he sat aboard, until builder 9's cure; each made the server's island step where Ann's replica railed).

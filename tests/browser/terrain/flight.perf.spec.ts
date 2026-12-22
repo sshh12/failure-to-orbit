@@ -1,5 +1,5 @@
 /**
- * THE TERRAIN'S MAIN-THREAD TIME IN THE APP'S FLIGHT (request app-integration-27). The app's timer books the
+ * THE TERRAIN'S MAIN-THREAD TIME IN THE APP'S FLIGHT. The app's timer books the
  * terrain's `prepare` hook whole (`terrain.prepare`, src/app/featureTiming.ts); in the browser mission it was the
  * largest main-thread item in 72 phases of 78. This spec opens the app's own page where a figure is wanted (the
  * QA scenarios are captures of the nominal flight), at 2560 x 1440, render scale 1, governor off, and reads the
@@ -107,7 +107,7 @@ const PHASES: Phase[] = [
   // After the lift-off the descent stage stays on the Moon: a second vessel within two kilometres of a surface,
   // which the camera leaves behind. In the mission it is an observer of the terrain for the rest of the flight.
   { name: 'lunar lift-off, ascent and the coasts after it (the pilot; the descent stage stays behind)', page: `/?scenario=qa-lunar-surface&pilot=1&view=chase&${APP}`, warp: 1, frames: 26_000, line: 'flight', byPilotPhase: true, until: 'tei:coast' },
-  // The mission's worst phases for the terrain's `prepare` (request terrain-render-13: vertical at 4x, 0.2 km over
+  // The mission's worst phases for the terrain's `prepare` (vertical at 4x, 0.2 km over
   // the home pad, then the pitch programme): the ascent from the pad under the pilot at its own clock rates.
   { name: 'the ascent from the home pad (the pilot, its own clock rates)', page: `/?scenario=lunar-direct&pilot=1&view=chase&${APP}`, warp: 1, frames: 9000, line: 'flight', byPilotPhase: true, until: 'pitchProgramme' },
 ];

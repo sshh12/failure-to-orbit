@@ -1,5 +1,5 @@
 /**
- * planet-render round 2, item 4 (request core-15): THE RINGS' SHADOW ON THE PLANET AND ON A CRAFT, in the frame's sun
+ * planet-render round 2, item 4: THE RINGS' SHADOW ON THE PLANET AND ON A CRAFT, in the frame's sun
  * visibility. Saturn's globe with the shadow at three elevations of the Sun over the ring plane (three dates), and a
  * test hull (the giants lab's placeCraft) moved through the shadow of the B ring, the Cassini division, the A ring and
  * beyond the rings at a fixed exposure: its brightness against the CPU twin's transmittance. Pictures and measures in

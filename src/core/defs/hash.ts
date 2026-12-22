@@ -1,6 +1,6 @@
 /**
- * The hash of a definition library: `defsHash` of the session handshake and of every vessel blob's header
- * (docs/ARCHITECTURE.md 7.2, 12). A client whose library hashes otherwise than the server's is refused before
+ * The hash of a definition library: `defsHash` of the session handshake and of every vessel blob's header.
+ * A client whose library hashes otherwise than the server's is refused before
  * anything else, so the hash covers everything the library holds: bodies, sites, resources, parts,
  * assemblies, the flattened vehicles, the rules documents, scenarios and the sections. It is taken of the
  * LOADED library (refs resolved, files completed, vehicles flattened), so two sources that load to the same

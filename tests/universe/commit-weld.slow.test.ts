@@ -1,5 +1,5 @@
 /**
- * A COMMITTED COPY IS THE ISLAND'S IN ITS BYTES TOO (request universe-directory-35; `claims.commit`, switch
+ * A COMMITTED COPY IS THE ISLAND'S IN ITS BYTES TOO (`claims.commit`, switch
  * `U4.commit.told`).
  *
  * A vessel that enters the universe by value reaches an island as an admitted copy; the island is told its

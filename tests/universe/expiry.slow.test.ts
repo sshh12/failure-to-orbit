@@ -1,5 +1,5 @@
 /**
- * Expiry and cleanup (ARCHITECTURE 15.5): every row of the table, the pressure rule, and the churn of
+ * Expiry and cleanup: every row of the table, the pressure rule, and the churn of
  * single-launch accounts. Wall clock; every number a `UniverseRules.expiry` field.
  */
 import { describe, expect, it } from 'vitest';

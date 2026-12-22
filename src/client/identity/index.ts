@@ -1,5 +1,5 @@
 /**
- * THE DEVICE IDENTITY (docs/ARCHITECTURE.md 25): an account is a callsign and a device key. The key is an
+ * THE DEVICE IDENTITY: an account is a callsign and a device key. The key is an
  * ECDSA P-256 pair made in this browser, its private half NON-EXTRACTABLE and kept in IndexedDB; nothing else
  * identifies a player: no e-mail, no password, nothing typed but a callsign. Anonymous by default.
  *
@@ -24,7 +24,7 @@
  * in Node for the bots and the tests with `memoryStorage()`, and in Chrome with `indexedDbStorage()`.
  *
  * THE API OVER HTTP is `httpIdentityApi(endpoints)`: the account routes of the server as its hand-off states
- * them (docs/handoff/server-persistence.md, section 0), reached through the endpoint document's `api` list.
+ * them, reached through the endpoint document's `api` list.
  */
 import type { Endpoints } from '../endpoints';
 
@@ -355,7 +355,7 @@ export type AccountRefusal = { ok: false; reason: string; status: number | null;
 
 /**
  * THE ACCOUNT SERVICE OVER HTTP (`IdentityApi`): the routes of the server's API role as its hand-off states
- * them (docs/handoff/server-persistence.md, section 0; request netcode-client-1, item 2), reached through the
+ * them, reached through the
  * endpoint document's `api` list (`Endpoints.request`: the candidate that last answered first; a 429, a 5xx
  * or a network failure reads the document again and tries the next).
  *

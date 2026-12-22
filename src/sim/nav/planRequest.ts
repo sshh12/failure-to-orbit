@@ -1,5 +1,5 @@
 /**
- * A PLANNING REQUEST AS DATA (ARCHITECTURE 6.3: "planning is a service with three providers ... all running
+ * A PLANNING REQUEST AS DATA ("planning is a service with three providers ... all running
  * the same functions of src/sim/orbit and src/sim/nav"). One call of `PlanningService` (session.ts) is one
  * `PlanRequest`: everything the computation reads, and nothing else, so the same request can be computed in
  * process, posted to a worker (structured clone) or sent to the API's endpoint (`encodePlan`), and gives the

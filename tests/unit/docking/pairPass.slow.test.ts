@@ -1,5 +1,5 @@
 /**
- * The pair pass in an island (ARCHITECTURE 6.2, 7.4; work package contact-docking): the integrator rule,
+ * The pair pass in an island (work package contact-docking): the integrator rule,
  * contact without tunnelling, the three damage regimes as operations and events, explosions that reach a
  * neighbour, a checkpoint in the middle of a contact, and a replica that follows the server through one.
  */

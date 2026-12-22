@@ -1,5 +1,5 @@
 /**
- * NetSession: the network replica with prediction (docs/ARCHITECTURE.md 13.5, 17.1; `FlightSession` of
+ * NetSession: the network replica with prediction (`FlightSession` of
  * src/core/contracts/session.ts). The same contract the game flies on in process (`LocalSession`), over a
  * gateway: the session layer of src/net (`ClientSession` + `ClientDriver`), the predicting replica
  * (./replica.ts), the view of src/sim/view over the replica's island, the client stores.
@@ -14,7 +14,7 @@
  * put on the wire's grid, applied to the replica at that tick and sent stamped with it (only when they
  * changed). A command is stamped with the tick the replica stands at.
  *
- * WHAT IS SHOWN BEFORE THE SERVER (ARCHITECTURE 6.4). Levers, switches and the velocity reference at once.
+ * WHAT IS SHOWN BEFORE THE SERVER. Levers, switches and the velocity reference at once.
  * A structural command of the pilot's own craft (stage, abort, legs) at once ONLY in a single-owner island
  * and while the measured input margin is positive; otherwise it is applied where the server's answer says.
  * Events: those of the pilot's own commands and of the replica's own deterministic steps when predicted
@@ -74,13 +74,13 @@ export interface NetSessionOptions {
   /** Random numbers in [0, 1) for the reconnect jitter. */
   random?: () => number;
   renderRoot?: 'soiBody' | 'rootBody';
-  /** How far back the replica holds every tick, s (ARCHITECTURE 13.5: one second), and how far its sparse tail reaches (for an outcome that arrives seconds late; default 6 s). */
+  /** How far back the replica holds every tick, s (one second), and how far its sparse tail reaches (for an outcome that arrives seconds late; default 6 s). */
   ringSeconds?: number;
   tailSeconds?: number;
   /** One state of the ring in this many ticks while the island is integrated (`ReplicaOptions.ringStride`; default 1: every tick. `RING_STRIDE` is measured and NOT proven: one flight of 18 does not hold on it). */
   ringStride?: number;
   /**
-   * THE CANONICAL CUT (`ReplicaOptions.canonicalCut`; request netcode-client-9): the replica lands where a host of a shared
+   * THE CANONICAL CUT (`ReplicaOptions.canonicalCut`): the replica lands where a host of a shared
    * universe lands its islands (`landingsBetween` of src/sim/island/schedule.ts). Default true; false: the stamps' cut, for a
    * server that does not land on the cut (the two switch together).
    */
@@ -122,7 +122,7 @@ export interface NetStats {
   /** The durable tick the link store states: the newest `durable` heard, never at or past the tick of an event that is still provisional (`NetSession.durablePresented`). */
   durableTick: number | null;
   /**
-   * The server's events that said `provisional` (request netcode-client-6): those still open (no `durable` that
+   * The server's events that said `provisional`: those still open (no `durable` that
    * arrived after them names their tick), all that were told, those a `durable` cleared, those a fresh island
    * that stood before them took back, and of these the ones that had been SHOWN and were said as taken back
    * (`resynced` with the cause 'island' and a line of the feed).
@@ -231,7 +231,7 @@ export type SeatState =
 const PREDICTABLE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['stageFired', 'engineIgnition', 'engineShutdown', 'clampsReleased', 'decoupled', 'fairingJettisoned', 'lesFired', 'legsToggled', 'chuteDeployed', 'chuteInflated', 'chuteCut', 'rcsPulse', 'soiChange']);
 /** A predicted event is a reversal when the server has not told of it this long after it was shown, s of wall time, beside the round trip. */
 const CONFIRM_SECONDS = 3;
-/** Visual error offsets decay over this long (ARCHITECTURE 13.5), ms; a correction above this size shows "RESYNCED", m. */
+/** Visual error offsets decay over this long, ms; a correction above this size shows "RESYNCED", m. */
 const OFFSET_DECAY_MS = 150;
 const RESYNC_SIZE = 5;
 /**
@@ -576,7 +576,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   /** Events of the server of a tick the picture has not reached yet, in the order they came (`showDue`). */
   private readonly eventsWaiting: { tick: number; atMs: number; event: SimEvent }[] = [];
   /**
-   * WHAT THE SERVER SAID PROVISIONALLY, AND WHAT CLEARS IT (request netcode-client-6; the universe's 39fdadd1). An
+   * WHAT THE SERVER SAID PROVISIONALLY, AND WHAT CLEARS IT (the universe's 39fdadd1). An
    * event of the server says `provisional` until the call that made it is durable. AN EVENT IS DURABLE ONCE A
    * `durable` MESSAGE THAT ARRIVES AFTER IT NAMES ITS TICK OR A LATER ONE: by the order of arrival, not by
    * comparing its tick with the largest durable tick heard (an event of a command applied where the island
@@ -833,7 +833,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   /**
-   * ABOVE THE PHYSICS WARP THE PILOT'S VESSEL IS NO ISLAND'S (ARCHITECTURE 6.1: "only an attended vessel above
+   * ABOVE THE PHYSICS WARP THE PILOT'S VESSEL IS NO ISLAND'S ("only an attended vessel above
    * 4x is held by the directory; its island is materialised when the rate request drops to 4x or below, before
    * any control input is accepted"; U7). The server takes no lever and no command of the seat there: a command
    * is answered "Not aboard a vessel in flight", a lever sample is dropped. So the session gives none: no
@@ -1199,7 +1199,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.expirePredictions();
     this.forgetLostInputs();
     this.showDue();
-    // A RETURNING HIDDEN TAB (ARCHITECTURE 13.6): "rebuilds its replica from a fresh IslandEnter, never by
+    // A RETURNING HIDDEN TAB: "rebuilds its replica from a fresh IslandEnter, never by
     // fast-forward". No frame was asked for longer than the replica's ring holds (the tab was hidden: no
     // animation frame comes, while the session layer's timers keep the socket, the pings and the latched
     // levers alive): the island is asked for, and nothing is stepped until it has come.
@@ -1498,7 +1498,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         this.seatTaken = false;
       }
     }
-    // THE PILOT'S OWN CRAFT IS GONE (review 1, finding 6; request netcode-client-5): the replica's island no longer
+    // THE PILOT'S OWN CRAFT IS GONE (review 1, finding 6): the replica's island no longer
     // holds it (an operation of the server ended it: the island names the departure with its NEXT advance, not
     // with the one that applied the operation), or the server said `vesselRemoved` of it (whatever the replica
     // still holds: the session does not depend on the stream's last operation). THE SEAT FOLLOWS: the view has
@@ -1540,7 +1540,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // ISLAND the server's operations say what is in it, and the roster is the replica's members as they are (a
     // weld is the welded piece's `remove` AND the other's `replace`: both or neither, never the event alone).
     // ONCE HER CRAFT IS GONE the stream of that island ends (with the operation that ended it, or a control tick
-    // after: request universe-directory-29), and what the replica still holds of the wreck is told no further
+    // after), and what the replica still holds of the wreck is told no further
     // operation: there a member the server said is removed (`vesselRemoved`: the owner is told the fate of her
     // pieces on the reliable stream) is not drawn, whatever the replica holds: not the one-part wreck of the
     // craft itself (review 1, finding 6), nor a piece of it that the server has ended since.
@@ -1827,7 +1827,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   /**
    * May the replica's own events and the pilot's structural commands be shown before the server's
-   * (ARCHITECTURE 6.4)? In a single-owner island, while the measured input margin is positive, AND WHILE NO
+   * ? In a single-owner island, while the measured input margin is positive, AND WHILE NO
    * MEMBER IS, OR JUST WAS, UNDER A THRESHOLD WATCH. The last condition is this package's (the hand-off says
    * why): a threshold outcome the server made inside the span the client has predicted over and not yet heard
    * of (the lead plus the way back) can take away what a predicted event needs (a motor that would have burnt
@@ -2719,7 +2719,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       toggleLegs: () => seatCommand({ kind: 'legs' }, true),
       toggleLights: () => seatCommand({ kind: 'lights' }),
       setFineControl: (on) => seatCommand({ kind: 'fineControl', on }),
-      // DOCKING (ARCHITECTURE 7.5; request server-persistence-14: the shard takes the three as island commands since
+      // DOCKING (the shard takes the three as island commands since
       // 4d0f6f94, and a pilot over the wire had no way to send them). The island executes them for the pilot at the
       // helm, and the replica's island takes each as the server's will: a port armed and "control from here" are
       // switches, shown at once; an undock divides the vessel, a structural command, shown at once only under the

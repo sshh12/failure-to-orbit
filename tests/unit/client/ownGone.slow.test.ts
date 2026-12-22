@@ -1,7 +1,7 @@
 /**
- * THE PILOT'S OWN CRAFT IS DESTROYED (review 1 of netcode-client, finding 6; request netcode-client-5).
+ * THE PILOT'S OWN CRAFT IS DESTROYED (review 1 of netcode-client, finding 6).
  *
- * What went wrong, two ways. (1) THE STREAM ENDED ONE OPERATION EARLY (request universe-directory-29: the assembler
+ * What went wrong, two ways. (1) THE STREAM ENDED ONE OPERATION EARLY (the assembler
  * handed a session without a vessel nothing more of its island, not even the `destroy` that ended the craft): the
  * client then kept a one-part wreck that was not there, read `seated`, and took commands as pending, for as long
  * as anyone watched. A client must not depend on the stream being right. (2) WITH THE STREAM'S CURE (the

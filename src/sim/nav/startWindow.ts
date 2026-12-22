@@ -1,5 +1,5 @@
 /**
- * Scenario start-time constraints (docs/research/sim-design.md 15.3), used by tools/sim/findStartTime.ts
+ * Scenario start-time constraints, used by tools/sim/findStartTime.ts
  * and re-asserted by tests for any scenario:
  *   (a) a coplanar launch opportunity into the target body's orbit plane opens `launchDelay` (600 s) +/-
  *       `launchDelayTolerance` (30 s) after the start; `launchKind` selects which crossing counts:

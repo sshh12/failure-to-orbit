@@ -1,5 +1,5 @@
 /**
- * THE LIGHT OF SPRAY (request vfx-14; the law the ocean's foam was rebuilt to, round terrain-sea 3): the crown's sheet,
+ * THE LIGHT OF SPRAY (the law the ocean's foam was rebuilt to, round terrain-sea 3): the crown's sheet,
  * the mist it leaves in the air and the drops of its rim are translucent water lit by the sky and the sun - thin sheets
  * and droplets, grey-blue where the sky lights them, warm only where a low sun shines through them from behind, NEVER
  * BRIGHTER THAN A WHITE CARD IN THE SAME LIGHT.

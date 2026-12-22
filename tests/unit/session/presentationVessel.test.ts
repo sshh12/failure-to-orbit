@@ -1,5 +1,5 @@
 /**
- * THE PRESENTATION VESSEL (request app-integration-16; the lead's decision of 2026-12-03): `presentationVessel`
+ * THE PRESENTATION VESSEL (the lead's decision of 2026-12-03): `presentationVessel`
  * of src/sim/view (exported by src/session) states a vehicle of the library standing on a pad as a vessel
  * snapshot, for the menu's turntable on the universe with nobody in it. It is held against the vessel a
  * session states of the same vehicle on the same pad: the same members with the same types, the same parts,

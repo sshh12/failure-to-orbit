@@ -41,7 +41,7 @@ export interface LastTransit {
   evNow: number;
   site: string;
   pad: string;
-  /** The craft launched, and the view its flight begins in as the transit intent carried it (request shell-menu-11). */
+  /** The craft launched, and the view its flight begins in as the transit intent carried it. */
   vehicleId: string;
   startView: 'chase' | 'cockpit';
 }

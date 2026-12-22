@@ -1,5 +1,5 @@
 /**
- * THE ISLAND'S STATE COPY IN A CONTACT AND IN A CAPTURE (request island-core-12; `Island.saveState` /
+ * THE ISLAND'S STATE COPY IN A CONTACT AND IN A CAPTURE (`Island.saveState` /
  * `restoreState`; the rule and the ring are tests/unit/sim-island/stateRing.ts): an island that keeps a state
  * of itself before every tick is rolled back up to twelve ticks, at seeded ticks all through the scene, and
  * flown again beside the island decoded from its bytes of that tick: the same events, the same operations, the

@@ -3,7 +3,7 @@
  * may send it, how it is delivered, and its codec.
  *
  * Delivery: 'reliable' messages are never dropped; 'latest' messages carry a tick and are superseded by a
- * newer message with the same supersede key (ARCHITECTURE 13.1: a gateway drops a queued delta when a newer
+ * newer message with the same supersede key (a gateway drops a queued delta when a newer
  * one is ready; the same messages would survive an unreliable transport).
  *
  * Codes are part of the protocol: never renumber one; a new message takes a free code and bumps
@@ -756,7 +756,7 @@ add('conjunctions', 53, 'server', 'latest', fieldsOf('conjunctions', { list: arr
 add('durable', 54, 'server', 'latest', fieldsOf('durable', { tick }));
 add('pads', 55, 'server', 'latest', fieldsOf('pads', { pads: array(padState, 4096) }));
 // `removed` (protocol 5): at most `WIRE_CONSTANTS.removedShipsMax` entries either way; the gateway session bounds what it is handed.
-// `moved` (protocol 6, request universe-directory-9): the same bound; its sender states at most that many, none older than the account retention.
+// `moved` (protocol 6): the same bound; its sender states at most that many, none older than the account retention.
 add('ships', 56, 'server', 'latest', fieldsOf('ships', { ships: array(shipRecord, 1024), removed: opt(array(removedShip, WIRE_CONSTANTS.removedShipsMax)), moved: opt(array(movedShip, WIRE_CONSTANTS.removedShipsMax)) }));
 add('assembly', 57, 'server', 'latest', fieldsOf('assembly', { view: nullable(assemblyView) }));
 add(
@@ -781,9 +781,9 @@ add(
 // Names as static metadata (net.ts `NamesMessage`): the codec bounds a request to MAX_NAMES_PER_MESSAGE ids,
 // the gateway to the rules' `namesPerRequest`.
 add('names', 18, 'client', 'reliable', fieldsOf('names', { vessels: array(id, MAX_NAMES_PER_MESSAGE), accounts: array(id, MAX_NAMES_PER_MESSAGE) }));
-// Protocol 7 (request server-persistence-1): the replica cannot be reconciled; the answer is the next `islandEnter`.
+// Protocol 7: the replica cannot be reconciled; the answer is the next `islandEnter`.
 add('resync', 19, 'client', 'reliable', fieldsOf('resync', { island: uint, epoch: uint, tick, reason: enumOf(['ring', 'checksum', 'bound', 'operation'] as const) }));
-// Protocol 7 (request server-persistence-3): the input samples that were not applied and never will be, at once.
+// Protocol 7: the input samples that were not applied and never will be, at once.
 add(
   'inputDropped',
   66,
@@ -898,7 +898,7 @@ export interface OperationRole {
 
 /**
  * Whether an `outcome`'s member blob is the island codec's STATE FORM (contact-docking's compact contact
- * outcome; docs/requests/server-persistence-9.md): its first byte is 0, which no whole member's blob has (that
+ * outcome): its first byte is 0, which no whole member's blob has (that
  * begins with the length of its vessel's blob). The wire carries both forms as one operation, to the byte; a
  * sender tells them apart by this, because the state form is a difference against what the replica holds and
  * must not be dropped or replaced (src/net/session/budget.ts). The island's own `isStateOutcome` says the
@@ -933,7 +933,7 @@ export function obsoletedKeys(m: WireMessage): string[] {
 
 /**
  * Whether a delta can be applied by a receiver that holds the key at `heldKeyTick` of island `heldIsland`: a
- * delta is always against the last key, never another (ARCHITECTURE 13.4); anything else is dropped.
+ * delta is always against the last key, never another; anything else is dropped.
  */
 export function deltaMatchesKey(delta: { island: number; keyTick: number }, heldIsland: number | null, heldKeyTick: number | null): boolean {
   return heldIsland !== null && heldKeyTick !== null && delta.island === heldIsland && delta.keyTick === heldKeyTick;

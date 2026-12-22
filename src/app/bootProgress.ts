@@ -1,5 +1,5 @@
 /**
- * The boot's progress on the MENU path (ARCHITECTURE 23: "there is never a loading screen"): the same steps the
+ * The boot's progress on the MENU path ("there is never a loading screen"): the same steps the
  * loading screen of the direct path shows (loading.ts), kept without a screen. The title's status line reports
  * them in the player's words (`steps()`, the shell's `BootProgress`), and Play opens when the last one is done.
  *

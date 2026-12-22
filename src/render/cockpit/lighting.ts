@@ -178,7 +178,7 @@ export function cabinSources(model: CockpitModel, sun: SunInput | null, floods: 
 /**
  * The entry sheath's luminance through a window (cd/m^2) at a plasma intensity, from the layout's table
  * (`lighting.sheathHint`): between two entries along a power law, below the first as the cube of the
- * intensity, above the last the last. For the exposure meter's hint only (request cockpit-19).
+ * intensity, above the last the last. For the exposure meter's hint only.
  */
 export function sheathLuminance(table: readonly (readonly [number, number])[], intensity: number): number {
   if (!(intensity > 0) || table.length === 0) return 0;

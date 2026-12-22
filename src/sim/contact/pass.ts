@@ -1,5 +1,5 @@
 /**
- * The pair pass of an island (ARCHITECTURE 6.2, 7.4; docs/research/v2/fleet-docking.md 4.3, 4.4): which pairs
+ * The pair pass of an island: which pairs
  * of vessels take the sub-stepped path in a tick, and the contact between them in its sub-steps.
  *
  * THE INTEGRATOR RULE. `regime` answers 'contact' for a pair in a tick exactly when the colliders of the two
@@ -30,7 +30,7 @@
  * that can touch in it (found at the first sub-step, their gaps taken again at each), the record of the
  * tick's impacts per pair (`take`), from which the island applies the damage rules (./damage.ts) once the
  * vessels of the group have finished their steps, and the pairs it solved with the load each carried (`solved`:
- * what the island's cost backstop reads at a control tick). A PREDICTING ISLAND DOES NOT ASK THE PASS (ARCHITECTURE 6.4; the reason
+ * what the island's cost backstop reads at a control tick). A PREDICTING ISLAND DOES NOT ASK THE PASS (the reason
  * is at `IslandImpl.pairGroups`): contact is the authoritative island's, and reaches a replica as the state of
  * every member that was in it.
  *
@@ -52,7 +52,7 @@ export interface ImpactRecord {
   partB: number;
   /**
    * THE SPEED THE TWO PARTS MEET AT, m/s: the whole relative velocity of their contact points before the solve, normal and
-   * tangential (request contact-docking-15), at the fastest such impact of the pair of parts in the tick.
+   * tangential, at the fastest such impact of the pair of parts in the tick.
    */
   speed: number;
   /** The contact point on each vessel, in that vessel's VES. */
@@ -100,7 +100,7 @@ export interface PassMember {
 }
 
 /**
- * A SOFT CAPTURE between a pair (ARCHITECTURE 7.5; docs/research/v2/fleet-docking.md 3.3): the compliant
+ * A SOFT CAPTURE between a pair: the compliant
  * six-axis constraint between the two port frames. In every sub-step of the pair, before its contacts:
  *  - the force `F = -k x - c v` on the second vessel, with `x` the second port's face point from where it
  *    belongs (the first port's face point moved out along its axis by `gap`), `v` the velocity of the second
@@ -562,7 +562,7 @@ function hand(b: Body, run: SubstepRun | null): void {
 
 export function makePairPass(rules: UniverseRules): PairPass {
   const cr = rules.contact;
-  // The pass's own numbers, as the rules state them (./tuning.ts: each a rule field by request lead-16).
+  // The pass's own numbers, as the rules state them (./tuning.ts: each a rule field).
   const {
     speculativeMargin: SPECULATIVE_MARGIN,
     sweepSlack: SWEEP_SLACK,
@@ -1039,7 +1039,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
         return;
       }
       if (born !== undefined && !taken.has(key)) taken.set(key, took);
-      // The order of the solve: by part index, then by piece (ARCHITECTURE 7.4: a fixed order).
+      // The order of the solve: by part index, then by piece (a fixed order).
       contacts.sort((p, q) => p.partA - q.partA || p.partB - q.partB || p.pieceA - q.pieceA || p.pieceB - q.pieceB);
       if (contacts.length > MAX_CONTACTS) {
         // More than the solver takes: the closest stay (ties by the order above).
@@ -1107,7 +1107,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
       } else rec.impacts.push({ partA: c.partA, partB: c.partB, speed: c.meet, pointA: c.pa, pointB: c.pb });
     };
     if (hyper !== null) {
-      // No rigid solve at this speed (ARCHITECTURE 7.4): the impact is recorded and the pair is left to the damage rules.
+      // No rigid solve at this speed: the impact is recorded and the pair is left to the damage rules.
       spent.add(key);
       const rec = record(a, b, speed);
       rec.hypervelocity = true;

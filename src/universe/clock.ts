@@ -1,5 +1,5 @@
 /**
- * Clocks (docs/ARCHITECTURE.md 5.2): the closed-form schedule on directory up-time, the four kinds, and the
+ * Clocks: the closed-form schedule on directory up-time, the four kinds, and the
  * small operations every rule is built from. A clock decides only WHICH TICK its members are at; nothing
  * here knows what a vessel does at that tick.
  *

@@ -1,5 +1,5 @@
 /**
- * A vessel as the target (ARCHITECTURE 21; island-core scope D): `Readouts.target` through the navigation
+ * A vessel as the target (island-core scope D): `Readouts.target` through the navigation
  * functions of src/sim/nav/target.ts, the navball's target direction, relative markers and target mode, the
  * SAS modes that hold toward the target and away from it, and what happens when the target is deselected
  * or gone. Two capsules that part in low orbit; nothing here docks.

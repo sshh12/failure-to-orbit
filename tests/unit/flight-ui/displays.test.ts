@@ -939,7 +939,7 @@ describe('round-6 mission read-outs', () => {
   });
 });
 
-/** Round 7: what the real game reaches and the lab did not (docs/qa/wave2/flight-ui.r6.combined.json). */
+/** Round 7: what the real game reaches and the lab did not. */
 describe('round-7 real-flight values', () => {
   it('formats the real mission extremes to fit their windows', () => {
     expect(n(formatWarp(100_000))).toBe('×100k');

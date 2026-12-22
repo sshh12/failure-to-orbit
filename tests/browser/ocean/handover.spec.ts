@@ -1,5 +1,5 @@
 /**
- * The near-field hand-over (ARCHITECTURE 10.2) against the LabPlanet, which implements the terrain side of the
+ * The near-field hand-over against the LabPlanet, which implements the terrain side of the
  * rule (sheet discarded inside fadeStart, seabed at the depth the sheet encodes, with the sheet's albedo):
  *  - inside fadeStart 'scene.depthOpaque' holds the seabed, and a submerged object is refracted;
  *  - stray water-material fragments inside fadeStart (a terrain defect) leave the waves as they are;
@@ -140,8 +140,8 @@ test('inside fadeStart the depth copy holds the seabed; a submerged object is re
 });
 
 test('stray water fragments inside fadeStart (a terrain defect) leave the waves intact', async ({ page, pageLog }) => {
-  // The integrated app's terrain leaves WATER-material fragments at the seabed's altitude inside fadeStart (request
-  // terrain-render-cs-1). They must not turn the forward water into the flat band: the waves, their detail and
+  // The integrated app's terrain leaves WATER-material fragments at the seabed's altitude inside fadeStart.
+  // They must not turn the forward water into the flat band: the waves, their detail and
   // the brightness stay what they are over the real seabed.
   await openPage(page, LAB);
   await assertDiscreteGpu(page);

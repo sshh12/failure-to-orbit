@@ -10,7 +10,7 @@
  *   - every scene of the fake session, and a session on the pad, stands in the home system, states its ROOT
  *     positions about a body of that system which is itself at exactly zero, and has no vessel further from that
  *     body than a sphere of influence reaches (never a position of 1 AU);
- *   - the frame's bodies chosen by role (src/render/core/frame/bodies.ts: request home-by-role-1, item 2) hold
+ *   - the frame's bodies chosen by role (src/render/core/frame/bodies.ts) hold
  *     the home body, its moon and the star at the indices of the three-body library;
  *   - a lab's world that pins the star moves it about the home body, at its distance from it.
  */

@@ -7,9 +7,9 @@
  *                               picks a spot on the home body from which the moon stands 35 deg high)
  *   &sun=az,el                  pin the sun at this azimuth / elevation (deg) at the site
  *   &planet=0                   no LabPlanet;  &stand=0  no stand;  &stand=dense  slab + dense LOD spheres only
- *   &soft=<m>                   shadow softness of the slab (PbrMaterialDef.shadowSoftness, request terrain-render-4)
- *   &grating=cutout|opaque      a bar-grating panel 2 m up at (14, -10), alpha-tested or not (request vehicle-pad-4)
- *   &farempty=1                 twelve small plates on the tower whose far level of detail is empty (request shell-menu-5)
+ *   &soft=<m>                   shadow softness of the slab (PbrMaterialDef.shadowSoftness)
+ *   &grating=cutout|opaque      a bar-grating panel 2 m up at (14, -10), alpha-tested or not
+ *   &farempty=1                 twelve small plates on the tower whose far level of detail is empty
  *   &tris=<n>                   add dense spheres (130k triangles each, two LODs) up to n triangles
  *   &maps=tileset|ocean         LabPlanet albedo: the baked albedoLowRes maps, or open ocean everywhere
  *   &seabed=<m>                 LabPlanet: fixed sand seabed that deep inside 'ocean.nearField' (default: as deep as the sheet)

@@ -707,7 +707,7 @@ const G0 = 9.80665;
  * and the vacuum thrust and weight flow of the engines it ignites (`StageInfo.thrustVac`, `weightFlowVac`;
  * fixed-burn motors left out): a0 = ve (1 - e^(-dv/ve)) / t, exact for a constant-thrust burn. It does not depend on gravity, so it stays
  * right where the sim's TWR is stale: StageInfo is refreshed on integrated steps only, and after a coast on rails
- * across a sphere-of-influence change its TWR still holds the gravity of the old body (request flight-ui-8).
+ * across a sphere-of-influence change its TWR still holds the gravity of the old body.
  * Null without engines (a weight flow of zero) or a burn time.
  */
 export function stageAcceleration(s: SimSnapshot, index: number): number | null {
@@ -801,7 +801,7 @@ export interface ResourceGroupView {
  *
  * ORDER. The craft come in the order of `VesselSnapshot.crafts`, and the groups of a craft in the order of the
  * list of flow groups of the vehicle it was built from (`VehicleDef.stageGroups`), which every part states as
- * `PartSnapshot.stageOrder` (request presentation-sweep-10): the vehicle designer's order, as before the
+ * `PartSnapshot.stageOrder`: the vehicle designer's order, as before the
  * sweep, whatever order the part list shows the groups in. A group the vehicle does not list (-1) comes after
  * the listed ones of its craft, and groups of one place keep the order in which the part list first shows a
  * part of each that holds a resource (the sort is stable). tests/unit/flight-ui/resources.test.ts holds every
@@ -1024,7 +1024,7 @@ function envelopeWords(e: ParachuteEnvelope, inside: boolean): string {
 export function describeChuteEnvelope(s: SimSnapshot, defs: DefLibrary): ChuteEnvelopeView | null {
   const env = s.readouts.chuteEnvelope;
   // A parachute needs air: on the Moon or above the atmosphere the light means nothing (the sim judges its envelope
-  // from altitude, Mach and q alone, so q = 0 on the Moon would read SAFE; request flight-ui-9).
+  // from altitude, Mach and q alone, so q = 0 on the Moon would read SAFE).
   if (env === null || !inAtmosphere(s, defs)) return null;
   const light = env.toUpperCase();
   const tone = env === 'safe' ? 'good' : env === 'risky' ? 'caution' : 'warning';

@@ -1,7 +1,7 @@
 /**
- * REVIEW 2's FINDING 2 BY THE LEAD's RULING 3 (request netcode-client-17): A PILOT's COMMAND IS ADDRESSED TO HER SEAT AND REACHES
+ * REVIEW 2's FINDING 2 BY THE LEAD's RULING 3: A PILOT's COMMAND IS ADDRESSED TO HER SEAT AND REACHES
  * THE CRAFT HER SEAT HOLDS AT THE TICK IT IS APPLIED, ON THE SERVER's ISLAND AND IN HER REPLICA's ALIKE, whatever became of the
- * craft's id between her press and that tick. The island resolves it (request contact-docking-23, contact's 0b2e11a2: a command,
+ * craft's id between her press and that tick. The island resolves it (contact's 0b2e11a2: a command,
  * a lever or a reference of an account with a seat in the island is applied to the member her seat is in; the vessel id it states
  * decides nothing), so the client resolves nothing: it gives the island her input as she gave it, the first time and at every
  * replay (builder 20: the replica's own skip of an input whose stated vessel was no member, `applyOwnNow`, is gone).
@@ -63,13 +63,13 @@ const UNDOCK: KindCounts = { queued: 500 * SCALE, atOperation: 20 * SCALE, atEnt
  * by HIS replica while it did not yet hold the merge ('No command authority', his station alone) and never applied again once it
  * did - his replica's assembly fired its RCS from `i2@112588905180`, 580 settled ticks not the server's (every 3 and 7), 6 and 14
  * naming a switch (builder 20's fca6bf4b; this case's red before). THE CAUSE: the host's false 'dropped' of that command (it was
- * taken naming his station, whose id the dock retired: request universe-directory-54) arrived BEFORE his replica held the merge,
+ * taken naming his station, whose id the dock retired) arrived BEFORE his replica held the merge,
  * and ruling 3(c) as fca6bf4b built it judged the word at once - his replica's island had not applied it, so the session TOOK IT
  * OUT of the replica, and the replay the merge brought had nothing to re-apply. (On the stated stream the merge's outcome states
  * the assembly whole and hid it.) THE CURE: the word is judged at the settled stamp (`PredictingReplica.ownDropped`): the replay
  * that brings the merge applies it to the assembly, as the server's island did, and the false word is then counted as a
  * difference (below).
- * THE SERVER's WORD IS TRUE (request universe-directory-54, RESOLVED by the universe's 80270d6b): until then a command taken
+ * THE SERVER's WORD IS TRUE (RESOLVED by the universe's 80270d6b): until then a command taken
  * naming an id the dock or her undock retires (every 5 of her undock: fineControl stamped ..898760; every 3 and 7 of the dock:
  * Bob's rcs stamped ..905177) was told DROPPED by the universe's host while the server's island applied it by her seat, and the
  * session counted it (`ownInputs.differs`) and asked for the island; the host now keeps such an input under her seat's member.

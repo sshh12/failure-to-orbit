@@ -16,7 +16,7 @@
  * request with a `?v=` query is treated as content-addressed (immutable); anything else revalidates with
  * an ETag.
  *
- * THE DEFINITIONS AS ONE FILE (request lead-18; src/core/defs/bundle.ts): a BUILD also emits every JSON file
+ * THE DEFINITIONS AS ONE FILE (src/core/defs/bundle.ts): a BUILD also emits every JSON file
  * under data/defs as one bundle, `assets/defs-<16 hex digits of the SHA-256 of its text>.json` (a hashed
  * asset: immutable, like the program's chunks), and names it to the built page with `<meta name="fto-defs"
  * content="<base>assets/defs-<hash>.json">` - the page's entry reads the definitions in that one request.
@@ -57,7 +57,7 @@ function listJson(root: string): string[] {
 
 /**
  * The definitions' render assets: every file under `<root>/render` that is not JSON (the giants' maps and ring
- * strip, request lead-19), as paths relative to the root with forward slashes, sorted.
+ * strip), as paths relative to the root with forward slashes, sorted.
  */
 export function listRenderAssets(root: string): string[] {
   const out: string[] = [];
@@ -204,7 +204,7 @@ export function gameDataPlugin(repoRoot: string): Plugin {
         this.emitFile({ type: 'asset', fileName: `defs/${f}`, source: fs.readFileSync(path.join(defsRoot, f)) });
       }
       this.emitFile({ type: 'asset', fileName: 'defs/index.json', source: JSON.stringify({ files }) });
-      // The definitions' render assets (request lead-19: the giants' cloud-top maps and ring strip, under
+      // The definitions' render assets (the giants' cloud-top maps and ring strip, under
       // defs/render/<id>/) ship as static files at the path the dev server serves them; a page fetches one only
       // when its giant becomes a frame body.
       for (const f of listRenderAssets(defsRoot)) this.emitFile({ type: 'asset', fileName: `defs/${f}`, source: fs.readFileSync(path.join(defsRoot, f)) });

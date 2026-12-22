@@ -1,5 +1,5 @@
 /**
- * The second launch site (round second-site, requests terrain-render-14 and ocean-23): the same cameras at
+ * The second launch site (round second-site): the same cameras at
  * Madrakah and at Ka Lae, by day and at sunset, in the integration lab on the real terrain, and the ocean's
  * terms one at a time where the shelf sea is in view. Pictures only; nothing is asserted but the page's errors.
  * Skipped unless SECOND_SITE is set:
@@ -145,7 +145,7 @@ async function oceanDrawing(page: Page): Promise<void> {
 }
 
 /**
- * THE FOAM AGAINST THE LIT WHITE REFERENCE OF THE SAME FRAME (request ocean-24). The held frame is rendered again four
+ * THE FOAM AGAINST THE LIT WHITE REFERENCE OF THE SAME FRAME. The held frame is rendered again four
  * times, each read back from the HDR target (pre-exposed, before any post pass): the picture, the ocean's whiteCard view
  * (each water pixel's white Lambertian card square to the sun, in the sun, under that pixel's air, cloud and sky), its
  * foamRadiance view (the foam layer's own radiance: the pixel wholly covered by its foam) and its surfAge view (the

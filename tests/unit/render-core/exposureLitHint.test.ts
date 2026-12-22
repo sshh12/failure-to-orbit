@@ -1,5 +1,5 @@
 /**
- * SUNLIT TRANSPARENTS (request core-17, round picture-stability 6; post/exposure.ts `LitHint`, `withLitHints`,
+ * SUNLIT TRANSPARENTS (round picture-stability 6; post/exposure.ts `LitHint`, `withLitHints`,
  * CoreApi.addLitHint): a surface the sun lights that is drawn in the transparent pass (Saturn's rings) is counted by the
  * meter as the lit geometry it is - in the histogram at its luminance and in the sunlit share of the frame - not as an
  * emitter. Without a hint the meter is the meter to the bit. The cases are the request's: the rings alone in the frame

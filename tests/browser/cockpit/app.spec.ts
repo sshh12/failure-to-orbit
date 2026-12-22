@@ -49,8 +49,8 @@ const VIEWS: AppView[] = [
   // Parking orbit, straight from the seat the rig sits in (appSeat), nothing touched: the picture of the
   // mission run (06-earth-orbit-cockpit).
   { name: 'app-leo-seat', scenario: 'qa-leo' },
-  // Along the console to both sides: where its ends meet the hull (request cockpit-lead-1).
-  // (Angles are drags from the rig's rest view, which is pitched 20 degrees up since request cockpit-18.)
+  // Along the console to both sides: where its ends meet the hull.
+  // (Angles are drags from the rig's rest view, which is pitched 20 degrees up.)
   { name: 'app-leo-console-left', scenario: 'qa-leo', look: { cdr: [-30, -22], plt: [-55, -22] } },
   { name: 'app-leo-console-right', scenario: 'qa-leo', look: { cdr: [62, -16], plt: [55, -22] } },
   // The lights action on: the floods at full.

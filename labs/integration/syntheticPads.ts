@@ -2,7 +2,7 @@
  * A SYNTHETIC multi-pad site for the integration lab (`&pads=<n>`), to look at the paths that are per pad:
  * the site feature's runtime, structures and arm state per pad, the terrain's levelled disc and ground plan
  * per pad, the ground cover's clearing. The library's sites have one pad each today; the sites of the shared
- * universe will have many (ARCHITECTURE 9).
+ * universe will have many.
  *
  * Nothing on disk changes: the definitions are loaded as they are and the first site is given `n` pads IN
  * MEMORY, copies of its own pad in a row to the north-west, each with its own id, azimuth and resolved

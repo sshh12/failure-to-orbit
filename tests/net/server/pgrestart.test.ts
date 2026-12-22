@@ -1,5 +1,5 @@
 /**
- * POSTGRES RESTARTED UNDER A LIVE DIRECTORY (the brief's row; ARCHITECTURE 15.4), ON THE HOST STACK, ONE ISOLATE,
+ * POSTGRES RESTARTED UNDER A LIVE DIRECTORY (the brief's row), ON THE HOST STACK, ONE ISOLATE,
  * the combined shape: the database is stopped and started again by the launcher (`pg_ctl stop`, a stated time
  * down, `pg_ctl start`) while a pilot is under thrust and while a claim is being committed, and the game process
  * LIVES THROUGH IT:

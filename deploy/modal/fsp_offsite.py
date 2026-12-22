@@ -1,5 +1,5 @@
 """
-fsp-offsite: the copies outside Railway (ARCHITECTURE 10.4, 15.3, 16.2). Environment `fsp`.
+fsp-offsite: the copies outside Railway. Environment `fsp`.
 
   copy_packs     once per pack set: every pack and index object the deployed pack list names, downloaded
                  through its presigned URL (no credential needed; bucket egress is free) into the Modal volume

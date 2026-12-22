@@ -1,5 +1,5 @@
 /**
- * Maneuver nodes (docs/research/sim-design.md 3.5): node frame, inertial delta-v, burn-time estimate and
+ * Maneuver nodes: node frame, inertial delta-v, burn-time estimate and
  * the NodeBurnInfo readout.
  *
  * Node frame at the pre-node state (r, v) in BCI of the patch body:

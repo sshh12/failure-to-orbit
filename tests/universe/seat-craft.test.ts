@@ -1,5 +1,5 @@
 /**
- * EVERY PILOT SITS IN HER OWN CRAFT (request universe-directory-34; the lead's rule after contact-docking's
+ * EVERY PILOT SITS IN HER OWN CRAFT (the lead's rule after contact-docking's
  * 3a66d9f1: every pilot leaves an undock in her own craft; `sessions.seatCraftOf`).
  *
  * The island seats a pilot whose `seat` input names no craft in the craft of the vessel's helm. An attach gave
@@ -118,8 +118,8 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
   }, 120_000);
 
   /**
-   * THE SAME SCENE WITH A SESSION EACH, FED THE STREAM ALONE, BEFORE AND AFTER PROTOCOL 10's CARRIER (request
-   * universe-directory-43; the lead's count for F19's item 1: the islandEnter of a docking and seat scene must fall to
+   * THE SAME SCENE WITH A SESSION EACH, FED THE STREAM ALONE, BEFORE AND AFTER PROTOCOL 10's CARRIER
+   * (the lead's count for F19's item 1: the islandEnter of a docking and seat scene must fall to
    * the entries alone). Bob's seat is an island input (Ann was sent the island for it), Ann's undock a command (Bob
    * was); carried, each is an `input` operation, and each replica is the island at every pass end of the flight.
    */

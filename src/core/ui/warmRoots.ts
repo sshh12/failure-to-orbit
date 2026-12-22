@@ -1,6 +1,6 @@
 /**
- * WARM ROOTS: DOM RASTERED ONCE BEFORE IT IS NEEDED - one mechanism for the shell's next screens (`warmAhead`,
- * request shell-menu-12) and the HUD's later looks (`warm`, request flight-ui-12); shared here by request
+ * WARM ROOTS: DOM RASTERED ONCE BEFORE IT IS NEEDED - one mechanism for the shell's next screens (`warmAhead`)
+ * and the HUD's later looks (`warm`); shared here by request
  * shell-menu-14 (the lead's answer: src/core/ui/warmRoots.ts, imported by src/shell and src/ui).
  *
  * Chrome's GPU process compiles a raster pipeline (Skia Graphite on D3D11) for each kind of paint the first time a

@@ -1,5 +1,5 @@
 /**
- * THE DEFERRED LIGHTING'S PIPELINE AT THE START OF A STAGE, AND ITS CREATION MEASURED ALONE (request core-11),
+ * THE DEFERRED LIGHTING'S PIPELINE AT THE START OF A STAGE, AND ITS CREATION MEASURED ALONE,
  * on labs/render-core/start: the terrain's and the ocean's features started side by side as the app's first
  * stage starts them.
  *

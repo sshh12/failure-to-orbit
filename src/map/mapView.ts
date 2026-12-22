@@ -1,7 +1,7 @@
 /**
  * createMapView: the map view controller (MapView) and its overlay RenderFeature.
  *
- * Frame protocol (docs/ARCHITECTURE.md section 5): the app calls `view.update(lastSnapshot, lastCamera,
+ * Frame protocol: the app calls `view.update(lastSnapshot, lastCamera,
  * sim.commands, input.pointer, cssDisplaySize)` BEFORE the flight controller and the camera rig, with the
  * snapshot and camera of the frame on screen; the renderer then calls `feature.prepare(frame)` and
  * `feature.drawOverlay(frame, pass)` for the new frame. Hit-testing reuses the geometry built when that
@@ -79,8 +79,8 @@ export interface MapViewHandle {
 export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOptions = {}): MapViewHandle {
   let renderer: OverlayRenderer | null = null;
   /**
-   * The overlay's four pipelines: added in `init`, created from its end on, ahead and asynchronously (request
-   * map-view-8). A frame of the map asks `ready()` and draws no line, icon or label of the overlay before; the
+   * The overlay's four pipelines: added in `init`, created from its end on, ahead and asynchronously.
+   * A frame of the map asks `ready()` and draws no line, icon or label of the overlay before; the
    * feature is busy (`isIdle()` false) until they exist.
    */
   let pipes: PipelineSet | null = null;

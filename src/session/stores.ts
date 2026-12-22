@@ -1,6 +1,6 @@
 /**
- * The client stores of a `LocalSession` (src/core/contracts/session.ts `ClientStores`; ARCHITECTURE 17.1, 21,
- * 23): what the menu, the map and the HUD read, filled from the in-process directory. A store is LAZY: the
+ * The client stores of a `LocalSession` (src/core/contracts/session.ts `ClientStores`):
+ * what the menu, the map and the HUD read, filled from the in-process directory. A store is LAZY: the
  * session says that what it shows may have changed (`invalidate`), and the value is made again when somebody
  * asks for it, so a headless flight that reads no store pays a flag per change and nothing else. Listeners
  * are told at the session's safe points (`flush`: after a step, an advance or a command, never in the middle

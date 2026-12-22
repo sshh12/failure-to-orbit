@@ -1,6 +1,6 @@
 /**
- * U2, the solid window; U3, who may interact; the carry limit of 5.2; and what one vessel is for a viewer
- * (ARCHITECTURE 5.4). Pure readers of a `UniverseCore`.
+ * U2, the solid window; U3, who may interact; the carry limit of 5.2; and what one vessel is for a viewer.
+ * Pure readers of a `UniverseCore`.
  */
 import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';

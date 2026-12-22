@@ -1,6 +1,6 @@
 /**
- * A/B of the display curve and the meter's bounds behind the render core's switch (RendererOptions.look;
- * requests ocean-10 and ocean-13): every scene of the lead's list rendered with the switch off and on, one
+ * A/B of the display curve and the meter's bounds behind the render core's switch (RendererOptions.look):
+ * every scene of the lead's list rendered with the switch off and on, one
  * contact sheet per scene under out/screens/core-support/curve-ab/ (old left, new right, 2560 x 1440 reduced
  * by two), with the numbers that matter per picture, and the meter's inputs of every scene recorded under
  * .../meter/ for replaying its rules outside the browser (out/core-support/core_support_meter_replay.ts).
@@ -21,7 +21,7 @@
  *                     first, and the sheets incident-*.png. (The mode that made the sheets shoulder-*.png, the
  *                     long-shoulder candidates beside look 2, went with the candidates on 2026-12-02.)
  *   CURVE_AB=padnight the pad at night (still 11b): which floodlights cast a shadow, against the rule as it was, and
- *                     over a slow orbit of the camera (request shell-menu-5); out/screens/core-support/pad-night/.
+ *                     over a slow orbit of the camera; out/screens/core-support/pad-night/.
  * Without CURVE_AB every test skips itself.
  */
 import fs from 'node:fs';
@@ -768,7 +768,7 @@ test.describe('the candidate bound by the incident light on the reference checkp
 });
 
 
-// ------------------------------------------------ the pad at night: which floodlights cast (request shell-menu-5)
+// ------------------------------------------------ the pad at night: which floodlights cast
 //
 // CURVE_AB=padnight: the still 11b (the pad under its floodlights) with look 2 and with the default look; in each the
 // spots that ask for a shadow, the two that cast and the two the rule as it was would have chosen (the brightest at

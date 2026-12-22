@@ -124,7 +124,7 @@ test.describe('vehicle and launch complex in the integrated game', () => {
 
   test('the lander on the real lunar surface, seen from the ground beside it', async ({ page }) => {
     // Stand on the terrain a few metres from the landed vessel, at eye height, and look at a point im metres
-    // above the ground under it (the lander stands on its deployed legs: request vehicle-pad-5).
+    // above the ground under it (the lander stands on its deployed legs).
     const views: { name: string; east: number; north: number; height: number; aim: number; sun: [number, number]; fov: number }[] = [
       { name: 'game-moon-lander-landed', east: 13, north: -9, height: 2.2, aim: 4.3, sun: [120, 24], fov: 50 },
       { name: 'game-moon-lander-low-sun', east: -10, north: -12, height: 1.6, aim: 4.3, sun: [250, 8], fov: 50 },

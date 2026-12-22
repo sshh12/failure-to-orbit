@@ -591,7 +591,7 @@ describe('the budget against real frames, per scenario', () => {
         return op.body.op === 'outcome' ? { ...op, body: { ...op.body, outcomes: [] } } : op;
       };
       // The stack while it is whole journals no outcome in these flights; its member is 7,656 B in the island's own
-      // measurement (490 kB for 64 of them, docs/handoff/island-core.md), carried here as that many opaque bytes.
+      // measurement (490 kB for 64 of them), carried here as that many opaque bytes.
       const big = largestOf(stack);
       // (A WHOLE member: its first byte is never 0, which is the state form's mark, `isStateOutcome`. Until builder 9
       // this blob began with 0 and was carried as a state form since the sender's rule for that form: never replaced,

@@ -1,5 +1,5 @@
 /**
- * U18, overload and holds (docs/ARCHITECTURE.md 5.3): an island that cannot hold 120 Hz, or that is held
+ * U18, overload and holds: an island that cannot hold 120 Hz, or that is held
  * (waiting for a reservation answer, for terrain, or for its pilots after a recovery), LEAVES ONTO ITS OWN
  * CLOCK running below 1x and is shown as `behind`. It rejoins by a jump (U8), offered as one key, when it is
  * next quiescent. No other island is affected.
@@ -39,7 +39,7 @@ export function fallBehind(u: UniverseCore, islandId: string, rate: number, why:
       : `Behind: held for ${why === 'pilots' ? 'its pilots' : why === 'merge' ? 'a merge' : why === 'terrain' ? 'terrain' : 'a reservation answer'}`;
   // (THE ISLAND'S OWN SITUATION: no vessel and no account outside it causes it, so the limit names none - `TimeLimit`:
   // "empty when it is the pilot's own situation". It named every vessel of the island, and the wire carries at most 64:
-  // an island of more that fell behind threw the shard's pass, request universe-directory-42. Its pilots' notice names
+  // an island of more that fell behind threw the shard's pass. Its pilots' notice names
   // the island's vessels; the notice's message carries none.)
   const held = limit('held', text);
   const alone = [...u.islands.values()].every((i) => i === island || i.clockId !== from.id);

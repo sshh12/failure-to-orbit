@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDING 11, BY THE LEAD's LAW F11 OF REQUEST
+ * REVIEW 3 OF THE PACKAGE, FINDING 11, BY THE LEAD's LAW F11 OF REQUEST
  * universe-directory-55: NOTHING A CLIENT CAN ASK MAKES A RECORD THAT NEVER GOES. The review's probe A3
  * (out/scratch/universe-directory-review-3/a-directory.test.ts) made a case; with it the cooldown keys and the `heard` table.
  * (Tombstones and the ids of removed vessels: NOT CURED this round - request -55's dated section of F26 says why.)

@@ -136,7 +136,7 @@ export class TileStore {
   constructor(
     private readonly source: TileSource,
     readonly budgetBytes: number,
-    /** The shard-wide decoded-tile store the tiles are read from instead of the source (ARCHITECTURE 10.5), if any. */
+    /** The shard-wide decoded-tile store the tiles are read from instead of the source, if any. */
     private readonly shared: SharedTileStore | null = null,
     /** Where the answers wait and are taken up in slices (intake.ts); null: each is taken up where it arrives. */
     private readonly intake: TileIntake | null = null,

@@ -1,5 +1,5 @@
 /**
- * Structural operations as data (ARCHITECTURE 6.1, 13.3; `IslandOpBody` of src/core/contracts/net.ts): what
+ * Structural operations as data (`IslandOpBody` of src/core/contracts/net.ts): what
  * anyone who holds the island state applies to get the same result, with the checksum both sides compute
  * after it. They wrap the vessel package's own functions (`separateVessel`, `destroyParts`), so an operation
  * applied here is the change the authoritative step made, part for part and id for id.
@@ -91,7 +91,7 @@ export function sameOperation(a: AppliedOp, b: AppliedOp): boolean {
 
 /**
  * The island's operation of a wire body and the stamp of its message (`IslandOpMessage.tick`). The wire's body
- * IS the island's (protocol 4; request island-core-7): whoever sends an `AppliedOp` sends its `body`, its
+ * IS the island's (protocol 4): whoever sends an `AppliedOp` sends its `body`, its
  * `vesselId` and its `tick` as the message's. No body is null any more (`merge`, `capture` and `release` are
  * executed since contact-docking: ./docking.ts; the return type keeps the null for a caller's sake). A `rebase` is the
  * body itself: its epoch is the stamp by the rule of `AppliedOp`, and one that states another is refused here
@@ -107,7 +107,7 @@ export function opOfWire(body: IslandOpBody, stamp: number): IslandOp | null {
       return null;
     default:
       // (Protocol 10: an `input` operation carries an island input, no operation of the island; a replica applies it
-      // with `applyInput(decodeIslandInput(body.input))`, request netcode-client-8. Before the variant exists no body has
+      // with `applyInput(decodeIslandInput(body.input))`. Before the variant exists no body has
       // an `input` and every one is returned as before; request contact-docking-11.)
       return 'input' in body ? null : body;
   }

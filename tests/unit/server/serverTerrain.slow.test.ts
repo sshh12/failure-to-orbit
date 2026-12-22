@@ -1,5 +1,5 @@
 /**
- * THE SERVER'S RESIDENT TERRAIN (server/shard/ground.ts; docs/ARCHITECTURE.md 10.5) on the baked tiles: the
+ * THE SERVER'S RESIDENT TERRAIN (server/shard/ground.ts) on the baked tiles: the
  * authority a shard makes (`shardTerrainOptions`: nothing preloaded) with the holds a shard keeps (`ShardGround`)
  * answers THE SAME HEIGHTS TO THE BIT as the authority a session makes by default (the launch systems preloaded),
  * at a launch site and in the open, before and after a rest; what stays resident at each state is the

@@ -1,5 +1,5 @@
 /**
- * The data-driven key binding table (docs/ARCHITECTURE.md section 11).
+ * The data-driven key binding table.
  *
  * Keys are identified by `KeyboardEvent.code` (the physical key: `KeyW`, `ShiftLeft`, `Digit1`), never by
  * `key` or `keyCode`, so the table works on every keyboard layout and with Shift held.
@@ -128,7 +128,7 @@ void axisListIsComplete;
 void buttonListIsComplete;
 
 /**
- * The v2 actions whose consumers arrive with the shared universe (ARCHITECTURE 19, additions for v2: the
+ * The v2 actions whose consumers arrive with the shared universe (additions for v2: the
  * target set, the roster, the docking view, quick comms, the prompt cards). No session and no page answers
  * them before wave 4. Their keys are bound all the same; their lines join the reference card when the page
  * says that it serves them.
@@ -228,18 +228,18 @@ export const DEFAULT_BINDINGS: readonly Binding[] = Object.freeze([
   button('BracketRight', 'nextVessel'),
   button('BracketLeft', 'prevVessel'),
   button('F2', 'toggleHud'),
-  // The flight menu over the live flight (ARCHITECTURE 19: Esc and P; P stays so that an Esc the browser took
+  // The flight menu over the live flight (Esc and P; P stays so that an Esc the browser took
   // to leave fullscreen can never trap the player). Esc waits for the menu (`ServedActions.flightMenu`): until
   // a page has one, P is the offline game's pause, as before v2, and Esc is the browser's alone.
   button('Escape', 'flightMenu', { requiresServed: true }),
   button('KeyP', 'flightMenu'),
-  // Targets, the roster, prompts and quick comms (ARCHITECTURE 19).
+  // Targets, the roster, prompts and quick comms.
   button('KeyB', 'cycleTarget'),
   button('KeyO', 'toggleRoster'),
   button('KeyY', 'acceptPrompt'),
   button('Enter', 'openQuickComms'),
   // The view at the control port. ARCHITECTURE 19 proposed V, which the next couch of the cabin has taken since
-  // (request core-6, 'ui:nextSeat'), and every letter is bound: it sits right of the three display keys.
+  // ('ui:nextSeat'), and every letter is bound: it sits right of the three display keys.
   button('Equal', 'dockingView'),
   // Cockpit multi-function displays (left, centre, right).
   button('Digit9', 'mfdCycle:0'),

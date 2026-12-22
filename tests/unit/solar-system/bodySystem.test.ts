@@ -1,5 +1,5 @@
 /**
- * The Sun-rooted body system on the staged library (32 bodies; MIGRATION_V2 step 4.1c), against the shipped
+ * The Sun-rooted body system on the staged library (32 bodies), against the shipped
  * three-body library where they share a body:
  *  - every staged file loads through the loader's overlay source and the body system accepts the library;
  *  - the runtime ephemeris equals the generator's reference evaluator (tools/bodies/lib/kepler.mjs) and keeps

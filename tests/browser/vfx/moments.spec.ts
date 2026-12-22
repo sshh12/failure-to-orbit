@@ -1,6 +1,6 @@
 /**
  * THE MISSION'S MOMENTS OF THE EFFECTS, IN THE GAME ITSELF (vfx round 3 of 2026-12-15): what the critic of the mission's
- * pictures saw (docs/qa/v2/mission-pictures.review-1.md, faults 2, 3 and 8), taken the way the mission takes them - the
+ * pictures saw (faults 2, 3 and 8), taken the way the mission takes them - the
  * game's own page, the real simulation, the mission's scripted pilot, the game's chase camera in its default framing, and
  * the PICTURE STOPS (src/app/pictureStops.ts: the game holds the simulation at a stop as its pause key does, the pictures
  * are taken, the flight runs on). A pair of runs on the pages of two commits (out/scratch/vfx/at.mjs; the pages' commit in

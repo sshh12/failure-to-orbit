@@ -1,5 +1,5 @@
 /**
- * The shard-wide read-only store of decoded tiles (ARCHITECTURE 10.5): one per shard, its tiles in
+ * The shard-wide read-only store of decoded tiles: one per shard, its tiles in
  * SharedArrayBuffers that every worker isolate of the shard reads. It is IMPLEMENTED by `server-persistence`
  * (server/: the cap per stage, the ten-minute release of tiles outside the resident pyramids, reads by range
  * from the bucket straight into it); a terrain provider is CREATED OVER one with

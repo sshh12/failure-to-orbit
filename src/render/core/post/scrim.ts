@@ -1,5 +1,5 @@
 /**
- * The UI scrim step of the tonemap pass (ARCHITECTURE 18.8): inside the rectangles published under
+ * The UI scrim step of the tonemap pass: inside the rectangles published under
  * 'ui.scrimRects' the scene is replaced by a blurred, dimmed copy of itself, which is the backdrop of a DOM
  * panel drawn over the canvas (CSS `backdrop-filter` over the canvas is banned: the browser would read the
  * canvas back every frame).

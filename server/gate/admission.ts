@@ -1,5 +1,5 @@
 /**
- * THE ADMISSION QUEUE (docs/ARCHITECTURE.md 13.2, 16.2, 26: "admission never beyond the configured cap", 20 at
+ * THE ADMISSION QUEUE ("admission never beyond the configured cap", 20 at
  * stage 0; `LinkState` 'queued' with a position and an estimate). A new session of an account that is not in is
  * refused `full` once the lobby holds as many sessions as the cap allows, and the refusal says WHERE THE ACCOUNT
  * STANDS: `queue: { position, etaSeconds }` and when to ask again (`retryAfterMs`). The queue is the gateway's and

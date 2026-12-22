@@ -1,5 +1,5 @@
 /**
- * Sub-assemblies of vehicles (docs/ARCHITECTURE.md 9.2, 12): a vehicle file may compose itself of
+ * Sub-assemblies of vehicles: a vehicle file may compose itself of
  * assemblies (`VehicleDef.uses`, `data/defs/assemblies/<id>.json`), which the loader flattens into an
  * ordinary flat `VehicleDef`: the part graph the simulation reads. Nothing downstream knows that a vehicle
  * was composed.
@@ -18,7 +18,7 @@
  * assemblies; its crew, cameras and cockpit name the flattened (prefixed) ids. The flattened vehicle has no
  * `uses`.
  *
- * The launch sequence that results is ONE ordered stage list for the whole vehicle (ARCHITECTURE 7.2): an
+ * The launch sequence that results is ONE ordered stage list for the whole vehicle: an
  * assembly's stages may only name its own parts, so a vehicle is composed so that the concatenation is the
  * order of flight (a payload carries its own separation and jettisons; see the hand-off of fleet-data).
  */

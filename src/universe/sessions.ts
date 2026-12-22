@@ -119,8 +119,8 @@ export function strikeAcceptance(u: UniverseCore, clock: ClockRec, accountId: st
 }
 
 /**
- * FLIGHTS IN PROGRESS AFTER A RESTART ARE HELD FOR THEIR PILOTS (ARCHITECTURE 15.4; requests universe-directory-14
- * and -12 item 3, the lead's decision of 2026-12-02: "no burn flown without its pilot"). An island that is not
+ * FLIGHTS IN PROGRESS AFTER A RESTART ARE HELD FOR THEIR PILOTS
+ * (the lead's decision of 2026-12-02: "no burn flown without its pilot"). An island that is not
  * quiescent (thrust, air or contact acts on a member) and has a pilot aboard STARTS HELD (`heldFor: 'pilots'`)
  * until every pilot attached before the outage has resumed (`socketBack`) or its reconnect grace has ended
  * (`endSeat`), whichever comes first: `releasePilotHold`. It then steps at 1x from the recovered tick. While its
@@ -408,14 +408,14 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
 }
 
 /**
- * THE CRAFT A PILOT SITS IN WHEN SHE TAKES A SEAT IN `rec` (request universe-directory-34; the lead's rule after
+ * THE CRAFT A PILOT SITS IN WHEN SHE TAKES A SEAT IN `rec` (the lead's rule after
  * contact-docking's 3a66d9f1: EVERY PILOT SITS IN HER OWN CRAFT, AND LEAVES AN UNDOCK IN IT). The island seats a
  * pilot whose `seat` input names no craft in the craft of the vessel's helm; an owner who attached to an assembly
  * whose helm is another pilot's craft (his station docked to her ferry) sat in HER craft and left the undock in it,
  * his own going on with nobody at its helm. Null, the helm's craft as before, when no craft with a command part of
  * the vessel is anyone else's (a vessel of hers alone: the helm's craft is hers, and the input is the one it was);
  * else her own craft with a command part, the first in the vessel's order, or null when she has none there.
- * A VESSEL OF ONE CRAFT NAMES THAT CRAFT (request universe-directory-51, "one answer to where is Bob"; switch
+ * A VESSEL OF ONE CRAFT NAMES THAT CRAFT ("one answer to where is Bob"; switch
  * `seat.oneCraft`): the island seats her in it either way, but a seat that names no craft is addressed to the
  * vessel's id, and a hard dock between the attach and the seat's stamp gives her craft another id - the island
  * then refused the seat ('No vessel') while the directory, following the dock, seated her in the assembly. A seat
@@ -486,7 +486,7 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   pilot.holding = false;
   pilot.lastInputUpMs = u.up;
   pilot.lastStampedTick = tick;
-  // THE CRAFT HER SEAT NAMES, KEPT WITH HER RECORD (request universe-directory-51; `PilotRec.seatCraft`): an undock
+  // THE CRAFT HER SEAT NAMES, KEPT WITH HER RECORD (`PilotRec.seatCraft`): an undock
   // before the island applies the seat puts her where the seat will (`lineage.undock`).
   const craft = seatCraftOf(rec, pilot.accountId);
   if (craft !== null) pilot.seatCraft = craft;

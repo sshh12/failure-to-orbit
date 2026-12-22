@@ -1,6 +1,6 @@
 /**
  * The departure burns of the transfer pilot against an independent calculation (solar-system-sim, the Albatross's
- * escape; request island-core-4):
+ * escape):
  *
  *   - `ejectionBurn` on ELLIPSES of several eccentricities and apse orientations: the hyperbola after its burn,
  *     from a two-body propagation of the orbit by the simulation's Kepler code and the eccentricity vector, leaves

@@ -1,5 +1,5 @@
 /**
- * The graphics part of the settings screen (ARCHITECTURE 24; frontend-ux 5.14, 9.6) as a model the menu
+ * The graphics part of the settings screen (frontend-ux 5.14, 9.6) as a model the menu
  * renders (`shell-menu` hosts the screen; this is what the rows ARE): the preset, the internal resolution
  * with the caps this display can choose between (native on top), one row per declared setting with its
  * levels, its apply class and the calibration's predicted cost, and the estimated-GPU bar against the

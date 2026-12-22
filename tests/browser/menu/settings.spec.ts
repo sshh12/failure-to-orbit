@@ -285,7 +285,7 @@ test('a stale calibration is said plainly; nothing measured shows no cost; the c
   await page.locator('.sh-dialog input').fill('7kq2 m9xd 4tpw cc8h r3nv');
   await page.keyboard.press('Enter');
   await waitModal(page, null);
-  // THE CODE IS ROTATED ON USE (ARCHITECTURE 25; review 2, N6): the one that was typed is dead, and the new one
+  // THE CODE IS ROTATED ON USE (review 2, N6): the one that was typed is dead, and the new one
   // is shown through the recovery screen exactly as at creation, holding the menu until it is confirmed.
   const hooksNow = (): Promise<{ state: string; lock: string | null }> => page.evaluate(() => window.__shell!.hooks());
   await page.waitForFunction(() => window.__shell!.hooks().lock === 'identity');

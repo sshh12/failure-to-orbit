@@ -1,5 +1,5 @@
 /**
- * RECORDS AND POSITIONS (request server-persistence-25; the lead's decision of 2026-12-15, points 1 and 2; src/net/session/
+ * RECORDS AND POSITIONS (the lead's decision of 2026-12-15, points 1 and 2; src/net/session/
  * budget.ts "RECORDS AND POSITIONS", src/net/session/server.ts `RECORD_KINDS`, `setClosing`). On a link whose burst is
  * spent and whose structural loan is at its cap (so that nothing but a record's own rule can send it), held on the REAL
  * `ServerSession`:

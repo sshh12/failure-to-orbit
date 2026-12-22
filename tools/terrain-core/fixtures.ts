@@ -308,7 +308,7 @@ export interface FixtureDefOptions {
   model?: string;
   /** Launch-pad elevation of the fixture site ('terrain' = natural height). */
   padElevation?: number | 'terrain';
-  /** pad.shape of the fixture site (request terrain-render-6); default none (one disc). */
+  /** pad.shape of the fixture site; default none (one disc). */
   padShape?: SitePadShapeDef;
   /** Override the Earth/Moon tile set names (used by tests that rewrite a manifest). */
   moonTileset?: string;

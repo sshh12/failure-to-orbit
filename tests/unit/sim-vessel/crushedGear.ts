@@ -1,5 +1,5 @@
 /**
- * The flights of the crushed-gear cases (request contact-docking-7; crushedGear.test.ts): the lander of the landing cases
+ * The flights of the crushed-gear cases (crushedGear.test.ts): the lander of the landing cases
  * (meridian-lunar at touchdown mass, as landing-water.test.ts makes it) dropped upright onto flat ground or onto a slope,
  * every piece it makes flown with it, and at every tick where each part's lowest point is against the terrain.
  *

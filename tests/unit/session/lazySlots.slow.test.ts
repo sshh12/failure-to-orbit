@@ -1,6 +1,6 @@
 /**
- * THE SLOTS OF AN AWAY BODY (review 2 of solar-system-sim, findings N1, N2, N3; docs/handoff/island-core.md
- * 0.4): what a session holds of the terrain authority, when it lets go of it, what it does when it is refused,
+ * THE SLOTS OF AN AWAY BODY (review 2 of solar-system-sim, findings N1, N2, N3):
+ * what a session holds of the terrain authority, when it lets go of it, what it does when it is refused,
  * and that what it holds is its own. The reviewer's probes at the level of the session, on the staged library
  * and the baked tiles:
  *  - T11 (N1): over a budget one body short, a session arriving within reach of a second body is refused with

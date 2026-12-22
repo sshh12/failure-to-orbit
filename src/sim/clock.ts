@@ -1,5 +1,5 @@
 /**
- * The tick grid (docs/ARCHITECTURE.md section 3, "Time").
+ * The tick grid ("Time").
  *
  * The canonical time of the simulation is the TICK: an integer count of 1/120 s since J2000.0, carried in a
  * float64. `ut = tick / TICKS_PER_SECOND` (seconds) is derived and is what the orbit, body and force code
@@ -53,7 +53,7 @@ export const secondsOfTicks = (ticks: number): number => ticks * PHYSICS_DT;
  * from, the phase of the control ticks and the phase of the sun sample. All three are fixed functions of
  * the tick, so a session that reaches a tick by rails, by steps or after a restore is in the same state.
  *
- * NOTHING CARRIES A BASE (docs/ARCHITECTURE.md 3 and 5.2: "no clock base"). The base below is a function of
+ * NOTHING CARRIES A BASE ("no clock base"). The base below is a function of
  * the tick, computed where it is needed: it is how "the orientation at ut = tick / 120" is evaluated
  * without losing the bits that an absolute time in seconds does not have.
  *

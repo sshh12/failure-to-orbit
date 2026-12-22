@@ -2,7 +2,7 @@
  * Effects and the exposure (items 1 and 2 of the wave-2 visual review).
  *
  *  - By day an effect that enters the frame must not move the camera's exposure: the meter exposes for what
- *    is lit (docs/requests/vfx-4.md), the flame, the white water and the fireball clip. Measured on the sky,
+ *    is lit, the flame, the white water and the fireball clip. Measured on the sky,
  *    which nothing in the scene lights: its pre-exposed value is proportional to the exposure.
  *  - At night the plume must light what a player sees: the pad around the mount, in cd/m^2 and as displayed.
  */
@@ -56,8 +56,8 @@ test('by day the sky of the pad scene keeps its exposure when nine engines are l
 
 test('by day the chase camera keeps its exposure through the lift-off, from T+0 to T+10 s (within half a stop)', async ({ page, pageLog }) => {
   // The sequence of the review matrix (liftoff-chase): the plume-lit pad and the cloud fill the bottom of the
-  // frame for the first seconds and leave it as the vehicle climbs. A daylight exposure does not follow them
-  // (requests vfx-4 and vfx-7): the sky, which nothing in the scene lights, keeps its value.
+  // frame for the first seconds and leave it as the vehicle climbs. A daylight exposure does not follow them:
+  // the sky, which nothing in the scene lights, keeps its value.
   await openLab(page, 'scene=pad&dist=150&pitch=4');
   const sky = await skyPixel(page);
   const rows: { T: number; value: number; ev100: number }[] = [];
@@ -130,7 +130,7 @@ test('a fireball by day does not darken the sky around it (within 5 %)', async (
   // ... and from the flash (1.2 million cd/m^2) to the dark smoke the sky keeps one value within 5 %: the
   // reference is the last frame, the same scene with the fire out. (The frame BEFORE the explosion is not that
   // scene: it holds the sunlit vehicle, which the explosion removes, and with it the evidence of sunlit
-  // surfaces that bounds a daylight exposure from below, request vfx-7. In this lab, with its dark ground,
+  // surfaces that bounds a daylight exposure from below. In this lab, with its dark ground,
   // the meter opens by a quarter of a stop when the vehicle is gone, fire or no fire.)
   const after = rows[rows.length - 1]!.value;
   for (const r of rows.slice(1)) expect(Math.abs(r.value / after - 1), `sky at ${r.t} s against the frame after the fire`).toBeLessThan(0.05);

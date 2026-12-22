@@ -267,7 +267,7 @@ export function materialTextureFiles(): string[] {
 }
 
 /**
- * The reduced copy of every library texture (request vehicle-pad-14): the same map with a quarter of the side,
+ * The reduced copy of every library texture: the same map with a quarter of the side,
  * each texel the mean of 4 x 4 of the full map's, written beside it by the bakes (tools/vehicle/coarse.ts). A
  * craft or a pad that enters the scene is drawn from the reduced copies first and the full maps replace them
  * in place.

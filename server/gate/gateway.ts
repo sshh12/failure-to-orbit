@@ -1,5 +1,5 @@
 /**
- * THE GATEWAY (docs/ARCHITECTURE.md 13.1, 13.2, 16.1): sockets and the SERVER HALF OF THE SESSION LAYER of
+ * THE GATEWAY: sockets and the SERVER HALF OF THE SESSION LAYER of
  * src/net, one `ServerDriver` per socket (the handshake, the session token, resume before a new session,
  * takenOver, the rate limits, the input window with the acknowledged ticks, the downstream budget and
  * drop-superseded, declared loss, are the session layer's: they exist once). What is the gateway's own: who an
@@ -47,7 +47,7 @@ export interface GatewayOptions {
   /** The thread's time in the gateway, by direction (`../meter.ts`): `gate.up` a client's frame through its session, `gate.forward` the frames for the shard, `gate.down.decode` and `gate.down.push` a shard's frame read and pushed through a session's budget to its socket. */
   timed?: (section: 'gate.up' | 'gate.forward' | 'gate.down.decode' | 'gate.down.push', ms: number) => void;
   /**
-   * THE CLOCKS (request server-persistence-21: a rig flies the client's sessions through this gateway on a clock the
+   * THE CLOCKS (a rig flies the client's sessions through this gateway on a clock the
    * test moves). `scheduler`: the timers of every session's driver (heartbeats, the budget's flush, the input window);
    * default the machine's (`RealScheduler`). `wallMs`: every read of the wall clock (the driver's, the welcome's
    * `serverMs`, the budget's account, the admission queue); default `Date.now`. A deployment states neither.

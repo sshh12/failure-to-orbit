@@ -38,7 +38,7 @@ interface Shot {
 async function shoot(page: Page, sheet: string, shot: Shot): Promise<Buffer> {
   await openLab(page, shot.query);
   // The pictures of the matrix are what a player sees: the blue-noise offset cycles from frame to frame and the
-  // temporal filter averages it, reproducibly (docs/requests/vfx-6.md). With the offset fixed, every
+  // temporal filter averages it, reproducibly. With the offset fixed, every
   // half-resolution volume would carry the grain of one jitter pattern.
   await page.evaluate(() => window.__lab!.setDeterministic(true, { cycleNoise: true }));
   if (shot.backlit) {

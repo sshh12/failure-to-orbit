@@ -159,7 +159,7 @@ describe('protocol 7', () => {
     expect(g.s.inputRefused(7)).toBe(false);
     expect(g.s.inputApplied(7, tick + 1)).toBe(false);
     expect(g.s.retainedInputs().some((r) => r.sample.seq === 7)).toBe(false);
-    // AN INPUT TOLD APPLIED CAN STILL BE TOLD DROPPED (request server-persistence-5: it was queued for a tick
+    // AN INPUT TOLD APPLIED CAN STILL BE TOLD DROPPED (it was queued for a tick
     // ahead and its vessel left the island before): it goes from the buffer and the client is told; once.
     expect(g.s.inputApplied(8, tick + 1)).toBe(true);
     expect(g.s.inputRefused(8)).toBe(true);

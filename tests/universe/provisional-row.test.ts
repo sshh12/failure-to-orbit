@@ -1,5 +1,5 @@
 /**
- * WHAT IS TOLD BEFORE IT IS DURABLE SAYS SO (ARCHITECTURE 15.1, decision 53 d; the lead's word of 2026-12-03 on
+ * WHAT IS TOLD BEFORE IT IS DURABLE SAYS SO (decision 53 d; the lead's word of 2026-12-03 on
  * what builder F14 found under the rule for a host that is gone; `IslandStream.events`, `.durable`, switch
  * `event.rowDurable`).
  *

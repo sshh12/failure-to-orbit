@@ -310,7 +310,7 @@ test('overflow: sun disc and a mirror ball at the dark-adapted floor never produ
 test('the canvas is the display transform of the resolved image: AgX above one stop under mid-grey, the linear toe below six, the join between', async ({ page, pageLog }) => {
   // The LabPlanet from low orbit with no bloom to speak of and a still camera: the canvas pixel must be what
   // the CPU port of the tonemap pass makes of the resolved HDR pixel, at the daylight exposure and four to
-  // seven stops under it (where the toe decides: request sky-lighting-3).
+  // seven stops under it (where the toe decides).
   await openPage(page, '/labs/render-core/?scene=lowOrbit&stand=0&hud=0&paused=1&deterministic=1&scale=1&governor=off&body=earth&lat=10&lon=-150&alt=300000&pitch=-60');
   await assertDiscreteGpu(page);
   await page.evaluate(() => window.__lab!.renderer.setJitter(false));

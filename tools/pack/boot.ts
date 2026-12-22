@@ -1,5 +1,5 @@
 /**
- * The boot pack (ARCHITECTURE 10.4): one small content-addressed pack holding the baked data the title needs,
+ * The boot pack: one small content-addressed pack holding the baked data the title needs,
  * inside one byte budget that also pays for the first-paint chunks of the client build and the definition
  * library (both built from the repository and NOT in the pack).
  *

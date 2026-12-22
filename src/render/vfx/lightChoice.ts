@@ -1,5 +1,5 @@
 /**
- * THE EFFECTS' LIGHTS FROM ONE FRAME TO THE NEXT (round picture-stability 3; B11 at night, request vfx-13).
+ * THE EFFECTS' LIGHTS FROM ONE FRAME TO THE NEXT (round picture-stability 3; B11 at night).
  *
  * The frame holds MAX_LIGHTS (16) local lights: the frame uniform carries that many, and the lighting loops over
  * every one of them at every pixel (no tiles, no clusters), so each one costs the whole frame. The effects get

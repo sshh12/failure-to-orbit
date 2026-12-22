@@ -4,7 +4,7 @@
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app --project=functional
  *
- * Screenshots: out/screens/app/ (every one is looked at; see docs/handoff/app-integration-v1.md). The game starts
+ * Screenshots: out/screens/app/ (every one is looked at). The game starts
  * windowed and uncaptured (the viewport stays 1280 x 720); `window.__test.ready` resolves when the loading screen
  * has gone, i.e. when the view at the start position is final.
  */
@@ -86,8 +86,8 @@ async function openGame(page: Page, query = ''): Promise<void> {
  * sea off the pad's coast outside the sun's glitter: 0.37-0.45), 0.00-0.06 on land, 0.11 on the pad's concrete in
  * shadow. Colour alone does not tell them apart (fresh lava is blue-grey), and a smoothness in absolute levels
  * takes dark ground in shadow for water (0.19-0.42 with a step of 2 of 255).
- * What it does not do: it tells land from a FLAT sea, the look of the failure it was written for (request
- * app-integration-6), not from every sea. The sea within 2 km of the pad as it is drawn since 2026-11-12, with
+ * What it does not do: it tells land from a FLAT sea, the look of the failure it was written for,
+ * not from every sea. The sea within 2 km of the pad as it is drawn since 2026-11-12, with
  * its waves resolved, reads 0.08-0.16 at the height authority's own water points and the sun's glitter 0.00
  * (the open sea farther out 0.34-0.54). And the white of the vehicle in shade reads 0.67, so a land point hidden
  * behind the stack can count as water: the limit on the share of points leaves room for that.
@@ -371,7 +371,7 @@ test('the loading screen lets go in other starts too: a dark cabin on the Moon, 
     expect(r.busy).toEqual([]);
     expect(r.terrain.queued + r.terrain.baking + r.terrain.uploading).toBe(0);
     expect(r.terrain.resident).toBe(r.terrain.wanted);
-    // The chase rig's default framing keeps the Earth or the Moon in the frame (request app-integration-10).
+    // The chase rig's default framing keeps the Earth or the Moon in the frame.
     const view = await page.evaluate(() => ({ mode: window.__app!.viewMode(), framing: window.__app!.chaseFraming(), bodies: window.__app!.bodiesInFrame() }));
     if (view.mode === 'chase') {
       console.log(`${name}: chase framing ${JSON.stringify(view.framing)}; in frame: ${view.bodies.map((x) => `${x.id} at ${x.x?.toFixed(2)},${x.y?.toFixed(2)} (${(x.heightShare * 50).toFixed(1)} % of the height)`).join(', ') || 'no body'}`);
@@ -613,7 +613,7 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   const turned = await framing();
   expect(turned.auto).toBe(false);
   expect(Math.abs(turned.pitch)).toBeGreaterThan(0.01);
-  // Home: the binding of `ui:resetCamera` (request app-integration-14).
+  // Home: the binding of `ui:resetCamera`.
   await press(page, 'Home');
   await page.waitForFunction(() => window.__app!.chaseFraming().auto, undefined, { polling: 100, timeout: 10_000 });
   // The swing back takes a second and a half.
@@ -664,7 +664,7 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   const e = await page.evaluate(() => window.__app!.exposure());
   console.log(`leo cockpit: EV100 ${e.ev100.toFixed(2)} (target ${e.targetEv100.toFixed(2)}), sun visibility ${e.sunVisibility.toFixed(2)}, outside ${e.outsideFraction.toFixed(3)}`);
   await shoot(page, 'leo-cockpit', { minNonBlack: 0.03 });
-  // V: the next couch (`ui:nextSeat`, request core-6). The view starts in the cockpit layout's default seat; the
+  // V: the next couch (`ui:nextSeat`). The view starts in the cockpit layout's default seat; the
   // key moves the eye, the HUD names the seat, and as many presses as there are seats bring it back.
   const seat0 = await page.evaluate(() => window.__app!.seat());
   expect(seat0, 'the cockpit view sits in a seat').not.toBeNull();
@@ -716,7 +716,7 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   await page.evaluate(() => window.__test!.waitFrames(4));
   const id = (await page.evaluate(() => window.__test!.state()!)).nodes[0]!.id;
   // Shift-drag on the prograde handle: the map owns the pointer, Shift is the editor's fine modifier, and the lever
-  // must not move (ARCHITECTURE 11 and 18.2).
+  // must not move.
   const n = await marker('node', id);
   const h = await marker('nodeHandle', `${id}/prograde`);
   const l = Math.hypot(h.x - n.x, h.y - n.y);
@@ -748,7 +748,7 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
 });
 
 /**
- * The frozen start for reference captures (request lead-6): `?deterministic=1&paused=1`, as the lab pages have it.
+ * The frozen start for reference captures: `?deterministic=1&paused=1`, as the lab pages have it.
  * The simulation never leaves the scenario's first instant, the camera stands in its final pose from the first
  * frame, and a frame-exact capture is the same picture on a second load, to the bit (the lead's probe,
  * tests/browser/shell/baseline-exact-probe.spec.ts, shows the same for three loads of both app checkpoints).
@@ -826,7 +826,7 @@ test('frame-exact capture: renderExact renders the frames asked for and holds th
   expect(pngDiff(first, still).maxAbsDiff, 'the held frame stays on screen').toBe(0);
   // A second capture of the same state, after a different history (the hold, 40 display frames): the same
   // picture to the bit, because every temporal sequence restarts (the core's, and each feature's `resetTemporal`
-  // through the app's feature wrapper, request core-5). When it is not, the log says where the pictures differ
+  // through the app's feature wrapper). When it is not, the log says where the pictures differ
   // (a 4 x 4 grid of the frame, row by row from the top) and the difference is saved as a picture to look at.
   const second = await captureDeterministic(page, 64);
   const d = pngDiff(first, second);

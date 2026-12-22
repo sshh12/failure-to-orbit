@@ -1,5 +1,5 @@
 /**
- * THE COST NUMBERS (docs/ARCHITECTURE.md 27, 29.2, 30): what this process can measure of its own bill.
+ * THE COST NUMBERS: what this process can measure of its own bill.
  *
  *   memory   as billed: the container's cgroup `memory.current` (page cache included) where a cgroup exists,
  *            else the process's resident set (a host process: said beside the number), in GB-seconds

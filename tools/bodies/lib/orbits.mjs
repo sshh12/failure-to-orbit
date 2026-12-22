@@ -16,7 +16,7 @@
 import { DAY_S, DEG, JD_J2000, angleBetween, jdToUt, keplerState } from './kepler.mjs';
 
 export const JULIAN_YEAR_D = 365.25;
-/** Default lobby epoch (ARCHITECTURE 5.2: the start of lunar-direct, 2029-09-24T18:26:58), whole seconds. */
+/** Default lobby epoch (the start of lunar-direct, 2029-09-24T18:26:58), whole seconds. */
 export const LOBBY_EPOCH_UT = 938240818;
 /** A precession faster than this fraction of the mean motion is not a slowly precessing ellipse. */
 export const MAX_PRECESSION_FRACTION = 0.01;

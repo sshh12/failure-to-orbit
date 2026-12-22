@@ -4,7 +4,7 @@
  *
  * The vessel feature composed these with `v3.add`, `quat.rotate` and `quat.mul`, each of which returns a new
  * object: about ten short-lived objects an item, a frame, for every item of every vessel - garbage that the
- * page's collector clears in pauses which land in the frames that allocate (request app-integration-28: the
+ * page's collector clears in pauses which land in the frames that allocate (the
  * vehicle's single frames of 9 ms in the climb). The arithmetic here is THE SAME, term for term and in the
  * same order (tests/unit/vehicle/instancePose.test.ts holds it to the bit against the three functions), so no
  * instance moves by one unit of the last place.

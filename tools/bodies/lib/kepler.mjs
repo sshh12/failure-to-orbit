@@ -26,7 +26,7 @@ export const CENTURY_S = 36525 * DAY_S;
 export const JD_J2000 = 2451545.0;
 
 /**
- * The game's clock (ARCHITECTURE 3): `ut` = seconds since J2000.0 (2000-01-01T12:00:00) treated as UTC. The
+ * The game's clock: `ut` = seconds since J2000.0 (2000-01-01T12:00:00) treated as UTC. The
  * ephemeris sources and Horizons are in TDB. The instant `ut` is JD(TDB) = 2451545 + (ut + TT_MINUS_UTC_S)/86400:
  * a constant offset, TT - UTC with the 37 leap seconds in force since 2017-01-01 (TDB - TT, under 2 ms, is
  * ignored). Leap seconds announced after 2017 are not followed: the game's clock has none.

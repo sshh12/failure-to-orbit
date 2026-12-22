@@ -1,5 +1,5 @@
 /**
- * The binding tables of the three input contexts (ARCHITECTURE 19; brief acceptance "Binding tables"): no
+ * The binding tables of the three input contexts (brief acceptance "Binding tables"): no
  * Control, Alt or Meta anywhere (as a key or as a modifier, outside the one keyboard-lock alternate of the
  * flight table), no chord bound to two actions inside a context, and every action of every context has a key.
  */

@@ -21,7 +21,7 @@ export interface SeparationRecord {
   pieces: string[];
   /**
    * Per piece: the age (s) from which the clearance to the active vessel stayed positive (the pieces of a split
-   * are born touching or nested, as an engine in its interstage: ARCHITECTURE 7.4), and the least clearance (m)
+   * are born touching or nested, as an engine in its interstage), and the least clearance (m)
    * from then to the end of the window. A piece that comes back within the window shows a late positive-from.
    */
   positiveFrom: Record<string, number>;

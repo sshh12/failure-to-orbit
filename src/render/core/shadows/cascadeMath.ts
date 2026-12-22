@@ -1,5 +1,5 @@
 /**
- * Sun shadow cascades, CPU side, float64 (ARCHITECTURE 10.1). Pure: no GPU, no DOM.
+ * Sun shadow cascades, CPU side, float64. Pure: no GPU, no DOM.
  *
  * A cascade is CAPTURED in the frame of its anchor (the body-fixed frame of the body it covers, or a
  * vessel frame): light basis, texel-snapped centre and extents are stored in anchor coordinates. The
@@ -22,7 +22,7 @@ export const ALWAYS_EVERY_FRAME = 2;
  * Radius (m) of cascade 0 when it is anchored to the vessel the camera is inside. A cabin and the room for
  * its shadows fit in 6 m, and the eye is 0.4 to 1 m from the surfaces the sun patches fall on: half the
  * radius of the exterior cascade halves the texel (0.59 cm) and with it the smallest penumbra and the
- * grain of its filter (docs/requests/cockpit-4.md). Casters towards the sun are caught at any distance
+ * grain of its filter. Casters towards the sun are caught at any distance
  * (the depth range is pancaked); receivers farther than this (seen through a window) use cascade 1.
  */
 export const INTERIOR_CASCADE_RADIUS = 6;

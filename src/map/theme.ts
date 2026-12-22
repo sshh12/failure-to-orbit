@@ -1,6 +1,6 @@
 /**
  * Type and panel tokens of the map view: the interface's shared ones (src/core/ui/theme.ts, the flight HUD's
- * font stack and palette, request map-view-4) plus what is the map's own: the label weight and the opaque fills
+ * font stack and palette) plus what is the map's own: the label weight and the opaque fills
  * of the node editor (a panel the player types into shows nothing behind its fields).
  */
 import { UI_COLORS, UI_FONT_FAMILY } from '@/core/ui/theme';

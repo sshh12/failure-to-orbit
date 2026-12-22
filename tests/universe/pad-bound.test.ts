@@ -1,5 +1,5 @@
 /**
- * THE BOUND COSTS AN ORDINARY FLIGHT NOTHING (request universe-directory-42, from the server's `shared: true`; the lead's
+ * THE BOUND COSTS AN ORDINARY FLIGHT NOTHING (from the server's `shared: true`; the lead's
  * condition on the work bound of request -36). Switch `host.work.refill`.
  *
  * THE SCENE: Ann's Meridian seated on Ka Lae's LC-1 under the pad duties (its launch clamp a member of its island), on a

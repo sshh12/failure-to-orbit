@@ -117,7 +117,7 @@ export function deltaOf(key: IslandKeyMessage, tick: number, now: readonly Islan
 /** Ids as the directory issues them: a 12-character craft id, part instance ids as in the vehicle files. */
 export const SCENE_CRAFT = 'k7x2m9q4b1zt';
 
-/** A staging split with the server's id of the spent stage (ARCHITECTURE 13.4: "tens of bytes"). */
+/** A staging split with the server's id of the spent stage ("tens of bytes"). */
 export function stagingOp(island: number, tick: number): IslandOpMessage {
   return {
     type: 'islandOp',

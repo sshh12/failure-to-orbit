@@ -1,7 +1,7 @@
 /**
  * SAS (sim-design 7.6): attitude hold only. Stability capture / re-capture, direction hold toward a
  * direction supplied by the orchestrator, gain scheduling by the current torque authority, deadband,
- * per-axis player override, fine control - plus authority-aware anti-windup (ARCHITECTURE section 6):
+ * per-axis player override, fine control - plus authority-aware anti-windup:
  *
  * Every step the external (aerodynamic + parachute) torque that the vessel would feel AT THE TARGET
  * ATTITUDE is evaluated per axis from the same force model the dynamics use. Where it exceeds what the

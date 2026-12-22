@@ -1,6 +1,6 @@
 /**
- * The three additions of the render core that the menu over the live scene builds on (ARCHITECTURE 18.8, 23;
- * RENDER_API section 19), shown over the integration lab's pad at noon, the scene a menu will stand over:
+ * The three additions of the render core that the menu over the live scene builds on,
+ * shown over the integration lab's pad at noon, the scene a menu will stand over:
  *
  * 1. THE UI SCRIM. Four panel rectangles published as 'ui.scrimRects' (`__lab.setScrim`): inside them the
  *    picture is the scene blurred and dimmed, outside them not one pixel moves, a rectangle of opacity 0

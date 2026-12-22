@@ -1,6 +1,6 @@
 /**
- * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (request universe-directory-29;
- * `IslandStream.followOut`).
+ * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL
+ * (`IslandStream.followOut`).
  *
  * A pilot whose craft is destroyed has no vessel from that step on, so no island is hers. The feed let go of the
  * island in that very pass and handed nothing from its cursor on: not the `destroy` that ended the craft, not
@@ -135,7 +135,7 @@ describe('a session follows its island out when the island has ended its pilot\'
     f.rg.host.dispose();
   }, 120_000);
 
-  // RESTATED BY universe F24 (2026-12-15; request universe-directory-53) TO THE LAW OF contact-docking's 06b35ea5 (request
+  // RESTATED BY universe F24 (2026-12-15) TO THE LAW OF contact-docking's 06b35ea5 (request
   // contact-docking-23 item C): AN OUTCOME IS TOLD AT THE TICK IT HAPPENS. WHAT THE CASE DEPENDED ON: the one operation of the
   // island that fell on the control tick after her craft's destroy was the OUTCOME OF THE OTHER CRAFT IN THAT STEP ('beta', of
   // the family 06b35ea5 moved) - stamped with the control tick (..016) until 06b35ea5, with the destroy's own tick (..015) from

@@ -1,7 +1,7 @@
 /**
  * The hello role: what stands where each server role (game, gate, dir, sim, api, pub) will be until
  * server-persistence puts the real ones into the role manifest in wave 5. It is what the stage-0 skeleton
- * measures with (ARCHITECTURE 16.2; hosting-small section 9):
+ * measures with (hosting-small section 9):
  *
  *   /healthz      passes at once: a role in standby is healthy (the deploy overlap depends on it)
  *   /hello        role, build, an opaque per-process instance tag (random at start), uptime, draining,

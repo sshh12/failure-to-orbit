@@ -120,7 +120,7 @@ export interface CockpitFrameStats {
   /** The shake's amplitude as the layout asks for it at this vessel's thrust and dynamic pressure, m (0: none). */
   vibration: number;
   /**
-   * How the shake is shown this frame (shake.ts, request cockpit-23): the frame rate it is shown for, each
+   * How the shake is shown this frame (shake.ts): the frame rate it is shown for, each
    * component's weight (0: above the band), the pixel bound's scale and the frame-to-frame turn in pixels at the
    * layout's reference distance; null when the cabin does not shake.
    */
@@ -130,7 +130,7 @@ export interface CockpitFrameStats {
   cabinGain: number;
   prepareMs: number;
   /**
-   * The steps of the last cabin's upload so far, a frame each (request cockpit-24, upload.ts): what each did,
+   * The steps of the last cabin's upload so far, a frame each (upload.ts): what each did,
    * the bytes it handed the GPU process (never over UPLOAD_STEP_BYTES), the label atlas's rows it copied (never
    * over ATLAS_BAND_ROWS) and its main-thread time.
    */
@@ -176,7 +176,7 @@ export interface CockpitFeature extends RenderFeature, TemporalFeature {
    */
   setGlassLayers(mask: number): void;
   /**
-   * THE CABIN AT ITS OWN EXPOSURE (request core-22; a lab switch until the core's side lands). With an EV100 the
+   * THE CABIN AT ITS OWN EXPOSURE (a lab switch until the core's side lands). With an EV100 the
    * cabin's own light - every interior surface, the screens, the attitude ball and the panes' image of the
    * cabin - is written at that exposure, by the gain 2^(frame EV100 - this) on the frame's; the sun's light on
    * the panes' film stays at the frame's. null (the default, the game) = gain 1: the cabin at the frame's
@@ -812,8 +812,8 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
         const buffet = 1 + bf.peak * Math.exp(-(((vessel.aero.mach - bf.mach) / bf.width) ** 2));
         const amp = Math.min(exp.vibration.maxAmplitude, exp.vibration.perAccel * accel + exp.vibration.perKpa * (vessel.aero.q / 1000) * buffet);
         // The frame rate the frames are drawn at, smoothed over some ten frames: the shake is shown band-limited
-        // under its Nyquist rate and with its frame-to-frame turn bounded in the frame's pixels (shake.ts, request
-        // cockpit-23). Its velocity is the resolve's through the previous offset (`prevOrigin` below).
+        // under its Nyquist rate and with its frame-to-frame turn bounded in the frame's pixels (shake.ts).
+        // Its velocity is the resolve's through the previous offset (`prevOrigin` below).
         shakeDt += (Math.min(1 / 15, Math.max(1 / 240, frame.realDt)) - shakeDt) * 0.1;
         if (amp > 1e-6) {
           const fs = exp.vibration.frequencies;
@@ -891,7 +891,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
           mu = v3.dot(v3.scale(rel, 1 / rBody), frame.sun.dirRoot);
         }
       }
-      // The cabin at its own exposure (request core-22): its light written at the cabin's exposure, the frame's
+      // The cabin at its own exposure: its light written at the cabin's exposure, the frame's
       // times this gain. Until the core states the cabin's exposure, a lab's stand-in (setCabinExposure) or 1.
       const cabinGain = cabinEv !== null && interiorView ? 2 ** (frame.ev100 - cabinEv) : 1;
       st.cabinGain = cabinGain;
@@ -1001,7 +1001,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
       const whole = model.mesh.ranges[lod]!;
       const viewProj = mat4.mul(frame.proj, frame.view);
       // ---- the entry sheath in the panes, for the exposure meter (it cannot see the sheath, which is drawn in
-      // the transparent pass; request cockpit-19): what the panes show of it and the share of the frame they cover.
+      // the transparent pass): what the panes show of it and the share of the frame they cover.
       // (Not while the windows are shut: then nothing of the outside is seen.)
       if (interiorView && vessel.aero.plasmaIntensity > 0 && !windowsShut) {
         const rm = mat3.fromQuat(q);
@@ -1030,7 +1030,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
       if (!displays || !active) return;
       const t0 = performance.now();
       // The screens are painted only while a camera can see them: from inside, or close enough outside for
-      // the full detail level (request app-integration-12: not in the chase view, not in the map).
+      // the full detail level (not in the chase view, not in the map).
       displays.update(clock, frame.snapshot, (i) => controls.page(Math.min(i, controls.displayCount - 1)), encoder, active.lod === 'lod0' && frame.camera.kind !== 'map' && (ablation & ABLATE.displayPaint) === 0, !frame.animate);
       const gm = active.gm;
       // The flood lights' shadow maps: every layer when this model's lamps are not the ones in the maps (the
@@ -1048,7 +1048,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
         gm.lampStale--;
       }
       // Seen from outside at a far detail level the cabin is a few lit pixels behind its windows: its sun map,
-      // ambient pass and probe run every FAR_LIGHT_INTERVAL-th frame there (request app-integration-12).
+      // ambient pass and probe run every FAR_LIGHT_INTERVAL-th frame there.
       if (active.lod !== 'lod0' && farFrames++ % FAR_LIGHT_INTERVAL !== 0) {
         st.prepareMs += performance.now() - t0;
         return;
@@ -1189,7 +1189,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
     },
 
     /**
-     * Frame-exact capture (RENDER_API section 13, request lead-5): everything the cabin integrates over frames
+     * Frame-exact capture: everything the cabin integrates over frames
      * starts over, so the picture after N frames depends on the scene and N alone. The clock (it runs on the
      * sequence index while time is frozen), the far level's light interval, the smoothed g, the vibration's
      * previous offset; the displays' pacing back to "nothing painted"; the lamps' shadow maps rendered again in
@@ -1359,7 +1359,7 @@ function packOcclusion(o: VertexOcclusion): Float32Array {
 
 /**
  * A cabin's geometry onto the GPU, A STEP A FRAME (the feature calls `next()` once a frame; each `yield` ends
- * a step) UNDER THE STEP'S BUDGET (request cockpit-24, upload.ts: no step hands the GPU process more than
+ * a step) UNDER THE STEP'S BUDGET (upload.ts: no step hands the GPU process more than
  * UPLOAD_STEP_BYTES): the vertex and index buffers (16 and 5 MB for the Kestrel) in slices; the occlusion bake,
  * its BVHs in slices and a detail level's dispatch a step; the small buffers; the label atlas, painted in the
  * cabin's worker, copied in bands of ATLAS_BAND_ROWS rows, then its mip chain; the groups. What comes out is
@@ -1663,8 +1663,8 @@ function writeControls(ctx: RenderContext, gm: GpuModel, states: ControlState[])
     const o = i * CONTROL_FLOATS;
     d.set([c.pivot.x, c.pivot.y, c.pivot.z, 0, s.rot.x, s.rot.y, s.rot.z, s.rot.w, s.offset.x, s.offset.y, s.offset.z, 0], o);
     u[o + 11] = s.mask >>> 0;
-    // (prevOffset.w: 1 = an instrument's light - a lamp's cap, a readout's segments - dimmed to the panel's light,
-    // request cockpit-25; 0 = a light source of the cabin, the floods.)
+    // (prevOffset.w: 1 = an instrument's light - a lamp's cap, a readout's segments - dimmed to the panel's light;
+    // 0 = a light source of the cabin, the floods.)
     d.set([p.rot.x, p.rot.y, p.rot.z, p.rot.w, p.offset.x, p.offset.y, p.offset.z, c.kind === 'lamp' || c.kind === 'digit' ? 1 : 0, s.emit[0], s.emit[1], s.emit[2], s.lit], o + 12);
   });
   gm.prevControls = states;

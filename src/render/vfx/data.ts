@@ -320,7 +320,7 @@ export interface VfxData {
     foamSwell: number;
     /**
      * 0..1: strength of the vfx foam decal at an entry point. 1 while the ocean draws no foam of its own there;
-     * 0 once it does (request vfx-9: ring waves and a foam patch at an impact are the ocean's).
+     * 0 once it does (ring waves and a foam patch at an impact are the ocean's).
      */
     foamDecal: number;
     /**

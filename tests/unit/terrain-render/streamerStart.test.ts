@@ -1,5 +1,5 @@
 /**
- * The streamer reads nothing until it is told to (request terrain-render-11, point 3: the terrain's start is made
+ * The streamer reads nothing until it is told to (the terrain's start is made
  * beside the boot pack's download and waits for the page's reader in front of its first read): `new TileStreamer`
  * makes what needs no data - the pools, the mip pipelines (asked for with the asynchronous call) and the workers,
  * whose script loads from then on - and posts nothing to a worker; `start(bodyIds)` posts each worker its one

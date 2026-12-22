@@ -1,5 +1,5 @@
 /**
- * A CLOCK'S JUMP IS ONE LANDING, TOLD AS AN ISLAND INPUT (request contact-docking-9, the lead's decision of 2026-12-08; island
+ * A CLOCK'S JUMP IS ONE LANDING, TOLD AS AN ISLAND INPUT (the lead's decision of 2026-12-08; island
  * codec version 7: the `jump` input, `Island.jumpTo`, `Island.nextCutTick`, schedule.ts `landingsBetween` / `followSchedule`).
  * Under the canonical cut an island on rails never passed the next tick of its grid, so a host walked a clock's jump at the
  * grid: an hour at rate 1 was 108,000 landings, 30 days 77.8 million (F18's probe: 1,741 landings in the first pass of a 60 s

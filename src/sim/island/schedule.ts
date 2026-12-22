@@ -1,6 +1,6 @@
 /**
- * THE SCHEDULE OF AN AUTHORITATIVE ISLAND, AND HOW A REPLICA FOLLOWS IT (request contact-docking-6; the lead's decision
- * of 2026-12-07, docs/requests/contact-docking-6.decision.md).
+ * THE SCHEDULE OF AN AUTHORITATIVE ISLAND, AND HOW A REPLICA FOLLOWS IT (the lead's decision
+ * of 2026-12-07).
  *
  * THE LAW: WHERE AN AUTHORITATIVE ISLAND INTEGRATES IS PART OF WHAT ITS REPLICAS ARE TOLD. An island advances a tick
  * either by a step (every member integrated: its forces, its thermal state, its step count) or on rails; the two do not
@@ -50,7 +50,7 @@
  * both sides compute them: THE RATE IS THE ISLAND'S OWN STATE (`Island.rate`, in its bytes; changed only by the `rate`
  * input, which a replica is given as its server was).
  *
- * A CLOCK'S JUMP IS ONE LANDING (request contact-docking-9, the lead's decision of 2026-12-08): the
+ * A CLOCK'S JUMP IS ONE LANDING (the lead's decision of 2026-12-08): the
  * host gives the island a `jump` input at the jump's stamp S, where the island stands, naming the tick T the directory holds
  * it at; from S the island's next landing under the cut is T in place of the next tick of its grid (`Island.jumpTo`, state
  * in its bytes, which a replica is given as its server was), and from T the grid of the rate in force goes on. Before it a

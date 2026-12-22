@@ -1,5 +1,5 @@
 /**
- * The screen-space contact shadow near the camera (requests cockpit-10 and vehicle-pad-10), on the frames
+ * The screen-space contact shadow near the camera, on the frames
  * the two requests name, with the rules of the march switched in the page (CoreRenderer.setContactShadow):
  *
  *  - the cockpit's lunar view as the critic saw it (the well floor of the left side window from 38 cm, the
@@ -53,7 +53,7 @@ const VARIANTS: Variant[] = [
 const DEFAULT = 4;
 /**
  * What of a well face's grain is the cascade's: the game's contact rules with no cascade shadow at all; and
- * what the one-tap lookup draws (sampleSunShadowHard, request ocean-9) where the filtered one stands.
+ * what the one-tap lookup draws (sampleSunShadowHard) where the filtered one stands.
  */
 const FILTER_VARIANTS: Variant[] = [
   { name: 'noshadow', contact: null, shadowDebug: 8 },

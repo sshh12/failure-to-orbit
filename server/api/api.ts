@@ -1,5 +1,5 @@
 /**
- * THE API ROLE'S PUBLIC ROUTES (docs/ARCHITECTURE.md 16.1, 25, 26): the account (create, recover, renew the
+ * THE API ROLE'S PUBLIC ROUTES: the account (create, recover, renew the
  * recovery code, rename, delete) and the lobby list. JSON; every answer `Cache-Control: no-store`. No e-mail
  * anywhere: an account is a callsign and a device key, and what proves an account outside a session is its
  * device key's signature over a sentence that names the act (`renew:`, `rename:`, `delete:`).

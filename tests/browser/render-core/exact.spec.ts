@@ -1,5 +1,5 @@
 /**
- * Frame-exact capture (request lead-3): `window.__test.renderExact(n)` restarts every temporal sequence at its
+ * Frame-exact capture: `window.__test.renderExact(n)` restarts every temporal sequence at its
  * origin, renders exactly n frames and holds the last one. The same page state and the same n give the same
  * picture whatever the page rendered before, and on a fresh load; the held frame stays on screen until the
  * hold ends.

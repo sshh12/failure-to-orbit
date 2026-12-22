@@ -1,5 +1,5 @@
 /**
- * The ocean's pipeline set (src/render/ocean/pipelines.ts; request app-integration-25): every pipeline is created
+ * The ocean's pipeline set (src/render/ocean/pipelines.ts): every pipeline is created
  * ahead and asynchronously, `ready()` says whether a frame may use them, and a frame that asks never makes the
  * device create anything synchronously that it has not created asynchronously before.
  */

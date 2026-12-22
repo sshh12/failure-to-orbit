@@ -468,7 +468,7 @@ async function boot(): Promise<void> {
   }
   /** The exposure numbers in force: the shipped ones with the page's changes (an EV left to the meter is null in `tuning`). */
   const exposureNow = (): MenuExposure => ({ ...MENU_EXPOSURE, earthEv: tuning.earthEv ?? MENU_EXPOSURE.earthEv, siteNightEv: tuning.siteNightEv ?? MENU_EXPOSURE.siteNightEv, padNightEv: tuning.padNightEv ?? MENU_EXPOSURE.padNightEv, stagesNightBiasEv: tuning.stagesNightBiasEv, rateEvPerS: tuning.rateEvPerS });
-  /** What a screen's hero asks of the exposure (RENDER_API 19.4); null = the meter's own reading. */
+  /** What a screen's hero asks of the exposure; null = the meter's own reading. */
   const heroHint = (h: Hero): ExposureAsk | null => {
     if ((h.subject === 'earth' && tuning.earthEv === null) || (h.subject === 'site' && tuning.siteNightEv === null) || (h.subject === 'pad' && tuning.padNightEv === null)) return null;
     const night = h.subject === 'site' ? isNight(siteOf(h.siteId)) : h.subject === 'pad' ? isNight(siteOf(h.siteId), h.padId ?? undefined) : h.subject === 'turntable' ? isNight(site) : false;
@@ -524,7 +524,7 @@ async function boot(): Promise<void> {
   interface TransitRun {
     plan: TransitPlan;
     site: LaunchSiteDef;
-    /** The view the flight begins in, as the shell's transit intent carries it (request shell-menu-11); a resume begins outside. */
+    /** The view the flight begins in, as the shell's transit intent carries it; a resume begins outside. */
     startView: 'chase' | 'cockpit';
     u: number;
     speed: number;
@@ -875,7 +875,7 @@ async function boot(): Promise<void> {
         performance.mark('lab:play');
       }
     }
-    // The turntable turns by itself by day only (by night the lamps bloom while the camera moves: request shell-menu-9).
+    // The turntable turns by itself by day only (by night the lamps bloom while the camera moves).
     if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += dt * 3 * DEG;
     // The stages come apart and together over about half a second.
     const want = hero.subject === 'turntable' && hero.exploded && !transit && !flightCamera ? 1 : 0;

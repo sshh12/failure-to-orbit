@@ -11,7 +11,7 @@ import type { ManeuverNode, SimSnapshot } from './sim';
 
 /**
  * Continuous inputs, latched by the session until replaced. Sign conventions are in the vessel frame; in an
- * assembly they apply in the CTL frame of the helm's control part (ARCHITECTURE section 3).
+ * assembly they apply in the CTL frame of the helm's control part.
  */
 export interface ControlInputs {
   /** -1..1, +1 = pitch up (nose toward the vessel's +Z / dorsal side). */
@@ -146,8 +146,8 @@ export interface PlayerCommands {
    */
   cycleActiveVessel(direction: 1 | -1): CommandResult;
 
-  // ---- v2 commands (ARCHITECTURE 5.3, 7.5, 13.3). OPTIONAL until the session switch (MIGRATION_V2 step
-  // 4.3): v1's World implements none of them; a LocalSession over src/universe and every NetSession
+  // ---- v2 commands. OPTIONAL until the session switch:
+  // v1's World implements none of them; a LocalSession over src/universe and every NetSession
   // implement all. The contract tighten after step 4.3 makes them required. Until then call them as
   // `commands.jump?.(...)` and treat an absent command as unavailable. Ticks are universe ticks
   // (TICKS_PER_SECOND); port and part arguments are part keys `craftId/instanceId`.
@@ -171,7 +171,7 @@ export interface PlayerCommands {
   askAdvance?(vesselId: string): CommandResult;
   /** Arm or disarm one of the pilot's own docking ports; persists offline. */
   armPort?(portId: string, armed: boolean): CommandResult;
-  /** Release a docked port: the owner of either port may (craft sovereignty, ARCHITECTURE 7.5). */
+  /** Release a docked port: the owner of either port may (craft sovereignty). */
   undock?(portId: string): CommandResult;
   /** "Control from here": make one of the pilot's own parts (a command part or a docking port) the CTL frame; null = the craft's command part. */
   setControlPoint?(partKey: string | null): CommandResult;
@@ -233,7 +233,7 @@ export type ButtonAction =
   /** Cycle the page of cockpit multi-function display 0 (left), 1 (centre) or 2 (right). */
   | `mfdCycle:${0 | 1 | 2}`
   | `sas:${SasMode}`
-  /** v2 (ARCHITECTURE 19; members since the lead step of sub-wave 3.2): see `ButtonActionV2`. */
+  /** v2 (members since the lead step of sub-wave 3.2): see `ButtonActionV2`. */
   | 'flightMenu'
   | 'cycleTarget'
   | 'toggleRoster'
@@ -242,7 +242,7 @@ export type ButtonAction =
   | 'acceptPrompt';
 
 /**
- * v2 button actions (ARCHITECTURE 19): 'flightMenu' opens or closes the flight menu over the live flight
+ * v2 button actions: 'flightMenu' opens or closes the flight menu over the live flight
  * (Esc, P; it replaced v1's 'pause': nothing pauses in a shared universe); 'cycleTarget' selects the next target of the relevant set (B);
  * 'toggleRoster' shows or hides the roster (O); 'dockingView' is the view at the control port (the Equal
  * key: V is the next couch, `ui:nextSeat`; the presentation sweep's choice, accepted by the lead);
@@ -284,7 +284,7 @@ export interface InputFrame {
   /** True while fullscreen keyboard lock is active (browser shortcuts such as Ctrl+W reach the page). */
   keyboardLocked: boolean;
   /**
-   * v2: the input context whose binding table produced this frame (ARCHITECTURE 19). Only 'flight' reaches
+   * v2: the input context whose binding table produced this frame. Only 'flight' reaches
    * the flight controller; switching context releases all held keys. Absent = 'flight'.
    */
   context?: InputContext;

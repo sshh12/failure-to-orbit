@@ -1,6 +1,6 @@
 /**
- * The conversions a predicting replica and a gateway must make THE SAME WAY (docs/ARCHITECTURE.md 13.3, 13.4;
- * docs/handoff/universe-directory.md 0.A): a pilot's levers between `ControlInputs` and the wire's units, the
+ * The conversions a predicting replica and a gateway must make THE SAME WAY
+ * (docs/handoff/universe-directory.md 0.A): a pilot's levers between `ControlInputs` and the wire's units, the
  * inputs that make a reported control state, and the helm command an island event tells of.
  *
  * `controlsOfWire`, `inputsOfControlState` and `inputOfCommandEvent` are the functions of the same names in

@@ -440,7 +440,7 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
   it('the seat taken again while the craft waits in the far set for its body: the body is not given back in between; the island opened for the seat is held, not stepped, until the far set\'s request is answered; then the craft is in its island at the tick the hold ended, attended, its pilot at the helm and her levers taken', async () => {
     const { lb, islandId, openedAt } = await seatTakenAgain();
     const hosted = lb.host.islands.get(islandId)!;
-    // AS A SESSION DRIVES IT (request universe-directory-18): it holds its clock while its craft is outside its
+    // AS A SESSION DRIVES IT: it holds its clock while its craft is outside its
     // island, makes no step, and gives the host its turn with `settle()`. THE REQUEST IS ANSWERED (the body never
     // left memory: the answer is the next await): that `settle()` moves the craft in, at the tick the island stood at.
     expect(hosted.island.member('alpha')).toBeNull();

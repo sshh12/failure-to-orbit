@@ -1,5 +1,5 @@
 /**
- * REVIEW 1's REST, IN THE UNIT RIG (docs/qa/v2/server-persistence.review-1.md; each finding's stack case, where it
+ * REVIEW 1's REST, IN THE UNIT RIG (each finding's stack case, where it
  * has one, is named in the hand-off): finding 7, the census build's cost bounded per pass and per second; 10, the
  * sockets before their welcome; 11, the operator's door at the start; 12, flush-now from an island's advance to
  * the batch the writer is handed; 14, the isolate's report at once when it goes idle (what the process's watch

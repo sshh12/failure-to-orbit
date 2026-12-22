@@ -1,5 +1,5 @@
 /**
- * A SEAT WHOSE VESSEL IS GONE (the lead's rule of 2026-12-03; requests universe-directory-28 and netcode-client-5):
+ * A SEAT WHOSE VESSEL IS GONE (the lead's rule of 2026-12-03):
  * `PilotSeat` at its own level, on a real island with a real plan and view and the smallest host that holds
  * them. The two ways a pilot's vessel ceases to be a member while the host still names it:
  *   - DESTROYED by an operation of the island (what a predicting client's replica applies of its own craft);

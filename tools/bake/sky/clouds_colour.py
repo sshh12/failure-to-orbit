@@ -1,11 +1,11 @@
-"""Colour of the Magellanic Clouds in the Milky Way cube (request sky-lighting-4, the addendum).
+"""Colour of the Magellanic Clouds in the Milky Way cube.
 
     data/cache/moon/venv/Scripts/python.exe -I tools/bake/sky/clouds_colour.py [--force]
 
 The SVS Deep Star Maps 2020 Milky Way layer carries the two Clouds with an emission-line (H-alpha) tint:
 mip 4 at the Large Cloud reads R/G 1.26 and B/G 1.42, a magenta that starlight never has (green below both
 red and blue). The integrated colour of the Clouds is that of their stars, B-V about 0.5 (LMC) and 0.45
-(SMC): a slightly warm white. Since the display's toe became hue-preserving (request sky-lighting-3) the screen
+(SMC): a slightly warm white. Since the display's toe became hue-preserving the screen
 shows what the data holds, a purple cloud beside warm-grey star clouds.
 
 This step keeps every texel's luminance and moves its chroma, inside each Cloud's footprint (a soft disc about

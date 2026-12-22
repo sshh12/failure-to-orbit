@@ -1,5 +1,5 @@
 /**
- * The pack list (ARCHITECTURE 10.4; format `PackList` in src/terrain/packIndex.ts): what a client reads from
+ * The pack list (format `PackList` in src/terrain/packIndex.ts): what a client reads from
  * `TileSourceSpec.packListUrl`. A shared service of the program entry, handed to the role that answers
  * `/packs.json` (the hello stand-in for `game` in this wave, the `api` role of server/ from wave 5).
  *

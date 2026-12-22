@@ -5,7 +5,7 @@
   python -I tools/bake/planet/bake.py --credits          write data/staged/credits.json from every config
   python -I tools/bake/planet/bake.py <id> --clean       delete the body's downloads and intermediates
 
-Run it through the machine's gate (docs/PACKAGE_RULES.md 13a):
+Run it through the machine's gate:
   node tools/dev/heavy.mjs --class=bake --label=planet -- data\\cache\\earth\\venv\\Scripts\\python.exe -I tools/bake/planet/bake.py mars
 
 Each step records a fingerprint (config + code version) in data/cache/planets/<id>/work/state.json; a

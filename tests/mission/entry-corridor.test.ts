@@ -10,7 +10,7 @@ import { corridorSweep, type CorridorResult } from '../../tools/sim/entryCorrido
 import { writeFlightLog } from './harness';
 
 const PERIGEES = [10, 20, 30, 40, 45, 50, 60, 70, 80, 90];
-/** The band the mission's perigee gate allows (docs/ARCHITECTURE.md 18.1, milestone 10). */
+/** The band the mission's perigee gate allows (milestone 10). */
 const GATE_BAND: readonly [number, number] = [30, 60];
 const NOMINAL = 45;
 

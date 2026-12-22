@@ -1,12 +1,12 @@
 /**
- * The vfx feature's quality setting (ARCHITECTURE 18.8; frontend-ux 9.4; RENDER_API section 20), live:
+ * The vfx feature's quality setting (frontend-ux 9.4), live:
  *  - effects: `particles` multiplies the emission rates of the director's and the fireballs' particles (dust,
  *    ice, ablation, debris), `march` the step counts of every ray-marched volume (plumes, smoke, plasma,
  *    dust sheets, fireballs, splashes); both on top of the governor's quality scale, the same way it is
  *    applied (the image converges to the same picture, noisier or thinner). Ultra = 1 and 1: the feature as
  *    it was before the setting.
  * Cost model measured on the reference GPU (RTX 5090, 2560 x 1440, attribution mode, the lift-off with every
- * other setting at Ultra; docs/handoff/capability-settings.md section 6). High (fewer particles, the same
+ * other setting at Ultra). High (fewer particles, the same
  * march) costs what Ultra costs there: the plume and smoke marches are the effects' cost, not the particles.
  */
 import type { FeatureQualityDecl } from '@/core/contracts/render';

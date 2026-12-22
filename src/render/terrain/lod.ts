@@ -1,5 +1,5 @@
 /**
- * CDLOD ranges, the morph window and the warp-aware level cap (rendering-design 4.2 / 4.3, ARCHITECTURE 7.3).
+ * CDLOD ranges, the morph window and the warp-aware level cap (rendering-design 4.2 / 4.3).
  * Pure float64 maths shared by the CPU selection and (through per-tile uniforms) the vertex shader.
  *
  * Levels: 0 = one tile per cube face; `faceSize` = mean edge of a level-0 tile = pi R / 2.
@@ -70,7 +70,7 @@ export function morphFactor(level: number, d: number, K: number, faceSize: numbe
   return x <= 0 ? 0 : x >= 1 ? 1 : x;
 }
 
-/** Seconds a tile must stay useful under time warp (ARCHITECTURE 7.3). */
+/** Seconds a tile must stay useful under time warp. */
 export const WARP_TILE_SECONDS = 2;
 
 /**
@@ -171,7 +171,7 @@ export const LOD_SCALE_MIN = 0.4;
 export const LOD_SCALE_GROWTH = 0.5;
 
 /**
- * THE FLOOR OF THE FACTOR ON K FOLLOWS THE LENS (request terrain-render-15). `fullK` = the K of the frame's lens
+ * THE FLOOR OF THE FACTOR ON K FOLLOWS THE LENS. `fullK` = the K of the frame's lens
  * and render height (`lodK`). The ranges of a narrow lens are long - K grows as 1 / tan(fov / 2) - and the tiles a
  * view asks for grow with them, level by level, the more so the lower the view runs over the ground (counted
  * headless on a synthetic coast, tests/unit/terrain-render/lens.test.ts: a view at eye height over the sea at its
@@ -186,7 +186,7 @@ export function lodScaleFloor(fullK: number): number {
 }
 
 /**
- * THE RANGES GROW NO FASTER THAN THE POOLS HAVE ROOM FOR (request terrain-render-15): the largest K the next
+ * THE RANGES GROW NO FASTER THAN THE POOLS HAVE ROOM FOR: the largest K the next
  * selection may use when the one it wants is larger than the one in use. A lens drawn in from 55 to 8 degrees
  * multiplies K by 7.4 in one frame, and the first selection at the new K asked for 3.7 pools before the fit could
  * answer (it measures what a selection used). A view's demand grows at most with the area of its rings, K^2, so
@@ -201,7 +201,7 @@ export function lensGrowthCap(usedK: number, ratio: number): number {
 }
 
 /**
- * The factor on K that fits a view into the tile pools (request app-integration-7). `ratio` = live demand /
+ * The factor on K that fits a view into the tile pools. `ratio` = live demand /
  * capacity of the fullest pool, measured with the ranges at `usedScale` of their full size. The demand of a
  * view goes with the area of its rings, K^2, so the factor that brings it to POOL_TARGET is
  * usedScale sqrt(POOL_TARGET / ratio). It only moves when the demand leaves the band POOL_LOW..POOL_HIGH (a

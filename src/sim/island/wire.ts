@@ -1,5 +1,5 @@
 /**
- * THE CONTROL STATE OF A HELM ON THE WIRE, AND BACK (ARCHITECTURE 13.3, 13.5, 14): the one rule a server and a
+ * THE CONTROL STATE OF A HELM ON THE WIRE, AND BACK: the one rule a server and a
  * client must make alike. A server states the control state of a member in the wire's units (`wireControlsOf`:
  * in keys, deltas and control frames); a replica turns the state of another pilot's vessel back into the inputs
  * of that vessel's helm (`inputsOfControlState`) and an island's stage or legs event back into the helm's
@@ -7,7 +7,7 @@
  *
  * They read the island, its members and the wire's types, and nothing of a universe's directory: they stand
  * here so that src/client (which may import src/core, src/sim and src/net, and never src/universe) and
- * src/universe import ONE set (request universe-directory-10; they were stated in src/universe/messages.ts and
+ * src/universe import ONE set (they were stated in src/universe/messages.ts and
  * again in src/client/net/wire.ts, with a test that held the two equal). src/universe/messages.ts re-exports
  * them under the same names.
  */

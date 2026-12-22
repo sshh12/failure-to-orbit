@@ -299,7 +299,7 @@ fn sunVisibility(posRelCam: vec3f, sunDir: vec3f) -> f32 {
   for (var i = 0u; i < frame.counts.x; i++) {
     if ((bodyFlags(i) & BODY_FLAG_STAR) != 0u) { continue; }
     if (bodyShaped(i)) {
-      // A body with a shape occludes as the sphere of its radius in its sphere space (request core-14): its
+      // A body with a shape occludes as the sphere of its radius in its sphere space: its
       // terminator and its shadow are the ellipsoid's, within the distortion of the angles there.
       vis *= shapedOccluderVisibility(i, posRelCam, sunDir, frame.sunDir.w);
       continue;
@@ -325,7 +325,7 @@ fn shapedOccluderVisibility(i: u32, posRelCam: vec3f, l: vec3f, rs: f32) -> f32 
   return discVisibleFraction(rs, ro, sep);
 }
 /// Fraction of a planetshine light's source disc that every OTHER non-star frame body leaves visible from a
-/// camera-relative point (request sky-lighting-8): the Moon behind the Earth lights nothing in low orbit.
+/// camera-relative point: the Moon behind the Earth lights nothing in low orbit.
 /// The light carries the shining body's frame index (dir.w) and angular radius (illuminance.a). CPU twin:
 /// shineVisibleFraction() in src/render/core/frame/math.ts.
 fn shineVisibility(posRelCam: vec3f, sh: ShineLight) -> f32 {
@@ -351,7 +351,7 @@ fn shineVisibility(posRelCam: vec3f, sh: ShineLight) -> f32 {
 
 export const LOCAL_LIGHTS_WGSL = /* wgsl */ `
 #include "frame"
-/// Local light i (frame.lights) at a camera-relative point with unit normal n (requests vfx-5, vehicle-pad-2):
+/// Local light i (frame.lights) at a camera-relative point with unit normal n:
 /// xyz = the unit direction to hand to the BRDF, w = the factor so that
 ///   lit += brdfDirect(s, l.xyz) * frame.lights[i].intensity.rgb * l.w.
 /// Point, capsule (nearest point of the segment) and spot (smoothstep in the cosine between the outer and
@@ -484,7 +484,7 @@ fn atmosphereSunTransmittance(lut: texture_2d_array<f32>, bodyIndex: u32, r: f32
 `;
 
 /**
- * The chunk 'far_atmosphere' (request core-19, round picture-stability 7; RENDER_API section 9): the frame body's shell
+ * The chunk 'far_atmosphere' (round picture-stability 7): the frame body's shell
  * between the eye and a point BEYOND the aerial-perspective volume's range (3,277 km) - a ring behind a giant's limb. The
  * includer has the chunk 'atmosphere_common' (it includes it) and passes its 'atmosphere.transmittanceLut' (the scene
  * binding set 'atmosphereLuts'). Nothing of the game includes it yet: no pixel can move by it.
@@ -492,13 +492,13 @@ fn atmosphereSunTransmittance(lut: texture_2d_array<f32>, bodyIndex: u32, r: f32
 export const FAR_ATMOSPHERE_WGSL = /* wgsl */ `
 #include "atmosphere_common"
 /// Transmittance per channel of frame body i's shell along the eye's ray up to a camera-relative point that lies OUTSIDE
-/// the shell (request core-19: a ring). An eye inside the shell: the whole way out along the ray (the point is beyond the
+/// the shell (a ring). An eye inside the shell: the whole way out along the ray (the point is beyond the
 /// top). An eye outside it: the ray crosses the shell in front of the point only where its closest approach to the
 /// body's centre comes between the eye and the point and lies under the shell's top - then the whole crossing's, from the
 /// transmittance table at the eye (atmosphereSunTransmittance moves an eye above the shell to the ray's entry: exact
 /// from the table) - and 1 elsewhere (a ring in front of the limb, or seen against space). The body's sphere space for a
 /// body with a shape; 1 for a body without an atmosphere table. The in-scatter of that crossing is the atmosphere
-/// feature's (request atmosphere-clouds-16): with it the blend's source is alpha x (T x ring + S).
+/// feature's: with it the blend's source is alpha x (T x ring + S).
 fn farShellTransmittance(lut: texture_2d_array<f32>, posRelCam: vec3f, i: u32) -> vec3f {
   let b = frame.bodies[i];
   let rt = b.prevCenter.w;
@@ -571,10 +571,10 @@ fn shadowVogel(i: u32, n: u32, phi: f32) -> vec2f {
 /// averages. Where a shadow texel covers several pixels (a receiver at arm's length from the camera: the
 /// well of a window seen from the cabin) that noise is coarser than the TAA can hide, so the rotation fades
 /// out between SHADOW_SPIN_FULL and SHADOW_SPIN_NONE pixels per texel: the fixed pattern of bilinear
-/// comparisons is smooth there (request cockpit-10).
+/// comparisons is smooth there.
 ///
 /// 'softRadius' (m on the receiver, 0 = none) is a smallest filter radius requested by the receiver's
-/// G-buffer (request terrain-render-4: terrain whose shadow is cast by its own coarse mesh): the kernel is at
+/// G-buffer (terrain whose shadow is cast by its own coarse mesh): the kernel is at
 /// least that wide across the light and that wide times NoL along it (one metre of map covers 1 / NoL
 /// metres of receiver there), up to SHADOW_MAX_KERNEL texels.
 fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32) -> f32 {
@@ -662,7 +662,7 @@ fn sampleSunShadowSoft(posRelCam: vec3f, n: vec3f, pixel: vec2u, softRadius: f32
 }
 /// Sun visibility (0 shadowed .. 1 lit) from the sun shadow cascades with ONE hardware comparison tap (2 x 2
 /// bilinear) in the cascade that covers the point: no blocker search, no kernel, no noise. For surfaces
-/// whose own detail hides a soft edge (water; request ocean-9). The cascade selection, the normal offset and
+/// whose own detail hides a soft edge (water). The cascade selection, the normal offset and
 /// the bias are sampleSunShadow's (the tap is the kernel's centre tap); where sampleSunShadow dithers from a
 /// cascade's border into the next one, this takes both in the dither's proportions. Returns 1 where no
 /// cascade covers the point and with the default (empty) resources.
@@ -798,7 +798,7 @@ fn applyAtmosphere(uv: vec2f, distance: f32, colour: vec3f, alpha: f32) -> vec4f
 }
 
 /// The shell's in-scatter along this pixel's whole ray, for a transparent drawn BEHIND a body's limb beyond the aerial
-/// volume's range ('atmosphere.shellScatter', request atmosphere-clouds-16; 'pixel' = the fragment's position.xy): rgb
+/// volume's range ('atmosphere.shellScatter'; 'pixel' = the fragment's position.xy): rgb
 /// pre-exposed, a = 1 where the ray crosses a shell. Published only while the camera is outside every shell the
 /// atmosphere draws; (0, 0, 0, 0) everywhere else and with the default resources. The blend's source is then
 /// alpha x (T x colour + S), T the core's farShellTransmittance (a chunk of its own), S this rgb where T < 1.

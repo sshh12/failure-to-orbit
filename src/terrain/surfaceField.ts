@@ -190,7 +190,7 @@ function* decodeFieldCellsInSteps(cells: string, count: number): Generator<void,
 }
 
 /**
- * THE BUILD OF A FIELD IN STEPS (request app-integration-33, item 2: the Earth's field is 393,216 cells, its build
+ * THE BUILD OF A FIELD IN STEPS (the Earth's field is 393,216 cells, its build
  * 4 to 10 ms of a thread in one piece): the text in pieces of `FIELD_STEP_CHARS`, the cells in pieces of
  * `FIELD_STEP_CELLS`, the nodes a face at a time, the edges of the faces; each `next()` is one step and the last
  * returns the field. What it builds is what the constructor builds (the constructor runs the same steps to the

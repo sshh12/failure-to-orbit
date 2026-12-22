@@ -1,5 +1,5 @@
 /**
- * The tile packer (ARCHITECTURE 10.4; format in src/terrain/packIndex.ts). Node only.
+ * The tile packer (format in src/terrain/packIndex.ts). Node only.
  *
  *   packSet(opts)  one tile set (a directory with a TileManifest) or one plain file set (sky data, assets) into
  *                  content-addressed packs and one index object under <out>/<set>/, plus the local pointer
@@ -51,7 +51,7 @@ import {
 import { validateTileManifest } from '../../src/terrain/tileSource';
 import { listOverlay } from './derived';
 
-/** A tile set is small (one kind per layer, ARCHITECTURE 10.4) when all its tiles fit one pack. */
+/** A tile set is small (one kind per layer) when all its tiles fit one pack. */
 export const SMALL_SET_BYTES = PACK_MAX_BYTES;
 /** Expected number of groups between content-defined cuts once a pack has its minimum size. */
 export const DEFAULT_CUT_MODULUS = 2048;
@@ -82,7 +82,7 @@ export interface PackOptions {
   concurrency?: number;
   /** A tile set whose tiles total at most this is packed as a small body (one kind per layer). Default SMALL_SET_BYTES. */
   smallSetBytes?: number;
-  /** Refuse to write a pack that would leave less than this free on the output's disk (PACKAGE_RULES 13d). */
+  /** Refuse to write a pack that would leave less than this free on the output's disk. */
   minFreeBytes?: number;
   log?: (line: string) => void;
 }

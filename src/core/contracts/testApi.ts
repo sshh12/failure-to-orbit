@@ -19,7 +19,7 @@ import type { MapElementInfo } from './ui';
 export interface NetProbe {
   link: LinkState;
   time: TimeView | null;
-  /** Re-timings of a predicted state or command (ARCHITECTURE 6.4): allowed, counted. */
+  /** Re-timings of a predicted state or command: allowed, counted. */
   corrections: number;
   /** Commands that were shown and then did not happen: must stay 0. */
   reversals: number;
@@ -90,7 +90,7 @@ export interface TestApi {
   /** Freeze presentation-only animation (noise, TAA jitter sequence restart) for golden screenshots. */
   setDeterministic(on: boolean): void;
   /**
-   * Frame-exact capture for the reference images (ARCHITECTURE 31.3; request lead-3). Precondition: the page
+   * Frame-exact capture for the reference images. Precondition: the page
    * is in deterministic mode with presentation time frozen (`setDeterministic(true)`, `setPaused(true)`, or
    * the labs' `deterministic=1&paused=1`) and `isIdle()` is true. The page then, in this order:
    *  1. RESTARTS every temporal sequence at its origin: the TAA jitter index and the blue-noise frame index at

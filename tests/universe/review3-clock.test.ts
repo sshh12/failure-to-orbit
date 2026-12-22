@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDING 5, BY THE LEAD's LAWS OF REQUEST
+ * REVIEW 3 OF THE PACKAGE, FINDING 5, BY THE LEAD's LAWS OF REQUEST
  * universe-directory-55. The review's probes A2, F2 (out/scratch/universe-directory-review-3/a-directory.test.ts,
  * f-directory.test.ts) and C (b-host.test.ts) made cases.
  *

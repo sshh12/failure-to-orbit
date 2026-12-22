@@ -1,5 +1,5 @@
 /**
- * The warp ladder of a session's clock (ARCHITECTURE section 3, `WARP_LEVELS`; v1's warp rules): the
+ * The warp ladder of a session's clock (`WARP_LEVELS`; v1's warp rules): the
  * highest level the pilot's situation admits, why, and the next event that bounds it. Levels 0-3 are
  * physics warp (more steps), the rest rails warp. The host asks before it advances; the rules are v1's.
  */

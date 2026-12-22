@@ -5,7 +5,7 @@
  * sessions in order. THAT ORDER IS SAFE ONLY WHILE TELLING A SESSION MARKS NOTHING IN THE DIRECTORY: a mark that
  * an earlier session's documents leave stands, unflushed, before every later session's
  * `DirectoryDocuments.take`, which finds the directory provisional and holds that session's clocks and prompts
- * (part 3) every pass for as long as the earlier session is seated (request universe-directory-31 item 2: until
+ * (part 3) every pass for as long as the earlier session is seated (until
  * the universe's d5c6ee43 the own clock's message of a flying session wrote a row of `chain`).
  *
  * Three sessions in this order: two pilots seated on two pads of one site, and a third session open in the menu.
@@ -19,7 +19,7 @@
  *                   marks the directory before the next one's take); and in the air the first asks to link with the
  *                   third, whose prompt is told BY THE THIRD PASS AFTER THE REQUEST (the second on 517bd7a2), while
  *                   the first flies (a batch every pass: since the universe's 67bb83ac a prompt waits for the batch
- *                   of its own decision, request universe-directory-33; until it no prompt was told while an island
+ *                   of its own decision; until it no prompt was told while an island
  *                   flew).
  */
 import { describe, expect, it } from 'vitest';

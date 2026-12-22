@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDINGS 6 AND 10, BY THE LEAD's LAWS OF REQUEST
+ * REVIEW 3 OF THE PACKAGE, FINDINGS 6 AND 10, BY THE LEAD's LAWS OF REQUEST
  * universe-directory-55. The review's probes A8 and A4 (out/scratch/universe-directory-review-3/a-directory.test.ts) made cases.
  *
  * F6. THE ALLOWANCE STAYS ONE PER ISLAND; what changes is the truth told and the way out:

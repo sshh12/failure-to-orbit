@@ -2,7 +2,7 @@ import { appUrl, assertDiscreteGpu, assertRealImage, expect, expectNoErrors, ope
 
 test.describe('app shell', () => {
   test('boots on the discrete GPU, loads definitions and presents frames', async ({ page, pageLog, request }) => {
-    // Since app integration v1 the page at / is the game (request app-integration-2): it waits for the pad
+    // Since app integration v1 the page at / is the game: it waits for the pad
     // terrain, every feature's start-up and the sound assets. No fullscreen capture on a key press.
     test.setTimeout(6 * 60_000);
     // (`scenario=`: since app-integration-1's ce631735 the page without a scenario is the menu; this spec is

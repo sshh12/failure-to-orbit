@@ -166,7 +166,7 @@ export function padPlacements(sites: Iterable<LaunchSiteDef>, bodyId: string, t:
 /**
  * Take from `waiting` the pads whose centre can be placed now and return them with their elevation set, in
  * the order of their slots: a pad with a stated elevation always; a pad that stands at the natural height of
- * its centre only when the authority holds the body (request app-integration-30: an unloaded body has no
+ * its centre only when the authority holds the body (an unloaded body has no
  * heights, and none is asked of it; the pad's plan is placed by the call that finds the body loaded).
  */
 export function placePads(waiting: PadPlacement[], provider: Pick<TerrainProvider, 'bodyLoaded' | 'heightAt'>, bodyId: string): PadPlacement[] {

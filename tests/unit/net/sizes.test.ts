@@ -1,11 +1,11 @@
 /**
- * Sizes with framing, per message (the brief's acceptance; ARCHITECTURE 13.3, 13.4, 14):
+ * Sizes with framing, per message (the brief's acceptance):
  *   single-owner key <= 110 B per vessel; shared delta <= 130 B for two vessels and <= 300 B for ten;
  *   a staging IslandOp < 100 B; a census entry <= 90 B.
  * "With framing" = the whole frame a socket carries (count, code, length, payload). Deltas are measured at
  * every send tick of the key interval (10 Hz single-owner, 30 Hz shared) and the largest is reported. The
  * census entry is measured as the relevant set carries it, with its strings as handles (the mapping is sent
- * once per session, ARCHITECTURE 13.1); the per-entry size of a public census document, strings included,
+ * once per session); the per-entry size of a public census document, strings included,
  * is reported beside it.
  */
 import { describe, expect, it } from 'vitest';

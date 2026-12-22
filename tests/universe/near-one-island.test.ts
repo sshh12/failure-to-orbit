@@ -1,5 +1,5 @@
 /**
- * TWO PILOTED CRAFT THAT ARE NEAR EACH OTHER ON ONE CLOCK ARE ONE ISLAND (ARCHITECTURE 6.1, 7.3, U3; builder F11).
+ * TWO PILOTED CRAFT THAT ARE NEAR EACH OTHER ON ONE CLOCK ARE ONE ISLAND (U3; builder F11).
  * Contact, capture and docking happen inside one island: the pair pass of contact-docking stands on this.
  *
  * WHAT BUILDER F10 SAW ("two attended ships 60 m apart, seated one after the other, were not one island after

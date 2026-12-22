@@ -46,8 +46,8 @@ export const VIEW_BLEND_AT_SEAT = 1e-3;
  * path about the centre of mass leaves a cabin within a few frames of the interior end, and switched at the
  * midpoint the eye was a third of a second outside while the exposure was metered for the cabin - one frame of
  * the hull, then about 20 near-white frames (B22 of docs/qa/v2/trailer-platform-feedback.md: `c11-onetake-pad`
- * 3.13 to 3.43 s, mean luma 233). Switched where the eye leaves the seat, the core's cut between views (request
- * cockpit-14: the exposure on the metered target with a time constant of 0.06 s for 0.75 s after `kind` changes)
+ * 3.13 to 3.43 s, mean luma 233). Switched where the eye leaves the seat, the core's cut between views
+ * (the exposure on the metered target with a time constant of 0.06 s for 0.75 s after `kind` changes)
  * follows the eye through the hull and out over the whole blend; into the cabin it is the same the other way.
  */
 export function presentedEnd(fromKind: ViewKind, toKind: ViewKind, k: number): 'from' | 'to' {

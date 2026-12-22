@@ -1,6 +1,6 @@
 /**
- * Rebasing what a presentation consumer holds across a replacement of the render root (docs/ARCHITECTURE.md
- * section 3; the arithmetic is src/core/math/frame.ts). Three things every holder needs beside the tracker:
+ * Rebasing what a presentation consumer holds across a replacement of the render root
+ * (the arithmetic is src/core/math/frame.ts). Three things every holder needs beside the tracker:
  *
  *  - `observeFrame`: the tracker's answer as a value. A holder must never fail a frame, so the two cases in
  *    which `FrameEpochTracker.observe` throws (the snapshot no longer describes the epoch the holder last

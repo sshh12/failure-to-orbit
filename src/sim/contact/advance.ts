@@ -1,5 +1,5 @@
 /**
- * Conservative advancement (ARCHITECTURE 7.4, "nothing tunnels"; docs/research/v2/fleet-docking.md 4.3): the
+ * Conservative advancement ("nothing tunnels"): the
  * first time within an interval at which the colliders of two moving vessels come within a tolerance of each
  * other, with the pair of pieces that does and its closest points and normal at that time.
  *

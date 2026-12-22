@@ -158,7 +158,7 @@ describe('deltaVToOrbit', () => {
   });
 });
 
-/** The Albatross's delta-v with full tanks (ARCHITECTURE 9.1), m/s: the line the table is read against. */
+/** The Albatross's delta-v with full tanks, m/s: the line the table is read against. */
 const CRUISER = 10900;
 const YEAR = 365.25 * 86400;
 

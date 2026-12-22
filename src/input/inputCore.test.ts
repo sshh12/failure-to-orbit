@@ -223,7 +223,7 @@ describe('Esc and the flight menu', () => {
     expect(c.sample().pressed.size).toBe(0);
     expect(c.keyDown('KeyP', false, NO_MODS)).toBe(true);
     expect([...c.sample().pressed]).toEqual(['flightMenu']);
-    // The table still has both keys (ARCHITECTURE 19); the core leaves out the one that waits for the menu.
+    // The table still has both keys; the core leaves out the one that waits for the menu.
     expect(c.bindings.filter((b) => b.action === 'flightMenu').map((b) => b.code)).toEqual(['Escape', 'KeyP']);
   });
 

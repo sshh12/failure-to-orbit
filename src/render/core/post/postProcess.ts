@@ -7,14 +7,14 @@
  * RCAS sharpening happens in the tonemap pass. Bloom is threshold-free and linear: 13-tap downsamples,
  * 9-tap tent upsamples blended level by level, mixed into the image at 4 % by the tonemapper.
  *
- * Shape of the bloom (request atmosphere-clouds-7). The chain is a glare spread function: of the energy it
+ * Shape of the bloom. The chain is a glare spread function: of the energy it
  * spreads, each level twice as wide carries BLOOM_FALLOFF (half) of the one before, the widest included,
  * which is a point spread falling with about the third power of the distance, as the veiling glare of a
  * lens does: a saturated source keeps a small clipped core with a tight veil around it and no plateau. The
  * widths are fixed in ANGLE (fractions of the frame height), not in pixels: the levels are counted from a
  * frame 720 pixels high, a higher frame gets more levels (bloomLevelCount) and its finest ones carry less.
  *
- * Energy of saturated sources (ARCHITECTURE 10.4: the sun disc at HDR_MAX still drives bloom). The spatial
+ * Energy of saturated sources (the sun disc at HDR_MAX still drives bloom). The spatial
  * reconstruction of the resolve and the whole bloom chain are LINEAR, so a source of a pixel or two (the
  * sun at a wide field of view, a glint) keeps its energy. Only the temporal blend runs in the reversible
  * tonemap space: that is where fireflies are rejected (a value that is bright in one jittered frame and
@@ -23,7 +23,7 @@
  * a 60,000 tap down to about 140, and a Karis average on the first bloom level clamped whatever was left
  * of an isolated source to about 1.
  *
- * THE BLOOM HAS A HISTORY (round picture-stability, request core-12; B10, B12). The resolved image of a
+ * THE BLOOM HAS A HISTORY (round picture-stability; B10, B12). The resolved image of a
  * source brighter than the display range and narrower than a pixel (a thin lunar crescent at the dark floor's
  * exposure, the sun's glint on a strut's joint) does not hold its energy from frame to frame: which pixels its
  * jittered samples reach, and so how much of it the resolve keeps against its variance clip, changes with the
@@ -57,7 +57,7 @@ export interface PostInputs {
   /** This frame's exposure over the previous frame's: the history is pre-exposed with the old one. */
   exposureRatio: number;
   /**
-   * The same of the cabin's exposure (request core-22; equal to `exposureRatio` with one exposure): the history's pixels
+   * The same of the cabin's exposure (equal to `exposureRatio` with one exposure): the history's pixels
    * that were the cabin's (its alpha 0) are rescaled by it.
    */
   cabinExposureRatio: number;
@@ -146,7 +146,7 @@ export const BLOOM_HISTORY_WEIGHT = 0.75;
 export const RCAS_SHARPNESS = 0.87; // exp2(-0.2): the FSR "0.2 stops" setting
 
 const TAA_FS = /* wgsl */ `
-struct TaaUniforms { v: vec4f }   // x = 1 when the history is invalid, y = history weight, z = exposure now / exposure of the history, w = the same of the cabin's exposure (request core-22)
+struct TaaUniforms { v: vec4f }   // x = 1 when the history is invalid, y = history weight, z = exposure now / exposure of the history, w = the same of the cabin's exposure
 @group(1) @binding(0) var<uniform> taa: TaaUniforms;
 @group(1) @binding(5) var reactiveTex: texture_2d<f32>;
 @group(1) @binding(1) var hdrTex: texture_2d<f32>;
@@ -162,7 +162,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + luminance(c)); }
 fn unsquash(c: vec3f) -> vec3f { return c / max(1.0 - luminance(c), 1e-5); }
 
 // The history was written with the previous frame's exposure: bring it to this frame's before anything else. Its alpha is
-// the class it was written for (request core-22: 1 the outside, 0 the cabin, between at the window's edge), and each
+// the class it was written for (1 the outside, 0 the cabin, between at the window's edge), and each
 // class is pre-exposed by its own exposure: the frame's ratio, or the cabin's (equal to it with one exposure).
 fn historyTap(uv: vec2f) -> vec3f {
   let t = textureSampleLevel(historyTex, linearClamp, uv, 0.0);
@@ -281,7 +281,7 @@ fn historyCatmullRom(uv: vec2f) -> vec3f {
     weight *= 1.0 - saturate(textureSampleLevel(reactiveTex, linearClamp, in.uv, 0.0).r);
     result = mix(colour, hist, weight);
   }
-  // The class of this output pixel for the next frame's history (request core-22): its centre sample's material.
+  // The class of this output pixel for the next frame's history: its centre sample's material.
   let cabin = u32(textureLoad(materialTex, clamp(base, vec2i(0), rs - 1), 0).b * 255.0 + 0.5) == ${MATERIAL_ID.interior}u;
   return vec4f(writeHdr(unsquash(max(result, vec3f(0.0)))), select(1.0, 0.0, cabin));
 }

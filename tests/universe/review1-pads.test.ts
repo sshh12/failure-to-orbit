@@ -1,5 +1,5 @@
 /**
- * REVIEW 1 OF THE PACKAGE (docs/qa/v2/universe-directory.review-1.md), THE PAD FINDINGS, each as the reviewer's
+ * REVIEW 1 OF THE PACKAGE, THE PAD FINDINGS, each as the reviewer's
  * scenario through the public surface (`Universe`), failing on the code the review read and passing on the fix,
  * finding 1 (every pad timer is its interval's own), 8 (the queue is served in order),
  * 12 (the estimate never promises less than what is booked, and says why it grew), 15 (a pad is not free while

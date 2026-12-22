@@ -11,7 +11,7 @@
  *
  * Why not the core's cascade 0: inside the cabin the patch edges are judged from 0.4 to 1 m; the core's
  * general filter (12 taps rotated per pixel by blue noise, at least 1.5 texels of a 6 m cascade) leaves a
- * grainy band several centimetres wide there (request cockpit-4). The core's cascades still carry the
+ * grainy band several centimetres wide there. The core's cascades still carry the
  * interior as a moving caster with its openings closed, so that the core's sun never lights the cabin.
  */
 import { v3, type Vec3 } from '@/core/math';

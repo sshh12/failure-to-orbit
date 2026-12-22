@@ -1,5 +1,5 @@
 /**
- * THE NUMBERS OF A VESSEL FOR A STATE COPY (request island-core-12; `Island.saveState` / `restoreState` of
+ * THE NUMBERS OF A VESSEL FOR A STATE COPY (`Island.saveState` / `restoreState` of
  * src/sim/island/state.ts): everything a step, a command or an input changes of a vessel, written into a
  * typed array that is reused between saves, and put back INTO THE VESSEL'S OWN OBJECTS. No ids, no
  * definitions, no structure: those are the vessel's SHAPE (`VesselShape`), which a state copy is valid for and

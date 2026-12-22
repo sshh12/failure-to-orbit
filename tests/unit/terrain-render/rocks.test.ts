@@ -1,5 +1,5 @@
 /**
- * THE ROCK FIELD'S MAIN-THREAD WORK (request app-integration-27), on a device that only records and an
+ * THE ROCK FIELD'S MAIN-THREAD WORK, on a device that only records and an
  * authority whose rocks lie on a lattice of the ground:
  *  - a chunk is GATHERED OVER FRAMES: the authority is asked sub-cell by sub-cell, never for a whole chunk, and
  *    a frame with a small budget asks for one cell; the field it arrives at is the field a large budget builds

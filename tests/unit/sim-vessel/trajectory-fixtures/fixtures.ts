@@ -1,5 +1,5 @@
 /**
- * The six trajectory fixtures of the trajectory guard (MIGRATION_V2 principle 4, step 3.2): scripted flights
+ * The six trajectory fixtures of the trajectory guard: scripted flights
  * of the vessel dynamics (`stepVessel` on analytic environments, no world, no pilot) through the regimes
  * the refactor must not disturb: ascent from the pad with the clamp release, staging, entry, touchdown on
  * legs, splashdown under parachutes, lunar ascent. Each run records every vessel of the flight (the

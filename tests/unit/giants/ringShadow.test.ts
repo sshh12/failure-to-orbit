@@ -1,7 +1,7 @@
 /**
  * Request core-15 (planet-render round 2, item 4): the rings' shadow in the frame's sun visibility. The lighting's
  * table of a ring's optical depth (its mips average the transmittance) and the CPU twin of the shader's
- * transmittance; and the sphere space of a shaped body (request core-14) in the CPU twins.
+ * transmittance; and the sphere space of a shaped body in the CPU twins.
  */
 import { describe, expect, it } from 'vitest';
 import type { BodyDef } from '@/core/contracts/defs';

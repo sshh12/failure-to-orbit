@@ -1,5 +1,5 @@
 /**
- * Procedural crater relief and freshness for bodies with no global map (planet bake, ARCHITECTURE 8.5):
+ * Procedural crater relief and freshness for bodies with no global map (planet bake):
  * the crater population of the body's generic amplification model (src/terrain/amplification/generic.ts),
  * at the diameters the run-time model leaves to the data, plus the config's named craters.
  *

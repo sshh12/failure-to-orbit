@@ -1,5 +1,5 @@
 /**
- * The client stores of a `NetSession` (docs/ARCHITECTURE.md 17.1, 21, 23; `ClientStores` of session.ts): what
+ * The client stores of a `NetSession` (`ClientStores` of session.ts): what
  * the DOM panels, the map and the menu read, filled from the socket's messages (and, for the census and the
  * presence, from the public documents: the poller of src/client/poll).
  *

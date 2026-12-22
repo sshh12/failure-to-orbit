@@ -1,5 +1,5 @@
 /**
- * U6 to U11 with U8b (ARCHITECTURE 5.3): rate, stopping warp, jump / hold / meet, where a pilot resumes,
+ * U6 to U11 with U8b: rate, stopping warp, jump / hold / meet, where a pilot resumes,
  * advance for a visitor, nothing tunnels through warp, leaving a clock.
  */
 import { describe, expect, it } from 'vitest';

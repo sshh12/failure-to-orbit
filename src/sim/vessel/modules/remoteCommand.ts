@@ -1,5 +1,5 @@
 /**
- * Command authority (docs/ARCHITECTURE.md 9.1, 7.2; docs/research/v2/fleet-docking.md 2.1): who can fly a
+ * Command authority: who can fly a
  * craft. A command part gives authority when crew are aboard and alive, or when its `command` module is
  * flagged `remote` (an uncrewed craft: a probe bus, an avionics ring, a habitat launched empty). A crewed
  * capsule whose crew are lost, or a cabin launched empty without remote avionics, has none.

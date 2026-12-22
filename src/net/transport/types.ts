@@ -1,5 +1,5 @@
 /**
- * One interface for every transport of the wire (ARCHITECTURE 13.1, 16.1): the browser WebSocket, the Node
+ * One interface for every transport of the wire: the browser WebSocket, the Node
  * `ws` socket of a gateway, the in-process loopback, and the length-prefixed byte stream of role-to-role
  * links. A transport moves FRAMES (whole byte strings, src/net/codec/framing.ts) in order and loses none
  * while it is open; it does not decode them.

@@ -1,5 +1,5 @@
 /**
- * THE GATEWAY ON A CLOCK THE TEST MOVES (request server-persistence-21; server/gate/gateway.ts `GatewayOptions.scheduler`
+ * THE GATEWAY ON A CLOCK THE TEST MOVES (server/gate/gateway.ts `GatewayOptions.scheduler`
  * and `wallMs`, each defaulting to the machine's as before): every session's driver arms its timers on the scheduler the
  * gateway is given, and nothing of a socket's life waits on the machine's clock - a socket that never says hello is
  * closed when THE TEST'S clock has passed its timeout, and not before. (No product setting states either option: the

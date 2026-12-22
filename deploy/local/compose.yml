@@ -1,4 +1,4 @@
-# The high-fidelity form of the local stack (ARCHITECTURE 16.4): reached ONLY through the launcher,
+# The high-fidelity form of the local stack: reached ONLY through the launcher,
 #   STACK_NAME=fto-<package> npm run stack -- --compose -- <suite>
 # which holds the stack slot, refuses unless the WSL 2 VM is capped at 6 GB (%UserProfile%\.wslconfig),
 # starts the Docker daemon if it is stopped and stops what it started. Project name fto-<STACK_NAME>.

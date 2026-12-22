@@ -82,5 +82,5 @@ export interface WorkerFailure {
 
 export type WorkerResponse = TileResult | WorkerReady | WorkerFailure;
 
-/** Options every image tile is decoded with (ARCHITECTURE section 1, row 5). */
+/** Options every image tile is decoded with (row 5). */
 export const IMAGE_DECODE_OPTIONS: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };

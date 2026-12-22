@@ -1,5 +1,5 @@
 /**
- * The island: the unit of simulation (docs/ARCHITECTURE.md 7.1). `api.ts` is the contract; these are its
+ * The island: the unit of simulation. `api.ts` is the contract; these are its
  * functions, with the signatures of `IslandFactory`.
  */
 import type { Island, IslandDeps, IslandFactory, IslandInit, StepMode } from './api';
@@ -36,7 +36,7 @@ export function islandHash(bytes: Uint8Array): string {
 }
 
 /**
- * THE ASSERTION MODE OF THE TESTS (request island-core-11): with it on, the island compares every answer of the
+ * THE ASSERTION MODE OF THE TESTS: with it on, the island compares every answer of the
  * Armed tier's schedule with the rule evaluated on every pair at every test tick, from what `encode` writes of
  * its members, and throws `ArmedAuditError` on a difference (`ArmedTier.audit` in ./armed.ts says what is
  * compared). Not state, and not for a host: it costs every pair at every test tick.

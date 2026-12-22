@@ -1,5 +1,5 @@
 /**
- * validateVehicle (docs/ARCHITECTURE.md 9.2; contracts/vehicle.ts): what is wrong with a vehicle, as issues
+ * validateVehicle (contracts/vehicle.ts): what is wrong with a vehicle, as issues
  * a player, a builder or a test can read. A vehicle with an 'error' is not spawned.
  *
  *   validateVehicle(defs, vehicle, context?): Issue[]

@@ -131,7 +131,7 @@ export function stepBoth(server: Island, replica: Island, pending: AppliedOp[]):
   return { server: report, own, taken: before.concat(applyStamped(replica, pending)) };
 }
 
-/** The reconciliation tolerances (ARCHITECTURE 13.4; `OUTCOME_*_TOLERANCE` of src/sim/contact/tuning.ts): m, m/s, rad. */
+/** The reconciliation tolerances (`OUTCOME_*_TOLERANCE` of src/sim/contact/tuning.ts): m, m/s, rad. */
 export const TOLERANCE = { position: 2e-4, velocity: 2e-4, angle: 2e-5 } as const;
 
 /**
@@ -224,5 +224,5 @@ export function relative(island: Island, a: string, b: string): { r: Vec3; v: Ve
   return { r: v3.sub(mb.r, ma.r), v: v3.sub(mb.v, ma.v) };
 }
 
-/** Events a client must never show before the server's (ARCHITECTURE 6.4). */
+/** Events a client must never show before the server's. */
 export const THRESHOLD_EVENTS: readonly SimEvent['type'][] = ['partDestroyed', 'explosion', 'jointBroken', 'crewLost', 'chuteFailed', 'touchdown', 'splash'];

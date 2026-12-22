@@ -1,5 +1,5 @@
 /**
- * Expiry and cleanup on the WALL clock (docs/ARCHITECTURE.md 15.5; every number a `UniverseRules.expiry`
+ * Expiry and cleanup on the WALL clock (every number a `UniverseRules.expiry`
  * field), and the one way a vessel is removed for any reason.
  *
  * Only passive, unreserved vessels expire. The sweep never removes a vessel that is attended, in an island

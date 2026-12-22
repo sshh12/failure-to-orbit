@@ -1,8 +1,7 @@
 /**
  * Public API of src/camera (flight-ui package): cockpit / chase / map rigs, the view manager with blended
  * switching, LOD observers, the audio listener and the InputFrame -> CameraInput mapper.
- * See docs/handoff/flight-ui.md.
- */
+ *  */
 export { followedVessel, lookRotation, smoothBlend, vesselComRoot, viewForward, viewUp, type FlightCameraRig } from './cameraMath';
 export { COCKPIT_REST_PITCH, cockpitDefaultSeatId, cockpitHost, cockpitSeatOrder, createCockpitRig, findCockpitSeat, resolveSeatPose, type CockpitHost, type CockpitRig, type CockpitRigOptions, type CockpitSeat, type SeatPose } from './cockpitRig';
 export {

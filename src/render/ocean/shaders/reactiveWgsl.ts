@@ -1,5 +1,5 @@
 /**
- * Reactive mask of the temporal resolve ('post.reactive', request ocean-4) for the near-field water.
+ * Reactive mask of the temporal resolve ('post.reactive') for the near-field water.
  *
  * The motion vectors of the water describe the motion of the surface itself (particle orbits, swell, the
  * body's rotation, the camera), but the wind-wave PATTERN evolves on top of that: dispersive components in

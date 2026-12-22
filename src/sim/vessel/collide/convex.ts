@@ -1,5 +1,5 @@
 /**
- * Convex pieces and the distance between two of them (ARCHITECTURE 7.4; docs/research/v2/fleet-docking.md 4.1).
+ * Convex pieces and the distance between two of them.
  *
  * A piece is a CORE (a cylinder or cone frustum, a segment, a box, or the hull of a few points) inflated by a
  * ball of radius `margin`. The builders of ./shapes.ts shrink the core of a cylinder, a frustum, a box and a
@@ -61,7 +61,7 @@ export interface Piece {
   margin: number;
   /** Radius about the centre that contains the piece, margin included. */
   bound: number;
-  /** The piece's smallest dimension, m (ARCHITECTURE 7.4: the thinnest collider). */
+  /** The piece's smallest dimension, m (the thinnest collider). */
   thin: number;
 }
 
@@ -751,7 +751,7 @@ function partedByAxesOf(P: Piece, A: Piece, B: Piece, need: number): boolean {
 }
 
 /**
- * THE PRE-TEST OF A DISTANCE QUERY (the mid-phase of the pair pass; docs/handoff/contact-docking.md 12.1, 13):
+ * THE PRE-TEST OF A DISTANCE QUERY (the mid-phase of the pair pass):
  * true when the two pieces are CERTAINLY farther apart than `limit`, shown by a separating axis - the line of
  * centres (GJK's own first direction: its first pair of support points already bounds the distance from
  * below), then each piece's own axes. For two convex sets the gap along ANY axis is no more than their

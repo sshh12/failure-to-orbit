@@ -94,7 +94,7 @@ export interface SiteStats {
   building: number;
   /**
    * Bytes of the structures' geometry written to the GPU in the last frame: what the frame's ONE budget granted
-   * the site (`MeshSystem.takeUploadBytes`, RENDER_API 10.1; with the store's texture writes and every other
+   * the site (`MeshSystem.takeUploadBytes`; with the store's texture writes and every other
    * feature's at most the budget, or one write alone that is larger).
    */
   uploadBytes: number;
@@ -413,11 +413,11 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
   /**
    * Once a frame: the next steps of the pads on their way, nearest to the camera first (the pad it looks at), in
    * the frame's share of the page's main thread (ModelSource.step, shared with the vessel feature) and in THE
-   * FRAME'S ONE BUDGET OF BYTES HANDED TO THE GPU (request vehicle-pad-17; RENDER_API 10.1): the mesh store writes
+   * FRAME'S ONE BUDGET OF BYTES HANDED TO THE GPU: the mesh store writes
    * its textures' bands at the frame's beginning, and the site takes what they left (`takeUploadBytes`; the
    * frame's first write always goes, so a mesh larger than the budget is written alone in a frame of its own -
-   * the largest, a tower's gratings at LOD 0, 5.2 MB). The GPU process decodes every byte a frame writes (request
-   * vehicle-pad-16: LC-1's 47 MB taken in at once stood half a second in it). In that budget: every structure's
+   * the largest, a tower's gratings at LOD 0, 5.2 MB). The GPU process decodes every byte a frame writes
+   * (LC-1's 47 MB taken in at once stood half a second in it). In that budget: every structure's
    * functions, then, as the worker's arrays arrive, the coarsest LOD of each of its models - a pad whose
    * structures are all in is placed, and drawn from then on, whole or not at all - and then every finer LOD a
    * frame has picked, one mesh at a time. While a pad's maps are being written the frames are full and its next
@@ -848,7 +848,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
     isIdle: () => !sites.some(wanted) && coreOf(ctx).meshes.isIdle(),
 
     /**
-     * Frame-exact capture (RENDER_API 13): every LOD is chosen afresh from where the camera stands (no
+     * Frame-exact capture: every LOD is chosen afresh from where the camera stands (no
      * hysteresis, no cross-fade in progress), and arms that were easing stand at their targets.
      */
     resetTemporal() {

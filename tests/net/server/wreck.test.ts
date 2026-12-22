@@ -1,6 +1,6 @@
 /**
  * A WRECK ON A PAD, THROUGH THE GATEWAY (combined shape, host stack, ONE isolate). Since contact between vessels
- * is real in every island (ARCHITECTURE 7.4; contact-docking's pair pass), a stack that falls back on its pad
+ * is real in every island (contact-docking's pair pass), a stack that falls back on its pad
  * strikes the clamps it left and the ground, and the server tells each touched member's `outcome` at the control
  * tick; a replica solves no contact. WHAT THE GATEWAY OWES: under a wreck the budget sheds the outcomes first, an
  * operation is never starved, and a pilot's deltas keep their floor. This suite makes the wreck over the wire and
@@ -143,7 +143,7 @@ describe('a wreck on a pad through the gateway: combined shape, host stack, one 
         );
       };
       // THE OUTCOMES AS THE PILOT'S CLIENT IS SENT THEM, BY FORM (a whole member, or the island codec's state form:
-      // its first byte is 0; docs/requests/server-persistence-9.md), and when the last one arrived.
+      // its first byte is 0), and when the last one arrived.
       const outcomesOf = (c: WireClient) => c.of('islandOp').filter((m) => m.body.op === 'outcome');
       const arrival = { count: outcomesOf(pilot).length, firstMs: null as number | null, lastMs: null as number | null, t0: performance.now() };
       const watch = setInterval(() => {

@@ -1,5 +1,5 @@
 /**
- * THE CLIENT'S SIDE OF DELIVERY (ARCHITECTURE 10.4, 13.1, 16.4): where this page reads its baked data from.
+ * THE CLIENT'S SIDE OF DELIVERY: where this page reads its baked data from.
  *
  * A page is told one thing, the endpoint document (`/endpoints.json`: `{ v, build, gate[], api[], pub[],
  * bootPack }`), and nothing of a server is compiled in. From it:
@@ -24,7 +24,7 @@
  * THE FILE-SET BRIDGE (`bridgeFileSets`). Three features still read by URL what a deployment serves only as
  * packs: the sky (`/sky/manifest.json`, the star catalogue, the six Milky Way faces), the cloud layer and the
  * light probe (`/tiles/index.json`, `/tiles/<set>/manifest.json`, `/tiles/<set>/globals/<file>`). Until they
- * read file sets themselves (request app-integration-19, item 2: theirs to do, with the low mips first), this
+ * read file sets themselves (theirs to do, with the low mips first), this
  * page answers exactly those addresses from the pack source (`file(set, path)`), so that the production page
  * draws the same sky and the same clouds as the dev server's. It serves the page's own origin, GET only, the
  * two prefixes named in `BRIDGED`, and nothing when the page reads plain files. Every answer is counted
@@ -61,7 +61,7 @@ export const BRIDGED: readonly { prefix: string; set: string | null }[] = [
  * that the sky asks for in one go at its start and that nothing shows on the title's sunlit planet. Asked for
  * with the rest they shared the link with what the first frame and the title's key wait for (run c8). The
  * bridge answers them when the page says `release()` (the key is offered and the home body's heights are in).
- * It goes with the bridge, when the sky reads its stages itself (request sky-lighting-12).
+ * It goes with the bridge, when the sky reads its stages itself.
  */
 export const HELD_BACK: readonly RegExp[] = [/^\/sky\/milkyway-/];
 
@@ -89,8 +89,8 @@ export interface DeliveryReport {
   /** The boot pack as fetched and checked: its bytes and the time from the request to the check's end, ms (`packs.fromBoot` counts the reads it answered). */
   bootPack: { bytes: number; ms: number } | null;
   /**
-   * The page's ONE reader of packs (the height authority, the bridge, the terrain feature and its workers: request
-   * app-integration-26, item 1), its counters as this page last heard them (`Delivery.readStats()` asks for them
+   * The page's ONE reader of packs (the height authority, the bridge, the terrain feature and its workers),
+   * its counters as this page last heard them (`Delivery.readStats()` asks for them
    * now); null on plain files.
    */
   packs: PackSourceStats | null;
@@ -194,7 +194,7 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
       const res = await fetchFn(url, { cache: 'no-cache' });
       if (res.ok) return { url, tried };
     } catch {
-      // A candidate that cannot be reached is followed by the next one (the document's order, ARCHITECTURE 13.1).
+      // A candidate that cannot be reached is followed by the next one (the document's order).
     }
   }
   return { url: null, tried };
@@ -362,7 +362,7 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
 
   const cache = (o.cache ?? true) && opfsAvailable();
   const spec: TileSourceSpec = { kind: 'pack', packListUrl: list.url, cache: cache ? { kind: 'opfs', maxBytes: PACK_CACHE_BYTES } : null };
-  // ONE READER FOR THE PAGE (request app-integration-26, item 1): the same description the terrain feature gets
+  // ONE READER FOR THE PAGE: the same description the terrain feature gets
   // names the same reader worker, so the height authority, the bridge, the feature and its tile workers read
   // every byte range once, the boot pack handed over here answers all of them, and the reader is the
   // origin-private cache's one writer (what the terrain reads is kept for the next visit). A page whose workers

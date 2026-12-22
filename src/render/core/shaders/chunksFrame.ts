@@ -22,7 +22,7 @@ export const BLUE_NOISE_SIZE = 64;
 
 export const BODY_FLAG = { star: 1, atmosphere: 2, ocean: 4, hapke: 8, terrain: 16 } as const;
 
-/** Range of the shadow softness of terrain pixels (RT4.a, request terrain-render-4), m. */
+/** Range of the shadow softness of terrain pixels (RT4.a), m. */
 export const SHADOW_SOFTNESS_MIN_M = 1 / 64;
 export const SHADOW_SOFTNESS_MAX_M = 16384;
 const SOFTNESS_STOPS = Math.log2(SHADOW_SOFTNESS_MAX_M / SHADOW_SOFTNESS_MIN_M);
@@ -67,8 +67,8 @@ struct BodyUniform {
   mie: vec4f,           // scattering, absorption (per metre), scale height (m), phase g
   ozone: vec4f,         // the ABSORBING LAYER (AtmosphereRenderDef.absorber*; the Earth's ozone, the ice giants' methane, the giants' haze): rgb = absorption per metre at the tent's peak, a = its centre altitude (m)
   misc: vec4f,          // absorbing layer's half width (m), ground albedo, cloud bottom radius, cloud top radius (0 = no clouds)
-  shape: vec4f,         // a body with BodyDef.shape (request core-14): x = R / a, y = R / c (its SPHERE SPACE, bodyToSphere), z = 1; all 0 for a sphere
-  rings: vec4f,         // a body with rings (request core-15): BodyDef.rings[0]'s inner and outer radius (m), its optical depth scale, w = 1; all 0 without
+  shape: vec4f,         // a body with BodyDef.shape: x = R / a, y = R / c (its SPHERE SPACE, bodyToSphere), z = 1; all 0 for a sphere
+  rings: vec4f,         // a body with rings: BodyDef.rings[0]'s inner and outer radius (m), its optical depth scale, w = 1; all 0 without
 }
 
 struct LightUniform {
@@ -199,12 +199,12 @@ fn nearestBody(posRelCam: vec3f) -> i32 {
   return best;
 }
 
-/// True for a body with BodyDef.shape (request core-14): its lighting is taken in its sphere space.
+/// True for a body with BodyDef.shape: its lighting is taken in its sphere space.
 fn bodyShaped(i: u32) -> bool {
   return frame.bodies[i].shape.z != 0.0;
 }
 
-/// A ROOT-axes vector into the SPHERE SPACE of body i (request core-14; the atmosphere feature marches the shell
+/// A ROOT-axes vector into the SPHERE SPACE of body i (the atmosphere feature marches the shell
 /// there, src/render/atmosphere/shape.ts): scaled by R / a across the spin axis and by R / c along it, so that the
 /// ellipsoid of BodyDef.shape is the sphere of center.w. The vector itself for a body without a shape.
 fn bodyToSphere(i: u32, v: vec3f) -> vec3f {
@@ -340,7 +340,7 @@ fn encodeWaterDepth(depth: f32) -> f32 { return sqrt(clamp(depth / WATER_DEPTH_E
 fn decodeWaterDepth(enc: f32) -> f32 { return enc * enc * WATER_DEPTH_ENCODE_MAX; }
 
 /// Smallest sun-shadow filter radius on the receiver (m) <-> RT4.a for MATERIAL_TERRAIN / MATERIAL_REGOLITH
-/// (request terrain-render-4): 0 = none (the default lookup); otherwise ${SHADOW_SOFTNESS_MIN_M} m .. ${SHADOW_SOFTNESS_MAX_M} m in
+/// 0 = none (the default lookup); otherwise${SHADOW_SOFTNESS_MIN_M} m .. ${SHADOW_SOFTNESS_MAX_M} m in
 /// 254 logarithmic steps (5.6 % each). Radii under the minimum encode as 0.
 fn encodeShadowSoftness(radiusM: f32) -> f32 {
   if (radiusM < ${SHADOW_SOFTNESS_MIN_M}) { return 0.0; }

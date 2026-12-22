@@ -1,5 +1,5 @@
 /**
- * THE READER'S ANSWERS, PACED (src/terrain/packReader.ts `ReaderPacing`; request app-integration-33, item 1): what
+ * THE READER'S ANSWERS, PACED (src/terrain/packReader.ts `ReaderPacing`): what
  * a reader of packs posts on a port, in COUNTS - no line here is a time.
  *
  * A reader without a pacing posts every answer as a message of its own the moment its source has it (a body's

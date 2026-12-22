@@ -1,5 +1,5 @@
 /**
- * A LAUNCH IN SLICES (request app-integration-17; the lead's rider A of 2026-12-03). In real Chrome the
+ * A LAUNCH IN SLICES (the lead's rider A of 2026-12-03). In real Chrome the
  * spawn's whole continuation to the seat ran in the launch key's task: 527 ms, the one frame of the menu path
  * over 33 ms. Measured headless per part on the real tiles (Node; out/scratch/session-round3/spawnCost.ts): of
  * 341 ms the collision surface under a cold pad was 246 ms (about 113,600 vertices), the vehicle's analysis

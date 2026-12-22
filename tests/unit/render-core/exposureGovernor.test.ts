@@ -252,7 +252,7 @@ describe('metering rules (ARCHITECTURE 10.4)', () => {
     expect(meter(h, { exposureCompensation: 1 }).targetEv100).toBeCloseTo(base - 1, 9);
     expect(meter(new Uint32Array(HISTOGRAM_BINS), { litObjectInView: false, minEv100: 4 }).targetEv100).toBe(4);
     // Cabin: a dim interior (near histogram) with blown-out windows in the full histogram (the seat's
-    // view: under a tenth of the frame; from there up what is seen through them counts, request cockpit-7).
+    // view: under a tenth of the frame; from there up what is seen through them counts).
     const near = new Uint32Array(HISTOGRAM_BINS);
     fill(near, 5, 40, 0.7 * N);
     const all = new Uint32Array(near);
@@ -260,7 +260,7 @@ describe('metering rules (ARCHITECTURE 10.4)', () => {
     const interior = meter(all, { histogramNear: near, kind: 'interior' });
     const exterior = meter(all, { histogramNear: near, kind: 'external' });
     expect(interior.targetEv100).toBeLessThan(exterior.targetEv100 - 5);
-    // The cabin is keyed low under windows that bright (request cockpit-16): about two stops under mid-grey.
+    // The cabin is keyed low under windows that bright: about two stops under mid-grey.
     const cabinMean = histogramStats(near, N).mean;
     expect(cabinMean * exposureFromEv100(interior.targetEv100)).toBeGreaterThan(0.03);
     expect(cabinMean * exposureFromEv100(interior.targetEv100)).toBeLessThan(0.1);
@@ -330,7 +330,7 @@ describe('metering rules (ARCHITECTURE 10.4)', () => {
     fill(cabin, 20, 45, 0.6 * N);
     const withPatch = meter(near, { histogramNear: near, kind: 'interior' });
     const without = meter(cabin, { histogramNear: cabin, kind: 'interior' });
-    // The patch stops the camera down, but by a bounded amount (requests cockpit-5 and -6: at most
+    // The patch stops the camera down, but by a bounded amount (at most
     // INTERIOR_HIGHLIGHT_MAX_EV above the cabin's own target), so the cabin stays readable, a stop to two
     // under mid-grey as in a photograph taken inside with sun in the frame ...
     expect(withPatch.targetEv100 - without.targetEv100).toBeGreaterThan(1);
@@ -377,7 +377,7 @@ describe('highlight protection is bounded while the sun lights the scene (reques
     expect(3e5 * exposureFromEv100(lit)).toBeGreaterThan(4);
     expect(4000 * exposureFromEv100(lit)).toBeGreaterThan(0.18 / 4);
     // Sunlit white itself (0.9 x 128,000 / pi cd/m^2) on a twentieth of the frame is protected by the highlight
-    // term up to SUNLIT_SPOT_MAX_EV over the prior (request vfx-8): it sits within a tenth of 4 x mid-grey.
+    // term up to SUNLIT_SPOT_MAX_EV over the prior: it sits within a tenth of 4 x mid-grey.
     const white = day();
     fill(white, 33000, 36700, 0.05 * N);
     expect(meter(white).targetEv100).toBeCloseTo(evSun + SUNLIT_SPOT_MAX_EV, 9);
@@ -406,7 +406,7 @@ describe('highlight protection is bounded while the sun lights the scene (reques
     fill(h, 2e3, 2e4, 0.05 * N);
     const pad = meter(h, night);
     expect(histogramStats(h, N).p99 * exposureFromEv100(pad.targetEv100)).toBeLessThanOrEqual(4 * 0.18 * 1.001);
-    // An emitter over the night sky, as before (request vfx-1), once it has stood there (look 2: METER2, rule 3).
+    // An emitter over the night sky, as before, once it has stood there (look 2: METER2, rule 3).
     const trail = meter(new Uint32Array(HISTOGRAM_BINS), { ...night, emitterHeldSeconds: 10, emissive: [{ luminance: 26000, coverage: 0.02 }] });
     expect(26000 * exposureFromEv100(trail.targetEv100)).toBeLessThanOrEqual(4 * 0.18 * 1.05);
     // 3 % of the solar disc over the limb: the scene is not sunlit in the sense of the bound.
@@ -643,7 +643,7 @@ describe('interior metering: night key and bounded highlights (request cockpit-5
     const noon = cabinAt(120, 330);
     const nightLevel = shown(histogramStats(night, N, Infinity).logMean, interior(night, inShadow).targetEv100);
     const noonLevel = shown(histogramStats(noon, N, Infinity).logMean, interior(noon).targetEv100);
-    // The key belongs to the dark (request cockpit-6): a cabin that is as dim by DAY (small windows, a sky
+    // The key belongs to the dark: a cabin that is as dim by DAY (small windows, a sky
     // of thousands of cd/m^2 outside) keeps the plain log-average; with half the solar disc, half the key.
     const dimByDay = interior(night).targetEv100;
     expect(interior(night, inShadow).targetEv100 - dimByDay).toBeCloseTo(INTERIOR_NIGHT_KEY_EV, 1);
@@ -882,7 +882,7 @@ describe('the sun through the air of the camera (request atmosphere-clouds-10)',
     // Monotonic and continuous at the join.
     expect(sunThroughAir(SUN, 0.7499, false)).toBeGreaterThan(sunThroughAir(SUN, 0.74, false));
     expect(sunThroughAir(SUN, 0.7499, false) / SUN).toBeGreaterThan(0.999);
-    // Behind the planet: none. Above every atmosphere: the air on the way, all of it (request sky-lighting-10).
+    // Behind the planet: none. Above every atmosphere: the air on the way, all of it.
     expect(sunThroughAir(SUN, 0, false)).toBe(0);
     expect(sunThroughAir(SUN, 0.9, true)).toBeCloseTo(0.9 * SUN, 6);
     expect(sunThroughAir(SUN, 0.03, true)).toBeCloseTo(0.03 * SUN, 6);
@@ -1027,7 +1027,7 @@ describe('interior metering: the world in the windows of the seat view (request 
     const gain = interiorFarGain(r.farLevel, r.targetEv100, r.farWeight);
     expect(stopsOverMidGrey(8000, r.targetEv100, gain)).toBeGreaterThan(2.5);
     expect(stopsOverMidGrey(8000, r.targetEv100, gain)).toBeLessThan(3.2);
-    // The sky is not lit geometry: it does not weigh as the outside that fills the frame (request cockpit-7),
+    // The sky is not lit geometry: it does not weigh as the outside that fills the frame,
     // and an exterior view of the same pixels does not see it at all.
     expect(r.outsideFraction).toBe(0);
     expect(r.outsideWeight).toBe(0);

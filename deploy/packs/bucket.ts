@@ -1,5 +1,5 @@
 /**
- * The two buckets (ARCHITECTURE 10.4): `packs` (packs, index objects and the boot pack; its credential is held
+ * The two buckets: `packs` (packs, index objects and the boot pack; its credential is held
  * by game, shell and the upload tool) and `dumps` (database dumps and sampled journals; its credential is held
  * only by the dump role and, as a Modal secret, by fto-offsite and fto-audit).
  *

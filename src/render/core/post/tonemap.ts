@@ -3,7 +3,7 @@
  * "punchy" look and a linear, hue-preserving toe, sRGB OETF and triangular blue-noise dither. The LDR overlay
  * hooks draw into the same canvas attachment afterwards.
  *
- * The UI scrim step (scrim.ts; ARCHITECTURE 18.8) is part of this pass: inside the rectangles of
+ * The UI scrim step (scrim.ts) is part of this pass: inside the rectangles of
  * 'ui.scrimRects' the scene, before the display transform, is cross-faded to a blurred and dimmed copy of
  * itself read from the bloom's down chain.
  *
@@ -134,7 +134,7 @@ const channelCurve = (x: number, look: 1 | 2 | 3): number => {
  *     colour's ray, so there is no step and no fall; a sunset sky keeps its warm side, and a blue sky does not
  *     turn cyan on its way up.
  * What was looked at and rejected on the way (sheets under out/screens/core-support/curve-ab/shoulder-held/
- * and shoulder-*.png; docs/handoff/core-support.md sections 17 and 18): the colour held on its hue alone (a
+ * and shoulder-*.png): the colour held on its hue alone (a
  * plume lost its white core, canopies in a dawn sun turned salmon), a knee where look 2's own shoulder
  * begins (look 1's flatness came back), and the shoulder per channel without the held share (a sunset sky
  * came out cream). They are no longer in the code.
@@ -419,7 +419,7 @@ function agxLook(c: Rgb, look: 1 | 2 | 3): [number, number, number] {
 }
 
 /**
- * The toe of the display transform (request sky-lighting-3). From TOE_START_STOPS under mid-grey upwards the
+ * The toe of the display transform. From TOE_START_STOPS under mid-grey upwards the
  * image is AgX alone. From TOE_FULL_STOPS downwards the display follows the scene: display-linear =
  * TOE_GAIN x scene-linear, applied to the colour as a whole, so a dim colour keeps its hue and a smooth
  * falloff never meets black at a visible slope (the sigmoid's foot falls 26 times while the scene falls 5.7
@@ -427,7 +427,7 @@ function agxLook(c: Rgb, look: 1 | 2 | 3): [number, number, number] {
  * as it dims). Between the two, by the scene's luminance, a smoothstep in stops. TOE_GAIN is what AgX gives
  * a grey in the middle of that span, so the two branches cross there and the blend stays monotonic.
  *
- * The span is five stops wide (request sky-lighting-7). AgX's log-log slope at the join is 1.5 to 1.9 and
+ * The span is five stops wide. AgX's log-log slope at the join is 1.5 to 1.9 and
  * the toe's is 1: joined over one stop (-3 to -4, as first built) the display contrast of every smooth
  * gradient fell by 40 % within half a stop, always at the same display level (21 -> 16.5 of 255), and a
  * glare, a terminator or a twilight sky that crossed that level showed a contour there. Over five stops the

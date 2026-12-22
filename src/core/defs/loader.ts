@@ -26,7 +26,7 @@
  * DefLibrary.sections under its path without the extension ("visuals/plumes", "audio/engines", ...).
  * `regions/` (bake manifests) is not loaded: only the Python bake tools read it.
  *
- * Sites (MIGRATION_V2 step 3.6; the tighten step after sub-wave 3.2): a site file states its pads in `pads`
+ * Sites (the tighten step after sub-wave 3.2): a site file states its pads in `pads`
  * (v1's single pad is refused by name), and the loader fills `location.pads` with the first pad at the
  * reference point, so every pad of a loaded site has a location (normaliseSite below).
  */
@@ -103,7 +103,7 @@ export async function resolveRefs(value: unknown, file: string, source: DefSourc
 }
 
 /**
- * Data tables beside the definitions of a directory, by path under a defs root (request bodies-ephemeris-1).
+ * Data tables beside the definitions of a directory, by path under a defs root.
  * A table is not a definition: the loader never reads it, in the first root or in an overlay. The list is
  * the declaration: a table that is not listed here is taken for a definition and fails loudly.
  *   bodies/radii.json   mean, equatorial and polar radius of every body (the bodies generator's cross-check)
@@ -114,7 +114,7 @@ export const TABLE_FILES: readonly string[] = ['bodies/radii.json'];
 export const OVERLAY_DIRS: readonly string[] = ['bodies'];
 
 /**
- * A defs root with a second root laid over it (MIGRATION_V2 step 3.6; the staged bodies of data/staged over
+ * A defs root with a second root laid over it (the staged bodies of data/staged over
  * data/defs until the activation step moves them).
  *
  * - Under the directories `dirs` (default: `bodies`) the overlay REPLACES OR ADDS: its files are listed
@@ -170,13 +170,13 @@ export const PAD_OFFSET_TOLERANCE_SHARE = 0.002;
  * The characters that compose runtime ids (contracts/sim.ts, "Ids"): '/' joins a craft id and an instance
  * id into a part key, '~' separates the fields of derived vessel ids, '.' the lineage of a craft that left
  * another as a piece, '@' the origin of a re-rooted piece in its craft id (vessel codec 6: a piece is named
- * by its root part's origin and count; request lead-24). A vehicle id (craft ids are made from it) and a
+ * by its root part's origin and count). A vehicle id (craft ids are made from it) and a
  * part's instance id contain none.
  */
 export const ID_SEPARATORS: readonly string[] = ['/', '~', '.', '@'];
 /**
  * The one vehicle id that is refused whole: an assembly's vessel id is `a~<id>~<tick>`, and a piece of a
- * craft named 'a' would be `a~<name>~<count>` (request lead-24: the proof that no id is made twice needs it).
+ * craft named 'a' would be `a~<name>~<count>` (the proof that no id is made twice needs it).
  */
 export const RESERVED_VEHICLE_ID = 'a';
 const separatorIn = (id: string): string | null => ID_SEPARATORS.find((c) => id.includes(c)) ?? null;
@@ -211,7 +211,7 @@ function checkPad(pad: unknown, index: number, file: string, seen: Set<string>):
 }
 
 /**
- * A site as the library holds it (MIGRATION_V2 step 3.6; the tighten step after sub-wave 3.2): its pad
+ * A site as the library holds it (the tighten step after sub-wave 3.2): its pad
  * list checked, and a location for every pad.
  *
  * - A site states its pads in `pads`, at least one. v1's single pad (`pad`, `padAzimuthDeg`, `structures`
@@ -373,7 +373,7 @@ export function validateRules(doc: UniverseRules, file: string): void {
 
 /** Structural cross-reference checks shared by every consumer. Deeper physical validation lives with each owner. */
 /**
- * A body's deck and rings (request lead-19): a deck only on a body with `surface: 'none'`, rings render data only on
+ * A body's deck and rings: a deck only on a body with `surface: 'none'`, rings render data only on
  * a body with rings; every field what the giants feature relies on. (A body with `surface: 'none'` and no deck is
  * the giants feature's to say: it draws no deck for it and reports the error.)
  */
@@ -555,7 +555,7 @@ export function validateLibrary(lib: DefLibrary): void {
       if (typeof m.id !== 'string' || m.id === '') throw new DefError(file, 'every milestone needs a non-empty string id');
       if (seen.has(m.id)) throw new DefError(file, `duplicate milestone id "${m.id}"`);
       if (!isObject(m.trigger) || typeof m.trigger.kind !== 'string') throw new DefError(file, `milestone "${m.id}" needs a trigger with a kind`);
-      // What the HUD announces (request flight-ui-5): optional, and a real title when it is there.
+      // What the HUD announces: optional, and a real title when it is there.
       const title: unknown = m.title;
       if (title !== undefined && (typeof title !== 'string' || title.trim() === '')) throw new DefError(file, `milestone "${m.id}": "title" must be a non-empty string when present`);
       const bodyId = (m.trigger as { bodyId?: unknown }).bodyId;

@@ -1,5 +1,5 @@
 /**
- * Browser-safe keyboard / mouse / wheel input (docs/ARCHITECTURE.md section 11).
+ * Browser-safe keyboard / mouse / wheel input.
  *
  *   const input = createInputSystem(canvas);
  *   every frame:  const frame = input.sample();      // InputFrame (+ HUD-only `ui` actions)

@@ -1,5 +1,5 @@
 /**
- * Check (c): sun shadows of the real terrain at every distance (ARCHITECTURE 10.1).
+ * Check (c): sun shadows of the real terrain at every distance.
  *
  *  - The lunar terminator from 20,000 km and 5,000 km shows crater shadows: the same frame with and without
  *    the terrain casting (`noshadow=terrain`); with the shadows, lit ground near the terminator goes dark.
@@ -345,7 +345,7 @@ test('(c) at the landing site under a low sun the lander casts its shadow on the
   await freeze(page);
   await settle(page, 60);
   await save(page, 'shadows-landing-site-low-sun');
-  // The landed lander stands on its deployed legs, its foot pads on the ground (request vehicle-pad-5).
+  // The landed lander stands on its deployed legs, its foot pads on the ground.
   const stand = await page.evaluate(() => {
     const s = window.__integration!.app.snapshot();
     const v = s.vessels.find((x) => x.id === s.activeVesselId)!;

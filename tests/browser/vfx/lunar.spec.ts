@@ -4,7 +4,7 @@
  * does not hide the ground (critics of round 2: "a haze glow 8 to 9 degrees above the horizon and a full
  * grey-out in the hover"). Measured against the same view with the engine off, under a pinned low sun (the
  * grey-out the critics saw was the lab's own: its site lies in the dark, and a camera that looks towards the
- * sun below that horizon is washed out by the lens flare with the engine off as well; request vfx-10).
+ * sun below that horizon is washed out by the lens flare with the engine off as well).
  */
 import { PNG } from 'pngjs';
 import { assertDiscreteGpu, expect, expectNoErrors, openPage, saveScreenshot, test } from '../harness';

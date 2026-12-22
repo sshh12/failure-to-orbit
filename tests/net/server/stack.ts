@@ -1,5 +1,5 @@
 /**
- * What a suite of tests/net/server reads of the local stack it runs inside (docs/ARCHITECTURE.md 16.4): the
+ * What a suite of tests/net/server reads of the local stack it runs inside: the
  * launcher's state file (`STACK_STATE`), the endpoint document (`STACK_ENDPOINTS`) and the launcher's control
  * port (stop a role by the drain message, exit it without draining, start it again: the host stack's stand-in
  * for SIGTERM, SIGKILL and a restart policy; deploy/local/launcher.ts).

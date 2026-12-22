@@ -1,5 +1,5 @@
 /**
- * The generic cratered-surface models of the simple bodies (ARCHITECTURE 8.5): 'rocky-generic' and
+ * The generic cratered-surface models of the simple bodies: 'rocky-generic' and
  * 'icy-generic', both DERIVED FROM 'lunar-regolith' (lunarRegolith.ts, frozen): the same regolith fBm with
  * multifractal roughness, the same equilibrium crater population and the same Golombek-Rapp rocks, evaluated
  * by the same code, so the band-limit, effective-level and continuity guarantees the Moon's tests prove hold

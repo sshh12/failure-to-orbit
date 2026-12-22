@@ -1,5 +1,5 @@
 /**
- * vfx, THE START (request vfx-12: twenty-six pipelines made synchronously in the effects' start, and the
+ * vfx, THE START (twenty-six pipelines made synchronously in the effects' start, and the
  * display stood 1.2 s behind it with no long task). On the vfx lab's pad scene:
  *
  *  1. THE START CREATES NO PIPELINE SYNCHRONOUSLY: inside the feature's start (`lab.start:vfx`) the device is

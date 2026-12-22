@@ -56,7 +56,7 @@ export interface VfxLab {
   /** Pixel of the internal render target that a site-frame point projects to (null behind the camera) and its distance from the eye. */
   project(enu: Vec3): { x: number; y: number; distance: number } | null;
   /**
-   * THE PAGE DRAWS ANOTHER SCENE THROUGH THE SAME RENDERER (request app-integration-31: a new flight on the same
+   * THE PAGE DRAWS ANOTHER SCENE THROUGH THE SAME RENDERER (a new flight on the same
    * pad, one scripted shot after another): the lab's session starts again - its clock back at its first
    * instant - and the lab's scene is built anew in it (`scene` is the new set-up). Nothing of the effects of the
    * scene before may be seen in it.

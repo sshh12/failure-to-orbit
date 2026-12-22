@@ -59,7 +59,7 @@ class EquirectPyramid:
       moves to a coarser mip until NMAX_LON_TAPS taps cover the width. A mip is coarser in LATITUDE too, so the
       result is blurred along the meridian by the same factor, 1 / (8 cos lat): 1.4 x at 85 deg, 5.6 x at 88.7 deg,
       the top mip (hundreds of pixels) at the pole itself. On a height grid that is a starburst of radial streaks
-      around each pole and craters smeared flat (docs/handoff/terrain-artefacts.md).
+      around each pole and craters smeared flat.
     - `exact_polar=True`: the mip stays the footprint's own and the number of taps grows with the width (the whole
       row at the pole). Identical to the other rule, bit for bit, wherever the footprint is at most NMAX_LON_TAPS
       pixels wide (`polar_taps` <= NMAX_LON_TAPS: equatorward of 82.82 deg for footprints of a pixel or more).

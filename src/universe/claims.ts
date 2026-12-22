@@ -1,5 +1,5 @@
 /**
- * U4, the claim in three steps, and U5, materialising beside a vessel (docs/ARCHITECTURE.md 5.3).
+ * U4, the claim in three steps, and U5, materialising beside a vessel.
  *
  *   ADMIT     a copy of a solid passive vessel is loaded into an island in the Armed tier. Nothing is
  *             written, the head does not move, islands of other clocks may hold copies too.
@@ -557,7 +557,7 @@ export function commit(u: UniverseCore, islandId: string, epoch: number, vesselI
   }
   // The reservation has done its work: from here the vessel is the island's like any other member.
   rec.reservation = null;
-  // AND THE ISLAND IS TOLD SO (request universe-directory-35; the word since request -37, the island's codec 4):
+  // AND THE ISLAND IS TOLD SO:
   // `'committed'`. It was told the grant, and the weld rule takes an admitted copy only once it is committed (a copy
   // that is 'none', admitted and never reserved, is a passive vessel's, never the island's to end). Untold, a
   // committed copy stayed reserved in the island's bytes for as long as it lived, and debris that entered by value

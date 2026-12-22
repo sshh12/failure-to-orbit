@@ -1,5 +1,5 @@
 /**
- * The forecast chain of a coasting vessel (docs/ARCHITECTURE.md 5.1, U14): its coast after a tick as conic
+ * The forecast chain of a coasting vessel (U14): its coast after a tick as conic
  * patches across sphere-of-influence changes, each valid between two ticks.
  *
  * The chain is LAZY. `createChain` computes nothing; `extendChain` computes up to the tick somebody needs (a
@@ -265,7 +265,7 @@ export function rootVelocity(system: BodySystem, bodyId: string, v: Vec3, tick: 
 }
 
 /**
- * The horizon of a chain as far as it is known (ARCHITECTURE 5.1): `tick` of the next atmosphere entry or
+ * The horizon of a chain as far as it is known: `tick` of the next atmosphere entry or
  * impact; `none` when the orbit is clear for ever; `unknown` beyond the computed end.
  */
 export function chainHorizon(chain: ForecastChain): { kind: 'tick'; tick: number } | { kind: 'none' } | { kind: 'unknown'; computedTo: number } {

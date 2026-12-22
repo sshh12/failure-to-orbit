@@ -103,7 +103,7 @@ export class Perf implements PerfRecorder {
   private newestGpuMs: number | null = null;
   private inFlight = 0;
   /**
-   * The caller brackets its whole frame with a 'frame' zone (request app-integration-1). That zone is still
+   * The caller brackets its whole frame with a 'frame' zone. That zone is still
    * open when `resolve` runs inside `renderer.render()`, so its time enters the CPU window when it closes.
    */
   private frameZoneUsed = false;

@@ -1,5 +1,5 @@
 /**
- * The launcher-level checks of the local stack (ARCHITECTURE 16.4; the brief's THE SLOT): this script starts
+ * The launcher-level checks of the local stack (the brief's THE SLOT): this script starts
  * stacks itself, so it runs OUTSIDE one, with the stack slot free:
  *
  *   npx tsx tests/unit/platform/stack-selftest.ts [--only=a,b]

@@ -1,5 +1,5 @@
 /**
- * WHAT A PLAYER SEES OF A PAD (docs/ARCHITECTURE.md 5.9, 9.4; review 1 of the package, findings 1, 9 and
+ * WHAT A PLAYER SEES OF A PAD (review 1 of the package, findings 1, 9 and
  * 20 (a)): three invariants on the directory's rows, checked by both lanes of the fuzzer after every
  * operation. The pad invariant the fuzzer had reads the timetable, which stays consistent while two
  * vehicles stand on one pad; these read the vehicles.

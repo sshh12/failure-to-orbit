@@ -1,5 +1,5 @@
 /**
- * THE STATE-ONLY OUTCOME (the lead's decision of 2026-12-03; docs/requests/server-persistence-9.md;
+ * THE STATE-ONLY OUTCOME (the lead's decision of 2026-12-03;
  * `Island.compactOutcomes`): where a contact changed nothing of a member but what a step changes, its outcome
  * is the leaves by which it differs from what a replica holds, not the whole member. The proof is the codec's:
  * a replica that applies it holds the server's member TO THE BIT, exactly as one that applied the whole member,

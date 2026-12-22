@@ -1,12 +1,12 @@
 /**
- * THE PLANNING ENDPOINT'S HANDLER (docs/ARCHITECTURE.md 6.3; `POST /api/plan`, `./api.ts`): the pure planning
+ * THE PLANNING ENDPOINT'S HANDLER (`POST /api/plan`, `./api.ts`): the pure planning
  * functions the client's providers call, cached per vessel and target revision. NO PLANNING IS HERE: this file
  * is the cache around five functions it is handed (`PlanFunctions`: the request revived from JSON, its shape
  * checked, its key, its computation, the answer's JSON), and what it answers is what the client's own in-process
  * handler answers for the same text, to the byte.
  *
  * WHERE THE FUNCTIONS COME FROM. They are pure and live in src/sim/nav (`planRequest.ts`, `planCompute.ts`: the
- * lead's decision on request lead-17; moved there from src/client/planning by request netcode-client-4), which
+ * lead's decision on request lead-17; moved there from src/client/planning), which
  * both the client's providers and this file import: `PLAN_FUNCTIONS` below is the six of them, and
  * `createPlanCache` the cache over the body system of a definition library. THE CACHE RUNS ON A THREAD OF ITS OWN
  * (`./planThread.ts`): a computation is the client's worker's work, and the process's main thread holds the

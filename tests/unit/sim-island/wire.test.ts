@@ -1,5 +1,5 @@
 /**
- * The control state of a helm on the wire and back (src/sim/island/wire.ts; request universe-directory-10): the
+ * The control state of a helm on the wire and back (src/sim/island/wire.ts): the
  * rule a server and a client make alike, in the one module both may import.
  *  - `wireControlsOf` states what the helm's seat holds, on the wire's grids;
  *  - `inputsOfControlState` gives another island's helm that state as inputs, and the two islands then hold the

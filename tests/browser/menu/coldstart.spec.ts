@@ -1,5 +1,5 @@
 /**
- * Cold start (shell-menu; ARCHITECTURE 23, 29.2): with only the boot set resident (definitions, the type, the
+ * Cold start (shell-menu): with only the boot set resident (definitions, the type, the
  * LabPlanet instead of the render packages) and the hangar's data held back by the fixture, the title renders,
  * reports real progress per step in its status line, and does not begin on a key; when the hangar's data is
  * resident Play opens and a key begins.

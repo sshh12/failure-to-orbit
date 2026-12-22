@@ -1,5 +1,5 @@
 /**
- * THE CONNECTIONS OF A DIRECTORY PROCESS, COUNTED (docs/ARCHITECTURE.md 15.3): at most four, each with one
+ * THE CONNECTIONS OF A DIRECTORY PROCESS, COUNTED: at most four, each with one
  * purpose: the LEASE session (it holds the advisory lock: when it is gone the lease is gone), the batch WRITER,
  * a READER (the restore, the public documents, /ops) and one SPARE (the API's account routes). `max_connections`
  * is 40 and a rollout overlaps two `game` processes with the dump job and an operator session, so nothing here

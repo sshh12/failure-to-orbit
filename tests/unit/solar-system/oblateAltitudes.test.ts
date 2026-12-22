@@ -1,5 +1,5 @@
 /**
- * Altitudes on an oblate body (review 1 of solar-system-sim, finding 4; request solar-system-sim-6). The
+ * Altitudes on an oblate body (review 1 of solar-system-sim, finding 4). The
  * altimeter, the air and the floor are above the spheroid; this package's apsis and marker altitudes were above
  * the mean sphere, its atmosphere event sat on one shell at the equatorial radius and its warp limit on the mean
  * sphere. The review's probe G3:

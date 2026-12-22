@@ -110,7 +110,7 @@ const OPEN_DOCK_COMPACT_MOST = 10;
  * 87f85248 WITH THE CODE BEFORE THIS CURE (b18/logs/H1-87f85248.log): 428 settled ticks on the harness (+66.7 ms, first
  * `i2@112588898568`), 854 on the rig (+100 ms), where the reviewer read 0 on e8d0ce16. What differs is Bob's station
  * `t-dock-tandem-2` as a member, in no path of the vessel (its member record: a seat, the helm, `attended`) - the server's side
- * of "where is Bob" (review 2's finding 1 (iii); request universe-directory-51). Held at the most the code before the cure showed.
+ * of "where is Bob" (review 2's finding 1 (iii)). Held at the most the code before the cure showed.
  */
 const OPEN_REFUSED_SEAT_ANN_MOST = 854;
 
