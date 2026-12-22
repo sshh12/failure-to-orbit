@@ -135,3 +135,58 @@ describe('a pair that docks and parts', () => {
     expect([lead(rg, 'ann') / 3600, lead(rg, 'bob') / 3600].map((h) => Math.round(h))).toEqual([5, 1]);
   });
 });
+
+describe('the warp key of a docked pair on the live clock', () => {
+  const questions = { 'a warp level': { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(50) }, 'a warp to a time': { kind: 'warpTo', tick: 0 } } as const;
+  const each = Object.keys(questions) as (keyof typeof questions)[];
+  /** How many cards a pilot is told to have by what has just happened (null: told nothing about cards). */
+  const cards = (rg: Rig, accountId: string): number | null => (pick(rg.effects(), 'prompt').some((p) => p.accountId === accountId) ? prompts(rg, accountId).length : null);
+  const isLive = (rg: Rig): boolean[] => ['ann', 'bob'].map((who) => clockOf(rg, who) === rg.u.live);
+  const press = (rg: Rig, what: keyof typeof questions) => {
+    const q = questions[what];
+    return ask(rg, 'ann', q.kind === 'warpTo' ? { ...q, tick: rg.u.liveTick() + 3600 * TPS } : q);
+  };
+
+  it.each(each)('%s: the other is asked first and nothing moves; a "no" and no answer leave both on the live clock, and the asker is told', async (what) => {
+    const rg = await friends();
+    expect(press(rg, what)).toMatchObject({ ok: true });
+    expect(isLive(rg)).toEqual([true, true]);
+    expect(prompts(rg, 'bob').map((p) => p.text)).toEqual([what === 'a warp level' ? 'ANN asks you to warp together, at 50x' : 'ANN asks you to warp together, 1 h ahead']);
+    expect(prompts(rg, 'cat')).toEqual([]);
+    expect(notices(rg, 'ann')).toEqual(['BOB is asked: the warp begins when they agree']);
+    answer(rg, 'bob', false);
+    expect(isLive(rg)).toEqual([true, true]);
+    expect(notices(rg, 'ann')).toEqual(['BOB said no to the warp']);
+    expect(prompts(rg, 'bob')).toEqual([]);
+    rg.wait(rg.u.rules.time.proposalInterval + 1);
+    press(rg, what);
+    rg.effects();
+    rg.wait(rg.u.rules.time.readyCheckTime + 1);
+    expect(isLive(rg)).toEqual([true, true]);
+    expect(notices(rg, 'ann')).toEqual(['BOB did not answer. To warp without them, undock first']);
+  });
+
+  it.each(each)('%s: when the other agrees both go, and nobody else does; the card is gone, and the next level can be asked for at once', async (what) => {
+    const rg = await friends();
+    press(rg, what);
+    expect(cards(rg, 'bob')).toBe(1);
+    expect(answer(rg, 'bob', true)).toMatchObject({ ok: true });
+    expect(cards(rg, 'bob')).toBe(0);
+    if (what === 'a warp level') expect(warp(rg, 'ann', 100)).toMatchObject({ ok: true, proposalId: expect.any(String) });
+    rg.wait(20);
+    expect(clockOf(rg, 'ann')).toBe(clockOf(rg, 'bob'));
+    expect(lead(rg, 'ann')).toBeGreaterThan(900);
+    expect(lead(rg, 'cat')).toBe(0);
+  });
+
+  it.each(['they part', 'the asker leaves the ship'])('a question that is open when %s is over: the other has no card and is not warped', async (what) => {
+    const rg = await friends();
+    warp(rg, 'ann', 50);
+    rg.effects();
+    if (what === 'they part') undock(rg);
+    else rg.u.leave('ann');
+    expect(cards(rg, 'bob')).toBe(0);
+    rg.wait(rg.u.rules.time.readyCheckTime + 1);
+    expect(clockOf(rg, 'bob')).toBe(rg.u.live);
+  });
+});

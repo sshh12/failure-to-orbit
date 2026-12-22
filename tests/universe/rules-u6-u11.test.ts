@@ -159,12 +159,12 @@ describe('U6: rate', () => {
     expect(clock.proposals[0]!.expiresUpMs).toBe(rg.time.upMs() + rg.u.rules.time.readyCheckTime * 1000);
     expect(pick(rg.effects(), 'prompt')).toEqual([{ kind: 'prompt', accountId: 'bob', proposalId: proposal.proposalId, clockId: clock.id }]);
     // A second proposal on the clock is refused while one is open.
-    expect(rg.u.timeRequest('bob', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(100) })).toMatchObject({ ok: false, reason: 'A proposal is already open on this clock' });
+    expect(rg.u.timeRequest('bob', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(100) })).toMatchObject({ ok: false, reason: 'One of you has asked already: that question has to be answered first' });
     // Bob declines: nothing changes. Ann may not propose again inside 30 s.
     rg.u.timeRequest('bob', rg.u.tickOf(clock), { kind: 'reply', proposalId: proposal.proposalId!, accept: false });
     expect(clock.rate).toBe(1);
     expect(clock.proposals).toHaveLength(0);
-    expect(rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(1000) })).toMatchObject({ ok: false, reason: 'Wait before proposing again' });
+    expect(rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(1000) })).toMatchObject({ ok: false, reason: expect.stringMatching(/^You asked a moment ago: you can ask again in \d+ s$/) });
     rg.wait(rg.u.rules.time.proposalInterval);
     const again = rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(1000) });
     rg.u.timeRequest('bob', rg.u.tickOf(clock), { kind: 'reply', proposalId: again.proposalId!, accept: true });

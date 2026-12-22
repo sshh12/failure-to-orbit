@@ -100,7 +100,7 @@ import { structureOf, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
 import { vesselReadouts } from '@/sim/vessel/facade';
 import { rejoinOffer } from './behind';
-import { clockState, upMsAtTick } from './clock';
+import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { headOfRow, vesselOfRows } from './core';
 import { anchorCraft, expiryOf, sweep, sweepDue } from './expiry';
@@ -760,9 +760,10 @@ export function promptsOf(u: Universe, accountId: string): PromptsMessage {
     if (!member) continue;
     for (const p of clock.proposals) {
       if (p.accepted.has(accountId) || p.declined.has(accountId) || p.fromAccountId === accountId) continue;
-      if (!member.bound && clock.hostAccountId !== accountId) continue;
-      const advance = p.kind === 'advance';
-      prompts.push({ id: p.id, kind: advance ? 'advanceRequest' : 'warpProposal', fromCallsign: p.fromCallsign, text: advance ? `${p.fromCallsign} asks you to advance to their time` : `${p.fromCallsign} proposes ${p.rate}x`, expiresUpMs: p.expiresUpMs, onExpire: 'decline' });
+      const visitor = p.forVesselId !== null;
+      if (!askedBy(clock, p).includes(member) && !(visitor && clock.hostAccountId === accountId)) continue;
+      const text = visitor ? `${p.fromCallsign} asks you to advance to their time` : `${p.fromCallsign} asks you to warp together, ${p.toTick !== null ? `${spanText((p.toTick - u.tickOf(clock)) / TPS)} ahead` : `at ${p.rate}x`}`;
+      prompts.push({ id: p.id, kind: visitor ? 'advanceRequest' : 'warpProposal', fromCallsign: p.fromCallsign, text, expiresUpMs: p.expiresUpMs, onExpire: 'decline' });
     }
   }
   for (const [id, link] of u.pendingLinks) {

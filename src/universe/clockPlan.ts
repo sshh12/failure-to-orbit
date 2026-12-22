@@ -836,13 +836,17 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
 export function companyChanged(u: UniverseCore, pilots: readonly PilotRec[]): void {
   for (const id of new Set(pilots.map((p) => p.clockId))) {
     const clock = id !== null ? u.clockOf(id) : null;
-    if (!clock || clock.kind === 'live' || clock.kind === 'cohort') continue;
+    if (!clock) continue;
+    const everybodys = clock.kind === 'live' || clock.kind === 'cohort';
     rebind(u, clock);
-    for (const p of clock.proposals.filter((x) => x.forVesselId === null)) {
+    const theirs = pilots.map((p) => p.accountId);
+    for (const p of clock.proposals.filter((x) => (x.ofVesselId === null ? x.forVesselId === null : theirs.includes(x.fromAccountId) || pilots.some((q) => q.vesselId === x.ofVesselId)))) {
       clock.proposals = clock.proposals.filter((x) => x !== p);
       u.disarm(`proposal:${p.id}`);
-      for (const accountId of [...clock.members.keys()].sort()) u.effect({ kind: 'prompt', accountId, proposalId: p.id, clockId: clock.id });
+      u.touch('clock', clock.id);
+      for (const accountId of (everybodys ? theirs : [...clock.members.keys()]).sort()) u.effect({ kind: 'prompt', accountId, proposalId: p.id, clockId: clock.id });
     }
+    if (everybodys) continue;
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
   }

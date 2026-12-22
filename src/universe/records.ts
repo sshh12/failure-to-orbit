@@ -311,6 +311,8 @@ export interface ProposalRec extends TimeProposal {
   declined: Set<string>;
   /** The visitor's vessel an advance is asked for. */
   forVesselId: string | null;
+  /** The ship whose pilots are asked, on a clock they share with everybody (the live clock, a cohort): they leave it together or not at all. Null: the bound members of the clock. */
+  ofVesselId: string | null;
 }
 
 /** A clock. The schedule is the closed form of `clockTickAt`. */

@@ -52,7 +52,7 @@ describe('review 3, finding 5: a pilot\'s clock moves only by her own word (requ
     const lapsed = rg.effects();
     expect(rg.u.pilots.get('vic')!.clockId).toBe(vicClock);
     expect(now() - before, "Vic's clock after the request lapsed unanswered, ticks").toBeLessThan(TPS);
-    expect(pick(lapsed, 'notice').filter((n) => n.accountIds.includes('vis')).map((n) => n.text).join(' | '), 'what Vis is told').toMatch(/Not answered by VIC: a pilot's clock moves only by her own word\. Your way on: part from them/);
+    expect(pick(lapsed, 'notice').filter((n) => n.accountIds.includes('vis')).map((n) => n.text).join(' | '), 'what Vis is told').toMatch(/VIC did not answer/);
   });
 
   it('A STANDING PERMISSION: Vic and Vis LINKED their clocks by their own word; Vic away from her keys for 121 s - Vis\'s ask-to-advance passes at once (the link is her word)', async () => {
