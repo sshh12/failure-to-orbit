@@ -86,7 +86,6 @@ import {
   type AltitudeMode,
   type StageTileView,
 } from '../model';
-import { FlightLossWatch, type FlightLoss } from '@/pilot/flightLoss';
 import { drawNavballBezel } from '../navball/bezel';
 import { HUD_BALL_LIP, HUD_BALL_RADIUS_FRACTION } from '../navball/navballMath';
 import type { NavballRendererImpl } from '../navball/navballRenderer';
@@ -143,6 +142,8 @@ export interface HudOptions {
    * The app shell supplies them; without any the banner says that the flight controls are off.
    */
   failureActions?: readonly HudFailureAction[];
+  /** Asked with every snapshot: why the ship is lost and what to do differently, null while it is not. Default: the mission's own word. */
+  loss?: (s: SimSnapshot) => HudLoss | null;
   /** Further buttons on the key card's head (the launch guide). */
   helpActions?: readonly HudFailureAction[];
   /**
@@ -153,6 +154,12 @@ export interface HudOptions {
 }
 
 /** A button the app supplies: a next step after a lost ship, a line of the key card's head. */
+/** Why a ship was lost, and what to do differently (null: nothing useful to say). */
+export interface HudLoss {
+  cause: string;
+  advice: string | null;
+}
+
 export interface HudFailureAction {
   label: string;
   /** Key cap shown on the button (the app binds the key itself). */
@@ -770,8 +777,8 @@ export function createHud(opts: HudOptions): HudImpl {
   // ---------------------------------------------------------------------------------------- centre
   // The ship is lost: its cause over the dimmed, inert flight panels (the clock stays), what to do differently, and
   // the next steps the app shell offers (HudOptions.failureActions).
-  const lossWatch = new FlightLossWatch();
-  let loss: FlightLoss | null = null;
+  const lossOf = opts.loss ?? ((s: SimSnapshot): HudLoss | null => (s.mission.failed ? { cause: s.mission.failureReason ?? 'The ship is lost', advice: null } : null));
+  let loss: HudLoss | null = null;
   const failReason = new TextSlot('');
   const failAdvice = new TextSlot('');
   const failAdviceEl = el('p', 'advice', [failAdvice.node]);
@@ -1663,7 +1670,7 @@ export function createHud(opts: HudOptions): HudImpl {
       setKind(kind);
       renderNavball(s, visible && (kind === 'external' || kind === 'map'));
       eventToasts(s);
-      loss = lossWatch.update(s);
+      loss = lossOf(s);
       updateToasts(dt);
       // The warp's note answers a change or a request and then goes (WarpNote); a request at the cap is answered.
       const wv = describeWarp(s, WARP_LEVELS);

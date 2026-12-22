@@ -50,6 +50,7 @@ import { dirToLatLon } from '@/core/geo/cubeSphere';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
+import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
 import { createFlightController, createInputSystem, DEFAULT_BINDINGS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
@@ -647,6 +648,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
   };
   const keyFor = (action: ButtonAction | UiAction): string | null => keyOf(DEFAULT_BINDINGS, action);
   const startKind = sim.scenario.start.kind;
+  const lossWatch = new FlightLossWatch();
   const hud = createHud({
     defs,
     gpu,
@@ -662,8 +664,9 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     // A lost ship. Direct path: the scenario from its beginning. Menu path: the same launch again, or the menu, which
     // says what happened.
     failureActions: deps.menu
-      ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', run: () => menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
+      ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', run: () => menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: lossWatch.loss?.cause ?? null }) }]
       : [{ label: startKind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
+    loss: (s) => lossWatch.update(s),
     helpActions: [{ label: 'Launch guide', title: 'Show the launch guide', run: () => assist.toggleGuide(true) }],
   });
   hud.mount(uiRoot);

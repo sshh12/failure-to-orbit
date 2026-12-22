@@ -52,6 +52,11 @@ export class FlightLossWatch {
   /** The height of the read-outs is the middle's: what it reads while the ship stands. */
   private standing = 0;
 
+  /** What the last update said. */
+  get loss(): FlightLoss | null {
+    return this.ended ? this.first : null;
+  }
+
   /** The loss, once the ship is gone; null while it flies (also damaged). Call it with every snapshot drained: it lives on their events. */
   update(s: SimSnapshot): FlightLoss | null {
     const active = s.activeVesselId;
