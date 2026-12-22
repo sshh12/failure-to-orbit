@@ -67,8 +67,8 @@ const LINES = 4;
 const VIEW_PERIOD = 0.1;
 /** Phrases on a page of the palette; the key behind them turns the page. */
 const PAGE = 8;
-/** Another pilot this near, m, is somebody a warp leaves behind. */
-const COMPANY = 1_000_000;
+/** Pilots named one by one; more are counted. */
+const NAMED = 3;
 /** From here a docking port can be aimed at, and read-outs of the approach are shown, m. */
 const PORT_RANGE = 500;
 
@@ -79,7 +79,10 @@ const EMPTY: FriendsView = { time: null, online: null, list: null, prompt: null,
 
 const PHRASES = Object.entries(QUICK_PHRASES);
 
-const names = (all: readonly string[]): string => (all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`);
+const names = (all: readonly string[]): string => {
+  const said = all.length > NAMED ? [...all.slice(0, NAMED - 1), `${all.length - NAMED + 1} others`] : all;
+  return said.length < 2 ? (said[0] ?? '') : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
+};
 
 /** A free docking port of a ship that a peer's could take, with its key. */
 function freePort(v: VesselSnapshot): string | null {
@@ -109,6 +112,8 @@ export function createFriends(o: FriendsOptions): Friends {
   /** The lines that were there before the flight are no news; null: not in a shared flight. */
   let read: Set<string> | null = null;
   let warned = false;
+  /** The pilot was told that the last warp ended away from the live clock. */
+  let toldApart = false;
   try {
     warned = o.storage?.getItem(WARP_WARNING_KEY) === 'seen';
   } catch {
@@ -206,13 +211,18 @@ export function createFriends(o: FriendsOptions): Friends {
     return code ? Number(code.slice(5)) : null;
   };
 
-  /** The pilots a warp would leave behind: those at the player's time who are near or aimed at. */
+  /** The pilots a warp would leave behind: those who fly at the player's time, the nearest first. */
   const company = (s: SimSnapshot): string[] => {
     const me = activeVesselOf(s);
-    if (!me) return [];
-    return s.vessels
-      .filter((v) => v.id !== me.id && v.presence === 'solid' && v.helm.accountId !== null && v.helm.callsign !== null && (v.id === aimed() || v3.len(v3.sub(v.rRoot, me.rRoot)) < COMPANY))
-      .map((v) => v.helm.callsign!);
+    const distance = (e: RosterEntry): number => {
+      const v = inView(e.vesselId);
+      return v && me ? v3.len(v3.sub(v.rRoot, me.rRoot)) : Infinity;
+    };
+    return roster()
+      .filter((e) => e.vesselId !== null && !e.aboard && sameTime(e))
+      .map((e) => ({ e, d: distance(e) }))
+      .sort((a, b) => (a.d === b.d ? 0 : a.d - b.d))
+      .map(({ e }) => e.callsign);
   };
 
   const rowOf = (e: RosterEntry, s: SimSnapshot): PilotRowView => {
@@ -382,7 +392,7 @@ export function createFriends(o: FriendsOptions): Friends {
         if (left.length > 0) {
           warned = true;
           pressed.delete('warpUp');
-          o.notify(`Warping takes you ahead of ${names(left)}. They can join you later. Press “${key('warpUp')}” again to warp.`, 'info');
+          o.notify(`Warping takes you ahead of ${names(left)}. They can join you later, you cannot go back. Press “${key('warpUp')}” again to warp.`);
           try {
             o.storage?.setItem(WARP_WARNING_KEY, 'seen');
           } catch {
@@ -410,6 +420,12 @@ export function createFriends(o: FriendsOptions): Friends {
         readFeed();
         answers(s);
         followWanted();
+        const ahead = s.time.offset / TICKS_PER_SECOND;
+        if (s.time.relation === 'live') toldApart = false;
+        else if (!toldApart && ahead >= 1 && s.warp.factor <= 1 && roster().length > 0 && company(s).length === 0) {
+          toldApart = true;
+          o.notify(`You are ${spanText(ahead)} ahead of the live clock. To meet others, press “${key('toggleRoster')}” and invite them to your time`);
+        }
         for (const [id, until] of invited) {
           const e = pilot(id);
           if (e && sameTime(e)) o.notify(`${e.callsign} joined you: you share one time now`, 'info');
