@@ -2949,6 +2949,7 @@ export class UniverseHost {
       for (const e of report.events) {
         if (e.type === 'docked') this.docked(h, e);
         else if (e.type === 'undocked') this.parted(h, e.vesselId, Math.round(e.ut * TPS), report, ended, haveRows);
+        else if (e.type === 'clampsReleased') this.u.liftedOff(e.vesselId, Math.round(e.ut * TPS));
       }
       const assemblies = [...(this.u.islands.get(h.id)?.vessels ?? [])].filter((id) => (this.u.vessels.get(id)?.crafts.length ?? 0) > 1);
       for (const id of assemblies.sort(byId)) this.parted(h, id, island.tick, report, ended, haveRows);

@@ -120,7 +120,7 @@ describe('review 1, decisions by insertion order: two directories filled in diff
       expect([...clock.members.keys()].sort()).toEqual(['amy', 'host', 'zed']);
       // Both guests lose their sockets (in the order they joined); the host asks for more: the lost members are forked.
       for (const who of order) rg.u.socketLost(who);
-      rg.wait(rg.u.rules.disconnect.sharedThrottleLatch + 1);
+      rg.wait(rg.u.rules.disconnect.engineCheck + 1);
       rg.effects();
       const asked = rg.u.timeRequest('host', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: 3 });
       expect(asked.ok).toBe(true);

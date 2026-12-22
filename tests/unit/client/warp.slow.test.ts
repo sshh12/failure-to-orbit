@@ -337,8 +337,8 @@ describe('A DILATED ISLAND (U18): an island that cannot hold real time runs on a
     const tickAt = (): number => world.server.host.islandOfMember(f.vesselId)!.island.tick;
     expect(bot.session.peek().time!.relation).toBe('live');
 
-    // THE HOLD: the executor says the island is held for its pilots (what a shard says after a recovery).
-    expect(u.fallBehind(islandId, 0, 'pilots')).not.toBeNull();
+    // THE HOLD: the executor says the island is held for terrain.
+    expect(u.fallBehind(islandId, 0, 'terrain')).not.toBeNull();
     world.server.host.settle();
     await world.run(1);
     const heldAt = tickAt();
@@ -370,7 +370,7 @@ describe('A DILATED ISLAND (U18): an island that cannot hold real time runs on a
     expect(held.time!.rate, summary).toBe(0);
     expect(held.time!.relation, summary).toBe('behind');
     expect(held.time!.limitedBy?.kind, summary).toBe('held');
-    expect(held.time!.limitedBy?.text, summary).toBe('Behind: held for its pilots');
+    expect(held.time!.limitedBy?.text, summary).toBe('Behind: held for terrain');
     expect(held.time!.clockKind, summary).toBe('private');
     // The picture stands: no frame draws a tick the held clock has not reached, and nothing is taken back.
     expect(drawn.length, summary).toBeGreaterThan(200);

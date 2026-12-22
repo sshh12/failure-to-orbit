@@ -606,6 +606,11 @@ export class UniverseCore {
     return this.timerByKey.has(key);
   }
 
+  /** The up-time the timer `key` is armed for, or null. */
+  armedFor(key: string): number | null {
+    return this.timerByKey.get(key)?.upMs ?? null;
+  }
+
   private popTimer(): Timer | null {
     const heap = this.timers;
     const top = heap[0];
@@ -948,6 +953,7 @@ export class UniverseCore {
         toldUpMs: rec.toldUpMs,
         restSinceTick: rec.restSinceTick,
         clearedTick: rec.clearedTick,
+        liftoffTick: rec.liftoffTick,
         // (A tombstone has no state; a restart holds what the directory held of it.)
         ...(rec.status === 'tombstone' ? { state: this.liveOf(rec).state } : {}),
       },
@@ -972,6 +978,7 @@ export class UniverseCore {
       toldUpMs: rec.toldUpMs,
       restSinceTick: rec.restSinceTick,
       clearedTick: rec.clearedTick,
+      liftoffTick: rec.liftoffTick,
     };
   }
 

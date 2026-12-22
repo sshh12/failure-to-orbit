@@ -1,8 +1,8 @@
 /**
- * RECONNECT AND RESUME (brief `netcode-client`, acceptance: "Disconnect for 5 s mid-burn: resume without
- * RESYNCED; for 150 s: the vessel is where the unattended run left it (throttle closed after the latch). A
- * socket lost at 10,000,000x: the clock holds at the last stamped tick. A 200 ms stall changes nothing. A
- * hidden tab for 60 s keeps the burn."; and takenOver, a version mismatch, the keep-alive scheduler).
+ * RECONNECT AND RESUME: a disconnect of 5 s in a burn resumes without RESYNCED; after 150 s the vessel is where the
+ * unattended run left it. A socket lost at 10,000,000x: the clock holds at the last stamped tick. A 200 ms stall changes
+ * nothing. A hidden tab for 60 s keeps the burn. And takenOver, a version mismatch, the keep-alive scheduler. A restart of
+ * the server: restart.slow.test.ts.
  *
  * One `NetSession` behind a 150 ms link in a lander on a low orbit, its main engine open, over the in-process
  * universe behind the real session layer. An outage is the gateway out of reach AND the socket cut (every
@@ -90,35 +90,31 @@ describe('reconnect and resume', () => {
     const enters = f.bot.stats.enters;
     const v0 = f.speed();
     const t0 = f.world.scheduler.now();
+    const shownAtLoss = f.bot.session.replica.tick;
+    let ranOn = 0;
+    f.bot.onFrame = (_snap, s) => (ranOn = f.online() ? ranOn : (s.replica.tick - shownAtLoss) / 120);
     const after = await outage(f, 5);
     await f.world.run(3);
     f.world.finish();
     const line = `online ${after.toFixed(2)} s after the outage ended; islands entered ${f.bot.stats.enters - enters}; corrections ${f.bot.stats.corrections.count}, the largest ${(f.bot.stats.corrections.maxSize * 1000).toFixed(2)} mm; resynced ${f.resynced()}; the server gained ${(f.speed() - v0).toFixed(1)} m/s in ${((f.world.scheduler.now() - t0) / 1000).toFixed(1)} s`;
     console.log(line);
-    // (The server latches a lost pilot's levers for ten seconds, U16: an outage of five ends before it.)
+    // The picture did not go on without the server: it held a moment after the link was lost.
+    expect(ranOn, line).toBeGreaterThan(1);
+    expect(ranOn, line).toBeLessThan(2);
     expect(f.throttle(), line).toBe(1);
     expect(f.resynced(), line).toBe(0);
-    // THE PILOT'S OWN CRAFT IS NOT PUT BACK: with no lever touched the picture flew on what the server flew (the bound
-    // here was "no correction above 5 m": review 1, finding 11, "proves less than its title").
+    // The pilot's own craft is not put back.
     expect(f.bot.session.correctionLog.reduce((m, c) => Math.max(m, c.own), 0), line).toBeLessThan(0.5);
     expect(f.bot.stats.corrections.maxSize, line).toBeLessThan(0.5);
     expect(f.bot.stats.enters - enters, line).toBe(1);
     expect(f.bot.stats.reversals, line).toBe(0);
     expect(f.bot.stats.inputsLost, line).toBe(0);
-    // The backoff (0.5, 1, 2, 4 s with jitter): the attempt after the gateway is back.
-    expect(after, line).toBeLessThan(8);
+    // (The next attempt after the gateway is back.)
+    expect(after, line).toBeLessThan(3.5);
     f.bot.session.dispose();
   }, 120_000);
 
-  /**
-   * REVIEW 1, FINDING 9 (builder 8). The pilot closed her throttle one second into a five-second outage: the
-   * picture obeyed (engine off on screen), the server's latch kept the engine on, and at the resume the craft was
-   * put back 138.6 m and the HUD read RESYNCED. WHAT THE PILOT SEES NOW: while the link store reads
-   * 'reconnecting' (and says so: "the craft flies on the levers the server last had; yours act when the link is
-   * back") the craft on screen goes on as the server flies it; her lever is kept and takes effect, on the
-   * server and on screen together, at the first turn after the link is back. Her inputs lag; the world is true.
-   */
-  it('LEVERS GIVEN DURING AN OUTAGE WAIT FOR THE LINK: the picture flies on the levers the server has, the link store says so, and at the resume the lever acts on both sides at once: the craft is not put back and nothing reads RESYNCED', async () => {
+  it('LEVERS GIVEN DURING AN OUTAGE WAIT FOR THE LINK: the picture is held and the link store says so, and at the resume the lever acts on both sides at once: the craft is not put back and nothing reads RESYNCED', async () => {
     const f = await burning();
     const drawn = (): number => f.bot.session.replica.island!.member(f.vesselId)!.vessel.appliedControls.throttle;
     const corrections = f.bot.session.correctionLog.length;
@@ -142,15 +138,15 @@ describe('reconnect and resume', () => {
     const after = f.bot.session.correctionLog.slice(corrections);
     const own = after.reduce((m, c) => Math.max(m, c.own), 0);
     const line =
-      `five seconds into the outage: the server's throttle ${during.server} (its latch), the craft on screen ${during.drawn}, link ${during.link.state}: "${during.link.reason}"; ` +
+      `five seconds into the outage: the server's throttle ${during.server} (no pilot, inside the first look at the engines), the craft on screen ${during.drawn}, link ${during.link.state}: "${during.link.reason}"; ` +
       `after the resume the server's throttle closed ${closed !== null && back !== null ? `${(closed - back).toFixed(0)} ms after the link was back` : 'NEVER'} and the craft on screen has ${drawn()}; ` +
       `corrections since the cut ${after.length}, the largest move of the pilot's own craft ${own.toFixed(3)} m; RESYNCED ${f.resynced()}; reversals ${f.bot.stats.reversals}; levers lost ${f.bot.stats.inputsLost}, dropped ${f.bot.stats.inputsDropped}; hashes ${comparisonLine(f.bot)}`;
     console.log(line);
-    // DURING THE OUTAGE: the server's latch holds the throttle open, AND SO DOES THE PICTURE; the link says what it is worth.
+    // DURING THE OUTAGE: neither the server nor the picture obeys a lever the server has not; the link says what the picture is worth.
     expect(during.server, line).toBe(1);
     expect(during.drawn, line).toBe(1);
     expect(during.link.state, line).toBe('reconnecting');
-    expect(during.link.reason, line).toMatch(/levers the server last had/);
+    expect(during.link.reason, line).toMatch(/held where the ship was last seen/);
     // AT THE RESUME: her lever reaches the server, and the picture closes with it.
     expect(closed, line).not.toBeNull();
     expect(closed! - back!, line).toBeLessThan(1000);
@@ -221,20 +217,19 @@ describe('reconnect and resume', () => {
     f.bot.session.dispose();
   }, 120_000);
 
-  it('A DISCONNECT OF 150 s: the throttle was closed after the latch, the seat was given up after the grace, and the craft is where the unattended run left it', async () => {
+  it('A DISCONNECT OF 150 s: the engine of a craft that stays up without it was shut, the seat was given up after the grace, and the craft is where the unattended run left it', async () => {
     const f = await burning();
     const v0 = f.speed();
     const t0 = f.world.scheduler.now();
     await f.world.run(2);
     const acceleration = (f.speed() - v0) / ((f.world.scheduler.now() - t0) / 1000);
     const vCut = f.speed();
-    // Thirty seconds into the outage (inside the grace: the server still carries the craft for its pilot):
-    // the levers were latched for ten seconds, then the throttle was closed.
+    // Thirty seconds into the outage (inside the grace: the server still carries the craft for its pilot).
     f.world.server.gateway('a').stopped = true;
     f.bot.socket.disconnect();
     await f.world.run(30);
     const burnt = (f.speed() - vCut) / acceleration;
-    const throttleAfterLatch = f.throttle();
+    const throttleLeft = f.throttle();
     // (The pilot who comes back two minutes later has no hand on the throttle.)
     f.bot.pilot = () => levers(0);
     const after = await outage(f, 120, 60);
@@ -258,20 +253,18 @@ describe('reconnect and resume', () => {
     await f.world.run(4);
     f.world.finish();
     const apart = Math.max(f.bot.drawn.ownCoasting, f.bot.drawn.ownThrusting);
-    const line = `30 s into the outage the server had burnt ${burnt.toFixed(1)} s more after the cut (the latch is 10 s) and its throttle was ${throttleAfterLatch}; online ${after.toFixed(1)} s after the outage of 150 s; the seat after the grace: ${seatedStill ?? 'given up'}; attach again: ${again.ok ? 'ok' : again.reason}; resynced ${f.resynced()}; then the own craft drawn within ${(apart * 1000).toFixed(3)} mm of the server's at the same tick in ${f.bot.drawn.compared - compared} frames, the server's throttle ${f.throttle()}`;
+    const line = `30 s into the outage the server had burnt ${burnt.toFixed(1)} s more after the cut and its throttle was ${throttleLeft}; online ${after.toFixed(1)} s after the outage of 150 s; the seat after the grace: ${seatedStill ?? 'given up'}; attach again: ${again.ok ? 'ok' : again.reason}; resynced ${f.resynced()}; then the own craft drawn within ${(apart * 1000).toFixed(3)} mm of the server's at the same tick in ${f.bot.drawn.compared - compared} frames, the server's throttle ${f.throttle()}`;
     console.log(line);
-    // (Seconds of burn read off the speed gained, at the acceleration of the two seconds before the cut: the latch of 10 s to a second or two.)
-    expect(burnt, line).toBeGreaterThan(7);
-    expect(burnt, line).toBeLessThan(13);
-    expect(throttleAfterLatch, line).toBe(0);
+    // (Seconds of burn read off the speed gained, at the acceleration of the two seconds before the cut. She was in orbit: the first look at her engines shut them.)
+    expect(burnt, line).toBeGreaterThan(3);
+    expect(burnt, line).toBeLessThan(8);
+    expect(throttleLeft, line).toBe(0);
     expect(seatedStill, line).toBeNull();
     expect(again.ok, line).toBe(true);
-    // (The replica flew alone with the throttle open for 150 s: the island that comes is far from it, and the HUD says so.)
-    expect(f.resynced(), line).toBeGreaterThanOrEqual(1);
     expect(f.online(), line).toBe(true);
     // THE VESSEL IS WHERE THE UNATTENDED RUN LEFT IT: what is drawn is the server's craft, its throttle closed.
     expect(f.bot.drawn.compared - compared, line).toBeGreaterThan(50);
-    // (Measured 3.25 m, where the replica that flew alone stood kilometres off. HELD TO BE, NOT SHOWN: the
+    // (Measured 3.25 m, HELD TO BE, NOT SHOWN: the
     // server's record of a RESTING island gives the craft's origin about its centre of mass with the attitude
     // of the tick the island rested at, `UniverseHost.memberStateAt`, and the craft turns slowly; the origin is
     // some metres from the centre of mass. Not decoded.)
@@ -352,7 +345,7 @@ describe('reconnect and resume', () => {
    * met: the FIRST session flew on after `takenOver`, `seated`, with the throttle open that the second pilot had
    * closed, and drew its craft 661 m from where the second session drew it ten seconds on.
    */
-  it('TAKEN OVER: a second session of the account takes the flight and FLIES IT (the island is sent, her seat is in it, her lever closes the server\'s throttle); the first is told, STOPS FLYING AND SAYS SO (not seated, the picture stands, commands are refused with the reason), and does not reconnect', async () => {
+  it('TAKEN OVER: a second session of the account takes the flight and FLIES IT (the island is sent, her seat is in it, the engines run on until she moves her lever); the first is told, STOPS FLYING AND SAYS SO (not seated, the picture stands, commands are refused with the reason), and does not reconnect', async () => {
     const f = await burning();
     const sockets = f.bot.link.length;
     const second = f.world.addBot('ann', profileOf('rtt50', 9));
@@ -366,8 +359,8 @@ describe('reconnect and resume', () => {
     expect(ready, `the second session holds no island with its seat: link ${second.session.stores.link.get().state}, islands entered ${second.stats.enters}, messages ${JSON.stringify(second.stats.messages)}`).toBe(true);
     expect(second.stats.enters).toBe(1);
     expect(second.session.seated).toBe(true);
-    // (Her levers are hers from her first turn: they stand neutral, and the throttle the first session held open is closed.)
-    expect(f.throttle()).toBe(0);
+    // (Nobody moved a lever on the second page yet.)
+    expect(f.throttle()).toBe(1);
     second.pilot = () => levers(0.5);
     // THE FIRST SESSION, from the moment it was told: where its picture stood.
     const first = f.bot.session;

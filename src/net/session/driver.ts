@@ -120,7 +120,7 @@ export class ClientDriver {
         case 'close':
           // The last words leave whatever the buffer holds.
           this.sender?.flush(true);
-          this.transport?.close(a.code, a.reason);
+          this.dropTransport(a.code, a.reason);
           break;
         case 'sign':
           later(this.opts.scheduler, this.opts.sign(a.nonce, a.serverId, a.build), (sig) => this.enter((s) => s.signed(sig)));
@@ -134,6 +134,13 @@ export class ClientDriver {
       }
     }
     this.sender?.flush();
+  }
+
+  /** Let go of first: the close it tells of itself is no loss of the connection the session opens next. */
+  private dropTransport(code: number, reason: string): void {
+    const t = this.transport;
+    this.transport = null;
+    t?.close(code, reason);
   }
 
   private openTransport(attempt: number, nextCandidate: boolean): void {

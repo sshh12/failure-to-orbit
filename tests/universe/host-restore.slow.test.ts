@@ -117,7 +117,7 @@ const outage = (ms: number): Operation => (f, say) => {
     u.resume(scheduleTick(u.live, u.up), false);
     for (const accountId of [...u.pilots.keys()].sort()) u.socketLost(accountId);
     // (No flight of the scenario is under way at an outage: nobody is awaited and the live clock runs on.)
-    u.resumed();
+    u.windowOver();
     f.notes.push(`told ${ms}`);
     say(`down for ${ms} ms`);
   }

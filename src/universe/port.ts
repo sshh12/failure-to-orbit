@@ -44,6 +44,7 @@ type PortCall =
   | 'flush'
   | 'islandBody'
   | 'islandRec'
+  | 'liftedOff'
   | 'liveTick'
   | 'localState'
   | 'nextInputSeq'

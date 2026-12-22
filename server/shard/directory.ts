@@ -12,7 +12,7 @@
  * THE GAME IS HERE and nothing of an island: what reads a host is in the shard's core, where the host stands.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type CensusDocument, type ClockState, type CommandResultMessage, type DurableMessage, type FeedEvent, type IslandDeltaMessage, type IslandKeyMessage, type IslandSlowMessage, type ServerMessage, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, QUICK_PHRASES, type CensusDocument, type ClockMessage, type ClockState, type CommandResultMessage, type DurableMessage, type FeedEvent, type IslandDeltaMessage, type IslandKeyMessage, type IslandSlowMessage, type ServerMessage, type TimeRequest, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import type { StoredUniverse, UniverseStorage, UniverseTimeSource } from '@/core/contracts/universe';
 import type { Vec3 } from '@/core/math/vec3';
@@ -609,6 +609,17 @@ export class DirectoryCore implements DirectoryDoor {
     return null;
   }
 
+  /** The session's clocks, each where it differs from what the session was last told. */
+  private tellClocks(s: Seat, own: ClockMessage | null, live: ClockMessage): void {
+    for (const m of [own, live]) {
+      if (m === null) continue;
+      const text = JSON.stringify(m.clock);
+      if (text === s.clocksSent[m.role]) continue;
+      s.clocksSent[m.role] = text;
+      s.out.push(m);
+    }
+  }
+
   /**
    * What one session is sent of this pass: the island's part joined with the directory's, the frame assembled
    * and said. When the account's ships are due it returns the ids of their rows INSTEAD of saying the frame
@@ -619,6 +630,8 @@ export class DirectoryCore implements DirectoryDoor {
     if (!s) throw new Error(`shard: session ${session} is told of its island and the directory holds no such session`);
     const u = this.u;
     const out = s.out;
+    // (A session that was told of no clock yet hears the clocks before its island: where the island's picture stands is read off them.)
+    if (s.clocksSent.live === '') this.tellClocks(s, clockMessageOf(u, s.accountId, 'own'), clockMessageOf(u, s.accountId, 'live')!);
     for (const m of this.joined.join(s.accountId, part.stream, this.docs!.take(s.accountId, part.stream))) {
       // (The acknowledgements of the pilot's inputs are the shard's own, in the client's numbers.)
       if (m.type === 'inputAck') continue;
@@ -637,19 +650,10 @@ export class DirectoryCore implements DirectoryDoor {
     // flying session's pass.)
     const own = clockMessageOf(u, s.accountId, 'own');
     const live = clockMessageOf(u, s.accountId, 'live')!;
-    const ownText = own ? JSON.stringify(own.clock) : null;
-    const liveText = JSON.stringify(live.clock);
-    if (own && ownText !== s.clocksSent.own) {
-      s.clocksSent.own = ownText!;
-      out.push(own);
-    }
-    if (liveText !== s.clocksSent.live) {
-      s.clocksSent.live = liveText;
-      out.push(live);
-    }
+    this.tellClocks(s, own, live);
     // The pilot's clock as the gateway's session measures stamps on it: its own, else the live one.
     {
-      const text = ownText ?? liveText;
+      const text = own ? s.clocksSent.own : s.clocksSent.live;
       if (text !== s.clock) {
         s.clock = text;
         this.say({ t: 'clock', session, clock: (own ?? live).clock });

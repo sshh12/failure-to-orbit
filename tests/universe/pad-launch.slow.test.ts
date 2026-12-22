@@ -230,8 +230,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       };
       await rg.fly(30, look);
       expect(rg.u.vessel(vesselId)?.pad).toBe(`${SITE}/${PAD}`);
-      // (`ShipRecord.liftoffTick`, request universe-directory-16: null while the craft has not left its pad.)
-      expect(shipsOf(rg.host, 'ann').ships.map((s) => s.liftoffTick)).toEqual([null]);
+      expect(shipsOf(rg.host, 'ann').ships.map((s) => typeof s.liftoffTick)).toEqual(['number']);
       expect(interval(l)).toMatchObject({ phase: 'occupied' });
       expect(rg.fates).toEqual([]);
       expect(l.rangeNotices()).toEqual([]);
@@ -241,8 +240,10 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       expect(clearAt).not.toBeNull();
       const row = rg.u.vessel(vesselId)!;
       expect(row.clearedTick).not.toBeNull();
-      // The tick the directory cleared its pad at is what `ships` states of the craft from here on.
-      expect(shipsOf(rg.host, 'ann').ships.find((s) => s.vesselId === vesselId)?.liftoffTick).toBe(row.clearedTick);
+      // Her mission time counts from the lift-off, long before the pad was clear.
+      const liftoff = shipsOf(rg.host, 'ann').ships.find((s) => s.vesselId === vesselId)!.liftoffTick!;
+      expect(liftoff).toBeGreaterThan(rg.u.liveTick() - 90 * TPS);
+      expect(liftoff).toBeLessThan(row.clearedTick! - 10 * TPS);
       expect(interval(l)).toMatchObject({ phase: 'safing', toTick: row.clearedTick! + p.safingTime * TPS });
       // (Not free: the safing runs, and the clamps the launcher left rest inside the keep-out, which closes the pad.)
       expect(rg.u.padStates(SITE).find((s) => s.padId === PAD)!.state).toBe('closed');

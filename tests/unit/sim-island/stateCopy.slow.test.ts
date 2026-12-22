@@ -8,7 +8,7 @@
  *    knows nothing of the copy's hand-written lists) and every string and null in it, changed on a second
  *    vessel of the same shape and put back by the copy: the two are one leaf for leaf, by the shape's mark and
  *    in the vessel codec's bytes. A field the copy forgot is a leaf that stays changed.
- *  - THE ISLAND'S ITEMS: seats, an open latch, queued inputs, the three pair lists, a pending merge, the rate.
+ *  - THE ISLAND'S ITEMS: seats, a released stick, queued inputs, the three pair lists, a pending merge, the rate.
  *  - A REPLICA ON A RING, in the predict mode: island-core's 40 seeded entries (capsules and stacks of 42 parts
  *    that break up in the air, stage commands at seeded ticks, the state form on every second seed) with a
  *    replica that keeps a state of every tick in a ring of reused states and is rolled back up to 12 ticks,
@@ -200,13 +200,13 @@ describe('the numbers of a vessel (src/sim/vessel/state.ts)', () => {
 });
 
 describe('the island\'s state copy', () => {
-  it('the island\'s own items (seats, an open latch, queued inputs, the pair lists, a capture item, a pending merge, the rate) and every member are put back: the bytes of the save, and a state object written again', () => {
+  it('the island\'s own items (seats, queued inputs, the pair lists, a capture item, a pending merge, the rate) and every member are put back: the bytes of the save, and a state object written again', () => {
     const island = islandAt(s, 'earth');
     island.add(orbiter(s.defs, 'alpha', 4, EARTH_MU, LEO), { pilot: PILOT, attended: true });
     island.add(orbiter(s.defs, 'bravo', 7, EARTH_MU, LEO, { x: 0, y: 300, z: 0 }), { pilot: 'pilot-b', attended: true });
     island.add(orbiter(s.defs, 'charlie', 7, EARTH_MU, LEO, { x: 0, y: -4000, z: 0 }));
     island.applyInput(input(island.tick, { kind: 'controls', vesselId: 'alpha', controls: controls({ yaw: 0.5, throttle: 1 }), sasHold: { x: 0, y: 0, z: 1 } }));
-    island.applyInput(input(island.tick, { kind: 'timer', vesselId: 'bravo', timer: 'socketLost' }, 'pilot-b'));
+    island.applyInput(input(island.tick, { kind: 'timer', vesselId: 'bravo', timer: 'handsOff' }, 'pilot-b'));
     island.applyInput(input(island.tick + 40, { kind: 'command', vesselId: 'alpha', command: { kind: 'sasMode', mode: 'prograde' } }));
     island.applyInput(input(island.tick + 20, { kind: 'rate', rate: 1 }));
     island.setNascent({ a: 'alpha', b: 'bravo' }, true);

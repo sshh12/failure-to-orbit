@@ -52,9 +52,9 @@
  *     craft, its vessel on its pad and the pad's interval, or none of the three; of the claim the one craft, once,
  *     its owner's, with its pilot seated or not and the island's own account of its pilots saying the same; every craft's vessel exists, every pad interval names a vessel that exists
  *     or was removed, every vessel in an island has that island open;
- *  5. THE FLIGHT IS HELD FOR ITS CLIENT: the island stands at its restored tick with its pilot away, also PAST THE
- *     RESUME WINDOW (the first point of a range stays away `KILL_AWAY_S`), the client resumes its session with
- *     its seat, and the island steps again.
+ *  5. THE FLIGHT WAITS FOR ITS CLIENT: the island stands at its restored tick with its pilot away, FOR THE RESUME WINDOW
+ *     (the first point of a range stays away `KILL_AWAY_S`, past it: then the island flies on with its seat kept), the
+ *     client resumes its session with its seat, and the island steps again.
  *
  * NOT HERE (said in the hand-off): a dock (the server has no docking mechanics over the wire), a claim between
  * two islands (it needs two craft near each other), the pinned image, a second isolate.
@@ -201,7 +201,7 @@ interface Flight {
   at: number;
   /**
    * The script is being played (false from the moment the pilot leaves its seat: a pilot without a seat reads the
-   * LIVE clock, and where its island had fallen behind it, held past a resume window by the point before, the
+   * LIVE clock, and where its island stands behind it the
    * whole rest of the script was due at once: some three hundred frames in one turn, which the gateway's upstream
    * bucket answers by closing the socket, again at every resume while the storm lasts. That, and not a request
    * the server lost, was "the claim that was never answered" of seed 17 after seed 0).
@@ -464,23 +464,21 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
           if (seatedAtKill && mine) {
             await sleep(1200);
             const held = islandOf(await ops(), f.vesselId);
-            // (`sameHash`: inside the resume window nothing is done to the island. At the window's end the universe puts
-            // an island that is still held on a private clock of its own, which the island is told: its hash is
-            // another from there, its tick the same. Seed 0 of the first range showed it.)
-            const stands = async (when: string, sameHash: boolean): Promise<void> => {
+            const look = async (when: string, stands: boolean): Promise<void> => {
               const i = islandOf(await ops(), f.vesselId);
               if (!i || !held) return fail(`${when}: the island is not there`);
-              if (i.tick !== mine.tick || (sameHash && i.hash !== held.hash)) fail(`${when}: the island moved while its pilot was away (tick ${i.tick} hash ${i.hash}; restored at ${mine.tick}, standing with ${held.hash})`);
+              if (stands && (i.tick !== mine.tick || i.hash !== held.hash)) fail(`${when}: the island moved while its pilot was away (tick ${i.tick} hash ${i.hash}; restored at ${mine.tick}, standing with ${held.hash})`);
+              if (!stands && i.tick <= mine.tick) fail(`${when}: the island still stands at tick ${i.tick}`);
               if (i.pilots.length !== 1 || i.pilots[0]!.connected) fail(`${when}: the island's pilots are ${JSON.stringify(i.pilots)} while every client is away`);
             };
             await sleep(1000);
-            await stands('2.2 s after the restart', true);
+            await look('2.2 s after the restart', true);
             if (awayS > 0) {
               await sleep(awayS * 1000 - 2200);
-              await stands(`${awayS} s after the restart, past the resume window`, false);
+              await look(`${awayS} s after the restart, past the resume window`, false);
               const o = await ops();
               const i = islandOf(o, f.vesselId);
-              point.heldPastWindow = { awayS, held: i?.held, behind: i?.behind, sameHashAsInTheWindow: i?.hash === held?.hash, liveTick: Math.floor(o.universe?.liveTick ?? 0) };
+              point.pastWindow = { awayS, held: i?.held, behind: i?.behind, ranTicks: (i?.tick ?? 0) - mine.tick, liveTick: Math.floor(o.universe?.liveTick ?? 0) };
             }
           }
 

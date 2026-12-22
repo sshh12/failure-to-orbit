@@ -9,7 +9,7 @@
  */
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { cancelSpawn, flownTo, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { cancelSpawn, flownTo, liftedOff, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
 import { timerKind } from './timers';
 import type { Vec3 } from '@/core/math/vec3';
@@ -18,17 +18,17 @@ import { admit, beginReservation, commit, releaseCopy, requestReservation, type 
 import { atHorizon, fateBegan } from './fates';
 import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
-import { cohortClock, localState, planClock, settleCarry, touchClock } from './clockPlan';
+import { cohortClock, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
-import { awaitsPilots, connect, endSeat, holdForPilots, pilotHoldsBehind, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
+import { awaitsPilots, connect, endPilotHolds, endSeat, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
 
-/** The end of the resume window: the live clock runs again. */
-const LIVE_RESUME = timerKind('liveResume', (u) => (u as Universe).resumed());
+/** The end of the resume window: nobody waits for the pilots who are not back, and the live clock runs if it still stands. */
+const WINDOW_OVER = timerKind(RESUME_WINDOW, (u) => (u as Universe).windowOver());
 
 /**
  * THE DIRECTORY OF A UNIVERSE THAT WAS RUNNING BEFORE (15.4; review 1, finding 3): every record the store
@@ -52,7 +52,7 @@ export function restoreUniverse(deps: UniverseDeps, stored: StoredUniverse): Uni
 }
 
 /** Why an island is behind its clock (U18). */
-export type BehindCause = 'overload' | 'reservation' | 'terrain' | 'pilots' | 'merge';
+export type BehindCause = 'overload' | 'reservation' | 'terrain' | 'merge';
 
 /**
  * THE CALLS OF A HOLDER OF ISLANDS (6.1): what a host, or the RPC of a shard, calls on the directory about an
@@ -150,9 +150,11 @@ export class Universe extends UniverseCore {
     const hold = (buildChanged ? this.rules.time.resumeWindowBuildChange : this.rules.time.resumeWindow) * 1000;
     reanchor(this.live, this.up, liveTick, 0, null, null);
     this.liveHeldUntilUpMs = this.up + hold;
+    // (Stated with the clock: a pilot who is back is told how long the others are waited for at most.)
+    this.live.pending = { tick: liveTick, upMs: this.liveHeldUntilUpMs, rate: 1 };
     this.touch('meta', 'live');
     this.followLive();
-    this.arm('liveResume', this.liveHeldUntilUpMs, LIVE_RESUME);
+    this.arm(RESUME_WINDOW, this.liveHeldUntilUpMs, WINDOW_OVER);
     this.settled();
   }
 
@@ -164,20 +166,16 @@ export class Universe extends UniverseCore {
    *   2. THE RESUME WINDOW: the live clock stands at the tick its stored mapping gives, the cohorts with it, WHILE
    *      a flight of 3 on it waits for a pilot and no longer than the window. It runs at once when nobody is
    *      awaited: a pilot who only wants to launch does not wait for those who are away.
-   *   3. FLIGHTS IN PROGRESS ARE HELD FOR THEIR PILOTS (15.4; `sessions.holdForPilots`): an island that is not
-   *      quiescent and has a pilot aboard does not move until every pilot attached before the outage has
-   *      resumed or its reconnect grace has ended, then steps at 1x from the recovered tick; when the resume
-   *      window has ended by then it is behind (U18) on its own clock. No burn is flown without its pilot.
-   *   4. EVERY SESSION'S SOCKET IS GONE: declared lost NOW, in account order. The reconnect grace and a pad's
-   *      disconnect grace begin at this up-time; THE LATCH AND THE DEAD-MAN TIMERS OF U16 begin here only for
-   *      a pilot whose island is NOT held for it (a quiescent one). For a held island they start at the
-   *      pilot's resume or at the end of the grace, whichever comes first (15.4; the lead's decision on
-   *      request universe-directory-12 item 3), which is to say never as timers: at the resume the socket is
-   *      back, at the grace's end the seat ends and the throttle is closed there. A session that resumes
-   *      inside its grace (`socketBack`) has its seat, its craft with its levers where it left them, its clock
-   *      and its place in the launch queue, which it is told again there; one that does not is ended by the
-   *      grace exactly as after any lost socket (its craft goes passive or flies on unattended; a seat on a
-   *      pad is rolled back).
+   *   3. FLIGHTS IN PROGRESS WAIT FOR THEIR PILOTS (15.4; `sessions.holdForPilots`): an island that is not
+   *      quiescent and has a pilot aboard does not move, nor does anything on its clock, until every pilot
+   *      attached before the outage is back or the window is over; then all of them go on together from the
+   *      recovered tick. Who is still away flies on as after any lost link.
+   *   4. EVERY SESSION'S SOCKET IS GONE: declared lost NOW, in account order (`sessions.socketLost`). The
+   *      reconnect grace and a pad's disconnect grace begin at this up-time. A session that resumes inside its
+   *      grace (`socketBack`) has its seat, its craft with its throttle where it left it and its stick released,
+   *      its clock and its place in the launch queue, which it is told again there; one that does not is ended
+   *      by the grace exactly as after any lost socket (its craft goes passive or flies on unattended; a seat
+   *      on a pad is rolled back).
    * Returns the length of the outage, ms. A universe that was not restored does nothing and answers 0.
    */
   restarted(buildChanged: boolean): number {
@@ -193,25 +191,26 @@ export class Universe extends UniverseCore {
     return this.done(down);
   }
 
-  /**
-   * The resume window is over (the timer `liveResume`, or nobody is awaited any more): the live clock and the cohorts
-   * run again from where they stood. An island that is still held for its pilots stays where it is, behind, on a
-   * clock of its own.
-   */
-  resumed(): void {
+  windowOver(): void {
+    endPilotHolds(this);
+    if (this.liveHeldUntilUpMs !== null) this.resumed();
+  }
+
+  /** The window is over, or nobody is awaited any more: the live clock and the cohorts run again from where they stood. */
+  private resumed(): void {
     this.awaiting = false;
-    this.disarm('liveResume');
     reanchor(this.live, this.up, scheduleTick(this.live, this.up), 1, null, null);
     this.liveHeldUntilUpMs = null;
     this.touch('meta', 'live');
     this.followLive();
-    pilotHoldsBehind(this, true);
   }
 
   private followLive(): void {
     for (const c of this.clocks.values()) {
       if (c.kind !== 'cohort') continue;
       reanchor(c, this.live.anchorUpMs, this.live.tick0 + c.leadTicks, this.live.rate, null, null);
+      const p = this.live.pending;
+      if (p) c.pending = { ...p, tick: p.tick + c.leadTicks };
       touchClock(this, c);
     }
     touchClock(this, this.live);
@@ -600,6 +599,10 @@ export class Universe extends UniverseCore {
   /** The session has flown to the craft it was seated in on a pad: `maxStay` starts (9.4). */
   flownTo(accountId: string): boolean {
     return this.done(flownTo(this, accountId));
+  }
+
+  liftedOff(vesselId: string, tick: number): void {
+    this.done(liftedOff(this, vesselId, tick));
   }
 
   padCleared(vesselId: string, tick: number): boolean {

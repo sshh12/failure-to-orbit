@@ -15,7 +15,7 @@
  *  - subscriptions, merged, sent at most `limits.subscriptionsPerSecond` times a second;
  *  - inputs: numbered, repeated until acknowledged within `inputRepeatMs` (InputWindow);
  *  - declared loss: a ping every `disconnect.pingInterval` when idle; no frame for `disconnect.lossTimeout`
- *    closes the socket; then the backoff 0.5, 1, 2, 4, 8 s, then every 15 s, with jitter;
+ *    closes the socket; then attempts 0.5, 1 and 2 s apart while the seat is held, up to 15 s apart after it, with jitter;
  *  - time sync (minimum-round-trip filter), the input margin, and the link state for the HUD.
  * A malformed or out-of-order server message is refused with a typed reason: the socket is closed and the
  * client reconnects.
@@ -42,7 +42,7 @@ import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSa
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { InputWindow } from './inputs';
-import { backoffMs, RateWindow, TimeWindow } from './limits';
+import { backoffMs, HELD_ATTEMPT, RateWindow, TimeWindow } from './limits';
 
 export type ClientPhase = 'idle' | 'connecting' | 'hello' | 'signing' | 'auth' | 'online' | 'backoff' | 'refused' | 'takenOver' | 'closed';
 
@@ -597,10 +597,10 @@ export class ClientSession {
         // The next candidate at once (a stage move); when that one is in standby too,
         // the ordinary backoff, so a list of candidates all in standby is not hammered.
         this.nextCandidate = true;
-        this.beginBackoff(this.standbyStreak++ === 0 ? 0 : backoffMs(this.attempt++, this.cfg.random));
+        this.beginBackoff(this.standbyStreak++ === 0 ? 0 : this.nextWait());
         break;
       default:
-        this.beginBackoff(retryAfterMs !== null && retryAfterMs >= 0 ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS) : backoffMs(this.attempt++, this.cfg.random));
+        this.beginBackoff(retryAfterMs !== null && retryAfterMs >= 0 ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS) : this.nextWait());
     }
     this.status();
   }
@@ -631,9 +631,19 @@ export class ClientSession {
   private afterLoss(reason: string): void {
     if (this.phase === 'takenOver' || this.phase === 'closed' || this.phase === 'refused') return;
     if (this.lostAt === null) this.lostAt = this.now;
-    this.beginBackoff(backoffMs(this.attempt++, this.cfg.random));
+    this.beginBackoff(this.nextWait());
     this.lastReason = reason;
     this.status();
+  }
+
+  /**
+   * The wait before the next attempt, ms. While the seat is held it stays short, however many attempts there were:
+   * whoever flew with this pilot waits for it after a restart, and pilots who flew together come back together.
+   */
+  private nextWait(): number {
+    const attempt = this.attempt++;
+    const held = this.session !== null && this.lostAt !== null && this.now - this.lostAt < this.cfg.rules.disconnect.reconnectGrace * 1000;
+    return backoffMs(held ? Math.min(attempt, HELD_ATTEMPT) : attempt, this.cfg.random);
   }
 
   private beginBackoff(waitMs: number): void {

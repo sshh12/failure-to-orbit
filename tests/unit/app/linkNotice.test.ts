@@ -6,8 +6,15 @@ import { linkNotice } from '@/app/linkNotice';
 describe('the notice in flight', () => {
   it('is silent while the link is up, and counts down the held seat while it is not', () => {
     expect(linkNotice({ state: 'online', graceRemaining: null, reason: null })).toBeNull();
-    expect(linkNotice({ state: 'reconnecting', graceRemaining: 41.2, reason: null })).toMatch(/SEAT IS HELD 42 s/);
+    expect(linkNotice({ state: 'reconnecting', graceRemaining: 41.2, reason: null })).toMatch(/SHOWN AS LAST SEEN .* SEAT IS HELD 42 s/);
     expect(linkNotice({ state: 'reconnecting', graceRemaining: 0, reason: null })).toMatch(/UNATTENDED/);
+  });
+
+  it('says what a ship that stands with the link up waits for', () => {
+    const online = { state: 'online', graceRemaining: null, reason: null } as const;
+    const waits = { kind: 'held', text: 'Waiting for the other pilots: 8 s at most', vesselIds: [], accountIds: [] } as const;
+    expect(linkNotice(online, { rate: 0, limitedBy: { ...waits, vesselIds: [], accountIds: [] } })).toBe('WAITING FOR THE OTHER PILOTS: 8 s AT MOST');
+    expect(linkNotice(online, { rate: 1, limitedBy: null })).toBeNull();
   });
 
   it('gives the server’s reason for a refusal', () => {

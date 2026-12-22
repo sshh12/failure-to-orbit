@@ -19,8 +19,8 @@ interface Hand {
   stage?: boolean;
 }
 
-/** Fly by `hand` until the watch says the ship is lost, or `seconds` have passed. */
-async function flight(scenario: string, seconds: number, hand: (s: SimSnapshot, t: number) => Hand): Promise<{ loss: FlightLoss | null; brokenAt: SimSnapshot | null; t: number }> {
+/** Fly by `hand` until the watch says the ship is lost, or `seconds` have passed; `linkLost`: the connection is down in that frame. */
+async function flight(scenario: string, seconds: number, hand: (s: SimSnapshot, t: number) => Hand, linkLost: (broken: boolean, s: SimSnapshot) => boolean = () => false): Promise<{ loss: FlightLoss | null; brokenAt: SimSnapshot | null; t: number }> {
   const session = createSession(defs, scenario, { terrain: fleetTerrain(defs) });
   await session.ready;
   const watch = new FlightLossWatch();
@@ -35,7 +35,7 @@ async function flight(scenario: string, seconds: number, hand: (s: SimSnapshot, 
     session.advance(1 / 30);
     const s = session.snapshot();
     if (s.events.some((e) => e.type === 'jointBroken' && e.vesselId === before.activeVesselId)) brokenAt ??= before;
-    const loss = watch.update(s);
+    const loss = watch.update(s, linkLost(brokenAt !== null, s));
     if (loss) return { loss, brokenAt, t: i / 30 };
     before = s;
   }
@@ -64,6 +64,28 @@ describe('why the ship was lost', () => {
   it('a capsule that comes down without its parachutes came down too fast', async () => {
     const { loss } = await flight('qa-drogues', 900, () => ({ throttle: 0 }));
     expect(loss?.cause).toMatch(/^(Came down too fast:|Hit the water at) \d+ m\/s$/);
+  });
+
+  it('a ship that breaks up while the connection is lost, or in the first seconds after, is not her pilot\'s fault', async () => {
+    const over = (s: SimSnapshot, t: number): Hand => ({ stage: t === 1, pitch: s.readouts.altitudeAsl > 5000 ? 1 : 0 });
+    const away = await flight('fleet-solstice-kestrel', 400, over, (_b, s) => s.readouts.altitudeAsl > 5000);
+    expect(away.loss).toEqual({ cause: expect.stringMatching(/^Broke up: aerodynamic load at [\d.]+ km, \d+ m\/s, while the connection was lost$/), advice: null });
+    const after = await flight('fleet-solstice-kestrel', 400, over, (broken, s) => !broken && s.readouts.altitudeAsl > 4500 && s.readouts.altitudeAsl < 5000);
+    expect(after.loss).toEqual({ cause: expect.stringMatching(/^Broke up: .*, right after the connection was lost$/), advice: null });
+  });
+
+  it('a ship that is found in pieces when the link is back broke up in the outage, though nothing told of it', async () => {
+    const session = createSession(defs, 'fleet-azimuth-pathfinder', { terrain: fleetTerrain(defs) });
+    await session.ready;
+    const s = session.snapshot();
+    const watch = new FlightLossWatch();
+    watch.update(s);
+    watch.update(s, true);
+    watch.update(s);
+    expect(watch.damage).toBeNull();
+    // (The server flew her on for a minute and a half meanwhile.)
+    watch.update({ ...s, simUt: s.simUt + 90, vessels: s.vessels.map((v) => ({ ...v, parts: v.parts.slice(0, 3) })) });
+    expect(watch.damage).toEqual({ cause: 'Broke up while the connection was lost', advice: null });
   });
 
   it('a ship that flies is not lost', async () => {

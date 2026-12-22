@@ -73,7 +73,7 @@ describe('two friends in one universe', () => {
     expect(rig.messages.get(3)!.some((m) => m.type === 'notice' && m.text === 'That pilot is not online.')).toBe(true);
   }, 60_000);
 
-  it('after a restart a pilot who was burning is waited for, ten seconds at most; then everybody else flies and the ship still stands where it was', async () => {
+  it('after a restart a pilot who was burning is waited for, ten seconds at most; then everybody flies, her ship too, and she finds it there', async () => {
     const a = await makeRig(null);
     const ship = await seated(a, 1, 'lc-1');
     await liftOff(a, 1);
@@ -87,12 +87,14 @@ describe('two friends in one universe', () => {
     const before = await b.liveTick();
     await b.run(11);
     expect(await b.liveTick(), 'the live clock runs').toBeGreaterThan(before);
-    const line = (await b.islands()).find((i) => i.members.includes(ship))!;
-    expect(line.tick).toBe(held);
+    const tickOf = async (): Promise<number> => (await b.islands()).find((i) => i.members.includes(ship))!.tick;
+    const flown = await tickOf();
+    expect(flown).toBeGreaterThan(held);
+    expect(Math.abs(flown - (await b.liveTick()))).toBeLessThan(60);
     b.tell({ t: 'open', session: 3, accountId: 'acc-1', callsign: 'PILOT-1', token: 'tok-1', resume: true });
     await b.run(2);
     expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId: ship } });
-    expect((await b.islands()).find((i) => i.members.includes(ship))!.tick).toBeGreaterThan(held + 200);
+    expect(await tickOf()).toBeGreaterThan(flown + 200);
   }, 60_000);
 
   it('through a commit of two seconds a flight goes on and its pilot sees it; only what waits for the commit is told later', async () => {

@@ -670,10 +670,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         const v = followedVesselOf(snapshot);
         // The flight begins where the player chose to sit (B29, handOverView.ts): in the cabin when the craft has one
         // (the view manager refuses the switch for a craft without), else in the chase view from outside; the
-        // transit ends on its pose and the lever is closed.
+        // transit ends on its pose. The lever is where the ship has it: closed on a pad, open in a climb taken up again.
         if (!(startView === 'cockpit' && views.setMode('cockpit', snapshot))) views.setMode('chase', snapshot);
         chase.resetView();
-        controller.setThrottle(0);
+        controller.setThrottle(snapshot.appliedControls.throttle);
         hudUnderMenu = null;
         hud.setVisible(settings.hud);
         // The flight begins: a rehearsal that is not over is given up (this flight runs its code itself).
@@ -742,7 +742,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     failureActions: deps.menu
       ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', run: () => menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: lossWatch.loss?.cause ?? null }) }]
       : [{ label: startKind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
-    loss: (s) => lossWatch.update(s),
+    loss: (s) => lossWatch.update(s, link !== null && sim.active !== home && link.stores.link.get().state !== 'online'),
     helpActions: [{ label: 'Launch guide', title: 'Show the launch guide', run: () => assist.toggleGuide(true) }],
   });
   hud.mount(uiRoot);
@@ -1441,7 +1441,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       guideCard.show(assist.card);
       guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);
-      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: link !== null && sim.active !== home ? linkNotice(link.stores.link.get()) : null });
+      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: link !== null && sim.active !== home ? linkNotice(link.stores.link.get(), snapshot.time) : null });
     }
     timings.mark('hud');
     audio.update({ snapshot: shown, listener: view.listener, realDt, warpFactor: snapshot.warp.factor, paused: paused || held });

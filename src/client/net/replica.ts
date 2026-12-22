@@ -614,6 +614,9 @@ export const RATE_WORD_TICKS = CONTROL_TICK_STEPS;
 /** The stride of a ring that holds one state in a control tick's steps (`ReplicaOptions.ringStride`: an option, not the default). */
 export const RING_STRIDE = CONTROL_TICK_STEPS;
 
+/** The picture stands this far past where the server's clock would have it, ticks, before that clock is taken to have gone back (`PredictingReplica.enter`): more than the lead ever moves. */
+const GOES_BACK_TICKS = 60;
+
 /** The grids of `islandSlow` (the wire's: a resource as a fraction of its capacity in a u16, a temperature in 0.1 K). */
 const SLOW_FRACTION_GRID = 65535;
 const SLOW_KELVIN_GRID = 10;
@@ -1324,12 +1327,16 @@ export class PredictingReplica {
    * The island as the server has it (`islandEnter`): everything that preceded it in the stream is in it. The
    * replica is that island; its own inputs the server has not acknowledged yet are applied on top, from the
    * island's tick on, and it is brought back to where it stood (`stoodAt`: the tick that was drawn; a
-   * correction when what was drawn differs).
+   * correction when what was drawn differs). `aim`: the tick the picture is meant to stand at now. When that is well
+   * before the tick that was drawn, the server's clock itself went back (it was away, and its time with it): the
+   * picture goes there with it, and the ticks after it are new again.
    */
-  enter(message: { island: number; islandId: string; epoch: number; tick: number }, bytes: Uint8Array): Correction | null {
+  enter(message: { island: number; islandId: string; epoch: number; tick: number }, bytes: Uint8Array, aim = Infinity): Correction | null {
     const before = this.island ? this.posesNow() : null;
     // (Where the replica stood, an island that holds no member where it stands: `tick`.)
-    const stoodAt = this.island ? this.tick : message.tick;
+    const drawnAt = this.island ? this.tick : message.tick;
+    const back = drawnAt - aim > GOES_BACK_TICKS;
+    const stoodAt = back ? Math.max(aim, message.tick) : drawnAt;
     const island = decodeIsland(this.deps, bytes, { mode: 'predict' });
     if (island.tick !== message.tick) {
       // (Never the replica's: it is let go as scratch, the island that is held keeps its ground.)
@@ -1389,8 +1396,8 @@ export class PredictingReplica {
       this.stats.foresight.replayed++;
     }
     this.passed = -Infinity;
-    this.heard = Math.max(this.heard, message.tick);
-    this.streamTo = Math.max(this.streamTo, message.tick);
+    this.heard = back ? message.tick : Math.max(this.heard, message.tick);
+    this.streamTo = back ? message.tick : Math.max(this.streamTo, message.tick);
     // Own inputs: what the server answered before this island was sent is in it (applied, or in its queue). The
     // rest it had not seen: an input stamped after the island's tick is queued again from here, an older one will
     // be applied late (here, until the server says where).
@@ -1445,7 +1452,11 @@ export class PredictingReplica {
     this.run(Math.max(stoodAt, from), true);
     this.standEmpty(Math.max(stoodAt, from));
     this.reap();
-    this.frontier = Math.max(this.frontier, island.tick);
+    this.frontier = back ? island.tick : Math.max(this.frontier, island.tick);
+    if (back) {
+      this.floorTick = Math.min(this.floorTick, island.tick);
+      return null;
+    }
     // An island that stands AFTER the tick that was drawn is another instant (the pilot's clock jumped, or the
     // replica was held behind it): where its members are is no correction of what was drawn at the earlier one.
     if (from > stoodAt) return null;

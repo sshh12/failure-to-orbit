@@ -817,9 +817,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
   disconnect: struct<R['disconnect']>({
     pingInterval: f64,
     lossTimeout: f64,
-    soloLatchTime: f64,
-    sharedRotationLatch: f64,
-    sharedThrottleLatch: f64,
+    engineCheck: f64,
     reconnectGrace: f64,
   }),
   contact: statedContact(

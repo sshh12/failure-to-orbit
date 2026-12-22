@@ -275,7 +275,9 @@ const PROVISIONAL_KEPT = 4096;
 const INPUT_LOST_MS = 4000;
 /** How many answered commands of the seat are kept for a second answer (`NetSession.commandAnswered`). */
 const ANSWERED_KEPT = 64;
-/** How long after the session is back a cruise's display still holds where the link was lost, waiting for the pilot's clock to be stated again, ms. */
+/** How long the picture runs on after the link is lost, ms: a break shorter than this is flown through; past it the picture holds. */
+const LOST_RUN_ON_MS = 1500;
+/** How long after the session is back the picture still holds, waiting for the server's island and the pilot's clock, ms. */
 const LOST_HOLD_AFTER_MS = 1000;
 /** No frame for this long is a tab that was hidden: the island is asked for instead of replaying the gap, ms (twice the frames one `advance` may step). */
 const HIDDEN_MS = 4000;
@@ -321,7 +323,7 @@ const OWN_END_WORDS: Partial<Record<Extract<SimEvent, { type: 'vesselRemoved' }>
 const DISPOSED = 'the session was disposed';
 
 /** What the link store says of the picture while the link is being made again (`NetSession.linkChanged`; the cause follows in brackets). */
-const LEVERS_WAIT = 'The craft flies on the levers the server last had; yours act when the link is back';
+const LEVERS_WAIT = 'The picture is held where the ship was last seen; your controls act when the link is back';
 
 /**
  * The session's terrain policy: it knows the slots it holds, so that a session that ends lets go of every one
@@ -633,6 +635,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private awaitingIsland = false;
   /** The directory up-time at which the link was last lost (null: it is up and the pilot's clock was stated since), and the scheduler's time at which the session was online again. */
   private lostAtUpMs: number | null = null;
+  /** The server said goodbye before the link went, and how long the picture runs on after this loss, ms. */
+  private goodbye = false;
+  private runOnMs = 0;
   private backAtMs: number | null = null;
   /**
    * The link was lost while the pilot's clock ran above the physics warp ('lost'), and the pilot's clock has
@@ -645,9 +650,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   /** How often the display of a cruise went back to the server's held tick after a lost link, and by how many ticks it stayed ahead when the ring did not reach (0: it never did). */
   private cruiseStoodBack = 0;
   private cruiseLeftAhead = 0;
-  /** The flight's named places and the instant its mission time counts from (`setFlight`). */
+  /** The flight's named places, and the lift-off the mission time counts from with the vessel it is of (`setFlight`). */
   private surfaceTargets: SurfaceTarget[] = [];
-  private liftoffUt: number | null = null;
+  private liftoff: { vesselId: string | null; ut: number } | null = null;
 
   constructor(opts: NetSessionOptions) {
     this.defs = opts.defs;
@@ -904,7 +909,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     let maxIndex = 0;
     for (let i = 0; i < WARP_LEVELS.length; i++) if (WARP_LEVELS[i]! <= maxRate) maxIndex = i;
     const refusal = this.terrainRefusal();
-    const limit = this.heldFlag && refusal ? { kind: 'held' as const, text: terrainRefusalText(refusal), vesselIds: [], accountIds: [] } : (clock?.limitedBy ?? null);
+    // (A clock that stands with its start stated is the restart's: flights in progress wait for their pilots.)
+    const wait = clock && clock.rate === 0 && clock.pending ? Math.max(1, Math.ceil((clock.pending.upMs - this.upNow()) / 1000)) : null;
+    const held = this.heldFlag && refusal ? terrainRefusalText(refusal) : wait !== null ? `Waiting for the other pilots: ${wait} s at most` : null;
+    const limit = held !== null ? { kind: 'held' as const, text: held, vesselIds: [], accountIds: [] } : (clock?.limitedBy ?? null);
     const time: TimeView = {
       myTick,
       liveTick,
@@ -930,7 +938,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       // (A craft that ended is a flight that is over: the HUD offers the way back on it, as after a failed mission.)
       mission: { failed: this.ownGone, failureReason: this.ownGone ? (this.ownEnd !== null ? (OWN_END_WORDS[this.ownEnd] ?? LOST) : LOST) : null, crewAlive: !this.ownGone },
       cheatCounter: 0,
-      liftoffUt: this.liftoffUt ?? this.recordedLiftoff(),
+      liftoffUt: this.liftoff !== null && this.liftoff.vesselId === this.activeId ? this.liftoff.ut : this.recordedLiftoff(),
     };
   }
 
@@ -945,14 +953,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    * WHAT THE APP KNOWS OF THE FLIGHT AND THE WIRE DOES NOT CARRY. `surfaceTargets`: the named places of the
    * landing panel and of `Readouts.landingTarget` (the pad the craft was launched from and its site's recovery
    * zones, a landing point the player chose: `buildSurfaceTargets` of src/sim/nav makes a scenario's). Empty
-   * until given. `liftoffUt`: where the mission time counts from. The session sets it itself at the
-   * `clampsReleased` of the pilot's vessel and forgets it when the pilot takes another vessel; for a craft
-   * taken over in flight nothing on the wire says when it lifted off (MET reads 0 until this is given).
+   * until given. `liftoffUt`: where the mission time of the pilot's vessel counts from. The session sets it itself
+   * at the vessel's `clampsReleased`; of a craft taken over in flight its ship record states it (`recordedLiftoff`).
    * A key that is absent keeps what the session holds.
    */
   setFlight(facts: { surfaceTargets?: readonly SurfaceTarget[]; liftoffUt?: number | null }): void {
     if (facts.surfaceTargets !== undefined) this.surfaceTargets = facts.surfaceTargets.map((t) => ({ ...t }));
-    if (facts.liftoffUt !== undefined) this.liftoffUt = facts.liftoffUt;
+    if (facts.liftoffUt !== undefined) this.liftoff = facts.liftoffUt === null ? null : { vesselId: this.activeId, ut: facts.liftoffUt };
     this.touch();
   }
 
@@ -1015,19 +1022,18 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       this.leadNowMs = lead;
       lead -= this.drain(lead);
     }
-    // A SOCKET LOST IN A CRUISE: THE DISPLAY HOLDS (U16: the server's clock goes to hold where it stood when it
-    // found the socket gone; "nothing runs on for years"). The schedule the session holds would carry the
-    // picture on at the cruise's rate for as long as the link is down (11 days a second at 10,000,000x), and the
-    // clock that comes with the resume stands far behind it. So above the physics warp the schedule is read at
-    // the up-time the link was lost at, until the pilot's clock is stated again (or, when the server never
-    // noticed the gap, until a second after the session is back).
+    // A LOST LINK HOLDS THE PICTURE where the ship was last seen, a moment after the loss (`LOST_RUN_ON_MS`): what the
+    // page would go on drawing is no longer anything the server has said. The server may be away itself, and its
+    // clock stands then; or it flies the ship on without her pilot. In a cruise the picture holds at once (the
+    // schedule would carry it on by days). It goes on with the island the server sends (`entered`), in a cruise
+    // with the pilot's clock, or a second after the session is back when neither comes.
     let up = this.upNow();
     if (this.lostAtUpMs !== null) {
       if (this.backAtMs !== null && this.scheduler.now() - this.backAtMs > LOST_HOLD_AFTER_MS) {
         this.lostAtUpMs = null;
         // (The server never stated the pilot's clock again: it did not notice the gap, and there is no tick to go back to.)
         if (this.cruiseLost === 'lost') this.endCruiseLoss();
-      } else if (c.rate > PHYSICS_WARP_RATE) up = Math.min(up, this.lostAtUpMs);
+      } else up = Math.min(up, this.lostAtUpMs + (c.rate > PHYSICS_WARP_RATE ? 0 : this.runOnMs));
     }
     // (The schedule at the lead's up-time: across a pending change, the new rate from it.)
     let t = this.tickOf(c, up + lead);
@@ -1341,12 +1347,18 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     return ((goalF - tick) * 1000) / (c.rate * TICKS_PER_SECOND) <= this.lead.targetMarginMs + 1000 / TICKS_PER_SECOND;
   }
 
-  /** The control tick the replica stands at: the pilot's turn, then the levers go out stamped with this tick. */
+  /**
+   * The control tick the replica stands at: the pilot's turn, then the levers go out stamped with this tick. While the
+   * link is down nobody has a turn: no lever reaches the server, the picture obeys none the server has not, and a
+   * pilot that is a program would steer by a picture nobody vouches for. Levers moved meanwhile are kept (`latched`)
+   * and stated at the first turn after the link is back.
+   */
   private controlTick(onControlTick?: () => void): void {
     const tick = this.replica.tick;
     if (this.lastControlTick === tick) return;
     this.lastControlTick = tick;
     this.syncRoster();
+    if (this.client.phase !== 'online') return;
     onControlTick?.();
     if (!this.view.present || this.activeId === null) return;
     // (No lever above the physics warp: a live one asks for 1x, and goes out with the first turn in the island.)
@@ -1355,16 +1367,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       if (l.throttle > 0 || l.pitch !== 0 || l.yaw !== 0 || l.roll !== 0 || l.translate.x !== 0 || l.translate.y !== 0 || l.translate.z !== 0) this.liveInput();
       return;
     }
-    // WHILE THE LINK IS DOWN THE PICTURE OBEYS NO LEVER THAT NO SERVER HAS (review 1, finding 9; ARCHITECTURE 13.5: "the
-    // player sees their own inputs lag, never a false world"). The server flies the craft on the levers it last
-    // had (its latch) and the picture does the same: a lever moved during an outage is kept (`latched`) and
-    // stated at the first turn after the link is back, where the server and the picture take it together.
-    // Obeyed at once it made a world with her inputs and without the server's: the engine off on screen, on at
-    // the server, and at the resume the craft put back by what that changed (138.6 m after five seconds).
-    if (this.client.phase !== 'online') return;
     const island = this.replica.island!;
     const seat = island.seatOf(this.accountId);
     if (!seat || seat.vesselId !== this.activeId) return;
+    // (A ship that is taken up again flies with her engines as they run, until her pilot has said otherwise.)
+    if (this.firstLevers === 'awaited') this.latched = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate }, throttle: seat.controls.throttle };
     const wire = wireOfControls(this.latched);
     const hold = wireHold(this.holdNow());
     if (this.sentControls === null) {
@@ -1474,8 +1481,6 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.syncSeat(island, seat);
     const id = seat ? seat.vesselId : this.activeId;
     if (id !== this.activeId && id !== null) {
-      // (Another vessel: the mission time starts again with its lift-off. The first seat keeps what the app gave.)
-      if (this.activeId !== null) this.liftoffUt = null;
       this.activeId = id;
       this.sentControls = null;
       this.plan.patchesDirty = true;
@@ -2012,7 +2017,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   /** The mission time of the pilot's vessel counts from the release of its clamps (as a LocalSession's does). */
   private noteLiftoff(event: SimEvent): void {
-    if (event.type === 'clampsReleased' && event.vesselId === this.activeId && this.liftoffUt === null) this.liftoffUt = event.ut;
+    if (event.type === 'clampsReleased' && event.vesselId === this.activeId && this.liftoff?.vesselId !== this.activeId) this.liftoff = { vesselId: event.vesselId, ut: event.ut };
   }
 
   private expirePredictions(): void {
@@ -2047,11 +2052,13 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     if (this.ended !== null) link = { ...link, state: this.ended.state, reason: this.ended.reason };
     // WHAT THE PICTURE IS WORTH WHILE IT READS 'reconnecting' (review 1, finding 9): the shell's word for the player.
     else if (link.state === 'reconnecting') link = { ...link, reason: `${LEVERS_WAIT}${link.reason ? ` (${link.reason})` : ''}` };
-    // (The up-time the link was lost at: where a cruise's display holds, `goalTick`.)
+    // (The up-time the link was lost at: where the picture holds, `goalTick`.)
     if (link.state === 'online') {
+      this.goodbye = false;
       if (this.lostAtUpMs !== null && this.backAtMs === null) this.backAtMs = this.scheduler.now();
     } else if (this.net.link.get().state === 'online') {
       this.lostAtUpMs = this.upNow();
+      this.runOnMs = this.goodbye ? 0 : LOST_RUN_ON_MS;
       this.backAtMs = null;
       // (Lost in a cruise: the ring is kept until the pilot's clock is stated again, `standBack`.)
       if (this.cruising() && this.replica.island) {
@@ -2189,7 +2196,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     const saidBefore = this.resynced;
     // (What waited for a tick of the island that is replaced is shown now: the island that comes stands where the server says.)
     this.showDue(true);
-    const correction = this.replica.enter(m, bytes);
+    const sasWasOff = this.lostAtUpMs !== null && this.active !== null && !this.active.sas.enabled ? this.active.id : null;
+    // (The hold of a lost link ends with the server's island.)
+    if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
+    const stoodAt = this.replica.tick;
+    const correction = this.replica.enter(m, bytes, Math.ceil(this.goalTick() - 1e-9));
+    if (this.replica.tick < stoodAt) this.wentBack();
     this.took(correction);
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
     this.tellRate();
@@ -2197,6 +2209,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.syncRoster();
     // (A seat asked for before this island, which holds neither it nor its input: refused before the bytes were written.)
     this.seatInFreshIsland();
+    // (The server held the craft of an absent pilot steady: who flew without the SAS is told that it is on.)
+    if (sasWasOff !== null && this.active?.id === sasWasOff && this.active.sas.enabled) this.feedLine('The SAS was switched on to hold your craft steady while the connection was lost.', [sasWasOff], m.tick);
     if (back.length > 0) {
       // WHAT WAS SHOWN AND IS TAKEN BACK IS SAID, NEVER SILENT (the lead's rule on the universe's 39fdadd1): a craft that
       // was shown destroyed and is whole in the island the server sends is on screen again in this frame, its
@@ -2227,6 +2241,20 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.plan.stageInfoDirty = true;
     this.touch();
     this.seatedYet();
+  }
+
+  /**
+   * The server's clock stands before the tick that was drawn (it was away, and its time with it): the picture went back
+   * to it. Nothing the server said was wrong, so nothing is blended and no correction is counted; what was predicted
+   * of the ticks that are flown again is forgotten, and is told when it happens.
+   */
+  private wentBack(): void {
+    this.offsets.clear();
+    this.predicted.clear();
+    this.told.clear();
+    this.lastWatchTick = -Infinity;
+    this.lastControlTick = -1;
+    this.lag = 0;
   }
 
   /** `ready`: the replica's island holds the pilot's seat. */
@@ -2312,10 +2340,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           // rule for it, `leftAt`, is gone with request universe-directory-17 item 1.)
           this.ownClock = m;
           this.ownClocks++;
-          // (The pilot's clock as the server has it after a lost socket: the hold of the display ends with it.)
-          if (this.net.link.get().state === 'online') this.lostAtUpMs = null;
-          // (Lost in a cruise: this is the clock as the server holds it; the next frame stands back to it, `standBack`.)
-          if (this.cruiseLost !== null) this.cruiseLost = 'stated';
+          // (Lost in a cruise: this is the clock as the server holds it. The hold ends with it, and the next frame stands back to it, `standBack`.)
+          if (this.cruiseLost !== null) {
+            if (this.net.link.get().state === 'online') this.lostAtUpMs = null;
+            this.cruiseLost = 'stated';
+          }
           this.settleRate();
         } else this.liveClock = m.clock;
         this.tellRate();
@@ -2440,8 +2469,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           this.seatRefused = null;
           // (The island of the craft may have come before the answer: judged now, `seatInFreshIsland`.)
           this.seatInFreshIsland();
-          // (A seat: the pilot is aboard again.)
+          // (A seat: the pilot is aboard again. What became of a ship she left before is no word about this one.)
           this.detached = false;
+          this.ownGone = false;
+          this.ownEnd = null;
           this.touch();
         }
         wait?.(m.result);
@@ -2454,6 +2485,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         this.end('takenOver', 'The flight was taken over by another session');
         return;
       case 'bye':
+        // (The server said that it goes, and its clock stands from here: the picture stands with it.)
+        this.goodbye = true;
         this.failWaits('The session ended');
         return;
       case 'rateLimited':

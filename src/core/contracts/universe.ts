@@ -198,9 +198,10 @@ export interface VesselLive {
   /** The census and planning revision of the row, and the up-time the census was last told of a manoeuvre. */
   revision: number;
   toldUpMs: number;
-  /** The island tick the range first found it at rest inside a keep-out; the tick it cleared its pad. */
+  /** The island tick the range first found it at rest inside a keep-out; the tick it cleared its pad; the tick it lifted off it. */
   restSinceTick: number | null;
   clearedTick: number | null;
+  liftoffTick: number | null;
 }
 
 /** A value a store keeps as a document: null, booleans, finite numbers (the sign of zero included), strings, arrays and plain objects of them. */

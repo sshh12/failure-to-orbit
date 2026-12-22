@@ -32,6 +32,8 @@ import { carryLimit, partyOf } from './solid';
 import { checkMeet } from './timeRules';
 import { timerKind } from './timers';
 
+/** The timer of the end of the resume window after a restart (`Universe.resume`). */
+export const RESUME_WINDOW = 'resumeWindow';
 /** The timer of a clock's stop tick. */
 const CLOCK_STOP = timerKind('clockStop', (u, clockId: string) => onClockStop(u, clockId));
 /** The timer of a clock's pending change of rate (`ClockRec.pending`): its up-time has come. */
@@ -266,6 +268,14 @@ function situation(u: UniverseCore, clock: ClockRec, tick: number): Situation {
   // U18: an island that is behind runs at what its executor achieves.
   // (The island's own situation: the limit names no vessel - as `fallBehind`'s; request universe-directory-42.)
   if (clock.behindRate !== null) lower(clock.behindRate, limit('held', 'Behind: this island does not hold real time'));
+  // After a restart a clock stands while a flight on it waits for its pilots (`sessions.holdForPilots`).
+  for (const id of clock.vessels) {
+    const islandId = u.vessels.get(id)?.islandId ?? null;
+    if (islandId === null || !u.islands.get(islandId)?.heldFor.has('pilots')) continue;
+    const until = u.armedFor(RESUME_WINDOW);
+    lower(0, limit('held', until === null ? 'Waiting for the pilot' : `Waiting for the other pilots: ${Math.max(1, Math.ceil((until - u.up) / 1000))} s at most`));
+    break;
+  }
   // (By vessel id: of two vessels that allow the same rate the limit names the same one, whatever order they came in.)
   for (const id of [...clock.vessels].sort()) {
     const rec = u.vessels.get(id);

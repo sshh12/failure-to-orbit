@@ -45,13 +45,13 @@ describe('UniverseRules: the default document', () => {
     expect([r.time.jumpArrivalClearance, r.time.jumpArrivalLookahead, r.time.jumpAlternativeLead]).toEqual([50, 30, 10]);
     expect([r.time.encounterLeadTime, r.time.encounterMargin, r.time.departureContactLookahead, r.time.departureNoticeTime]).toEqual([10, 10, 30, 10]);
     expect([r.time.joinCooldown, r.time.joinCooldownAfterFork, r.time.advanceRetryInterval]).toEqual([60, 1800, 300]);
-    expect([r.time.resumeWindow, r.time.resumeWindowBuildChange]).toEqual([10, 20]);
+    expect([r.time.resumeWindow, r.time.resumeWindowBuildChange]).toEqual([10, 30]);
     expect([r.time.cohortBucket, r.time.cohortHorizon, r.time.cohortOfferWait]).toEqual([300, 14 * DAY, 60]);
     expect(r.time.forecastMaxPatches).toBe(16);
     expect(r.time.lagCap).toBe(0);
     expect([r.claim.joinDistanceBase, r.claim.joinClosingTime, r.claim.islandPartFactor, r.claim.armedMarginBase, r.claim.armedClosingTime, r.claim.reservationReleaseDelay]).toEqual([1000, 2, 2, 200, 2, 10]);
     expect([r.claim.materialiseReachTime, r.claim.materialiseClearance, r.claim.clearingTime, r.claim.clearingAccelMax, r.claim.clearingTimeout]).toEqual([30, 5, 15, 0.5, 30]);
-    expect([r.disconnect.pingInterval, r.disconnect.lossTimeout, r.disconnect.soloLatchTime, r.disconnect.sharedRotationLatch, r.disconnect.sharedThrottleLatch, r.disconnect.reconnectGrace]).toEqual([1, 3, 10, 0.25, 2, 120]);
+    expect([r.disconnect.pingInterval, r.disconnect.lossTimeout, r.disconnect.engineCheck, r.disconnect.reconnectGrace]).toEqual([1, 3, 5, 120]);
     // 7.4-7.6
     expect([r.contact.subSteps, r.contact.solverIterations, r.contact.restitution, r.contact.restitutionMinSpeed, r.contact.friction]).toEqual([4, 8, 0.2, 0.3, 0.5]);
     expect([r.contact.nascentClearance, r.contact.hypervelocitySpeed, r.contact.hypervelocitySpecificEnergy, r.contact.explosionImpulsePerKg]).toEqual([0.05, 250, 40_000, 150]);

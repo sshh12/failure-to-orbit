@@ -133,7 +133,7 @@ export interface UniverseRules {
     joinCooldownAfterFork: number;
     /**
      * How long the live clock is held at most after a restart for pilots whose flights were under way (not at all when
-     * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 20 s.
+     * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 30 s.
      */
     resumeWindow: number;
     resumeWindowBuildChange: number;
@@ -270,11 +270,8 @@ export interface UniverseRules {
     /** A socket is lost when no frame arrived for `lossTimeout` on a ping every `pingInterval`. Defaults 3 s, 1 s. */
     pingInterval: number;
     lossTimeout: number;
-    /** Solo island: controls stay latched this long, then rotation is zeroed and the throttle closed. Default 10 s. */
-    soloLatchTime: number;
-    /** Island with another owner's vessel, or the helm of a crewed assembly: rotation and translation zero after `sharedRotationLatch`, throttle closed after `sharedThrottleLatch`. Defaults 0.25 s, 2 s. */
-    sharedRotationLatch: number;
-    sharedThrottleLatch: number;
+    /** While the pilot is away the engines are looked at this often: they are shut once the vessel stays up without them for as long as the seat is held. Default 5 s. */
+    engineCheck: number;
     /** The server carries the vessel for its pilot (and keeps a helm seat) this long. Default 120 s. */
     reconnectGrace: number;
   };
@@ -740,7 +737,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     joinCooldown: 60,
     joinCooldownAfterFork: 30 * 60,
     resumeWindow: 10,
-    resumeWindowBuildChange: 20,
+    resumeWindowBuildChange: 30,
     cohortBucket: 5 * 60,
     cohortHorizon: 14 * DAY,
     cohortOfferWait: 60,
@@ -786,9 +783,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
   disconnect: {
     pingInterval: 1,
     lossTimeout: 3,
-    soloLatchTime: 10,
-    sharedRotationLatch: 0.25,
-    sharedThrottleLatch: 2,
+    engineCheck: 5,
     reconnectGrace: 120,
   },
   contact: {
@@ -982,9 +977,7 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'claim.clearingTimeout': 'ticks',
   'disconnect.pingInterval': 'upTime',
   'disconnect.lossTimeout': 'upTime',
-  'disconnect.soloLatchTime': 'upTime',
-  'disconnect.sharedRotationLatch': 'upTime',
-  'disconnect.sharedThrottleLatch': 'upTime',
+  'disconnect.engineCheck': 'upTime',
   'disconnect.reconnectGrace': 'upTime',
   'contact.fragmentLifetime': 'ticks',
   'docking.hardDockDwell': 'ticks',
@@ -1344,9 +1337,8 @@ export interface ShipRecord {
   headTick: number;
   presence: Presence;
   /**
-   * The tick at which the craft cleared its pad (where the mission time of a craft attached to in flight
-   * counts from); null for a craft that never left one. Protocol 7: every producer
-   * states it (the universe since 810443a8, `LocalSession` and the fakes since the session's fix round).
+   * The tick at which the craft lifted off its pad (where the mission time of a craft attached to in flight
+   * counts from); null for a craft that never left one.
    */
   liftoffTick: number | null;
   /** What broke parts off the ship while its owner was not aboard; null when nothing did, and once the owner has taken its seat again. */
@@ -1538,7 +1530,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 12;
+export const WIRE_PROTOCOL_VERSION = 13;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -1621,7 +1613,7 @@ export const WIRE_CONSTANTS = {
   inputRepeatMs: 250,
   /** The gateway keeps every input with the tick it was applied at for this long (16.1). */
   inputBufferMs: 5000,
-  /** Reconnect backoff: these waits in order, then `reconnectSteadyMs` for ever, each with +/- `reconnectJitter` (13.6). */
+  /** Reconnect backoff: these waits in order, then `reconnectSteadyMs` for ever, each with +/- `reconnectJitter`; while the seat is held no wait is longer than the third. */
   reconnectBackoffMs: [500, 1000, 2000, 4000, 8000] as readonly number[],
   reconnectSteadyMs: 15_000,
   reconnectJitter: 0.25,

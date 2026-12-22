@@ -64,7 +64,7 @@ describe('the gateway session', () => {
 
   it('a client that still speaks protocol 4 is told so before any challenge: refused "protocol", "A new version is ready.", and the socket closes', () => {
     // (Protocol 11 since the input's route, the rules' new fields and the clock's pending change, tests/unit/net/protocol11.test.ts; 10 since the `input` operation, tests/unit/net/protocol10.test.ts; 9 since the schedule's `stepped` record, tests/unit/net/protocol9.test.ts; 8 since the rules' limits hold the near tier's numbers, 7 since `resync` and `inputDropped`, tests/unit/net/protocol7.test.ts: a client of 4 to 10 is told the same.)
-    expect(WIRE_PROTOCOL_VERSION).toBe(12);
+    expect(WIRE_PROTOCOL_VERSION).toBe(13);
     const s = new ServerSession(cfg(), 0, 0);
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();
@@ -220,6 +220,30 @@ describe('inputs, backoff', () => {
     // (What the buffer does not hold is nobody's to drop.)
     expect(b.refused(4)).toBe(false);
     expect(b.refused(9)).toBe(false);
+  });
+
+  it('while the seat is held the client tries at least every two seconds or so, however long the server is away; then rarely', () => {
+    const c = new ClientSession({ build: 'b', defsHash: 'd', cpuScore: null, accountId: 'a', random: () => 0.5 });
+    const live = { id: 'live', kind: 'live' as const, tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
+    c.tick(0);
+    c.connect();
+    c.transportOpen();
+    c.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
+    c.signed(new Uint8Array(2));
+    c.messages([{ type: 'welcome', session: 'tok', accountId: 'a', callsign: 'A', rulesId: rules.id, rulesVersion: rules.version, liveClock: live, serverMs: 0, upMs: 0, resumed: null }]);
+    const waits: { at: number; wait: number }[] = [];
+    let now = 0;
+    c.transportClosed({ code: 1006, reason: '', clean: false });
+    while (now < 200_000) {
+      const next = c.nextDeadline()!;
+      waits.push({ at: now, wait: next - now });
+      now = next;
+      c.tick(now);
+      c.transportClosed({ code: 1006, reason: '', clean: false });
+    }
+    const grace = rules.disconnect.reconnectGrace * 1000;
+    expect(Math.max(...waits.filter((w) => w.at < grace).map((w) => w.wait))).toBe(2000);
+    expect(waits.at(-1)!.wait).toBe(WIRE_CONSTANTS.reconnectSteadyMs);
   });
 
   it('backs off 0.5, 1, 2, 4, 8 s, then every 15 s, each within the jitter', () => {

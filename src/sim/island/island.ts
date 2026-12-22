@@ -4224,38 +4224,19 @@ export class IslandImpl implements Island {
         const rec = this.rec(input.vesselId);
         const seat = this.seats.get(input.accountId);
         if (!rec) return refuse('No vessel');
-        if (!seat && input.timer !== 'graceEnd') return refuse('No such pilot');
-        switch (input.timer) {
-          // THE OUTAGE IS THE DIRECTORY'S, NOT THE ISLAND'S (the lead's ruling 5 of
-          // netcode-client-17): the directory keeps when a pilot's socket was lost (`pilot.lostUpMs`) and runs the latch's and
-          // the dead-man timers on up-time, and what they do to the seat comes here as their own inputs ('latchEnd',
-          // 'deadManRotation', 'deadManThrottle', 'graceEnd'). These two CHANGE NO STATE: judged (a member, a seat) and
-          // accepted or refused as every timer, and stepping as every timer does (`INPUT_REPLICATION`) - nothing more.
-          case 'socketLost':
-          case 'socketBack':
-            break;
-          case 'latchEnd':
-            seat!.controls = cloneControls(NEUTRAL_CONTROLS);
-            break;
-          case 'deadManRotation': {
-            const c = seat!.controls;
-            c.pitch = c.yaw = c.roll = 0;
-            c.translate.x = c.translate.y = c.translate.z = 0;
-            break;
-          }
-          case 'deadManThrottle':
-            seat!.controls.throttle = 0;
-            break;
-          case 'graceEnd':
-            this.seats.delete(input.accountId);
-            rec.attended = this.seated(rec);
-            // The helm she left passes by rule (`passHelm`).
-            if (rec.pilot === input.accountId) {
-              rec.pilot = null;
-              this.passHelm(rec);
-            }
-            break;
+        if (!seat) return refuse('No such pilot');
+        if (input.timer === 'enginesOff') {
+          seat.controls.throttle = 0;
+          return ok;
         }
+        seat.controls = { ...cloneControls(NEUTRAL_CONTROLS), throttle: seat.controls.throttle };
+        // (The way a SAS that is off was last set to point is nothing the pilot asks for now: it would turn the vessel round.)
+        if (rec.pilot === input.accountId && structureOf(rec.vessel).sasAvailable && !rec.vessel.sas.enabled)
+          for (const vessel of [rec.vessel, this.shadows.get(rec)?.rec.vessel]) {
+            if (!vessel) continue;
+            setSasMode(vessel, 'stability');
+            setSasEnabled(vessel, true);
+          }
         return ok;
       }
       case 'rate':

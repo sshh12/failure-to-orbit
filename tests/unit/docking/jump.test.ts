@@ -198,7 +198,7 @@ describe('A JOURNAL WITH A JUMP, REPLAYED ON ITS CHECKPOINT, IS THE LIVE ISLAND 
     const T1 = S1 + HOUR;
     const M = S1 + 20 * MINUTE + 3;
     give(jump(live, T1, S1));
-    give(input(M, { kind: 'timer', timer: 'socketLost', vesselId: 'alpha' }, PILOT));
+    give(input(M, { kind: 'timer', timer: 'handsOff', vesselId: 'alpha' }, PILOT));
     // To the jump's stamp (a grid tick, then S1: the queued input's tick), then ONE ADVANCE to M (inside the span: a step there), then ONE to T1.
     const first = pass(live, T1, log, 8, rows);
     expect(first.filter((t) => t > S1)).toEqual([M, M + 1, T1]);

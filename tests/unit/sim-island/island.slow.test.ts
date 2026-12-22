@@ -70,7 +70,7 @@ describe('the island', () => {
       // Inputs stamped ahead wait in the queue, which is state.
       island.applyInput(input(island.tick + 900, { kind: 'controls', vesselId: 'alpha', controls: controls({ throttle: 0.5, pitch: 0.25 }), sasHold: null }));
       island.applyInput(input(island.tick + 1500, { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } }));
-      island.applyInput(input(island.tick + 2400, { kind: 'timer', vesselId: 'alpha', timer: 'latchEnd' }));
+      island.applyInput(input(island.tick + 2400, { kind: 'timer', vesselId: 'alpha', timer: 'handsOff' }));
       const copy = decodeIsland(s.deps, island.encode());
       expect(copy.clearingPairs).toEqual([{ a: 'alpha', b: 'bravo', sinceTick: island.tick - 7 }]);
       expect(copy.captures).toEqual([{ a: 'alpha', b: 'bravo', aPort: 5, bPort: 3, state: new Uint8Array([1, 2, 3, 250]), clampTicks: 4, ageTicks: 77, dwellTicks: 0 }]);
@@ -103,9 +103,8 @@ describe('the island', () => {
       input(TICK0 + 120, { kind: 'add', vessel: charlie, bornTick: TICK0 + 120, admittedFromHead: TICK0 - 50_000 }, 'directory'),
       input(TICK0 + 121, { kind: 'reservation', vesselId: 'charlie', state: 'granted' }, 'directory'),
       input(TICK0 + 300, { kind: 'command', vesselId: 'alpha', command: { kind: 'stage' } }),
-      input(TICK0 + 600, { kind: 'timer', vesselId: 'alpha', timer: 'socketLost' }),
-      input(TICK0 + 630, { kind: 'timer', vesselId: 'alpha', timer: 'deadManRotation' }),
-      input(TICK0 + 840, { kind: 'timer', vesselId: 'alpha', timer: 'deadManThrottle' }),
+      input(TICK0 + 600, { kind: 'timer', vesselId: 'alpha', timer: 'handsOff' }),
+      input(TICK0 + 840, { kind: 'timer', vesselId: 'alpha', timer: 'enginesOff' }),
       input(TICK0 + 1000, { kind: 'remove', vesselId: 'bravo', reason: 'left' }, 'directory'),
       input(TICK0 + 1200, { kind: 'rate', rate: 2 }, 'directory'),
     ];
@@ -122,11 +121,9 @@ describe('the island', () => {
     const b = fly('at tick');
     expect(a.member('charlie')!.admittedFromHead).toBe(TICK0 - 50_000);
     expect(a.member('bravo')).toBeNull();
-    // The dead-man timers zeroed her levers (rotation, then throttle); her lost socket noted nothing in her seat (island codec
-    // 9, request contact-docking-20: the outage is the directory's).
+    // Her stick was released and, in an orbit, her engines shut.
     expect(a.seatOf(PILOT)!.controls.throttle).toBe(0);
     expect(a.seatOf(PILOT)!.controls.yaw).toBe(0);
-    expect(Object.keys(a.seatOf(PILOT)!)).not.toContain('latchOpenTick');
     expect(a.rate).toBe(2);
     expect(a.members.length).toBeGreaterThan(2);
     expect(b.hash()).toBe(a.hash());

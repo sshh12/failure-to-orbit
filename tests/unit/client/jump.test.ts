@@ -189,7 +189,7 @@ function fly(o: Options): Flown {
           // (A quarter in: its step's end more than a stride before T at every span, so the ring keeps T, `railsKept`.)
           const M = S + Math.floor(o.span / 4) + 3;
           out.M = M;
-          const timer: IslandInput = { ...input(M, { kind: 'timer', timer: 'socketLost', vesselId: 'alpha' }, PILOT), seq: ++inputSeq };
+          const timer: IslandInput = { ...input(M, { kind: 'timer', timer: 'enginesOff', vesselId: 'alpha' }, PILOT), seq: ++inputSeq };
           expect(server.applyInput(timer).accepted, 'the queued timer').toBe(true);
           carry(k, timer, S);
         }
