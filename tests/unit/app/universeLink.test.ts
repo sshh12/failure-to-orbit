@@ -8,6 +8,7 @@ import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatfor
 import type { HttpResponse } from '@/client/endpoints';
 import { DeviceIdentity, memoryStorage, type IdentityStorage } from '@/client/identity';
 import { DEFAULT_UNIVERSE_RULES, type StatusDocument } from '@/core/contracts/net';
+import type { TileManifest } from '@/core/contracts/terrain';
 import { hashLibrary } from '@/core/defs/hash';
 import { createLoopbackPair, type Transport } from '@/net';
 import type { FlightEnd } from '@/shell';
@@ -26,6 +27,11 @@ const answer = (status: number, body: unknown): HttpResponse => ({
 class Site {
   up = true;
   accounts = 0;
+  /** The server's ground, and the page's. */
+  ground: Record<string, string> = { earth: 'e1' };
+  pageGround: Record<string, string> = { earth: 'e1' };
+  /** Why the server takes no callsign; null when it does. */
+  refuses: { status: number; error: string } | null = null;
   /** What the status document states; the gateway checks the same two. */
   readonly runs: { build: string; defsHash: string };
   private readonly sockets = new Set<Transport>();
@@ -42,7 +48,7 @@ class Site {
   }
 
   private status(): StatusDocument {
-    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick(), online: 0, softCap: 20, tiles: {} };
+    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick(), online: 0, softCap: 20, tiles: this.ground };
   }
 
   private fetch = (url: string, init?: { body?: string | Uint8Array }): Promise<HttpResponse> => {
@@ -50,6 +56,7 @@ class Site {
     if (!this.up) return Promise.reject(new Error('unreachable'));
     if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
     if (url === 'http://game/api/account') {
+      if (this.refuses) return Promise.resolve(answer(this.refuses.status, { error: this.refuses.error }));
       const { callsign } = JSON.parse(String(init?.body)) as { callsign: string };
       return Promise.resolve(answer(201, { accountId: `acc-${++this.accounts}`, callsign, recoveryCode: 'CODE-1' }));
     }
@@ -77,7 +84,7 @@ class Site {
       tab: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => void tab.set(k, v) },
       reload: () => void reloads++,
     };
-    const link = createUniverseLink({ defs: this.world.defs, platform, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
+    const link = createUniverseLink({ defs: this.world.defs, platform, ground: { sets: ['earth'], source: { manifest: (set) => Promise.resolve({ contentHash: this.pageGround[set] } as TileManifest) } }, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
     link.terrainReady(this.world.clientTerrain());
     this.links.push(link);
     return { link, ends, errors, reloads: () => reloads };
@@ -156,6 +163,19 @@ describe('a server that answers or does not', () => {
     expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
   });
 
+  it('says in the server\'s own words why a callsign cannot be had, and takes the next one', async () => {
+    site = await Site.open();
+    const { link } = site.page();
+    await site.run(5, () => state(link) === 'online');
+    site.refuses = { status: 400, error: 'That callsign is reserved' };
+    await expect(link.identity.create('ADMIN')).rejects.toThrow('That callsign is reserved');
+    site.refuses = { status: 409, error: 'The callsign is taken' };
+    await expect(link.identity.create('HERON-1')).rejects.toThrow('The callsign is taken');
+    site.refuses = null;
+    await link.identity.create('HERON-2');
+    expect(link.identity.callsign()).toBe('HERON-2');
+  });
+
   it('is said to be unreachable, and is joined when it answers', async () => {
     site = await Site.open();
     site.up = false;
@@ -193,6 +213,24 @@ describe('a page and a server of different versions', () => {
     await site.run(30);
     expect(second.reloads()).toBe(0);
     expect(second.link.stores.link.get().reason).toMatch(/another version/);
+  });
+
+  it('reloads a page over other ground than the server\'s, and one that was flying when the server came back on other ground', async () => {
+    site = await Site.open();
+    site.pageGround = { earth: 'e0' };
+    const tab = new Map<string, string>();
+    const old = site.page(memoryStorage(), tab);
+    expect(await site.run(3, () => old.reloads() === 1)).toBe(true);
+    expect(state(old.link)).toBe('incompatible');
+    old.link.dispose();
+
+    site.pageGround = { earth: 'e1' };
+    const p = await inFlight();
+    site.stop();
+    await site.run(3);
+    site.ground = { earth: 'e2' };
+    site.up = true;
+    expect(await site.run(30, () => p.reloads() === 1)).toBe(true);
   });
 });
 
