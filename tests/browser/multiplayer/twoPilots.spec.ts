@@ -62,7 +62,7 @@ async function arrive(browser: Browser, callsign: string): Promise<Player> {
   return { page, callsign, errors, vesselId: '' };
 }
 
-/** The first Play with its callsign, a craft, the `nth` pad that takes it, and the launch. */
+/** The first Play with its callsign, a craft, the site's `nth` pad (the ones before it are other pilots'), and the launch. */
 async function launch(p: Player, nth: number): Promise<void> {
   const { page } = p;
   await press(page, 'launch');
@@ -79,6 +79,11 @@ async function launch(p: Player, nth: number): Promise<void> {
   await page.keyboard.press('Enter');
   await waitState(page, 'deploy/pad');
   await heroSettled(page);
+  for (let i = 0; i < nth; i++) await expect(page.locator('[data-focus^="pad-"]').nth(i)).toContainText(/in use|taken/i);
+  await expect(page.locator('[data-focus^="pad-"]').nth(nth)).toContainText(/free/i);
+  await page.locator('[data-focus^="pad-"]').nth(nth).focus();
+  await settle(page, 30);
+  await saveScreenshot(page, SHOTS, `${p.callsign}-pads`);
   await page.locator('[data-focus^="pad-"]').nth(nth).click();
   await waitState(page, 'deploy/briefing');
   await saveScreenshot(page, SHOTS, `${p.callsign}-briefing`);
@@ -122,7 +127,7 @@ test('two players launch side by side, see each other, survive a reload and a re
   await saveScreenshot(a.page, SHOTS, 'a-on-the-pad');
 
   const b = await arrive(browser, 'KESTREL-2');
-  await launch(b, 0);
+  await launch(b, 1);
   await saveScreenshot(b.page, SHOTS, 'b-on-the-pad');
   expect(b.vesselId).not.toBe(a.vesselId);
   await sees(a, b);

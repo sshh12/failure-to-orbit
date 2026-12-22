@@ -419,7 +419,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   /** The page reloads itself for a newer version: the browser's question before leaving is not asked. */
   let leaving = false;
   /** A craft of the shared universe the pilot has the seat of: its session is shown as soon as it holds the seat. */
-  let seatOf: string | null = null;
+  let seatOf: { vesselId: string; name: string } | null = null;
   makeMenu();
   if (deps.menu) bootStep('the shell (the title is on the page)', gameFrom);
   /** The graphics profile and the Settings screen's model (menu path; graphics.ts). */
@@ -590,10 +590,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       identity: link?.identity ?? null,
       takeBack: () => link?.takeBack(),
       takeSeat(vesselId, name) {
-        seatOf = vesselId;
-        link?.fly({ vesselId, name });
+        seatOf = { vesselId, name };
+        link?.fly(seatOf);
       },
-      seated: (vesselId) => seatOf === vesselId && sim.active !== home,
+      seated: (vesselId) => seatOf?.vesselId === vesselId && sim.active !== home,
       leaveSeat() {
         seatOf = null;
         link?.fly(null);
@@ -714,7 +714,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // A failed mission. Direct path: start the scenario again from its beginning (a fresh simulation; nothing is
     // edited). Menu path: the flight is over; the camera rises back and the menu says what happened.
     failureActions: deps.menu
-      ? [{ label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: snapshot.mission.failureReason === ROLLED_BACK ? 'rolledBack' : 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
+      ? [{ label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
       : [{ label: startKind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
   });
   hud.mount(uiRoot);
@@ -1295,7 +1295,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
     const advancing = !paused && !held && pictureStop === null;
     // The craft of the shared universe has arrived with its pilot in the seat: that session flies from this frame on.
-    const seated = seatOf !== null ? (link?.seatedIn(seatOf) ?? null) : null;
+    const seated = seatOf !== null ? (link?.seatedIn(seatOf.vesselId) ?? null) : null;
     if (seated !== null && seated !== sim.active) {
       sim.use(seated);
       link?.shown(seated);
@@ -1306,6 +1306,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       if (sim.active !== home) home.advance(realDt);
     }
     snapshot = sim.snapshot();
+    // A craft that went back to the hangar leaves nothing to look at: the menu says why.
+    if (menu && seatOf !== null && !inMenu && snapshot.mission.failureReason === ROLLED_BACK) menu.endFlight({ cause: 'rolledBack', craftName: seatOf.name, reason: ROLLED_BACK });
     // A picture stop that is due in this frame holds the simulation from the next one on.
     if (advancing) pictureStop = pictureStops.check(snapshot);
     if (pilot.afterFrame().finished) {

@@ -468,6 +468,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private latched: ControlInputs = { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } };
   private sentControls: WireControls | null = null;
   private sentHold: Vec3 | null = null;
+  /**
+   * The first levers of a seat go out even where they change nothing: by them the server knows that the pilot has come
+   * to the craft (a pad is held for one who has not only for a while, and the craft then rolled back).
+   */
+  private firstLevers: 'awaited' | 'due' | 'said' = 'awaited';
   private holdWanted: Vec3 | null = null;
   private lastControlTick = -1;
   /** The tick at which the pilot's last input was queued in the replica (the island executes it at the next). */
@@ -1356,7 +1361,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       this.sentControls = wireOfControls(seat.controls);
       this.sentHold = seat.sasHold;
     }
-    if (sameWireControls(wire, this.sentControls) && sameHold(hold, this.sentHold)) return;
+    if (this.firstLevers !== 'due' && sameWireControls(wire, this.sentControls) && sameHold(hold, this.sentHold)) return;
     this.sentControls = wire;
     this.sentHold = hold;
     const seq = this.client.inputs.next;
@@ -1364,6 +1369,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // Queued in the replica's island for the next tick, as the server's island will hold it: that tick is its stamp.
     const stamp = this.replica.ownInput(own, { kind: 'controls', vesselId: this.activeId, controls: controlsOfWire(wire), sasHold: hold }, this.stampAhead());
     if (stamp === null) return;
+    this.firstLevers = 'said';
     this.queuedAt = tick;
     this.inputOwn.set(seq, { own, atMs: this.scheduler.now(), ackedAtMs: null });
     this.driver.enter((s) => s.input(wire, stamp, hold));
@@ -1652,6 +1658,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   setControls(inputs: ControlInputs): void {
     this.live();
+    if (this.firstLevers === 'awaited') this.firstLevers = 'due';
     this.latched = { pitch: inputs.pitch, yaw: inputs.yaw, roll: inputs.roll, throttle: inputs.throttle, translate: { ...inputs.translate } };
   }
 
@@ -2730,6 +2737,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // (A seat asked for: where the session stood when it asked - an island that enters after it is judged, `seatInFreshIsland`.)
     const seatAsk = (): void => {
       seatRequest();
+      this.firstLevers = 'awaited';
       this.seatRequestedFrom = { island: this.replica.islandId, enters: this.replica.stats.enters };
     };
     return {
