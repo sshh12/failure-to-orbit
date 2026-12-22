@@ -1,6 +1,6 @@
 /**
  * AN ISLAND'S STEP IS BOUNDED BY ITS HOST BY COUNTS THE ISLAND REPORTS, NEVER BY A CLOCK (request
- * universe-directory-36; review 1's finding 5; `RunOptions.workPerTick`, switch `host.work`).
+ * universe-directory-36; review 1's finding 5; `RunOptions.workPerTick`).
  *
  * The island cannot bound its own step in time (a clock is no input of a deterministic island), and its cost
  * backstop bounds pairs, not time. THE HOST CAN: a caller of the executor gives each island, for every tick it is
@@ -21,11 +21,10 @@
  *                    is the same to the hash at every pass; the island replayed from its checkpoint and journal is
  *                    the live one.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { replayJournal, workOf } from '@/universe/host';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 const WORK_PER_TICK = 20;
 const PASSES = 30;
@@ -83,7 +82,7 @@ async function flight(): Promise<Flight> {
 }
 
 describe('an island\'s step is bounded by its host by counts (request universe-directory-36)', () => {
-  rule('host.work', 'A WRECK THAT COSTS MORE THAN ITS HOST GIVES IT FALLS BEHIND, BY COUNTS: from the hit Ann\'s island is behind (U18 overload, told), each call within its work and one step; Bob\'s island holds its clock; flown again it falls behind at the same pass and tick, the same island to the hash at every pass, and the island replayed from its journal is the live one', async () => {
+  it('A WRECK THAT COSTS MORE THAN ITS HOST GIVES IT FALLS BEHIND, BY COUNTS: from the hit Ann\'s island is behind (U18 overload, told), each call within its work and one step; Bob\'s island holds its clock; flown again it falls behind at the same pass and tick, the same island to the hash at every pass, and the island replayed from its journal is the live one', async () => {
     const one = await flight();
     // BEFORE THE HIT the island holds its clock (two ferries: 2 vessel steps a tick).
     expect(one.passes[0]!.behind).toBe(false);

@@ -1,6 +1,6 @@
 /**
  * THE DIRECTORY'S ROWS FOLLOW A WELD OF DEBRIS (request universe-directory-26, the rows; `UniverseHost.welded`,
- * `lineage.weld`, switch `host.welds`).
+ * `lineage.weld`).
  *
  * The island welds a piece of debris into another of its vessels when it holds more vessels than its budget (or
  * a step has more pairs in contact than the rules allow) and says so in `AdvanceReport.merged`. Nothing told the
@@ -21,10 +21,9 @@ import type { AdvanceReport, MergedFragment } from '@/sim/island';
 import { isRetired } from '@/universe/lineage';
 import { rulesWith } from './fixtures';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 describe('the directory\'s rows follow a weld of debris (request universe-directory-26)', () => {
-  rule('host.welds', 'a wreck above the island\'s vessel budget: the island welds pieces of debris, and the row of every welded piece is a tombstone whose lineage ends at a vessel of the island; the rows the directory counts in the island are its members', async () => {
+  it('a wreck above the island\'s vessel budget: the island welds pieces of debris, and the row of every welded piece is a tombstone whose lineage ends at a vessel of the island; the rows the directory counts in the island are its members', async () => {
     const rg = await hostRig(rulesWith({ docking: { islandVesselBudget: 6 } }), { recordOps: true, padDuties: false });
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', null, 60, undefined, FERRY, -150);
@@ -103,7 +102,7 @@ describe('the directory\'s rows follow a weld of debris (request universe-direct
   // then the island issued `alpha~vela-2v` twice, for two craft, and the directory reopened the first one's
   // tombstone: the lineage of the first was gone. NOW THE TWO ARE TWO ROWS, each with its own lineage, and the
   // directory itself never lets a row a weld ended be borne again (`lineage.isRetired`), whoever says the id.
-  rule('lineage.retired', 'A WELD, THEN A BREAK UNDER THE SAME ROOT: the second piece bears the next generation of the id and has a row of its own; the first row stays the tombstone of the first piece, with its lineage; and a vessel born under an id a weld retired is refused by the directory, the tombstone untouched', async () => {
+  it('A WELD, THEN A BREAK UNDER THE SAME ROOT: the second piece bears the next generation of the id and has a row of its own; the first row stays the tombstone of the first piece, with its lineage; and a vessel born under an id a weld retired is refused by the directory, the tombstone untouched', async () => {
     const rg = await hostRig(rulesWith({ docking: { islandVesselBudget: 6 } }), { recordOps: true, padDuties: false });
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', null, 60, undefined, FERRY, -150);

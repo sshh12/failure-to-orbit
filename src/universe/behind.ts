@@ -15,7 +15,6 @@ import { mayLeave, newPrivateClock, planClock, rebind } from './clockPlan';
 import type { UniverseCore } from './core';
 import { islandPilots, reclockIsland } from './islands';
 import { TPS, type ClockRec, type PilotRec, type TimeAnswer } from './records';
-import { ruleOff } from './ruleSwitch';
 import { timeRequest } from './timeRules';
 
 /** A length of time as a pilot reads it in a sentence: tenths of a second below ten seconds, whole seconds below two minutes, whole minutes above. */
@@ -33,7 +32,7 @@ export function secondsText(seconds: number): string {
 export function fallBehind(u: UniverseCore, islandId: string, rate: number, why: 'overload' | 'reservation' | 'terrain' | 'pilots' | 'merge' | 'host' = 'overload'): ClockRec | null {
   const island = u.islandRec(islandId);
   const from = island ? u.clockOf(island.clockId) : null;
-  if (!island || !from || !(rate >= 0 && rate < 1) || ruleOff('U18.behind')) return null;
+  if (!island || !from || !(rate >= 0 && rate < 1)) return null;
   // (`host`, 15.4: the isolate that flew the island is gone. THE HELD TEXT OF THE CLOCK IS ALL ITS PILOTS ARE TOLD
   // while it is held: what happened, and by how much they are behind, is told when the island is released,
   // `hostGone.restoredIsland`.)
@@ -97,7 +96,7 @@ export function fallBehind(u: UniverseCore, islandId: string, rate: number, why:
   if (from.kind !== 'live' && from.kind !== 'cohort') planClock(u, from);
   else u.effect({ kind: 'clock', clockId: from.id });
   if (pilots.length > 0 && why !== 'host') u.effect({ kind: 'notice', accountIds: pilots, notice: 'behind', text, vesselIds: [...island.vessels].sort(), untilUpMs: null });
-  if (pilots.length > 0 && why === 'overload' && !ruleOff('U18.whyTold')) u.effect({ kind: 'notice', accountIds: pilots, notice: 'info', text: overloadWhy(u, [...island.vessels]), vesselIds: [], untilUpMs: null });
+  if (pilots.length > 0 && why === 'overload') u.effect({ kind: 'notice', accountIds: pilots, notice: 'info', text: overloadWhy(u, [...island.vessels]), vesselIds: [], untilUpMs: null });
   return own;
 }
 
@@ -106,7 +105,7 @@ export function fallBehind(u: UniverseCore, islandId: string, rate: number, why:
  * that parting from them returns her to real time. THE WEIGHT IS THE ISLAND's VESSELS each account's craft make (a vessel
  * owned by several counts for each owner; nobody's debris for nobody): the work's per-vessel terms (a free step, a pair
  * sub-step, a contact pair, a piece measure are counted per vessel or pair of vessels) - the island's counters themselves
- * are kept per island, not per vessel (`host.workCounts`), so no finer share can be told. Switch `U18.whyTold`.
+ * are kept per island, not per vessel (`host.workCounts`), so no finer share can be told.
  */
 function overloadWhy(u: UniverseCore, vesselIds: readonly string[]): string {
   const weights = new Map<string, number>();
@@ -149,7 +148,7 @@ function rejoinTarget(u: UniverseCore, pilot: PilotRec, clock: ClockRec): ClockR
     const left = clock.behindOf !== null ? u.clocks.get(clock.behindOf) ?? null : null;
     return left !== null && u.tickOf(clock) <= u.tickOf(left) ? left : null;
   }
-  if (ruleOff('U8.ownRejoin') || pilot.holding || clock.unpaced || clock.kind !== 'private' || clock.hostAccountId !== pilot.accountId || clock.members.size !== 1) return null;
+  if (pilot.holding || clock.unpaced || clock.kind !== 'private' || clock.hostAccountId !== pilot.accountId || clock.members.size !== 1) return null;
   if (clock.requestedRate > 1 || clock.rate > 1) return null;
   return u.tickOf(clock) <= u.liveTick() ? u.live : null;
 }
@@ -163,9 +162,9 @@ export function rejoinOffer(u: UniverseCore, accountId: string): TimeOffer | nul
   const clock = pilot?.clockId ? u.clocks.get(pilot.clockId) : null;
   const left = pilot && clock ? rejoinTarget(u, pilot, clock) : null;
   const rec = pilot?.vesselId ? u.vessel(pilot.vesselId) : null;
-  if (!clock || !left || !rec || ruleOff('U18.rejoin')) return null;
+  if (!clock || !left || !rec) return null;
   // (Quiescent for a jump; level with the clock it goes back to there is no jump - `timeRules.jumpToClock`.)
-  if ((rec.integrated || rec.inContact || rec.softCapture) && u.tickOf(clock) !== u.tickOf(left) && !ruleOff('U18.quiescent')) return null;
+  if ((rec.integrated || rec.inContact || rec.softCapture) && u.tickOf(clock) !== u.tickOf(left)) return null;
   if (!mayLeave(u, rec, u.tickOf(clock)).ok) return null;
   // (`toClockId`, protocol 7, request universe-directory-16: the offer names the clock it rejoins, as a `jump` offer names its clock; the request it stands for is `jumpToClock { clockId: toClockId }`.)
   // THE KEY OF A FLIGHT THAT WAS RESTORED SAYS SO, AND BY HOW MUCH SHE IS BEHIND (15.4; the lead's rule of a host

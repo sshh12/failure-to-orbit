@@ -8,7 +8,7 @@
  *     told; no pilot outside that island is moved or told. A pilotless object that cannot be stepped is held as the expiry
  *     rules and rails allow; it takes nobody with it.
  */
-import { beforeAll, describe, expect } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -22,7 +22,6 @@ import { Universe } from '@/universe/universe';
 import { createRealTerrain, loadLibraryOver } from '../../tools/sim/realWorld';
 import { TICK0, VEHICLE } from '../unit/sim-island/helpers';
 import { hasTiles, passOver } from '../unit/sim-island/lazyGround';
-import { rule } from './mutation';
 
 const MIB = 1024 * 1024;
 const SITE: Vec3 = v3.normalize({ x: 0.48, y: -0.6, z: 0.64 });
@@ -57,7 +56,7 @@ describe.skipIf(!hasTiles('mimas'))('review 3, finding 3: a pilotless object who
     system = createBodySystem(defs);
   });
 
-  rule('terrain.ownGround', 'A SPENT PART ON ITS WAY INTO MIMAS, ITS GROUND REFUSED (no room in the store): Bob and Cat, coasting about Saturn 400,000 and 600,000 km from it on the live clock, fly on on the live clock, their islands at the live tick, told nothing; the part waits by itself', async () => {
+  it('A SPENT PART ON ITS WAY INTO MIMAS, ITS GROUND REFUSED (no room in the store): Bob and Cat, coasting about Saturn 400,000 and 600,000 km from it on the live clock, fly on on the live clock, their islands at the live tick, told nothing; the part waits by itself', async () => {
     const terrain = await createRealTerrain(defs, { bodies: ['mimas'], preload: 'launchSystems', cacheBytes: 1 * MIB });
     const time = new ManualTime(1_000_000, 1_900_000_000_000);
     const u = new Universe({ defs, system, rules: { ...DEFAULT_UNIVERSE_RULES, contact: { ...DEFAULT_UNIVERSE_RULES.contact, fragmentMassLimit: 0 } }, time, storage: new MemoryStorage(), epochTick: TICK0 });

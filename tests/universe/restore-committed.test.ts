@@ -1,6 +1,6 @@
 /**
  * 'committed' SAID AGAIN AFTER A RESTORE FROM A CHECKPOINT OF ISLAND CODEC VERSION 3 (request universe-directory-37
- * (3); `UniverseHost.sayCommitted`, switch `restore.committed`).
+ * (3); `UniverseHost.sayCommitted`).
  *
  * The word 'committed' came with island codec version 4 (contact-docking's 5c6094c0): a checkpoint written at
  * version 3 holds a copy the directory had committed as 'none' (its fixture's shape: tests/unit/sim-island/
@@ -14,7 +14,7 @@
  *                at the island's tick, in vessel-id order
  *   welded       flown on, the covers meet and the island's cost backstop welds them by the rule 'contact'
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_CHECKPOINT_CADENCE } from '@/core/contracts/universe';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -27,7 +27,6 @@ import { debrisOf, shedPieces } from '../unit/docking/wreckScenes';
 import { setup } from '../unit/sim-island/helpers';
 import { rulesWith } from './fixtures';
 import { CAPSULE, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const COVERS = ['wreck-00', 'wreck-01', 'wreck-02'] as const;
 const ALONG = [0, -2, 2];
@@ -44,7 +43,7 @@ function coverAt(rg: HostRig, cover: Vessel, wreck: string, along: number, dv: n
 }
 
 describe('\'committed\' said again after a restore from a version-3 checkpoint (request universe-directory-37 (3))', () => {
-  rule('restore.committed', 'A HOST RESTORED FROM A CHECKPOINT WRITTEN AT ISLAND CODEC VERSION 3 SAYS \'committed\' AGAIN for the copies the directory\'s rows hold as committed (one journaled input each), and the covers are welded', async () => {
+  it('A HOST RESTORED FROM A CHECKPOINT WRITTEN AT ISLAND CODEC VERSION 3 SAYS \'committed\' AGAIN for the copies the directory\'s rows hold as committed (one journaled input each), and the covers are welded', async () => {
     // (A checkpoint at every flush that finds the island a tick further: the store's checkpoint is of the moment after the commits.)
     const rg = await hostRig(rulesWith({ contact: { contactPairBudget: 1 } }), { recordOps: true, padDuties: false, checkpoints: { ...DEFAULT_CHECKPOINT_CADENCE, ticks: 1 } });
     const cover = shedPieces(setup(rg.defs))[0]!;

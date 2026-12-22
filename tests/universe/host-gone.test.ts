@@ -20,7 +20,7 @@
  * a message), and over a mirror with no directory beside the host (the stream of the sessions as two objects):
  * ./portRig.ts.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ServerMessage } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
@@ -28,7 +28,6 @@ import type { HostMessages } from '@/universe/messages';
 import { orbiter } from '../unit/sim-island/helpers';
 import { TPS } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { messagesOver, mirrorEnds, rehostOver, type PortKind } from './portRig';
 import { wireExact } from './replica';
 
@@ -98,9 +97,7 @@ const distance = (a: { x: number; y: number; z: number }, b: { x: number; y: num
 
 for (const kind of KINDS) {
   describe(`a host that is gone while its directory lives (15.4; the host ${kind === 'direct' ? 'in the directory\'s isolate' : kind === 'mirror' ? 'over a mirror' : 'over a mirror, the stream as two objects'})`, () => {
-    rule(
-      'hostGone.lostTimers',
-      'THE PILOT\'S SOCKET IS LOST WHILE THE ISLAND IS HELD: her grace runs and no latch is armed while the flight stands, however long; where the island is released the latch\'s time begins: the flight flies on her last lever for those ten seconds and is latched then; her seat stands, and back inside her grace she has it',
+    it('THE PILOT\'S SOCKET IS LOST WHILE THE ISLAND IS HELD: her grace runs and no latch is armed while the flight stands, however long; where the island is released the latch\'s time begins: the flight flies on her last lever for those ten seconds and is latched then; her seat stands, and back inside her grace she has it',
       async () => {
         const f = await flight(kind);
         const { rg } = f;
@@ -145,9 +142,7 @@ for (const kind of KINDS) {
       },
       300_000,
     );
-    rule(
-      ['hostGone.hold', 'hostGone.unbatched', 'hostGone.flyTo', 'hostGone.behind', 'U18.rejoin', 'hostGone.inputsTold'],
-      'KILLED INSIDE A BATCH, A PILOT ABOARD: fenced and held, her clock stands with the held text and nobody else\'s moves; what the dead host wrote after its last batch is in none; the island comes back as that batch left it AND FLIES TO WHERE ITS DEAD HOST LAST REPORTED IT BEFORE IT REPORTS (the lever no batch held is lost with that host; no record goes back), and she is behind by the outage with the rejoin offered, told in words, never forced',
+    it('KILLED INSIDE A BATCH, A PILOT ABOARD: fenced and held, her clock stands with the held text and nobody else\'s moves; what the dead host wrote after its last batch is in none; the island comes back as that batch left it AND FLIES TO WHERE ITS DEAD HOST LAST REPORTED IT BEFORE IT REPORTS (the lever no batch held is lost with that host; no record goes back), and she is behind by the outage with the rejoin offered, told in words, never forced',
       async () => {
         const f = await flight(kind);
         const { rg } = f;
@@ -276,9 +271,7 @@ for (const kind of KINDS) {
       120_000,
     );
 
-    rule(
-      ['hostGone.fence', 'fence.writes'],
-      'KILLED BETWEEN TWO BATCHES, AND THE DEAD HOST SPEAKS AFTER THE FENCE: the island comes back exactly as it was; a report and a journal row that carry the old epoch are refused and journaled, once each, and neither is in the store\'s journal of the island',
+    it('KILLED BETWEEN TWO BATCHES, AND THE DEAD HOST SPEAKS AFTER THE FENCE: the island comes back exactly as it was; a report and a journal row that carry the old epoch are refused and journaled, once each, and neither is in the store\'s journal of the island',
       async () => {
         const f = await flight(kind);
         const { rg } = f;
@@ -328,9 +321,7 @@ for (const kind of KINDS) {
       120_000,
     );
 
-    rule(
-      ['hostGone.followBack', 'hostGone.rolledBack', 'hostGone.told'],
-      'A ROW BORN AFTER THE BATCH, AND WHAT SHE WAS TOLD OF IT: a stage she fired in a batch the store never made durable is not in the island that comes back; the rows of its pieces are rolled back (tombstones that name no other, told removed `rolledBack`); what she was told `provisional` and does not happen again is told as rolled back, ONCE; and when she fires the stage again the same ids are borne again and taken',
+    it('A ROW BORN AFTER THE BATCH, AND WHAT SHE WAS TOLD OF IT: a stage she fired in a batch the store never made durable is not in the island that comes back; the rows of its pieces are rolled back (tombstones that name no other, told removed `rolledBack`); what she was told `provisional` and does not happen again is told as rolled back, ONCE; and when she fires the stage again the same ids are borne again and taken',
       async () => {
         const f = await flight(kind);
         const { rg } = f;
@@ -415,9 +406,7 @@ for (const kind of KINDS) {
       120_000,
     );
 
-    rule(
-      ['hostGone.entered'],
-      'A CRAFT THE DEAD HOST REPORTED GONE AFTER ITS LAST BATCH IS BACK, AND SO IS ITS PILOT: the island comes back with the craft, its row is entered again under its id and its removal taken back, she is seated in it again, on a clock of her own behind the one she was on, and told in words; what the directory had decided for the island of before is carried out by nobody',
+    it('A CRAFT THE DEAD HOST REPORTED GONE AFTER ITS LAST BATCH IS BACK, AND SO IS ITS PILOT: the island comes back with the craft, its row is entered again under its id and its removal taken back, she is seated in it again, on a clock of her own behind the one she was on, and told in words; what the directory had decided for the island of before is carried out by nobody',
       async () => {
         // Two pilots in one island, 150 m apart: ann, whose craft will be reported gone, and bob.
         const rg = await hostRig(undefined, { recordOps: true, padDuties: false, port: kind });
@@ -476,9 +465,7 @@ for (const kind of KINDS) {
       120_000,
     );
 
-    rule(
-      ['U18.catchUp'],
-      'AN ISLAND WITH NO PILOT ABOARD CATCHES UP BY ITSELF: a ship nobody attends that is flown through the air on the live clock stands for the outage; released, it stays on the live clock, is on no clock of its own, and its executor brings it on by the deferred lane\'s slice a pass until it stands at its clock\'s tick',
+    it('AN ISLAND WITH NO PILOT ABOARD CATCHES UP BY ITSELF: a ship nobody attends that is flown through the air on the live clock stands for the outage; released, it stays on the live clock, is on no clock of its own, and its executor brings it on by the deferred lane\'s slice a pass until it stands at its clock\'s tick',
       async () => {
         const rg = await hostRig(undefined, { recordOps: true, padDuties: false, port: kind });
         // Ann's capsule, 160 km up and sinking: its coast meets the air some 100 s on. Ann has no session. Two pilots of other accounts fly far from it.

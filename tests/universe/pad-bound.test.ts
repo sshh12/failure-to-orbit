@@ -17,7 +17,7 @@
  * ground (no step), and the next round, at the same up-time, gave nothing and CUT THE BUCKET TO ONE STEP's worth (the
  * cap of a refill applied to a call that refilled nothing). Behind, dilated to 0.5, told.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ScenarioDef } from '@/core/contracts/defs';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { padOf } from '@/core/defs/sites';
@@ -30,11 +30,10 @@ import type { Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { padsOf } from '@/universe/pads';
 import type { VehicleFacts, VesselRec } from '@/universe/records';
-import { switchRulesOff } from '@/universe/ruleSwitch';
 import { controls } from '../unit/sim-island/helpers';
-import { TPS } from './fixtures';
+import { TPS, rulesWith } from './fixtures';
+import type { UniverseRules } from '@/core/contracts/net';
 import { hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const SITE = 'ka-lae';
 const PAD = 'lc-1';
@@ -70,9 +69,12 @@ interface Flown {
   members: number;
 }
 
-async function launch(): Promise<Flown> {
+/** The rules with an allowance no island can spend. */
+const unbounded = rulesWith({ contact: { islandWorkPerTick: 1e12 } });
+
+async function launch(rules?: UniverseRules): Promise<Flown> {
   let rg!: HostRig;
-  rg = await hostRig(undefined, { padDuties: true, shared: true, materialise: (rec) => materialise(rg, rec) });
+  rg = await hostRig(rules, { padDuties: true, shared: true, materialise: (rec) => materialise(rg, rec) });
   const site = rg.defs.sites[SITE]!;
   const pad = padsOf(rg.u).get(`${SITE}/${PAD}`)!;
   const body = rg.host.frames.base(site.bodyId);
@@ -106,19 +108,13 @@ async function launch(): Promise<Flown> {
 }
 
 describe('the bound costs an ordinary flight nothing (request universe-directory-42)', () => {
-  rule('host.work.refill', 'A MERIDIAN LAUNCHED FROM ITS PAD WITH ITS CLAMP, ON A SHARED HOST, EIGHT SECONDS IN PASSES OF A CONTROL TICK: never short of its due tick, never behind, never told; its journal and its hash those of the same flight with the bound off', async () => {
+  it('A MERIDIAN LAUNCHED FROM ITS PAD WITH ITS CLAMP, ON A SHARED HOST, EIGHT SECONDS IN PASSES OF A CONTROL TICK: never short of its due tick, never behind, never told; its journal and its hash those of the same flight with the bound off', async () => {
     const bound = await launch();
     expect(bound.members, 'the launch clamp is a member of its island').toBeGreaterThan(1);
     expect(bound.short, 'passes that left her island short or behind').toEqual([]);
     expect(bound.behind).toBe(false);
     expect(bound.toldBehind, 'Ann told "Behind"').toBe(false);
-    const restore = switchRulesOff(['host.work.rules']);
-    let free: Flown;
-    try {
-      free = await launch();
-    } finally {
-      restore();
-    }
+    const free = await launch(unbounded);
     expect(bound.journal, 'the journal with the bound and without').toBe(free.journal);
     expect(bound.hash, 'the island with the bound and without').toBe(free.hash);
   }, 600_000);

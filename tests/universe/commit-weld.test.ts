@@ -21,7 +21,7 @@
  * reservations (they are inside the armed margin); each is committed (the call contact's first touch makes,
  * `Universe.commit`). The covers meet some 5 s later: two pairs in one step against a budget of one.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { AdvanceReport, MergedFragment } from '@/sim/island';
@@ -30,7 +30,6 @@ import { debrisOf, shedPieces } from '../unit/docking/wreckScenes';
 import { setup } from '../unit/sim-island/helpers';
 import { rulesWith } from './fixtures';
 import { CAPSULE, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const COVERS = ['wreck-00', 'wreck-01', 'wreck-02'] as const;
 /** The covers' places along the orbit (BCI +Y, their own axis: face to face) and how fast each moves along it, m and m/s. */
@@ -52,7 +51,7 @@ function coverAt(rg: HostRig, cover: Vessel, wreck: string, along: number, dv: n
 }
 
 describe('a committed copy is the island\'s in its bytes too (request universe-directory-35)', () => {
-  rule('U4.commit.told', 'DEBRIS ENTERED BY VALUE, ADMITTED, RESERVED AND COMMITTED IS WELDED BY CONTACT\'S COST BACKSTOP: the island is told at the commit that the member is committed (one `reservation` input of state `committed` a commit, in the journal at the commit\'s tick), and three covers that meet two pairs at once over a pair budget of one weld', async () => {
+  it('DEBRIS ENTERED BY VALUE, ADMITTED, RESERVED AND COMMITTED IS WELDED BY CONTACT\'S COST BACKSTOP: the island is told at the commit that the member is committed (one `reservation` input of state `committed` a commit, in the journal at the commit\'s tick), and three covers that meet two pairs at once over a pair budget of one weld', async () => {
     const rg = await hostRig(rulesWith({ contact: { contactPairBudget: 1 } }), { recordOps: true, padDuties: false });
     const cover = shedPieces(setup(rg.defs))[0]!;
     expect(cover.mp.mass).toBeLessThan(100);
@@ -125,7 +124,7 @@ describe('a committed copy is the island\'s in its bytes too (request universe-d
   // the island's `protect` input since contact-docking's 42c12e25, the member's flag in its bytes). The same three
   // covers, committed; Ann targets the middle one, which both pairs touch: a protected member is never welded away
   // and takes no weld, so nothing welds.
-  rule('host.protect', 'A PIECE OF DEBRIS A PILOT TARGETS IS KEPT APART FROM EVERY WELD: the host gives the island one `protect` input for it at a control tick (journaled), the member is protected in the island\'s bytes, and the covers that meet it two pairs at once over a pair budget of one weld nothing; when she lets the target go the protection is taken back', async () => {
+  it('A PIECE OF DEBRIS A PILOT TARGETS IS KEPT APART FROM EVERY WELD: the host gives the island one `protect` input for it at a control tick (journaled), the member is protected in the island\'s bytes, and the covers that meet it two pairs at once over a pair budget of one weld nothing; when she lets the target go the protection is taken back', async () => {
     const rg = await hostRig(rulesWith({ contact: { contactPairBudget: 1 } }), { recordOps: true, padDuties: false });
     const cover = shedPieces(setup(rg.defs))[0]!;
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), CAPSULE);
@@ -175,7 +174,7 @@ describe('a committed copy is the island\'s in its bytes too (request universe-d
   // committed by the case: the host commits each when the island's advance touches it, the copies of one advance
   // together (none a clearing pair of another), and the pile welds. Until this nothing at the host called `commit`,
   // and debris that entered by value and touched stayed a reserved copy.
-  rule(['U4.firstTouch', 'U4.firstTouch.together'], 'THE FIRST TOUCH COMMITS: three covers entered by value, granted and never committed by anybody but the host, meet; the host commits each one the advance touched (its row the island\'s, the island told it is committed), none a clearing pair of another, and the pile welds by the rule `contact`', async () => {
+  it('THE FIRST TOUCH COMMITS: three covers entered by value, granted and never committed by anybody but the host, meet; the host commits each one the advance touched (its row the island\'s, the island told it is committed), none a clearing pair of another, and the pile welds by the rule `contact`', async () => {
     const rg = await hostRig(rulesWith({ contact: { contactPairBudget: 1 } }), { recordOps: true, padDuties: false });
     const cover = shedPieces(setup(rg.defs))[0]!;
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), CAPSULE);

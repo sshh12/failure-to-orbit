@@ -14,7 +14,7 @@
  *                        stamped after it (offsets +1 to +6), left the directory with Bob in ANN's ferry (the keeper rule:
  *                        the island held no seat of his at the undock) and the island with him in his station (it applies
  *                        a seat naming his craft where that craft is, contact-docking-23 item 1) - for the rest of the flight.
- *                        Cure: `PilotRec.seatCraft`, `lineage.undock` (switch `seat.pendingCraft`).
+ *                        Cure: `PilotRec.seatCraft`, `lineage.undock`.
  *   round a hard dock    Ann undocks, holds off until both ports are ready, flies back (contact's inputAddress.test.ts pilot);
  *                        Bob's attach at every tick from 4 before the dock to 14 after. FOUND ON 0f7237d8: an attach to his
  *                        station alone named no craft; stamped at or after the dock (offsets +0 to +8) the island refused it
@@ -27,7 +27,7 @@
  * keeps that input in its own list until its stamp, `ServerHashes`' 'settled'). Not in the dock's: the rig's replica solves no
  * contact (the client's harness holds the replicas there: tests/unit/client/seatSweep.test.ts).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DockingPortModuleDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
@@ -39,7 +39,6 @@ import { armPort } from '@/sim/vessel/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
 import { EPOCH, TPS, world } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { messagesOver } from './portRig';
 import { Replica } from './replica';
 
@@ -265,6 +264,6 @@ async function sweep(round: Round, from: number, to: number): Promise<void> {
 }
 
 describe('one answer to "where is Bob" (request universe-directory-51): his attach round another pilot\'s undock and round a hard dock, on a shared host', () => {
-  rule('seat.pendingCraft', "ROUND ANN's UNDOCK (Bob's attach from 6 ticks before her undock's stamp to 14 after, a pass every 12 ticks): at every pass end the directory has Bob where the island seats him, or will (his queued seat's craft); at the end both in his station; both replicas the island", () => sweep('undock', -6, 14), 300_000);
-  rule('seat.oneCraft', 'ROUND A HARD DOCK (Ann back to the station; Bob\'s attach to his station from 4 ticks before the dock to 14 after): at every pass end the directory has Bob where the island seats him, or will; at the end both in the assembly', () => sweep('dock', -4, 14), 300_000);
+  it("ROUND ANN's UNDOCK (Bob's attach from 6 ticks before her undock's stamp to 14 after, a pass every 12 ticks): at every pass end the directory has Bob where the island seats him, or will (his queued seat's craft); at the end both in his station; both replicas the island", () => sweep('undock', -6, 14), 300_000);
+  it('ROUND A HARD DOCK (Ann back to the station; Bob\'s attach to his station from 4 ticks before the dock to 14 after): at every pass end the directory has Bob where the island seats him, or will; at the end both in the assembly', () => sweep('dock', -4, 14), 300_000);
 });

@@ -1,18 +1,17 @@
 /**
  * REVIEW 1 OF THE PACKAGE (docs/qa/v2/universe-directory.review-1.md), THE PAD FINDINGS, each as the reviewer's
  * scenario through the public surface (`Universe`), failing on the code the review read and passing on the fix,
- * with its mutation twin: finding 1 (every pad timer is its interval's own), 8 (the queue is served in order),
+ * finding 1 (every pad timer is its interval's own), 8 (the queue is served in order),
  * 12 (the estimate never promises less than what is booked, and says why it grew), 15 (a pad is not free while
  * anything rests inside its keep-out), 18 (a rules change and a withdrawn pad), 19 (`spawn` sweeps first).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { PadClass } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { CensusBook } from '@/universe/messages';
 import { padsOf, recoverResting, withdrawPad } from '@/universe/pads';
 import type { VehicleFacts } from '@/universe/records';
 import { TPS, circular, pick, rig, rulesWith, type Rig } from './fixtures';
-import { rule } from './mutation';
 import { lookAtPads, padFaults, padWatch } from './padView';
 
 const FACTS: Record<PadClass, VehicleFacts> = {
@@ -42,7 +41,7 @@ function launch(rg: Rig, accountId: string, siteId: string, pad: string, cls: Pa
 const standingOn = (rg: Rig, padKey: string): string[] => [...rg.u.vessels.values()].filter((r) => r.pad === padKey).map((r) => `${r.id}@${r.clockId}`).sort();
 
 describe('review 1, finding 1: every timer of a pad is its interval\'s own', () => {
-  rule('pad.intervalTimers', 'a live seat and a cohort seat of ONE pad, neither flown to: each is rolled back after its own hold, and a later live spawn is the only vehicle on the pad', async () => {
+  it('a live seat and a cohort seat of ONE pad, neither flown to: each is rolled back after its own hold, and a later live spawn is the only vehicle on the pad', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = byClass.light[0]!;
@@ -86,7 +85,7 @@ describe('review 1, finding 1: every timer of a pad is its interval\'s own', () 
     expect([padFaults(watch, 'twoOnPad'), padFaults(watch, 'unflownPastHold'), padFaults(watch, 'stayPastCap')]).toEqual([0, 0, 0]);
   });
 
-  rule('pad.intervalTimers', 'two flown seats of one pad on two clocks: each stay ends by its own deadline and its own up-time cap, and a grace of one is not the other\'s', async () => {
+  it('two flown seats of one pad on two clocks: each stay ends by its own deadline and its own up-time cap, and a grace of one is not the other\'s', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = byClass.light[0]!;
@@ -117,7 +116,7 @@ describe('review 1, finding 1: every timer of a pad is its interval\'s own', () 
 });
 
 describe('review 1, finding 9: a vehicle on its pad does not leave the clock its pad is booked on', () => {
-  rule('pad.noJump', 'seated and flown to: a jump to a tick, a jump onto a cohort clock, a hold and an ask-to-advance are refused on the pad; a rate request is answered 1x; a later cohort spawn is alone on the pad', async () => {
+  it('seated and flown to: a jump to a tick, a jump onto a cohort clock, a hold and an ask-to-advance are refused on the pad; a rate request is answered 1x; a later cohort spawn is alone on the pad', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = byClass.light[0]!;
@@ -151,7 +150,7 @@ describe('review 1, finding 9: a vehicle on its pad does not leave the clock its
     expect(onCohort).toEqual([`${bob.vesselId}@${siteId}/${bob.padId}`]);
   });
 
-  rule('pad.leave', 'a pilot who leaves the craft on its pad gives the pad up: rolled back to the hangar at once, no debris, the pad free, the session told', async () => {
+  it('a pilot who leaves the craft on its pad gives the pad up: rolled back to the hangar at once, no debris, the pad free, the session told', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = byClass.light[0]!;
@@ -190,7 +189,7 @@ describe('review 1, finding 8: the visible queue is served in order', () => {
     return { rg, siteId, pad };
   }
 
-  rule('queue.doneEnd', 'a finished interval is read by its end: a live request 5 s before those ticks end is told 5 s, and is seated when they have passed', async () => {
+  it('a finished interval is read by its end: a live request 5 s before those ticks end is told 5 s, and is seated when they have passed', async () => {
     const { rg, siteId, pad } = await finishedAhead();
     const ann = launch(rg, 'ann', siteId, pad, 'heavy');
     // The reviewer's run: "65 s" (one planning cycle from the finished interval's start, and a safing from now).
@@ -200,7 +199,7 @@ describe('review 1, finding 8: the visible queue is served in order', () => {
     expect(rg.u.pilots.get('ann')!.vesselId).not.toBeNull();
   });
 
-  rule('queue.served', 'a request that arrives when the pad has become free by the passing of ticks does not go ahead of the one that waits: the first in the queue is seated, the newcomer queued behind', async () => {
+  it('a request that arrives when the pad has become free by the passing of ticks does not go ahead of the one that waits: the first in the queue is seated, the newcomer queued behind', async () => {
     const { rg, siteId, pad } = await finishedAhead();
     expect(launch(rg, 'ann', siteId, pad, 'heavy')).toMatchObject({ state: 'queued', position: 1 });
     rg.effects();
@@ -216,7 +215,7 @@ describe('review 1, finding 8: the visible queue is served in order', () => {
 });
 
 describe('review 1, finding 19: the sweep runs first, before the answer', () => {
-  rule('expiry.sweepFirst', 'with every pilot in the menu and no island, a census document and a spawn do not show or keep what is past its removal time', async () => {
+  it('with every pilot in the menu and no island, a census document and a spawn do not show or keep what is past its removal time', async () => {
     const e = rulesWith({ expiry: { debrisRetention: 600 } });
     for (const ask of ['census', 'spawn'] as const) {
       const rg = await rig(e);
@@ -287,7 +286,7 @@ describe('review 1, finding 12: the estimate of the queue never promises less th
     return { told, seatedAfter, rg, start };
   }
 
-  rule(['queue.booked', 'queue.reason'], 'the reviewer\'s run: the fifth request is told 140 s; when that time comes it is told the end of what is BOOKED (the stay cap and the safing: 170 s more) and WHY (padOccupied), and it is seated inside that quote; every quote that grew carried its reason and the seconds it added', async () => {
+  it('the reviewer\'s run: the fifth request is told 140 s; when that time comes it is told the end of what is BOOKED (the stay cap and the safing: 170 s more) and WHY (padOccupied), and it is seated inside that quote; every quote that grew carried its reason and the seconds it added', async () => {
     const { told, seatedAfter, rg, start } = await run(false);
     const p = rg.u.rules.pads;
     // Seated when the stay cap rolled the first pad back: 300 s after the seats (D13 told "20 s" four times on the way).
@@ -310,7 +309,7 @@ describe('review 1, finding 12: the estimate of the queue never promises less th
     expect(start + seatedAfter * 1000).toBeLessThanOrEqual(told.at(-1)!.readyWallMs + 1000 / TPS);
   });
 
-  rule(['queue.passed'], 'requests that arrive inside the last safing of the planning cycle move the plan by seconds: the first growth is told at once with its reason; a further one of 5 s is not worth a message, and the request is STILL told the booked end, and why, AT THE TIME ITS OWN QUOTE NAMES, not when the plan next looks', async () => {
+  it('requests that arrive inside the last safing of the planning cycle move the plan by seconds: the first growth is told at once with its reason; a further one of 5 s is not worth a message, and the request is STILL told the booked end, and why, AT THE TIME ITS OWN QUOTE NAMES, not when the plan next looks', async () => {
     // (At 140 s the plan of the pad is "a safing from now", 160 s: ten seconds later than the first request was
     // told. At 145 s it is 165 s: five seconds more, under the safing that makes a message. The plan's own timer
     // would look again at 165 s.)
@@ -325,7 +324,7 @@ describe('review 1, finding 12: the estimate of the queue never promises less th
     ]);
   });
 
-  rule(['queue.reason'], 'with engines running on every pad each stay is extended once: the request is told at once that the wait grew by the extension, and why (stayExtended); it is seated inside the last quote', async () => {
+  it('with engines running on every pad each stay is extended once: the request is told at once that the wait grew by the extension, and why (stayExtended); it is seated inside the last quote', async () => {
     const { told, seatedAfter, rg } = await run(true);
     const p = rg.u.rules.pads;
     expect(seatedAfter).toBe(p.maxStay + p.stayExtension);
@@ -360,7 +359,7 @@ describe('review 1, finding 18: a rules change and a withdrawn pad through Unive
     return { rg, siteId, heavy: byClass.heavy };
   }
 
-  rule(['queue.withdrawn', 'queue.reason'], 'Universe.withdrawPad: the pad the first request was planned on is taken out of use: both requests are told the later estimate, and why (padWithdrawn, with the seconds it adds); with every heavy pad withdrawn they are refused with the reason', async () => {
+  it('Universe.withdrawPad: the pad the first request was planned on is taken out of use: both requests are told the later estimate, and why (padWithdrawn, with the seconds it adds); with every heavy pad withdrawn they are refused with the reason', async () => {
     const { rg, siteId, heavy } = await queued();
     // The first heavy pad frees first (it was taken 30 s before the next): the requests are planned on it and on the second.
     expect(rg.u.withdrawPad(siteId, heavy[0]!)).toBe(true);
@@ -380,7 +379,7 @@ describe('review 1, finding 18: a rules change and a withdrawn pad through Unive
     expect(rg.u.queue).toEqual([]);
   });
 
-  rule(['queue.rulesChanged'], 'Universe.setRules: with class limits under which no pad class takes the vehicle the waiting requests are refused "the vehicle no longer fits"; with fewer ship slots than an account uses its request is refused "the rules changed"; a request the new rules still allow keeps its place and is told again', async () => {
+  it('Universe.setRules: with class limits under which no pad class takes the vehicle the waiting requests are refused "the vehicle no longer fits"; with fewer ship slots than an account uses its request is refused "the rules changed"; a request the new rules still allow keeps its place and is told again', async () => {
     const { rg, siteId, heavy } = await queued();
     const base = rg.u.rules;
     // (1) The heaviest class takes 2,000 t from now on: the 2,500 t vehicle of both requests fits no class.
@@ -414,7 +413,7 @@ describe('review 1, finding 18: a rules change and a withdrawn pad through Unive
  * spawn seated on it.
  */
 describe('review 1, finding 15: a pad is not free while ANY vessel is at rest inside its keep-out', () => {
-  rule(['pad.restAttended'], 'a landed craft with its pilot aboard on a pad\'s centre: the pad is closed (not offered, a launch that asks for it is seated on another pad), a queue behind it is told the wait and why, the pilot gets the range\'s notice, and after restRecoveryTime the craft is recovered by the range and the pad is free again', async () => {
+  it('a landed craft with its pilot aboard on a pad\'s centre: the pad is closed (not offered, a launch that asks for it is seated on another pad), a queue behind it is told the wait and why, the pilot gets the range\'s notice, and after restRecoveryTime the craft is recovered by the range and the pad is free again', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const padId = byClass.medium[0]!;
@@ -462,7 +461,7 @@ describe('review 1, finding 15: a pad is not free while ANY vessel is at rest in
     expect(rg.u.vessel(rg.u.pilots.get('zoe')!.vesselId!)!.pad).toBe(`${siteId}/${padId}`);
   });
 
-  rule(['pad.restAttended'], 'a craft that lifts off again before the time is over is not recovered, and one that comes back to rest there is given the whole time anew', async () => {
+  it('a craft that lifts off again before the time is over is not recovered, and one that comes back to rest there is given the whole time anew', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.medium[0]}`)!;

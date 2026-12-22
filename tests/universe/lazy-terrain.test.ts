@@ -31,7 +31,6 @@ import { restoreUniverse, Universe } from '@/universe/universe';
 import { createRealTerrain, loadLibraryOver } from '../../tools/sim/realWorld';
 import { controls, TICK0, VEHICLE } from '../unit/sim-island/helpers';
 import { hasTiles, passOver, terrainOf } from '../unit/sim-island/lazyGround';
-import { rule } from './mutation';
 
 const TPS = 120;
 const MIB = 1024 * 1024;
@@ -438,7 +437,7 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
     return { lb, terrain, islandId, openedAt };
   }
 
-  rule(['host.moveInLater', 'host.rehomeHold', 'host.handOverHold'], 'the seat taken again while the craft waits in the far set for its body: the body is not given back in between; the island opened for the seat is held, not stepped, until the far set\'s request is answered; then the craft is in its island at the tick the hold ended, attended, its pilot at the helm and her levers taken', async () => {
+  it('the seat taken again while the craft waits in the far set for its body: the body is not given back in between; the island opened for the seat is held, not stepped, until the far set\'s request is answered; then the craft is in its island at the tick the hold ended, attended, its pilot at the helm and her levers taken', async () => {
     const { lb, islandId, openedAt } = await seatTakenAgain();
     const hosted = lb.host.islands.get(islandId)!;
     // AS A SESSION DRIVES IT (request universe-directory-18): it holds its clock while its craft is outside its
@@ -484,7 +483,7 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
     lb.host.dispose();
   }, 120_000);
 
-  rule('host.moveInLater', 'the process dies while the craft still waits to move in: the restored host holds the island for it and moves it in when the body is in, with the seat the directory had given', async () => {
+  it('the process dies while the craft still waits to move in: the restored host holds the island for it and moves it in when the body is in, with the seat the directory had given', async () => {
     const storage = new MemoryStorage(Infinity, null, true);
     const { lb, islandId, openedAt } = await seatTakenAgain(storage);
     expect(lb.host.islands.get(islandId)!.island.member('alpha')).toBeNull();
@@ -538,7 +537,7 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
     return { terrain, reads: () => n };
   }
 
-  rule('host.handOverHold', 'a move-in that waited for its body is made under the hand-over hold: the body of a craft whose seat was taken while it loaded is read once (the tiles of a craft nobody sat in, and the disc under it), and a seat left and taken again in one turn reads nothing', async () => {
+  it('a move-in that waited for its body is made under the hand-over hold: the body of a craft whose seat was taken while it loaded is read once (the tiles of a craft nobody sat in, and the disc under it), and a seat left and taken again in one turn reads nothing', async () => {
     const info = system.body('iapetus');
     const radius = info.radius + 30_000;
     const r: Vec3 = { x: radius, y: 0, z: 0 };

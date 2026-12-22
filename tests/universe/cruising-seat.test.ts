@@ -9,14 +9,13 @@
  * pilots wait with it (`carried`), but a seat TAKEN while the directory held the ship was kept nowhere: the
  * vessel entered its island without its pilot.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { controls } from '../unit/sim-island/helpers';
 import { hostRig } from './hostRig';
-import { rule } from './mutation';
 
 describe('a seat taken in a ship that cruises (the island fuzzer\'s seeds 2124 and 2818)', () => {
-  rule('host.cruisingSeat', 'an owner attaches to her parked ship on a clock above the physics warp: the ship cruises, no island; when the clock comes down the ship enters its island WITH HER AT THE HELM, and her control input is accepted', async () => {
+  it('an owner attaches to her parked ship on a clock above the physics warp: the ship cruises, no island; when the clock comes down the ship enters its island WITH HER AT THE HELM, and her control input is accepted', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     // Cat flies on a clock of her own, far above the physics warp.
     rg.parked('c', 'cat', 0);

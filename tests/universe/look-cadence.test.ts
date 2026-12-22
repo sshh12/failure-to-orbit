@@ -18,7 +18,6 @@ import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import { controls } from '../unit/sim-island/helpers';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 import { mirrorEnds } from './portRig';
 
 describe('the look of a host under the executor is at the control tick', () => {
@@ -57,9 +56,7 @@ describe('the look of a host under the executor is at the control tick', () => {
     rg.host.dispose();
   }, 60_000);
 
-  rule(
-    'host.lookCadence',
-    'two pilots under thrust in one island, four seconds of the executor: ONE report to the directory per control tick, and the island as the directory holds it stands at the island\'s tick at every one',
+  it('two pilots under thrust in one island, four seconds of the executor: ONE report to the directory per control tick, and the island as the directory holds it stands at the island\'s tick at every one',
     async () => {
       const rg = await hostRig(undefined, { port: 'mirror', padDuties: false });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
@@ -89,9 +86,7 @@ describe('the look of a host under the executor is at the control tick', () => {
     60_000,
   );
 
-  rule(
-    'host.lookCadence',
-    'a craft that is seated between two control ticks: its island is looked at before it moves (formation takes the ship beside it in at that tick), then at the control ticks',
+  it('a craft that is seated between two control ticks: its island is looked at before it moves (formation takes the ship beside it in at that tick), then at the control ticks',
     async () => {
       const rg = await hostRig(undefined, { port: 'mirror', padDuties: false });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);

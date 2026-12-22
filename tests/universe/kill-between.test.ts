@@ -1,7 +1,7 @@
 /**
  * A HOST KILLED AT EVERY POINT BETWEEN TWO BATCHES OF A WRECK, ITS DIRECTORY LIVING (review 4 of contact-docking, N2; the
  * lead's law of 2026-12-15: A RESTORED ISLAND FLIES TO THE DIRECTORY'S TICK BEFORE IT REPORTS, AND THE DIRECTORY NEVER HEARS
- * FROM IT A HEAD OLDER THAN THE ONE IT HOLDS - `UniverseHost.flyTo`, switch `hostGone.flyTo`).
+ * FROM IT A HEAD OLDER THAN THE ONE IT HOLDS - `UniverseHost.flyTo`).
  *
  * THE SHAPE (15.4, a worker isolate dying): the host dies with what it wrote since the last batch in none (`hostGone`, rule 4:
  * withdrawn) while the directory keeps what it took from that host's reports - births, welds, ends, heads: THE DIRECTORY A
@@ -22,13 +22,12 @@
  * directory's record never went back (the restored island said where it stands at the tick its dead host last reported).
  * Over a mirror too (every word of the host a message; the server's worker shape).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Prng } from '@/core/math/hash';
 import type { AdvanceReport } from '@/sim/island';
 import { wreckRules } from '../unit/docking/wreckScenes';
 import { TPS } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import type { PortKind } from './portRig';
 
 /** The reviewer's q-host: its seed, craft and budget (a flight that threw on f82c6ce7: the hand-off, F25). */
@@ -140,7 +139,7 @@ function window(ref: Flown): { from: number; to: number; born: number; welds: nu
 
 for (const kind of ['direct', 'mirror'] as const) {
   describe(`a host killed at every point between two batches of a wreck, its directory living (review 4's N2; the host ${kind === 'direct' ? "in the directory's isolate" : 'over a mirror'})`, () => {
-    rule('hostGone.flyTo', `review 4's q-host wreck (seed ${SEED}, ${CRAFT} craft, budget ${BUDGET}) on a shared host, passes of a tick: killed without a flush AT EVERY TICK BETWEEN TWO BATCHES in which the island bore pieces and welded them - at each, nothing thrown, no birth refused, the directory's record never back, and at the end every row naming an island its member and every member its row`, async () => {
+    it(`review 4's q-host wreck (seed ${SEED}, ${CRAFT} craft, budget ${BUDGET}) on a shared host, passes of a tick: killed without a flush AT EVERY TICK BETWEEN TWO BATCHES in which the island bore pieces and welded them - at each, nothing thrown, no birth refused, the directory's record never back, and at the end every row naming an island its member and every member its row`, async () => {
       const ref = await flight(kind, null);
       expect(ref.thrown, 'the reference flight').toBeNull();
       const w = window(ref);

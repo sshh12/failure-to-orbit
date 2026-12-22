@@ -21,7 +21,6 @@ import { controls } from '../unit/sim-island/helpers';
 import type { UniverseRules } from '@/core/contracts/net';
 import { TPS, rulesWith } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 type Mode = 'inStep' | 'lagging' | 'rails' | 'burning';
 
@@ -178,9 +177,7 @@ const SPEEDS = [100, 1000, 7000, 14_000];
 describe('two attended craft in separate islands are in one island before the distance at which contact is evaluated', () => {
   for (const geometry of ['headOn', 'crossing'] as const) {
     for (const closing of SPEEDS) {
-      // (The fast passes are the rule's mutation check: with the prediction off, an island steps through the encounter.)
-      const test = closing >= 7000 ? (title: string, fn: () => Promise<void>, timeout: number): void => rule('merge.predicted', title, fn, timeout) : it;
-      test(`${geometry} at ${closing / 1000} km/s: in step, with one island lagging two seconds, on rails in jumps of ten seconds, and with one island under thrust`, async () => {
+      it(`${geometry} at ${closing / 1000} km/s: in step, with one island lagging two seconds, on rails in jumps of ten seconds, and with one island under thrust`, async () => {
         for (const mode of ['inStep', 'lagging', 'rails', 'burning'] as const) {
           const p = await pass(closing, geometry, mode);
           const label = `${geometry} ${closing} m/s ${mode}`;
@@ -212,7 +209,7 @@ describe('two attended craft in separate islands are in one island before the di
   // tick inside the join distance, which is up to a control tick of closing inside it (1,000 m at 30 km/s, 2,000 m
   // at 60, 4,000 m at 120), and the join distance leaves 800 m to the armed margin.
   for (const closing of [30_000, 60_000, 120_000]) {
-    rule('merge.tickAhead', `head-on at ${closing / 1000} km/s, coasting and with the mover under thrust, in both orders of the islands: one island while the gap is still OUTSIDE THE JOIN DISTANCE, a control tick of closing at most (review 2, N5)`, async () => {
+    it(`head-on at ${closing / 1000} km/s, coasting and with the mover under thrust, in both orders of the islands: one island while the gap is still OUTSIDE THE JOIN DISTANCE, a control tick of closing at most (review 2, N5)`, async () => {
       for (const mode of ['inStep', 'burning'] as const) {
         const ticks: number[] = [];
         for (const first of ['alpha', 'beta'] as const) {
@@ -234,7 +231,7 @@ describe('two attended craft in separate islands are in one island before the di
     }, 600_000);
   }
 
-  rule('merge.thrustAhead', 'rules that leave 5 m between the join distance and the armed margin, head-on at 100 m/s, the mover at full throttle for the whole approach (it closes 6 m more than its straight line in the two seconds of the look-ahead, and its armed margin grows by 12 m): the merge tick allows for the worst-case acceleration of the rules, and the two are one island outside the armed margin of the closing speed they then have', async () => {
+  it('rules that leave 5 m between the join distance and the armed margin, head-on at 100 m/s, the mover at full throttle for the whole approach (it closes 6 m more than its straight line in the two seconds of the look-ahead, and its armed margin grows by 12 m): the merge tick allows for the worst-case acceleration of the rules, and the two are one island outside the armed margin of the closing speed they then have', async () => {
     const base = rulesWith({}).claim;
     const rules = rulesWith({ claim: { armedMarginBase: base.joinDistanceBase - 5 } });
     for (const first of ['alpha', 'beta'] as const) {

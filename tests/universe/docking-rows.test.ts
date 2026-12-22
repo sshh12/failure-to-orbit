@@ -1,6 +1,6 @@
 /**
  * THE HOST FOLLOWS A HARD DOCK AND AN UNDOCK (request universe-directory-28; ARCHITECTURE 3, 7.5;
- * `UniverseHost.docked` and `.undocked`, switch `host.docks`).
+ * `UniverseHost.docked` and `.undocked`).
  *
  * Docking inside one island is the island's (src/sim/island/docking.ts): at a hard dock it merges two members
  * into one, the absorbed member is gone without a departure, and the merged vessel has the id the rule of ids
@@ -33,7 +33,6 @@ import type { UniverseHost } from '@/universe/host';
 import type { Universe } from '@/universe/universe';
 import { armTargetPort, FERRY_PORT, tandemLibrary } from '../unit/docking/dockSession';
 import { active, flatTerrain, loadLibrary, makeSim } from '../unit/session/fixtures';
-import { rule } from './mutation';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -110,7 +109,7 @@ async function flight(target: 'station' | 'buoy'): Promise<{ looks: Look[]; done
 }
 
 describe('the host follows a hard dock and an undock: the directory\'s rows and the pilot\'s seat (request universe-directory-28)', () => {
-  rule('host.docks', 'the ferry is the base of the dock: at the hard dock the two single rows are tombstones that name the new assembly, whose row holds both craft and the pilot; an undock reopens both rows under their own ids; at every change the rows of the island are its members', async () => {
+  it('the ferry is the base of the dock: at the hard dock the two single rows are tombstones that name the new assembly, whose row holds both craft and the pilot; an undock reopens both rows under their own ids; at every change the rows of the island are its members', async () => {
     const f = await flight('buoy');
     expect(f.threw).toBeNull();
     expect(f.done).toBe(true);

@@ -20,7 +20,6 @@ import { dropClockIfEmpty, newPrivateClock, settle, touchClock } from './clockPl
 import type { UniverseCore } from './core';
 import { isDebrisRow, openIsland, reclockIsland, splitIsland, toPassive } from './islands';
 import { ticksOf, type ClockRec, type VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { screenVessel } from './screening';
 import { timerKind } from './timers';
 
@@ -75,7 +74,7 @@ export function watchFate(u: UniverseCore, rec: VesselRec, pacingClockId: string
     // 5.1: un-paced at once when nothing of another owner is within reach of its arc; else the live clock.
     const chain = u.chainOf(rec, rec.headTick + ticksOf(u.rules.time.screenWindowMin));
     const horizon = chain?.horizonTick ?? null;
-    if (horizon !== null && !ruleOff('U13.unpaced') && (ruleOff('U13.reach') || !othersInReach(u, rec, horizon))) {
+    if (horizon !== null && !othersInReach(u, rec, horizon)) {
       startFate(u, rec, null);
       return;
     }
@@ -112,11 +111,11 @@ export function armFateTimer(u: UniverseCore, clock: ClockRec): void {
 export function fateDue(u: UniverseCore, clockId: string): void {
   const clock = u.clockOf(clockId);
   const set = u.fateWatch.get(clockId);
-  if (!clock || !set || ruleOff('U13.due')) return;
+  if (!clock || !set) return;
   const now = u.tickOf(clock);
   for (const id of [...set].sort()) {
     const rec = u.vessels.get(id);
-    if (!rec || (rec.status !== 'passive' && !(ruleOff('U13.owner') && rec.status === 'attended'))) {
+    if (!rec || rec.status !== 'passive') {
       set.delete(id);
       continue;
     }
@@ -140,7 +139,7 @@ export function fateDue(u: UniverseCore, clockId: string): void {
 export function startFate(u: UniverseCore, rec: VesselRec, clock: ClockRec | null, atTick: number | null = null): void {
   for (const set of u.fateWatch.values()) set.delete(rec.id);
   u.touchRow(rec);
-  if (rec.reservation !== null && !ruleOff('U4.order.fate')) {
+  if (rec.reservation !== null) {
     const list = u.deferred.get(rec.id) ?? [];
     if (!list.some((d) => d.kind === 'fate')) list.push({ kind: 'fate' });
     u.deferred.set(rec.id, list);
@@ -161,7 +160,7 @@ export function startFate(u: UniverseCore, rec: VesselRec, clock: ClockRec | nul
   rec.clockId = pacing.id;
   pacing.vessels.add(rec.id);
   u.chains.delete(rec.id);
-  if (isDebrisRow(u, rec) || ruleOff('U13.ship')) {
+  if (isDebrisRow(u, rec)) {
     // Debris meets the air in the Reduced tier (6.2); anything else is flown at full fidelity in an island of its own.
     rec.status = 'reduced';
     u.effect({ kind: 'reduced', vesselId: rec.id, clockId: pacing.id, tick: horizon, from: null });
@@ -201,8 +200,8 @@ export function fateBegan(u: UniverseCore, vesselId: string, tick: number): bool
  */
 export function atHorizon(u: UniverseCore, vesselId: string, tick: number): boolean {
   const rec = u.vessels.get(vesselId);
-  if (!rec || rec.landed || rec.status === 'tombstone' || ruleOff('U13.stays')) return false;
-  if (isDebrisRow(u, rec) || ruleOff('U13.ship')) return false;
+  if (!rec || rec.landed || rec.status === 'tombstone') return false;
+  if (isDebrisRow(u, rec)) return false;
   const chain = u.chainOf(rec, rec.headTick + 1);
   return chain !== null && chain.horizonTick !== null && chain.horizonTick <= tick;
 }

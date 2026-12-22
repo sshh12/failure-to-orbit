@@ -23,7 +23,6 @@ import { Prng } from '@/core/math/hash';
 import type { Effect } from '@/universe/records';
 import { wreckRules } from '../unit/docking/wreckScenes';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 describe('a birth under an id the directory issued before (review 3 of contact-docking, finding 1)', () => {
   it('THE DIRECTORY REFUSES IT WITHOUT A THROW: under the id of a destroyed vessel and under the id of one whose row stands elsewhere, `Universe.born` is null and says why; the rows are as they were', async () => {
@@ -136,7 +135,7 @@ describe('a birth under an id the directory issued before (review 3 of contact-d
     return collision.id;
   }
 
-  rule('host.refusedBirth', 'THE HOST: ten ferries of one vehicle crashed about one point beside a pilot (p-ids4, seed 7919, a vessel budget of 24), a host NOT SHARED, the first piece\'s id issued before to a vessel that is GONE - no call of the executor throws; the piece counted, said, in no island and with no row; restored after the refusal, every island as the live host holds it', () => crash(false, 'gone'), 600_000);
-  rule('host.refusedBirth', 'THE HOST: the same on a host of a shared universe (the canonical cut, the work bound)', () => crash(true, 'gone'), 600_000);
-  rule('host.refusedBirth', 'THE HOST: the first piece\'s id the id of a row that STANDS 20 km off (another craft\'s), a shared host - the piece is taken out; the island holding it would share the other craft\'s row', () => crash(true, 'stands'), 600_000);
+  it('THE HOST: ten ferries of one vehicle crashed about one point beside a pilot (p-ids4, seed 7919, a vessel budget of 24), a host NOT SHARED, the first piece\'s id issued before to a vessel that is GONE - no call of the executor throws; the piece counted, said, in no island and with no row; restored after the refusal, every island as the live host holds it', () => crash(false, 'gone'), 600_000);
+  it('THE HOST: the same on a host of a shared universe (the canonical cut, the work bound)', () => crash(true, 'gone'), 600_000);
+  it('THE HOST: the first piece\'s id the id of a row that STANDS 20 km off (another craft\'s), a shared host - the piece is taken out; the island holding it would share the other craft\'s row', () => crash(true, 'stands'), 600_000);
 });

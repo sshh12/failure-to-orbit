@@ -18,7 +18,6 @@ import { assemblyId, isAssemblyId } from '@/sim/vessel';
 import type { UniverseCore } from './core';
 import { handOver } from './islands';
 import type { Craft, IslandRec, VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { mayInteract } from './solid';
 
 /** A vessel that comes into being inside an island (a staged piece, a fragment, a piece after an undock). */
@@ -80,7 +79,7 @@ export function bornInIsland(u: UniverseCore, islandId: string, v: BornVessel): 
   const island = u.islandRec(islandId);
   if (!island) return null;
   const existing = u.vessels.get(v.id);
-  if (existing && isRetired(existing) && !ruleOff('lineage.retired')) {
+  if (existing && isRetired(existing)) {
     u.effect({ kind: 'log', what: 'born', detail: `a vessel born in ${islandId} under the id "${v.id}" is not entered: a weld retired that id (its parts went into "${existing.mergedInto}"), and a tombstoned row is never reopened by another craft` });
     return null;
   }
@@ -282,11 +281,11 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
   });
   for (const p of pilots) {
     // A PILOT THE ISLAND HOLDS NO SEAT OF YET (his `seat` input waits in its queue for its stamp) GOES WHERE THAT INPUT
-    // WILL PUT HIM (request universe-directory-51; switch `seat.pendingCraft`): the piece that holds the craft it names,
+    // WILL PUT HIM (request universe-directory-51): the piece that holds the craft it names,
     // kept with his record (`PilotRec.seatCraft`) - the island applies it there at the stamp (contact-docking-23 item 1).
     // Until F24 he went to the keeper piece (Ann's ferry in the review's two-pilot dock) while the island seated him in
     // his own station: two answers to where he is, for the rest of the flight.
-    const craftId = seatCraft(p.accountId) ?? (ruleOff('seat.pendingCraft') ? null : (p.seatCraft ?? null));
+    const craftId = seatCraft(p.accountId) ?? (p.seatCraft ?? null);
     const index = pieces.findIndex((piece) => craftId !== null && piece.craftIds.includes(craftId));
     const rec = out[index >= 0 ? index : Math.max(0, keeper)]!;
     p.vesselId = rec.id;

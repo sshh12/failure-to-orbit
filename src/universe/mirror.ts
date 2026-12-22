@@ -52,7 +52,6 @@ import type { VesselReport } from './islands';
 import type { BornVessel, Piece } from './lineage';
 import type { DirectoryPort, PortClock, PortIsland, PortVessel } from './port';
 import { VesselRec, type ClockRec, type Effect, type IslandRec, type PadPoint, type PilotRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import type { BehindCause, HolderCalls, Universe } from './universe';
 
 // ------------------------------------------------------------------------------------------ messages
@@ -516,7 +515,7 @@ export class DirectoryEndpoint {
     const made = ENDPOINTS.get(u) ?? [];
     const all = made.filter((e) => !e.gone);
     // (One host, and none that is gone: everything is its own.)
-    if ((all.length <= 1 && all.length === made.length) || ruleOff('effects.routed')) return take ? u.drainEffects() : u.effects.length;
+    if (all.length <= 1 && all.length === made.length) return take ? u.drainEffects() : u.effects.length;
     if (u.effects.length === 0) return take ? [] : 0;
     const outside = all.find((e) => e.outside) ?? all[0]!;
     const holderOf = (islandId: string): DirectoryEndpoint | null => {
@@ -1008,11 +1007,11 @@ export class MirrorPort implements DirectoryPort {
 
   /** The directory's up-time and wall time, read off the time source this isolate was given (`MirrorOptions.time`: the same base as the directory's). */
   get up(): number {
-    return ruleOff('U19.upTime') ? this.time.wallMs() : this.time.upMs();
+    return this.time.upMs();
   }
 
   get wall(): number {
-    return ruleOff('U19.wall') ? this.time.upMs() : this.time.wallMs();
+    return this.time.wallMs();
   }
 
   /**

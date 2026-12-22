@@ -4,12 +4,11 @@
  * (out/scratch/universe-directory-review-3/a-directory.test.ts) made a case; with it the cooldown keys and the `heard` table.
  * (Tombstones and the ids of removed vessels: NOT CURED this round - request -55's dated section of F26 says why.)
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { beside, circular, fly, rig, ship } from './fixtures';
-import { rule } from './mutation';
 
 describe('review 3, finding 11: what grows without bound (request -55, F11)', () => {
-  rule('F11.unlinkName', '`unlink` NAMING ACCOUNTS THAT DO NOT EXIST: refused, and no account record is made - not in the directory, not in its store, not after a sweep', async () => {
+  it('`unlink` NAMING ACCOUNTS THAT DO NOT EXIST: refused, and no account record is made - not in the directory, not in its store, not after a sweep', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
     fly(rg, 'ann', 'a');
@@ -25,7 +24,7 @@ describe('review 3, finding 11: what grows without bound (request -55, F11)', ()
     expect([...(rg.storage.read()?.rows.get('account')?.keys() ?? [])].filter((k) => k.startsWith('ghost')), 'in the store').toEqual([]);
   });
 
-  rule('F11.cooldowns', 'A COOLDOWN IS DROPPED WHEN IT IS READ PAST ITS TIME: the link retry Ann earned with twelve pilots who did not answer is gone from her record once its time has passed and she asks anything', async () => {
+  it('A COOLDOWN IS DROPPED WHEN IT IS READ PAST ITS TIME: the link retry Ann earned with twelve pilots who did not answer is gone from her record once its time has passed and she asks anything', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'a', 'ann', s);
@@ -45,7 +44,7 @@ describe('review 3, finding 11: what grows without bound (request -55, F11)', ()
     expect([...rg.u.accounts.get('ann')!.cooldowns.keys()], 'cooldown keys after their time').toEqual([]);
   });
 
-  rule('F11.heard', 'WHAT A HOLDER TOLD OF AN ISLAND GOES WITH THE ISLAND: an island told of and then closed leaves nothing in `heard`', async () => {
+  it('WHAT A HOLDER TOLD OF AN ISLAND GOES WITH THE ISLAND: an island told of and then closed leaves nothing in `heard`', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
     const islandId = fly(rg, 'ann', 'a').islandId!;

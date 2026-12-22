@@ -106,7 +106,6 @@ import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { headOfRow, vesselOfRows } from './core';
 import { anchorCraft, expiryOf, sweep, sweepDue } from './expiry';
 import type { HostGone } from './hostGone';
-import { ruleOff } from './ruleSwitch';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { TPS, type ClockRec, type Effect, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
@@ -204,7 +203,7 @@ const poseOf = (m: IslandMember): PoseState => ({ pos: m.vessel.r, vel: m.vessel
  * A member without a pilot at its helm that is not stepped is stated by nothing, as before.
  */
 function statedInKey(m: IslandMember): boolean {
-  return m.mode === 'integrated' || (m.pilot !== null && !ruleOff('key.helmAtRest'));
+  return m.mode === 'integrated' || m.pilot !== null;
 }
 
 /**
@@ -224,7 +223,7 @@ function statedInKey(m: IslandMember): boolean {
  */
 function statesPose(island: Island, m: IslandMember, sentWhole: ((vesselId: string) => boolean) | null, withhold: boolean): boolean {
   // (`withhold`: `MessagesOptions.withholdDuePoses`, on by default; the exported functions state every pose unless asked.)
-  if (!withhold || ruleOff('key.outcomePending')) return true;
+  if (!withhold) return true;
   if (sentWhole !== null && sentWhole(m.vessel.id)) return false;
   return !island.outcomePending(m.vessel.id);
 }
@@ -332,7 +331,7 @@ export function inputAckOf(inputs: readonly AppliedInput[], marginMs: number | n
   const stamped: { from: number; to: number }[] = [];
   const late: { seq: number; appliedTick: number }[] = [];
   for (const a of [...inputs].sort((x, y) => x.seq - y.seq)) {
-    if (a.appliedTick !== a.stampTick || (a.atOnce === true && !ruleOff('ack.route'))) late.push({ seq: a.seq, appliedTick: a.appliedTick });
+    if (a.appliedTick !== a.stampTick || a.atOnce === true) late.push({ seq: a.seq, appliedTick: a.appliedTick });
     else if (stamped.length > 0 && stamped[stamped.length - 1]!.to === a.seq - 1) stamped[stamped.length - 1]!.to = a.seq;
     else stamped.push({ from: a.seq, to: a.seq });
   }
@@ -554,7 +553,7 @@ export class CensusBook {
   build(soi: BodyId): number {
     // 6.2: the sweep "runs first, before the answer, when the next request arrives" (review 1, finding 19): with
     // every pilot in the menu and no island nothing else runs it, and a document showed objects past their date.
-    if (sweepDue(this.u) && !ruleOff('expiry.sweepFirst')) sweep(this.u);
+    if (sweepDue(this.u)) sweep(this.u);
     let s = this.spheres.get(soi);
     if (!s) this.spheres.set(soi, (s = { seq: 0, revisions: new Map(), log: [] }));
     const changed: string[] = [];
@@ -952,12 +951,11 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
     }
   }
   // What was removed while the owner had no session (15.5; review 1, finding 17), newest first: the gateway's session bounds and orders what travels.
-  // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2; request universe-directory-9;
-  // switch `U5.movedTold`), as the wire states it: oldest first, none older than the account retention on the wall
+  // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2; request universe-directory-9), as the wire states it: oldest first, none older than the account retention on the wall
   // clock (an account away that long is itself removed), at most the directory's `removedShipsMax` (it keeps no
   // more: `UniverseCore.rangeMoved`). The gateway's session does not bound this list: its sender does.
   const oldest = u.wall - u.rules.expiry.accountRetention * 1000;
-  const moved = ruleOff('U5.movedTold') ? [] : u.movedWhileAway(accountId).filter((m) => m.movedWallMs >= oldest).reverse();
+  const moved = u.movedWhileAway(accountId).filter((m) => m.movedWallMs >= oldest).reverse();
   return { type: 'ships', ships, removed: u.removedWhileAway(accountId), moved };
 }
 
@@ -1308,7 +1306,7 @@ export class TakeJoin {
     while (d < decided.length) out.push(decided[d++]!.message);
     if (held.length > 0) this.waiting.set(accountId, held);
     else this.waiting.delete(accountId);
-    return ruleOff('hostGone.told') ? out : this.rolledBack(accountId, out, stream);
+    return this.rolledBack(accountId, out, stream);
   }
 
   /**
@@ -1903,9 +1901,7 @@ export class IslandStream implements HostListener {
       const next = controlsAfter(island, m, state, p.input);
       p.changes = !sameControls(next, state);
       p.after = next;
-      // (With the rule off: a queued input is told when it has been applied, `seen`.)
-      const early = !p.queued || !ruleOff('frame.early');
-      if (early && (p.told !== null ? again || !sameControls(p.told, next) : p.changes)) {
+      if (p.told !== null ? again || !sameControls(p.told, next) : p.changes) {
         if (p.told !== null) again = true;
         l.controls.push({ tick: p.tick, vesselId, slot: p.slot, author: p.author, controls: next });
         p.told = next;
@@ -1946,7 +1942,7 @@ export class IslandStream implements HostListener {
       const m = island.member(vesselId);
       // (A member that is gone went by an operation of its own.)
       if (!m) continue;
-      if ((m.slot !== p.slot || !sameControls(wireControlsOf(island, m), p.after)) && !ruleOff('frame.verified')) l.uncarried.push({ what: 'input unplaced', author: null });
+      if ((m.slot !== p.slot || !sameControls(wireControlsOf(island, m), p.after))) l.uncarried.push({ what: 'input unplaced', author: null });
       // What is still to come of this vessel stands on the state the island holds now.
       if (left.some((x) => x.vesselId === vesselId)) this.foretell(l, island, vesselId);
     }
@@ -1959,7 +1955,7 @@ export class IslandStream implements HostListener {
    */
   private controlsAt(l: IslandLog, island: Island, m: IslandMember): WireControlState {
     let out: WireControlState | null = null;
-    if (!ruleOff('frame.keyQueued')) for (const p of l.pending) if (p.queued && p.vesselId === m.vessel.id && p.tick <= island.tick) out = p.after;
+    for (const p of l.pending) if (p.queued && p.vesselId === m.vessel.id && p.tick <= island.tick) out = p.after;
     return out ?? wireControlsOf(island, m);
   }
 
@@ -1995,7 +1991,7 @@ export class IslandStream implements HostListener {
     // island stands, and a directory input, make their events at a tick the store may hold already, while their
     // own journal row is in a batch that is not durable: the flag read the tick alone and said nothing.
     const l = source.islandId !== null ? this.log(source.islandId) : null;
-    const provisional = l !== null ? source.tick > this.durableTickOf(l) || (l.rowBatch > this.port.durableSeq && !ruleOff('event.rowDurable')) : this.provisional;
+    const provisional = l !== null ? source.tick > this.durableTickOf(l) || l.rowBatch > this.port.durableSeq : this.provisional;
     const to = source.islandId !== null ? this.aboard(source.islandId) : [...(this.port.clocks.get(source.clockId)?.members.keys() ?? [])].sort();
     const epoch = source.islandId !== null ? this.port.islands.get(source.islandId)?.epoch ?? 0 : 0;
     // (A stage and the legs are a helm's commands: their event says the tick the command was applied at, which a
@@ -2034,7 +2030,7 @@ export class IslandStream implements HostListener {
     const last = l.written[l.written.length - 1];
     if (last && last.seq === seq) last.tick = h.island.tick;
     else l.written.push({ seq, tick: h.island.tick });
-    if (report?.stepped && !ruleOff('stream.stepped')) this.stepped(islandId, h, l, report.stepped.first, report.stepped.count);
+    if (report?.stepped) this.stepped(islandId, h, l, report.stepped.first, report.stepped.count);
   }
 
   /**
@@ -2049,7 +2045,7 @@ export class IslandStream implements HostListener {
    * SEND IS SENT AS IT STANDS and the steps after it are another record (adjacent records are one run to a receiver:
    * src/sim/island/schedule.ts `joinRuns`). A SESSION THAT ENTERS THE ISLAND (`islandEnter`) is told the runs from the
    * tick of the island's bytes it is sent: its cursor is the log's end, so a run that began before the enter is in
-   * the bytes, and the next step begins a new record, at or after that tick. Switch `stream.stepped`.
+   * the bytes, and the next step begins a new record, at or after that tick.
    */
   private stepped(islandId: string, h: HostedIsland, l: IslandLog, first: number, count: number): void {
     const epoch = this.port.islands.get(islandId)?.epoch ?? 0;
@@ -2092,7 +2088,7 @@ export class IslandStream implements HostListener {
     if (rec) for (const c of rec.crafts) if (c.ownerId !== null) owners.add(c.ownerId);
     const event: SimEvent = { type: 'vesselRemoved', ut: fate.ut, vesselId: fate.vesselId, reason };
     for (const accountId of owners) {
-      if (!this.port.pilots.has(accountId) || (told?.has(accountId) && !ruleOff('removed.once'))) continue;
+      if (!this.port.pilots.has(accountId) || told?.has(accountId)) continue;
       this.say(accountId, eventMessageOf(event, Math.round(fate.ut * TPS), 0, this.provisional));
     }
   }
@@ -2101,7 +2097,7 @@ export class IslandStream implements HostListener {
     // (What the island said to its end is still to be handed to a session that follows it out: `followOut`. The log
     // goes with the last session that follows it, `letGo`.)
     const l = this.logs.get(islandId);
-    if (l && this.followsOut && !ruleOff('stream.followOut')) {
+    if (l && this.followsOut) {
       for (const f of this.feeds.values()) {
         if (f.islandId !== islandId || f.opCursor >= l.ops.end) continue;
         l.closed = true;
@@ -2139,7 +2135,7 @@ export class IslandStream implements HostListener {
    */
   private followOut(accountId: string, f: StreamFeed, frames: SessionFrames | null, hand: (message: ServerMessage) => void): boolean {
     // (An option of the assembler, on by default: `MessagesOptions.followOut` says for whose sake a gateway states `false`.)
-    if (!this.followsOut || ruleOff('stream.followOut') || f.islandId === null || f.vesselId === null) return false;
+    if (!this.followsOut || f.islandId === null || f.vesselId === null) return false;
     const l = this.logs.get(f.islandId);
     const pilot = this.port.pilots.get(accountId);
     if (!l || !pilot || pilot.vesselId !== null) return false;
@@ -2241,8 +2237,7 @@ export class IslandStream implements HostListener {
     // has left the tick is no operation any more), events flagged `provisional`. What a crash may undo of them is
     // at most the flight since the last durable batch, and every session is sent the island after a restart.
     let acked = 0;
-    if (ruleOff('ack.ownBatch')) acked = durable >= flushed ? f.acks.length : 0;
-    else while (acked < f.acks.length && f.acks[acked]!.batch <= durable) acked++;
+    while (acked < f.acks.length && f.acks[acked]!.batch <= durable) acked++;
     if (acked > 0) entries.push({ place: { pass, part: 0, at: 0 }, message: inputAckOf(f.acks.splice(0, acked), f.marginMs) });
     // (What the island said is not held here. What of it follows a decision that waits for its batch waits with it where the two are joined: `DocumentsTake.heldFrom`.)
     for (const s of f.said.splice(0)) entries.push({ place: { pass, part: 1, at: s.at }, message: s.message });
@@ -2324,11 +2319,10 @@ export class IslandStream implements HostListener {
     const l = this.log(islandId);
     let tick = this.durableTickOf(l);
     const durable = this.port.durableSeq;
-    const follows = !ruleOff('event.rowDurable');
     // (A call made where the island stood whose row is not durable: the island is durable up to the tick before it.)
-    if (follows && l.rowBatch > durable) tick = Math.min(tick, l.rowTick - 1);
+    if (l.rowBatch > durable) tick = Math.min(tick, l.rowTick - 1);
     // (Such a call's row became durable since this session was last told: said again, though the tick may be the same.)
-    const again = follows && l.rowBatch <= durable && l.rowBatch > f.durableBatch && l.rowTick <= Math.max(tick, f.durableTick);
+    const again = l.rowBatch <= durable && l.rowBatch > f.durableBatch && l.rowTick <= Math.max(tick, f.durableTick);
     if (tick <= f.durableTick && !again) return null;
     f.durableTick = Math.max(tick, f.durableTick);
     f.durableBatch = durable;
@@ -2461,7 +2455,7 @@ export class IslandStream implements HostListener {
     const durable = this.port.durableSeq;
     for (const w of l.written) if (w.seq <= durable && w.tick > l.durableTick) l.durableTick = w.tick;
     // (A call made where the island stood whose row is durable: the island is durable up to that call's tick, whether or not it has advanced since.)
-    if (l.rowBatch > 0 && l.rowBatch <= durable && l.rowTick > l.durableTick && !ruleOff('event.rowDurable')) l.durableTick = l.rowTick;
+    if (l.rowBatch > 0 && l.rowBatch <= durable && l.rowTick > l.durableTick) l.durableTick = l.rowTick;
     l.written = l.written.filter((w) => w.seq > durable);
     return l.durableTick;
   }
@@ -2502,7 +2496,6 @@ export class IslandStream implements HostListener {
    * to take, it is given no frame. True when nothing waits.
    */
   private operationsTaken(accountId: string, islandId: string): boolean {
-    if (ruleOff('stream.opsFirst')) return true;
     const f = this.feeds.get(accountId);
     const l = this.logs.get(islandId);
     return !f || !l || f.islandId !== islandId || f.opCursor >= l.ops.end;
@@ -2648,8 +2641,6 @@ export class DirectoryDocuments {
     while (told < f.queue.length && f.queue[told]!.batch <= durable && f.queue[told]!.at <= upTo) told++;
     for (const s of f.queue.splice(0, told)) entries.push({ place: { pass, part: 1, at: s.at }, message: s.message });
     const heldFrom = f.queue.length > 0 ? f.queue[0]!.at : null;
-    // (The mutation: the clocks and the prompts wait for the directory as it stands, every batch of it durable.)
-    if (ruleOff('documents.part3') && provisionalNow(u)) return { pass, heldFrom, entries };
     // PART 3: of each kind the newest message whose batch is durable (`stand`); what was worded before it is
     // replaced by it, what was worded after it waits for its own batch.
     let n = 0;

@@ -21,7 +21,6 @@ import { committedTick, newClock, scheduleTick } from './clock';
 import { assertIssuedId, type CraftIdSource } from '@/sim/vessel';
 import { changedBeyondState, collectState, loadState } from './persist';
 import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PilotRec, type QueueEntry } from './records';
-import { ruleOff } from './ruleSwitch';
 import { timerDue, type TimerArg } from './timers';
 
 /** Entries of `shellLog` kept (a cache bound, not a rule: a kept screening that is older is made again). */
@@ -558,12 +557,12 @@ export class UniverseCore {
 
   /** U19: the base of clocks, holds, ready-checks and graces is directory UP-TIME, which stands still while the universe is down. */
   private upNow(): number {
-    return ruleOff('U19.upTime') ? this.time.wallMs() : this.time.upMs();
+    return this.time.upMs();
   }
 
   /** U19: the base of expiry is the WALL clock. */
   get wall(): number {
-    return ruleOff('U19.wall') ? this.time.upMs() : this.time.wallMs();
+    return this.time.wallMs();
   }
 
   liveTick(): number {
@@ -809,7 +808,7 @@ export class UniverseCore {
     }
     // (What is not handed out yet is written as it will be handed out.)
     if (this.effects.length > 1) this.inCensusOrder(this.effects);
-    if (this.hostWrites?.stateless && !ruleOff('batch.stateless')) {
+    if (this.hostWrites?.stateless) {
       // (Nothing is restored from this store: what changed is not collected. The marks go, the events are handed on.)
       const c = this.changed;
       if (c.keys.size > 0) c.keys.clear();
@@ -918,7 +917,7 @@ export class UniverseCore {
       // AN OWNER HAS AN ACCOUNT RECORD (review 1, finding 19's rest). A craft whose owner the directory had never
       // heard of (a vessel entered by a host, a row made before its owner's first session) read as "lapsed at 0":
       // the first sweep took it at once. The owner is on record from the moment a craft is its own, last seen now.
-      if (c.ownerId !== null && !ruleOff('expiry.ownerOnRecord')) this.account(c.ownerId);
+      if (c.ownerId !== null) this.account(c.ownerId);
       let set = this.owned.get(id);
       if (!set) this.owned.set(id, (set = new Set()));
       set.add(rec.id);
@@ -960,7 +959,7 @@ export class UniverseCore {
 
   /** Set the state of a row at a tick. U1: a head never decreases. */
   setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
-    if (tick < rec.headTick && !ruleOff('U1.head')) throw new Error(`universe: head of "${rec.id}" would decrease from ${rec.headTick} to ${tick} (U1)`);
+    if (tick < rec.headTick) throw new Error(`universe: head of "${rec.id}" would decrease from ${rec.headTick} to ${tick} (U1)`);
     this.changed.mirrors.add(rec.id);
     rec.headTick = tick;
     rec.bodyId = bodyId;
@@ -1109,7 +1108,7 @@ export class UniverseCore {
   wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: RemovalReason): void {
     // (An owner whose session is there but whose socket is lost is told nothing now: it is told when it resumes,
     // or by its next session. At a restart that is every owner.)
-    if (this.pilots.get(ownerId)?.connected || ruleOff('expiry.removedList')) return;
+    if (this.pilots.get(ownerId)?.connected) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);
     list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: this.wall });
@@ -1124,7 +1123,7 @@ export class UniverseCore {
   rangeMoved(rec: VesselRec, awayFromVesselId: string, distance: number): void {
     for (const craft of rec.crafts) {
       const ownerId = craft.ownerId;
-      if (ownerId === null || this.pilots.get(ownerId)?.connected || ruleOff('U5.movedList')) continue;
+      if (ownerId === null || this.pilots.get(ownerId)?.connected) continue;
       const account = this.account(ownerId);
       const list = (account.movedShips ??= []);
       this.touch('account', ownerId);
@@ -1178,7 +1177,7 @@ export class UniverseCore {
    */
   chainOf(rec: VesselRec, toTick: number): ForecastChain | null {
     if (rec.landed || rec.status === 'tombstone') return null;
-    if (this.reads > 0 && rec.islandId !== null && !ruleOff('chain.read')) return this.coastRead(rec, toTick);
+    if (this.reads > 0 && rec.islandId !== null) return this.coastRead(rec, toTick);
     let chain = this.chains.get(rec.id);
     if (!chain || chain.headTick > rec.headTick) {
       chain = createChain({ bodyId: rec.bodyId, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } }, rec.headTick);
@@ -1188,7 +1187,7 @@ export class UniverseCore {
     const beforeEnd = chain.endTick;
     const beforeEnded = chain.terminal !== null || chain.capped;
     const beforeHorizon = chain.horizonTick;
-    extendChain(this.system, chain, toTick, { maxPatches: ruleOff('U14.cap') ? Number.MAX_SAFE_INTEGER : this.rules.time.forecastMaxPatches, terrainHeight: this.terrainHeight, lostDistance: this.rules.expiry.lostDistance });
+    extendChain(this.system, chain, toTick, { maxPatches: this.rules.time.forecastMaxPatches, terrainHeight: this.terrainHeight, lostDistance: this.rules.expiry.lostDistance });
     if (chain.patches.length !== before || chain.endTick !== beforeEnd || (chain.terminal !== null || chain.capped) !== beforeEnded || chain.horizonTick !== beforeHorizon) {
       // HOW FAR A CHAIN IS COMPUTED IS STATE (U2: the solid window ends where the computed chain ends). The chain is
       // a function of where it starts and of the ticks it was asked to reach, in order: those are what is stored
@@ -1196,7 +1195,7 @@ export class UniverseCore {
       (chain.asked ??= []).push(toTick);
       this.touch('chain', rec.id);
     }
-    if (rec.status === 'passive' && (chain.patches.length !== before || chain.endTick !== beforeEnd) && !ruleOff('U14.segments')) {
+    if (rec.status === 'passive' && (chain.patches.length !== before || chain.endTick !== beforeEnd)) {
       // New forecast patches are worldline segments, published with their validity (U14).
       // A closed orbit that is clear for ever is the row's own state: nothing to store beside it.
       for (let i = Math.max(0, before - 1); chain.terminal !== 'clear' && i < chain.patches.length; i++) {
@@ -1253,13 +1252,12 @@ export class UniverseCore {
       memo = { chain, of: kept, patches: kept ? kept.patches : null };
       this.coasts.set(rec.id, memo);
     }
-    extendChain(this.system, memo.chain, toTick, { maxPatches: ruleOff('U14.cap') ? Number.MAX_SAFE_INTEGER : this.rules.time.forecastMaxPatches, terrainHeight: this.terrainHeight, lostDistance: this.rules.expiry.lostDistance });
+    extendChain(this.system, memo.chain, toTick, { maxPatches: this.rules.time.forecastMaxPatches, terrainHeight: this.terrainHeight, lostDistance: this.rules.expiry.lostDistance });
     return memo.chain;
   }
 
   /** A commit changed the row's orbit: its forecast is discarded (U14). */
   discardChain(rec: VesselRec): void {
-    if (ruleOff('U14.discard')) return;
     if (this.chains.delete(rec.id) && rec.status === 'passive') this.write({ kind: 'forecastDiscarded', vesselId: rec.id });
   }
 
@@ -1332,6 +1330,6 @@ export class UniverseCore {
   advancePolicyTicks(craft: Craft): number {
     const t = this.rules.time;
     const seconds = craft.advanceLimit ?? (craft.station ? t.advanceLimitStation : t.advanceLimitDefault);
-    return ticksOf(ruleOff('U2.guard') ? seconds : Math.min(seconds, t.leadCap - t.advanceGuardBand));
+    return ticksOf(Math.min(seconds, t.leadCap - t.advanceGuardBand));
   }
 }

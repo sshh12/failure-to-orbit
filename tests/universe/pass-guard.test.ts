@@ -21,7 +21,6 @@ import { describe, expect, it } from 'vitest';
 import { PASS_LANDINGS } from '@/universe/host';
 import { TPS } from '@/universe/records';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 /** Ann and Bob seated in their ferries 600 m apart, flown 2 s: one island of two members, on rails. */
 async function pair(): Promise<{ rg: HostRig; islandId: string }> {
@@ -44,7 +43,7 @@ const toldBehind = (rg: HostRig, accountId: string): boolean =>
   (rg.seen as readonly { kind: string; notice?: string; accountIds?: readonly string[] }[]).some((e) => e.kind === 'notice' && e.notice === 'behind' && e.accountIds?.includes(accountId) === true);
 
 describe('the most landings of one island in one pass (PASS_LANDINGS)', () => {
-  rule('host.pass.guard', 'A PASS OF 1,000 s WITH maxLandings 40: it ends at the fortieth landing, short of its due tick; the island is behind, Ann is told, the host counts it and says so', async () => {
+  it('A PASS OF 1,000 s WITH maxLandings 40: it ends at the fortieth landing, short of its due tick; the island is behind, Ann is told, the host counts it and says so', async () => {
     const { rg, islandId } = await pair();
     const h = rg.host.islands.get(islandId)!;
     const from = h.island.tick;

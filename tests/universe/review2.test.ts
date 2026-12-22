@@ -10,7 +10,6 @@ import { structureOf } from '@/sim/vessel';
 import { rowRadius } from '@/universe/host';
 import { circular, rig, ship } from './fixtures';
 import { CAPSULE, FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 // N4 (builder F7). `host.rowRadius` was the island's bounding radius about the vessel's ORIGIN plus the distance of
 // the centre of mass from the origin: a sphere about the centre of mass that contains the island's sphere, sound
@@ -50,7 +49,7 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
     expect(seen[2]).toBeCloseTo(73.95, 1);
   }, 120_000);
 
-  rule('row.radius', 'ON REAL ISLANDS, the reviewer\'s scenario: two ferries at rest 60 m apart, both piloted, in one island: no U5 pair is opened between them and `setRate 2x` is allowed (U11: proximity alone never blocks); what refuses is a miss inside Ra + Rb + 10 m, which is 39.4 m for two ferries and was 75.8 m', async () => {
+  it('ON REAL ISLANDS, the reviewer\'s scenario: two ferries at rest 60 m apart, both piloted, in one island: no U5 pair is opened between them and `setRate 2x` is allowed (U11: proximity alone never blocks); what refuses is a miss inside Ra + Rb + 10 m, which is 39.4 m for two ferries and was 75.8 m', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     rg.parked('alpha', 'ann', 0, rg.u.liveTick(), FERRY);
     rg.parked('beta', 'bob', 60, rg.u.liveTick(), FERRY);
@@ -87,7 +86,7 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
 });
 
 describe('review 2, finding N3: a pilot\'s last input time and last stamped tick are written with the decision that sets them', () => {
-  rule('persist.seatInput', 'the batch of a seat holds the row: after `attach` and its batch the store has what the pilot has, and a later read of the pilot writes nothing', async () => {
+  it('the batch of a seat holds the row: after `attach` and its batch the store has what the pilot has, and a later read of the pilot writes nothing', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
     rg.u.connect('ann', 'ANN');

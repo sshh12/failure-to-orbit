@@ -67,7 +67,6 @@ import type { UniverseCore } from './core';
 import { dissolveIsland, fenceIsland, handOver, islandInput, islandPilots, refusedCall, stamp, type VesselReport } from './islands';
 import { enterIsland, type BornVessel } from './lineage';
 import { TPS, type ClockRec, type Effect, type IslandRec, type PilotRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { armLostTimers, seatInput } from './sessions';
 
 /** An island that is held for the host that will restore it. */
@@ -115,7 +114,7 @@ export function isHostWrite(w: DirectoryWrite): boolean {
  */
 export function hostGone(u: UniverseCore, islandIds: readonly string[], unbatched: ReadonlySet<DirectoryWrite> | null = null): HostGone {
   const out: HostGone = { held: [], closed: [], withdrawn: 0 };
-  if (!ruleOff('hostGone.unbatched')) out.withdrawn = u.withdraw(unbatched === null ? isHostWrite : (w) => unbatched.has(w)).length;
+  out.withdrawn = u.withdraw(unbatched === null ? isHostWrite : (w) => unbatched.has(w)).length;
   for (const id of [...new Set(islandIds)].sort()) {
     const island = u.islandRec(id);
     if (!island || island.dissolved) {
@@ -124,14 +123,14 @@ export function hostGone(u: UniverseCore, islandIds: readonly string[], unbatche
     }
     if (!island.heldFor.has('host')) {
       const pilots = islandPilots(u, island);
-      if (!ruleOff('hostGone.fence')) fenceIsland(u, id);
-      if (!ruleOff('hostGone.hold')) island.heldFor.add('host');
+      fenceIsland(u, id);
+      island.heldFor.add('host');
       // (How far its dead host had told of it - births and welds at the island's tick come up to a control tick after its
       // last report: where the island is flown again to before it reports, `UniverseHost.flyTo`.)
       island.gone = { upMs: u.up, tick: island.tick, clockId: island.clockId, heard: Math.max(island.lastReportTick, u.heard.get(id) ?? island.lastReportTick) };
       // (Its pilots' clock stands from here, with the held text: a clock of their own, so that nobody else's is touched.)
-      if (pilots.length > 0 && !ruleOff('hostGone.hold')) fallBehind(u, id, 0, 'host');
-    } else if (!ruleOff('hostGone.everyGone')) {
+      if (pilots.length > 0) fallBehind(u, id, 0, 'host');
+    } else {
       // EVERY "GONE" FENCES (review 3, finding 9; request -55, F9). An island already held for a host that is gone, whose
       // RESTORER is declared gone in its turn before it said `restored`, gets a new epoch too: what that restorer says
       // afterwards - its `restored`, its journal rows, its steps - is of an old epoch and refused (`restoredIslands`,
@@ -233,28 +232,24 @@ export function restoredIslands(u: UniverseCore, islands: readonly RestoredIslan
     answer.ok = true;
     taken.push({ said, island, answer });
   }
-  const follows = !ruleOff('hostGone.followBack');
   // Who was aboard a row of each island before anything moves (a seat is looked at once, after the rows).
   const aboard = new Map<string, { pilot: PilotRec; island: IslandRec }>();
   for (const { island } of taken) for (const p of u.pilots.values()) if (p.vesselId !== null && island.vessels.has(u.vessel(p.vesselId)?.id ?? p.vesselId)) aboard.set(p.accountId, { pilot: p, island });
   // 1. Where each island stands.
-  if (follows) {
-    for (const { said, island, answer } of taken) {
-      answer.backTicks = Math.max(0, island.tick - said.tick);
-      island.tick = said.tick;
-      island.lastReportTick = island.prevReportTick = said.tick;
-      island.lastReportUpMs = island.prevReportUpMs = u.up;
-    }
+  for (const { said, island, answer } of taken) {
+    answer.backTicks = Math.max(0, island.tick - said.tick);
+    island.tick = said.tick;
+    island.lastReportTick = island.prevReportTick = said.tick;
+    island.lastReportUpMs = island.prevReportUpMs = u.up;
   }
   // 2. The members: entered again, taken back from another island of the same dead host, or brought to where they stand.
   const member = new Set<string>();
-  for (const { said, island, answer } of follows ? taken : []) {
+  for (const { said, island, answer } of taken) {
     for (const m of [...said.members].sort((a, b) => byId(a.report.vesselId, b.report.vesselId))) {
       const id = m.report.vesselId;
       const r = m.report;
       let rec = u.vessels.get(id);
       if (!rec || rec.status === 'tombstone') {
-        if (ruleOff('hostGone.entered')) continue;
         if (!rec) {
           // (Its removal is taken back: the id names this vessel, the removal that waits for a batch is in none, and
           // the one that waits to be carried out by a host is carried out by nobody.)
@@ -314,8 +309,7 @@ export function restoredIslands(u: UniverseCore, islands: readonly RestoredIslan
     }
   }
   // 3. The rows that are no members: born after the batch.
-  for (const { said, island, answer } of follows ? taken : []) {
-    if (ruleOff('hostGone.rolledBack')) break;
+  for (const { said, island, answer } of taken) {
     for (const id of [...island.vessels].sort(byId)) {
       if (member.has(id)) continue;
       const rec = u.vessels.get(id);
@@ -334,7 +328,7 @@ export function restoredIslands(u: UniverseCore, islands: readonly RestoredIslan
     }
   }
   // 4. The seats.
-  for (const { said, island } of follows ? taken : []) reseat(u, said, island, aboard);
+  for (const { said, island } of taken) reseat(u, said, island, aboard);
   // 5. Released: behind its clock by the outage.
   for (const { island, answer } of taken) release(u, island, answer);
   return islands.map((said) => out.get(said.islandId)!);
@@ -358,7 +352,7 @@ function reseat(u: UniverseCore, said: RestoredIsland, island: IslandRec, aboard
     const hers = pilot !== undefined && rec !== undefined && island.vessels.has(vesselId) && (row?.id === vesselId || pilot.vesselId === null || was !== undefined);
     if (!hers) {
       // A seat the island holds and the directory does not (her session ended, she left, she sits elsewhere): ended in the island, the throttle closed there.
-      if (!ruleOff('U16.throttle')) islandInput(u, island, { ...stamp(island, tick), accountId, kind: 'timer', timer: 'graceEnd', vesselId });
+      islandInput(u, island, { ...stamp(island, tick), accountId, kind: 'timer', timer: 'graceEnd', vesselId });
       islandInput(u, island, { ...stamp(island, tick), accountId, kind: 'seat', vesselId, aboard: false });
       continue;
     }
@@ -434,7 +428,6 @@ function release(u: UniverseCore, island: IslandRec, answer: IslandRestored): vo
   // says its rate with every plan, `clockPlan.planClock`, and the one below is planned here.)
   islandInput(u, island, { ...stamp(island), kind: 'mergeAt', mergeTick: island.mergeTick });
   if (clock.kind === 'live' || clock.kind === 'cohort') islandInput(u, island, { ...stamp(island), kind: 'rate', rate: clock.rate });
-  if (ruleOff('hostGone.behind')) return;
   // (A pilot who is aboard again only now, her craft was gone when the host was declared gone, is on the clock the
   // island stayed on: she leaves it here, onto a clock of her own, as the others did then.)
   if (pilots.length > 0 && !(clock.behind && clock.behindRate === 0)) clock = fallBehind(u, island.id, 0, 'host') ?? clock;
@@ -448,8 +441,8 @@ function release(u: UniverseCore, island: IslandRec, answer: IslandRestored): vo
   answer.behindSeconds = left ? Math.max(0, u.tickOf(left) - island.tick) / TPS : 0;
   const text = `Flight restored: the server that flew it failed. It stood for ${secondsText(stood)}${again > 0 ? `, and its last ${secondsText(again)} are flown again` : ''}. ${
     left ? `You are ${secondsText(answer.behindSeconds)} behind the clock you were on: REJOIN is offered when the flight is next at rest or coasting, and is yours to take or leave` : 'Your clock went on from where the flight was saved'
-  }.${again > 0 && !ruleOff('hostGone.inputsTold') ? ` What you did in those ${secondsText(again)} is lost with that server: the flight was flown again without it.` : ''}`;
+  }.${again > 0 ? ` What you did in those ${secondsText(again)} is lost with that server: the flight was flown again without it.` : ''}`;
   u.effect({ kind: 'notice', accountIds: pilots, notice: 'behind', text, vesselIds: [...island.vessels].sort(), untilUpMs: null });
   // (A pilot whose socket was lost while the flight stood: the latch's time, and the dead-man's, begins where the flight flies again.)
-  if (!ruleOff('hostGone.lostTimers')) for (const accountId of pilots) armLostTimers(u, accountId);
+  for (const accountId of pilots) armLostTimers(u, accountId);
 }

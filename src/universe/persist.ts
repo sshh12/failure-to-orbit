@@ -21,7 +21,6 @@ import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjun
 import type { Timer, UniverseCore } from './core';
 import { padsOf } from './pads';
 import { VesselRec, type AccountRec, type ClockRec, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PilotRec, type QueueEntry } from './records';
-import { ruleOff } from './ruleSwitch';
 import { decodeDoc, docText, encodeDoc } from './stored';
 import { intervalName, type PadInterval } from './timetable';
 
@@ -475,7 +474,7 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
   for (const [id, doc] of table('chain')) {
     const seed = doc as unknown as { headTick: number; bodyId: string; r: { x: number; y: number; z: number }; v: { x: number; y: number; z: number }; asked: number[] };
     const chain: ForecastChain = createChain({ bodyId: seed.bodyId, r: seed.r, v: seed.v }, seed.headTick);
-    for (const tick of seed.asked) extendChain(u.system, chain, tick, { maxPatches: ruleOff('U14.cap') ? Number.MAX_SAFE_INTEGER : u.rules.time.forecastMaxPatches, terrainHeight: u.terrainHeight, lostDistance: u.rules.expiry.lostDistance });
+    for (const tick of seed.asked) extendChain(u.system, chain, tick, { maxPatches: u.rules.time.forecastMaxPatches, terrainHeight: u.terrainHeight, lostDistance: u.rules.expiry.lostDistance });
     if (seed.asked.length > 0) chain.asked = [...seed.asked];
     // (What it cost to make it again is not what it cost: the counter is no state.)
     chain.work = 0;

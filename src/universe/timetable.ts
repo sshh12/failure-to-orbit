@@ -40,7 +40,6 @@ export interface PadInterval {
   graceUntilUpMs: number | null;
 }
 
-import { ruleOff } from './ruleSwitch';
 
 /**
  * WHAT NAMES AN INTERVAL WITHIN ITS PAD, for ever: the vehicle that stands in it (an id is never reused, and a
@@ -107,7 +106,7 @@ export class PadTimetable {
 
   /** Book [fromTick, fromTick + length). Throws when it would overlap: the caller asks `isFree` first. */
   book(fromTick: number, length: number, who: { vesselId: string | null; accountId: string | null; clockId: string; upMs?: number }): PadInterval {
-    if (!this.isFree(fromTick, length) && !ruleOff('pad.overlap')) throw new Error(`pad timetable: [${fromTick}, ${fromTick + length}) overlaps an interval`);
+    if (!this.isFree(fromTick, length)) throw new Error(`pad timetable: [${fromTick}, ${fromTick + length}) overlaps an interval`);
     const interval: PadInterval = { fromTick, toTick: fromTick + length, vesselId: who.vesselId, accountId: who.accountId, clockId: who.clockId, phase: 'reserved', seatedUpMs: who.upMs ?? 0, flownUpMs: null, stayDeadlineTick: null, stayExtended: false, graceUntilUpMs: null };
     this.intervals.splice(this.firstEndingAfter(fromTick), 0, interval);
     this.changed?.(interval);
@@ -122,7 +121,7 @@ export class PadTimetable {
     const index = this.intervals.indexOf(interval);
     const next = index >= 0 ? this.intervals[index + 1] : undefined;
     let end = Math.max(interval.fromTick, toTick);
-    if (next && end > next.fromTick && !ruleOff('pad.overlap')) end = next.fromTick;
+    if (next && end > next.fromTick) end = next.fromTick;
     interval.toTick = end;
     this.changed?.(interval);
     return end;

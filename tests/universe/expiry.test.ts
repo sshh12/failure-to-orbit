@@ -8,7 +8,6 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { anchorCraft, arcCutoffTick, expiryOf, slotsUsed } from '@/universe/expiry';
 import { admitLaunch, padsOf } from '@/universe/pads';
 import { TPS, at, beside, circular, coast, craft, debris, fly, pick, rig, rulesWith, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 const HOUR = 3600_000;
 const DAYMS = 24 * HOUR;
@@ -27,7 +26,7 @@ function seen(rg: Rig, owner: string): void {
 }
 
 describe('the expiry table', () => {
-  rule(['expiry.owned', 'expiry.unowned', 'expiry.renew'], 'a craft with a command part and an owner is kept 14 days after the owner\'s last session, then becomes unowned, then goes after 48 h; any session renews it', async () => {
+  it('a craft with a command part and an owner is kept 14 days after the owner\'s last session, then becomes unowned, then goes after 48 h; any session renews it', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
@@ -57,7 +56,7 @@ describe('the expiry table', () => {
     expect(rg.u.vessels.has('a')).toBe(false);
   });
 
-  rule(['expiry.slotCap', 'expiry.slots'], 'ship slots: 10 craft per account, counting craft abandoned while docked for as long as their assembly exists', async () => {
+  it('ship slots: 10 craft per account, counting craft abandoned while docked for as long as their assembly exists', async () => {
     const rg = await rig();
     const slots = rg.u.rules.expiry.shipSlots;
     for (let i = 0; i < slots; i++) ship(rg, `s${i}`, 'ann', circular(rg.mu, 7_000_000 + i * 10_000, 0.3, i));
@@ -83,7 +82,7 @@ describe('the expiry table', () => {
     expect(station.crafts[1]).toMatchObject({ ownerId: null, abandonedBy: 'ann' });
   });
 
-  rule(['expiry.docked', 'expiry.anchor'], 'a craft docked in an assembly is kept while any craft of it has an unexpired owner; a lapsed craft becomes unowned-attached and is never removed alone; the anchor role passes', async () => {
+  it('a craft docked in an assembly is kept while any craft of it has an unexpired owner; a lapsed craft becomes unowned-attached and is never removed alone; the anchor role passes', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     const station = ship(rg, 'station', 'old', circular(rg.mu, 7_000_000));
@@ -118,7 +117,7 @@ describe('the expiry table', () => {
     expect(gone.removed).toEqual([{ vesselId: 'station', reason: 'expired' }]);
   });
 
-  rule(['expiry.debris', 'expiry.debrisBudget', 'expiry.soiCap'], 'debris goes 2 h after it left every island; the budgets are 24 pieces per account and a cap of unowned objects per sphere, oldest first', async () => {
+  it('debris goes 2 h after it left every island; the budgets are 24 pieces per account and a cap of unowned objects per sphere, oldest first', async () => {
     const rg = await rig(rulesWith({ expiry: { unownedPerSoi: 5 } }));
     const e = rg.u.rules.expiry;
     debris(rg, 'old', circular(rg.mu, 7_100_000));
@@ -144,7 +143,7 @@ describe('the expiry table', () => {
     expect(rg2.u.passiveCount).toBe(5);
   });
 
-  rule('expiry.leftIsland', 'debris is kept two hours after it LEFT every island: a piece that stayed beside its ship for three hours is not removed by the first sweep after it parts', async () => {
+  it('debris is kept two hours after it LEFT every island: a piece that stayed beside its ship for three hours is not removed by the first sweep after it parts', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     const s = circular(rg.mu, 7_000_000);
@@ -169,7 +168,7 @@ describe('the expiry table', () => {
     expect(later(rg, 120_000).removed).toEqual([{ vesselId: 'a~tank', reason: 'expired' }]);
   });
 
-  rule(['expiry.wreck', 'expiry.fragment', 'expiry.lost'], 'a landed wreck goes after 2 h; a fragment under 50 kg is not kept as a passive object at all; a vessel beyond the lost distance is removed as lost', async () => {
+  it('a landed wreck goes after 2 h; a fragment under 50 kg is not kept as a passive object at all; a vessel beyond the lost distance is removed as lost', async () => {
     const rg = await rig(rulesWith({ expiry: { lostDistance: 50_000_000 } }));
     const e = rg.u.rules.expiry;
     rg.u.addPassive({ id: 'wreck', kind: 'wreck', crafts: [craft('wreck', null, { command: false })], tick: rg.u.liveTick(), bodyId: rg.moon, landed: true, r: { x: 0.1, y: 0.2, z: 0 }, v: { x: 0, y: 0, z: 0 }, radius: 3, massKg: 2000 });
@@ -211,7 +210,7 @@ describe('the expiry table', () => {
     expect(rg.u.pilots.get('ann')!.vesselId).toBeNull();
   });
 
-  rule(['expiry.arcs', 'expiry.account'], 'sampled arcs are kept 24 h; an account with no ships is deleted after 90 days without a session', async () => {
+  it('sampled arcs are kept 24 h; an account with no ships is deleted after 90 days without a session', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     expect(arcCutoffTick(rg.u)).toBe(rg.u.liveTick() - e.arcRetention * TPS);
@@ -228,7 +227,7 @@ describe('the expiry table', () => {
     expect(rg.u.accounts.has('gone')).toBe(false);
   });
 
-  rule(['expiry.passiveOnly', 'U4.order'], 'only passive, unreserved vessels expire: never one that is attended, in an island or reserved', async () => {
+  it('only passive, unreserved vessels expire: never one that is attended, in an island or reserved', async () => {
     const rg = await rig(rulesWith({ expiry: { craftRetention: 600, unownedCraftRetention: 600, debrisRetention: 60 } }));
     const s = circular(rg.mu, 30_000_000);
     ship(rg, 'flown', 'ann', s);
@@ -262,7 +261,7 @@ describe('the expiry table', () => {
 });
 
 describe('the pressure rule', () => {
-  rule(['pressure.engage', 'pressure.order', 'pressure.floor'], 'above 70 % of the cap, abandoned ships go before any launch is refused: single-session accounts first, then by oldest last session, down to the floors', async () => {
+  it('above 70 % of the cap, abandoned ships go before any launch is refused: single-session accounts first, then by oldest last session, down to the floors', async () => {
     // (No sweep is due while the universe is filled: a session that opens sweeps first when one is due, review 1
     // finding 19, and the accounts of this test are made by sessions over two days and a half. The sweeps the
     // test is about are the ones it makes.)
@@ -328,7 +327,7 @@ describe('the pressure rule', () => {
     expect(tight.u.vessels.has('r')).toBe(true);
   });
 
-  rule('pressure.notice', 'THE PRESSURE RULE IS VISIBLE BEFORE IT ACTS: a retention it shortens is set ahead by the notice, every census entry shows the date from the sweep that decided it, nothing goes before it, and a session of the owner inside the notice renews as always', async () => {
+  it('THE PRESSURE RULE IS VISIBLE BEFORE IT ACTS: a retention it shortens is set ahead by the notice, every census entry shows the date from the sweep that decided it, nothing goes before it, and a session of the owner inside the notice renews as always', async () => {
     const rg = await rig(rulesWith({ expiry: { lobbyObjectCap: 20, pressureStart: 0.7 } }));
     const notice = rg.u.rules.expiry.pressureNotice * 1000;
     // 16 parked ships of single-session accounts, all seen two days ago: every one is past its floor.
@@ -381,7 +380,7 @@ describe('the pressure rule', () => {
     expect(rg.u.passiveCount).toBe(14);
   });
 
-  rule(['pressure.capRefusal', 'pressure.capOnlyFloors'], 'a launch is refused for the cap only when every remaining object belongs to an account seen inside its floor', async () => {
+  it('a launch is refused for the cap only when every remaining object belongs to an account seen inside its floor', async () => {
     const rg = await rig(rulesWith({ expiry: { lobbyObjectCap: 6, pressureStart: 0.7 } }));
     for (let i = 0; i < 6; i++) {
       seen(rg, `p${i}`);
@@ -416,7 +415,7 @@ describe('the pressure rule', () => {
     expect(pick(mixed.effects(), 'removed').map((r) => [r.vesselId, r.reason])).toEqual([['junk', 'pressure']]);
   });
 
-  rule(['pressure.capOnlyFloors', 'pressure.capBinds'], 'at the cap unowned objects go before a launch is refused, in this order: debris, then wrecks, then unowned craft, each oldest first; a sweep never leaves the count above the cap; a launch is refused only when nothing removable is left', async () => {
+  it('at the cap unowned objects go before a launch is refused, in this order: debris, then wrecks, then unowned craft, each oldest first; a sweep never leaves the count above the cap; a launch is refused only when nothing removable is left', async () => {
     const rg = await rig(rulesWith({ expiry: { lobbyObjectCap: 6, pressureStart: 0.9 } }));
     const at = (k: number): ReturnType<typeof circular> => circular(rg.mu, 7_100_000 + k * 20_000, 0.3, k);
     let k = 0;

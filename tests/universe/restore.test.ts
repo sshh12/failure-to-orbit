@@ -11,7 +11,6 @@ import type { StoredUniverse } from '@/core/contracts/universe';
 import { padsOf } from '@/universe/pads';
 import { ToldGate } from '@/universe/told';
 import { HEAVY_FACTS, circular, fly, heavyCrowd, heavyRequest, pick, rig, rulesWith, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 import { restoredFrom, stateDiff } from './restore-audit';
 
 /** The directory is killed at its last batch and comes back from its store, in the same rig. `downSeconds`: the universe was down that long (the wall clock moved, up-time did not). */
@@ -152,7 +151,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
   // hours down, then `restarted`; q1 (bob) resumes, q2 (cat) never does. Seen then: a waiting request was told
   // `padOccupied, seconds: 7200` on an estimate of 140 s, and q2 was seated in its turn 60 s after the restart, its
   // pad held for a pilot who was not there until the grace rolled the seat back.
-  rule('queue.absent', 'the reviewer\'s restart (three restores, the last after two hours down; q1 resumes, q2 never does): q1 is told its place at once with an estimate that holds the rest of the resume window and nothing of the outage; a pad that frees seats q1; q2 keeps its place, is told nothing, takes NO pad, and its request ends with its session at the grace', async () => {
+  it('the reviewer\'s restart (three restores, the last after two hours down; q1 resumes, q2 never does): q1 is told its place at once with an estimate that holds the rest of the resume window and nothing of the outage; a pad that frees seats q1; q2 keeps its place, is told nothing, takes NO pad, and its request ends with its session at the grace', async () => {
     const { rg, pad } = await crowd();
     rg.wait(5);
     rg.effects();
@@ -216,7 +215,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     expect(back.u.queue).toEqual([]);
   });
 
-  rule('queue.upTime', 'a quote is a moment of up-time: the wall clock steps two hours while the universe is up (a corrected clock, a suspended host) and a request leaves the queue: who still waits is not told that its wait grew by 7,200 s for an occupied pad; its place moved, its estimate did not', async () => {
+  it('a quote is a moment of up-time: the wall clock steps two hours while the universe is up (a corrected clock, a suspended host) and a request leaves the queue: who still waits is not told that its wait grew by 7,200 s for an occupied pad; its place moved, its estimate did not', async () => {
     const { rg } = await crowd();
     rg.wait(5);
     rg.effects();

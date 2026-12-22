@@ -21,13 +21,12 @@ import { v3 } from '@/core/math/vec3';
 import { encodeFrame } from '@/net/codec/framing';
 import { HandleTableOut } from '@/net/codec/handles';
 import { CAPSULE, FERRY } from './hostRig';
-import { rule } from './mutation';
 import { flyControlTicks, rigWithMessages, wireExact } from './replica';
 
 type EventMessage = Extract<ServerMessage, { type: 'event' }>;
 
 describe('an event says provisional until the call that made it is durable (15.1)', () => {
-  rule('event.rowDurable', 'a stage pressed where the island stands, at a tick the store already holds: its event says `provisional`; the island is not said durable up to that tick while the row waits, and the tick is said again when the row is durable', async () => {
+  it('a stage pressed where the island stands, at a tick the store already holds: its event says `provisional`; the island is not said durable up to that tick while the row waits, and the tick is said again when the row is durable', async () => {
     const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     const { islandId } = rg.seat('ann', 'alpha');

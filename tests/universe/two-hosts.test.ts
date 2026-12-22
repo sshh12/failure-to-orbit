@@ -21,14 +21,13 @@
  * THE LINE: the same script flown in one isolate (one host that holds the `Universe`, `HostMessages`) and on the
  * two hosts hands every session THE SAME MESSAGES, ENTRY FOR ENTRY, bytes included: every take and every key.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { ServerMessage } from '@/core/contracts/net';
 import { UniverseHost, restoreHost, type SeatInput } from '@/universe/host';
 import type { Effect } from '@/universe/records';
 import { IslandStream, type DirectoryDocuments, type HostMessages, type TakeJoin } from '@/universe/messages';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { hostDied, messagesOver, mirrorEnds, mirrorPort } from './portRig';
 import { wireExact } from './replica';
 
@@ -207,7 +206,7 @@ async function secondHostGone(): Promise<{ first: Effect[]; waited: Effect[]; bo
 }
 
 describe('two hosts on one directory: an effect is taken by its addressee (request universe-directory-25, item 1, commit 5)', () => {
-  rule(['effects.routed', 'hostGone.hold'], 'the second host is gone while the directory and the first host live: the first host flies its island on and is handed nothing that names the other\'s island or is for its session alone; what was decided for them meanwhile waits, and the host that restores the island is handed it: the pilot is told the word that waited once, her flight restored, and flies on', async () => {
+  it('the second host is gone while the directory and the first host live: the first host flies its island on and is handed nothing that names the other\'s island or is for its session alone; what was decided for them meanwhile waits, and the host that restores the island is handed it: the pilot is told the word that waited once, her flight restored, and flies on', async () => {
     const f = await secondHostGone();
     // THE FIRST HOST FLEW ON, and was handed nothing of Bob's island.
     expect(f.annTicks.back).toBeGreaterThan(f.annTicks.gone);
@@ -230,7 +229,7 @@ describe('two hosts on one directory: an effect is taken by its addressee (reque
     console.log(`two hosts, the second gone: the first host carried out ${f.first.length} effects, none of the other's island; ${f.waited.length} effect(s) waited for the host that restored it; the island stood at tick ${f.ticks.gone}, was restored at ${f.ticks.back} and flew on to ${f.ticks.end}`);
   }, 300_000);
 
-  rule('effects.routed', 'the same script in one isolate and on two hosts, each over a mirror of its own, the islands of the second clock on the second host: every session is handed the same messages, entry for entry; what was decided for an island reached the host that holds it, and what was decided for a session was told by the stream of the host that holds its island', async () => {
+  it('the same script in one isolate and on two hosts, each over a mirror of its own, the islands of the second clock on the second host: every session is handed the same messages, entry for entry; what was decided for an island reached the host that holds it, and what was decided for a session was told by the stream of the host that holds its island', async () => {
     const one = await flown(1);
     const two = await flown(2);
     // THE PLACEMENT: each island on its host, and the directory's side knows which (`DirectoryEndpoint.held`).

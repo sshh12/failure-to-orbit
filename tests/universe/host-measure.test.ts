@@ -13,7 +13,6 @@ import { controls } from '../unit/sim-island/helpers';
 import { circular, debris, rulesWith, TPS } from './fixtures';
 import { report as say } from './hostRestore';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { measuringPortKind } from './portRig';
 
 const RULES = rulesWith({ expiry: { sweepInterval: 3600 } });
@@ -162,9 +161,7 @@ describe('what a host of real islands writes, and what restoring it costs (measu
     expect(lines.length).toBe(5);
   }, 600_000);
 
-  rule(
-    'report.coasting',
-    'AN ISLAND THAT COASTS WRITES AT ITS LOOKS, NOT AT TICKS: a pilot alone, coasting for a minute, is ONE rails advance and one document per look of formation (claim.neighbourRefresh), nothing between them, no checkpoint; the island stands where its last landing left it and a pilot\'s input brings it to its clock',
+  it('AN ISLAND THAT COASTS WRITES AT ITS LOOKS, NOT AT TICKS: a pilot alone, coasting for a minute, is ONE rails advance and one document per look of formation (claim.neighbourRefresh), nothing between them, no checkpoint; the island stands where its last landing left it and a pilot\'s input brings it to its clock',
     async () => {
       const rg = await hostRig(RULES, { port: measuringPortKind(), padDuties: false, recordOps: true });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
@@ -212,9 +209,7 @@ describe('what a host of real islands writes, and what restoring it costs (measu
     120_000,
   );
 
-  rule(
-    'batch.state',
-    'AN ISLAND THAT BURNS HANDS ITS STATE TO THE STORE AT THE STATED INTERVAL, NOT AT CONTROL TICKS (CheckpointCadence.stateTicks): one batch a second with one step row, one look and one mirror; the row in memory is of the last report all the while; an input is in the store at the next control tick with the state of that moment; the store at any batch is the island',
+  it('AN ISLAND THAT BURNS HANDS ITS STATE TO THE STORE AT THE STATED INTERVAL, NOT AT CONTROL TICKS (CheckpointCadence.stateTicks): one batch a second with one step row, one look and one mirror; the row in memory is of the last report all the while; an input is in the store at the next control tick with the state of that moment; the store at any batch is the island',
     async () => {
       const rg = await hostRig(RULES, { port: measuringPortKind(), padDuties: false, recordOps: true });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
@@ -266,7 +261,7 @@ describe('what a host of real islands writes, and what restoring it costs (measu
   // row before it (the island had been stepped since its last row) AND `host/seq/<account>`; and the pilot's `input`
   // document once per batch. The row of an input holds the tick the island stood at: it implies the steps up to
   // that tick (`replayRow` steps there first), and the number of a pilot's last input is written once per batch.
-  rule('journal.inputSteps', 'PER INPUT ONLY THE INPUT: a pilot moves the throttle twice while the island is stepped under thrust: the journal holds the two input rows and NO step row before either; the batch holds `host/seq` of the pilot once, with the newest number; a replay of the journal from the checkpoint and a restart from the store give the island that flew on', async () => {
+  it('PER INPUT ONLY THE INPUT: a pilot moves the throttle twice while the island is stepped under thrust: the journal holds the two input rows and NO step row before either; the batch holds `host/seq` of the pilot once, with the newest number; a replay of the journal from the checkpoint and a restart from the store give the island that flew on', async () => {
     const rg = await hostRig(RULES, { port: measuringPortKind(), padDuties: false });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     const { islandId, island } = rg.seat('ann', 'alpha');
@@ -314,7 +309,7 @@ describe('what a host of real islands writes, and what restoring it costs (measu
   // REQUEST session-switch-2 (builder F7): a Practice session's host is made with `checkpoints: null`: it writes
   // nothing ahead and is never restored. Its directory made a batch at every control tick all the same, collecting,
   // comparing and encoding every record a report had touched, for a store of eight batches that nothing reads.
-  rule('batch.stateless', 'A HOST THAT IS NEVER RESTORED PAYS FOR NO STATE: under `checkpoints: null` two seconds of a burning island with an input hand the store the journal\'s rows and nothing else (no `look`, no `mirror`, no vessel row), and the island and the directory\'s row are what they are under a host that writes ahead', async () => {
+  it('A HOST THAT IS NEVER RESTORED PAYS FOR NO STATE: under `checkpoints: null` two seconds of a burning island with an input hand the store the journal\'s rows and nothing else (no `look`, no `mirror`, no vessel row), and the island and the directory\'s row are what they are under a host that writes ahead', async () => {
     const flight = async (checkpoints: null | undefined) => {
       const rg = await hostRig(RULES, { port: measuringPortKind(), padDuties: false, ...(checkpoints === null ? { checkpoints: null } : {}) });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);

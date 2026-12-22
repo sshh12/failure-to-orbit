@@ -1,6 +1,6 @@
 /**
  * A PROMPT WAITS FOR THE BATCH THAT HELD ITS DECISION, NOT FOR THE NEWEST (request universe-directory-33;
- * `DirectoryDocuments.take`, part 3; switch `documents.part3`).
+ * `DirectoryDocuments.take`, part 3).
  *
  * Part 3 of a take (the own clock's message, the live clock's, the prompts) was told only when the store's
  * `durableSeq` had reached the directory's CURRENT `writeSeq` (`provisionalNow`). An island in flight writes a batch
@@ -15,18 +15,17 @@
  * store). The store takes every batch and makes it durable only when the case says so (`MemoryStorage.lag`).
  * Bob asks Ann to link: a prompt for Ann, decided in batch P.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ServerMessage } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import { HostMessages } from '@/universe/messages';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 import { wireExact } from './replica';
 
 const linkPrompts = (messages: readonly ServerMessage[]): number => messages.filter((m) => m.type === 'prompts' && m.prompts.some((p) => p.kind === 'link')).length;
 
 describe('a prompt waits for the batch that held its decision (request universe-directory-33)', () => {
-  rule('documents.part3', 'WHILE AN ISLAND FLIES: a prompt whose batch is not durable is not told; once that batch is durable it is told at the next take, while the batches after it are not durable; and with a store one batch behind at every take, it is told two passes after it was asked', async () => {
+  it('WHILE AN ISLAND FLIES: a prompt whose batch is not durable is not told; once that batch is durable it is told at the next take, while the batches after it are not durable; and with a store one batch behind at every take, it is told two passes after it was asked', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     const feed = new HostMessages(rg.host);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);

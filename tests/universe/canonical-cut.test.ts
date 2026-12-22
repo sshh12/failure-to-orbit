@@ -19,7 +19,7 @@
  *              pass length begins a pass at (A RATE CHANGE MID-FLIGHT: the grid's stride goes from 4,000 to 200). THE
  *              DIRECTORY IS A SHARED UNIVERSE's as the hosts are (the rig's default, F23): each change is pending a lead
  *              (`time.rateChangeLead`, request -49 B), its `rate` input queued and carried - a pass of 37 strides passes
- *              its tick - and it is ONE landing the log names off the grid, at the change (switch `rate.leadQuiet`)
+ *              its tick - and it is ONE landing the log names off the grid, at the change
  *
  *   one island   at every pass length the island stands at every tick of its grid, and is one replicated hash at each
  *                across the lengths
@@ -37,7 +37,6 @@ import { cutStride } from '@/sim/island';
 import { TPS } from '@/universe/records';
 import { rulesWith } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { messagesOver } from './portRig';
 import { Replica, wireExact } from './replica';
 
@@ -203,14 +202,14 @@ function oneIsland(flights: Flight[], lengths: number[], label: string, named = 
 }
 
 describe('a shared host lands its islands on the canonical cut (request universe-directory-40)', () => {
-  rule('host.cut', 'RATE 1: PASSES OF 1, 5 AND 37 STRIDES, EACH ENDING BETWEEN TWO LANDINGS, GIVE ONE ISLAND: it stands at every tick of its grid, one replicated hash at each across the three; Bob\'s replica, landing by the cut, is that hash at every landing; never behind, never a stride short; at most 30 landings on rails a second of real time', async () => {
+  it('RATE 1: PASSES OF 1, 5 AND 37 STRIDES, EACH ENDING BETWEEN TWO LANDINGS, GIVE ONE ISLAND: it stands at every tick of its grid, one replicated hash at each across the three; Bob\'s replica, landing by the cut, is that hash at every landing; never behind, never a stride short; at most 30 landings on rails a second of real time', async () => {
     const lengths = [1, 5, 37];
     const flights: Flight[] = [];
     for (const n of lengths) flights.push(await flight(n));
     oneIsland(flights, lengths, 'rate 1');
   }, 600_000);
 
-  rule('rate.leadQuiet', 'RATE 1,000, THEN 50 (a rate change mid-flight; the directory shared, the change pending a lead after it is decided): the same, on the grid of the rate in force (strides of 4,000 ticks, then 200), the change ONE landing its log names off the grid', async () => {
+  it('RATE 1,000, THEN 50 (a rate change mid-flight; the directory shared, the change pending a lead after it is decided): the same, on the grid of the rate in force (strides of 4,000 ticks, then 200), the change ONE landing its log names off the grid', async () => {
     const lengths = [1, 5, 37];
     const flights: Flight[] = [];
     for (const n of lengths) flights.push(await flight(n, { rate: 1000 }));

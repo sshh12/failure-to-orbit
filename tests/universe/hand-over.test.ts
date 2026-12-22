@@ -6,7 +6,7 @@
  * cut's last landing ..072 under its clock's ..079, against the clock's tick itself), and the rouse of an input lands
  * it where the grid of its host says (F21's trace: the first differing row of Bob's journal is the rouse's `advance`,
  * row 5). Every host of a shard is shared (server/shard/core.ts, seam.ts); a host refuses an island handed to it by a
- * host of the other kind (`MigratingIsland.cut`, switch `migrate.cut`).
+ * host of the other kind (`MigratingIsland.cut`).
  *
  * THIS SWEEP holds the law where the cut makes it hard: SEEDED hand-overs of Bob's island between two shared hosts
  * (from the first to the second and back: both directions), with a pass AT EVERY UP-TIME TICK of a window round each
@@ -29,7 +29,7 @@
  * (`fillByRule`) and a step it did not force is written (`unforced`), so the replays agree (asserted), and the restore
  * lane replays journals cut wherever a kill falls (F20: 0 of 39,628 operations differ). Every seed's raw rows differ so.
  * THE TWO FAULTS THIS SWEEP FOUND ARE CURED WITH IT: the bucket of the work bound and whether the island is behind (with
- * its ground's wait or hold and its catching up) travel with the island (`MigratingIsland.kept`, switch `migrate.kept`;
+ * its ground's wait or hold and its catching up) travel with the island (`MigratingIsland.kept`;
  * seeds 14 and 23 of the first 24 - the receiving host gave its own bucket, the island did not fall behind).
  */
 import { describe, expect, it } from 'vitest';
@@ -40,7 +40,6 @@ import { replayJournal, UniverseHost, type MigratingIsland, type RunOptions, typ
 import { IslandStream } from '@/universe/messages';
 import { TPS } from './fixtures';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 import { messagesOver, mirrorEnds, mirrorPort } from './portRig';
 import { wireExact } from './replica';
 
@@ -215,7 +214,7 @@ function firstDifference(a: readonly string[], b: readonly string[]): string | n
 }
 
 describe('a hand-over under the canonical cut cannot be told (F21, item 1)', () => {
-  rule('migrate.kept', `${SEEDS} seeded hand-overs of an island between two shared hosts and back, a pass and an input at every up-time tick of a window round each: every pass end, every answer to an input, everything told of the island and every row of Bob's journal that carries a decision the flight on one host's, and both journals replay to the island at the end`, async () => {
+  it(`${SEEDS} seeded hand-overs of an island between two shared hosts and back, a pass and an input at every up-time tick of a window round each: every pass end, every answer to an input, everything told of the island and every row of Bob's journal that carries a decision the flight on one host's, and both journals replay to the island at the end`, async () => {
     const found: string[] = [];
     let rows = 0;
     let decisions = 0;
@@ -269,7 +268,7 @@ describe('a hand-over under the canonical cut cannot be told (F21, item 1)', () 
     console.log(`hand-overs under the cut: ${SEEDS} seeds from ${FROM} (${bound} under a tight work bound), ${2 * SEEDS} hand-overs; ${passes} pass ends, ${answers} answers to inputs, ${told} things told of the island (operations, events, acknowledgements) and ${decisions} rows that carry a decision (of ${rows} rows) compared, 0 differ, and both journals replay to the island at the end; the runs of steps divided otherwise in ${divided} seeds (where the hosts' batches and the hand-over cut a run)`);
   }, 600_000);
 
-  rule('migrate.cut', 'an island is handed only between hosts of one kind: a host that is not shared refuses an island a shared host lets go (it would land it on another grid), and the island can be handed on to a host of its kind', async () => {
+  it('an island is handed only between hosts of one kind: a host that is not shared refuses an island a shared host lets go (it would land it on another grid), and the island can be handed on to a host of its kind', async () => {
     const rg = await hostRig(undefined, { recordOps: true, padDuties: false, port: 'mirror-split', shared: true });
     rg.ship('beta', 'bob', { x: 0, y: 500_000, z: 0 }, { x: 0, y: 0, z: 0 }, FERRY);
     rg.seat('bob', 'beta');

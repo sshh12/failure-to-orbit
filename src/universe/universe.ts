@@ -26,7 +26,6 @@ import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall,
 import { bornInIsland, dock, undock, weld, type BornVessel, type Piece } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { connect, endSeat, holdForPilots, pilotHoldsBehind, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
-import { ruleOff } from './ruleSwitch';
 import { timeRequest } from './timeRules';
 
 /** The end of the resume window: the live clock runs again. */
@@ -154,7 +153,7 @@ export class Universe extends UniverseCore {
    * crowd is still one group and nobody's burn runs without them. Cohort clocks follow.
    */
   resume(liveTick: number, buildChanged: boolean): void {
-    const hold = ruleOff('clock.resume') ? 0 : (buildChanged ? this.rules.time.resumeWindowBuildChange : this.rules.time.resumeWindow) * 1000;
+    const hold = (buildChanged ? this.rules.time.resumeWindowBuildChange : this.rules.time.resumeWindow) * 1000;
     reanchor(this.live, this.up, liveTick, 0, null, null);
     this.liveHeldUntilUpMs = this.up + hold;
     this.touch('meta', 'live');
@@ -212,7 +211,7 @@ export class Universe extends UniverseCore {
 
   private followLive(): void {
     for (const c of this.clocks.values()) {
-      if (c.kind !== 'cohort' || ruleOff('clock.cohortLead')) continue;
+      if (c.kind !== 'cohort') continue;
       reanchor(c, this.live.anchorUpMs, this.live.tick0 + c.leadTicks, this.live.rate, null, null);
       touchClock(this, c);
     }
@@ -417,7 +416,7 @@ export class Universe extends UniverseCore {
     if ((w.kind === 'journal' && w.row.kind !== 'refused') || w.kind === 'checkpoint') {
       const said = w.kind === 'journal' ? w.row : w.checkpoint;
       const island = this.islands.get(said.islandId);
-      if (island && island.epoch !== said.epoch && !ruleOff('fence.writes')) {
+      if (island && island.epoch !== said.epoch) {
         refusedCall(this, island, said.epoch, w.kind);
         return;
       }
@@ -427,7 +426,7 @@ export class Universe extends UniverseCore {
 
   /** True when the caller holds the island at `epoch`; else the refusal is journaled (`refusedCall`). */
   private holds(islandId: string | null, epoch: number, call: string): boolean {
-    if (islandId === null || ruleOff('fence.calls')) return true;
+    if (islandId === null) return true;
     const island = this.islands.get(islandId);
     // (No such island: the call's own check answers.)
     if (!island || island.epoch === epoch) return true;

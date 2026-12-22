@@ -22,7 +22,6 @@ import { aboutBody, TPS } from './fixtures';
 import { structureOf } from '@/sim/vessel';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
 import { messagesOver } from './portRig';
-import { rule } from './mutation';
 import { Replica, ServerHashes, flyControlTicks, overTheWire, sameIsland } from './replica';
 
 type Clearing = Extract<Effect, { kind: 'clearing' }>;
@@ -83,7 +82,7 @@ const told = (feed: HostMessages): { vesselId: string; otherVesselId: string; ac
     .flatMap((m) => (m.type === 'event' && m.event.type === 'rangeClearing' ? [{ vesselId: m.event.vesselId, otherVesselId: m.event.otherVesselId, active: m.event.active }] : []));
 
 describe('U5 on real islands: the clearing effect and what the host hands the island', () => {
-  rule(['U5.pair', 'U5.recover', 'U5.relocate'], 'a vessel that becomes solid inside a flown one: the effect names the island, the pair, the later arrival (THE FLOWN ONE: the two were committed in one instant, and the tie goes to the ship with its pilot aboard), the acceleration and the tick; the island has the pair from the tick the copy is in it; the journal row replays; after 30 s without clearance the later arrival is MOVED TO CLEARANCE by a journaled pose correction (lead decision D-U5): its idle pilot keeps the ship, the parked ship is as it was, and a replay of the journal is the island', async () => {
+  it('a vessel that becomes solid inside a flown one: the effect names the island, the pair, the later arrival (THE FLOWN ONE: the two were committed in one instant, and the tie goes to the ship with its pilot aboard), the acceleration and the tick; the island has the pair from the tick the copy is in it; the journal row replays; after 30 s without clearance the later arrival is MOVED TO CLEARANCE by a journaled pose correction (lead decision D-U5): its idle pilot keeps the ship, the parked ship is as it was, and a replay of the journal is the island', async () => {
     const { rg, feed, islandId, radius, checkpoint } = await appear(1.2, v3.zero());
     const c = rg.u.rules.claim;
     const island = rg.host.islands.get(islandId)!.island;
@@ -194,7 +193,7 @@ describe('U5 on real islands: the clearing effect and what the host hands the is
     expect(rg.u.separation(rg.u.vessel('victim')!, rg.u.vessel('intruder')!, rg.u.islands.get(islandId)!.tick)!.distance).toBeGreaterThan(clearance - 0.1);
   }, 120_000);
 
-  rule(['U5.clear'], 'a pair that drifts clear ends when the two have first been Ra + Rb + 5 m apart: the effect with on false, the pair gone from the island, the vessel kept, and contact between the two is live again', async () => {
+  it('a pair that drifts clear ends when the two have first been Ra + Rb + 5 m apart: the effect with on false, the pair gone from the island, the vessel kept, and contact between the two is live again', async () => {
     // The intruder appears overlapping and moving away at 1 m/s.
     const { rg, islandId, radius } = await appear(1.2, { x: 1, y: 0, z: 0 });
     const c = rg.u.rules.claim;
@@ -237,7 +236,7 @@ describe('U5 on real islands: the clearing effect and what the host hands the is
   // on"). A fence (U4) releases the island's copies; the island lets them go and admits them again at its next
   // control tick. The directory still had the pair and told nobody: the copy came back INSIDE the other vessel
   // with contact live between the two.
-  rule('U5.pair', 'a U5 pair survives a fence of its island: the copy comes back into the island with contact off for the pair, and the 30 s of U5 count from the tick the pair began at, not from the fence', async () => {
+  it('a U5 pair survives a fence of its island: the copy comes back into the island with contact off for the pair, and the 30 s of U5 count from the tick the pair began at, not from the fence', async () => {
     const { rg, islandId } = await appear(1.2, v3.zero());
     const c = rg.u.rules.claim;
     const island = rg.host.islands.get(islandId)!.island;
@@ -425,7 +424,7 @@ describe('review 1, finding 4 on real islands: who is the later arrival', () => 
     expect(rg.u.vessels.has('parked')).toBe(true);
   }
 
-  rule(['U5.pair', 'U5.relocate'], 'the reviewer\'s scenario: a ship parked ahead of the live clock by an owner who left, and a pilot who came later and stands where it will be: at its head the PILOT is the later arrival; 30 s later the range MOVES his ship to clearance (he only sat there, and keeps it), and the absent owner\'s ship is exactly as it was', async () => {
+  it('the reviewer\'s scenario: a ship parked ahead of the live clock by an owner who left, and a pilot who came later and stands where it will be: at its head the PILOT is the later arrival; 30 s later the range MOVES his ship to clearance (he only sat there, and keeps it), and the absent owner\'s ship is exactly as it was', async () => {
     const { rg, islandId, head } = await parkedAhead(true);
     const begun = untilPair(rg, head);
     expect(begun).toMatchObject({ islandId, a: 'flown', b: 'parked', later: 'flown', on: true });
@@ -440,7 +439,7 @@ describe('review 1, finding 4 on real islands: who is the later arrival', () => 
   // order alone). Under F4 the pilot moved here too, because he was the attended one: whoever parked a ship where
   // a pilot would be had that pilot inhibited for 30 s and moved 57 m. The ship that was parked there AFTER him is
   // the later arrival: the range claims it and moves IT; nothing is removed, and its absent owner is told.
-  rule(['U5.byCommit', 'U5.relocate'], 'its mirror (echo parking): the pilot was there first and the ship was parked ahead of him afterwards, where he will be: the pair is the same pair and THE ECHO-PARKED SHIP is the later arrival; 30 s later the range claims it and moves IT to clearance; the pilot is neither moved nor told of a move, both ships are alive, and the absent owner is told when she is back', async () => {
+  it('its mirror (echo parking): the pilot was there first and the ship was parked ahead of him afterwards, where he will be: the pair is the same pair and THE ECHO-PARKED SHIP is the later arrival; 30 s later the range claims it and moves IT to clearance; the pilot is neither moved nor told of a move, both ships are alive, and the absent owner is told when she is back', async () => {
     const { rg, islandId, head } = await parkedAhead(false);
     const begun = untilPair(rg, head);
     expect(begun).toMatchObject({ islandId, a: 'flown', b: 'parked', later: 'parked', on: true });
@@ -482,7 +481,7 @@ describe('review 1, finding 4 on real islands: who is the later arrival', () => 
   // What only real islands show: her ship LEAVES ITS CONIC the moment the other is near, and is stepped beside it
   // for 30 s; that is no manoeuvre of hers and commits nothing: `VesselReport.coasts`. Without it she would be the
   // later arrival against the SECOND ship, which was parked long before her island took her off her conic.)
-  rule(['U5.byCommit', 'U5.coastCommit', 'U5.movedList'], 'N2, the returning owner: a stranger\'s ship parked inside hers AFTER her is the later arrival when her clock reaches its head: 30 s later the range claims it and moves IT, she is neither moved nor told of a move, and he is told when he is back; and she has gone nowhere meanwhile: a second ship that was parked inside hers is the later arrival too when ITS head comes', async () => {
+  it('N2, the returning owner: a stranger\'s ship parked inside hers AFTER her is the later arrival when her clock reaches its head: 30 s later the range claims it and moves IT, she is neither moved nor told of a move, and he is told when he is back; and she has gone nowhere meanwhile: a second ship that was parked inside hers is the later arrival too when ITS head comes', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     const radius = rg.parked('home', 'olga', 0, rg.u.liveTick()).rec.radius;
     const committed = rg.u.vessel('home')!.committedUpMs;
@@ -525,7 +524,7 @@ describe('review 1, finding 4 on real islands: who is the later arrival', () => 
   // judged first and its move must be clear of the third vessel too; the second pair then finds the two apart.
   // REQUEST universe-directory-9 (builder F7): the directory kept the list (`Universe.movedWhileAway`) and no
   // message of the wire carried it. `ShipsMessage.moved` (protocol 6) does: the host states it beside `removed`.
-  rule('U5.movedTold', 'the owner of a ship the range moved while he was away is told by the wire: back with a new session, his `ships` message states the move (the craft, the vessel it was moved clear of, how far, when), it arrives through the wire\'s codec as stated, and it is stated until that session ends; the owner who sat there is told of none', async () => {
+  it('the owner of a ship the range moved while he was away is told by the wire: back with a new session, his `ships` message states the move (the craft, the vessel it was moved clear of, how far, when), it arrives through the wire\'s codec as stated, and it is stated until that session ends; the owner who sat there is told of none', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     const radius = rg.parked('home', 'olga', 0, rg.u.liveTick()).rec.radius;
     rg.run(5);
@@ -576,7 +575,7 @@ describe('review 1, finding 4 on real islands: who is the later arrival', () => 
     again.host.dispose();
   }, 240_000);
 
-  rule(['U5.relocate.search'], 'a triple overlap resolves deterministically: one move puts the flown ship clear of BOTH parked ones, all three are alive, and a replay of the island\'s journal from a checkpoint before it makes the same move to the hash; a second run decides the same place', async () => {
+  it('a triple overlap resolves deterministically: one move puts the flown ship clear of BOTH parked ones, all three are alive, and a replay of the island\'s journal from a checkpoint before it makes the same move to the hash; a second run decides the same place', async () => {
     const run = async (): Promise<{ dr: Vec3; hash: string; gaps: number[] }> => {
       const rg = await hostRig(undefined, { padDuties: false });
       const head = rg.u.liveTick() + 20 * TPS;

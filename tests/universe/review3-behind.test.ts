@@ -12,9 +12,8 @@
  * F10. A NOTICE GOES TO THOSE IT CONCERNS: a pilot's leaving or joining a clock is told to the pilots in her island and to those
  *      linked with her (U11), never to every member of the live clock.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TPS, beside, circular, fly, pick, rig, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 /** Ann and Bob, strangers 300 m apart, in one island of the live clock; the island falls behind at half speed for 20 s (probe A8). */
 async function behindPair(holds: boolean): Promise<{ rg: Rig; islandId: string; own: string }> {
@@ -34,7 +33,7 @@ async function behindPair(holds: boolean): Promise<{ rg: Rig; islandId: string; 
 }
 
 describe('review 3, finding 6: one allowance an island - the truth told and the way out (request -55, F6)', () => {
-  rule('U18.forkKeeps', 'THE REJOIN KEY FOLLOWS EVERY PILOT: the island of two strangers fell behind and holds real time again; the guest of its clock asks 2x - his fork keeps the key, and REJOIN takes him back to the live clock', async () => {
+  it('THE REJOIN KEY FOLLOWS EVERY PILOT: the island of two strangers fell behind and holds real time again; the guest of its clock asks 2x - his fork keeps the key, and REJOIN takes him back to the live clock', async () => {
     const { rg, own } = await behindPair(true);
     const guest = ['ann', 'bob'].find((id) => id !== rg.u.clocks.get(own)!.hostAccountId)!;
     expect(rg.u.timeRequest(guest, rg.u.tickOf(rg.u.clocks.get(own)!), { kind: 'setRate', warpIndex: 1 })).toMatchObject({ ok: true });
@@ -45,7 +44,7 @@ describe('review 3, finding 6: one allowance an island - the truth told and the 
     expect(rg.u.rejoin(guest)).toMatchObject({ ok: true, clockId: 'live' });
   });
 
-  rule('U18.splitOwn', "AFTER A SPLIT EACH ISLAND IS ON ITS OWN: Bob's craft parts from the island that is behind - his island is on a clock of its own at 1x, keeping the key, and he is offered REJOIN at once; Ann's stays on the clock that is behind", async () => {
+  it("AFTER A SPLIT EACH ISLAND IS ON ITS OWN: Bob's craft parts from the island that is behind - his island is on a clock of its own at 1x, keeping the key, and he is offered REJOIN at once; Ann's stays on the clock that is behind", async () => {
     const { rg, islandId, own } = await behindPair(false);
     expect(rg.u.split(islandId, ['b'])).not.toBeNull();
     const bob = rg.u.clocks.get(rg.u.pilots.get('bob')!.clockId!)!;
@@ -56,7 +55,7 @@ describe('review 3, finding 6: one allowance an island - the truth told and the 
     expect(rg.u.clocks.get(own)!.behindRate).toBe(0.5);
   });
 
-  rule('U18.whyTold', 'THE NOTICE SAYS WHY AND WHAT TO DO: the pilots of an island that falls behind are told whose craft weigh most in it, and that parting from them returns them to real time', async () => {
+  it('THE NOTICE SAYS WHY AND WHAT TO DO: the pilots of an island that falls behind are told whose craft weigh most in it, and that parting from them returns them to real time', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'a', 'ann', s);
@@ -81,7 +80,7 @@ describe('review 3, finding 6: one allowance an island - the truth told and the 
     expect(told, 'what Ann is told').toContain("Why: this island carries more than a server steps in real time, most of it BOB's craft (3 of its 4 vessels). Part from them - undock, leave their reach - and REJOIN returns you to real time.");
   });
 
-  rule('merge.oneClock', "AN ISLAND THAT IS BEHIND DOES NOT MERGE WITH A LIVE ONE: Ann's island fell behind; Cat flies on the live clock 300 m from her - the two islands are never one", async () => {
+  it("AN ISLAND THAT IS BEHIND DOES NOT MERGE WITH A LIVE ONE: Ann's island fell behind; Cat flies on the live clock 300 m from her - the two islands are never one", async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     ship(rg, 'a', 'ann', s);
@@ -95,7 +94,7 @@ describe('review 3, finding 6: one allowance an island - the truth told and the 
 });
 
 describe('review 3, finding 10: who is told that a pilot left the live clock (request -55, F10)', () => {
-  rule('U11.noticeIsland', "A NOTICE GOES TO THOSE IT CONCERNS: 30 pilots on the live clock, each in a ship of her own thousands of km apart, Bob in Ann's island and P7 linked with her; Ann presses 2x - only those two are told she left", async () => {
+  it("A NOTICE GOES TO THOSE IT CONCERNS: 30 pilots on the live clock, each in a ship of her own thousands of km apart, Bob in Ann's island and P7 linked with her; Ann presses 2x - only those two are told she left", async () => {
     const rg = await rig();
     for (let i = 0; i < 30; i++) {
       ship(rg, `s${i}`, `p${i}`, circular(rg.mu, 8_000_000 + 400_000 * i, 0.5, 0.1 * i));

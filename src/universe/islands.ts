@@ -14,12 +14,7 @@ import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './expiry';
 import { watchFate } from './fates';
 import { DIRECTORY_ACCOUNT, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { rescreenAgainst } from './screening';
-import { timerKind } from './timers';
-
-/** The timer a passive vessel has when rule U12 is switched off (the mutation seam: with the rule there is none). */
-const PASSIVE_AGAIN: string = timerKind('passiveAgain', (u, vesselId: string) => u.arm(`passive:${vesselId}`, u.up + 1000, PASSIVE_AGAIN, vesselId));
 
 /** What an island says about one of its vessels at the tick it reports. */
 export interface VesselReport {
@@ -146,7 +141,7 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
     refusedCall(u, island, epoch, 'report');
     return false;
   }
-  if (tick < island.tick && !ruleOff('U1.report')) return false;
+  if (tick < island.tick) return false;
   if (island.mergeTick !== null && tick > island.mergeTick) return false;
   const clock = u.clocks.get(island.clockId);
   // AN UN-PACED CLOCK HAS NO SCHEDULE TO BE AHEAD OF (5.1: its run is resolved "un-paced", by the deferred lane, as
@@ -155,7 +150,7 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
   // clock's 1x schedule was refused like any other: the record of a fate flown ahead stood where that schedule
   // stood (measured by builder F10: 21,587 ticks behind its island after three slices, the row's head with it),
   // and a pilot who took the craft's seat was seated at the record's tick, three minutes before her craft.
-  const follows = clock !== undefined && clock.unpaced && !ruleOff('U13.runRecord');
+  const follows = clock !== undefined && clock.unpaced;
   if (clock && !follows && tick > u.tickOf(clock) + 1) return false;
   // U4: an island never steps a tick in which an unreserved copy would be inside the contact margin.
   if (tick > island.tick && island.heldFor.has('reservation')) return false;
@@ -171,7 +166,7 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
     const moved = r.replan || r.integrated || rec.integrated || r.landed !== rec.landed || r.bodyId !== rec.bodyId;
     // NOTHING OF ITS OWN MOVED IT (`VesselReport.coasts`): its island steps it, or took it off its conic, only
     // because another vessel is near. It is where its coast put it: its presence there is not committed anew.
-    const drifted = r.coasts === true && !r.integrated && !rec.integrated && !r.inContact && !r.softCapture && r.landed === rec.landed && r.bodyId === rec.bodyId && !ruleOff('U5.coastCommit');
+    const drifted = r.coasts === true && !r.integrated && !rec.integrated && !r.inContact && !r.softCapture && r.landed === rec.landed && r.bodyId === rec.bodyId;
     // THE CENSUS IS TOLD OF A MANOEUVRE (review 1, finding 10; `CensusEntry.thrusting`: "its elements are refreshed
     // at 1 Hz and at burn end"; 5.4: an echo of an attended vessel is "updated when its pilot manoeuvres"). The
     // row's revision moves when its island reports a trajectory that changed otherwise than by coasting: at most
@@ -189,10 +184,10 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
     // and copies against each other at its reports read the rows as of the report: `tickClearing`, `tickClaims`.
     // Found by the island fuzzer's gate, seed 196: a U5 pair judged on a row that stood at an older tick.)
     const same = r.still === true && island.vessels.size === 1 && island.copies.size === 0 && !moved && rec.integrated === r.integrated && rec.inContact === r.inContact && rec.softCapture === r.softCapture && (r.radius === undefined || r.radius === rec.radius) && (r.massKg === undefined || r.massKg === rec.massKg) && tick >= rec.headTick;
-    if (same && !ruleOff('report.coasting')) continue;
+    if (same) continue;
     u.setState(rec, tick, r.bodyId, r.landed, r.r, r.v);
     u.touchLive(rec);
-    if (due && !ruleOff('census.manoeuvre')) {
+    if (due) {
       rec.toldUpMs = u.up;
       rec.revision++;
       u.effect({ kind: 'census', vesselId: rec.id });
@@ -252,8 +247,7 @@ export function appeared(u: UniverseCore, rec: VesselRec, pacingClockId: string 
   if (committed) rec.committedUpMs = u.up;
   watchFate(u, rec, pacingClockId);
   rescreenAgainst(u, rec);
-  // (U12: a passive vessel has no timer and nothing steps it. The mutation gives it a timer of its own.)
-  if (ruleOff('U12')) u.arm(`passive:${rec.id}`, u.up + 1000, PASSIVE_AGAIN, rec.id);
+  // (U12: a passive vessel has no timer and nothing steps it.)
 }
 
 /**
@@ -264,7 +258,7 @@ export function appeared(u: UniverseCore, rec: VesselRec, pacingClockId: string 
 export function toPassive(u: UniverseCore, vesselId: string, allowAttended = false): boolean {
   const rec = u.vessels.get(vesselId);
   if (!rec || rec.islandId === null || rec.status === 'passive' || rec.status === 'tombstone') return false;
-  if (rec.integrated || ((rec.inContact || rec.softCapture) && !ruleOff('U16.contact'))) return false;
+  if (rec.integrated || (rec.inContact || rec.softCapture)) return false;
   if (rec.status === 'attended' && !allowAttended) return false;
   const island = u.islandRec(rec.islandId);
   if (!island) return false;
@@ -295,7 +289,7 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   // presence (`reportIsland`: `committedUpMs` moves when a report moves the row). An owner who sat in her parked
   // ship and left it is where she was all along: a ship that was parked inside hers meanwhile came later, at
   // her next seating as at this one. (Before, leaving the seat made her the later arrival for good.)
-  appeared(u, rec, pacing, ruleOff('U5.passiveCommit'));
+  appeared(u, rec, pacing, false);
   if (island.vessels.size === 0) dissolveIsland(u, island);
   return true;
 }
@@ -307,14 +301,14 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
  * part counts from its owner's last session, or from the lapse: nothing here.
  */
 function leftEveryIsland(u: UniverseCore, rec: VesselRec): void {
-  if (rec.crafts.some((c) => c.command) || ruleOff('expiry.leftIsland')) return;
+  if (rec.crafts.some((c) => c.command)) return;
   rec.expiryBaseWallMs = u.wall;
 }
 
 /** A fragment (under `contact.fragmentMassLimit`, no command aboard) whose `contact.fragmentLifetime` of simulation is over at `tick`: its age counts from the tick its youngest craft became part of it (the separation that made it). */
 export function fragmentExpired(u: UniverseCore, rec: VesselRec, tick: number): boolean {
   const c = u.rules.contact;
-  if (rec.massKg >= c.fragmentMassLimit || rec.crafts.some((x) => x.command) || ruleOff('expiry.fragment')) return false;
+  if (rec.massKg >= c.fragmentMassLimit || rec.crafts.some((x) => x.command)) return false;
   let born = -Infinity;
   for (const x of rec.crafts) born = Math.max(born, x.joinedTick);
   return Number.isFinite(born) ? tick - born > ticksOf(c.fragmentLifetime) : true;
@@ -396,7 +390,7 @@ export function absorb(u: UniverseCore, islandId: string, vesselId: string): boo
   // set of a clock is stepped by whichever of its islands is ahead in the executor's pass): its head would go
   // back, and the island would hold it in a state of a later tick than its own. It is taken in when the island
   // stands there. (Found by the restore suite's air scenario: a piece shed by a ship in its fate island.)
-  if (rec.headTick > island.tick && !ruleOff('U1.absorb')) return false;
+  if (rec.headTick > island.tick) return false;
   rec.status = 'unattended';
   rec.integrated = true;
   if (island.tick > rec.headTick) rec.headTick = island.tick;
@@ -412,9 +406,9 @@ export function dissolveIsland(u: UniverseCore, island: IslandRec): void {
   if (island.dissolved) return;
   island.dissolved = true;
   // (What its holder had told of it goes with it: `UniverseCore.heard` kept an entry per island ever told of - review 3,
-  // finding 11; request -55, F11. Switch `F11.heard`.)
-  if (!ruleOff('F11.heard')) u.heard.delete(island.id);
-  if (!ruleOff('U4.release.dissolve')) for (const copy of [...island.copies.values()].sort(byVessel)) releaseCopy(u, island, copy.vesselId, 'dissolved');
+  // finding 11; request -55, F11.)
+  u.heard.delete(island.id);
+  for (const copy of [...island.copies.values()].sort(byVessel)) releaseCopy(u, island, copy.vesselId, 'dissolved');
   if (island.mergeWith !== null) {
     const other = u.islandRec(island.mergeWith);
     if (other && !other.dissolved) {
@@ -439,8 +433,8 @@ export function decideMerge(u: UniverseCore, aId: string, bId: string, mergeTick
   // ISLANDS OF TWO CLOCKS NEVER MERGE (U3: two rows on two clocks are echoes to each other), SO AN ISLAND THAT IS BEHIND NEVER
   // MERGES WITH ONE OF THE CLOCK IT LEFT (review 3, finding 6 (d); request -55, F6 (d), observed by the review and stated
   // here): a pile that cannot hold real time, behind on a clock of its own, does not take a pilot on the live clock with it by
-  // coming near. Switch `merge.oneClock`.
-  if (a.clockId !== b.clockId && !ruleOff('merge.oneClock')) return false;
+  // coming near.
+  if (a.clockId !== b.clockId) return false;
   if (a.mergeTick !== null || b.mergeTick !== null) return false;
   if (mergeTick < a.tick || mergeTick < b.tick) return false;
   for (const island of [a, b]) {
@@ -513,7 +507,7 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
   u.effect({ kind: 'islandClosed', islandId: gone.id, tick });
   for (const { copy, held } of came) {
     if (!held) u.effect({ kind: 'admit', islandId: keep.id, vesselId: copy.vesselId, tick, admittedFromHead: copy.admittedFromHead });
-    if (copy.reservation === 'granted' && !ruleOff('U4.journal')) islandInput(u, keep, { ...stamp(keep), kind: 'reservation', vesselId: copy.vesselId, state: 'granted' });
+    if (copy.reservation === 'granted') islandInput(u, keep, { ...stamp(keep), kind: 'reservation', vesselId: copy.vesselId, state: 'granted' });
   }
   return keep;
 }
@@ -534,9 +528,9 @@ export function splitIsland(u: UniverseCore, islandId: string, vesselIds: readon
   // THE WORK OF THE ISLAND IT PARTS FROM (review 3, finding 6 (b); request -55, F6 (b): AFTER A SPLIT EACH ISLAND IS ON ITS
   // OWN). The clock's `behindRate` is what the weight left in the other island achieved: the part that left it holds real
   // time by its own bucket, on a clock of its own that keeps the REJOIN key (`behind`, `behindOf`) and runs at 1x - the
-  // island's executor puts it behind again only if it, alone, cannot hold real time. Switch `U18.splitOwn`.
-  const parted = !ruleOff('clock.sticky') && clock.behind && clock.behindRate !== null && !ruleOff('U18.splitOwn') ? partedFromBehind(u, clock, moving, island.tick) : null;
-  const made = openIsland(u, ruleOff('clock.sticky') ? unstuck(u, clock, moving, island.tick) : parted ?? clock, moving, island.tick, 'split');
+  // island's executor puts it behind again only if it, alone, cannot hold real time.
+  const parted = clock.behind && clock.behindRate !== null ? partedFromBehind(u, clock, moving, island.tick) : null;
+  const made = openIsland(u, parted ?? clock, moving, island.tick, 'split');
   made.bodyId = island.bodyId;
   if (parted) planClock(u, parted, island.tick, false);
   return made;
@@ -571,26 +565,6 @@ function partedFromBehind(u: UniverseCore, clock: ClockRec, vesselIds: readonly 
   return own;
 }
 
-/** (The mutation of `clock.sticky`: the vessels that part go onto a clock of their own, as distance would decide it.) */
-function unstuck(u: UniverseCore, clock: ClockRec, vesselIds: readonly string[], tick: number): ClockRec {
-  const own: ClockRec = { ...clock, id: `c${u.nextNumber()}`, kind: 'private', tick0: tick, anchorUpMs: u.up, members: new Map(), vessels: new Set(), proposals: [], acceptedBy: new Set() };
-  u.clocks.set(own.id, own);
-  for (const id of vesselIds) {
-    const rec = u.vessels.get(id);
-    if (!rec) continue;
-    clock.vessels.delete(id);
-    own.vessels.add(id);
-    rec.clockId = own.id;
-    for (const p of u.pilotsAboard(id)) {
-      const m = clock.members.get(p.accountId);
-      clock.members.delete(p.accountId);
-      if (m) own.members.set(p.accountId, m);
-      p.clockId = own.id;
-    }
-  }
-  return own;
-}
-
 /**
  * The shard of an island is presumed dead, or the island was recovered elsewhere: its epoch is fenced.
  * Whatever still carries the old epoch is refused from now on, and its uncommitted reservations end (U4).
@@ -614,7 +588,7 @@ export function refusedCall(u: UniverseCore, island: IslandRec, epoch: number, c
 export function fenceIsland(u: UniverseCore, islandId: string): number | null {
   const island = u.islandRec(islandId);
   if (!island) return null;
-  if (!ruleOff('U4.release.fence')) for (const copy of [...island.copies.values()].sort(byVessel)) releaseCopy(u, island, copy.vesselId, 'fenced');
+  for (const copy of [...island.copies.values()].sort(byVessel)) releaseCopy(u, island, copy.vesselId, 'fenced');
   island.epoch++;
   for (const id of island.vessels) {
     const rec = u.vessels.get(id);

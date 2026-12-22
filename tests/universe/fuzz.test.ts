@@ -19,13 +19,11 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { padsOf } from '@/universe/pads';
 import type { VehicleFacts } from '@/universe/records';
 import type { TimeRequest } from '@/core/contracts/net';
-import { switchRulesOff, type RuleSwitch } from '@/universe/ruleSwitch';
 import { carryLimit, mayInteract, solidWindow } from '@/universe/solid';
 import { encodeDoc } from '@/universe/stored';
 import type { Universe } from '@/universe/universe';
 import { restoredFrom } from './restore-audit';
 import { TPS, aboutBody, at, beside, circular, coast, craft, rig, rulesWith, type Rig } from './fixtures';
-import { rule } from './mutation';
 import { lookAtPads, padFaults, padWatch, padWatchReset, type PadWatch } from './padView';
 
 const SEQUENCES = Number(process.env.FUZZ_SEQUENCES ?? 10_000);
@@ -36,12 +34,6 @@ const RESTORE_SEQUENCES = Number(process.env.FUZZ_RESTORE_SEQUENCES ?? 60);
 /** The first seed (a failing seed is re-run alone with FUZZ_FROM=<seed> FUZZ_SEQUENCES=1). */
 const FROM = Number(process.env.FUZZ_FROM ?? 1);
 const OPS = 120;
-// REVIEW 1, FINDING 20 (a): THE LANES MUST GO RED WITH A RULE REMOVED. `FUZZ_RULE_OFF=<switch>` runs this file with
-// that ONE rule switched off (the mutation seam of src/universe/ruleSwitch.ts): the first lane then fails on the
-// invariant that states the rule, with its seed and operation (hand-off "F4" and "F5": `U11.contact` seed 46,
-// operation 35; `pad.reservationHold` seed 2419; `carry.limit` seed 20, operation 81; `carry.replan` seed 89,
-// operation 93). Unset, every rule is there.
-if (process.env.FUZZ_RULE_OFF) switchRulesOff([process.env.FUZZ_RULE_OFF as RuleSwitch]);
 const ACCOUNTS = ['ann', 'bob', 'cat', 'dan'];
 const LIGHT: VehicleFacts = { vehicleId: 'light-test', massKg: 40_000, diameter: 2, radius: 12, command: true };
 
@@ -511,7 +503,7 @@ function invariants(m: Model): void {
     // its lead, and 5.2 does not stop it.) Before builder F5 this was counted and failed with every rule on (seed
     // 549, operation 119: a clock at 4x, 11.8 days past the limit of a ship its island had claimed; seed 146,
     // operations 76 and 82: a claim and a commit by a clock days ahead at 3x): nothing planned a clock again when
-    // what it carries changed. `clockPlan.settleCarry` does; `FUZZ_RULE_OFF=carry.limit` and `=carry.replan` are red here.
+    // what it carries changed. `clockPlan.settleCarry` does.
     const carry = carryLimit(u, clock);
     if (carry !== null && clock.rate > 1) {
       const who = `${carry.vesselIds.join(', ')}: ${carry.accountIds.join(', ')} have not accepted`;
@@ -676,7 +668,7 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
   // of a ship its island had claimed and docked to; seed 146, a claim and a commit by a clock days ahead at 3x),
   // and the first sequences that go red with either rule of the limit removed (seed 20, operation 81, without the
   // stop at the limit; seed 89, operation 93, without the plan made again). The invariant is the lane's own.
-  rule(['carry.replan', 'carry.limit'], 'the carry limit holds through the sequences that found it open (seeds 549, 146, 20 and 89): no clock runs faster than real time on a plan that passes the limit of a craft whose owner has not accepted', async () => {
+  it('the carry limit holds through the sequences that found it open (seeds 549, 146, 20 and 89): no clock runs faster than real time on a plan that passes the limit of a craft whose owner has not accepted', async () => {
     const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
     const faults: string[] = [];
     for (const seed of [549, 146, 20, 89]) {

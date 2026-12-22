@@ -26,7 +26,6 @@ import { isLost, removeVessel } from './expiry';
 import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
 import { carryLimit, partyOf } from './solid';
 import { checkMeet } from './timeRules';
@@ -51,7 +50,7 @@ export function arrivalConcerns(u: UniverseCore, rec: VesselRec, clock: ClockRec
   const out: string[] = [];
   for (const m of [...clock.members.values()].sort((a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0))) {
     if (m.vesselId === rec.id) continue;
-    if (ruleOff('U11.noticeIsland') || aboard.some((a) => linkedBoth(u, a, m.accountId))) {
+    if (aboard.some((a) => linkedBoth(u, a, m.accountId))) {
       out.push(m.accountId);
       continue;
     }
@@ -106,7 +105,6 @@ export function inLaunchRange(u: UniverseCore, rec: VesselRec, tick: number): bo
  * `departureContactLookahead` with another vessel of its island. Proximity alone never blocks.
  */
 export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: true } | { ok: false; reason: string; vesselIds: string[] } {
-  if (ruleOff('U11.contact')) return { ok: true };
   if (rec.inContact) return { ok: false, reason: 'Cannot leave while in contact', vesselIds: [] };
   if (rec.softCapture) return { ok: false, reason: 'Cannot leave during soft capture', vesselIds: [] };
   // (A READ of the island: its vessels and its copies. Taken through `islandRec` it was marked for the next batch,
@@ -115,8 +113,7 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
   // a batch a pass of a gateway. Request universe-directory-31, item 2.)
   const island = rec.islandId !== null ? u.islands.get(rec.islandId) : null;
   if (!island) return { ok: true };
-  // (U11: proximity alone never blocks. The mutation refuses a departure with anything else in the island.)
-  if (ruleOff('U11.proximity') && island.vessels.size + island.copies.size > 1) return { ok: false, reason: 'Cannot leave: another vessel is near', vesselIds: [] };
+  // (U11: proximity alone never blocks.)
   const seconds = u.rules.time.departureContactLookahead;
   const others = [...island.vessels, ...island.copies.keys()].sort();
   for (const id of others) {
@@ -144,7 +141,7 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
   // distance: at 100 m/s that is 12 s before contact, and the departure was open for the 18 s before that), what
   // the clock paces outside its islands, and the passive vessels that are solid for it and not admitted yet.
   const clock = rec.clockId !== null ? u.clocks.get(rec.clockId) : null;
-  if (clock && !rec.landed && !ruleOff('U11.clock')) {
+  if (clock && !rec.landed) {
     const exempt = new Set<string>();
     for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
     const from = Math.max(tick, rec.headTick);
@@ -161,7 +158,7 @@ export function settle(u: UniverseCore, rec: VesselRec, tick: number): void {
   // island's tick goes with the last of them. A vessel that goes on ALONE (a jump onto another clock) does not
   // take the island's tick, nor through it the vessels it leaves behind: they stay at theirs, on their clock.
   const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
-  const all = (): boolean => ruleOff('U8.alone') || [...island!.vessels].every((id) => id === rec.id || (u.vessels.get(id)?.headTick ?? tick) >= tick);
+  const all = (): boolean => [...island!.vessels].every((id) => id === rec.id || (u.vessels.get(id)?.headTick ?? tick) >= tick);
   if (island && island.tick < tick && (island.mergeTick === null || tick <= island.mergeTick) && all()) island.tick = tick;
   if (tick <= rec.headTick || rec.landed) {
     if (rec.landed && tick > rec.headTick) rec.headTick = tick;
@@ -187,7 +184,6 @@ export interface Situation {
  * for unattended craft in `situation`.
  */
 export function holdsRate(u: UniverseCore, clock: ClockRec, vesselId: string): boolean {
-  if (ruleOff('clock.guestSituation')) return true;
   const aboard = u.pilotsAboard(vesselId);
   if (aboard.length === 0 || clock.kind === 'live' || clock.kind === 'cohort') return true;
   if (clock.kind === 'private') return aboard.some((p) => p.accountId === clock.hostAccountId);
@@ -243,7 +239,6 @@ function cannotFollow(u: UniverseCore, clock: ClockRec, rec: VesselRec, now: num
  */
 function shedUnable(u: UniverseCore, clock: ClockRec, now: number, rate: number): { rate: number; limitedBy: TimeLimit } | null {
   let stuck: { rate: number; limitedBy: TimeLimit } | null = null;
-  if (ruleOff('clock.shedUnable')) return stuck;
   for (const id of [...clock.vessels].sort()) {
     const rec = u.vessels.get(id);
     if (!rec || (rec.status !== 'attended' && rec.status !== 'cruising')) continue;
@@ -285,7 +280,7 @@ function situation(u: UniverseCore, clock: ClockRec, tick: number): Situation {
     // by a warp, and the limit names the craft and the reason.
     const ownShip = unattended && rec.crafts.some((c) => c.command && c.ownerId !== null && clock.members.has(c.ownerId));
     if (clock.kind === 'private' && unattended && !ownShip) continue;
-    if ((rec.integrated || rec.inContact || rec.softCapture) && !ruleOff('U6.physics')) {
+    if (rec.integrated || rec.inContact || rec.softCapture) {
       const name = rec.crafts[0]?.name ?? id;
       const body = u.system.body(rec.bodyId).def.name;
       const text = unattended
@@ -294,8 +289,8 @@ function situation(u: UniverseCore, clock: ClockRec, tick: number): Situation {
       lower(u.rules.time.physicsWarpMax, limit('physics', text, [id], unattended ? u.ownersOf(rec) : []));
     }
     if (unattended) continue;
-    if (!ruleOff('U6.launchRange') && inLaunchRange(u, rec, tick)) lower(1, limit('launchRange', 'Inside the launch range', [id]));
-    else if (!rec.landed && !ruleOff('U6.ladder')) {
+    if (inLaunchRange(u, rec, tick)) lower(1, limit('launchRange', 'Inside the launch range', [id]));
+    else if (!rec.landed) {
       const s = localState(u, rec, tick);
       if (s) {
         const body = u.system.body(s.bodyId);
@@ -336,11 +331,6 @@ function requested(clock: ClockRec): number {
   if (clock.kind === 'live' || clock.kind === 'cohort') return 1;
   if (clock.kind === 'shared') {
     let least = Infinity;
-    if (ruleOff('clock.lowest')) {
-      let most = 0;
-      for (const m of clock.members.values()) if (m.bound) most = Math.max(most, m.requestedRate);
-      return most;
-    }
     for (const m of clock.members.values()) if (m.bound && m.requestedRate < least) least = m.requestedRate;
     return Number.isFinite(least) ? least : clock.requestedRate;
   }
@@ -517,14 +507,14 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
     // U17: the lead cap, and the carry limit of 5.2, both anchored to the live clock. At 1x or below the
     // lead does not grow, so neither stops the clock; a clock that stands within a minute of one says so.
     const near = ticksOf(u.rules.time.limitNoticeLead);
-    const cap = ruleOff('U17') ? Number.MAX_SAFE_INTEGER : u.liveTick() + ticksOf(t.leadCap);
+    const cap = u.liveTick() + ticksOf(t.leadCap);
     if (rate > 1) {
       if (cap <= now) {
         rate = 1;
         limitedBy = limit('leadCap', 'The lead cap is reached');
       } else stopAt(cap, 'leadCap', limit('leadCap', 'The lead cap'));
     } else if (cap - now <= near && limitedBy === null) limitedBy = limit('leadCap', 'The lead cap is reached');
-    const carry = ruleOff('carry.limit') ? null : carryLimit(u, clock);
+    const carry = carryLimit(u, clock);
     if (carry) {
       const l = limit('carryLimit', `Cannot carry ${carry.vesselIds.join(', ')} further: its owner has not agreed`, carry.vesselIds, carry.accountIds);
       if (rate > 1) {
@@ -548,11 +538,11 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
         const patch = chainPatchAt(chain, now) ?? chain.patches[0];
         if (!patch) continue;
         const lastPatch = patch === chain.patches[chain.patches.length - 1];
-        if (chain.horizonTick !== null && lastPatch && !ruleOff('U6.horizonStop')) {
+        if (chain.horizonTick !== null && lastPatch) {
           const l = limit('event', 'Atmosphere or ground ahead', [id]);
           if (chain.horizonTick <= now) blocked = { limit: l, rate: t.physicsWarpMax };
           else stopAt(chain.horizonTick, 'horizon', l);
-        } else if ((patch.endReason === 'soiEnter' || patch.endReason === 'soiExit') && !ruleOff('U14.earliest')) {
+        } else if (patch.endReason === 'soiEnter' || patch.endReason === 'soiExit') {
           // The clock clamps to the crossing; the first tick after it is in the next sphere.
           if (patch.toTick + 1 > now) stopAt(patch.toTick + 1, 'soi', limit('event', 'Sphere of influence change ahead', [id]));
         } else if (chain.terminal === null && lastPatch && chain.capped) {
@@ -580,13 +570,13 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
         // U10: screened in a window that grows with the rate; the clock is cleared to its end and no further.
         const windowTicks = screenWindowTicks(u, rate);
         const far = Math.min(stop.tick ?? now + windowTicks, now + windowTicks);
-        const screened = ruleOff('U10.screen') ? { first: null, computedTo: far } : screenClock(u, clock, now, far);
+        const screened = screenClock(u, clock, now, far);
         const lead = ticksOf(t.encounterLeadTime);
         if (screened.first) {
           const l = limit('encounter', `Encounter with ${screened.first.id} ahead`, [screened.first.moverId, screened.first.id]);
           if (screened.first.tick - lead <= now) blocked = { limit: l, rate: 1 };
           else stopAt(screened.first.tick - lead, 'encounter', l);
-        } else if (screened.computedTo < far && !ruleOff('U6.horizonStop')) {
+        } else if (screened.computedTo < far) {
           const l = limit('event', 'Not computed this far ahead');
           if (screened.computedTo <= now) blocked = { limit: l, rate: t.physicsWarpMax };
           else stopAt(screened.computedTo, 'chainEnd', l);
@@ -594,7 +584,7 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
       }
       if (!blocked) {
         // U6: step down before the selected target's closest approach.
-        const approach = ruleOff('U6.approach') ? null : targetApproach(u, clock, now, stop.tick ?? now);
+        const approach = targetApproach(u, clock, now, stop.tick ?? now);
         if (approach) {
           const l = limit('encounter', 'Closest approach to the target ahead');
           let least = Infinity;
@@ -631,11 +621,11 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
   // physics warp (a stop up there already lands at `max(T, committed)`; above it no island runs); a clock that stands
   // (rate 0, or held at its `untilTick`); a plan made at another tick than where the schedule stands (a jump: the clock is
   // anchored elsewhere); U18's own pace (`lead` false: behind.ts). A plan that keeps the pending change's rate keeps the
-  // pending change. Switch `rate.lead`.
+  // pending change.
   const max = t.physicsWarpMax;
   const was = clock.pending;
   const inForce = clock.rate;
-  const leads = lead && u.shared && !ruleOff('rate.lead') && rate !== inForce && now === stands && inForce > 0 && inForce <= max && rate <= max && (clock.untilTick === null || stands < clock.untilTick);
+  const leads = lead && u.shared && rate !== inForce && now === stands && inForce > 0 && inForce <= max && rate <= max && (clock.untilTick === null || stands < clock.untilTick);
   // (The rate the schedule runs at from the decision: the one in force while a change is pending, else the plan's.)
   const runs = leads ? inForce : rate;
   reanchor(clock, u.up, now, runs, stop.tick, limitedBy ?? (rate < asked || stop.why === 'carryLimit' || stop.why === 'leadCap' || stop.why === 'encounter' ? stop.limit : null));
@@ -653,56 +643,32 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
   // them no input there, and a plan that keeps the pending change does not give its input a second time: each would be one
   // more landing off the grid of the canonical cut, a journal row and a carried input for nothing (universe F23: with the
   // directory shared, canonical-cut.test.ts's 'RATE 1,000, THEN 50' landed twice off the grid for one change, its log
-  // naming the decision's tick as well as the change's). Switch `rate.leadQuiet`.)
-  const quiet = leads && !ruleOff('rate.leadQuiet');
+  // naming the decision's tick as well as the change's).)
   /** The rate the schedule this plan made has at `tick`, at or after the plan's: the pending change's from its tick, else the rate it runs at. */
   const rateThere = (tick: number): number => (pending !== undefined && pending.tick <= tick ? pending.rate : runs);
   for (const island of [...u.islands.values()].sort(byId)) {
     if (island.clockId !== clock.id) continue;
     const from = Math.max(island.tick, now);
-    if (!quiet) islandInput(u, island, { ...stamp(island, from), kind: 'rate', rate: runs });
-    if (!ruleOff('rate.withdrawn')) {
-      // EVERY `rate` INPUT THE PLANNER QUEUED IN THE ISLAND THAT IS STILL AHEAD IS MADE TO STATE THIS PLAN's SCHEDULE THERE
-      // (`IslandRec.rateAt`; universe F23): a withdrawn change's input is superseded by one of its stamp restating the rate
-      // the new schedule has there (see below) - and AGAIN BY EVERY LATER PLAN that changes that rate before the stamp
-      // comes, or the restatement of an earlier plan would act at the stamp against the schedule in force (F23's case: 4x
-      // pending, her island falls behind - U18 plans at once and the 4x is superseded at its stamp by the dilated pace;
-      // her island holds its clock again - planned at once at 4x - and at the stamp the dilated pace was set again, an
-      // island at 0.625 on a clock at 4). The same when an island comes onto another clock (U18's own clock, `reclockIsland`)
-      // with inputs its old clock's plans queued. A plan that keeps the pending change gives its input no second time.
-      const kept = (island.rateAt ?? []).filter(([t]) => t > from);
-      for (const entry of kept) {
-        const want = rateThere(entry[0]);
-        if (entry[1] === want) continue;
-        islandInput(u, island, { ...stamp(island, entry[0]), kind: 'rate', rate: want });
-        entry[1] = want;
-      }
-      if (pending !== undefined && pending.tick > from && !kept.some(([t]) => t === pending.tick)) {
-        islandInput(u, island, { ...stamp(island, pending.tick), kind: 'rate', rate: pending.rate });
-        kept.push([pending.tick, pending.rate]);
-      }
-      // (None left: the member GOES, it is not set to undefined - a record keeps a key's place among its members, its document
-      // does not write an undefined one, and a directory restored from that document put the member back after those added
-      // since: the island's document then read its members in another order than the one that never stopped, the same
-      // content in other bytes. The island fuzzer's restore lane, seed 526 with shared hosts, on 2803e142; universe F24.)
-      if (kept.length > 0) island.rateAt = kept.sort((a, b) => a[0] - b[0]);
-      else delete island.rateAt;
-      continue;
+    if (!leads) islandInput(u, island, { ...stamp(island, from), kind: 'rate', rate: runs });
+    // Every `rate` input the planner queued in the island that is still ahead is made to state THIS plan's schedule at its
+    // stamp (`IslandRec.rateAt`). A withdrawn change's input is superseded, not removed: an island has no input that takes
+    // a queued one back, and a replica holds the first already. Every later plan that changes the rate there restates it
+    // again, and so does an island that comes onto another clock (`reclockIsland`). Above the physics warp nothing needs
+    // it: `cruise` has dissolved the clock's attended islands with their queues.
+    const kept = (island.rateAt ?? []).filter(([t]) => t > from);
+    for (const entry of kept) {
+      const want = rateThere(entry[0]);
+      if (entry[1] === want) continue;
+      islandInput(u, island, { ...stamp(island, entry[0]), kind: 'rate', rate: want });
+      entry[1] = want;
     }
-    // A CHANGE THAT WAS PENDING AND IS NOT ANY MORE IS WITHDRAWN, AND ITS QUEUED INPUT DOES NOT ACT AT ITS STAMP: whether a
-    // second decision with a lead replaced it or a decision that takes effect at once came before it (the clock's word then
-    // says no pending change and the new rate from now: `reanchor` dropped it), the input is SUPERSEDED, NOT REMOVED - an
-    // input of its stamp restating THE RATE THE NEW SCHEDULE HAS THERE (`runs`: the rate in force when the new decision has
-    // a lead of its own, its own rate when it takes effect at once), which the island applies after it (one account, the
-    // later sequence: the island's canonical order), so the island stands at that rate through the stamp. An island has no
-    // input that takes a queued one back, and a replica holds the first already. ABOVE THE PHYSICS WARP no island of the
-    // clock is stepped and none is superseded: `cruise` above has handed the clock's attended vessels to the directory at
-    // the decision's tick and dissolved every island they leave empty, so the queued input is gone with its island and
-    // nothing acts at its stamp; back at or below the physics warp an island is opened at the rate in force, its queue
-    // empty. (An island of the clock that holds a vessel nobody attends stays, runs on rails at the clock's rate, and is
-    // superseded as above - the rate the schedule has at the stamp is the rate decided.)
-    if (was !== undefined && was !== pending && was.tick > from) islandInput(u, island, { ...stamp(island, was.tick), kind: 'rate', rate: runs });
-    if (pending !== undefined && (pending !== was || !quiet)) islandInput(u, island, { ...stamp(island, pending.tick), kind: 'rate', rate: pending.rate });
+    if (pending !== undefined && pending.tick > from && !kept.some(([t]) => t === pending.tick)) {
+      islandInput(u, island, { ...stamp(island, pending.tick), kind: 'rate', rate: pending.rate });
+      kept.push([pending.tick, pending.rate]);
+    }
+    // (None left: the key is deleted, not set to undefined, so that a restored record keeps its members in the same order.)
+    if (kept.length > 0) island.rateAt = kept.sort((a, b) => a[0] - b[0]);
+    else delete island.rateAt;
   }
   touchClock(u, clock);
   if (rate > t.physicsWarpMax) repaceFrom(u, clock);
@@ -737,11 +703,10 @@ export function settleCarry(u: UniverseCore): void {
   while (u.carryLooks.size > 0) {
     const ids = [...u.carryLooks].sort();
     u.carryLooks.clear();
-    if (ruleOff('carry.replan')) return;
     for (const id of ids) {
       const clock = u.clocks.get(id);
       if (!clock || clock.kind === 'live' || clock.kind === 'cohort' || clock.planning) continue;
-      const carry = ruleOff('carry.limit') ? null : carryLimit(u, clock);
+      const carry = carryLimit(u, clock);
       const names = clock.untilWhy === 'carryLimit' || clock.limitedBy?.kind === 'carryLimit';
       const under = carry !== null && (clock.rate > 1 ? clock.untilTick === null || carry.tick < clock.untilTick : clock.rate > 0 && !names && clock.limitedBy === null && carry.tick - u.tickOf(clock) <= ticksOf(u.rules.time.limitNoticeLead));
       if (under || names) planClock(u, clock);
@@ -768,7 +733,7 @@ function cruise(u: UniverseCore, clock: ClockRec, tick: number, rate: number): v
         if (island.vessels.size === 0) dissolveIsland(u, island);
       } else handOver(u, rec, null, tick);
       u.writeRow(rec);
-    } else if (!above && rec.status === 'cruising' && !ruleOff('U7.island')) {
+    } else if (!above && rec.status === 'cruising') {
       settle(u, rec, tick);
       rec.status = 'attended';
       // It arrives beside whatever is there: its presence at this tick is committed now (U5).
@@ -912,19 +877,19 @@ export function forkVessel(u: UniverseCore, rec: VesselRec, tick: number, rate: 
   if (from) {
     // A NOTICE GOES TO THOSE IT CONCERNS (review 3, finding 10; request -55, F10; U11: "the other pilots in the island"): the
     // pilots of the island she leaves, and those linked with her - never every member of the clock (one key of 300 pilots
-    // on the live clock, thousands of km apart, told 299). Switch `U11.noticeIsland`.
+    // on the live clock, thousands of km apart, told 299).
     const island = rec.islandId !== null ? u.islands.get(rec.islandId) : undefined;
     const near = new Set(island ? islandPilots(u, island) : []);
     const aboard = new Set(u.pilotsAboard(rec.id).map((p) => p.accountId));
     for (const m of from.members.values()) {
       if (m.vesselId === rec.id) continue;
-      if (ruleOff('U11.noticeIsland') || near.has(m.accountId) || [...aboard].some((a) => linkedBoth(u, a, m.accountId))) stayed.push(m.accountId);
+      if (near.has(m.accountId) || [...aboard].some((a) => linkedBoth(u, a, m.accountId))) stayed.push(m.accountId);
     }
   }
   // (BEHIND IS KEPT BY A FORK OFF A CLOCK THAT IS BEHIND - review 3, finding 6 (a); request -55, F6 (a): THE REJOIN KEY FOLLOWS
   // EVERY PILOT. A guest who asked a rate on the clock her island fell onto forked onto a clock that was not `behind` and had
-  // no `behindOf`: her REJOIN key was gone. Switch `U18.forkKeeps`.)
-  const behindOf = from && from.behind && from.behindOf !== null && !ruleOff('U18.forkKeeps') ? from.behindOf : null;
+  // no `behindOf`: her REJOIN key was gone.)
+  const behindOf = from && from.behind && from.behindOf !== null ? from.behindOf : null;
   const clock = newPrivateClock(u, hostAccountId, tick, rate);
   if (behindOf !== null) {
     clock.behind = true;
@@ -934,6 +899,6 @@ export function forkVessel(u: UniverseCore, rec: VesselRec, tick: number, rate: 
   clock.requestedRate = rate;
   if (hostAccountId !== null) clock.acceptedBy.add(hostAccountId);
   moveVesselToClock(u, rec, clock, tick, true);
-  if (stayed.length > 0 && !ruleOff('U11.notice')) u.effect({ kind: 'notice', accountIds: stayed.sort(), notice: 'departure', text: `${rec.id} has left this clock`, vesselIds: [rec.id], untilUpMs: u.up + u.rules.time.departureNoticeTime * 1000 });
+  if (stayed.length > 0) u.effect({ kind: 'notice', accountIds: stayed.sort(), notice: 'departure', text: `${rec.id} has left this clock`, vesselIds: [rec.id], untilUpMs: u.up + u.rules.time.departureNoticeTime * 1000 });
   return { ok: true, clock };
 }

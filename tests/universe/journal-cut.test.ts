@@ -19,11 +19,9 @@ import type { Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { fillByRule, replayJournal } from '@/universe/host';
 import { padsOf } from '@/universe/pads';
-import { switchRulesOff } from '@/universe/ruleSwitch';
 import type { VehicleFacts, VesselRec } from '@/universe/records';
 import { rulesWith, TPS } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const SITE = 'ka-lae';
 const PAD = 'lc-1';
@@ -155,7 +153,7 @@ async function pair(shared: boolean): Promise<Counted> {
 }
 
 describe('what an island journals and writes a second under the canonical cut (F19 item 2)', () => {
-  rule('journal.implied', 'A LANDING THE RULE IMPLIES IS NOT WRITTEN: two ferries coasting in one island of a shared host land on their grid thirty times a second and journal nothing, make no batch, and their journal replayed from the window\'s checkpoint and brought by the rule to the live island\'s tick is the live island to the byte', async () => {
+  it('A LANDING THE RULE IMPLIES IS NOT WRITTEN: two ferries coasting in one island of a shared host land on their grid thirty times a second and journal nothing, make no batch, and their journal replayed from the window\'s checkpoint and brought by the rule to the live island\'s tick is the live island to the byte', async () => {
     const c = await pair(true);
     expect(c.landings).toBeGreaterThan(25);
     expect(c.rows, said(c)).toEqual({});
@@ -163,28 +161,20 @@ describe('what an island journals and writes a second under the canonical cut (F
     expect(c.replayed).toBe(true);
   }, 120_000);
 
-  it('COUNTED, with every landing written (switch `journal.implied` off: before) and with a landing the rule implies not written (after): a craft on its pad (alone, and with its seat sending the reference), a craft coasting alone at rate 1 and 1,000, two ferries coasting in one island - shared (the cut) and not; every journal replayed from the window\'s checkpoint is the live island to the byte', async () => {
+  it('COUNTED: a craft on its pad (alone, and with its seat sending the reference), a craft coasting alone at rate 1 and 1,000, two ferries coasting in one island - shared (the cut) and not; every journal replayed from the window\'s checkpoint is the live island to the byte', async () => {
     const lines: string[] = [];
-    const after: Counted[] = [];
-    for (const written of [true, false]) {
-      const restore = written ? switchRulesOff(['journal.implied']) : () => {};
-      try {
-        for (const shared of [true, false]) {
-          for (const c of [await onPad(shared), await onPad(shared, true), await coasting(1, shared), await coasting(1000, shared), await pair(shared)]) {
-            lines.push(`${written ? 'BEFORE' : 'AFTER'} ${said(c)}`);
-            // (Every replay of the window is the live island, byte for byte, both ways.)
-            expect(c.replayed, said(c)).toBe(true);
-            if (!written) after.push(c);
-          }
-        }
-      } finally {
-        restore();
+    const counted: Counted[] = [];
+    for (const shared of [true, false]) {
+      for (const c of [await onPad(shared), await onPad(shared, true), await coasting(1, shared), await coasting(1000, shared), await pair(shared)]) {
+        lines.push(said(c));
+        expect(c.replayed, said(c)).toBe(true);
+        counted.push(c);
       }
     }
     console.info(`journal under the cut:\n  ${lines.join('\n  ')}`);
-    // AFTER, on the cut: no `advance` row of a landing the rule implies - a craft roused on its pad by its seat's inputs
+    // On the cut: no `advance` row of a landing the rule implies - a craft roused on its pad by its seat's inputs
     // journals its inputs alone, a craft coasting alone at 1,000x and two ferries coasting journal nothing.
-    const shared = after.filter((c) => c.what.endsWith(', shared'));
+    const shared = counted.filter((c) => c.what.endsWith(', shared'));
     for (const c of shared) expect(c.rows.advance ?? 0, said(c)).toBe(0);
   }, 600_000);
 });

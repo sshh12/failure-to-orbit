@@ -8,7 +8,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { heavyCrowd, heavyRequest, pick, rig, rulesWith } from './fixtures';
-import { rule } from './mutation';
 
 describe('review 3, finding 8: the launch queue on the directory\'s one thread (request -55, F8)', () => {
   it('A CROWD ASKS FOR THE HEAVY PADS OF ONE SITE: the last spawn at 800 waiting costs at most 8 times the last at 200 (linear: about 4; the quadratic plan: 14)', async () => {
@@ -35,7 +34,7 @@ describe('review 3, finding 8: the launch queue on the directory\'s one thread (
     expect(last[1]! / Math.max(last[0]!, 0.05), 'the growth of a spawn\'s cost from 200 to 800 waiting').toBeLessThan(8);
   }, 300_000);
 
-  rule('queue.visibleStep', 'A PLACE IS TOLD WHEN IT MOVES BY A VISIBLE STEP: 300 wait for a heavy pad (a launch a quarter-cycle of 15 s each, under the safing of 20 s); the first withdraws - the 299 behind each move up one place, and only those whose place reads differently are told', async () => {
+  it('A PLACE IS TOLD WHEN IT MOVES BY A VISIBLE STEP: 300 wait for a heavy pad (a launch a quarter-cycle of 15 s each, under the safing of 20 s); the first withdraws - the 299 behind each move up one place, and only those whose place reads differently are told', async () => {
     const rg = await rig(rulesWith({ pads: { meanCycle: 60 } }));
     const crowd = heavyCrowd(rg, 'first');
     for (let n = 0; n < 300; n++) expect(heavyRequest(rg, `q${n}`, crowd, 5000 + n).state).toBe('queued');
