@@ -107,6 +107,16 @@ it('a network that is away while the boot pack is read delays the page and does 
   expect(d.boot).toEqual({ received: 4, total: 4, done: true });
 });
 
+it('a server that has given out all it may today ends the start with a word instead of an endless wait', async () => {
+  const s = server({
+    'http://page.test/endpoints.json': () => json(DOC),
+    'http://api-a.test/packs.json': () => json({ v: 1 }),
+    [new URL(DOC.bootPack.url, PAGE).href]: () => new Response('', { status: 429, headers: { 'retry-after': '18000' } }),
+  });
+  const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope: { fetch: s.fetch }, cache: false, reader: () => ({ addBootPack: () => undefined }) as never });
+  await expect(d.begin()).rejects.toThrow('HTTP 429');
+});
+
 describe('the page\'s one reader (request app-integration-26, item 1)', () => {
   it('reads through the reader of the description the terrain feature gets, hands it the boot pack when the boot begins it, and reads nothing before', async () => {
     const pack = new Uint8Array([9, 8, 7, 6, 5]);
