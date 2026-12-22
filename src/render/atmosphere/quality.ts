@@ -22,7 +22,7 @@ export const ATMOSPHERE_QUALITY: FeatureQualityDecl = {
         { name: 'ultra', params: { steps: 96 } },
       ],
       apply: 'live',
-      costModel: { exponent: 0.1, ratios: { low: 0.75, medium: 0.84, high: 0.91, ultra: 1 }, constantMs: 0 },
+      costModel: { exponent: 0.1, ratios: { low: 0.79, medium: 0.87, high: 0.94, ultra: 1 }, constantMs: 0 },
       weight: 5,
     },
     {
