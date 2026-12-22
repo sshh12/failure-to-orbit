@@ -498,14 +498,15 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
           if (kind === 'reservation') {
             const w = actor!.of('welcome').at(-1)!;
             const seatedNow = w.resumed?.vesselId ?? null;
-            // (Whole: seated at the kill and after it. Booked: seated after the restart, while the pilot was away, once the restored
-            // host had warmed the pad's ground again - the resumed session finds that seat. Absent: no seat.)
-            if ((point.outcome === 'whole' || point.outcome === 'booked') !== (seatedNow !== null)) fail(`the reservation is ${String(point.outcome)} in the store and the resumed session's seat is ${seatedNow ?? 'none'}`);
+            // (Whole: seated at the kill and after it. Booked: seated once the restored host has warmed the pad's ground again,
+            // before the session is back or after. Absent: no seat.)
+            if (point.outcome !== 'booked' && (point.outcome === 'whole') !== (seatedNow !== null)) fail(`the reservation is ${String(point.outcome)} in the store and the resumed session's seat is ${seatedNow ?? 'none'}`);
             // (A spawn that was not answered is sent again by the session layer after the resume: answered once, then.)
             const answered = await until('the answer to the reservation', () => actor!.answerTo(reqId) !== null, 12_000, 50).then(() => true, () => false);
             if (!answered) fail('the reservation was never answered: not before the kill and not when the session sent it again');
             const answer = actor!.answerTo(reqId);
             point.answer = answer ? (answer.ok ? 'ok' : answer.reason) : null;
+            if (point.outcome === 'booked' && seatedNow === null && answer?.ok !== true) fail(`the booked launch was not carried out: ${String(point.answer)}`);
             if (answer?.ok) {
               const crafts = (await storeView()).crafts.filter((c) => c.owner_account === actor!.accountId);
               if (crafts.length !== 1) fail(`the reservation is answered and the account has ${crafts.length} craft (one request, sent twice across the kill)`);

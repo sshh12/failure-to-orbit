@@ -637,7 +637,15 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (sweepDue(u)) sweep(u);
   const pilot = u.pilot(accountId);
   if (!pilot) return refuse('No session');
-  if (u.queue.some((q) => q.accountId === accountId)) return refuse('A launch request of this session is already waiting');
+  const sent = u.queue.find((q) => q.accountId === accountId);
+  if (sent) {
+    if (sent.reqId !== reqId || sent.request.site !== request.site || sent.request.vehicleId !== request.vehicleId) return refuse('A launch request of this session is already waiting');
+    // The same request, sent again after the link was lost: it waits where it did, and is told its place again.
+    const etaSeconds = Math.max(0, (sent.toldReadyUpMs - quoteNow(u)) / 1000);
+    const position = Math.max(1, sent.toldPosition);
+    u.effect({ kind: 'spawnQueued', accountId, reqId, position, etaSeconds, padClass: sent.padClass, reason: null });
+    return { state: 'queued', position, etaSeconds, padClass: sent.padClass, reason: null };
+  }
   if (pilot.vesselId !== null) return refuse('Leave the present seat first');
   const site = u.defs.sites[request.site];
   if (!site) return refuse('No such site');
