@@ -12,8 +12,8 @@
  *                                missing or an oversized range is refused (416): no request streams a whole pack.
  *
  * Bounds (16.2), all hard: a request with a query string gets 404 with no body (the CDN keys on it); every
- * response's length is reserved at admission against the mirror's daily budget (8 GB: then 429 until 00:00
- * UTC) and the client address's window (300 MB in 10 minutes), and given back if the stream ends early; at most
+ * response's length is reserved at admission against the mirror's daily budget and the client address's share of it
+ * (then 429 until 00:00 UTC), and given back if the stream ends early; at most
  * MIRROR_MAX_STREAMS responses stream at once, MIRROR_MAX_STREAMS_PER_ADDRESS per address (then 429). No disk
  * cache: the body is streamed from the bucket to the client.
  */
@@ -22,7 +22,7 @@ import type http from 'node:http';
 import type { Readable } from 'node:stream';
 import { bucketFromEnv, packKey, s3For, type BucketConfig } from '../packs/bucket';
 import type { EgressMeter } from './egress';
-import { clientAddress, empty, IMMUTABLE, SHARED_BYTES, splitUrl } from './http';
+import { clientAddress, empty, IMMUTABLE, limited, SHARED_BYTES, splitUrl } from './http';
 import type { Logger } from './log';
 import type { RoleContext, RoleHandle, RoleModule, RouteHandler } from './types';
 
@@ -86,10 +86,7 @@ export function createMirrorHandler(o: MirrorOptions): RouteHandler {
     // HEAD sends no body: nothing to reserve. A GET reserves its whole length (a slice: S, the last one of an
     // object is shorter and gives the rest back) before the bucket is asked.
     const admission = req.method === 'HEAD' ? null : o.egress.admit(MIRROR_ROUTE, end - start, addr);
-    if (req.method !== 'HEAD' && !admission) {
-      const why = o.egress.lastRefusal;
-      return empty(res, 429, { ...SHARED_BYTES, 'Retry-After': String(why === 'budget' ? o.egress.secondsToReset() : why === 'address' ? 600 : 5) });
-    }
+    if (req.method !== 'HEAD' && !admission) return limited(res, o.egress, SHARED_BYTES);
     let sent = 0;
     const settle = (): void => admission?.settle(sent);
     try {

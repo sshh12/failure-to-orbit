@@ -13,9 +13,10 @@
  *   /_whoami                the address headers the origin received (the CDN measurement)
  *
  * Egress budgets per UTC day (settings), each a hard stop (a response's length is reserved
- * at admission, deploy/roles/egress.ts): the client build's files 10 GB (then 503 with Retry-After; the page
- * keeps answering); the boot pack 1 GB and 16 responses at once, 2 per address (then a 302 to the presigned copy
- * in the bucket); the mirror 8 GB (then 429). The page, the endpoint document, version.json and /_whoami count
+ * at admission, deploy/roles/egress.ts), each with a share per client address: the client build's files and the
+ * mirror (then 429; the page keeps answering, and a file the browser holds is confirmed with a 304 that costs
+ * nothing); the boot pack, and 16 responses of it at once, 2 per address (then a 302 to the presigned copy in the
+ * bucket). The page, the endpoint document, version.json and /_whoami count
  * against the public budget of the program entry (deploy/main.ts). A file's ETag is its content's, so a deploy
  * sends again only what it changed. Every hashed route (/p/, /boot/, hashed assets) answers
  * 404 with no body to a request with a query string; a source map (*.map) is 404 unless SHELL_SOURCE_MAPS=1
@@ -35,7 +36,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { getBytes, packKey, presignGet, s3For, bucketFromEnv, type BucketConfig } from '../packs/bucket';
 import { bootOfOtherTiles, packSetsFromEnv } from '../packs/packList';
-import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, SHARED_BYTES, splitUrl } from './http';
+import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, limited, SHARED_BYTES, splitUrl } from './http';
 import { createMirrorHandler, mirrorOptionsFromEnv } from './packs';
 import type { RoleContext, RoleHandle, RoleModule } from './types';
 
@@ -268,7 +269,7 @@ const shellRole: RoleModule = {
       // The file's length is reserved before a byte is sent: the client budget is a hard stop. (The page,
       // route null, is admitted by the program entry.)
       const admission = route === null ? null : ctx.egress.admit(route, st.size, clientAddress(req));
-      if (route !== null && !admission) return empty(res, 503, { ...ISOLATION, 'Retry-After': String(ctx.egress.secondsToReset()) });
+      if (route !== null && !admission) return limited(res, ctx.egress, ISOLATION);
       res.writeHead(200, headers);
       let sent = 0;
       const stream = fs.createReadStream(form.file);

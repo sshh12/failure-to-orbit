@@ -1,6 +1,7 @@
 /** HTTP helpers shared by the static roles. */
 import type http from 'node:http';
 import { requestAddress, trustedProxiesOf, type TrustedProxy } from '../../server/address';
+import type { EgressMeter } from './egress';
 
 /** Cross-origin isolation of the page (SharedArrayBuffer, precise timers): every response of `shell` carries them. */
 export const ISOLATION: Record<string, string> = {
@@ -56,6 +57,15 @@ export function json(res: http.ServerResponse, status: number, body: unknown, he
   return true;
 }
 
+/** The answer to a request that a limit of the egress meter refused: 429, when it ends, and what happened in the player's words (a page, where a page was asked for). */
+export function limited(res: http.ServerResponse, egress: EgressMeter, headers: Record<string, string>, page = false): true {
+  const { text, retryAfterS } = egress.refusal();
+  const body = Buffer.from(page ? `<!doctype html><html lang="en"><meta charset="utf-8"><title>Failure to Orbit</title><h1>Failure to Orbit</h1><p>${text}</p></html>` : JSON.stringify({ error: text, retryAfterS }));
+  res.writeHead(429, { ...headers, 'Content-Type': page ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8', 'Content-Length': String(body.length), 'Cache-Control': 'no-store', 'Retry-After': String(retryAfterS) });
+  res.end(body);
+  return true;
+}
+
 /** The route of every response no role meters itself (deploy/roles/egress.ts `public`). */
 export const PUBLIC_ROUTE = 'public';
 /** Reserved per public response at admission; settled with the body bytes it actually sent. */
@@ -66,16 +76,15 @@ export const HEALTHCHECK_HOST = 'healthcheck.railway.app';
 /**
  * Admission of a public response (the program entry calls it for every request no role meters itself): a
  * reservation against the public budget before the handler runs, settled at close with the body bytes the
- * response wrote. Past the budget it answers 429 with Retry-After (the reset at 00:00 UTC) and returns false,
+ * response wrote. Past the budget, or its address's share of it, it answers 429 (`limited`) and returns false,
  * except to Railway's health check of /healthz, so a deploy can still pass. A response larger than the
  * reservation is charged in full at close (the overshoot is bounded by one response per request in flight).
  */
-export function admitPublic(egress: import('./egress').EgressMeter, req: http.IncomingMessage, res: http.ServerResponse, path: string): boolean {
+export function admitPublic(egress: EgressMeter, req: http.IncomingMessage, res: http.ServerResponse, path: string): boolean {
   const admission = egress.admit(PUBLIC_ROUTE, PUBLIC_RESERVE_BYTES, clientAddress(req));
   if (!admission) {
     if (path === '/healthz' && req.headers.host === HEALTHCHECK_HOST) return true;
-    res.writeHead(429, { 'Retry-After': String(egress.secondsToReset()), 'Content-Length': '0', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-    res.end();
+    limited(res, egress, { 'Access-Control-Allow-Origin': '*' }, path === '/' || path === '/index.html');
     return false;
   }
   let n = 0;

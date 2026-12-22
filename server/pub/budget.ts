@@ -11,10 +11,10 @@
  * the route's name (`documents`, `api`), so the per-route egress of section 27 is in one place.
  */
 
-/** "at 00:00 UTC, in 5 h": when a day's limit ends, for a sentence a player reads. */
-export function whenDayEnds(seconds: number): string {
+/** A day's limit in the player's words: whose it is (everybody's, or her address's share of it) and when it ends. */
+export function spentWords(of: 'day' | 'address', seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return `at 00:00 UTC, in ${minutes >= 60 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}`;
+  return `${of === 'day' ? 'The game has sent out all it may in a day' : 'Your network address has been sent all it may be in a day'}. This opens again at 00:00 UTC, in ${minutes >= 60 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}.`;
 }
 
 /** Bytes per UTC day against a budget. */
@@ -176,9 +176,9 @@ export class RouteBytes {
     const dayOpen = small ? this.day.openToSmall : this.day.open;
     if (dayOpen && this.addresses.open(address)) return null;
     const ends = this.day.secondsToReset();
-    const what = dayOpen ? 'Your network address has been sent all it may be in a day' : 'The game has sent out all it may in a day';
-    if (!dayOpen) this.day.refuse();
-    return { of: dayOpen ? 'address' : 'day', reason: `${what}. This opens again ${whenDayEnds(ends)}.`, retryAfterS: Math.min(ends, 3600) };
+    const of = dayOpen ? 'address' : 'day';
+    if (of === 'day') this.day.refuse();
+    return { of, reason: spentWords(of, ends), retryAfterS: Math.min(ends, 3600) };
   }
 
   add(payer: string | null, address: string, bytes: number): void {

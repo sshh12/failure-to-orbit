@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startBucketStandIn, type StandIn } from '../../../deploy/local/bucketStandIn';
 import { decide, dumpKey, intervalHours, parseDumpKey, retention, type DumpObject } from '../../../deploy/roles/dump';
 import { bucketFromEnv, s3For } from '../../../deploy/packs/bucket';
-import { EgressMeter, shellBudgetsFromEnv } from '../../../deploy/roles/egress';
+import { EgressMeter, shellBudgetsFromEnv, variableOf } from '../../../deploy/roles/egress';
 import { productionLocale } from '../../../deploy/roles/cluster';
 import { admitPublic, HEALTHCHECK_HOST, PUBLIC_RESERVE_BYTES } from '../../../deploy/roles/http';
 import { createLogger } from '../../../deploy/roles/log';
@@ -20,6 +20,7 @@ import { parseRoles } from '../../../deploy/roles/manifest';
 import { createMirrorHandler } from '../../../deploy/roles/packs';
 import shellRole, { HASHED_ASSET } from '../../../deploy/roles/shell';
 import type { RoleContext, RouteHandler } from '../../../deploy/roles/types';
+import { settingsFromEnv } from '../../../server/config';
 import { encodeBootPack } from '../../../src/terrain/packIndex';
 
 const DAY = 86_400_000;
@@ -40,19 +41,6 @@ describe('the egress meter', () => {
     t += 60_000;
     expect(m.open('mirror')).toBe(true);
     expect(m.snapshot().routes.mirror!.used).toBe(0);
-  });
-
-  it('limits origin bytes per client address in a sliding window', () => {
-    let t = Date.UTC(2026, 10, 12, 10, 0, 0);
-    const m = new EgressMeter({ budgets: {}, perAddress: { mirror: { bytes: 300, windowS: 600 } }, now: () => t });
-    m.record('mirror', 200, 'a');
-    m.record('mirror', 100, 'a');
-    expect(m.addressOpen('mirror', 'a')).toBe(false);
-    expect(m.addressOpen('mirror', 'b')).toBe(true);
-    t += 9 * 60_000;
-    expect(m.addressOpen('mirror', 'a')).toBe(false);
-    t += 2 * 60_000;
-    expect(m.addressOpen('mirror', 'a')).toBe(true);
   });
 
   it('admission reserves the length first: however many responses are admitted at once, the budget holds', () => {
@@ -92,22 +80,79 @@ describe('the egress meter', () => {
     expect(m.inFlight('mirror')).toBe(3);
   });
 
-  it('the per-address window is part of the admission', () => {
-    const m = new EgressMeter({ budgets: {}, perAddress: { mirror: { bytes: 300, windowS: 600 } }, now: () => Date.UTC(2026, 10, 12, 10, 0, 0) });
-    expect(m.admit('mirror', 200, 'a')).not.toBeNull();
-    expect(m.admit('mirror', 200, 'a')).toBeNull();
+  it('AN ADDRESS HAS ITS SHARE OF A DAY and no more, whatever it asks for at once; it opens again at 00:00 UTC', () => {
+    let t = Date.UTC(2026, 10, 12, 10, 0, 0);
+    const m = new EgressMeter({ budgets: { client: 1000 }, perAddress: { client: 300 }, now: () => t });
+    const first = m.admit('client', 200, 'a')!;
+    expect(m.admit('client', 200, 'a')).toBeNull();
     expect(m.lastRefusal).toBe('address');
-    expect(m.admit('mirror', 200, 'b')).not.toBeNull();
+    expect(m.refusal()).toEqual({ text: 'Your network address has been sent all it may be in a day. This opens again at 00:00 UTC, in 14 h.', retryAfterS: 14 * 3600 });
+    expect(m.admit('client', 200, 'b')).not.toBeNull();
+    // An answer that was broken off gives back what it did not send.
+    first.settle(50);
+    expect(m.admit('client', 200, 'a')).not.toBeNull();
+    t += 13 * 3_600_000;
+    expect(m.admit('client', 200, 'a')).toBeNull();
+    t += 3_600_000;
+    expect(m.admit('client', 200, 'a')).not.toBeNull();
   });
 
-  it('the stage-0 budgets: shell 3, 1 and 8 GB a day and 300 MB per address in 10 minutes, public 2 GB, stream caps; each a setting', () => {
-    const o = shellBudgetsFromEnv({});
-    expect(o.budgets).toEqual({ client: 10e9, boot: 1e9, mirror: 8e9, public: 2e9 });
-    expect(o.perAddress).toEqual({ mirror: { bytes: 300e6, windowS: 600 } });
-    expect(o.streams).toEqual({ mirror: { total: 128, perAddress: 32 }, boot: { total: 16, perAddress: 2 } });
-    expect(shellBudgetsFromEnv({ EGRESS_PUBLIC_BYTES_PER_DAY: '7', MIRROR_MAX_STREAMS_PER_ADDRESS: '3' })).toMatchObject({ budgets: { public: 7 }, streams: { mirror: { perAddress: 3 } } });
-    expect(shellBudgetsFromEnv({ EGRESS_MIRROR_BYTES_PER_DAY: '5' }).budgets.mirror).toBe(5);
+  it('WITH THE SHIPPED LIMITS one address cannot shut the page, its files or the mirror for others; a household of eight that comes five times on a day of updates gets in', () => {
+    const at = { now: () => Date.UTC(2026, 11, 22, 10, 0, 0) };
+    for (const [route, bytes] of [['client', 7.3e6], ['mirror', 2 * 1024 * 1024], ['public', PUBLIC_RESERVE_BYTES]] as const) {
+      const m = new EgressMeter({ ...shellBudgetsFromEnv({}), ...at });
+      let served = 0;
+      for (let n = 0; n < 100_000; n++) {
+        const a = m.admit(route, bytes, 'greedy');
+        a?.settle(bytes);
+        if (a) served++;
+      }
+      expect(served, route).toBeGreaterThan(0);
+      expect(m.admit(route, bytes, 'somebody else'), route).not.toBeNull();
+    }
+    // A first visit of 130 MB each, then four more after updates that replaced the files named by their content (7.5 MB), and the page each time.
+    const m = new EgressMeter({ ...shellBudgetsFromEnv({}), ...at });
+    const take = (route: string, bytes: number): void => {
+      for (let left = bytes; left > 0; left -= 1e6) {
+        const a = m.admit(route, Math.min(left, 1e6), 'home');
+        expect(a, `${route} after ${bytes - left} bytes`).not.toBeNull();
+        a!.settle(Math.min(left, 1e6));
+      }
+    };
+    for (let player = 0; player < 8; player++) {
+      for (let visit = 0; visit < 5; visit++) {
+        take('client', visit === 0 ? 130e6 : 7.5e6);
+        take('public', 30e3);
+      }
+    }
+  });
+
+  it('THE OPERATOR IS TOLD ONCE A DAY for each limit that turns players away, and which variable sets it', () => {
+    let t = Date.UTC(2026, 10, 12, 10, 0, 0);
+    const told: string[] = [];
+    const m = new EgressMeter({ budgets: { client: 1000 }, perAddress: { client: 600 }, now: () => t, refusing: (route, limit, opensInS) => told.push(`${variableOf(route, limit)} ${opensInS}`) });
+    m.admit('client', 600, 'a');
+    for (let i = 0; i < 5; i++) m.admit('client', 100, 'a');
+    m.admit('client', 400, 'b');
+    for (let i = 0; i < 5; i++) m.admit('client', 100, 'c');
+    expect(told).toEqual(['EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY 50400', 'EGRESS_CLIENT_BYTES_PER_DAY 50400']);
+    t += DAY;
+    m.admit('client', 1001, 'a');
+    expect(told).toHaveLength(3);
+    // The names are the variables that are read.
+    for (const route of ['client', 'mirror', 'public']) {
+      expect(shellBudgetsFromEnv({ [variableOf(route, 'budget')]: '7' }).budgets[route]).toBe(7);
+      expect(shellBudgetsFromEnv({ [variableOf(route, 'address')]: '7' }).perAddress![route]).toBe(7);
+    }
+    expect(shellBudgetsFromEnv({ [variableOf('mirror', 'streams')]: '7' }).streams!.mirror!.total).toBe(7);
     expect(() => shellBudgetsFromEnv({ EGRESS_BOOT_BYTES_PER_DAY: 'lots' })).toThrow(/non-negative/);
+  });
+
+  it('all the daily limits together, spent in full for a month, stay inside what is left of 50 dollars beside five players', () => {
+    const game = settingsFromEnv({ DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '0' });
+    const shell = Object.values(shellBudgetsFromEnv({}).budgets).reduce((a, b) => a + b, 0);
+    const documents = [game.pub, game.api].reduce((a, b) => a + b.bytesPerDay + b.sessionBytesPerDay, 0);
+    expect(((shell + documents) / 1e9) * 30 * game.prices.egressGb).toBeLessThanOrEqual(32);
   });
 });
 
@@ -209,7 +254,7 @@ describe('the shell role against the bucket stand-in', () => {
     fs.writeFileSync(path.join(client, '.build-complete.json'), '{"hash":"clientbuild0001"}');
     fs.writeFileSync(path.join(tmp, 'boot-manifest.json'), JSON.stringify({ hash: bootHash, bytes: boot.length }));
     standIn = await startBucketStandIn({ packsDir: packs, bucket: 'packs', accessKeyId: 'k', secretAccessKey: 's' });
-    egress = new EgressMeter({ budgets: { client: 3000, boot: boot.length * 2, mirror: 6 * 1024 * 1024 }, perAddress: { mirror: { bytes: 1e12, windowS: 600 } }, now: () => t });
+    egress = new EgressMeter({ budgets: { client: 3000, boot: boot.length * 2, mirror: 6 * 1024 * 1024 }, now: () => t });
     const handlers: RouteHandler[] = [];
     const ctx: RoleContext = {
       name: 'shell',
@@ -302,12 +347,13 @@ describe('the shell role against the bucket stand-in', () => {
     expect((await r.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it('each route stops at its budget: client 503, boot pack a redirect to the bucket, mirror 429; all reset at 00:00 UTC', async () => {
+  it('each route stops at its budget and says so: the files of the page and the mirror 429, the boot pack a redirect to the bucket; all reset at 00:00 UTC', async () => {
     // client build: 3000 bytes a day, 1000 per request (one was sent by an earlier test)
     let last = 0;
     for (let i = 0; i < 3; i++) last = (await fetch(`${base}/assets/main-AbCdEf12.js`)).status;
-    expect(last).toBe(503);
+    expect(last).toBe(429);
     const after = await fetch(`${base}/assets/main-AbCdEf12.js`);
+    expect(await after.json()).toEqual({ error: 'The game has sent out all it may in a day. This opens again at 00:00 UTC, in 4 h.', retryAfterS: 4 * 3600 });
     expect(Number(after.headers.get('retry-after'))).toBe(4 * 3600);
     expect((await fetch(`${base}/`)).status).toBe(200); // the page itself still answers
     // boot pack: two copies a day, then a redirect to a presigned bucket URL
@@ -466,8 +512,8 @@ describe('the mirror handler: hard bounds', () => {
     }
   });
 
-  it('an address past its window gets 429 with a Retry-After of the window; another address does not', async () => {
-    const egress = new EgressMeter({ budgets: {}, perAddress: { mirror: { bytes: 3 * S, windowS: 600 } } });
+  it('an address past its share of the day gets 429 until 00:00 UTC; another address does not', async () => {
+    const egress = new EgressMeter({ budgets: {}, perAddress: { mirror: 3 * S }, now: () => Date.UTC(2026, 11, 22, 23, 0, 0) });
     const m = await mirrorServer('slices', egress);
     try {
       const get = async (n: number, a: string): Promise<Response> => {
@@ -478,7 +524,7 @@ describe('the mirror handler: hard bounds', () => {
       for (let n = 0; n < 3; n++) expect((await get(n, '192.0.2.1')).status).toBe(200);
       const refused = await get(3, '192.0.2.1');
       expect(refused.status).toBe(429);
-      expect(refused.headers.get('retry-after')).toBe('600');
+      expect(refused.headers.get('retry-after')).toBe('3600');
       expect((await get(3, '192.0.2.2')).status).toBe(200);
     } finally {
       m.close();
@@ -487,6 +533,32 @@ describe('the mirror handler: hard bounds', () => {
 });
 
 describe('the public budget of the program entry', () => {
+  it('ONE ADDRESS THAT ASKS FOR THE PAGE IN A LOOP shuts it for itself alone, and is shown why and until when', async () => {
+    const egress = new EgressMeter({ budgets: { public: 1e9 }, perAddress: { public: PUBLIC_RESERVE_BYTES * 2 }, now: () => Date.UTC(2026, 11, 22, 19, 0, 0) });
+    const page = 'x'.repeat(50_000);
+    const server = http.createServer((req, res) => {
+      if (!admitPublic(egress, req, res, (req.url ?? '/').split('?')[0]!)) return;
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end(page);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const get = (p: string, a: string): Promise<Response> => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`, { headers: { 'X-Forwarded-For': a } });
+    try {
+      let last = await get('/', '192.0.2.1');
+      for (let n = 0; n < 5 && last.status === 200; n++) {
+        await last.text();
+        await new Promise((r) => setTimeout(r, 20)); // settled at close
+        last = await get('/', '192.0.2.1');
+      }
+      expect(last.status).toBe(429);
+      expect(last.headers.get('content-type')).toContain('text/html');
+      expect(await last.text()).toContain('Your network address has been sent all it may be in a day. This opens again at 00:00 UTC, in 5 h.');
+      expect(await (await get('/endpoints.json', '192.0.2.1')).json()).toMatchObject({ error: expect.stringContaining('00:00 UTC'), retryAfterS: 5 * 3600 });
+      expect((await get('/', '192.0.2.2')).status).toBe(200);
+    } finally {
+      server.close();
+    }
+  });
+
   it('meters every response no role meters itself: 429 past the budget, except to Railway health checks of /healthz', async () => {
     const egress = new EgressMeter({ budgets: { public: PUBLIC_RESERVE_BYTES + 100 } });
     const server = http.createServer((req, res) => {
