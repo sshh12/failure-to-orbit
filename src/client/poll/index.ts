@@ -73,13 +73,15 @@ interface Line {
   /** Failures in a row (the backoff's exponent), and whether a request is out. */
   failures: number;
   busy: boolean;
+  /** The last request carried no session's token. */
+  stranger: boolean;
   /** Requests made, documents taken, 429s obeyed. */
   requests: number;
   taken: number;
   throttled: number;
 }
 
-const line = (): Line => ({ timer: null, state: 'idle', failures: 0, busy: false, requests: 0, taken: 0, throttled: 0 });
+const line = (): Line => ({ timer: null, state: 'idle', failures: 0, busy: false, stranger: false, requests: 0, taken: 0, throttled: 0 });
 
 export class PublicPoller {
   private running = false;
@@ -110,6 +112,16 @@ export class PublicPoller {
       this.clear(this.live);
       for (const l of this.spheres.values()) this.clear(l);
     } else this.wake();
+  }
+
+  /** A session was opened: what was refused to a stranger until her limit ends is asked for again at once, with the session's token. */
+  signedIn(): void {
+    for (const l of [this.live, ...this.spheres.values()]) {
+      if (l.state !== 'busy') continue;
+      this.o.scheduler.clearTimer(l.timer);
+      l.timer = null;
+    }
+    this.wake();
   }
 
   /** The map is open on these spheres of influence (none: the map is closed, no census is polled and the documents' entries leave the store). */
@@ -176,6 +188,8 @@ export class PublicPoller {
     if (status === 429) {
       l.state = 'busy';
       l.throttled++;
+      // (The session opened while the stranger's request was out.)
+      if (l.stranger && (this.o.sessionToken?.() ?? null) !== null) return 0;
     } else l.state = 'unreachable';
     return retryAfterS ?? Math.min(MAX_BACKOFF_S, DEFAULT_POLL_S * 2 ** Math.min(6, l.failures - 1));
   }
@@ -187,6 +201,7 @@ export class PublicPoller {
     let wait = DEFAULT_POLL_S;
     try {
       const token = this.o.sessionToken?.() ?? null;
+      l.stranger = token === null;
       const out = await this.o.endpoints.request('pub', '/live.json', token !== null ? { headers: { authorization: `Bearer ${token}` } } : undefined);
       if (!out.ok) wait = this.failed(l, out.status, out.retryAfterS);
       else if (out.response.status !== 200) wait = this.failed(l, out.response.status, null);
@@ -224,6 +239,7 @@ export class PublicPoller {
     try {
       const seq = this.o.census.seqOf(soi);
       const token = this.o.sessionToken?.() ?? null;
+      l.stranger = token === null;
       const out = await this.o.endpoints.request('pub', `/census/${encodeURIComponent(soi)}${seq !== null ? `?since=${seq}` : ''}`, token !== null ? { headers: { authorization: `Bearer ${token}` } } : undefined);
       if (!out.ok) wait = this.failed(l, out.status, out.retryAfterS);
       else if (out.response.status !== 200) wait = this.failed(l, out.response.status, null);

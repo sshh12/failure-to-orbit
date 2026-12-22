@@ -298,6 +298,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     }
     if (link.state === 'reconnecting') away = true;
     if (link.state === 'online') {
+      poller.signedIn();
       stillAboard();
       if (away) sameGround();
     }

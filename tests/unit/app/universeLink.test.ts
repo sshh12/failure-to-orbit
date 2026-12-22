@@ -34,6 +34,8 @@ class Site {
   refuses: { status: number; error: string } | null = null;
   /** What the limits of the server or of the page answer to a request for an address; empty: nothing is turned away. */
   readonly limits = new Map<string, string>();
+  /** Why live.json is refused to a reader without a session; null: it is not. */
+  strangersRefused: string | null = null;
   /** What the status document states; the gateway checks the same two. */
   readonly runs: { build: string; defsHash: string };
   private readonly sockets = new Set<Transport>();
@@ -53,12 +55,13 @@ class Site {
     return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick(), online: 0, softCap: 20, tiles: this.ground };
   }
 
-  private fetch = (url: string, init?: { body?: string | Uint8Array }): Promise<HttpResponse> => {
-    const limit = this.limits.get(url);
+  private fetch = (url: string, init?: { body?: string | Uint8Array; headers?: Record<string, string> }): Promise<HttpResponse> => {
+    const limit = this.limits.get(url) ?? (url === 'http://game/live.json' && !init?.headers?.['authorization'] ? this.strangersRefused : null) ?? undefined;
     if (limit !== undefined) return Promise.resolve({ ...answer(429, { error: limit, retryAfterS: 3600 }), headers: { get: () => '3600' } });
     if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: 'page-build', gate: ['ws://game'], api: ['http://game'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
     if (!this.up) return Promise.reject(new Error('unreachable'));
     if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
+    if (url === 'http://game/live.json') return Promise.resolve(answer(200, { pollAfterS: 4, lobbies: [], summary: { online: 3, inFlight: 1, byBody: {} }, feed: [], pads: [] }));
     if (url === 'http://game/api/account') {
       if (this.refuses) return Promise.resolve(answer(this.refuses.status, { error: this.refuses.error }));
       const { callsign } = JSON.parse(String(init?.body)) as { callsign: string };
@@ -166,6 +169,19 @@ describe('a server that answers or does not', () => {
       site.limits.clear();
       expect(await site.run(70, () => state(p.link) === 'online'), url).toBe(true);
     }
+  });
+
+  it('A PLAYER WHO WAS A STRANGER WHEN THE STRANGERS\' DAY WAS SPENT has the lobby and the pads as soon as she is in, not an hour later', async () => {
+    site = await Site.open();
+    const storage = memoryStorage();
+    const first = site.page(storage);
+    await site.run(5, () => state(first.link) === 'online');
+    await first.link.identity.create('heron-1');
+    site.strangersRefused = 'The game has sent out all it may in a day. This opens again at 00:00 UTC, in 5 h.';
+    const { link } = site.page(storage);
+    expect(await site.run(5, () => state(link) === 'online')).toBe(true);
+    await site.run(5);
+    expect(link.stores.presence.get().summary.online).toBe(3);
   });
 
   it('is online for a visitor without an account, who then flies under the callsign she chose', async () => {
