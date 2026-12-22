@@ -82,7 +82,7 @@ import { createLaunchRehearsal, type LaunchRehearsalReport } from './launchRehea
 import type { LoadingReport, LoadingScreen, StepProgress } from './loading';
 import { createFlightSwitch, type FlightSwitch } from './flightSwitch';
 import { stoppedScreen, type ComeBack, type FlightBefore, type LastScreen } from './comeBack';
-import { linkNotice, NO_LINK } from './linkNotice';
+import { createFlightNotice, NO_LINK } from './linkNotice';
 import { createMenuHost, type MenuHost } from './menu';
 import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from './universeLink';
 import { ROLLED_BACK } from '@/client/net';
@@ -999,8 +999,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // `?deterministic=1` / `?paused=1`: from the first frame (settings.ts). The simulation then never leaves the
   // scenario's first instant, and every frame, the ones under the loading screen too, is a fixed step.
   let paused = settings.paused;
-  /** Seconds the flight has stood for ground that is not in. */
-  let groundWait = 0;
+  const flightNotice = createFlightNotice();
   let deterministic = settings.deterministic;
   if (deterministic) renderer.setDeterministic(true);
   /**
@@ -1465,8 +1464,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       guideCard.show(assist.card);
       guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);
-      groundWait = snapshot.time.rate === 0 && snapshot.terrain.pending ? groundWait + realDt : 0;
-      const notice = link !== null && sim.active !== home ? linkNotice(link.stores.link.get(), snapshot.time, groundWait) : linkNotice(NO_LINK, null, groundWait);
+      const notice = link !== null && sim.active !== home ? flightNotice(sim, link.stores.link.get(), snapshot.time, realDt) : flightNotice(sim, NO_LINK, null, realDt);
       status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: notice });
     }
     timings.mark('hud');

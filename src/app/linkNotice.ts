@@ -1,5 +1,6 @@
 /** What a pilot in flight is told of the link, in one line; null while there is nothing to say. */
 import type { LinkState, TimeView } from '@/core/contracts/net';
+import type { FlightSession } from '@/core/contracts/session';
 
 /** Seconds a flight stands for ground that is not in before the pilot is told: most of it is in sooner. */
 const GROUND_PATIENCE = 2;
@@ -30,4 +31,13 @@ export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'r
     default:
       return (link.reason ?? 'The universe cannot be reached.').toUpperCase();
   }
+}
+
+/** The notice of a flight, asked once a frame: it counts how long the flight has stood for its ground. */
+export function createFlightNotice(): (session: Pick<FlightSession, 'held'>, link: Parameters<typeof linkNotice>[0], time: Parameters<typeof linkNotice>[1], realDt: number) => string | null {
+  let groundWait = 0;
+  return (session, link, time, realDt) => {
+    groundWait = session.held ? groundWait + realDt : 0;
+    return linkNotice(link, time, groundWait);
+  };
 }

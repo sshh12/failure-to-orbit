@@ -15,6 +15,7 @@ import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
 import { refusalText } from '@/sim/island';
+import { createFlightNotice, NO_LINK } from '@/app/linkNotice';
 import { createLocalSession, type LocalUniverseSession } from '@/session';
 import { createFsTileSource } from '@/terrain/fsTileSource';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain/provider';
@@ -27,7 +28,7 @@ const CAPSULE = 7;
 const FIRST = 'mercury';
 const SECOND = 'callisto';
 
-describe.skipIf(!hasTiles(FIRST, SECOND))('a LocalSession whose terrain authority refuses the second away body', () => {
+describe.skipIf(!hasTiles(FIRST, SECOND))('a LocalSession whose second away body cannot be had', () => {
   let defs: DefLibrary;
   let pyramid: number;
   beforeAll(async () => {
@@ -46,8 +47,8 @@ describe.skipIf(!hasTiles(FIRST, SECOND))('a LocalSession whose terrain authorit
     return { r: [radius, 0, 0], v: [0, 0.6 * Math.sqrt(body.mu / radius), 0] };
   }
 
-  async function scene(): Promise<{ sim: LocalUniverseSession; terrain: TerrainAuthority }> {
-    const terrain = await createTerrainProvider(defs, createFsTileSource(tilesRoot), { bodies: [FIRST, SECOND], preload: [], cacheBytes: Math.round(1.9 * pyramid) });
+  async function scene(given?: TerrainAuthority): Promise<{ sim: LocalUniverseSession; terrain: TerrainAuthority }> {
+    const terrain = given ?? (await createTerrainProvider(defs, createFsTileSource(tilesRoot), { bodies: [FIRST, SECOND], preload: [], cacheBytes: Math.round(1.9 * pyramid) }));
     const base = defs.scenarios['lunar-direct']!;
     const scenario: ScenarioDef = { ...base, id: 't-refused', name: 'refused', startUt: utOfTick(TICK0), start: { kind: 'state', bodyId: FIRST, ...low(FIRST) }, stagesAlreadyFired: CAPSULE, target: null, milestones: [] };
     const sim = createLocalSession({ ...defs, scenarios: { ...defs.scenarios, [scenario.id]: scenario } }, scenario.id, { terrain });
@@ -120,5 +121,40 @@ describe.skipIf(!hasTiles(FIRST, SECOND))('a LocalSession whose terrain authorit
     expect(sim.held).toBe(false);
     sim.step();
     expect(sim.tick).toBe(tick + 1);
+  }, 120_000);
+
+  it('ground whose reads fail: the pilot reads for as long as it lasts that the flight stands for it, and it goes on when the ground is in', async () => {
+    let away = false;
+    const files = createFsTileSource(tilesRoot);
+    const source = { ...files, tile: (...a: Parameters<typeof files.tile>) => (away ? Promise.reject(new Error('failed on every mirror')) : files.tile(...a)) };
+    const terrain = await createTerrainProvider(defs, source, { bodies: [FIRST, SECOND], preload: [] });
+    const { sim } = await scene(terrain);
+    away = true;
+    const body = defs.bodies[SECOND]!;
+    const at = low(SECOND);
+    const second = orbiter(defs, 'second', CAPSULE, body.mu, body.radius + 30_000);
+    second.r = { x: at.r[0], y: at.r[1], z: at.r[2] };
+    second.v = { x: at.v[0], y: at.v[1], z: at.v[2] };
+    sim.addVessel(second, SECOND);
+    const tick = sim.tick;
+    const notice = createFlightNotice();
+    /** What the pilot reads in this many frames: each thing said, and in how many of them. */
+    const frames = async (n: number): Promise<Record<string, number>> => {
+      const said: Record<string, number> = {};
+      for (let k = 0; k < n; k++) {
+        sim.advance(1 / 60);
+        sim.snapshot();
+        const words = notice(sim, NO_LINK, null, 1 / 60) ?? '';
+        said[words] = (said[words] ?? 0) + 1;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return said;
+    };
+    await frames(180);
+    expect(await frames(600)).toEqual({ 'WAITING FOR THE GROUND HERE TO LOAD': 600 });
+    expect(sim.tick).toBe(tick);
+    away = false;
+    await expect.poll(() => frames(60), { timeout: 60_000 }).toEqual({ '': 60 });
+    expect(sim.tick).toBeGreaterThan(tick);
   }, 120_000);
 });
