@@ -16,7 +16,8 @@
  * at admission, deploy/roles/egress.ts): the client build's files 10 GB (then 503 with Retry-After; the page
  * keeps answering); the boot pack 1 GB and 16 responses at once, 2 per address (then a 302 to the presigned copy
  * in the bucket); the mirror 8 GB (then 429). The page, the endpoint document, version.json and /_whoami count
- * against the public budget of the program entry (deploy/main.ts). Every hashed route (/p/, /boot/, hashed assets) answers
+ * against the public budget of the program entry (deploy/main.ts). A file's ETag is its content's, so a deploy
+ * sends again only what it changed. Every hashed route (/p/, /boot/, hashed assets) answers
  * 404 with no body to a request with a query string; a source map (*.map) is 404 unless SHELL_SOURCE_MAPS=1
  * (set by the local stack only: the maps hold the private sources).
  *
@@ -228,7 +229,21 @@ const shellRole: RoleModule = {
       }
     };
 
-    const sendStatic = (req: http.IncomingMessage, res: http.ServerResponse, rel: string, cache: string, route: 'client' | null): boolean => {
+    /** The hash of each file that was asked for, by its path (the build does not change under a running shell). */
+    const hashes = new Map<string, Promise<string>>();
+    const hashOf = (file: string): Promise<string> => {
+      const known = hashes.get(file);
+      if (known) return known;
+      const hash = (async () => {
+        const h = createHash('sha256');
+        for await (const chunk of fs.createReadStream(file)) h.update(chunk as Uint8Array);
+        return h.digest('hex').slice(0, 32);
+      })();
+      hashes.set(file, hash);
+      return hash;
+    };
+
+    const sendStatic = async (req: http.IncomingMessage, res: http.ServerResponse, rel: string, cache: string, route: 'client' | null): Promise<boolean> => {
       if (!staticDir) return false;
       const file = path.normalize(path.join(staticDir, rel));
       if (!file.startsWith(staticDir + path.sep) && file !== staticDir) return empty(res, 404, ISOLATION);
@@ -237,7 +252,7 @@ const shellRole: RoleModule = {
       const form = formToSend(file, req.headers['accept-encoding']);
       if (!form) return false;
       const st = form.stats;
-      const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}${form.coding ? `-${form.coding}` : ''}"`;
+      const etag = `"${await hashOf(form.file)}${form.coding ? `-${form.coding}` : ''}"`;
       const headers: Record<string, string> = { ...ISOLATION, 'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache, ETag: etag };
       if (form.varies) headers['Vary'] = 'Accept-Encoding';
       if (form.coding) headers['Content-Encoding'] = form.coding;

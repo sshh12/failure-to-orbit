@@ -59,6 +59,28 @@ describe('the shell sends text compressed', () => {
   const onlyGzip = Buffer.from('a text of the build with a gzip form alone '.repeat(40));
   const picture = Buffer.from(Array.from({ length: 2000 }, (_, i) => (i * 37) & 0xff));
 
+  /** The shell over a build of the client. */
+  const serve = async (staticDir: string): Promise<{ server: http.Server; base: string }> => {
+    const handlers: RouteHandler[] = [];
+    const ctx: RoleContext = {
+      name: 'shell',
+      env: { STATIC_DIR: staticDir, BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'), PACKS_BUCKET: 'packs', PACKS_ENDPOINT: standIn.url, PACKS_REGION: 'us-east-1', PACKS_ACCESS_KEY_ID: 'k', PACKS_SECRET_ACCESS_KEY: 's', PACKS_PATH_STYLE: '1', MIRROR_MODE: 'ranges' },
+      log: createLogger({}, () => undefined),
+      egress,
+      build: { buildId: 'test', nodeImageDigest: null, bundleHash: null, commit: null },
+      http: { add: (h) => handlers.push(h), port: 0 },
+      services: { packList: null },
+    };
+    const h = await shellRole.start(ctx);
+    const server = http.createServer(async (req, res) => {
+      for (const fn of handlers) if (await fn(req, res)) return;
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    for (let i = 0; i < 100 && !h.health().ok; i++) await new Promise((r) => setTimeout(r, 50));
+    return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  };
+
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-shell-encoding-'));
     const packs = path.join(tmp, 'packs');
@@ -81,25 +103,8 @@ describe('the shell sends text compressed', () => {
     put('assets/picture-AbCdEf12.png', picture, []);
     fs.writeFileSync(path.join(client, '.build-complete.json'), '{"hash":"clientbuild0002"}');
     standIn = await startBucketStandIn({ packsDir: packs, bucket: 'packs', accessKeyId: 'k', secretAccessKey: 's' });
-    egress = new EgressMeter({ budgets: { client: 1e9, boot: 1e9, mirror: 1e9 }, perAddress: { mirror: { bytes: 1e12, windowS: 600 } }, now: () => Date.UTC(2026, 11, 4, 1, 0, 0) });
-    const handlers: RouteHandler[] = [];
-    const ctx: RoleContext = {
-      name: 'shell',
-      env: { STATIC_DIR: client, BOOT_MANIFEST: path.join(tmp, 'boot-manifest.json'), PACKS_BUCKET: 'packs', PACKS_ENDPOINT: standIn.url, PACKS_REGION: 'us-east-1', PACKS_ACCESS_KEY_ID: 'k', PACKS_SECRET_ACCESS_KEY: 's', PACKS_PATH_STYLE: '1', MIRROR_MODE: 'ranges' },
-      log: createLogger({}, () => undefined),
-      egress,
-      build: { buildId: 'test', nodeImageDigest: null, bundleHash: null, commit: null },
-      http: { add: (h) => handlers.push(h), port: 0 },
-      services: { packList: null },
-    };
-    const h = await shellRole.start(ctx);
-    server = http.createServer(async (req, res) => {
-      for (const fn of handlers) if (await fn(req, res)) return;
-      res.writeHead(404).end();
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    for (let i = 0; i < 100 && !h.health().ok; i++) await new Promise((r) => setTimeout(r, 50));
+    egress = new EgressMeter({ budgets: { client: 1e9, boot: 1e9, mirror: 1e9 }, now: () => Date.UTC(2026, 11, 4, 1, 0, 0) });
+    ({ server, base } = await serve(client));
   });
 
   afterAll(async () => {
@@ -170,6 +175,31 @@ describe('the shell sends text compressed', () => {
     // (The count is settled when the response closes, which may be a turn behind the client's last byte.)
     for (let i = 0; i < 100 && egress.snapshot().routes['client']!.used === before; i++) await new Promise((r) => setTimeout(r, 10));
     expect(egress.snapshot().routes['client']!.used - before).toBe(sent.body.length);
+  });
+
+  it('A DEPLOY SENDS AGAIN ONLY WHAT IT CHANGED: a file written anew with the same bytes is confirmed (304), and the same name with other bytes is sent', async () => {
+    const asked = async (dir: string, etag?: string): Promise<{ status: number | undefined; etag: string }> => {
+      const s = await serve(dir);
+      try {
+        const r = await get(s.base, '/assets/vehicle/hull.png', etag ? { 'If-None-Match': etag } : {});
+        return { status: r.status, etag: String(r.headers['etag']) };
+      } finally {
+        s.server.close();
+      }
+    };
+    const build = (name: string, body: Buffer, at: Date): string => {
+      const dir = path.join(tmp, name);
+      fs.mkdirSync(path.join(dir, 'assets', 'vehicle'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html>');
+      fs.writeFileSync(path.join(dir, 'assets', 'vehicle', 'hull.png'), body);
+      fs.utimesSync(path.join(dir, 'assets', 'vehicle', 'hull.png'), at, at);
+      return dir;
+    };
+    const first = await asked(build('build-1', picture, new Date(Date.UTC(2026, 11, 22, 10))));
+    expect(first.status).toBe(200);
+    expect((await asked(build('build-2', picture, new Date(Date.UTC(2026, 11, 22, 11))), first.etag)).status).toBe(304);
+    const repainted = Buffer.from(picture.map((b) => b ^ 1));
+    expect((await asked(build('build-3', repainted, new Date(Date.UTC(2026, 11, 22, 10))), first.etag)).status).toBe(200);
   });
 
   it('a compressed form is not an address of its own', async () => {
