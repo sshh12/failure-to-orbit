@@ -105,9 +105,10 @@ is how a friend's link (`?join=<callsign>`) brings somebody to a friend who is a
 
 Two pilots in docked ships are in one ship and at one time. Neither jumps while the other is there and online: a Join is
 refused with who is docked, and they undock first. A warp needs the word of both, from the moment they dock to the moment
-they undock and not a second longer (`companyChanged`); until both have said yes neither leaves the clock they are on.
-Who only flies beside them was not asked and stays behind. A ship that another is about to hit cannot leave by a warp; one
-that merely stands beside it, or drifts away after the undock, can.
+they undock and not a second longer (`companyChanged`); until both have said yes neither leaves the clock they are on, and
+who asked takes the question back by slowing down. Either slows both, and a faster rate that one of them gave up does not
+come back when the two part. Who only flies beside them was not asked and stays behind. A ship that another is about to
+hit cannot leave by a warp; one that merely stands beside it, comes in as to dock, or drifts away after the undock, can.
 
 A pad is booked in the time of the rocket that stands on it, and the booking goes with the rocket to whatever clock it is
 put on. The range takes a rocket off its pad when its stay is over, and never one that has lifted off: the pad waits

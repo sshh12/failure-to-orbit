@@ -164,6 +164,18 @@ describe('a pair that docks and parts', () => {
     expect(warp(rg, 'bob', 50)).toMatchObject({ ok: true, rate: 50 });
   });
 
+  it.each([['come together at a centimetre a second', -0.01], ['come together as to dock', -0.2]])('ships that %s five metres apart are free too', async (_what, drift) => {
+    const rg = await friends();
+    undock(rg, 15, drift);
+    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: true, rate: 50 });
+  });
+
+  it('a ship that another flies into at two metres a second is not', async () => {
+    const rg = await friends();
+    undock(rg, 40, -2);
+    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: false, reason: "Too close to BOB's heron: the two would touch within 30 s" });
+  });
+
   it('a question that is open when they part goes with the dock: nobody warps, and there is no card to answer', async () => {
     const rg = await warpedTogether();
     warp(rg, 'ann', 50);
@@ -222,18 +234,6 @@ describe('the warp key of a docked pair on the live clock', () => {
     answer(rg, 'bob', false);
     expect(isLive(rg)).toEqual([true, true]);
     expect(notices(rg, 'ann')).toEqual(['BOB said no to the warp']);
-  it.each([['come together at a centimetre a second', -0.01], ['come together as to dock', -0.2]])('ships that %s five metres apart are free too', async (_what, drift) => {
-    const rg = await friends();
-    undock(rg, 15, drift);
-    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: true, rate: 50 });
-  });
-
-  it('a ship that another flies into at two metres a second is not', async () => {
-    const rg = await friends();
-    undock(rg, 40, -2);
-    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: false, reason: "Too close to BOB's heron: the two would touch within 30 s" });
-  });
-
     expect(prompts(rg, 'bob')).toEqual([]);
     rg.wait(rg.u.rules.time.proposalInterval + 1);
     press(rg, what);
@@ -254,6 +254,41 @@ describe('the warp key of a docked pair on the live clock', () => {
     expect(clockOf(rg, 'ann')).toBe(clockOf(rg, 'bob'));
     expect(lead(rg, 'ann')).toBeGreaterThan(900);
     expect(lead(rg, 'cat')).toBe(0);
+  });
+
+  it('who asked and then presses the warp down asks no more: the card is gone, both stay on the live clock', async () => {
+    const rg = await friends();
+    warp(rg, 'ann', 1000);
+    expect(cards(rg, 'bob')).toBe(1);
+    expect(warp(rg, 'ann', 1)).toMatchObject({ ok: true });
+    const told = rg.effects();
+    expect(pick(told, 'prompt').map((p) => p.accountId)).toContain('bob');
+    expect(pick(told, 'notice').filter((n) => n.accountIds.includes('ann')).map((n) => n.text)).toEqual(['BOB is no longer asked to warp']);
+    expect(prompts(rg, 'bob')).toEqual([]);
+    rg.wait(rg.u.rules.time.readyCheckTime + 1);
+    expect(isLive(rg)).toEqual([true, true]);
+  });
+
+  it('a "yes" that comes when the time asked for has passed warps nobody, and both are told', async () => {
+    const rg = await friends();
+    expect(ask(rg, 'ann', { kind: 'warpTo', tick: rg.u.liveTick() + 8 * TPS })).toMatchObject({ ok: true });
+    rg.wait(10);
+    rg.effects();
+    answer(rg, 'bob', true);
+    expect(pick(rg.effects(), 'notice').map((n) => [n.accountIds, n.text])).toEqual([[['ann', 'bob'], 'No warp: the time it was to end at has passed']]);
+    rg.wait(20);
+    expect(isLive(rg)).toEqual([true, true]);
+  });
+
+  it('who asked and went away from the controls is not warped in the menu by the "yes": it counts when they are back', async () => {
+    const rg = await friends();
+    warp(rg, 'ann', 50);
+    rg.u.connect('ann', 'ANN', 'ann-2');
+    answer(rg, 'bob', true);
+    expect(isLive(rg)).toEqual([true, true]);
+    rg.wait(3);
+    rg.u.attach('ann', rg.u.pilots.get('ann')!.vesselId!);
+    expect([clockOf(rg, 'ann').rate, clockOf(rg, 'bob').rate]).toEqual([50, 50]);
   });
 
   it.each(['they part', 'the asker leaves the ship'])('a question that is open when %s is over: the other has no card and is not warped', async (what) => {
