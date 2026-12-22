@@ -14,10 +14,6 @@
  *  - Reference images (ARCHITECTURE 31.3): open a checkpoint with openCheckpoint and compare with
  *    compareToBaseline / expectBaseline; only the lead records (recordBaseline). A reference capture is a
  *    lead-in that is thrown away and two captures that must be identical to the bit (baselineLogic.ts).
- *  - The pages of a run are a snapshot of the latest commit, not the working tree (globalSetup.ts,
- *    PACKAGE_RULES 14a); these files, the specs and the reference images are read from the working tree.
- *    With the escape HARNESS_SERVE=worktree the pages are the working tree, and the lead's gates fail at
- *    once (the `test` below; snapshot.ts `gateRefusal`).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -29,7 +25,6 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { AdapterReport } from '../../src/core/contracts/testApi';
 import { captureFrameExact, describeStep, manifestProblems, type BaselineCheckpoint, type BaselineManifest, type BaselineStep, type BaselineTolerance, type ExactPair } from './baselineLogic';
-import { gateRefusal } from './snapshot';
 
 export { captureFrameExact, exactPairVerdict, manifestProblems, NotFrameExactError } from './baselineLogic';
 export type { BaselineCheckpoint, BaselineManifest, BaselineStep, BaselineTolerance, ExactCapture, ExactPair } from './baselineLogic';
@@ -42,21 +37,8 @@ export interface PageLog {
   messages: string[];
 }
 
-/**
- * `test` with a fixture that records console errors/warnings and page errors, and with the refusal of the
- * lead's gates: before the first line of every test, a test of a gate (the reference images' recording and
- * comparison, their custody check, the budget table against its baseline) fails with the reason when the
- * run's pages are the working tree (HARNESS_SERVE=worktree) and not a commit.
- */
-export const test = base.extend<{ pageLog: PageLog; servedCommit: void }>({
-  servedCommit: [
-    async ({}, use, testInfo) => {
-      const refusal = gateRefusal(testInfo.file, process.env);
-      if (refusal !== null) throw new Error(refusal);
-      await use();
-    },
-    { auto: true },
-  ],
+/** `test` with a fixture that records console errors/warnings and page errors. */
+export const test = base.extend<{ pageLog: PageLog }>({
   pageLog: async ({ page }, use) => {
     const log: PageLog = { messages: [] };
     page.on('console', (m) => {
@@ -815,10 +797,7 @@ export async function recordBaseline(
   const file = `${name}.png`;
   fs.writeFileSync(path.join(dir, file), first);
   const env = await environmentOf(page);
-  // The commit the pictures were drawn from: the one the run's pages are a snapshot of (globalSetup.ts), which
-  // is not HEAD any more when somebody has committed during the run; HEAD where the harness serves no snapshot.
-  const served = process.env.FTO_HARNESS_COMMIT ?? '';
-  const head = spawnSync('git', ['rev-parse', '--short', /^[0-9a-f]{40,64}$/.test(served) ? served : 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
+  const head = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
   // Exact when the loads are one picture and the lead has not said otherwise (a reason on the entry stands,
   // whatever these three loads did: the lead has seen another state on other loads). Loads that differ keep
   // the lead's reason, or get an empty one that the manifest's validation rejects until the lead has written it.

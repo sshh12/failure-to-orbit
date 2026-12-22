@@ -1,21 +1,11 @@
 #!/usr/bin/env node
 /**
- * Run a command on an EXPORT OF THE LATEST COMMIT instead of the working tree.
+ * Run a command on an export of a commit instead of the working tree, whose uncommitted edits it then cannot see:
  *
- *   node tools/dev/heavy.mjs --class=cpu -- node tools/dev/at-head.mjs -- npx vitest run tests/unit/client
- *   node tools/dev/at-head.mjs --commit=<sha> -- npx vitest run tests/unit/server
+ *   node tools/dev/at-head.mjs [--commit=<sha>] -- npx vitest run tests/unit/client
  *
- * Why: one working tree is shared by several builders, and a test runner reads the working tree as it
- * stands - another builder's uncommitted edit of a file your suite loads makes your run mean nothing
- * (the browser harness and the local stack already serve a snapshot of HEAD for this reason). A run
- * through this tool reads ONLY committed files: `git archive <commit>` into
- * out/scratch/at-head/<sha>/tree, with directory junctions for the git-ignored data a suite may need
- * (data/tiles, data/sky, data/packs, ... as far as they exist beside the working tree). node_modules is
- * found through the parent directories. What the command writes (out/, test-results/) lands in the
- * export, not in the working tree.
- *
- * It prints one header line naming the commit and, when the working tree differs from it, how many
- * tracked files are modified there and so NOT what the command sees. Exit code: the command's.
+ * The export is `git archive` in out/scratch/at-head/<sha>/tree, with links to the git-ignored data directories.
+ * node_modules is found through the parent directories. The local stack builds the client this way.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -50,19 +40,21 @@ function ignoredDataDirs() {
 }
 
 if (!fs.existsSync(path.join(tree, 'package.json'))) {
-  // Exports older than twelve hours go first (best effort: a file another process holds stays, and is
-  // harmless). A younger export may be the tree a job of another builder is running in: never touched
-  // (request home-by-role-8: the first form kept the two newest and deleted the rest under running jobs).
+  // Exports older than twelve hours go first; a younger one may have a command running in it.
   if (fs.existsSync(base)) {
     const cutoff = Date.now() - 12 * 3600 * 1000;
     const old = fs.readdirSync(base).map((n) => ({ n, t: fs.statSync(path.join(base, n)).mtimeMs })).filter((e) => e.t < cutoff);
     for (const { n } of old) {
       try {
-        for (const d of ignoredDataDirs()) fs.rmSync(path.join(base, n, 'tree', 'data', d), { force: true, recursive: false });
-      } catch { /* a junction that is already gone */ }
-      try {
+        // The links first, each on its own. If one stays, so does the export: a recursive delete must never meet a
+        // link to the real data.
+        const data = path.join(base, n, 'tree', 'data');
+        const links = fs.existsSync(data) ? fs.readdirSync(data, { withFileTypes: true }).filter((e) => e.isSymbolicLink()) : [];
+        for (const l of links) fs.unlinkSync(path.join(data, l.name));
         fs.rmSync(path.join(base, n), { recursive: true, force: true });
-      } catch { /* held by another run */ }
+      } catch {
+        /* a file another process holds: the next export tries again */
+      }
     }
   }
   fs.mkdirSync(tree, { recursive: true });

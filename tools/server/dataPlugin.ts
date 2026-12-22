@@ -93,20 +93,6 @@ export function listTilesets(tilesRoot: string): string[] {
 }
 
 /**
- * The definition files as they are NOW: the listing and every file's bytes. A server started with
- * FTO_FREEZE_DEFS=1 (the browser tests' server: tests/browser/globalSetup.ts) serves /defs from this copy
- * for as long as it lives, so that every page of a run loads the same library whatever another agent
- * saves under data/defs meanwhile. (Tiles and sky data are not copied: they are large, and a bake that
- * rewrites them while a run reads them is a thing to avoid, not to hide.)
- */
-export function snapshotDefs(defsRoot: string): { listing: string; files: Map<string, Buffer> } {
-  const files = new Map<string, Buffer>();
-  const names = listJson(defsRoot);
-  for (const f of names) files.set(f, fs.readFileSync(path.join(defsRoot, f)));
-  return { listing: JSON.stringify({ files: names }), files };
-}
-
-/**
  * The definitions bundle of a defs root as a build writes it: the text of its file (every JSON file under
  * the root, parsed, by its path, in the listing's order: src/core/defs/bundle.ts) and the file's name in the
  * build, which carries the first 16 hex digits of the SHA-256 of that text.
@@ -125,7 +111,7 @@ export function defsBundleOf(defsRoot: string): { fileName: string; text: string
   return { fileName: `assets/defs-${createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16)}.json`, text, files: names.length };
 }
 
-export function gameDataPlugin(repoRoot: string, options: { freezeDefs?: boolean } = {}): Plugin {
+export function gameDataPlugin(repoRoot: string): Plugin {
   const mounts: { prefix: string; dir: string }[] = [
     { prefix: '/tiles/', dir: path.join(repoRoot, 'data', 'tiles') },
     { prefix: '/sky/', dir: path.join(repoRoot, 'data', 'sky') },
@@ -133,7 +119,6 @@ export function gameDataPlugin(repoRoot: string, options: { freezeDefs?: boolean
   ];
   const defsRoot = path.join(repoRoot, 'data', 'defs');
   const tilesRoot = path.join(repoRoot, 'data', 'tiles');
-  const frozen = (options.freezeDefs ?? process.env.FTO_FREEZE_DEFS === '1') ? snapshotDefs(defsRoot) : null;
 
   const handler = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
     const rawUrl = req.url ?? '/';
@@ -149,18 +134,6 @@ export function gameDataPlugin(repoRoot: string, options: { freezeDefs?: boolean
       res.writeHead(status, { ...ISOLATION_HEADERS, ...headers });
       res.end(body);
     };
-    if (frozen && mount.prefix === '/defs/' && (pathname === '/defs/index.json' || pathname.endsWith('.json'))) {
-      // The library as it was when this server started (see snapshotDefs). The other files under data/defs (the
-      // render assets: the giants' maps, request lead-19) are read through below at each request, as the tiles are.
-      if (pathname === '/defs/index.json') {
-        send(200, { 'Content-Type': MIME['.json']!, 'Cache-Control': 'no-cache' }, frozen.listing);
-        return;
-      }
-      const body = frozen.files.get(pathname.slice(mount.prefix.length));
-      if (!body) send(404, { 'Cache-Control': 'no-store' }, 'not found');
-      else send(200, { 'Content-Type': MIME['.json']!, 'Content-Length': String(body.length), 'Cache-Control': 'no-cache' }, req.method === 'HEAD' ? undefined : body);
-      return;
-    }
     if (pathname === '/defs/index.json') {
       send(200, { 'Content-Type': MIME['.json']!, 'Cache-Control': 'no-cache' }, JSON.stringify({ files: listJson(defsRoot) }));
       return;

@@ -143,6 +143,6 @@ test("the session in the app's frame: the frame function and its sim stage at th
   }
   console.log(`[session-frame ${LABEL}] beside the measurement, at its start: ${beside.start.slice(0, 600)} | at its end: ${beside.end.slice(0, 600)}`);
   fs.mkdirSync(OUT, { recursive: true });
-  fs.writeFileSync(path.join(OUT, `session-frame-${LABEL}.json`), JSON.stringify({ at: new Date().toISOString(), label: LABEL, commit: process.env.FTO_HARNESS_COMMIT ?? null, viewport: [2560, 1440], frames: FRAMES, loads: LOADS, spread, beside, samples }, null, 2));
+  fs.writeFileSync(path.join(OUT, `session-frame-${LABEL}.json`), JSON.stringify({ at: new Date().toISOString(), label: LABEL, viewport: [2560, 1440], frames: FRAMES, loads: LOADS, spread, beside, samples }, null, 2));
   expect(samples.length).toBe(VIEWS.length * LOADS);
 });
