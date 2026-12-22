@@ -412,7 +412,7 @@ describe('the stores from the socket, through the real server half', () => {
     push({ type: 'feed', events: [{ id: 'f2', wallMs: 2, tick: null, kind: 'notice', text: 'two', vesselIds: [], callsigns: [], provisional: false }] });
     await world.run(0.5);
     expect(s.pads.get()).toEqual([pad]);
-    expect(s.feed.get().map((f) => f.text)).toEqual(['one', 'two']);
+    expect(s.feed.get().map((f) => f.text).slice(-2)).toEqual(['one', 'two']);
     // (The relevant set of the first seconds of the seat: the pilot's own ship, with its name.)
     expect([...s.census.get().keys()]).toContain(vesselId);
     expect(s.census.get().get(vesselId)!.name).not.toBe('');

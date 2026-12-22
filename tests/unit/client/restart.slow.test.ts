@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createFlightSwitch, type FlightSwitch } from '@/app/flightSwitch';
+import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { OrbitAutopilot } from '@/pilot/orbitAutopilot';
@@ -27,14 +28,17 @@ interface Pilot {
   stood: number;
 }
 
-/** `names` on pads side by side, their ships flown by the autopilot. */
-async function climb(...names: string[]): Promise<{ world: World<ShardRig>; pilots: Pilot[] }> {
+/** Two pads a kilometre apart: ships that stand there are in one island. */
+const NEIGHBOURS = { site: 'madrakah', pads: ['lc-11', 'lc-12'] };
+
+/** `names` on pads side by side (each in an island of its own, or at `NEIGHBOURS`), their ships flown by the autopilot. */
+async function climb(names: string[], at: typeof NEIGHBOURS | null = null): Promise<{ world: World<ShardRig>; pilots: Pilot[] }> {
   const defs = await library();
   const base = defs.scenarios[LAUNCH]!;
   const pads = defs.sites[base.site]!.pads;
-  const wide = pads.filter((p) => p.class === pads.find((q) => q.id === base.pad)!.class);
+  const wide = at?.pads ?? pads.filter((p) => p.class === pads.find((q) => q.id === base.pad)!.class).map((p) => p.id);
   const scenarios: Record<string, ScenarioDef> = { ...defs.scenarios };
-  names.forEach((name, i) => (scenarios[`climb-${name}`] = { ...base, id: `climb-${name}`, milestones: [], pad: wide[i]!.id }));
+  names.forEach((name, i) => (scenarios[`climb-${name}`] = { ...base, id: `climb-${name}`, milestones: [], site: at?.site ?? base.site, pad: wide[i]! }));
   const lib: DefLibrary = { ...defs, scenarios };
   const world = await World.on({ scenario: `climb-${names[0]!}`, defs: lib }, makeShardRig);
   await world.server.start();
@@ -78,6 +82,42 @@ const clear = (pilots: Pilot[]): void => {
   for (const p of pilots) p.load = p.stood = 0;
 };
 
+/** The page loads anew: the pilot's next session takes the ship up under the same autopilot. */
+async function reload(world: World<ShardRig>, p: Pilot, seed: number): Promise<void> {
+  p.bot.pilot = p.bot.onFrame = null;
+  p.bot.session.dispose();
+  const next = world.addBot(p.bot.accountId, profileOf('rtt150', seed));
+  await world.seat(next, p.vesselId);
+  p.sim.use(next.session);
+  p.bot = next;
+  look(world, p);
+}
+
+/** One ship of a scenario, flown by hand. */
+async function byHand(scenario: string): Promise<{ world: World<ShardRig>; p: Pilot }> {
+  const defs = await library();
+  const lib: DefLibrary = { ...defs, scenarios: { ...defs.scenarios, hand: { ...defs.scenarios[scenario]!, id: 'hand', milestones: [] } } };
+  const world = await World.on({ scenario: 'hand', defs: lib }, makeShardRig);
+  await world.server.start();
+  const { vesselId } = await world.server.addScenarioCraft('hand', 'ann', { seated: false });
+  const bot = world.addBot('ann', profileOf('rtt150', 3));
+  await world.seat(bot, vesselId);
+  const sim = createFlightSwitch(bot.session);
+  const p: Pilot = { bot, vesselId, sim, autopilot: new OrbitAutopilot(sim, () => undefined), watch: new FlightLossWatch(), load: 0, stood: 0 };
+  look(world, p);
+  return { world, p };
+}
+
+/** The link goes for `seconds` while the server runs on. */
+async function unlinked(world: World<ShardRig>, p: Pilot, seconds: number): Promise<void> {
+  world.server.reachable = false;
+  p.bot.socket.disconnect();
+  await world.run(seconds);
+  world.server.reachable = true;
+}
+
+const levers = (throttle: number, pitch = 0): ControlInputs => ({ pitch, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle });
+
 /** How far the picture went on while the link was down, s. */
 async function outage(world: World<ShardRig>, pilots: Pilot[], seconds: number): Promise<number[]> {
   const from = pilots.map((p) => p.bot.session.replica.tick);
@@ -106,7 +146,7 @@ async function flown(world: World<ShardRig>, pilots: Pilot[], seconds: number, w
 
 describe('the server is started again under pilots in the climb', () => {
   it('two pilots side by side, the process killed as they pitch over, at the greatest dynamic pressure, at the stage separation and in the upper stage\'s burn: the pictures hold and both flights go on, whole, within two seconds, however long it was away', async () => {
-    const { world, pilots } = await climb('ann', 'bob');
+    const { world, pilots } = await climb(['ann', 'bob']);
     for (const [flying, away, what] of [
       [28, 30, 'pitching over'],
       [35, 13, 'the greatest dynamic pressure'],
@@ -126,7 +166,7 @@ describe('the server is started again under pilots in the climb', () => {
   }, 900_000);
 
   it('a planned redeploy of a newer build: the picture stops with the server\'s goodbye, and the page\'s next session flies the ship on under the same autopilot', async () => {
-    const { world, pilots } = await climb('ann');
+    const { world, pilots } = await climb(['ann']);
     const p = pilots[0]!;
     await world.run(70);
     const met = p.sim.peek().readouts.met;
@@ -135,21 +175,15 @@ describe('the server is started again under pilots in the climb', () => {
     world.server.build = 'build-next';
     await world.server.revive(true);
     await world.run(5, () => p.bot.session.stores.link.get().state === 'incompatible');
-    p.bot.pilot = null;
-    p.bot.onFrame = null;
-    const next = world.addBot('ann', profileOf('rtt150', 9));
-    await world.seat(next, p.vesselId);
-    p.sim.use(next.session);
-    p.bot = next;
-    look(world, p);
+    await reload(world, p, 9);
     await flown(world, pilots, 40, 'a newer build');
     // Her own mission time goes on, though the page's session never saw her lift off.
     expect(Math.abs(p.sim.peek().readouts.met - met - 40)).toBeLessThan(6);
-    next.session.dispose();
+    p.bot.session.dispose();
   }, 300_000);
 
   it('the link goes while the server runs on: the ship flies steady without her pilot, and he finds her whole where she is', async () => {
-    const { world, pilots } = await climb('ann');
+    const { world, pilots } = await climb(['ann']);
     for (const [flying, away, what] of [
       [28, 30, 'pitching over'],
       [10, 100, 'the greatest dynamic pressure'],
@@ -170,11 +204,11 @@ describe('the server is started again under pilots in the climb', () => {
   }, 300_000);
 
   it('by hand, with the stick over as the process dies: the ship goes on without the turn', async () => {
-    const { world, pilots } = await climb('ann');
+    const { world, pilots } = await climb(['ann']);
     const p = pilots[0]!;
     await world.run(60);
     let stick = 0.4;
-    p.bot.pilot = () => ({ pitch: stick, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 1 });
+    p.bot.pilot = () => levers(1, stick);
     await world.run(0.4);
     world.server.kill();
     await outage(world, pilots, 13);
@@ -191,7 +225,7 @@ describe('the server is started again under pilots in the climb', () => {
   }, 300_000);
 
   it('a pilot who does not come back is waited for, the others are told so and for how long, and then they fly on', async () => {
-    const { world, pilots } = await climb('ann', 'bob');
+    const { world, pilots } = await climb(['ann', 'bob']);
     await world.run(40);
     world.server.kill();
     await outage(world, pilots, 10);
@@ -218,4 +252,108 @@ describe('the server is started again under pilots in the climb', () => {
     expect(pilots[0]!.stood).toBeLessThan(1);
     ann.dispose();
   }, 300_000);
+
+  it('two ships in one island, one pilot not back in time: the other flies on when the window is over, on the live clock, and the ship without a pilot flies on beside him', async () => {
+    const { world, pilots } = await climb(['ann', 'bob'], NEIGHBOURS);
+    await world.run(40);
+    const islandOf = (p: Pilot): string => world.server.host.islandOfMember(p.vesselId)!.id;
+    expect(islandOf(pilots[0]!)).toBe(islandOf(pilots[1]!));
+    world.server.kill();
+    await outage(world, pilots, 13);
+    pilots[1]!.bot.session.dispose();
+    await world.server.revive();
+    await world.run(world.rules.time.resumeWindow + 1);
+    await flown(world, [pilots[0]!], 60, 'the other pilot stayed away');
+    expect(world.server.u.pilot('bob')).toMatchObject({ connected: false, clockId: 'live' });
+    expect(craftOf(world, pilots[1]!)!.parts.length).toBe(craftOf(world, pilots[0]!)!.parts.length);
+    pilots[0]!.bot.session.dispose();
+  }, 300_000);
+
+  it('a newer build, one page back after 15 s and the other after 26 s: both ships fly on from the same moment, at the same time', async () => {
+    const { world, pilots } = await climb(['ann', 'bob'], NEIGHBOURS);
+    await world.run(40);
+    await world.server.drain();
+    await world.run(5);
+    world.server.build = 'build-next';
+    await world.server.revive(true);
+    await world.run(15);
+    await reload(world, pilots[0]!, 9);
+    expect(pilots[0]!.sim.peek().time.limitedBy?.text).toMatch(/^Waiting for the other pilots: \d+ s at most$/);
+    await world.run(11);
+    await reload(world, pilots[1]!, 10);
+    await flown(world, pilots, 20, 'a newer build, one page late');
+    for (const p of pilots) p.bot.session.dispose();
+  }, 300_000);
+});
+
+describe('the link goes under a pilot who flies by hand', () => {
+  it.each(['retrograde', 'stability'] as const)('in the climb with the SAS off, last set to %s, for two seconds: the ship is held where it points, and the pilot is told that the SAS is on', async (mode) => {
+    const { world, p } = await byHand(LAUNCH);
+    let launched = false;
+    p.bot.pilot = (s, commands) => {
+      if (!launched && s.readouts.throttle > 0.9) {
+        launched = true;
+        commands.stage();
+      }
+      return levers(1);
+    };
+    await world.run(45);
+    p.bot.session.commands.setSasMode(mode);
+    p.bot.session.commands.setSasEnabled(false);
+    await world.run(1);
+    const parts = craftOf(world, p)!.parts.length;
+    p.load = 0;
+    await unlinked(world, p, 2);
+    await world.run(15);
+    expect(p.watch.damage ?? p.watch.loss).toBeNull();
+    expect(craftOf(world, p)!.parts.length).toBe(parts);
+    expect(p.load).toBeLessThan(SAFE_LOAD);
+    expect(p.sim.peek().readouts).toMatchObject({ sasEnabled: true, sasMode: 'stability' });
+    expect(p.bot.session.stores.feed.get().map((e) => e.text).filter((t) => t.includes('SAS'))).toEqual(['The SAS was switched on to hold your craft steady while the connection was lost.']);
+    p.bot.session.dispose();
+  }, 300_000);
+
+  it('in a deorbit burn, for 100 s: the engines stop soon after, and the ship still comes down where a pilot can bring it home', async () => {
+    const { world, p } = await byHand('fleet-kestrel-entry');
+    let frame = 0;
+    p.bot.pilot = (_s, commands) => {
+      if (frame++ === 0) commands.setSasEnabled(true);
+      if (frame === 30) commands.setSasMode('retrograde');
+      return levers(0);
+    };
+    await world.run(60);
+    p.bot.pilot = () => levers(1);
+    const periapsis = (): number => p.sim.peek().readouts.periapsisAltitude / 1000;
+    const from = periapsis();
+    const t0 = world.scheduler.now();
+    await world.run(300, () => periapsis() < 60);
+    const perSecond = ((from - periapsis()) * 1000) / (world.scheduler.now() - t0);
+    const at = periapsis();
+    p.bot.pilot = () => levers(0);
+    await unlinked(world, p, 100);
+    await world.run(5);
+    const line = `periapsis ${from.toFixed(0)} km, ${at.toFixed(0)} km when the link went, ${periapsis().toFixed(0)} km after it; ${perSecond.toFixed(1)} km a second of burn`;
+    console.log(line);
+    const { lossTimeout, engineCheck } = world.rules.disconnect;
+    expect(craftOf(world, p)!.appliedControls.throttle).toBe(0);
+    expect((at - periapsis()) / perSecond, line).toBeLessThan(lossTimeout + engineCheck + 2);
+    p.bot.session.dispose();
+  }, 300_000);
+});
+
+describe('the link goes for 100 s in the upper stage\'s burn', () => {
+  it.each([200, 250])('at T+%i s: the autopilot takes the ship up where it is and brings it to orbit whole', async (at) => {
+    const { world, pilots } = await climb(['ann']);
+    const p = pilots[0]!;
+    await world.run(at);
+    await unlinked(world, p, 100);
+    await world.run(600, () => !p.autopilot.engaged);
+    const { periapsisAltitude, apoapsisAltitude } = p.sim.peek().readouts;
+    const line = `T+${at}: periapsis ${(periapsisAltitude / 1000).toFixed(0)} km, apoapsis ${(apoapsisAltitude / 1000).toFixed(0)} km, ${JSON.stringify(p.watch.damage ?? p.watch.loss)}`;
+    console.log(line);
+    expect(p.watch.damage ?? p.watch.loss, line).toBeNull();
+    expect(periapsisAltitude, line).toBeGreaterThan(150_000);
+    expect(apoapsisAltitude, line).toBeLessThan(400_000);
+    p.bot.session.dispose();
+  }, 900_000);
 });

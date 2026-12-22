@@ -2196,6 +2196,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     const saidBefore = this.resynced;
     // (What waited for a tick of the island that is replaced is shown now: the island that comes stands where the server says.)
     this.showDue(true);
+    const sasWasOff = this.lostAtUpMs !== null && this.active !== null && !this.active.sas.enabled ? this.active.id : null;
     // (The hold of a lost link ends with the server's island.)
     if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
     const stoodAt = this.replica.tick;
@@ -2208,6 +2209,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.syncRoster();
     // (A seat asked for before this island, which holds neither it nor its input: refused before the bytes were written.)
     this.seatInFreshIsland();
+    // (The server held the craft of an absent pilot steady: who flew without the SAS is told that it is on.)
+    if (sasWasOff !== null && this.active?.id === sasWasOff && this.active.sas.enabled) this.feedLine('The SAS was switched on to hold your craft steady while the connection was lost.', [sasWasOff], m.tick);
     if (back.length > 0) {
       // WHAT WAS SHOWN AND IS TAKEN BACK IS SAID, NEVER SILENT (the lead's rule on the universe's 39fdadd1): a craft that
       // was shown destroyed and is whole in the island the server sends is on screen again in this frame, its
