@@ -25,15 +25,15 @@ export interface HealthPart {
   forS: number | null;
 }
 
-/** The public body and status of `/healthz` (`which` = 'health') or `/readyz` ('ready') for the roles of the process. */
-export function healthDocument(roles: readonly { name: string; health: () => RoleHealth }[], buildId: string, which: 'health' | 'ready'): { status: number; body: { ok: boolean; ready: boolean; buildId: string; roles: HealthPart[] } } {
+/** The public body and status of `/healthz` (`which` = 'health') or `/readyz` ('ready') for the roles of the process; a page of another origin (the shell's) may read both. */
+export function healthDocument(roles: readonly { name: string; health: () => RoleHealth }[], buildId: string, which: 'health' | 'ready'): { status: number; headers: Record<string, string>; body: { ok: boolean; ready: boolean; buildId: string; roles: HealthPart[] } } {
   const parts = roles.map(({ name, health }) => {
     const h = health();
     return { name, ok: h.ok, ready: h.ready ?? h.ok, state: h.state ?? null, forS: h.forS ?? null };
   });
   const ok = parts.every((p) => p.ok);
   const ready = parts.every((p) => p.ready);
-  return { status: (which === 'health' ? ok : ready) ? 200 : 503, body: { ok, ready, buildId, roles: parts } };
+  return { status: (which === 'health' ? ok : ready) ? 200 : 503, headers: { 'Access-Control-Allow-Origin': '*' }, body: { ok, ready, buildId, roles: parts } };
 }
 
 export type FaultDoor = (why: string, fields: Record<string, unknown>) => void;

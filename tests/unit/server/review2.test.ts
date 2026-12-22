@@ -80,6 +80,8 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     expect([at('recovering').health.status, at('recovering').ready.status]).toEqual([200, 503]);
     expect([at('stopped').health.status, at('stopped').ready.status]).toEqual([503, 503]);
     expect(at('stopped').health.body.roles[0]).toMatchObject({ state: 'stopped', ok: false });
+    // The page is another origin than the game service: it reads both answers, a refusal too.
+    for (const s of ['active', 'stopped'] as const) expect([at(s).health.headers, at(s).ready.headers]).toEqual(Array(2).fill({ 'Access-Control-Allow-Origin': '*' }));
     // Nothing of a role's detail is public.
     expect(JSON.stringify(at('recovering').health.body)).not.toContain('degraded');
   });
