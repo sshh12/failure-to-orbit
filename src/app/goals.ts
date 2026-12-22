@@ -65,6 +65,8 @@ const HAND = 1.5;
 const PATIENCE = 60;
 /** The lever of "a little". */
 const LITTLE = 0.15;
+/** A planned burn is flown when this little is left of it, m/s: from the moon, 1 m/s moves the lowest point at home by 10 km. */
+const CLOSE_ENOUGH = 0.2;
 /** An engine at full power that ends a burn within this many times what a late hand adds is opened only a little. */
 const STRONG = 8;
 /** A throttle that is opened and cut at once adds this many times less than one that waits for its order. */
@@ -82,10 +84,12 @@ const STEADY = 1 * DEG;
 const LOW_PASS = 30_000;
 /** A ring farther out than this share of the reach of a world's pull does not hold. */
 const FAR_PASS = 0.3;
-/** A path into the air from far out that goes down to under this share of its height is too steep for a crew. */
-const STEEP_SHARE = 0.34;
-/** Down to this share the air takes the speed off gently, and all of it at once. */
-const GENTLE_SHARE = 0.43;
+/**
+ * A path into the air from far out that goes down to under this share of its height kills a crew whose capsule happens to
+ * lie so that its lift points down; at the second it does not, whichever way it lies.
+ */
+const STEEP_SHARE = 0.5;
+const GENTLE_SHARE = 0.54;
 /** An orbit rounder than this is a ring. */
 const RING = 0.25;
 /** The ship is made ready for a burn or for the air this long before, s, and one whose thrusters are weak for it this much earlier. */
@@ -239,14 +243,14 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   };
   const wanted = Math.hypot(...Object.values(s.nodes[0]?.dv ?? {}));
   /** What the engine is too strong for and the thrusters are too weak for is left to a small burn on the way. */
-  const enough = countdown <= 0 && (missing < Math.min(1, wanted / 8) || (missing < Math.min(late(LITTLE) / SHORT_TAP, wanted / 2) && missing > 2 * PATIENCE * push));
+  const enough = countdown <= 0 && (missing < Math.min(CLOSE_ENOUGH, wanted / 8) || (missing < Math.min(late(LITTLE) / SHORT_TAP, wanted / 2) && missing > 2 * PATIENCE * push));
   /** A burn that is planned on the map: each order when its time has come, for a burn too early is a burn to somewhere else. */
   const planned = [
     ...fresh,
     ...(r.throttle > 0
       ? [step(late(r.throttle) < missing ? reads(r.throttle) : 'Cut the engines.', 'throttleCut')]
-      : enough
-        ? [step('That is close enough. Take the planned burn off the map.', 'toggleMap')]
+      : enough || countdown < -READY
+        ? [step(enough ? 'That is close enough. Take the planned burn off the map.' : 'The time of the planned burn is over. Take it off the map.', 'toggleMap')]
         : !aimed('maneuver')
           ? [...thrusters, step('Point at the planned burn, and wait until the nose is there.', 'sas:maneuver'), later]
           : countdown > 0
@@ -262,7 +266,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   ];
   const back = away ? passes(away.id) : null;
   const air = body.atmosphere?.simTop ?? 0;
-  const gentle = (b: BodyDef): string => `${Math.round((GENTLE_SHARE * (b.atmosphere?.simTop ?? 0)) / 10_000) * 10} km`;
+  const gentle = (b: BodyDef): string => `${Math.round((GENTLE_SHARE * (b.atmosphere?.simTop ?? 0)) / 5000) * 5} km`;
   /** From far out the path home already goes through the air. */
   const falls = !away && r.periapsisAltitude < ENTRY_SHARE * air;
   const home: GuideGoalStep[] = !canopies
@@ -270,15 +274,15 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
     : away
       ? s.nodes.length > 0
         ? planned
-        : back !== null && back.low < (away.atmosphere?.simTop ?? 0)
+        : back !== null && back.low < away.radius // (The rest is put right on the way, where a short burst does it.)
           ? [step(`You are on your way to ${away.name}.`), ...(ride(back.from - s.simUt) ?? [])]
           : [step(`First back to ${away.name}: plan a burn on the map that brings the path down to ${gentle(away)} above it, no lower.`, 'toggleMap'), step('There this card leads you down.')]
       : falls
-        ? s.nodes.length > 0
-          ? planned
-          : r.periapsisAltitude < STEEP_SHARE * air && top > 2 * ground && left > 0
-            ? [step(`You come in too steeply: the fall would be too hard for the crew. Plan a small burn on the map that lifts the lowest point of the path to ${gentle(body)}.`, 'toggleMap')]
-            : [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])]
+        ? r.periapsisAltitude < STEEP_SHARE * air && top > 2 * ground && left > 0
+          ? s.nodes.length > 0
+            ? planned
+            : [step(`You come in too steeply: the fall would be too hard for the crew. Plan a small burn on the map that lifts the lowest point of the path to ${gentle(body)}.`, 'toggleMap')]
+          : [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])]
         : short
           ? push === 0
             ? [step('Nothing is left to slow this ship down with: it stays up here.')]

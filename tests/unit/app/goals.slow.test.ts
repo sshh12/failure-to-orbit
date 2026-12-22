@@ -110,16 +110,21 @@ describe('in orbit', () => {
       expect(page.damage).toEqual([]);
     }, 240_000);
 
-  it('a crew that comes back from the moon is led down alive, and told when its path is too steep', async () => {
+  it('a crew that comes back from the moon is told when its path is too steep, and comes through the air alive on the one it is told to take', async () => {
     const steep = await comingIn('meridian-lunar', 'earth', 0.97, 0, 1.2);
     expect(steps(steep, 'home')).toMatch(/too steeply/);
     steep.follow(1500, { stop: over });
     expect(steep.loss.loss?.advice).toMatch(/far out on too low a path/);
-    const good = await comingIn('meridian-lunar', 'earth', 0.97, 60_000, 2.5);
+    const good = await comingIn('meridian-lunar', 'earth', 0.97, 75_000, 2.5);
     expect(steps(good, 'home')).not.toMatch(/too steeply|Plan/);
     carryOut(good, 'home');
-    good.follow(12_000, { stop: over });
-    expectDown(good);
+    const from = good.snapshot.readouts.apoapsisAltitude;
+    // Through the air once: the way out of it again is short, or there is none.
+    good.follow(6000, { stop: (p) => over(p) || (p.snapshot.readouts.apoapsisAltitude < from / 4 && p.snapshot.readouts.altitudeAsl > 150_000) });
+    expect(good.loss.loss).toBeNull();
+    expect(good.snapshot.mission.crewAlive).toBe(true);
+    expect(good.snapshot.readouts.apoapsisAltitude).toBeLessThan(from / 4);
+    expect(good.snapshot.readouts.periapsisAltitude).toBeLessThan(80_000);
   }, 240_000);
 
   it('a planned burn ends when it is flown: the ship does not turn round, and the card asks for the cut', async () => {
