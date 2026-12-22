@@ -86,7 +86,7 @@ export const portState = (s: SimSnapshot, partKey: string): DockingPortState | u
     ?.modules.find((m): m is DockingPortState => m.type === 'dockingPort');
 
 /** The friend has turned the nose to this pilot's ship and holds it there. */
-function facesMe(s: SimSnapshot, friend: Friend): boolean {
+function facesMe(s: SimSnapshot, friend: Pick<Friend, 'port'>): boolean {
   const other = holding(s, friend.port);
   const mine = own(s);
   if (!other || !mine) return false;
@@ -97,7 +97,7 @@ function facesMe(s: SimSnapshot, friend: Friend): boolean {
 export const STILL = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 };
 
 /** The one who waits: her port armed, her nose on the friend's port, hands off the levers. */
-export function waits(me: Friend, friend: Friend): BotPilot {
+export function waits(me: Pick<Friend, 'port'>, friend: Pick<Friend, 'port'>): BotPilot {
   let ready = false;
   return (s, commands) => {
     const other = holding(s, friend.port);
@@ -110,7 +110,7 @@ export function waits(me: Friend, friend: Friend): BotPilot {
 }
 
 /** The one who flies in: the friend's port targeted, then the docking pilot, which stays docked. */
-export function fliesIn(defs: DefLibrary, me: Friend, friend: Friend, o: Partial<DockingPilotOptions> = {}): { pilot: DockingPilot; bot: BotPilot } {
+export function fliesIn(defs: DefLibrary, me: Pick<Friend, 'port'>, friend: Pick<Friend, 'port'>, o: Partial<DockingPilotOptions> = {}): { pilot: DockingPilot; bot: BotPilot } {
   const pilot = createDockingPilot(defs, defs.scenarios['qa-leo']!, { ownPort: me.port, stay: null, ...o });
   let prevUt: number | null = null;
   const target = (s: SimSnapshot, commands: PlayerCommands): boolean => {
