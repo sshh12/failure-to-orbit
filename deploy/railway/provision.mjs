@@ -14,7 +14,8 @@
  *   node deploy/railway/provision.mjs status <service>       its latest deployments
  *   node deploy/railway/provision.mjs ids                    the project, environment and service ids
  *   node deploy/railway/provision.mjs ops <role>             run an operator job role once in a temporary service `ops`
- *                                   (pgsettings: ALTER SYSTEM to production's values; derating: the CPU benchmark)
+ *                                   (pgsettings: ALTER SYSTEM to production's values; derating: the CPU benchmark;
+ *                                   "wipe lobby": drop the universe; "restore [<key>]": put a database copy back)
  *   node deploy/railway/provision.mjs ops-delete             delete the temporary service
  *   node deploy/railway/provision.mjs seal [<service>,...]   seal the credentials (irreversible); seal-state lists them
  *
@@ -254,14 +255,16 @@ function deploy(service, ref = 'HEAD') {
  * A one-off operator job inside the private network: a temporary service `ops` (no cron, restart Never) runs
  * ROLES=<role> once from a clean export with the database URL as a reference variable, then is deleted.
  */
-function opsJob(role) {
+function opsJob(role, subject) {
+  if (role === 'wipe' && !subject) throw new Error('ops wipe <schema>: say which lobby is dropped (production\'s is "lobby")');
   const id = ensureService('ops');
   update('ops', id, { multiRegionConfig: { [REGION]: { numReplicas: 1 } }, dockerfilePath: 'deploy/Dockerfile', restartPolicyType: 'NEVER' });
   // (The service is deleted afterwards, so nothing stays at the benchmark's size.)
   const bench = role === 'derating';
   limits('ops', id, bench ? 8 : 1, bench ? 8 : 0.5);
   const gameDomain = domainsOf('game', services().game)[0];
-  setVars(id, { ROLES: role, DATABASE_URL: '${{postgres.DATABASE_URL}}', ...(bench ? { BENCH_PACK_LIST: `https://${gameDomain}/packs.json`, BENCH_DEFS_DIR: '/app/client/defs', BENCH_WORKERS: '1,2,4,8', BENCH_SECONDS: '30', BENCH_IDLE_S: '20' } : {}) });
+  const dumps = role === 'restore' ? bucketVars('DUMPS', bucketCreds('dumps')) : null;
+  setVars(id, { ROLES: role, DATABASE_URL: '${{postgres.DATABASE_URL}}', ...(bench ? { BENCH_PACK_LIST: `https://${gameDomain}/packs.json`, BENCH_DEFS_DIR: '/app/client/defs', BENCH_WORKERS: '1,2,4,8', BENCH_SECONDS: '30', BENCH_IDLE_S: '20' } : {}), ...(role === 'wipe' ? { WIPE: subject } : {}), ...(dumps ? { ...dumps.always, ...dumps.once, RESTORE_KEY: subject ?? '' } : {}) });
   deploy('ops');
   console.log(`ops: deployed ROLES=${role}; read its log with: railway logs --service ops, then: node deploy/railway/provision.mjs ops-delete`);
 }
@@ -319,7 +322,7 @@ if (isMain && DRY && cmd !== 'services' && cmd !== 'cors') {
 }
 if (!isMain) {
   // nothing to run
-} else if (cmd === 'ops') opsJob(arg ?? 'pgsettings');
+} else if (cmd === 'ops') opsJob(arg ?? 'pgsettings', ref);
 else if (cmd === 'ops-delete') opsDelete();
 else if (cmd === 'services') provisionServices();
 else if (cmd === 'cors') allowPages();
@@ -329,6 +332,6 @@ else if (cmd === 'seal') seal(arg);
 else if (cmd === 'seal-state') for (const v of sealState()) console.log(`${v.service.padEnd(9)} ${v.name.padEnd(28)} ${v.sealed ? 'sealed' : 'NOT sealed'}`);
 else if (cmd === 'ids') console.log(JSON.stringify({ project: PROJECT, environment: ENVIRONMENT, services: services() }));
 else {
-  console.error('usage: node deploy/railway/provision.mjs services [--dry-run] | cors [--dry-run] | deploy <service> [<commit>] | status <service> | ids | ops <role> | ops-delete | seal | seal-state');
+  console.error('usage: node deploy/railway/provision.mjs services [--dry-run] | cors [--dry-run] | deploy <service> [<commit>] | status <service> | ids | ops <role> [<subject>] | ops-delete | seal | seal-state');
   process.exit(2);
 }
