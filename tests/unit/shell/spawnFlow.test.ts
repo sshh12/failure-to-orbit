@@ -12,7 +12,7 @@ import type { LinkState } from '@/core/contracts/net';
 import type { LaunchQueueEntry, SeatResult, SpawnRequest, Store, UniverseCommands } from '@/core/contracts/session';
 import { padOf, padsOf } from '@/core/defs/sites';
 import { createMenuFixture } from '@/core/fakes/menuStores';
-import { createSpawnFlow, formatEstimate, ordinal, sameRequest, type SpawnPhase } from '@/shell/spawnFlow';
+import { createSpawnFlow, formatEstimate, ordinal, padIsBooked, sameRequest, type SpawnPhase } from '@/shell/spawnFlow';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 
 let defs: DefLibrary;
@@ -96,6 +96,12 @@ const seat: SeatResult = { ok: true, vesselId: 'v-1', clockId: null };
 const entryOf = (r: SpawnRequest, position = 3): LaunchQueueEntry => ({ request: r, padClass: 'heavy', position, etaSeconds: position * 30 });
 
 describe('the queue', () => {
+  it('turns the flight to the pad round for a pad others are on, not for a pad of one\'s own that is being made ready', () => {
+    expect(padIsBooked({ ...entryOf(request, 1), etaSeconds: 0, reason: null })).toBe(true);
+    expect(padIsBooked(entryOf(request, 1))).toBe(false);
+    expect(padIsBooked({ ...entryOf(request, 2), etaSeconds: 0 })).toBe(false);
+  });
+
   it('shows the place, leaves it, and says the player left', async () => {
     const f = createMenuFixture(defs, { padLoad: 'full' });
     const flow = createSpawnFlow(f.universe, f.stores);

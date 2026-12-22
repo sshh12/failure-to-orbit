@@ -52,6 +52,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the menu on lazy heights', () => {
     expect(held.ready()).toBe(false);
     await held.first;
     expect(terrain.bodyLoaded(home[0]!)).toBe(true);
+    held.rest();
     await held.all;
     expect(held.ready()).toBe(true);
     expect(held.failed()).toBeNull();

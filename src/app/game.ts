@@ -46,7 +46,9 @@ import type { MapUpdateResult } from '@/core/contracts/ui';
 import type { GpuHandle } from '@/core/gpu/device';
 import { createAudioEngine, type GameAudioEngine } from '@/audio';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
-import { dirToLatLon } from '@/core/geo/cubeSphere';
+import { padLocationOf } from '@/core/defs/sites';
+import { latLonToDir } from '@/core/geo/cubeSphere';
+import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
@@ -91,7 +93,7 @@ import { createPilotDriver, type PilotDriver } from './pilot';
 import type { AppSettings } from './settings';
 import type { SoundSettings } from './sound';
 import { stageStarts, type StartStage } from './stagedStart';
-import { titlePicturePipeline } from './startStages';
+import { keyPipeline, titlePicturePipeline } from './startStages';
 import { createStatusLine } from './statusLine';
 import { taskTurn } from './taskTurn';
 import { createFrameTimings, type FrameTimings } from './timing';
@@ -562,11 +564,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   link?.terrainReady(terrain);
   const sim = createFlightSwitch(home);
   loading.update('sim', { detail: 'ground under the vehicle for the physics' });
-  // (Menu path: the home bodies' heights wait for nobody and are asked for BEHIND THE HERO (`releaseBehindHero`: the
-  // turntable's craft drawn on its ground, a transit, a flight), not here: asked for at the authority's creation they
-  // crossed the link beside what the first frame and the key wait for - 92 MB of the 165 MB before the first frame
-  // of run c8 - and asked for at the key beside the turntable's ground and craft they were 12.9 s of a cold
-  // "Choose a craft" (run q5).)
+  // (Menu path: asked for when the title's key is offered, not here: at the authority's creation they would cross the
+  // link beside what the key waits for.)
   const startHomeHeights = (): void => {
     if (!deps.menu || homeHeights) return;
     const held = holdHomeHeights(terrain, homeBodies);
@@ -622,16 +621,15 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       reportError,
       ...(deps.menu.reducedMotion !== undefined ? { reducedMotion: deps.menu.reducedMotion } : {}),
       ...(deps.menu.uiScale !== undefined ? { uiScale: deps.menu.uiScale } : {}),
-      // THE TRANSIT NEVER WAITS FOR THE NETWORK'S FULL MAPS, AND NEVER SHOWS LESS THAN WHAT IS THERE (the lead's
-      // decision on request app-integration-32, item 4). Its hold is for what would be MISSING at its arrival:
-      // the craft and its pad stand whole (every part's and every structure's geometry in: never half a craft)
-      // and of every map of theirs at least the reduced copy is on screen (`unseen` 0). The full maps have the
-      // camera's own flight to arrive in; where they are not in when it arrives, the flight begins on the reduced
-      // copies and they refine in place. (A frame-exact capture still waits for them: the features' `isIdle()`.)
+      // THE TRANSIT NEVER WAITS FOR THE NETWORK'S FULL MAPS, AND NEVER SHOWS LESS THAN WHAT IS THERE. Its hold is for
+      // what would be MISSING at its arrival: the craft and its pad stand whole (every part's and every structure's
+      // geometry in: never half a craft) and of every map of theirs at least the reduced copy is on screen (`unseen` 0).
+      // Where the full maps are not in, the flight begins on the reduced copies and they refine in place.
+      // (A frame-exact capture still waits for them: the features' `isIdle()`.)
       gates: () => ({
         // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
         ground: !sim.held,
-        models: core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        models: features.ocean.isIdle?.() !== false && core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
       }),
       // What the arrival will show is asked for when the camera sets off (it is in already on the home site, asked
       // behind the title's key; a launch to another site or of another craft finds it on its way).
@@ -639,30 +637,29 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         features.terrain.requestMaterials(bodyId).catch((e: unknown) => reportError(`terrain: the material set of ${bodyId}: ${e instanceof Error ? e.message : String(e)}`));
         features.site.askTextures(request.site, request.pad);
         features.vessels.askTextures(request.vehicleId);
+        askPadGround(request.site, request.pad);
       },
       // What the stage's data has come to, after a frame (menu.ts `heroShown`): the
       // vessels not drawn yet and their parts on the way, the pads' structures being built, the height reads.
-      stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen }),
-      // The ground of the camera's view (the turntable's arrival under cover): the rule the title's key is offered
-      // on (`viewPending`: every tile the selection wants resident) and the material scales the camera can show.
+      stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen, seaIn: features.ocean.isIdle?.() !== false }),
+      // The ground of the camera's view, for the turntable's arrival under cover and a transit above its pad.
       viewGround(bodyId, at) {
         const debug = features.terrain.debug;
         const res = debug.residency(bodyId);
         const wanted = res ? res.wanted.reduce((a, n) => a + n, 0) : 0;
         const resident = res ? res.resident.reduce((a, n) => a + n, 0) : 0;
         const m = debug.materials()[bodyId];
-        const levelsAt = at.map((dir) => {
-          const { lat, lon } = dirToLatLon(dir);
-          return debug.readyTileAt(bodyId, (lat * 180) / Math.PI, (lon * 180) / Math.PI)?.level ?? -1;
-        });
-        return { wanted, resident, wantedLevel: res?.wantedLevel ?? 0, allIn: res !== null && wanted > 0 && res.residentLevel >= res.wantedLevel && resident >= wanted, levelsAt, scalesShown: m?.shown ?? 0, scalesNeeded: m?.needed ?? 0 };
+        return { wanted, resident, settled: at.map((dir) => debug.settledAt(bodyId, dir)), scalesShown: m?.shown ?? 0, scalesNeeded: m?.needed ?? 0 };
       },
       fadeStats: () => stageFade?.stats() ?? null,
       // The craft and the pad the shell's screen is about, asked for when its focus is on them (menu.ts
       // `focusMoved`): a later launch of them finds their data on its way, whatever the shell offered first.
       focusMoved(vehicleId, siteId, padId) {
         if (vehicleId !== null) features.vessels.askTextures(vehicleId);
-        if (siteId !== null && padId !== null) features.site.askTextures(siteId, padId);
+        if (siteId !== null && padId !== null) {
+          features.site.askTextures(siteId, padId);
+          askPadGround(siteId, padId);
+        }
       },
       flightCamera: () => views.camera,
       handOver(from, seconds, arrived, missionId, startView) {
@@ -685,6 +682,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         const mission = missionId !== null ? defs.scenarios[missionId] : undefined;
         if (settings.pilot && mission) pilot.startOrReport(mission, refusePilot);
       },
+      autopilotFromPad: () => assist.autopilotOnBoard(),
       leaveFlight() {
         hand = null;
         hudUnderMenu = null;
@@ -1110,7 +1108,6 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
    */
   const viewPending = (realDt: number): string[] => {
     readGround();
-    const compiling = core.shaders.pendingCompilations();
     // (A feature that has not started yet is not idle, and is not asked.)
     const idle = (f: { id: string; isIdle?(): boolean }): boolean => starts.started(f.id) && (f.isIdle === undefined || f.isIdle());
     const out: string[] = [];
@@ -1122,12 +1119,13 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // level the terrain loads ahead of the view, not the other home bodies. What is still arriving then is in
     // the reveal's record (`busy`) and in `window.__app.arriving()`.
     const menuPath = menu !== null;
+    const compiling = menuPath ? core.shaders.compilingOnly(keyPipeline) : core.shaders.pendingCompilations() > 0;
 
     // THE KEY WAITS FOR EVERY START (menu path): the hub's first choice is the craft on its pad, and a flight needs
     // the effects, the cabin and the map - what starts behind the first frame is in before anything is offered.
     const notStarted = starts.starting();
     if (notStarted.length > 0) out.push(`the start of ${notStarted.map((id) => nameOf({ id })).filter((name, i, all) => all.indexOf(name) === i).join(', ')}`);
-    else if (compiling === 0) loading.finish('pipelines', { detail: `render core and ${steps - 1} features · shader modules compiled` });
+    else if (!compiling) loading.finish('pipelines', { detail: `render core and ${steps - 1} features · shader modules compiled` });
     else out.push('shaders');
 
     loading.begin('sky');
@@ -1144,7 +1142,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // refining`, and `isIdle()` false meanwhile; the key waits for the tables, the noise and a map to draw from.)
     const air = features.atmosphere.status();
     const airForTheKey = menuPath && air.tablesReady && air.noiseReady && air.coverage.loaded >= air.coverage.total;
-    if ((idle(features.atmosphere) || airForTheKey) && idle(features.ocean)) loading.finish('atmosphere', airForTheKey && air.coverage.refining > 0 ? { detail: 'scattering tables, cloud noise, the cloud cover; the full cloud map is still arriving' } : undefined);
+    if ((idle(features.atmosphere) || airForTheKey) && (menuPath || idle(features.ocean))) loading.finish('atmosphere', airForTheKey && air.coverage.refining > 0 ? { detail: 'scattering tables, cloud noise, the cloud cover; the full cloud map is still arriving' } : undefined);
     else out.push('atmosphere');
 
     loading.begin('models');
@@ -1164,7 +1162,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       // (A feature that has not started is named above, with the starts.)
       if (!starts.started(f.id) || idle(f)) continue;
       // (Menu path: those named above are judged there by what the menu needs of them.)
-      if (menuPath && (f === features.sky || f === features.atmosphere || f === features.terrain || f === features.vessels || f === features.site || f === features.cockpit)) continue;
+      if (menuPath && (f === features.sky || f === features.atmosphere || f === features.ocean || f === features.terrain || f === features.vessels || f === features.site || f === features.cockpit)) continue;
       const name = PACKAGE_LABEL[features.packageOf[f.id] ?? ''] ?? f.id;
       if (!out.some((x) => name.startsWith(x) || (x === 'models' && (name === 'vehicle and site' || name === 'cockpit')))) out.push(name);
     }
@@ -1205,10 +1203,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       targetEv100: e.targetEv100,
       settledFrames: settled,
     });
-    // THE KEY IS OFFERED: what waited behind it has the link now - the craft's, the pad's and the cabin's data (their
-    // models and the reduced copies of their maps first); behind the turntable's craft drawn on its ground
-    // (`releaseBehindHero`) the home bodies' heights and the full maps; behind the sites' body's heights that
-    // body's material set and what the page held back (the Milky Way's faces: delivery.ts `release`).
+    // THE KEY IS OFFERED: what waited behind it has the link now, in the order a player needs it - the craft's, the
+    // pad's and the cabin's data (their models and the reduced copies of their maps first) and the heights of the
+    // sites' body, without which no flight is joined; the full maps (`releaseBehindHero`); the rest (`releaseRest`).
     bootTimeline.play = performance.now();
     sampleCompilations();
     clearInterval(compilationsTimer);
@@ -1232,33 +1229,53 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         features.vessels.askTextures(opening.vehicleId);
       }
       for (const id of Object.keys(cockpitLayouts(defs))) void features.cockpit.askCabin(id).catch(() => undefined);
+      startHomeHeights();
+      if (opening) askPadGround(opening.site, opening.pad);
     }
-    // THE HERO FIRST ON THE LINE (builder 7, the lead's item 1 (b)): what the key used to ask beside the turntable's
-    // craft - the home bodies' heights (1,020 reads, nobody's on the turntable now: menu.ts `displayCraft`) and the
-    // crafts' and pads' full maps (43 to 50 MB) - waits until the craft is drawn on its ground (or a transit or a
-    // flight takes the view): the ground of the turntable's view, the craft's models and the reduced copies of its
-    // and its pad's maps have the link. A page with no craft to stand there asks them now.
+    // (A page with no craft to stand on the turntable has no hero to wait for.)
     if (!menu || menu.openingChoice() === null) releaseBehindHero(menu ? 'no craft for the turntable' : 'the direct path');
   };
 
   /** Why and when what waits behind the hero was asked for (null before; `window.__app.behindHero()`). */
   let behindHero: { at: number; why: string } | null = null;
+  let mapsAsked = false;
+  /** The pad whose ground was asked for last, and when that is answered. */
+  let padAsked = '';
+  let padGround: Promise<unknown> = Promise.resolve();
+  /** The full maps and the sites' body's material set: behind the turntable's craft, and behind the ground a craft is joined on. */
   const releaseBehindHero = (why: string): void => {
     if (behindHero) return;
     behindHero = { at: performance.now(), why };
     startHomeHeights();
-    deps.delivery.releaseHero();
     const held = homeHeights as HomeHeights | null;
-    void (held ? held.first : Promise.resolve()).then(() => {
-      // Behind the sites' body's heights: the material set of that body (the terrain feature loads a set's layers
-      // when the camera comes within their range: asked for only then, a transit's dive to another pad finds the
-      // terrain busy for the whole set), and what the page held back (the Milky Way).
-      if (menu) {
-        const sitesBody = homeBodies[0];
-        if (sitesBody !== undefined) features.terrain.requestMaterials(sitesBody).catch((e: unknown) => reportError(`terrain: the material set of ${sitesBody}: ${e instanceof Error ? e.message : String(e)}`));
-      }
-      deps.delivery.release();
+    void (held ? held.first.then(() => padGround) : Promise.resolve()).then(() => {
+      mapsAsked = true;
+      // (The terrain feature loads a set's layers when the camera comes within their range: asked for only then, a
+      // transit's dive to another pad finds the terrain busy for the whole set.)
+      const sitesBody = homeBodies[0];
+      if (menu && sitesBody !== undefined) features.terrain.requestMaterials(sitesBody).catch((e: unknown) => reportError(`terrain: the material set of ${sitesBody}: ${e instanceof Error ? e.message : String(e)}`));
     });
+  };
+  let restReleased = false;
+  /**
+   * What nobody waits for, some 170 MB: the other home bodies' heights and what the page held back (the Milky Way).
+   * They take the link when the maps are in and no flight is being joined: in front of a pad's own ground they were
+   * seconds of a player's launch.
+   */
+  const releaseRest = (): void => {
+    if (restReleased || !mapsAsked || menu?.inTransit || sim.held || !core.meshes.isIdle()) return;
+    restReleased = true;
+    (homeHeights as HomeHeights | null)?.rest();
+    deps.delivery.release();
+  };
+
+  /** The ground a craft on this pad stands on, asked for as soon as the pad is known: the seat's session finds it in. */
+  const askPadGround = (siteId: string, padId: string): void => {
+    const site = defs.sites[siteId];
+    if (!site || !homeHeights || padAsked === `${siteId}/${padId}`) return;
+    padAsked = `${siteId}/${padId}`;
+    const at = padLocationOf(site, padId);
+    padGround = terrain.loadDisc(site.bodyId, latLonToDir((at.latDeg * Math.PI) / 180, (at.lonDeg * Math.PI) / 180), VESSEL_DISC_RADIUS, 'app.pad').catch((e: unknown) => reportError(`terrain: the ground of ${siteId}/${padId}: ${e instanceof Error ? e.message : String(e)}`));
   };
 
   /** What the nameplates keep clear of (read a few times a second: it is a layout). */
@@ -1459,9 +1476,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       else if (menu.stageMayChange()) stageFade.keep();
       else stageFade.idle();
     }
-    // THE HERO FIRST ON THE LINE (builder 7): what waits behind the turntable's craft goes once it is drawn on its
-    // ground, or once a transit or a flight has the view (they need the heights and the full maps themselves).
-    if (menu && !held && behindHero === null && (menu.heroArrived || menu.inTransit || !menu.owns)) releaseBehindHero(menu.heroArrived ? 'the turntable\'s craft drawn on its ground' : menu.inTransit ? 'a transit' : 'a flight');
+    // THE HERO FIRST ON THE LINE: what waits behind the turntable's craft goes once it is drawn on its ground, or once
+    // a flight has the view. Not on the way to a pad: the ground there needs the link, and the reduced maps are drawn.
+    deps.delivery.fullMaps(mapsAsked && !menu?.inTransit);
+    releaseRest();
+    if (menu && !held && behindHero === null && ((menu.heroArrived && !menu.inTransit) || !menu.owns)) releaseBehindHero(menu.owns ? 'the turntable\'s craft drawn on its ground' : 'a flight');
     timings.mark('render');
     // The shell's own frame (its screens read the stores), inside the CPU line.
     if (menu) menu.update(realDt, flightMenuPressed && !held);
@@ -1810,6 +1829,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       graphics?.calibration.runner.end();
       graphics?.dispose();
       homeHeights?.release();
+      terrain.release('app.pad');
       input.dispose();
       hud.dispose();
       audio.dispose();

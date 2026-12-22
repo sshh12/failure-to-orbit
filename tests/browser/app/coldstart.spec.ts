@@ -125,7 +125,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
   // opened on its mission scenario by name, and the report says so (its craft and pad are loaded with the title).
   const index = (await (await request.get(appUrl('/defs/index.json'))).json()) as { files: string[] };
   let universe = 'the scenario whose start enters no craft';
-  // COLDSTART_QUERY adds switches of the page to a measurement (`packcache=1`, `bootpack=0`: src/app/settings.ts);
+  // COLDSTART_QUERY adds switches of the page to a measurement (`packcache=0`, `bootpack=0`: src/app/settings.ts);
   // its report is then written beside the plain one, under the switches' name.
   const extra = process.env.COLDSTART_QUERY ?? '';
   let query = `mute=1${extra ? `&${extra}` : ''}`;

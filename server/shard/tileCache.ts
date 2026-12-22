@@ -47,7 +47,6 @@ export async function openTileCache(dir: string, maxBytes: number): Promise<Byte
   await shrink();
   let serial = 0;
   return {
-    mode: 'owner',
     async get(key) {
       const size = entries.get(key);
       if (size === undefined) return null;
@@ -73,7 +72,6 @@ export async function openTileCache(dir: string, maxBytes: number): Promise<Byte
       await shrink();
     },
     usage: () => ({ entries: entries.size, bytes }),
-    flush: () => Promise.resolve(),
     close: () => Promise.resolve(),
   };
 }

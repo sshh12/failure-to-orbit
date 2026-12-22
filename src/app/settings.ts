@@ -33,8 +33,7 @@
  *   &endpoints=1|0        ask (or do not ask) for the endpoint document (delivery.ts; default: a built page asks,
  *                         the dev server's page does not and reads its plain tile files)
  *   &bootpack=0           a page that reads packs (delivery.ts) takes no boot pack (a measurement of what it saves)
- *   &packcache=1          a page that reads packs keeps their bytes in the origin-private file system (default: it
- *                         does not; see `packCache` below for the measurement)
+ *   &packcache=0          a page that reads packs keeps nothing of them for the next visit (a measurement)
  *   &nearsea=starts       the menu path begins the ocean's near sea with the starts, beside the lighting (default:
  *                         the ocean begins it after its first frame; the paired arm of request app-integration-38)
  *   &ballast=<iterations> the GPU ballast flag: a slower graphics card, simulated (ballast.ts)
@@ -94,13 +93,7 @@ export interface AppSettings {
   endpoints: boolean | null;
   /** Take the boot pack of the endpoint document (default true; `&bootpack=0`: a measurement without it). */
   bootPack: boolean;
-  /**
-   * Keep pack bytes in the origin-private file system (`&packcache=1`). DEFAULT FALSE, BY MEASUREMENT: on a first
-   * visit the cache as it stands costs more than the whole download (the cold start on the stack's production
-   * page at 50 Mbit/s, runs c6 and c7 of 2026-12-03: Play at 378.9 s with it, 95.1 s without; the terrain
-   * feature's first view 278 s against 22 s). It comes back as the default when its owner has cured it (the
-   * builder of the loaders).
-   */
+  /** Keep the bytes of packs in the origin-private file system for the next visit (default true; `&packcache=0`: a measurement without it). */
   packCache: boolean;
   /**
    * When the ocean's near sea is begun on the menu path: 'first' (DEFAULT) by the
@@ -170,7 +163,7 @@ export function readSettings(query: URLSearchParams): AppSettings {
     paused: query.get('paused') === '1',
     endpoints: query.has('endpoints') ? query.get('endpoints') === '1' : null,
     bootPack: query.get('bootpack') !== '0',
-    packCache: query.get('packcache') === '1',
+    packCache: query.get('packcache') !== '0',
     join: joinOf(query),
     nearSea: query.get('nearsea') === 'starts' ? 'starts' : 'first',
   };

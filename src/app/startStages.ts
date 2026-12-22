@@ -39,5 +39,12 @@ export const startsBeforeFirstFrame = (pkg: string): boolean => TITLE_PICTURE_PA
  */
 export const TITLE_PICTURE_PIPELINES: readonly string[] = ['terrain.', 'sky.', 'atmosphere.'];
 
+/**
+ * True for a pipeline label the title's key waits for: all but the near sea's, which nothing of the menu's orbit draws
+ * and which take a browser some ten seconds to make. What does draw it waits for it: the turntable's stage and the
+ * transit to a pad.
+ */
+export const keyPipeline = (label: string): boolean => !label.startsWith('ocean.');
+
 /** True for a pipeline label the menu path's first frame waits for (beside the core's own). */
 export const titlePicturePipeline = (label: string): boolean => TITLE_PICTURE_PIPELINES.some((p) => label.startsWith(p));

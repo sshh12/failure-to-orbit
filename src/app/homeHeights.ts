@@ -5,14 +5,13 @@
  * (the launch systems' pinned pyramids were 99.66 MB before the session and the features could be made, run c6).
  * What the scene needs of them is asked for HERE, as soon as the authority exists, and held for the page's life:
  *
- *   - the launch sites' own body FIRST (the planet the pads stand on), then the other bodies of the launch
- *     systems (its moons with terrain), one after the other: a flight to one of them finds it resident, as it
- *     did when the authority preloaded it.
+ *   - the launch sites' own body FIRST (the planet the pads stand on): a flight cannot be joined without it;
+ *   - the other bodies of the launch systems (its moons with terrain) when the page says that nothing a player waits
+ *     for has the link (`rest()`), one after the other: a flight to one of them finds it resident.
  *
  * NOTHING OF THE BOOT WAITS FOR THEM (game.ts): the terrain feature draws a body the authority does not hold
- * from its tiles (terrain-render's 62082888), so the first frame of the scene and
- * the title's key need no height; nor does the turntable's craft on a pad that states its elevation (builder 7:
- * they are asked for behind it, game.ts `releaseBehindHero`). What stands on a body at the natural height of its
+ * from its tiles, so the first frame of the scene and the title's key need no height; nor does the turntable's craft
+ * on a pad that states its elevation. What stands on a body at the natural height of its
  * ground waits for it itself (menu.ts `displayCraft` on a pad without a stated elevation), and a launch (the
  * session asks for the pad's disc and the transit's gate waits for it).
  *
@@ -52,6 +51,8 @@ export function homeTerrainBodies(defs: DefLibrary): string[] {
 export interface HomeHeights {
   /** Resolves when the first body (the sites' own) is resident or was refused. */
   readonly first: Promise<void>;
+  /** Ask for the bodies behind the first (once). */
+  rest(): void;
   /** Resolves when every body was answered. */
   readonly all: Promise<void>;
   /** True when the first body is resident: the scene may be drawn. */
@@ -64,7 +65,7 @@ export interface HomeHeights {
   release(): void;
 }
 
-/** Ask for the home bodies' heights, the first of the list first, each in its own slot. */
+/** Ask for the heights of the first home body of the list; for the others' at `rest()`. Each in its own slot. */
 export function holdHomeHeights(
   terrain: { loadBody(bodyId: string, slot: string): Promise<TerrainLoadResult>; release(slot: string): void },
   bodies: readonly string[],
@@ -88,11 +89,14 @@ export function holdHomeHeights(
     return false;
   };
   const first = bodies.length > 0 ? load(bodies[0]!).then((ok) => void (firstIn = ok)) : Promise.resolve();
-  const all = first.then(async () => {
+  let rest = (): void => undefined;
+  const asked = new Promise<void>((resolve) => (rest = resolve));
+  const all = Promise.all([first, asked]).then(async () => {
     for (const id of bodies.slice(1)) await load(id);
   });
   return {
     first,
+    rest,
     all,
     ready: () => firstIn,
     progress: () => ({ done, total: bodies.length }),

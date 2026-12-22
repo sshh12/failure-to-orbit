@@ -255,6 +255,8 @@ export type ShellIntent =
    * from a lost flight, which goes straight to the pad instead of down from orbit.
    */
   | { kind: 'transit'; request: SpawnRequest; practice: boolean; startView: 'chase' | 'cockpit'; again?: boolean }
+  /** The autopilot is to fly from the pad, asked for on the way to it; a second time: it is not. */
+  | { kind: 'autopilot' }
   /** The spawn was acknowledged (gate G1 of the transit). */
   | { kind: 'spawnAcknowledged'; vesselId: string }
   /** The transit is called off (refused, queued, or back while a gate held): the camera rises back to the menu. */

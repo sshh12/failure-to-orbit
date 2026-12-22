@@ -121,6 +121,8 @@ export interface CoreShaderLibrary extends ShaderLibrary {
    * whole, so name every pipeline of a set or none.
    */
   warmedOnly(named: (label: string) => boolean): Promise<void>;
+  /** Whether `warmedOnly(named)` would wait now, or a module's compilation info is still to come. */
+  compilingOnly(named: (label: string) => boolean): boolean;
   /** Pipelines `warm` is creating now and has started creating so far, for a progress display. */
   warming(): { pending: number; total: number };
 }
@@ -302,6 +304,21 @@ export function createShaderLibrary(device: GPUDevice, reportError: (message: st
     w.entries = [];
   };
 
+  /** Is a pipeline that `named` accepts still to be created or built by a `warm` under way? */
+  const waitsFor = (named: (label: string) => boolean): boolean => {
+    const mine = (w: WarmWork): boolean => w.noted || [...w.labels].some(named);
+    for (const run of runs) {
+      if (run.ended) continue;
+      const live = run.work.filter((w) => !w.done && !w.item.current());
+      // Its named pipelines are being created (or it holds an item that is only noted, whose pipelines
+      // nobody knows yet); or every creation of it has ended and it is about to build its items, some of
+      // them named. A run whose named pipelines exist and whose others are still on their way is not
+      // waited for: an owner that asks for a named item is answered from the device's cache.
+      if (live.some(mine) || (live.length === 0 && run.work.some(mine))) return true;
+    }
+    return false;
+  };
+
   const lib: CoreShaderLibrary = {
     register(name, wgsl) {
       chunks.set(name, wgsl);
@@ -473,22 +490,9 @@ export function createShaderLibrary(device: GPUDevice, reportError: (message: st
     },
     warmed: () => allWarm,
     async warmedOnly(named) {
-      for (;;) {
-        let waitFor = false;
-        for (const run of runs) {
-          if (run.ended) continue;
-          const live = run.work.filter((w) => !w.done && !w.item.current());
-          const mine = (w: WarmWork): boolean => w.noted || [...w.labels].some(named);
-          // Its named pipelines are being created (or it holds an item that is only noted, whose pipelines
-          // nobody knows yet); or every creation of it has ended and it is about to build its items, some of
-          // them named. A run whose named pipelines exist and whose others are still on their way is not
-          // waited for: an owner that asks for a named item is answered from the device's cache.
-          if (live.some(mine) || (live.length === 0 && run.work.some(mine))) waitFor = true;
-        }
-        if (!waitFor) return;
-        await new Promise<void>((resolve) => watchers.push(resolve));
-      }
+      while (waitsFor(named)) await new Promise<void>((resolve) => watchers.push(resolve));
     },
+    compilingOnly: (named) => pending > 0 || waitsFor(named),
     warming: () => ({ pending: warmPending, total: warmTotal }),
   };
   return lib;

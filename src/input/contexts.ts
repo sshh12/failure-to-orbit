@@ -44,8 +44,8 @@ export const MENU_ACTIONS = [
 ] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
-/** What the transit context does: skip the flight to its short form, and go back to the menu while a gate holds it. */
-export const TRANSIT_ACTIONS = ['transit:skip', 'transit:back'] as const;
+/** What the transit context does: skip the flight to its short form, go back to the menu while a gate holds it, and ask for the autopilot, which takes the ship when the flight begins. */
+export const TRANSIT_ACTIONS = ['transit:skip', 'transit:back', 'transit:autopilot'] as const;
 export type TransitAction = (typeof TRANSIT_ACTIONS)[number];
 
 export type ContextAction = MenuAction | TransitAction;
@@ -88,12 +88,13 @@ export const MENU_BINDINGS: readonly ContextBinding<MenuAction>[] = Object.freez
   key('PageDown', 'menu:zoomOut'),
 ]);
 
-/** The transit table: Space or Enter skips to the short flight; Esc goes back to the menu while a gate holds. */
+/** The transit table: Space or Enter skips to the short flight; Esc goes back to the menu while a gate holds; F4 is the flight's own key of the autopilot. */
 export const TRANSIT_BINDINGS: readonly ContextBinding<TransitAction>[] = Object.freeze([
   key('Space', 'transit:skip'),
   key('Enter', 'transit:skip'),
   key('Escape', 'transit:back'),
   key('Backspace', 'transit:back'),
+  key('F4', 'transit:autopilot'),
 ]);
 
 const RESERVED_MODIFIERS: readonly ModifierKey[] = ['Control', 'Alt', 'Meta'];

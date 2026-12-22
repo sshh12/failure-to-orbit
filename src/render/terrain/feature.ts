@@ -184,6 +184,8 @@ export interface TerrainDebug {
   readyTiles(bodyId: string, level: number, latDeg: number, lonDeg: number, limit: number): TileKey[];
   /** Deepest READY tile containing a point, or null. */
   readyTileAt(bodyId: string, latDeg: number, lonDeg: number, maxLevel?: number): TileKey | null;
+  /** Is the ground at a body-fixed direction drawn as fine as the latest camera selection wants it there? */
+  settledAt(bodyId: string, dir: Vec3): boolean;
   /** Read back a READY tile's GPU data: 65 x 65 heights; and for tiles with image data the albedo (sRGB bytes, rgba) and aux (rg) texels. */
   readTile(bodyId: string, key: TileKey): Promise<{ heights: Float32Array; albedo: Uint8Array | null; aux: Uint8Array | null; normal: Uint8Array }>;
   /** Ids of the bodies drawn. */
@@ -1802,6 +1804,10 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
           best = n.key;
         }
         return best;
+      },
+      settledAt(bodyId, dir) {
+        const b = bodies.find((x) => x.id === bodyId);
+        return b !== undefined && b.tree.settledAt(dir, b.frameIndex);
       },
       async readTile(bodyId, key) {
         const b = bodies.find((x) => x.id === bodyId);

@@ -45,7 +45,7 @@ test('bucket ranges and mirror slices from Chrome under COEP: bytes, time to the
     const url = await page.evaluate((j) => window.__platform!.listUrl(j), only(id));
     const first = await page.evaluate(([u, t]) => window.__platform!.firstTile(u, 'moon', t), [url, FIRST] as const);
     const warm = await page.evaluate(([u, t]) => window.__platform!.firstTile(u, 'moon', t), [url, FIRST] as const);
-    const many = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [url, TILES] as const);
+    const many = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [url, TILES] as const);
     expect(many.isolated).toBe(true);
     expect(many.hashes.every((h) => h !== null)).toBe(true);
     expect(many.stats.failures).toEqual({});
@@ -61,8 +61,8 @@ test('bucket ranges and mirror slices from Chrome under COEP: bytes, time to the
     };
   }
   // The same object's bytes through both paths are identical.
-  const viaBucket = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [await page.evaluate((j) => window.__platform!.listUrl(j), only('bucket')), TILES] as const);
-  const viaMirror = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [await page.evaluate((j) => window.__platform!.listUrl(j), only('mirror')), TILES] as const);
+  const viaBucket = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [await page.evaluate((j) => window.__platform!.listUrl(j), only('bucket')), TILES] as const);
+  const viaMirror = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [await page.evaluate((j) => window.__platform!.listUrl(j), only('mirror')), TILES] as const);
   expect(viaMirror.hashes).toEqual(viaBucket.hashes);
   console.log(`DEPLOYED ${JSON.stringify(rows)}`);
   fs.mkdirSync('out/platform', { recursive: true });
@@ -74,7 +74,7 @@ test('failover on the deployed services: an expired bucket URL (403, one refresh
   test.skip(!expiredFile, 'needs DEPLOYED_EXPIRED_LIST');
   const expired = fs.readFileSync(expiredFile!, 'utf8');
   let url = await page.evaluate((j) => window.__platform!.listUrl(j), expired);
-  let r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [url, TILES.slice(0, 8)] as const);
+  let r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [url, TILES.slice(0, 8)] as const);
   expect(r.hashes.every((h) => h !== null)).toBe(true);
   // The bucket's 403 for an expired URL has no CORS headers: the page sees a network error, refreshes once.
   const refused = (r.stats.failures.bucket?.['403'] ?? 0) + (r.stats.failures.bucket?.network ?? 0);
@@ -84,7 +84,7 @@ test('failover on the deployed services: an expired bucket URL (403, one refresh
   // 404: every bucket URL is validly signed for a key that does not exist.
   const missing = fs.readFileSync(expiredFile!.replace('expired-list', 'missing-list'), 'utf8');
   url = await page.evaluate((j) => window.__platform!.listUrl(j), missing);
-  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [url, TILES.slice(8, 16)] as const);
+  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [url, TILES.slice(8, 16)] as const);
   expect(r.hashes.every((h) => h !== null)).toBe(true);
   expect(r.stats.failures.bucket?.['404']).toBeGreaterThan(0);
   expect(r.stats.requests.mirror).toBeGreaterThan(0);

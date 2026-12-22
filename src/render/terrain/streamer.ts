@@ -70,6 +70,11 @@ export const DEFAULT_STREAMER_OPTIONS: StreamerOptions = {
 };
 
 const IMAGE_SIZE = 256;
+/**
+ * Jobs a worker holds at once. A job waits for its reads far longer than it computes (some 0.4 s of a bucket's answer
+ * against 40 ms of baking): one at a time, eight workers got twenty tiles a second whatever the link and the machine.
+ */
+const JOBS_PER_WORKER = 4;
 /** Frames an arrived tile waits for a layer in a full pool before it is given up. */
 export const STALL_GIVE_UP_FRAMES = 240;
 /** Frames a tile that was given up is not requested again. */
@@ -80,7 +85,8 @@ const AGAIN_KEPT = 4096;
 interface WorkerSlot {
   worker: Worker;
   ready: boolean;
-  job: { id: number; node: TileNode; body: StreamBody } | null;
+  /** The jobs it has not answered yet, JOBS_PER_WORKER at most. */
+  jobs: Map<number, { node: TileNode; body: StreamBody }>;
 }
 
 interface Arrived {
@@ -184,7 +190,6 @@ export class TileStreamer {
   private readonly queue = new Set<TileNode>();
   private readonly queueBody = new Map<TileNode, StreamBody>();
   private readonly arrived: Arrived[] = [];
-  private readonly jobs = new Map<number, WorkerSlot>();
   private nextJob = 1;
   /** Called for every tile that has just become READY, inside the frame's upload time (the feature builds its record). */
   onReady: ((body: StreamBody, node: TileNode) => void) | null = null;
@@ -289,7 +294,7 @@ export class TileStreamer {
 
     for (let i = 0; i < o.workers; i++) {
       const worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module', name: `terrain-tiles-${i}` });
-      const slot: WorkerSlot = { worker, ready: false, job: null };
+      const slot: WorkerSlot = { worker, ready: false, jobs: new Map() };
       worker.onmessage = (ev: MessageEvent<WorkerResponse>) => this.onMessage(slot, ev.data);
       worker.onerror = (ev) => this.fail(`terrain tile worker ${i}: ${ev.message || 'failed to start'}`);
       this.workers.push(slot);
@@ -347,11 +352,7 @@ export class TileStreamer {
         // Pinned while it loads, so that the request is neither cancelled nor dropped on arrival.
         n.pinned = true;
         n.preload = !pin;
-        // The always-resident levels go first, coarse before fine (they stand in for everything else). A level
-        // loaded AHEAD goes last, behind every tile a view wants now (a selection pass gives those a positive
-        // priority, also when they are of this level): what a first visitor looks at is not kept waiting by
-        // 384 tiles of the far side of the planet.
-        this.enqueue(n, body, pin ? 1e9 - n.level * 1e6 : -1 - n.level);
+        this.enqueue(n, body, 0);
       } else if (n.state === TILE_READY) {
         n.pinned = pin;
         n.preload = false;
@@ -410,20 +411,18 @@ export class TileStreamer {
     }
     if (msg.type === 'error') {
       this.fail(`terrain tile worker: ${msg.message}`);
-      const job = slot.job;
-      if (job && job.id === msg.id) {
-        slot.job = null;
-        this.jobs.delete(job.id);
+      const job = slot.jobs.get(msg.id);
+      if (job) {
+        slot.jobs.delete(msg.id);
         job.node.state = TILE_EMPTY;
         job.node.failed = true;
         this.pinArrived(job.node);
       }
       return;
     }
-    const job = slot.job;
-    if (!job || job.id !== msg.id) return;
-    slot.job = null;
-    this.jobs.delete(job.id);
+    const job = slot.jobs.get(msg.id);
+    if (!job) return;
+    slot.jobs.delete(msg.id);
     // prepareTile loads everything a bake reads, so an incomplete bake is a defect of the height authority
     // (docs/requests/terrain-render-1.md was one): report it with the tile key, and count it.
     if (!msg.complete) {
@@ -472,7 +471,7 @@ export class TileStreamer {
     this.upload();
     const st = this.s;
     st.queued = this.queue.size;
-    st.loading = this.jobs.size;
+    st.loading = this.loading;
     st.uploading = this.arrived.length;
     st.stalled = this.stalledNow;
     st.ready = this.readyCount;
@@ -484,14 +483,21 @@ export class TileStreamer {
   }
 
   /**
-   * The order in which queued tiles go to the workers (the highest first). An always-resident tile keeps the
-   * rank of its level whatever a selection pass has written into `priority` since (a pass overwrites it for a
-   * tile it wants), and goes before its level-mates when a view wants it now: of the coarse cover, what is
-   * looked at arrives first. Every other tile goes by its priority (a level loaded ahead: below zero).
+   * The order in which queued tiles go to the workers (the highest first): the roots, without which a body is not
+   * drawn; what a view wants now, the always-resident levels of it before the finer ones that need them for parents;
+   * then the coarse levels nobody looks at, coarse before fine. The always-resident levels and the one loaded ahead
+   * are hundreds of tiles of the far sides of the planets: in front of the view they were a minute of a player's wait.
    */
   private rank(n: TileNode): number {
-    if (n.pinned && !n.preload) return 1e9 - n.level * 1e6 + (n.wantedFrame >= this.frame - STALE_FRAMES ? 5e5 : 0);
-    return n.priority;
+    const pin = n.pinned && !n.preload;
+    if (n.level === 0) return 1e9;
+    if (n.wantedFrame >= this.frame - STALE_FRAMES) return pin ? 1e9 - n.level * 1e6 : n.priority;
+    return n.pinned ? -n.level : n.priority;
+  }
+
+  /** Tiles the workers have in hand. */
+  private get loading(): number {
+    return this.workers.reduce((n, w) => n + w.jobs.size, 0);
   }
 
   private dispatch(): void {
@@ -501,8 +507,10 @@ export class TileStreamer {
     // more that is only held ahead is baked: what a view needs still goes out.
     const blocked = this.stalledNow >= this.workers.length;
     const blockedAhead = this.aheadWaitingNow >= this.workers.length;
-    for (const slot of this.workers) {
-      if (!slot.ready || slot.job) continue;
+    for (;;) {
+      let slot: WorkerSlot | null = null;
+      for (const w of this.workers) if (w.ready && w.jobs.size < JOBS_PER_WORKER && (!slot || w.jobs.size < slot.jobs.size)) slot = w;
+      if (!slot) return;
       let best: TileNode | null = null;
       let bestRank = -Infinity;
       for (const n of this.queue) {
@@ -521,8 +529,7 @@ export class TileStreamer {
       best.state = TILE_LOADING;
       const id = this.nextJob++;
       const job: TileJob = { type: 'tile', id, bodyId: body.id, tileset: body.tileset, key: best.key, image: ownsData(body.albedoLayer, best), night: ownsData(body.nightLayer, best) };
-      slot.job = { id, node: best, body };
-      this.jobs.set(id, slot);
+      slot.jobs.set(id, { node: best, body });
       slot.worker.postMessage(job);
     }
   }
@@ -866,7 +873,7 @@ export class TileStreamer {
 
   /** Nothing queued, baking or waiting for upload (also after a reported worker failure, so callers do not wait forever). */
   isIdle(): boolean {
-    return this.failed || (this.queue.size === 0 && this.jobs.size === 0 && this.arrived.length === 0 && this.workers.every((w) => w.ready));
+    return this.failed || (this.queue.size === 0 && this.loading === 0 && this.arrived.length === 0 && this.workers.every((w) => w.ready));
   }
 
   /** Tiles that have arrived and wait for the frame's upload. */

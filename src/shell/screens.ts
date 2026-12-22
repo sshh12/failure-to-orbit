@@ -1284,7 +1284,7 @@ export function transitScreen(ctx: ScreenCtx, resumeName: string | null, request
     markers,
     chrome: 'transit',
     bar: 'none',
-    prompts: () => [{ action: 'transit:skip', text: 'Skip' }, ...(ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? [{ action: 'transit:back', text: 'Back to the menu' }] : [])],
+    prompts: () => [{ action: 'transit:skip', text: 'Skip' }, ...(ctx.state.entry === 'launch' ? [{ action: 'transit:autopilot' as const, text: 'Autopilot to orbit' }] : []), ...(ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? [{ action: 'transit:back', text: 'Back to the menu' }] : [])],
     hero: () => ({ subject: 'flight' }),
     live,
   };

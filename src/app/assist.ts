@@ -42,6 +42,8 @@ export interface FlightAssist {
   readonly autopilot: GuideAutopilotView | null;
   toggleGuide(open?: boolean): void;
   toggleAutopilot(): void;
+  /** The autopilot takes the next ship as soon as the player has it. */
+  autopilotOnBoard(): void;
 }
 
 /** Seconds between two requests for the SAS on the pad, and how many are made: over a network the first may find no seat yet. */
@@ -126,6 +128,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
   }
 
   let shipId: string | null = null;
+  let autopilotAsked = false;
   let guide: LaunchGuide | null = null;
   let advice: GuideAdvice | null = null;
   let inOrbit = false;
@@ -254,6 +257,10 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
         card = null;
         return;
       }
+      if (autopilotAsked) {
+        autopilotAsked = false;
+        toggleAutopilot();
+      }
       holdSteady(s, realDt);
       advice = guide ? guide.update(s) : null;
       if (advice?.step === 'orbit') inOrbit = true;
@@ -272,5 +279,6 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     },
     toggleGuide,
     toggleAutopilot,
+    autopilotOnBoard: () => void (autopilotAsked = true),
   };
 }

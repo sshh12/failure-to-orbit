@@ -209,6 +209,14 @@ export function holdProgress(plan: TransitPlan): number {
   return 0.5 * (lo + hi);
 }
 
+/** The longest a transit takes from Launch to the pad when nothing but the ground is waited for, s. */
+export const TRANSIT_S = 9.5;
+
+/** May a transit still wait at its hold, `elapsed` seconds after Launch, and be down within `TRANSIT_S`? */
+export function transitMayWait(plan: TransitPlan, elapsed: number): boolean {
+  return elapsed + (1 - holdProgress(plan)) * plan.duration < TRANSIT_S;
+}
+
 function altitudes(plan: TransitPlan): { h0: number; h1: number } {
   const padR = plan.radius + plan.padHeight;
   const h0 = Math.max(1, v3.len(plan.startFixed) - padR);

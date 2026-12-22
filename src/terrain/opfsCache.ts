@@ -1,70 +1,58 @@
 /**
- * Content-addressed byte cache for the pack source, in the origin-private file system.
+ * Content-addressed byte cache for the pack source, in the origin-private file system: what a visit has read, the next
+ * one does not download.
  *
- * Keys are content addresses: `<object hash>.<offset>.<length>` (a byte range of an immutable pack or index
- * object), so a changed URL - a new day's signature, another mirror - never causes a re-download, and an
- * entry can never be stale. The cache keeps at most `maxBytes`; past it, the least recently used entries are
- * removed until 90 % of the budget is in use. Recency is a counter, not a clock (src/terrain is headless).
+ * Keys are content addresses, `<object hash>.<offset>.<length>` (a byte range of an immutable pack or index object), so
+ * another day's signature or another mirror never causes a second download, and an entry is never stale.
  *
- * Layout: one directory (`fto-packs` by default) holding one file per entry and `ledger.json` (entry, bytes,
- * last use). The ledger is written after every LEDGER_EVERY puts, after every eviction and on `flush()`; at
- * open, entry files the ledger does not know (written after its last save) are adopted as the least recently
- * used, so nothing is lost or orphaned, and anything else in the directory is removed.
+ * Layout: one directory of numbered SEGMENTS, each a file that is only ever appended to: a table of SEGMENT_ENTRIES
+ * entries (address, place, checksum), then the bytes. A file per entry cost several milliseconds an entry to write and
+ * a look at every file to open; a segment costs a copy to write and one read of its table to open. Past `maxBytes` the
+ * oldest segment goes whole.
  *
- * Integrity: an entry's length is in its key. A file whose size is not that length (a truncated or 0-byte
- * file, whatever left it) is removed at open and is a miss on get. Every error of the cache - a quota error
- * on write, a file removed under it, a broken ledger - is a miss on get and a no-op on put: the cache can make
- * a read slower, never fail it.
+ * An entry is written behind its bytes and carries their checksum, so whatever a crash leaves is a miss. Every error of
+ * the cache is a miss on get and nothing on put: it can make a read slower, never fail it.
  *
- * One owner: the directory and its ledger have one writer across the origin's tabs and workers, the holder of
- * the Web Lock `fto-opfs-cache:<dir>` (taken when the cache opens, held until `close()` or the end of the
- * context). A context that does not get the lock opens the cache READ-ONLY: it reads entries by key (with the
- * same size check) and its puts are no-ops, so two writers can never evict, adopt or rewrite the ledger
- * against each other. Without the Web Locks API (none in Node) the cache is the owner.
- *
- * Works on the main thread and in workers (createWritable). Node has no OPFS: `openOpfsCache` rejects there.
+ * It needs synchronous access handles, which only a dedicated worker has, and one context at a time holds the
+ * directory (a Web Lock): a second tab opens no cache. A page that reloads finds the lock still held for a moment, so
+ * opening waits for it, at most LOCK_WAIT_MS.
  */
 
 /** What the pack source needs of a cache. */
 export interface ByteCache {
   get(key: string): Promise<Uint8Array | null>;
   put(key: string, bytes: Uint8Array): Promise<void>;
-  /** Entries and bytes held (as this context knows them; a read-only cache knows none). */
+  /** Entries and bytes held. */
   usage(): { entries: number; bytes: number };
-  /** Write the ledger now. */
-  flush(): Promise<void>;
-  /** Whether this context owns the cache (holds the lock) or reads it only. */
-  readonly mode: 'owner' | 'read-only';
-  /** Write the ledger and give up ownership (the next context to open becomes the owner). */
   close(): Promise<void>;
 }
 
 export const OPFS_CACHE_DIR = 'fto-packs';
-const LEDGER = 'ledger.json';
-const LEDGER_EVERY = 64;
-const KEY_RE = /^[0-9a-f]{32}\.\d+\.(\d+)$/;
+/** A segment takes entries until it holds this many bytes (a small cache: a quarter of it), or its table is full. */
+const SEGMENT_BYTES = 64 * 1024 * 1024;
+const SEGMENT_ENTRIES = 4096;
+/** The hash (16 bytes), then the entry's offset in its object, its length, its place in the segment and its checksum (u32 each). */
+const ENTRY_BYTES = 32;
+const TABLE_BYTES = SEGMENT_ENTRIES * ENTRY_BYTES;
+const LOCK_WAIT_MS = 500;
+const KEY_RE = /^([0-9a-f]{32})\.(\d+)\.(\d+)$/;
 
 /** The length an entry's key promises, or null for a name that is not a content address. */
 export function keyLength(key: string): number | null {
   const m = KEY_RE.exec(key);
-  return m ? Number(m[1]) : null;
-}
-
-interface Ledger {
-  v: 1;
-  seq: number;
-  entries: [string, number, number][];
+  return m ? Number(m[3]) : null;
 }
 
 /** Minimal shape of the OPFS API used here (the DOM library is not visible to headless code). */
-export interface FsWritable {
-  write(data: Uint8Array): Promise<void>;
-  close(): Promise<void>;
-  abort?(reason?: unknown): Promise<void>;
+export interface FsSyncFile {
+  read(buffer: Uint8Array, o: { at: number }): number;
+  write(buffer: Uint8Array, o: { at: number }): number;
+  getSize(): number;
+  flush(): void;
+  close(): void;
 }
 export interface FsFileHandle {
-  getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; size: number }>;
-  createWritable(): Promise<FsWritable>;
+  createSyncAccessHandle(): Promise<FsSyncFile>;
 }
 export interface FsDirHandle {
   getFileHandle(name: string, o?: { create?: boolean }): Promise<FsFileHandle>;
@@ -77,47 +65,23 @@ interface StorageLike {
 }
 /** The part of the Web Locks API used here. */
 export interface LockManagerLike {
-  request(name: string, options: { ifAvailable: boolean }, callback: (lock: unknown) => Promise<void>): Promise<void>;
+  request(name: string, options: { signal: AbortSignal }, callback: () => Promise<void>): Promise<void>;
 }
+
+const navigatorLike = (): { storage?: StorageLike; locks?: LockManagerLike } => (globalThis as { navigator?: { storage?: StorageLike; locks?: LockManagerLike } }).navigator ?? {};
 
 /** Whether this context has the origin-private file system (a browser page or worker). */
-export function opfsAvailable(): boolean {
-  const storage = (globalThis as { navigator?: { storage?: StorageLike } }).navigator?.storage;
-  return Boolean(storage && typeof storage.getDirectory === 'function');
-}
+export const opfsAvailable = (): boolean => typeof navigatorLike().storage?.getDirectory === 'function';
 
 function opfsRoot(): Promise<FsDirHandle> {
-  const nav = (globalThis as { navigator?: { storage?: StorageLike } }).navigator;
-  const storage = nav?.storage;
-  if (!storage || typeof storage.getDirectory !== 'function') {
-    return Promise.reject(new Error('opfs cache: the origin-private file system is not available here (a browser page or worker is needed)'));
-  }
-  return storage.getDirectory();
+  if (!opfsAvailable()) return Promise.reject(new Error('opfs cache: the origin-private file system is not available here (a browser page or worker is needed)'));
+  return navigatorLike().storage!.getDirectory();
 }
 
-function webLocks(): LockManagerLike | null {
-  const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
-  return locks && typeof locks.request === 'function' ? locks : null;
-}
-
-/**
- * Take the lock if nobody holds it. Resolves to a release function when taken, to null when another context
- * holds it.
- */
-function tryLock(locks: LockManagerLike, name: string): Promise<(() => void) | null> {
+/** Take the lock and hold it until the function this resolves to is called, or the context ends. */
+function takeLock(locks: LockManagerLike, name: string): Promise<() => void> {
   return new Promise((resolve, reject) => {
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((r) => (release = r));
-    locks
-      .request(name, { ifAvailable: true }, async (lock) => {
-        if (!lock) {
-          resolve(null);
-          return;
-        }
-        resolve(release);
-        await held; // held until released or the context ends
-      })
-      .catch(reject);
+    locks.request(name, { signal: AbortSignal.timeout(LOCK_WAIT_MS) }, () => new Promise<void>((release) => resolve(release))).catch(reject);
   });
 }
 
@@ -129,170 +93,137 @@ export interface OpfsCacheOptions {
   locks?: LockManagerLike | null;
 }
 
-const noop = (): void => undefined;
+function checksum(bytes: Uint8Array): number {
+  const b = bytes.byteOffset % 4 === 0 ? bytes : bytes.slice();
+  const words = new Uint32Array(b.buffer, b.byteOffset, b.length >>> 2);
+  let h = b.length | 0;
+  for (let i = 0; i < words.length; i++) h = (Math.imul(h, 31) + words[i]!) | 0;
+  for (let i = words.length * 4; i < b.length; i++) h = (Math.imul(h, 31) + b[i]!) | 0;
+  return h >>> 0;
+}
+
+interface Segment {
+  id: number;
+  file: FsSyncFile;
+  /** Entries of its table taken, and where its next bytes go. */
+  count: number;
+  end: number;
+  keys: string[];
+}
 
 export async function openOpfsCache(o: OpfsCacheOptions): Promise<ByteCache> {
   if (!(o.maxBytes > 0)) throw new Error('opfs cache: maxBytes must be positive');
   const root = o.root ?? (await opfsRoot());
   const dirName = o.dirName ?? OPFS_CACHE_DIR;
-  const dir = await root.getDirectoryHandle(dirName, { create: true });
-  const locks = o.locks === undefined ? webLocks() : o.locks;
-  const release = locks ? await tryLock(locks, `fto-opfs-cache:${dirName}`) : noop;
+  const segmentBytes = Math.min(SEGMENT_BYTES, o.maxBytes / 4);
+  const locks = o.locks === undefined ? (navigatorLike().locks ?? null) : o.locks;
+  const release = locks ? await takeLock(locks, `fto-opfs-cache:${dirName}`) : (): void => undefined;
 
-  /** A file's bytes when its size is the key's length; null for a miss. Never throws. */
-  const readChecked = async (key: string): Promise<Uint8Array | null> => {
-    try {
-      const f = await (await dir.getFileHandle(key)).getFile();
-      if (f.size !== keyLength(key)) return null;
-      const b = new Uint8Array(await f.arrayBuffer());
-      return b.length === keyLength(key) ? b : null;
-    } catch {
-      return null;
-    }
-  };
-
-  if (release === null) {
-    // Another tab or worker owns the cache: read what it wrote, write nothing.
-    return {
-      mode: 'read-only',
-      get: (key) => (keyLength(key) === null ? Promise.resolve(null) : readChecked(key)),
-      put: async () => undefined,
-      usage: () => ({ entries: 0, bytes: 0 }),
-      flush: async () => undefined,
-      close: async () => undefined,
-    };
-  }
-
-  const entries = new Map<string, { bytes: number; used: number }>();
-  let seq = 0;
+  const entries = new Map<string, { segment: Segment; at: number; length: number; sum: number }>();
+  const segments: Segment[] = [];
   let total = 0;
-  let putsSinceSave = 0;
-  const remove = (name: string): Promise<void> => dir.removeEntry(name).catch(() => undefined);
 
-  // Read the ledger (a broken one is ignored: the files are adopted below); keep only entries whose length
-  // agrees with their key.
-  try {
-    const f = await (await dir.getFileHandle(LEDGER)).getFile();
-    const led = JSON.parse(new TextDecoder().decode(await f.arrayBuffer())) as Ledger;
-    if (led.v === 1 && Array.isArray(led.entries)) {
-      seq = Number(led.seq) || 0;
-      for (const [k, b, u] of led.entries) if (keyLength(k) === b && b > 0) entries.set(k, { bytes: b, used: u });
+  const forget = (key: string): void => {
+    total -= entries.get(key)?.length ?? 0;
+    entries.delete(key);
+  };
+  const openSegment = async (id: number): Promise<Segment> => {
+    const file = await (await dir.getFileHandle(String(id), { create: true })).createSyncAccessHandle();
+    const s: Segment = { id, file, count: 0, end: TABLE_BYTES, keys: [] };
+    const table = new Uint8Array(TABLE_BYTES);
+    file.read(table, { at: 0 });
+    const v = new DataView(table.buffer);
+    const size = file.getSize();
+    for (; s.count < SEGMENT_ENTRIES; s.count++) {
+      const e = s.count * ENTRY_BYTES;
+      const length = v.getUint32(e + 20, true);
+      const at = v.getUint32(e + 24, true);
+      if (length === 0 || at + length > size) break;
+      const hash = Array.from(table.subarray(e, e + 16), (b) => b.toString(16).padStart(2, '0')).join('');
+      const key = `${hash}.${v.getUint32(e + 16, true)}.${length}`;
+      s.end = Math.max(s.end, at + length);
+      forget(key);
+      entries.set(key, { segment: s, at, length, sum: v.getUint32(e + 28, true) });
+      s.keys.push(key);
+      total += length;
     }
-  } catch {
-    // no ledger yet, or an unreadable one
-  }
-  // Every file of the directory: entries whose size is not their key's length are removed (a truncated or
-  // 0-byte file); entries the ledger does not know (written after its last save; OPFS commits a file on close)
-  // are adopted as the least recently used; anything else is removed.
-  const seen = new Set<string>();
-  try {
-    for await (const name of dir.keys()) {
-      if (name === LEDGER) continue;
-      const want = keyLength(name);
-      if (want === null || want === 0) {
-        await remove(name);
-        continue;
-      }
-      let size = -1;
-      try {
-        size = (await (await dir.getFileHandle(name)).getFile()).size;
-      } catch {
-        // unreadable: removed below
-      }
-      if (size !== want) {
-        entries.delete(name);
-        await remove(name);
-        continue;
-      }
-      seen.add(name);
-      if (!entries.has(name)) entries.set(name, { bytes: size, used: 0 });
-    }
-  } catch {
-    // a listing that fails part-way: what was seen is kept
-  }
-  // Ledger entries without a file are gone.
-  for (const k of [...entries.keys()]) if (!seen.has(k)) entries.delete(k);
-  for (const e of entries.values()) total += e.bytes;
+    segments.push(s);
+    return s;
+  };
 
-  const save = async (): Promise<void> => {
-    putsSinceSave = 0;
+  const dropOldest = async (): Promise<void> => {
+    const s = segments.shift()!;
+    for (const key of s.keys) if (entries.get(key)?.segment === s) forget(key);
+    s.file.close();
+    await dir.removeEntry(String(s.id));
+  };
+
+  let dir: FsDirHandle;
+  try {
+    dir = await root.getDirectoryHandle(dirName, { create: true });
+    const names: string[] = [];
+    for await (const name of dir.keys()) names.push(name);
+    const isSegment = (name: string): boolean => /^\d+$/.test(name);
+    for (const name of names) if (!isSegment(name)) await dir.removeEntry(name).catch(() => undefined);
+    for (const id of names.filter(isSegment).map(Number).sort((a, b) => a - b)) await openSegment(id);
+  } catch (e) {
+    for (const s of segments) s.file.close();
+    release();
+    throw e;
+  }
+
+  const write = async (key: string, bytes: Uint8Array): Promise<void> => {
+    if (closed || entries.has(key)) return;
     try {
-      const led: Ledger = { v: 1, seq, entries: [...entries.entries()].map(([k, e]) => [k, e.bytes, e.used]) };
-      const w = await (await dir.getFileHandle(LEDGER, { create: true })).createWritable();
-      try {
-        await w.write(new TextEncoder().encode(JSON.stringify(led)));
-        await w.close();
-      } catch (e) {
-        await w.abort?.(e).catch(noop);
-        throw e;
-      }
+      let s = segments[segments.length - 1];
+      if (!s || s.count === SEGMENT_ENTRIES || s.end - TABLE_BYTES >= segmentBytes) s = await openSegment((s?.id ?? 0) + 1);
+      while (segments.length > 1 && total + bytes.length > o.maxBytes) await dropOldest();
+      const [, hash, offset] = KEY_RE.exec(key)!;
+      const entry = new Uint8Array(ENTRY_BYTES);
+      const v = new DataView(entry.buffer);
+      for (let i = 0; i < 16; i++) entry[i] = parseInt(hash!.slice(2 * i, 2 * i + 2), 16);
+      const sum = checksum(bytes);
+      v.setUint32(16, Number(offset), true);
+      v.setUint32(20, bytes.length, true);
+      v.setUint32(24, s.end, true);
+      v.setUint32(28, sum, true);
+      if (s.file.write(bytes, { at: s.end }) !== bytes.length || s.file.write(entry, { at: s.count * ENTRY_BYTES }) !== ENTRY_BYTES) throw new Error('opfs cache: a write was cut short');
+      entries.set(key, { segment: s, at: s.end, length: bytes.length, sum });
+      s.keys.push(key);
+      s.count++;
+      s.end += bytes.length;
+      total += bytes.length;
     } catch {
-      // A ledger that cannot be written (quota): the files are adopted at the next open.
+      // The browser gives the origin less room than `maxBytes`: the oldest segment makes some for what comes next.
+      if (segments.length > 1) await dropOldest().catch(() => undefined);
     }
-  };
-
-  const evictTo = async (limit: number): Promise<void> => {
-    const order = [...entries.entries()].sort((a, b) => a[1].used - b[1].used);
-    for (const [k, e] of order) {
-      if (total <= limit) break;
-      entries.delete(k);
-      total -= e.bytes;
-      await remove(k);
-    }
-    await save();
-  };
-
-  const drop = async (key: string): Promise<void> => {
-    const e = entries.get(key);
-    if (e) {
-      entries.delete(key);
-      total -= e.bytes;
-    }
-    await remove(key);
   };
 
   let closed = false;
+  /** Writes one after another: a new segment is opened once. */
+  let writes: Promise<void> = Promise.resolve();
   return {
-    mode: 'owner',
     async get(key) {
-      if (closed || !entries.has(key)) return null;
-      const b = await readChecked(key);
-      if (!b) {
-        await drop(key);
-        return null;
-      }
-      const e = entries.get(key);
-      if (e) e.used = ++seq;
-      return b;
+      const e = closed ? undefined : entries.get(key);
+      if (!e) return null;
+      const out = new Uint8Array(e.length);
+      if (e.segment.file.read(out, { at: e.at }) === e.length && checksum(out) === e.sum) return out;
+      forget(key);
+      return null;
     },
-    async put(key, bytes) {
-      if (closed || keyLength(key) !== bytes.length || bytes.length === 0 || entries.has(key) || bytes.length > o.maxBytes) return;
-      try {
-        const w = await (await dir.getFileHandle(key, { create: true })).createWritable();
-        try {
-          await w.write(bytes);
-          await w.close();
-        } catch (e) {
-          await w.abort?.(e).catch(noop);
-          throw e;
-        }
-      } catch {
-        // Quota or any other write error: no entry. Make room for the next one and leave no partial file.
-        await remove(key);
-        await evictTo(Math.min(total, o.maxBytes) * 0.75).catch(noop);
-        return;
-      }
-      entries.set(key, { bytes: bytes.length, used: ++seq });
-      total += bytes.length;
-      if (total > o.maxBytes) await evictTo(o.maxBytes * 0.9);
-      else if (++putsSinceSave >= LEDGER_EVERY) await save();
+    put(key, bytes) {
+      if (keyLength(key) !== bytes.length || bytes.length === 0 || bytes.length > o.maxBytes) return Promise.resolve();
+      return (writes = writes.then(() => write(key, bytes)));
     },
     usage: () => ({ entries: entries.size, bytes: total }),
-    flush: save,
     async close() {
       if (closed) return;
-      await save();
       closed = true;
+      await writes;
+      for (const s of segments) {
+        s.file.flush();
+        s.file.close();
+      }
       release();
     },
   };

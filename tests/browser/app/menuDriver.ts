@@ -22,7 +22,7 @@ export interface MenuHooks {
   /** The turntable's display craft (a presentation vessel the universe does not hold), while the menu shows one. */
   display: { vehicleId: string; padId: string; explode: number; want: number } | null;
   transit: { u: number; holding: boolean; acknowledged: boolean; site: string; pad: string } | null;
-  lastTransit: { steps: number[]; bounds: number[]; frameMs: number[]; handOverEv: number; handOverTarget: number; site: string; pad: string } | null;
+  lastTransit: { steps: number[]; bounds: number[]; frameMs: number[]; handOverEv: number; handOverTarget: number; site: string; pad: string; ground: 'awaited' | 'in' | 'late' } | null;
   /** The shell's next screens rastered ahead while the title stands (shell-menu-12): its state, the screens, and when (the page's clock, ms) they went in and came out. */
   warm?: { state: string; screens: string[]; pictures: number; shownAt: number | null; removedAt: number | null };
 }

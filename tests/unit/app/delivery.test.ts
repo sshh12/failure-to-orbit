@@ -171,7 +171,7 @@ describe('what the bridge holds back (the menu path)', () => {
     d.dispose();
   });
 
-  it('hands the crafts\' and pads\' full maps to the network only once the hero is in; their reduced copies and everything else at once (builder 7)', async () => {
+  it('hands the crafts\' and pads\' full maps to the network only while the page lets them have the link; their reduced copies and everything else at once', async () => {
     const asked: string[] = [];
     const s = server({ ...routes, 'http://page.test/assets/vehicle/coarse/steel_albedo.png': () => new Response('c'), 'http://page.test/assets/vehicle/steel_albedo.png': () => new Response('f'), 'http://page.test/assets/cockpit/detail.json': () => json({}) });
     const scope = { fetch: s.fetch };
@@ -189,9 +189,17 @@ describe('what the bridge holds back (the menu path)', () => {
     d.release();
     await new Promise((r) => setTimeout(r, 5));
     expect(full).toBeNull();
-    d.releaseHero();
+    d.fullMaps(true);
     await new Promise((r) => setTimeout(r, 5));
     expect(await (full as Response | null)?.text()).toBe('f');
+    // On the way to a pad the ground has the link: a map asked for then waits.
+    d.fullMaps(false);
+    const before = s.asked.length;
+    const next = scope.fetch('http://page.test/assets/vehicle/steel_albedo.png');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s.asked.length).toBe(before);
+    d.fullMaps(true);
+    expect(await (await next).text()).toBe('f');
     d.dispose();
   });
 
