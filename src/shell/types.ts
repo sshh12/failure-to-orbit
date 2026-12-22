@@ -229,9 +229,10 @@ export interface FlightEnd {
   /**
    * 'rolledBack' the craft stayed on its pad past the longest stay (or past the disconnect grace) and went back to
    * the hangar; 'takenOver' the account attached from another tab or device; 'destroyed' the vessel is gone;
-   * 'sessionLost' the session was lost past the reconnect grace while flying; 'resumeRefused' a resume was refused.
+   * 'sessionLost' the session was lost past the reconnect grace while flying; 'resumeRefused' a resume was refused;
+   * 'practiceLost' the page had to be loaded anew under a practice flight.
    */
-  cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused';
+  cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused' | 'practiceLost';
   /** The craft's name as the snapshot had it (a player's string). */
   craftName: string | null;
   /** The server's own words, when it gave any. */

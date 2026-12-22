@@ -13,6 +13,7 @@
  */
 import { installTestApi } from '@/core/testing/testApi';
 import { createBootProgress } from './bootProgress';
+import { createComeBack, notStartedScreen, type LastScreen } from './comeBack';
 import { definitionsAhead } from './defsAhead';
 import { deliveryAhead, servedByDevServer } from './deliveryAhead';
 import { createLoadingScreen, type LoadingReport, type LoadingScreen } from './loading';
@@ -33,13 +34,31 @@ const loading: LoadingScreen = bootProgress ?? createLoadingScreen(document.body
 window.__boot = () => loading.report();
 document.documentElement.dataset['path'] = direct ? 'direct' : 'menu';
 
-function showFatal(message: string): void {
+let tab: Storage | null = null;
+try {
+  tab = window.sessionStorage;
+} catch {
+  // This browser keeps nothing for a tab.
+}
+const comeBack = createComeBack(tab, Date.now);
+
+/** The page's last screen; `leave`: how its button reloads the page. */
+function showLast(said: LastScreen, leave: () => void = () => location.reload()): void {
   loading.abort();
   document.getElementById('boot-splash')?.remove();
-  const box = document.getElementById('fatal');
-  const text = document.getElementById('fatal-message');
-  if (text) text.textContent = message;
-  box?.classList.add('visible');
+  document.getElementById('fatal-title')!.textContent = said.title;
+  document.getElementById('fatal-message')!.replaceChildren(
+    ...said.lines.map((line) => {
+      const p = document.createElement('p');
+      p.textContent = line;
+      return p;
+    }),
+  );
+  const button = document.getElementById('fatal-button') as HTMLButtonElement;
+  button.textContent = said.button;
+  button.addEventListener('click', leave);
+  document.getElementById('fatal')!.classList.add('visible');
+  button.focus();
 }
 
 // WHAT THE ENTRY ASKS FOR BESIDE THE PROGRAM'S DOWNLOAD (the cold start's first seconds: nothing waits for the
@@ -62,14 +81,14 @@ import('./boot')
     ahead.programArrived();
     // (The boot's steps as user-timing measures, `app.boot.<step>`: the cold-start spec reads them into its record.)
     performance.measure('app.boot.program (requested by the entry, loaded and run)', { start: entryAt, end: performance.now() });
-    return program.bootGame({ settings, direct, testApi, loading, bootProgress, definitions, askEndpoints, fetch: ahead.fetch, onFatal: showFatal });
+    return program.bootGame({ settings, direct, testApi, loading, bootProgress, definitions, askEndpoints, fetch: ahead.fetch, comeBack, onFatal: showLast });
   })
   .then(
     () => testApi.markReady(testApi.api.errors.length === 0),
     (err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);
       testApi.reportError(message);
-      showFatal(message);
+      showLast(notStartedScreen(err, comeBack.flight));
       testApi.markReady(false);
     },
   );

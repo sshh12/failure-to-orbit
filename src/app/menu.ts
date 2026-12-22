@@ -68,6 +68,7 @@ import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
+import type { ComeBack, FlightBefore } from './comeBack';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
 import { leaveSeat, seatToLeave } from './seatLeaving';
@@ -98,6 +99,8 @@ const SITE_SPAN = 0.2;
 const BRIEFING_STACK_HEIGHT = 40;
 /** Seconds the view takes from the menu to a ship that is resumed (a log-distance arc to wherever it is). */
 export const RESUME_BLEND_S = 3;
+/** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
+const SHIP_SOUGHT_S = 20;
 /** How far around a pad its ground must be in before the camera comes down to it, m. */
 const GROUND_AROUND = 1000;
 /** Seconds the view takes from the transit's last pose into the chase rig's. */
@@ -160,6 +163,8 @@ export interface MenuDeps {
   friends?: ShellDeps['friends'];
   /** Take the account back from the tab or device that flies it. */
   takeBack(): void;
+  /** The flight this page was loaded anew under: taken up again as soon as the server lists the ship. */
+  comeBack: ComeBack;
   /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
   takeSeat(vesselId: string, name: string): void;
   /** True once the picture is that session's, with the pilot in this craft. */
@@ -794,6 +799,20 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return toScreen(p, margin);
   };
 
+  let soughtFor = 0;
+  /** (Once: what the player does herself comes first, and a ship the server does not list any more is not waited for.) */
+  const takeUpAgain = (flight: NonNullable<FlightBefore>, realDt: number): void => {
+    const main = shell.machine.state().main;
+    if (flight === 'practice') {
+      deps.comeBack.taken();
+      shell.flightEnded({ cause: 'practiceLost', craftName: null, reason: null });
+    } else if (main === 'deploy' || main === 'transit' || main === 'flight' || soughtFor > SHIP_SOUGHT_S) deps.comeBack.taken();
+    else if (deps.lobby.stores.link.get().state === 'online') {
+      soughtFor += realDt;
+      if (deps.lobby.stores.ships.get().some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) deps.comeBack.taken();
+    }
+  };
+
   const startGlide = (then: (() => void) | null = null): void => {
     arriving = true;
     // (Before the first frame there is no pose to glide from: the first frame stands where the screen wants it.)
@@ -1377,6 +1396,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       // One piece of the analyses a frame, from the shell's first frame on (the boot's frames, behind the title).
       warmAnalyses.shift()?.();
       shell.update(realDt);
+      if (deps.comeBack.flight !== null) takeUpAgain(deps.comeBack.flight, realDt);
       const seat = !owns && snap ? snap.vessels.find((v) => v.id === snap!.activeVesselId) : undefined;
       if (seat) lastFlown = { vehicleId: seat.vehicleId, name: seat.name };
     },

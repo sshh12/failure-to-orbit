@@ -1,0 +1,162 @@
+/** The menu between flights: a launch the player goes back from lets its seat go, and a page that was loaded anew under a flight goes straight back into it. */
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createComeBack } from '@/app/comeBack';
+import type { MenuDeps, MenuHost } from '@/app/menu';
+import type { DefLibrary } from '@/core/contracts/defs';
+import type { FlightSession, SpawnRequest } from '@/core/contracts/session';
+import type { ShellIntent } from '@/shell';
+import { MutableStore } from '@/client/net';
+import type { LinkState, ShipRecord } from '@/core/contracts/net';
+import { createLocalSession } from '@/session';
+import { flatTerrain, loadLibrary } from '../session/fixtures';
+
+/** The menu's host is the real one; of the shell (a page of its own) only its intents are played. */
+const shell = vi.hoisted(() => ({ intent: null as ((i: unknown) => void) | null, state: 'hub', takenUp: [] as string[], told: [] as string[] }));
+vi.mock('@/shell', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  createShell: (deps: { intent(i: unknown): void }) => {
+    shell.intent = deps.intent;
+    return { transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state }) } };
+  },
+}));
+
+let defs: DefLibrary;
+beforeAll(async () => {
+  defs = await loadLibrary();
+  vi.stubGlobal('window', { innerWidth: 1600, innerHeight: 900 });
+});
+
+const free = { x0: 600, y0: 100, x1: 1600, y1: 800 };
+
+/** The menu's host over a page whose picture is always ready, with the calls it makes of the game. */
+async function menuOver(sim: FlightSession, deps: Partial<MenuDeps> = {}): Promise<MenuHost> {
+  const { createMenuHost } = await import('@/app/menu');
+  return createMenuHost({
+    canvas: {},
+    uiRoot: {},
+    defs,
+    gpu: { device: { createBuffer: () => ({ destroy() {} }), queue: { writeBuffer() {} } } },
+    lobby: sim,
+    practice: sim,
+    identity: null,
+    comeBack: createComeBack(null, () => 0),
+    takeBack() {},
+    takeSeat() {},
+    seated: () => true,
+    leaveSeat() {},
+    terrain: () => null,
+    renderer: () => ({ exposureInfo: () => ({ ev100: 14, targetEv100: 14 }), setUiScrim() {}, uiScrim: null }),
+    input: { context: 'menu', setContext() {}, fullscreen: false },
+    boot: () => ({}),
+    settings: {},
+    cards: {},
+    reportError: (m: string) => expect.unreachable(m),
+    gates: () => ({ ground: false, models: true }),
+    stageArrival: () => ({ vesselsWaiting: 0, partsBuilding: 0, siteBuilding: 0, heightsAsked: 0, heightsAnswered: 0, mapsUnseen: 0, seaIn: true }),
+    viewGround: () => ({ wanted: 0, resident: 0, settled: [true], scalesShown: 0, scalesNeeded: 0 }),
+    flightCamera: () => null,
+    handOver() {},
+    autopilotFromPad() {},
+    leaveFlight() {},
+    ...deps,
+  } as unknown as MenuDeps);
+}
+
+/** A shared launch seated and still waiting for the ground under its pad; then the player goes back and does `next`. */
+async function goneBack(next: (intent: (i: ShellIntent) => void, request: SpawnRequest) => void): Promise<number> {
+  const sim = createLocalSession(defs, 'local-universe', { terrain: flatTerrain(defs, { earth: 21.62, moon: -1900 }) });
+  await sim.ready;
+  let seatsLeft = 0;
+  const host = await menuOver(sim, { leaveSeat: () => void seatsLeft++ });
+  const intent = shell.intent as (i: ShellIntent) => void;
+  const frames = (seconds: number): void => {
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      sim.advance(1 / 30);
+      host.frame(sim.snapshot(), 1 / 30, 33);
+    }
+  };
+  const scenario = defs.scenarios['lunar-direct']!;
+  const site = scenario.site!;
+  const request = { vehicleId: scenario.vehicle, site, pad: defs.sites[site]!.pads.find((p) => p.class === 'heavy')!.id, slot: { kind: 'live' }, name: 'Kite' } as SpawnRequest;
+  host.viewSettled();
+  frames(1);
+  intent({ kind: 'transit', request, practice: false, again: false } as ShellIntent);
+  const seat = await sim.universe.spawn(request);
+  if (!seat.ok) throw new Error(seat.reason);
+  intent({ kind: 'spawnAcknowledged', vesselId: seat.vesselId });
+  frames(20);
+  intent({ kind: 'riseBack', reason: 'back' });
+  next(intent, request);
+  frames(6);
+  sim.dispose();
+  return seatsLeft;
+}
+
+describe('going back from a launch that waits above its pad', () => {
+  it('lets the seat go when the pad list is drawn at once, as the menu does', async () => {
+    expect(await goneBack((intent, r) => intent({ kind: 'frame', screen: 'deploy/pad', subject: 'site', vehicleId: r.vehicleId, siteId: r.site, padId: null, exploded: false, quiet: false, free } as unknown as ShellIntent))).toBe(1);
+  });
+
+  it('lets the seat go before a Practice flight that is started while the view still rises', async () => {
+    expect(await goneBack((intent, request) => intent({ kind: 'transit', request, practice: true, again: false } as ShellIntent))).toBe(1);
+  });
+});
+
+describe('a page loaded anew under a flight', () => {
+  const ship = { vesselId: 'v7', name: 'Curlew' };
+  /** What the tab remembers, and the menu of its next page: `seconds` of it with these ships listed. */
+  async function nextPage(flight: 'practice' | typeof ship, link: 'connecting' | 'online', listed: string[], seconds = 1): Promise<{ menu(link: 'online', listed: string[]): void; left: unknown }> {
+    const kept = new Map<string, string>();
+    const tab = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+    createComeBack(tab, () => 0).remember(flight);
+    const sim = createLocalSession(defs, 'local-universe', { terrain: flatTerrain(defs, { earth: 21.62, moon: -1900 }) });
+    await sim.ready;
+    const comeBack = createComeBack(tab, () => 1000);
+    const stores = { ...sim.stores, link: new MutableStore({ state: link } as LinkState), ships: new MutableStore(listed.map((vesselId) => ({ vesselId }) as ShipRecord)) };
+    const host = await menuOver(sim, { comeBack, lobby: { stores, universe: sim.universe } as unknown as MenuDeps['lobby'] });
+    Object.assign(shell, { state: 'title', takenUp: [], told: [] });
+    const run = (): void => {
+      for (let t = 0; t < seconds; t += 0.1) host.update(0.1, false);
+    };
+    run();
+    return {
+      menu(state, ids) {
+        stores.link.set({ state } as LinkState);
+        stores.ships.set(ids.map((vesselId) => ({ vesselId }) as ShipRecord));
+        run();
+      },
+      get left() {
+        return createComeBack(tab, () => 2000).flight;
+      },
+    };
+  }
+
+  it('goes back into the ship by itself, once, as soon as the server lists it', async () => {
+    const page = await nextPage(ship, 'connecting', []);
+    expect(shell.takenUp).toEqual([]);
+    page.menu('online', ['v1', 'v7']);
+    expect(shell.takenUp).toEqual(['Curlew']);
+    expect(page.left).toBeNull();
+  });
+
+  it('stays in the menu when the ship is gone', async () => {
+    const page = await nextPage(ship, 'online', ['v1'], 30);
+    page.menu('online', ['v1', 'v7']);
+    expect(shell.takenUp).toEqual([]);
+    expect(page.left).toBeNull();
+  });
+
+  it('does not take the player out of something she has begun herself', async () => {
+    const page = await nextPage(ship, 'connecting', []);
+    shell.state = 'deploy';
+    page.menu('online', ['v7']);
+    shell.state = 'hub';
+    page.menu('online', ['v7']);
+    expect(shell.takenUp).toEqual([]);
+  });
+
+  it('says that a practice flight is over', async () => {
+    await nextPage('practice', 'connecting', []);
+    expect(shell.told).toEqual(['practiceLost']);
+  });
+});

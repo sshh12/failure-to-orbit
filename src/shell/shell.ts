@@ -100,6 +100,8 @@ export interface Shell {
   transitStatus(text: string | null, holding: boolean): void;
   /** The transit has handed over to the flight rig: control is enabled. */
   handOver(): void;
+  /** Straight into a ship of the player's, from the title too (the page was loaded anew under its flight). False while the menu cannot. */
+  takeUp(vesselId: string, name: string): boolean;
   /** The reverse transit is back at the menu. */
   left(): void;
   openFlightMenu(): void;
@@ -2092,6 +2094,8 @@ export function createShell(deps: ShellDeps): Shell {
         return notice('flightEnded', 'The connection was lost in flight', [`It was gone for longer than the ${span(rules.disconnect.reconnectGrace)} your flight is carried for. The throttle closed and ${name} flew on unattended: nobody staged or opened a parachute.`, 'Look for it in My Ships.', ...said], 'warn');
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+      case 'practiceLost':
+        return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }
   };
 
@@ -2153,6 +2157,13 @@ export function createShell(deps: ShellDeps): Shell {
       flow().acknowledge();
       send({ type: 'seated' });
       render();
+    },
+    takeUp(vesselId, name) {
+      if (machine.state().main === 'title' && deps.boot().playReady) begin();
+      const st = machine.state();
+      if (st.main !== 'hub' || st.lock !== null || modal) return false;
+      resume(vesselId, name);
+      return true;
     },
     left() {
       overlayPanel = null;
