@@ -88,8 +88,8 @@ export class TileNode {
   readyChildren = 0;
   /** Pinned forever (always-resident levels). */
   pinned = false;
-  /** A worker failed on this tile: it is not requested again (the error has been reported). */
-  failed = false;
+  /** Times in a row that a worker failed on this tile. */
+  failures = 0;
   /** Requested by a preload of coarse levels: pinned only until it has been uploaded. */
   preload = false;
 
@@ -117,7 +117,7 @@ export class TileNode {
   capFrame = -1;
   /** Frame in which a counted selection pass last used the tile (drawn, a parent of something drawn, or wanted): the pools' live demand. */
   neededFrame = -1;
-  /** The tile found no room in a full pool and was given up: it is not requested again before this frame. */
+  /** The tile found no room in a full pool, or a worker failed on it: it is not requested again before this frame. */
   deferUntil = -1;
   /** Frame in which the tile's request entered the queue. */
   queuedAt = -1;

@@ -375,6 +375,48 @@ describe('a full pool refuses, it never fails the page (request terrain-render-1
   });
 });
 
+describe('tiles that cannot be read for a while', () => {
+  /** A still camera 300 m up; the reads fail for `outage` frames soon after the view began to stream, then three minutes go by. */
+  const seenAfter = async (outage: number): Promise<{ finest: number; settled: boolean; ready: number; asked: number; reported: string[] }> => {
+    const s = await streamerOf(1280);
+    const v = viewOf(300, 200, -10, 55);
+    const K = lodK(H, (55 * Math.PI) / 180, PX_PER_QUAD);
+    s.streamer.setResidentLevels(s.body, 1, 1);
+    let f = 1000;
+    let asked = 0;
+    const frame = (): void => {
+      f++;
+      s.tree.select({ frameIndex: f, time: f / 60, observers: [v.observer], K, window: morphWindow(K), cap: MAX_LEVEL + 1, maxLevel: MAX_LEVEL, frustum: v.frustum, occluderRadius: R - 100, prefetch: 0, fadeSeconds: 0.2 });
+      s.streamer.update(f);
+    };
+    frame();
+    for (let n = 0; n < outage; n++) {
+      for (const w of AnsweringWorker.made)
+        for (const j of w.jobs.splice(0)) {
+          asked++;
+          w.onmessage!({ data: { type: 'error', id: j.id, message: 'failed on every mirror' } });
+        }
+      frame();
+    }
+    for (let n = 0; n < 60 * 180; n++) {
+      frame();
+      s.answer();
+    }
+    const out = { finest: Math.max(...s.tree.items.map((i) => i.node.level)), settled: s.tree.settledAt(v.observer.dir, f), ready: s.streamer.stats().ready, asked, reported: s.gpu.reported };
+    s.streamer.dispose();
+    return out;
+  };
+
+  it('the ground is as fine afterwards as if nothing had happened, and nobody was asked in every frame', async () => {
+    const calm = await seenAfter(0);
+    for (const outage of [1, 60, 1200]) {
+      const o = await seenAfter(outage);
+      expect(o, `${outage} frames`).toMatchObject({ finest: calm.finest, settled: true, ready: calm.ready });
+      expect(o.asked).toBeLessThan(400);
+    }
+  });
+});
+
 describe('a layer written in a pass is not given up in that pass', () => {
   it('evictable: a READY tile that nothing needs may go, but not in the frame its upload pass wrote it', () => {
     const tree = new BodyQuadtree(R, -11000, 9000, 0);
