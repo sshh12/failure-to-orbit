@@ -33,7 +33,6 @@ import type { VehicleFacts, VesselRec } from '@/universe/records';
 import { controls } from '../unit/sim-island/helpers';
 import { at, LIGHT_FACTS, pick, rig, TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 const SITE = 'ka-lae';
 const PAD = 'lc-1';
@@ -125,7 +124,7 @@ async function onRows(padId = 'lc-4') {
 }
 
 describe('the launch pad and the range, on rows (9.4; the lead\'s decision on request universe-directory-12)', () => {
-  rule(['pad.launchPad', 'pad.launchPad.taken'], 'range safety does not count the pad a vehicle was launched from until another vehicle\'s interval has begun on it', async () => {
+  it('range safety does not count the pad a vehicle was launched from until another vehicle\'s interval has begun on it', async () => {
     const { rg, pad, seat, aloft, vesselId, own } = await onRows();
     const p = rg.u.rules.pads;
     rg.wait(40);
@@ -164,7 +163,7 @@ describe('the launch pad and the range, on rows (9.4; the lead\'s decision on re
     expect(pad.timetable.consistent()).toBe(true);
   });
 
-  rule('pad.launchPad.piece', 'what a launcher shed has its launcher\'s pad: a stage that falls back on the empty pad is not destroyed by the range, a stranger over it is', async () => {
+  it('what a launcher shed has its launcher\'s pad: a stage that falls back on the empty pad is not destroyed by the range, a stranger over it is', async () => {
     const { rg, pad, aloft, vesselId, own } = await onRows();
     const island = rg.u.islandOf(vesselId)!;
     rg.u.padCleared(vesselId, aloft(vesselId));
@@ -182,7 +181,7 @@ describe('the launch pad and the range, on rows (9.4; the lead\'s decision on re
     expect(rg.u.rangeSafety(stranger.id, 1000, own)).toBe(true);
   });
 
-  rule('pad.destroyed', 'a vehicle destroyed on its pad has cleared it: safing runs from that tick and the pad is free a safing later', async () => {
+  it('a vehicle destroyed on its pad has cleared it: safing runs from that tick and the pad is free a safing later', async () => {
     const { rg, pad, vesselId } = await onRows();
     const p = rg.u.rules.pads;
     rg.wait(30);
@@ -197,7 +196,7 @@ describe('the launch pad and the range, on rows (9.4; the lead\'s decision on re
 });
 
 describe('a real vehicle launched from its pad under the pad duties (request universe-directory-12 item 1)', () => {
-  rule('pad.cleared', 'the condition of 9.4: above clearAltitude over the pad AND more than clearDistance from it, each by itself', async () => {
+  it('the condition of 9.4: above clearAltitude over the pad AND more than clearDistance from it, each by itself', async () => {
     const l = await launch();
     const p = l.rg.u.rules.pads;
     expect(clearOfPad(l.rg.u, p.clearAltitude - 1, p.clearDistance + 5000)).toBe(false);
@@ -206,9 +205,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
     expect(clearOfPad(l.rg.u, p.clearAltitude + 1, p.clearDistance + 1)).toBe(true);
   });
 
-  rule(
-    'pad.cleared',
-    'full throttle and stage: on its pad\'s record until the condition, no fate; then safing, and the pad is free a safing later',
+  it('full throttle and stage: on its pad\'s record until the condition, no fate; then safing, and the pad is free a safing later',
     async () => {
       const l = await launch();
       const { rg, vesselId } = l;
@@ -282,9 +279,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
     expect(rg.u.pilot('ann')?.vesselId).toBe(vesselId);
   }, 240_000);
 
-  rule(
-    ['pad.launchPad', 'pad.launchPad.taken'],
-    'a launcher that falls back onto its own empty pad is not destroyed by the range; once another vehicle is seated there, it is, and so is each piece of it, once each',
+  it('a launcher that falls back onto its own empty pad is not destroyed by the range; once another vehicle is seated there, it is, and so is each piece of it, once each',
     async () => {
       const l = await launch();
       const { rg, vesselId } = l;
@@ -358,9 +353,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
     return { told, look, seat };
   };
 
-  rule(
-    'pad.threat',
-    'A PAD IS NOT CLEARED WHILE ITS LAUNCHER STILL THREATENS IT: the fleet\'s slowest launcher flown straight up with the next pilot waiting is on its pad\'s record until it is above the range\'s altitude; the next pilot is seated a safing after that, at the tick he was last told, and the range does nothing to the launcher',
+  it('A PAD IS NOT CLEARED WHILE ITS LAUNCHER STILL THREATENS IT: the fleet\'s slowest launcher flown straight up with the next pilot waiting is on its pad\'s record until it is above the range\'s altitude; the next pilot is seated a safing after that, at the tick he was last told, and the range does nothing to the launcher',
     async () => {
       const probe = await rig();
       const { vehicleId, twr } = slowestLauncher(probe);

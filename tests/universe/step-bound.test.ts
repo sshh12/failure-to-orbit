@@ -26,11 +26,11 @@ import { encodeMessage } from '@/net/codec/framing';
 import { replayJournal, workOf } from '@/universe/host';
 import { clockMessageOf } from '@/universe/messages';
 import { TPS } from '@/universe/records';
-import { switchRulesOff } from '@/universe/ruleSwitch';
 import { debrisOf, shedPieces } from '../unit/docking/wreckScenes';
 import { controls, setup } from '../unit/sim-island/helpers';
+import type { UniverseRules } from '@/core/contracts/net';
+import { rulesWith } from './fixtures';
 import { CAPSULE, FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
 
@@ -58,8 +58,8 @@ interface Flight {
   clock: { limitedBy: string | null; vessels: number; encodes: string };
 }
 
-async function flight(scene: 'pieces' | 'craft', passes: number): Promise<Flight> {
-  const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared: true });
+async function flight(scene: 'pieces' | 'craft', passes: number, rules?: UniverseRules): Promise<Flight> {
+  const rg = await hostRig(rules, { recordOps: true, padDuties: false, shared: true });
   rg.ship('alpha', 'ann', v3.zero(), v3.zero(), CAPSULE);
   rg.parked('gamma', 'bob', 30_000, undefined, FERRY);
   // THE REVIEW'S LATTICE (pileCost.ts `lattice`): ten by ten by as many layers as it takes, 8 m apart, the builders' drift and spin.
@@ -162,7 +162,7 @@ const says = (f: Flight): string =>
   `steps ${f.passes.reduce((n, p) => n + p.steps, 0)} in ${f.passes.length} passes (at passes ${f.passes.flatMap((p, k) => (p.steps > 0 ? [`${k}x${p.steps}`] : [])).join(' ')}); work of a stepping pass ${[...new Set(f.passes.filter((p) => p.steps > 0).map((p) => p.work))].join(' ')}; members ${[...new Set(f.passes.map((p) => p.members))].join(' ')}; lag after the last pass ${lag(f.passes[f.passes.length - 1]!)} ticks`;
 
 describe('the rules\' bound of an island\'s work on a host of a shared universe (request universe-directory-36)', () => {
-  rule(['host.work.rules', 'host.work.pairs', 'host.work.bucket'], 'THE REVIEW\'S 200 CRAFT IN ONE PILE BESIDE A SECOND ISLAND: on a shared host, by the rules\' number, Ann\'s island steps once in many passes (in any window of N passes its work is at most N allowances and one step), is behind and told; Bob\'s island is at its due tick after every pass; the replay is the live island', async () => {
+  it('THE REVIEW\'S 200 CRAFT IN ONE PILE BESIDE A SECOND ISLAND: on a shared host, by the rules\' number, Ann\'s island steps once in many passes (in any window of N passes its work is at most N allowances and one step), is behind and told; Bob\'s island is at its due tick after every pass; the replay is the live island', async () => {
     const f = await flight('craft', 60);
     console.log(`step-bound, the 200 craft: ${says(f)}`);
     expect(f.passes[0]!.members, 'the pile is admitted at the first pass').toBeGreaterThanOrEqual(201);
@@ -181,7 +181,7 @@ describe('the rules\' bound of an island\'s work on a host of a shared universe 
     expect(f.passes.reduce((n, p) => n + p.steps, 0), `the pile's steps against the ${asked} ticks its passes asked`).toBeLessThan(asked / 2);
   }, 600_000);
 
-  rule(['host.work.rules', 'host.work.bucket'], 'THE REVIEW\'S 400 PIECES BESIDE A SECOND ISLAND: the pile steps once in many passes until the island\'s own backstop welds it, then oftener; Ann\'s island is behind and told while Bob\'s is at its due tick after every pass, and in any window of N passes her work is at most N allowances and one step; the replay is the live island', async () => {
+  it('THE REVIEW\'S 400 PIECES BESIDE A SECOND ISLAND: the pile steps once in many passes until the island\'s own backstop welds it, then oftener; Ann\'s island is behind and told while Bob\'s is at its due tick after every pass, and in any window of N passes her work is at most N allowances and one step; the replay is the live island', async () => {
     const f = await flight('pieces', 320);
     console.log(`step-bound, the 400 pieces: ${says(f)}`);
     expect(f.clockText).toBe('Behind: this island cannot hold real time');
@@ -192,21 +192,13 @@ describe('the rules\' bound of an island\'s work on a host of a shared universe 
     expect(f.passes.slice(welded + 1).reduce((n, p) => n + p.steps, 0)).toBeGreaterThan(f.passes.slice(0, welded + 1).reduce((n, p) => n + p.steps, 0));
   }, 600_000);
 
-  // THE LEAD'S FACT (3) OF F19 (the server's builder 17): with the bound OFF the review's pile's island stood ONE STRIDE PAST
-  // its due tick in 1 of 90 passes of the server's step-bound case. Held here at the universe's level (F20): the same pile
-  // and Bob, 90 passes of a control tick with no bound, after every pass each island at or short of the tick its plan was
-  // due at - never past it.
+  // An allowance no island can spend: the executor itself must not carry an island past the tick its plan is due at.
   it('THE REVIEW\'S 200 CRAFT WITH THE BOUND OFF: after every one of 90 passes no island stands past the tick its plan was due at (Ann\'s pile and Bob\'s flight)', async () => {
-    const back = switchRulesOff(['host.work.rules']);
-    try {
-      const f = await flight('craft', 90);
-      console.log(`step-bound, the 200 craft with the bound off: ${says(f)}; Ann's lead over her due tick at most ${Math.max(...f.passes.map((p) => p.tick - p.due))}, Bob's ${Math.max(...f.passes.map((p) => p.bob.tick - p.bob.due))}`);
-      for (const [k, p] of f.passes.entries()) {
-        expect(p.tick, `pass ${k}: Ann's island stands at ${p.tick}, due at ${p.due}`).toBeLessThanOrEqual(p.due);
-        expect(p.bob.tick, `pass ${k}: Bob's island stands at ${p.bob.tick}, due at ${p.bob.due}`).toBeLessThanOrEqual(p.bob.due);
-      }
-    } finally {
-      back();
+    const f = await flight('craft', 90, rulesWith({ contact: { islandWorkPerTick: 1e12 } }));
+    console.log(`step-bound, the 200 craft with the bound off: ${says(f)}; Ann's lead over her due tick at most ${Math.max(...f.passes.map((p) => p.tick - p.due))}, Bob's ${Math.max(...f.passes.map((p) => p.bob.tick - p.bob.due))}`);
+    for (const [k, p] of f.passes.entries()) {
+      expect(p.tick, `pass ${k}: Ann's island stands at ${p.tick}, due at ${p.due}`).toBeLessThanOrEqual(p.due);
+      expect(p.bob.tick, `pass ${k}: Bob's island stands at ${p.bob.tick}, due at ${p.bob.due}`).toBeLessThanOrEqual(p.bob.due);
     }
   }, 600_000);
 });

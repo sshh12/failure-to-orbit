@@ -73,7 +73,6 @@ const WAY = 9;
 
 interface PileFlight {
   welds: { vesselId: string; into: string; tick: number }[];
-  retired: string[];
   /** The ticks at which the replica, after its advance, held a retired id as a member, past the tick its weld reached it. */
   retiredHeld: number[];
   /** Replica states whose parts in all were fewer than, or more than, the server's at every tick of the window the link explains. */
@@ -100,7 +99,7 @@ function flyPile(copier: 'state' | 'codec'): PileFlight {
   const total = (i: { members: readonly { vessel: Vessel }[] }): number => i.members.reduce((n, m) => n + m.vessel.parts.length, 0);
   const serverParts = new Map<number, number>([[server.tick, total(server)]]);
   const queue: { at: number; fn: () => void }[] = [];
-  const out: PileFlight = { welds: [], retired: [], retiredHeld: [], missing: [], doubled: [], reborn: null, asked: [], checksumMismatches: 0, agreesAtEnd: null, members: [], serverMembers: [] };
+  const out: PileFlight = { welds: [], retiredHeld: [], missing: [], doubled: [], reborn: null, asked: [], checksumMismatches: 0, agreesAtEnd: null, members: [], serverMembers: [] };
   const replicaParts: { tick: number; parts: number }[] = [];
   let seq = 0;
   const scheduleOf = (r: ReturnType<typeof server.step>, now: number, way: number): { at: number; fn: () => void }[] => {
@@ -140,8 +139,7 @@ function flyPile(copier: 'state' | 'codec'): PileFlight {
     }
     const mine = replica.island!;
     replicaParts.push({ tick: mine.tick, parts: total(mine) });
-    // (THE IDS A WELD ENDED: the welds' own - request netcode-client-14: since the identity step, contact-docking's 7ba4d2f0,
-    // `Island.retiredIds()` is always empty; an id a weld ended is never borne again by construction.)
+    // (An id a weld ended is never borne again.)
     for (const weld of out.welds) {
       if (server.tick >= weld.tick + WAY + 1 && mine.member(weld.vesselId)) out.retiredHeld.push(mine.tick);
     }
@@ -172,7 +170,6 @@ function flyPile(copier: 'state' | 'codec'): PileFlight {
     if (p.parts < Math.min(...window)) out.missing.push(p.tick);
     if (p.parts > Math.max(...window)) out.doubled.push(p.tick);
   }
-  out.retired = [...server.retiredIds()];
   out.checksumMismatches = replica.stats.checksumMismatches;
   out.agreesAtEnd = replica.island!.tick === server.tick ? replicaAgrees(server, replica.island!) : `the replica at ${replica.island!.tick}, the server at ${server.tick}`;
   out.members = replica.island!.members.map((m) => m.vessel.id);
@@ -181,20 +178,17 @@ function flyPile(copier: 'state' | 'codec'): PileFlight {
 }
 
 const lineOf = (r: RunResult): string =>
-  `seed ${r.seed} (${r.kind} at ${r.profile}): the server welded ${r.pile!.welded} time(s) and retired ${JSON.stringify(r.pile!.retired)}; ${r.pile!.brokeOff} piece(s) broke off a body a weld had made (the soonest ${r.pile!.soonestBreakTicks} ticks after the weld): ${JSON.stringify(r.pile!.pieces)}; a retired id borne again on the server ${r.pile!.retiredBorneAgain} time(s), drawn again on screen ${JSON.stringify(r.pile!.retiredDrawnAfter)}; ON SCREEN: pieces rejoined that the server had not welded ${r.rejoined}, vessels the server held that vanished and came back ${r.reappeared}, frames with fewer parts than the server's island ${r.partsMissing}, with more ${r.partsDoubled}; reversals ${r.reversals}; ${JSON.stringify(r.pieceFaults)}`;
+  `seed ${r.seed} (${r.kind} at ${r.profile}): the server welded ${r.pile!.welded} time(s); ${r.pile!.brokeOff} piece(s) broke off a body a weld had made (the soonest ${r.pile!.soonestBreakTicks} ticks after the weld): ${JSON.stringify(r.pile!.pieces)}; ON SCREEN: pieces rejoined that the server had not welded ${r.rejoined}, vessels the server held that vanished and came back ${r.reappeared}, frames with fewer parts than the server's island ${r.partsMissing}, with more ${r.partsDoubled}; reversals ${r.reversals}; ${JSON.stringify(r.pieceFaults)}`;
 
 describe('the client meeting the pile', () => {
   for (const copier of ['state', 'codec'] as const) {
     it(`A PILE THE WELD RULE TAKES (by construction), the replica a lead ahead on the ${copier} copier: the weld's two operations are ONE EVENT (no state of the replica with a part missing or held twice), A RETIRED ID NEVER RETURNS, the re-broken panel stands in the replica under the id of its generation from no tick before the server made it; no island asked for, no checksum mismatch, and at the end the replica IS the server's island, to the bit (by the server's schedule: request contact-docking-6)`, () => {
       const f = flyPile(copier);
-      const line = `welds ${JSON.stringify(f.welds)}; retired ${JSON.stringify(f.retired)}; the re-broken piece ${JSON.stringify(f.reborn)}; replica states holding a retired id after its weld reached it ${f.retiredHeld.length}; with parts missing ${f.missing.length}, held twice ${f.doubled.length} (first ${f.missing[0] ?? '-'} / ${f.doubled[0] ?? '-'}); the island asked for ${f.asked.length} time(s) ${JSON.stringify(f.asked.map((x) => x.slice(0, 140)))}; checksum mismatches ${f.checksumMismatches}; at the end ${f.members.join(', ')}, against the server ${f.agreesAtEnd ?? 'agrees'}`;
+      const line = `welds ${JSON.stringify(f.welds)}; the re-broken piece ${JSON.stringify(f.reborn)}; replica states holding a retired id after its weld reached it ${f.retiredHeld.length}; with parts missing ${f.missing.length}, held twice ${f.doubled.length} (first ${f.missing[0] ?? '-'} / ${f.doubled[0] ?? '-'}); the island asked for ${f.asked.length} time(s) ${JSON.stringify(f.asked.map((x) => x.slice(0, 140)))}; checksum mismatches ${f.checksumMismatches}; at the end ${f.members.join(', ')}, against the server ${f.agreesAtEnd ?? 'agrees'}`;
       console.log(`[pile] the scene, ${copier}: ${line}`);
       // THE SCENE IS ONE, BY ITS GUARANTEES: the panel welded into the tower, its id ended by the weld, and broken off again under
-      // the id of its generation. (RESTATED BY BUILDER 16, request netcode-client-14: the identity step of contact-docking's
-      // 7ba4d2f0 - the island remembers no ids, `retiredIds()` is [] by its contract; the id a weld ends is the weld's own, never
-      // a member's again, on the server or in the replica.)
+      // the id of its generation.
       expect(f.welds[0], line).toMatchObject({ vesselId: 'pile~fairing#panel0', into: 'pile~les' });
-      expect(f.retired, line).toEqual([]);
       expect(f.serverMembers, line).not.toContain('pile~fairing#panel0');
       expect(f.reborn?.id, line).toBe('pile~fairing#panel0~2');
       // A RETIRED ID NEVER RETURNS, and the piece of its generation is in the replica from no tick before the server made it.

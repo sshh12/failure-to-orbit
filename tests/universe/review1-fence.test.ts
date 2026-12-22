@@ -13,8 +13,6 @@ import type { DirectoryPort } from '@/universe/port';
 import type { HeldUniverse } from '@/universe/universe';
 import { at, beside, circular, coast, debris, fly, pick, rig, ship, type Rig } from './fixtures';
 import { hostRig } from './hostRig';
-import { portKind } from './portRig';
-import { rule } from './mutation';
 
 /** Two piloted ships 3 km apart on one orbit (two islands of the live clock), a parked ship 400 m from the first, a spent stage in the first island. */
 async function scene(): Promise<{ rg: Rig; island: IslandRec; other: IslandRec; old: number; where: (tick: number) => { r: { x: number; y: number; z: number }; v: { x: number; y: number; z: number } } }> {
@@ -54,7 +52,7 @@ function journaledOnce(rg: Rig, island: IslandRec, call: string, old: number, ag
 }
 
 describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the call, and journaled as refused', () => {
-  rule('fence.calls', 'admit', async () => {
+  it('admit', async () => {
     const { rg, island, old } = await scene();
     expect(rg.u.fence(island.id)).toBe(old + 1);
     expect(rg.u.holder.admit(island.id, 'parked', null, old)).toEqual({ ok: false, reason: 'Fenced' });
@@ -64,7 +62,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(rg.u.holder.admit(island.id, 'parked', null, island.epoch).ok).toBe(true);
   });
 
-  rule('fence.calls', 'release', async () => {
+  it('release', async () => {
     const { rg, island, old } = await scene();
     expect(rg.u.holder.admit(island.id, 'parked', null, old).ok).toBe(true);
     // (A fence releases the copies itself; this island is fenced and the copy admitted again by the new holder.)
@@ -76,7 +74,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(rg.u.holder.release(island.id, 'parked', island.epoch)).toBe(true);
   });
 
-  rule('fence.calls', 'toPassive', async () => {
+  it('toPassive', async () => {
     const { rg, island, old } = await scene();
     expect(rg.u.leave('ann').ok).toBe(true);
     // (Her ship coasts unattended in its island... or went passive at once: either way the island's old holder cannot hand it over.)
@@ -97,7 +95,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(old).toBeGreaterThanOrEqual(0);
   });
 
-  rule('fence.calls', 'toReduced and absorb', async () => {
+  it('toReduced and absorb', async () => {
     const { rg, island, old, where } = await scene();
     const tick = island.tick;
     const piece = rg.u.holder.born(island.id, { id: 'stage', kind: 'debris', crafts: [{ craftId: 'stage', parent: null, ownerId: 'ann', vehicleId: 'x', name: 'stage', command: false, station: false, advanceLimit: null, abandonedBy: null, joinedTick: tick }], bodyId: rg.earth, landed: false, r: beside(where(tick), { x: 30, y: 0, z: 0 }).r, v: where(tick).v, radius: 2, massKg: 400 }, old);
@@ -116,7 +114,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(rg.u.vessel('stage')!.islandId).toBe(island.id);
   });
 
-  rule('fence.calls', 'born', async () => {
+  it('born', async () => {
     const { rg, island, old, where } = await scene();
     rg.u.fence(island.id);
     const tick = island.tick;
@@ -127,7 +125,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(rg.u.holder.born(island.id, born, island.epoch)).not.toBeNull();
   });
 
-  rule('fence.calls', 'split', async () => {
+  it('split', async () => {
     const { rg, island, old, where } = await scene();
     const tick = island.tick;
     rg.u.holder.born(island.id, { id: 'stage', kind: 'debris', crafts: [{ craftId: 'stage', parent: null, ownerId: 'ann', vehicleId: 'x', name: 'stage', command: false, station: false, advanceLimit: null, abandonedBy: null, joinedTick: tick }], bodyId: rg.earth, landed: false, r: beside(where(tick), { x: 30, y: 0, z: 0 }).r, v: where(tick).v, radius: 2, massKg: 400 }, old);
@@ -140,7 +138,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(rg.u.holder.split(island.id, ['stage'], island.epoch)).not.toBeNull();
   });
 
-  rule('fence.calls', 'decideMerge and completeMerge: the epoch of EITHER island', async () => {
+  it('decideMerge and completeMerge: the epoch of EITHER island', async () => {
     const { rg, island, other, old } = await scene();
     const otherOld = other.epoch;
     const mergeTick = island.tick + 600;
@@ -161,7 +159,7 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     expect(refusedRows(rg, other.id).map((r) => r.input)).toEqual([{ call: 'completeMerge', epoch: otherOld, holds: other.epoch }]);
   });
 
-  rule('fence.calls', 'fallBehind and holdsAgain', async () => {
+  it('fallBehind and holdsAgain', async () => {
     const { rg, island, old } = await scene();
     rg.u.fence(island.id);
     expect(rg.u.holder.fallBehind(island.id, 0.5, 'overload', old)).toBeNull();
@@ -243,13 +241,8 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     // goes through `holder` with the island's epoch (`host.epochOf`).
     const rg = await hostRig(undefined, { padDuties: false });
     const held: DirectoryPort = rg.host.u;
-    // (In process the port is the directory itself, own-side forms and all; behind the proxy and over a mirror,
-    // ./portRig.ts, it is another object.)
-    if (portKind() === 'direct') {
-      // @ts-expect-error the port has no own-side `admit`: a holder's call carries its epoch
-      expect(held.admit).toBeTypeOf('function');
-      expect(held).toBe(rg.u);
-    } else expect(held).not.toBe(rg.u);
+    // @ts-expect-error the port has no own-side `admit`: a holder's call carries its epoch
+    expect(held.admit).toBeTypeOf('function');
     rg.parked('alpha', 'ann', 0);
     rg.parked('parked', 'pat', 400);
     const seat = rg.seat('ann', 'alpha');

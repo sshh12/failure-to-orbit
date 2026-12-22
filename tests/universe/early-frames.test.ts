@@ -18,7 +18,6 @@ import { wireLimits } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import type { SeatInput } from '@/universe/host';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { Replica, ServerHashes, flyControlTicks, rigWithMessages, wireExact } from './replica';
 
 /** The control frames of a batch `take` handed out: deltas of one vessel with the controls group alone. */
@@ -46,9 +45,7 @@ async function twoPilots() {
 const SECONDS = 30;
 
 describe('a watcher is told of another pilot\'s input when it is journaled (request universe-directory-13)', () => {
-  rule(
-    ['frame.early', 'frame.keyQueued'],
-    'two sessions in one island, every input stamped one to three control ticks ahead: each is told to the watcher at once, as a frame of the tick it will be applied at; no islandEnter, the server\'s hash at every control tick, the bytes inside the budget',
+  it('two sessions in one island, every input stamped one to three control ticks ahead: each is told to the watcher at once, as a frame of the tick it will be applied at; no islandEnter, the server\'s hash at every control tick, the bytes inside the budget',
     async () => {
       const { rg, server, ann, bob } = await twoPilots();
       const limits = wireLimits(rg.u.rules);
@@ -180,9 +177,7 @@ describe('a watcher is told of another pilot\'s input when it is journaled (requ
     rg.host.dispose();
   }, 600_000);
 
-  rule(
-    'frame.verified',
-    'a member order that moved between the row and the tick: the frame named a slot that is another vessel\'s by then, the watcher is sent the island (input unplaced) and holds the server\'s hash',
+  it('a member order that moved between the row and the tick: the frame named a slot that is another vessel\'s by then, the watcher is sent the island (input unplaced) and holds the server\'s hash',
     async () => {
       const { rg, feed } = await rigWithMessages();
       // (Three in one island, the unattended one first in the member order: when it goes, the slots behind it move.)

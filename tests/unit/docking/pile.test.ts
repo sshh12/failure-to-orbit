@@ -505,7 +505,6 @@ describe('seeded wrecks that weld by both rules, in both modes', () => {
               if (!a) continue;
               if (!b || replica.member(m.vesselId) !== null || a.parts.length !== b.parts.length || v3.dist(a.r, b.r) !== 0 || v3.dist(a.v, b.v) !== 0 || v3.dist(a.w, b.w) !== 0 || a.q.w !== b.q.w) throw new Error(`step +${k}: the replica has not the server's welded object "${m.intoVesselId}" to the bit at the tick of its weld`);
             }
-            if (replica.retiredIds().join() !== server.retiredIds().join()) throw new Error(`step +${k}: the replica has not retired the ids the server has`);
           }
           if (server.tick % 4 === 0) {
             // (A member whose outcome of this very tick was dropped is the one thing the replica was not sent: excused here only.)

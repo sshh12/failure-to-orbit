@@ -8,7 +8,6 @@ import { scheduleTick } from '@/universe/clock';
 import { planChainedJump } from '@/universe/timeRules';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { DAY, TPS, at, beside, circular, coast, coastIsland, crossing, debris, fly, pick, rig, rulesWith, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 const level = (factor: number): number => WARP_LEVELS.indexOf(factor as (typeof WARP_LEVELS)[number]);
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
@@ -33,7 +32,7 @@ function reportSelf(rg: Rig, vesselId: string, over: Parameters<typeof at>[3] = 
 }
 
 describe('U6: rate', () => {
-  rule('U6.atOnce', 'a private clock runs at what its host asks, at once, up to what the situation allows', async () => {
+  it('a private clock runs at what its host asks, at once, up to what the situation allows', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const answer = rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(10000) });
@@ -44,7 +43,7 @@ describe('U6: rate', () => {
     expect(scheduleTick(clock, rg.time.upMs()) - t0).toBeGreaterThanOrEqual(10000 * 2 * TPS - 10000 * 0.6 * TPS);
   });
 
-  rule('U6.physics', 'is 1-4x while anything on the clock is integrated (U15: burns run on the vessel\'s own clock at 1-4x)', async () => {
+  it('is 1-4x while anything on the clock is integrated (U15: burns run on the vessel\'s own clock at 1-4x)', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     rg.wait(1);
@@ -61,7 +60,7 @@ describe('U6: rate', () => {
     expect(rg2.u.timeRequest('ann', rg2.u.tickOf(clockOf(rg2, 'ann')), { kind: 'setRate', warpIndex: level(1000) }).rate).toBe(2);
   });
 
-  rule(['U6.ladder', 'U6.launchRange'], 'follows the altitude ladder on rails and is 1x inside a launch range', async () => {
+  it('follows the altitude ladder on rails and is 1x inside a launch range', async () => {
     const rg = await solo(6_371_000 + 250_000);
     const clock = clockOf(rg, 'ann');
     const answer = rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(1e7) });
@@ -83,7 +82,7 @@ describe('U6: rate', () => {
     expect(clockOf(rg2, 'ann').rate).toBe(1);
   });
 
-  rule('U6.horizonStop', 'stops at the horizon of a member and drops to the physics warp there', async () => {
+  it('stops at the horizon of a member and drops to the physics warp there', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_500_000);
     // An ellipse whose periapsis is inside the atmosphere.
@@ -106,7 +105,7 @@ describe('U6: rate', () => {
     expect(rg.u.islandOf('a')).not.toBeNull();
   });
 
-  rule('U6.approach', 'steps down before the selected target\'s closest approach: 50x from 60 s, 1x from 10 s before it', async () => {
+  it('steps down before the selected target\'s closest approach: 50x from 60 s, 1x from 10 s before it', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     const live = rg.u.liveTick();
@@ -135,7 +134,7 @@ describe('U6: rate', () => {
     expect(rates.get(1)).toBe(1);
   });
 
-  rule(['U6.proposal', 'U6.oneOpen', 'U6.interval'], 'a shared clock changes above 1x by a proposal with a ready-check; one open per clock; one new per account per 30 s', async () => {
+  it('a shared clock changes above 1x by a proposal with a ready-check; one open per clock; one new per account per 30 s', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
     ship(rg, 'b', 'bob', circular(rg.mu, 31_000_000, 1.2, 2));
@@ -172,7 +171,7 @@ describe('U6: rate', () => {
     expect(clock.rate).toBe(1000);
   });
 
-  rule(['U6.follow', 'U6.idle', 'U6.lapse'], 'follow accepts automatically; an idle or disconnected bound member does not block; a ready-check that nobody answers lapses', async () => {
+  it('follow accepts automatically; an idle or disconnected bound member does not block; a ready-check that nobody answers lapses', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
     ship(rg, 'b', 'bob', circular(rg.mu, 31_000_000, 1.2, 2));
@@ -213,7 +212,7 @@ describe('U6: rate', () => {
 });
 
 describe('U7: stopping warp', () => {
-  rule(['U7.stopWindow', 'U7.stamp'], 'above the physics warp the committed head trails the schedule by the stop window, and a stop lands at max(stamp, head)', async () => {
+  it('above the physics warp the committed head trails the schedule by the stop window, and a stop lands at max(stamp, head)', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(10000) });
@@ -239,7 +238,7 @@ describe('U7: stopping warp', () => {
     expect(rg.u.timeRequest('ann', far, { kind: 'setRate', warpIndex: 1 })).toMatchObject({ ok: false, reason: 'The request is stamped ahead of the clock' });
   });
 
-  rule('U7.island', 'when the rate comes to 4x or below the vessel is handed to an island before any control input is accepted', async () => {
+  it('when the rate comes to 4x or below the vessel is handed to an island before any control input is accepted', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(1000) });
@@ -265,7 +264,7 @@ describe('U7: stopping warp', () => {
 });
 
 describe('U8: jump, hold, meet', () => {
-  rule(['U8.jump', 'U8.coasting'], 'a coasting vessel jumps to any later tick: its head is there, on its coast; a vessel that is not coasting does not jump', async () => {
+  it('a coasting vessel jumps to any later tick: its head is there, on its coast; a vessel that is not coasting does not jump', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const from = rg.u.tickOf(clock);
@@ -285,7 +284,7 @@ describe('U8: jump, hold, meet', () => {
     expect(rg.u.vessel('a')!.headTick).toBe(burning);
   });
 
-  rule(['U8.horizon', 'U17'], 'is refused when the interval contains its horizon, or passes the lead cap, each with the tick that is allowed', async () => {
+  it('is refused when the interval contains its horizon, or passes the lead cap, each with the tick that is allowed', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_500_000);
     ship(rg, 'a', 'ann', { r: s.r, v: v3.scale(s.v, 0.93) });
@@ -302,7 +301,7 @@ describe('U8: jump, hold, meet', () => {
     expect(rg2.u.timeRequest('ann', t, { kind: 'jumpToTick', tick: cap + 1000 })).toMatchObject({ ok: false, reason: 'Past the lead cap', alternativeTick: cap });
   });
 
-  rule('U8.encounter', 'is refused for a screened encounter on the way, with the latest clean tick 10 s before it; the chained jump passes it at 1x', async () => {
+  it('is refused for a screened encounter on the way, with the latest clean tick 10 s before it; the chained jump passes it at 1x', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const rec = rg.u.vessel('a')!;
@@ -325,7 +324,7 @@ describe('U8: jump, hold, meet', () => {
     expect(rg.u.timeRequest('ann', now, { kind: 'jumpToTick', tick: legs[0]!.toTick }).ok).toBe(true);
   });
 
-  rule('U8.arrival', 'is refused when the arrival would pass something inside Ra + Rb + 50 m within 30 s', async () => {
+  it('is refused when the arrival would pass something inside Ra + Rb + 50 m within 30 s', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const rec = rg.u.vessel('a')!;
@@ -352,7 +351,7 @@ describe('U8: jump, hold, meet', () => {
   // (And, found by seeds 184 and 1001 once the commit order made a ship that was parked inside a pilot's the later
   // arrival: the same with a ship the island has only RESERVED. `jumpRefusal` screens no reserved vessel; the jump
   // releases the reservation, and the clock lands inside the ship it had been holding.)
-  rule('U8.leftBehind', 'a jump of a clock is screened against what it LEAVES BEHIND, a ship its island has claimed (nobody aboard) and a ship its island has only reserved: 6 m from the jumper: "an encounter lies on the way"; 40 m: no encounter, but the arrival beside it is too close; 800 m: the jump is made, and the ship stays behind, passive at the tick the clock left, reserved by nobody', async () => {
+  it('a jump of a clock is screened against what it LEAVES BEHIND, a ship its island has claimed (nobody aboard) and a ship its island has only reserved: 6 m from the jumper: "an encounter lies on the way"; 40 m: no encounter, but the arrival beside it is too close; 800 m: the jump is made, and the ship stays behind, passive at the tick the clock left, reserved by nobody', async () => {
     for (const [gap, refusal, committed] of [[6, /An encounter with b lies on the way/, true], [40, /The arrival would pass b too closely/, true], [800, null, true], [6, /An encounter with b lies on the way/, false], [40, /The arrival would pass b too closely/, false], [800, null, false]] as const) {
       const rg = await solo();
       expect(rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) }).ok).toBe(true);
@@ -388,7 +387,7 @@ describe('U8: jump, hold, meet', () => {
     }
   });
 
-  rule('U8.joinDistance', 'a jump onto another pilot\'s clock is refused inside the join distance of an attended vessel whose pilot is not linked', async () => {
+  it('a jump onto another pilot\'s clock is refused inside the join distance of an attended vessel whose pilot is not linked', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     ship(rg, 'h', 'host', s);
@@ -412,7 +411,7 @@ describe('U8: jump, hold, meet', () => {
   // pilot who jumped onto another clock took the TICK of the island she left with her: the directory held that
   // island, and with it the vessels she left in it (another pilot's craft, a ship she had touched), at the tick
   // she jumped to, on a clock that was nowhere near it; their heads followed at the island's next report.
-  rule('U8.alone', 'a pilot who jumps onto another clock goes alone: the island she leaves stays at its tick on its clock, and the vessels in it are not moved', async () => {
+  it('a pilot who jumps onto another clock goes alone: the island she leaves stays at its tick on its clock, and the vessels in it are not moved', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     ship(rg, 'a', 'ann', s);
@@ -443,7 +442,7 @@ describe('U8: jump, hold, meet', () => {
     expect(rg.u.vessel('b')!.headTick).toBeLessThan(live + 10 * TPS);
   });
 
-  rule('U8.hold', 'HOLD is rate 0: the pilot stays seated while the vessel is, for every purpose, passive', async () => {
+  it('HOLD is rate 0: the pilot stays seated while the vessel is, for every purpose, passive', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const stamp = rg.u.tickOf(clock);
@@ -472,7 +471,7 @@ describe('U8: jump, hold, meet', () => {
     expect(rg.u.vessel('a')!.status).toBe('attended');
   });
 
-  rule('U8.meet', 'MEET fixes a tick not earlier than either pilot; each warps there privately and they link on arrival', async () => {
+  it('MEET fixes a tick not earlier than either pilot; each warps there privately and they link on arrival', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
     ship(rg, 'b', 'bob', circular(rg.mu, 33_000_000, 1.2, 2));
@@ -500,7 +499,7 @@ describe('U8: jump, hold, meet', () => {
 });
 
 describe('U8b: where a pilot resumes', () => {
-  rule(['U8b.asked', 'U8b.live'], '(ii) on the clock asked for when the vessel is already solid to it; (iii) else on the live clock when the way is clean; (iv) else at the head on a private clock', async () => {
+  it('(ii) on the clock asked for when the vessel is already solid to it; (iii) else on the live clock when the way is clean; (iv) else at the head on a private clock', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     ship(rg, 'h', 'host', circular(rg.mu, 30_000_000));
@@ -536,7 +535,7 @@ describe('U8b: where a pilot resumes', () => {
     expect(rg.u.attach('sue', 'r')).toMatchObject({ ok: false });
   });
 
-  rule('U8b.clean', '(iii) is not taken when the interval to the live clock contains a horizon: the pilot resumes at the head', async () => {
+  it('(iii) is not taken when the interval to the live clock contains a horizon: the pilot resumes at the head', async () => {
     const rg = await rig();
     const live = rg.u.liveTick();
     const s = circular(rg.mu, 7_500_000);
@@ -563,7 +562,7 @@ describe('U9: advance for a visitor', () => {
     return rg;
   }
 
-  rule('U9.accept', 'is granted when the group is coasting, the way is clean, the target is inside its carry limit and its pilot accepts; the visitor joins as a guest', async () => {
+  it('is granted when the group is coasting, the way is clean, the target is inside its carry limit and its pilot accepts; the visitor joins as a guest', async () => {
     const rg = await visitorAhead();
     const group = clockOf(rg, 'sam');
     const visitorTick = rg.u.tickOf(clockOf(rg, 'vic'));
@@ -579,7 +578,7 @@ describe('U9: advance for a visitor', () => {
     expect(rg.u.vessel('st')!.headTick).toBeGreaterThanOrEqual(visitorTick);
   });
 
-  rule(['U9.oneVisitor', 'U9.cooldown'], 'while a request is open the group accepts no further visitors; after a refusal the same account waits 5 minutes', async () => {
+  it('while a request is open the group accepts no further visitors; after a refusal the same account waits 5 minutes', async () => {
     const rg = await visitorAhead();
     const group = clockOf(rg, 'sam');
     ship(rg, 'w', 'wes', circular(rg.mu, 35_000_000, 0.3, 4));
@@ -595,7 +594,7 @@ describe('U9: advance for a visitor', () => {
     expect(rg.u.timeRequest('vic', rg.u.tickOf(clockOf(rg, 'vic')), { kind: 'askAdvance', vesselId: 'st' }).ok).toBe(true);
   });
 
-  rule('U9.carry', 'an idle occupied group is not advanced past its carry limit: refused with the tick the limit allows; its owner at the keys may accept it', async () => {
+  it('an idle occupied group is not advanced past its carry limit: refused with the tick the limit allows; its owner at the keys may accept it', async () => {
     const rg = await rig();
     ship(rg, 'st', 'sam', circular(rg.mu, 30_000_000));
     ship(rg, 'v', 'vic', circular(rg.mu, 33_000_000, 1.2, 2));
@@ -626,7 +625,7 @@ describe('U9: advance for a visitor', () => {
     expect(group.proposals[0]).toMatchObject({ kind: 'advance', fromAccountId: 'vic' });
   });
 
-  rule('U9.coasting', 'is refused when a vessel of the group is not coasting', async () => {
+  it('is refused when a vessel of the group is not coasting', async () => {
     const rg = await visitorAhead();
     const island = rg.u.islandOf('st')!;
     const rec = rg.u.vessel('st')!;
@@ -636,7 +635,7 @@ describe('U9: advance for a visitor', () => {
 });
 
 describe('U10: nothing tunnels through warp', () => {
-  rule('U10.screen', 'before a rate above 4x the whole interval is screened: the clock is at 1x from 10 s before an encounter', async () => {
+  it('before a rate above 4x the whole interval is screened: the clock is at 1x from 10 s before an encounter', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const rec = rg.u.vessel('a')!;
@@ -664,7 +663,7 @@ describe('U10: nothing tunnels through warp', () => {
   });
 
   // ADVERSARIAL CASE of 28.2: "linked pilots on crossing orbits at 100,000x stopped by screening".
-  rule('U10.screen', 'two linked pilots on crossing orbits who agree on 100,000x: the members of the clock are screened against each other and the clock is at 1x from 10 s before they meet, both still flying', async () => {
+  it('two linked pilots on crossing orbits who agree on 100,000x: the members of the clock are screened against each other and the clock is at 1x from 10 s before they meet, both still flying', async () => {
     const rg = await rig();
     const from = rg.u.liveTick();
     // High enough for the ladder to allow 100,000x. They meet three hours from now, 5 m apart, on planes 63 degrees apart: about 1.5 km/s of closing speed.
@@ -706,7 +705,7 @@ describe('U10: nothing tunnels through warp', () => {
     expect(gap).toBeGreaterThan(5_000);
   });
 
-  rule(['U10.rescreen', 'U10.displayed'], 'a later commit is re-screened against a clearance already granted: untilTick is shortened, but never to a tick the client has displayed', async () => {
+  it('a later commit is re-screened against a clearance already granted: untilTick is shortened, but never to a tick the client has displayed', async () => {
     const rg = await solo();
     const clock = clockOf(rg, 'ann');
     const rec = rg.u.vessel('a')!;
@@ -759,7 +758,7 @@ describe('U11: leaving a clock', () => {
     return rg;
   }
 
-  rule(['U11.proximity', 'U11.notice'], 'a station-keeping neighbour at 100 m does not block a departure; the others see a notice for 10 s; it takes effect at the stamped tick', async () => {
+  it('a station-keeping neighbour at 100 m does not block a departure; the others see a notice for 10 s; it takes effect at the stamped tick', async () => {
     const rg = await pair({ x: 100, y: 0, z: 0 }, v3.zero());
     const stamp = rg.u.liveTick();
     const answer = rg.u.timeRequest('ann', stamp, { kind: 'setRate', warpIndex: 1 });
@@ -778,7 +777,7 @@ describe('U11: leaving a clock', () => {
     expect(rg.u.vessel('a')!.islandId).not.toBe(rg.u.vessel('b')!.islandId);
   });
 
-  rule('U11.contact', 'a ram inside 30 s does block it, and so does contact', async () => {
+  it('a ram inside 30 s does block it, and so does contact', async () => {
     // 400 m away, closing at 20 m/s: contact in 20 s.
     const rg = await pair({ x: 400, y: 0, z: 0 }, { x: -20, y: 0, z: 0 });
     const refused = rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 });

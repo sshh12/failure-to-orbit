@@ -12,15 +12,14 @@
  *   the replica   Ann's, fed the stream alone (protocol 10's carrier on), lands at T and is the island's replicated hash
  *                 there and at the ticks of the grid after it
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { IslandInput } from '@/sim/island';
+import { HostMessages } from '@/universe/messages';
 import { fillByRule, replayJournal } from '@/universe/host';
 import { TPS } from '@/universe/records';
 import { CAPSULE, hostRig } from './hostRig';
-import { rule } from './mutation';
-import { messagesOver } from './portRig';
 import { Replica } from './replica';
 
 const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
@@ -28,7 +27,7 @@ const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
 async function jump(seconds: number): Promise<void> {
   // (`recordOps`: the island's log, its step schedule among it, is what the stream carries to a replica.)
   const rg = await hostRig(undefined, { padDuties: false, shared: true, recordOps: true });
-  const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
+  const feed = new HostMessages(rg.host, { carryInputs: true });
   rg.parked('alpha', 'ann', 0, undefined, CAPSULE);
   rg.seat('ann', 'alpha');
   await rg.fly(2);
@@ -112,7 +111,7 @@ async function jump(seconds: number): Promise<void> {
  * the island where it stood. The host restored from that batch brings the island BY THE RULE TO WHERE IT STOOD - the tick
  * the batch says (`hosted/<island>`), not the record - and gives it the `jump` input there, as the host that never stopped
  * does: the same journal rows from the batch on, the same island at every pass end. (Filled to the record, the restored
- * island stood at T at once: no `jump` input, another journal - F19's rule, the twin.) Switch `restore.stands`.
+ * island stood at T at once: no `jump` input, another journal - F19's rule, the twin.)
  */
 async function killedAtTheJump(seconds: number): Promise<void> {
   const flights: { rows: string; ends: string[] }[] = [];
@@ -158,8 +157,8 @@ async function killedAtTheJump(seconds: number): Promise<void> {
 }
 
 describe('a clock\'s jump is one landing on a shared host (request contact-docking-9)', () => {
-  rule('restore.stands', 'KILLED BETWEEN A JUMP\'S DECISION AND ITS LANDING (60 s): the restored host brings the island to where the batch says it stood and gives it the jump input there, as the host that never stopped - the same journal rows and the same island at every pass end', () => killedAtTheJump(60), 120_000);
-  rule('host.jump', 'A JUMP OF 60 s: one rails advance to its tick, the jump input in the journal and no advance row there, the replays the live island, the replica the island at T and after', () => jump(60), 120_000);
-  rule('host.jump', 'A JUMP OF AN HOUR: the same', () => jump(3600), 120_000);
-  rule('host.jump', 'A JUMP OF 30 DAYS: the same', () => jump(30 * 86_400), 120_000);
+  it('KILLED BETWEEN A JUMP\'S DECISION AND ITS LANDING (60 s): the restored host brings the island to where the batch says it stood and gives it the jump input there, as the host that never stopped - the same journal rows and the same island at every pass end', () => killedAtTheJump(60), 120_000);
+  it('A JUMP OF 60 s: one rails advance to its tick, the jump input in the journal and no advance row there, the replays the live island, the replica the island at T and after', () => jump(60), 120_000);
+  it('A JUMP OF AN HOUR: the same', () => jump(3600), 120_000);
+  it('A JUMP OF 30 DAYS: the same', () => jump(30 * 86_400), 120_000);
 });

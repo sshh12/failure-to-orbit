@@ -7,7 +7,7 @@
  * the host's own hook protects every piece (`UniverseHost.protect`). The island takes one protection and refuses two:
  * each is asked ONCE, one journaled input each, not again at every look of the host.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Vessel } from '@/sim/vessel';
@@ -15,7 +15,6 @@ import { debrisOf, shedPieces } from '../unit/docking/wreckScenes';
 import { setup } from '../unit/sim-island/helpers';
 import { rulesWith } from './fixtures';
 import { CAPSULE, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 /** A cover of `wreck` at `along` metres from the rig's orbit point 40 m ahead of Ann (commit-weld's `coverAt`, standing still). */
 function coverAt(rg: HostRig, cover: Vessel, wreck: string, along: number): Vessel {
@@ -28,7 +27,7 @@ function coverAt(rg: HostRig, cover: Vessel, wreck: string, along: number): Vess
 }
 
 describe('the island\'s protection cap at the host (request universe-directory-40 item 3)', () => {
-  rule('host.protect.cap', 'THREE PIECES THE HOST WOULD PROTECT, A CAP OF ONE: one protected, two refused, each asked once - three journaled protect inputs in all however long the island flies', async () => {
+  it('THREE PIECES THE HOST WOULD PROTECT, A CAP OF ONE: one protected, two refused, each asked once - three journaled protect inputs in all however long the island flies', async () => {
     const rg = await hostRig(rulesWith({ contact: { contactPairBudget: 1 } }), { recordOps: true, padDuties: false });
     const cover = shedPieces(setup(rg.defs))[0]!;
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), CAPSULE);

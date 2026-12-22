@@ -24,12 +24,11 @@
  * body is handed over and never leaves memory (finding 11), so nothing waits. Skipped without the baked tiles
  * of the two away bodies.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { TileSource } from '@/core/contracts/terrain';
 import { utOfTick } from '@/sim/clock';
 import { createLocalSession, type LocalUniverseSession } from '@/session';
-import { switchRulesOff } from '@/universe/ruleSwitch';
 import { createFsTileSource } from '@/terrain/fsTileSource';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain/provider';
 import { loadLibraryOver, tilesRoot } from '../../../tools/sim/realWorld';
@@ -254,44 +253,7 @@ describe.skipIf(!hasTiles(FIRST, SECOND))('the seat of a craft that waits outsid
     return { sim, terrain, open: tiles.open, id: sim.active!.id, name: sim.active!.name };
   }
 
-  describe('the seat left and taken again near the away body, the hand-over of the body switched off (the reviewer\'s case 12: the body is given back and read again)', () => {
-    let restore: () => void = () => undefined;
-    beforeAll(() => {
-      restore = switchRulesOff(['host.handOverHold']);
-    });
-    afterAll(() => restore());
-
-    it('the body is out after the seat was left: the seat taken again waits, held and stated, no frame throws; when the body is in, the craft is in its island under the pilot\'s levers', async () => {
-      const { sim, terrain, open, id, name } = await one();
-      expect(await sim.universe.detach()).toEqual({ ok: true });
-      expect(terrain.loadedBodies()).toEqual([]);
-      expect(frame(sim, 1)).toEqual([]);
-      expect(await sim.universe.attach(id)).toEqual({ ok: true, vesselId: id, clockId: sim.directory.live.id });
-      const tick = sim.tick;
-      const thrown: string[] = [];
-      for (let k = 0; k < 30; k++) thrown.push(...frame(sim, 1));
-      expect(thrown).toEqual([]);
-      expect(sim.held).toBe(true);
-      expect(sim.tick).toBe(tick);
-      expect(sim.island.seatOf(PILOT)).toBeNull();
-      expect(sim.peek().time.limitedBy).toEqual(expect.objectContaining({ kind: 'held', text: `${name} is waiting for the ground of ${defs.bodies[FIRST]!.name}: its seat is taken, and it can be flown when the ground is in` }));
-      open();
-      await settle(sim);
-      for (let k = 0; k < 120; k++) {
-        thrown.push(...frame(sim, 1));
-        if (k % 30 === 0) await settle(sim);
-      }
-      expect(thrown).toEqual([]);
-      expect(sim.held).toBe(false);
-      expect(sim.island.member(id)).toBeTruthy();
-      expect(sim.island.seatOf(PILOT)?.controls.throttle).toBe(1);
-      expect(sim.tick).toBeGreaterThan(tick);
-      expect(inconsistencies(sim)).toEqual([]);
-      sim.dispose();
-    }, 240_000);
-  });
-
-  describe('the seat left and taken again near the away body, as the host hands the body over (finding 11 cured: the normal case)', () => {
+  describe('the seat left and taken again near the away body, as the host hands the body over', () => {
     it('the body never leaves memory: no hold after the seat is taken again, and the craft is in its island under the pilot\'s levers at once', async () => {
       const { sim, terrain, id } = await one();
       expect(terrain.loadedBodies()).toEqual([FIRST]);

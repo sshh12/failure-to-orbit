@@ -4,13 +4,12 @@
  * state and left the revision). The reviewer's run: a 20 s burn, the census polled every 2 s for 40 s: 20 deltas,
  * none names the vessel. `CensusEntry.thrusting`: "its elements are refreshed at 1 Hz and at burn end".
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CensusBook } from '@/universe/messages';
 import { TPS, at, circular, fly, rig, ship } from './fixtures';
-import { rule } from './mutation';
 
 describe('review 1, finding 10: the census is told of a manoeuvre', () => {
-  rule('census.manoeuvre', 'a 20 s burn, the census polled every 2 s: every delta during the burn names the vessel, its revision moves once a second and once more at the end of the burn, and not while it coasts', async () => {
+  it('a 20 s burn, the census polled every 2 s: every delta during the burn names the vessel, its revision moves once a second and once more at the end of the burn, and not while it coasts', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 8_000_000);
     ship(rg, 'burner', 'ann', s);

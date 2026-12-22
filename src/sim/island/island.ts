@@ -33,8 +33,8 @@ import { applyImpulse, crewAliveOf, separateVessel } from '../vessel/split';
 import { cloneVessel, defaultControlPart } from '../vessel/assemble';
 import { dockFace } from '../vessel/dock';
 import { weldDebris } from '../vessel/weld';
-import { originOf as partOriginOf, parseSoloId, raiseByRecord, rootedOf, setRooted, soloIdFor } from '../vessel/ident';
-import { craftIdOfPiece, isAssemblyId, singleCraftVesselId } from '../vessel/ids';
+import { originOf as partOriginOf, parseSoloId, rootedOf, setRooted, soloIdFor } from '../vessel/ident';
+import { craftIdOfPiece, singleCraftVesselId } from '../vessel/ids';
 import { dirFromLatLon, enuBasis } from '../frames/bodyFrames';
 import { flightDirections } from '../nav/navball';
 import { propagate, type Orbit } from '../orbit/kepler';
@@ -103,7 +103,7 @@ import { COMMAND_AUTHORITY, INPUT_REPLICATION, ISLAND_CALL_ACCOUNT, POSE_CORRECT
 import { ArmedTier, type ArmedModel } from './armed';
 import { GROUND_GATE_MARGIN, groundGate, IslandEnv, regimeAltitude, stableHeight } from './environment';
 import { BodyFrames, comStateOf, setFromCom } from './frames';
-import { encodeIsland, encodeMember, encodeStateOutcome, encodeVesselBlob, ISLAND_CODEC_VERSION, islandHash, memberVessel } from './codec';
+import { encodeIsland, encodeMember, encodeStateOutcome, encodeVesselBlob, islandHash, memberVessel } from './codec';
 import { isDebris } from './far';
 import { afterUndocked, dockingHead, dockingMemberGone, dockingRenamed, dockingStructureChanged, dockingTail, softSpecOf, strainOf, undockPort } from './docking';
 import { applyIslandOp, checksumOfVessel, decodeBlob, executeIslandOp, IslandOpError, opFromRecord, sameOperation } from './ops';
@@ -135,7 +135,7 @@ export interface Seat {
   /** The craft of that vessel she sits in (`Island.seatOf`); null = none stated. */
   craftId: string | null;
   /**
-   * HER CONTROL POINT (island codec version 5; the lead's decision of 2026-12-08 on review 2's findings 2 and 3): the part
+   * HER CONTROL POINT (the lead's decision of 2026-12-08 on review 2's findings 2 and 3): the part
    * of her craft she flies it from - a command part or a docking port, by its part key - set by her `controlPoint` command
    * whether or not she is at the helm; null = her craft's own command part (`defaultControlPart`). At the helm it is the
    * helm's control part (the CTL frame, the docking instrument's own port, the 'portAlign' hold).
@@ -144,8 +144,7 @@ export interface Seat {
   controls: ControlInputs;
   sasHold: Vec3 | null;
   reference: 'surface' | 'orbit';
-  // (No tick of an outage: until island codec 9 a seat held `latchOpenTick`, the tick its pilot's socket was lost, which
-  // nothing in the island read - the directory keeps the outage and runs its timers on up-time; request contact-docking-20.)
+  // (No tick of an outage: the directory keeps the outage and runs its timers on up-time.)
 }
 
 /** A member with everything the island keeps about it (the read view is `IslandMember`). */
@@ -280,7 +279,7 @@ function hasArmedEngine(v: Vessel): boolean {
 }
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-/** `Island.retiredIds`: since island codec 8 always none (the island remembers no ids). One frozen object. */
+
 const NONE_ENDED: readonly string[] = Object.freeze([]);
 const sameNumbers = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const sameStrings = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -310,8 +309,7 @@ function soloRoot(v: Vessel): PartRuntime | null {
  * THE GUARD'S NAME (`IslandImpl.issue`, contact-docking-14 S8) for a vessel of a division whose id another bears, the first
  * `free` accepts within `bound` tries (enough: fewer vessels bear ids than that): a vessel of one craft whose solo id is its
  * root part's (origin, count) - the root's count raised to the next generation, the craft's solo id following, and where the
- * division made the craft (`made`) its craft id too (S4 of the new solo id: so two parts of one origin in bytes of before do
- * not make one craft id either); any other vessel of one craft `<id>~<n>`, its craft's solo id following; an assembly's
+ * division made the craft (`made`) its craft id too (S4 of the new solo id); any other vessel of one craft `<id>~<n>`, its craft's solo id following; an assembly's
  * piece `<id>~<n>`. True when the vessel is of one craft (the guard is counted).
  */
 function guardName(v: Vessel, free: (id: string) => boolean, bound: number, made: boolean): boolean {
@@ -491,7 +489,7 @@ export class IslandImpl implements Island {
   mode: StepMode;
   rate: number;
   mergeTick: number | null = null;
-  /** THE JUMP IN FORCE (`Island.jumpTo`; the `jump` input, island codec version 7): let go when the island stands at or past it. */
+  /** THE JUMP IN FORCE (`Island.jumpTo`; the `jump` input): let go when the island stands at or past it. */
   jumpTo: number | null = null;
   readonly counters: IslandCounters & HeldStepCounters & PairWorkCounters & { readonly inputs: InputCounters } = { steps: 0, railsAdvances: 0, freeSteps: 0, heldSteps: 0, probeSubsteps: 0, pairSubsteps: 0, contactPairs: 0, armedTests: 0, armedSweeps: 0, debrisDuePosition: 0, debrisDueVelocity: 0, debrisDueStill: 0, debrisDueApart: 0, pairSweeps: 0, pairAdvances: 0, pieceTests: 0, pieceMeasures: 0, contactPoints: 0, inputs: { rebound: 0, refusedAtStamp: 0 } };
 
@@ -506,8 +504,6 @@ export class IslandImpl implements Island {
   /** Ticks between two tests of the armed margin (`claim.armedTestInterval`). */
   readonly armedTestTicks: number;
   readonly seats = new Map<string, Seat>();
-  /** What the reading of bytes of before dropped (`Island.retiredDroppedOnRead`). Not state. */
-  retiredDroppedOnRead: readonly string[] = [];
   /** Inputs stamped for ticks the island has not reached, in arrival order. */
   queue: IslandInput[] = [];
   nascentPairs: NascentPair[] = [];
@@ -762,27 +758,6 @@ export class IslandImpl implements Island {
     return this.seats.get(accountId) ?? null;
   }
 
-  /** None, always (island codec 8: the island remembers no ids; `Island.retiredIds`). The same frozen empty list. */
-  retiredIds(): readonly string[] {
-    return NONE_ENDED;
-  }
-
-  /**
-   * RETIRED IDS OF BEFORE (`Island.retire`; the reader of a body of version 2 to 5): each id `<L>~<r>[~<n>]` raises to its
-   * generation the count of every part of origin (L, r) of every member (src/sim/vessel/ident.ts `raiseByRecord`). Returns
-   * the ids that named no part of any member (and those of no such form: a launched craft's own id, an assembly's).
-   */
-  retire(vesselIds: readonly string[]): readonly string[] {
-    const dropped: string[] = [];
-    for (const id of vesselIds) {
-      const s = isAssemblyId(id) ? null : parseSoloId(id);
-      let any = false;
-      if (s !== null) for (const r of this.recs) if (!r.removed && raiseByRecord(r.vessel, { lineage: s.craft, root: s.name, through: s.count })) any = true;
-      if (!any) dropped.push(id);
-    }
-    return dropped;
-  }
-
   /** `Island.idGuard`: the solo ids the guard of `issue` named anew (not state). */
   idGuard = 0;
 
@@ -794,7 +769,7 @@ export class IslandImpl implements Island {
    * (the member's own when the division derived it anew - a piece of an assembly that is one craft now - and every vessel
    * it brought into being) whose id another member, or another vessel of the division, bears, is named anew (`guardName`):
    * a vessel of one craft by its root part's count raised to the first generation nobody bears (COUNTED, `idGuard`: the
-   * construction excludes it for every part born under vessel codec 6, only bytes of before can reach it), an assembly's
+   * construction excludes it), an assembly's
    * piece `<id>~<n>` as always (an assembly id rests on a tick). A function of the island's members: every holder names
    * alike. What the division wrote of a vessel named anew is put right (the events that name it, the structural records an
    * operation is made of), and a member whose id changed is filed under the new one (`renamed`).
@@ -3237,8 +3212,7 @@ export class IslandImpl implements Island {
   /**
    * A PIECE OF DEBRIS as the outcomes judge one (the debris tolerances: `contactDue`, `contactTolerance`, the follow of a
    * piece that left a contact) and as the weld rule starts from: a piece nobody flies, sits in, attends, reserves or
-   * protects. An unreserved copy ('none') and a committed one ('committed') are debris here alike, as every unreserved
-   * copy was until island codec version 4: what is due of them did not change with the weld rule.
+   * protects. An unreserved copy ('none') and a committed one ('committed') are debris here alike.
    */
   /** A PIECE OF DEBRIS by what it is (one craft that left another, nothing of it commands; free and whole), whoever attends or protects it: what the protection cap counts. */
   private pieceOfDebris(rec: Rec): boolean {
@@ -3921,7 +3895,7 @@ export class IslandImpl implements Island {
    *    pilot who left between the take and the stamp, a LocalSession following a piece nobody can sit in): the member it names,
    *    as before, so it is refused for the reason it always was.
    *  - `seat`, ABOARD, NAMING A CRAFT: the member that holds that craft (the named one first, then in slot order: a craft id is
-   *    one craft's, island codec 8); null - 'No vessel' - when no member holds it. Naming no craft, and a leave: the member named.
+   *    one craft's); null - 'No vessel' - when no member holds it. Naming no craft, and a leave: the member named.
    *  - EVERY OTHER INPUT that names a vessel (the universe's own: the timers, a removal, a reservation, a protection, a destruct,
    *    a helm, a settle): the member it names. Null for a kind that names none or names two (`add`, `rate`, `mergeAt`, `jump`,
    *    `clearing`) and for an id that is no member.
@@ -4214,7 +4188,7 @@ export class IslandImpl implements Island {
         if (!rec) return refuse('No vessel');
         if (!seat && input.timer !== 'graceEnd') return refuse('No such pilot');
         switch (input.timer) {
-          // THE OUTAGE IS THE DIRECTORY'S, NOT THE ISLAND'S (island codec 9; request contact-docking-20, the lead's ruling 5 of
+          // THE OUTAGE IS THE DIRECTORY'S, NOT THE ISLAND'S (request contact-docking-20, the lead's ruling 5 of
           // netcode-client-17): the directory keeps when a pilot's socket was lost (`pilot.lostUpMs`) and runs the latch's and
           // the dead-man timers on up-time, and what they do to the seat comes here as their own inputs ('latchEnd',
           // 'deadManRotation', 'deadManThrottle', 'graceEnd'). These two CHANGE NO STATE: judged (a member, a seat) and
@@ -4865,7 +4839,7 @@ export class IslandImpl implements Island {
 
   replicatedHash(): string {
     for (const rec of this.armedTier.armed) this.fresh(rec);
-    return islandHash(encodeIsland(this, false, ISLAND_CODEC_VERSION, 'replicated'));
+    return islandHash(encodeIsland(this, false, 'replicated'));
   }
 
   replicatedMember(vesselId: string): Uint8Array | null {

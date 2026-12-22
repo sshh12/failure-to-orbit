@@ -73,11 +73,6 @@ export interface RunResult {
     weldTicks?: readonly number[];
     brokeOff: number;
     soonestBreakTicks: number | null;
-    /** The ids the server's islands retired (`Island.retiredIds`: a weld ends the welded piece's id for good), and how often a member bore one afterwards on the server (never). */
-    retired?: readonly string[];
-    retiredBorneAgain?: number;
-    /** Retired ids the picture drew in a frame of a tick more than a second after the id was retired (never: a weld is shown when its operations arrive, and its id is not drawn again). */
-    retiredDrawnAfter?: readonly string[];
     /** The pieces that broke off a welded body: their id (a new one), the body, the tick, and the tick of the first frame that drew them (null: none did). */
     pieces?: readonly { id: string; from: string; tick: number; drawnFirst: number | null }[];
   };
@@ -672,19 +667,12 @@ function pileOf(world: World, bot: Bot): NonNullable<RunResult['pile']> {
   const server = world.server;
   let soonest: number | null = null;
   for (const b of server.brokeOff) if (soonest === null || b.afterWeldTicks < soonest) soonest = b.afterWeldTicks;
-  const retired = [...server.retired].map(([key, tick]) => ({ id: key.slice(key.indexOf('|') + 1), tick }));
-  // (A weld is shown when its operations arrive: a second for the link, as for every count of the pieces. A weld the
-  // island made after the pilot had no vessel in it any more is not told to her session: not held.)
-  const drawnAfter = retired.filter((r) => r.tick <= bot.handed && (bot.drawnIds.get(r.id)?.last ?? -Infinity) > r.tick + TICKS_PER_SECOND).map((r) => r.id);
   const pieces = server.brokeOff.map((b) => ({ id: b.vesselId, from: b.fromId, tick: b.tick, drawnFirst: bot.drawnIds.get(b.vesselId)?.first ?? null }));
   return {
     welded: server.welded.length,
     weldTicks: server.welded.map((w) => w.tick),
     brokeOff: server.brokeOff.length,
     soonestBreakTicks: soonest,
-    retired: retired.map((r) => r.id),
-    retiredBorneAgain: server.retiredBorneAgain,
-    retiredDrawnAfter: drawnAfter,
     pieces,
   };
 }
@@ -747,7 +735,6 @@ export function faultsOf(r: RunResult): string[] {
   if (r.reappeared > 0) out.push(`${r.reappeared} vessel(s) the server held vanished and were drawn again${first}`);
   if ((r.partsMissing ?? 0) > 0) out.push(`${r.partsMissing} frame(s) drew fewer parts than the server's island held at their tick and through the second before${first}`);
   if ((r.partsDoubled ?? 0) > 0) out.push(`${r.partsDoubled} frame(s) drew more parts than the server's island held at their tick and through the second before: parts drawn twice${first}`);
-  if (r.pile?.retiredDrawnAfter && r.pile.retiredDrawnAfter.length > 0) out.push(`the picture drew ${r.pile.retiredDrawnAfter.length} vessel id(s) more than a second after a weld of the server had retired them: ${r.pile.retiredDrawnAfter.slice(0, 4).join(', ')}`);
   if (r.stageEventsTwice > 0) out.push(`${r.stageEventsTwice} staging event(s) shown twice`);
   if (r.stageEventsShown !== r.stageEventsServer) out.push(`${r.stageEventsShown} staging events shown, the server told of ${r.stageEventsServer}`);
   if (r.thresholdBeforeServer > 0) out.push(`${r.thresholdBeforeServer} threshold outcome(s) shown that the server had not made`);

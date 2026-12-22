@@ -46,20 +46,13 @@ import { rowRadius } from '@/universe/host';
 import { HostMessages, shipsOf, type SessionKey } from '@/universe/messages';
 import { localDirectory } from '@/universe/port';
 import type { VesselRec } from '@/universe/records';
-import { switchRulesOff, type RuleSwitch } from '@/universe/ruleSwitch';
 import { isSolidFor } from '@/universe/solid';
 import { controls } from '../unit/sim-island/helpers';
 import { DAY, TPS, pick, rulesWith } from './fixtures';
 import { report } from './hostRestore';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { lookAtPads, padFaults, padWatch, type PadWatch } from './padView';
-import { messagesOver, type PortKind } from './portRig';
 
-// `FUZZ_RULE_OFF=<switch>` runs this lane with that ONE rule switched off, as the first lane's (./fuzz.test.ts):
-// the lane must go red on the invariant that states the rule (review 1, finding 20 (a)).
-// (F26: or several, comma-separated - a trace of which rules a seed's path goes through.)
-if (process.env.FUZZ_RULE_OFF) switchRulesOff(process.env.FUZZ_RULE_OFF.split(',') as RuleSwitch[]);
 const SEQUENCES = Number(process.env.FUZZ_ISLAND_SEQUENCES ?? 24);
 const FROM = Number(process.env.FUZZ_ISLAND_FROM ?? 1);
 const OPS = 40;
@@ -849,9 +842,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   });
 
   // SEED 255 (left open and not analysed by builder 3D: "island i13 holds a copy of s6 for the directory and not in
-  // the island", after an attach onto an asked clock). ITS CAUSE IS SEED 238'S: with the measure of `claims.ts`
-  // on the island's own vessels only (the switch `U4.reserve.member` off) it fails again with the same message;
-  // with the island's measure it holds. The directory let a copy go at a report that the host admitted again in
+  // the island", after an attach onto an asked clock). ITS CAUSE IS SEED 238'S: the directory let a copy go at a report that the host admitted again in
   // the same pass. (Which effect of that pass left the directory with a copy the island did not hold was NOT
   // traced: `UniverseHost.admitCopy` takes none of its silent returns in the seed.)
   // SEED 294, FOUND BY THE FIX ROUND AND MENDED BY BUILDER F1b (the seeds after 255 had never been run). A parked
@@ -859,7 +850,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // ballistically within 30 s"), and `tickClearing` ENDED IT AT THE NEXT REPORT because the two were still
   // Ra + Rb + 5 m apart: contact was live again, and 5.6 s later the piloted ship was 11.5 m inside the other
   // with no pair. A pair ends by clearance when the two are that far apart AND no longer reach each other within
-  // `materialiseReachTime` (switch `U5.clear.met`; the rule test is in rules-u1-u5).
+  // `materialiseReachTime` (the rule test is in rules-u1-u5).
   it('seed 294 holds every invariant ("in one island, and no U5 pair")', async () => {
     const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(294, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
@@ -885,21 +876,13 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   const RESTORES = Number(process.env.FUZZ_ISLAND_RESTORE_SEQUENCES ?? 12);
   const LANE_RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
   /**
-   * THE WORK BOUND AS IT STOOD WHEN SEEDS 29, 126, 201 AND 485 WERE FOUND (F19 to F21): F17's count - a vessel step one, a pair
-   * in the contact regime `subSteps` x `solverIterations` - against 69 a tick. Request universe-directory-49 C weighs the counts
-   * in units of cost against 833 a tick, under which the lane's piles of seven or eight craft no longer fall behind: the faults
-   * those seeds found (an island that falls behind or holds again between two control ticks; a bucket a restore lost) are
-   * flown as they were found, the rule `host.work.cost` off and the allowance 69, so that each case still says its rule.
+   * Rules under which the lane's piles of seven or eight craft fall behind (the default allowance carries them): a
+   * vessel step weighs one, a pair in the contact regime one a solver iteration, against 69 a tick. The seeds below
+   * were found under them.
    */
-  const F17_BOUND: RuleSwitch[] = ['host.work.cost'];
-  const F17_RULES = { ...LANE_RULES, contact: { ...LANE_RULES.contact, islandWorkPerTick: 69 } };
-  const underF17 = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const back = switchRulesOff(F17_BOUND);
-    try {
-      return await fn();
-    } finally {
-      back();
-    }
+  const TIGHT_RULES = {
+    ...LANE_RULES,
+    contact: { ...LANE_RULES.contact, islandWorkPerTick: 69, workPerStep: 0, workPerFreeStep: 1, workPerProbeSubstep: 1, workPerPairSubstep: 1, workPerContactPair: LANE_RULES.contact.subSteps * LANE_RULES.contact.solverIterations, workPerPairPass: 0 },
   };
   /** One seed of the lane: the first difference between the run that was killed and restored and the one that never stopped ('' when there is none), and how many restores it held. */
   async function restoreLane(seed: number, shared?: boolean, rules = LANE_RULES): Promise<{ difference: string; kills: number; operations: number }> {
@@ -958,18 +941,18 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // of 4 - steps at once from an empty bucket (`HostedIsland.work` was transient), where the host that never stopped
   // waited for its bucket: there its clock c15 fell behind the island in each of the 20 passes of the next `wait`, here
   // not, and i16 stood 3 ticks apart after it. The bucket is written beside the island since (`hosted/<island>`).
-  rule('restore.work', 'seed 29 on hosts of a shared universe goes on as the one that never stopped: the bucket of the work bound is restored as it stood at the batch (the bound as it stood when the seed was found)', async () => {
-    expect((await underF17(() => restoreLane(29, true, F17_RULES))).difference).toBe('');
+  it('seed 29 on hosts of a shared universe goes on as the one that never stopped: the bucket of the work bound is restored as it stood at the batch (the bound as it stood when the seed was found)', async () => {
+    expect((await restoreLane(29, true, TIGHT_RULES)).difference).toBe('');
   }, 600_000);
 
   // SEED 126 ON HOSTS OF A SHARED UNIVERSE (the island gate with HOST_RIG_SHARED=1, never flown before F20: 25 of seeds
   // 1-1,000 failed, every one "island iN is 2 (or 3) ticks ahead of its clock"): island i2, stepping under the work bound,
   // fell behind between two control ticks; the clock c10 the directory made for its pilot was anchored at the island's
   // last report, two ticks behind where it stood. The island is reported where it stands before it falls behind.
-  rule('behind.report', 'seed 126 on hosts of a shared universe holds every invariant (an island that falls behind between two control ticks: the clock made for it begins where it stands; the bound as it stood when the seed was found)', async () => {
+  it('seed 126 on hosts of a shared universe holds every invariant (an island that falls behind between two control ticks: the clock made for it begins where it stands; the bound as it stood when the seed was found)', async () => {
     let failed: string | null = null;
     try {
-      await underF17(async () => sequence(126, await hostRig(F17_RULES, { shared: true }), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() }));
+      await sequence(126, await hostRig(TIGHT_RULES, { shared: true }), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
     } catch (error) {
       failed = (error as Error).message.split('\n')[0]!;
     }
@@ -982,11 +965,11 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // control ticks its clock was re-anchored at the island's last report (201: ..628, the island at ..630; 485: the same
   // two ticks, Bob's clock at 3x) - the fall's own fault on the way back. NOT the rate change's lead (request lead-20):
   // no rate decision is in either step. The island is reported where it stands before it holds again.
-  rule('behind.holdsReport', 'seeds 201 and 485 on hosts of a shared universe hold every invariant (an island that holds real time again between two control ticks: its clock runs on from where it stands; the bound as it stood when the seeds were found)', async () => {
+  it('seeds 201 and 485 on hosts of a shared universe hold every invariant (an island that holds real time again between two control ticks: its clock runs on from where it stands; the bound as it stood when the seeds were found)', async () => {
     const failed: string[] = [];
     for (const seed of [201, 485]) {
       try {
-        await underF17(async () => sequence(seed, await hostRig(F17_RULES, { shared: true }), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() }));
+        await sequence(seed, await hostRig(TIGHT_RULES, { shared: true }), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
       } catch (error) {
         failed.push(`${seed}: ${(error as Error).message.split('\n')[0]!}`);
       }
@@ -1005,7 +988,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // The replay, brought to the next row's ..980 by the rule, asks the island for exactly ..980, short of the cut: an
   // authoritative island does not land there - it stood, and was stepped four ticks, one by one. An Armed member at the
   // advance's start now makes the landing a row (host.rails).
-  rule('journal.armedBefore', 'seeds 547 and 977 on hosts of a shared universe go on as the ones that never stopped: a rails landing that an Armed member bounded is written, and the replay lands there by the same advance', async () => {
+  it('seeds 547 and 977 on hosts of a shared universe go on as the ones that never stopped: a rails landing that an Armed member bounded is written, and the replay lands there by the same advance', async () => {
     expect((await restoreLane(547, true)).difference).toBe('');
     expect((await restoreLane(977, true)).difference).toBe('');
   }, 600_000);
@@ -1022,9 +1005,8 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   //   446, operation 21 (`ship`), A FAULT OF src/universe: a ship entered 22.2 m ahead of a FERRY (a long vehicle)
   //   with its pilot aboard. The island measures a pair between the vessels' origins; the directory measured it
   //   between the rows' centres of mass WITH THE ISLAND'S RADII ABOUT THE ORIGINS: 31.9 m against 21.4 + 5.1 m,
-  //   "apart", no pair. A row's radius is now the radius of the sphere about the row's point (`host.rowRadius`,
-  //   switch `row.radius`; the reduced sequence with its twin is in clearing.test.ts). With that switch off this
-  //   seed fails again as it did.
+  //   "apart", no pair. A row's radius is now the radius of the sphere about the row's point (`host.rowRadius`;
+  //   the reduced sequence is in clearing.test.ts).
   //   747, operation 35 (`wait`), and 931, operation 8 (`contest`), THE LANE'S OWN BOOKKEEPING: two craft that CAME
   //   TOGETHER BY THEIR OWN MOTION (747: two committed ships closing at 1.3 m/s; 931: a capsule that drifted back
   //   onto a parked ferry after a burn, 1.3 m/s) were passed over at the first look at which their bounding
@@ -1070,104 +1052,5 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   it('seed 345 holds every invariant (a merge hands the copies of the island that goes to the island that is kept)', async () => {
     const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(345, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
-  });
-});
-
-/**
- * THE SESSIONS' STREAM AS TWO OBJECTS, EACH MADE ON ITS SIDE (request universe-directory-25, item 1; the lead's
- * line of 2026-12-03): every sequence of the lane is flown TWICE with a gateway's pass after every operation
- * (for every pilot: `take`, the key or a delta against the last key, the durable tick, the feed, the dropped
- * inputs).
- *
- *   IN ONE ISOLATE          `new HostMessages(host)` on a host that holds the `Universe` itself.
- *   EACH ON ITS SIDE        the host over a mirror WITH NO DIRECTORY BESIDE IT (`mirror-split`): an `IslandStream`
- *                           of the host alone, a `DirectoryDocuments` of the `Universe` alone, what the host told
- *                           handed on through the mirror's exchange, and the two JOINED BY THEIR PLACES.
- *
- * WHAT EVERY SESSION IS HANDED IS THE SAME, ENTRY FOR ENTRY: every message of every take in its order, bytes
- * included, and every frame. `FUZZ_SPLIT_SEQUENCES` (default 12; `FUZZ_SPLIT_REPORT=<file>` takes the line).
- */
-describe('the sessions\' stream as two objects, each on its side (request universe-directory-25, item 1)', () => {
-  const SPLITS = Number(process.env.FUZZ_SPLIT_SEQUENCES ?? 12);
-  const RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-
-  /** One sequence with a gateway's pass after every operation: what every session was handed, a line an entry, and what the pass counted. */
-  async function handed(seed: number, port: PortKind): Promise<{ lines: string[]; messages: number; decided: number; inputs: number; failure: string }> {
-    const rg = await hostRig(RULES, { port, recordOps: true });
-    // (PROTOCOL 10's CARRIER ON, request universe-directory-43: the island's inputs are handed as `input` operations, made
-    // where the host stands - the host's answer to each, `inputTaken`, is a tap of the host on both sides.)
-    const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
-    const keys = new Map<string, SessionKey>();
-    const out = { lines: [] as string[], messages: 0, decided: 0, inputs: 0, failure: '' };
-    const pass = (i: number): void => {
-      for (const accountId of PILOTS) {
-        if (!rg.u.pilots.has(accountId)) continue;
-        const key = keys.get(accountId) ?? null;
-        const messages = feed.take(accountId, key ? { key, quantise: quantizePose } : null);
-        out.messages += messages.length;
-        for (const m of messages) {
-          if (m.type === 'notice' || m.type === 'seatResult' || m.type === 'spawnQueued' || m.type === 'clock' || m.type === 'prompts' || (m.type === 'event' && (m.event.type === 'claimLost' || m.event.type === 'padReleased'))) out.decided++;
-          if (m.type === 'islandOp' && m.body.op === 'input') out.inputs++;
-          out.lines.push(`${i} ${accountId} take ${text(m)}`);
-        }
-        // (A key when the members a key states changed or none is held, else a delta: the frames are the stream's too.)
-        const delta = key ? feed.delta(accountId, key, quantizePose) : null;
-        if (delta) out.lines.push(`${i} ${accountId} delta ${text(delta)}`);
-        else {
-          const next = feed.key(accountId);
-          if (next) keys.set(accountId, next);
-          else keys.delete(accountId);
-          out.lines.push(`${i} ${accountId} key ${text(next)}`);
-        }
-        out.lines.push(`${i} ${accountId} durable ${text(feed.durable(accountId))} feed ${text(feed.feedOf(accountId))} dropped ${text(feed.dropped(accountId))} enters ${text([...feed.entersOf(accountId)])}`);
-      }
-    };
-    try {
-      await sequence(seed, rg, { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() }, null, null, pass);
-    } catch (error) {
-      // (A seed that fails an invariant of the lane, which is the lane's own finding, must fail both flights at the same place.)
-      out.failure = (error as Error).message.split('\n')[0]!;
-    }
-    return out;
-  }
-
-  it(`${SPLITS} sequences: what the island's stream and the directory's documents hand every session, made each on its side of a mirror with no directory beside the host and joined by their places, is what HostMessages hands it in one isolate, entry for entry`, async () => {
-    const differences: string[] = [];
-    let entries = 0;
-    let messages = 0;
-    let decided = 0;
-    let inputs = 0;
-    for (let seed = FROM; seed < FROM + SPLITS; seed++) {
-      const one = await handed(seed, 'direct');
-      const two = await handed(seed, 'mirror-split');
-      entries += one.lines.length;
-      messages += one.messages;
-      decided += one.decided;
-      inputs += one.inputs;
-      const at = one.lines.findIndex((l, i) => l !== two.lines[i]);
-      if (at >= 0) differences.push(`island fuzz seed ${seed}, entry ${at}:\n each on its side: ${(two.lines[at] ?? '(none)').slice(0, 2000)}\n  in one isolate: ${one.lines[at]!.slice(0, 2000)}`);
-      else if (two.lines.length !== one.lines.length) differences.push(`island fuzz seed ${seed}: ${two.lines.length} entries each on its side against ${one.lines.length} in one isolate`);
-      else if (one.failure !== two.failure) differences.push(`island fuzz seed ${seed}: each on its side ended with "${two.failure}", in one isolate with "${one.failure}"`);
-    }
-    const line = `island fuzz, the stream as two objects: ${SPLITS} sequences from ${FROM}, ${entries} entries compared entry for entry (${messages} messages of takes, ${decided} of them what the directory decided, clocks and prompts, ${inputs} carried island inputs), ${differences.length} sequences differ${differences.length > 0 ? `: ${differences.map((d) => d.split('\n')[0]).join('; ')}` : ''}`;
-    console.log(line);
-    if (process.env.FUZZ_SPLIT_REPORT) appendFileSync(process.env.FUZZ_SPLIT_REPORT, `${line}\n`);
-    expect(differences.slice(0, 3).join('\n\n')).toBe('');
-    // (The flights did what the line is for: the sessions were handed operations, frames and decisions of the directory.)
-    expect(messages).toBeGreaterThan(20 * SPLITS);
-    expect(decided).toBeGreaterThan(SPLITS);
-  }, 7_200_000);
-
-  it('where the host stands alone a reach across throws: the directory is not to be had by the host, and the stream of such a host is made of the host alone', async () => {
-    const rg = await hostRig(RULES, { port: 'mirror-split' });
-    expect(() => localDirectory(rg.host)).toThrow(/does not stand in this isolate/);
-    expect(() => new HostMessages(rg.host)).toThrow(/does not stand in this isolate/);
-    expect(() => shipsOf(rg.host, 'ann')).toThrow(/does not stand in this isolate/);
-    // The two objects: the stream has the host, the documents the directory, and neither names the other.
-    const feed = messagesOver(rg.host, rg.u);
-    expect(feed.stream.host).toBe(rg.host);
-    expect(feed.documents.universe).toBe(rg.u);
-    expect(rg.host.u === rg.u).toBe(false);
-    rg.host.dispose();
   });
 });

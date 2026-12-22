@@ -106,7 +106,7 @@ export async function startDockerPostgres(
 
 export interface ComposeRun {
   name: string;
-  opts: { shape: string; page: string; compose: boolean; db: string; fresh: boolean };
+  opts: { page: string; compose: boolean; db: string; fresh: boolean };
   command: string[];
   takeLock: () => void;
   releaseLock: () => void;
@@ -121,7 +121,6 @@ const quoteArg = (a: string): string => (/^[A-Za-z0-9_\-./:=@,+\\*]+$/.test(a) ?
  */
 export async function runCompose(o: ComposeRun): Promise<number> {
   assertDockerAllowed();
-  if (o.opts.shape !== 'combined') throw new Error('the compose form runs the combined shape (the suites of 28.6 that need signals and the pinned build)');
   o.takeLock();
   const project = `fto-${o.name}`.toLowerCase();
   const dataDir = path.join(REPO, 'data', 'stack', o.name);

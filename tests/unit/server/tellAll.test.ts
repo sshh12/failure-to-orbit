@@ -21,16 +21,10 @@
  *                   the first flies (a batch every pass: since the universe's 67bb83ac a prompt waits for the batch
  *                   of its own decision, request universe-directory-33; until it no prompt was told while an island
  *                   flew).
- *   THE TWIN        the same flight with the universe's `chain.read` switched off (a document's read of the coast
- *                   of a row an island flies extends and keeps the chain, as before d5c6ee43): a later session's
- *                   take finds the directory marked by the earlier session's telling at some of the passes under
- *                   thrust (13 of 113 on 2f7c018d, 23 of 113 on 517bd7a2: the passes at which the island's report
- *                   moved the row's head).
  */
 import { describe, expect, it } from 'vitest';
 import type { ClientMessage } from '@/core/contracts/net';
 import { DirectoryDocuments } from '@/universe/messages';
-import { switchRulesOff } from '@/universe/ruleSwitch';
 import { makeRig } from './rig';
 
 const LEAD = 18;
@@ -45,7 +39,6 @@ interface Take {
 }
 
 interface Flown {
-  shape: string;
   linkAnswered: boolean;
   /** Passes from the link request's to the pass whose frame told the second session the prompt (null: never within 30). */
   promptAfter: number | null;
@@ -61,8 +54,7 @@ interface Flown {
   takesFlying: number;
 }
 
-async function flight(chainReadOff: boolean): Promise<Flown> {
-  const restore = chainReadOff ? switchRulesOff(['chain.read']) : (): void => undefined;
+async function flight(): Promise<Flown> {
   const proto = DirectoryDocuments.prototype as unknown as { take: (accountId: string, of?: unknown) => unknown };
   const take = proto.take;
   const takes: Take[] = [];
@@ -128,18 +120,16 @@ async function flight(chainReadOff: boolean): Promise<Flown> {
     for (const t of lifted) byPass.set(t.pass, [...(byPass.get(t.pass) ?? []), t]);
     const told = [...byPass.entries()].filter(([, list]) => list.map((t) => t.account).join() === 'acc-1,acc-2,acc-3');
     const marked = told.filter(([, list]) => list.some((t) => t.write !== list[0]!.write)).map(([p, list]) => ({ pass: p, writes: list.map((t) => `${t.account} write ${t.write} durable ${t.durable}`).join(', ') }));
-    return { shape: a.shape, linkAnswered: answered(30), promptAfter, padTakes, flyingLinkAnswered: answered(32), promptWhileFlying, passesFlying: told.length, marked, provisionalFlying: lifted.filter((t) => t.durable < t.write).length, takesFlying: lifted.length };
+    return { linkAnswered: answered(30), promptAfter, padTakes, flyingLinkAnswered: answered(32), promptWhileFlying, passesFlying: told.length, marked, provisionalFlying: lifted.filter((t) => t.durable < t.write).length, takesFlying: lifted.length };
   } finally {
     proto.take = take;
-    restore();
   }
 }
 
 describe('one call of the door a pass for all sessions', () => {
-  it('A LATER SESSION\'S CLOCKS AND PROMPTS ARE NOT HELD BY AN EARLIER SESSION\'S TELLING: on their pads the second pilot is told the first one\'s link request by the third pass after it; while the first flies, every session\'s take finds the directory as the first take of the pass found it, and the third session is told the flying pilot\'s link request by the third pass after it (THE TWIN, `chain.read` off: a later take finds it marked)', async () => {
-    const on = await flight(false);
-    const off = await flight(true);
-    console.log(`one call of the door a pass (${on.shape}): the link prompt told to the later session on the pads ${on.promptAfter} pass(es) after it was asked (${on.padTakes}), while the first flies ${on.promptWhileFlying}; under thrust ${on.passesFlying} passes with every session told, a later take finding another write number at ${on.marked.length}; takes provisional while it flies ${on.provisionalFlying} of ${on.takesFlying}. THE TWIN, chain.read off: prompts after ${off.promptAfter} and ${off.promptWhileFlying}, marked at ${off.marked.length} of ${off.passesFlying} passes (the first: ${off.marked[0]?.writes ?? 'none'})`);
+  it('A LATER SESSION\'S CLOCKS AND PROMPTS ARE NOT HELD BY AN EARLIER SESSION\'S TELLING: on their pads the second pilot is told the first one\'s link request by the third pass after it; while the first flies, every session\'s take finds the directory as the first take of the pass found it, and the third session is told the flying pilot\'s link request by the third pass after it', async () => {
+    const on = await flight();
+    console.log(`one call of the door a pass: the link prompt told to the later session on the pads ${on.promptAfter} pass(es) after it was asked (${on.padTakes}), while the first flies ${on.promptWhileFlying}; under thrust ${on.passesFlying} passes with every session told, a later take finding another write number at ${on.marked.length}; takes provisional while it flies ${on.provisionalFlying} of ${on.takesFlying}.`);
     // ON THEIR PADS: the request was taken and its prompt is told to the later session by the third pass after it.
     expect(on.linkAnswered).toBe(true);
     expect(on.promptAfter).not.toBeNull();
@@ -151,8 +141,5 @@ describe('one call of the door a pass for all sessions', () => {
     expect(on.flyingLinkAnswered).toBe(true);
     expect(on.promptWhileFlying).not.toBeNull();
     expect(on.promptWhileFlying!).toBeLessThanOrEqual(3);
-    // THE TWIN: with a document read that writes, the later take finds the directory marked, and this case sees it.
-    expect(off.passesFlying).toBeGreaterThan(90);
-    expect(off.marked.length).toBeGreaterThan(0);
   }, 600_000);
 });

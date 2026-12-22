@@ -19,7 +19,7 @@
  *              pass length begins a pass at (A RATE CHANGE MID-FLIGHT: the grid's stride goes from 4,000 to 200). THE
  *              DIRECTORY IS A SHARED UNIVERSE's as the hosts are (the rig's default, F23): each change is pending a lead
  *              (`time.rateChangeLead`, request -49 B), its `rate` input queued and carried - a pass of 37 strides passes
- *              its tick - and it is ONE landing the log names off the grid, at the change (switch `rate.leadQuiet`)
+ *              its tick - and it is ONE landing the log names off the grid, at the change
  *
  *   one island   at every pass length the island stands at every tick of its grid, and is one replicated hash at each
  *                across the lengths
@@ -34,11 +34,10 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { Vec3 } from '@/core/math/vec3';
 import { cutStride } from '@/sim/island';
+import { HostMessages } from '@/universe/messages';
 import { TPS } from '@/universe/records';
 import { rulesWith } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
-import { messagesOver } from './portRig';
 import { Replica, wireExact } from './replica';
 
 interface Flight {
@@ -89,7 +88,7 @@ async function flight(strides: number, opts: { rate?: 1 | 1000; restoreAt?: numb
   const shared = opts.shared ?? true;
   const fast = opts.rate === 1000;
   const rg: HostRig = await hostRig(fast ? rulesWith({ time: { physicsWarpMax: 1000 } }) : undefined, { recordOps: true, padDuties: false, shared });
-  let feed = messagesOver(rg.host, rg.u);
+  let feed = new HostMessages(rg.host);
   if (fast) {
     rg.ship('alpha', 'ann', ...high(rg, 0), FERRY);
     rg.ship('beta', 'bob', ...high(rg, 600), FERRY);
@@ -134,7 +133,7 @@ async function flight(strides: number, opts: { rate?: 1 | 1000; restoreAt?: numb
     if (opts.restoreAt !== undefined && pass === opts.restoreAt) {
       await rg.restore();
       tap();
-      feed = messagesOver(rg.host, rg.u);
+      feed = new HostMessages(rg.host);
       bob.resume(feed);
     }
     if (!fast && (pass === 0 || t === MIDDLE + 1)) expect(rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: wireExact({ throttle: pass === 0 ? 1 : 0 }), sasHold: null }).acceptance.accepted).toBe(true);
@@ -203,14 +202,14 @@ function oneIsland(flights: Flight[], lengths: number[], label: string, named = 
 }
 
 describe('a shared host lands its islands on the canonical cut (request universe-directory-40)', () => {
-  rule('host.cut', 'RATE 1: PASSES OF 1, 5 AND 37 STRIDES, EACH ENDING BETWEEN TWO LANDINGS, GIVE ONE ISLAND: it stands at every tick of its grid, one replicated hash at each across the three; Bob\'s replica, landing by the cut, is that hash at every landing; never behind, never a stride short; at most 30 landings on rails a second of real time', async () => {
+  it('RATE 1: PASSES OF 1, 5 AND 37 STRIDES, EACH ENDING BETWEEN TWO LANDINGS, GIVE ONE ISLAND: it stands at every tick of its grid, one replicated hash at each across the three; Bob\'s replica, landing by the cut, is that hash at every landing; never behind, never a stride short; at most 30 landings on rails a second of real time', async () => {
     const lengths = [1, 5, 37];
     const flights: Flight[] = [];
     for (const n of lengths) flights.push(await flight(n));
     oneIsland(flights, lengths, 'rate 1');
   }, 600_000);
 
-  rule('rate.leadQuiet', 'RATE 1,000, THEN 50 (a rate change mid-flight; the directory shared, the change pending a lead after it is decided): the same, on the grid of the rate in force (strides of 4,000 ticks, then 200), the change ONE landing its log names off the grid', async () => {
+  it('RATE 1,000, THEN 50 (a rate change mid-flight; the directory shared, the change pending a lead after it is decided): the same, on the grid of the rate in force (strides of 4,000 ticks, then 200), the change ONE landing its log names off the grid', async () => {
     const lengths = [1, 5, 37];
     const flights: Flight[] = [];
     for (const n of lengths) flights.push(await flight(n, { rate: 1000 }));

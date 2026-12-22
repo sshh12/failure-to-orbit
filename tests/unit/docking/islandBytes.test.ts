@@ -1,26 +1,23 @@
 /**
- * THE ISLAND'S BYTES, VERSION 2 (the lead's order of 2026-12-03; request contact-docking-2, sections 1 and 3):
+ * What an island's bytes keep of its crafts and pilots:
  *
  *  (a) EVERY PILOT LEAVES AN UNDOCK IN HER OWN CRAFT. A seat states the craft she sits in (`Island.seatOf(..).craftId`).
  *      Two piloted ferries dock: the base's pilot keeps the helm, the other is aboard. At the undock each leaves
- *      in her own craft, at its helm. (Until this version the one aboard stayed with the vessel object.)
- *  (b) AN ISSUED VESSEL ID IS NEVER ISSUED AGAIN FOR ANOTHER CRAFT. The id of a piece is a pure function of its
- *      craft (`<launched craft>~<root part>`); a part that roots a piece, is WELDED into another piece and breaks
- *      off again roots a new craft under the old vessel id. The island retires the id of a piece a weld ended
- *      (`Island.retiredIds`) and issues `<id>~<n>` where the derived id is retired.
+ *      in her own craft, at its helm.
+ *  (b) AN ISSUED VESSEL ID IS NEVER ISSUED AGAIN FOR ANOTHER CRAFT. A part that roots a piece, is WELDED into another
+ *      piece and breaks off again roots a new craft: the part's own count goes with it, and the new id is `<id>~<n>`.
  *
- * Each on the server and on a replica by hash, across the state copy's ring in both modes, and from a version-1
- * blob. A craft that a dock absorbed and that undocks alone bears its own id again (nothing is retired by a dock).
+ * Each on the server and on a replica by hash, and across the state copy's ring in both modes. A craft that a dock
+ * absorbed and that undocks alone bears its own id again.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import { createIsland, decodeIsland, IslandOpError, type AdvanceReport, type AppliedOp, type Island, type IslandDeps, type IslandInput, type IslandOp, type MergedFragment } from '@/sim/island';
-import { encodeIsland, ISLAND_CODEC_VERSION } from '@/sim/island/codec';
-import type { IslandImpl } from '@/sim/island/island';
+import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
 import { hashLibrary } from '@/core/defs/hash';
-import { cloneVessel, decodeVessel, defaultControlPart, encodeVessel, libraryResolver, rootedOf, vesselClearance, type Vessel } from '@/sim/vessel';
+import { decodeVessel, defaultControlPart, encodeVessel, libraryResolver, rootedOf, vesselClearance, type Vessel } from '@/sim/vessel';
 import { partKeyOf } from '@/sim/vessel/ids';
 import { controls, input, islandAt, loadLibrary, orbiter, PILOT, replicaAgrees, setup, stepBoth, TICK0, type Setup } from '../sim-island/helpers';
 import { ringProof } from '../sim-island/stateRing';
@@ -43,7 +40,7 @@ const seatsOf = (island: Island): string =>
 
 /** What a tick reported and left, as text. */
 const told = (island: Island, r: AdvanceReport): string =>
-  `${r.events.map((e) => e.type).join()} / ${r.ops.map((o) => `${o.body.op}:${o.vesselId}${o.body.op === 'outcome' ? `:${o.body.member.length}` : ''}`).join()} / ${(r.merged ?? []).map((m) => `${m.vesselId}>${m.intoVesselId}`).join()} / ${seatsOf(island)} / ${island.retiredIds().join()} / ${island.hash()}`;
+  `${r.events.map((e) => e.type).join()} / ${r.ops.map((o) => `${o.body.op}:${o.vesselId}${o.body.op === 'outcome' ? `:${o.body.member.length}` : ''}`).join()} / ${(r.merged ?? []).map((m) => `${m.vesselId}>${m.intoVesselId}`).join()} / ${seatsOf(island)} / ${island.hash()}`;
 
 const serving = (island: Island): Island => {
   island.recordOps = true;
@@ -126,8 +123,6 @@ describe('every pilot leaves an undock in her own craft', () => {
       expect(hers.vessel.crafts[hers.vessel.helm.craft]!.craftId).toBe('b-ferry');
       expect(hers.vessel.helm.controlPart).toBe(defaultControlPart(hers.vessel, hers.vessel.helm.craft));
       expect(partKeyOf(hers.vessel, hers.vessel.helm.controlPart)).toBe(herPart);
-      // (A dock retires nothing: each craft bears its own id again.)
-      expect(island.retiredIds()).toEqual([]);
       // Each one's levers reach her own ferry and no other. A PILOT's INPUT IS ADDRESSED TO HER SEAT (request contact-docking-23):
       // levers naming the other's ferry are HERS - the stated id is her belief, it decides nothing - and are latched in her own
       // seat; the other's seat keeps what it had.
@@ -364,7 +359,6 @@ describe('an issued vessel id is never issued again for another craft', () => {
     expect(toWeld()).toMatchObject([{ vesselId: coverId, intoVesselId: towerId, craftId: `alpha.${coverRoot}`, rule: 'budget' }]);
     for (const island of [server, replica]) {
       expect(island.member(coverId)).toBeNull();
-      expect(island.retiredIds()).toEqual([]);
       expect(coverCount(island, towerId, coverRoot)).toBe(1);
     }
     expect(replica.hash()).toBe(server.hash());
@@ -409,10 +403,9 @@ describe('an issued vessel id is never issued again for another craft', () => {
     expect(replica.members.map((m) => m.vessel.id)).toEqual(server.members.map((m) => m.vessel.id));
   });
 
-  it('THE COUNT GOES WITH THE PART (island codec 8, vessel codec 6): a welded piece moved to another island BY VALUE (its bytes, no word of the island it left) and broken off there is `~2`; the island it left keeps nothing; a checkpoint keeps the count; `Island.retire` reads ids of before into the counts of the parts they name', () => {
+  it('THE COUNT GOES WITH THE PART (island codec 8, vessel codec 6): a welded piece moved to another island BY VALUE (its bytes, no word of the island it left) and broken off there is `~2`; the island it left keeps nothing; a checkpoint keeps the count', () => {
     const { island: from, towerId, coverId, coverRoot } = wreck();
     for (let k = 0; k < 4; k++) from.step();
-    expect(from.retiredIds()).toEqual([]);
     // The cover's part is the tower's now, with its count: 1 (it rooted one piece).
     const welded = from.member(towerId)!.vessel;
     expect(coverCount(from, towerId, coverRoot)).toBe(1);
@@ -434,11 +427,6 @@ describe('an issued vessel id is never issued again for another craft', () => {
     // The piece's root part has rooted two pieces; a checkpoint of the island says so.
     expect(coverCount(there, `${coverId}~2`, coverRoot)).toBe(2);
     expect(coverCount(decodeIsland(deps(), there.encode()), `${coverId}~2`, coverRoot)).toBe(2);
-    // `Island.retire` (rows of before): an id of a part a member holds raises its count; one that names no part, and a
-    // launched craft's own, are dropped (returned).
-    expect(there.retire([`alpha~${coverRoot}~3`, 'beta~apex-cover', 'gamma'])).toEqual(['beta~apex-cover', 'gamma']);
-    expect(coverCount(there, `${coverId}~2`, coverRoot)).toBe(3);
-    expect(there.retiredIds()).toEqual([]);
   });
 
   describe('the state copy\'s ring across a weld and the break that follows it', () => {
@@ -572,7 +560,6 @@ describe('an issued vessel id is never issued again for another craft', () => {
     expect(again).toEqual([]);
     expect(new Set(welds.map((w) => w.vesselId)).size).toBe(welds.length);
     expect(twice).toEqual([]);
-    expect(server.retiredIds()).toEqual([]);
     expect(server.idGuard + replica.idGuard).toBe(0);
     // The flight is the one of the request: a part that rooted a welded piece broke off again, and bears its next count (its
     // first piece was welded away: a part roots again only once the craft it rooted has ended, and only a weld ends a craft).
@@ -581,43 +568,20 @@ describe('an issued vessel id is never issued again for another craft', () => {
   }, 120_000);
 });
 
-// ------------------------------------------------------------------------------------- version 1
-
-describe('a version-1 island blob', () => {
-  it('is read by this build: nothing is retired, every seat is in the craft of the helm of the vessel she is in, and the pilot at the helm still leaves an undock in her ferry; written again it is of this build\'s version (9)', () => {
-    expect(ISLAND_CODEC_VERSION).toBe(9);
-    // A ferry's pilot at the helm of the assembly her ferry was absorbed into (the base nobody's), as a version-1 island held her.
-    const server = ferries(false);
-    let assemblyId: string | null = null;
-    for (let i = 0; i < 40 * 120 && assemblyId === null; i++) assemblyId = docks(server.step())?.vesselId ?? null;
-    expect(assemblyId).not.toBeNull();
-    const one = encodeIsland(server as IslandImpl, true, 1);
-    const now = server.encode();
-    expect([one[4], one[5]]).toEqual([1, 0]);
-    expect([now[4], now[5]]).toEqual([9, 0]);
-    expect(now.length).toBeGreaterThan(one.length);
-    const island = decodeIsland(s.deps, one);
-    expect(island.retiredIds()).toEqual([]);
-    expect(island.seatOf(OTHER)).toMatchObject({ vesselId: assemblyId, craftId: 'b-ferry' });
-    // (What it says of everything else is what the bytes of this version say: written again, it is the island.)
-    expect(island.hash()).toBe(server.hash());
-    expect(island.applyInput(input(island.tick, { kind: 'command', vesselId: assemblyId!, command: { kind: 'undock', portId: 'b-ferry/sc-port' } }, OTHER)).outcome).toMatchObject({ ok: true });
-    expect(island.seatOf(OTHER)).toMatchObject({ vesselId: 'b-ferry', craftId: 'b-ferry' });
-    expect(island.member('b-ferry')).toMatchObject({ pilot: OTHER, attended: true });
-    expect(island.member('a-ferry')).toMatchObject({ pilot: null, attended: false });
-    for (let i = 0; i < 8; i++) island.step();
-  });
-
-  it('a version this build does not know is refused by its number', () => {
+describe('an island blob of another version', () => {
+  it('is refused by its number, the one before and the one after alike', () => {
     const bytes = ferries(true).encode();
-    bytes[4] = ISLAND_CODEC_VERSION + 1;
-    let refused: unknown = null;
-    try {
-      decodeIsland(s.deps, bytes);
-    } catch (e) {
-      refused = e;
+    for (const version of [ISLAND_CODEC_VERSION - 1, ISLAND_CODEC_VERSION + 1]) {
+      bytes[4] = version;
+      let refused: unknown = null;
+      try {
+        decodeIsland(s.deps, bytes);
+      } catch (e) {
+        refused = e;
+      }
+      expect(refused).toBeInstanceOf(IslandOpError);
+      expect((refused as IslandOpError).info.problem).toBe('version');
+      expect((refused as IslandOpError).message).toMatch(new RegExp(`version ${version} and this build reads version ${ISLAND_CODEC_VERSION} only`));
     }
-    expect(refused).toBeInstanceOf(IslandOpError);
-    expect((refused as IslandOpError).info.problem).toBe('version');
   });
 });

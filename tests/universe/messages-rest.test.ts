@@ -15,7 +15,6 @@ import { assemblyOf, assemblyViewOf, commandResultOf, farSetNumber, islandNumber
 import { controls } from '../unit/sim-island/helpers';
 import { TPS, rulesWith } from './fixtures';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { overTheWire, rigWithMessages } from './replica';
 
 const wire = <T extends ServerMessage>(m: T): T => {
@@ -178,7 +177,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
   // her island is quiescent and RESTS: it is not stepped, its tick stands, and its member is still integrated,
   // with no conic. The near tier stated that member where it WAS under ticks that went on, and a watcher drew
   // the craft sliding back along its orbit at orbital speed.
-  rule('near.coast', 'the near tier of a craft whose engine has stopped: its island rests behind the samples\' ticks, and every sample states the craft where it IS at the sample\'s tick: it moves on at its orbital speed, its engine is told off, and the island, brought to the tick of the last sample, stands where that sample said', async () => {
+  it('the near tier of a craft whose engine has stopped: its island rests behind the samples\' ticks, and every sample states the craft where it IS at the sample\'s tick: it moves on at its orbital speed, its engine is told off, and the island, brought to the tick of the last sample, stands where that sample said', async () => {
     const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.ship('beta', 'bob', { x: 0, y: 5000, z: 0 }, v3.zero(), FERRY);

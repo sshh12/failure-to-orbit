@@ -37,8 +37,6 @@ import {
   type IslandInput,
   type SteppedRun,
 } from '@/sim/island';
-import { encodeIsland } from '@/sim/island/codec';
-import type { IslandImpl } from '@/sim/island/island';
 import { encodeVessel } from '@/sim/vessel';
 import { controls, HOST, input, islandAt, loadLibrary, orbiter, PILOT, setup, TICK0, type Setup, type Unstamped } from './helpers';
 
@@ -197,12 +195,12 @@ describe("the island's own input encoding: encodeIslandInput / decodeIslandInput
     out.push(input(TICK0 + 7, { kind: 'command', vesselId: 'alpha', command: { kind: 'sasMode', mode: 'retrograde' } }));
     out.push(input(TICK0 + 7, { kind: 'command', vesselId: 'alpha', command: { kind: 'armPort', portId: 'alpha/port', armed: true } }));
     out.push(input(TICK0 + 7, { kind: 'reservation', vesselId: 'gamma', state: 'committed' }, DIRECTORY));
-    // ISLAND CODEC VERSION 7: a clock's jump (its flights: tests/unit/docking/jump.test.ts).
+    // A clock's jump (its flights: tests/unit/docking/jump.test.ts).
     out.push(input(TICK0 + 7, { kind: 'jump', toTick: TICK0 + 432_007 }, HOST));
     return out;
   };
 
-  it('every kind of the table round-trips (`settle`, `clearing` and `jump` among them); the version written is the codec\'s (9: an input\'s layout is 7\'s); and the bytes after it are the input as an island blob writes it queued - ONE encoding', () => {
+  it('every kind of the table round-trips (`settle`, `clearing` and `jump` among them); the version written is the codec\'s; and the bytes after it are the input as an island blob writes it queued - ONE encoding', () => {
     const all = samples();
     expect(new Set(all.map((i) => i.kind))).toEqual(new Set(Object.keys(INPUT_REPLICATION)));
     for (const x of all) {
@@ -223,16 +221,7 @@ describe("the island's own input encoding: encodeIslandInput / decodeIslandInput
     }
   });
 
-  it('a reader takes every version the island codec reads (1 to 8), each as it meant then; it refuses what it does not read, and an older version is not written with what it cannot state', () => {
-    const lever = input(TICK0 + 3, { kind: 'controls', vesselId: 'alpha', controls: controls({ yaw: 0.125 }), sasHold: null });
-    for (const v of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
-      const bytes = encodeIslandInput(lever, v);
-      expect([bytes[0], bytes[1]]).toEqual([v, 0]);
-      expect(decodeIslandInput(bytes)).toEqual(lever);
-    }
-    // A version-1 seat names no craft (she sits in the craft of the vessel's helm).
-    const seat = input(TICK0 + 3, { kind: 'seat', vesselId: 'beta', aboard: true }, PILOT_C);
-    expect(decodeIslandInput(encodeIslandInput(seat, 1))).toEqual(seat);
+  it('an input of another codec version is refused by its number; so is one cut short, one followed by more, and an unknown kind', () => {
     const refused = (f: () => unknown, problem: string, text: RegExp): void => {
       let caught: unknown = null;
       try {
@@ -244,45 +233,17 @@ describe("the island's own input encoding: encodeIslandInput / decodeIslandInput
       expect((caught as IslandOpError).info.problem).toBe(problem);
       expect((caught as IslandOpError).message).toMatch(text);
     };
-    refused(() => encodeIslandInput(input(TICK0, { kind: 'seat', vesselId: 'beta', aboard: true, craftId: 'beta' }, PILOT_C), 1), 'format', /names her craft.*version 1/);
-    refused(() => encodeIslandInput(input(TICK0, { kind: 'protect', vesselId: 'beta', on: true }, HOST), 2), 'format', /protect.*version 2/);
-    refused(() => encodeIslandInput(input(TICK0, { kind: 'reservation', vesselId: 'gamma', state: 'committed' }, DIRECTORY), 3), 'format', /committed.*version 3/);
-    refused(() => encodeIslandInput(input(TICK0, { kind: 'settle', vesselId: 'beta' }, HOST), 5), 'format', /settle input.*version 5/);
-    refused(() => encodeIslandInput(input(TICK0, { kind: 'clearing', a: 'alpha', b: 'beta', on: true, sinceTick: TICK0 }, HOST), 5), 'format', /clearing input.*version 5/);
-    const settle5 = encodeIslandInput(input(TICK0, { kind: 'settle', vesselId: 'beta' }, HOST));
-    settle5[0] = 5;
-    refused(() => decodeIslandInput(settle5), 'format', /settle input.*version 5/);
-    // An island with one queued is not written in an older version.
-    const queued = scene();
-    expect(queued.applyInput(input(TICK0 + 9, { kind: 'clearing', a: 'alpha', b: 'beta', on: true, sinceTick: TICK0 }, HOST)).accepted).toBe(true);
-    refused(() => encodeIsland(queued as IslandImpl, true, 5), 'format', /clearing input queued is not written in version 5/);
-    // A jump (version 7): not written in 6, not read as 6; an island with one queued, or in force, not written in 6.
-    const jump = input(TICK0 + 9, { kind: 'jump', toTick: TICK0 + 7_209 }, HOST);
-    refused(() => encodeIslandInput(jump, 6), 'format', /jump input.*version 6/);
-    const jump6 = encodeIslandInput(jump);
-    jump6[0] = 6;
-    refused(() => decodeIslandInput(jump6), 'format', /jump input.*version 6/);
-    const jumping = scene();
-    expect(jumping.applyInput(jump).accepted).toBe(true);
-    refused(() => encodeIsland(jumping as IslandImpl, true, 6), 'format', /jump queued is not written in version 6/);
-    expect(jumping.applyInput(input(jumping.tick, { kind: 'jump', toTick: TICK0 + 7_209 }, HOST)).accepted).toBe(true);
-    refused(() => encodeIsland(jumping as IslandImpl, true, 6), 'format', /jump in force is not written in version 6/);
-    const good = encodeIslandInput(lever);
-    // A version this build does not read.
-    for (const v of [0, ISLAND_CODEC_VERSION + 1]) {
-      const later = good.slice();
-      later[0] = v;
-      refused(() => decodeIslandInput(later), 'version', new RegExp(`version ${v} is not one this build reads`));
+    const good = encodeIslandInput(input(TICK0 + 3, { kind: 'controls', vesselId: 'alpha', controls: controls({ yaw: 0.125 }), sasHold: null }));
+    for (const v of [0, ISLAND_CODEC_VERSION - 1, ISLAND_CODEC_VERSION + 1]) {
+      const other = good.slice();
+      other[0] = v;
+      refused(() => decodeIslandInput(other), 'version', new RegExp(`version ${v} and this build reads version ${ISLAND_CODEC_VERSION} only`));
     }
-    // Cut short; followed by more; an unknown kind; what its version cannot state.
     refused(() => decodeIslandInput(good.subarray(0, good.length - 3)), 'format', /does not read/);
     refused(() => decodeIslandInput(new Uint8Array([...good, 0])), 'format', /followed by 1 bytes/);
     const unknown = good.slice();
     unknown[2] = 200;
     refused(() => decodeIslandInput(unknown), 'format', /unknown input kind 200/);
-    const protect2 = encodeIslandInput(input(TICK0, { kind: 'protect', vesselId: 'beta', on: true }, HOST));
-    protect2[0] = 2;
-    refused(() => decodeIslandInput(protect2), 'format', /protect.*version 2/);
   });
 });
 

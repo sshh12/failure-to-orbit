@@ -135,7 +135,7 @@ describe('the state-only outcome of a contact', () => {
     expect(sameMember(server, replica, op!.vesselId)).toBeNull();
   });
 
-  it('FORM 2 STATES THE SURFACE STATE (the form says its own version in its second byte): a member that is \'landed\' on the server and \'none\' on a replica is told in the form and is the server\'s after it; form 1, which stated none, has no form for it; a form-1 blob of a member whose surface agrees is still read', () => {
+  it('a member that is \'landed\' on the server and \'none\' on a replica is told in the state form and is the server\'s after it; a form of another version is refused by name and changes nothing', () => {
     // A ferry and a station at rest beside each other; replicas decoded from the server as it stands.
     const server = approach(s, 0, 0.5).island as unknown as IslandImpl;
     const fresh = (): Island => decodeIsland(s.deps, server.encode(), { mode: 'predict' });
@@ -143,18 +143,13 @@ describe('the state-only outcome of a contact', () => {
     const slot = server.member('ferry')!.slot;
     const twinOf = (replica: Island): Vessel => cloneVessel(replica.member('ferry')!.vessel);
     const outcome = (member: Uint8Array): IslandOp => ({ op: 'outcome', slot, outcomes: [], member });
-    // The surface agrees ('none' on both): every form is written, form 2 one byte longer than form 1 (the surface), form
-    // 3 (written from island codec version 3) one more (the host's protection); all are read.
-    const three = encodeStateOutcome(server, rec, twinOf(fresh()))!;
-    const two = encodeStateOutcome(server, rec, twinOf(fresh()), 2)!;
-    const one = encodeStateOutcome(server, rec, twinOf(fresh()), 1)!;
-    expect([three[0], three[1], two[0], two[1], one[0], one[1]]).toEqual([0, 3, 0, 2, 0, 1]);
-    expect(two.length).toBe(one.length + 1);
-    expect(three.length).toBe(two.length + 1);
-    for (const blob of [one, two, three]) {
+    // The surface agrees ('none' on both).
+    const agreed = encodeStateOutcome(server, rec, twinOf(fresh()))!;
+    expect([agreed[0], agreed[1]]).toEqual([0, 3]);
+    {
       const replica = fresh();
       replica.member('ferry')!.vessel.v.x += 0.25;
-      replica.applyOp(outcome(blob));
+      replica.applyOp(outcome(agreed));
       expect(sameMember(server, replica, 'ferry')).toBeNull();
     }
     // The server's member lies landed (as a piece on a held vessel does, by the pair pass's word); the replica's copy has 'none'.
@@ -162,22 +157,22 @@ describe('the state-only outcome of a contact', () => {
     const replica = fresh();
     replica.member('ferry')!.vessel.surface = 'none';
     expect(sameMember(server, replica, 'ferry')).toMatch(/another shape/);
-    // Form 1 has no form for it (the whole member was sent); form 2 states it.
-    expect(encodeStateOutcome(server, rec, twinOf(replica), 1)).toBeNull();
     const landed = encodeStateOutcome(server, rec, twinOf(replica))!;
     expect(landed).not.toBeNull();
-    expect(landed.length).toBe(three.length);
+    expect(landed.length).toBe(agreed.length);
     replica.applyOp(outcome(landed));
     expect(replica.member('ferry')!.vessel.surface).toBe('landed');
     expect(sameMember(server, replica, 'ferry')).toBeNull();
     expect(replica.hash()).toBe(server.hash());
-    // A form of a later version than this build reads is refused by name, and nothing is changed.
-    const later = landed.slice();
-    later[1] = 4;
+    // A form of another version than this build's is refused by name, and nothing is changed.
     const other = fresh();
     other.member('ferry')!.vessel.surface = 'none';
     const before = other.hash();
-    expect(() => other.applyOp(outcome(later))).toThrow(/form 4/);
+    for (const form of [2, 4]) {
+      const bytes = landed.slice();
+      bytes[1] = form;
+      expect(() => other.applyOp(outcome(bytes))).toThrow(new RegExp(`form ${form}`));
+    }
     expect(other.hash()).toBe(before);
   });
 });

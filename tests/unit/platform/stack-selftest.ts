@@ -13,7 +13,6 @@
  *   kill       after the launcher is killed, `down` leaves no process and no open port and the slot is reclaimed;
  *              a committed row survives that kill
  *   refuse     a data directory created with other cluster settings (the package's default) is refused
- *   shapes     --shape=split and --shape=launch start every process on its own port
  *   offline    the stack starts with the Docker daemon stopped (no Docker process is involved), and while it runs
  *              no process of the stack holds a TCP connection to anything but the loopback interface (the network
  *              is not used: Get-NetTCPConnection of the launcher, the roles, Postgres and their children)
@@ -23,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { pgBinaries, PORTS, portOpen, shapeProcesses, type StackState } from '../../../deploy/local/launcher';
+import { pgBinaries, PORTS, portOpen, type StackState } from '../../../deploy/local/launcher';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const LOCK = path.join(REPO, 'data', 'stack', '.launcher.lock');
@@ -198,19 +197,6 @@ async function main(): Promise<void> {
     if (prev === undefined) delete process.env.FTO_PG_INITDB_ARGS;
     else process.env.FTO_PG_INITDB_ARGS = prev;
     report('refuse-docker', code !== 0 && /refusing it/.test(x.out()), `exit ${code}: ${(x.out().match(/the Postgres container of .*?refusing it/) ?? ['(no refusal message)'])[0]}`);
-  }
-
-  if (want('shapes')) {
-    for (const shape of ['split', 'launch'] as const) {
-      const t0 = Date.now();
-      const probe = `"Promise.all(${JSON.stringify(shapeProcesses(shape).map((p) => p.port)).replace(/"/g, '')}.map(p=>fetch('http://127.0.0.1:'+p+'/healthz').then(r=>r.status))).then(s=>{console.log('HEALTH',s.join(','));process.exitCode=s.every(x=>x===200)?0:1})"`;
-      const x = stack('fto-pd-selftest-a', [`--shape=${shape}`], ['node', '-e', probe]);
-      const code = await x.done;
-      const s = stateOf('fto-pd-selftest-a');
-      const ports = new Set(s?.processes.filter((p) => p.name !== 'page').map((p) => p.port));
-      if (code !== 0) console.log(x.out().slice(-1500));
-      report(`shape-${shape}`, code === 0 && ports.size === shapeProcesses(shape).length && Date.parse(s!.startedAt) >= t0 - 1000, `${s?.processes.filter((p) => p.name !== 'page').map((p) => `${p.name}:${p.port}`).join(' ')}; ${(x.out().match(/HEALTH .*/) ?? ['no health line'])[0]}; exit ${code}`);
-    }
   }
 
   if (want('offline')) {

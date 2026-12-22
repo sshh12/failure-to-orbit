@@ -386,7 +386,7 @@ export interface WorldlineRow {
 export interface JournalRow {
   islandId: string;
   epoch: number;
-  kind: 'input' | 'advance' | 'step' | 'add' | 'remove' | 'settle' | 'margins' | 'clearing' | 'pose' | 'refused';
+  kind: 'input' | 'advance' | 'step' | 'add' | 'remove' | 'margins' | 'pose' | 'refused';
   tick: number;
   input: unknown;
   /** The vessel of an `add`, by value, in the vessel codec (src/sim/vessel). Absent on every other row. */
@@ -535,8 +535,8 @@ export interface IslandPlan {
   acceptanceTicks: number;
   /** Smallest reach time to a solid vessel of another owner, s; null when there is none. */
   tau: number | null;
-  /** Why the island is held at `limitTick`, when it is (U18). `host`: the isolate that held it is gone and its islands are being restored (15.4; `Universe.hostGone`). */
-  heldFor: ('reservation' | 'terrain' | 'pilots' | 'merge' | 'host')[];
+  /** Why the island is held at `limitTick`, when it is (U18). */
+  heldFor: ('reservation' | 'terrain' | 'pilots' | 'merge')[];
   /** Above the rules' `physicsWarpMax`, or nothing in it needs integrating: advanced on rails. */
   rails: boolean;
   /** Above the vessel budget (7.2): it dilates (U18) and its neighbourhood is closed to new arrivals. Never a refusal. */

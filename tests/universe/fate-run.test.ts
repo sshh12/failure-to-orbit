@@ -19,7 +19,6 @@ import { replayJournal, type HostListener } from '@/universe/host';
 import { controls, orbiter } from '../unit/sim-island/helpers';
 import { at, beside, circular, coast, fly, rig, ship, TPS } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 /** The islands the host opened and dropped, as it said so. */
 function islandsOf(rg: HostRig): { opened: { id: string; clockId: string; reason: string }[]; closed: string[] } {
@@ -46,7 +45,7 @@ describe('what the run of a fate found: the far set of a clock is stepped by whi
   // on in the Reduced tier of the live clock, the pilot's island of that clock stepped the far set four ticks past
   // the ship's island within one pass, and the ship's island took the piece back in at its own, earlier, tick:
   // "head would decrease", a throw in the executor.)
-  rule('U1.absorb', 'a Reduced piece that another island of its clock has stepped past an island\'s tick is not absorbed there; the island takes it in when it stands at that tick, and its report of that tick is taken', async () => {
+  it('a Reduced piece that another island of its clock has stepped past an island\'s tick is not absorbed there; the island takes it in when it stands at that tick, and its report of that tick is taken', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);
     const t0 = rg.u.liveTick();
@@ -78,9 +77,7 @@ describe('what the run of a fate found: the far set of a clock is stepped by whi
 });
 
 describe('U13 on real islands: a ship nobody attends that meets the air', () => {
-  rule(
-    'U13.stays',
-    'a parked ship whose coast meets the air while its owner is offline is flown to its fate at full fidelity in ONE island of its own, tick for tick with the clock that paces it; a replay of its journal gives the same island',
+  it('a parked ship whose coast meets the air while its owner is offline is flown to its fate at full fidelity in ONE island of its own, tick for tick with the clock that paces it; a replay of its journal gives the same island',
     async () => {
       const rg = await hostRig();
       const seen = islandsOf(rg);
@@ -285,7 +282,7 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
   // pilot who took the seat of a craft whose fate had begun sat on the fate's un-paced clock, and the deferred lane
   // flew 35 s of her flight in one 0.1 s slice, into the ground). A craft with a pilot at its levers is attended,
   // and an attended craft has no fate (U13 is the rule of unattended runs; 15.5).
-  rule('U13.seatEnds', 'a pilot takes the seat of a craft whose fate has begun on an un-paced clock: the run stops at the island\'s tick as it stands, the clock is hers and paced at 1x from there, no plan carries her island in the deferred lane, a second of up-time is 120 ticks of her island, and no fate is watched while she is aboard; she leaves, and the fate begins again by the ordinary rule', async () => {
+  it('a pilot takes the seat of a craft whose fate has begun on an un-paced clock: the run stops at the island\'s tick as it stands, the clock is hers and paced at 1x from there, no plan carries her island in the deferred lane, a second of up-time is 120 ticks of her island, and no fate is watched while she is aboard; she leaves, and the fate begins again by the ordinary rule', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     // Ann's capsule, 160 km up and sinking: its coast meets the air some 100 s on. She flies it for a second and leaves the seat.
     // (At 2x she is on a clock of her own, which ends when she leaves: nothing paces the craft then.)
@@ -354,7 +351,7 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
   // schedule, so the record stood 21,587 ticks behind the island after three slices and the seat was anchored
   // through a report of the host that a kill between the two lost). An un-paced clock has no schedule to be ahead
   // of: the report is taken, the record is the island's, and the seat is made of records alone.
-  rule('U13.runRecord', 'the record of an un-paced run follows its island (the island\'s tick and the row\'s head, within a control tick, while the island flies minutes ahead of its clock\'s 1x schedule), and A SEAT TAKEN ON THE FATE\'S CRAFT IS THE SAME SEAT AFTER A RESTORE: killed after the seat was carried out, or between the seat and the host\'s carrying it out, the restored universe has her on her own clock at the island\'s tick, at her helm, and a second of up-time is 120 ticks of her island', async () => {
+  it('the record of an un-paced run follows its island (the island\'s tick and the row\'s head, within a control tick, while the island flies minutes ahead of its clock\'s 1x schedule), and A SEAT TAKEN ON THE FATE\'S CRAFT IS THE SAME SEAT AFTER A RESTORE: killed after the seat was carried out, or between the seat and the host\'s carrying it out, the restored universe has her on her own clock at the island\'s tick, at her helm, and a second of up-time is 120 ticks of her island', async () => {
     for (const carried of [true, false]) {
       const rg = await hostRig(undefined, { padDuties: false });
       sinking(rg, 's', 'ann');

@@ -10,7 +10,7 @@
  * bounds, and the client asks for the island again (the client's reversal line after the pair pass: 33 resyncs
  * in 20 of 34 staging runs, each beginning with a refused pose of a piece the server's contact had just moved).
  *
- * THE RULE (`messages.statesPose`, switch `key.outcomePending`): no pose is sent of a member whose outcome is due
+ * THE RULE (`messages.statesPose`): no pose is sent of a member whose outcome is due
  * (`Island.outcomePending`, as of contact-docking's 40bc1d25: from the step that found it until the step that
  * reports the operation), nor of a member an operation of the frame's own tick sent whole. A key leaves it out,
  * a delta carries no pose of it; the operation states it. A member that rests (held, asleep, lying against
@@ -19,7 +19,7 @@
  * AN OPTION OF `HostMessages`, ON BY DEFAULT (`MessagesOptions.withholdDuePoses`; the lead's word of 2026-12-03
  * on the contact stream: it belongs with the island's compact outcomes). This suite takes the default.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { IslandOpMessage, KeyVessel } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import { dequantizePose, makePose, quantizePose, type IslandPose } from '@/net/codec/quant';
@@ -27,11 +27,10 @@ import { decodeIsland } from '@/sim/island';
 import type { SessionKey } from '@/universe/messages';
 import { TPS } from './fixtures';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { Replica, rigWithMessages, sameIsland } from './replica';
 
 describe('the stream of an island in which vessels touch', () => {
-  rule('key.outcomePending', 'two piloted craft of one island meet at 1 m/s and touch (a bounce, nothing broken; the touch falls between two control ticks): no key and no delta of the stream states a pose of a member whose outcome is pending; every pose the stream does state is the replica\'s own at that tick (nothing to correct, nothing the island must refuse), and a replica fed that stream holds the host\'s hash at every control tick through the touch and after', async () => {
+  it('two piloted craft of one island meet at 1 m/s and touch (a bounce, nothing broken; the touch falls between two control ticks): no key and no delta of the stream states a pose of a member whose outcome is pending; every pose the stream does state is the replica\'s own at that tick (nothing to correct, nothing the island must refuse), and a replica fed that stream holds the host\'s hash at every control tick through the touch and after', async () => {
     const { rg, feed } = await rigWithMessages();
     // Beta 80 m ahead on alpha's orbit, 1 m/s slower: alpha runs into it some 56 s on. (At 5 m/s the two break up,
     // and the step of the touch ends on a control tick: the outcomes are out with it and nothing is pending at a frame.)

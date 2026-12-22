@@ -22,13 +22,12 @@
  * passes that is two control ticks (67 ms); a late island stands at most one pass's ticks short. And THE BUCKET LENDS ONE
  * STEP: an island steps while its bucket holds anything (until F25, while it covered the island's LAST step's cost - after
  * one dear step it stood with work in hand: on f82c6ce7 the wreck of tens was behind in 6 of its 450 passes, each time two
- * ticks for one pass, and told; the seven collisions once). Switches `host.work.lend` (the wreck's twin) and `host.work.late`
- * (the seven collisions' twin at 833).
+ * ticks for one pass, and told; the seven collisions once).
  *
  * (F23's probe out/scratch/universe-directory/f23/p-ordinary.test.ts, made the case; its figures on f82c6ce7 and on the cure
  * are in the hand-off, section F25.)
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ScenarioDef } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
@@ -50,7 +49,6 @@ import { shedPieces, wreckOfTens } from '../unit/docking/wreckScenes';
 import { loadLibrary, setup, type Setup } from '../unit/sim-island/helpers';
 import { rulesWith, TPS } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 
 /** The shard's pass: a control tick of up-time. */
 const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
@@ -271,7 +269,7 @@ interface Named {
 }
 
 describe('ordinary contact on a shared host at the allowance and at a quarter of it; the wreck of tens (request lead-26, the lead\'s first answer 5(a), (b))', () => {
-  rule('host.work.late', `(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad, review 4's seven collisions - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen collisions and the bump at ${QUARTER}`, async () => {
+  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad, review 4's seven collisions - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen collisions and the bump at ${QUARTER}`, async () => {
     const setupOf = await lib();
     const lines: string[] = [];
     const held = [ONE, SEVEN, docking(1), docking(2), docking(3), docking(4), BUMP, LANDER, PAD];
@@ -313,7 +311,7 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
     console.info(`ordinary-contact (a):\n  ${lines.join('\n  ')}`);
   }, 600_000);
 
-  rule('host.work.lend', `(b) THE WRECK OF TENS AT ${ALLOWANCE}, passes of a control tick: never behind and never told; the most ticks it is ever short of its clock at most a control tick, and it stands at its clock again at the next pass - held by its mean (some 316 units a step), its dearest step (some 1,582) carried by the bucket`, async () => {
+  it(`(b) THE WRECK OF TENS AT ${ALLOWANCE}, passes of a control tick: never behind and never told; the most ticks it is ever short of its clock at most a control tick, and it stands at its clock again at the next pass - held by its mean (some 316 units a step), its dearest step (some 1,582) carried by the bucket`, async () => {
     const f = await fly(await lib(), TENS, ALLOWANCE);
     console.info(`ordinary-contact (b): ${said(TENS.name, ALLOWANCE, f)}`);
     expect(f.members, 'the wreck of tens').toBeGreaterThanOrEqual(30);

@@ -43,7 +43,6 @@ import { craft, FERRY as FERRY_VEHICLE, lowOrbit, STATION } from '../unit/dockin
 import { debrisOf, islandOf, LEO, LEO_SPEED, shedPieces, wreckOfTens } from '../unit/docking/wreckScenes';
 import { controls, input, islandAt, loadLibrary, PILOT, setup, type Setup } from '../unit/sim-island/helpers';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 const RULES = DEFAULT_UNIVERSE_RULES;
 const ALLOWANCE = RULES.contact.islandWorkPerTick;
@@ -251,7 +250,7 @@ describe('the bound in cost (request universe-directory-49 C; universe-directory
     }
   }, 600_000);
 
-  rule('host.work.cost', 'THE REVIEW\'S COLLISION ON A SHARED HOST (its probe p-host): by the rules never behind, never told, Bob on time; by rules that weigh a pair sub-step at 1,000 units the same flight is behind and told, in any window of passes within its allowances and one step, Bob on time - the bound follows the rules\' weights', async () => {
+  it('THE REVIEW\'S COLLISION ON A SHARED HOST (its probe p-host): by the rules never behind, never told, Bob on time; by rules that weigh a pair sub-step at 1,000 units the same flight is behind and told, in any window of passes within its allowances and one step, Bob on time - the bound follows the rules\' weights', async () => {
     const plain = await collision(RULES, 300);
     report(`step-cost, the review's collision by the rules: behind in ${plain.passes.filter((p) => p.behind).length} of ${plain.passes.length} passes; members up to ${plain.members}; the work of a pass median ${[...plain.passes].map((p) => p.work).sort((a, b) => a - b)[150]!.toFixed(0)}, largest ${Math.max(...plain.passes.map((p) => p.work)).toFixed(0)} (a pass's allowance ${plain.passes[1]!.allowance})`);
     expect(plain.members, 'the collision made a wreck').toBeGreaterThan(10);

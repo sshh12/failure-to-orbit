@@ -6,7 +6,7 @@
  * legs and descent stage, twice each). THE ISLAND'S EVENT TELLS WHOEVER IS ABOARD; THE FATE TELLS THE OWNERS WHO
  * ARE NOT. Both memberships, as the host says the two (the island's events of a report, then the fate).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ServerMessage } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
@@ -14,14 +14,13 @@ import { cloneVessel } from '@/sim/vessel';
 import type { HostFate } from '@/universe/host';
 import { TPS } from './fixtures';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { rigWithMessages } from './replica';
 
 const removals = (batch: readonly ServerMessage[], vesselId: string): { epoch: number; tick: number; reason: string }[] =>
   batch.flatMap((m) => (m.type === 'event' && m.event.type === 'vesselRemoved' && m.event.vesselId === vesselId ? [{ epoch: m.epoch, tick: m.tick, reason: m.event.reason }] : []));
 
 describe('a removal is told to a session once (request universe-directory-11)', () => {
-  rule('removed.once', 'a vessel that went from an island: a pilot aboard who owns a craft of it is told by the island\'s event alone; an owner who is not aboard, by the fate alone; a pilot aboard who owns nothing of it, by the island\'s event', async () => {
+  it('a vessel that went from an island: a pilot aboard who owns a craft of it is told by the island\'s event alone; an owner who is not aboard, by the fate alone; a pilot aboard who owns nothing of it, by the island\'s event', async () => {
     const { rg, feed } = await rigWithMessages();
     const { vessel } = rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.ship('beta', 'bob', { x: 0, y: 150, z: 0 }, v3.zero(), FERRY);

@@ -19,15 +19,6 @@ export type ToShard =
   /** The directory holds the lease and has read the store: the shard makes its universe from it (null: a new one). */
   /** `inputs`: the pilots' last durable input numbers the store held (`SessionInput`; absent: none). */
   | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[] }
-  /**
-   * THE ISOLATE THAT HELD THESE ISLANDS IS GONE AND THE DIRECTORY LIVES (15.4: "a worker dies, the directory
-   * survives"; the universe's rule for a host that is gone). Told to the isolate that takes them over, in place
-   * of `start`: it restores the islands named, and no other, from what the store holds (`stored`: read after
-   * every batch the directory had handed over was durable), and the sessions that stand are its to tell from
-   * here: their sockets were never lost, each is sent its island whole. Answered by `tookOver`.
-   */
-  /** `frozen`: the universe stood frozen when the isolate ended (a drain, a lost database): the clocks stand, and the isolate that takes over stands with them until it is told otherwise. */
-  | { t: 'takeover'; stored: StoredUniverse; islands: string[]; sessions: { session: number; accountId: string; token: string }[]; frozen: 'drain' | 'recovering' | null }
   /** A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe). */
   | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean }
   /** Client messages of a session the gateway's session layer accepted, as one frame of the wire codec. */
@@ -54,13 +45,7 @@ export type ToShard =
    * wire can make today, entered at the live tick and MARKED SEEDED (`../shard/seed.ts`). Answered by `answer`
    * with the same `id` and a `SeedAnswer`.
    */
-  | { t: 'seed'; id: number; seeds: Seed[] }
-  /**
-   * MIGRATION BY VALUE between two hosts of the isolate (7.3; `ShardCore.migrate`): every island leaves the host
-   * that holds it as its bytes and goes on in a new one. Answered by `answer` with `{ moved: { islandId, tick,
-   * hash, bytes }[]; refused: string[] }` (nothing moves while an island is in contact or soft capture, or frozen).
-   */
-  | { t: 'migrate'; id: number };
+  | { t: 'seed'; id: number; seeds: Seed[] };
 
 /** An orbit about a body as a scenario states one (`ScenarioStart` of kind `orbit`, without its kind). */
 export interface SeedOrbit {
@@ -224,8 +209,6 @@ export type FromShard =
    * names them). The shard has made no universe and makes none; the process opens no socket and answers no document.
    */
   | { t: 'closed'; sweep: DecodeSweepReport & { refusedCount: number }; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number } }
-  /** The answer to `takeover`: the islands of the isolate that is gone stand in this one, as they were restored (each at its last durable tick), and how long the restore took. */
-  | { t: 'tookOver'; restoreMs: number; islands: IslandLine[]; restoredInexact: string[] }
   /** The answer to `open`. */
   | { t: 'opened'; session: number; ok: true; liveClock: ClockState; upMs: number; seat: ResumedSeat }
   | { t: 'opened'; session: number; ok: false; text: string }

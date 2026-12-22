@@ -17,7 +17,6 @@ import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
 import { pick } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { rule } from './mutation';
 import { wireExact } from './replica';
 
 const THROTTLE = wireExact({ throttle: 0.2 }).throttle;
@@ -41,7 +40,7 @@ async function restartedInABurn(down = 20_000): Promise<{ rg: HostRig; islandId:
 const throttleOf = (rg: HostRig): number | null => rg.host.islandOfMember('alpha')?.island.seatOf('ann')?.controls.throttle ?? null;
 
 describe('after a restart a flight in progress is held for its pilot (15.4; requests universe-directory-14 and -12 item 3)', () => {
-  rule('restart.latch', 'a pilot who resumes 12 s after the restart, inside the resume window: the island has not moved, the throttle is where it was left, and the flight goes on with the live clock', async () => {
+  it('a pilot who resumes 12 s after the restart, inside the resume window: the island has not moved, the throttle is where it was left, and the flight goes on with the live clock', async () => {
     const { rg, islandId, tick } = await restartedInABurn();
     const rec = rg.u.islands.get(islandId)!;
     expect([...rec.heldFor]).toEqual(['pilots']);
@@ -71,7 +70,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.dispose();
   }, 300_000);
 
-  rule('restart.pilotHold', 'a pilot who resumes 45 s after the restart, past the resume window: the island stood for all of it, the throttle is where it was left, and it steps at 1x from the recovered tick on its own clock, behind, with the one key to rejoin when it is quiescent', async () => {
+  it('a pilot who resumes 45 s after the restart, past the resume window: the island stood for all of it, the throttle is where it was left, and it steps at 1x from the recovered tick on its own clock, behind, with the one key to rejoin when it is quiescent', async () => {
     const { rg, islandId, tick, speed } = await restartedInABurn();
     const rec = rg.u.islands.get(islandId)!;
     await rg.fly(45);
@@ -106,7 +105,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.dispose();
   }, 300_000);
 
-  rule('restart.pilotHold', 'a pilot who never resumes: the island stands until the reconnect grace has ended, then the seat ends there, the throttle is closed at the recovered tick and the craft is flown on by the unattended rules', async () => {
+  it('a pilot who never resumes: the island stands until the reconnect grace has ended, then the seat ends there, the throttle is closed at the recovered tick and the craft is flown on by the unattended rules', async () => {
     const { rg, islandId, tick, speed } = await restartedInABurn();
     const grace = rg.u.rules.disconnect.reconnectGrace;
     await rg.fly(grace - 1);
@@ -158,7 +157,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     return { rg, islandId: hosted.id, clockId, tick: hosted.island.tick, speed: v3.len(hosted.island.stateOf('alpha')!.v) };
   }
 
-  rule('restart.pilotHold', 'ON A PRIVATE CLOCK, a pilot who resumes 12 s after the restart: her clock is behind and held AT ONCE (it is not the live clock: no resume window holds it), the island has not moved and the throttle is where it was left; from her resume it steps at 1x from the recovered tick, inside the resume window of the live clock', async () => {
+  it('ON A PRIVATE CLOCK, a pilot who resumes 12 s after the restart: her clock is behind and held AT ONCE (it is not the live clock: no resume window holds it), the island has not moved and the throttle is where it was left; from her resume it steps at 1x from the recovered tick, inside the resume window of the live clock', async () => {
     const { rg, islandId, clockId, tick, speed } = await restartedOnAPrivateClock();
     const rec = rg.u.islands.get(islandId)!;
     expect([...rec.heldFor]).toEqual(['pilots']);
@@ -192,7 +191,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.dispose();
   }, 300_000);
 
-  rule('restart.pilotHold', 'ON A PRIVATE CLOCK, a pilot who never resumes: the island stands until the reconnect grace has ended, then the seat ends there with the throttle closed at the recovered tick; no burn was flown without its pilot', async () => {
+  it('ON A PRIVATE CLOCK, a pilot who never resumes: the island stands until the reconnect grace has ended, then the seat ends there with the throttle closed at the recovered tick; no burn was flown without its pilot', async () => {
     const { rg, islandId, tick, speed } = await restartedOnAPrivateClock();
     const grace = rg.u.rules.disconnect.reconnectGrace;
     await rg.fly(grace - 1);
@@ -212,7 +211,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.dispose();
   }, 300_000);
 
-  rule('restart.pilotHold', 'ON A COHORT CLOCK, a pilot who resumes 45 s after the restart: the cohort stands with the live clock for the resume window and the island with it; when the window ends the island is behind on a clock of its own, held; from her resume it steps at 1x from the recovered tick, and the one key rejoins the cohort', async () => {
+  it('ON A COHORT CLOCK, a pilot who resumes 45 s after the restart: the cohort stands with the live clock for the resume window and the island with it; when the window ends the island is behind on a clock of its own, held; from her resume it steps at 1x from the recovered tick, and the one key rejoins the cohort', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     const cohort = rg.u.cohortClock(1);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
@@ -264,7 +263,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.dispose();
   }, 300_000);
 
-  rule('restart.pilotHold', 'ON A SHARED CLOCK, two pilots in one island, one who resumes after 12 s and one after 20 s: the shared clock runs on through the restart, the island is behind on a clock of its own AT ONCE, held, and does not move until the LAST of its pilots is back; then it steps at 1x from the recovered tick with both aboard', async () => {
+  it('ON A SHARED CLOCK, two pilots in one island, one who resumes after 12 s and one after 20 s: the shared clock runs on through the restart, the island is behind on a clock of its own AT ONCE, held, and does not move until the LAST of its pilots is back; then it steps at 1x from the recovered tick with both aboard', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     // (BESIDE alpha, not ahead of it: request universe-directory-22, contact-docking's builder 2. +Y is the ferry's

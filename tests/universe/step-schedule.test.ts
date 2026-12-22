@@ -1,7 +1,7 @@
 /**
  * THE STREAM CARRIES THE STEP SCHEDULE (protocol 9; request universe-directory-38, the lead's decision of request
  * contact-docking-6: WHERE AN AUTHORITATIVE ISLAND INTEGRATES IS PART OF WHAT ITS REPLICAS ARE TOLD;
- * `IslandStream.stepped`, switch `stream.stepped`).
+ * `IslandStream.stepped`).
  *
  * An island advances a tick either by a step or on rails, and the two do not give the same bits. A replica cannot
  * see every reason its server steps (an input of another account, a contact the server follows). Every step of a
@@ -16,17 +16,16 @@
  * THE SCENE: Ann's ferry and Bob's, 30 m apart on the low orbit, each pilot at her own helm, in ONE island (two
  * sessions). It coasts, Ann burns for a second and a half, and it coasts again.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { IslandOpMessage } from '@/core/contracts/net';
+import { HostMessages } from '@/universe/messages';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
-import { messagesOver } from './portRig';
 import { Replica, sameIsland, wireExact } from './replica';
 
 describe('the stream carries the step schedule (request universe-directory-38)', () => {
-  rule('stream.stepped', 'TWO SESSIONS ON ONE ISLAND: the other session is told, in `stepped` records stamped at the end of each run and in order with the operations, exactly the ticks the server\'s island stepped from the tick it entered on, a run joined between two sends; its replica, following them, is the island\'s hash at every control tick', async () => {
+  it('TWO SESSIONS ON ONE ISLAND: the other session is told, in `stepped` records stamped at the end of each run and in order with the operations, exactly the ticks the server\'s island stepped from the tick it entered on, a run joined between two sends; its replica, following them, is the island\'s hash at every control tick', async () => {
     const rg = await hostRig(undefined, { recordOps: true, padDuties: false });
-    const feed = messagesOver(rg.host, rg.u);
+    const feed = new HostMessages(rg.host);
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', 'bob', 30, undefined, FERRY);
     rg.seat('ann', 'alpha');

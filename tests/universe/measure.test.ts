@@ -15,7 +15,6 @@ import { orbiter } from '../unit/sim-island/helpers';
 import { MemoryStorage } from '@/universe/memory';
 import { DAY, TPS, YEAR, beside, circular, craft, crossing, debris, fly, rig, ship, type Rig } from './fixtures';
 import { CAPSULE, hostRig } from './hostRig';
-import { measuringPortKind } from './portRig';
 
 v8.setFlagsFromString('--expose-gc');
 const gc = vm.runInNewContext('gc') as () => void;
@@ -43,7 +42,7 @@ describe('measured: the neighbour list (ARCHITECTURE 7.3; hand-off 1.L)', () => 
     const lines: string[] = [];
     for (const [where, altitude] of [['inside the shell of the 10,000', 629_000], ['400 km below it', 229_000]] as const) {
       for (const count of [1, 100, 1000]) {
-        const rg = await hostRig(undefined, { port: measuringPortKind(), padDuties: false });
+        const rg = await hostRig(undefined, { padDuties: false });
         shell(rg, 10_000);
         const radius = rg.system.body(rg.earth).radius + altitude;
         const next = rng(3);
@@ -79,7 +78,7 @@ describe('measured: the merge pass and the approach horizon (ARCHITECTURE 7.3; h
   it('100 and 1,000 islands of one clock in low orbit about one body: the pairs that will merge are found through the grid of the clock\'s islands, and a control tick of merge passes is a small share of one core', async () => {
     const lines: string[] = [];
     for (const count of [100, 1000]) {
-      const rg = await hostRig(undefined, { port: measuringPortKind(), padDuties: false });
+      const rg = await hostRig(undefined, { padDuties: false });
       const next = rng(11);
       const ids: string[] = [];
       const place = (i: number, r: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }): void => {

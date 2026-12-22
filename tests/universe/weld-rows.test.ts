@@ -1,6 +1,6 @@
 /**
  * THE DIRECTORY'S ROWS FOLLOW A WELD OF DEBRIS (request universe-directory-26, the rows; `UniverseHost.welded`,
- * `lineage.weld`, switch `host.welds`).
+ * `lineage.weld`).
  *
  * The island welds a piece of debris into another of its vessels when it holds more vessels than its budget (or
  * a step has more pairs in contact than the rules allow) and says so in `AdvanceReport.merged`. Nothing told the
@@ -21,10 +21,9 @@ import type { AdvanceReport, MergedFragment } from '@/sim/island';
 import { isRetired } from '@/universe/lineage';
 import { rulesWith } from './fixtures';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 describe('the directory\'s rows follow a weld of debris (request universe-directory-26)', () => {
-  rule('host.welds', 'a wreck above the island\'s vessel budget: the island welds pieces of debris, and the row of every welded piece is a tombstone whose lineage ends at a vessel of the island; the rows the directory counts in the island are its members', async () => {
+  it('a wreck above the island\'s vessel budget: the island welds pieces of debris, and the row of every welded piece is a tombstone whose lineage ends at a vessel of the island; the rows the directory counts in the island are its members', async () => {
     const rg = await hostRig(rulesWith({ docking: { islandVesselBudget: 6 } }), { recordOps: true, padDuties: false });
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', null, 60, undefined, FERRY, -150);
@@ -103,7 +102,7 @@ describe('the directory\'s rows follow a weld of debris (request universe-direct
   // then the island issued `alpha~vela-2v` twice, for two craft, and the directory reopened the first one's
   // tombstone: the lineage of the first was gone. NOW THE TWO ARE TWO ROWS, each with its own lineage, and the
   // directory itself never lets a row a weld ended be borne again (`lineage.isRetired`), whoever says the id.
-  rule('lineage.retired', 'A WELD, THEN A BREAK UNDER THE SAME ROOT: the second piece bears the next generation of the id and has a row of its own; the first row stays the tombstone of the first piece, with its lineage; and a vessel born under an id a weld retired is refused by the directory, the tombstone untouched', async () => {
+  it('A WELD, THEN A BREAK UNDER THE SAME ROOT: the second piece bears the next generation of the id and has a row of its own; the first row stays the tombstone of the first piece, with its lineage; and a vessel born under an id a weld retired is refused by the directory, the tombstone untouched', async () => {
     const rg = await hostRig(rulesWith({ docking: { islandVesselBudget: 6 } }), { recordOps: true, padDuties: false });
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', null, 60, undefined, FERRY, -150);
@@ -145,18 +144,10 @@ describe('the directory\'s rows follow a weld of debris (request universe-direct
     rg.host.dispose();
   }, 120_000);
 
-  // THE PIECES OF A WRECK UNDER THE IDENTITY SCHEME (request universe-directory-48, item 2; restated by F21 - the crash
-  // law, request -46, moved the scene, and the scheme took its premise). Until island codec 8 an island issued a piece's
-  // id from a count of its own and RETIRED the ids of welded pieces, and the retired ids travelled with a piece that left
-  // for another island or a stay outside them (request universe-directory-32, section 3: the `add` row, `retired/<id>`).
-  // NOW A PIECE'S ID IS ITS ROOT PART'S ORIGIN AND COUNT, MADE BY THE VESSEL PACKAGE AND NEVER MADE TWICE: there is
-  // nothing to carry (`Island.retiredIds()` is the frozen empty list) and the law of the rows is the piece's own id.
-  // What the case holds of it, in the wreck above the budget (welds and re-breaks under one root): EVERY PIECE IS BORN
-  // UNDER AN ID NO ROW EVER HAD (none twice, none an id issued before it was born) - so no birth is refused, and every
-  // member has its own row; NO ISLAND RETIRES ANYTHING, and nothing is written beside a piece outside the islands; and a
-  // host restored from the store holds the same islands to the hash. (The carriers of the retired ids - `keepRetired`,
-  // `retiredOf`, an `add` row's `retired` - stay inert until a drain; the replay of a stored row of before stays.)
-  it('THE PIECES OF A WRECK UNDER THE IDENTITY SCHEME (request universe-directory-48): every piece is born under an id no row ever had, no island retires anything and nothing is written beside a piece outside the islands, no birth is refused, every member has its row, and a host restored from the store holds the same islands', async () => {
+  // A piece's id is its root part's origin and count, made by the vessel package and never made twice. In a wreck above
+  // the budget (welds and re-breaks under one root) every piece is born under an id no row ever had, so no birth is
+  // refused and every member has its own row; and a host restored from the store holds the same islands to the hash.
+  it('THE PIECES OF A WRECK UNDER THE IDENTITY SCHEME (request universe-directory-48): every piece is born under an id no row ever had, no birth is refused, every member has its row, and a host restored from the store holds the same islands', async () => {
     const rg = await hostRig(rulesWith({ docking: { islandVesselBudget: 6 } }), { recordOps: true, padDuties: false });
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', null, 60, undefined, FERRY, -150);
@@ -177,13 +168,10 @@ describe('the directory\'s rows follow a weld of debris (request universe-direct
     expect(clashes).toEqual([]);
     expect(rg.host.refusedBirths, 'births refused').toBe(0);
     for (const h of rg.host.islands.values()) {
-      expect(h.island.retiredIds(), `island ${h.id} retires nothing`).toEqual([]);
       const rec = rg.u.islands.get(h.id)!;
       for (const m of h.island.members) expect(rec.vessels.has(m.vessel.id) || rec.copies.has(m.vessel.id), `${m.vessel.id} of ${h.id} has its row`).toBe(true);
     }
     rg.u.flush();
-    const beside = rg.storage.read()!.rows.get('host')!;
-    expect([...beside.keys()].filter((k) => k.startsWith('retired/')), 'ids written beside a piece outside the islands').toEqual([]);
     // A RESTORED HOST HOLDS THE SAME islands, to the hash.
     const before = [...rg.host.islands.values()].map((h) => `${h.id}@${h.island.tick}=${h.island.hash()}`).sort();
     await rg.restore();

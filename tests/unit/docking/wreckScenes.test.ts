@@ -314,7 +314,6 @@ describe('the shared scenes', () => {
     console.log(`the pile: welds ${f.welds.map((w) => `${w.vesselId} into ${w.intoVesselId} (${w.rule})`).join('; ')}; born of the welded body ${f.joined.join(', ')}; at the end ${f.island.members.map((m) => m.vessel.id).join(', ')}; events ${[...f.events].map(([k, n]) => `${k} ${n}`).join(', ')}`);
     expect(f.welds.length).toBeGreaterThanOrEqual(1);
     expect(f.welds[0]).toMatchObject({ vesselId: 'pile~fairing#panel0', intoVesselId: 'pile~les', rule: 'contact' });
-    expect(f.island.retiredIds()).toEqual([]);
     // RE-BROKEN: the panel leaves the welded body again as a new craft, its part's second piece (`<the ended id>~2`), born
     // within the first second; its craft id hangs on the lineage's top (S4 of contact-docking-14).
     expect(f.island.member('pile~fairing#panel0~2')!.vessel.crafts.map((c) => c.craftId)).toEqual(['pile.pile@fairing#panel0@2']);
@@ -403,7 +402,7 @@ describe('the shared scenes', () => {
     holdsItsBreakStart(scene);
     const f = flyBreak(scene);
     const reborn = `${scene.panel}~2`;
-    console.log(`the pile a host welds and breaks, a bare island: meets ${scene.meets.map((t) => t.toFixed(3)).join(', ')} s, strike ${scene.strikeAt.toFixed(3)} s, ${scene.ticks} ticks; first touch ${f.firstTouch}, first outcome ${f.firstOutcome}; welds ${f.welds.map((w) => `${w.vesselId} into ${w.intoVesselId} (${w.rule}) at ${w.tick}`).join('; ')}; the welded body ${f.breaks.map((b) => `${b.op} at ${b.tick}`).join(', ')}; born ${f.born.map((b) => `${b.vesselId} of ${b.from} at ${b.tick}`).join(', ')}; at the end ${f.island.members.map((m) => m.vessel.id).join(', ')}; retired ${f.island.retiredIds().join(', ')}`);
+    console.log(`the pile a host welds and breaks, a bare island: meets ${scene.meets.map((t) => t.toFixed(3)).join(', ')} s, strike ${scene.strikeAt.toFixed(3)} s, ${scene.ticks} ticks; first touch ${f.firstTouch}, first outcome ${f.firstOutcome}; welds ${f.welds.map((w) => `${w.vesselId} into ${w.intoVesselId} (${w.rule}) at ${w.tick}`).join('; ')}; the welded body ${f.breaks.map((b) => `${b.op} at ${b.tick}`).join(', ')}; born ${f.born.map((b) => `${b.vesselId} of ${b.from} at ${b.tick}`).join(', ')}; at the end ${f.island.members.map((m) => m.vessel.id).join(', ')}`);
     // THE FIRST TOUCH is the pile's, where the scene says; nothing is told before it.
     expect(Math.abs(f.firstTouch - scene.meets[0] * 120)).toBeLessThan(120);
     expect(f.firstOutcome).toBeGreaterThanOrEqual(f.firstTouch);
@@ -417,7 +416,6 @@ describe('the shared scenes', () => {
     expect(cut).toMatchObject({ op: 'split' });
     expect(cut!.tick - weld).toBeLessThan(120);
     expect(f.born.find((b) => b.vesselId === reborn)).toMatchObject({ from: scene.tower, tick: cut!.tick });
-    expect(f.island.retiredIds()).toEqual([]);
     expect(f.island.member(reborn)).not.toBeNull();
     expect(f.island.member(scene.panel)).toBeNull();
     // THE PILOTED CRAFT: never in a collision, there at the end.

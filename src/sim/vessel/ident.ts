@@ -1,8 +1,5 @@
 /**
- * VESSEL AND CRAFT IDS UNIQUE BY CONSTRUCTION (request contact-docking-14; the design is
- * docs/requests/contact-docking-14.design.md, approved by the lead; vessel codec version 6, island codec version 8). It
- * replaces way 2's ended ids (builder 16's ended.ts): an id is no longer derived from a lineage and a NAME plus what the
- * vessels present remember, which review 3 (finding 1) showed issued again for another craft.
+ * Vessel and craft ids unique by construction.
  *
  * THE STATE. Every part has an ORIGIN - the craft it was launched in and its name there, which no other part of the
  * universe shares - and a COUNT of the piece craft it has rooted (`PartRuntime.originCraft`, `.originName`, `.rooted`).
@@ -11,9 +8,9 @@
  * (the canonical form, `canonIdent`): the origin (the launched craft of the part's craft's id, its instance id); the count
  * 1 for the root part of a piece craft, 0 for any other part; the solo id the old rule's (`singleCraftVesselId`). So a
  * vessel none of whose parts ever passed through a weld holds none of it - in memory (its leaves and its shape's mark are
- * what they were) and in its bytes (version 4's body to the byte).
+ * what they were) and in its bytes.
  *
- * THE RULES (the design's S1 to S8):
+ * THE RULES:
  *  S1 a part's origin is set where it comes into being - `buildVehicle` (the craft of its tree, its instance id), a
  *     fairing's petal (`petalOrigin`: the fairing's origin craft, `<the fairing's origin name>#panel<k>`) - and is never
  *     written again; S2 its count is raised by one each time a division makes a new craft with it as root (`rootPiece`); a
@@ -28,20 +25,14 @@
  *     sibling's root took in that cut: no clamp of any flight states a count;
  *  S8 the island issues nothing: the ids are final here (src/sim/island/island.ts `issue` is a guard, counted).
  *
- * WHY NOTHING IS ISSUED TWICE (the design's 2.4): no two parts share an origin (a launched craft's id is the universe's
+ * WHY NOTHING IS ISSUED TWICE : no two parts share an origin (a launched craft's id is the universe's
  * and unique, a vehicle names a part once, a petal's name holds '#', which no launch name does); a part takes each value of
  * its count once (it only rises, and a part is in one vessel of the universe at a time); and a solo id reads back as its
  * (origin, count) (no '~' in an origin craft or name). So a solo id is made of one (part, count) and is made once - whatever
  * became of its first bearer: destroyed, in another island, stored, welded away (its root part carries its count on).
- *
- * BYTES OF BEFORE (vessel codec 1 to 5; the design's 3.3, `readBefore`): R1 a part's origin and R2 its count are what its
- * place says; R3 a craft's solo id is the vessel's own id where the vessel is of one craft; R4 an ended record raises to its
- * generation the count of every part of its origin in that vessel, and one that names no part aboard is dropped and named;
- * R5 the root part of a piece whose own id is `<L>~<r>~<n>` has a count of at least n. What this build then issues at a
- * division is what the writing build would have issued.
  */
 import { launchedCraftId, singleCraftVesselId } from './ids';
-import type { CraftRuntime, EndedRecord, PartRuntime, Vessel } from './types';
+import type { CraftRuntime, PartRuntime, Vessel } from './types';
 
 /** A part's origin: the craft it was launched in and its name there. */
 export interface PartOrigin {
@@ -127,7 +118,7 @@ export function petalOrigin(v: Vessel, fairing: PartRuntime, k: number): PartOri
   return { craft: o.craft, name: `${o.name}#panel${k}` };
 }
 
-/** Whether a vessel states anything of its identity (an origin, a count, a solo id): what vessel codec 6's IDENT block holds. */
+/** Whether a vessel states anything of its identity (an origin, a count, a solo id): what the codec's IDENT block holds. */
 export function identStated(v: Vessel): boolean {
   return v.parts.some((p) => p.originCraft !== undefined || p.rooted !== undefined) || v.crafts.some((c) => c.solo !== undefined);
 }
@@ -143,67 +134,4 @@ export function identKey(v: Vessel): string {
     if (p.originCraft !== undefined || p.rooted !== undefined) s += `p${i}=${p.originCraft ?? ''}~${p.originName ?? ''}~${p.rooted ?? ''};`;
   });
   return s;
-}
-
-const recordOrder =(a: EndedRecord, b: EndedRecord): number => (a.lineage < b.lineage ? -1 : a.lineage > b.lineage ? 1 : a.root < b.root ? -1 : a.root > b.root ? 1 : 0);
-
-/**
- * THE COUNTS AS ENDED RECORDS (what vessel codec 5 writes of them, and an island body of version 2 to 5 as its retired
- * list): (origin, count) for a part that is not its craft's root, (origin, count - 1) for one that is, of count 2 or more -
- * the generations a weld ended, as way 2 kept them. One record an origin, the highest; sorted.
- */
-export function endedRecordsOf(v: Vessel): EndedRecord[] {
-  const by = new Map<string, EndedRecord>();
-  for (const p of v.parts) {
-    if (p.rooted === undefined) continue;
-    const craft = v.crafts[p.craft]!;
-    const isRoot = defaultRooted(craft, p) === 1;
-    const through = isRoot ? p.rooted - 1 : p.rooted;
-    if (through < 1) continue;
-    const o = originOf(v, p);
-    const key = `${o.craft}\n${o.name}`;
-    const had = by.get(key);
-    if (!had) by.set(key, { lineage: o.craft, root: o.name, through });
-    else if (through > had.through) had.through = through;
-  }
-  return [...by.values()].sort(recordOrder);
-}
-
-/**
- * R4: an ended record raises to its generation the count of every part of its origin in `v`. False when no part of `v` is
- * of that origin (the record is then dropped by the caller, and named).
- */
-export function raiseByRecord(v: Vessel, e: EndedRecord): boolean {
-  let any = false;
-  for (const p of v.parts) {
-    const o = originOf(v, p);
-    if (o.craft !== e.lineage || o.name !== e.root) continue;
-    any = true;
-    const craft = v.crafts[p.craft]!;
-    if (e.through > rootedOf(v, p)) setRooted(craft, p, e.through);
-  }
-  return any;
-}
-
-/**
- * A VESSEL READ FROM BYTES OF BEFORE (vessel codec 1 to 5): R3 its craft's solo id where it is of one craft, R4 its ended
- * records, R5 the generation its own id states. R1 and R2 need nothing: what a part's place says is what it holds. Returns
- * the records that named no part aboard (dropped).
- */
-export function readBefore(v: Vessel, records: readonly EndedRecord[]): EndedRecord[] {
-  if (v.crafts.length === 1 && !v.id.startsWith('a~')) {
-    const c = v.crafts[0]!;
-    if (v.id !== singleCraftVesselId(c)) c.solo = v.id;
-    // R5: the root part of a piece whose own id states a generation has rooted that many.
-    const s = parseSoloId(v.id);
-    const root = v.parts.find((p) => p.craft === 0 && p.instanceId === c.root);
-    if (s !== null && root !== undefined) {
-      const o = originOf(v, root);
-      if (o.craft === s.craft && o.name === s.name && s.count > rootedOf(v, root)) setRooted(c, root, s.count);
-    }
-  }
-  const dropped: EndedRecord[] = [];
-  for (const e of records) if (!raiseByRecord(v, e)) dropped.push({ lineage: e.lineage, root: e.root, through: e.through });
-  canonIdent(v);
-  return dropped;
 }

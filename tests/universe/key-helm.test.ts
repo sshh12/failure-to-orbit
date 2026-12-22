@@ -9,11 +9,10 @@ import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
 import { quantizePose } from '@/net/codec/quant';
 import { FERRY } from './hostRig';
-import { rule } from './mutation';
 import { rigWithMessages, wireExact } from './replica';
 
 describe('a key states the craft the server holds at rest under its pilot (request universe-directory-15)', () => {
-  rule('key.helmAtRest', 'a pilot in a ferry that coasts alone: the key states her craft at its slot with the island\'s pose of the tick and her levers; a delta of the coast holds nothing; under thrust the same key serves, and the delta states her craft', async () => {
+  it('a pilot in a ferry that coasts alone: the key states her craft at its slot with the island\'s pose of the tick and her levers; a delta of the coast holds nothing; under thrust the same key serves, and the delta states her craft', async () => {
     const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.seat('ann', 'alpha');

@@ -219,9 +219,6 @@ export class InProcessServer implements ServerHost {
    * members do, not by what an id reads: nothing here takes an id apart.
    */
   readonly brokeOff: { fromId: string; vesselId: string; tick: number; afterWeldTicks: number }[] = [];
-  /** The ids an island retired (`Island.retiredIds`: a weld's welded piece), by `<islandId>|<vesselId>`, with the tick it was first seen retired at; and how often a member of that island bore such an id afterwards (never: a retired id does not return). */
-  readonly retired = new Map<string, number>();
-  retiredBorneAgain = 0;
   private readonly membersOf = new Map<string, Map<string, number>>();
   /** Time requests that reached the universe (every one counts against the account's rate limit). */
   timeRequests = 0;
@@ -381,11 +378,6 @@ export class InProcessServer implements ServerHost {
       if (this.ended.length > 4096) this.ended.splice(0, 2048);
     }
     this.membersOf.set(island.id, now);
-    for (const id of island.retiredIds()) {
-      const key = `${island.id}|${id}`;
-      if (!this.retired.has(key)) this.retired.set(key, island.tick);
-      if (now.has(id)) this.retiredBorneAgain++;
-    }
     let contact = false;
     for (const m of island.members) {
       const s = island.stateOf(m.vessel.id);

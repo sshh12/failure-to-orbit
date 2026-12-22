@@ -35,7 +35,7 @@ import type { ControlInputs } from '@/core/contracts/controls';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { portFrame } from '@/sim/contact/capture';
-import { decodeIsland, ISLAND_CODEC_VERSION, type AppliedOp, type CommandOutcome, type Island, type IslandCommand, type IslandInput, type IslandMember } from '@/sim/island';
+import { decodeIsland, type AppliedOp, type CommandOutcome, type Island, type IslandCommand, type IslandInput, type IslandMember } from '@/sim/island';
 import { encodeIsland } from '@/sim/island/codec';
 import type { IslandImpl } from '@/sim/island/island';
 import type { DockingPortModuleDef } from '@/core/contracts/defs';
@@ -59,7 +59,7 @@ beforeAll(async () => {
   s = setup(await loadLibrary());
 });
 
-const replicated = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, ISLAND_CODEC_VERSION, 'replicated');
+const replicated = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, 'replicated');
 const same = (x: Uint8Array | null, y: Uint8Array | null): boolean => x !== null && y !== null && x.length === y.length && x.every((b, k) => b === y[k]);
 const holding = (island: Island, craftId: string): IslandMember | null => island.members.find((m) => m.vessel.crafts.some((c) => c.craftId === craftId)) ?? null;
 const clamp = (x: number): number => Math.max(-1, Math.min(1, x));

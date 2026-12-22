@@ -1,7 +1,7 @@
 /**
- * The vessel codec (docs/ARCHITECTURE.md 7.2; MIGRATION_V2 step 3.4): exact round trips in every regime
- * with a bit-identical continuation, sizes, the corpus of earlier versions, definitions that changed since
- * a blob was written (the migration registry), unknown and misfitting blocks, embedded designs, assemblies,
+ * The vessel codec: exact round trips in every regime
+ * with a bit-identical continuation, sizes, the corpus of recorded blobs, definitions that changed since
+ * a blob was written (refused by name), unknown and misfitting blocks, embedded designs, assemblies,
  * and the cheap copy for a rollback ring.
  */
 import fs from 'node:fs';
@@ -16,12 +16,8 @@ import {
   decodeVessel,
   dockMerge,
   encodeVessel,
-  endedRecordsOf,
-  fitResources,
   identStated,
-  insertModule,
   libraryResolver,
-  MigrationRegistry,
   partFingerprint,
   readHeader,
   restoreVessel,
@@ -61,7 +57,7 @@ describe('round trip', () => {
       const parts = original.parts.length;
       const bytes = encode(original);
       const { vessel: loaded, report } = decode(bytes);
-      expect(report).toEqual({ version: CODEC_VERSION, defsHash: 'test-library', unknownBlocks: [], migrated: [], vehicleChanged: [], endedDropped: [] });
+      expect(report).toEqual({ defsHash: 'test-library', unknownBlocks: [], vehicleChanged: [] });
       expect(stateHash(loaded), name).toBe(stateHash(original));
       expect(sameBytes(encode(loaded), bytes), name).toBe(true);
       // The structure cache is not in the blob and holds no state: it is rebuilt and tied to the carried state - the vessel's
@@ -146,44 +142,28 @@ describe('round trip', () => {
   });
 });
 
-describe('the corpus of earlier blobs', () => {
-  it('every blob in the corpus decodes to the state it was written from, whatever version wrote it', () => {
+describe('the corpus of recorded blobs', () => {
+  it('every blob in the corpus decodes to the state it was written from', () => {
     const list = JSON.parse(fs.readFileSync(path.join(corpusDir, 'corpus.json'), 'utf8')) as CorpusEntry[];
-    const versions = new Set(list.map((e) => e.version));
-    // The corpus holds the version before the current one and the current one.
-    expect(versions.has(CODEC_VERSION - 1)).toBe(true);
-    expect(versions.has(CODEC_VERSION)).toBe(true);
+    expect(list.length).toBeGreaterThan(SCENE_NAMES.length);
     for (const e of list) {
       const bytes = new Uint8Array(fs.readFileSync(path.join(corpusDir, e.file)));
       expect(bytes.length, e.file).toBe(e.bytes);
       const { vessel, report } = decode(bytes);
-      expect(report.version, e.file).toBe(e.version);
+      expect(readHeader(bytes).version, e.file).toBe(CODEC_VERSION);
       expect(report.defsHash, e.file).toBe(e.defsHash);
-      expect(report.migrated, `${e.file}: a part definition changed since this blob was written; the change needs an entry in src/sim/vessel/migrations`).toEqual([]);
       expect(vessel.parts.length, e.file).toBe(e.parts);
       expect(stateHash(vessel), e.file).toBe(e.stateHash);
     }
   });
 
-  it('a blob written by the version before flies on exactly as the vessel it was written from', () => {
-    const scene = buildScene(defs, 'lander-touchdown-60');
-    const old = new Uint8Array(fs.readFileSync(path.join(corpusDir, `lander-touchdown-60.v${CODEC_VERSION - 1}.bin`)));
-    expect(readHeader(old).version).toBe(CODEC_VERSION - 1);
-    const { vessel: loaded } = decode(old);
-    expect(stateHash(loaded)).toBe(stateHash(scene.vessel));
-    // The friction anchors of the feet on the slope came through the old layout.
-    expect(loaded.carried!.probes.filter((p) => p.hasAnchor).length).toBeGreaterThan(0);
-    expect(loaded.carried).toEqual(scene.vessel.carried);
-    flyOn(scene, scene.vessel, scene.env(), 6000);
-    flyOn(scene, loaded, scene.env(), 6000);
-    expect(stateHash(loaded)).toBe(stateHash(scene.vessel));
-  });
-
   it('a version this build does not read is refused by name', () => {
     const bytes = encode(buildScene(defs, 'coasting').vessel);
-    const future = bytes.slice();
-    future[4] = 77;
-    expect(() => decode(future)).toThrow(/codec version 77 is not one this build reads/);
+    for (const version of [1, CODEC_VERSION - 1, CODEC_VERSION + 1]) {
+      const other = bytes.slice();
+      other[4] = version;
+      expect(() => decode(other)).toThrow(new RegExp(`codec version ${version} and this build reads version ${CODEC_VERSION} only`));
+    }
     expect(() => decode(bytes.slice(0, 3))).toThrow(VesselDecodeError);
     const noMagic = bytes.slice();
     noMagic[0] = 0;
@@ -193,84 +173,20 @@ describe('the corpus of earlier blobs', () => {
 });
 
 describe('definitions that changed since the blob was written', () => {
-  /** The library with the descent stage's first tank made smaller and a light added to the capsule. */
-  function changedLibrary(): { lib: DefLibrary; stage: PartDef; capsule: PartDef } {
-    const oldStage = defs.parts['heron-descent-stage']!;
-    const oldCapsule = defs.parts['kestrel-capsule']!;
-    const stage: PartDef = { ...oldStage, resources: oldStage.resources!.map((r, k) => (k === 0 ? { ...r, capacity: 1000 } : r)) };
-    const light = oldCapsule.modules.find((m) => m.type === 'light')!;
-    const capsule: PartDef = { ...oldCapsule, modules: [...oldCapsule.modules, light] };
-    return { lib: { ...defs, parts: { ...defs.parts, [stage.id]: stage, [capsule.id]: capsule } }, stage, capsule };
-  }
-
-  it('a tank resized and a module added decode through the registry: amounts clamped, the new module neutral, mass recomputed', () => {
-    const scene = buildScene(defs, 'lander-touchdown-150');
-    const original = scene.vessel;
-    const bytes = encode(original);
-    const { lib, stage, capsule } = changedLibrary();
-    const oldStage = defs.parts['heron-descent-stage']!;
-    const oldCapsule = defs.parts['kestrel-capsule']!;
-    expect(partFingerprint(stage)).not.toBe(partFingerprint(oldStage));
-    expect(partFingerprint(capsule)).not.toBe(partFingerprint(oldCapsule));
-
-    // Without an entry in the registry the blob is refused, naming the part and both fingerprints.
-    expect(() => decode(bytes, lib)).toThrow(new RegExp(`definition "(heron-descent-stage|kestrel-capsule)" was [0-9a-f]{16} when this was written and is [0-9a-f]{16} now`));
+  it('a part whose simulated definition changed is refused, naming the part and both fingerprints', () => {
+    const bytes = encode(buildScene(defs, 'lander-touchdown-150').vessel);
+    const was = defs.parts['heron-descent-stage']!;
+    const now: PartDef = { ...was, resources: was.resources!.map((r, k) => (k === 0 ? { ...r, capacity: 1000 } : r)) };
+    expect(partFingerprint(now)).not.toBe(partFingerprint(was));
+    let refused: unknown = null;
     try {
-      decode(bytes, lib);
+      decode(bytes, { ...defs, parts: { ...defs.parts, [now.id]: now } });
     } catch (e) {
-      expect(e).toBeInstanceOf(VesselDecodeError);
-      expect((e as VesselDecodeError).problem).toBe('fingerprint');
+      refused = e;
     }
-
-    const migrations = new MigrationRegistry([
-      { defId: stage.id, from: partFingerprint(oldStage), to: partFingerprint(stage), describe: 'first tank resized to 1,000 kg', migrate: (saved, def) => fitResources(saved, def) },
-      { defId: capsule.id, from: partFingerprint(oldCapsule), to: partFingerprint(capsule), describe: 'a second light added', migrate: (saved, def) => insertModule(saved, def, def.modules.length - 1) },
-    ]);
-    const { vessel: loaded, report } = decodeVessel(bytes, { resolver: libraryResolver(lib), migrations });
-    expect(report.migrated.map((m) => [m.part, m.defId, m.steps])).toEqual([
-      ['capsule', 'kestrel-capsule', ['a second light added']],
-      ['descent-stage', 'heron-descent-stage', ['first tank resized to 1,000 kg']],
-    ]);
-    const was = original.parts.find((p) => p.instanceId === 'descent-stage')!;
-    const now = loaded.parts.find((p) => p.instanceId === 'descent-stage')!;
-    expect(was.resources[0]).toBeGreaterThan(1000);
-    expect(now.resources[0]).toBe(1000);
-    expect(now.resources.slice(1)).toEqual(was.resources.slice(1));
-    expect(now.def).toBe(stage);
-    const cap = loaded.parts.find((p) => p.instanceId === 'capsule')!;
-    expect(cap.modules).toHaveLength(oldCapsule.modules.length + 1);
-    expect(cap.modules[cap.modules.length - 1]).toEqual({ type: 'light', on: false });
-    expect(cap.modules.slice(0, -1)).toEqual(original.parts.find((p) => p.instanceId === 'capsule')!.modules);
-    // Mass properties are those of the migrated vessel, not the saved ones.
-    const mass = loaded.mp.mass;
-    expect(mass).toBeLessThan(original.mp.mass - 100);
-    computeMassProps(loaded);
-    expect(loaded.mp.mass).toBe(mass);
-    // Everything else is the saved state, and the vessel flies on.
-    expect(loaded.r).toEqual(original.r);
-    expect(loaded.q).toEqual(original.q);
-    expect(loaded.hold).toBe(original.hold);
-    flyOn(scene, loaded, scene.env(), 600);
-    expect(loaded.destroyed).toBe(false);
-    expect(Number.isFinite(loaded.r.x + loaded.v.x + loaded.q.w)).toBe(true);
-  });
-
-  it('a chain of two migrations is run in order; a gap in the chain is a refusal', () => {
-    const scene = buildScene(defs, 'coasting');
-    const bytes = encode(scene.vessel);
-    const old = defs.parts['heron-ascent-stage']!;
-    const mid: PartDef = { ...old, resources: old.resources!.map((r, k) => (k === 0 ? { ...r, capacity: 5000 } : r)) };
-    const last: PartDef = { ...old, resources: old.resources!.map((r, k) => (k === 0 ? { ...r, capacity: 300 } : r)) };
-    const lib: DefLibrary = { ...defs, parts: { ...defs.parts, [last.id]: last } };
-    const steps = [
-      { defId: old.id, from: partFingerprint(old), to: partFingerprint(mid), describe: 'tank to 5,000 kg', migrate: fitResources },
-      { defId: old.id, from: partFingerprint(mid), to: partFingerprint(last), describe: 'tank to 300 kg', migrate: fitResources },
-    ];
-    const { vessel, report } = decodeVessel(bytes, { resolver: libraryResolver(lib), migrations: new MigrationRegistry(steps) });
-    expect(report.migrated[0]!.steps).toEqual(['tank to 5,000 kg', 'tank to 300 kg']);
-    expect(vessel.parts.find((p) => p.def === last)!.resources[0]).toBe(300);
-    expect(() => decodeVessel(bytes, { resolver: libraryResolver(lib), migrations: new MigrationRegistry([steps[0]!]) })).toThrow(/holds no way from one to the other/);
-    expect(() => new MigrationRegistry([steps[0]!, { ...steps[1]!, from: steps[0]!.from }])).toThrow(/two migrations/);
+    expect(refused).toBeInstanceOf(VesselDecodeError);
+    expect((refused as VesselDecodeError).problem).toBe('fingerprint');
+    expect((refused as VesselDecodeError).message).toContain(`definition "${was.id}" was ${partFingerprint(was)} when this was written and is ${partFingerprint(now)} now`);
   });
 
   it('a part or a vehicle the resolver does not know is refused by name; a vehicle whose content changed is reported', () => {
@@ -292,7 +208,7 @@ describe('definitions that changed since the blob was written', () => {
   });
 });
 
-describe('presentation fields are free (codec version 4)', () => {
+describe('presentation fields are free', () => {
   /** The library with every presentation field of every vehicle and of every part's modules changed. */
   function restyled(lib: DefLibrary): DefLibrary {
     const vehicles: DefLibrary['vehicles'] = {};
@@ -333,12 +249,11 @@ describe('presentation fields are free (codec version 4)', () => {
     }
   });
 
-  it('a blob written under the library as it was reads under the restyled one without a migration and without a changed vehicle; the snapshot says what the definitions say now', () => {
+  it('a blob written under the library as it was reads under the restyled one without a changed vehicle; the snapshot says what the definitions say now', () => {
     const other = restyled(defs);
     for (const name of SCENE_NAMES) {
       const scene = buildScene(defs, name);
       const { vessel, report } = decode(encode(scene.vessel), other);
-      expect(report.migrated, name).toEqual([]);
       expect(report.vehicleChanged, name).toEqual([]);
       expect(stateHash(vessel), name).toBe(stateHash(scene.vessel));
       // What a command part holds of the definitions is read from them: the cockpit and the crew's names of the restyled library.
@@ -352,12 +267,11 @@ describe('presentation fields are free (codec version 4)', () => {
     }
   });
 
-  it('every blob of the corpus, whatever version wrote it, reads under the restyled library to the state it was written from', () => {
+  it('every blob of the corpus reads under the restyled library to the state it was written from', () => {
     const other = restyled(defs);
     const list = JSON.parse(fs.readFileSync(path.join(corpusDir, 'corpus.json'), 'utf8')) as CorpusEntry[];
     for (const e of list) {
       const { vessel, report } = decode(new Uint8Array(fs.readFileSync(path.join(corpusDir, e.file))), other);
-      expect(report.migrated, e.file).toEqual([]);
       expect(report.vehicleChanged, e.file).toEqual([]);
       expect(stateHash(vessel), e.file).toBe(e.stateHash);
     }
@@ -390,22 +304,9 @@ describe('presentation fields are free (codec version 4)', () => {
     expect(vehicleHash({ ...vehicle, abort: [] })).not.toBe(vehicleHash({ ...vehicle, abort: [{ kind: 'cutParachute', parts: [] }] }));
   });
 
-  it('a blob of the version before, written now, reads back: the fingerprints of the old kind are recognised without the recorded table', () => {
-    // A part that has no entry in the table (a definition made after the step) under its own name.
-    const capsule = defs.parts['kestrel-capsule']!;
-    const lib: DefLibrary = { ...defs, parts: { ...defs.parts, 'kestrel-capsule': { ...capsule, dryMass: capsule.dryMass + 1 } } };
-    const scene = buildScene(lib, 'coasting');
-    const old = encodeVessel(scene.vessel, { defsHash: 't', refs: libraryResolver(lib), version: CODEC_VERSION - 1 });
-    expect(readHeader(old).version).toBe(CODEC_VERSION - 1);
-    const { vessel, report } = decode(old, lib);
-    expect(report.migrated).toEqual([]);
-    expect(report.vehicleChanged).toEqual([]);
-    expect(stateHash(vessel)).toBe(stateHash(scene.vessel));
-    expect(vessel.name).toBe(scene.vessel.name);
-  });
 });
 
-describe('the identity (codec version 6; src/sim/vessel/ident.ts, request contact-docking-14)', () => {
+describe('the identity (src/sim/vessel/ident.ts)', () => {
   /** A vessel without the identity it states (every field its place says). */
   const bare = (v: Vessel): Vessel => {
     const w = cloneVessel(v);
@@ -417,7 +318,6 @@ describe('the identity (codec version 6; src/sim/vessel/ident.ts, request contac
     for (const c of w.crafts) delete c.solo;
     return w;
   };
-  const at = (v: Vessel, version: number): Uint8Array => encodeVessel(v, { defsHash: 'test-library', refs: libraryResolver(defs), version });
   /** The blob with a block of tag `tag` added before the end of the body (after LABELS: a block's place is not read). */
   function withBlock(bytes: Uint8Array, tag: number, payload: number[]): Uint8Array {
     const out = new Uint8Array(bytes.length + 2 + payload.length);
@@ -426,40 +326,26 @@ describe('the identity (codec version 6; src/sim/vessel/ident.ts, request contac
     return out;
   }
 
-  it('a vessel that states nothing is version 4 to the byte but for the version in the header (version 5 the same), and so is its state hash: the IDENT block is written only when there is something to state', () => {
-    for (const name of SCENE_NAMES.filter((n) => n !== 'coasting-ended' && n !== 'coasting-welded')) {
+  it('the IDENT block is written only when there is something to state', () => {
+    for (const name of SCENE_NAMES) {
       const v = buildScene(defs, name).vessel;
-      expect(identStated(v), name).toBe(false);
-      const [six, five, four] = [6, 5, 4].map((k) => at(v, k));
-      expect([readHeader(six!).version, readHeader(five!).version, readHeader(four!).version]).toEqual([6, 5, 4]);
-      for (const old of [five!, four!]) {
-        expect(six!.length, name).toBe(old.length);
-        expect(sameBytes(six!.subarray(6), old.subarray(6)), name).toBe(true);
-      }
+      const states = name === 'coasting-ended' || name === 'coasting-welded';
+      expect(identStated(v), name).toBe(states);
+      expect(encode(v).length > encode(bare(v)).length, name).toBe(states);
     }
   });
 
-  it('counts: stated in version 6 (in the state hash) and read back; written in version 5 as the ENDED records they were, which read back to the same counts; version 4 refuses them', () => {
+  it('counts: stated, in the state hash, and read back', () => {
     const v = buildScene(defs, 'coasting-ended').vessel;
-    expect(v.parts.filter((p) => p.rooted !== undefined).map((p) => `${p.instanceId}:${p.rooted}`)).toEqual(expect.arrayContaining(['apex-cover:3']));
-    expect(endedRecordsOf(v).map((e) => `${e.root} through ${e.through}`)).toHaveLength(2);
+    expect(v.parts.flatMap((p) => (p.rooted !== undefined ? [p.rooted] : [])).sort()).toEqual([1, 3]);
     const bytes = encode(v);
     const back = decode(bytes).vessel;
     expect(back.parts.map((p) => p.rooted ?? null)).toEqual(v.parts.map((p) => p.rooted ?? null));
     expect(sameBytes(encode(back), bytes)).toBe(true);
     expect(stateHash(v)).not.toBe(stateHash(bare(v)));
-    expect(bytes.length).toBeGreaterThan(encode(bare(v)).length);
-    const five = decode(at(v, 5));
-    expect(five.report.endedDropped).toEqual([]);
-    expect(stateHash(five.vessel)).toBe(stateHash(v));
-    expect(() => at(v, 4)).toThrow(/states the count of part/);
-    // The blob of version 5 in the corpus, written by d4ae7194's export with the scene's ENDED records, reads to these counts.
-    const old = decode(new Uint8Array(fs.readFileSync(path.join(corpusDir, 'coasting-ended.v5.bin'))));
-    expect(old.report.endedDropped).toEqual([]);
-    expect(stateHash(old.vessel)).toBe(stateHash(v));
   });
 
-  it('an origin and a solo id: stated in version 6 and read back, leaf for leaf; refused by versions 5 and 4 (which cannot state them)', () => {
+  it('an origin and a solo id: stated and read back, leaf for leaf', () => {
     const v = buildScene(defs, 'coasting').vessel;
     const p = v.parts.find((x) => x.parent >= 0)!;
     p.originCraft = 'beta';
@@ -472,25 +358,22 @@ describe('the identity (codec version 6; src/sim/vessel/ident.ts, request contac
     const [a, b] = [[] as number[], [] as number[]];
     expect(vesselLeaves(back, a)).toBe(vesselLeaves(v, b));
     expect(a).toEqual(b);
-    for (const k of [5, 4]) expect(() => at(v, k)).toThrow(/states the origin of part/);
-    // A craft's solo id that is not its own vessel's: refused by version 5.
+    // A craft's solo id that is not its own vessel's.
     const s = buildScene(defs, 'coasting').vessel;
     s.crafts[0]!.solo = 'other~thing~3';
     expect(decode(encode(s)).vessel.crafts[0]!.solo).toBe('other~thing~3');
-    expect(() => at(s, 5)).toThrow(/states the solo id/);
   });
 
-  it('a piece of another launch cut off a weld (the scene `coasting-welded`) states its root part\'s origin and count and its craft\'s solo id, and reads back to them; no version before 6 writes it', () => {
+  it('a piece of another launch cut off a weld (the scene `coasting-welded`) states its root part\'s origin and count and its craft\'s solo id, and reads back to them', () => {
     const v = buildScene(defs, 'coasting-welded').vessel;
     expect([v.id, v.crafts[0]!.craftId, v.crafts[0]!.solo]).toEqual(['meridian-lunar-2~apex-cover~2', 'meridian-lunar.meridian-lunar-2@apex-cover@2', 'meridian-lunar-2~apex-cover~2']);
     expect(v.parts.map((p) => [p.instanceId, p.originCraft, p.originName, p.rooted])).toEqual([['apex-cover+2', 'meridian-lunar-2', 'apex-cover', 2]]);
     const back = decode(encode(v)).vessel;
     expect([back.id, back.crafts[0]!.solo, back.parts[0]!.originCraft, back.parts[0]!.originName, back.parts[0]!.rooted]).toEqual([v.id, v.crafts[0]!.solo, 'meridian-lunar-2', 'apex-cover', 2]);
     expect(stateHash(back)).toBe(stateHash(v));
-    for (const k of [5, 4]) expect(() => at(v, k)).toThrow(/states the origin/);
   });
 
-  it('the block is held to its rule: a block that states nothing, an index out of range or out of order, a default stated, are refused; an ENDED block in a blob of version 6 is refused', () => {
+  it('the block is held to its rule: a block that states nothing, an index out of range or out of order, a default stated, are refused', () => {
     const v = buildScene(defs, 'coasting').vessel;
     const bytes = encode(v);
     expect(identStated(v)).toBe(false);
@@ -502,7 +385,6 @@ describe('the identity (codec version 6; src/sim/vessel/ident.ts, request contac
       [0, 1, 1, 2, 0],
       [0, 1, 1, 7, 1],
     ]) expect(() => decode(withBlock(bytes, 9, payload)), JSON.stringify(payload)).toThrow(VesselDecodeError);
-    expect(() => decode(withBlock(bytes, 8, [0]))).toThrow(/holds an ENDED block/);
   });
 });
 
@@ -527,13 +409,14 @@ describe('blocks', () => {
   it('a module block that does not fit the definition is an error naming the part and the module', () => {
     const v = buildScene(defs, 'coasting').vessel;
     const bytes = encode(v);
-    // The same blob read against a capsule whose first two modules changed places (same fingerprint would be
-    // a new one in a real change; here the registry is told the layouts are the same, so the block check must catch it).
+    // The same blob read against a capsule whose first two modules changed places. The fingerprint is held by the
+    // definition object, so one taken before the swap passes the fingerprint and leaves the block check to catch it.
     const old = defs.parts['kestrel-capsule']!;
-    const swapped: PartDef = { ...old, modules: [old.modules[1]!, old.modules[0]!, ...old.modules.slice(2)] };
+    const swapped: PartDef = { ...old };
+    expect(partFingerprint(swapped)).toBe(partFingerprint(old));
+    (swapped as { modules: PartDef['modules'] }).modules = [old.modules[1]!, old.modules[0]!, ...old.modules.slice(2)];
     const lib: DefLibrary = { ...defs, parts: { ...defs.parts, [old.id]: swapped } };
-    const lie = new MigrationRegistry([{ defId: old.id, from: partFingerprint(old), to: partFingerprint(swapped), describe: 'claims nothing moved', migrate: (saved) => saved }]);
-    expect(() => decodeVessel(bytes, { resolver: libraryResolver(lib), migrations: lie })).toThrow(/part "capsule" \(kestrel-capsule\): the block of module 0 is a "command" state that does not fit the definition's "heatShield" module/);
+    expect(() => decode(bytes, lib)).toThrow(/part "capsule" \(kestrel-capsule\): the block of module 0 is a "command" state that does not fit the definition's "heatShield" module/);
   });
 });
 
@@ -788,32 +671,5 @@ describe('what a blob may not say', () => {
     }
     expect(sameBytes(encode(v), encode(shuffled))).toBe(true);
     expect(stateHash(shuffled)).toBe(stateHash(v));
-    // Version 2 wrote the keys in the order of the object, so there the same state had two encodings.
-    const old = (x: Vessel): Uint8Array => encodeVessel(x, { defsHash: 't', refs: libraryResolver(defs), version: 2 });
-    expect(sameBytes(old(v), old(shuffled))).toBe(false);
-  });
-
-  it('a piece written before pieces were craft becomes a craft of its own on load', () => {
-    // The stack mid-staging sheds its first stage; written in version 2, the piece carried its parent's craft id.
-    const scene = buildScene(defs, 'stack-mid-staging');
-    const v = scene.vessel;
-    const spawned: Vessel[] = [];
-    const env = scene.env();
-    for (let i = 0; i < 600 && spawned.length === 0; i++) {
-      spawned.push(...stepVessel(v, env, controls({ throttle: 1 }), DT).spawned);
-      env.advance(DT);
-    }
-    expect(spawned.length).toBeGreaterThan(0);
-    const piece = spawned[0]!;
-    const now = piece.crafts[0]!;
-    expect(now.parent).toBe(v.crafts[0]!.craftId);
-    // As version 2 had it: the parent's id, no lineage.
-    const before = cloneVessel(piece);
-    before.crafts[0]!.craftId = now.parent!;
-    const blob = encodeVessel(before, { defsHash: 't', refs: libraryResolver(defs), version: 2 });
-    const { vessel: loaded } = decode(blob);
-    expect([loaded.crafts[0]!.craftId, loaded.crafts[0]!.parent, loaded.crafts[0]!.root]).toEqual([now.craftId, now.parent, now.root]);
-    expect(loaded.id).toBe(piece.id);
-    expect(stateHash(loaded)).toBe(stateHash(piece));
   });
 });

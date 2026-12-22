@@ -1,6 +1,6 @@
 /**
  * EVERY PILOT SITS IN HER OWN CRAFT (request universe-directory-34; the lead's rule after contact-docking's
- * 3a66d9f1: every pilot leaves an undock in her own craft; `sessions.seatCraftOf`, switch `seat.ownCraft`).
+ * 3a66d9f1: every pilot leaves an undock in her own craft; `sessions.seatCraftOf`).
  *
  * The island seats a pilot whose `seat` input names no craft in the craft of the vessel's helm. An attach gave
  * the island `{ kind: 'seat', vesselId, aboard: true }` and nothing more: an owner who attached to an assembly
@@ -18,14 +18,13 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
 import { FERRY_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
+import { HostMessages } from '@/universe/messages';
 import { EPOCH, world } from './fixtures';
 import { hostRig } from './hostRig';
-import { rule } from './mutation';
-import { messagesOver } from './portRig';
 import { Replica, flyControlTicks } from './replica';
 
 describe('every pilot sits in her own craft (request universe-directory-34)', () => {
-  rule('seat.ownCraft', 'TWO OWNERS ATTACH TO ONE ASSEMBLY: each is seated in her own craft (the second one\'s seat input names his craft; the helm stays with the first), and at the undock each leaves in her own craft, at its helm', async () => {
+  it('TWO OWNERS ATTACH TO ONE ASSEMBLY: each is seated in her own craft (the second one\'s seat input names his craft; the helm stays with the first), and at the undock each leaves in her own craft, at its helm', async () => {
     const { defs, system } = await world();
     const { lib } = tandemLibrary(defs, 'station');
     const rg = await hostRig(undefined, { padDuties: false }, { defs: lib, system, epochTick: EPOCH });
@@ -131,7 +130,7 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     const { defs, system } = await world();
     const { lib } = tandemLibrary(defs, 'station');
     const rg = await hostRig(undefined, { padDuties: false, recordOps: true }, { defs: lib, system, epochTick: EPOCH });
-    const feed = messagesOver(rg.host, rg.u, { carryInputs });
+    const feed = new HostMessages(rg.host, { carryInputs });
     const ids = seededCraftIds();
     const pair = assembleVessel(lib, TANDEM, { stagesAlreadyFired: 1, craft: { craftId: ids.next(TANDEM), joinedTick: rg.u.liveTick(), ids } });
     pair.crafts[0]!.ownerId = 'ann';

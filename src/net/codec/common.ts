@@ -44,7 +44,6 @@ import type { ByteReader, ByteWriter } from './bytes';
 import { FrameVec3, WireEncodeError } from './bytes';
 import {
   array,
-  awaited,
   unsent,
   axis8,
   name as clientName,

@@ -57,7 +57,7 @@ export type ModuleRt =
  * the decoder from the same definitions). Of these only WHO SITS WHERE (`crew`, by seat) and the g dose are
  * saved state. The crew's names, the cockpit interior, the camera seat, the sensor camera and the remote
  * flag are read from the definitions each time (`commandRuntime` of ./assemble): they are held here for the
- * snapshot, are not written by the codec from version 4 on and are not in the state hash, so a name, a
+ * snapshot, are not written by the codec and are not in the state hash, so a name, a
  * cockpit or a camera can change in a definition without touching a save (the tighten step after sub-wave
  * 3.2).
  */
@@ -106,7 +106,7 @@ export interface CraftRuntime {
   /** Instance id of the craft's root part: the part its identity goes with (the piece that holds it keeps the craft). */
   root: string;
   /**
-   * THE ID A VESSEL OF THIS CRAFT ALONE BEARS (its SOLO id; contact-docking-14, vessel codec 6; ./ident.ts has the rule):
+   * THE ID A VESSEL OF THIS CRAFT ALONE BEARS (its SOLO id; contact-docking-14; ./ident.ts has the rule):
    * `<origin craft>~<origin name>[~<count>]` of the part it was made with as root, at that count. ABSENT where it is the
    * old rule's (`singleCraftVesselId`: a launched craft's own id; `<launched craft>~<root>` for a piece) - every craft of a
    * world without welds. Kept for the craft's life, also when its root part is gone.
@@ -154,7 +154,7 @@ export interface PartRuntime {
   /** Set on a part with a command module: crew, cockpit, cameras and the remote flag of this part. */
   command: CommandRuntime | null;
   /**
-   * THE PART'S ORIGIN (contact-docking-14, vessel codec 6; ./ident.ts has the rules): the craft it was launched in and its
+   * THE PART'S ORIGIN (contact-docking-14; ./ident.ts has the rules): the craft it was launched in and its
    * name there, which no other part of the universe shares; set when the part comes into being and never written again.
    * BOTH ABSENT where it is what the part's place says (`originOf`: the launched craft of its craft's id, its instance id) -
    * every part that never passed through a weld. Both present or both absent.
@@ -336,17 +336,6 @@ export interface Vessel {
   carried: CarriedState | null;
   /** Derived, rebuilt after every structural change (a Structure, see structure.ts; null = stale). Holds no state of its own. */
   struct: unknown;
-}
-
-/**
- * AN ENDED RECORD OF BYTES OF BEFORE (vessel codec 5's ENDED block, an island body of version 2 to 5's retired list): the
- * ids `<lineage>~<root>` to `<lineage>~<root>~<through>` a weld had ended. Read into the counts of the parts they name
- * (./ident.ts, `raiseByRecord`) and written from them in version 5; no vessel holds one.
- */
-export interface EndedRecord {
-  lineage: string;
-  root: string;
-  through: number;
 }
 
 /**

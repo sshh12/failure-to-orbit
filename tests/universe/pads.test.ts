@@ -10,7 +10,6 @@ import { classOf, earliestCohortSlot, liveWait, padsOf, plannedFree, queuePlan, 
 import type { VehicleFacts } from '@/universe/records';
 import { PadTimetable } from '@/universe/timetable';
 import { TPS, pick, rig, rulesWith, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 const FACTS: Record<PadClass, VehicleFacts> = {
   light: { vehicleId: 'light-test', massKg: 50_000, diameter: 2, radius: 15, command: true },
@@ -38,7 +37,7 @@ function launch(rg: Rig, accountId: string, siteId: string, pad: string, cls: Pa
 }
 
 describe('the timetable of a pad', () => {
-  rule('pad.overlap', 'holds non-overlapping tick intervals; an interval grows only into free ticks', () => {
+  it('holds non-overlapping tick intervals; an interval grows only into free ticks', () => {
     const t = new PadTimetable();
     const who = { vesselId: null, accountId: null, clockId: 'live' };
     const a = t.book(1000, 100, who);
@@ -61,7 +60,7 @@ describe('the timetable of a pad', () => {
 });
 
 describe('a spawn is a pad and a tick', () => {
-  rule('pad.booking', 'seats the pilot on the live clock at the live tick, on the pad asked for, and books one planning cycle', async () => {
+  it('seats the pilot on the live clock at the live tick, on the pad asked for, and books one planning cycle', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = byClass.light[0]!;
@@ -81,7 +80,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(rg.u.live.members.get('ann')!.bound).toBe(true);
   });
 
-  rule('pad.class', 'a pad hosts its class and anything smaller; a vehicle no class takes is refused; mass and diameter limits are rules data', async () => {
+  it('a pad hosts its class and anything smaller; a vehicle no class takes is refused; mass and diameter limits are rules data', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     expect(classOf(rg.u, FACTS.light)).toBe('light');
@@ -101,7 +100,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(classOf(strict.u, FACTS.light)).toBeNull();
   });
 
-  rule('pad.reservationHold', 'a seat the session has not flown to is held for reservationHold of up-time, then rolled back, the pad freed and the session told', async () => {
+  it('a seat the session has not flown to is held for reservationHold of up-time, then rolled back, the pad freed and the session told', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const answer = launch(rg, 'ann', siteId, byClass.light[0]!);
@@ -124,7 +123,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(rg.u.passiveCount).toBe(0);
   });
 
-  rule(['pad.maxStay', 'pad.extension', 'pad.stayCap'], 'maxStay starts when the session flies to the craft: 300 s of the pad\'s clock, one extension while engines run, an up-time cap that only rolls back', async () => {
+  it('maxStay starts when the session flies to the craft: 300 s of the pad\'s clock, one extension while engines run, an up-time cap that only rolls back', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const answer = launch(rg, 'ann', siteId, byClass.light[0]!);
@@ -167,7 +166,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(pick(held.effects(), 'padReleased')[0]).toMatchObject({ accountId: 'bea', reason: 'rolledBack' });
   });
 
-  rule('pad.safing', 'the pad is free again after clearance and 20 s of safing, and wreckage inside the keep-out radius is removed then', async () => {
+  it('the pad is free again after clearance and 20 s of safing, and wreckage inside the keep-out radius is removed then', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const padId = byClass.light[0]!;
@@ -197,7 +196,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(table.consistent()).toBe(true);
   });
 
-  rule('U4.order.safing', 'pad safing does not act on a reserved wreck: its removal waits for the release (28.2: pad safing arriving during a reservation)', async () => {
+  it('pad safing does not act on a reserved wreck: its removal waits for the release (28.2: pad safing arriving during a reservation)', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]!}`)!;
@@ -228,7 +227,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(pick(rg.effects(), 'removed')).toContainEqual(expect.objectContaining({ vesselId: 'wreck', reason: 'recovered' }));
   });
 
-  rule('pad.rest', 'anything at rest inside a keep-out radius is recovered after 60 s of ticks', async () => {
+  it('anything at rest inside a keep-out radius is recovered after 60 s of ticks', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.medium[0]}`)!;
@@ -240,7 +239,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(rg.u.vessels.has('lander')).toBe(false);
   });
 
-  rule(['pad.disconnect', 'U19.upTime'], 'after a disconnect on the pad the vehicle is rolled back after 60 s of up-time; pad dwell does not expire across a 40 s outage', async () => {
+  it('after a disconnect on the pad the vehicle is rolled back after 60 s of up-time; pad dwell does not expire across a 40 s outage', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const answer = launch(rg, 'ann', siteId, byClass.light[0]!);
@@ -270,7 +269,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(rg.u.vessels.has(again.vesselId)).toBe(true);
   });
 
-  rule('pad.rangeSafety', 'range safety: below 5 km an impact point inside another pad\'s keep-out radius destroys the vehicle, as a journaled input', async () => {
+  it('range safety: below 5 km an impact point inside another pad\'s keep-out radius destroys the vehicle, as a journaled input', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const answer = launch(rg, 'ann', siteId, byClass.light[0]!);
@@ -291,7 +290,7 @@ describe('a spawn is a pad and a tick', () => {
 });
 
 describe('cohort slots', () => {
-  rule('pad.cohortClock', 'a cohort slot seats the pilot on the cohort clock of its bucket; everyone in a bucket shares one clock', async () => {
+  it('a cohort slot seats the pilot on the cohort clock of its bucket; everyone in a bucket shares one clock', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const bucket = rg.u.rules.time.cohortBucket * TPS;
@@ -311,7 +310,7 @@ describe('cohort slots', () => {
     expect(rg.u.spawn('cat', 77, request(siteId, byClass.light[2]!, { kind: 'cohort', tick: rg.u.liveTick() + rg.u.rules.time.cohortHorizon * TPS + 2 * bucket }), FACTS.light)).toMatchObject({ state: 'refused', reason: 'No such launch slot' });
   });
 
-  rule('pad.cohortHorizon', 'the earliest cohort slot is the first bucket in which a usable pad is free; none inside the horizon is said so', async () => {
+  it('the earliest cohort slot is the first bucket in which a usable pad is free; none inside the horizon is said so', async () => {
     const rg = await rig(rulesWith({ time: { cohortHorizon: 900 } }));
     const { siteId, byClass } = siteOf(rg);
     const heavy = byClass.heavy.length;
@@ -350,7 +349,7 @@ describe('the visible launch queue', () => {
     return { rg, siteId, heavy: byClass.heavy, seated };
   }
 
-  rule(['queue.waits', 'queue.oneSpawn'], 'a request whose class has no free pad WAITS: it is neither refused nor moved to another clock; the session is told its place and an estimate', async () => {
+  it('a request whose class has no free pad WAITS: it is neither refused nor moved to another clock; the session is told its place and an estimate', async () => {
     const { rg, siteId, heavy } = await fullHeavy();
     const q1 = launch(rg, 'q1', siteId, heavy[0]!, 'heavy');
     expect(q1).toMatchObject({ state: 'queued', position: 1, padClass: 'heavy' });
@@ -365,7 +364,7 @@ describe('the visible launch queue', () => {
     expect(launch(rg, 'lite', siteId, heavy[0]!, 'light').state).toBe('seated');
   });
 
-  rule('queue.estimate', 'the estimate is honest: never less than the timetable allows, and later for a later place', async () => {
+  it('the estimate is honest: never less than the timetable allows, and later for a later place', async () => {
     const { rg, siteId, heavy } = await fullHeavy();
     const cycle = rg.u.rules.pads.meanCycle;
     const answers = [];
@@ -406,7 +405,7 @@ describe('the visible launch queue', () => {
     expect(again.every((m) => m.reason !== null && m.reason.kind === 'padOccupied')).toBe(true);
   });
 
-  rule('queue.order', 'a pad that frees seats the first in the queue; the others are told their new place; a cancel ends a request', async () => {
+  it('a pad that frees seats the first in the queue; the others are told their new place; a cancel ends a request', async () => {
     const { rg, siteId, heavy, seated } = await fullHeavy();
     launch(rg, 'q1', siteId, heavy[0]!, 'heavy');
     launch(rg, 'q2', siteId, heavy[0]!, 'heavy');
@@ -431,7 +430,7 @@ describe('the visible launch queue', () => {
     expect(rg.u.pilots.get('q1')!.vesselId).not.toBeNull();
   });
 
-  rule(['queue.place', 'queue.resume'], 'the place belongs to the session: a resume inside the grace keeps it and is told again; lost past the grace, or taken over, it is dropped', async () => {
+  it('the place belongs to the session: a resume inside the grace keeps it and is told again; lost past the grace, or taken over, it is dropped', async () => {
     const { rg, siteId, heavy } = await fullHeavy();
     launch(rg, 'q1', siteId, heavy[0]!, 'heavy');
     launch(rg, 'q2', siteId, heavy[0]!, 'heavy');
@@ -453,7 +452,7 @@ describe('the visible launch queue', () => {
     expect(rg.u.queue).toHaveLength(0);
   });
 
-  rule(['queue.classFirst', 'queue.withdrawn'], 'a freed heavy pad goes to the heavy queue first, as the requests came; a withdrawn pad refuses what no other pad takes', async () => {
+  it('a freed heavy pad goes to the heavy queue first, as the requests came; a withdrawn pad refuses what no other pad takes', async () => {
     const rg = await rig();
     const { siteId } = siteOf(rg);
     // Fill every pad of the site with light vehicles, then queue a light and a heavy request (the light one first).

@@ -5,7 +5,7 @@
  * a commit, a birth, a seat or an acceptance bounded the clock by the limit of the set of BEFORE: the clock ran
  * on at its rate with the craft of an owner who never agreed. `clockPlan.settleCarry` looks at every clock whose
  * carried set changed before the call that changed it returns, and plans it again where the limit no longer
- * bounds its plan (switch `carry.replan`).
+ * bounds its plan.
  *
  * One test per event, each in the same shape: the limit before, the event, the limit and the plan after, and
  * then the clock is run: AT EVERY STEP (50 ms of up-time: 6 ticks at 1x, 24 at 4x; between two steps the
@@ -21,7 +21,6 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { ClockRec, VesselRec } from '@/universe/records';
 import { advanceLimitTicks, carryLimit } from '@/universe/solid';
 import { TPS, beside, circular, craft, fly, pick, rig, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 const level = (factor: number): number => WARP_LEVELS.indexOf(factor as (typeof WARP_LEVELS)[number]);
 /** Bob's policy for his ship, s. */
@@ -103,7 +102,7 @@ async function scene(): Promise<Scene> {
 }
 
 describe('the carry limit holds through every event that changes what a clock carries (5.2; review 1, finding 20 (a))', () => {
-  rule('carry.replan', 'a claim: the reservation of a parked ship whose owner has not agreed brings the limit down to that ship\'s, and the clock is planned again in the same call: it stops at the limit, says whose, and the plan is in the effects and the batch of the grant', async () => {
+  it('a claim: the reservation of a parked ship whose owner has not agreed brings the limit down to that ship\'s, and the clock is planned again in the same call: it stops at the limit, says whose, and the plan is in the effects and the batch of the grant', async () => {
     const s = await scene();
     const { rg, clock } = s;
     // Before: Ann carries her own ship. No limit; the plan stops at the lead cap.
@@ -151,7 +150,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect(rg.u.tickOf(clock) - rg.u.liveTick()).toBeLessThanOrEqual(LIMIT * TPS);
   });
 
-  rule('carry.replan', 'a commit: the claimed ship is a vessel of the clock from its first touch; the limit is its owner\'s as before and the plan stops there', async () => {
+  it('a commit: the claimed ship is a vessel of the clock from its first touch; the limit is its owner\'s as before and the plan stops there', async () => {
     const s = await scene();
     const { rg, clock } = s;
     s.claim();
@@ -170,7 +169,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect(clock.rate).toBe(1);
   });
 
-  rule('carry.replan', 'a birth: a piece that comes into being in the clock\'s island with a craft of an owner who has not agreed limits the clock from the tick it is born at', async () => {
+  it('a birth: a piece that comes into being in the clock\'s island with a craft of an owner who has not agreed limits the clock from the tick it is born at', async () => {
     const s = await scene();
     const { rg, clock } = s;
     expect(carryLimit(rg.u, clock)).toBeNull();
@@ -188,7 +187,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect(clock.rate).toBe(1);
   });
 
-  rule('carry.replan', 'a dock and an undock: the limit is the minimum over the same craft before and after (docking never raises a limit), and the clock names the vessel that holds it now', async () => {
+  it('a dock and an undock: the limit is the minimum over the same craft before and after (docking never raises a limit), and the clock names the vessel that holds it now', async () => {
     const s = await scene();
     const { rg, clock } = s;
     s.claim();
@@ -221,7 +220,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect(clock.rate).toBe(1);
   });
 
-  rule('carry.replan', 'a member that goes: when the ship of the owner who has not agreed leaves the clock (it goes passive; it is removed), the limit is gone and the clock is planned again: it runs on past where that ship held it', async () => {
+  it('a member that goes: when the ship of the owner who has not agreed leaves the clock (it goes passive; it is removed), the limit is gone and the clock is planned again: it runs on past where that ship held it', async () => {
     for (const how of ['passive', 'removed'] as const) {
       const s = await scene();
       const { rg, clock } = s;
@@ -243,7 +242,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     }
   });
 
-  rule('carry.replan', 'a release: a reservation that ends uncommitted (a fly-by) takes the ship out of what the clock carries: the limit is gone with it and the plan says so', async () => {
+  it('a release: a reservation that ends uncommitted (a fly-by) takes the ship out of what the clock carries: the limit is gone with it and the plan says so', async () => {
     const s = await scene();
     const { rg, clock } = s;
     s.claim();
@@ -258,7 +257,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect(rg.u.tickOf(clock) - rg.u.liveTick()).toBeGreaterThan(LIMIT * TPS);
   });
 
-  rule('carry.replan', 'an owner who gives the craft up (abandoned: unowned craft impose no limit): the clock that carries it is planned again without that limit', async () => {
+  it('an owner who gives the craft up (abandoned: unowned craft impose no limit): the clock that carries it is planned again without that limit', async () => {
     const s = await scene();
     const { rg, clock } = s;
     s.claim();
@@ -312,7 +311,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect(s.rg.u.tickOf(s.clock) - s.rg.u.liveTick()).toBeLessThanOrEqual(LIMIT * TPS);
   };
 
-  rule('carry.seatEnds', 'N1, the reviewer\'s run: Bob, aboard the assembly and accepting, LEAVES THE SEAT: his acceptance ends with it, the clock is planned again in the call of the leave and stops at his limit, as in the control; a minute later it has not passed it', async () => {
+  it('N1, the reviewer\'s run: Bob, aboard the assembly and accepting, LEAVES THE SEAT: his acceptance ends with it, the clock is planned again in the call of the leave and stops at his limit, as in the control; a minute later it has not passed it', async () => {
     const s = await assemblyOfTwo();
     aboard(s);
     s.run(2);
@@ -322,7 +321,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     limitedAgain(s, 60);
   });
 
-  rule('carry.seatEnds', 'N1, by the socket: a DECLARED SOCKET LOSS strikes the acceptance at once (the clock stops at his limit while he is gone); the socket BACK on the same seat, it stands again; a loss that outlasts the grace ends the seat, and the acceptance stays struck', async () => {
+  it('N1, by the socket: a DECLARED SOCKET LOSS strikes the acceptance at once (the clock stops at his limit while he is gone); the socket BACK on the same seat, it stands again; a loss that outlasts the grace ends the seat, and the acceptance stays struck', async () => {
     const s = await assemblyOfTwo();
     aboard(s);
     // THE EVENT: his socket is declared lost.
@@ -340,7 +339,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     limitedAgain(s, 30);
   });
 
-  rule('carry.seatEnds', 'N1, by following: Bob, linked with Ann and following her, is accepted without being asked when she makes a request; he STOPS FOLLOWING: an acceptance that was given only by following ends with it, and the clock stops at his limit; an acceptance that is his own (he took his seat) is not struck by it', async () => {
+  it('N1, by following: Bob, linked with Ann and following her, is accepted without being asked when she makes a request; he STOPS FOLLOWING: an acceptance that was given only by following ends with it, and the clock stops at his limit; an acceptance that is his own (he took his seat) is not struck by it', async () => {
     const s = await assemblyOfTwo();
     aboard(s);
     const { rg, clock } = s;

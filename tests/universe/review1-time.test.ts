@@ -1,22 +1,21 @@
 /**
  * REVIEW 1 OF THE PACKAGE (docs/qa/v2/universe-directory.review-1.md), THE TIME FINDINGS, each as the reviewer's
  * scenario through `Universe` (finding 6 through `UniverseHost` on real islands), failing on the code the review
- * read, with its mutation twin:
+ * read:
  *
  *   5  a jump onto another pilot's clock is screened against the vessels of that clock (U8);
  *   6  U11 looks at every solid vessel of the clock within reach in 30 s, not only at the leaver's island;
  *   7  `follow` needs a mutual link; a guest's situation never caps the host; who cannot come along forks (5.2, 26).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { TPS, circular, coast, crossing, fly, pick, rig, ship } from './fixtures';
 import { CAPSULE, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 const HOUR = 3600 * TPS;
 
 describe('review 1, finding 5: a jump onto another clock is screened against the vessels of that clock', () => {
-  rule('U8.clockArrival', 'the victim attended on a private clock an hour ahead, the attacker on the live clock on a coast that meets the victim\'s ten seconds after the victim\'s present tick: the jump is refused, coasting victim or burning', async () => {
+  it('the victim attended on a private clock an hour ahead, the attacker on the live clock on a coast that meets the victim\'s ten seconds after the victim\'s present tick: the jump is refused, coasting victim or burning', async () => {
     for (const burning of [false, true]) {
       const rg = await rig();
       const s = circular(rg.mu, 30_000_000);
@@ -55,7 +54,7 @@ describe('review 1, finding 5: a jump onto another clock is screened against the
 });
 
 describe('review 1, finding 6: U11 looks at every solid vessel of the clock, not only at the leaver\'s island', () => {
-  rule('U11.clock', 'ON REAL ISLANDS: two piloted craft of the live clock, head-on at 100 m/s, 2,557 m apart, in two islands: a rate request that would leave the clock is refused before the two merge; with 40 s to contact it is granted', async () => {
+  it('ON REAL ISLANDS: two piloted craft of the live clock, head-on at 100 m/s, 2,557 m apart, in two islands: a rate request that would leave the clock is refused before the two merge; with 40 s to contact it is granted', async () => {
     /** alpha on the low orbit and beta on a coast that meets alpha's `seconds` from now at 100 m/s (a true collision course, by Kepler). */
     const headOn = async (seconds: number) => {
       const rig2 = await hostRig(undefined, { padDuties: false });
@@ -88,7 +87,7 @@ describe('review 1, finding 6: U11 looks at every solid vessel of the clock, not
     expect(far.u.timeRequest('bob', far.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) })).toMatchObject({ ok: true, rate: 2 });
   }, 120_000);
 
-  rule('U11.clock', 'a passive ship that is solid for the clock and not admitted yet (it closes at 100 m/s from 2.5 km: outside the join distance) blocks the departure too', async () => {
+  it('a passive ship that is solid for the clock and not admitted yet (it closes at 100 m/s from 2.5 km: outside the join distance) blocks the departure too', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 30_000_000);
     const t0 = rg.u.liveTick();
@@ -117,7 +116,7 @@ describe('review 1, finding 7: only who is bound holds a rate', () => {
     return { rg, clock, top: WARP_LEVELS.length - 1 };
   }
 
-  rule('U6.followLinked', 'a stranger cannot follow: `follow` needs a mutual link, and ends with it', async () => {
+  it('a stranger cannot follow: `follow` needs a mutual link, and ends with it', async () => {
     const { rg } = await halAndGus();
     const refused = rg.u.timeRequest('gus', rg.u.liveTick(), { kind: 'follow', accountId: 'hal' });
     expect(refused).toMatchObject({ ok: false });
@@ -132,7 +131,7 @@ describe('review 1, finding 7: only who is bound holds a rate', () => {
     expect(rg.u.accounts.get('gus')!.follow).toBeNull();
   });
 
-  rule('U6.followLinked', 'the reviewer\'s scenario: the stranger in low orbit sends `follow` (refused) and jumps onto the warping pilot\'s clock: the pilot\'s top rate is his own situation\'s, no limit names the stranger\'s vehicle, and the stranger is on a clock of his own', async () => {
+  it('the reviewer\'s scenario: the stranger in low orbit sends `follow` (refused) and jumps onto the warping pilot\'s clock: the pilot\'s top rate is his own situation\'s, no limit names the stranger\'s vehicle, and the stranger is on a clock of his own', async () => {
     const { rg, clock, top } = await halAndGus();
     expect(rg.u.timeRequest('gus', rg.u.liveTick(), { kind: 'follow', accountId: 'hal' })).toMatchObject({ ok: false });
     // What hal's own situation allows, before anybody joined.
@@ -151,7 +150,7 @@ describe('review 1, finding 7: only who is bound holds a rate', () => {
     expect(clock.members.has('gus')).toBe(false);
   });
 
-  rule(['clock.guestSituation', 'clock.shedUnable'], 'a stranger who joins a clock that is ALREADY warping does not slow it: his situation is not read, and since it does not allow the rate he is on a clock of his own at once, at a rate his situation allows', async () => {
+  it('a stranger who joins a clock that is ALREADY warping does not slow it: his situation is not read, and since it does not allow the rate he is on a clock of his own at once, at a rate his situation allows', async () => {
     const { rg, clock } = await halAndGus();
     const fast = rg.u.timeRequest('hal', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(1000) });
     expect(fast).toMatchObject({ ok: true, rate: 1000 });
@@ -190,7 +189,7 @@ describe('review 1, finding 14: one open link or meet request per pair, and a re
     return rg;
   }
 
-  rule(['link.onePerPair', 'link.retry'], 'the reviewer\'s run, a minute at the limit of the time messages, link and meet in turn: ONE prompt reaches the pilot, one is open at most, and the asker is told when he may ask again', async () => {
+  it('the reviewer\'s run, a minute at the limit of the time messages, link and meet in turn: ONE prompt reaches the pilot, one is open at most, and the asker is told when he may ask again', async () => {
     const rg = await strangers();
     let prompts = 0;
     let mostOpen = 0;
@@ -222,7 +221,7 @@ describe('review 1, finding 14: one open link or meet request per pair, and a re
     expect(pick(rg.effects(), 'prompt').filter((p) => p.accountId === 'vic')).toHaveLength(1);
   });
 
-  rule(['link.retry'], 'a request the pilot REFUSES starts the same interval; one she ACCEPTS leaves none; she can ask him meanwhile, and while her request is open he is told to answer it', async () => {
+  it('a request the pilot REFUSES starts the same interval; one she ACCEPTS leaves none; she can ask him meanwhile, and while her request is open he is told to answer it', async () => {
     const rg = await strangers();
     const first = rg.u.timeRequest('gus', rg.u.liveTick(), { kind: 'link', accountId: 'vic' });
     expect(first).toMatchObject({ ok: true });

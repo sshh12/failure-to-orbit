@@ -3,10 +3,9 @@
  * authority, one `ShardCore`, and the loop that asks it for a pass and SLEEPS to the next boundary (never
  * spinning; an idle universe sleeps to its earliest timer and is woken by what arrives).
  *
- * The terrain authority reads the plain-file tile tree (`TILES_DIR`), which is what the host stack has. The
- * shard-wide store in shared memory over the pack source (10.5) is not built yet: docs/handoff/server-persistence.md.
+ * The terrain authority reads the plain-file tile tree (`TILES_DIR`), which is what the host stack has.
  */
-import { parentPort, workerData, type MessagePort } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import path from 'node:path';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { CheckpointCadence } from '@/core/contracts/universe';
@@ -19,7 +18,6 @@ import type { FromShard, ToShard } from '../link/messages';
 import { portLink } from '../link/port';
 import { ShardCore, type ShardSettings } from './core';
 import { shardTerrainOptions } from './ground';
-import { IslandThread, type SplitMemory } from './split';
 
 export interface IsolateInit {
   kind: string;
@@ -57,26 +55,6 @@ export function lobbyRules(init: Pick<IsolateInit, 'rules' | 'rulesFile'>, log: 
 /** A shard's settings of what an isolate is started with and the lobby's rules. */
 export function shardSettings(init: Omit<IsolateInit, 'kind'>, rules: { rulesName: string; rulesDoc: UniverseRules | null }): ShardSettings {
   return { ...rules, epochTick: init.epochTick, cadence: init.cadence, idleHeartbeatS: init.idleHeartbeatS, idleReleaseS: init.idleReleaseS, readyAheadS: init.readyAheadS, trailingBatchTicks: init.trailingBatchTicks, shipsEveryS: init.shipsEveryS, padGroundMarginM: init.padGroundMarginM, compactOutcomes: init.compactOutcomes, withholdPoses: init.withholdPoses };
-}
-
-/** What an isolate that holds the islands alone is started with (`./split.ts`): the port and the memory it shares with the directory's thread, and the lobby's rules as that thread read them. */
-export interface IslandIsolateInit extends IsolateInit {
-  port: MessagePort;
-  memory: SplitMemory;
-  lobby: { rulesName: string; rulesDoc: UniverseRules | null };
-}
-
-/**
- * A SHARD'S ISOLATE THAT HOLDS THE ISLANDS ALONE (`./split.ts`, `IslandThread`): its own definition library and
- * terrain authority, as every isolate; the universe stands on the process's main thread, which drives the passes
- * and is called through the blocking exchange. An error before the core stands ends the thread (its starter
- * hears the thread's error); one of a pass is said through the exchange.
- */
-export async function runIslandIsolate(): Promise<void> {
-  const init = workerData as IslandIsolateInit;
-  const defs = await loadDefs(fsDefSource(path.resolve(init.defsDir)));
-  const terrain = await createTerrainProvider(defs, createFsTileSource(path.resolve(init.tilesDir)), shardTerrainOptions(init.tileStoreBytes));
-  new IslandThread({ defs, terrain, settings: shardSettings(init, init.lobby), port: init.port, memory: init.memory, now: () => performance.now() });
 }
 
 export async function runIsolate(): Promise<void> {

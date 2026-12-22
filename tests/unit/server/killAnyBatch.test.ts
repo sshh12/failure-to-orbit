@@ -1,9 +1,8 @@
 /**
- * THE LEAD's QUESTION OF 2026-12-15 (review 4 of contact-docking, N2: "can the product's shard die between a report the
- * directory has absorbed and that report's journal write?"), ANSWERED BY THE SHARD'S OWN ORDER AND HELD HERE IN ONE
- * ISOLATE ACROSS A FLIGHT's BIRTHS (not a wreck: see THE SCENE).
+ * Can the shard die between a report the directory has absorbed and that report's journal write? Answered by the
+ * shard's own order and held here across a flight's births.
  *
- * THE ORDER (each step a line of the product; docs/handoff/server-persistence.md, builder 20's STATE, has the reading):
+ * The order (each step a line of the product):
  *   - a host's report is absorbed by the directory in the same call that steps its island (`UniverseHost` `absorb`), and
  *     every row of the island's journal goes into THE SAME PENDING BATCH as the directory's own writes, in the order made
  *     (`UniverseHost.row` -> `Universe.write`); the batch is cut at a control tick (`UniverseCore.flush`), and the cut
@@ -14,26 +13,14 @@
  *   - a restore makes the directory and the islands of that prefix, each island replayed through its journal to the
  *     tick it stood at when its last batch was written (`stands`, `replayTail`) - THE DIRECTORY's TICK OF THAT BATCH -
  *     before it reports.
- *   IN ONE ISOLATE (the product's default shape) the directory dies with its host: what it absorbed after the last
- *   batch is lost with the island's part of it, never one without the other. WITH THE ISLANDS IN A WORKER
- *   (`ISLAND_WORKERS=1`, off by default) the host can die while the directory lives, with reports absorbed after the
- *   last batch: the universe's rule for a host that is gone (src/universe/hostGone.ts) takes the dead host's unbatched
- *   writes out of the pending batch (`withdraw`), fences and holds its islands, reads the store once it holds every
- *   batch (`storeHoldsAll`), restores the islands from it in another worker, and THE DIRECTORY FOLLOWS THE ISLAND BACK
- *   (`setBack`, the rows born after the batch rolled back and told `rolledBack`). A store a pass behind a directory that
- *   was NOT told its host is gone - review 4's hand-made state - is not one the product makes.
+ *   The directory dies with its host: what it absorbed after the last batch is lost with the island's part of it, never
+ *   one without the other.
  *
- * THE SCENE: Ann's ferry (its launch stage fired) seeded on a circular orbit of 400 km, seated, STAGING three times half
- * a second apart - each separation a piece born in her island and told the directory. NOT A WRECK: builder 20 tried two
- * first (two stacks seeded to cross: the seeds' relative motion was nil; a stack entered at the host by value closing at
- * 15 and 30 m/s: it passed through her ferry with no contact - not traced, a question for the island's owner), and
- * the worker shape cannot be given a scene by value (its host is behind the thread).
- *   ONE ISOLATE: THE STORE CUT AT EVERY BATCH, from five batches before the first piece is born to `WRECK_S` seconds
- *   after: every state a kill at any point of a pass can leave (the batches are durable in order and whole). From
- *   each, a shard is made, Ann resumes, and it flies two seconds: NO THROW, NO BIRTH REFUSED, nothing restored
- *   inexactly, every vessel of an island a row of the directory.
- *   THE ISLANDS IN A WORKER (the hostGone path) are not flown here: tests/unit/server/split.test.ts kills a worker
- *   with a pass under way in an ascent, and the universe's restore lane with shared hosts kills hosts in process.
+ * The scene: Ann's ferry (its launch stage fired) seeded on a circular orbit of 400 km, seated, staging three times half
+ * a second apart: each separation is a piece born in her island and told the directory. The store is cut at every batch,
+ * from five batches before the first piece is born to `WRECK_S` seconds after: every state a kill at any point of a pass
+ * can leave (the batches are durable in order and whole). From each, a shard is made, Ann resumes, and it flies two
+ * seconds: no throw, no birth refused, nothing restored inexactly, every vessel of an island a row of the directory.
  */
 import { describe, expect, it } from 'vitest';
 import type { UniverseHost } from '@/universe/host';
@@ -66,8 +53,8 @@ interface Flown {
 }
 
 /** Ann seated in her ferry (the vehicle with its launch stage fired, seeded in orbit), STAGING three times half a second apart (each separation a piece born, told the directory); flown until a piece is born and `WRECK_S` more. */
-async function wreck(shape: 'one'): Promise<Flown & { passes: number }> {
-  const a = await makeRig(null, { rules: 'default', shape });
+async function wreck(): Promise<Flown & { passes: number }> {
+  const a = await makeRig(null, { rules: 'default' });
   a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
   await pass(a);
   const seeded = await a.seed({ form: 'vehicles', orbit: orbit(20, NODE_NU), crafts: [{ vehicleId: VEHICLE, stagesAlreadyFired: STAGES_FIRED, ownerId: 'acc-1', name: 'Ann' }] });
@@ -133,7 +120,7 @@ async function flyOn(b: Rig): Promise<{ threw: string | null; refused: number; i
 //   KILL_ANY_BATCH=1 node tools/dev/heavy.mjs --class=cpu -- npx vitest run tests/unit/server/killAnyBatch.test.ts --disable-console-intercept
 describe.skipIf(process.env['KILL_ANY_BATCH'] !== '1')('a kill at any point of a pass across a flight\'s births, one isolate: nothing thrown, no birth refused', () => {
   it('ONE ISOLATE: THE STORE CUT AT EVERY BATCH around a flight\'s births (every state a kill can leave: whole batches, durable in order) - a shard made from each, Ann resumed, flown on: no throw, no birth refused, nothing restored inexactly, every island member a row', async () => {
-    const f = await wreck('one');
+    const f = await wreck();
     expect(f.firstBirth, 'a piece is born in the wreck').toBeGreaterThan(0);
     const from = Math.max(0, f.firstBirth - 5);
     const out: { k: number; seq: number; threw: string | null; refused: number; inexact: number; orphans: number }[] = [];
@@ -144,7 +131,7 @@ describe.skipIf(process.env['KILL_ANY_BATCH'] !== '1')('a kill at any point of a
       applyBatch(store, m.batch);
       for (const i of m.inputs ?? []) inputs.set(i.accountId, i);
       if (k < from) continue;
-      const b = await makeRig(structuredClone(store), { rules: 'default', shape: 'one', storedInputs: new Map(inputs), startAtMs: m.batch.upMs });
+      const b = await makeRig(structuredClone(store), { rules: 'default', storedInputs: new Map(inputs), startAtMs: m.batch.upMs });
       const r = await flyOn(b);
       out.push({ k, seq: m.batch.seq, threw: r.threw, refused: r.refused, inexact: r.inexact.length, orphans: r.orphans.length });
     }

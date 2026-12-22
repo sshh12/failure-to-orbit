@@ -13,6 +13,7 @@ import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { assembleVessel, createCraft, seededCraftIds, structureOf, type Vessel } from '@/sim/vessel';
 import { createPart, emptyVessel } from '@/sim/vessel/assemble';
+import { HostMessages } from '@/universe/messages';
 import { scheduleTick } from '@/universe/clock';
 import { loadLibraryOver } from '../../tools/sim/realWorld';
 import { controls, orbiter, TICK0, VEHICLE } from '../unit/sim-island/helpers';
@@ -20,7 +21,6 @@ import { hasTiles, passOver, terrainOf } from '../unit/sim-island/lazyGround';
 import { rulesWith, TPS } from './fixtures';
 import { expectSame, fly, flyCut, holdTo, newFlight, pickPoints, report, restoredAt, sameFlights, storedAt, storesDiffer, tally, type Flight, type Operation, type Script } from './hostRestore';
 import { CAPSULE, FERRY, hostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, sameIsland, ServerHashes, wireExact } from './replica';
 
 const RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
@@ -379,7 +379,7 @@ describe('a host of real islands restored from its store', () => {
 
   it('write, then tell: an acknowledgement is not sent before the batch that holds its input is durable; after a crash the input IS applied at the acknowledged tick, or the acknowledgement was never sent', async () => {
     const rg = await hostRig(RULES, { padDuties: false, recordOps: true });
-    const feed = messagesOver(rg.host, rg.u);
+    const feed = new HostMessages(rg.host);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     const { islandId } = rg.seat('ann', 'alpha');
     rg.run(1);
@@ -421,7 +421,7 @@ describe('a host of real islands restored from its store', () => {
   it('a replica that followed before the kill and resyncs after it: ONE islandEnter when its session resumes, and from the first control tick after it the replica holds the server\'s hash; what it was acknowledged stands', async () => {
     for (const killAt of [23, 61, 97]) {
       const rg = await hostRig(RULES, { padDuties: false, recordOps: true });
-      let feed = messagesOver(rg.host, rg.u);
+      let feed = new HostMessages(rg.host);
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
       rg.ship('bravo', 'bob', { x: 0, y: 140, z: 0 }, v3.zero(), FERRY);
       rg.seat('ann', 'alpha');
@@ -451,7 +451,7 @@ describe('a host of real islands restored from its store', () => {
       const throttle = rg.host.islandOfMember('alpha')!.island.seatOf('ann')!.controls.throttle;
       // THE KILL (inside ann's burn when it falls there), a restart of 40 s, and the sessions resume inside the window.
       await rg.restore();
-      feed = messagesOver(rg.host, rg.u);
+      feed = new HostMessages(rg.host);
       rg.time.down(40_000);
       expect(rg.u.restarted(false)).toBe(40_000);
       rg.host.settle();
@@ -487,7 +487,7 @@ describe('a host of real islands restored from its store', () => {
   // the restored island: it keeps nothing of the island it held.
   it('what a crash un-does: a replica that was SENT a burn the store never held resyncs with one islandEnter to the restored island, which stands before it, and holds the restored server\'s hash from there; the seats the directory told of stand, and no acknowledgement was sent for what was lost', async () => {
     const rg = await hostRig(RULES, { padDuties: false, recordOps: true });
-    let feed = messagesOver(rg.host, rg.u);
+    let feed = new HostMessages(rg.host);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.ship('bravo', 'bob', { x: 0, y: 140, z: 0 }, v3.zero(), FERRY);
     rg.seat('ann', 'alpha');
@@ -520,7 +520,7 @@ describe('a host of real islands restored from its store', () => {
     expect(rg.host.islandOfMember('alpha')!.island.seatOf('ann')!.controls.throttle).toBe(1);
     // THE CRASH: the store holds what was durable, and nothing of the burn.
     await rg.restore(rg.storage.read()!);
-    feed = messagesOver(rg.host, rg.u);
+    feed = new HostMessages(rg.host);
     rg.time.down(40_000);
     expect(rg.u.restarted(false)).toBe(40_000);
     rg.host.settle();

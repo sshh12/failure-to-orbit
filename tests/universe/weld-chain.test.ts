@@ -12,12 +12,11 @@
  * (the stack, four stages fired) crashed about one point beside Ann's capsule through a host, the island's vessel budget 12,
  * 30 s in passes of 100 ms; its seeds that left a row standing on 87f85248 (47514, 102947, 158380).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Prng } from '@/core/math/hash';
 import type { AdvanceReport } from '@/sim/island';
 import { wreckRules } from '../unit/docking/wreckScenes';
 import { FERRY, hostRig } from './hostRig';
-import { rule } from './mutation';
 
 interface Flown {
   /** Welds of a report whose `into` was itself welded on in that report (the chain), and what each welded piece's row ended as. */
@@ -82,7 +81,7 @@ async function crash(seed: number, craft: number, budget: number): Promise<Flown
 }
 
 describe('a chain of welds in one report (review 4 of contact-docking, finding N1)', () => {
-  rule('host.weldChain', 'EVERY PIECE A REPORT WELDS ENDS AS A TOMBSTONE NAMING THE VESSEL THAT HOLDS ITS PARTS AT THE END OF THAT REPORT, THE CHAIN FOLLOWED THROUGH PIECES THAT NEVER HAD A ROW; AT THE END OF EACH FLIGHT EVERY ROW THAT NAMES AN ISLAND IS ITS MEMBER AND EVERY MEMBER HAS ITS ROW (the reviewer\'s q-host, 6 craft, a vessel budget of 12, its three seeds)', async () => {
+  it('EVERY PIECE A REPORT WELDS ENDS AS A TOMBSTONE NAMING THE VESSEL THAT HOLDS ITS PARTS AT THE END OF THAT REPORT, THE CHAIN FOLLOWED THROUGH PIECES THAT NEVER HAD A ROW; AT THE END OF EACH FLIGHT EVERY ROW THAT NAMES AN ISLAND IS ITS MEMBER AND EVERY MEMBER HAS ITS ROW (the reviewer\'s q-host, 6 craft, a vessel budget of 12, its three seeds)', async () => {
     const faults: string[] = [];
     let chains = 0;
     for (const seed of [47514, 102947, 158380]) {

@@ -301,7 +301,7 @@ describe('the menu\'s and the map\'s stores are filled from the host\'s messages
     // A parked station, a passing piece of debris, and two pilots in their ships, one of whom asks the other to link.
     rg.ship('station', 'sam', { x: 0, y: -20_000, z: 0 });
     u.vessel('station')!.crafts[0]!.station = true;
-    // (A craft changed in place is said by whoever changes it, `touchRow`: the row is written, and a mirror of the directory, ./portRig.ts, is told.)
+    // (A craft changed in place is said by whoever changes it, `touchRow`: the row is written.)
     u.touchRow(u.vessel('station')!);
     rg.ship('junk', null, { x: 0, y: 900_000, z: 0 });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);

@@ -6,7 +6,6 @@ import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
 import type { UniverseCore } from './core';
 import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
-import { ruleOff } from './ruleSwitch';
 
 /** Why a solid window ends where it ends. */
 export type WindowEnd = 'horizon' | 'limit' | 'chainEnd' | 'guard' | null;
@@ -38,9 +37,9 @@ export function partyOf(u: UniverseCore, accountId: string | null): Set<string> 
 export function advanceLimitTicks(u: UniverseCore, rec: VesselRec, exempt: ReadonlySet<string>): number | null {
   let least: number | null = null;
   for (const c of rec.crafts) {
-    if (c.ownerId === null || (exempt.has(c.ownerId) && !ruleOff('U2.exempt'))) continue;
+    if (c.ownerId === null || exempt.has(c.ownerId)) continue;
     const t = u.advancePolicyTicks(c);
-    if (least === null || (ruleOff('U2.minimum') ? t > least : t < least)) least = t;
+    if (least === null || t < least) least = t;
   }
   return least;
 }
@@ -55,8 +54,8 @@ export const guardTick = (u: UniverseCore): number => u.liveTick() + ticksOf(u.r
 export function limitTickFor(u: UniverseCore, rec: VesselRec, viewer: Viewer): number | null {
   const lim = advanceLimitTicks(u, rec, typeof viewer === 'string' || viewer === null ? partyOf(u, viewer) : viewer);
   if (lim === null) return null;
-  const anchored = (ruleOff('U2.liveAnchor') ? rec.headTick : u.liveTick()) + lim;
-  return ruleOff('U2.guard') ? anchored : Math.min(anchored, guardTick(u));
+  const anchored = u.liveTick() + lim;
+  return Math.min(anchored, guardTick(u));
 }
 
 /**
@@ -72,18 +71,16 @@ export function solidWindow(u: UniverseCore, rec: VesselRec, viewer: Viewer, nee
     if (chain) {
       const horizon = chainHorizon(chain);
       if (horizon.kind === 'tick') {
-        if (!ruleOff('U2.horizon')) {
-          toTick = horizon.tick;
-          endsBy = 'horizon';
-        }
-      } else if (horizon.kind === 'unknown' && chain.endTick < toTick && !ruleOff('U2.chainEnd')) {
+        toTick = horizon.tick;
+        endsBy = 'horizon';
+      } else if (horizon.kind === 'unknown' && chain.endTick < toTick) {
         toTick = chain.endTick;
         endsBy = 'chainEnd';
       }
     }
   }
   const lim = limitTickFor(u, rec, viewer);
-  if (lim !== null && lim < toTick && !ruleOff('U2.limit')) {
+  if (lim !== null && lim < toTick) {
     toTick = lim;
     endsBy = lim === guardTick(u) ? 'guard' : 'limit';
   }
@@ -97,7 +94,7 @@ export function solidWindow(u: UniverseCore, rec: VesselRec, viewer: Viewer, nee
 export function isSolidFor(u: UniverseCore, rec: VesselRec, clock: ClockRec, viewer: Viewer, t: number): boolean {
   if (rec.status === 'tombstone') return false;
   if (rec.status !== 'passive') return rec.clockId === clock.id;
-  if (rec.reservation !== null && rec.reservation.clockId !== clock.id && !ruleOff('U2.reserved')) return false;
+  if (rec.reservation !== null && rec.reservation.clockId !== clock.id) return false;
   if (t < rec.headTick) return false;
   return t <= solidWindow(u, rec, viewer, t).toTick;
 }
@@ -108,7 +105,6 @@ export function isSolidFor(u: UniverseCore, rec: VesselRec, clock: ClockRec, vie
  */
 export function mayInteract(u: UniverseCore, a: VesselRec, b: VesselRec): boolean {
   if (a.status === 'tombstone' || b.status === 'tombstone') return false;
-  if (ruleOff('U3')) return true;
   const onClock =(r: VesselRec): boolean => r.status !== 'passive' && r.clockId !== null;
   if (onClock(a) && onClock(b)) return a.clockId === b.clockId;
   const [mover, parked] = onClock(a) ? [a, b] : [b, a];
@@ -135,7 +131,7 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
   const accountIds: string[] = [];
   const consider = (rec: VesselRec): void => {
     for (const c of rec.crafts) {
-      if (c.ownerId === null || (accepting.has(c.ownerId) && !ruleOff('carry.accepted'))) continue;
+      if (c.ownerId === null || accepting.has(c.ownerId)) continue;
       const t = live + u.advancePolicyTicks(c);
       if (least === null || t < least) {
         least = t;
@@ -196,7 +192,7 @@ export function viewOf(u: UniverseCore, rec: VesselRec, clock: ClockRec, viewerA
     return { presence: 'projectedEcho', timeOffset: offset, label: 'behind', offers: [{ kind: 'askAdvance', vesselId: rec.id, label: 'ASK TO JOIN' }, { kind: 'hold', label: 'HOLD' }] };
   }
   const offset = rec.headTick - t;
-  if (rec.reservation !== null && rec.reservation.clockId !== clock.id && !ruleOff('U2.reserved')) {
+  if (rec.reservation !== null && rec.reservation.clockId !== clock.id) {
     const holder = u.clocks.get(rec.reservation.clockId);
     const holderTick = holder ? u.tickOf(holder) : rec.headTick;
     if (t < holderTick) return { presence: 'projectedEcho', timeOffset: offset, label: 'inUse', offers: [{ kind: 'jump', toTick: holderTick, toClockId: rec.reservation.clockId, vesselId: rec.id, inPhase: false, label: `JUMP +${days(holderTick - t)}` }] };

@@ -12,32 +12,11 @@ import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { createIsland, type AdvanceReport, type AppliedOp, type Island, type IslandDeps, type IslandInput, type StepMode } from '@/sim/island';
-import { assembleVessel, encodeVessel, endedRecordsOf, hashBytes, readHeader, seededCraftIds, type Vessel } from '@/sim/vessel';
+import { assembleVessel, seededCraftIds, type Vessel } from '@/sim/vessel';
 import { loadLibrary, loadLibraryOver } from '../../../tools/sim/realWorld';
 import { flatTerrain } from '../session/fixtures';
 
 export { loadLibrary, loadLibraryOver };
-
-/** The state hash of a vessel AS VESSEL CODEC `version` WRITES IT (its body without labels in that version): a fixture's member by the hash its record states. */
-export function stateHashIn(v: Vessel, version: number): string {
-  const b = encodeVessel(v, { defsHash: 'state', labels: false, version });
-  return hashBytes(b, readHeader(b).bodyAt);
-}
-
-/** The ended records of way 2 (vessel codec 5) that a vessel's counts say (src/sim/vessel/ident.ts `endedRecordsOf`), as a fixture's record wrote them. */
-export const endedOf = (v: Vessel): string[] => endedRecordsOf(v).map((e) => `${e.lineage}~${e.root} through ${e.through}`);
-
-/** The retired list an island body of version 2 to 5 states of its members' counts (way 2's `retiredIds`: the ended generations, as ids, sorted). */
-export function retiredOfCounts(island: Island): string[] {
-  const ids = new Set<string>();
-  for (const m of island.members) {
-    for (const e of endedRecordsOf(m.vessel)) {
-      ids.add(`${e.lineage}~${e.root}`);
-      for (let n = 2; n <= e.through; n++) ids.add(`${e.lineage}~${e.root}~${n}`);
-    }
-  }
-  return [...ids].sort();
-}
 
 export const VEHICLE = 'meridian-lunar';
 /** A tick on the grid at a mission epoch (a whole number; 5 past a control tick and a sun sample). */
@@ -162,7 +141,7 @@ export const TOLERANCE = { position: 2e-4, velocity: 2e-4, angle: 2e-5 } as cons
  * such a member whole when it has left the reconciliation tolerances), each within twice those tolerances (the
  * tolerance, and what the ticks since the last look add), with the same parts. Every other member is the
  * server's to the bit (position, velocity, attitude, rates, the operation checksum); and the island's own items are
- * the server's: the retired ids and the nascent pairs with their births (review 1's note). Returns what is wrong, or
+ * the server's: the nascent pairs with their births (review 1's note). Returns what is wrong, or
  * null. A hash that differs while the server follows nobody is always wrong.
  * A MEMBER NO CONTACT FOLLOWS IS HELD WHOLE (builder 12, the lead's word on 17.3a): ITS BLOB IN THE REPLICATED FORM
  * (`Island.replicatedMember`: the vessel and every island item about it, but what of the record is the authoritative
@@ -218,8 +197,6 @@ export function replicaAgrees(server: Island, replica: Island, excused: Readonly
     const bb = replica.replicatedMember(a.id)!;
     if (ba.length !== bb.length || ba.some((x, k) => x !== bb[k])) return `"${a.id}" is not in contact and its blob in the replicated form differs from the server's (the pose and the checksum agree: a leaf of the vessel or an item of the island about it)`;
   }
-  const retired = (i: Island): string => i.retiredIds().join(',');
-  if (retired(server) !== retired(replica)) return `the retired ids differ: [${retired(server)}] on the server, [${retired(replica)}] on the replica`;
   const nascent = (i: Island): string => i.nascentPairs.map((p) => `${p.a} ${p.b} ${p.origin}`).join(',');
   if (nascent(server) !== nascent(replica)) return `the nascent pairs differ: [${nascent(server)}] on the server, [${nascent(replica)}] on the replica`;
   return followed > 0 ? null : 'the hashes differ and the server follows no member through a contact';

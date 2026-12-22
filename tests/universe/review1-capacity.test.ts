@@ -18,7 +18,6 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
 import { mayLeave } from '@/universe/clockPlan';
 import { DAY, TPS, aboutBody, circular, craft, crossing, fly, rig, rulesWith, ship, type Rig } from './fixtures';
-import { rule } from './mutation';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -125,7 +124,7 @@ describe('review 1, finding 11: a rate request, a fork and a jump cost the direc
     return { rg, crossAt };
   }
 
-  rule(['screen.paths', 'screen.kept'], 'the shell is sorted out before a chain is made, and what is left is KEPT with the trajectory: the first rate request asks every row once and makes chains for a handful; a repeat asks none of them again; a row that enters the shell afterwards is the only one asked; the clock stops before the crosser as it did', async () => {
+  it('the shell is sorted out before a chain is made, and what is left is KEPT with the trajectory: the first rate request asks every row once and makes chains for a handful; a repeat asks none of them again; a row that enters the shell afterwards is the only one asked; the clock stops before the crosser as it did', async () => {
     const { rg, crossAt } = await crowded();
     const lead = rg.u.rules.time.encounterLeadTime * TPS;
     expect(rg.u.chains.size).toBeLessThanOrEqual(1);
@@ -164,7 +163,7 @@ describe('review 1, finding 11: a rate request, a fork and a jump cost the direc
     expect(Math.abs(own.untilTick! - (sooner - lead))).toBeLessThan(2 * TPS);
   }, 120_000);
 
-  rule(['screen.plane'], 'a departure (30 s) asks the band and the path only of the rows whose PLANE the vessel can reach in that time: a few in a hundred; a ram on the way is found as before', async () => {
+  it('a departure (30 s) asks the band and the path only of the rows whose PLANE the vessel can reach in that time: a few in a hundred; a ram on the way is found as before', async () => {
     const { rg } = await crowded();
     const rec = rg.u.vessel('mover')!;
     const live = rg.u.liveTick();
@@ -176,7 +175,7 @@ describe('review 1, finding 11: a rate request, a fork and a jump cost the direc
     expect(mayLeave(rg.u, rec, live)).toMatchObject({ ok: false, vesselIds: ['ram'] });
   }, 120_000);
 
-  rule(['limits.replanCpu'], '26, the CPU budget of an account: time requests that plan are charged what they took; over the budget of the window the next one is answered "Busy: try again in N s" and nothing is queued; a request that slows the clock is never refused; when the window has passed the account plans again', async () => {
+  it('26, the CPU budget of an account: time requests that plan are charged what they took; over the budget of the window the next one is answered "Busy: try again in N s" and nothing is queued; a request that slows the clock is never refused; when the window has passed the account plans again', async () => {
     const rg = await rig(rulesWith({ limits: { timeMessages: 1000 } }));
     const budget = rg.u.rules.limits.replanCpuBudget;
     const windowS = rg.u.rules.limits.timeMessageWindow;

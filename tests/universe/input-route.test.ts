@@ -22,11 +22,10 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { InputAckMessage } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import { decodeIsland } from '@/sim/island';
+import { HostMessages } from '@/universe/messages';
 import type { InputFate } from '@/universe/host';
 import { controls } from '../unit/sim-island/helpers';
 import { FERRY } from './hostRig';
-import { messagesOver } from './portRig';
-import { rule } from './mutation';
 import { rigWithMessages } from './replica';
 
 interface Told {
@@ -54,7 +53,7 @@ async function scene() {
 }
 
 describe('an acknowledgement says what happened and at which tick (request universe-directory-17)', () => {
-  rule('ack.route', 'the route: an input that finds its island before its stamp is told queued and is acknowledged as stamped; one that finds the island AT its stamp is told applied at once and is acknowledged under `late` with its stamp as the applied tick; one that arrives after its stamp is late as before. The two routes do not leave the same island, which is why a replica must know', async () => {
+  it('the route: an input that finds its island before its stamp is told queued and is acknowledged as stamped; one that finds the island AT its stamp is told applied at once and is acknowledged under `late` with its stamp as the applied tick; one that arrives after its stamp is late as before. The two routes do not leave the same island, which is why a replica must know', async () => {
     const { rg, told, acks, written } = await scene();
     const h = rg.host.islandOfMember('alpha')!;
     const lever = (pitch: number) => ({ kind: 'controls' as const, vesselId: 'alpha', controls: controls({ pitch }), sasHold: null });
@@ -118,7 +117,7 @@ describe('an acknowledgement says what happened and at which tick (request unive
     expect(queued.hash()).not.toBe(atOnce.hash());
   }, 120_000);
 
-  rule('ack.dropped', 'an input queued for a tick after its vessel leaves the island is told DROPPED at the tick the vessel left: a command stamped ahead, then a rate above the physics warp that hands the craft to the directory before the stamp. The craft that cruises does not have the command, the acknowledgement that was waiting is withdrawn, and the session layer is handed the drop', async () => {
+  it('an input queued for a tick after its vessel leaves the island is told DROPPED at the tick the vessel left: a command stamped ahead, then a rate above the physics warp that hands the craft to the directory before the stamp. The craft that cruises does not have the command, the acknowledgement that was waiting is withdrawn, and the session layer is handed the drop', async () => {
     const { rg, feed, told, acks, written } = await scene();
     const h = rg.host.islandOfMember('alpha')!;
     const now = rg.u.liveTick();
@@ -161,7 +160,7 @@ describe('an acknowledgement says what happened and at which tick (request unive
 
   // WHAT F10 LEFT OPEN, BOTH COVERED BY F11. (1) THE CRAFT STAYS AND THE PILOT GOES: nothing left the island, so
   // nothing of `dropQueued` saw it; the island refused the queued input at its stamp and said so nowhere.
-  rule('ack.helmLeft', 'a pilot who leaves the helm before the stamp of inputs she was told are queued, while her craft stays in its island (it burns on, unattended): each is told DROPPED at the tick she left the helm, the acknowledgements that waited are withdrawn, the session layer is handed the drops once, and the craft that flies on does not have the command', async () => {
+  it('a pilot who leaves the helm before the stamp of inputs she was told are queued, while her craft stays in its island (it burns on, unattended): each is told DROPPED at the tick she left the helm, the acknowledgements that waited are withdrawn, the session layer is handed the drops once, and the craft that flies on does not have the command', async () => {
     const { rg, feed, told, acks, written } = await scene();
     const h = rg.host.islandOfMember('alpha')!;
     // She burns: her craft is integrated, and stays in its island when she leaves (U16: an unattended run).
@@ -208,7 +207,7 @@ describe('an acknowledgement says what happened and at which tick (request unive
   // (2) A RESTORED HOST: what it had answered 'queued' was in memory alone (the island's queue is in the island's
   // bytes, what was said of it was nowhere), so an input a client had been told is queued, and that was dropped
   // after a restart, was never spoken of again. It is in the island's document now, in the batch of the input.
-  rule('ack.restoredQueue', 'a host that was killed and restored knows what its islands\' queues were answered: two inputs told queued and acknowledged as stamped, the process dies and starts again, then a rate above the physics warp hands the craft to the directory before both stamps: each is told DROPPED by the restored host, and its session layer is handed the drops', async () => {
+  it('a host that was killed and restored knows what its islands\' queues were answered: two inputs told queued and acknowledged as stamped, the process dies and starts again, then a rate above the physics warp hands the craft to the directory before both stamps: each is told DROPPED by the restored host, and its session layer is handed the drops', async () => {
     const { rg, feed, acks, written } = await scene();
     const now = rg.u.liveTick();
     expect(rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: controls({ pitch: 0.1 }), sasHold: null }, now).fate).toBe('atOnce');
@@ -221,7 +220,7 @@ describe('an acknowledgement says what happened and at which tick (request unive
     expect(feed.dropped('ann')).toEqual([]);
     // THE PROCESS DIES AND STARTS AGAIN: a new host over the store, a new assembler of its messages.
     await rg.restore();
-    const restored = messagesOver(rg.host, rg.u);
+    const restored = new HostMessages(rg.host);
     const told: Told[] = [];
     rg.host.taps.push({ inputApplied: (_account, _island, seq, stampTick, appliedTick, fate) => void told.push({ seq, stampTick, appliedTick, fate }) });
     const h = rg.host.islandOfMember('alpha')!;

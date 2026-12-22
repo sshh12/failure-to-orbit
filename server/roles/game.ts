@@ -15,8 +15,7 @@
  *             next token, the kept batches are written once, the clocks run on (`recover`, below).
  *   fault     the isolate ends or says `fatal`, or the lease's token moves: the process exits WITHOUT draining
  *             (the platform's restart policy starts it again, and it recovers from the store: the
- *             whole-universe crash of 15.4). The recovery of a dead isolate inside the process is not built
- *             yet (docs/handoff/server-persistence.md).
+ *             whole-universe crash of 15.4).
  *
  * Routes: POST /api/account (a new account with its device key), GET /ops.json and the operator's fault
  * command behind the operator's token and switch. server/ imports nothing of deploy/: what the entry hands a
@@ -28,7 +27,6 @@ import type { Duplex } from 'node:stream';
 import type pg from 'pg';
 import { WebSocketServer } from 'ws';
 import { DEFAULT_UNIVERSE_RULES, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
-import type { StoredUniverse } from '@/core/contracts/universe';
 import { encodeDocument, WS_SERVER_OPTIONS } from '@/net';
 import { requestAddress } from '../address';
 import { Api } from '../api/api';
@@ -36,7 +34,7 @@ import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
 import { Db } from '../db/pool';
-import { migrate, startCheck } from '../db/schema';
+import { openSchema, startCheck } from '../db/schema';
 import { foreignTailReason, LeaseLost, PgStore } from '../db/store';
 import { AdmissionQueue } from '../gate/admission';
 import { Gateway } from '../gate/gateway';
@@ -46,7 +44,7 @@ import { Accounts } from '../gate/identity';
 import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
 import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
 import { Publisher, type DocumentSource } from '../pub/publisher';
-import { ShardHost, SplitShardHost, type ShardLike } from '../shard/host';
+import { ShardHost } from '../shard/host';
 import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
 
 interface LoggerLike {
@@ -305,8 +303,7 @@ const gameRole = {
       // its own pause for the isolate's.)
       const step = Math.min(100, now - silence.lookedAt);
       silence.lookedAt = now;
-      // (Nor while a worker that ended is being replaced under the living directory: its silence is the takeover's.)
-      if (metricsAt !== silence.seenAt || settings.isolateSilenceMs <= 0 || state !== 'active' || metrics === null || metrics.idle || metrics.frozen || asks.size > 0 || shard.restoring) {
+      if (metricsAt !== silence.seenAt || settings.isolateSilenceMs <= 0 || state !== 'active' || metrics === null || metrics.idle || metrics.frozen || asks.size > 0) {
         silence.seenAt = metricsAt;
         silence.ms = 0;
         return;
@@ -403,47 +400,12 @@ const gameRole = {
     };
     const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
 
-    // THE SHARD, IN THE SHAPE THE DEPLOYMENT STATES (`ISLAND_WORKERS`; server/shard/host.ts): one isolate with the
-    // universe in it, or THE UNIVERSE ON THIS THREAD and its islands in a worker (the directory seam's stage 5).
-    // Either is told and says the same words (`ToShard`, `FromShard`), so nothing below knows which it is.
     const shardInit = { name: ctx.name, defsDir: settings.defsDir, tilesDir: settings.tilesDir, tileStoreBytes: settings.tileStoreBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
     const shardExit = (code: number): void => {
       if (state === 'active' || state === 'starting') die('the shard isolate ended', { code });
     };
     const heapLimitMb = Number(ctx.env.ISOLATE_HEAP_MB ?? 1024);
-    // A WORKER THAT ENDS WHILE THE UNIVERSE STANDS ON THIS THREAD IS REPLACED (15.4: "a worker dies, the directory
-    // survives"; the universe's rule for a host that is gone, server/shard/host.ts `takeOver`): every batch the
-    // directory handed over is made durable, the store is read as at a restart when it holds them all, another
-    // worker restores the islands the universe holds for it, and the sessions keep their sockets. What it took,
-    // and what a pilot waited, is on /ops.json.
-    let takeover: { at: number; wallAt: number; code: number; islands: string[]; closed: string[]; pilots: string[]; sessions: number } | null = null;
-    let lastTakeover: Record<string, unknown> | null = null;
-    const storeUnderDirectory = {
-      flush: async (): Promise<void> => {
-        await store.flushNow();
-        if (store.stats.paused) throw new Error('the batches the directory handed over could not be written before the islands are restored');
-      },
-      read: async (): Promise<StoredUniverse> => {
-        const stored = await store.read();
-        if (!stored) throw new Error('the store holds no universe to restore the islands from');
-        return stored;
-      },
-    };
-    const shard: ShardLike =
-      settings.islandWorkers === 1
-        ? new SplitShardHost({
-            init: shardInit,
-            heapLimitMb,
-            onMessage: (m) => fromShard(m),
-            onExit: shardExit,
-            timed: (section, ms) => meter.add(section, ms),
-            store: storeUnderDirectory,
-            onTakeover: (what) => {
-              takeover = { at: performance.now(), wallAt: Date.now(), ...what };
-              log.warn('worker-ended', { code: what.code, islands: what.islands, closed: what.closed, pilots: what.pilots, sessions: what.sessions });
-            },
-          })
-        : new ShardHost({ init: shardInit, flushMs: settings.linkFlushMs, heapLimitMb, onMessage: (m) => fromShard(m), onExit: shardExit, timed: (section, ms) => meter.add(section, ms) });
+    const shard = new ShardHost({ init: shardInit, flushMs: settings.linkFlushMs, heapLimitMb, onMessage: (m) => fromShard(m), onExit: shardExit, timed: (section, ms) => meter.add(section, ms) });
 
     const upNow = (): number => (up.runs ? up.ms + (performance.now() - up.at) : up.ms);
     const setUp = (ms: number, runs: boolean): void => {
@@ -512,14 +474,6 @@ const gameRole = {
           state = to('closed');
           log.error('lobby-closed', { why: 'the decode sweep', refused: m.sweep.refusedCount, rows: m.sweep.refused.slice(0, 50), vessels: m.sweep.vessels, checkpoints: m.sweep.checkpoints });
           return;
-        case 'tookOver': {
-          // ANOTHER WORKER HAS THE ISLANDS OF THE ONE THAT ENDED: where each stands again, and how long its pilots waited.
-          const t = takeover;
-          takeover = null;
-          lastTakeover = { at: t ? new Date(t.wallAt).toISOString() : null, code: t?.code ?? null, outageMs: t ? performance.now() - t.at : null, restoreMs: m.restoreMs, sessions: t?.sessions ?? null, held: t?.islands ?? null, closed: t?.closed ?? null, pilots: t?.pilots ?? null, islands: m.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash, behind: i.behind, held: i.held })), restoredInexact: m.restoredInexact };
-          log.warn('worker-took-over', lastTakeover);
-          return;
-        }
         case 'frozen':
           frozen = m;
           setUp(upNow(), false);
@@ -574,21 +528,6 @@ const gameRole = {
         });
         shard.send({ t: 'seed', id, seeds }, true);
       });
-    /** MIGRATION BY VALUE between two hosts of the isolate (`ShardCore.migrate`), answered like a question. */
-    const migrateIslands = (): Promise<unknown> =>
-      new Promise((resolve, reject) => {
-        const id = nextAsk++;
-        const timer = setTimeout(() => {
-          asks.delete(id);
-          reject(new Error('the shard did not answer in 30 s'));
-        }, 30_000);
-        asks.set(id, (data) => {
-          clearTimeout(timer);
-          resolve(data);
-        });
-        shard.send({ t: 'migrate', id }, true);
-      });
-
     // THE ONE PUBLISHER AND THE API'S PUBLIC ROUTES (13.1, 16.1): in `game` the directory that builds a document
     // is the shard's isolate, asked over the role link; the publisher caches, stretches and bounds.
     const documents: DocumentSource = {
@@ -675,7 +614,7 @@ const gameRole = {
         }
         state = to('starting');
         const t0 = performance.now();
-        const schema = await db.use('lease', (c) => migrate(c, settings.schema));
+        const schema = await db.use('lease', (c) => openSchema(c, settings.schema));
         const before = await db.use('lease', async (c) => (await c.query<{ holder: string }>('select holder from lease where name = $1', ['directory'])).rows[0]?.holder ?? null);
         const got = await lease.takeToken();
         if (!got.held) throw new Error(`the lease's token could not be taken (${got.reason})`);
@@ -697,7 +636,7 @@ const gameRole = {
         // WHAT THE STORE WAS WRITTEN UNDER, AND WHOSE ITS TAIL IS (review 2's finding 12; request server-persistence-23 part 1).
         storedUnder = stored ? await store.writtenUnder() : null;
         const foreign = stored ? await store.foreignTails(ctx.build.buildId) : [];
-        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, migrated: schema.applied, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreign.length, readMs: Math.round(performance.now() - t0) });
+        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, lobbyCreated: schema.created, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreign.length, readMs: Math.round(performance.now() - t0) });
         renewTimer = setInterval(() => {
           lease.renew().catch((e: unknown) => log.warn('lease-renew-failed', { error: (e as Error).message }));
         }, settings.leaseRenewMs);
@@ -893,19 +832,6 @@ const gameRole = {
             return send(res, 504, { error: (e as Error).message });
           }
         }
-        if (p === '/ops/migrate' && req.method === 'POST') {
-          // EVERY ISLAND TO A NEW HOST OF THE ISOLATE, BY VALUE (7.3): the move a rehearsal asks for by hand until the
-          // directory seam's real worker decides it. Refused unless the operator switch is on.
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          if (state !== 'active') return send(res, 503, { error: 'standby' });
-          try {
-            const answer = await migrateIslands();
-            log.warn('migrated', { answer });
-            return send(res, 200, answer);
-          } catch (e) {
-            return send(res, 504, { error: (e as Error).message });
-          }
-        }
         if (p === '/ops/admission' && req.method === 'POST') {
           // THE ADMISSION CAP LIFTED OR SET AT RUN TIME (a rehearsal's compute ramps). Refused unless the operator switch is on.
           if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
@@ -951,12 +877,7 @@ const gameRole = {
             store: { ...store.stats, oldestUnwrittenMs: store.oldestUnwrittenMs(), retention: { ...store.retention }, commitMs: undefined, lagMs: undefined, durableSeq: store.durableSeq, commitP50: commit[Math.floor(commit.length / 2)] ?? null, commitP99: commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null, lagP50: lag[Math.floor(lag.length / 2)] ?? null, lagP99: lag[Math.min(lag.length - 1, Math.floor(lag.length * 0.99))] ?? null, lagMaxOfLast: lag[lag.length - 1] ?? null, lagSamples: lag.length, lagRecent: store.stats.lagMs.slice(-16).map((x) => Math.round(x)), commitRecent: store.stats.commitMs.slice(-16).map((x) => Math.round(x * 10) / 10), reserve: store.reserve.parts() },
             gateway: gateway ? { ...gateway.stats, inputs: gateway.inputs, bytesByClass: gateway.bytesByClass, bucketsKept: gateway.bucketsKept, limitsKept: gateway.limitsKept, sessions: gateway.sessionLines() } : null,
             mainThread: { totals: meter.totals(), lastMinute: meter.rate() },
-            // (Where the universe stands: 0 in the shard's one isolate, 1 on this thread with the islands in a worker; and
-            // what that shape counts of its own traffic: a link's containers, or the seam's exchanges, door calls and passes.)
-            islandWorkers: settings.islandWorkers,
             link: shard.stats,
-            // (A worker that ended under the living directory: the last one that was replaced, and one under way.)
-            takeover: { last: lastTakeover, now: takeover ? { forMs: performance.now() - takeover.at, code: takeover.code, islands: takeover.islands } : null },
             shard: metrics,
             // THE PLANNING ENDPOINT's thread: started with its first request; its own time and the main thread's per request.
             planning: { running: planning.running, ...planning.stats },
@@ -990,16 +911,6 @@ const gameRole = {
           send(res, 202, { exiting: true });
           setTimeout(() => process.exit(137), 20);
           return true;
-        }
-        if (p === '/ops/fault/worker' && req.method === 'POST') {
-          // THE OPERATOR'S TERMINATE-WORKER COMMAND (28.7): the worker isolate is ended without a word. Refused unless
-          // the operator switch is on, and where the universe stands in the worker itself (its end is the whole
-          // universe's: that is `/ops/fault/exit`).
-          if (!settings.operatorSwitch) return send(res, 403, { error: 'the operator switch is off' });
-          if (state !== 'active') return send(res, 409, { error: `the role is ${state}` });
-          const ended = shard.faultWorker();
-          log.warn('fault-command', { command: 'worker', ended });
-          return send(res, ended ? 202 : 409, ended ? { ended: true } : { error: 'no worker isolate that another could replace (ISLAND_WORKERS is 0, or one is being replaced)' });
         }
         res.writeHead(404, { 'Content-Length': '0' }).end();
         return true;
