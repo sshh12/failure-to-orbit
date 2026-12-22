@@ -40,7 +40,7 @@ import { repaceFrom } from './fates';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
-import { isSolidFor, partyOf } from './solid';
+import { isSolidFor, joinWait, partyOf } from './solid';
 import { timerKind } from './timers';
 
 export type SeatAnswer = { ok: true; vesselId: string; clockId: string } | { ok: false; reason: string };
@@ -657,7 +657,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
         const tick = u.tickOf(asked);
         const account = u.account(pilot.accountId);
         const party = [...asked.members.keys()].some((m) => partyOf(u, pilot.accountId).has(m) && m !== pilot.accountId);
-        const cooled = party || u.up >= Math.max(account.cooldowns.get('join') ?? 0, account.cooldowns.get(`join:${asked.id}`) ?? 0);
+        const cooled = party || joinWait(u, pilot.accountId) === null;
         if (cooled && tick >= rec.headTick && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
           takeSeat(u, pilot, rec, asked, tick);
           if (!party && asked.kind !== 'live' && asked.kind !== 'cohort') account.cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);

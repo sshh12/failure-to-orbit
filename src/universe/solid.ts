@@ -31,10 +31,9 @@ export function partyOf(u: UniverseCore, accountId: string | null): Set<string> 
   return out;
 }
 
-/** Why the account may not join another pilot's clock yet (5.2: a wait after every join, a longer one after its host forked away), or null. A link or an invitation asks nothing. */
-export function joinWait(u: UniverseCore, accountId: string, clock: ClockRec): string | null {
-  const a = u.account(accountId);
-  const wait = Math.max(a.cooldowns.get('join') ?? 0, a.cooldowns.get(`join:${clock.id}`) ?? 0) - u.up;
+/** Why the account may not join another pilot's clock yet (a wait after every join), or null. A link or an invitation asks nothing. */
+export function joinWait(u: UniverseCore, accountId: string): string | null {
+  const wait = (u.account(accountId).cooldowns.get('join') ?? 0) - u.up;
   return wait > 0 ? `You joined somebody a moment ago: you can join again in ${spanText(Math.ceil(wait / 1000))}, or at once if they invite you` : null;
 }
 

@@ -91,7 +91,7 @@ export function timeCharge(u: UniverseCore, pilot: PilotRec, request: TimeReques
 
 /**
  * A COOLDOWN IS DROPPED WHEN IT IS READ PAST ITS TIME (review 3, finding 11; request -55, F11): an account kept a key per clock
- * and pilot it ever met (`join:<clock>`, `advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account
+ * and pilot it ever met (`advance:<group>`, `link:<pilot>`), each for ever. Every time request of the account
  * drops those whose time has come; what is left is bounded by what one window of requests can make.
  */
 function dropLapsedCooldowns(u: UniverseCore, accountId: string): void {
@@ -348,11 +348,7 @@ function shedGuests(u: UniverseCore, clock: ClockRec, host: string, tick: number
     if (!rec) continue;
     const aboard = u.pilotsAboard(id).map((p) => p.accountId);
     const forked = forkVessel(u, rec, tick, Math.min(oldRate, u.rules.time.physicsWarpMax), aboard[0] ?? null);
-    if (forked.ok) {
-      planClock(u, forked.clock, tick);
-      // 5.2: the host forked away from these accounts: the longer cooldown before they join it again.
-      for (const a of aboard) u.account(a).cooldowns.set(`join:${clock.id}`, u.up + u.rules.time.joinCooldownAfterFork * 1000);
-    }
+    if (forked.ok) planClock(u, forked.clock, tick);
   }
   return null;
 }
@@ -758,7 +754,7 @@ function jumpToClock(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Ves
   const party = invitedBy !== null || [...to.members.keys()].some((m) => linked(u, m, pilot.accountId));
   const a = u.account(pilot.accountId);
   if (!party) {
-    const wait = joinWait(u, pilot.accountId, to);
+    const wait = joinWait(u, pilot.accountId);
     if (wait !== null) return refuse(wait);
   }
   if (to.proposals.some((p) => p.kind === 'advance' && p.forVesselId !== null)) return refuse('That group is answering another visitor');

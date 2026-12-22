@@ -674,7 +674,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (clock.kind !== 'live' && clock.kind !== 'cohort') {
     const party = partyOf(u, accountId);
     if (![...clock.members.keys()].some((m) => party.has(m))) {
-      const wait = joinWait(u, accountId, clock);
+      const wait = joinWait(u, accountId);
       if (wait !== null) return refuse(wait);
       u.account(accountId).cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
     }
