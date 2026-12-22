@@ -1,6 +1,6 @@
 {
   "name": "resume-mid-subscription",
-  "description": "Seated and flying, the pilot changes the subscriptions twice and the link fails with the changes in flight; a third change is made while disconnected. The client resumes the session (same vessel, same token) and sends its whole subscription state again: both sides end with the three changes merged, and the inputs of the outage are applied once.",
+  "description": "Seated and flying, the pilot changes the subscriptions twice and the link fails with the changes in flight; a third change is made while disconnected. The client resumes the session (same vessel, same token) and sends its whole subscription state again: both sides end with the first change and the last, and the inputs of the outage are applied once.",
   "host": {
     "build": "b-2026-11",
     "defsHash": "defs-1",
@@ -75,10 +75,10 @@
       "do": "subscribe",
       "client": "a",
       "change": {
-        "roster": {
-          "filter": "nearby",
-          "cursor": null
-        }
+        "padSites": [
+          "madrakah",
+          "ka-lae"
+        ]
       }
     }
   ],
@@ -94,12 +94,9 @@
         "subscriptions": {
           "relevantDistance": 1000000,
           "padSites": [
-            "madrakah"
-          ],
-          "roster": {
-            "filter": "nearby",
-            "cursor": null
-          }
+            "madrakah",
+            "ka-lae"
+          ]
         },
         "refusal": null,
         "ownRefusal": null,
@@ -119,12 +116,9 @@
           "subscriptions": {
             "relevantDistance": 1000000,
             "padSites": [
-              "madrakah"
-            ],
-            "roster": {
-              "filter": "nearby",
-              "cursor": null
-            }
+              "madrakah",
+              "ka-lae"
+            ]
           },
           "handled": [
             "spawn#1"
@@ -141,7 +135,7 @@
         "atMs": 0,
         "dir": "c2s",
         "conn": 0,
-        "hex": "0101140b09622d323032362d313106646566732d310000"
+        "hex": "0101140c09622d323032362d313106646566732d310000"
       },
       {
         "atMs": 0,
@@ -417,7 +411,7 @@
         "atMs": 2082,
         "dir": "c2s",
         "conn": 1,
-        "hex": "0101220b09622d323032362d313106646566732d3100010c746f6b2d616363742d612d3100"
+        "hex": "0101220c09622d323032362d313106646566732d3100010c746f6b2d616363742d612d3100"
       },
       {
         "atMs": 2082,
@@ -441,7 +435,7 @@
         "atMs": 2122,
         "dir": "c2s",
         "conn": 1,
-        "hex": "020b160e0000000080842e4101086d616472616b616801000007c6011311000000000060674000500300ff000000020800750400000000000208009afc0001000000020800bffd0002000000020800e4fe00fe00000002080009ff00ff0000000208002e00000000000002080053010001000000020800780200020000000208009d0300fe000000020600c20400ff000000020800e7fc00000000000208000cfd000100000002080031fe000200000002080056ff00fe0000000208007b0000ff000000020800a0010000000000020800c5020001000000020800ea030002000000"
+        "hex": "020b1a060000000080842e4102086d616472616b6168066b612d6c616507c6011311000000000060674000500300ff000000020800750400000000000208009afc0001000000020800bffd0002000000020800e4fe00fe00000002080009ff00ff0000000208002e00000000000002080053010001000000020800780200020000000208009d0300fe000000020600c20400ff000000020800e7fc00000000000208000cfd000100000002080031fe000200000002080056ff00fe0000000208007b0000ff000000020800a0010000000000020800c5020001000000020800ea030002000000"
       },
       {
         "atMs": 2122,

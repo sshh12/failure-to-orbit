@@ -71,6 +71,8 @@ export interface PresentedHost {
   readonly stateSerial: number;
   /** The callsign of an account, as far as the host knows it (`CraftSnapshot.ownerCallsign`). */
   callsignOf(accountId: string): string | null;
+  /** Who flies a vessel outside the pilot's island, as the host was told; null: nobody, or not known. Absent: nobody else flies. */
+  pilotOf?(vesselId: string): string | null;
   /** Bring the plan and the clock's limits up to date (called before a snapshot is built). */
   refresh(): void;
   blocks(): HostBlocks;
@@ -159,7 +161,9 @@ export class Presenter {
     const at = this.memberOf(v);
     if (at) return viewOfMember(at.island, at.member, at.island === this.island() ? at.island.tick : h.tick);
     const o = h.far.find(v.id);
-    return o && o.vessel === v ? viewOfFar(h.far, o, h.tick) : null;
+    const e = o && o.vessel === v ? viewOfFar(h.far, o, h.tick) : null;
+    if (e) e.pilot = h.pilotOf?.(v.id) ?? null;
+    return e;
   }
 
   /** The pilot's vessel as the view reads it (what it last was once it is gone). Not asked while nothing is in view (`empty`). */

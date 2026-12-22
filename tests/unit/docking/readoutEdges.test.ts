@@ -23,7 +23,7 @@ beforeAll(async () => {
   s = setup(await loadLibrary());
 });
 
-const view = (v: Vessel): ViewVessel => ({ vessel: v, bodyId: 'earth', r: v.r, v: v.v, frame: null, tier: 'full', mode: 'integrated', orbit: null, revision: 0, env: null, previous: null, reducedTick: 0, heldOffset: null }) as unknown as ViewVessel;
+const view = (v: Vessel): ViewVessel => ({ vessel: v, pilot: null, bodyId: 'earth', r: v.r, v: v.v, frame: null, tier: 'full', mode: 'integrated', orbit: null, revision: 0, env: null, previous: null, reducedTick: 0, heldOffset: null }) as unknown as ViewVessel;
 
 function read(m: Partial<Meeting>): NonNullable<ReturnType<typeof dockingReadout>> {
   const orbit = lowOrbit(s.defs, 'earth', 400e3);

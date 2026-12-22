@@ -1663,7 +1663,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   callsignOf(accountId: string): string | null {
-    return this.census.callsignOf(accountId);
+    return this.census.callsignOf(accountId) ?? this.net.roster.get().find((e) => e.accountId === accountId)?.callsign ?? null;
+  }
+
+  pilotOf(vesselId: string): string | null {
+    return this.net.roster.get().find((e) => e.vesselId === vesselId)?.accountId ?? null;
   }
 
   setControls(inputs: ControlInputs): void {
