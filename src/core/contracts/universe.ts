@@ -386,7 +386,7 @@ export interface WorldlineRow {
 export interface JournalRow {
   islandId: string;
   epoch: number;
-  kind: 'input' | 'advance' | 'step' | 'add' | 'remove' | 'settle' | 'margins' | 'clearing' | 'pose' | 'refused';
+  kind: 'input' | 'advance' | 'step' | 'add' | 'remove' | 'margins' | 'pose' | 'refused';
   tick: number;
   input: unknown;
   /** The vessel of an `add`, by value, in the vessel codec (src/sim/vessel). Absent on every other row. */

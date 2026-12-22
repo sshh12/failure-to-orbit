@@ -17,7 +17,7 @@
  * its end, as the reviewer saw it.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { decodeIsland, ISLAND_CODEC_VERSION, type AppliedOp, type Island, type IslandInput } from '@/sim/island';
+import { decodeIsland, type AppliedOp, type Island, type IslandInput } from '@/sim/island';
 import { encodeIsland } from '@/sim/island/codec';
 import type { IslandImpl } from '@/sim/island/island';
 import { controls, input, islandAt, loadLibrary, orbiter, PILOT, setup, stepBoth, TICK0, type Setup, type Unstamped } from '../sim-island/helpers';
@@ -44,7 +44,7 @@ function script(given: Given): [number, Unstamped, boolean][] {
   return out;
 }
 
-const bytesOf = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, ISLAND_CODEC_VERSION, 'replicated');
+const bytesOf = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, 'replicated');
 const same = (x: Uint8Array, y: Uint8Array): boolean => x.length === y.length && x.every((b, k) => b === y[k]);
 
 interface Flown {

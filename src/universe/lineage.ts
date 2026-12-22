@@ -51,11 +51,9 @@ export function enterIsland(u: UniverseCore, island: IslandRec, rec: VesselRec, 
  * VESSEL EVER BEARS AGAIN. A tombstone is otherwise a row its own craft may come back to: a craft that a dock
  * absorbed reopens its row when it leaves alone, an assembly's id is a function of ids and a tick. A welded
  * piece's craft does not come back, and its row is the one record of where its parts went (`mergedInto`): whatever
- * pointed at the id follows it. The island that welded it retires the id (`Island.retiredIds`, the island's bytes
- * since contact-docking's 3a66d9f1: a piece that breaks off later under the same root part is issued the next
- * generation, `<id>~2`); the directory holds the same line on its own records, whoever says otherwise (an island
- * that took the vessel in from another does not know what was retired there: request universe-directory-32,
- * section 3). Stated in the row itself, in the members a store already keeps: it names the vessel its parts went
+ * pointed at the id follows it. A piece that breaks off later under the same root part is issued the next generation,
+ * `<id>~2`, because the part's count goes with it; the directory holds the same line on its own records, whoever says
+ * otherwise. Stated in the row itself, in the members a store already keeps: it names the vessel its parts went
  * into and AN EMPTY LIST of what it became.
  */
 export function isRetired(rec: { readonly status: VesselRec['status']; readonly mergedInto: string | null; readonly splitInto: readonly string[] | null }): boolean {

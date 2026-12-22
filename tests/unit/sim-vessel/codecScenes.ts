@@ -10,7 +10,8 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { assembleVessel, cloneVessel, fireNextStage, launchedCraftId, raiseByRecord, separateVessel, setRcsEnabled, setSasEnabled, setSasHoldDirection, setSasMode, stepVessel, type StepContext, type Vessel } from '@/sim/vessel';
+import { assembleVessel, cloneVessel, fireNextStage, separateVessel, setRcsEnabled, setSasEnabled, setSasHoldDirection, setSasMode, stepVessel, type StepContext, type Vessel } from '@/sim/vessel';
+import { setRooted } from '@/sim/vessel/ident';
 import { weldDebris } from '@/sim/vessel/weld';
 import { controls, DT, earthAir, makeEnv, MOON_MU, MOON_RADIUS, placeUpright, STANDARD_DENSITY, VEHICLE, type FakeEnv, type FakeEnvOptions } from './helpers';
 import { drain, stageScenario } from './scenarios';
@@ -182,20 +183,16 @@ export function buildScene(defs: DefLibrary, name: SceneName): Scene {
 }
 
 /**
- * THE COASTING VESSEL WHOSE PARTS ROOTED PIECES THAT WELDS TOOK BACK (written by vessel codec version 5 as ENDED records, the
- * ids way 2 kept; read since version 6 into the COUNTS of the parts they name, src/sim/vessel/ident.ts R4): its apex cover has
- * rooted three pieces, a part it holds one. Version 6 states the two counts in its IDENT block; written in version 5 it is the
- * same two records.
+ * The coasting vessel with two parts that rooted pieces a weld took back: its apex cover three, a part it holds one.
+ * The IDENT block states the two counts (src/sim/vessel/ident.ts).
  */
 function coastingEnded(defs: DefLibrary): Scene {
   const s = coasting(defs);
-  const lineage = launchedCraftId(s.vessel.crafts[0]!.craftId);
-  const held = s.vessel.parts.find((p) => p.parent >= 0 && p.instanceId !== 'apex-cover')!.instanceId;
-  for (const e of [
-    { lineage, root: 'apex-cover', through: 3 },
-    { lineage, root: held, through: 1 },
-  ])
-    if (!raiseByRecord(s.vessel, e)) throw new Error(`coasting-ended: no part "${e.root}" aboard`);
+  const craft = s.vessel.crafts[0]!;
+  const cover = s.vessel.parts.find((p) => p.instanceId === 'apex-cover')!;
+  const held = s.vessel.parts.find((p) => p.parent >= 0 && p !== cover)!;
+  setRooted(craft, cover, 3);
+  setRooted(craft, held, 1);
   return { ...s, name: 'coasting-ended', describe: 'the ascent stage and capsule coasting, two of its parts having rooted pieces that welds took back (counts 3 and 1)' };
 }
 

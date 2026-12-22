@@ -2,8 +2,8 @@
  * Vessel dynamics package: everything the world orchestrator (src/sim/world) integrates.
  * Call order and semantics are documented in docs/handoff/sim-vessel.md.
  */
-export type { HoldKind, MassProps, PartRuntime, PendingAction, SasState, StepContext, StepResult, SurfaceState, Vessel, AeroRuntime, CraftRuntime, DockLink, CommandRuntime, CarriedState, ProbeState, EndedRecord } from './types';
-export { canonIdent, defaultRooted, endedRecordsOf, identStated, originOf, parseSoloId, raiseByRecord, rootedOf, setRooted, soloIdFor, soloIdOf, type PartOrigin } from './ident';
+export type { HoldKind, MassProps, PartRuntime, PendingAction, SasState, StepContext, StepResult, SurfaceState, Vessel, AeroRuntime, CraftRuntime, DockLink, CommandRuntime, CarriedState, ProbeState } from './types';
+export { canonIdent, defaultRooted, identStated, originOf, parseSoloId, rootedOf, setRooted, soloIdFor, soloIdOf, type PartOrigin } from './ident';
 export { G_DOSE_LIMIT, STAGE_LOCKOUT } from './types';
 export { assembleVessel, vesselPartSnapshots, setModuleStateForLab, splitForStage } from './public';
 export { cloneVessel, cloneCraft, createCraft, defaultControlPart, linkRoll, VesselAssemblyError, type CraftIdentity } from './assemble';
@@ -14,13 +14,10 @@ export { mergeVessels, separateVessel } from './split';
 export {
   canonicalJson,
   CODEC_VERSION,
-  CODEC_VERSIONS_READ,
   contentHash,
   decodeVessel,
   encodeVessel,
   hashBytes,
-  legacyPartFingerprint,
-  legacyVehicleHash,
   libraryResolver,
   partFingerprint,
   readHeader,
@@ -35,7 +32,6 @@ export {
   type VehicleRef,
   type VehicleRefSource,
 } from './codec';
-export { dropModule, fitResources, fitSurfaces, insertModule, MigrationRegistry, MIGRATIONS, type PartMigration, type SavedModule, type SavedPart } from './migrations';
 export { captureVessel, restoreVessel, type VesselCapture } from './capture';
 export { hasVesselShape, readVesselState, sameVesselShape, StateBuffer, vesselShapeOf, VesselStateError, writeVesselState, type VesselShape } from './state';
 export { computeMassProps, vesselMass, partMass } from './massProps';

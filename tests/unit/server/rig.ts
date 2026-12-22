@@ -6,7 +6,6 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { ClientMessage, ServerMessage, UniverseRules } from '@/core/contracts/net';
-import type { MigrationRegistry } from '@/sim/vessel/migrations';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { DEFAULT_CHECKPOINT_CADENCE, type CheckpointCadence, type StoredUniverse } from '@/core/contracts/universe';
 import { decodeFrame, encodeFrame, HandleTableIn } from '@/net';
@@ -30,9 +29,8 @@ export interface RigOptions {
   /** The monotonic clock at the start, ms, and how far the wall clock is ahead of `RIG_WALL0 + now`, ms. */
   startAtMs?: number;
   wallSkewMs?: number;
-  /** Another library than the shipped one (a deploy that changed a definition), and the migration registry the decode sweep reads through. */
+  /** Another library than the shipped one (a deploy that changed a definition). */
   defs?: DefLibrary;
-  migrations?: MigrationRegistry;
   /** The trailing lane's batch, ticks (`ShardSettings.trailingBatchTicks`; 30 unless given). */
   trailingBatchTicks?: number;
   storedInputs?: Map<string, SessionInput>;
@@ -138,7 +136,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
       } else if (m.t === 'fatal') throw new Error(m.error);
     }
   };
-  const core = new ShardCore({ defs, terrain: o.terrain ?? flatTerrain(defs), settings, now: () => now, wall: () => RIG_WALL0 + now + skew, ...(o.migrations ? { migrations: o.migrations } : {}), log, send });
+  const core = new ShardCore({ defs, terrain: o.terrain ?? flatTerrain(defs), settings, now: () => now, wall: () => RIG_WALL0 + now + skew, log, send });
   const answered = async <T>(id: number): Promise<T> => {
     await core.pass();
     const a = said.find((m) => m.t === 'answer' && m.id === id) as Extract<FromShard, { t: 'answer' }> | undefined;

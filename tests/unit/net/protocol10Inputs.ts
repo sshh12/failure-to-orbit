@@ -1,10 +1,8 @@
 /**
- * THE ISLAND INPUTS OF THE PROTOCOL-10 CORPUS (tests/unit/net/corpus/protocol10-input.json): one `input` operation of every
- * kind the operation carries (every kind `INPUT_REPLICATION` marks 'apply' that no other message carries: the commands but the
- * helm's and `stage` / `legs`, the seat, the helm, an add, a remove, a reservation, a timer, the rate, the merge tick, a
- * protection, a settle, a clearing pair), as an authoritative island journals it - the account and sequence of its author,
- * stamped at the tick it is applied at - and the message that carries it. The corpus holds the frames this build wrote of
- * them; every later build reads them to the same messages (tests/unit/net/protocol10.test.ts).
+ * The island inputs of the wire corpus (corpus/protocol11.json; ./protocol11Corpus.ts): one `input` operation of every kind
+ * the operation carries (every kind `INPUT_REPLICATION` marks 'apply' that no other message carries), as an authoritative
+ * island journals it - the account and sequence of its author, stamped at the tick it is applied at - and the message that
+ * carries it.
  */
 import type { IslandOpMessage } from '@/core/contracts/net';
 import { encodeIslandInput, type IslandInput } from '@/sim/island';

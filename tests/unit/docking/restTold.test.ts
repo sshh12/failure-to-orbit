@@ -31,7 +31,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { hashLibrary } from '@/core/defs/hash';
 import { v3 } from '@/core/math/vec3';
 import { tickOfInstant, utOfTick } from '@/sim/clock';
-import { createIsland, decodeIsland, ISLAND_CODEC_VERSION, type AppliedOp, type Island, type IslandInput } from '@/sim/island';
+import { createIsland, decodeIsland, type AppliedOp, type Island, type IslandInput } from '@/sim/island';
 import { encodeIsland } from '@/sim/island/codec';
 import type { IslandImpl } from '@/sim/island/island';
 import { applyPose, applyStartResources, landedPose } from '@/sim/island/scenarioStart';
@@ -65,7 +65,7 @@ function lander(id: string, lonDeg: number, speed: number, tick: number): Vessel
   return v;
 }
 
-const replicated = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, ISLAND_CODEC_VERSION, 'replicated');
+const replicated = (i: Island): Uint8Array => encodeIsland(i as IslandImpl, false, 'replicated');
 const same = (x: Uint8Array | null, y: Uint8Array | null): boolean => x !== null && y !== null && x.length === y.length && x.every((b, k) => b === y[k]);
 const legsOf = (v: Vessel): string =>
   v.parts

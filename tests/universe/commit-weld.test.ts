@@ -94,7 +94,6 @@ describe('a committed copy is the island\'s in its bytes too (request universe-d
     const told = rg.journal(islandId).slice(rowsBefore).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'reservation');
     const held = pieces.map((id) => `${id} ${island.member(id)?.reservation}`);
     // THE COVERS MEET: two pairs in a step against a budget of one, and the cost backstop welds the slowest pair of debris.
-    const retiredBefore = island.retiredIds().length;
     await rg.fly(10);
     expect(welds.length, `welds of the covers; the members' reservations after the commits: ${held.join(', ')}`).toBeGreaterThan(0);
     // THE ISLAND WAS TOLD: one `reservation` input of state `committed` a commit, in the journal at the commit's tick, and the member was committed.
@@ -106,12 +105,7 @@ describe('a committed copy is the island\'s in its bytes too (request universe-d
       expect(pieces).toContain(w.vesselId);
       expect(pieces).toContain(w.intoVesselId);
     }
-    // THE ENDED IDS ARE THE VESSELS' (way 2, contact-docking's d4ae7194; request universe-directory-41): a cover welded
-    // into ANOTHER wreck's cover ends an id of a lineage no member holds any more - its parts are the other craft's now -
-    // which no division can derive again, so no vessel keeps it and the island's derived `retiredIds()` does not grow
-    // (it grows only for a weld into a piece of its own lineage). THE LAW - a welded id is never born again - is the
-    // directory's: every welded cover is a tombstone (below), and no member of the island holds it.
-    expect(island.retiredIds().length).toBe(retiredBefore);
+    // A welded id is never born again: every welded cover is a tombstone of the directory (below), and no member holds it.
     for (const w of welds) expect(island.member(w.vesselId), `${w.vesselId} welded`).toBeNull();
     // The directory follows the weld (`UniverseHost.welded`): the row of the welded cover is a tombstone that names the one it went into.
     for (const w of welds) expect(rg.u.vessels.get(w.vesselId)).toMatchObject({ status: 'tombstone', mergedInto: w.intoVesselId });

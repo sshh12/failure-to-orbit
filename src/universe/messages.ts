@@ -1709,8 +1709,6 @@ export class IslandStream implements HostListener {
       if (m) l.ops.push(islandOpOf(this.host, islandId, { tick: h.island.tick, vesselId: gone.vesselId, body: { op: 'remove', slot: m.slot, reason: gone.reason ?? 'left' }, checksum: null }, ++h.opSeq));
       return;
     }
-    // (The rows 'settle' and 'clearing' are of journals written before island codec version 6: a host replays them,
-    // `replayRow`, and writes an 'input' row for each since; it tells none.)
     if (row.kind !== 'input') {
       if (row.kind === 'add') l.uncarried.push({ what: 'add', author: null });
       return;

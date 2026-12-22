@@ -41,7 +41,6 @@ import { placeStart, warmStartSurface } from '@/sim/island/start';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
-import type { MigrationRegistry } from '@/sim/vessel/migrations';
 import { restoreHost, UniverseHost, type SeatInput } from '@/universe/host';
 import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
@@ -92,8 +91,6 @@ export interface ShardDeps {
   /** A monotonic clock, ms, and the wall clock, ms since the Unix epoch. */
   now: () => number;
   wall: () => number;
-  /** The migration registry the decode sweep reads stored vessels through (absent: the released one, as every decode of the build). */
-  migrations?: MigrationRegistry;
   /** One batch of what the shard says (called at most once per pass, and once per answer outside a pass). */
   send: (messages: FromShard[]) => void;
   log: (event: string, fields?: Record<string, unknown>) => void;
@@ -541,7 +538,7 @@ export class ShardCore {
     // build's library, or no universe is made of the store and the lobby stays closed with the rows named.
     let sweep: (DecodeSweepReport & { refusedCount: number }) | null = null;
     if (stored) {
-      sweep = decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now, this.deps.migrations);
+      sweep = decodeSweep(defs, hashLibrary(defs), stored, { defs, system: this.system, terrain: this.deps.terrain, rules: this.rules }, this.deps.now);
       if (!sweep.ok) {
         this.closed = sweep;
         this.deps.log('decode-sweep-refused', { refused: sweep.refusedCount, rows: sweep.refused.slice(0, 20), vessels: sweep.vessels, checkpoints: sweep.checkpoints });

@@ -1,13 +1,10 @@
 /**
- * THE IDENTITY IS BOUNDED BY THE PARTS ALIVE, NOT BY THE ISLAND'S LIFE (request contact-docking-14, island codec 8 and vessel
- * codec 6: a part's origin and count, src/sim/vessel/ident.ts; before, way 2's ended ids, builder 16, and before that the
- * island's own retired set, which grew 19.7 bytes of the island's blob a weld). A wreck of two pieces of one lineage under a
- * vessel budget of one (the cover is welded into the tower at every control tick), the cover's part broken off again after
- * each weld - its next count, `<cover>~<n>`, the id the vessel package makes - N times; then the two pieces leave. THE
- * ISLAND'S BYTES FOLLOW THE PARTS ALIVE: after every weld the island's blob is the same size whatever N but for the digits of
- * the count (the cover's part states it), the id made is never one that ended and its craft id grows by the count's digits
- * alone, and when the pieces have left the island's bytes are what an island that never held them has at that tick (to the
- * byte).
+ * THE IDENTITY IS BOUNDED BY THE PARTS ALIVE, NOT BY THE ISLAND'S LIFE (a part's origin and count, src/sim/vessel/ident.ts).
+ * A wreck of two pieces of one lineage under a vessel budget of one (the cover is welded into the tower at every control
+ * tick), the cover's part broken off again after each weld - its next count, `<cover>~<n>` - N times; then the two pieces
+ * leave. After every weld the island's blob is the same size whatever N but for the digits of the count, the id made is
+ * never one that ended, and when the pieces have left the island's bytes are what an island that never held them has at
+ * that tick.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { UniverseRules } from '@/core/contracts/net';
@@ -59,7 +56,6 @@ describe('the identity of an island\'s pieces, bounded', () => {
       ended.add(id);
       // The cover's part in the tower, with its count: n pieces rooted.
       expect(countIn(tower.id), `after weld ${n}`).toBe(n);
-      expect(island.retiredIds()).toEqual([]);
       const blob = island.encode({ names: false }).length;
       sizes.push(blob);
       if ([1, 2, 4, 8, 16, 32].includes(n)) rows.push(`N ${n}: the island's blob ${blob} B (${blob - sizes[0]!} B since the first weld)`);
@@ -76,7 +72,7 @@ describe('the identity of an island\'s pieces, bounded', () => {
     console.log(`THE IDENTITY, BOUNDED (one weld and one break a control tick, a cover's id ${coverId.length} characters):\n  ${rows.join('\n  ')}\n  every weld: ${sizes.join(' ')}`);
     // THE BOUND: the blob does not grow with N. What differs from weld to weld is the state's own (a float the codec writes
     // by a tag of its own - an infinity, a zero - is shorter than one written whole), never a byte a weld: the count is one
-    // byte up to 127. (The island's own retired set: 19.7 B a weld, 610 B from the first to the 32nd.)
+    // byte up to 127.
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(16);
     expect(sizes[31]! - sizes[0]!).toBeLessThan(19);
     // THE PIECES LEAVE: the island's bytes are what they were before the pile came, but for its tick - those of an island that

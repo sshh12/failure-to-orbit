@@ -22,7 +22,6 @@ import { ServerSession } from '@/net/session/server';
 import { decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, type IslandInput } from '@/sim/island';
 import { CORPUS_INPUTS, CORPUS_TICK, corpusMessage, wireVesselOf } from './protocol10Inputs';
 
-const CORPUS = JSON.parse(fs.readFileSync(path.join(__dirname, 'corpus', 'protocol10-input.json'), 'utf8')) as { frames: { name: string; hex: string }[] };
 const fromHex = (h: string): Uint8Array => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
 const toHex = (b: Uint8Array): string => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const back = (m: ServerMessage) => decodeFrame(encodeFrame([m]), { source: 'server' });
@@ -76,18 +75,6 @@ describe('protocol 10', () => {
     console.log(`an input operation in a frame of other messages (seq 4711 on): ${sizes.join('; ')}`);
     // (The seat of the two pilots' case: about 70 to 110 B, as request universe-directory-6 computed from the layout.)
     expect(encodeMessage(corpusMessage(5).message).length).toBeLessThan(110);
-  });
-
-  it('THE CORPUS OF PROTOCOL 10 IS NOT READ BY A BUILD OF 11 (one version a build: its `input` body has no `ahead`): every frame is refused, none read to another message; the frames of 11 with each of its inputs: protocol11.test.ts', () => {
-    expect(CORPUS.frames.map((f) => f.name)).toEqual(CORPUS_INPUTS.map((c) => c.name));
-    for (let i = 0; i < CORPUS.frames.length; i++) {
-      const f = CORPUS.frames[i]!;
-      const r = decodeFrame(fromHex(f.hex), { source: 'server' });
-      expect(r.ok, f.name).toBe(false);
-      // (Written again by this build the same message is protocol 11's: the old bytes and one varint of the route.)
-      const { message } = corpusMessage(i);
-      expect(toHex(encodeFrame([message])).length, f.name).toBe(f.hex.length + 2);
-    }
   });
 
   it('THE STAMP RULE AND THE REFUSALS: an input stamped other than at its tick, one shorter than its head, one over the bound, one with a checksum - the encoder throws, the decoder fails; an empty id is allowed for this kind as for `stepped`', () => {

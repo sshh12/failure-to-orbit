@@ -115,23 +115,6 @@ export function opt<T>(codec: Codec<T>): Opt<T> {
 }
 
 /**
- * A member the contract will REQUIRE while a producer may still leave it out (a contract step that lands before
- * its producers; protocol 7: `TimeOffer` 'rejoin' `toClockId`, `ShipRecord.liftoffTick`). ON THE WIRE IT IS THE
- * REQUIRED MEMBER: no presence bit, `codec`'s bytes; a value left out is written as `absent`, and a reader
- * always states the member. It is typed as the optional field it stands for and is a plain codec to `struct`
- * (it has no `optional` mark). When the `?` of the member goes, the call is replaced by `codec`: no byte changes.
- */
-export function awaited<T>(codec: Codec<T>, absent: T): Opt<T> {
-  const always: Codec<T | undefined> = {
-    min: codec.min,
-    write: (w, v) => codec.write(w, v === undefined ? absent : v),
-    read: (r) => codec.read(r),
-    random: (g) => codec.random(g),
-  };
-  return always as unknown as Opt<T>;
-}
-
-/**
  * A member of the contract THE WIRE DOES NOT CARRY (an optional member that only an in-process session reads:
  * `SpawnRequest.mission`, which "a network session ignores today"): nothing is written for it and a reader
  * states it absent. It is typed as the optional field it stands for and is a plain codec to `struct` (no

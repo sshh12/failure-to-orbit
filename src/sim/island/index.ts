@@ -13,7 +13,7 @@ export { FarSet, isDebris, type FarObject, type FarSink } from './far';
 export { computeRailsEvent, railsEventOf, resolveTerrainEvent, railsStateAt, orbitOf, type RailsEvent, type RailsEventKind } from './rails';
 export { TerrainPolicy, refusalText, type TerrainRefusal, type TerrainHoldState } from './terrainPolicy';
 export { checksumOfVessel, checksumsAgree, craftListHash, IslandOpError, opOfWire, sameOperation } from './ops';
-export { AUTHORITATIVE_ONLY, decodeIslandInput, encodeIslandInput, ISLAND_CODEC_FIRST_VERSION, ISLAND_CODEC_VERSION, type IslandForm } from './codec';
+export { AUTHORITATIVE_ONLY, decodeIslandInput, encodeIslandInput, ISLAND_CODEC_VERSION, type IslandForm } from './codec';
 export { IslandStateError, sameIslandShape } from './state';
 export { ArmedAuditError } from './armed';
 export { cutStride, followSchedule, joinRuns, landingsBetween, nextControlTick, nextGridTick, ScheduleError, steppedAt, type FollowOptions, type JumpRecord, type RateRecord, type ScheduleLog } from './schedule';

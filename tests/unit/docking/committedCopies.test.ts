@@ -75,7 +75,6 @@ describe('request contact-docking-5: an admitted copy is welded only once the di
     }
     const f = fly(island, TICKS);
     expect(f.welds).toEqual([]);
-    expect(f.island.retiredIds()).toEqual([]);
     expect(f.island.member('pile~fairing#panel0')).not.toBeNull();
   });
 
@@ -89,7 +88,6 @@ describe('request contact-docking-5: an admitted copy is welded only once the di
     const f = fly(island, TICKS);
     expect(f.welds).toEqual(plain.welds);
     expect(f.welds[0]).toMatchObject({ vesselId: 'pile~fairing#panel0', intoVesselId: 'pile~les', rule: 'contact', at: plain.welds[0]!.at });
-    expect(f.island.retiredIds()).toEqual(plain.island.retiredIds());
     expect(f.island.members.map((m) => m.vessel.id)).toEqual(plain.island.members.map((m) => m.vessel.id));
   });
 

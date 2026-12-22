@@ -73,7 +73,7 @@ async function appear(gap: number, dv: Vec3): Promise<{ rg: HostRig; feed: HostM
 const clearings = (rg: HostRig): Clearing[] => rg.seen.filter((e): e is Clearing => e.kind === 'clearing');
 type Relocation = Extract<Effect, { kind: 'relocate' }>;
 const relocations = (rg: HostRig): Relocation[] => rg.seen.filter((e): e is Relocation => e.kind === 'relocate');
-/** The island's `clearing` inputs in its journal ('input' rows since island codec version 6, request universe-directory-41). */
+/** The island's `clearing` inputs in its journal. */
 const clearingRows = (rg: HostRig, islandId: string): JournalRow[] => rg.journal(islandId).filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'clearing');
 const told = (feed: HostMessages): { vesselId: string; otherVesselId: string; active: boolean }[] =>
   feed
@@ -109,14 +109,12 @@ describe('U5 on real islands: the clearing effect and what the host hands the is
     expect(island.member('victim')!.vessel.contact.anyContact).toBe(false);
     expect(island.member('intruder')!.vessel.contact.anyContact).toBe(false);
     expect(rg.events.filter((ev) => ev.type === 'partDestroyed' || ev.type === 'collision')).toEqual([]);
-    // THE JOURNAL: one ISLAND INPUT of kind `clearing` at the island's tick (island codec version 6, request
-    // universe-directory-41: an 'input' row, no row of kind 'clearing'), which is all the island is handed today: the pair,
-    // on or off, and since when. NOT the later arrival and NOT the acceleration (request universe-directory-1).
+    // The journal holds one island input of kind `clearing` at the island's tick: the pair, on or off, and since when. Not
+    // the later arrival and not the acceleration.
     const rows = clearingRows(rg, islandId);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.tick).toBe(e.tick);
     expect(rows[0]!.input).toMatchObject({ kind: 'clearing', a: 'intruder', b: 'victim', on: true, sinceTick: e.tick, tick: e.tick, accountId: DIRECTORY_ACCOUNT });
-    expect(rg.journal(islandId).filter((r) => r.kind === 'clearing'), 'no row of the old kind').toEqual([]);
     // THE PILOT is told, about the other vessel; the notice of the same decision is in the effects.
     expect(told(feed)).toEqual([{ vesselId: 'victim', otherVesselId: 'intruder', active: true }]);
     expect(rg.seen.some((x) => x.kind === 'notice' && x.text === 'RANGE: CLEARING' && x.accountIds.includes('vic'))).toBe(true);
@@ -125,14 +123,6 @@ describe('U5 on real islands: the clearing effect and what the host hands the is
     expect(replayed.tick).toBe(island.tick);
     expect(replayed.clearingPairs).toEqual(island.clearingPairs);
     expect(replayed.hash()).toBe(island.hash());
-    // A JOURNAL OF BEFORE (request universe-directory-41 (c)): the same rows with the pair as the old row of kind
-    // 'clearing' (stored journals hold them) replay to the same island - the island's thin sender is the input.
-    const old = rg.host.journalOf(islandId, checkpoint.journalIndex).map((r): JournalRow => {
-      const i = r.input as { kind?: string; a?: string; b?: string; on?: boolean; sinceTick?: number } | null;
-      return r.kind === 'input' && i?.kind === 'clearing' ? { ...r, kind: 'clearing', input: { a: i.a!, b: i.b!, on: i.on!, sinceTick: i.sinceTick! } } : r;
-    });
-    expect(old.filter((r) => r.kind === 'clearing')).toHaveLength(1);
-    expect(replayJournal(rg.host.islandDeps, checkpoint.bytes, old).hash(), 'the old rows replayed').toBe(island.hash());
     // NOTHING PUSHES (the island has no input for the acceleration): the two stay where they are, the later one at rest beside the other.
     rg.run(c.clearingTimeout - 2);
     expect(closing()).toBeLessThan(0.01);
@@ -336,7 +326,6 @@ describe('U5 at the timeout: the move reaches a replica as an operation (lead de
     });
     const rows = rg.journal(islandId);
     const inputs = rows.filter((r) => r.kind === 'input').map((r) => r.input as { kind: string; on?: boolean; tick: number });
-    expect(rows.filter((r) => r.kind === 'settle' || r.kind === 'clearing')).toEqual([]);
     expect(inputs.filter((i) => i.kind === 'settle').map((i) => i.tick)).toEqual([settledAt]);
     const pairs = inputs.filter((i) => i.kind === 'clearing');
     expect(pairs.map((i) => i.on)).toEqual([true, false]);
