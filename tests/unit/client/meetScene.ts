@@ -22,7 +22,7 @@ export interface ShipKind {
 }
 export const KESTREL: ShipKind = { vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, nose: 'sc-port' };
 export const PELICAN: ShipKind = { vehicleId: 'solstice-pelican', stagesAlreadyFired: 4, nose: 'sc-nose-port' };
-export const EGRET: ShipKind = { vehicleId: 'meridian-egret', stagesAlreadyFired: 6, nose: 'port' };
+export const EGRET: ShipKind = { vehicleId: 'meridian-egret', stagesAlreadyFired: 6, nose: 'sc-port' };
 
 export interface Friend {
   bot: Bot;
@@ -42,17 +42,30 @@ export interface Meeting {
 const HOME = 'earth';
 const ALTITUDE = 400_000;
 
-/** `gap`: metres along the orbit from Ann's ship forward to Bob's. */
-export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKind }, o: { gap?: number; link?: ProfileName; rules?: UniverseRules; altitude?: number; bobBehind?: boolean } = {}): Promise<Meeting> {
+export interface MeetOptions {
+  /** Metres along the orbit from Ann's ship forward to Bob's (default 40). */
+  gap?: number;
+  /** Instead of `gap`: their orbits cross, and they meet there this many seconds after they are placed, at this speed, m/s. */
+  crossing?: { speed: number; seconds: number };
+  link?: ProfileName;
+  rules?: UniverseRules;
+}
+
+export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKind }, o: MeetOptions = {}): Promise<Meeting> {
   const world = await World.on({ scenario: 'qa-leo', defs, ...(o.rules ? { rules: o.rules } : {}) }, makeShardRig);
   await world.server.start();
-  const altitude = o.altitude ?? ALTITUDE;
-  const perMetre = 180 / Math.PI / (defs.bodies[HOME]!.radius + altitude);
-  const orbit = (along: number) => ({ bodyId: HOME, periapsisAltitude: altitude, apoapsisAltitude: altitude, inclinationDeg: 28.5, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 20 + along * perMetre });
+  const home = defs.bodies[HOME]!;
+  const radius = home.radius + ALTITUDE;
+  const speed = Math.sqrt(home.mu / radius);
+  const x = o.crossing;
+  // (Two circular orbits of one height cross at the node: tilted against each other by the speed they meet at.)
+  const orbit = (along: number, tiltDeg: number) => ({ bodyId: HOME, periapsisAltitude: ALTITUDE, apoapsisAltitude: ALTITUDE, inclinationDeg: 28.5 + tiltDeg, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: along / radius / DEG });
+  const annsOrbit = orbit(x ? -speed * x.seconds : 0, 0);
+  const bobsOrbit = orbit(x ? -speed * x.seconds : (o.gap ?? 40), x ? x.speed / speed / DEG : 0);
   for (const id of ['ann', 'bob']) world.server.u.account(id);
   const answer = await world.server.seed(
-    { form: 'vehicles', orbit: orbit(0), crafts: [{ vehicleId: ships.ann.vehicleId, stagesAlreadyFired: ships.ann.stagesAlreadyFired, ownerId: 'ann', name: 'Heron' }] },
-    { form: 'vehicles', orbit: orbit(o.gap ?? 40), crafts: [{ vehicleId: ships.bob.vehicleId, stagesAlreadyFired: ships.bob.stagesAlreadyFired, ownerId: 'bob', name: 'Tern' }] },
+    { form: 'vehicles', orbit: annsOrbit, crafts: [{ vehicleId: ships.ann.vehicleId, stagesAlreadyFired: ships.ann.stagesAlreadyFired, ownerId: 'ann', name: 'Heron' }] },
+    { form: 'vehicles', orbit: bobsOrbit, crafts: [{ vehicleId: ships.bob.vehicleId, stagesAlreadyFired: ships.bob.stagesAlreadyFired, ownerId: 'bob', name: 'Tern' }] },
   );
   const friends = answer.made.map((m, i) => {
     if (!m.ok) throw new Error(m.error);

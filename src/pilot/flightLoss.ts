@@ -22,6 +22,9 @@ const LOAD_MEMORY = 0.5;
 /** Reasons of `vesselRemoved` that are a loss (the others tidy up, or send the ship home). */
 const LOST: ReadonlySet<string> = new Set(['burnedUp', 'impact', 'lost', 'pressure']);
 
+/** Events that damage a ship. */
+const DAMAGE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['collision', 'jointBroken', 'partDestroyed']);
+
 const NEXT_TIME = {
   airLoad: 'Low down, keep the nose within a few degrees of the prograde marker.',
   tailFirst: 'It fell tail first. Keep the engines running until you are high up.',
@@ -44,11 +47,14 @@ const speed = (v: number): string => (v >= 2000 ? `${(v / 1000).toFixed(1)} km/s
 
 export class FlightLossWatch {
   private shipId: string | null = null;
+  private craftId: string | null = null;
   private first: FlightLoss | null = null;
   private ended = false;
   private last: Flown | null = null;
   private peakLoad = { air: 0, g: 0, ut: -Infinity };
   private met: { speed: number; what: 'ground' | 'water' | 'launch pad' } | null = null;
+  /** The ships around, as they were last seen whole, and the callsign of another pilot who owns one: what is hit may be gone in the snapshot that tells it. */
+  private readonly others = new Map<string, { name: string; callsign: string | null }>();
   /** The height of the read-outs is the middle's: what it reads while the ship stands. */
   private standing = 0;
 
@@ -65,11 +71,17 @@ export class FlightLossWatch {
   /** The loss, once the ship is gone; null while it flies (also damaged). Call it with every snapshot drained: it lives on their events. */
   update(s: SimSnapshot): FlightLoss | null {
     const active = s.activeVesselId;
-    if (active !== null && active !== this.shipId) this.begin(active);
+    if (active !== null && active !== this.shipId) {
+      // (What broke the ship is told of the vessel it was, with the news that the pilot sits in a piece of it.)
+      for (const e of s.events) if (e.vesselId === this.shipId && DAMAGE.has(e.type)) this.hear(e, s);
+      this.board(active, s);
+    }
     const v = this.shipId !== null ? s.vessels.find((x) => x.id === this.shipId) : undefined;
     // A ship that stands on a pad is a new flight, whatever happened to one of its name before.
     if (v?.situation === 'prelaunch' && this.ended) this.begin(v.id);
     if (this.shipId === null) return null;
+    const mine = v?.crafts[0]?.ownerId ?? null;
+    for (const x of s.vessels) if (x.id !== this.shipId && x.parts.length > 0 && !this.others.get(x.id)?.callsign) this.others.set(x.id, { name: x.name, callsign: x.crafts.find((c) => c.ownerId !== null && c.ownerId !== mine)?.ownerCallsign ?? null });
     for (const e of s.events) if (e.vesselId === this.shipId) this.hear(e, s);
     if (s.mission.failed && !this.ended) {
       this.ended = true;
@@ -80,10 +92,19 @@ export class FlightLossWatch {
     return null;
   }
 
+  /** Another vessel under the pilot: what is left of the ship (it broke up, or docked, or parted) goes on with its damage; any other is a new flight. */
+  private board(id: string, s: SimSnapshot): void {
+    const crafts = s.vessels.find((v) => v.id === id)?.crafts ?? [];
+    if (!this.ended && crafts.some((c) => c.id === this.craftId || (c.parent !== null && c.parent === this.craftId))) this.shipId = id;
+    else this.begin(id);
+    this.craftId = s.vessels.find((v) => v.id === id)?.helm?.craftId ?? crafts[0]?.id ?? null;
+  }
+
   private begin(id: string): void {
     this.shipId = id;
     this.first = this.last = this.met = null;
     this.standing = 0;
+    this.others.clear();
     this.ended = false;
     this.peakLoad = { air: 0, g: 0, ut: -Infinity };
   }
@@ -116,12 +137,13 @@ export class FlightLossWatch {
         // bumping into a dropped piece is not the cause of anything.
         const other = s.vessels.find((x) => x.id === e.otherVesselId);
         const own = s.vessels.find((x) => x.id === this.shipId);
-        if (other && other.vehicleId === (own ?? other).vehicleId && other.crafts.every((c) => c.commandPart === null)) {
+        const whom = this.others.get(e.otherVesselId);
+        if (other && !whom?.callsign && other.vehicleId === (own ?? other).vehicleId && other.crafts.every((c) => c.commandPart === null)) {
           if (this.low()) this.met = { speed: e.relSpeed, what: 'launch pad' };
           return;
         }
         if (e.partsDestroyed.length === 0) return;
-        this.note({ cause: `Collided with ${other?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null });
+        this.note({ cause: `Collided with ${whom?.callsign ? `${whom.callsign}'s ` : ''}${whom?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null });
         return;
       }
       case 'partDestroyed':

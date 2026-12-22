@@ -1707,7 +1707,8 @@ export class IslandImpl implements Island {
   // ------------------------------------------------------------------------------------------ steps
 
   step(): AdvanceReport {
-    if (this.mergeTick !== null && this.tick >= this.mergeTick) throw new Error(`island ${this.id}: step past the pending merge tick ${this.mergeTick}`);
+    const merge = this.mergeBound();
+    if (merge !== null && this.tick >= merge) throw new Error(`island ${this.id}: step past the pending merge tick ${merge}`);
     this.policy.throwIfBroken();
     const report = this.begin();
     this.frameUp();
@@ -3659,6 +3660,15 @@ export class IslandImpl implements Island {
 
   // ----------------------------------------------------------------------------------- rails advance
 
+  /**
+   * The tick this island must not pass before it is merged with another; null = none. A REPLICA THAT HAS COME TO IT GOES ON:
+   * it runs ahead of its server, so it always comes to the merge before the word of it, flies on as if alone, and takes the
+   * other island's vessels in where the server says they came.
+   */
+  private mergeBound(): number | null {
+    return this.mergeTick !== null && this.mode === 'predict' && this.tick >= this.mergeTick ? null : this.mergeTick;
+  }
+
   advanceTo(tick: number): AdvanceReport {
     this.policy.throwIfBroken();
     this.begin();
@@ -3673,7 +3683,8 @@ export class IslandImpl implements Island {
     // The events that waited for the ground are found before the landing is chosen.
     this.resolveWaiting();
     let landing = tick;
-    if (this.mergeTick !== null) landing = Math.min(landing, this.mergeTick);
+    const merge = this.mergeBound();
+    if (merge !== null) landing = Math.min(landing, merge);
     const next = this.nextEvent();
     if (next) landing = Math.min(landing, next.tick);
     if (this.canonicalCut) {
@@ -3685,7 +3696,7 @@ export class IslandImpl implements Island {
       // stands (a replica lands where its log says: `followSchedule`).
       const grid = this.nextCutTick();
       if (landing >= grid) landing = grid;
-      else if (this.mode === 'authoritative' && landing === tick && (next === null || next.tick > tick) && (this.mergeTick === null || this.mergeTick > tick)) return this.end();
+      else if (this.mode === 'authoritative' && landing === tick && (next === null || next.tick > tick) && (merge === null || merge > tick)) return this.end();
     }
     if (!(landing > this.tick) || this.mustIntegrate()) return this.end();
     this.terrainWork();
