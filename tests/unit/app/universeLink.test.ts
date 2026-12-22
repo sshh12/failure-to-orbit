@@ -26,6 +26,8 @@ const answer = (status: number, body: unknown): HttpResponse => ({
 /** One server behind its HTTP documents, and any number of pages in front of it. */
 class Site {
   up = true;
+  /** The page the shell serves now. */
+  shellBuild = 'page-build';
   accounts = 0;
   /** The server's ground, and the page's. */
   ground: Record<string, string> = { earth: 'e1' };
@@ -52,7 +54,7 @@ class Site {
   }
 
   private fetch = (url: string, init?: { body?: string | Uint8Array }): Promise<HttpResponse> => {
-    if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: 'page-build', gate: ['ws://game'], api: ['http://game'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
+    if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: this.shellBuild, gate: ['ws://game'], api: ['http://game'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
     if (!this.up) return Promise.reject(new Error('unreachable'));
     if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
     if (url === 'http://game/api/account') {
@@ -215,6 +217,10 @@ describe('a page and a server of different versions', () => {
     await site.run(30);
     expect(second.reloads()).toBe(0);
     expect(second.link.stores.link.get().reason).toMatch(/another version/);
+
+    // The new page is served at last: whoever waits is given it without asking.
+    site.shellBuild = 'page-next';
+    expect(await site.run(90, () => second.reloads() === 1)).toBe(true);
   });
 
   it('reloads a page over other ground than the server\'s, and one that was flying when the server came back on other ground', async () => {
