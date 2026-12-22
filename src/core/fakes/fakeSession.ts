@@ -259,6 +259,8 @@ export const FAKE_ECHO_RECORDED_ID = 'fake-echo-recorded';
 export const FAKE_ECHO_PROJECTED_ID = 'fake-echo-projected';
 const FAKE_ACCOUNT = 'fake-account';
 const FAKE_CALLSIGN = 'YOU';
+/** The one pilot of a session on its own (src/session/api.ts, `PILOT_ACCOUNT`). */
+const SOLO_PILOT = 'local';
 const OTHER_ACCOUNT = 'fake-account-vega';
 const OTHER_CALLSIGN = 'VEGA';
 
@@ -2020,9 +2022,9 @@ export class FakeSession implements LocalSession {
       vehicleId: this.scenario.vehicle,
       crafts,
       links,
-      // A session on its own has nobody at the helm by name; in the assembly, and from the docking scene on, the
+      // A session on its own has its one pilot at the helm; in the assembly, and from the docking scene on, the
       // viewer holds it from the own craft (docked: the station's vacant helm was granted to the pilot aboard).
-      helm: { accountId: named ? FAKE_ACCOUNT : null, callsign: named ? FAKE_CALLSIGN : null, craftId, controlPart: this.controlKey(craftId) },
+      helm: { accountId: named ? FAKE_ACCOUNT : SOLO_PILOT, callsign: named ? FAKE_CALLSIGN : SOLO_PILOT, craftId, controlPart: this.controlKey(craftId) },
       presence: 'solid',
       timeOffset: 0,
       // The counter moves when the vessel's orbit or plan changes: a dock is such a change.

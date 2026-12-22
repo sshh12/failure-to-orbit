@@ -146,7 +146,8 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
   }
   const seen = new Set<string>();
   for (const p of u.pilotsAboard(rec.id, true)) {
-    if (p.connected) seen.add(p.accountId);
+    // (A ship that cannot be read back goes while the server starts: who was connected when it stopped saw nothing of it.)
+    if (p.connected && reason !== 'unreadable') seen.add(p.accountId);
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
     clock?.members.delete(p.accountId);
     p.vesselId = null;
