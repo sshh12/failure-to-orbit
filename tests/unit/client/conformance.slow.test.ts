@@ -58,6 +58,7 @@ const DIFFERENCES: readonly Difference[] = [
   { path: /^time\.(liveTick|offset|relation|clockId|clockKind|members|offers|maxRate|limitedBy)(\.|\[|$)/, reason: "the time strip is the lobby's: the live clock with its members, where a session of one has a clock of its own and nobody else (net.ts, `TimeView`)" },
   { path: /^warp\.(maxIndex|limitedBy)$/, reason: "the highest rate is what the pilot's clock grants (`ClockMessage.maxRate`), where a LocalSession reads its own warp ladder" },
   { path: /^vessels\[\]\.crafts\[\]\.ownerId$/, reason: 'a craft of the lobby has an owner (the account it was entered for); the craft of a session of one has none' },
+  { path: /^vessels\[\]\.helm\.(accountId|callsign)$/, reason: 'the account that flies: of the lobby there, the one pilot of a session of one here' },
   { path: /^terrain\.pending$/, only: ['pad'], reason: 'a request for ground in flight at the instant of the snapshot: the two sessions asked their terrain at different instants' },
   { path: /^(vessels\[\]\.crafts\[\]\.)?staging\.stages\[\]\.(twr|deltaVNow)$/, within: 1e-12, reason: 'the stage figures are worked out when the stage list is first read, at the tick of that read (the seat, half a second after the start, against the start): the propellant of that tick, the last digits' },
   {
