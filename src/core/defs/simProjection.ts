@@ -1,14 +1,13 @@
 /**
  * The SIMULATION PROJECTION of a definition: what the simulation reads of a vehicle and of a part's modules,
- * with the presentation-only fields left out (lead decision of 2026-11-12, made at the tighten step after
- * sub-wave 3.2; MIGRATION_V2 principle 5; PACKAGE_RULES 7a).
+ * with the presentation-only fields left out.
  *
  * The vessel codec (src/sim/vessel/codec.ts) names a library vehicle by the hash of THIS projection and a
  * part definition by the fingerprint of THIS projection, and both are in the state hash. So:
  *
- *   - a field that is IN the projection is FROZEN the way rule 7a says: changing it changes the hash of
- *     every state that uses the definition (the golden mission hash among them) and, for a part, needs an
- *     entry in the migration registry;
+ *   - a field that is IN the projection is FROZEN: changing it changes the hash of every state that uses the
+ *     definition (the golden mission hash among them) and, for a part, makes every stored vessel that has the
+ *     part unreadable, so such a change needs a wipe of the lobbies;
  *   - a field that is OUT of it is FREE: it can change in a definition file without touching a save, a
  *     recorded blob or a golden hash. The snapshot states such a value from the definitions when it is
  *     built (`CraftSnapshot.cockpit`, the stage labels, the crew names, the chase distances).

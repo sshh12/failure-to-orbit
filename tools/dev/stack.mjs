@@ -17,7 +17,7 @@
  * background mode, and a second `npm run stack` waits for the first to finish. `status` and `down` talk to
  * a running or dead stack and therefore do not wait for the slot.
  *
- * Options are the launcher's (--shape, --rules, --fresh, --db, --page, --profile, --compose; STACK_NAME in
+ * Options are the launcher's (--rules, --fresh, --db, --page, --profile, --compose; STACK_NAME in
  * the environment names the state directory data/stack/<name>).
  */
 import { spawnSync } from 'node:child_process';

@@ -1,5 +1,5 @@
 /**
- * THE DECODE SWEEP AT START (docs/ARCHITECTURE.md 7.2, 15.4 "Load"): before a universe is made from what the
+ * THE DECODE SWEEP AT START: before a universe is made from what the
  * store held, EVERY STORED `dyn` AND EVERY ISLAND CHECKPOINT IS DECODED under the library this build runs.
  *
  * WHAT IT DECIDES: when any row does not decode THE LOBBY STAYS CLOSED and the rows are named (the table, the
