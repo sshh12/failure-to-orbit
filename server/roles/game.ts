@@ -36,7 +36,7 @@ import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
 import { Db } from '../db/pool';
-import { openSchema, startCheck } from '../db/schema';
+import { lobbyVersion, openSchema, startCheck } from '../db/schema';
 import { LeaseLost, PgStore } from '../db/store';
 import { AdmissionQueue } from '../gate/admission';
 import { Gateway } from '../gate/gateway';
@@ -661,9 +661,10 @@ const gameRole = {
       }
     }
 
-    // The start check, before anything else: a database of another encoding or locale provider is refused (15.2).
+    // The start check, before anything else: a database of another encoding or locale provider is refused (15.2), and so is
+    // a lobby this build does not read. A process refused here is never healthy: a rollout keeps the one that runs.
     const facts = await db.use('lease', (c) => startCheck(c));
-    log.info('db-checked', { ...facts });
+    log.info('db-checked', { ...facts, lobbyVersion: await db.use('lease', (c) => lobbyVersion(c, settings.schema)) });
 
     // THE GATEWAY ACCEPTS SOCKETS ON THE PROCESS'S ONE PORT (16.1), at its root path, through the entry's upgrade
     // hook; and on a port of its own as well where `GATE_PORT` states one.

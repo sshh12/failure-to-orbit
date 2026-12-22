@@ -110,21 +110,32 @@ export function checkedIdent(name: string, what: string): string {
 }
 
 /**
+ * The version of the lobby the database holds, null where it holds none; one this build does not read is refused. A new
+ * process asks before it calls itself healthy, so that a release of another version leaves the running one in place.
+ */
+export async function lobbyVersion(c: pg.Client | pg.PoolClient, schemaName: string): Promise<number | null> {
+  const schema = checkedIdent(schemaName, 'the lobby schema');
+  const tables = (await c.query<{ name: string }>('select tablename as name from pg_tables where schemaname = $1', [schema])).rows.map((r) => r.name);
+  if (tables.length === 0) return null;
+  const found = tables.includes('schema_version') ? (await c.query<{ version: number }>(`select version from ${schema}.schema_version`)).rows[0]?.version : undefined;
+  if (found !== SCHEMA_VERSION) {
+    throw new Error(
+      `the lobby ${schema} is of ${found === undefined ? 'a schema without a version' : `schema version ${found}`} and this build reads version ${SCHEMA_VERSION} only: ` +
+        `wipe it (the operator's job \`wipe\` with WIPE=${schema}; on the local stack \`npm run stack -- --fresh\`), or start the build that wrote it`,
+    );
+  }
+  return found;
+}
+
+/**
  * The lobby's schema, made in one transaction where the database holds none. One of another version is refused, with
- * nothing changed. Only the holder of the writer lease calls it: a standby reads nothing and writes nothing.
+ * nothing changed. Only the holder of the writer lease calls it: a standby writes nothing.
  */
 export async function openSchema(c: pg.Client | pg.PoolClient, schemaName: string): Promise<SchemaState> {
   const schema = checkedIdent(schemaName, 'the lobby schema');
   await c.query('create extension if not exists citext');
-  const tables = (await c.query<{ name: string }>('select tablename as name from pg_tables where schemaname = $1', [schema])).rows.map((r) => r.name);
-  if (tables.length > 0) {
-    const found = tables.includes('schema_version') ? (await c.query<{ version: number }>(`select version from ${schema}.schema_version`)).rows[0]?.version : undefined;
-    if (found !== SCHEMA_VERSION) {
-      throw new Error(
-        `the lobby ${schema} is of ${found === undefined ? 'a schema without a version' : `schema version ${found}`} and this build reads version ${SCHEMA_VERSION} only: ` +
-          `wipe it (the operator's job \`wipe\` with WIPE=${schema}; on the local stack \`npm run stack -- --fresh\`), or start the build that wrote it`,
-      );
-    }
+  const found = await lobbyVersion(c, schema);
+  if (found !== null) {
     await c.query(`set search_path to ${schema}, public`);
     return { schema, version: found, created: false };
   }
