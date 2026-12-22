@@ -3,6 +3,7 @@
  * (ARCHITECTURE 5.4). Pure readers of a `UniverseCore`.
  */
 import type { Presence, TimeOffer } from '@/core/contracts/net';
+import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
 import type { UniverseCore } from './core';
 import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
@@ -28,6 +29,13 @@ export function partyOf(u: UniverseCore, accountId: string | null): Set<string> 
   const a = u.accounts.get(accountId);
   if (a) for (const other of a.links) if (u.accounts.get(other)?.links.has(accountId)) out.add(other);
   return out;
+}
+
+/** Why the account may not join another pilot's clock yet (5.2: a wait after every join, a longer one after its host forked away), or null. A link or an invitation asks nothing. */
+export function joinWait(u: UniverseCore, accountId: string, clock: ClockRec): string | null {
+  const a = u.account(accountId);
+  const wait = Math.max(a.cooldowns.get('join') ?? 0, a.cooldowns.get(`join:${clock.id}`) ?? 0) - u.up;
+  return wait > 0 ? `You joined somebody a moment ago: you can join again in ${spanText(Math.ceil(wait / 1000))}, or at once if they invite you` : null;
 }
 
 /**

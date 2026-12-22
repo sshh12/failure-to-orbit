@@ -21,7 +21,7 @@ import { padClockOf } from './pads';
 import { TPS, byAccount, byVessel, msOf, ticksOf, type ClockRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
 import { craftText } from './pilotList';
 import { screenAgainstClock, screenVessel } from './screening';
-import { carryLimit, partyOf } from './solid';
+import { carryLimit, joinWait, partyOf } from './solid';
 import { forkLostMembers, seatPilot, strikeAcceptance } from './sessions';
 import { timerKind } from './timers';
 
@@ -724,11 +724,8 @@ function jumpToClock(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Ves
   const party = invitedBy !== null || [...to.members.keys()].some((m) => linked(u, m, pilot.accountId));
   const a = u.account(pilot.accountId);
   if (!party) {
-    // 5.2: joining an attended clock without a link has a cooldown, a longer one after its host forked away.
-    const general = a.cooldowns.get('join') ?? 0;
-    const forked = a.cooldowns.get(`join:${to.id}`) ?? 0;
-    const wait = Math.max(general, forked) - u.up;
-    if (wait > 0) return refuse(`You joined somebody a moment ago: you can join again in ${spanText(Math.ceil(wait / 1000))}, or at once if they invite you`);
+    const wait = joinWait(u, pilot.accountId, to);
+    if (wait !== null) return refuse(wait);
   }
   if (to.proposals.some((p) => p.kind === 'advance' && p.forVesselId !== null)) return refuse('That group is answering another visitor');
   if (toTick > tick) {

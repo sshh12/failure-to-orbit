@@ -42,6 +42,7 @@ import { capAllowsLaunch, removeVessel, slotsUsed, sweep, sweepDue } from './exp
 import { islandInput, stamp } from './islands';
 import { TPS, ticksOf, type ClockRec, type PadRec, type PilotRec, type QueueEntry, type VehicleFacts, type VesselRec } from './records';
 import { takeSeat } from './sessions';
+import { joinWait, partyOf } from './solid';
 import { timerKind } from './timers';
 import { PadTimetable, intervalName, type PadInterval } from './timetable';
 
@@ -100,8 +101,8 @@ export function usablePads(u: UniverseCore, siteId: string, facts: VehicleFacts)
 
 const cycleTicks = (u: UniverseCore): number => ticksOf(u.rules.pads.meanCycle);
 
-/** The clock of a slot: the live clock, the cohort clock of the bucket a tick falls in, or a named clock; null when the slot does not exist. */
-function clockOfSlot(u: UniverseCore, accountId: string, slot: SpawnSlot): ClockRec | null {
+/** The clock of a slot: the live clock, the cohort clock of the bucket a tick falls in, or a named clock somebody is on; null when the slot does not exist. */
+function clockOfSlot(u: UniverseCore, slot: SpawnSlot): ClockRec | null {
   if (slot.kind === 'live') return u.live;
   const t = u.rules.time;
   if (slot.kind === 'cohort') {
@@ -112,11 +113,7 @@ function clockOfSlot(u: UniverseCore, accountId: string, slot: SpawnSlot): Clock
   }
   const clock = u.clockOf(slot.clockId) ?? null;
   if (!clock) return null;
-  if (clock.kind === 'live' || clock.kind === 'cohort') return clock;
-  // A friend's clock: somebody on it is linked with the account.
-  const a = u.accountRec(accountId);
-  for (const m of clock.members.keys()) if (a?.links.has(m) && u.accountRec(m)?.links.has(accountId)) return clock;
-  return null;
+  return clock.kind === 'live' || clock.kind === 'cohort' || clock.members.size > 0 ? clock : null;
 }
 
 /** True when a landed row stands inside the pad's keep-out radius (great-circle distance on the body's sphere). */
@@ -652,8 +649,17 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (slotsUsed(u, accountId) >= u.rules.expiry.shipSlots) return refuse(`All ${u.rules.expiry.shipSlots} ship slots are in use: abandon a ship that is not docked`);
   const cap = admitLaunch(u);
   if (!cap.ok) return refuse(cap.reason);
-  const clock = clockOfSlot(u, accountId, request.slot);
-  if (!clock) return refuse('No such launch slot');
+  const clock = clockOfSlot(u, request.slot);
+  if (!clock) return refuse(request.slot.kind === 'clock' ? 'Nobody is at that time any more' : 'No such launch slot');
+  // A launch at another pilot's time is a join, and waits as one.
+  if (clock.kind !== 'live' && clock.kind !== 'cohort') {
+    const party = partyOf(u, accountId);
+    if (![...clock.members.keys()].some((m) => party.has(m))) {
+      const wait = joinWait(u, accountId, clock);
+      if (wait !== null) return refuse(wait);
+      u.account(accountId).cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
+    }
+  }
   // THE QUEUE IS SERVED IN ORDER (review 1, finding 8): whoever waits for a pad of this site on this clock is
   // seated before a request that only now arrives. (A pad may have become free by the passing of ticks, with no
   // event to serve the queue: the newcomer took it, and the first in the queue waited a hold longer.)

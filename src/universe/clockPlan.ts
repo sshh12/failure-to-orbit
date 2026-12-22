@@ -25,6 +25,7 @@ import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './expiry';
 import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
+import { dropQueued } from './pads';
 import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
 import { carryLimit, partyOf } from './solid';
@@ -776,6 +777,8 @@ export function dropClockIfEmpty(u: UniverseCore, clock: ClockRec): boolean {
   u.disarm(`fate:${clock.id}`);
   u.fateWatch.delete(clock.id);
   u.write({ kind: 'clock', clockId: clock.id, clock: null });
+  // A launch that waited for a pad at that time has nobody to join.
+  for (const entry of u.queue.filter((q) => q.clockId === clock.id)) dropQueued(u, entry, 'Nobody is at that time any more');
   return true;
 }
 

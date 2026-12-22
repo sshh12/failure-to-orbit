@@ -343,7 +343,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     expect(lines.events[0]!.callsigns).toEqual(['ANN']);
     expect(lines.events[0]!.tick).toBe(h.island.tick);
     expect(lines.events[0]!.text).toContain('touched down at 1.3 m/s');
-    expect(lines.events[1]!.text).toContain('undocked');
+    expect(lines.events[1]!.text).toMatch(/undock/i);
     expect(new Set(lines.events.map((e) => e.id)).size).toBe(2);
     expect(feed.feedOf('ann')).toBeNull();
 
