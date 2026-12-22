@@ -38,11 +38,22 @@ describe('the ship under the pilot', () => {
     // She leaves this flight and launches again.
     held = true;
     let seated: string | null = null;
+    let lost = 0;
     const detached = bot.session.universe.detach();
-    await world.run(1);
+    await world.run(4);
     await detached;
-    void bot.session.universe.spawn({ vehicleId: scenario.vehicle, site: scenario.site, pad: next.id, slot: { kind: 'live' }, name: 'SECOND' }).then((r) => (seated = r.ok ? r.vesselId : r.reason));
-    await world.run(20, () => seated !== null && bot.session.peek().activeVesselId === seated);
+    void bot.session.universe
+      .spawn({ vehicleId: scenario.vehicle, site: scenario.site, pad: next.id, slot: { kind: 'live' }, name: 'SECOND' })
+      .then((r) => {
+        seated = r.ok ? r.vesselId : r.reason;
+        if (bot.session.seatState.kind === 'gone') lost++;
+      });
+    await world.run(20, () => {
+      // (The ship she left has come down meanwhile. That is no word about the one she sits down in.)
+      if (seated !== null && bot.session.seatState.kind === 'gone') lost++;
+      return seated !== null && bot.session.peek().activeVesselId === seated;
+    });
+    expect(lost).toBe(0);
     expect(bot.session.peek().activeVesselId, String(seated)).toBe(seated);
     await world.run(3);
     expect(met()).toBe(0);

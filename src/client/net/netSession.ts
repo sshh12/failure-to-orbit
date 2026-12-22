@@ -2466,8 +2466,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           this.seatRefused = null;
           // (The island of the craft may have come before the answer: judged now, `seatInFreshIsland`.)
           this.seatInFreshIsland();
-          // (A seat: the pilot is aboard again.)
+          // (A seat: the pilot is aboard again. What became of a ship she left before is no word about this one.)
           this.detached = false;
+          this.ownGone = false;
+          this.ownEnd = null;
           this.touch();
         }
         wait?.(m.result);
