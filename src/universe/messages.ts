@@ -843,11 +843,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     flownBy: facts.flownHere ? u.callsignOf(accountId) : facts.flownBy ? facts.flownBy.callsign : null,
     headTick: u.headOf(rec),
     presence: facts.presence ?? 'solid',
-    // (Protocol 7, request universe-directory-16: THE TICK THE DIRECTORY CLEARED THE VEHICLE'S PAD, `VesselRec.
-    // clearedTick`; null for a craft that never left a pad, and for a piece a launcher shed, whose row was never on
-    // one. It is the pad's clearance, not the release of the clamps: by the rule of `pads.threatensPad` a vertical
-    // launch is cleared at the range's altitude, some 50 s after its ignition.)
-    liftoffTick: rec.clearedTick,
+    liftoffTick: rec.liftoffTick,
   };
 }
 

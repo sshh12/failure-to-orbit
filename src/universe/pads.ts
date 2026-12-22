@@ -1043,6 +1043,14 @@ export function threatensPad(u: Pick<UniverseCore, 'rules' | 'system'>, pad: Pic
   return altitude < u.rules.pads.rangeSafetyAltitude && impact !== null && inKeepOut(u, pad, impact);
 }
 
+/** The clamps of a vehicle on its pad let go at `tick`. */
+export function liftedOff(u: UniverseCore, vesselId: string, tick: number): void {
+  const rec = u.vessels.get(vesselId);
+  if (!rec || rec.liftoffTick !== null) return;
+  rec.liftoffTick = tick;
+  u.writeRow(rec);
+}
+
 /**
  * The vehicle has cleared its pad (above `clearAltitude` and more than `clearDistance` away: `clearOfPad`) or
  * was destroyed (`padVehicleGone`), at `tick` of the pad's clock: safing runs for `safingTime`, then wreckage
@@ -1055,6 +1063,8 @@ export function padCleared(u: UniverseCore, vesselId: string, tick: number): boo
   const { pad, interval } = found;
   rec.pad = null;
   rec.clearedTick = tick;
+  // (A craft that no clamps held tells of no lift-off.)
+  rec.liftoffTick ??= tick;
   interval.phase = 'safing';
   interval.graceUntilUpMs = null;
   pad.timetable.setEnd(interval, tick + ticksOf(u.rules.pads.safingTime));

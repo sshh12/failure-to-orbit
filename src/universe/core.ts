@@ -946,6 +946,7 @@ export class UniverseCore {
         toldUpMs: rec.toldUpMs,
         restSinceTick: rec.restSinceTick,
         clearedTick: rec.clearedTick,
+        liftoffTick: rec.liftoffTick,
         // (A tombstone has no state; a restart holds what the directory held of it.)
         ...(rec.status === 'tombstone' ? { state: this.liveOf(rec).state } : {}),
       },
@@ -970,6 +971,7 @@ export class UniverseCore {
       toldUpMs: rec.toldUpMs,
       restSinceTick: rec.restSinceTick,
       clearedTick: rec.clearedTick,
+      liftoffTick: rec.liftoffTick,
     };
   }
 

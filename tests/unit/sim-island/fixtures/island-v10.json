@@ -1,5 +1,5 @@
 {
- "what": "Island blobs of codec version 9 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixtureV9.test.ts).",
+ "what": "Island blobs of codec version 10 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
  "scenes": {
   "inputs": {
    "bytes": 19808,
@@ -46,7 +46,7 @@
      "vesselRemoved@+17"
     ],
     "members": {
-     "alpha": "641077de9d9155e0",
+     "alpha": "2800abc9bb87e570",
      "beta": "b7799f1b8eff54fd",
      "delta": "bb736175a347211f",
      "wreck-0~apex-cover": "4396a040ba693252",
@@ -107,12 +107,10 @@
    },
    "after": {
     "tick": 112588900257,
-    "events": [
-     "engineShutdown@+62"
-    ],
+    "events": [],
     "members": {
-     "alpha": "d11b0e274e698877",
-     "bravo": "6797513977d6495c"
+     "alpha": "459dca90dadb98da",
+     "bravo": "a8660bc5d6396ee9"
     }
    }
   },

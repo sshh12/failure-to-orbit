@@ -168,7 +168,7 @@ describe('a start on what the store holds', () => {
     // The recorded island (tests/unit/sim-island/fixtures) names its frozen vehicles, so the sweep runs on those.
     const defs = fixtureLibrary(await loadLibrary());
     const deps = { defs, system: createBodySystem(defs), terrain: flatTerrain(defs), rules: DEFAULT_UNIVERSE_RULES };
-    const bytes = new Uint8Array(fs.readFileSync(path.join(fixtures, 'island-v9-inputs.bin')));
+    const bytes = new Uint8Array(fs.readFileSync(path.join(fixtures, 'island-v10-inputs.bin')));
     const written = decodeIsland(deps, bytes);
     const sweepOf = (checkpoint: Uint8Array): ReturnType<typeof decodeSweep> => {
       const stored: StoredUniverse = emptyStored();

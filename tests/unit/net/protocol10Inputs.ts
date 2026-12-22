@@ -23,7 +23,7 @@ export const CORPUS_INPUTS: readonly { name: string; input: Unstamped; account: 
   { name: 'add', input: { kind: 'add', vessel: new Uint8Array([5, 0, 1, 2, 3, 4, 5, 6]), bornTick: CORPUS_TICK - 40, admittedFromHead: 41 }, account: 'directory' },
   { name: 'remove', input: { kind: 'remove', vesselId: 'beta', reason: 'left' }, account: 'directory' },
   { name: 'reservation', input: { kind: 'reservation', vesselId: 'gamma', state: 'committed' }, account: 'directory' },
-  { name: 'timer', input: { kind: 'timer', timer: 'socketLost', vesselId: 'alpha' }, account: 'ann' },
+  { name: 'timer', input: { kind: 'timer', timer: 'handsOff', vesselId: 'alpha' }, account: 'ann' },
   { name: 'rate', input: { kind: 'rate', rate: 10_000 }, account: 'directory' },
   { name: 'mergeAt', input: { kind: 'mergeAt', mergeTick: CORPUS_TICK + 100_000 }, account: 'directory' },
   { name: 'protect', input: { kind: 'protect', vesselId: 'beta', on: true }, account: 'directory' },

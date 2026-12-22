@@ -196,24 +196,12 @@ export const COMMAND_AUTHORITY: { readonly [K in IslandCommand['kind']]: 'craft'
  */
 export type ReservationState = 'none' | 'requested' | 'granted' | 'denied' | 'committed';
 
-/** Timer-derived inputs: the host turns up-time and wall-clock timers into "at tick k" (U16). */
+/** What a pilot's absence does to her levers: the host turns its up-time timers into "at tick k" (U16). */
 export type IslandTimer =
-  /**
-   * The pilot's socket is declared lost: the latch and dead-man timers open - in the directory, which runs them on up-time
-   * and keeps the outage in its own records. CHANGES NO ISLAND STATE (until then
-   * the seat noted the tick, `latchOpenTick`, which nothing in the island read): judged and stepped as every timer.
-   */
-  | 'socketLost'
-  /** The socket is back: the open timers close (the directory's) and the latched controls stand. CHANGES NO ISLAND STATE, as `socketLost`. */
-  | 'socketBack'
-  /** Solo island, end of the latch: rotation and translation zeroed and the throttle closed. */
-  | 'latchEnd'
-  /** Shared island or crewed helm: rotation and translation zeroed. */
-  | 'deadManRotation'
-  /** Shared island or crewed helm: the throttle closed. */
-  | 'deadManThrottle'
-  /** End of the reconnect grace: the vessel is no longer attended. */
-  | 'graceEnd';
+  /** Her link is lost: rotation and translation are released and the SAS holds the vessel steady. */
+  | 'handsOff'
+  /** Looked at while she is away: the throttle is closed, unless the vessel would come down without its engines (`comesDown`). */
+  | 'enginesOff';
 
 interface InputBase {
   /** The tick the input is stamped for. Applied at that tick when it arrives before the island steps it; later, at the island's tick. */
@@ -401,7 +389,7 @@ export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputRepl
   remove: { replica: 'apply', steps: 'always', what: 'the membership: the member leaves (its departure)' },
   reservation: { replica: 'apply', steps: 'always', what: "an admitted copy's reservation, and with it what the weld rule may take (`Island.weldable`)" },
   destruct: { replica: 'authoritative', steps: 'always', what: "a range-safety destruct is told to a replica by the 'destroy' operation it makes (every part of the vessel, cause 'explosion', stamped at its tick) and the departure that follows; a replica follows that operation as it follows every other, and the input applied as well would destroy the vessel a second time" },
-  timer: { replica: 'apply', steps: 'always', what: "a seat's timers: her levers neutral or zeroed (the latch's end, the dead-man timers), her seat ended at the grace's end and a helm she held passed by rule; a socket lost or back changes nothing" },
+  timer: { replica: 'apply', steps: 'always', what: "a pilot away: her stick released with the SAS on, her throttle closed where the vessel stays up without it" },
   rate: { replica: 'apply', steps: 'always', what: "the island's clock rate (and with it the canonical cut's grid)" },
   mergeAt: { replica: 'apply', steps: 'always', what: 'the merge tick the island does not pass' },
   protect: { replica: 'apply', steps: 'always', what: "the member's protection from every weld (`Island.weldable`)" },

@@ -2931,6 +2931,7 @@ export class UniverseHost {
       for (const e of report.events) {
         if (e.type === 'docked') this.docked(h, e);
         else if (e.type === 'undocked') this.undocked(h, e, (parted ??= new Set()));
+        else if (e.type === 'clampsReleased') this.u.liftedOff(e.vesselId, Math.round(e.ut * TPS));
       }
     }
     if (report.events.length > 0) this.tell('events', { islandId: h.id, clockId: h.clockId, bodyId: island.bodyId, tick: island.tick }, report.events);

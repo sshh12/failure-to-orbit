@@ -105,6 +105,9 @@ export class TimeWindow {
   }
 }
 
+/** While a session's seat is held its attempts wait no longer than this one (2 s: `backoffMs`). */
+export const HELD_ATTEMPT = 2;
+
 /**
  * The wait before reconnect attempt `attempt` (0 = the first retry): 0.5, 1, 2, 4, 8 s, then every 15 s,
  * each spread by +/- `reconnectJitter` with `random()` in [0, 1) so a restart does not bring every client

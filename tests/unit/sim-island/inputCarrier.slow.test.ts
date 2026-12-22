@@ -96,10 +96,7 @@ const APPLIED: readonly Case[] = [
   },
   { name: 'remove', input: () => ({ i: { kind: 'remove', vesselId: 'beta', reason: 'left' }, account: HOST }) },
   { name: 'reservation', input: () => ({ i: { kind: 'reservation', vesselId: 'gamma', state: 'granted' }, account: DIRECTORY }) },
-  // (Pilot-b's reconnect grace ends: her seat ends. Until island codec 9 the case was pilot-a's 'socketLost', which noted the
-  // tick in her seat; since then a socket lost or back changes no state - request contact-docking-20 - and no replica differs
-  // for not being given it: tests/unit/docking/outageNotState.test.ts.)
-  { name: 'timer', input: () => ({ i: { kind: 'timer', timer: 'graceEnd', vesselId: 'alpha' }, account: PILOT_B }) },
+  { name: 'timer', input: () => ({ i: { kind: 'timer', timer: 'handsOff', vesselId: 'alpha' }, account: PILOT }) },
   { name: 'rate', input: () => ({ i: { kind: 'rate', rate: 2 }, account: HOST }), rate: 2 },
   { name: 'mergeAt', input: () => ({ i: { kind: 'mergeAt', mergeTick: TICK0 + 100_000 }, account: DIRECTORY }) },
   { name: 'protect', input: () => ({ i: { kind: 'protect', vesselId: 'beta', on: true }, account: HOST }) },
@@ -206,7 +203,6 @@ describe("the island's own input encoding: encodeIslandInput / decodeIslandInput
     for (const x of all) {
       const bytes = encodeIslandInput(x);
       expect([bytes[0], bytes[1]]).toEqual([ISLAND_CODEC_VERSION, 0]);
-      expect(ISLAND_CODEC_VERSION).toBe(9);
       expect(decodeIslandInput(bytes), x.kind).toEqual(x);
       // The island's queue holds the same bytes.
       const island = scene();

@@ -507,7 +507,7 @@ class Host {
       if (q < 77) return outside.length === 0 || (outside.length < 4 && rng.next() < 0.4) ? { k: 'outside', craft: this.craft(rig) } : room ? { k: 'join', id: this.of(outside) } : { k: 'margins' };
       if (q < 80) return others.length > 1 && outside.length < 5 ? { k: 'park', id: this.of(others) } : { k: 'margins' };
       if (q < 84) return this.stamp(rig, rng.next() < 0.4, { kind: 'seat', vesselId: this.of(ids), aboard: rng.next() < 0.5 }, this.of(['pilot-b', 'pilot-c']));
-      if (q < 86) return this.stamp(rig, rng.next() < 0.4, { kind: 'timer', vesselId: island.seatOf('pilot-b')?.vesselId ?? this.of(ids), timer: this.of<IslandTimer>(['socketLost', 'socketBack', 'graceEnd']) }, 'pilot-b');
+      if (q < 86) return this.stamp(rig, rng.next() < 0.4, { kind: 'timer', vesselId: island.seatOf('pilot-b')?.vesselId ?? this.of(ids), timer: this.of<IslandTimer>(['handsOff', 'enginesOff']) }, 'pilot-b');
       if (q < 88) return island.mergeTick === null ? this.stamp(rig, false, { kind: 'mergeAt', mergeTick: tick + 15 + this.pick(400) }) : { k: 'margins' };
       if (q < 90) return room ? (rng.next() < 0.5 ? this.byValue(rig, rng.next() < 0.5 ? 'call' : 'op') : { k: 'add', craft: this.craft(rig), pilot: null }) : { k: 'margins' };
       if (q < 92) return { k: 'settle', id: this.of(ids) };
@@ -535,7 +535,7 @@ class Host {
     if (w < 60) return this.stamp(rig, rng.next() < 0.4, { kind: 'helm', vesselId: this.of(ids), pilot: this.of([null, 'pilot-b', PILOT]), craftId: null, controlPartKey: null });
     if (w < 63) {
       const account = this.of([PILOT, 'pilot-b']);
-      return this.stamp(rig, rng.next() < 0.4, { kind: 'timer', vesselId: island.seatOf(account)?.vesselId ?? this.of(ids), timer: this.of<IslandTimer>(['socketLost', 'socketBack', 'latchEnd', 'deadManRotation', 'deadManThrottle', 'graceEnd']) }, account);
+      return this.stamp(rig, rng.next() < 0.4, { kind: 'timer', vesselId: island.seatOf(account)?.vesselId ?? this.of(ids), timer: this.of<IslandTimer>(['handsOff', 'enginesOff']) }, account);
     }
     if (w < 65) return rng.next() < 0.5 ? this.stamp(rig, rng.next() < 0.4, { kind: 'reservation', vesselId: this.of(ids), state: this.of<ReservationState>(['none', 'requested', 'granted', 'denied']) }) : this.stamp(rig, rng.next() < 0.4, { kind: 'rate', rate: this.of([0, 1, 4, 100]) });
     if (w < 68) return island.mergeTick === null ? this.stamp(rig, false, { kind: 'mergeAt', mergeTick: tick + 15 + this.pick(200) }) : { k: 'margins' };

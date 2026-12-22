@@ -7,17 +7,18 @@
  * (iii) on the live clock, if `head <= liveTick` and the interval has no horizon and no screened encounter;
  * (iv) at the head on a new private clock.
  *
- * U16, the one table. A socket is lost; the timers run on directory up-time and enter the island as
- * stamped inputs:
+ * U16, a socket is lost while the universe runs. What it does to the craft is the same for everybody, alone or
+ * in company, and enters the island as stamped inputs (the timer runs on directory up-time):
  *
- *   solo island                        latched `soloLatchTime`, then rotation zero and throttle closed;
- *                                      a private clock above 1x goes to hold at max(last stamped tick,
- *                                      committed head)
- *   island with another owner's vessel rotation zero after `sharedRotationLatch`, throttle closed after
- *   or a crewed helm                   `sharedThrottleLatch`; the member counts as asking 1x for itself, and
- *                                      is forked when the others run on (U11)
+ *   at once                the stick is released and the SAS holds the craft steady: whatever way the pilot was
+ *                          just steering is not steered on for as long as the link is gone;
+ *   every `engineCheck`    the throttle is closed, unless the craft would come down without its engines: a climb
+ *                          goes on climbing, and stops burning once it is in an orbit that stays up.
  *
- * After the reconnect grace, or on an explicit leave, the throttle is closed at that tick; then a coasting
+ * Its clock: a private one above 1x goes to hold at max(last stamped tick, committed head); in company the
+ * member counts as asking 1x for itself, and is forked when the others run on (U11).
+ *
+ * After the reconnect grace, or on an explicit leave, the seat is empty from that tick and its engines shut; then a coasting
  * vessel becomes passive at its head and any other is flown to rest by an unattended run with no invented
  * input, paced by its pacing clock. A vessel is never taken from an island during contact.
  */
@@ -78,20 +79,25 @@ function isSolo(u: UniverseCore, pilot: PilotRec, rec: VesselRec, island: Island
   return true;
 }
 
-/** The end of the reconnect grace of a lost socket; and the latches of U16, which become island inputs of the session's pilot (the session as it is when the latch ends: a timer names it by its account). */
+/** The end of the reconnect grace of a lost socket, and the look at the engines of a craft whose pilot is away (U16). */
 const GRACE_END = timerKind('graceEnd', (u, accountId: string) => void endSeat(u, accountId, false));
-const LOST_TIMER = timerKind('lostTimer', (u, accountId: string, timer: string) => {
+const ENGINE_CHECK = timerKind('engineCheck', (u, accountId: string) => {
   const pilot = u.pilot(accountId);
-  if (pilot) timerInput(u, pilot, timer as IslandTimer);
+  if (!pilot || pilot.connected) return;
+  // (A craft that coasts burns nothing: its island is not made to step for it.)
+  if (pilot.vesselId !== null && u.vessel(pilot.vesselId)?.integrated) timerInput(u, pilot, 'enginesOff');
+  watchEngines(u, accountId);
 });
+const watchEngines = (u: UniverseCore, accountId: string): void => u.arm(`engines:${accountId}`, u.up + u.rules.disconnect.engineCheck * 1000, ENGINE_CHECK, accountId);
 
 function timerInput(u: UniverseCore, pilot: PilotRec, timer: IslandTimer): void {
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   const island = islandOf(u, rec);
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   if (!rec || !island) return;
-  // Up-time becomes "at tick k": the tick of the island's clock at this instant (never before the island).
-  const tick = Math.max(island.tick, clock ? u.tickOf(clock) : island.tick);
+  // Up-time becomes "at tick k": the tick of the island's clock at this instant (never before the island), and after the
+  // pilot's last sample: that one waits in the island's queue for its stamp and would be latched again.
+  const tick = Math.max(island.tick, clock ? u.tickOf(clock) : island.tick, pilot.lastStampedTick + 1);
   islandInput(u, island, { ...stamp(island, tick), accountId: pilot.accountId, kind: 'timer', timer, vesselId: rec.id });
 }
 
@@ -181,11 +187,8 @@ export function releasePilotHold(u: UniverseCore, island: IslandRec | null): voi
 
 /**
  * U16: the socket of a pilot is declared lost (it closed, or no frame came for `lossTimeout`). `restart`: by a
- * restart of the universe (`Universe.restarted`): THE LATCH AND THE DEAD-MAN TIMERS OF A PILOT WHOSE ISLAND IS
- * HELD FOR IT ARE NOT STARTED AT THE RESTART'S UP-TIME (15.4: "U16's timers start at the pilot's resume or at the
- * end of the grace"): at its resume the socket is back and there is nothing to latch; at the grace's end the seat
- * ends and the throttle is closed there (`endSeat`). A pilot who resumes inside the grace finds its levers where
- * it left them, and the island has not moved.
+ * restart of the universe (`Universe.restarted`): an island held for its pilot does not move, so its engines are
+ * not looked at. The stick is released there too: the pilot's hands are not on it yet when the island moves again.
  */
 export function socketLost(u: UniverseCore, accountId: string, restart = false): void {
   const pilot = u.pilot(accountId);
@@ -208,14 +211,9 @@ export function socketLost(u: UniverseCore, accountId: string, restart = false):
   const island = islandOf(u, rec);
   // (An island held for its pilots after a restart: its timers of U16 do not start here. The grace runs.)
   const held = island !== null && restart && island.heldFor.has('pilots');
-  // (THE ISLAND IS NOT TOLD OF A SOCKET LOST, nor of one back, `socketBack` - request universe-directory-50, universe F23: since
-  // the island's codec 9, 857877c1, the two `timer` inputs change no state of it - the seat's tick of an outage left the island,
-  // nothing read it - and each cost a journal row, an `input` operation to every session of the island and a step at its tick
-  // (the kind steps 'always'), a landing off the canonical cut's grid in the flight of every other pilot aboard. What the outage
-  // does to the island comes as its own inputs, when it is due: the latch's end, the dead-man timers, the grace's end - sent
-  // as before.)
+  timerInput(u, pilot, 'handsOff');
+  if (!held) watchEngines(u, accountId);
   if (isSolo(u, pilot, rec, island)) {
-    if (!held) u.arm(`latch:${accountId}`, u.up + d.soloLatchTime * 1000, LOST_TIMER, accountId, 'latchEnd');
     if (clock.kind === 'private' && clock.rate > 1) {
       // Hold at max(last stamped tick, committed head): nothing runs on for years.
       const at = Math.min(scheduleTick(clock, u.up), Math.max(pilot.lastStampedTick, u.tickOf(clock)));
@@ -226,10 +224,6 @@ export function socketLost(u: UniverseCore, accountId: string, restart = false):
       planClock(u, clock, at);
     }
     return;
-  }
-  if (!held) {
-    u.arm(`deadRot:${accountId}`, u.up + d.sharedRotationLatch * 1000, LOST_TIMER, accountId, 'deadManRotation');
-    u.arm(`deadThr:${accountId}`, u.up + d.sharedThrottleLatch * 1000, LOST_TIMER, accountId, 'deadManThrottle');
   }
   // The member counts as asking 1x for itself; when the others run on, it is forked (U11).
   const member = clock.members.get(accountId);
@@ -263,16 +257,15 @@ export function forkLostMembers(u: UniverseCore, clock: ClockRec): void {
   planClock(u, clock);
 }
 
-/** The socket is back inside the grace: the open timers close and the latched controls stand. */
+/** The socket is back inside the grace: the open timers close, and the throttle stands where it is until the pilot's first levers. */
 export function socketBack(u: UniverseCore, accountId: string): void {
   const pilot = u.pilot(accountId);
   if (!pilot || pilot.connected) return;
   pilot.connected = true;
   pilot.lostUpMs = null;
   pilot.lastInputUpMs = u.up;
-  for (const key of ['grace', 'latch', 'deadRot', 'deadThr']) u.disarm(`${key}:${accountId}`);
+  for (const key of ['grace', 'engines']) u.disarm(`${key}:${accountId}`);
   padSocketBack(u, accountId);
-  // (Not told to the island: `socketLost` above.)
   // (15.4: the island that was held for this pilot after a restart steps again when nobody else is awaited.)
   releasePilotHold(u, islandOf(u, pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null));
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
@@ -295,7 +288,7 @@ export function socketBack(u: UniverseCore, accountId: string): void {
 
 /**
  * The seat ends: the reconnect grace ran out (`explicit` false: the session is dropped with it) or the
- * pilot left (`explicit` true). The throttle is closed at that tick; a coasting vessel becomes passive at
+ * pilot left (`explicit` true). Its engines are shut at that tick; a coasting vessel becomes passive at
  * its head, any other is flown to rest by an unattended run paced by its pacing clock.
  */
 export function endSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok: boolean; reason?: string } {
@@ -313,7 +306,7 @@ export function endSeat(u: UniverseCore, accountId: string, explicit: boolean): 
 function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok: boolean; reason?: string } {
   const pilot = u.pilot(accountId);
   if (!pilot) return { ok: false, reason: 'No session' };
-  for (const key of ['grace', 'latch', 'deadRot', 'deadThr']) u.disarm(`${key}:${accountId}`);
+  for (const key of ['grace', 'engines']) u.disarm(`${key}:${accountId}`);
   // A vehicle on its pad does not stay there without its pilot (9.4; session.ts: "the session gives the pad up
   // earlier with detach()"): rolled back to the hangar, no debris, the pad freed. The removal takes the seat.
   const onPad = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
@@ -358,11 +351,7 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
   }
   const island = islandOf(u, rec);
   const tick = Math.max(island ? island.tick : rec.headTick, u.tickOf(clock));
-  if (island) {
-    // The throttle is closed at the leave tick, then the seat is empty.
-    islandInput(u, island, { ...stamp(island, tick), accountId, kind: 'timer', timer: explicit ? 'deadManThrottle' : 'graceEnd', vesselId: rec.id });
-    islandInput(u, island, { ...stamp(island, tick), accountId, kind: 'seat', vesselId: rec.id, aboard: false });
-  }
+  if (island) islandInput(u, island, { ...stamp(island, tick), accountId, kind: 'seat', vesselId: rec.id, aboard: false });
   clock.members.delete(accountId);
   const others = u.pilotsAboard(rec.id).filter((p) => p.accountId !== accountId);
   release();

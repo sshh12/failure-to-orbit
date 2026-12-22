@@ -19,7 +19,7 @@ import { pick, rulesWith } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { wireExact } from './replica';
 
-/** A window longer than the latch of a solo flight (10 s), so that the two are told apart. */
+/** A window long enough to look into while somebody is awaited. */
 const RULES = rulesWith({ time: { resumeWindow: 30 } });
 
 const THROTTLE = wireExact({ throttle: 0.2 }).throttle;
@@ -29,7 +29,7 @@ async function restartedInABurn(down = 20_000): Promise<{ rg: HostRig; islandId:
   const rg = await hostRig(RULES, { padDuties: false });
   rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
   const { islandId } = rg.seat('ann', 'alpha');
-  rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: wireExact({ throttle: 0.2 }), sasHold: null });
+  rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: wireExact({ throttle: 0.2, pitch: 0.1 }), sasHold: null });
   await rg.fly(5);
   expect(rg.u.vessel('alpha')!.integrated).toBe(true);
   await rg.restore();
@@ -40,6 +40,7 @@ async function restartedInABurn(down = 20_000): Promise<{ rg: HostRig; islandId:
   return { rg, islandId, tick: island.tick, speed: v3.len(island.stateOf('alpha')!.v) };
 }
 
+const pitchOf = (rg: HostRig): number | null => rg.host.islandOfMember('alpha')?.island.seatOf('ann')?.controls.pitch ?? null;
 const throttleOf = (rg: HostRig): number | null => rg.host.islandOfMember('alpha')?.island.seatOf('ann')?.controls.throttle ?? null;
 
 describe('after a restart a flight in progress is held for its pilot (15.4; requests universe-directory-14 and -12 item 3)', () => {
@@ -48,9 +49,9 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     const rec = rg.u.islands.get(islandId)!;
     expect([...rec.heldFor]).toEqual(['pilots']);
     expect(rg.u.pilot('ann')).toMatchObject({ connected: false, vesselId: 'alpha', clockId: 'live' });
-    // Twelve seconds: past the solo latch of U16 (10 s), had it run from the restart.
+    // (The engines of a lost pilot's craft are looked at every few seconds: not those of a craft that is held.)
     await rg.fly(12);
-    expect(rg.u.rules.disconnect.soloLatchTime).toBeLessThan(12);
+    expect(rg.u.rules.disconnect.engineCheck).toBeLessThan(12);
     expect(rg.host.islands.get(islandId)!.island.tick).toBe(tick);
     expect(throttleOf(rg)).toBe(THROTTLE);
     expect(rg.fates).toEqual([]);
@@ -65,6 +66,8 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     const island = rg.host.islands.get(islandId)!.island;
     expect(island.tick).toBe(rg.u.liveTick());
     expect(island.tick).toBeGreaterThan(tick + 3 * 120);
+    // The stick is not where she left it: she is not steering yet.
+    expect(pitchOf(rg)).toBe(0);
     expect(throttleOf(rg)).toBe(THROTTLE);
     expect(rg.u.pilot('ann')).toMatchObject({ clockId: 'live' });
     rg.host.dispose();
@@ -122,7 +125,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     expect(rg.u.islands.get(islandId)?.heldFor.has('pilots') ?? false).toBe(false);
     const after = rg.host.vesselOf('alpha');
     expect(after).not.toBeNull();
-    expect(after!.vessel.thrust).toBe(0);
+    expect(after!.vessel.appliedControls.throttle).toBe(0);
     // No burn was flown without its pilot: the craft has the speed it had when the process died (it coasts).
     const now = rg.host.islandOfMember('alpha')?.island.stateOf('alpha') ?? null;
     if (now) expect(Math.abs(v3.len(now.v) - speed)).toBeLessThan(0.5);
@@ -166,7 +169,6 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     expect(rg.u.clocks.get(clockId)).toMatchObject({ kind: 'private', behind: true, behindRate: 0, behindOf: null });
     expect(rg.u.pilot('ann')).toMatchObject({ connected: false, vesselId: 'alpha', clockId });
     await rg.fly(12);
-    expect(rg.u.rules.disconnect.soloLatchTime).toBeLessThan(12);
     const held = rg.host.islands.get(islandId)!.island;
     expect(held.tick).toBe(tick);
     expect(v3.len(held.stateOf('alpha')!.v)).toBe(speed);
@@ -203,7 +205,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     expect(rg.u.islands.get(islandId)?.heldFor.has('pilots') ?? false).toBe(false);
     const after = rg.host.vesselOf('alpha');
     expect(after).not.toBeNull();
-    expect(after!.vessel.thrust).toBe(0);
+    expect(after!.vessel.appliedControls.throttle).toBe(0);
     const now = rg.host.islandOfMember('alpha')?.island.stateOf('alpha') ?? null;
     if (now) expect(Math.abs(v3.len(now.v) - speed)).toBeLessThan(0.5);
     expect(rg.fates).toEqual([]);
@@ -333,7 +335,7 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.host.dispose();
   }, 300_000);
 
-  it('a quiescent island is not held: it goes on with the live clock when the resume window ends, and its pilot\'s latch of U16 runs from the restart as after any lost socket', async () => {
+  it('a quiescent island is not held: it goes on with the live clock when the resume window ends', async () => {
     const rg = await hostRig(RULES, { padDuties: false });
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     const { islandId } = rg.seat('ann', 'alpha');
@@ -344,9 +346,10 @@ describe('after a restart a flight in progress is held for its pilot (15.4; requ
     rg.u.restarted(false);
     rg.host.settle();
     expect([...rg.u.islands.get(islandId)!.heldFor]).toEqual([]);
-    await rg.fly(rg.u.rules.disconnect.soloLatchTime + 1);
-    const timers = rg.journal(islandId).filter((row) => row.kind === 'input').map((row) => row.input as { kind: string; timer?: string }).filter((input) => input.kind === 'timer').map((input) => input.timer);
-    expect(timers).toContain('latchEnd');
+    const at = rg.u.liveTick();
+    await rg.fly(rg.u.rules.time.resumeWindow + 2);
+    expect(rg.u.liveTick()).toBeGreaterThan(at);
+    expect(rg.u.tickOf(rg.u.clocks.get(rg.u.pilot('ann')!.clockId!)!)).toBe(rg.u.liveTick());
     rg.host.dispose();
   }, 300_000);
 });

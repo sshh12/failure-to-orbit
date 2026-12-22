@@ -245,8 +245,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         summary: `Your flight is carried for ${span(d.reconnectGrace)}`,
         lines: [
           line('disconnect.lossTimeout', `A connection counts as lost after ${span(d.lossTimeout)} of silence.`),
-          line('disconnect.soloLatchTime', `Alone, your controls stay as they were for ${span(d.soloLatchTime)}; then the craft stops turning and the throttle closes.`),
-          line('disconnect.sharedThrottleLatch', `Near another player's craft the throttle closes after ${span(d.sharedThrottleLatch)}.`),
+          line('disconnect.engineCheck', `Your stick is released at once and the SAS holds the craft steady. The engines burn on while it would come down without them; in an orbit that stays up they stop within ${span(d.engineCheck)}.`),
           line('disconnect.reconnectGrace', `The server carries your flight for ${span(d.reconnectGrace)}. After that, or when you leave, the throttle closes and the craft flies on unattended until it is at rest. Nobody stages or opens a parachute for you.`),
         ],
       },

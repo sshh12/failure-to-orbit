@@ -41,9 +41,9 @@ async function flight(kill: boolean): Promise<{ carrying: string[]; islandId: st
   // The directory's own input at that tick applies the queued command with itself. What
   // the command did is told to nobody yet: the island holds it for the report of its next advance.
   const told = rg.events.length;
-  // (Any input of the directory's at that tick will do; this timer changes no state of the island.)
+  // (Any input of the directory's at that tick will do.)
   const rec = rg.u.islandRec(islandId)!;
-  islandInput(rg.u, rec, { ...stamp(rec, at), accountId: 'ann', kind: 'timer', timer: 'socketLost', vesselId: 's' });
+  islandInput(rg.u, rec, { ...stamp(rec, at), accountId: 'ann', kind: 'timer', timer: 'handsOff', vesselId: 's' });
   rg.host.settle();
   expect(hosted.island.tick).toBe(at);
   expect(rg.journal(islandId).slice(-3).map((r) => `${r.kind}@${r.tick - at}`)).toEqual(['input@-12', 'advance@0', 'input@0']);

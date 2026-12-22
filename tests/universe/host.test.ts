@@ -90,18 +90,18 @@ describe('UniverseHost: the island lifecycle behind the effects (6.1)', () => {
     rg.host.input('ann', { kind: 'command', vesselId: 'ferry', command: { kind: 'sas', on: true } });
     rg.host.input('ann', { kind: 'controls', vesselId: 'ferry', controls: controls({ throttle: 0.6, pitch: 0.2 }), sasHold: null }, island.tick + 8);
     rg.run(3);
-    // The socket is lost: the latch opens, and at its end the controls are zeroed, both as stamped inputs (U16).
+    // The socket is lost: the stick is released at once and the engines are shut at the first look at them, both as stamped inputs (U16).
     rg.u.socketLost('ann');
     rg.host.settle();
-    rg.run(rg.u.rules.disconnect.soloLatchTime + 2);
+    expect(island.seatOf('ann')!.controls).toMatchObject({ pitch: 0, throttle: expect.closeTo(0.6, 2) });
+    rg.run(rg.u.rules.disconnect.engineCheck + 1);
     expect(island.seatOf('ann')!.controls.throttle).toBe(0);
     rg.u.socketBack('ann');
     rg.host.settle();
     rg.run(5);
     const rows = rg.host.journalOf(islandId, checkpoint.journalIndex);
     const timers = rows.filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'timer').map((r) => (r.input as { timer: string }).timer);
-    // (The socket lost and back are told to no island: they change no state of it.)
-    expect(timers).toEqual(['latchEnd']);
+    expect(timers).toEqual(['handsOff', 'enginesOff']);
     expect(rows.some((r) => r.kind === 'advance')).toBe(true);
     expect(rows.some((r) => r.kind === 'step')).toBe(true);
     const replayed = replayJournal(rg.host.islandDeps, checkpoint.bytes, rows);

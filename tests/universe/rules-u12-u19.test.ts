@@ -261,28 +261,35 @@ describe('U14: forecast chains', () => {
 });
 
 describe('U16: disconnect and logout', () => {
-  it('solo island: latched 10 s, then the latch ends as a stamped input; the timers run on up-time and do not run while the universe is down; the socket lost and back are told to no island (they change no state of it since its codec 9: request universe-directory-50)', async () => {
+  it('a lost socket releases the stick at once, after the pilot\'s last sample; the engines of a craft that burns are looked at every few seconds of up-time, not while the universe is down, and no more once the pilot is back', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
     fly(rg, 'ann', 'a');
+    rg.wait(1);
+    selfReport(rg, 'a', { integrated: true, replan: true });
+    const sample = rg.u.liveTick() + 20;
+    rg.u.noteInput('ann', sample);
     rg.effects();
     rg.u.socketLost('ann');
     const island = rg.u.islandOf('a')!;
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input), 'the socket lost: no input of the island').toEqual([]);
-    rg.wait(rg.u.rules.disconnect.soloLatchTime - 0.5);
+    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toEqual([expect.objectContaining({ kind: 'timer', timer: 'handsOff', tick: sample + 1, accountId: 'ann' })]);
+    rg.wait(rg.u.rules.disconnect.engineCheck - 0.5);
     expect(pick(rg.effects(), 'islandInput')).toEqual([]);
     // An outage: the wall clock moves, up-time does not; nothing fires.
     rg.time.down(3600_000);
     rg.u.run();
     expect(pick(rg.effects(), 'islandInput')).toEqual([]);
     rg.wait(0.5);
-    const latch = pick(rg.effects(), 'islandInput').map((e) => e.input);
-    expect(latch).toEqual([expect.objectContaining({ kind: 'timer', timer: 'latchEnd', tick: rg.u.liveTick(), accountId: 'ann' })]);
+    const looked = [expect.objectContaining({ kind: 'timer', timer: 'enginesOff', tick: rg.u.liveTick(), accountId: 'ann' })];
+    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toEqual(looked);
+    rg.wait(rg.u.rules.disconnect.engineCheck);
+    expect(pick(rg.effects(), 'islandInput')).toHaveLength(1);
     expect(island.vessels.has('a')).toBe(true);
     // Back inside the grace: the open timers close.
     rg.u.socketBack('ann');
     expect(rg.u.isArmed('grace:ann')).toBe(false);
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input), 'the socket back: no input of the island').toEqual([]);
+    rg.wait(2 * rg.u.rules.disconnect.engineCheck);
+    expect(pick(rg.effects(), 'islandInput')).toEqual([]);
   });
 
   it('a socket lost at 10,000,000x holds the private clock at max(last stamped tick, committed head): nothing runs on for years', async () => {
@@ -311,7 +318,7 @@ describe('U16: disconnect and logout', () => {
     expect(rg.u.tickOf(clock)).toBe(seen);
   });
 
-  it('island with another owner\'s vessel: rotation zero after 250 ms, throttle closed after 2 s; the member counts as asking 1x and is forked when the others run on', async () => {
+  it('beside another owner\'s vessel the craft is treated as alone; the member counts as asking 1x and is forked when the others run on', async () => {
     const rg = await rig();
     ship(rg, 'h', 'host', circular(rg.mu, 30_000_000));
     ship(rg, 'g', 'guest', circular(rg.mu, 33_000_000, 1.2, 2));
@@ -338,11 +345,7 @@ describe('U16: disconnect and logout', () => {
     rg.u.completeMerge(ih.id, ig.id);
     rg.effects();
     rg.u.socketLost('guest');
-    rg.effects();
-    rg.wait(rg.u.rules.disconnect.sharedRotationLatch);
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toEqual([expect.objectContaining({ kind: 'timer', timer: 'deadManRotation', accountId: 'guest' })]);
-    rg.wait(rg.u.rules.disconnect.sharedThrottleLatch - rg.u.rules.disconnect.sharedRotationLatch);
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toContainEqual(expect.objectContaining({ kind: 'timer', timer: 'deadManThrottle', accountId: 'guest' }));
+    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toContainEqual(expect.objectContaining({ kind: 'timer', timer: 'handsOff', accountId: 'guest' }));
     expect(clock.members.get('guest')!.requestedRate).toBe(1);
     // The host runs on: the lost member does not block the proposal and is forked.
     const p = rg.u.timeRequest('host', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(100) });
@@ -352,7 +355,7 @@ describe('U16: disconnect and logout', () => {
     expect(clockOf(rg, 'guest').rate).toBe(1);
   });
 
-  it('after the reconnect grace a coasting vessel becomes passive at its head; an explicit leave during a burn closes the throttle at the leave tick and the vessel flies on unattended', async () => {
+  it('after the reconnect grace a coasting vessel becomes passive at its head; an explicit leave during a burn empties the seat at the leave tick and the vessel flies on unattended', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
     fly(rg, 'ann', 'a');
@@ -366,7 +369,7 @@ describe('U16: disconnect and logout', () => {
     expect(a.holder).toEqual({ kind: 'directory' });
     expect(a.headTick).toBe(rg.u.liveTick());
     expect(rg.u.pilots.has('ann')).toBe(false);
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toContainEqual(expect.objectContaining({ kind: 'timer', timer: 'graceEnd', vesselId: 'a' }));
+    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toContainEqual(expect.objectContaining({ kind: 'seat', aboard: false, vesselId: 'a' }));
     // A returning pilot is seated by U8b.
     rg.wait(50);
     fly(rg, 'ann', 'a');
@@ -381,10 +384,7 @@ describe('U16: disconnect and logout', () => {
     const leaveTick = rg.u.liveTick();
     expect(rg.u.leave('bob').ok).toBe(true);
     const inputs = pick(rg.effects(), 'islandInput').map((e) => e.input);
-    expect(inputs).toEqual([
-      expect.objectContaining({ kind: 'timer', timer: 'deadManThrottle', tick: leaveTick, accountId: 'bob', vesselId: 'b' }),
-      expect.objectContaining({ kind: 'seat', aboard: false, tick: leaveTick, accountId: 'bob' }),
-    ]);
+    expect(inputs).toEqual([expect.objectContaining({ kind: 'seat', aboard: false, tick: leaveTick, accountId: 'bob' })]);
     const b = rg.u.vessel('b')!;
     expect(b.status).toBe('unattended');
     expect(b.clockId).toBe('live');

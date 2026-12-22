@@ -243,6 +243,16 @@ export class VesselRec {
     this.liveChanged();
   }
 
+  private _liftoffTick: number | null = null;
+  /** The tick it lifted off the pad it was launched from (its clamps let go): where its mission time counts from. */
+  get liftoffTick(): number | null {
+    return this._liftoffTick;
+  }
+  set liftoffTick(v: number | null) {
+    this._liftoffTick = v;
+    this.liveChanged();
+  }
+
   private _committedUpMs = 0;
   /**
    * Up-time at which ITS PRESENCE WHERE IT IS, ON THE COAST IT IS ON, WAS COMMITTED (U5; lead decision F4 of
