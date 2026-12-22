@@ -1,17 +1,9 @@
-# CI (ARCHITECTURE 16.2, "Mechanics shared by the stages"): on pushes to main and pull requests into main (and
-# by hand), within 8 minutes. Every action is pinned by commit SHA; the comment names the tag it was resolved from.
-#   checks  the secrets check, the stub scan (TODO / FIXME / stub / placeholder), typecheck (browser and Node
-#           configurations), the boundary rules, the unit suites on synthetic terrain (CI has no baked tiles
-#           and no GPU: real-data tests skip themselves), and the production client build
-#   image   the ONE image from deploy/Dockerfile, a smoke test of a role in it, and its buildId (the hash of the
-#           Node image digest and the server bundle) recorded in the job summary and as an artefact; at
-#           stage 0 Railway builds the same Dockerfile at the same commit, and the rollout compares the ids.
-#           Equal buildIds prove the same Node base and server bundle only: the client build is compared by
-#           its own id (clientBuild in /version.json), the pg_dump package by its pinned version
-#   publish (written, used from stage 1 only: repository variable PUBLISH_IMAGE=true) pushes the image to
-#           GHCR and records its digest; Railway's Hobby plan cannot pull a private registry image
-# The repository is private, so Actions minutes are finite: path filters skip pushes that touch only
-# documents, and every job has a hard time budget.
+# On pushes to main, pull requests into main, and by hand. Every action is pinned by commit SHA; the comment names
+# its tag.
+#   checks   `npm run check`, the same command a contributor runs. CI has no planet data and no GPU: the tests that
+#            need the data skip themselves, and the browser tests do not run here
+#   image    the one image from deploy/Dockerfile, a smoke test of a role in it, and its buildId in the job summary
+#   publish  pushes the image of a tag to GHCR when the repository variable PUBLISH_IMAGE is true
 name: ci
 
 on:
@@ -53,33 +45,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci --no-audit --no-fund --ignore-scripts && npm rebuild esbuild
-      # check-secrets compares with this machine's .env, which CI never has; the pattern scan finds the shape
-      # of a credential (known key formats, high-entropy values under secret-like names) without it.
-      - name: Secrets check
-        run: node tools/dev/check-secrets.mjs && node deploy/ci/secret-patterns.mjs
-      - name: Typecheck (browser and Node configurations)
-        run: npm run typecheck
-      - name: Boundaries
-        run: npx vitest run tools/dev/boundaries.test.ts
-      # CI has no baked data (data/tiles, data/sky are not in the repository). These files read it without
-      # skipping when it is absent (run 43194854038: "baked tiles are missing", ENOENT data/sky): request
-      # docs/requests/platform-delivery-1.md asks their owners to skip without the data, as
-      # tests/unit/terrain-core/realData.test.ts does; each entry goes when its file does.
-      - name: Unit suites (synthetic terrain)
-        run: >-
-          npx vitest run
-          --exclude tests/unit/site-bake/pads.test.ts
-          --exclude tests/unit/sim-world/commands.test.ts
-          --exclude tests/unit/sim-world/protocol.test.ts
-          --exclude tests/unit/sim-world/surface.test.ts
-          --exclude tests/unit/sim-world/milestones.test.ts
-          --exclude tests/unit/sim-world/browserLoop.test.ts
-          --exclude tests/unit/sim-world/scenario.test.ts
-          --exclude tests/unit/sim-vessel/trajectory-fixtures/trajectory-fixtures.test.ts
-          --exclude tests/unit/terrain-render/selection.test.ts
-          --exclude tests/unit/sky/skyData.test.ts
-      - name: Production client build
-        run: node tools/dev/build-client.mjs --target=ci
+      - name: Checks (secrets, types, import rules, fast tests, both builds)
+        run: npm run check
 
   image:
     runs-on: ubuntu-24.04

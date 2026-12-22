@@ -9,11 +9,11 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
-    "build:ci": "npm run typecheck && node tools/dev/build-client.mjs --target=ci",
+    "build": "node tools/dev/build-client.mjs --target=ci && node deploy/build/build-server.mjs --out=out/ci/server",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "test": "vitest run",
+    "test": "vitest run --project=fast",
+    "test:slow": "vitest run --project=slow",
     "test:watch": "vitest",
     "test:mission": "node tools/dev/run-mission.mjs",
     "test:net": "node tools/dev/run-net.mjs",
@@ -21,13 +21,12 @@
     "e2e": "playwright test --project=functional",
     "e2e:perf": "playwright test --project=perf",
     "e2e:mission": "playwright test --project=mission",
-    "e2e:acceptance": "playwright test --project=acceptance",
     "stack": "node tools/dev/stack.mjs",
     "stack:client": "node tools/dev/heavy.mjs --class=cpu -- node tools/dev/build-client.mjs --target=stack",
     "golden": "tsx tools/dev/gen-golden.ts",
-    "check:secrets": "node tools/dev/check-secrets.mjs",
+    "check:secrets": "node tools/dev/check-secrets.mjs && node deploy/ci/secret-patterns.mjs",
     "check:boundaries": "vitest run tools/dev/boundaries.test.ts",
-    "check": "npm run check:secrets && npm run typecheck && npm run test && npm run test:py && npm run build && npm run check:secrets && npm run e2e"
+    "check": "npm run check:secrets && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
