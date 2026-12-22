@@ -518,7 +518,7 @@ export function menuRemovedFixture(defs: DefLibrary, nowWallMs: number): Removed
   const day = 86400_000;
   return [
     { craftId: 'gone-1', vesselId: 'gone-1', name: 'Meridian 1', vehicleId, reason: 'expired', removedWallMs: nowWallMs - 9 * day },
-    { craftId: 'gone-2', vesselId: 'gone-2', name: 'Kite 1', vehicleId, reason: 'destroyed', removedWallMs: nowWallMs - 3 * day - 5 * 3600_000 },
+    { craftId: 'gone-2', vesselId: 'gone-2', name: 'Kite 1', vehicleId, reason: 'burnedUp', removedWallMs: nowWallMs - 3 * day - 5 * 3600_000 },
     { craftId: 'gone-3', vesselId: 'gone-3', name: 'Meridian 2', vehicleId, reason: 'rolledBack', removedWallMs: nowWallMs - 26 * 3600_000 },
   ];
 }

@@ -64,7 +64,12 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
   const ago = agoWords(r.removedWallMs, nowWallMs, fmt);
   switch (r.reason) {
     case 'expired':
-      return { ago, label: 'Not visited in time', why: isNever(e.craftRetention) ? 'Its time in this universe ran out.' : `You had not visited for ${span(e.craftRetention)}. A ship is kept that long after its owner's last visit.` };
+      // (It stopped being the player's; it is not gone yet, and may still be seen in its orbit.)
+      return {
+        ago,
+        label: 'Not visited in time',
+        why: isNever(e.craftRetention) ? 'Its time in this universe ran out.' : `You had not visited for ${span(e.craftRetention)}, and from then on it was no longer yours. It stays where it was for another ${span(e.unownedCraftRetention)}, longer if it is docked to a ship somebody owns, and is then removed.`,
+      };
     case 'pressure':
       return { ago, label: 'Removed for space', why: `The universe was nearly full. Above ${fmt.number(e.pressureStart * 100)}${NBSP}% of its ${fmt.number(e.lobbyObjectCap)} stored objects, the ships of pilots who have been away longest go first.` };
     case 'limit':
@@ -77,8 +82,12 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
       return { ago, label: 'Recovered by the range', why: `It lay at rest inside a pad's safety zone for ${span(p.restRecoveryTime)}, and the range recovered it to open the pad.` };
     case 'lost':
       return { ago, label: 'Lost in deep space', why: `It flew more than ${reach(e.lostDistance)} from the centre of the system and was lost.` };
+    case 'burnedUp':
+      return { ago, label: 'Burned up', why: 'It came down into the atmosphere with nobody at the controls and burned up.' };
+    case 'impact':
+      return { ago, label: 'Destroyed on impact', why: 'It was destroyed in a crash with nobody at the controls: it hit the ground, or another craft hit it.' };
     case 'destroyed':
-      return { ago, label: 'Destroyed', why: 'It was destroyed while it flew on with nobody at the controls.' };
+      return { ago, label: 'Destroyed', why: 'It was damaged too badly to fly again: nothing that is left of it can be commanded.' };
     case 'unreadable':
       return { ago, label: 'Could not be read back', why: 'After a restart the server could not read this ship as it was saved. What was saved is kept for the operator, but the ship is no longer in the universe.' };
     default:

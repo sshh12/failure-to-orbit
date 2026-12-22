@@ -347,6 +347,14 @@ describe('the leave line and the leave guard', () => {
     expect(orbit.lines[0]).toContain('stays in its orbit');
     // What renews what, as ARCHITECTURE 15.5 has it: the last visit, and any visit renews all.
     expect(orbit.lines[orbit.lines.length - 1]).toContain(`${formatSpan(rules.expiry.craftRetention, formatNumber)} after your last visit`);
+    // Warped ahead: where it is, is where others find it later. Its own clock ends with its pilot, so nothing "holds".
+    const ship = createFakeSession(defs, { scene: 'lowOrbit' }).snapshot();
+    const ahead = leaveOutcome({ ...ship, time: { ...ship.time, clockKind: 'private', relation: 'ahead' } }, rules, fmtLeave)!;
+    expect(ahead.lines.join(' ')).toContain('once the live clock has caught up');
+    expect(ahead.lines.join(' ')).not.toContain('holds');
+    // Falling: nothing promises that there will be a ship to come back to.
+    const falling = leaveOutcome({ ...ship, vessels: ship.vessels.map((v) => ({ ...v, situation: 'suborbital' as const })) }, rules, fmtLeave)!;
+    expect(falling.lines[falling.lines.length - 1]).toMatch(/^If it survives, it is saved in My Ships/);
     // Practice keeps nothing, and says only that.
     const practiceOrbit = leaveOutcome(createFakeSession(defs, { scene: 'lowOrbit' }).snapshot(), defs.rules!['local']!, fmtLeave, true)!;
     expect(practiceOrbit.lines.join(' ')).toContain('nothing is kept');

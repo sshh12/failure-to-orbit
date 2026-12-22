@@ -38,7 +38,7 @@ describe('why the launch queue estimate grew', () => {
 });
 
 describe('what was removed while the owner was away', () => {
-  const reasons: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'destroyed'];
+  const reasons: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed', 'unreadable'];
 
   it('has a label and a sentence for every reason of the wire, each different', () => {
     const words = reasons.map((reason) => removedWords({ reason, removedWallMs: NOW - 3 * 86400_000 }, NOW, rules, fmt));
@@ -62,6 +62,8 @@ describe('what was removed while the owner was away', () => {
     const at = { removedWallMs: NOW - 3600_000 };
     expect(plain(removedWords({ reason: 'expired', ...at }, NOW, rules, fmt).why)).toContain('for 14 days');
     expect(plain(removedWords({ reason: 'expired', ...at }, NOW, fast, fmt).why)).toContain('for 3 days');
+    // A ship whose time ran out is not gone yet: it stays, nobody's, for the time the rules give one.
+    expect(plain(removedWords({ reason: 'expired', ...at }, NOW, rules, fmt).why)).toContain('no longer yours. It stays where it was for another 2 days');
     expect(plain(removedWords({ reason: 'lost', ...at }, NOW, rules, fmt).why)).toContain('100 AU');
     expect(plain(removedWords({ reason: 'lost', ...at }, NOW, fast, fmt).why)).toContain('2 AU');
     expect(plain(removedWords({ reason: 'pressure', ...at }, NOW, rules, fmt).why)).toContain('70 % of its 50 000');

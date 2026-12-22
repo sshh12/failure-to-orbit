@@ -20,7 +20,7 @@ import { loadLibrary } from '../../../tools/sim/realWorld';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const KINDS: LaunchDelay['kind'][] = ['padOccupied', 'stayExtended', 'padWithdrawn'];
-const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'destroyed'];
+const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed'];
 const NOW = 1_800_000_000_000;
 
 let defs: DefLibrary;
