@@ -669,6 +669,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   };
   const goOn = (v: VehicleDef): void => {
     ctx.sel.vehicleId = v.id;
+    if (!inDeploy) ctx.sel.friend = null;
     if (inDeploy) ctx.send({ type: 'step', step: withFriend(v) ? 'briefing' : 'pad' });
     else if (liveOpen) ctx.startLive();
     else ctx.startPractice();
@@ -819,7 +820,9 @@ function refusalCard(ctx: ScreenCtx, phase: Extract<SpawnPhase, { kind: 'refused
       () => {
         ctx.sel.siteId = alt.site;
         ctx.sel.padId = alt.pad;
+        // (The time offered with the pad stands, a friend's or not.)
         ctx.sel.slot = alt.slot;
+        ctx.sel.friend = null;
         ctx.spawn.acknowledge();
         ctx.send({ type: 'step', step: 'briefing' });
         ctx.rebuild();
@@ -976,6 +979,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
           ctx.sel.siteId = site.id;
           ctx.sel.padId = usable[0]!.padId;
           ctx.sel.slot = { kind: 'cohort', tick: cohortTick };
+          ctx.sel.friend = null;
           ctx.spawn.acknowledge();
           ctx.send({ type: 'step', step: 'briefing' });
         })
