@@ -28,7 +28,7 @@ export const TIME_RULES = [
 export interface FriendsOptions {
   defs: DefLibrary;
   /** The shared universe; null in a page without one. */
-  net: { stores: Pick<ClientStores, 'roster' | 'prompts' | 'feed' | 'rules'>; universe: Pick<UniverseCommands, 'quick'> } | null;
+  net: { stores: Pick<ClientStores, 'link' | 'roster' | 'prompts' | 'feed' | 'rules'>; universe: Pick<UniverseCommands, 'quick'> } | null;
   /** The flight is one in the shared universe (not Practice). */
   shared(): boolean;
   me(): string | null;
@@ -288,11 +288,12 @@ export function createFriends(o: FriendsOptions): Friends {
     const ahead = s.time.offset / TICKS_PER_SECOND;
     // (A schedule a moment off the live clock's is the live clock's to a reader.)
     const live = s.time.relation === 'live' || Math.abs(ahead) < 1;
+    const cut = net.stores.link.get().state !== 'online';
     const prompt = net.stores.prompts.get()[0];
     const to = phrases?.to ? pilot(phrases.to) : undefined;
     const order = (e: RosterEntry): number => (e.clockId === null ? 2 : sameTime(e) ? 0 : 1);
     return {
-      time: { live, label: live ? 'LIVE' : `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live` },
+      time: cut ? { live: false, label: 'No connection' } : { live, label: live ? 'LIVE' : `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live` },
       online: others.length,
       list: listOpen ? { rows: [...others].sort((a, b) => order(a) - order(b) || a.callsign.localeCompare(b.callsign)).map((e) => rowOf(e, s)), empty: NOBODY, link } : null,
       prompt: prompt ? { id: prompt.id, text: prompt.text, yes: prompt.kind === 'invite' ? 'Join them' : prompt.kind === 'notice' ? 'Understood' : 'Agree' } : null,
