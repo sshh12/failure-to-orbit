@@ -38,6 +38,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -717,7 +718,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     );
     if (opts.page === 'dev') {
       const out = fs.openSync(path.join(logsDir, 'page.log'), 'a');
-      const vite = spawn(process.execPath, [path.join(REPO, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(PORTS.page), '--strictPort', '--host', '127.0.0.1'], {
+      const vite = spawn(process.execPath, [path.join(path.dirname(createRequire(import.meta.url).resolve('vite/package.json')), 'bin', 'vite.js'), '--port', String(PORTS.page), '--strictPort', '--host', '127.0.0.1'], {
         cwd: REPO,
         env: { ...baseEnv, STACK_ENDPOINTS: endpointsFile },
         stdio: ['ignore', out, out],
