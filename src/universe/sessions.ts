@@ -158,6 +158,16 @@ export function pilotHoldsBehind(u: UniverseCore, all: boolean): void {
   }
 }
 
+/** Whether an island on the live clock or a cohort is held for a pilot who has not come back after a restart. */
+export function awaitsPilots(u: UniverseCore): boolean {
+  for (const island of u.islands.values()) {
+    if (island.dissolved || !island.heldFor.has('pilots')) continue;
+    const kind = u.clocks.get(island.clockId)?.kind;
+    if (kind === 'live' || kind === 'cohort') return true;
+  }
+  return false;
+}
+
 /**
  * The hold of an island for its pilots ends when nobody aboard is still awaited (every pilot of before the outage
  * is back, or its seat ended with its grace, or it is aboard no longer): the island steps at 1x from the tick it

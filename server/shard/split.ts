@@ -500,6 +500,7 @@ const DOOR_CALLS: Record<Exclude<keyof DirectoryDoor, 'say' | 'inputRow' | 'ship
   timeRequest: true,
   timeResult: true,
   setTarget: true,
+  quick: true,
   flownTo: true,
   subscribe: true,
   names: true,

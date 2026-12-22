@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import { padsOf } from '@/universe/pads';
 import { ToldGate } from '@/universe/told';
-import { HEAVY_FACTS, circular, fly, heavyCrowd, heavyRequest, pick, rig, rulesWith, ship, type Rig } from './fixtures';
+import { HEAVY_FACTS, TPS, circular, fly, heavyCrowd, heavyRequest, pick, rig, rulesWith, ship, type Rig } from './fixtures';
 import { rule } from './mutation';
 import { restoredFrom, stateDiff } from './restore-audit';
 
@@ -102,7 +102,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     }
   });
 
-  it('a restart inside the resume window: the live clock did not advance and is held; every session is lost at the restart and one that resumes has its seat, its craft and its place in the queue', async () => {
+  it('a restart with nobody\'s flight under way: the live clock did not advance while the universe was down and runs again at once; every session is lost at the restart and one that resumes has its seat, its craft and its place in the queue', async () => {
     const { rg, pad, seat } = await crowd();
     rg.wait(5);
     rg.effects();
@@ -110,7 +110,6 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     const back = killed(rg, 40);
     const down = back.u.restarted(false);
     expect(down).toBe(40_000);
-    // 5.2: the live clock stands where its stored mapping says and is held for the resume window.
     expect(back.u.liveTick()).toBe(tickAtKill);
     // Every session of before is lost at the restart (U16: the grace begins there, in up-time).
     for (const who of ['ann', 'bob', 'cat', 'dan']) expect(back.u.pilots.get(who)).toMatchObject({ connected: false });
@@ -128,11 +127,9 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     // The place in the queue is the session's: told again at the resume.
     expect(pick(fx, 'spawnQueued')).toContainEqual(expect.objectContaining({ accountId: 'bob', position: 1 }));
     expect(back.u.queue.map((q) => q.accountId)).toEqual(['bob', 'cat']);
-    // The live clock is held for the whole resume window, then runs again from where it stood.
-    back.wait(back.u.rules.time.resumeWindow - 11);
-    expect(back.u.liveTick()).toBe(tickAtKill);
-    back.wait(2);
-    expect(back.u.liveTick()).toBeGreaterThan(tickAtKill);
+    // The live clock waited for nobody: ten seconds after the restart it stands ten seconds on.
+    expect(back.u.liveTick()).toBe(tickAtKill + 10 * TPS);
+    back.wait(11);
     // The sessions that filled the other pads never come back: the pad's disconnect grace (20 s from the restart)
     // rolls their seats back, and THE QUEUE OF BEFORE THE RESTART IS SERVED IN ITS ORDER, FOR WHO IS THERE: bob.
     // cat has not resumed: it keeps its place and takes no pad (review 2, N7: the test below).
@@ -152,7 +149,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
   // hours down, then `restarted`; q1 (bob) resumes, q2 (cat) never does. Seen then: a waiting request was told
   // `padOccupied, seconds: 7200` on an estimate of 140 s, and q2 was seated in its turn 60 s after the restart, its
   // pad held for a pilot who was not there until the grace rolled the seat back.
-  rule('queue.absent', 'the reviewer\'s restart (three restores, the last after two hours down; q1 resumes, q2 never does): q1 is told its place at once with an estimate that holds the rest of the resume window and nothing of the outage; a pad that frees seats q1; q2 keeps its place, is told nothing, takes NO pad, and its request ends with its session at the grace', async () => {
+  rule('queue.absent', 'the reviewer\'s restart (three restores, the last after two hours down; q1 resumes, q2 never does): q1 is told its place at once with an estimate that holds nothing of the outage; a pad that frees seats q1; q2 keeps its place, is told nothing, takes NO pad, and its request ends with its session at the grace', async () => {
     const { rg, pad } = await crowd();
     rg.wait(5);
     rg.effects();
@@ -164,16 +161,16 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     expect(back.u.restarted(false)).toBe(7_200_000);
     expect(back.u.queue.map((q) => [q.accountId, q.toldPosition])).toEqual([['bob', 1], ['cat', 2]]);
     // q1 resumes a second after the restart: its place again, at once, and the wait as it is: what was left of it
-    // when the universe went down, and the 29 s the live clock is still held. No reason: nothing grew by a pad.
+    // when the universe went down. No reason: nothing grew by a pad.
     back.wait(1);
     back.effects();
     back.u.socketBack('bob');
     const told = pick(back.effects(), 'spawnQueued');
     expect(told.map((q) => q.accountId)).toEqual(['bob']);
     expect(told[0]).toMatchObject({ position: 1, reason: null });
-    expect(told[0]!.etaSeconds).toBeCloseTo(left + back.u.rules.time.resumeWindow - 1, 3);
+    expect(told[0]!.etaSeconds).toBeCloseTo(left - 1, 3);
     // The pads' disconnect grace (20 s of up-time from the restart) rolls back the seats of the sessions that did
-    // not come back; the resume window ends at 30 s. Up to 45 s after the restart:
+    // not come back. Up to 45 s after the restart:
     back.wait(44);
     const fx = back.effects();
     // q1 is seated on a pad that freed.

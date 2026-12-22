@@ -20,7 +20,7 @@
  * against the product's isolate.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { ClientMessage, WireCommand } from '@/core/contracts/net';
+import { QUICK_PHRASES, type ClientMessage, type WireCommand } from '@/core/contracts/net';
 
 /** THE ONE LOOKUP BY A NAME THAT CAME OVER THE WIRE: the table's own entry, never one of its prototype's. */
 export function own<T>(table: Readonly<Record<string, T>>, id: string): T | undefined {
@@ -80,6 +80,8 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
     case 'input':
       for (const s of m.samples) if (!whole(s.applyTick)) return 'An input names no tick';
       return null;
+    case 'quick':
+      return own(QUICK_PHRASES, m.phrase) === undefined ? 'No such phrase' : null;
     case 'resync':
       return whole(m.island) && whole(m.epoch) ? null : 'No such island';
     default:
