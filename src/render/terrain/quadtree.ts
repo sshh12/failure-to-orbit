@@ -107,6 +107,8 @@ export class TileNode {
   itemCount = 0;
   /** Request priority of the current frame (streaming). */
   priority = 0;
+  /** Ground by a vessel, in a view that is asked for whole (SelectParams.eager): somebody waits for it. */
+  awaited = false;
   /** (Long before the first frame: a tile nobody has wanted is not one wanted lately.) */
   wantedFrame = -1000;
   /**
@@ -653,7 +655,9 @@ export class BodyQuadtree {
       return;
     }
     if (counted) n.neededFrame = p.frameIndex;
-    let pr = priority * (frustumClass === 0 ? 1 : 0.25);
+    const near = this.nearVessel(n);
+    if (p.prefetch === 0) n.awaited = near && p.eager === true;
+    let pr = priority * (near ? 4 : 1) * (frustumClass === 0 ? 1 : 0.25);
     if (p.prefetch > 0) pr *= p.prefetch;
     if (n.wantedFrame !== p.frameIndex) {
       n.wantedFrame = p.frameIndex;
@@ -718,7 +722,7 @@ export class BodyQuadtree {
             if (this.counted) c.neededFrame = p.frameIndex;
           } else {
             const size = this.faceSize / 2 ** c.level;
-            this.want(c, (childRange / Math.max(dc, 0.05 * size)) * (this.nearVessel(c) ? 4 : 1), ccls);
+            this.want(c, childRange / Math.max(dc, 0.05 * size), ccls);
             if (p.eager && c.deferUntil <= p.frameIndex) this.descend(c, dc, this.capSplit, 1);
           }
         }
@@ -754,7 +758,7 @@ export class BodyQuadtree {
       if (ccls === 2 || this.belowHorizon(c, c.cullTop < c.askTop ? c.cullTop : c.askTop)) continue;
       if (c.state !== TILE_READY) {
         const size = this.faceSize / 2 ** c.level;
-        this.want(c, 0.5 * (childRange / Math.max(dc, 0.05 * size)) * (this.nearVessel(c) ? 4 : 1), ccls, false);
+        this.want(c, 0.5 * (childRange / Math.max(dc, 0.05 * size)), ccls, false);
       } else {
         c.lastTouched = p.frameIndex;
       }

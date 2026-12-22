@@ -38,6 +38,8 @@ export interface TileJob {
   image: boolean;
   /** Fetch and decode the night-light image of this very tile. */
   night: boolean;
+  /** Somebody waits for this tile: its bytes are asked for as `first` (TileSource). */
+  first: boolean;
 }
 
 export type WorkerRequest = WorkerInit | TileJob;

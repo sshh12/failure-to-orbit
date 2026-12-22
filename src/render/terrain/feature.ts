@@ -225,6 +225,11 @@ export interface TerrainFeature extends RenderFeature, TemporalFeature {
    * file of the set cannot be read, or for a body the feature does not draw.
    */
   requestMaterials(bodyId: string): Promise<void>;
+  /**
+   * The camera goes down to a craft whose pilot waits for it (true from frame to frame while it does): the view is asked
+   * for several levels at once, not one per round trip, and the ground by the craft before everything else.
+   */
+  setArriving(on: boolean): void;
 }
 
 interface BodyState {
@@ -434,6 +439,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
   let initialised = false;
   let overflowReported = false;
   let fastFadeUntil = -1;
+  /** The camera is on its way down to a craft (setArriving). */
+  let arriving = false;
   // After resetTemporal: a detail scale that is in is shown at once (settleMaterials), for one frame.
   let snapMaterials = false;
   // Seconds of rendered frames: the clock of the fade-ins. (FrameContext.realTime stands still while a
@@ -886,12 +893,12 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       maxLevel: terrain.maxRenderLevel,
       frustum,
       occluderRadius: occluder,
-      fadeSeconds: cut || !morphEnabled ? 0 : clock < fastFadeUntil ? FAST_FADE_SECONDS : FADE_SECONDS,
+      fadeSeconds: cut || !morphEnabled ? 0 : arriving || clock < fastFadeUntil ? FAST_FADE_SECONDS : FADE_SECONDS,
       prefetch: 0,
       relief: b.relief,
     };
-    // After a cut the view is asked for whole, not one level per round trip, until it is complete.
-    if (cut) b.eager = true;
+    // After a cut, and on the way to a craft, the view is asked for whole, not one level per round trip, until it is complete.
+    if (cut || arriving) b.eager = true;
     // A VIEW AT REST KEEPS ITS SELECTION (core-2 part 3): the tree is walked again
     // only when something the selection depends on has changed - the observers (beyond a tenth of a
     // millimetre of where they stood at the walk), the frustum, K, the caps, a tile that arrived or went, a
@@ -1692,6 +1699,10 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       askMaterials(b, DETAIL_SCALES);
       if (materialsWhole(b)) return Promise.resolve();
       return new Promise<void>((resolve, reject) => materialWaiters.push({ body: b, resolve, reject }));
+    },
+
+    setArriving(on: boolean): void {
+      arriving = on;
     },
 
     rocks: rocksFeature,

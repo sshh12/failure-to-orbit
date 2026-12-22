@@ -253,6 +253,8 @@ export interface MenuHost {
   vehicleFacts(vehicle: VehicleDef): { massWet: number; diameter: number; height: number } | null;
   /** True while a transit's camera flight is on (the launch key to the hand-over). */
   readonly inTransit: boolean;
+  /** Where the craft of a running transit will stand (ROOT), until it is in the picture itself: its ground is due before it is. Else null. */
+  readonly awaitedAt: Vec3 | null;
   /** True while a transit HOLDS above its pad (a gate is open: the launch's answer, the ground, the craft): the camera drifts, the picture waits. */
   readonly holding: boolean;
   /**
@@ -1248,6 +1250,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     vehicleFacts(vehicle) {
       const caps = [deps.practice, deps.lobby].map((x) => analyses.get(x.stores.rules.get())?.get(vehicle.id)).find((x) => x !== undefined);
       return caps ? { massWet: caps.massWet, diameter: caps.diameter, height: caps.height } : null;
+    },
+    get awaitedAt() {
+      if (!transit || (transit.vesselId !== null && deps.seated(transit.vesselId))) return null;
+      return fixedToRoot(bodyOf(transit.site), padFrame(transit.site, transit.request.pad).position);
     },
     get inTransit() {
       return transit !== null;

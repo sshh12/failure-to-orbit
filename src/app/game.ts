@@ -1425,7 +1425,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const menuCamera = menu ? menu.frame(shown, realDt, frameMs) : null;
     if (menuCamera) {
       // The menu's camera (the planet from its orbit, a turntable, a site, a pad, the transit): the same outputs the view manager builds.
-      view = { camera: menuCamera, target: menuCamera, observers: buildLodObservers(defs, shown, menuCamera, terrain), listener: buildAudioListener(defs, shown, menuCamera) };
+      const awaited = menu!.awaitedAt;
+      const observers = buildLodObservers(defs, shown, menuCamera, terrain);
+      if (awaited) observers.push({ positionRoot: awaited, radiusBias: 0 });
+      view = { camera: menuCamera, target: menuCamera, observers, listener: buildAudioListener(defs, shown, menuCamera) };
     } else {
       view = views.update(snapshot, mapper.map(f, realDt, { pointerConsumed: map.consumed, ...(map.focus ? { focus: map.focus } : {}) }), realDt, f.pressed);
       if (hand) view = handedOver(view, realDt);
@@ -1470,6 +1473,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     audio.update({ snapshot: shown, listener: view.listener, realDt, warpFactor: snapshot.warp.factor, paused: paused || held });
     timings.mark('audio');
     cinema.beforeRender(view.camera);
+    features.terrain.setArriving(menu?.inTransit ?? false);
     renderer.render(shown, view.camera, view.observers, realDt);
     // THE STAGE'S CROSS-FADE (stageFade.ts): when this frame changed what the menu's stage draws (known once it is
     // drawn), the frame kept from the last one is laid over it and blended away; while a change is pending, this

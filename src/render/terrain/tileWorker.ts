@@ -20,6 +20,8 @@ const post = (m: WorkerResponse, transfer: Transferable[] = []): void => scope.p
 
 let provider: TerrainAuthority | null = null;
 let source: TileSource | null = null;
+/** Of the job whose reads are being asked for (all in one turn: `runJobIn`). */
+let first = false;
 let ready: Promise<void> | null = null;
 const manifests = new Map<string, TileManifest>();
 const N = IMAGE_TILE_SIZE;
@@ -28,7 +30,12 @@ const WORKER_RESIDENT_LEVEL = 0;
 
 async function init(msg: WorkerInit): Promise<void> {
   // The page's one reader of packs when the streamer handed a port to it; else a source of this worker's own.
-  const tiles: TileSource = msg.port ? connectPackReader(msg.port as unknown as ReaderPort) : createTileSource(msg.source);
+  const reader: TileSource = msg.port ? connectPackReader(msg.port as unknown as ReaderPort) : createTileSource(msg.source);
+  const tiles: TileSource = {
+    manifest: (tileset) => reader.manifest(tileset),
+    tile: (tileset, layer, key) => reader.tile(tileset, layer, key, first),
+    file: (tileset, path) => reader.file(tileset, path),
+  };
   source = tiles;
   // Level 0 of the pyramid per body instead of the manifest's resident level: a worker bakes tiles, it never
   // answers collision queries, and every bake asks for all it reads itself (`prepareTile`: levels 0..its own
@@ -173,6 +180,7 @@ async function runJobIn(slot: string, job: TileJob): Promise<void> {
   // tile's own night image): a pack source collects what is asked together into one ranged request per run
   // of bytes, and the layers of a tile lie next to each other in a pack. Over plain files the requests
   // simply overlap.
+  first = job.first;
   const baked = p.prepareTile(job.bodyId, job.key, slot).then(() => {
     const b = p.bakeTile(job.bodyId, job.key);
     t1 = performance.now();
