@@ -355,7 +355,7 @@ describe('the far set', () => {
     expect(live.lines.filter((l) => l.startsWith('needsRun'))).toHaveLength(1);
   }, 120_000);
 
-  it('the two cases in which `add` would decide another tier than the member has: a waiting ship and a Reduced piece whose origin is above the top of the air while the centre of mass is below it, and a Reduced piece that is protected now', () => {
+  it('a member made again is as it was held: a waiting ship and a Reduced piece whose origin is above the top of the air while the centre of mass is below it (`add` judges them alike), and a Reduced piece that is protected now (`add` would not)', () => {
     const frames = new BodyFrames(s.system, s.deps.terrain);
     const top = s.defs.bodies['earth']!.atmosphere!.simTop;
     const altitude = (r: Vec3, tick: number): number => frames.altitudeAt('earth', r, utOfTick(tick));
@@ -382,11 +382,10 @@ describe('the far set', () => {
     expect(altitude(ship.vessel.r, ship.reducedTick)).toBeGreaterThan(top);
     expect(altitude(comStateOf(ship.vessel).r, ship.reducedTick)).toBeLessThan(top);
     const shipStore = stored(ships);
-    // `add` looks at the origin: the ship is out of the air for it, and it is put on a new conic.
+    // `add` looks at the centre of mass: the ship is in the air for it too.
     const asAdded = new FarSet(frames, farLog().sink).add(revive(shipStore[0]!), 'earth', ship.reducedTick, { ...from, revision: ship.revision });
-    expect(asAdded.waiting).toBe(false);
-    expect(asAdded.orbit).not.toBeNull();
-    expect(asAdded.revision).toBe(ship.revision + 1);
+    expect(asAdded.waiting).toBe(true);
+    expect(asAdded.orbit).toBeNull();
     // `adopt` takes it as it was, and tells nobody; the island that then runs it flies the same flight.
     const againShip = farLog();
     const shipsAgain = rebuilt(shipStore, frames, againShip.sink, ships.protect);
@@ -412,8 +411,7 @@ describe('the far set', () => {
     expect(altitude(comStateOf(piece.vessel).r, piece.reducedTick)).toBeLessThan(top);
     const pieceStore = stored(pieces);
     const pieceAdded = new FarSet(frames, farLog().sink).add(revive(pieceStore[0]!), 'earth', piece.reducedTick, { ...from, revision: piece.revision });
-    expect(pieceAdded.tier).toBe('rails');
-    expect(pieceAdded.revision).toBe(piece.revision + 1);
+    expect(pieceAdded.tier).toBe('reduced');
     const againPiece = farLog();
     const piecesAgain = rebuilt(pieceStore, frames, againPiece.sink, pieces.protect);
     expect(picture(piecesAgain)).toEqual(picture(pieces));

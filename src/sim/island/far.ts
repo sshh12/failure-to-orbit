@@ -305,7 +305,9 @@ export class FarSet {
     o.env.sunDir = vessel.sun.dir;
     o.env.sunVisibility = vessel.sun.visibility;
     if (vessel.hold === null) {
-      if (this.inAir(bodyId, vessel.r, utOfTick(tick))) {
+      // (Judged at the centre of mass, as an island and the directory judge it: a ship that has just climbed out of
+      // the air with its origin still in it would be handed back at the tick it was let go, for ever.)
+      if (this.inAir(bodyId, comStateOf(vessel).r, utOfTick(tick))) {
         // Debris flies on in the Reduced tier; anything else waits for its run.
         if (this.reducible(vessel)) o.tier = 'reduced';
         else o.waiting = true;
@@ -324,10 +326,8 @@ export class FarSet {
    * A member AS IT WAS HELD BEFORE (a host that makes a far set again from what its store holds of each member,
    * and a migration): every field as given, NOTHING DECIDED by where the vessel is or by
    * what the host protects, and the sink is told nothing. `add` decides the tier of a vessel that is handed
-   * over; a member that is made again has its tier already, and `add` would decide another for a Reduced piece
-   * or a waiting ship whose origin is above the top of the air while its centre of mass is below it (it entered
-   * through the event of its conic, which is the centre of mass's), and for a Reduced piece that was debris
-   * when it entered the tier and is protected now. The vessel is the object's state at `reducedTick` (a Reduced
+   * over; a member that is made again has its tier already, and `add` would decide another for a Reduced piece that
+   * was debris when it entered the tier and is protected now. The vessel is the object's state at `reducedTick` (a Reduced
    * piece's last step, a waiting ship's entry) or wherever it was last brought to (on a conic, held: both are
    * evaluated when asked for). The set's hold of an away body follows what the object needs, as after `add`.
    * A state the set itself never holds is refused: a conic with anything but a free vessel on rails that does
