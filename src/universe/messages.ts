@@ -1739,10 +1739,12 @@ export class IslandStream implements HostListener {
 
   /**
    * The session's replica is not the server's island any more (the client found a pose out of tolerance, or
-   * resumed): its next `take` holds the island.
+   * resumed, or its page is another one): its next `take` holds the island, and the near tier's origins are said again.
    */
   resync(accountId: string): void {
-    this.feed(accountId).resync = true;
+    const f = this.feed(accountId);
+    f.resync = true;
+    f.nearOrigins.clear();
   }
 
   /** How often a session was sent an island, by reason (a gateway's count; the test of the rule of a replica). */
