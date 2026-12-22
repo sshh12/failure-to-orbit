@@ -22,6 +22,11 @@ const LOAD_MEMORY = 0.5;
 /** Reasons of `vesselRemoved` that are a loss (the others tidy up, or send the ship home). */
 const LOST: ReadonlySet<string> = new Set(['burnedUp', 'impact', 'lost', 'pressure']);
 
+/** What goes wrong up to this long after the link is back, s, is the outage's doing: the pilot has just got her hands back on the ship. */
+const OUTAGE_AFTERMATH = 15;
+/** The ship as the server has it is on the screen this long after the link is back, s. */
+const SEEN_AGAIN = 2;
+
 /** Events that damage a ship. */
 const DAMAGE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['collision', 'jointBroken', 'partDestroyed']);
 
@@ -55,6 +60,11 @@ export class FlightLossWatch {
   private met: { speed: number; what: 'ground' | 'water' | 'launch pad' } | null = null;
   /** The ships around, as they were last seen whole, and the callsign of another pilot who owns one: what is hit may be gone in the snapshot that tells it. */
   private readonly others = new Map<string, { name: string; callsign: string | null }>();
+  /** The link is lost; the universe time it came back at; and the parts the ship had when it was lost (null: looked at). */
+  private away = false;
+  private backUt = -Infinity;
+  private seenUt = 0;
+  private partsAtLoss: number | null = null;
   /** The height of the read-outs is the middle's: what it reads while the ship stands. */
   private standing = 0;
 
@@ -68,8 +78,17 @@ export class FlightLossWatch {
     return this.ended ? this.first : null;
   }
 
-  /** The loss, once the ship is gone; null while it flies (also damaged). Call it with every snapshot drained: it lives on their events. */
-  update(s: SimSnapshot): FlightLoss | null {
+  /**
+   * The loss, once the ship is gone; null while it flies (also damaged). Call it with every snapshot drained: it lives on
+   * their events. `linkLost`: the ship flies without its pilot, and what happens to it is not her doing.
+   */
+  update(s: SimSnapshot, linkLost = false): FlightLoss | null {
+    if (linkLost && !this.away) this.partsAtLoss = this.partsOf(s);
+    // (The time the server flew on alone is passed in one step, a moment after the link is back: the outage ends with it.)
+    const caughtUp = this.seenUt - this.backUt < SEEN_AGAIN && s.simUt - this.seenUt > 1;
+    if (!linkLost && (this.away || caughtUp)) this.backUt = s.simUt;
+    this.away = linkLost;
+    this.seenUt = s.simUt;
     const active = s.activeVesselId;
     if (active !== null && active !== this.shipId) {
       // (What broke the ship is told of the vessel it was, with the news that the pilot sits in a piece of it.)
@@ -83,13 +102,30 @@ export class FlightLossWatch {
     const mine = v?.crafts[0]?.ownerId ?? null;
     for (const x of s.vessels) if (x.id !== this.shipId && x.parts.length > 0 && !this.others.get(x.id)?.callsign) this.others.set(x.id, { name: x.name, callsign: x.crafts.find((c) => c.ownerId !== null && c.ownerId !== mine)?.ownerCallsign ?? null });
     for (const e of s.events) if (e.vesselId === this.shipId) this.hear(e, s);
+    this.lookAfterOutage(s);
     if (s.mission.failed && !this.ended) {
       this.ended = true;
-      this.first ??= { cause: s.mission.failureReason ?? 'The ship is lost', advice: null };
+      this.note({ cause: s.mission.failureReason ?? 'The ship is lost', advice: null }, s);
     }
     if (this.ended) return this.first;
     if (active !== null) this.remember(s);
     return null;
+  }
+
+  /** Parts that are gone when the link is back went while nobody steered: no event tells of it. */
+  private lookAfterOutage(s: SimSnapshot): void {
+    if (this.away || this.partsAtLoss === null) return;
+    const parts = this.partsOf(s);
+    // (The ship as the server has it comes a moment after the link; a stage dropped meanwhile is no damage.)
+    if (s.simUt - this.backUt > SEEN_AGAIN || s.events.some((e) => e.type === 'stageFired' || e.type === 'decoupled')) this.partsAtLoss = null;
+    else if (parts > 0 && parts < this.partsAtLoss) {
+      this.partsAtLoss = null;
+      this.first ??= { cause: 'Broke up while the connection was lost', advice: null };
+    }
+  }
+
+  private partsOf(s: SimSnapshot): number {
+    return s.vessels.find((v) => v.id === this.shipId)?.parts.length ?? 0;
   }
 
   /** Another vessel under the pilot: what is left of the ship (it broke up, or docked, or parted) goes on with its damage; any other is a new flight. */
@@ -107,6 +143,8 @@ export class FlightLossWatch {
     this.others.clear();
     this.ended = false;
     this.peakLoad = { air: 0, g: 0, ut: -Infinity };
+    this.backUt = -Infinity;
+    this.partsAtLoss = null;
   }
 
   private remember(s: SimSnapshot): void {
@@ -129,8 +167,8 @@ export class FlightLossWatch {
         this.met = { speed: e.speed, what: 'water' };
         return;
       case 'jointBroken':
-        if (!this.low()) this.note(this.brokeUp(where));
-        else if (this.met?.what === 'launch pad') this.note(this.hitGround());
+        if (!this.low()) this.note(this.brokeUp(where), s);
+        else if (this.met?.what === 'launch pad') this.note(this.hitGround(), s);
         return;
       case 'collision': {
         // What it left behind (nobody commands it): close to the ground that is the clamps it stood on, and higher up
@@ -143,25 +181,28 @@ export class FlightLossWatch {
           return;
         }
         if (e.partsDestroyed.length === 0) return;
-        this.note({ cause: `Collided with ${whom?.callsign ? `${whom.callsign}'s ` : ''}${whom?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null });
+        this.note({ cause: `Collided with ${whom?.callsign ? `${whom.callsign}'s ` : ''}${whom?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null }, s);
         return;
       }
       case 'partDestroyed':
-        if (e.cause === 'overheat') this.note({ cause: `Burned up: heating${where}`, advice: NEXT_TIME.heat });
-        else if (e.cause === 'impact') this.note(this.hitGround());
-        else if (e.cause === 'overstress') this.note({ cause: `Crushed: air pressure${where}`, advice: null });
-        else if (e.cause === 'explosion') this.note({ cause: `Exploded${where}`, advice: null });
+        if (e.cause === 'overheat') this.note({ cause: `Burned up: heating${where}`, advice: NEXT_TIME.heat }, s);
+        else if (e.cause === 'impact') this.note(this.hitGround(), s);
+        else if (e.cause === 'overstress') this.note({ cause: `Crushed: air pressure${where}`, advice: null }, s);
+        else if (e.cause === 'explosion') this.note({ cause: `Exploded${where}`, advice: null }, s);
         return;
       case 'crewLost':
         this.ended = true;
-        this.first ??= /G-LOC|decelerat/i.test(e.cause)
-          ? { cause: `Crew lost: ${Math.round(Math.max(this.peakLoad.g, at?.gLoad ?? 0))} g for too long${where}`, advice: NEXT_TIME.gLoad }
-          : { cause: `Crew lost: ${e.cause.toLowerCase()}${where}`, advice: null };
+        this.note(
+          /G-LOC|decelerat/i.test(e.cause)
+            ? { cause: `Crew lost: ${Math.round(Math.max(this.peakLoad.g, at?.gLoad ?? 0))} g for too long${where}`, advice: NEXT_TIME.gLoad }
+            : { cause: `Crew lost: ${e.cause.toLowerCase()}${where}`, advice: null },
+          s,
+        );
         return;
       case 'vesselRemoved':
         if (!LOST.has(e.reason)) return;
         this.ended = true;
-        this.first ??= e.reason === 'burnedUp' ? { cause: `Burned up: heating${where}`, advice: NEXT_TIME.heat } : e.reason === 'impact' ? this.hitGround() : { cause: `Lost${where}`, advice: null };
+        this.note(e.reason === 'burnedUp' ? { cause: `Burned up: heating${where}`, advice: NEXT_TIME.heat } : e.reason === 'impact' ? this.hitGround() : { cause: `Lost${where}`, advice: null }, s);
         return;
       default:
     }
@@ -172,8 +213,9 @@ export class FlightLossWatch {
   }
 
   /** The first damage of a flight is its cause; a ship that then lands safely was not lost. */
-  private note(loss: FlightLoss): void {
-    this.first ??= loss;
+  private note(loss: FlightLoss, s: SimSnapshot): void {
+    const outage = this.away ? 'while the connection was lost' : s.simUt - this.backUt < OUTAGE_AFTERMATH ? 'right after the connection was lost' : null;
+    this.first ??= outage === null ? loss : { cause: `${loss.cause}, ${outage}`, advice: null };
   }
 
   private brokeUp(where: string): FlightLoss {

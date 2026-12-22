@@ -742,7 +742,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     failureActions: deps.menu
       ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', run: () => menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: lossWatch.loss?.cause ?? null }) }]
       : [{ label: startKind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
-    loss: (s) => lossWatch.update(s),
+    loss: (s) => lossWatch.update(s, link !== null && sim.active !== home && link.stores.link.get().state !== 'online'),
     helpActions: [{ label: 'Launch guide', title: 'Show the launch guide', run: () => assist.toggleGuide(true) }],
   });
   hud.mount(uiRoot);
@@ -1441,7 +1441,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       guideCard.show(assist.card);
       guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);
-      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: link !== null && sim.active !== home ? linkNotice(link.stores.link.get()) : null });
+      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: link !== null && sim.active !== home ? linkNotice(link.stores.link.get(), snapshot.time) : null });
     }
     timings.mark('hud');
     audio.update({ snapshot: shown, listener: view.listener, realDt, warpFactor: snapshot.warp.factor, paused: paused || held });
