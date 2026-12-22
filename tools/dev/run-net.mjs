@@ -16,7 +16,8 @@ if (!process.env.STACK_ENDPOINTS && !process.env.NET_WITHOUT_STACK) {
   process.exit(3);
 }
 const vitest = path.join(path.dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
-const res = spawnSync(process.execPath, [vitest, 'run', ...process.argv.slice(2)], {
+// (One file at a time: the suites share the stack's one server, and some of them kill it.)
+const res = spawnSync(process.execPath, [vitest, 'run', '--no-file-parallelism', ...process.argv.slice(2)], {
   cwd: repoRoot,
   stdio: 'inherit',
   env: { ...process.env, NET: '1' },
