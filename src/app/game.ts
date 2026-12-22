@@ -1609,7 +1609,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     };
     const say = (why: 'graphics' | 'fault'): void => {
       deps.onFatal(stoppedScreen(why, flight, allowed, spanText(link?.stores.rules.get().disconnect.reconnectGrace ?? 0)), () => {
-        if (!leave(allowed ? flight : null)) location.reload();
+        // (This screen has said what becomes of a practice flight: the next page only takes up a ship.)
+        if (!leave(allowed && flight !== 'practice' ? flight : null)) location.reload();
       });
       // (Neither the engines' noise nor the flight's keys go on under it.)
       audio.dispose();
