@@ -3,6 +3,7 @@
  * mode (whole packs on disk, bucket ranges with real SigV4 presigned URLs, mirror ranges, mirror slices),
  * request coalescing, the failover rules and incremental packing.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -268,6 +269,51 @@ describe('requests', () => {
     expect(urls.filter((u) => u.includes(index)).length).toBeLessThanOrEqual(Math.ceil(indexBytes / 65536));
     expect(urls.length * 4).toBeLessThanOrEqual(tiles.length);
     fs.rmSync(big, { recursive: true, force: true });
+  });
+
+  it('what a player waits for is there before what was asked for earlier, over one connection, and before the end of a long file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-f-'));
+    const mixed = path.join(dir, 'out');
+    const long = crypto.randomBytes(12e6);
+    fs.mkdirSync(path.join(dir, 'pictures'));
+    fs.writeFileSync(path.join(dir, 'pictures', 'long.bin'), long);
+    await packSet({ dir: path.join(dir, 'pictures'), set: 'pictures', type: 'files', out: mixed });
+    await packSet({ dir: path.join(tileRoot, 'fixture-earth'), set: 'fixture-earth', type: 'tiles', out: mixed, ...SMALL });
+    const { localPackList } = await import('../../../tools/pack/localPacks');
+    const inner = createLocalPackFetch(mixed);
+    let fileOnTheLine = (): void => undefined;
+    const sent = new Promise<void>((resolve) => (fileOnTheLine = resolve));
+    const { fetch: f } = countingFetch(
+      async () => localPackList(mixed),
+      async (input, init) => {
+        const res = await inner(input, init);
+        const bytes = await res.arrayBuffer();
+        if (bytes.byteLength > 1e6) fileOnTheLine();
+        await new Promise((r) => setTimeout(r, 10 + bytes.byteLength / 1e5));
+        return new Response(bytes, { status: res.status, headers: res.headers });
+      },
+    );
+    // No coalescing: every tile is a request of its own.
+    const src = createPackTileSource({ packListUrl: LOCAL_PACK_LIST_URL, fetch: f, maxConcurrent: 1, coalesceGapBytes: 0, maxRangeBytes: 1 });
+    const tiles = (await promisedTiles(createFsTileSource(tileRoot), 'fixture-earth')).filter((t) => t.key.level === 2 && t.layer === 'height').slice(0, 40);
+    await src.tile('fixture-earth', 'height', tiles[0]!.key);
+    const done: string[] = [];
+    const file = src.file('pictures', 'long.bin').then((bytes) => {
+      done.push('the long file');
+      return bytes;
+    });
+    await sent;
+    const view = tiles.slice(1, -1).map((t) => src.tile('fixture-earth', t.layer, t.key).then(() => done.push('the view')));
+    await new Promise((r) => setTimeout(r, 25));
+    const already = done.length;
+    await src.tile('fixture-earth', 'height', tiles.at(-1)!.key, true).then(() => done.push('the pad'));
+    expect(done.length - already).toBeLessThanOrEqual(3);
+    expect(done).not.toContain('the long file');
+    await Promise.all(view);
+    expect(Buffer.from(await file).equals(long)).toBe(true);
+    // Asked for before the view, it does not wait for the end of it.
+    expect(done.at(-1)).toBe('the view');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('a slice is fetched once for all the tiles inside it, and sends at most 1.5 bytes per byte needed', async () => {

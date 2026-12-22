@@ -8,8 +8,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { RenderContext } from '@/core/contracts/render';
+import { dirToTile } from '@/core/geo/cubeSphere';
 import { registerCore, type CoreApi } from '@/render/core/coreApi';
 import { createShaderLibrary } from '@/render/core/shaders/library';
+import { morphWindow } from '@/render/terrain/lod';
 import { BodyQuadtree } from '@/render/terrain/quadtree';
 import { TileStreamer, type StreamBody } from '@/render/terrain/streamer';
 import type { TileJob, TileResult, WorkerInit } from '@/render/terrain/workerProtocol';
@@ -176,5 +178,27 @@ describe('TileStreamer: the order of what is streamed', () => {
     expect(sent.length).toBe(2 * (6 + 24 + 96) + 384 + 2);
     expect(errors).toEqual([]);
     streamer.dispose();
+  });
+
+  it('of a view that is asked for whole, the ground by a craft is read before the rest', () => {
+    const R = 1e6;
+    const camera = { pos: { x: 2 * R, y: 0, z: 0 }, r: 2 * R, dir: { x: 1, y: 0, z: 0 }, bias: 0, vessel: false, cap: 99 };
+    const craft = { ...camera, pos: { x: R + 10, y: 0, z: 0 }, r: R + 10, vessel: true };
+    const noImages = { format: 'webp', globalMaxLevel: -1, coverage: {} } as unknown as StreamBody['albedoLayer'];
+    const readFirst = (eager: boolean): { asked: number; first: number[] } => {
+      const { ctx, defs } = setUp();
+      const streamer = new TileStreamer(ctx, defs, { workers: 2, tileLayers: 64, imageLayers: 64, nightLayers: 16 }, { kind: 'fetch', baseUrl: '/tiles' });
+      const body: StreamBody = { id: 'seen', tileset: 'seen', tree: new BodyQuadtree(R, -1e3, 1e3), albedoLayer: noImages, nightLayer: undefined };
+      streamer.start(['seen']);
+      streamer.addBody(body);
+      for (const w of RecordingWorker.made) w.onmessage!({ data: { type: 'ready' } });
+      body.tree.select({ frameIndex: 1, time: 0, observers: [camera, craft], K: 100, window: morphWindow(100), cap: 99, maxLevel: 6, frustum: null, occluderRadius: 0, fadeSeconds: 0, prefetch: 0, relief: { level: 3, range: 16 * R }, eager });
+      streamer.update(1);
+      const jobs = RecordingWorker.made.flatMap((w) => w.posted as (TileJob | WorkerInit)[]).filter((m): m is TileJob => m.type === 'tile');
+      streamer.dispose();
+      return { asked: jobs.length, first: jobs.filter((j) => j.first).map((j) => j.key.face) };
+    };
+    expect(readFirst(true)).toEqual({ asked: 6, first: [dirToTile(craft.dir, 0).key.face] });
+    expect(readFirst(false)).toEqual({ asked: 6, first: [] });
   });
 });

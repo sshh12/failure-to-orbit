@@ -44,7 +44,7 @@ export interface ReaderPort {
 
 type Ask =
   | { op: 'manifest'; set: string }
-  | { op: 'tile'; set: string; layer: string; key: TileKey }
+  | { op: 'tile'; set: string; layer: string; key: TileKey; first?: boolean }
   | { op: 'file'; set: string; path: string }
   | { op: 'fileRange'; set: string; path: string; from: number; length: number }
   | { op: 'sets' }
@@ -169,7 +169,7 @@ export function servePackReader(source: PackTileSource, port: ReaderPort, pacing
       case 'manifest':
         return source.manifest(ask.set);
       case 'tile':
-        return source.tile(ask.set, ask.layer, ask.key);
+        return source.tile(ask.set, ask.layer, ask.key, ask.first);
       case 'file':
         return source.file(ask.set, ask.path);
       case 'fileRange':
@@ -262,7 +262,7 @@ export function connectPackReader(port: ReaderPort, makeChannel: () => { port1: 
       }
       return p;
     },
-    tile: (set, layer, key) => ask<Uint8Array | null>({ op: 'tile', set, layer, key: { face: key.face, level: key.level, x: key.x, y: key.y } }),
+    tile: (set, layer, key, first) => ask<Uint8Array | null>({ op: 'tile', set, layer, key: { face: key.face, level: key.level, x: key.x, y: key.y }, first }),
     file: (set, path) => ask<Uint8Array>({ op: 'file', set, path }),
   };
   return {

@@ -484,14 +484,15 @@ export class TileStreamer {
 
   /**
    * The order in which queued tiles go to the workers (the highest first): the roots, without which a body is not
-   * drawn; what a view wants now, the always-resident levels of it before the finer ones that need them for parents;
-   * then the coarse levels nobody looks at, coarse before fine. The always-resident levels and the one loaded ahead
-   * are hundreds of tiles of the far sides of the planets: in front of the view they were a minute of a player's wait.
+   * drawn; what a view wants now, the always-resident levels of it before the finer ones that need them for parents and
+   * the ground by a craft that is waited for before the rest; then the coarse levels nobody looks at, coarse before
+   * fine. The always-resident levels and the one loaded ahead are hundreds of tiles of the far sides of the planets: in
+   * front of the view they were a minute of a player's wait.
    */
   private rank(n: TileNode): number {
     const pin = n.pinned && !n.preload;
     if (n.level === 0) return 1e9;
-    if (n.wantedFrame >= this.frame - STALE_FRAMES) return pin ? 1e9 - n.level * 1e6 : n.priority;
+    if (n.wantedFrame >= this.frame - STALE_FRAMES) return pin ? 1e9 - n.level * 1e6 : n.awaited ? 1e8 + n.priority : n.priority;
     return n.pinned ? -n.level : n.priority;
   }
 
@@ -528,7 +529,7 @@ export class TileStreamer {
       this.queueBody.delete(best);
       best.state = TILE_LOADING;
       const id = this.nextJob++;
-      const job: TileJob = { type: 'tile', id, bodyId: body.id, tileset: body.tileset, key: best.key, image: ownsData(body.albedoLayer, best), night: ownsData(body.nightLayer, best) };
+      const job: TileJob = { type: 'tile', id, bodyId: body.id, tileset: body.tileset, key: best.key, image: ownsData(body.albedoLayer, best), night: ownsData(body.nightLayer, best), first: best.awaited };
       slot.jobs.set(id, { node: best, body });
       slot.worker.postMessage(job);
     }

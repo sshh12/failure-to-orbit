@@ -290,6 +290,8 @@ interface LazyBody {
   /** The slots that hold the body, and those whose request for it is still running. */
   holders: Set<string>;
   refs: LayerRef[];
+  /** What the requests that wait for a load will pin once it is over: asked for beside the body's own levels, not behind them. */
+  behind: ((b: BodyRuntime) => TileRequest[])[];
 }
 
 const LOADED: TerrainLoadResult = { ok: true };
@@ -398,7 +400,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
 
   // Lazy bodies (the module comment).
   const lazy = new Map<string, LazyBody>();
-  for (const id of ids) if (!preloaded.includes(id)) lazy.set(id, { generation: 0, loading: null, holders: new Set(), refs: [] });
+  for (const id of ids) if (!preloaded.includes(id)) lazy.set(id, { generation: 0, loading: null, holders: new Set(), refs: [], behind: [] });
   /** The body each slot holds (its latest successful request named it). */
   const slotBody = new Map<string, string>();
   /** The body a slot's running request named, while the slot does not hold it yet. */
@@ -414,6 +416,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
     const l = lazy.get(id)!;
     l.generation++;
     l.loading = null;
+    l.behind.length = 0;
     if (bodies.has(id)) {
       store.releaseSlot(`__resident:${id}`);
       store.releaseSlot(`__disc-elevation:${id}`);
@@ -452,6 +455,9 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
   };
   const isLoaded = (bodyId: string): boolean => bodies.has(bodyId) && (lazy.get(bodyId)?.loading ?? null) === null;
 
+  /** Ask for what a request will pin when its body is in (what fails or is refused here is the request's own to say). */
+  const askBeside = (b: BodyRuntime, pin: (b: BodyRuntime) => TileRequest[]): void => void store.ensure(pin(b), null).catch(() => undefined);
+
   /** Load a lazy body that is not loaded: one load per body at a time, shared by every request that waits for it. */
   const load = (id: string): Promise<BodyLoad> => {
     const l = lazy.get(id)!;
@@ -465,6 +471,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       bodies.set(id, b);
       const pyramid = store.tryEnsure(b.terrain.pyramidRequests(b.terrain.residentLevel), `__resident:${id}`);
       if (pyramid instanceof TileBudgetError) return pyramid;
+      for (const pin of l.behind.splice(0)) askBeside(b, pin);
       await pyramid;
       if (l.generation !== gen) return 'superseded';
       await sampleDiscs(b, `__disc-elevation:${id}`);
@@ -541,6 +548,11 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       return tiles.then(() => (slotSerial.get(slot) === serial ? LOADED : overtaken()));
     };
     if (isLoaded(bodyId)) return finish();
+    if (pin) {
+      const b = bodies.get(bodyId);
+      if (b) askBeside(b, pin);
+      else lazy.get(bodyId)!.behind.push(pin);
+    }
     return load(bodyId).then((r) => {
       if (r instanceof TileBudgetError) {
         abandon(slot, bodyId);

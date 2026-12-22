@@ -52,6 +52,7 @@ import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
+import type { TileSource } from '@/core/contracts/terrain';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
@@ -473,7 +474,12 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // half a second of the key: nine consecutive frames of 33 to 117 ms, run m4). The same bits either way; a load
   // resolves that much later. On the direct path the bodies load behind the loading screen, where the turn costs
   // nothing that shows, and a flight's discs arrive between its frames.
-  const terrainMade = createTerrainProvider(defs, deps.delivery.source, { ...(deps.menu ? { preload: [] } : {}), yieldTurn: turn }).catch((e: unknown) => {
+  // Nobody flies before the ground his craft stands on is in: what the authority reads goes out first. (Not the other
+  // home bodies': no flight at hand waits for them.)
+  const { source } = deps.delivery;
+  const later = new Set(homeBodies.slice(1).map((id) => defs.bodies[id]!.terrain!.tileset));
+  const flownFrom: TileSource = { ...source, tile: (set, layer, key) => source.tile(set, layer, key, !later.has(set)) };
+  const terrainMade = createTerrainProvider(defs, flownFrom, { ...(deps.menu ? { preload: [] } : {}), yieldTurn: turn }).catch((e: unknown) => {
     // A page that reads plain files because its endpoint document names no pack list says so in the same word.
     const why = deps.delivery.kind === 'fetch' && deps.delivery.endpoints ? ` (this page reads plain tile files: ${deps.delivery.reason})` : '';
     throw new Error(`${e instanceof Error ? e.message : String(e)}${why}`);
@@ -629,7 +635,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       gates: () => ({
         // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
         ground: !sim.held,
-        models: features.ocean.isIdle?.() !== false && core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        models: core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        sea: features.ocean.isIdle?.() !== false,
       }),
       // What the arrival will show is asked for when the camera sets off (it is in already on the home site, asked
       // behind the title's key; a launch to another site or of another craft finds it on its way).
@@ -1419,7 +1426,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const menuCamera = menu ? menu.frame(shown, realDt, frameMs) : null;
     if (menuCamera) {
       // The menu's camera (the planet from its orbit, a turntable, a site, a pad, the transit): the same outputs the view manager builds.
-      view = { camera: menuCamera, target: menuCamera, observers: buildLodObservers(defs, shown, menuCamera, terrain), listener: buildAudioListener(defs, shown, menuCamera) };
+      const awaited = menu!.awaitedAt;
+      const observers = buildLodObservers(defs, shown, menuCamera, terrain);
+      if (awaited) observers.push({ positionRoot: awaited, radiusBias: 0 });
+      view = { camera: menuCamera, target: menuCamera, observers, listener: buildAudioListener(defs, shown, menuCamera) };
     } else {
       view = views.update(snapshot, mapper.map(f, realDt, { pointerConsumed: map.consumed, ...(map.focus ? { focus: map.focus } : {}) }), realDt, f.pressed);
       if (hand) view = handedOver(view, realDt);
@@ -1464,6 +1474,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     audio.update({ snapshot: shown, listener: view.listener, realDt, warpFactor: snapshot.warp.factor, paused: paused || held });
     timings.mark('audio');
     cinema.beforeRender(view.camera);
+    features.terrain.setArriving(menu?.inTransit ?? false);
     renderer.render(shown, view.camera, view.observers, realDt);
     // THE STAGE'S CROSS-FADE (stageFade.ts): when this frame changed what the menu's stage draws (known once it is
     // drawn), the frame kept from the last one is laid over it and blended away; while a change is pending, this

@@ -181,8 +181,8 @@ export interface MenuDeps {
   /** The cards' pictures, `id -> URL` (public/assets/ui/cards). */
   cards: Readonly<Record<string, string>>;
   reportError(message: string): void;
-  /** The gates of the transit that are the scene's: the simulation has the ground under the craft; the craft's models and the near sea can be drawn. */
-  gates(): { ground: boolean; models: boolean };
+  /** The gates of the transit that are the scene's: the simulation has the ground under the craft; the craft's models can be drawn; the near sea can (else the far one stands in). */
+  gates(): { ground: boolean; models: boolean; sea: boolean };
   /**
    * A transit's camera flight begins, to a pad of a site on `bodyId`: what its arrival will show is asked for now,
    * ahead of the camera (the destination's material set, the pad's structures and maps, the craft's).
@@ -253,6 +253,8 @@ export interface MenuHost {
   vehicleFacts(vehicle: VehicleDef): { massWet: number; diameter: number; height: number } | null;
   /** True while a transit's camera flight is on (the launch key to the hand-over). */
   readonly inTransit: boolean;
+  /** Where the craft of a running transit will stand (ROOT), until it is in the picture itself: its ground is due before it is. Else null. */
+  readonly awaitedAt: Vec3 | null;
   /** True while a transit HOLDS above its pad (a gate is open: the launch's answer, the ground, the craft): the camera drifts, the picture waits. */
   readonly holding: boolean;
   /**
@@ -1082,7 +1084,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const craftWaits = !tr.acknowledged || !arrived || !gates.ground || !gates.models;
     // (Looked at from just above the hold: a flight that finds its ground in does not stop there.)
     if (tr.ground === 'awaited' && tr.u > 0.9 * hold) {
-      if (groundIn(deps.viewGround(tr.site.bodyId, padSurroundings(tr.site, tr.request.pad)))) tr.ground = 'in';
+      if (gates.sea && groundIn(deps.viewGround(tr.site.bodyId, padSurroundings(tr.site, tr.request.pad)))) tr.ground = 'in';
       else if (!transitMayWait(tr.plan, tr.elapsed)) tr.ground = 'late';
     }
     const gatesOpen = craftWaits || tr.ground === 'awaited';
@@ -1097,7 +1099,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       tr.u = Math.min(1, tr.u + (dt * tr.speed * tr.pace) / tr.plan.duration);
     }
     if (gatesOpen && tr.u > hold) tr.u = hold;
-    const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !arrived ? 'Joining your craft on the pad' : !gates.ground ? 'Loading the ground under the pad' : !gates.models ? 'Rolling the craft out' : 'Loading the ground around the pad';
+    const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !arrived ? 'Joining your craft on the pad' : !gates.ground ? 'Loading the ground under the pad' : !gates.models ? 'Rolling the craft out' : !gates.sea ? 'Filling the sea by the pad' : 'Loading the ground around the pad';
     const words = tr.holding ? waiting : tr.u < hold ? null : 'Pad clear';
     shell.transitStatus(tr.autopilot ? [...(words !== null ? [words] : []), 'The autopilot flies from the pad'].join(' · ') : words, tr.holding);
     // At and below the hold the pad is in view: the exposure heads for what the meter reads there, so the
@@ -1258,6 +1260,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     vehicleFacts(vehicle) {
       const caps = [deps.practice, deps.lobby].map((x) => analyses.get(x.stores.rules.get())?.get(vehicle.id)).find((x) => x !== undefined);
       return caps ? { massWet: caps.massWet, diameter: caps.diameter, height: caps.height } : null;
+    },
+    get awaitedAt() {
+      if (!transit || (transit.vesselId !== null && deps.seated(transit.vesselId))) return null;
+      return fixedToRoot(bodyOf(transit.site), padFrame(transit.site, transit.request.pad).position);
     },
     get inTransit() {
       return transit !== null;
