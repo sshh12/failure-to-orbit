@@ -6,110 +6,9 @@
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
-import fs from 'node:fs';
-import type { Browser, Page } from '@playwright/test';
-import { assertDiscreteGpu, expect, openPage, saveScreenshot, test } from '../harness';
+import { expect, openPage, saveScreenshot, test } from '../harness';
 import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-
-const BOOT_MS = 300_000;
-const SHOTS = 'multiplayer';
-
-/** What a page holds of the universe it flies in. */
-const flight = (page: Page) =>
-  page.evaluate(() => {
-    const s = window.__test!.state()!;
-    return {
-      kind: window.__test!.sessionKind!(),
-      mine: s.activeVesselId,
-      simUt: s.simUt,
-      vessels: s.vessels.map((v) => ({ id: v.id, name: v.name, owner: v.crafts[0]?.ownerCallsign ?? null, height: Math.hypot(v.r.x, v.r.y, v.r.z) })),
-      link: window.__test!.stores!()!.link,
-    };
-  });
-
-/** Click the control `focus` of the menu once it is there and can be used. */
-async function press(page: Page, focus: string): Promise<void> {
-  const control = page.locator(`[data-focus="${focus}"]:not([aria-disabled="true"])`).first();
-  await control.click({ timeout: 60_000 });
-  await settle(page, 6);
-}
-
-interface Player {
-  page: Page;
-  callsign: string;
-  errors: string[];
-  vesselId: string;
-}
-
-/** Every player's page, for the pictures of a run that fails. */
-const open: [string, Page][] = [];
-test.afterEach(async ({}, info) => {
-  if (info.status !== info.expectedStatus) for (const [callsign, page] of open) await saveScreenshot(page, SHOTS, `failed-${callsign}`).catch(() => undefined);
-  open.length = 0;
-});
-
-/** A browser of its own: the title, and the menu behind it. */
-async function arrive(browser: Browser, callsign: string): Promise<Player> {
-  const context = await browser.newContext({ viewport: { width: 1024, height: 640 } });
-  const page = await context.newPage();
-  open.push([callsign, page]);
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await openPage(page, '/?mute=1', { timeoutMs: BOOT_MS });
-  await assertDiscreteGpu(page);
-  await page.waitForFunction(() => window.__test!.stores!()!.link.state === 'online', undefined, { timeout: 60_000 });
-  await page.keyboard.press('Enter');
-  await waitState(page, 'hub/play');
-  return { page, callsign, errors, vesselId: '' };
-}
-
-/** The first Play with its callsign, a craft, the site's `nth` pad (the ones before it are other pilots'), and the launch. */
-async function launch(p: Player, nth: number): Promise<void> {
-  const { page } = p;
-  await press(page, 'launch');
-  if (await page.locator('[data-focus="callsign"]').isVisible()) {
-    // The field starts with a callsign that would do; this player types another.
-    expect(await page.locator('[data-focus="callsign"]').inputValue()).toMatch(/^[A-Z]+-\d{3}$/);
-    await saveScreenshot(page, SHOTS, `${p.callsign}-callsign`);
-    // The server has the last word, and the player reads it.
-    await page.locator('[data-focus="callsign"]').fill('ADMIN');
-    await press(page, 'callsign-confirm');
-    await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText(/reserved/i);
-    await saveScreenshot(page, SHOTS, `${p.callsign}-callsign-refused`);
-    await page.locator('[data-focus="callsign"]').fill(p.callsign);
-    await press(page, 'callsign-confirm');
-  }
-  await waitState(page, 'deploy/vehicle');
-  await heroSettled(page);
-  await saveScreenshot(page, SHOTS, `${p.callsign}-hangar`);
-  await page.keyboard.press('Enter');
-  await waitState(page, 'deploy/pad');
-  await heroSettled(page);
-  for (let i = 0; i < nth; i++) await expect(page.locator('[data-focus^="pad-"]').nth(i)).toContainText(/in use|taken/i);
-  await expect(page.locator('[data-focus^="pad-"]').nth(nth)).toContainText(/free/i);
-  await page.locator('[data-focus^="pad-"]').nth(nth).focus();
-  await settle(page, 30);
-  await saveScreenshot(page, SHOTS, `${p.callsign}-pads`);
-  await page.locator('[data-focus^="pad-"]').nth(nth).click();
-  await waitState(page, 'deploy/briefing');
-  await saveScreenshot(page, SHOTS, `${p.callsign}-briefing`);
-  await press(page, 'launch-commit');
-  await inFlight(p);
-}
-
-async function inFlight(p: Player): Promise<void> {
-  await waitMain(p.page, 'flight', 180_000);
-  await settle(p.page, 30);
-  const f = await flight(p.page);
-  expect(f.kind, 'the shared universe flies').toBe('net');
-  expect(f.mine).not.toBeNull();
-  p.vesselId = f.mine!;
-}
-
-const sees = (a: Player, b: Player): Promise<void> =>
-  expect
-    .poll(async () => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.owner ?? null, { timeout: 60_000, message: `${a.callsign} sees the ship of ${b.callsign}` })
-    .toBe(b.callsign);
+import { arrive, BOOT_MS, control, flight, inFlight, launch, press, sees, SHOTS, type Player } from './players';
 
 /** `b`'s ship as `a` sees it: its distance from the body's centre, m. */
 const heightOf = async (a: Player, b: Player): Promise<number> => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.height ?? NaN;
@@ -158,12 +57,6 @@ async function fliesOn(p: Player): Promise<void> {
   await expect.poll(async () => (await flight(p.page)).mine, { timeout: 60_000 }).toBe(p.vesselId);
   const t = (await flight(p.page)).simUt;
   await expect.poll(async () => (await flight(p.page)).simUt, { timeout: 120_000, message: `${p.callsign}: time passes` }).toBeGreaterThan(t + 2);
-}
-
-async function control(action: 'stop' | 'start'): Promise<void> {
-  const state = JSON.parse(fs.readFileSync(process.env['STACK_STATE']!, 'utf8')) as { control: { url: string; token: string } };
-  const r = await fetch(`${state.control.url}/${action}?name=game`, { method: 'POST', headers: { 'x-stack-token': state.control.token } });
-  if (!r.ok) throw new Error(`${action}: ${await r.text()}`);
 }
 
 test('two players launch side by side, see each other, survive a reload and a restart of the server', async ({ browser }) => {
