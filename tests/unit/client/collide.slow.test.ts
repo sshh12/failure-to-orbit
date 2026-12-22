@@ -2,9 +2,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
+import { v3 } from '@/core/math/vec3';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { library } from '../../net/client/harness/world';
-import { KESTREL, meet, own, PELICAN, STILL, type Friend, type ShipKind } from './meetScene';
+import { EGRET, KESTREL, meet, own, PELICAN, STILL, type Friend, type ShipKind } from './meetScene';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -59,6 +60,20 @@ describe('two pilots collide in orbit', () => {
       expect(c.seat(f)).toBeNull();
       expect(f.bot.session.stores.link.get().state).toBe('online');
     }
+  }, 120_000);
+
+  it('the one whose ship ended still sees where the other flies: her ship as the server has it, and what she does with it', async () => {
+    const c = await crash(20, { ann: EGRET, bob: PELICAN });
+    expect(c.seen.bob.watch.loss?.cause).toBe("Collided with ANN's Heron (seeded) at 20 m/s");
+    expect(own(c.ann.bot.session.peek())!.id).toBe(c.ann.vesselId);
+    c.ann.bot.session.commands.setRcsEnabled(true);
+    c.ann.bot.pilot = () => ({ ...STILL, translate: { x: 0, y: 1, z: 0 } });
+    await c.world.run(8);
+    await c.world.run(0.5);
+    const state = c.bob.bot.session.memberStates()!;
+    const r = { ...state.states.get(c.ann.vesselId)!.r };
+    await c.world.run(1);
+    expect(v3.dist(r, c.world.server.poses.get(`${c.ann.vesselId}@${state.tick}`)!.r)).toBeLessThan(0.5);
   }, 120_000);
 
   it('hard enough to break them apart: the pilot whose cockpit broke off sits in that piece, by the page and by the server, and knows what broke the ship', async () => {

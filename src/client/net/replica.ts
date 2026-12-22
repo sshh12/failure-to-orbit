@@ -1066,7 +1066,7 @@ export class PredictingReplica {
    * that follows its island out is handed the operation that ended it and what the island reports up to the control tick
    * that follows, without a frame (request universe-directory-29; the universe's `MessagesOptions.followOut`). What the
    * replica holds is all there will be: it is applied (a replay from the first tick that held it), and nothing is held
-   * from now on until an island is sent again (`enter`).
+   * from now on until an island is sent again (`enter`) - or a frame says that the pilot watches it on (`frame`).
    */
   streamEnds(): void {
     if (!this.island) return;
@@ -1082,6 +1082,7 @@ export class PredictingReplica {
     this.streamed(tick);
     this.learnSchedule(tick);
     // (Made after the operations of the step that ended at its tick: those are all in.)
+    if (this.closedThrough === Infinity) this.closedThrough = tick;
     this.close(tick);
     this.checkRateWords();
   }

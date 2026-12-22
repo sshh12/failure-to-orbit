@@ -876,6 +876,7 @@ export class ShardCore {
       }
       case 'detach': {
         const a = this.dir.leave(s.accountId);
+        this.stream.leaves(s.accountId);
         this.host.settle();
         this.dir.shipsDue(s.n);
         this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.reqId, ok: a.ok, appliedTick: a.ok ? u.liveTick() : null, reason: a.ok ? null : a.reason ?? 'No seat to leave', alternative: null });
@@ -906,8 +907,7 @@ export class ShardCore {
         // The client's replica cannot be reconciled (protocol 7): the island is in the session's next frame. One
         // that names an island or an epoch the session is no longer in is dropped: the enter of the new one is
         // already on its way.
-        const vesselId = u.pilots.get(s.accountId)?.vesselId ?? null;
-        const islandId = vesselId !== null ? u.vessels.get(vesselId)?.islandId ?? null : null;
+        const islandId = this.stream.islandOf(s.accountId);
         if (islandId === null || islandNumber(islandId) !== m.island || u.islands.get(islandId)?.epoch !== m.epoch) {
           this.resyncs.stale++;
           return;

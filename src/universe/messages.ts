@@ -1479,10 +1479,8 @@ interface StreamFeed {
   durableBatch: number;
   /** The count of the session's takes (`StreamPlace.pass`). */
   pass: number;
-  /** The pilot's vessel when the session was last handed its island (`IslandStream.followOut`: a vessel that is GONE is followed out, one the pilot left is not). */
+  /** The pilot's vessel when the session was last handed its island (`IslandStream.watched`: a vessel that is GONE leaves its pilot watching, one the pilot left does not). */
   vesselId: string | null;
-  /** While the session follows out an island its pilot's vessel is gone from: the control tick of that island up to which it is handed what the island says. */
-  leaveTick: number | null;
 }
 
 /** A message of part 3 as it was worded, and the batch that holds the decision it states (`Universe.writeSeq` then); null: there was nothing to tell (no clock). */
@@ -1523,17 +1521,9 @@ export interface MessagesOptions {
    */
   withholdDuePoses?: boolean;
   /**
-   * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (`IslandStream.followOut`;
-   * request universe-directory-29): it is handed the operation that ended her craft and what the island reports
-   * up to the control tick that follows. ON BY DEFAULT (the lead's word of 2026-12-03). It was an option that
-   * was off for the receiver's sake: the predicting client read its own member after every advance and THREW
-   * when its replica had applied the `destroy` of the pilot's own craft, which no stream had ever handed it
-   * (tests/unit/net/wreckStream.test.ts with the rule on: `Cannot read properties of null` in `PilotSeat.
-   * afterAdvance` and `NetSession.afterAdvance`). A seat whose vessel is gone reads nothing of it since
-   * contact-docking's 1e4541f6, and the network session tells its view it has lost the vessel since the
-   * client's 5cd01d33 (request netcode-client-5). A gateway whose receiver cannot hold a replica without its
-   * own craft states `false`: the session is then handed nothing of its island from the pass in which the
-   * craft is gone, as before.
+   * A pilot whose ship ended goes on watching its island (`IslandStream.watched`, `followOut`). On by default; a gateway
+   * whose receiver cannot hold a replica without its own ship states `false`, and is handed nothing from the pass in
+   * which the ship is gone.
    */
   followOut?: boolean;
   /**
@@ -1630,7 +1620,7 @@ export class IslandStream implements HostListener {
 
   private feed(accountId: string): StreamFeed {
     let f = this.feeds.get(accountId);
-    if (!f) this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), slowSent: new Map(), slowCursor: 0, nearOrigins: new Map(), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null, leaveTick: null }));
+    if (!f) this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), slowSent: new Map(), slowCursor: 0, nearOrigins: new Map(), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
     return f;
   }
 
@@ -1659,12 +1649,12 @@ export class IslandStream implements HostListener {
     return this.feed(accountId).enters;
   }
 
-  /** The sessions that follow an island: the pilots aboard its vessels. */
+  /** The sessions that follow an island: the pilots aboard its vessels, and those who watch it. */
   private aboard(islandId: string): string[] {
     const rec = this.port.islands.get(islandId);
     if (!rec) return [];
     const out: string[] = [];
-    for (const p of this.port.pilots.values()) if (p.vesselId !== null && rec.vessels.has(p.vesselId)) out.push(p.accountId);
+    for (const p of this.port.pilots.values()) if (p.vesselId !== null ? rec.vessels.has(p.vesselId) : this.watched(p.accountId) === islandId) out.push(p.accountId);
     return out.sort();
   }
 
@@ -2025,21 +2015,9 @@ export class IslandStream implements HostListener {
   }
 
   /**
-   * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (request universe-directory-29;
-   * the lead's rule of 2026-12-03). A pilot whose craft is destroyed has no vessel from that step on, so no island
-   * is hers; the feed let go of the island in that very pass and handed nothing from its cursor on: not the
-   * `destroy` that ended the craft, not the outcomes and the `remove`s of the control tick that follows. Her
-   * replica kept the craft and every member that was left, for good (the wire has no "island left").
-   *
-   * THE RULE: a session whose pilot HAS NO VESSEL, and whose vessel of the last take IS GONE (no row, or a
-   * tombstone that names no other: a vessel merged into another by a dock is not gone, its row names the vessel
-   * that holds her now), is handed THE REST OF THE LOG of the island it followed, in the island's order: every
-   * operation and control frame from its cursor, in this pass and in the passes that follow, UP TO THE ISLAND'S
-   * CONTROL TICK THAT FOLLOWS (the first at or after the tick the island stands at when the vessel is found
-   * gone: the outcomes and the removals the island reports there), or to the island's end when it closes first.
-   * Then the feed lets go. It is handed no `islandEnter` and no frame meanwhile (it is in no island), and
-   * nothing is handed twice. A PILOT WHO HAS A VESSEL IS HANDED WHAT SHE WAS HANDED BEFORE, to the byte: one who
-   * left her craft (its row lives), one whose craft cruises outside every island, one who is in another island.
+   * THE LAST OF A CLOSED ISLAND, for a pilot whose ship ended in it: everything it said to its end, the operation that
+   * ended the ship and what followed it, in the island's order, and then nothing. (An island that lives on is watched:
+   * `watched`.) Without it the pilot's replica would keep the ship and everything beside it for good.
    * True when the session was handed its island's log by this rule.
    */
   private followOut(accountId: string, f: StreamFeed, frames: SessionFrames | null, hand: (message: ServerMessage) => void): boolean {
@@ -2051,8 +2029,6 @@ export class IslandStream implements HostListener {
     const row = vesselOfRows(this.port.vessels, f.vesselId);
     if (row !== null && row.status !== 'tombstone') return false;
     const islandId = f.islandId;
-    const h = this.host.islands.get(islandId) ?? null;
-    if (h) this.seen(l, h.island);
     for (const op of l.ops.from(f.opCursor)) if (this.handed(accountId, op)) hand(op);
     const number = islandNumber(islandId);
     for (const c of l.controls.from(f.controlCursor)) {
@@ -2063,13 +2039,9 @@ export class IslandStream implements HostListener {
     f.controlCursor = l.controls.end;
     f.uncarriedCursor = l.uncarried.end;
     this.trim(islandId, l);
-    if (f.leaveTick === null) f.leaveTick = h ? Math.ceil(h.island.tick / CONTROL_TICK_STEPS) * CONTROL_TICK_STEPS : 0;
-    if (!h || l.closed || h.island.tick >= f.leaveTick) {
-      f.islandId = null;
-      f.vesselId = null;
-      f.leaveTick = null;
-      this.letGo(islandId);
-    }
+    f.islandId = null;
+    f.vesselId = null;
+    this.letGo(islandId);
     return true;
   }
 
@@ -2111,11 +2083,29 @@ export class IslandStream implements HostListener {
     return op.body.op !== 'input' || this.commandAuthors.get(op) !== accountId;
   }
 
-  /** The island a session's pilot is in, as the host holds it. */
-  private islandOf(accountId: string): string | null {
+  /** The island a session's pilot is in, as the host holds it, or watches (`watched`). */
+  islandOf(accountId: string): string | null {
     const pilot = this.port.pilots.get(accountId);
-    const rec = pilot?.vesselId ? vesselOfRows(this.port.vessels, pilot.vesselId) : null;
+    if (pilot?.vesselId == null) return this.watched(accountId);
+    const rec = vesselOfRows(this.port.vessels, pilot.vesselId);
     return rec && rec.islandId !== null && this.host.islands.has(rec.islandId) ? rec.islandId : null;
+  }
+
+  /**
+   * A PILOT WHOSE SHIP ENDED GOES ON WATCHING ITS ISLAND, until the pilot takes another seat, leaves (`leaves`) or the
+   * island closes: a friend's ship that flew on is still in the picture, and only the server knows where it is.
+   */
+  private watched(accountId: string): string | null {
+    const f = this.feeds.get(accountId);
+    if (!this.followsOut || !f || f.islandId === null || f.vesselId === null || this.port.pilots.get(accountId)?.vesselId !== null) return null;
+    const row = vesselOfRows(this.port.vessels, f.vesselId);
+    return (row === null || row.status === 'tombstone') && this.host.islands.has(f.islandId) ? f.islandId : null;
+  }
+
+  /** The pilot leaves: whatever was watched is watched no more. */
+  leaves(accountId: string): void {
+    const f = this.feeds.get(accountId);
+    if (f) f.vesselId = null;
   }
 
   /**
@@ -2183,14 +2173,12 @@ export class IslandStream implements HostListener {
       f.controlCursor = l.controls.end;
       f.uncarriedCursor = l.uncarried.end;
       this.trim(islandId, l);
-      // (The vessel the session follows its island by: one that is GONE at a later take is followed out, `followOut`.)
-      f.vesselId = this.port.pilots.get(accountId)?.vesselId ?? null;
-      f.leaveTick = null;
+      // (The vessel the session follows its island by: once it is GONE the session watches, `watched`.)
+      f.vesselId = this.port.pilots.get(accountId)?.vesselId ?? f.vesselId;
     } else if (!this.followOut(accountId, f, frames, island)) {
       const left = f.islandId;
       f.islandId = null;
       f.vesselId = null;
-      f.leaveTick = null;
       if (left !== null) this.letGo(left);
     }
     return { pass, at: this.sequence, entries };

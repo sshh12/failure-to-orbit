@@ -227,6 +227,9 @@ export type SeatState =
   | { kind: 'detached' }
   | { kind: 'ended' };
 
+/** No frame of the island for this long, ms: it is not sent any more. */
+const WATCH_SILENCE_MS = 2000;
+
 /** Events a predicting replica may show before the server's (none is a threshold outcome). */
 const PREDICTABLE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['stageFired', 'engineIgnition', 'engineShutdown', 'clampsReleased', 'decoupled', 'fairingJettisoned', 'lesFired', 'legsToggled', 'chuteDeployed', 'chuteInflated', 'chuteCut', 'rcsPulse', 'soiChange']);
 /** A predicted event is a reversal when the server has not told of it this long after it was shown, s of wall time, beside the round trip. */
@@ -462,6 +465,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private activeRevision = 0;
   /** The pilot's own craft is gone from her island (`syncRoster`): the view lost it, and the island's stream has ended or ends within a control tick. False again when she sits in a vessel. */
   private ownGone = false;
+  /** When the last frame of the island arrived. */
+  private frameAtMs = -Infinity;
   /** Why the server removed the craft the pilot last sat in; null while it has not said so. */
   private ownEnd: Extract<SimEvent, { type: 'vesselRemoved' }>['reason'] | null = null;
   /** Times the replica could not be reconciled from what arrived AFTER the pilot's craft was gone (nothing is asked there: `askResync`). */
@@ -1753,11 +1758,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    */
   private askResync(why: string = this.replica.needsResync ?? ''): void {
     this.replica.needsResync = null;
-    // A PILOT WHOSE CRAFT IS GONE IS IN NO ISLAND: there is none to ask for (the server drops a `resync` of a session
-    // that is no longer in the island it names), and what the replica still holds of the wreck is the session's own
-    // prediction. What did not fit it is counted (`NetStats.unfitAfterGone`: the tail the stream hands after the
-    // craft's end is the stream's to keep whole).
-    if (this.ownGone) {
+    // (With the pilot's ship gone and its island closed there is none to ask for: what the replica still holds of the wreck
+    // is the session's own prediction. What did not fit it is counted, `NetStats.unfitAfterGone`.)
+    if (this.ownGone && !this.watches()) {
       this.unfitAfterGone++;
       return;
     }
@@ -1773,6 +1776,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       return;
     }
     this.sendResync(reason, why, 1);
+  }
+
+  /** With the pilot's ship gone: the server still sends its island, for as long as somebody else flies in it. */
+  private watches(): boolean {
+    return this.scheduler.now() - this.frameAtMs < WATCH_SILENCE_MS;
   }
 
   /**
@@ -1808,7 +1816,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    * sends the island anyway when the server kept the session: its enter answers it first).
    */
   private resyncDue(): void {
-    if (this.ownGone || this.client.phase !== 'online' || this.replica.islandNumber === null) return;
+    if ((this.ownGone && !this.watches()) || this.client.phase !== 'online' || this.replica.islandNumber === null) return;
     const s = this.resyncStanding;
     if (s !== null) {
       if (this.scheduler.now() < s.deadlineMs) return;
@@ -2325,6 +2333,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         return;
       case 'islandKey':
         this.replica.key(m);
+        this.frameAtMs = this.scheduler.now();
         this.towardsSeat(m.tick);
         return;
       case 'islandDelta': {
@@ -2342,6 +2351,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         // (A frame of the server of this tick: every operation of the ticks up to it stood before it in the stream. Nothing of a
         // carried input's route is read from it: the `input` operation states it, protocol 11.)
         if (m.island === this.replica.islandNumber) this.replica.frame(m.tick);
+        this.frameAtMs = this.scheduler.now();
         this.towardsSeat(m.tick);
         return;
       }
