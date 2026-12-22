@@ -15,6 +15,7 @@ import { createFsTileSource } from '../../../src/terrain/fsTileSource';
 import { encodeBootPack } from '../../../src/terrain/packIndex';
 import { connectPackReader, packReaderFor, servePackReader, setPackReaderFactory, type ReaderPort } from '../../../src/terrain/packReader';
 import { createPackTileSource, MEMORY_ENTRY_MAX_BYTES, type PackTileSource } from '../../../src/terrain/packSource';
+import { untilReached } from '../../../src/terrain/patience';
 import { createTileSource } from '../../../src/terrain/tileSource';
 import { createLocalPackFetch, LOCAL_PACK_LIST_URL, localPackList } from '../../../tools/pack/localPacks';
 import { packSet } from '../../../tools/pack/packer';
@@ -108,6 +109,29 @@ describe('the one reader of packs', () => {
     const before = requests.length;
     await Promise.all(level2().map((key) => client.tile(SET, 'height', key)));
     expect((requests.length - before) * 5).toBeLessThanOrEqual(level2().length);
+  });
+
+  it('an outage costs a page time and nothing else: what it asked for meanwhile comes in when the network is back', async () => {
+    let away = false;
+    const local = createLocalPackFetch(out);
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (away) throw new TypeError('Failed to fetch');
+      return String(input).endsWith('/packs.json') ? new Response(JSON.stringify(localPackList(out)), { status: 200 }) : local(input, init);
+    }) as typeof fetch;
+    const waits: number[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      waits.push(ms);
+      if (waits.length === 400) away = false;
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const client = clientOf(untilReached(createPackTileSource({ packListUrl: LOCAL_PACK_LIST_URL, fetch: f }), sleep));
+    away = true;
+    const tiles = await Promise.all(level2().slice(0, 8).map((key) => client.tile(SET, 'height', key)));
+    expect(waits.length).toBeGreaterThanOrEqual(400);
+    expect(Math.max(...waits)).toBe(4000);
+    for (const [i, key] of level2().slice(0, 8).entries()) expect(Buffer.from(tiles[i]!).equals(Buffer.from((await fsSource.tile(SET, 'height', key))!))).toBe(true);
+    // What is not there at all is said at once.
+    await expect(client.file(SET, 'no-such-file')).rejects.toThrow('has no file');
   });
 
   it('a boot pack handed over by one client answers every client from memory', async () => {

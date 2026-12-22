@@ -87,6 +87,26 @@ describe('where a page reads from', () => {
   });
 });
 
+it('a network that is away while the boot pack is read delays the page and does not end it', async () => {
+  const pack = new Uint8Array([1, 2, 3, 4]);
+  const doc = { ...DOC, bootPack: { url: '/boot/x.pack', hash: (await sha256(pack)).slice(0, 32), bytes: 4 } };
+  let tries = 0;
+  const s = server({
+    'http://page.test/endpoints.json': () => json(doc),
+    'http://api-a.test/packs.json': () => json({ v: 1 }),
+    'http://page.test/boot/x.pack': () => {
+      if (++tries === 1) throw new TypeError('Failed to fetch');
+      return tries === 2 ? new Response('', { status: 503 }) : new Response(pack);
+    },
+  });
+  const handed: number[] = [];
+  const reader = { addBootPack: (bytes: Uint8Array) => void handed.push(...bytes) };
+  const d = await resolveDelivery({ fetch: s.fetch, pageUrl: PAGE, sha256, log: () => undefined, scope: { fetch: s.fetch }, cache: false, reader: () => reader as never });
+  await d.begin();
+  expect(handed).toEqual([1, 2, 3, 4]);
+  expect(d.boot).toEqual({ received: 4, total: 4, done: true });
+});
+
 describe('the page\'s one reader (request app-integration-26, item 1)', () => {
   it('reads through the reader of the description the terrain feature gets, hands it the boot pack when the boot begins it, and reads nothing before', async () => {
     const pack = new Uint8Array([9, 8, 7, 6, 5]);

@@ -50,6 +50,7 @@ import {
   type PackListMirror,
   type TilePackIndex,
 } from './packIndex';
+import { OutOfReach } from './patience';
 import { validateTileManifest } from './tileSource';
 
 /** Reads after a failure during which a mirror is tried after the others. */
@@ -250,9 +251,15 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     const p = (async (): Promise<ListState> => {
       stats.packListLoads++;
       addTo(stats.requests, 'packList', 1);
-      const r = await doFetch(o.packListUrl, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
-      if (!r.ok) throw new Error(`pack list ${o.packListUrl}: HTTP ${r.status}`);
-      const doc = validatePackList(await r.json());
+      const r = await doFetch(o.packListUrl, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) }).catch((e: unknown) => {
+        throw new OutOfReach(`pack list ${o.packListUrl}: ${(e as Error).message}`);
+      });
+      if (!r.ok) throw new OutOfReach(`pack list ${o.packListUrl}: HTTP ${r.status}`);
+      // (No JSON: a body that broke off, or a network that answers with a page of its own.)
+      const json: unknown = await r.json().catch((e: unknown) => {
+        throw new OutOfReach(`pack list ${o.packListUrl}: body: ${(e as Error).message}`);
+      });
+      const doc = validatePackList(json);
       for (const s of Object.values(doc.sets)) objectBytes.set(s.index, s.indexBytes);
       // A set whose index object changed (a new release) or that the list no longer offers is read again.
       for (const [name, index] of setIndex) {
@@ -444,7 +451,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         penalty.set(m.id, read + PENALTY_READS);
       }
     }
-    throw new Error(`pack source: object ${hash} [${start}, ${end}) failed on every mirror: ${tried.join('; ')}`);
+    throw new OutOfReach(`pack source: object ${hash} [${start}, ${end}) failed on every mirror: ${tried.join('; ')}`);
   };
 
   // ------------------------------------------------------------------------------------------ batching

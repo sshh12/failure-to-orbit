@@ -25,6 +25,8 @@ interface Budgeted {
   /** Hold a body under a slot of somebody else (no policy), and let it go. */
   take(bodyId: string, slot: string): void;
   release(slot: string): void;
+  /** While true every read fails, as with the network away. */
+  away: boolean;
 }
 
 /** An authority with room for `room` bodies: every body costs the same, a load that does not fit is refused with nothing changed. */
@@ -54,7 +56,10 @@ function budgeted(room: number): Budgeted {
   const load = (bodyId: string, slot: string): Promise<TerrainLoadResult> => {
     asked.push(`${bodyId}<-${slot}`);
     // never in within the call that makes it
-    return Promise.resolve().then(() => hold(bodyId, slot));
+    return Promise.resolve().then(() => {
+      if (out.away) throw new Error('failed on every mirror');
+      return hold(bodyId, slot);
+    });
   };
   const terrain = {
     bodyLoaded: (bodyId: string): boolean => bodies.has(bodyId),
@@ -63,7 +68,8 @@ function budgeted(room: number): Budgeted {
     release,
     residency: () => ({ residentLevel: 0, availableLevel: 0, effectiveLevel: 0, complete: true }),
   } as unknown as TerrainProvider;
-  return { terrain, holders: (bodyId) => [...(bodies.get(bodyId) ?? [])].sort(), loaded: () => [...bodies.keys()].sort(), asked, take: (bodyId, slot) => void hold(bodyId, slot), release };
+  const out: Budgeted = { away: false, terrain, holders: (bodyId) => [...(bodies.get(bodyId) ?? [])].sort(), loaded: () => [...bodies.keys()].sort(), asked, take: (bodyId, slot) => void hold(bodyId, slot), release };
+  return out;
 }
 
 /** Await everything in flight. */
@@ -176,6 +182,57 @@ describe('a refused request and who waits for it (N1)', () => {
     expect(policy.holds('body:second', 'mars')).toBe(true);
     expect(policy.refusal()).toBeNull();
     expect(a.loaded()).toEqual(['mars']);
+  });
+});
+
+describe('a read that fails', () => {
+  /** Looks until the slot is asked again. */
+  const looks = (a: Budgeted, policy: TerrainPolicy, slot: string): number => {
+    const before = a.asked.length;
+    for (let n = 1; n <= 5000; n++) {
+      policy.retry(slot);
+      if (a.asked.length > before) return n;
+    }
+    return Infinity;
+  };
+
+  it('is asked again by the looks of its owner, less and less often and for ever, and the ground is there when it comes in', async () => {
+    const a = budgeted(2);
+    a.away = true;
+    const policy = new TerrainPolicy(a.terrain);
+    policy.hold('body:i', 'mars');
+    await expect(policy.pending()).rejects.toThrow('failed on every mirror');
+    const waits: number[] = [];
+    for (let k = 0; k < 6; k++) {
+      expect(policy.stateOf('body:i')).toBe('failed');
+      expect(() => policy.throwIfBroken()).not.toThrow();
+      waits.push(looks(a, policy, 'body:i'));
+      await policy.pending()!.catch(() => undefined);
+    }
+    expect(waits[1]).toBeGreaterThan(waits[0]!);
+    expect(waits[5]).toBeLessThan(Infinity);
+    expect(waits[5]).toBe(waits[4]);
+    a.away = false;
+    looks(a, policy, 'body:i');
+    await settle(policy);
+    expect(policy.holds('body:i', 'mars')).toBe(true);
+    expect(() => policy.throwIfBroken()).not.toThrow();
+  });
+
+  it('a hint that fails breaks nothing, and a disc is not asked for at every step while the network is away', async () => {
+    const a = budgeted(2);
+    a.away = true;
+    const policy = new TerrainPolicy(a.terrain);
+    const track = (slot: string, blocking: boolean): void => policy.track(slot, 'mars', 3.39e6, { x: 1, y: 0, z: 0 }, 3000, 500, blocking);
+    track('impact:v', false);
+    track('vessel:v', true);
+    await policy.pending()!.catch(() => undefined);
+    for (let k = 0; k < 100; k++) {
+      track('impact:v', false);
+      track('vessel:v', true);
+      policy.throwIfBroken();
+    }
+    expect(a.asked).toHaveLength(2);
   });
 });
 

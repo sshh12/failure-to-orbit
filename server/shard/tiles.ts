@@ -16,6 +16,7 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import type { PackList, TileSource } from '@/core/contracts/terrain';
 import { createFsTileSource } from '@/terrain/fsTileSource';
 import { createPackTileSource } from '@/terrain/packSource';
+import { askAgain } from '@/terrain/patience';
 import { openTileCache } from './tileCache';
 
 /** What an isolate is told of its tiles: plain data and a port, over which it asks the process for the pack list. */
@@ -26,8 +27,6 @@ export type TileOrigin = { kind: 'dir'; root: string } | { kind: 'packs'; list: 
 
 /** The bucket answers in tens of milliseconds from beside it: one that takes this long is passed over for the mirror. */
 const REQUEST_TIMEOUT_MS = 4000;
-const RETRY_FIRST_MS = 250;
-const RETRY_MOST_MS = 4000;
 const GIVE_UP_AFTER_MS = 120_000;
 /** Whole slices kept while the mirror stands in for the bucket (the default is a page's 64 MB). */
 const SLICE_CACHE_BYTES = 16 * 1024 * 1024;
@@ -106,20 +105,16 @@ export function patiently(source: TileSource, o: { now: () => number; log: (even
     const t0 = o.now();
     since.set(id, t0);
     try {
-      for (let wait = RETRY_FIRST_MS; ; wait = Math.min(RETRY_MOST_MS, wait * 2)) {
-        try {
-          return await ask();
-        } catch (e) {
-          const forMs = o.now() - t0;
-          if (forMs + wait > GIVE_UP_AFTER_MS) throw e;
-          // (A bucket that is away fails every read there is: one line a second says so.)
-          if (o.now() - saidAt >= 1000) {
-            saidAt = o.now();
-            o.log('tiles-retry', { what, forMs: Math.round(forMs), reads: since.size, error: (e as Error).message.slice(0, 300) });
-          }
-          await sleep(wait);
+      return await askAgain(ask, sleep, (e, wait) => {
+        const forMs = o.now() - t0;
+        if (forMs + wait > GIVE_UP_AFTER_MS) return false;
+        // (A bucket that is away fails every read there is: one line a second says so.)
+        if (o.now() - saidAt >= 1000) {
+          saidAt = o.now();
+          o.log('tiles-retry', { what, forMs: Math.round(forMs), reads: since.size, error: (e as Error).message.slice(0, 300) });
         }
-      }
+        return true;
+      });
     } finally {
       since.delete(id);
     }
