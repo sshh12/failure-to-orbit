@@ -2,21 +2,16 @@ import { defineConfig } from '@playwright/test';
 import { chromeArgs } from './tests/browser/chromeArgs';
 
 /**
- * Browser tests run in the INSTALLED Chrome (or Edge with E2E_CHANNEL=msedge) in new-headless mode, which
- * has real WebGPU on the discrete GPU. Playwright's bundled headless shell has no WebGPU adapter: never
- * remove `channel`. See docs/research/webgpu-harness.md.
+ * Browser tests run in the INSTALLED Chrome (or Edge with E2E_CHANNEL=msedge) in new-headless mode, which has real
+ * WebGPU on the discrete GPU. Playwright's bundled headless shell has no WebGPU adapter: never remove `channel`.
  *
- * Projects:
- *   functional  everything except *.perf.spec.ts and mission specs; safe to run while other agents use the GPU
- *   perf        *.perf.spec.ts; each test must wrap its measurement in withGpuLock()
- *   mission     tests/browser/mission/**; the long real-time acceptance flight
- *   multiplayer tests/browser/multiplayer/**; two players on the whole local stack (npm run e2e:multiplayer)
+ *   functional  everything that asserts no time
+ *   perf        *.perf.spec.ts; each test wraps its measurement in withGpuLock()
+ *   mission     tests/browser/mission; the long real-time flight
+ *   multiplayer tests/browser/multiplayer; two players on the whole local stack (npm run e2e:multiplayer)
  *
- * The dev server is started per run on a free port by globalSetup (E2E_BASE_URL); tests use appUrl(). It
- * is rooted in a SNAPSHOT OF THE LATEST COMMIT under out/scratch/harness/<run id>/ (the run id below), not
- * in the working tree: the pages of a run hold nobody's uncommitted work, while the specs here run from the
- * working tree (PACKAGE_RULES 14a; HARNESS_SERVE=worktree is the escape, which the lead's gates refuse). With
- * STACK_URL set (inside `npm run stack`) globalSetup starts no server and every spec loads the stack's page.
+ * tests/browser/globalSetup.ts serves the pages; tests open them with appUrl(). Two WebGPU browsers at once can take the
+ * graphics driver down, so start every run through `node tools/dev/heavy.mjs --class=gpu -- ...`.
  */
 const runId = (process.env.E2E_RUN_ID ??= `${Date.now()}-${process.pid}`);
 

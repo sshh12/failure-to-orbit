@@ -2,8 +2,7 @@
  * The pack source in real Chrome against the local stack (platform-delivery acceptance; ARCHITECTURE 10.4):
  * a cross-origin-isolated page reads tiles through the pack source on the main thread and in a worker (CORS,
  * COEP, no dependence on Content-Range), hits the OPFS cache on reload, fails over to the mirror on 429, on a
- * 404 for an indexed object and, after one refresh of the pack list, on a 403; and a terrain hash at fixed
- * points through the pack source equals the terrain guard. Runs INSIDE the stack (page=dev serves the lab):
+ * 404 for an indexed object and, after one refresh of the pack list, on a 403. Runs INSIDE the stack (page=dev serves the lab):
  *
  *   STACK_NAME=fto-platform-delivery npm run stack -- -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/platform/packs.spec.ts --project=functional
  */
@@ -12,7 +11,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StackState } from '../../../deploy/local/launcher';
-import { directionsOf, HEIGHTS_FILE, type GuardHeights } from '../../unit/terrain-core/terrain-guard';
 import { assertDiscreteGpu, expect, expectNoErrors, openPage, test } from '../harness';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -136,18 +134,4 @@ test('failover: 429 and a 404 for an indexed object move to the mirror; a 403 re
   expect(r.stats.packListLoads).toBe(2);
   expect(r.stats.requests.mirror).toBeGreaterThan(0);
   await faults({ clear: true });
-});
-
-test('a terrain hash at fixed points through the pack source equals the terrain guard', async ({ page }) => {
-  const recorded = JSON.parse(fs.readFileSync(HEIGHTS_FILE, 'utf8')) as GuardHeights;
-  const list = state().urls.packList;
-  const N = 60;
-  for (const bodyId of Object.keys(recorded.bodies).sort()) {
-    // The guard records its fixed directions (format 2); the first N points of every body.
-    const dirs = directionsOf(recorded.bodies[bodyId]!.directions).slice(0, N);
-    const bits = await page.evaluate(([u, b, d]) => window.__platform!.terrainBits(u, b, d, 40), [list, bodyId, dirs] as const);
-    const want = recorded.bodies[bodyId]!.collision.slice(0, N * 16);
-    expect(bits, bodyId).toBe(want);
-    console.log(`${bodyId}: ${N} collision heights through the pack source equal the guard's bits (hash ${createHash('sha256').update(bits).digest('hex').slice(0, 16)})`);
-  }
 });

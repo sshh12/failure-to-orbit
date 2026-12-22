@@ -63,7 +63,7 @@ test("rule 10 inside Saturn's shadow: the rings settle within EV 4 to 8.5 and no
     ['shadow-r15', { radii: 15, phaseDeg: 0, ring: { elevationDeg: -el, azimuthDeg: 180 }, fovDeg: 30 }],
     ['shadow-r6', { radii: 6, phaseDeg: 0, ring: { elevationDeg: -el, azimuthDeg: 180 }, fovDeg: 60 }],
   ];
-  const out: Record<string, unknown> = { sunElevationDeg: el, commit: process.env['FTO_HARNESS_COMMIT'] ?? null };
+  const out: Record<string, unknown> = { sunElevationDeg: el };
   for (const [name, view] of views) {
     await page.evaluate((v) => (window as unknown as { __giants: Lab }).__giants.view(v), view);
     const s = await settle(page);

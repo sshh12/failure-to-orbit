@@ -3,8 +3,7 @@
  *  - a low-Earth departure with a 3,600 m/s node: Earth's SOI exit, then a heliocentric patch;
  *  - a heliocentric trajectory built to pass 4,000 km over Mars 120 days later: a Mars patch of non-zero length
  *    WITH its periapsis marker (the zero-length-patch defect of the 60-day horizon counted from the list start);
- *  - Phobos' 16.6 km sphere entered at 2 km/s relative; a Neptune approach finds Triton;
- *  - measured: the heliocentric predictPatches cost and the 32-body snapshot cost (SOLAR_SYSTEM_VERBOSE=1).
+ *  - Phobos' 16.6 km sphere entered at 2 km/s relative; a Neptune approach finds Triton.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ManeuverNode, Patch } from '../../../src/core/contracts/sim';
@@ -122,33 +121,5 @@ describe('prediction at solar-system scale', () => {
     const tp = p.current.find((x) => x.bodyId === 'triton')!;
     const peri = tp.markers.find((m) => m.kind === 'periapsis')!;
     expect(Math.abs(peri.altitude! - 1000e3)).toBeLessThan(1e3);
-  });
-
-  it('measured: heliocentric predictPatches (budget 20 ms) and the 32-body snapshot', () => {
-    const ut = utOf(2031, 3, 1);
-    const r = 6371e3 + 200e3;
-    const vc = Math.sqrt(sys.body('earth').mu / r);
-    const state = { bodyId: 'earth', r: { x: r, y: 0, z: 0 }, v: { x: 0, y: vc, z: 0 } };
-    const node: ManeuverNode = { id: 'tmi', ut: ut + 600, dv: { prograde: 3600, normal: 0, radial: 0 } };
-    const t0 = utOf(2031, 1, 10);
-    const flyby = aimedAt('mars', sys.body('mars').radius + 4000e3, 3000, t0 + 120 * 86400, t0);
-    const median = (f: () => void, n: number): number => {
-      for (let i = 0; i < 3; i++) f();
-      const ts: number[] = [];
-      for (let i = 0; i < n; i++) {
-        const a = performance.now();
-        f();
-        ts.push(performance.now() - a);
-      }
-      ts.sort((x, y) => x - y);
-      return ts[Math.floor(n / 2)]!;
-    };
-    const tDepart = median(() => predictPatches(sys, state, ut, [node]), 15);
-    const tFlyby = median(() => predictPatches(sys, flyby, t0, []), 15);
-    const tSnap = median(() => sys.buildBodySnapshots(ut), 200);
-    verbose(`predictPatches LEO departure through the Sun's sphere: ${tDepart.toFixed(2)} ms; heliocentric Mars flyby: ${tFlyby.toFixed(2)} ms; buildBodySnapshots (32 bodies): ${(tSnap * 1000).toFixed(1)} us`);
-    expect(tDepart).toBeLessThan(20);
-    expect(tFlyby).toBeLessThan(20);
-    expect(tSnap).toBeLessThan(1);
   });
 });

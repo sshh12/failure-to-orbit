@@ -4,7 +4,7 @@
  * body of a test LAZILY (it is loaded when the island holds it) or PRELOADED, and the review's pass: a conic
  * whose periapsis lies under the highest ground of a body.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -13,10 +13,17 @@ import type { BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit/kepler';
 import type { TerrainAuthority } from '@/terrain';
-import { createRealTerrain, tilesRoot } from '../../../tools/sim/realWorld';
+import { createRealTerrain, repoRoot, tilesRoot } from '../../../tools/sim/realWorld';
 
 /** True when the tile sets of these bodies are baked (the tests are skipped without them). */
 export const hasTiles = (...ids: string[]): boolean => ids.every((id) => existsSync(path.join(tilesRoot, id, 'manifest.json')));
+
+/** True when every body with terrain has its tile set: a session on `createRealTerrain` with no `bodies` reads them all. */
+export const hasAllTiles = (): boolean => {
+  const dir = path.join(repoRoot, 'data', 'defs', 'bodies');
+  const tilesets = readdirSync(dir).flatMap((f) => (JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as { terrain?: { tileset?: string } }).terrain?.tileset ?? []);
+  return hasTiles(...tilesets);
+};
 
 /** A provider that serves `bodyId` alone, lazily (`lazy`: nothing of it in memory until a slot holds it) or resident from the start. */
 export function terrainOf(defs: DefLibrary, bodyId: string, lazy: boolean): Promise<TerrainAuthority> {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { SkyManifest } from '@/core/contracts/sky';
 import { STAR_MAG0_ILLUMINANCE, STAR_RECORD_FLOATS } from '@/core/contracts/sky';
 import { decodeHalf, decodeRgb9e5, faceFileBytes, faceMipLayout, parseStarCatalogue, rgb9e5LuminanceHalf, validateSkyManifest } from '@/render/sky/skyData';
@@ -49,7 +49,10 @@ describe('sky data layout', () => {
 });
 
 describe.runIf(haveSky)('baked sky data (data/sky)', () => {
-  const manifest = validateSkyManifest(JSON.parse(fs.readFileSync(path.join(skyDir, 'manifest.json'), 'utf8')) as SkyManifest);
+  let manifest: SkyManifest;
+  beforeAll(() => {
+    manifest = validateSkyManifest(JSON.parse(fs.readFileSync(path.join(skyDir, 'manifest.json'), 'utf8')) as SkyManifest);
+  });
 
   it('the catalogue parses: unit directions, lux from V, brightest first', () => {
     const buf = fs.readFileSync(path.join(skyDir, manifest.stars.file));

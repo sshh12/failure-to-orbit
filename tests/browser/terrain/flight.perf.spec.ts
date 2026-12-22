@@ -127,7 +127,7 @@ const machineLoad = (): string => {
 };
 
 /** The commit whose pages the run is served (the harness's own word; HEAD may have moved on since the run began). */
-const headCommit = (): string => process.env.FTO_HARNESS_COMMIT?.slice(0, 8) ?? spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+const headCommit = (): string => spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
 
 /** Raise the clock rate with the app's own key until it runs at `factor` (the session may refuse a rate where the craft is). */
 async function warpTo(page: Page, factor: number): Promise<number> {

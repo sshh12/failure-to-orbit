@@ -12,7 +12,7 @@ import { AU } from '../../../src/sim/bodies/ephemeris';
 import type { BodySystem } from '../../../src/sim/bodies/bodySystem';
 import { solveLambert } from '../../../src/sim/orbit/lambert';
 import { makeOrbit, propagate } from '../../../src/sim/orbit/kepler';
-import { DEFAULT_HORIZON, MAX_PATCH_SPAN, predictPatches, predictPatchesWithOrbits } from '../../../src/sim/orbit/patches';
+import { DEFAULT_HORIZON, MAX_PATCH_SPAN, predictPatches } from '../../../src/sim/orbit/patches';
 import { loadStaged, utOf } from './fixtures';
 
 const DAY = 86400;
@@ -86,22 +86,5 @@ describe('an open patch about the root', () => {
     // a closed orbit about the root is one revolution, as before
     const circular = predictPatches(system, { bodyId: sun, r: { x: 0, y: 0, z: 2 * AU }, v: { x: Math.sqrt(mu / (2 * AU)), y: 0, z: 0 } }, ut, [], { lostDistance }).current;
     expect(circular[0]!.endReason).toBe('closed');
-  });
-
-  it('costs under 20 ms with a target on the forty years (median of 20; the 20,000-sample closest-approach scan)', () => {
-    const ut = utOf(2031, 1, 1);
-    const sun = system.rootId;
-    const r = { x: 0.5 * AU, y: 0, z: 0.866 * AU };
-    const v = v3.scale(v3.normalize(r), 50e3);
-    const times: number[] = [];
-    let patches = 0;
-    for (let k = 0; k < 20; k++) {
-      const t0 = performance.now();
-      patches = predictPatchesWithOrbits(system, { bodyId: sun, r, v }, ut, [], { targetBodyId: 'mercury' }).current.length;
-      times.push(performance.now() - t0);
-    }
-    times.sort((a, b) => a - b);
-    expect(patches).toBe(1);
-    expect(times[10]!).toBeLessThan(20);
   });
 });

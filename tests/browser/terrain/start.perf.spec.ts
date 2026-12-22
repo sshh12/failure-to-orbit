@@ -105,7 +105,7 @@ const read = (page: Page): Promise<Watch & { steps: Step[]; now: number }> =>
 const isTerrain = (m: Made): boolean => m.label.startsWith('terrain.');
 const line = (m: Made): string => `${m.kind} ${m.label} at ${m.at.toFixed(0)} ms${m.inFrame ? ' IN A FRAME' : ''}`;
 /** The commit whose pages the run is served (the harness's own word; HEAD may have moved on since the run began). */
-const headCommit = (): string => process.env.FTO_HARNESS_COMMIT?.slice(0, 8) ?? spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: process.cwd(), encoding: 'utf8' }).stdout.trim();
+const headCommit = (): string => spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: process.cwd(), encoding: 'utf8' }).stdout.trim();
 
 test('the terrain start: its steps, its long tasks, and every module and pipeline it creates, ahead or in a frame', async ({ page, pageLog }) => {
   const commit = headCommit();

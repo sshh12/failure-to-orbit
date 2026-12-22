@@ -1,20 +1,19 @@
 /**
- * A TURN OF THE EVENT LOOP (src/app/taskTurn.ts; request terrain-core-5: what the page gives the height
- * authority's intake): it resolves in a LATER TASK - never in the run of promise jobs that asked for it - and
- * turns resolve in the order they were asked for.
+ * A turn of the event loop (src/app/taskTurn.ts): it resolves in a later task, never in the run of promise jobs that
+ * asked for it, and turns resolve in the order they were asked for.
  */
 import { describe, expect, it } from 'vitest';
 import { taskTurn } from '@/app/taskTurn';
 
 describe('taskTurn', () => {
-  it('resolves in a later task: a chain of promise jobs however long does not reach it, a task queued before it runs first', async () => {
+  it('resolves in a later task: a chain of promise jobs however long does not reach it, and other tasks run meanwhile', async () => {
     const turn = taskTurn();
     const order: string[] = [];
-    // A task queued before the turn is asked for.
+    // Another task. Its order with the turn is not stated: Node orders the messages of one channel, not of two.
     const earlier = new MessageChannel();
     const earlierRan = new Promise<void>((resolve) => {
       earlier.port1.onmessage = () => {
-        order.push('a task queued before');
+        order.push('another task');
         resolve();
       };
     });
@@ -25,8 +24,7 @@ describe('taskTurn', () => {
     expect(order).toEqual([]);
     await Promise.all([earlierRan, turned]);
     earlier.port1.close();
-    expect(order[order.length - 1]).toBe('the turn');
-    expect(order).toContain('a task queued before');
+    expect([...order].sort()).toEqual(['another task', 'the turn']);
   });
 
   it('gives its turns in the order they were asked for, one message a turn', async () => {

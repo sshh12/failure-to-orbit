@@ -479,7 +479,6 @@ test('splashdown: the integrated splash at noon (noon)', async ({ page }) => {
 });
 
 test('splashdown: the ocean draws, its measuring views compile (check)', async ({ page }) => {
-  // A page load before a shader commit (the drawn pipeline and the measuring one, with a splash): HARNESS_SERVE=worktree.
   test.skip(!arms.includes('check'), 'SPLASHDOWN has no "check"');
   test.setTimeout(4 * 60_000);
   await openPage(page, '/labs/ocean/?preset=splash');
