@@ -238,7 +238,8 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
     try {
       await sleep(500);
       await command({ kind: 'stage' });
-      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * TICKS_PER_SECOND, 40_000);
+      // (Just after a deploy every flight stands until the pilots who flew are back, as long as the rules let it.)
+      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * TICKS_PER_SECOND, (DEFAULT_UNIVERSE_RULES.time.resumeWindowBuildChange + 40) * 1000);
     } finally {
       clearInterval(levers);
     }
