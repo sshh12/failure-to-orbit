@@ -1069,6 +1069,7 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   var radiance = vec3f(0.0);
   for (var i = 0; i <= at; i++) {
     let l = lit[i];
+    if (l.posW <= 0.0) { continue; }
     radiance += l.w * cloudLight(bi, ray, d, l.s / l.posW, l.x, l.look / l.posW, phase, pixelAngle);
   }
   o.color = vec4f(radiance * frame.exposure.x, T);

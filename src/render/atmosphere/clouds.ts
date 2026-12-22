@@ -858,7 +858,10 @@ export class CloudSystem {
    * a ray then is marched in longer and longer steps).
    */
   stepBudget(frame: FrameContext): number {
-    return Math.max(8, Math.round(coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY)['steps']! * frame.qualityScale));
+    return Math.max(8, Math.round(this.levelSteps() * frame.qualityScale));
+  }
+  private levelSteps(): number {
+    return coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY)['steps']!;
   }
 
   /** Switch the cloud terms of the uniform block and of the deferred lighting off. */
@@ -964,8 +967,9 @@ export class CloudSystem {
     u.set('cloudLight', params.diffuseScatter, 0.75 * (1 - params.diffusionG), params.topReliefM, frame.qualityScale);
     u.set('cloudPhase', params.phaseG1, params.phaseG2, params.phaseMix, params.sunReachM);
     const halfH = Math.ceil(frame.renderSize[1] / 2);
-    // A lower quality takes longer steps, so that a ray gets as far with its budget.
-    const coarse = Math.max(1, FULL_STEPS / this.stepBudget(frame));
+    // A lower quality level takes longer steps, so that a ray gets as far with its budget. (Not the governor's
+    // scale, which changes in flight: longer steps find a little less cloud.)
+    const coarse = Math.max(1, FULL_STEPS / this.levelSteps());
     u.set('cloudMarch', params.stepFactor * coarse, params.stepMinM * coarse, params.stepMaxM * coarse, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
 
     // Motion of a body-fixed point since the previous frame: prev = p + (Rp R^T - I) p + (cp - Rp R^T c).
