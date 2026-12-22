@@ -271,8 +271,10 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       listLoadedAt = o.now ? o.now() : null;
       return { doc, base: r.url || o.packListUrl, gen: ++listGeneration };
     })();
+    // (A list that could not be read again leaves the one in force: what it names does not change.)
+    const before = list;
     p.catch(() => {
-      if (list === p) list = null;
+      if (list === p) list = before;
     });
     list = p;
     return p;
@@ -300,10 +302,28 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     stats.fromBoot++;
     return b;
   };
-  /** After a 403 on a list of generation `gen`: one shared refresh (a newer list is used as it is). */
-  const refreshAfter = async (gen: number): Promise<ListState> => {
-    const cur = await (list ?? loadList());
-    return cur.gen > gen ? cur : loadList();
+  /** Per mirror for which the list was read anew in vain so far: the read from which on it may be again, and how many reads that was. */
+  const renewedFor = new Map<string, { next: number; pause: number }>();
+  /**
+   * A newer list than that of generation `gen`, for a mirror whose addresses may have expired: one shared refresh. Null
+   * where there is none to have. A refresh that did not help is repeated ever more rarely: while a network is away every
+   * read fails, and a server that is asked for its list by each of them refuses the page in the end.
+   */
+  const newerList = async (mirror: string, gen: number, read: number): Promise<ListState | null> => {
+    try {
+      for (let p = list; p !== null; p = list) {
+        const cur = await p;
+        if (cur.gen > gen) return cur;
+        if (list === p) break;
+      }
+      const last = renewedFor.get(mirror);
+      if (last && read < last.next) return null;
+      const pause = last ? last.pause * 2 : PENALTY_READS;
+      renewedFor.set(mirror, { next: read + pause, pause });
+      return await loadList();
+    } catch {
+      return null;
+    }
   };
 
   const mirrorUrl = (m: PackListMirror, base: string, hash: string, slice: number | null): string => {
@@ -431,7 +451,9 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       const id = order[j]!.m.id;
       const m = doc.mirrors.find((x) => x.id === id) ?? order[j]!.m;
       try {
-        return await viaMirror(m, base, hash, start, end);
+        const bytes = await viaMirror(m, base, hash, start, end);
+        renewedFor.delete(m.id);
+        return bytes;
       } catch (e) {
         if (!(e instanceof MirrorError)) throw e;
         stats.failures[m.id] ??= {};
@@ -443,9 +465,12 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         // network error is therefore treated like a 403 once: one refresh, the same mirror, then the next.
         if ((e.reason === '403' || (e.reason === 'network' && m.objects !== undefined)) && !refreshed) {
           refreshed = true;
-          ({ doc, base, gen } = await refreshAfter(gen));
-          j--;
-          continue;
+          const newer = await newerList(m.id, gen, read);
+          if (newer) {
+            ({ doc, base, gen } = newer);
+            j--;
+            continue;
+          }
         }
         // Failed (a 403 that persists after the refresh included): behind the others for a while.
         penalty.set(m.id, read + PENALTY_READS);

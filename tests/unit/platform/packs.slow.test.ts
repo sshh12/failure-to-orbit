@@ -12,6 +12,7 @@ import { layerHasTile } from '../../../src/core/contracts/terrain';
 import type { FaceId, TileKey } from '../../../src/core/geo/cubeSphere';
 import { createFsTileSource } from '../../../src/terrain/fsTileSource';
 import { createPackTileSource, type PackTileSource } from '../../../src/terrain/packSource';
+import { untilReached } from '../../../src/terrain/patience';
 import { encodeBootPack, type PackList } from '../../../src/terrain/packIndex';
 import { startBucketStandIn, type StandIn } from '../../../deploy/local/bucketStandIn';
 import { createPackListService, packSetsFromDir } from '../../../deploy/packs/packList';
@@ -330,6 +331,50 @@ describe('failover', () => {
     } finally {
       clock = real;
     }
+  });
+
+  it('a page that waits out an outage does not wear out the server that gives the list: it has one, and goes on with it', async () => {
+    const svc = listService(['bucket', 'mirror'], 'slices');
+    let lists = 0;
+    let away = false;
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/packs.json')) return ++lists > 8 ? new Response('{}', { status: 429 }) : new Response(JSON.stringify(await svc.get()), { status: 200 });
+      if (away) throw new TypeError('Failed to fetch');
+      return fetch(input, init);
+    }) as typeof fetch;
+    let waits = 0;
+    const src = untilReached(createPackTileSource({ packListUrl: `${standIn.url}/packs.json`, fetch: f }), async () => {
+      if (++waits === 3000) away = false;
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+    await src.manifest('fixture-moon');
+    away = true;
+    const keys = Array.from({ length: 24 }, (_, i) => ({ face: Math.floor(i / 4) as FaceId, level: 1, x: i % 2, y: Math.floor((i % 4) / 2) }));
+    const got = await Promise.all(keys.map((key) => src.tile('fixture-moon', 'height', key)));
+    expect(waits).toBeGreaterThanOrEqual(3000);
+    expect(got.every((b) => b !== null && b.length > 0)).toBe(true);
+    expect(lists).toBeLessThanOrEqual(8);
+  });
+
+  it('a page that has no list yet asks for one a few times a minute, however many reads wait for it', async () => {
+    const svc = listService(['bucket', 'mirror'], 'slices');
+    let lists = 0;
+    let slept = 0;
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (!String(input).endsWith('/packs.json')) return fetch(input, init);
+      lists++;
+      return slept < 60_000 ? new Response('{}', { status: 503 }) : new Response(JSON.stringify(await svc.get()), { status: 200 });
+    }) as typeof fetch;
+    // (Time goes by for every sleeper at once: the longest line of sleeps is the clock.)
+    const src = untilReached(createPackTileSource({ packListUrl: `${standIn.url}/packs.json`, fetch: f }), async (ms) => {
+      const wake = slept + ms;
+      await new Promise((resolve) => setImmediate(resolve));
+      slept = Math.max(slept, wake);
+    });
+    const got = await Promise.all(Array.from({ length: 24 }, () => src.tile('fixture-moon', tile.layer, tile.key)));
+    expect(got.every((b) => b !== null)).toBe(true);
+    expect(lists).toBeLessThan(30);
   });
 
   it('a 403 that persists after one refresh moves to the mirror', async () => {
