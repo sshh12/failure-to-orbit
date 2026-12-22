@@ -5,8 +5,8 @@
  * by itself when the player does something else. The recipe is one that a slow and rough hand on the keys can fly with
  * any vehicle: tilt a little while the air is still too slow to hurt, let the SAS follow the prograde marker (the
  * airflow then stays on the nose and gravity turns the rocket) through the thick air, then point the nose where the rest
- * of the climb needs it, burn all the way to orbit, and ease the throttle as the tanks empty. Vehicles differ in data the snapshot
- * states (thrust, stages, air loads), never by name.
+ * of the climb needs it, burn all the way to orbit, and ease the throttle as the tanks empty. Vehicles differ in data the
+ * snapshot states (thrust, stages, air loads), never by name.
  *
  * An instruction names an ACT, not a key: the interface puts the player's own binding beside it.
  */
@@ -15,7 +15,7 @@ import type { SimSnapshot, StageInfo, VesselSnapshot } from '@/core/contracts/si
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { above, horizon, horizontalOf } from './generic/common';
+import { above, enginesThrust, horizon, horizontalOf } from './generic/common';
 import { reachesOrbit, steadyPitch, type Burn, type Climb } from './guidance';
 
 /** A stick deflection as the keys give it: one axis, one way. */
@@ -87,15 +87,19 @@ export interface LaunchGuideOptions {
   airLoadLimit?: number;
 }
 
-/** The first tilt: its angle from the vertical and the height where it begins, m. Early: at this speed the air cannot break a rocket that a rough hand tilts too far. */
-const TILT_ANGLE = 9 * DEG;
-const TILT_HEIGHT = 500;
-/** A tilt this much over the angle is taken back. */
-const TILT_SLACK = 5 * DEG;
+/**
+ * The first tilt: its angle from the vertical and the height where it begins, m. Small and early: a rocket that leaves the
+ * thick air a few degrees too steep loses a little fuel, one that leaves it too flat is lost, and at this speed the air
+ * cannot break one that a rough hand tilts too far.
+ */
+const TILT_ANGLE = 5 * DEG;
+const TILT_HEIGHT = 150;
+/** A lean this far under the angle will do, and one this far over it is taken back; a tilt that was asked for is over this close to it. */
+const TILT_SHORT = 1.5 * DEG;
+const TILT_OVER = 2.5 * DEG;
+const TILT_DONE = 0.5 * DEG;
 /** The prograde hold takes over from this height, m: lower, the turn is still too quick for a rocket with little thrust to spare. */
 const PROGRADE_HEIGHT = 3000;
-/** The nose may be this far off the airflow when the prograde hold is chosen. */
-const PROGRADE_WITHIN = 6 * DEG;
 /** A tilt may spend this share of the air load the joints take. */
 const TILT_LOAD_SHARE = 0.4;
 /** Air loads from this share of the limit are a warning. */
@@ -127,12 +131,20 @@ const ASIDE = Math.sin(25 * DEG);
 const ASIDE_DONE = Math.sin(10 * DEG);
 /** A new correction waits until the nose turns slower than this, rad/s. */
 const PITCH_REST = 1 * DEG;
-/** A stick key is let go this many seconds of turning early: the ship keeps turning until the SAS has stopped it. */
+/**
+ * A stick key is let go this many seconds of turning early: the ship keeps turning until the SAS has stopped it. The turn of
+ * a key that is held down goes on for as long as the player takes to read the next card.
+ */
 const STICK_LEAD = 1.2;
-/** A ship that gains less than this from a stick held over, rad/s^2, wants the key held down until it turns this fast, rad/s; judged after this long with the stick over, s. */
+const HOLD_LEAD = 3;
+/**
+ * A ship that gains less than this from a stick held over, rad/s^2, wants the key held down: taps do not move it. A turn
+ * wider than `WIDE_TURN`, rad, has room for a ship that gains as much more. Judged after this long with the stick over in
+ * the stage that flies, s, and by the last few times that.
+ */
 const SLUGGISH_GAIN = 1 * DEG;
-const SLUGGISH_RATE = 2 * DEG;
-const SLUGGISH_TIME = 0.5;
+const WIDE_TURN = 10 * DEG;
+const STICK_TIME = 0.5;
 /** A stick deflection that is a key held over, with fine control and without. */
 const FINE_STICK = 0.25;
 const FULL_STICK = 0.9;
@@ -154,15 +166,19 @@ export class LaunchGuide {
   /** Altitude of the pad, m (what "height" is counted from); null when the flight was joined in the air. */
   private padAltitude: number | null = null;
   private tilted = false;
+  /** The way of the tilt that is asked for now (+1 further over, -1 back up). */
+  private tilting: 1 | -1 | null = null;
   /** The pitch asked for, rad, and the way to it (+1 up), while a correction is under way. */
   private pitchGoal: { pitch: number; way: 1 | -1 } | null = null;
   private easing = false;
   /** The nose points off to one side of the path; the key that turns it back. */
   private aside = false;
   private asideKey: StickKey | null = null;
-  /** How long the stick was held over in the turn under way, s, and the rate of turn this gained, rad/s. */
+  /** How long the stick was held over lately, s, and the rate of turn this gained, rad/s. */
   private stick = { time: 0, gained: 0 };
+  /** The key is to be held down now, and was at some time in the turn under way. */
   private holding = false;
+  private held = false;
   private steering = false;
   private last = { ut: 0, rate: 0 };
   private firedStages = 0;
@@ -185,13 +201,11 @@ export class LaunchGuide {
     if (Math.max(Math.abs(pitch), Math.abs(yaw)) > (s.readouts.fineControl ? FINE_STICK : FULL_STICK)) {
       this.stick.time += Math.max(0, s.simUt - this.last.ut);
       this.stick.gained += Math.max(0, rate - this.last.rate);
+      if (this.stick.time > 8 * STICK_TIME) this.stick = { time: 0.5 * this.stick.time, gained: 0.5 * this.stick.gained };
     }
     this.last = { ut: s.simUt, rate };
     const advice = this.advise(s, v);
-    if (!this.steering) {
-      this.stick = { time: 0, gained: 0 };
-      this.holding = false;
-    }
+    if (!this.steering) this.holding = this.held = false;
     return advice;
   }
 
@@ -205,6 +219,8 @@ export class LaunchGuide {
     const r = s.readouts;
     const next = s.staging.nextStage;
     if (next !== this.firedStages) {
+      this.stick = { time: 0, gained: 0 };
+      this.holding = this.held = false;
       if (next > this.firedStages) this.lastStageUt = s.simUt;
       this.firedStages = next;
     }
@@ -217,7 +233,8 @@ export class LaunchGuide {
     this.vesselId = v.id;
     this.padAltitude = v.situation === 'prelaunch' ? s.readouts.altitudeAsl : null;
     this.tilted = this.easing = this.aside = false;
-    this.pitchGoal = null;
+    this.pitchGoal = this.tilting = null;
+    this.stick = { time: 0, gained: 0 };
     this.firedStages = s.staging.nextStage;
     this.lastStageUt = -Infinity;
   }
@@ -235,7 +252,7 @@ export class LaunchGuide {
   private inFlight(s: SimSnapshot, v: VesselSnapshot): GuideAdvice {
     const r = s.readouts;
     if (r.periapsisAltitude >= this.safePeriapsis) {
-      if (r.thrust > 0) return say('cut', ORBIT, 'do', 'Cut the engines', 'You are fast enough: this orbit stays up.', { kind: 'throttle', lever: 0 });
+      if (enginesThrust(v) > 0) return say('cut', ORBIT, 'do', 'Cut the engines', 'You are fast enough: this orbit stays up.', { kind: 'throttle', lever: 0 });
       return say('orbit', ORBIT, 'done', 'You are in orbit', `${km(r.periapsisAltitudeAsl)} by ${km(r.apoapsisAltitudeAsl)}. You can let go: the ship stays up here by itself.`);
     }
     const height = r.altitudeAsl - (this.padAltitude ?? 0);
@@ -246,7 +263,7 @@ export class LaunchGuide {
     if (!r.sasEnabled) return say('sas', stage, 'warn', 'The SAS is off', 'Switch it on before the rocket starts to tumble.', { kind: 'sasOn' });
     const danger = this.danger(s, v, stage, height);
     if (danger) return danger;
-    const power = this.power(s, stage, thin);
+    const power = this.power(s, v, stage, thin);
     if (power) return power;
     // Out of the thick air the climb is steered; until then the airflow must stay on the nose.
     if (r.altitudeAsl > STEER_ALTITUDE && r.dynamicPressure < STEER_Q) return this.upper(s, v, stage);
@@ -258,23 +275,24 @@ export class LaunchGuide {
     const r = s.readouts;
     const q = r.dynamicPressure;
     // (Where the nose will be a second from now: a warning at the breaking point is too late.)
-    if (q * (Math.abs(r.angleOfAttack) + turnRate(v)) > WARN_LOAD_SHARE * this.loadLimit) {
-      return say('airload', stage, 'warn', 'Nose into the airflow', 'The rocket is flying sideways through thick air and will break. Follow the prograde marker.', { kind: 'sas', mode: 'prograde' });
+    if (q * Math.abs(r.angleOfAttack + this.leavesFlow(s, v)) > WARN_LOAD_SHARE * this.loadLimit) {
+      const held = r.sasMode === 'prograde';
+      return say('airload', stage, 'warn', 'Nose into the airflow', `The rocket is flying sideways through thick air and will break. ${held ? 'Hands off the stick: the SAS is turning it back.' : 'Follow the prograde marker.'}`, held ? null : { kind: 'sas', mode: 'prograde' });
     }
     if (q > OVERSPEED_Q) return say('overspeed', stage, 'warn', 'Too fast, too low', 'The air is tearing at the rocket. Ease the throttle until it has climbed higher.', { kind: 'throttleDown' });
-    if (height > 200 && r.verticalSpeed < 0 && q > THIN_AIR_Q && r.thrust > 0) {
-      return this.steered(s, stage, 'raise the nose', () => say('tooFlat', stage, 'warn', 'You are losing height', 'The tilt was too much too early. Raise the nose gently, in short taps.', this.steer(s, this.frame(s).up)));
+    if (height > 200 && r.verticalSpeed < 0 && q > THIN_AIR_Q && enginesThrust(v) > 0) {
+      return this.steered(s, stage, 'raise the nose', () => say('tooFlat', stage, 'warn', 'You are losing height', 'The tilt was too much too early. Raise the nose gently, in short taps.', this.steer(s, this.frame(s).up, WIDE_TURN)));
     }
     return null;
   }
 
   /** Throttle and staging; null while the engines run as they should. */
-  private power(s: SimSnapshot, stage: number, thin: boolean): GuideAdvice | null {
+  private power(s: SimSnapshot, v: VesselSnapshot, stage: number, thin: boolean): GuideAdvice | null {
     const r = s.readouts;
     const { stages } = s.staging;
     const next = stages[this.firedStages] ?? null;
     if (this.firedStages > 1 && s.simUt - this.lastStageUt < SETTLING_TIME) return say('nextEngine', stage, 'wait', 'Next engine lighting', 'It takes a few seconds after the old stage has gone. Do not press again.');
-    if (r.thrust > 0) {
+    if (enginesThrust(v) > 0) {
       if (thin && s.simUt - this.lastStageUt > LIGHTING_TIME && !s.staging.lockout && next !== null && !propulsive(next) && laterPropulsive(stages, this.firedStages)) {
         return say('jettison', stage, 'do', 'Drop the dead weight', `The air is gone, so the shell around the payload is not needed any more: ${next.label.toLowerCase()}.`, { kind: 'stage' });
       }
@@ -282,7 +300,7 @@ export class LaunchGuide {
     }
     if (r.throttle < 0.05) return this.open(s, stage, 'Open the throttle', 'The engines are off and you are not in orbit yet.');
     if (s.simUt - this.lastStageUt < LIGHTING_TIME) return say('nextEngine', stage, 'wait', 'Next engine lighting', 'It takes a few seconds after the old stage has gone. Do not press again.');
-    if (next === null || !laterPropulsive(stages, this.firedStages - 1)) return say('spent', stage, 'warn', 'Out of fuel', 'There is not enough left for orbit. Enjoy the view on the way down, then fly again.');
+    if (next === null || !laterPropulsive(stages, this.firedStages - 1)) return say('spent', stage, 'warn', 'Out of fuel', 'There is not enough left for an orbit that stays up. Watch how the flight ends, or fly again now.');
     return say('burnout', stage, 'do', 'Tank empty: drop it', 'Fire the next stage. It falls away and the engine above it lights.', { kind: 'stage' });
   }
 
@@ -321,23 +339,29 @@ export class LaunchGuide {
       if (!this.tilted && flowTilt > 0.3 * TILT_ANGLE) this.tilted = true;
       if (this.tilted) return this.handsOff(s);
     }
-    if (!this.tilted) {
-      // Deep in the thick air a tilt is measured from the airflow, by what the joints can take.
-      const room = Math.min(TILT_ANGLE, (TILT_LOAD_SHARE * this.loadLimit) / Math.max(1, r.dynamicPressure));
-      const goal = height < 2 * PROGRADE_HEIGHT ? Math.min(TILT_ANGLE, flowTilt + room) : flowTilt + room;
-      const { up, east } = this.frame(s);
-      const lean = r.tiltFromVertical - STICK_LEAD * this.pitchRate(v, up);
-      // A heavy rocket that leans only part of the way by then goes on from there: the turn does the rest.
-      const enough = height > PROGRADE_HEIGHT ? 0.4 * goal : goal - 0.5 * DEG;
-      if (lean < enough) {
-        return this.steered(s, TILT, 'tilt', () => say('tilt', TILT, 'do', `Tilt ${degrees(goal)} east`, `${this.holding ? 'Hold the key' : 'Short taps'}. The rocket leans ${degrees(r.tiltFromVertical)} now; orbit is sideways speed, and this is where it starts.`, this.steer(s, east), r.tiltFromVertical / goal));
+    const lean = r.tiltFromVertical;
+    const { up, east } = this.frame(s);
+    // (Deep in the thick air a tilt is measured from the airflow, by what the joints can take.)
+    const room = (TILT_LOAD_SHARE * this.loadLimit) / Math.max(1, r.dynamicPressure);
+    const goal = height < 2 * PROGRADE_HEIGHT ? Math.min(TILT_ANGLE, flowTilt + room) : flowTilt + Math.min(TILT_ANGLE, room);
+    const turning = -this.pitchRate(v, up);
+    if (this.tilting === null) {
+      if (!this.tilted && Math.abs(turning) < PITCH_REST) {
+        if (lean < goal - TILT_SHORT) this.tilting = 1;
+        else this.tilted = true;
       }
-      this.tilted = true;
+      if (height < PROGRADE_HEIGHT && lean > goal + TILT_OVER) this.tilting = -1;
+    } else if ((goal - lean - this.lead * turning) * this.tilting < TILT_DONE) this.tilting = null;
+    if (this.tilting !== null) {
+      const on = this.tilting > 0;
+      const how = `${this.holding ? 'Hold the key' : 'Short taps'}. The rocket leans ${degrees(lean)} now`;
+      return this.steered(s, TILT, on ? 'tilt' : 'raise the nose', () =>
+        on
+          ? say('tilt', TILT, 'do', `Tilt ${degrees(goal)} east`, `${how}; orbit is sideways speed, and this is where it starts.`, this.steer(s, east, goal - lean), lean / goal)
+          : say('tilt', TILT, 'do', `Back to ${degrees(goal)}`, `${how}, more than it should this low.`, this.steer(s, up, lean - goal)),
+      );
     }
-    if (height < PROGRADE_HEIGHT && r.tiltFromVertical - STICK_LEAD * this.pitchRate(v, this.frame(s).up) > TILT_ANGLE + TILT_SLACK) {
-      return this.steered(s, TILT, 'raise the nose', () => say('tilt', TILT, 'do', `Back to ${degrees(TILT_ANGLE)}`, `Short taps. The rocket leans ${degrees(r.tiltFromVertical)} now, more than it should this low.`, this.steer(s, this.frame(s).up)));
-    }
-    if (height < PROGRADE_HEIGHT || r.angleOfAttack > PROGRADE_WITHIN) {
+    if (height < PROGRADE_HEIGHT) {
       return say('settle', TILT, 'wait', 'Let it lean', `Hold this until ${km(PROGRADE_HEIGHT)}: the path comes round to where the nose points.`, null, height / PROGRADE_HEIGHT);
     }
     return say('prograde', TILT, 'do', 'Follow the path', 'Set the SAS to prograde: the nose then stays in the airflow all the way up.', { kind: 'sas', mode: 'prograde' });
@@ -372,7 +396,8 @@ export class LaunchGuide {
     else {
       this.pitchGoal = null;
       return this.steered(s, stage, 'turn the nose', () => {
-        const act = this.steer(s, above(planned(), ahead, up), null, this.asideKey);
+        const to = above(planned(), ahead, up);
+        const act = this.steer(s, to, v3.angle(nose, to), null, this.asideKey);
         this.asideKey = act.key;
         return say('pitch', stage, 'do', 'Nose back to the path', `It points off to one side. ${this.holding ? 'Hold the key' : 'Short taps'} until it faces the way you fly again.`, act, progress);
       });
@@ -381,13 +406,15 @@ export class LaunchGuide {
       const want = planned();
       if (Math.abs(want - pitch) > PITCH_ASK) this.pitchGoal = { pitch: Math.round(want / PITCH_ROUND) * PITCH_ROUND, way: want > pitch ? 1 : -1 };
     }
-    // The turn already under way counts: the key is let go when the ship will come to rest on the pitch. One that went past it is left there.
-    if (this.pitchGoal !== null && (this.pitchGoal.pitch - pitch - STICK_LEAD * rate) * this.pitchGoal.way < PITCH_DONE) this.pitchGoal = null;
+    // The turn already under way counts, and what a key that is held down adds until it is let go: the ship is to come to
+    // rest on the pitch. One that went past it is left there.
+    const adds = this.held ? 0.5 * (this.stick.gained / this.stick.time) * HOLD_LEAD ** 2 : 0;
+    if (this.pitchGoal !== null && (this.pitchGoal.pitch - pitch - this.lead * rate) * this.pitchGoal.way - adds < PITCH_DONE) this.pitchGoal = null;
     if (this.pitchGoal !== null) {
       const { pitch: to, way } = this.pitchGoal;
       const goal = degrees(to);
       return this.steered(s, stage, `point the nose ${goal} above the horizon`, () => {
-        const act = this.steer(s, above(to, ahead, up), v3.scale(rising, way));
+        const act = this.steer(s, above(to, ahead, up), Math.abs(to - pitch), v3.scale(rising, way));
         if (pitch > PITCH_BACK) return say('pitch', stage, 'do', 'Turn the nose over', `It points back the way you came. ${this.holding ? 'Hold the key' : 'Short taps'} until it has come over the top, then on down to ${goal}.`, act, progress);
         return say('pitch', stage, 'do', `Nose ${way > 0 ? 'up' : 'down'} to ${goal}`, `${this.holding ? 'Hold the key' : 'Short taps'} until the pitch beside the navball reads ${goal}. It reads ${degrees(Math.asin(Math.sin(pitch)))} now.`, act, progress);
       });
@@ -432,6 +459,19 @@ export class LaunchGuide {
     return horizon(v.r, quat.rotate(body.qFixedToRoot, { x: 0, y: 0, z: 1 }));
   }
 
+  /** Seconds of turning that a stick key is let go early. */
+  private get lead(): number {
+    return this.held ? HOLD_LEAD : STICK_LEAD;
+  }
+
+  /** Rate at which the nose turns away from the airflow, rad/s. */
+  private leavesFlow(s: SimSnapshot, v: VesselSnapshot): number {
+    const body = s.bodies.find((b) => b.id === v.bodyId)!;
+    const flow = quat.rotateInv(v.q, v3.sub(v.v, v3.cross(body.spinRoot, v.r)));
+    const aside = Math.hypot(flow.x, flow.z);
+    return aside > 0 ? (v.w.z * flow.x - v.w.x * flow.z) / aside : 0;
+  }
+
   /** Rate at which the nose rises above the horizon, rad/s. */
   private pitchRate(v: VesselSnapshot, up: Vec3): number {
     const upVes = quat.rotateInv(v.q, up);
@@ -441,16 +481,17 @@ export class LaunchGuide {
   }
 
   /**
-   * The one key that brings the nose nearest to `dir` (pitch + is toward +Z of the ship, yaw + toward +X); with `way`, of
-   * those that turn it that way: the ship may be rolled, and a key that only swings it sideways helps nobody. `keep`: the
-   * key to stay with while it still does its part.
+   * The one key that brings the nose, `left` rad away, nearest to `dir` (pitch + is toward +Z of the ship, yaw + toward
+   * +X); with `way`, of those that turn it that way: the ship may be rolled, and a key that only swings it sideways helps
+   * nobody. `keep`: the key to stay with while it still does its part.
    */
-  private steer(s: SimSnapshot, dir: Vec3, way: Vec3 | null = null, keep: StickKey | null = null): Extract<GuideAct, { kind: 'steer' }> {
+  private steer(s: SimSnapshot, dir: Vec3, left: number, way: Vec3 | null = null, keep: StickKey | null = null): Extract<GuideAct, { kind: 'steer' }> {
     const v = s.vessels.find((x) => x.id === s.activeVesselId)!;
     const d = quat.rotateInv(v.q, dir);
     const w = way ? quat.rotateInv(v.q, way) : d;
     this.steering = true;
-    this.holding = turnRate(v) < SLUGGISH_RATE && this.stick.time > SLUGGISH_TIME && this.stick.gained < SLUGGISH_GAIN * this.stick.time;
+    this.holding = this.stick.time > STICK_TIME && this.stick.gained < SLUGGISH_GAIN * Math.max(1, left / WIDE_TURN) * this.stick.time;
+    this.held ||= this.holding;
     const share = KEY_SHARE * Math.hypot(w.x, w.z);
     const keys: { key: StickKey; to: number; turn: number }[] = [
       { key: 'pitchUp', to: d.z, turn: w.z },

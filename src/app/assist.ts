@@ -10,6 +10,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { keyLabel, type AxisBinding, type Binding, type FlightInputFrame, type UiAction } from '@/input';
+import { enginesThrust } from '@/pilot/generic/common';
 import { GUIDE_STAGES, LaunchGuide, type GuideAct, type GuideAdvice, type StickKey } from '@/pilot/launchGuide';
 import { OrbitAutopilot } from '@/pilot/orbitAutopilot';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
@@ -122,7 +123,8 @@ export function wastedTank(s: SimSnapshot): number | null {
   const { nextStage, stages } = s.staging;
   const next = stages[nextStage];
   const burning = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
-  if (!next?.actionKinds.includes('shutdownEngines') || !next.actionKinds.includes('decouple') || !burning || s.readouts.thrust <= 0) return null;
+  const ship = s.vessels.find((v) => v.id === s.activeVesselId);
+  if (!next?.actionKinds.includes('shutdownEngines') || !next.actionKinds.includes('decouple') || !burning || !ship || enginesThrust(ship) <= 0) return null;
   const left = burning.propellantFraction ?? 0;
   return left > FULL_TANK ? left : null;
 }
@@ -260,7 +262,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: at?.title ?? 'Where next?', text: at?.text ?? 'Pick something to do.', key: null, progress: null, goals: nextGoals(defs, s, (a) => keyOf(bindings, a)) };
     }
     if (!advice) return null;
-    return { ...noKeys, tone: advice.tone, stage: advice.stage, title: advice.title, text: advice.text, key: advice.act ? keysOfAct(bindings, advice.act) : null, progress: advice.progress, again: broken !== null };
+    return { ...noKeys, tone: advice.tone, stage: advice.stage, title: advice.title, text: advice.text, key: advice.act ? keysOfAct(bindings, advice.act) : null, progress: advice.progress, again: broken !== null || advice.step === 'spent' };
   };
 
   return {

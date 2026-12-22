@@ -154,6 +154,25 @@ describe('the guide card', () => {
     expect(page.snapshot.staging.nextStage).toBe(2);
   });
 
+  it('tells a player with no fuel left so, whether the thrusters fire or not, and offers the launch again', async () => {
+    const page = await Page.open('fleet-azimuth-pathfinder');
+    page.liftOff(30);
+    expect(page.assist.card?.again).toBeFalsy();
+    const { snapshot: s } = page;
+    const dry = (after: number, thrust: number): SimSnapshot => ({
+      ...s,
+      simUt: s.simUt + after,
+      readouts: { ...s.readouts, thrust },
+      staging: { ...s.staging, nextStage: s.staging.stages.length, stages: s.staging.stages.map((x) => ({ ...x, deltaVVac: 0 })) },
+      vessels: s.vessels.map((v) => ({ ...v, parts: v.parts.map((p) => ({ ...p, modules: p.modules.map((m) => (m.type === 'engine' ? { ...m, thrust: 0 } : m)) })) })),
+    });
+    page.assist.update(dry(0, 0), 1, true);
+    for (const [after, thrust] of [[60, 0], [61, 200], [62, 0]] as const) {
+      page.assist.update(dry(after, thrust), 1, true);
+      expect(page.assist.card).toMatchObject({ title: 'Out of fuel', tone: 'warn', again: true, key: null });
+    }
+  });
+
   it('tells a player whose ship came apart so, with the cause, and offers the launch again while the wreck still falls', async () => {
     const page = await Page.open('fleet-azimuth-pathfinder');
     page.liftOff(40);

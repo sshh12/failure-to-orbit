@@ -21,6 +21,8 @@ export interface Hand {
 export const HANDS = {
   tidy: { notice: [0.1, 0.1], react: [1.2, 1.2], tap: [0.25, 0.25], pause: [0.65, 0.65] },
   slow: { notice: [0.5, 1.2], react: [1.5, 3.5], tap: [0.15, 0.4], pause: [0.4, 1.0] },
+  /** Lets go of a key late, and takes long to find the next one. */
+  late: { notice: [0.8, 2.0], react: [2.5, 5.0], tap: [0.15, 0.4], pause: [0.4, 1.2] },
   /** Short taps are up to a second long. */
   rough: { notice: [0.3, 1.0], react: [0.8, 3.0], tap: [0.2, 1.0], pause: [0.2, 0.8] },
 } satisfies Record<string, Hand>;
