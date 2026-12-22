@@ -69,6 +69,8 @@ export interface PresentedHost {
   readonly revision: number;
   /** Changes whenever the state a snapshot shows may have changed (the peek cache's key). */
   readonly stateSerial: number;
+  /** The callsign of an account, as far as the host knows it (`CraftSnapshot.ownerCallsign`). */
+  callsignOf(accountId: string): string | null;
   /** Bring the plan and the clock's limits up to date (called before a snapshot is built). */
   refresh(): void;
   blocks(): HostBlocks;
@@ -279,6 +281,7 @@ export class Presenter {
       frames: h.frames,
       planning: h.plan,
       root: this.root,
+      callsignOf: (accountId) => h.callsignOf(accountId),
       figures: this.figures,
       tick: h.tick,
       lag,

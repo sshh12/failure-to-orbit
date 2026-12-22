@@ -1656,6 +1656,10 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     return this.lockedWhileOnItsWay(this.follow(this.view.peek()));
   }
 
+  callsignOf(accountId: string): string | null {
+    return this.census.callsignOf(accountId);
+  }
+
   setControls(inputs: ControlInputs): void {
     this.live();
     if (this.firstLevers === 'awaited') this.firstLevers = 'due';

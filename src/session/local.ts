@@ -729,6 +729,10 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
 
   // -------------------------------------------------------------------------------------- the pilot
 
+  callsignOf(accountId: string): string | null {
+    return this.directory.callsignOf(accountId);
+  }
+
   setControls(inputs: ControlInputs): void {
     if (this.disposed) throw new Error(DISPOSED);
     // (A session without a seat has nothing to steer: it left its craft, or follows a piece nobody can be seated in.

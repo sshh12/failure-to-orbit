@@ -21,7 +21,7 @@ const flight = (page: Page) =>
       kind: window.__test!.sessionKind!(),
       mine: s.activeVesselId,
       simUt: s.simUt,
-      vessels: s.vessels.map((v) => ({ id: v.id, name: v.name, owner: v.crafts[0]?.ownerCallsign ?? null })),
+      vessels: s.vessels.map((v) => ({ id: v.id, name: v.name, owner: v.crafts[0]?.ownerCallsign ?? null, height: Math.hypot(v.r.x, v.r.y, v.r.z) })),
       link: window.__test!.stores!()!.link,
     };
   });
@@ -105,6 +105,20 @@ const sees = (a: Player, b: Player): Promise<void> =>
     .poll(async () => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.owner ?? null, { timeout: 60_000, message: `${a.callsign} sees the ship of ${b.callsign}` })
     .toBe(b.callsign);
 
+/** `b`'s ship as `a` sees it: its distance from the body's centre, m. */
+const heightOf = async (a: Player, b: Player): Promise<number> => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.height ?? NaN;
+
+/** Attitude hold, full throttle, ignition; then `a` sees `b` climb. */
+async function climbs(a: Player, b: Player): Promise<void> {
+  const ground = await heightOf(a, b);
+  await b.page.bringToFront();
+  for (const key of ['t', 'z', ' ']) {
+    await b.page.keyboard.press(key);
+    await settle(b.page, 10);
+  }
+  await expect.poll(async () => (await heightOf(a, b)) - ground, { timeout: 60_000, message: `${a.callsign} sees ${b.callsign} climb` }).toBeGreaterThan(300);
+}
+
 /** The page's flight goes on: the link is up, the same ship is under the pilot, and time passes. */
 async function fliesOn(p: Player): Promise<void> {
   await expect.poll(async () => (await flight(p.page)).link.state, { timeout: 120_000 }).toBe('online');
@@ -150,7 +164,13 @@ test('two players launch side by side, see each other, survive a reload and a re
   await saveScreenshot(a.page, SHOTS, 'a-returned');
   await sees(a, b);
 
-  // The server restarts under both.
+  await climbs(a, b);
+  await saveScreenshot(b.page, SHOTS, 'b-climbing');
+  await a.page.bringToFront();
+  await settle(a.page, 30);
+  await saveScreenshot(a.page, SHOTS, 'a-watches');
+
+  // The server restarts under both, one of them in the air.
   await control('stop');
   await expect(a.page.locator('[data-testid="link-notice"]')).toBeVisible({ timeout: 30_000 });
   await settle(a.page, 60);
@@ -160,6 +180,8 @@ test('two players launch side by side, see each other, survive a reload and a re
   await expect(a.page.locator('[data-testid="link-notice"]')).toBeHidden();
   await sees(a, b);
   await sees(b, a);
+  const height = await heightOf(a, b);
+  await expect.poll(async () => heightOf(a, b), { timeout: 30_000, message: 'the climb goes on' }).toBeGreaterThan(height + 100);
   await settle(b.page, 60);
   await saveScreenshot(a.page, SHOTS, 'a-after-restart');
   await saveScreenshot(b.page, SHOTS, 'b-after-restart');
