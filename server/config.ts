@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_CHECKPOINT_CADENCE, type CheckpointCadence } from '@/core/contracts/universe';
 import { trustedProxiesFor, type TrustedProxy } from './address';
+import type { ApiSettings } from './api/api';
+import type { PublisherSettings } from './pub/publisher';
 
 export type Env = Record<string, string | undefined>;
 
@@ -155,13 +157,12 @@ export interface ServerSettings {
   lobbyName: string;
   lobbyRegion: string;
   /**
-   * THE PUBLISHER (13.1, 29.2): `pollAfterS` and its maximum, s; the request budget a second and the multiple of it
-   * beyond which an anonymous request is refused; the daily byte budget of anonymous requests for the public
-   * documents and of the anonymous API routes (16.2: 2 GB and 1 GB at stage 0), and what one address may draw
-   * of each in a window.
+   * THE PUBLISHER AND THE API (server/pub/publisher.ts, server/api/api.ts): the pace of the readers, what one address
+   * and one account may ask a second, and the bytes a UTC day: of strangers with a share of it per address, of
+   * signed-in pilots with a share of it per account (server/pub/budget.ts `RouteBytes`).
    */
-  pub: { pollS: number; pollMaxS: number; requestBudget: number; refuseFactor: number; cacheMs: number; bytesPerDay: number; perAddressBytes: number; perAddressWindowS: number; tokenRequestsPerS: number; tokenBurst: number };
-  api: { bytesPerDay: number; perAddressBytes: number; perAddressWindowS: number; tokenRequestsPerS: number; tokenBurst: number };
+  pub: PublisherSettings;
+  api: ApiSettings;
   /** THE LIST PRICES of the cost lines: dollars per vCPU-month, per GB-month of memory and per GB of egress; the hours of a month (29.2: 730). */
   prices: { vcpuMonth: number; gbMonth: number; egressGb: number; monthHours: number };
   /** The name this process's usage is written under in `usage_hour` (one row per hour and service). */
@@ -290,15 +291,19 @@ export function settingsFromEnv(env: Env): ServerSettings {
       refuseFactor: numberOf(env, 'PUB_REFUSE_FACTOR', 4),
       cacheMs: numberOf(env, 'PUB_CACHE_MS', 1000),
       bytesPerDay: numberOf(env, 'PUB_BYTES_PER_DAY', 2e9),
-      perAddressBytes: numberOf(env, 'PUB_PER_ADDRESS_BYTES', 20e6),
-      perAddressWindowS: numberOf(env, 'PUB_PER_ADDRESS_WINDOW_S', 600),
+      perAddressBytesPerDay: numberOf(env, 'PUB_PER_ADDRESS_BYTES_PER_DAY', 200e6),
+      sessionBytesPerDay: numberOf(env, 'PUB_SESSION_BYTES_PER_DAY', 1e9),
+      perAccountBytesPerDay: numberOf(env, 'PUB_PER_ACCOUNT_BYTES_PER_DAY', 100e6),
       tokenRequestsPerS: numberOf(env, 'PUB_TOKEN_REQUESTS_PER_S', 5),
       tokenBurst: numberOf(env, 'PUB_TOKEN_BURST', 20),
+      addressRequestsPerS: numberOf(env, 'PUB_ADDRESS_REQUESTS_PER_S', 10),
+      addressBurst: numberOf(env, 'PUB_ADDRESS_BURST', 40),
     },
     api: {
-      bytesPerDay: numberOf(env, 'API_BYTES_PER_DAY', 1e9),
-      perAddressBytes: numberOf(env, 'API_PER_ADDRESS_BYTES', 2e6),
-      perAddressWindowS: numberOf(env, 'API_PER_ADDRESS_WINDOW_S', 600),
+      bytesPerDay: numberOf(env, 'API_BYTES_PER_DAY', 0.5e9),
+      perAddressBytesPerDay: numberOf(env, 'API_PER_ADDRESS_BYTES_PER_DAY', 50e6),
+      sessionBytesPerDay: numberOf(env, 'API_SESSION_BYTES_PER_DAY', 0.5e9),
+      perAccountBytesPerDay: numberOf(env, 'API_PER_ACCOUNT_BYTES_PER_DAY', 50e6),
       tokenRequestsPerS: numberOf(env, 'API_TOKEN_REQUESTS_PER_S', 2),
       tokenBurst: numberOf(env, 'API_TOKEN_BURST', 10),
     },

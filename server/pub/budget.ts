@@ -1,14 +1,21 @@
 /**
  * THE BYTE BUDGETS OF THE ROUTES THAT NEED NO ADMISSION: bytes sent to
- * anonymous requests are counted per route and UTC day against a daily budget, and per client address in a
- * sliding window. Both are settings. The counting is in process and reset at 00:00 UTC; the day's use is handed
- * back at a start from `usage_hour` (`restore`), so that a restart does not open a spent budget again.
+ * anonymous requests are counted per route and UTC day against a daily budget, and per client address against its
+ * share of it; a signed-in pilot's are counted by account and in a daily total of their own (`RouteBytes`). All are
+ * settings. The counting is in process and reset at 00:00 UTC; the day's use is handed back at a start from
+ * `usage_hour` (`restore`), so that a restart does not open a spent budget again.
  *
  * WHY THIS IS NOT THE ENTRY'S EGRESS METER: the meter the program entry hands a role (deploy/roles/egress.ts,
  * not this package's) holds the budgets of the static roles and one `public` budget for whatever no role meters
  * itself; it has no budget for a route of the game. Every byte counted here is ALSO recorded on that meter under
  * the route's name (`documents`, `api`), so the per-route egress of section 27 is in one place.
  */
+
+/** "at 00:00 UTC, in 5 h": when a day's limit ends, for a sentence a player reads. */
+export function whenDayEnds(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return `at 00:00 UTC, in ${minutes >= 60 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}`;
+}
 
 /** Bytes per UTC day against a budget. */
 export class DayBudget {
@@ -44,9 +51,14 @@ export class DayBudget {
     return this.usedBytes;
   }
 
-  /** Whether another response may be sent to an anonymous request today. */
+  /** Whether another response may be sent today. */
   get open(): boolean {
     return this.used < this.bytesPerDay;
+  }
+
+  /** Whether a SMALL one may, which a page cannot start without: a tenth more than the day's budget is kept for those. */
+  get openToSmall(): boolean {
+    return this.used < 1.1 * this.bytesPerDay;
   }
 
   /** From half of the budget the publisher tells its readers to come back as seldom as it may (13.1). */
@@ -84,63 +96,107 @@ export class DayBudget {
   }
 }
 
-/** Bytes per client address in a sliding window of whole minutes. */
-export class AddressWindow {
-  private readonly byAddress = new Map<string, Map<number, number>>();
-  refused = 0;
+/** Bytes per key (a client address, an account) and UTC day: the most that one of them may take of what everybody shares. */
+export class DayShare {
+  private day = 0;
+  private readonly byKey = new Map<string, number>();
 
   constructor(
     readonly bytes: number,
-    readonly windowS: number,
     private readonly now: () => number,
-    private readonly maxAddresses = 10_000,
+    private readonly maxKeys = 10_000,
   ) {}
 
-  use(address: string): number {
-    const m = this.byAddress.get(address);
-    if (!m) return 0;
-    const first = Math.floor(this.now() / 60_000) - Math.ceil(this.windowS / 60) + 1;
-    let n = 0;
-    for (const [minute, bytes] of m) {
-      if (minute >= first) n += bytes;
-      else m.delete(minute);
+  private roll(): void {
+    const day = Math.floor(this.now() / 86_400_000);
+    if (day === this.day) return;
+    this.day = day;
+    this.byKey.clear();
+  }
+
+  use(key: string): number {
+    this.roll();
+    return this.byKey.get(key) ?? 0;
+  }
+
+  open(key: string): boolean {
+    return this.use(key) < this.bytes;
+  }
+
+  /** Bytes sent to the key; negative: given back (a response that ended early). */
+  add(key: string, bytes: number): void {
+    const used = this.use(key);
+    // (The oldest key goes first: the map is bounded whatever arrives.)
+    if (!this.byKey.has(key) && this.byKey.size >= this.maxKeys) this.byKey.delete(this.byKey.keys().next().value!);
+    this.byKey.set(key, Math.max(0, used + bytes));
+  }
+
+  get keys(): number {
+    return this.byKey.size;
+  }
+}
+
+export interface RouteByteSettings {
+  /** Bytes a UTC day to anonymous requests, and the most of them that one client address is sent. */
+  bytesPerDay: number;
+  perAddressBytesPerDay: number;
+  /** Bytes a UTC day to the requests of signed-in pilots, and the most of them that one account is sent. */
+  sessionBytesPerDay: number;
+  perAccountBytesPerDay: number;
+}
+
+/**
+ * WHO PAYS FOR A RESPONSE. A signed-in pilot has bytes of her own (counted by account, so that a new session does not
+ * reset them, and in one daily total), so strangers cannot spend what a player in flight reads. Past either she is
+ * served as everybody else is: by her address's share of the day's budget.
+ */
+export class RouteBytes {
+  readonly day: DayBudget;
+  readonly addresses: DayShare;
+  readonly sessions: DayBudget;
+  readonly accounts: DayShare;
+
+  constructor(settings: RouteByteSettings, now: () => number) {
+    this.day = new DayBudget(settings.bytesPerDay, now);
+    this.addresses = new DayShare(settings.perAddressBytesPerDay, now);
+    this.sessions = new DayBudget(settings.sessionBytesPerDay, now);
+    this.accounts = new DayShare(settings.perAccountBytesPerDay, now);
+  }
+
+  /** The account that pays for the next response, or null: the address does, out of the anonymous budget. */
+  payer(account: string | null): string | null {
+    return account !== null && this.sessions.open && this.accounts.open(account) ? account : null;
+  }
+
+  /**
+   * Why the anonymous day pays for no more to `address`, in the player's words; null while it does. `small`: an answer a
+   * page cannot start without (`openToSmall`).
+   */
+  refusal(address: string, small: boolean): { of: 'day' | 'address'; reason: string; retryAfterS: number } | null {
+    const dayOpen = small ? this.day.openToSmall : this.day.open;
+    if (dayOpen && this.addresses.open(address)) return null;
+    const ends = this.day.secondsToReset();
+    const what = dayOpen ? 'Your network address has been sent all it may be in a day' : 'The game has sent out all it may in a day';
+    if (!dayOpen) this.day.refuse();
+    return { of: dayOpen ? 'address' : 'day', reason: `${what}. This opens again ${whenDayEnds(ends)}.`, retryAfterS: Math.min(ends, 3600) };
+  }
+
+  add(payer: string | null, address: string, bytes: number): void {
+    if (payer !== null) {
+      this.sessions.add(bytes);
+      this.accounts.add(payer, bytes);
+    } else {
+      this.day.add(bytes);
+      this.addresses.add(address, bytes);
     }
-    if (m.size === 0) this.byAddress.delete(address);
-    return n;
-  }
-
-  open(address: string): boolean {
-    return this.use(address) < this.bytes;
-  }
-
-  add(address: string, bytes: number): void {
-    let m = this.byAddress.get(address);
-    if (!m) {
-      // (The oldest address goes first: the map is bounded whatever arrives.)
-      if (this.byAddress.size >= this.maxAddresses) this.byAddress.delete(this.byAddress.keys().next().value!);
-      this.byAddress.set(address, (m = new Map()));
-    }
-    const minute = Math.floor(this.now() / 60_000);
-    m.set(minute, (m.get(minute) ?? 0) + bytes);
-  }
-
-  refuse(): void {
-    this.refused++;
-  }
-
-  get addresses(): number {
-    return this.byAddress.size;
   }
 }
 
 /**
- * THE BUDGET OF ONE LIVE SESSION'S TOKEN (review 1, finding 9). A request that carries the token of a session
- * whose socket stands is outside the ANONYMOUS budgets (a player in flight keeps the census when the day's
- * bytes are spent), and it was outside every budget: 2,425 of 2,425 served at 400 a second from one tab. It
- * has a rate of its own: `perS` requests a second after a burst of `burst` (what a client that obeys
- * `pollAfterS` needs, several times over); beyond it the request is refused 429.
+ * REQUESTS A SECOND OF ONE KEY (an account, a client address): `perS` after a burst of `burst`, which is what a client
+ * that obeys `pollAfterS` needs several times over; beyond it the request is refused 429.
  */
-export class TokenRate {
+export class RequestRate {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
   refused = 0;
 
@@ -148,18 +204,18 @@ export class TokenRate {
     readonly perS: number,
     readonly burst: number,
     private readonly now: () => number,
-    private readonly maxTokens = 10_000,
+    private readonly maxKeys = 10_000,
   ) {}
 
-  /** True when the token's request may be served (and it is counted). */
-  take(token: string): boolean {
+  /** True when the key's request may be served (and it is counted). */
+  take(key: string): boolean {
     const now = this.now();
-    let b = this.buckets.get(token);
+    let b = this.buckets.get(key);
     if (!b) {
-      // (Bounded: the tokens of sessions that went are let go, the fullest buckets first: they were idle longest.)
-      if (this.buckets.size >= this.maxTokens) for (const [k, v] of this.buckets) if (now - v.at > 60_000 || this.buckets.size >= this.maxTokens) this.buckets.delete(k);
+      // (Bounded: the keys that went quiet are let go, then the oldest.)
+      if (this.buckets.size >= this.maxKeys) for (const [k, v] of this.buckets) if (now - v.at > 60_000 || this.buckets.size >= this.maxKeys) this.buckets.delete(k);
       b = { tokens: this.burst, at: now };
-      this.buckets.set(token, b);
+      this.buckets.set(key, b);
     }
     b.tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perS);
     b.at = now;

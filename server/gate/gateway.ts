@@ -17,6 +17,7 @@ import type { FromShard, ToShard } from '../link/messages';
 import { AddressCount } from '../pub/budget';
 import type { AdmissionQueue } from './admission';
 import type { Accounts } from './identity';
+import { sessionToken } from './sessionToken';
 
 export interface GatewayOptions {
   rules: UniverseRules;
@@ -431,7 +432,7 @@ export class Gateway implements ServerHost {
             return;
           }
         }
-        this.open(conn, account, randomBytes(18).toString('base64url'), 'auth');
+        this.open(conn, account, sessionToken(account.accountId), 'auth');
       },
       () => driver.authResult({ ok: false, reason: 'auth', text: 'This device key is not known.' }),
       (retryAfterMs) => driver.authResult({ ok: false, reason: 'rateLimited', text: 'The server is busy: trying again in a moment.', retryAfterMs, queue: null }),

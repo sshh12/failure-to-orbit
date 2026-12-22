@@ -8,9 +8,9 @@
  * session token still served, the pilot's frames and acknowledgements as before; and `usage_hour` written in
  * the normal batch and read back by the process that follows a restart, the spent budget with it.
  *
- * RUN (the day's budget and the address window are made small, so that a suite can spend them):
+ * RUN (the day's budget and an address's share of it are made small, so that a suite can spend them):
  *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_PUB_BYTES_PER_DAY=8000000 \
- *     STACK_GAME_PUB_PER_ADDRESS_BYTES=300000 STACK_GAME_TRUSTED_PROXIES=127.0.0.1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/pub.test.ts
+ *     STACK_GAME_PUB_PER_ADDRESS_BYTES_PER_DAY=300000 STACK_GAME_TRUSTED_PROXIES=127.0.0.1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/pub.test.ts
  *
  * (`TRUSTED_PROXIES`: the suite's readers name an address each by header, and a header is believed only from a
  * peer the deployment trusts, review 1, finding 4: here the test process is that proxy. The suite refuses a
@@ -92,7 +92,7 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
     const first = await more();
     const defsHash = hashLibrary(defs);
     const documents = first.budgets.find((b) => b.route === 'documents')!;
-    expect(documents.budgetBytes, 'this suite spends the day\'s budget: start the stack with STACK_GAME_PUB_BYTES_PER_DAY=8000000 STACK_GAME_PUB_PER_ADDRESS_BYTES=300000').toBeLessThanOrEqual(50e6);
+    expect(documents.budgetBytes, 'this suite spends the day\'s budget: start the stack with STACK_GAME_PUB_BYTES_PER_DAY=8000000 STACK_GAME_PUB_PER_ADDRESS_BYTES_PER_DAY=300000').toBeLessThanOrEqual(50e6);
     expect(process.env.STACK_GAME_TRUSTED_PROXIES, 'this suite\'s readers name their addresses by header: start the stack with STACK_GAME_TRUSTED_PROXIES=127.0.0.1').toBe('127.0.0.1');
     expect(first.admission.operatorSwitch).toBe(true);
     const tag = String(Date.now() % 1_000_000);
@@ -331,14 +331,14 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
 
       // ---------------------------------------------------------------- beyond four times the request budget
       await sleep(1100);
-      const burst = await Promise.all(Array.from({ length: 400 }, (_, i) => get(`${pub()}/status.json`, { 'x-real-ip': `10.60.${i >> 8}.${i & 255}` })));
+      const burst = await Promise.all(Array.from({ length: 400 }, (_, i) => get(`${pub()}/live.json`, { 'x-real-ip': `10.60.${i >> 8}.${i & 255}` })));
       const refused = burst.filter((r) => r.status === 429);
       const flying = await get(`${pub()}/live.json`, { authorization: `Bearer ${pilot.token}` });
       report.burst = { asked: burst.length, served: burst.filter((r) => r.status === 200).length, refused: refused.length, retryAfterS: refused[0]?.retryAfterS ?? null };
       expect(refused.length).toBeGreaterThan(50);
       expect(burst.filter((r) => r.status === 200).length).toBeGreaterThanOrEqual(150);
       expect(refused[0]!.retryAfterS).toBeGreaterThanOrEqual(4);
-      expect(refused[0]!.json).toMatchObject({ error: 'The lobby is busy', retryAfterS: refused[0]!.retryAfterS });
+      expect(refused[0]!.json).toMatchObject({ error: expect.stringContaining('The lobby is busy'), retryAfterS: refused[0]!.retryAfterS });
       expect(flying.status).toBe(200);
 
       // ---------------------------------------------------------------- one live session's token past its own rate
@@ -352,7 +352,7 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
         const batch = await Promise.all(Array.from({ length: 400 }, (_, i) => get(`${pub()}/live.json`, { authorization: `Bearer ${pilot.token}`, 'x-real-ip': `10.65.${s}.${i & 255}` })));
         for (const r of batch) withToken.push(r.status);
         const last = batch.find((r) => r.status === 429);
-        if (last) expect(last).toMatchObject({ retryAfterS: 1, json: { error: 'Too many requests with this session' } });
+        if (last) expect(last).toMatchObject({ retryAfterS: 1, json: { error: 'Too many requests at once: trying again in a second' } });
         await sleep(Math.max(0, 1000 - (performance.now() - t)));
       }
       const tokenServed = withToken.filter((s) => s === 200).length;
@@ -363,17 +363,19 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
       expect((await get(`${pub()}/live.json`, { authorization: `Bearer ${pilot.token}` })).status).toBe(200);
       report.token = { asked: 1200, served: tokenServed, refused: 1200 - tokenServed, burst: 20, perS: 5 };
 
-      // ---------------------------------------------------------------- one address past its window
+      // ---------------------------------------------------------------- one address past its share of the day
       await sleep(1100);
       const plainly = { 'accept-encoding': 'identity' };
       let one: Got = await get(`${pub()}/live.json`, { ...plainly, 'x-real-ip': '10.70.0.1' });
       let asked = 1;
       while (one.status === 200 && asked < 400) {
+        // (Inside the rate of one address: it is the bytes that run out.)
+        await sleep(105);
         one = await get(`${pub()}/live.json`, { ...plainly, 'x-real-ip': '10.70.0.1' });
         asked++;
       }
       expect(one.status).toBe(429);
-      expect(one.json).toMatchObject({ error: 'Too many requests from this address' });
+      expect((one.json as { error: string }).error).toContain('Your network address has been sent all it may be in a day');
       expect((await get(`${pub()}/live.json`, { 'x-real-ip': '10.70.0.2' })).status).toBe(200);
 
       // ---------------------------------------------------------------- the day's byte budget spent
@@ -381,10 +383,10 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
       let n = 0;
       const tSpend = performance.now();
       while (!spent && n < 20_000) {
-        // (Twenty requests of one address at a time, well inside its window and the request budget's refusal.)
+        // (Twenty requests of one address at a time, well inside its share, its rate and the request budget's refusal.)
         const batch = await Promise.all(Array.from({ length: 20 }, () => get(`${pub()}/live.json`, { ...plainly, 'x-real-ip': `10.80.${(n / 20) >> 8}.${(n / 20) & 255}` })));
         n += 20;
-        spent = batch.find((r) => r.status === 429 && String((r.json as { error?: string } | null)?.error).includes('spent')) ?? null;
+        spent = batch.find((r) => r.status === 429 && String((r.json as { error?: string } | null)?.error).includes('The game has sent out all it may in a day')) ?? null;
         await sleep(110);
       }
       expect(spent, `the day's budget of ${documents.budgetBytes} bytes was not spent by ${n} requests`).not.toBeNull();
@@ -395,7 +397,8 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
       expect(used.usedBytes).toBeGreaterThanOrEqual(documents.budgetBytes);
       expect(used.refused).toBeGreaterThan(0);
       expect(atEnd.triggers.find((t) => t.name === 'egress_documents_today')).toMatchObject({ met: true });
-      expect((await get(`${pub()}/status.json`, { 'x-real-ip': '10.90.0.1' })).status).toBe(429);
+      expect((await get(`${pub()}/live.json`, { 'x-real-ip': '10.90.0.1' })).status).toBe(429);
+      expect((await get(`${pub()}/status.json`, { 'x-real-ip': '10.90.0.1' })).status, 'a page cannot start without it').toBe(200);
       // A PLAYER IN FLIGHT STILL HAS ITS DOCUMENTS, told to come back as seldom as the publisher may.
       const still = await get(`${pub()}/live.json`, { authorization: `Bearer ${pilot.token}` });
       expect(still.status).toBe(200);

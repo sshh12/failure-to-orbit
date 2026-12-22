@@ -17,13 +17,14 @@
  *      what brings the readers BACK INSIDE the budget: the publisher estimates how many readers poll it (each
  *      request counts for the interval its reader was told, summed over the last 30 s) and tells them the
  *      interval at which that many readers make exactly the budget. Beyond FOUR TIMES the budget in one second
- *      an anonymous request is answered 429 with `Retry-After`.
- *   3. THE BYTE BUDGET protects the bill: the bytes sent to anonymous requests are counted per UTC day
- *      (2 GB at stage 0); from half of it `pollAfterS` is at its maximum, and once it is spent an anonymous
- *      request is answered 429 until 00:00 UTC. And per client address in a sliding window.
- *   4. A REQUEST THAT CARRIES THE TOKEN OF A LIVE SESSION (`authorization: Bearer <token>`) IS NOT ANONYMOUS: a
- *      player in flight keeps the census for the map. It is counted in the request rate, never refused, and its
- *      bytes are outside the anonymous budget (they are bounded by the admission cap).
+ *      an anonymous request is answered 429 with `Retry-After`. ONE SENDER HAS A RATE OF ITS OWN BEFORE THAT, and
+ *      what it is refused there is counted in nothing that others share.
+ *   3. THE BYTE BUDGETS protect the bill (./budget.ts `RouteBytes`): a day's bytes for strangers with a share of it
+ *      per address, and another for signed-in pilots (`authorization: Bearer <token>`) with a share per account: a
+ *      player in flight keeps the census for the map when strangers have spent theirs. From half of the strangers'
+ *      day `pollAfterS` is at its maximum; once it is spent a request is answered 429 until 00:00 UTC.
+ *   4. `/status.json` IS THE LAST TO GO: a page cannot start without it, it is a few hundred bytes, and it is built once
+ *      a second whoever asks. It is outside the shared request budget, and a tenth more than the day's bytes is kept for it.
  *
  * The module speaks in plain values (`PubRequest` -> `PubResponse`): the role that holds it writes the
  * response, and a test drives five hundred readers through it without a socket.
@@ -31,9 +32,10 @@
 import { gzipSync } from 'node:zlib';
 import type { CensusDocument, LiveDocument, LobbySummary, StatusDocument } from '@/core/contracts/net';
 import type { CensusAnswer, LiveAnswer, LobbyFacts, StatusAnswer } from '../link/messages';
-import { AddressWindow, DayBudget, TokenRate } from './budget';
+import { accountOfToken } from '../gate/sessionToken';
+import { RequestRate, RouteBytes, type DayBudget, type RouteByteSettings } from './budget';
 
-export interface PublisherSettings {
+export interface PublisherSettings extends RouteByteSettings {
   /** `pollAfterS` while the requests fit the budget, and its maximum, s (13.1: 4 and 30). */
   pollS: number;
   pollMaxS: number;
@@ -42,16 +44,14 @@ export interface PublisherSettings {
   refuseFactor: number;
   /** How long a built document is served, ms (1000). */
   cacheMs: number;
-  /** Bytes a day to anonymous requests (2 GB at stage 0), and per client address in a window. */
-  bytesPerDay: number;
-  perAddressBytes: number;
-  perAddressWindowS: number;
-  /** Requests a second ONE live session's token is served after a burst of `tokenBurst` (5 and 20); beyond, 429. */
+  /** Requests a second one signed-in account, and one address without a session, are served after a burst; beyond, 429. */
   tokenRequestsPerS: number;
   tokenBurst: number;
+  addressRequestsPerS: number;
+  addressBurst: number;
 }
 
-export const PUBLISHER_DEFAULTS: PublisherSettings = { pollS: 4, pollMaxS: 30, requestBudget: 50, refuseFactor: 4, cacheMs: 1000, bytesPerDay: 2e9, perAddressBytes: 20e6, perAddressWindowS: 600, tokenRequestsPerS: 5, tokenBurst: 20 };
+export const PUBLISHER_DEFAULTS: PublisherSettings = { pollS: 4, pollMaxS: 30, requestBudget: 50, refuseFactor: 4, cacheMs: 1000, bytesPerDay: 2e9, perAddressBytesPerDay: 200e6, sessionBytesPerDay: 1e9, perAccountBytesPerDay: 100e6, tokenRequestsPerS: 5, tokenBurst: 20, addressRequestsPerS: 10, addressBurst: 40 };
 
 /** The directory, asked for a document (in `game`: the shard's isolate over the role link). */
 export interface DocumentSource {
@@ -86,7 +86,7 @@ export interface PublisherDeps {
   /** Whether a bearer token is the token of a session whose socket stands. */
   liveSession: (token: string) => boolean;
   encodeCensus: (document: CensusDocument) => Uint8Array;
-  /** Bytes that left: to an anonymous request (the egress route `documents`, which the day's budget counts) or to a live session's (`documents.session`). */
+  /** Bytes that left: out of the anonymous day (the egress route `documents`) or out of the pilots' (`documents.session`). */
   sent: (bytes: number, address: string, anonymous: boolean) => void;
 }
 
@@ -109,13 +109,13 @@ export interface PubResponse {
 export interface PublisherStats {
   requests: number;
   served: number;
-  /** Served to a request with the token of a live session (outside the anonymous budgets). */
+  /** Served out of the bytes of signed-in pilots. */
   servedSession: number;
   builds: number;
   refusedRate: number;
   refusedBytes: number;
   refusedAddress: number;
-  /** Refused because the request's session token was past its own rate. */
+  /** Refused because the request's account was past its own rate. */
   refusedToken: number;
   /** A document the directory could not be asked for (standby, starting, draining, or no answer in time). */
   unavailable: number;
@@ -169,11 +169,10 @@ export function lobbySummaryOf(id: LobbyIdentity, facts: LobbyFacts, state: Stat
 }
 
 export class Publisher {
-  readonly day: DayBudget;
-  readonly addresses: AddressWindow;
+  readonly bytes: RouteBytes;
   readonly stats: PublisherStats = { requests: 0, served: 0, servedSession: 0, builds: 0, refusedRate: 0, refusedBytes: 0, refusedAddress: 0, refusedToken: 0, unavailable: 0, bytes: 0, bytesAnonymous: 0, snapshotsReused: 0, basesNotKept: 0 };
-  /** The rate of each live session's token. */
-  readonly tokens: TokenRate;
+  private readonly accountRate: RequestRate;
+  private readonly addressRate: RequestRate;
   private readonly cache = new Map<string, { at: number; built: Promise<Built | null> }>();
   /** Per sphere: the bases the directory's book still keeps (its last answer's word), and the snapshot as last encoded. */
   private readonly censusKept = new Map<string, { from: number; to: number }>();
@@ -187,9 +186,20 @@ export class Publisher {
   lastFacts: LobbyFacts | null = null;
 
   constructor(private readonly deps: PublisherDeps) {
-    this.day = new DayBudget(deps.settings.bytesPerDay, deps.now);
-    this.addresses = new AddressWindow(deps.settings.perAddressBytes, deps.settings.perAddressWindowS, deps.now);
-    this.tokens = new TokenRate(deps.settings.tokenRequestsPerS, deps.settings.tokenBurst, deps.now);
+    const st = deps.settings;
+    this.bytes = new RouteBytes(st, deps.now);
+    this.accountRate = new RequestRate(st.tokenRequestsPerS, st.tokenBurst, deps.now);
+    this.addressRate = new RequestRate(st.addressRequestsPerS, st.addressBurst, deps.now);
+  }
+
+  /** The anonymous day. */
+  get day(): DayBudget {
+    return this.bytes.day;
+  }
+
+  /** How many addresses it was sent to today (what /ops states). */
+  get addresses(): { addresses: number } {
+    return { addresses: this.bytes.addresses.keys };
   }
 
   private second(now: number): { requests: number; told: number } {
@@ -330,33 +340,29 @@ export class Publisher {
     const now = d.now();
     this.firstRequestAt ??= now;
     const second = this.second(now);
-    second.requests++;
     this.stats.requests++;
     const token = req.authorization !== null && /^Bearer \S+$/.test(req.authorization) ? req.authorization.slice(7) : null;
-    const session = token !== null && d.liveSession(token);
-    const tell = this.pollAfterS(now);
-    // A LIVE SESSION'S TOKEN IS OUTSIDE THE ANONYMOUS BUDGETS, NOT OUTSIDE EVERY BUDGET (review 1, finding 9): its own rate.
-    if (session && !this.tokens.take(token!)) {
-      this.stats.refusedToken++;
-      return this.refuse(429, 'Too many requests with this session', 1, req.address);
+    const account = token !== null && d.liveSession(token) ? accountOfToken(token) : null;
+    if (!(account !== null ? this.accountRate.take(account) : this.addressRate.take(req.address))) {
+      if (account !== null) this.stats.refusedToken++;
+      else this.stats.refusedAddress++;
+      return this.refuse(429, 'Too many requests at once: trying again in a second', 1, req.address);
     }
-    if (!session) {
-      if (second.requests > st.refuseFactor * st.requestBudget) {
+    second.requests++;
+    const tell = this.pollAfterS(now);
+    const payer = this.bytes.payer(account);
+    if (payer === null) {
+      if (route !== 'status' && second.requests > st.refuseFactor * st.requestBudget) {
         this.stats.refusedRate++;
         second.told += tell;
-        return this.refuse(429, 'The lobby is busy', tell, req.address);
+        return this.refuse(429, `The lobby is busy: trying again in ${tell} seconds`, tell, req.address);
       }
-      if (!this.day.open) {
-        this.stats.refusedBytes++;
-        this.day.refuse();
+      const no = this.bytes.refusal(req.address, route === 'status');
+      if (no) {
+        if (no.of === 'day') this.stats.refusedBytes++;
+        else this.stats.refusedAddress++;
         second.told += st.pollMaxS;
-        return this.refuse(429, 'The lobby is busy: the public documents of today are spent', Math.min(this.day.secondsToReset(), 3600), req.address);
-      }
-      if (!this.addresses.open(req.address)) {
-        this.stats.refusedAddress++;
-        this.addresses.refuse();
-        second.told += st.pollMaxS;
-        return this.refuse(429, 'Too many requests from this address', 60, req.address);
+        return this.refuse(429, no.reason, no.retryAfterS, req.address);
       }
     }
     const since = route === 'census' && req.since !== null && /^\d{1,15}$/.test(req.since) ? Number(req.since) : null;
@@ -389,13 +395,10 @@ export class Publisher {
     headers['Content-Length'] = String(body.length);
     this.stats.served++;
     this.stats.bytes += body.length;
-    if (session) this.stats.servedSession++;
-    else {
-      this.stats.bytesAnonymous += body.length;
-      this.day.add(body.length);
-      this.addresses.add(req.address, body.length);
-    }
-    d.sent(body.length, req.address, !session);
+    if (payer !== null) this.stats.servedSession++;
+    else this.stats.bytesAnonymous += body.length;
+    this.bytes.add(payer, req.address, body.length);
+    d.sent(body.length, req.address, payer === null);
     return { status: built.status, headers, body: req.method === 'HEAD' ? new Uint8Array(0) : body };
   }
 }
