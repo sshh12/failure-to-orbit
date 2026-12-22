@@ -294,21 +294,6 @@ fn cloudColumnMix(a: CloudColumn, b: CloudColumn, t: f32) -> CloudColumn {
 /// thick parts of a shape).
 fn cloudUpperFloor(col: CloudColumn) -> f32 { return col.upBase - 200.0 - 0.33 * (col.upTop - col.upBase); }
 
-/// The highest altitude (m) at which the low layer of a column can hold cloud: where the threshold passes the
-/// highest value of the noise. Little cover makes low clouds: half of its layer's depth and more stays empty.
-fn cloudLowCeiling(col: CloudColumn, footprint: f32) -> f32 {
-  let zb = atmo.cloudShell.z;
-  let lodB = log2(max(footprint * atmo.noiseBase.w * 180.0, 1.0));
-  let keep = 1.0 - mix(1.0, cloudNoiseFade(lodB), cloudNoiseKeep(lodB));
-  let k = 0.5 * atmo.cloudLow2.z;
-  let rise = max(1.0, col.cLow) * 1.04;
-  let q = (col.cLow + k + 0.5 * sqrt(max(1.0 - keep * keep, 0.0))) / (rise * max(keep, 1e-3));
-  if (q >= 1.0) { return col.lowTop; }
-  let g0 = mix(0.12, 0.72, smoothstep(0.72, 1.0, col.cLow));
-  // (The inverse of the smoothstep of the dome.)
-  return zb + (col.lowTop - zb) * mix(g0, 1.0, 0.5 - sin(asin(1.0 - 2.0 * q) / 3.0));
-}
-
 /// Density at altitude h of a column. 'q' = the point in the noise frame, 'footprint' = size of what the
 /// sample stands for (m). 'detail': 0 = shapes only, 1 = with the small-scale erosion (faded out beyond the
 /// detail fade footprint), 2 = also its finer octave for clouds close to the eye.
@@ -581,15 +566,16 @@ ${ATMO_UNIFORM_WGSL}
  * 1 = rgba32float cloud geometry along the ray: r = distance where the cloud begins, g = where it ends (or
  * becomes opaque), b = opacity-weighted mean distance; 3.0e38 = no cloud.
  *
- * March. Steps grow with the distance from the eye; the position of the sample inside every step is a
- * blue-noise value of the pixel advanced by a golden-ratio sequence from one march of the pixel to the next
- * (also in deterministic mode: the sequence is a function of the march index, and the resolve averages it
- * away), so that neighbouring rays never share a step pattern: no contour lines, no bars along the rows.
- * A sample that finds cloud after clear air sends the march back to the start of its step with half steps,
- * which it keeps until three samples in a row are clear. When the planned steps run out the remaining
- * steps lengthen, so that every ray reaches the end of its path: opacity does not depend on the budget.
+ * March. Steps grow with the distance from the eye. Clear air is passed by the distance that the noise
+ * leaves free around the sample; the first sample that finds cloud sends the ray back to the cloud's surface
+ * (bisection), from which its steps are counted: every ray splits a cloud the same way, whatever its phase.
+ * The phase (where in a step through clear air the sample sits) is a blue-noise value of the pixel advanced
+ * by a golden-ratio sequence from one march of the pixel to the next, also in deterministic mode. Past the
+ * budget each step is a tenth longer than the last, so that every ray reaches the end of its path.
+ * The cloud a ray has met is lit after its march, in at most CLOUD_LIGHTS stretches: rays that light at
+ * different steps of their march would wait for one another.
  *
- * Lighting of a sample (per unit of opacity):
+ * Lighting of a stretch (per unit of opacity):
  *   sun, low orders   three octaves of the dual-lobe Henyey-Greenstein phase (each wider and weaker), each
  *                     attenuated by the optical depth towards the sun (six cone samples through the cloud,
  *                     then the shadow map / coverage map beyond their reach);
@@ -640,15 +626,6 @@ fn cloudHg(c: f32, g: f32) -> f32 {
 /// Dual-lobe Henyey-Greenstein with both lobes narrowed by 'scale' (the multi-scatter octaves widen them).
 fn cloudPhase(c: f32, scale: f32) -> f32 {
   return mix(cloudHg(c, atmo.cloudPhase.y * scale), cloudHg(c, atmo.cloudPhase.x * scale), atmo.cloudPhase.z);
-}
-
-/// The share of a stretch of ray, from altitude ha to altitude hb, that lies between altitudes z0 and z1
-/// (x = where it begins, y = where it ends; y <= x: none of it).
-fn cloudBand(ha: f32, hb: f32, z0: f32, z1: f32) -> vec2f {
-  if (max(ha, hb) <= z0 || min(ha, hb) >= z1) { return vec2f(1.0, 0.0); }
-  if (abs(hb - ha) < 1.0) { return vec2f(0.0, 1.0); }
-  let u = vec2f(z0 - ha, z1 - ha) / (hb - ha);
-  return saturate(vec2f(min(u.x, u.y), max(u.x, u.y)));
 }
 
 /// A stretch of cloud along the ray that is lit as one.
@@ -872,7 +849,7 @@ struct CloudRay {
 }
 
 /// One cloud ray: unit direction d, up to distance tScene from the eye; 'xi' = position of the sample
-/// inside each step (0..1), 'pixelAngle' = angle of the pixel the ray stands for (rad), 'exact' = the ray's
+/// inside each step through clear air (0..1), 'pixelAngle' = angle of the pixel the ray stands for (rad), 'exact' = the ray's
 /// result is shown as it is (no temporal filter averages several of them).
 fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact: bool) -> CloudRay {
   var o: CloudRay;
@@ -1192,6 +1169,8 @@ ${ATMO_UNIFORM_WGSL}
 @group(1) @binding(5) var depthHalfTex: texture_2d<f32>;
 
 const CLOUD_NO_MOTION = 1000.0;
+/// How much a pixel of parallax a frame shortens the history.
+const CLOUD_PASSING = 4.0;
 
 struct ResolveOut {
   @location(0) color: vec4f,
@@ -1247,7 +1226,6 @@ fn cloudHistory(uv: vec2f) -> vec4f {
   let off = CLOUD_OFFSETS[atmo.layers.w];
   let qsize = vec2i(textureDimensions(freshTex));
   let qp = min(hp >> vec2u(1u), qsize - 1);
-  let isFresh = (hp.x & 1) == off.x && (hp.y & 1) == off.y;
   let uv = (vec2f(hp) + 0.5) * atmo.halfSize.zw;
   let ray = ndcRay(vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
   let len = length(ray);
@@ -1256,8 +1234,10 @@ fn cloudHistory(uv: vec2f) -> vec4f {
 
   // This frame's samples around the pixel (two pixels apart), each as this pixel would see it: a cloud
   // behind what stands here is hidden, and a ray cut short by something nearer tells nothing.
-  var est = vec4f(0.0);
-  var estW = 0.0;
+  var wide = vec4f(0.0);   // their mean over the surroundings
+  var wideW = 0.0;
+  var near = vec4f(0.0);   // ... and over the pixel: a march counts for it by how close it passed
+  var nearW = 0.0;
   var m1 = vec4f(0.0);
   var m2 = vec4f(0.0);
   var n = 0.0;
@@ -1278,8 +1258,11 @@ fn cloudHistory(uv: vec2f) -> vec4f {
       }
       let at = vec2f(ip * 2 + off - hp) + atmo.cloudJitter.xy;
       let w = exp(-0.5 * dot(at, at));
-      est += c * w;
-      estW += w;
+      wide += c * w;
+      wideW += w;
+      let close = w * w * w * w;
+      near += c * close;
+      nearW += close;
       m1 += c;
       m2 += c * c;
       n += 1.0;
@@ -1293,25 +1276,31 @@ fn cloudHistory(uv: vec2f) -> vec4f {
     }
   }
   var color = vec4f(0.0, 0.0, 0.0, 1.0);
-  if (estW > 0.0) { color = est / estW; }
+  if (wideW > 0.0) {
+    wide /= wideW;
+    color = wide;
+  }
+  let weight = clamp(nearW, 1e-3, 1.0);
   if (geomW > 0.0) { geom /= geomW; }
-  var count = 0.0;
+  var count = weight;
   var o: ResolveOut;
   o.motion = vec4f(0.0, 0.0, CLOUD_NO_MOTION, 0.0);
-  if (isFresh) {
-    let own = textureLoad(freshGeomTex, qp, 0).rgb;
-    if (own.b < 1.0e37) { geom = own; geomW = 1.0; }
-  }
 
   if (atmo.misc.y > 0.5) {
     let prev = cloudPrevious(d * tMove);
     let uvPrev = cloudPreviousUv(prev);
     let hg = textureLoad(historyGeomTex, clamp(vec2i(uvPrev * atmo.halfSize.xy), vec2i(0), vec2i(atmo.halfSize.xy) - 1), 0);
+    // Parallax: how far (pixels) the eye's own motion shifts the cloud, here or in the history, against what
+    // lies far behind it.
+    let nearer = cloudPreviousUv(cloudPrevious(d * min(tMove, hg.b)));
+    let shift = length((cloudPreviousUv(cloudPrevious(d * 2.0e7)) - nearer) * atmo.halfSize.xy);
     var kept = min(hg.a, 1.0 / max(atmo.misc.w, 1e-3) - 1.0);
     if (hg.b < 1.0e37) {
       // How far apart (pixels) the cloud of the history and the one here have moved since.
       kept *= 1.0 - smoothstep(0.5, 2.0, length((cloudPreviousUv(cloudPrevious(d * hg.b)) - uvPrev) * atmo.halfSize.xy));
       if (hg.r > tScene) { kept = 0.0; }
+      // A cloud that the eye passes shows another side of itself soon.
+      kept = min(kept, max(atmo.misc.z / (1.0 + CLOUD_PASSING * shift), 2.0));
     } else if (hg.r < 0.5 * tScene) {
       kept = 0.0;
     }
@@ -1320,32 +1309,25 @@ fn cloudHistory(uv: vec2f) -> vec4f {
     if (all(uvPrev > vec2f(0.0)) && all(uvPrev < vec2f(1.0))) {
       var hist = cloudHistory(uvPrev);
       if (n > 1.0) {
-        // (Wide while only the view turns: what the samples, one pixel in four, do not show is detail. The more
-        // the eye's own motion shifts the clouds against what lies behind them, the less a history is trusted.)
-        let shift = length((cloudPreviousUv(cloudPrevious(d * 2.0e7)) - uvPrev) * atmo.halfSize.xy);
+        // (What changes a cloud's place in the picture without a parallax is known. Then the samples, one pixel in
+        // four, say less than the history: they miss a far cloud one pixel high every other frame.)
+        let known = exp2(-3.0 * shift);
         let mean = m1 / n;
         let sigma = sqrt(max(m2 / n - mean * mean, vec4f(0.0)));
         let off = hist - mean;
-        let unit = abs(off) / (mix(1.25, 8.0, exp2(-8.0 * shift)) * sigma + vec4f(2e-3));
-        let k = max(max(unit.x, unit.y), max(unit.z, unit.w));
-        if (k > 1.0) {
-          hist = mean + off / k;
-          kept /= k;
-        }
+        let unit = abs(off) / (1.25 * sigma + vec4f(2e-3));
+        let k = max(max(max(unit.x, unit.y), max(unit.z, unit.w)), 1.0);
+        hist = mix(mean + off / k, hist, known);
+        kept *= mix(1.0 / k, 1.0, known);
       }
-      if (isFresh) {
-        let own = mix(color, textureLoad(freshTex, qp, 0), saturate(0.5 * kept));
-        color = mix(hist, own, 1.0 / (kept + 1.0));
-        count = min(kept + 1.0, atmo.misc.z);
-      } else {
-        color = mix(color, hist, saturate(kept));
-        count = kept;
-      }
+      let mine = mix(wide, near / max(nearW, 1e-6), saturate(kept));
+      color = mix(hist, mine, weight / (kept + weight));
+      count = min(kept + weight, atmo.misc.z);
       // The distances are averaged the same way (weighted by opacity as well), brought to the new eye.
       if (hg.b < 1.0e37 && kept > 0.0) {
         let held = hg.rgb + vec3f(tMove - length(prev));
         let wh = kept * (1.0 - hist.a) + 1e-4;
-        let wn = select(0.0, 1.0 - textureLoad(freshTex, qp, 0).a, isFresh) * geomW;
+        let wn = weight * (1.0 - color.a) * geomW;
         geom = mix(held, geom, saturate(wn / (wh + wn)));
         geomW = 1.0;
       }

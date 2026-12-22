@@ -73,7 +73,7 @@ export interface CloudParams {
   groundAlbedo: number;
 
   // --- march
-  /** Primary step = distance x stepFactor, clamped to [stepMinM, stepMaxM] (and never shorter than the shell path / budget). */
+  /** Primary step = distance x stepFactor, clamped to [stepMinM, stepMaxM] (longer past the budget, and where a pixel is wider than the clouds are deep). */
   stepFactor: number;
   stepMinM: number;
   stepMaxM: number;

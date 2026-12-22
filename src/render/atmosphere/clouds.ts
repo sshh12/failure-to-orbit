@@ -851,8 +851,8 @@ export class CloudSystem {
 
   /**
    * March steps of a cloud ray this frame: the quality setting times the governor's quality scale (the
-   * long rays, towards the horizon and over a deck, are the ones that use the whole budget; the step rule
-   * is coarsened to fit it, shapes and opacity stay).
+   * long rays, towards the horizon and over a deck, are the ones that use the whole budget; what is left of
+   * a ray then is marched in longer and longer steps).
    */
   stepBudget(frame: FrameContext): number {
     return Math.max(8, Math.round(coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY)['steps']! * frame.qualityScale));
