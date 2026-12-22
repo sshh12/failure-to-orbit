@@ -486,7 +486,7 @@ const LAUNCH_DELAY_KINDS = exhaustive<LaunchDelay['kind']>()(['padOccupied', 'st
 /** Why a launch-queue estimate grew: the kind (1 byte) and the seconds it adds (a finite float64, not negative). */
 export const launchDelay: Codec<LaunchDelay> = struct<LaunchDelay>({ kind: enumOf(LAUNCH_DELAY_KINDS), seconds: ranged(0, Number.MAX_VALUE) });
 
-const REMOVED_REASONS = exhaustive<RemovedShip['reason']>()(['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'destroyed'] as const);
+const REMOVED_REASONS = exhaustive<RemovedShip['reason']>()(['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'destroyed', 'unreadable'] as const);
 /** A craft removed while its owner was away: three ids, the owner's name for it (at most `WIRE_RANGES.maxNameBytes`), the reason (1 byte), the wall time. */
 export const removedShip: Codec<RemovedShip> = struct<RemovedShip>({
   craftId: id,

@@ -12,6 +12,7 @@
  *                   copies for SQL (the dump's reader, /ops, a census query); nothing reads them back into a row
  *   vessel_dyn      `vessel.dyn` of 15.2 in a table of its own: the contract keeps a vessel's bytes whether or
  *                   not its row stands (a `removed` write does not delete them: the host that wrote them does)
+ *   set_aside       rows a start could not read, with everything the store held of their ships
  *   vessel_removed  the ids that were removed, with the reason (15.2's tombstones: an id is never issued again)
  *   craft, clock, pad_slot   derived from the `vessel` rows and the `clock` / `padInterval` events of a batch
  *   outage          the outages a restart noted (U19)
@@ -30,7 +31,7 @@
 import type pg from 'pg';
 
 /** The newest migration's version (tests/unit/server/review2.test.ts holds them equal: 63d9e61b added migration 4 and left this at 3, and `migrate` refused its own schema). */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** `vessel.state` (15.2: passive | reserved | cruising | island | tombstone), from the row's status. */
 export const VESSEL_STATE: Record<string, number> = { passive: 0, attended: 1, cruising: 2, unattended: 3, reduced: 4, tombstone: 5 };
@@ -110,6 +111,11 @@ export const MIGRATIONS: readonly { version: number; statements: string[] }[] = 
     // before this column have none: they are another build's by that very fact.
     version: 4,
     statements: [`alter table island_jrnl add column build text`],
+  },
+  {
+    // Rows no start could read, kept whole for an operator (server/shard/setAside.ts); `data` is the container of server/pack.ts.
+    version: 5,
+    statements: [`create table set_aside (tbl text not null, key text not null, at timestamptz not null, build text, error text not null, vessels text[] not null, enc smallint not null, data bytea not null, primary key (tbl, key))`],
   },
 ];
 

@@ -30,6 +30,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type pg from 'pg';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
+import type { SetAsideRow } from '../shard/setAside';
 import { DIRECTORY_TABLES, type DirectoryTable, type DirectoryWrite, type IslandCheckpoint, type JournalRow, type RemovalReason, type StoredUniverse, type StoredValue, type UniverseStorage, type VesselRow, type WorldlineRow } from '@/core/contracts/universe';
 import { docFromText, docToText } from '../doc';
 import { pack, unpack } from '../pack';
@@ -63,7 +64,7 @@ export interface StoreOptions {
   marginMs?: number;
   /** What `dyn` and the checkpoints are written under (15.2 `codec_version`, `defs_hash`). */
   codec: () => { vessel: number; island: number; defsHash: string };
-  /** THE BUILD THAT WRITES (the bundle's id): every journal chunk carries it, and a tail of another build is named by `foreignTails` (review 2, finding 12). Absent: null, which is nobody's build. */
+  /** THE BUILD THAT WRITES (the bundle's id): every journal chunk carries it, and a tail of another build is named by `foreignTails`. Absent: null, which is nobody's build. */
   build?: string;
   wallMs: () => number;
   /** The last batch that is durable moved to `seq`. */
@@ -310,6 +311,8 @@ export class PgStore implements UniverseStorage {
   /** When each batch that is not durable yet was handed over (`performance.now()`), by its number, oldest first. */
   private readonly handedAt = new Map<number, number>();
   private takenSeq = 0;
+  /** Rows set aside at this start that no transaction has written yet (`setAside`). */
+  private aside: SetAsideRow[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** The writer's timer's turn that the next transaction begins with: how late it fired and the reserve it was armed with (`StoreStats.lagMax`); null once taken. */
   private turn: { lateMs: number; reserveMs: number } | null = null;
@@ -355,6 +358,19 @@ export class PgStore implements UniverseStorage {
     if (inputs.length > 0) this.beside.set(batch.seq, inputs);
     this.stats.waiting = this.queue.length;
     this.arm();
+  }
+
+  /**
+   * Keep a stored row that could not be read, in the transaction of the next batch: called before the batch that removes
+   * its ships, so the store holds either the row where it was or the row set aside.
+   */
+  setAside(row: SetAsideRow): void {
+    this.aside.push(row);
+  }
+
+  /** How many rows the store keeps set aside, this start's and earlier ones'. */
+  async keptAside(): Promise<number> {
+    return this.opts.db.use('reader', async (c) => Number((await c.query<{ n: string }>('select count(*) as n from set_aside')).rows[0]!.n)).catch(() => this.aside.length);
   }
 
   /**
@@ -598,6 +614,7 @@ export class PgStore implements UniverseStorage {
     const at = new Date(atMs).toISOString();
     const usage = this.opts.usage?.due() ?? [];
     let usageWritten = false;
+    const aside = this.aside.slice();
     await this.opts.db.use('writer', async (client) => {
       const c: Sql = this.opts.timed ? timedSql(client, this.opts.timed) : client;
       await c.query('begin');
@@ -609,6 +626,14 @@ export class PgStore implements UniverseStorage {
         if (head.rows[0] && Number(head.rows[0].seq) >= p.toSeq) {
           await c.query('rollback');
           return;
+        }
+        for (const r of aside) {
+          const { enc, data } = squeeze(r.data);
+          await c.query(
+            `insert into set_aside (tbl, key, at, build, error, vessels, enc, data) values ($1, $2, $3, $4, $5, $6, $7, $8)
+               on conflict (tbl, key) do update set at = excluded.at, build = excluded.build, error = excluded.error, vessels = excluded.vessels, enc = excluded.enc, data = excluded.data`,
+            [r.table, r.key, at, this.opts.build ?? null, r.error, r.vessels, enc, Buffer.from(data)],
+          );
         }
         await this.writeAll(c, p, codec, at, atMs);
         if (p.changes) await c.query(`update meta set value = value + 1 where key = 'change_seq'`);
@@ -628,6 +653,7 @@ export class PgStore implements UniverseStorage {
         await c.query('commit');
         this.madeInTx = [];
         usageWritten = true;
+        this.aside.splice(0, aside.length);
       } catch (e) {
         await c.query('rollback').catch(() => undefined);
         // (A partition made inside the transaction went with it; those made ahead stand.)
@@ -1079,12 +1105,9 @@ export class PgStore implements UniverseStorage {
   }
 
   /**
-   * THE TAILS A RESTORE WOULD REPLAY THAT ANOTHER BUILD WROTE (review 2 of this package, finding 12; request
-   * server-persistence-23 part 1): the journal chunks after each open island's newest checkpoint - what `read` hands the
-   * restore to replay - whose `build` is not `build` (a chunk written before the build was recorded has none, and is
-   * another's). Such a tail decodes and replays to ANOTHER state under this build (a piece named by another rule, a step
-   * of another integrator): the game role refuses to start on it, names it, and says what to do. Per island: the builds,
-   * the rows, the ticks and journal numbers they span.
+   * The tails a restore replays that another build wrote: the journal chunks after each open island's newest checkpoint
+   * whose `build` is not `build`. Such a tail may replay to another state under this build. Per island: the builds, the
+   * rows, the ticks and journal numbers they span.
    */
   async foreignTails(build: string): Promise<{ islandId: string; builds: (string | null)[]; rows: number; seqFrom: number; seqTo: number; tickFrom: number; tickTo: number }[]> {
     return this.opts.db.use('reader', async (c) => {
@@ -1117,16 +1140,4 @@ export class PgStore implements UniverseStorage {
       return { checkpoints: list(ck.rows), dyn: list(dy.rows) };
     });
   }
-}
-
-/**
- * THE REASON A LOBBY IS NOT STARTED ON A TAIL OF ANOTHER BUILD (review 2, finding 12), in words an operator acts on: which
- * islands, whose build, how much flight, and the two ways on - start the build that wrote it (it replays its own tail and
- * can then be drained cleanly, after which this build starts with no tail), or accept the loss.
- */
-export function foreignTailReason(build: string, tails: Awaited<ReturnType<PgStore['foreignTails']>>): string {
-  const builds = [...new Set(tails.flatMap((t) => t.builds.map((b) => b ?? '(a build before builds were recorded)')))];
-  const rows = tails.reduce((n, t) => n + t.rows, 0);
-  const seconds = tails.reduce((m, t) => Math.max(m, (t.tickTo - t.tickFrom) / TICKS_PER_SECOND), 0);
-  return `the journal of ${tails.length} open island(s) (${tails.slice(0, 8).map((t) => t.islandId).join(', ')}${tails.length > 8 ? ', ...' : ''}) ends in ${rows} row(s), up to ${seconds.toFixed(1)} s of flight, written by build ${builds.join(', ')} after its last checkpoint; this is build ${build}, which would replay them to another state, so it does not start on them. Start build ${builds[0]} on this database: it replays its own tail, and a drain of it (SIGTERM) checkpoints every island, after which this build starts with no tail.`;
 }

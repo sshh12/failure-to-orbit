@@ -79,6 +79,8 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
       return { ago, label: 'Lost in deep space', why: `It flew more than ${reach(e.lostDistance)} from the centre of the system and was lost.` };
     case 'destroyed':
       return { ago, label: 'Destroyed', why: 'It was destroyed while it flew on with nobody at the controls.' };
+    case 'unreadable':
+      return { ago, label: 'Could not be read back', why: 'After a restart the server could not read this ship as it was saved. What was saved is kept for the operator, but the ship is no longer in the universe.' };
     default:
       // A reason of a newer wire than this page knows (review 2, N8: without this the row's text threw on every tick).
       return { ago, label: 'Removed', why: 'The universe removed it. This version of the game does not know the reason it gave.' };

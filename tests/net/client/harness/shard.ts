@@ -186,7 +186,7 @@ export class ShardRig implements WorldServer {
         case 'metrics':
         case 'answer':
         case 'frozen':
-        case 'closed':
+        case 'setAside':
         case 'tookOver':
           break;
         default:

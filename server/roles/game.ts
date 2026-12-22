@@ -37,7 +37,7 @@ import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
 import { Db } from '../db/pool';
 import { migrate, startCheck } from '../db/schema';
-import { foreignTailReason, LeaseLost, PgStore } from '../db/store';
+import { LeaseLost, PgStore } from '../db/store';
 import { AdmissionQueue } from '../gate/admission';
 import { Gateway } from '../gate/gateway';
 import { gameHealth, type GameState, type HealthAnswer } from '../health';
@@ -124,10 +124,9 @@ const gameRole = {
     let gateway: Gateway | null = null;
     let metrics: ShardMetrics | null = null;
     let ready: Extract<FromShard, { t: 'ready' }> | null = null;
-    /** The decode sweep that keeps the lobby closed (state `closed`), with the rows it names. */
-    let closedBy: Extract<FromShard, { t: 'closed' }>['sweep'] | null = null;
-    /** A JOURNAL TAIL OF ANOTHER BUILD that keeps the lobby closed (review 2's finding 12): the reason, in words an operator acts on, and the islands. */
-    let tailRefused: { reason: string; islands: Awaited<ReturnType<PgStore['foreignTails']>> } | null = null;
+    /** The stored rows this start could not read and set aside (the store keeps them in `set_aside`). */
+    const asideRows: { table: string; key: string; error: string; vessels: string[] }[] = [];
+    let foreignTails: Awaited<ReturnType<PgStore['foreignTails']>> = [];
     /** What the stored checkpoints and vessels were written under, read back at the start (finding 12). */
     let storedUnder: Awaited<ReturnType<PgStore['writtenUnder']>> | null = null;
     let frozen: Extract<FromShard, { t: 'frozen' }> | null = null;
@@ -500,16 +499,13 @@ const gameRole = {
           state = to('active');
           log.info('active', { restored: m.restored, restoreMs: Math.round(m.restoreMs), outageMs: m.outageMs, islands: m.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })), restoredInexact: m.restoredInexact, sinceStartMs: Date.now() - startedAt, token: lease.stats.token });
           return;
-        case 'closed':
-          // THE DECODE SWEEP REFUSED STORED ROWS (7.2, 15.4): THE LOBBY STAYS CLOSED. The process keeps the lease (no
-          // other instance of this build would decode them either), opens no socket, answers `status.json` with
-          // maintenance, and names the rows here and on /ops. It does not exit: a restart would find the same rows.
-          rules = m.rules;
-          codec = { ...m.codec, defsHash: m.defsHash };
-          closedBy = m.sweep;
-          state = to('closed');
-          log.error('lobby-closed', { why: 'the decode sweep', refused: m.sweep.refusedCount, rows: m.sweep.refused.slice(0, 50), vessels: m.sweep.vessels, checkpoints: m.sweep.checkpoints });
+        case 'setAside': {
+          store.setAside(m.row);
+          const { table, key, error, vessels } = m.row;
+          asideRows.push({ table, key, error, vessels });
+          log.error('row-set-aside', { table, key, error, vessels });
           return;
+        }
         case 'tookOver': {
           // ANOTHER WORKER HAS THE ISLANDS OF THE ONE THAT ENDED: where each stands again, and how long its pilots waited.
           const t = takeover;
@@ -692,26 +688,19 @@ const gameRole = {
         const stored = await store.read();
         const inputs = stored ? await store.readSessionInputs() : [];
         const buildChanged = before !== null && before.split('/')[0] !== ctx.build.buildId;
-        // WHAT THE STORE WAS WRITTEN UNDER, AND WHOSE ITS TAIL IS (review 2's finding 12; request server-persistence-23 part 1).
+        // What the store was written under, and the islands whose last flight another build journalled: it is replayed here
+        // all the same (a crash and a new build must not keep everybody out), and an island that comes out of it with other
+        // vessels than the directory has is set aside.
         storedUnder = stored ? await store.writtenUnder() : null;
-        const foreign = stored ? await store.foreignTails(ctx.build.buildId) : [];
-        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, migrated: schema.applied, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreign.length, readMs: Math.round(performance.now() - t0) });
+        foreignTails = stored ? await store.foreignTails(ctx.build.buildId) : [];
+        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, migrated: schema.applied, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreignTails.length, readMs: Math.round(performance.now() - t0) });
         renewTimer = setInterval(() => {
           lease.renew().catch((e: unknown) => log.warn('lease-renew-failed', { error: (e as Error).message }));
         }, settings.leaseRenewMs);
         renewTimer.unref();
-        if (foreign.length > 0) {
-          // A TAIL OF ANOTHER BUILD IS NEVER REPLAYED: it decodes, and replays to ANOTHER state under this build (a piece
-          // named by another rule, a step of another integrator). THE LOBBY STAYS CLOSED, as for rows the decode sweep
-          // refuses: the process keeps the lease (another instance of this build would refuse the same), opens no socket,
-          // answers `status.json` with maintenance, and names the tail and what to do here and on /ops.
-          tailRefused = { reason: foreignTailReason(ctx.build.buildId, foreign), islands: foreign };
-          state = to('closed');
-          log.error('lobby-closed', { why: 'a journal tail of another build', reason: tailRefused.reason, islands: foreign.slice(0, 50) });
-          return;
-        }
+        if (foreignTails.length > 0) log.warn('journal-of-another-build', { islands: foreignTails.slice(0, 50) });
         shard.start();
-        shard.send({ t: 'start', stored, buildChanged, inputs }, true);
+        shard.send({ t: 'start', stored, buildChanged, inputs, foreignTails: foreignTails.map((t) => t.islandId) }, true);
         // The watch on durability (review 1, finding 1): often enough that the freeze follows the bound by a control tick or two.
         stallTimer = setInterval(() => {
           watchDurability();
@@ -939,9 +928,11 @@ const gameRole = {
             lease: lease.stats,
             connections: db.open,
             ready: ready ? { restored: ready.restored, restoreMs: ready.restoreMs, outageMs: ready.outageMs, islands: ready.islands, restoredInexact: ready.restoredInexact } : null,
-            // THE DECODE SWEEP of this start (7.2): what was decoded, what the registry brought forward, and the rows that keep the lobby closed.
-            decodeSweep: closedBy ?? ready?.sweep ?? null,
-            tailRefused,
+            // The decode sweep of this start: what was decoded and what the registry brought forward.
+            decodeSweep: ready?.sweep ? { ...ready.sweep, refused: ready.sweep.refused.length } : null,
+            // Rows no start could read: of this start by name, and how many the store keeps in all.
+            setAside: { now: asideRows.slice(0, 200), kept: await store.keptAside() },
+            foreignTails,
             storedUnder,
             lastDrain,
             recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, forMs: performance.now() - recovery.t0 } : null },
@@ -1046,9 +1037,9 @@ const gameRole = {
 
     return {
       // HEALTHY AND READY, EACH TRUE OF EVERY STATE (review 2's finding 5 (b); server/health.ts says what each state
-      // answers): ready only while active; unhealthy when closed or stopped; recovering stays healthy (the platform
+      // answers): ready only while active; unhealthy when stopped; recovering stays healthy (the platform
       // restarting the process would turn a wait into a loss) and says why and for how long.
-      health: () => gameHealth(state, stateAt, performance.now(), { ...(recovery ? { why: recovery.why } : {}), ...(closedBy ? { refusedRows: closedBy.refusedCount } : {}), ...(tailRefused ? { foreignTail: tailRefused.reason } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
+      health: () => gameHealth(state, stateAt, performance.now(), { ...(recovery ? { why: recovery.why } : {}), ...(asideRows.length > 0 ? { rowsSetAside: asideRows.length } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
       fault: (why, fields) => die(why, fields),
       async drain(reason, deadlineMs) {
         const was = state;

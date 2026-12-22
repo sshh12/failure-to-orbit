@@ -1,18 +1,7 @@
 /**
- * THE DECODE SWEEP AT START (docs/ARCHITECTURE.md 7.2, 15.4; server/shard/decodeSweep.ts; the brief's row), on a
- * real `ShardCore` restarted from what its store held: a store with a vessel WRITTEN BY THE PREVIOUS CODEC
- * VERSION (a blob of the released corpus, tests/unit/sim-vessel/corpus) and read UNDER A CHANGED PART DEFINITION
- * (a deploy that gave a capsule a second light, with its entry in the migration registry) OPENS AFTER MIGRATION,
- * the sweep saying what it brought forward; the same store without the registry's entry, and a store with A
- * PLANTED UNDECODABLE ROW (a vessel's bytes cut short; an island checkpoint's bytes damaged), KEEP THE LOBBY
- * CLOSED AND THE ROWS ARE NAMED: no universe is made, nothing is written, a question is answered with the list.
- *
- * AND WHAT THE SWEEP FOUND ON ITS FIRST DAY (the last case; request contact-docking-1): a docked assembly
- * parked by value did not decode from the store. It does since contact-docking's 505f6c08, and the case holds
- * the opening (request server-persistence-7).
- *
- * In the unit rig (the store is the storage contract's reference rules); the same sweep runs in the isolate of
- * the game process on what Postgres held.
+ * A server that starts on what its store holds (server/shard/decodeSweep.ts, setAside.ts), over a real `ShardCore`:
+ * vessels are read under a changed part definition through the migration registry, and a row that cannot be read is set
+ * aside with its ships while the universe opens for everybody else.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,8 +14,9 @@ import type { StoredUniverse } from '@/core/contracts/universe';
 import { hashLibrary } from '@/core/defs/hash';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { decodeIsland, ISLAND_CODEC_VERSION, islandHash } from '@/sim/island';
-import { emptyStored } from '@/universe/stored';
+import { copyStored, emptyStored } from '@/universe/stored';
 import type { Seed } from '../../../server/link/messages';
+import { unpack } from '../../../server/pack';
 import { decodeSweep } from '../../../server/shard/decodeSweep';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { fixtureLibrary } from '../sim-island/fixtureDefs';
@@ -59,7 +49,7 @@ async function parked(more: Seed[] = [], fly = true): Promise<{ a: Rig; ferries:
 }
 
 describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
-  it('a store written by the previous codec version and read under a changed part definition OPENS AFTER MIGRATION; without the registry\'s entry the lobby stays closed and the vessels are named', async () => {
+  it('a store written by the previous codec version and read under a changed part definition OPENS AFTER MIGRATION; without the registry\'s entry the universe opens without those vessels', async () => {
     // (No flight in this store: an island checkpoint is decoded through the RELEASED registry alone, `decodeIsland`
     // takes no other, and the flown vehicle carries the capsule this case changes; the next case has the checkpoint.)
     const { a, ferries } = await parked([], false);
@@ -72,7 +62,7 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
     a.stored.dyn.set(ferries[1], old);
     // THE SAME LIBRARY: the store opens, the sweep having decoded every vessel and the checkpoint.
     const same = await a.restart(5);
-    expect(same.last('ready')).toMatchObject({ restored: true, sweep: { ok: true, vessels: 3, checkpoints: 0, refused: [], migrated: [] } });
+    expect(same.last('ready')).toMatchObject({ restored: true, sweep: { vessels: 3, checkpoints: 0, refused: [], migrated: [] } });
     expect(same.last('ready')!.sweep!.versions).toEqual({ [String(CODEC_VERSION)]: 2, [String(CODEC_VERSION - 1)]: 1 });
 
     // A DEPLOY THAT CHANGED A PART DEFINITION: the ferry's capsule has a second light.
@@ -87,18 +77,18 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
     // restore decodes through the RELEASED registry alone, `UniverseHost` takes no other, so a universe under a
     // registry of a test's cannot be made; in a build the registry is one, the sweep's and the restore's.)
     const verdict = decodeSweep(changed, hashLibrary(changed), a.stored, { defs: changed, system: createBodySystem(changed), terrain: flatTerrain(changed), rules: DEFAULT_UNIVERSE_RULES }, () => 0, migrations);
-    expect(verdict).toMatchObject({ ok: true, vessels: 3, checkpoints: 0, refused: [], refusedCount: 0, otherLibrary: 3 });
+    expect(verdict).toMatchObject({ vessels: 3, checkpoints: 0, refused: [], otherLibrary: 3 });
     // (All three: THE BLOB OF THE PREVIOUS CODEC VERSION carries that capsule too, and is read and brought forward in one decode.)
     expect(verdict.migrated.map((m) => m.key).sort()).toEqual([...ferries].sort());
     for (const m of verdict.migrated) expect(m.parts.map((p) => [p.defId, p.steps])).toEqual([['kestrel-capsule', ['a second light added']]]);
 
-    // THE SAME DEPLOY WITHOUT THE ENTRY: the lobby stays closed, and the three vessels are named with their part.
+    // The same deploy without the entry: the three are set aside, each by its part, and the universe opens without them.
     const c = await a.restart(5, { defs: changed });
-    expect(c.last('ready')).toBeUndefined();
-    const closed = c.last('closed')!;
-    expect(closed.sweep).toMatchObject({ ok: false, refusedCount: 3, vessels: 0, checkpoints: 0 });
-    expect(closed.sweep.refused.map((r) => [r.table, r.key]).sort()).toEqual(ferries.map((id) => ['vessel_dyn', id]).sort());
-    for (const r of closed.sweep.refused) expect(r.error).toMatch(/definition "kestrel-capsule" was [0-9a-f]{16} when this was written and is [0-9a-f]{16} now/);
+    expect(c.last('ready')!.sweep).toMatchObject({ vessels: 0, checkpoints: 0 });
+    const aside = c.said.flatMap((m) => (m.t === 'setAside' ? [m.row] : []));
+    expect(aside.map((r) => [r.table, r.key, r.vessels])).toEqual([...ferries].sort().map((id) => ['vessel_dyn', id, [id]]));
+    for (const r of aside) expect(r.error).toMatch(/definition "kestrel-capsule" was [0-9a-f]{16} when this was written and is [0-9a-f]{16} now/);
+    expect((await c.state()).rows).toEqual([]);
 
     // THE LOBBY OF THE SAME LIBRARY IS OPEN: a session is taken and a document answered.
     same.tell({ t: 'open', session: 1, accountId: 'acc-9', callsign: 'NEW', token: 'tok-9', resume: false });
@@ -107,38 +97,65 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
     expect((await same.ask<{ lobby: { passive: number } }>('status')).lobby.passive).toBe(3);
   });
 
-  it('A PLANTED UNDECODABLE ROW KEEPS THE LOBBY CLOSED AND IS NAMED: a vessel\'s bytes cut short and an island checkpoint damaged; no universe is made, nothing is written, a question is answered with the list; the rows put right, the same store opens', async () => {
+  it('a vessel cut short and a damaged island are set aside with everything the store held of them; the universe opens, the other ships are there, the pad is free, the owner is told why, and the next start finds nothing wrong', async () => {
     const { a, ferries, island } = await parked();
     const vessel = a.stored.dyn.get(ferries[0])!;
     const checkpoint = a.stored.islands.get(island)!.checkpoint!;
-    const whole = checkpoint.bytes!;
-    a.stored.dyn.set(ferries[0], vessel.slice(0, Math.floor(vessel.length / 2)));
-    const damaged = whole.slice();
+    const flown = (await a.state()).pilots.find((p) => p.accountId === 'acc-1')!.vesselId!;
+    const cut = vessel.slice(0, Math.floor(vessel.length / 2));
+    a.stored.dyn.set(ferries[0], cut);
+    const damaged = checkpoint.bytes!.slice();
     for (let i = 8; i < 40; i++) damaged[i] = damaged[i]! ^ 0xff;
-    checkpoint.bytes = damaged;
-    const seqBefore = a.stored.seq;
+    a.stored.islands.get(island)!.checkpoint = { ...checkpoint, bytes: damaged };
 
     const b = await a.restart(5);
-    expect(b.last('ready')).toBeUndefined();
-    const closed = b.last('closed')!;
-    expect(closed.sweep.ok).toBe(false);
-    expect(closed.sweep.refused.map((r) => [r.table, r.key])).toEqual([['vessel_dyn', ferries[0]], ['island_ckpt', island]]);
-    for (const r of closed.sweep.refused) expect(r.error.length).toBeGreaterThan(10);
-    expect(b.logged.map((l) => l.event)).toEqual(['decode-sweep-refused']);
-    // NO UNIVERSE: a socket's session is not opened, a question is answered with the list, nothing is written.
-    b.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: true });
-    await b.run(0.3);
-    expect(b.last('opened')).toBeUndefined();
-    expect(await b.ask<{ closed: boolean; sweep: { refused: unknown[] } }>('state')).toMatchObject({ closed: true, sweep: { refused: closed.sweep.refused } });
-    expect(b.said.filter((m) => m.t === 'batch')).toEqual([]);
-    expect(a.stored.seq).toBe(seqBefore);
+    expect(b.last('ready')).toMatchObject({ restored: true, islands: [] });
+    const aside = b.said.flatMap((m) => (m.t === 'setAside' ? [m.row] : []));
+    expect(aside.map((r) => [r.table, r.key, r.vessels])).toEqual([['vessel_dyn', ferries[0], [ferries[0]]], ['island_ckpt', island, expect.arrayContaining([flown])]]);
+    // What was kept is what the store held: said before the batch that takes the ships out.
+    expect(unpack(aside[0]!.data)).toMatchObject({ vessels: [{ vesselId: ferries[0] }], dyn: [{ id: ferries[0], bytes: cut }] });
+    expect(unpack(aside[1]!.data)).toMatchObject({ island: { checkpoint: { islandId: island, bytes: damaged } } });
+    expect(b.said.findIndex((m) => m.t === 'setAside')).toBeLessThan(b.said.findIndex((m) => m.t === 'batch'));
 
-    // THE ROWS PUT RIGHT: the same store opens, the flight where the drain left it.
-    a.stored.dyn.set(ferries[0], vessel);
-    checkpoint.bytes = whole;
-    const c = await a.restart(5);
-    expect(c.last('ready')).toMatchObject({ restored: true, sweep: { ok: true, vessels: 3, checkpoints: 1 } });
-    expect(c.last('ready')!.islands.map((i) => i.islandId)).toContain(island);
+    b.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: true });
+    await b.run(1);
+    expect(b.last('opened')).toMatchObject({ ok: true, seat: { vesselId: null } });
+    expect(b.messages.get(1)!.flatMap((m) => (m.type === 'ships' ? (m.removed ?? []).map((r) => [r.vesselId, r.reason]) : []))).toContainEqual([flown, 'unreadable']);
+    b.client(1, { type: 'spawn', reqId: 2, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Again' } });
+    await b.run(1);
+    expect(b.seat(1, 2)).toMatchObject({ result: { ok: true } });
+    const rows = (await b.state()).rows.map((r) => r.id);
+    expect(rows).toEqual(expect.arrayContaining([ferries[1], ferries[2]]));
+    expect(rows).not.toContain(ferries[0]);
+
+    const c = await b.restart(5);
+    expect(c.said.filter((m) => m.t === 'setAside')).toEqual([]);
+    expect(c.last('ready')!.islands).toHaveLength(1);
+  });
+
+  it('an island whose journal cannot be replayed is set aside, and one whose journal another build wrote is replayed all the same', async () => {
+    const a = await makeRig(null, { rules: 'default' });
+    a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
+    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Flown' } });
+    await a.run(0.5);
+    a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: (await a.liveTick()) + 12, sasHold: null, throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    await a.run(3);
+    const [id, held] = [...a.stored.islands][0]!;
+    expect(held.journal.length).toBeGreaterThan(1);
+
+    const restarted = async (journal: typeof held.journal): Promise<Rig> => {
+      const store = copyStored(a.stored);
+      store.islands.set(id, { checkpoint: held.checkpoint, journal });
+      return makeRig(store, { rules: 'default', startAtMs: a.now(), wallSkewMs: 5000, foreignTails: [id] });
+    };
+    const other = await restarted([...held.journal]);
+    expect(other.said.filter((m) => m.t === 'setAside')).toEqual([]);
+    expect(other.last('ready')!.islands.map((i) => i.islandId)).toEqual([id]);
+
+    const last = held.journal.at(-1)!;
+    const broken = await restarted([...held.journal, { ...last, seq: last.seq! + 1, kind: 'add', input: null }]);
+    expect(broken.said.flatMap((m) => (m.t === 'setAside' ? [[m.row.table, m.row.key]] : []))).toEqual([['island_ckpt', id]]);
+    expect(broken.last('ready')!.islands).toEqual([]);
   });
 
   it('A DOCKED ASSEMBLY PARKED BY VALUE OPENS AFTER THE SWEEP (what the sweep found on its first day, request contact-docking-1, mended by contact-docking\'s 505f6c08; request server-persistence-7): the assembly is among the vessels the sweep decoded, nothing is refused, and its three craft are there', async () => {
@@ -148,11 +165,10 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
     const assembly = others[0]!;
     expect(a.stored.dyn.has(assembly)).toBe(true);
     const b = await a.restart(5);
-    expect(b.last('closed'), 'the store with a docked assembly opens').toBeUndefined();
     // Four vessels by value (the three ferries and the assembly of three craft) and the flight's checkpoint:
     // nothing refused, nothing brought forward, the restore exact.
     const ready = b.last('ready')!;
-    expect(ready.sweep).toMatchObject({ ok: true, refused: [], vessels: 4, checkpoints: 1 });
+    expect(ready.sweep).toMatchObject({ refused: [], vessels: 4, checkpoints: 1 });
     expect(ready.restoredInexact).toEqual([]);
     const row = (await b.state()).rows.find((r) => r.id === assembly)!;
     expect(row.crafts).toHaveLength(3);
@@ -184,7 +200,7 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
    * (The sweep alone, on a store that holds nothing but the checkpoint: the fixture is an island of a scene of
    * its own, and no store exists around it: the hand-off says what a restore through a shard still needs.)
    */
-  it('A ROLLOUT THAT MOVES BOTH THE ISLAND CODEC AND THE DEFINITIONS\' HASH: a checkpoint of every island codec version there is a fixture of (1 to this build\'s), each written under another library hash than the product\'s, is decoded by this build\'s sweep, nothing is refused, and each is the island that was written - COMPARED AFTER DECODING, never by the two builds\' words (this build\'s word differs from the old where the label of the library differs; a codec step alone need not change an island\'s body); a checkpoint of a version this build does not read, or cut short, keeps the lobby closed and is named', async () => {
+  it('A ROLLOUT THAT MOVES BOTH THE ISLAND CODEC AND THE DEFINITIONS\' HASH: a checkpoint of every island codec version there is a fixture of (1 to this build\'s), each written under another library hash than the product\'s, is decoded by this build\'s sweep, nothing is refused, and each is the island that was written - COMPARED AFTER DECODING, never by the two builds\' words (this build\'s word differs from the old where the label of the library differs; a codec step alone need not change an island\'s body); a checkpoint of a version this build does not read, or cut short, is refused by name', async () => {
     const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sim-island', 'fixtures');
     const live = await loadLibrary();
     const defs = fixtureLibrary(live);
@@ -213,7 +229,7 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
         return stored;
       };
       const sweep = decodeSweep(defs, hashLibrary(defs), storeOf(bytes), deps, () => 0);
-      expect(sweep).toMatchObject({ ok: true, checkpoints: 1, vessels: 0, refusedCount: 0, refused: [], bytes: bytes.length });
+      expect(sweep).toMatchObject({ checkpoints: 1, vessels: 0, refused: [], bytes: bytes.length });
       // IT IS THE ISLAND THAT WAS WRITTEN (its tick, its members), and its hash from here is this build's body's.
       const island = decodeIsland(deps, bytes);
       expect(island.tick).toBe(record.at.tick);
@@ -237,17 +253,17 @@ describe('the decode sweep at start (ARCHITECTURE 7.2, 15.4)', () => {
       // (Until builder 20 this line read "else the word differs", which held for island-v8 only by its label.)
       else if (record.defsHash !== hashLibrary(defs) && record.at.members.length > 0) expect(island.hash(), `${name}: written under the library ${record.defsHash}, its members' blobs name it`).not.toBe(oldBodyHash);
       // (And the checkpoint this build writes of it sweeps as every other.)
-      expect(decodeSweep(defs, hashLibrary(defs), storeOf(anew), deps, () => 0)).toMatchObject({ ok: true, checkpoints: 1, refusedCount: 0 });
-      // A VERSION THIS BUILD DOES NOT READ: the lobby stays closed, the checkpoint named with the codec's sentence.
+      expect(decodeSweep(defs, hashLibrary(defs), storeOf(anew), deps, () => 0)).toMatchObject({ checkpoints: 1, refused: [] });
+      // A VERSION THIS BUILD DOES NOT READ: refused, with the codec's sentence.
       const later = bytes.slice();
       later[4] = ISLAND_CODEC_VERSION + 1;
       const unread = decodeSweep(defs, hashLibrary(defs), storeOf(later), deps, () => 0);
-      expect(unread).toMatchObject({ ok: false, checkpoints: 0, refusedCount: 1 });
+      expect(unread).toMatchObject({ checkpoints: 0, refused: [{}] });
       expect(unread.refused[0]).toMatchObject({ table: 'island_ckpt', key: 'i-rollout' });
       expect(unread.refused[0]!.error).toMatch(new RegExp(`version ${ISLAND_CODEC_VERSION + 1} is not one this build reads`));
-      // CUT SHORT (a row that was not written whole): closed and named.
+      // CUT SHORT (a row that was not written whole): refused.
       const cut = decodeSweep(defs, hashLibrary(defs), storeOf(bytes.slice(0, bytes.length - 9)), deps, () => 0);
-      expect(cut).toMatchObject({ ok: false, checkpoints: 0, refusedCount: 1 });
+      expect(cut).toMatchObject({ checkpoints: 0, refused: [{}] });
       expect(cut.refused[0]).toMatchObject({ table: 'island_ckpt', key: 'i-rollout' });
     }
   });

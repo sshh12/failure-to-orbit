@@ -2535,7 +2535,7 @@ export interface RemovedShip {
   name: string;
   vehicleId: VehicleId;
   /** Why (15.5): the removal reasons of `vesselRemoved`, and 'destroyed' for a craft that flew its fate unattended. */
-  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed';
+  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
   /** Wall time of the removal, ms since the Unix epoch. */
   removedWallMs: number;
 }

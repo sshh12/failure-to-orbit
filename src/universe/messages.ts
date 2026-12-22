@@ -2098,7 +2098,7 @@ export class IslandStream implements HostListener {
   gone(fate: HostFate): void {
     const told = this.removalTold.get(fate.vesselId);
     this.removalTold.delete(fate.vesselId);
-    const reason = fate.reason === 'destroyed' ? null : fate.reason;
+    const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' ? null : fate.reason;
     if (reason === null) return;
     const rec = fate.vessel;
     const owners = new Set<string>();

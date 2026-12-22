@@ -52,14 +52,13 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     expect(runbook).not.toMatch(/OPS_TOKEN:\s*randomBytes/);
   });
 
-  it('(b) HEALTHY AND READY, STATE BY STATE: ready only while active; unhealthy when closed or stopped; standby healthy (a rollout\'s new process waits there for the lease); recovering healthy and not ready, saying for how long; the entry\'s /healthz and /readyz answer from them, naming each role\'s state', () => {
+  it('(b) HEALTHY AND READY, STATE BY STATE: ready only while active; unhealthy when stopped; standby healthy (a rollout\'s new process waits there for the lease); recovering healthy and not ready, saying for how long; the entry\'s /healthz and /readyz answer from them, naming each role\'s state', () => {
     const table: Record<GameState, [ok: boolean, ready: boolean]> = {
       standby: [true, false],
       starting: [true, false],
       active: [true, true],
       recovering: [true, false],
       draining: [true, false],
-      closed: [false, false],
       stopped: [false, false],
     };
     for (const [state, [ok, ready]] of Object.entries(table) as [GameState, [boolean, boolean]][]) {
@@ -67,7 +66,7 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
       expect([h.ok, h.ready], state).toEqual([ok, ready]);
       expect(h.state).toBe(state);
       expect(h.forS).toBe(12.5);
-      expect(h.detail!['degraded'], state).toBe(state === 'recovering' || state === 'closed');
+      expect(h.detail!['degraded'], state).toBe(state === 'recovering');
     }
     // THE ENTRY: a game role and a shell role (which has no states: ready is its health).
     const shell = { name: 'shell', health: () => ({ ok: true }) };
@@ -79,8 +78,8 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     expect(standby.health.body).toEqual({ ok: true, ready: false, buildId: 'build-1', roles: [{ name: 'game', ok: true, ready: false, state: 'standby', forS: 61 }, { name: 'shell', ok: true, ready: true, state: null, forS: null }] });
     expect([at('active').health.status, at('active').ready.status]).toEqual([200, 200]);
     expect([at('recovering').health.status, at('recovering').ready.status]).toEqual([200, 503]);
-    expect([at('closed').health.status, at('closed').ready.status]).toEqual([503, 503]);
-    expect(at('closed').health.body.roles[0]).toMatchObject({ state: 'closed', ok: false });
+    expect([at('stopped').health.status, at('stopped').ready.status]).toEqual([503, 503]);
+    expect(at('stopped').health.body.roles[0]).toMatchObject({ state: 'stopped', ok: false });
     // Nothing of a role's detail is public.
     expect(JSON.stringify(at('recovering').health.body)).not.toContain('degraded');
   });
@@ -297,10 +296,9 @@ describe('review 2, finding 2: the runbook sets every variable the process refus
 });
 
 describe('review 2, finding 12: the schema that carries the journal\'s build', () => {
-  it('THE SCHEMA\'s VERSION IS ITS NEWEST MIGRATION\'s (63d9e61b added migration 4, the journal chunk\'s `build`, and left SCHEMA_VERSION at 3: `migrate` then refused the schema it had just made - every game start and every store case on the stack), and the migrations are numbered 1, 2, 3, ... without a gap', () => {
+  it('the schema\'s version is its newest migration\'s, and the migrations are numbered without a gap', () => {
     expect(MIGRATIONS.map((m) => m.version)).toEqual(MIGRATIONS.map((_, i) => i + 1));
     expect(SCHEMA_VERSION).toBe(MIGRATIONS.at(-1)!.version);
-    expect(MIGRATIONS.at(-1)!.statements.join(' ')).toMatch(/alter table island_jrnl add column build text/);
   });
 });
 

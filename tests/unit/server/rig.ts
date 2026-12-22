@@ -62,6 +62,8 @@ export interface RigOptions {
   /** The trailing lane's batch, ticks (`ShardSettings.trailingBatchTicks`; 30 unless given). */
   trailingBatchTicks?: number;
   storedInputs?: Map<string, SessionInput>;
+  /** The islands whose journal another build wrote (`start`). */
+  foreignTails?: string[];
   /** THE COMPACT CONTACT OUTCOME (`ShardSettings.compactOutcomes`, a deployment's `COMPACT_OUTCOMES=on`): the shard's islands report state-form outcomes where they are exact. Off unless given, as every server has it. */
   compactOutcomes?: boolean;
 }
@@ -323,7 +325,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
     restart: (outageS, more = {}) => makeRig(store, { ...o, ...more, startAtMs: clock[0]!, wallSkewMs: skew + outageS * 1000, storedInputs: inputs }),
     kill: (how) => kill(how),
   };
-  out.tell({ t: 'start', stored, buildChanged: false, inputs: [...inputs.values()] });
+  out.tell({ t: 'start', stored, buildChanged: false, inputs: [...inputs.values()], ...(o.foreignTails ? { foreignTails: o.foreignTails } : {}) });
   await core.pass();
   return out;
 }

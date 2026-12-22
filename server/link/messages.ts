@@ -13,12 +13,14 @@ import type { SeatResult } from '@/core/contracts/session';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { DecodeSweepReport } from '../shard/decodeSweep';
+import type { SetAsideRow } from '../shard/setAside';
 
 /** What a shard is told. `session` is the gateway's number of a socket's session: unique for the life of the gateway process. */
 export type ToShard =
   /** The directory holds the lease and has read the store: the shard makes its universe from it (null: a new one). */
   /** `inputs`: the pilots' last durable input numbers the store held (`SessionInput`; absent: none). */
-  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[] }
+  /** `foreignTails`: the islands whose journal after the last checkpoint another build wrote (it may replay to another state). */
+  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[] }
   /**
    * THE ISOLATE THAT HELD THESE ISLANDS IS GONE AND THE DIRECTORY LIVES (15.4: "a worker dies, the directory
    * survives"; the universe's rule for a host that is gone). Told to the isolate that takes them over, in place
@@ -219,11 +221,8 @@ export type FromShard =
   /** The universe stands (made new, or restored): what it runs on and how long the restore took. */
   /** `sweep`: the decode sweep that ran before a stored universe was restored (null: a new universe, nothing was stored). */
   | { t: 'ready'; restored: boolean; restoreMs: number; outageMs: number; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number }; liveClock: ClockState; upMs: number; islands: IslandLine[]; restoredInexact: string[]; sweep: DecodeSweepReport | null }
-  /**
-   * THE LOBBY STAYS CLOSED (7.2, 15.4): the decode sweep found stored rows this build cannot decode (`sweep.refused`
-   * names them). The shard has made no universe and makes none; the process opens no socket and answers no document.
-   */
-  | { t: 'closed'; sweep: DecodeSweepReport & { refusedCount: number }; rules: UniverseRules; defsHash: string; codec: { vessel: number; island: number } }
+  /** A stored row this build cannot read was taken out of the universe before it opened: the store keeps it with the batch that removes its ships. */
+  | { t: 'setAside'; row: SetAsideRow }
   /** The answer to `takeover`: the islands of the isolate that is gone stand in this one, as they were restored (each at its last durable tick), and how long the restore took. */
   | { t: 'tookOver'; restoreMs: number; islands: IslandLine[]; restoredInexact: string[] }
   /** The answer to `open`. */

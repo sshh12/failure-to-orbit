@@ -103,7 +103,7 @@ export function clockUpMsAt(clock: Pick<ClockState, 'tick0' | 'anchorUpMs' | 'ra
 export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: string };
 
 /** Why a vessel was removed (ARCHITECTURE 15.5). */
-export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed';
+export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
 
 /** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline (ARCHITECTURE 3). */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';
