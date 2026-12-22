@@ -311,10 +311,12 @@ fn cloudDensityAt(col: CloudColumn, h: f32, q: vec3f, footprint: f32, detail: i3
   let upFloor = cloudUpperFloor(col);
   let inLow = h < col.lowTop && col.cLow > 0.004;
   let inUp = col.amtUp > 0.0 && h > upFloor && h < col.upTop;
-  // (Outside a layer: the height to it. Its own surface rises and falls along the ray, by less than half.)
-  var gapLow = 1.0e6;
+  // (Outside a layer: the height to it. Its own surface rises and falls along the ray, by less than half.
+  // Above both also of an empty column: it says nothing of what lies below, see cloudColumnAt.)
+  let over = h - max(col.lowTop, col.upTop);
+  var gapLow = select(1.0e6, 0.5 * over, over > 0.0);
   var gapUp = 1.0e6;
-  if (col.cLow > 0.004 && !inLow) { gapLow = 0.5 * (h - col.lowTop); }
+  if (col.cLow > 0.004 && !inLow) { gapLow = min(gapLow, 0.5 * (h - col.lowTop)); }
   if (col.amtUp > 0.0 && !inUp) { gapUp = 0.5 * max(upFloor - h, h - col.upTop); }
   if (!(inLow || inUp)) {
     out.gap = min(gapLow, gapUp);
@@ -743,13 +745,11 @@ fn cloudLight(bi: u32, ray: AtmoRay, d: vec3f, s: f32, x: f32, look: vec4f, phas
         // of a cumulus have a lit and a shaded side each - not of every wisp on it. The wisps are shaded by
         // the cone samples.)
         let fq = max(footprint, 0.5 * dq);
-        // (With the quality scale lowered by the governor: of the shapes without it, four lookups cheaper.)
-        let dn = select(1, 0, atmo.cloudLight.w < 0.85);
-        let d0 = cloudDensityAt(col, hl, ql, fq, dn);
+        let d0 = cloudDensityAt(col, hl, ql, fq, 1);
         let hSun = hl + muS * dq;
-        let dS = cloudDensityAt(col, hSun, ql + sunNoise * dq, fq, dn);
-        let dA = cloudDensityAt(col, hl + dot(across, up) * dq, ql + cloudNoiseVec(bi, across) * dq, fq, dn);
-        let dT = cloudDensityAt(col, hl + dot(third, up) * dq, ql + cloudNoiseVec(bi, third) * dq, fq, dn);
+        let dS = cloudDensityAt(col, hSun, ql + sunNoise * dq, fq, 1);
+        let dA = cloudDensityAt(col, hl + dot(across, up) * dq, ql + cloudNoiseVec(bi, across) * dq, fq, 1);
+        let dT = cloudDensityAt(col, hl + dot(third, up) * dq, ql + cloudNoiseVec(bi, third) * dq, fq, 1);
         let s0 = d0.sigma * d0.frac;
         let grad = vec3f(dS.sigma * dS.frac - s0, dA.sigma * dA.frac - s0, dT.sigma * dT.frac - s0);
         let gl = length(grad);
@@ -879,8 +879,8 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   let gain = atmo.cloudDeep.w;
   let phase = vec3f(cloudPhase(cosTheta, 1.0), cloudPhase(cosTheta, gain) * gain, cloudPhase(cosTheta, gain * gain) * gain * gain);
   // (The quality scale lowers the step budget, and the ray count of the full-resolution path; below 0.85 the
-  // eye's samples leave out the finest erosion octave, which has no mean, and the light's normal the
-  // erosion. Thresholds and lighting are the same at every quality scale.)
+  // eye's samples leave out the finest erosion octave, which has no mean. Thresholds and lighting are the
+  // same at every quality scale.)
   let detailEye = select(2, 1, atmo.cloudLight.w < 0.85);
 
   var st: CloudStack;
