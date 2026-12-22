@@ -5,9 +5,8 @@
  * signature is the 64 bytes r || s that WebCrypto makes. No cookie, no password, NO E-MAIL; anonymous by the
  * user's decision. THE GATEWAY'S CHALLENGE AND THE API'S ACCOUNT ARE ONE ACCOUNT: this class is both.
  *
- * Callsigns: unique without regard to case (`citext`), 3 to 14 characters of A-Z, 0-9 and '-', the first a
- * letter, none of the reserved words; one rename in thirty days. Account creation and recovery attempts are
- * limited per address and hour (26).
+ * Callsigns: unique without regard to case (`citext`; what one may be: ./callsign.ts); one rename in thirty days.
+ * Account creation and recovery attempts are limited per address and hour.
  *
  * THE RECOVERY CODE (25): 100 bits, shown once, stored as a slow hash (scrypt). Entering it on a new device
  * binds that device's key to the account and rotates the code. It is written as 20 characters of Crockford
@@ -20,16 +19,14 @@ import type pg from 'pg';
 import type { IdentityProof } from '@/net';
 import type { Db } from '../db/pool';
 import { AddressCount, AddressRate } from '../pub/budget';
+import { checkCallsign } from './callsign';
 
-const CALLSIGN = /^[A-Z][A-Z0-9-]{2,13}$/;
 /** An uncompressed P-256 point: 0x04, X, Y. */
 const RAW_KEY_BYTES = 65;
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_CHARS = 20;
 const HASH_PREFIX = 'scrypt15$';
 const HASH_SALT = 'fto-recovery-v1';
-/** Callsigns nobody may take: they read as the game or its operators speaking. */
-export const RESERVED_CALLSIGNS = ['ADMIN', 'ADMINISTRATOR', 'MOD', 'MODERATOR', 'OPERATOR', 'SERVER', 'SYSTEM', 'SUPPORT', 'STAFF', 'OFFICIAL', 'FTO', 'FAILURE', 'CAPCOM', 'MISSION-CONTROL', 'NULL', 'UNDEFINED', 'ANONYMOUS'];
 
 export function proofBytes(nonce: Uint8Array, serverId: string, build: string): Uint8Array {
   const enc = new TextEncoder();
@@ -251,17 +248,10 @@ export class Accounts {
     return null;
   }
 
-  private checkCallsign(given: string): { ok: true; callsign: string } | Refused {
-    const callsign = given.trim().toUpperCase();
-    if (!CALLSIGN.test(callsign)) return { ok: false, status: 400, reason: 'A callsign has 3 to 14 characters of A-Z, 0-9 and -, the first a letter' };
-    if (RESERVED_CALLSIGNS.includes(callsign)) return { ok: false, status: 400, reason: 'That callsign is reserved' };
-    return { ok: true, callsign };
-  }
-
   /** A new account with its first device key and its recovery code. `unlimited`: the operator's bulk provisioning (no address limit). */
   async create(callsignGiven: string, publicKey: Uint8Array, address: string, now: number, unlimited = false): Promise<CreateResult> {
-    const sign = this.checkCallsign(callsignGiven);
-    if (!sign.ok) return sign;
+    const sign = checkCallsign(callsignGiven);
+    if (!sign.ok) return { ok: false, status: 400, reason: sign.reason };
     if (publicKey.length !== RAW_KEY_BYTES || publicKey[0] !== 4) return { ok: false, status: 400, reason: 'The device key must be an uncompressed P-256 point (65 bytes)' };
     if (!unlimited) {
       const wait = this.created.take(address, now);
@@ -355,8 +345,8 @@ export class Accounts {
 
   /** Another callsign for the account whose device key signed utf8('rename:' + accountId + ':' + the new callsign in upper case + ':' + nonce); the nonce is spent here. */
   async rename(accountId: string, callsignGiven: string, nonce: unknown, signature: Uint8Array, now: number): Promise<RenameResult> {
-    const sign = this.checkCallsign(callsignGiven);
-    if (!sign.ok) return sign;
+    const sign = checkCallsign(callsignGiven);
+    if (!sign.ok) return { ok: false, status: 400, reason: sign.reason };
     if (!this.challenges.spend(nonce, now)) return SPENT;
     if (!(await this.signedBy(accountId, signature, `rename:${accountId}:${sign.callsign}:${String(nonce)}`))) return { ok: false, status: 401, reason: 'This device key is not known' };
     let waitS: number | null = null;
