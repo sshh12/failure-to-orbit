@@ -24,6 +24,8 @@ export interface ShellKeys {
   transit: readonly ShellKey[];
   /** The keys of the flight table's `flightMenu` action (the flight menu's prompt names them). */
   flightMenu: readonly string[];
+  /** The key of the pilot list in flight. */
+  pilotList: string | null;
   /** The label of a key code, as the HUD's key help shows it (`keyLabel`). */
   label(code: string): string;
   /** The flight table's reference card, grouped, its keys already labelled (`keyHelpEntries` of src/input): the controls reference renders it. */

@@ -9,11 +9,12 @@
  * text field in use. No screen holds a number that is a rule, a pad count or a rate: they are read here.
  */
 import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
-import type { LobbySummary, PadClass, PadState, RosterEntry, UniverseRules } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { presentableVehicleIds } from '@/core/access/presentable';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
+import { spanText } from '@/core/spans';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl, withUnit } from './dom/kit';
 import { leaveOutcome, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
@@ -961,9 +962,14 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
     ctx.spawn.acknowledge();
     ctx.send({ type: 'step', step: 'briefing' });
   };
-  // The screen's one primary action, as every screen of the flow has it (review 2: this one had none): on to the
-  // briefing of the pad in focus (the pad chosen before, or the first, while the focus is elsewhere).
-  let padInFocus = usable.find((r) => r.padId === ctx.sel.padId) ?? usable[0] ?? null;
+  // The screen's one primary action, as every screen of the flow has it: on to the briefing of the pad in focus. That is
+  // the pad chosen before while nobody stands on it, else the one that is recommended here.
+  const chosen = usable.find((r) => r.padId === ctx.sel.padId) ?? null;
+  const taken = chosen !== null && chosen.state !== null && chosen.state.state !== 'free';
+  const here = site ? recommendedPad([site], states(), cls, liveTickOf(ctx), fit) : null;
+  let padInFocus = chosen !== null && !(taken && here?.free) ? chosen : (usable.find((r) => r.padId === here?.pad) ?? null);
+  const moved = chosen !== null && padInFocus !== chosen;
+  if (padInFocus) ctx.sel.padId = padInFocus.padId;
   const go = padInFocus ? primary('to-briefing', 'To the briefing', padInFocus.name, () => padInFocus && choose(padInFocus), deps.keys.label('Enter')) : null;
   const padParts = usable.map((r) => {
     const w = padStateWords(ctx, r);
@@ -971,6 +977,10 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
     list.append(parts.row);
     return { padId: r.padId, parts };
   });
+  const markChosen = (): void => {
+    for (const p of padParts) p.parts.row.classList.toggle('is-selected', p.padId === padInFocus?.padId);
+  };
+  markChosen();
   let cohortTick: number | null = outlook.offerCohort ? outlook.cohortTick : null;
   const cohort =
     cohortTick !== null && usable[0]
@@ -1062,7 +1072,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
     }
   };
   live();
-  const focus = phase.kind === 'refused' && phase.alternative && 'site' in phase.alternative ? 'take-alternative' : ctx.sel.padId && usable.some((r) => r.padId === ctx.sel.padId) ? `pad-${ctx.sel.siteId}-${ctx.sel.padId}` : best && best.site === ctx.sel.siteId ? `pad-${best.site}-${best.pad}` : usable[0] ? `pad-${usable[0].siteId}-${usable[0].padId}` : `site-${ctx.sel.siteId}`;
+  const focus = phase.kind === 'refused' && phase.alternative && 'site' in phase.alternative ? 'take-alternative' : padInFocus ? `pad-${padInFocus.siteId}-${padInFocus.padId}` : `site-${ctx.sel.siteId}`;
   return {
     main,
     foot: go?.root ?? null,
@@ -1084,7 +1094,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
       },
     },
     focus,
-    focusNow: focus === 'take-alternative',
+    focusNow: focus === 'take-alternative' || moved,
     hero: () => ({ subject: 'site', siteId: ctx.sel.siteId }),
     key: () => {
       const o = outlookNow();
@@ -1106,7 +1116,9 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
         const r = usable.find((x) => x.padId === padId);
         if (picked && r && go) {
           padInFocus = r;
+          ctx.sel.padId = r.padId;
           setText(go.sub, r.name);
+          markChosen();
         }
       } else if (id !== 'to-briefing') markFocus(null);
     },
@@ -1246,9 +1258,11 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
 
 // ---------------------------------------------------------------------------------------------- transit and flight menu
 
-export function transitScreen(ctx: ScreenCtx, resumeName: string | null, request: SpawnRequest | null): ScreenView {
+export function transitScreen(ctx: ScreenCtx, resumeName: string | null, requestNow: () => SpawnRequest | null): ScreenView {
   const { deps } = ctx;
-  // Where this flight goes: the REQUEST's site and pad (a resume: the ship's name), never the last pad looked at.
+  // Where this flight goes: the REQUEST's site and pad (a resume: the ship's name), never the last pad looked at; once
+  // the craft stands, the pad it stands on.
+  const request = requestNow();
   const site = request ? deps.defs.sites[request.site] : undefined;
   const pad = site?.pads.find((p) => p.id === request?.pad);
   const status = el('p', 'sh-body', '');
@@ -1286,6 +1300,10 @@ export function transitScreen(ctx: ScreenCtx, resumeName: string | null, request
     bar: 'none',
     prompts: () => [{ action: 'transit:skip', text: 'Skip' }, ...(ctx.holdingSeconds() > TRANSIT_BACK_AFTER_S ? [{ action: 'transit:back', text: 'Back to the menu' }] : [])],
     hero: () => ({ subject: 'flight' }),
+    key: () => {
+      const r = requestNow();
+      return r ? `${r.site}|${r.pad}` : '';
+    },
     live,
   };
 }
@@ -1309,7 +1327,12 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
     deps.intent({ kind: 'leave' });
     ctx.send({ type: 'leave' });
   });
-  const main = el('div', 'sh-rail-body', titles('Flight menu', subtitle), scrollBox('flightmenu', status, list, el('div', 'sh-group', el('div', 'sh-label', 'If you leave now'), lines)));
+  // Away from the live clock most others are out of reach, however near they fly: said here with the way to meet again.
+  const apartLabel = el('div', 'sh-label sh-warn', '');
+  const apartWay = el('p', 'sh-body', '');
+  const apart = el('div', 'sh-group', apartLabel, apartWay);
+  apart.dataset['testid'] = 'time-apart';
+  const main = el('div', 'sh-rail-body', titles('Flight menu', subtitle), scrollBox('flightmenu', apart, status, list, el('div', 'sh-group', el('div', 'sh-label', 'If you leave now'), lines)));
   let shown = '';
   const live = (): void => {
     const snap = deps.snapshot();
@@ -1320,7 +1343,13 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
     const vessel = snap && snap.activeVesselId !== null ? snap.vessels.find((v) => v.id === snap.activeVesselId) : undefined;
     // No pause exists: say what the craft does meanwhile, as it is (it does not "keep flying" on the pad).
     const doing = vessel?.situation === 'prelaunch' ? 'Your craft stands on the pad' : vessel?.situation === 'landed' || vessel?.situation === 'splashed' ? 'Your craft is at rest' : 'Nothing is paused: your craft keeps flying';
-    setText(subtitle, `${ctx.practice ? 'Practice' : 'Live'} · ${doing}`);
+    const ahead = snap && !ctx.practice && snap.time.relation !== 'live' ? snap.time.offset / TICKS_PER_SECOND : 0;
+    const away = Math.abs(ahead) >= 1;
+    setText(subtitle, `${ctx.practice ? 'Practice' : away ? `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live` : 'Live'} · ${doing}`);
+    apart.hidden = !away;
+    const pilots = deps.keys.pilotList !== null ? `Press ${deps.keys.label(deps.keys.pilotList)} in flight for the pilot list` : 'Open the pilot list in flight';
+    setText(apartLabel, `You are ${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} the live clock`);
+    setText(apartWay, ahead < 0 ? `Whoever flies at the live clock does not see you. ${pilots} and choose Join: you jump ahead to that pilot's time.` : `Whoever flies at the live clock does not see you, and you cannot go back. ${pilots} and choose Invite: that pilot jumps ahead to your time.`);
     setText(status, outcome?.status ?? '');
     status.className = `sh-label${outcome?.tone === 'caution' ? ' sh-warn' : ''}`;
     status.hidden = !outcome || outcome.status === '';

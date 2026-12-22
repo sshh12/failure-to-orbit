@@ -190,7 +190,7 @@ async function leaveTheFlight(page: Page): Promise<string> {
   let h = await key(page, 'Escape', 'flightMenu');
   for (let i = 0; i < 8 && h.focus !== 'fm-leave'; i++) h = await key(page, 'ArrowDown');
   expect(h.focus).toBe('fm-leave');
-  const said = await page.evaluate(() => (document.body.innerText.replace(/\s+/g, ' ').match(/[^.]*(?:taken off the pad|Practice keeps|This is Practice|saved in My Ships)[^.]*\./g) ?? []).join('.').replace(/\.+/g, '.'));
+  const said = await page.evaluate(() => (document.body.innerText.replace(/\s+/g, ' ').match(/[^.]*(?:Practice keeps|This is Practice|saved in My Ships)[^.]*\./g) ?? []).join('.').replace(/\.+/g, '.'));
   await page.keyboard.press('Enter');
   await waitMain(page, 'hub', 60_000);
   await heroSettled(page);
@@ -233,7 +233,7 @@ test('leave a Practice flight: a craft on its pad is taken off it and the pad is
   await page.waitForFunction(() => window.__app!.lever() > 0.05, undefined, { polling: 50, timeout: 10_000 });
   await page.keyboard.up('ShiftLeft');
   await page.keyboard.press('KeyX');
-  expect(await leaveTheFlight(page)).toMatch(/is taken off the pad\. Practice keeps nothing\./);
+  expect(await leaveTheFlight(page)).toMatch(/goes back to the hangar\. Practice keeps nothing\./);
   const after = (await page.evaluate(() => window.__test!.stores!()))!;
   expect(after.ships.map((s) => s.vesselId)).not.toContain(onPad);
   expect(after.pads.find((r) => r.siteId === padBefore!.siteId && r.padId === padBefore!.padId)?.state, 'its pad is free at once').toBe('free');

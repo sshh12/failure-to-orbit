@@ -60,7 +60,7 @@ import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel, MENU_BIND
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects, type CoreRenderer } from '@/render/core';
 import { presentationVessel } from '@/session';
-import { createShell, offeredVehicles, recommendedPad, sitesIn, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type ShellDeps, type Shell, type ShellSession } from '@/shell';
+import { createShell, grantedRequest, offeredVehicles, recommendedPad, sitesIn, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type ShellDeps, type Shell, type ShellSession } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
@@ -919,6 +919,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       menu: MENU_BINDINGS,
       transit: TRANSIT_BINDINGS,
       flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
+      pilotList: DEFAULT_BINDINGS.find((b) => b.action === 'toggleRoster')?.code ?? null,
       label: keyLabel,
       flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },
@@ -1046,6 +1047,15 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const offRules = deps.lobby.stores.rules.subscribe(() => void warmAnalyses.push(...warmUnder(deps.lobby)));
 
   const transitFrame = (tr: TransitRun, dt: number, frameMs: number): void => {
+    if (tr.vesselId !== null) {
+      // The asked pad may have been taken meanwhile, and the craft stands on another: the flight turns to that one.
+      const granted = grantedRequest(tr.request, tr.vesselId, seatIn.stores.pads.get());
+      if (granted !== tr.request) {
+        startTransit(granted, tr.startView);
+        Object.assign(transit!, { acknowledged: tr.acknowledged, vesselId: tr.vesselId, speed: tr.speed });
+        return transitFrame(transit!, dt, frameMs);
+      }
+    }
     const body = bodyOf(tr.site);
     const hold = holdProgress(tr.plan);
     const gates = deps.gates();

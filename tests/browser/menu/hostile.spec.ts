@@ -140,7 +140,7 @@ for (const [label, hostile] of [
     await page.waitForFunction(() => window.__shell!.hooks().chip === true);
     await check(page, 'the request chip on the pad screen', hostile);
     // A lost link: the banner states the link's own reason.
-    await page.evaluate((s) => window.__shell!.fixture.setLink('reconnecting', s), hostile);
+    await page.evaluate((s) => window.__shell!.fixture.setLink('offline', s), hostile);
     await page.waitForFunction(() => document.querySelector('[data-testid="link-banner"]') !== null);
     await check(page, 'the link banner', hostile);
     await page.evaluate(() => window.__shell!.fixture.setLink('online'));

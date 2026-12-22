@@ -629,6 +629,7 @@ async function boot(): Promise<void> {
       menu: MENU_BINDINGS,
       transit: TRANSIT_BINDINGS,
       flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
+      pilotList: DEFAULT_BINDINGS.find((b) => b.action === 'toggleRoster')?.code ?? null,
       label: keyLabel,
       flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },

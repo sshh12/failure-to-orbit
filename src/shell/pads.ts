@@ -8,6 +8,7 @@
  */
 import { TICKS_PER_SECOND, type PadClass, type PadState, type ShipRecord, type UniverseRules } from '@/core/contracts/net';
 import type { LaunchSiteDef } from '@/core/contracts/defs';
+import type { SpawnRequest } from '@/core/contracts/session';
 import { padLimitsOf, padsOf } from '@/core/defs/sites';
 
 /** Classes from the smallest to the largest: the order in which a pad hosts "its class and anything smaller". */
@@ -104,6 +105,12 @@ export function recommendedPad(sites: readonly LaunchSiteDef[], states: readonly
     if (!best || rank < best.rank) best = { site: r.siteId, pad: r.padId, free, rank };
   }
   return best && { site: best.site, pad: best.pad, free: best.free };
+}
+
+/** A launch as it was granted: the pads' states say which pad the craft stands on, and it need not be the one that was asked for. */
+export function grantedRequest(request: SpawnRequest, vesselId: string, states: readonly PadState[]): SpawnRequest {
+  const on = states.find((s) => s.vesselId === vesselId);
+  return on && (on.siteId !== request.site || on.padId !== request.pad) ? { ...request, site: on.siteId, pad: on.padId } : request;
 }
 
 /** The outlook of one vehicle class over the pads of `sites`. */

@@ -5,6 +5,7 @@
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/menu/mouse.spec.ts --project=functional
  */
+import type { Page } from '@playwright/test';
 import { expect, expectNoErrors, test } from '../harness';
 import { click, clickPrompt, hooks, openLab, press, shot, waitFocus, waitMain, waitState } from './menuPage';
 
@@ -58,5 +59,77 @@ test('the pointer passing over the craft list chooses nothing: a click does, and
   await page.keyboard.press('ArrowUp');
   await expect(chosen).toHaveAttribute('data-focus', first!);
   await click(page, first!, 'deploy/pad');
+  await expectNoErrors(page, pageLog);
+});
+
+/** What the button at the foot says it does, and whether it still shows the Enter cap. */
+const foot = (page: Page): Promise<{ text: string; enter: boolean }> =>
+  page.evaluate(() => {
+    const b = document.querySelector<HTMLElement>('.sh-rail-foot .sh-primary')!;
+    const cap = b.querySelector<HTMLElement>('.sh-key');
+    return { text: b.textContent!.replace(/\s+/g, ' '), enter: cap !== null && getComputedStyle(cap).visibility !== 'hidden' && cap.getClientRects().length > 0 && !cap.classList.contains('sh-key-off') };
+  });
+
+test('Enter does what the button with its cap says, wherever the pointer rests', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free');
+  await press(page, 'Enter', 'hub/play', 'launch');
+  await click(page, 'launch', 'deploy/vehicle');
+  const chosen = page.locator('.sh-list .is-selected');
+  const craft = await chosen.getAttribute('data-focus');
+  // The pointer stops on a row that is not the chosen one.
+  await page.locator('.sh-rail-body [data-focus^="vehicle-"]:not(.is-selected)').nth(1).hover();
+  await expect(chosen).toHaveAttribute('data-focus', craft!);
+  expect((await foot(page)).enter).toBe(true);
+  await press(page, 'Enter', 'deploy/pad');
+  // The pad: the first offer stands, though another row lies under the pointer.
+  const pad = await chosen.getAttribute('data-focus');
+  await page.locator('.sh-rail-body [data-focus^="pad-"]:not(.is-selected):not([aria-disabled="true"])').first().hover();
+  await expect(chosen).toHaveAttribute('data-focus', pad!);
+  expect((await foot(page)).enter).toBe(true);
+  await press(page, 'Enter', 'deploy/briefing');
+  await press(page, 'Enter', 'transit');
+  const sent = await page.evaluate(() => ({ request: window.__shell!.fixture.requests.at(-1)!, transit: window.__shell!.transit()! }));
+  expect(pad).toContain(sent.request.pad);
+  expect(sent.transit).toMatchObject({ site: sent.request.site, pad: sent.request.pad });
+  await waitMain(page, 'flight');
+  expect(`vehicle-${await page.evaluate(() => window.__shell!.lastTransit()!.vehicleId)}`).toBe(craft);
+  await expectNoErrors(page, pageLog);
+});
+
+test('a row the keys went to is the one that is chosen, and Enter goes on with it', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free');
+  await press(page, 'Enter', 'hub/play', 'launch');
+  await press(page, 'Enter', 'deploy/vehicle', 'vehicle-*');
+  await press(page, 'Enter', 'deploy/pad', 'pad-*');
+  const chosen = page.locator('.sh-list .is-selected');
+  const first = await chosen.getAttribute('data-focus');
+  await press(page, 'ArrowDown');
+  await expect(chosen).not.toHaveAttribute('data-focus', first!);
+  const second = await chosen.getAttribute('data-focus');
+  await waitFocus(page, second!);
+  await press(page, 'Enter', 'deploy/briefing');
+  await press(page, 'Enter', 'transit');
+  expect(second).toContain((await page.evaluate(() => window.__shell!.fixture.requests.at(-1)!)).pad);
+  await expectNoErrors(page, pageLog);
+});
+
+test('My Ships by a click on its tab: Enter flies the ship it names', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free');
+  await press(page, 'Enter', 'hub/play', 'launch');
+  await click(page, 'tab-ships', 'hub/ships');
+  expect(await foot(page)).toMatchObject({ text: expect.stringContaining('Fly this ship'), enter: true });
+  await press(page, 'Enter', 'transit');
+  await waitMain(page, 'flight');
+  await expectNoErrors(page, pageLog);
+});
+
+test('a callsign confirmed before its check has answered goes on by itself', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free&identity=new');
+  await press(page, 'Enter', 'hub/play', 'launch');
+  await press(page, 'Enter', 'hub/play/identity', 'callsign');
+  await page.locator('[data-focus="callsign"]').fill('heron-9');
+  await page.keyboard.press('Enter');
+  await waitState(page, 'deploy/vehicle');
+  await expect(page.locator('.sh-who')).toContainText('HERON-9');
   await expectNoErrors(page, pageLog);
 });

@@ -353,6 +353,10 @@ describe('the leave line and the leave guard', () => {
     expect(practiceOrbit.lines.join(' ')).not.toMatch(/is kept\.|saved in My Ships/);
     const practicePad = leaveOutcome(createFakeSession(defs, { scene: 'pad' }).snapshot(), defs.rules!['local']!, fmtLeave, true)!;
     expect(practicePad.lines.join(' ')).toContain('Practice keeps nothing');
+    // In the air, short of having cleared the pad: nothing is said of a pad it no longer stands on.
+    const practiceAir = leaveOutcome(createFakeSession(defs, { scene: 'ascent' }).snapshot(), defs.rules!['local']!, fmtLeave, true, true)!;
+    expect(practiceAir.lines.join(' ')).toContain('Practice keeps nothing');
+    expect(practiceAir.lines.join(' ')).not.toMatch(/\bpad\b/);
     const menu = createFakeSession(defs, { scene: 'pad' }).snapshot();
     expect(leaveOutcome({ ...menu, activeVesselId: null }, rules, fmtLeave)).toBeNull();
   });
