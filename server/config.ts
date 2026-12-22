@@ -38,9 +38,10 @@ export interface ServerSettings {
   batchMs: number;
   batchMarginMs: number;
   /**
-   * THE CLOCKS NEVER RUN FAR AHEAD OF WHAT IS DURABLE (the lead's decision on review 1, finding 1): how long the
-   * oldest batch handed to the writer may stay unwritten before every clock is frozen, ms (500: one batch in
-   * flight and one being made). A writer that waits is then a freeze the pilots are told of, never a loss.
+   * How long the oldest batch handed to the writer may stay unwritten before every clock is frozen, ms. Until then a
+   * slow commit delays only what waits for it (decisions, acknowledgements) and the flights go on; it is also the most
+   * flight a crash can take back. Below the time a client gives a lever sample before it takes it for lost
+   * (`INPUT_LOST_MS`, src/client/net/netSession.ts).
    */
   durableBoundMs: number;
   /** How long a `DROP` of the retention rule may wait for its lock before it is given up until the next sweep, ms (200: under the bound above). */
@@ -248,7 +249,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
     host: env.HOST ?? '0.0.0.0',
     batchMs: numberOf(env, 'BATCH_MS', 250),
     batchMarginMs: numberOf(env, 'BATCH_MARGIN_MS', 50),
-    durableBoundMs: numberOf(env, 'DURABLE_BOUND_MS', 500),
+    durableBoundMs: numberOf(env, 'DURABLE_BOUND_MS', 3000),
     retentionLockTimeoutMs: numberOf(env, 'RETENTION_LOCK_TIMEOUT_MS', 200),
     leaseRenewMs: numberOf(env, 'LEASE_RENEW_MS', 5000),
     standbyPollMs: numberOf(env, 'STANDBY_POLL_MS', 1000),

@@ -247,14 +247,12 @@ const gameRole = {
       void recoverAttempt();
     }
     /**
-     * THE CLOCKS NEVER RUN FAR AHEAD OF WHAT IS DURABLE (the lead's decision on review 1, finding 1). A writer that
-     * FAILS is heard (`onFault`); one that WAITS, behind a lock, on a volume that stalls, on a peer that went
-     * without a word, fails nothing, and the universe flew on with nothing written: a kill then rolled back as
-     * long as the wait had lasted. So the age of the oldest batch that was handed over and is not durable is
-     * watched: past `DURABLE_BOUND_MS` EVERY CLOCK FREEZES at the next tick boundary, the pilots are told
-     * `recovering`, new sockets are refused `standby` and health says degraded: the lost database's own path, less
-     * its last step, because nothing is lost yet: the lease is not touched and the transaction that waits is left
-     * to come back. WHEN IT LANDS (everything handed over is durable, the freeze's own batch with it) the clocks
+     * THE CLOCKS NEVER RUN FAR AHEAD OF WHAT IS DURABLE. A writer that FAILS is heard (`onFault`); one that WAITS,
+     * behind a lock or on a slow volume, fails nothing. Up to `DURABLE_BOUND_MS` the flights go on and only the
+     * telling of what waits for the commit is late; a kill then takes back at most that much flight. Past the bound
+     * EVERY CLOCK FREEZES at the next tick boundary, the pilots are told `recovering`, new sockets are refused
+     * `standby` and health says degraded: the lost database's own path, less its last step, because nothing is lost
+     * yet: the lease is not touched and the transaction that waits is left to come back. WHEN IT LANDS (everything handed over is durable, the freeze's own batch with it) the clocks
      * run again from the tick they froze at; nothing is rolled back and nothing was acknowledged meanwhile. If it
      * FAILS instead, or the lease session goes, `recover` takes over from the frozen state.
      */
