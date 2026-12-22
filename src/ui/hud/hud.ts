@@ -138,11 +138,14 @@ export interface HudOptions {
   /** Commands for target selection on the pad; when absent the pad panel only displays the target. */
   commands?: () => PlayerCommands | null;
   /**
-   * What the player can do once the mission has failed (revert to launch, restart the scenario, quit to the
-   * menu...), offered as buttons on the mission-failed banner. The app shell supplies them; without any the
-   * banner says that the flight controls are off.
+   * What the player can do once the ship is lost (fly again, back to the menu), offered as buttons under its cause.
+   * The app shell supplies them; without any the banner says that the flight controls are off.
    */
   failureActions?: readonly HudFailureAction[];
+  /** Asked with every snapshot: why the ship is lost and what to do differently, null while it is not. Default: the mission's own word. */
+  loss?: (s: SimSnapshot) => HudLoss | null;
+  /** Further buttons on the key card's head (the launch guide). */
+  helpActions?: readonly HudFailureAction[];
   /**
    * Raster the HUD's later looks ahead, once, at `mount` (request flight-ui-12; src/core/ui/warmRoots.ts and `warm` below).
    * Default true; false leaves it out (the flight-ui lab's `&warm=0`, the A/B of its trace).
@@ -150,7 +153,13 @@ export interface HudOptions {
   warmAhead?: boolean;
 }
 
-/** A next step offered on the mission-failed banner. */
+/** A button the app supplies: a next step after a lost ship, a line of the key card's head. */
+/** Why a ship was lost, and what to do differently (null: nothing useful to say). */
+export interface HudLoss {
+  cause: string;
+  advice: string | null;
+}
+
 export interface HudFailureAction {
   label: string;
   /** Key cap shown on the button (the app binds the key itself). */
@@ -766,13 +775,19 @@ export function createHud(opts: HudOptions): HudImpl {
   const bottom = el('div', 'bottom', [housing, sasPanel, pitchWin, nbwrap, rollWin, gauges, nodePanel]);
 
   // ---------------------------------------------------------------------------------------- centre
-  // Mission failed: a modal outcome over the dimmed, inert flight panels (the clock stays), with the next steps the
-  // app shell offers (HudOptions.failureActions).
+  // The ship is lost: its cause over the dimmed, inert flight panels (the clock stays), what to do differently, and
+  // the next steps the app shell offers (HudOptions.failureActions).
+  const lossOf = opts.loss ?? ((s: SimSnapshot): HudLoss | null => (s.mission.failed ? { cause: s.mission.failureReason ?? 'The ship is lost', advice: null } : null));
+  let loss: HudLoss | null = null;
   const failReason = new TextSlot('');
+  const failAdvice = new TextSlot('');
+  const failAdviceEl = el('p', 'advice', [failAdvice.node]);
+  const failAdviceShow = hiddenFlag(failAdviceEl);
   const failActions = (opts.failureActions ?? []).map((a) => hudButton([el('b', '', [a.label]), ...(a.key ? [keyCap(a.key)] : [])], 'failact', a.title ?? a.label, () => a.run()));
   const failed = el('div', 'failed', [
-    el('h2', '', ['MISSION FAILED']),
+    el('h2', '', ['SHIP LOST']),
     el('p', '', [failReason.node]),
+    failAdviceEl,
     ...(failActions.length > 0 ? [el('div', 'actions', failActions)] : [el('div', 'note', ['Flight controls are off'])]),
   ]);
   const failedShow = hiddenFlag(failed);
@@ -817,6 +832,7 @@ export function createHud(opts: HudOptions): HudImpl {
       el('div', 'sheet', [
         el('div', 'head', [
           el('div', '', [el('h2', '', ['Flight controls']), el('div', 'note', ['Every key works without capture; keys with an amber outline also need Keyboard capture on (the switch at the top right: fullscreen with keyboard lock, Esc leaves it).'])]),
+          ...(opts.helpActions ?? []).map((a) => hudButton([a.label, ...(a.key ? [keyCap(a.key)] : [])], 'helpact', a.title ?? a.label, () => (toggleKeyHelp(false), a.run()))),
           hudButton(['Close'], '', 'Close key help (`)', () => toggleKeyHelp(false)),
         ]),
         cols,
@@ -945,6 +961,8 @@ export function createHud(opts: HudOptions): HudImpl {
         if (e.vesselId === s.followedVesselId) notify(`Part destroyed (${e.cause})`);
         break;
       case 'activeVesselChanged': {
+        // (What is left to look at after a loss is not a ship somebody was given.)
+        if (s.mission.failed || s.activeVesselId === null) break;
         const v = s.vessels.find((x) => x.id === e.vesselId);
         notify(`Now controlling ${v?.name ?? e.vesselId}`, 'info');
         break;
@@ -1221,8 +1239,13 @@ export function createHud(opts: HudOptions): HudImpl {
     // The terrain notice once the work has been pending TERRAIN_NOTICE_DELAY (no single-frame flashes: B19).
     terrainPending = terrainPendingFor(terrainPending, s.terrain.pending && r.altitudeRadar < RADAR_ALTITUDE_SWITCH, dt);
     noticeShow.set(terrainPending >= TERRAIN_NOTICE_DELAY);
-    failedShow.set(s.mission.failed);
-    failedClass.set(s.mission.failed);
+    failedShow.set(loss !== null);
+    failedClass.set(loss !== null);
+    if (loss) {
+      failReason.set(loss.cause);
+      failAdvice.set(loss.advice ?? '');
+      failAdviceShow.set(loss.advice !== null);
+    }
     // The g-dose line reads a dim 0 % until a dose builds up (it is always there: the tubes never move).
     doseNil.set(r.gDose <= 0);
 
@@ -1438,7 +1461,6 @@ export function createHud(opts: HudOptions): HudImpl {
       nodeDvTone.set(nbv.insufficient ? 'warning' : 'accent');
     }
 
-    if (s.mission.failed) failReason.set(s.mission.failureReason ?? 'The mission cannot continue.');
   }
 
   // ------------------------------------------------------------------------- the later looks, rastered ahead
@@ -1650,6 +1672,7 @@ export function createHud(opts: HudOptions): HudImpl {
       setKind(kind);
       renderNavball(s, visible && (kind === 'external' || kind === 'map'));
       eventToasts(s);
+      loss = lossOf(s);
       updateToasts(dt);
       // The warp's note answers a change or a request and then goes (WarpNote); a request at the cap is answered.
       const wv = describeWarp(s, WARP_LEVELS);

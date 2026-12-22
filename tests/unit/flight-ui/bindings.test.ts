@@ -197,10 +197,12 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
     expect(new Set(entries.map((e) => e.text)).size).toBe(entries.length);
   });
 
-  it('binds the presentation actions: reset camera (Home) and next couch (V), with key help, clear of other keys', () => {
+  it('binds what the page itself does (key help, camera, couch, guide, autopilot) clear of the keys that fly the ship', () => {
     const ui = DEFAULT_BINDINGS.filter((b) => b.kind === 'button' && b.action.startsWith('ui:'));
     expect(ui.map((b) => [b.code, b.kind === 'button' ? b.action : ''])).toEqual([
       ['Backquote', 'ui:keyHelp'],
+      ['F1', 'ui:guide'],
+      ['F4', 'ui:autopilot'],
       ['Home', 'ui:resetCamera'],
       ['KeyV', 'ui:nextSeat'],
     ]);
@@ -213,6 +215,8 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
     const entries = keyHelpEntries(DEFAULT_BINDINGS);
     expect(entries.find((e) => e.text === 'Reset camera')).toMatchObject({ group: 'Views', keys: ['Home'] });
     expect(entries.find((e) => e.text === 'Next couch (cockpit view)')).toMatchObject({ group: 'Views', keys: ['V'] });
+    expect(entries.find((e) => e.text === 'Launch guide')).toMatchObject({ keys: ['F1'] });
+    expect(entries.find((e) => e.text === 'Autopilot to orbit')).toMatchObject({ keys: ['F4'] });
     expect(validateBindings(DEFAULT_BINDINGS)).toEqual([]);
   });
 });

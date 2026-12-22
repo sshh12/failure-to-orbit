@@ -1340,8 +1340,8 @@ export function launchPanelView(s: SimSnapshot, defs: DefLibrary, canPick: boole
 
 /** The launch panel's hint for each way of picking a target. */
 export const LAUNCH_HINT: Readonly<Record<'buttons' | 'map', string>> = {
-  buttons: 'Pick a target for its launch window and plane',
-  map: 'Pick a target in the map: click a body',
+  buttons: 'Only for a trip to another world: pick it to launch into its plane. For orbit, just fly.',
+  map: 'Only for a trip to another world: click it in the map. For orbit, just fly.',
 };
 
 // ------------------------------------------------------------------------------------------- key card

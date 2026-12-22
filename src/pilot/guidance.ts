@@ -56,6 +56,26 @@ export function ascentSinPitch(input: {
   return clamp(aV / input.thrustAccel, input.sinMin, input.sinMax);
 }
 
+/** The apoapsis may stand this far (m) above the target altitude before the climb is aimed lower. */
+const APOAPSIS_BAND = 15000;
+
+/**
+ * Thrust elevation of an upper stage on its way to a circular orbit at `target`: `ascentSinPitch`, aimed lower by
+ * as much as the apoapsis has passed the target, so that a stage with much thrust spends it along the horizon.
+ */
+export function insertionPitch(s: { mu: number; r: number; altitude: number; apoapsis: number; verticalSpeed: number; horizontalSpeed: number; thrustAccel: number; target: number; /** Seconds in which the vertical speed is brought to the climb's (default 12; a hand on the keys needs a calmer law). */ tauV?: number }): number {
+  const over = Math.max(0, s.apoapsis - (s.target + APOAPSIS_BAND));
+  const hTarget = s.target - Math.min(over, 0.5 * s.target);
+  return Math.asin(ascentSinPitch({ mu: s.mu, r: s.r, h: s.altitude, hTarget, vr: s.verticalSpeed, vh: s.horizontalSpeed, thrustAccel: s.thrustAccel, tauH: 90, tauV: s.tauV ?? 12, vrMin: -60, vrMax: 450, sinMin: -0.3, sinMax: 0.92 }));
+}
+
+/** Speed missing at the apoapsis for a circular orbit there, m/s (vis-viva); `radius` is the body's under the read-outs' altitudes. */
+export function circularisationDeltaV(mu: number, radius: number, apoapsis: number, periapsis: number): number {
+  const ra = radius + apoapsis;
+  const a = radius + 0.5 * (apoapsis + periapsis);
+  return Math.max(0, Math.sqrt(mu / ra) - Math.sqrt(Math.max(0, mu * (2 / ra - 1 / a))));
+}
+
 export interface LandingState {
   /** Horizontal distance to the target along the surface, m; unit vectors toward it, to its left, and up (inertial axes). */
   range: number;

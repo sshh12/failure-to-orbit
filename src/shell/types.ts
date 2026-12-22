@@ -171,6 +171,15 @@ export interface GraphicsHost {
 /** The settings the menu hosts beside its own (capability-settings owns what the graphics settings are; the shell renders and edits them). */
 export interface SettingsHost {
   graphics: GraphicsHost | null;
+  sound: SoundHost;
+}
+
+/** The sound's volume (0..1, as the slider shows it) and mute; the host keeps them. */
+export interface SoundHost {
+  volume(): number;
+  setVolume(volume: number): void;
+  muted(): boolean;
+  setMuted(muted: boolean): void;
 }
 
 /** The hero of a screen: what the camera shows in the free area. */
@@ -242,9 +251,10 @@ export type ShellIntent =
   /** Begin the transit to a pad for this request (the spawn is in flight; `practice` = a LocalSession's). */
   /**
    * The launch's transit; `startView` the view its flight begins in (request shell-menu-11): the briefing's OUTSIDE
-   * ('chase') or CABIN ('cockpit'), always 'chase' for a craft without a cabin (`VehicleDef.cockpit` null).
+   * ('chase') or CABIN ('cockpit'), always 'chase' for a craft without a cabin (`VehicleDef.cockpit` null). `again`:
+   * from a lost flight, which goes straight to the pad instead of down from orbit.
    */
-  | { kind: 'transit'; request: SpawnRequest; practice: boolean; startView: 'chase' | 'cockpit' }
+  | { kind: 'transit'; request: SpawnRequest; practice: boolean; startView: 'chase' | 'cockpit'; again?: boolean }
   /** The spawn was acknowledged (gate G1 of the transit). */
   | { kind: 'spawnAcknowledged'; vesselId: string }
   /** The transit is called off (refused, queued, or back while a gate held): the camera rises back to the menu. */

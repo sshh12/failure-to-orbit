@@ -18,7 +18,7 @@ import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl,
 import { leaveOutcome, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
 import { delayWords } from './notices';
-import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padRows, type PadRow, type VehicleFit } from './pads';
+import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, type PadRow, type VehicleFit } from './pads';
 import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
@@ -261,14 +261,15 @@ const vehiclesOf = (ctx: ScreenCtx): VehicleDef[] => vehiclesIn(ctx.deps.defs);
 
 /**
  * THE CRAFT LIST AS "CHOOSE A CRAFT" OFFERS IT, in its order: the presentable first-offer vehicles (the light and
- * medium ones a new player is shown first, so new players do not all queue for the heavy pads), then the other
- * presentable ones, each group by name. The list opens on the first. (Exported for the host, which asks ahead
+ * medium ones a new player is shown first, the easiest to fly at the top), then the other presentable ones by name.
+ * The list opens on the first. (Exported for the host, which asks ahead
  * for the data of what the menu will open on.)
  */
 export function offeredVehicles(defs: DefLibrary): VehicleDef[] {
   const offered = new Set(presentableVehicleIds(defs));
   const all = vehiclesIn(defs);
-  const firstOffer = all.filter((v) => offered.has(v.id) && menuTextIn(defs, v.id)?.firstOffer === true);
+  const rank = (v: VehicleDef): number => ['beginner', 'intermediate', 'advanced'].indexOf(menuTextIn(defs, v.id)?.difficulty ?? 'advanced');
+  const firstOffer = all.filter((v) => offered.has(v.id) && menuTextIn(defs, v.id)?.firstOffer === true).sort((a, b) => rank(a) - rank(b));
   return [...firstOffer, ...all.filter((v) => offered.has(v.id) && !firstOffer.includes(v))];
 }
 
@@ -289,6 +290,19 @@ export function recommendedPad(defs: DefLibrary, states: readonly PadState[], cl
     }
   }
   return best ? { site: best.site, pad: best.pad } : null;
+}
+
+/**
+ * The launch that flies a lost ship again: the same vehicle and name, from the pad it left when that is free, else from
+ * another free one. Null when no pad takes it.
+ */
+export function launchAgain(defs: DefLibrary, lost: { vehicleId: string; name: string; site?: string; pad?: string }, session: ShellSession, cls: PadClass, fit: VehicleFit): SpawnRequest | null {
+  const { pads, presence, link } = session.stores;
+  const liveTick = presence.get().lobbies[0]?.liveTick ?? 0;
+  const from = lost.site !== undefined ? defs.sites[lost.site] : undefined;
+  const same = from && lost.pad !== undefined ? padAgain(from, lost.pad, pads.get(), cls, liveTick, fit, link.get().state === 'local') : null;
+  const to = from && same !== null ? { site: from.id, pad: same } : recommendedPad(defs, pads.get(), cls, liveTick, fit);
+  return to ? { vehicleId: lost.vehicleId, name: lost.name, ...to, slot: { kind: 'live' } } : null;
 }
 const rulesOf = (ctx: ScreenCtx): UniverseRules => ctx.session.stores.rules.get();
 /** The live tick the pad states are stated against: the lobby's (its pads' clock), else the snapshot's (a session without a lobby list). */
@@ -312,6 +326,8 @@ interface VehicleMenuText {
   difficulty: string;
   /** Shown first to a new player (fleet-data: the light and medium vehicles). */
   firstOffer?: boolean;
+  /** What the craft is for a new player, said on its row of the list. */
+  badge?: string;
 }
 const menuTextIn = (defs: DefLibrary, vehicleId: string): VehicleMenuText | null => (defs.sections[`visuals/vehicles/${vehicleId}`] as VehicleMenuText | undefined) ?? null;
 const menuTextOf = (ctx: ScreenCtx, vehicleId: string): VehicleMenuText | null => menuTextIn(ctx.deps.defs, vehicleId);
@@ -638,7 +654,8 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   const rows = new Map<string, HTMLElement>();
   for (const v of vehicles) {
     const { cls } = classOfVehicle(ctx, v);
-    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
+    const badge = menuTextOf(ctx, v.id)?.badge;
+    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${badge ? `${badge} · ` : ''}${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
     rows.set(v.id, r.row);
     list.append(r.row);
   }

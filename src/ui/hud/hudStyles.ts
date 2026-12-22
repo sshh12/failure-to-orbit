@@ -513,6 +513,7 @@ export const HUD_CSS = /* css */ `
 .hud .failed { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); text-align: center; width: calc(var(--u) * 62); background: linear-gradient(180deg, rgba(46, 8, 10, 0.98), rgba(26, 5, 7, 0.98)); border: 1px solid rgba(255, 98, 98, 0.75); border-top: calc(var(--u) * 0.45) solid var(--warning); border-radius: calc(var(--u) * 1.2); padding: calc(var(--u) * 2.2) calc(var(--u) * 4) calc(var(--u) * 2.4); box-shadow: var(--edge), 0 0 calc(var(--u) * 6) rgba(255, 60, 60, 0.25), 0 calc(var(--u) * 2) calc(var(--u) * 8) rgba(0, 0, 0, 0.6); }
 .hud .failed h2 { margin: 0; font-size: 2.4em; letter-spacing: 0.18em; color: var(--warning); font-weight: 700; }
 .hud .failed p { margin: calc(var(--u) * 0.9) 0 0; font-size: 1.05em; line-height: 1.35; color: #ffd5d5; }
+.hud .failed p.advice { font-size: 0.92em; color: #f0b9b9; }
 .hud .failed .actions { display: flex; justify-content: center; gap: calc(var(--u) * 1.2); margin-top: calc(var(--u) * 2); }
 .hud .failed .actions button { font-size: 1em; padding: calc(var(--u) * 0.55) calc(var(--u) * 1.8); background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 190, 190, 0.45); color: #fff1f1; display: inline-flex; align-items: center; gap: 0.6em; }
 .hud .failed .actions button:first-child { background: rgba(255, 98, 98, 0.22); border-color: rgba(255, 120, 120, 0.85); }
@@ -537,4 +538,36 @@ export const HUD_CSS = /* css */ `
 .hud .help .item .kbd.glyph { font-size: 1.12em; }
 .hud .help .item .kbd.glyph.punct { font-size: 1.4em; }
 .hud .help .item .kbd.locked { border-color: rgba(255, 187, 77, 0.6); color: #ffe2b0; }
+/* ------------------------------------------------------------- launch guide */
+/* Lower left, under the left column's panels and beside the instrument housing. */
+.hud .guide { position: absolute; left: var(--gap); bottom: var(--gap); width: calc(var(--u) * 40); display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 0.8); }
+.hud .gcard { width: 100%; box-sizing: border-box; padding: calc(var(--u) * 0.8) calc(var(--u) * 1.2) calc(var(--u) * 1); --gt: var(--accent); border-left: calc(var(--u) * 0.45) solid var(--gt); }
+.hud .gcard[data-tone="wait"] { --gt: var(--label); }
+.hud .gcard[data-tone="warn"] { --gt: var(--warning); }
+.hud .gcard[data-tone="done"] { --gt: var(--good); }
+.hud .ghead { display: flex; justify-content: space-between; align-items: center; font-size: 0.78em; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; color: var(--label); }
+.hud .ghead .gclose { letter-spacing: 0; text-transform: none; font-weight: 500; }
+.hud .ghead .gclose .kbd { margin-left: 0.5em; }
+.hud .gdots { display: flex; gap: calc(var(--u) * 0.4); margin: calc(var(--u) * 0.5) 0 calc(var(--u) * 0.6); }
+.hud .gdots span { flex: 1; height: calc(var(--u) * 0.4); border-radius: calc(var(--u) * 0.2); background: rgba(150, 175, 210, 0.2); }
+.hud .gdots span.past { background: var(--good); }
+.hud .gdots span.now { background: var(--accent); }
+.hud .gtitle { font-size: 1.25em; font-weight: 700; line-height: 1.25; }
+.hud .gcard[data-tone="warn"] .gtitle { color: var(--warning); }
+.hud .gcard[data-tone="done"] .gtitle { color: var(--good); }
+.hud .gtext { margin-top: calc(var(--u) * 0.25); font-size: 0.92em; line-height: 1.35; }
+.hud .gkeys { display: flex; align-items: center; gap: calc(var(--u) * 0.6); margin-top: calc(var(--u) * 0.7); font-weight: 600; }
+.hud .gkeys .kbd { font-size: 1.15em; padding: 0.12em 0.7em; background: rgba(85, 212, 255, 0.2); border-color: var(--accent); }
+.hud .gagain { margin-top: calc(var(--u) * 0.8); }
+.hud .gagain[hidden], .hud .gkeys[hidden], .hud .ggoals[hidden], .hud .gbar[hidden], .hud .gpilot[hidden] { display: none; }
+.hud .gbar { margin-top: calc(var(--u) * 0.8); }
+.hud .ggoals { display: flex; flex-direction: column; gap: calc(var(--u) * 0.5); margin-top: calc(var(--u) * 0.8); }
+.hud .ggoals .ggoal { width: 100%; text-align: left; font-weight: 600; }
+.hud .ggoals .ggoal[aria-expanded="true"] { border-color: var(--accent); }
+.hud .ggoals ol { margin: calc(var(--u) * 0.5) 0 calc(var(--u) * 0.2); padding-left: 1.5em; font-size: 0.88em; line-height: 1.45; }
+.hud .ggoals li .kbd { margin-left: 0.4em; }
+.hud .gpilot { display: flex; align-items: center; gap: 0.7em; background: var(--bg-strong); box-shadow: var(--edge); padding: calc(var(--u) * 0.45) calc(var(--u) * 1.1); }
+.hud .gpilot[data-on="true"] { border-color: var(--good); color: var(--good); }
+.hud.failed-state .guide { display: none; }
+.hud.help-open .guide { visibility: hidden; }
 `;

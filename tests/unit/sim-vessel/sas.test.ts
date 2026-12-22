@@ -162,6 +162,18 @@ describe('modes and overrides', () => {
     expect(quat.angleBetween(v.q, q1) / DEG).toBeLessThan(0.2);
   });
 
+  it('a direction chosen right after a tap of the stick is flown to on every axis', () => {
+    const env = makeEnv({});
+    const v = inOrbit(8, env);
+    const target = v3.normalize({ x: 0.3, y: 1, z: -0.4 });
+    run(v, env, 0.3, controls({ pitch: 1, yaw: 1 }));
+    run(v, env, 0.2, controls());
+    setSasMode(v, 'prograde');
+    setSasHoldDirection(v, target);
+    run(v, env, 20, controls());
+    expect(v3.angle(nose(v), target) / DEG).toBeLessThan(0.3);
+  });
+
   it('control signs: pitch raises the nose toward +Z, yaw turns it toward +X, roll is about +Y', () => {
     const env = makeEnv({});
     for (const [input, check] of [

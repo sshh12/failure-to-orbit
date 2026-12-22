@@ -49,12 +49,12 @@ const PILOT_SWITCHES = /lightsOn|fineControl|rcsEnabled|sas\.enabled|modules\[\]
  * Every kind's ceiling for a pilot's flight. ON THE HARNESS each is THE MOST READ ON THE WORKING TREE OF BUILDER 20 (not yet a
  * proof; `b20/logs/case-wt-{stated,compact}.log`) WITH A MARGIN, said so: the dock - queued 2,518, atOperation 74, inContact 326,
  * outcomeReplaced 313 (stated; 0 compact); her undock - queued 361 and no other kind. ON THE RIG (every tick hashed) five times
- * the harness's, and THE DOCK's `outcomeDue` (which the harness never meets: it hashes the control ticks and its frames' ticks,
- * the rig every tick) the most read on the rig on 4a998369's export (builder 21, `b20/logs/rig-{stated,compact}-4a998369.log`):
+ * the harness's, and THE DOCK's `outcomeDue` (on the harness the tick of the capture and the tick of the hard dock and no other: the
+ * server alone decides either, and its word goes out at the next control tick; the rig hashes every tick) the most read on the rig on 4a998369's export (builder 21, `b20/logs/rig-{stated,compact}-4a998369.log`):
  * 166 stated (Ann, every 3; 36 to 166 a pilot), 0 compact - with half again.
  */
 const SCALE = ON_RIG ? 5 : 1;
-const DOCK: KindCounts = { queued: 3000 * SCALE, atOperation: 120 * SCALE, atEnter: 0, inContact: 450 * SCALE, afterMerge: 0, outcomeReplaced: 400 * SCALE, outcomeDue: ON_RIG ? 250 : 0 };
+const DOCK: KindCounts = { queued: 3000 * SCALE, atOperation: 120 * SCALE, atEnter: 0, inContact: 450 * SCALE, afterMerge: 0, outcomeReplaced: 400 * SCALE, outcomeDue: ON_RIG ? 250 : 2 };
 const UNDOCK: KindCounts = { queued: 500 * SCALE, atOperation: 20 * SCALE, atEnter: 0, inContact: 0, afterMerge: 0, outcomeReplaced: 0, outcomeDue: 0 };
 /**
  * OPEN FINDINGS, NAMED AND HELD AT THEIR MEASURE (NOT explained here - the hand-off's STATE has them with their first ticks): the

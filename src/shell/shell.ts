@@ -108,6 +108,8 @@ export interface Shell {
    * host calls `left()` when it has, as after a leave) and a card explains what happened, with the rules' numbers.
    */
   flightEnded(end: FlightEnd): void;
+  /** The ship was lost and the player flies the same one again: a new launch, straight to the pad. */
+  flyAgain(lost: { vehicleId: string; name: string }): void;
   /** The element id that has the focus (test hook). */
   focused(): string | null;
   /** State, focus, the scrim rectangles last published, the open card (test hook: window.__shell). */
@@ -2098,6 +2100,28 @@ export function createShell(deps: ShellDeps): Shell {
         send({ type: 'spawnFailed' });
         queueNotice(words);
       } else queueNotice(words);
+    },
+    flyAgain(lost) {
+      const st = machine.state();
+      const vehicle = deps.defs.vehicles[lost.vehicleId];
+      if (!vehicle || (st.main !== 'flight' && st.main !== 'flightMenu')) return;
+      const caps = deps.capabilities(vehicle, session().stores.rules.get());
+      const fit = { massWet: caps.massWet, diameter: caps.diameter, rules: session().stores.rules.get(), tolerance: deps.padLimitTolerance };
+      const before = transitRequest?.vehicleId === lost.vehicleId ? transitRequest : null;
+      const request = S.launchAgain(deps.defs, { ...lost, ...(before ? { name: before.name, site: before.site, pad: before.pad } : {}) }, session(), caps.padClass, fit);
+      if (!request) return;
+      if (modal) closeModal();
+      overlayPanel = null;
+      leaveErr = null;
+      transitRequest = request;
+      resumeName = null;
+      // The briefing is where a full range or a refusal leads: it is this launch's.
+      Object.assign(sel, { vehicleId: request.vehicleId, siteId: request.site, padId: request.pad });
+      const f = flow();
+      f.acknowledge();
+      send({ type: 'again' });
+      deps.intent({ kind: 'transit', request, practice: practiceOn(), startView: S.startViewFor(deps.defs, request.vehicleId, sel.startView), again: true });
+      void f.spawn(request);
     },
     focused: () => focusId,
     hooks: () => {

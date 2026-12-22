@@ -52,6 +52,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { belowHoldExposure, fixedToRoot, holdPointFixed, holdProgress, lookAt, MENU_EXPOSURE, MENU_ORBIT, menuExposureHint, menuEye, menuFraming, padFrameFixed, rootToFixed, transitExposure, transitPace, transitPathLength, transitPose, transitSample, transitTurnIn, turntableDrifts, type ExposureAsk, type EyePose, type MenuExposure, type TransitPlan } from '@/camera';
 import { createInputSystem, DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS } from '@/input';
 import { createLabApp, createLabPlanetFeature } from '@/render/core/lab';
+import { createSoundSettings } from '@/app/sound';
 import { createShell, loadShellFonts, solarViewAt, type FlightEnd, type HeroSubject, type SettingsHost, type ShellIntent } from '@/shell';
 import { createTerrainProvider, createFetchTileSource } from '@/terrain';
 import { createMfdPainter, createNavballRenderer } from '@/ui';
@@ -614,7 +615,7 @@ async function boot(): Promise<void> {
   // it sees it, and is not read as the flight's a moment later. This lab has no flight controller: the axes go nowhere.
   const input = createInputSystem(canvas, { served: { flightMenu: true } });
   // Settings > Graphics: capability-settings' model over this page's renderer (settingsHost.ts), in place once the features declare their settings.
-  const settingsHost: SettingsHost = { graphics: null };
+  const settingsHost: SettingsHost = { graphics: null, sound: createSoundSettings(null) };
   // The account: an existing one by default (Play goes straight to the deploy flow); &identity=new is the first Play.
   // &callsign=<string>: the account's callsign as the service states it (a test hands in a hostile one).
   const identity = createIdentityFixture({ callsign: query.get('identity') === 'new' ? null : (query.get('callsign') ?? 'PLOVER-7'), taken: ['KESTREL-41', 'ORION', 'VEGA'], answerSeconds: 0.25, accounts: [{ callsign: 'KESTREL-41', recoveryCode: LAB_RECOVERY_CODE }] });

@@ -4,7 +4,7 @@
  */
 export { createShell, type Shell } from './shell';
 export { arrivalShare, ArrivalLine, heroDrawn, type ArrivalState, type AskedHero } from './heroArrival';
-export type { BootProgress, BootStep, CalibrationProgressView, FlightEnd, GraphicsChange, GraphicsHost, GraphicsView, HeroArrival, HeroShown, HeroSubject, IdentityHost, SettingsHost, ShellDeps, ShellIntent, ShellKey, ShellKeys, ShellSession } from './types';
+export type { BootProgress, BootStep, CalibrationProgressView, FlightEnd, GraphicsChange, GraphicsHost, GraphicsView, HeroArrival, HeroShown, HeroSubject, IdentityHost, SettingsHost, SoundHost, ShellDeps, ShellIntent, ShellKey, ShellKeys, ShellSession } from './types';
 export { MENU_PREFS_KEY, readPrefs, writePrefs, type MenuPrefs } from './prefs';
 export { mapPath, mapWeight, miniMap, siteMapOf, SITE_MAPS_SECTION, type SiteMap, type SiteMapsFile } from './siteMap';
 export { SETTINGS_SECTIONS, type SettingsSection } from './settingsView';
@@ -17,6 +17,7 @@ export { LINK_DOT_CLASS, linkReachable, linkTone, linkWords, type LinkTone } fro
 export { formatSolarClock, solarViewAt, type SolarView } from './solar';
 export { creditEntries } from './screensMore';
 export { offeredVehicles, recommendedPad } from './screens';
+export { pageStorage } from './prefs';
 export { identityLocked, needsIdentity, newIdentityFlow, type IdentityFlow } from './identity';
 export { loadShellFonts, scrimRectsOf, SCRIM_SLOTS, SHELL_COLORS, SHELL_FONTS, type ScrimRect } from './dom/kit';
 export type { NumberFormat } from './format';
