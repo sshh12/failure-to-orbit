@@ -44,6 +44,7 @@ const NEXT_TIME = {
   turnedOver: 'It had turned over. Low down, tilt it only a little, in short taps, and keep the nose on the prograde marker.',
   gLoad: 'Ease the throttle when the g-load climbs.',
   steep: 'It fell too steeply. Once the escape tower is gone, go on to orbit: the way down from there is gentle.',
+  steepFromOrbit: 'It came down from orbit too steeply. Next time stop the burn sooner: the lowest point of the path is to stay in the upper air.',
   steepFromFar: 'It came back from far out on too low a path. Next time lift the lowest point of the path with a small burn, long before the air.',
   tooFast: 'It went too fast too low. Climb more steeply until the air is thin.',
   heat: 'Come in from orbit with the capsule alone, and with its heat shield first.',
@@ -74,6 +75,7 @@ export class FlightLossWatch {
   private ended = false;
   private last: Flown | null = null;
   private fromFar = false;
+  private fromOrbit = false;
   private peakLoad = { air: 0, g: 0, ut: -Infinity };
   private met: { speed: number; what: 'ground' | 'water' | 'launch pad' } | null = null;
   /** The ships around, as they were last seen whole, and the callsign of another pilot who owns one: what is hit may be gone in the snapshot that tells it. */
@@ -160,7 +162,7 @@ export class FlightLossWatch {
     this.shipId = id;
     this.first = this.last = this.met = null;
     this.standing = 0;
-    this.fromFar = false;
+    this.fromFar = this.fromOrbit = false;
     this.built = { shield: false, canopies: false };
     this.others.clear();
     this.ended = false;
@@ -178,6 +180,7 @@ export class FlightLossWatch {
         if (m.type === 'heatShield') this.built.shield = true;
         else if (m.type === 'parachute') this.built.canopies = true;
       }
+    this.fromOrbit ||= v?.situation === 'orbiting';
     const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
     if (r.dynamicPressure < 1) this.fromFar = r.apoapsisAltitudeAsl > FAR_OUT;
     this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0 };
@@ -257,7 +260,7 @@ export class FlightLossWatch {
   }
 
   private steep(): string {
-    return this.fromFar ? NEXT_TIME.steepFromFar : NEXT_TIME.steep;
+    return this.fromFar ? NEXT_TIME.steepFromFar : this.fromOrbit ? NEXT_TIME.steepFromOrbit : NEXT_TIME.steep;
   }
 
   private hitGround(): FlightLoss {

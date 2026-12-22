@@ -343,10 +343,13 @@ export class LaunchGuide {
     if (!r.sasEnabled) return say('sas', stage, 'warn', 'The SAS is off', 'Switch it on before the rocket starts to tumble.', { kind: 'sasOn' });
     const danger = this.danger(s, v, stage, height);
     if (danger) return danger;
+    const steers = r.altitudeAsl > STEER_ALTITUDE && r.dynamicPressure < STEER_Q;
+    const turned = this.turned(s, stage, steers);
+    if (turned) return turned;
     const power = this.power(s, v, stage, thin);
     if (power) return power;
     // Out of the thick air the climb is steered; until then the airflow must stay on the nose.
-    if (r.altitudeAsl > STEER_ALTITUDE && r.dynamicPressure < STEER_Q) return this.upper(s, v, stage);
+    if (steers) return this.upper(s, v, stage);
     return this.boost(s, v, height);
   }
 
@@ -387,8 +390,8 @@ export class LaunchGuide {
       const off = Math.atan2(lift.z * up.x - lift.x * up.z, lift.x * up.x + lift.z * up.z);
       if (this.rolling === null && Math.abs(off) > LIFT_ASK) this.rolling = off > 0 ? 1 : -1;
       // (Over the far side the other way round is as short, and the way that was asked for goes on.)
-      else if (this.rolling !== null && Math.abs(off) < Math.PI / 2 && (off - STICK_LEAD * v.w.y) * this.rolling < LIFT_DONE) this.rolling = null;
-      if (this.rolling !== null && v.w.y * this.rolling < LIFT_SPIN) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Short taps until this card changes.', { kind: 'roll', way: this.rolling });
+      else if (this.rolling !== null && Math.abs(off) < Math.PI / 2 && (off - HOLD_LEAD * v.w.y) * this.rolling < LIFT_DONE) this.rolling = null;
+      if (this.rolling !== null && v.w.y * this.rolling < LIFT_SPIN) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Hold the key until this card changes.', { kind: 'roll', way: this.rolling });
     } else this.rolling = null;
     return say('fall', ORBIT, 'wait', 'Hands off', `The air slows you down. Leave the stage key alone: this ${r.altitudeAsl > air ? 'high' : 'fast'} the parachutes would tear. This card says when.`);
   }
@@ -411,7 +414,7 @@ export class LaunchGuide {
     const low = air !== undefined && r.altitudeAsl < FAR && r.periapsisAltitude < GRAZE_SHARE * air;
     const clear = r.periapsisAltitude >= this.keeps(v) && r.throttle === 0;
     this.raising = this.arrived && (low || (this.raising && !clear)) && !s.staging.stages.slice(this.firedStages).some(deploysCanopy);
-    if (!this.raising || v3.angle(quat.rotate(v.q, { x: 0, y: 1, z: 0 }), v.v) < NEAR_PATH) return null;
+    if (!this.raising || offPath(v) < NEAR_PATH) return null;
     return say('forward', ORBIT, r.sasMode === 'prograde' && r.sasEnabled ? 'wait' : 'warn', 'Point forward', 'The climb starts when the nose points along your path.', r.sasMode === 'prograde' && r.sasEnabled ? null : { kind: 'sas', mode: 'prograde' });
   }
 
@@ -431,6 +434,13 @@ export class LaunchGuide {
     return null;
   }
 
+  /** A hold of the SAS that a climb has no use for swings the nose round with the engines running: it ends at once, whatever else there is to do. */
+  private turned(s: SimSnapshot, stage: number, steers: boolean): GuideAdvice | null {
+    const { sasMode } = s.readouts;
+    if (sasMode === 'stability' || sasMode === 'prograde') return null;
+    return say('hold', stage, 'warn', 'The nose turns away', 'The SAS swings it off your way to orbit. Stop it there now.', { kind: 'sas', mode: steers || !this.tilted ? 'stability' : 'prograde' });
+  }
+
   /** Throttle and staging; null while the engines run as they should. */
   private power(s: SimSnapshot, v: VesselSnapshot, stage: number, thin: boolean): GuideAdvice | null {
     const r = s.readouts;
@@ -440,7 +450,7 @@ export class LaunchGuide {
     const lighting = (): GuideAdvice => say('nextEngine', stage, 'wait', 'Engine lighting', 'It takes a few seconds. Leave the stage key alone: another press would drop it.');
     if (this.firedStages > 1 && lit < SETTLING_TIME) return lighting();
     if (enginesThrust(v) > 0) {
-      if (thin && s.simUt - this.lastStageUt > LIGHTING_TIME && !s.staging.lockout && next !== null && !propulsive(next) && laterPropulsive(stages, this.firedStages)) {
+      if (thin && offPath(v) < NEAR_PATH && s.simUt - this.lastStageUt > LIGHTING_TIME && !s.staging.lockout && next !== null && !propulsive(next) && laterPropulsive(stages, this.firedStages)) {
         return say('jettison', stage, 'do', 'Drop the dead weight', `The air is gone, so the shell around the payload is not needed any more: ${next.label.toLowerCase()}.`, { kind: 'stage' });
       }
       return this.pace(s, stage);
@@ -664,6 +674,9 @@ function laterPropulsive(stages: readonly StageInfo[], after: number): boolean {
   for (let i = after + 1; i < stages.length; i++) if (propulsive(stages[i]!)) return true;
   return false;
 }
+
+/** How far the nose points off the way the ship flies, rad. */
+const offPath = (v: VesselSnapshot): number => v3.angle(quat.rotate(v.q, { x: 0, y: 1, z: 0 }), v.v);
 
 /** How fast the nose swings, rad/s (a roll moves it nowhere). */
 const turnRate = (v: VesselSnapshot): number => Math.hypot(v.w.x, v.w.z);

@@ -6,7 +6,7 @@
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FlightSession } from '@/core/contracts/session';
-import type { SimSnapshot } from '@/core/contracts/sim';
+import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { keyLabel, type AxisBinding, type Binding, type FlightInputFrame, type UiAction } from '@/input';
@@ -50,8 +50,8 @@ export interface FlightAssist {
 /** Seconds between two requests for the SAS and fine control on the pad, and how many are made: over a network the first may find no seat yet. */
 const READY_RETRY = 0.5;
 const READY_TRIES = 20;
-/** A second press within this long, s, is meant. */
-const CONFIRM_TIME = 4;
+/** A second press within this long, s, is meant: whoever reads the question first is slow. */
+const CONFIRM_TIME = 8;
 /** Propellant share above which the tank in use is not to be dropped by accident. */
 const FULL_TANK = 0.05;
 
@@ -108,7 +108,7 @@ export function keysOfAct(bindings: readonly Binding[], act: GuideAct): GuideCar
     case 'sas':
       return one('Press', keyOf(bindings, `sas:${act.mode}`));
     case 'roll':
-      return one('Tap', axis('roll', act.way));
+      return one('Hold', axis('roll', act.way));
     case 'steer':
       return one(act.hold ? 'Hold' : 'Tap', axis(STICK[act.key].action, STICK[act.key].sign));
   }
@@ -159,8 +159,31 @@ function tearsApart(mode: string, s: SimSnapshot, limit: number): boolean {
   return now < Math.PI / 2 && off > now && (starts || dynamicPressure * off > limit);
 }
 
+/** A nose that turns further than this, rad, pushes a climbing ship somewhere else than on to orbit. */
+const TURNS_AWAY = Math.PI / 3;
+
+/** The nose turns away from where the running engines are to push a ship that is on its way to orbit. */
+function turnsAway(mode: string, s: SimSnapshot): boolean {
+  const { markers } = s.navball;
+  const to = mode in markers ? markers[mode as keyof typeof markers] : null;
+  return to !== null && s.readouts.throttle > 0 && v3.angle(NOSE, to) > TURNS_AWAY;
+}
+const NOSE = v3.new(0, 1, 0);
+
+/** What an abort takes from the ship as it is now: all but the capsule, the engines of the stage in use, or nothing (null). */
+export function abortTakes(defs: DefLibrary, s: SimSnapshot): 'ship' | 'engines' | null {
+  const ship = s.vessels.find((v) => v.id === s.activeVesselId);
+  const actions = (ship && defs.vehicles[ship.vehicleId]?.abort) ?? [];
+  const has = (id: string, is: (m: PartSnapshot['modules'][number]) => boolean): boolean => ship!.parts.some((p) => p.instanceId === id && p.modules.some(is));
+  if (actions.some((a) => a.kind === 'decouple' && has(a.part, (m) => m.type === 'decoupler' && !m.fired))) return 'ship';
+  return actions.some((a) => a.kind === 'shutdownEngines' && a.parts.some((id) => has(id, (m) => m.type === 'engine' && m.active))) ? 'engines' : null;
+}
+
 /** What the ship at hand makes of a press. */
 export interface AtHand {
+  /** It is on its way up to orbit. */
+  climbs: boolean;
+  abortTakes: 'ship' | 'engines' | null;
   /** A tank with something left in it is not to go now. */
   keepsTanks: boolean;
   /** Of the world the ship is at, m/s^2. */
@@ -170,9 +193,16 @@ export interface AtHand {
 }
 
 /** What a press would ruin, in words that end before the key is named again; null when it is as good as any. */
-export function ruins(action: ButtonAction, s: SimSnapshot, { keepsTanks, gravity, airLoad }: AtHand): string | null {
-  if (action.startsWith('sas:')) return tearsApart(action.slice(4), s, airLoad) ? 'The air is too thick to turn that way: the ship would break.' : null;
-  if (action === 'abort') return STAYS.has(s.vessels.find((v) => v.id === s.activeVesselId)?.situation ?? '') ? 'The ship is safe where it is, and an abort leaves it without its engines for good.' : null;
+export function ruins(action: ButtonAction, s: SimSnapshot, { climbs, abortTakes: takes, keepsTanks, gravity, airLoad }: AtHand): string | null {
+  if (action.startsWith('sas:')) {
+    const mode = action.slice(4);
+    if (tearsApart(mode, s, airLoad)) return 'The air is too thick to turn that way: the ship would break.';
+    return climbs && turnsAway(mode, s) ? 'The nose would turn away from your way to orbit, and the engines push where it points.' : null;
+  }
+  if (action === 'abort') {
+    if (takes === null || !STAYS.has(s.vessels.find((v) => v.id === s.activeVesselId)?.situation ?? '')) return null;
+    return `The ship is safe where it is, and an abort ${takes === 'ship' ? 'leaves you only the capsule' : 'switches the engines of this stage off for good'}.`;
+  }
   if (action === 'throttleCut') return fallsBack(s, gravity) ? 'The ship is still so low that it would fall back to the ground.' : null;
   if (action !== 'stage') return null;
   if (s.staging.stages[s.staging.nextStage]?.actionKinds.includes('deployParachute')) {
@@ -348,7 +378,8 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
       // (A player who has put the card away knows; and on the way down, or where the card asks for it, the tank is to go.)
       const keepsTanks = open && guide !== null && !comingDown && advice?.act?.kind !== 'stage';
       for (const action of f.pressed) {
-        const why = ruins(action, s, { keepsTanks, gravity: gravityAt(s), airLoad: comingDown ? Infinity : airLoad });
+        const ordered = advice?.act?.kind === 'sas' && action === `sas:${advice.act.mode}`;
+        const why = ordered ? null : ruins(action, s, { climbs: advice !== null && !inOrbit && !comingDown, abortTakes: abortTakes(defs, s), keepsTanks, gravity: gravityAt(s), airLoad: comingDown ? Infinity : airLoad });
         const about = `${action} ${s.staging.nextStage}`;
         if (why === null || (asked?.about === about && clock < asked.until)) continue;
         asked = { about, until: clock + CONFIRM_TIME };

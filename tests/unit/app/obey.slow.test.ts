@@ -28,18 +28,32 @@ describe('a single key', () => {
       page.frame(['abort']);
       page.run(1);
       expect(page.snapshot.readouts.deltaVTotal).toBeCloseTo(left, 0);
-      expect(page.notes.at(-1)).toMatch(/Press Backspace once more/);
+      expect(page.notes.at(-1)).toMatch(/leaves you only the capsule.*Press Backspace once more/);
       page.frame(['abort']);
       page.run(1);
       expect(page.snapshot.readouts.deltaVTotal).toBe(0);
     }
   });
 
+  it('an abort in orbit of a ship without a capsule is told as what it is: the stage in use goes out, and the engine above it is still good', async () => {
+    const page = await launched('solstice-pelican');
+    const left = page.snapshot.readouts.deltaVTotal;
+    page.frame(['abort']);
+    page.run(1);
+    expect(page.notes.at(-1)).toMatch(/engines of this stage off for good.*once more/);
+    page.frame(['abort']);
+    page.run(1);
+    const now = page.snapshot.readouts.deltaVTotal;
+    expect(now).toBeLessThan(left - 100);
+    expect(now).toBeGreaterThan(left / 2);
+  }, 60_000);
+
   it('an abort takes nothing from a cruiser in orbit, which has nothing to abort', async () => {
     const page = await Page.open(defs, 'fleet-albatross-departure');
     page.run(1);
     page.frame(['abort']);
-    page.frame(['abort']);
+    page.run(1);
+    expect(page.notes.some((n) => /once more/.test(n))).toBe(false);
     page.frame(['throttleFull']);
     page.run(20);
     expect(page.snapshot.readouts.gLoad).toBeGreaterThan(0.05);
@@ -87,6 +101,25 @@ describe('a single key', () => {
     expect(page.snapshot.readouts.sasMode).toBe('retrograde');
   }, 60_000);
 
+  it('a hold that would swing the nose off the way to orbit is asked about, and the card stops it where it is meant', async () => {
+    for (const mode of ['radialIn', 'normal'] as const) {
+      const page = await pad('solstice-pelican');
+      page.follow(150);
+      const before = page.snapshot.readouts.sasMode;
+      page.frame([`sas:${mode}`]);
+      page.run(1);
+      expect(page.snapshot.readouts.sasMode).toBe(before);
+      expect(page.notes.at(-1)).toMatch(/way to orbit/);
+      page.frame([`sas:${mode}`]);
+      page.run(1);
+      expect(page.snapshot.readouts.sasMode).toBe(mode);
+      expect(page.assist.card).toMatchObject({ tone: 'warn', title: 'The nose turns away' });
+      page.follow(1500, { hand: HANDS.late, stop: (p) => over(p) || inOrbit(p) });
+      expect(page.assist.card?.title).toBe('You are in orbit');
+      expect(page.damage).toEqual([]);
+    }
+  }, 180_000);
+
   it('the navball key leaves the nose in the airflow while the air is thick', async () => {
     const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
     page.liftOff(40);
@@ -105,7 +138,7 @@ it('the flight goes on when nothing of the ship is left', async () => {
   const page = await pad('solstice-pelican');
   page.follow(15);
   page.session.commands.setSasMode('retrograde');
-  page.follow(120);
+  page.run(120);
   expect(page.loss.loss).not.toBeNull();
 }, 60_000);
 
