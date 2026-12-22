@@ -2972,6 +2972,7 @@ export class UniverseHost {
       }
       this.tell('born', h.id, a.vesselId, a.fromVesselId);
     }
+    if (report.arrivals.length > 0) this.seatsFollow(h, report.arrivals);
     // THE ROWS FOLLOW A WELD (`AdvanceReport.merged`; request universe-directory-26): after the vessels born in this
     // advance have their rows (a piece may be welded into one of them), in the island's order.
     // EACH INTO THE VESSEL THAT HOLDS ITS PARTS AT THE END OF THE REPORT (review 4 of contact-docking, finding N1; switch
@@ -3005,6 +3006,19 @@ export class UniverseHost {
     if (report.frameChange) {
       if (this.u.islandRec(h.id)) this.u.islandBody(h.id, island.bodyId);
       for (const m of island.members) h.replan.add(m.vessel.id);
+    }
+  }
+
+  /** The seats that went with a piece that broke off (a piece of a piece included); those of an undock moved with its rows. */
+  private seatsFollow(h: HostedIsland, arrivals: AdvanceReport['arrivals']): void {
+    const from = new Map(arrivals.map((a) => [a.vesselId, a.fromVesselId] as const));
+    for (const p of this.u.pilots.values()) {
+      const seat = p.vesselId !== null ? h.island.seatOf(p.accountId) : null;
+      if (!seat || seat.vesselId === p.vesselId) continue;
+      // (Only from the vessel the piece came from: a pilot who asked for another ship is where the directory says.)
+      let id: string | undefined = seat.vesselId;
+      for (let n = 0; n < arrivals.length && id !== undefined && id !== p.vesselId; n++) id = from.get(id);
+      if (id === p.vesselId) this.u.holder.seatFollows(h.id, p.accountId, seat.vesselId, this.epochOf(h.id));
     }
   }
 
