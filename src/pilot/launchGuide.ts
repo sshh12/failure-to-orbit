@@ -133,7 +133,7 @@ const EASE_TO = 3;
 const GENTLE = 2;
 const GENTLE_LEVER = 0.25;
 /** Seconds a stage's engines may take from the press to thrust (separation, delays, spool-up). */
-const LIGHTING_TIME = 7;
+export const LIGHTING_TIME = 7;
 /** A pitch correction is asked for this far off the wanted pitch, to a round number, and is over this close to that. */
 const PITCH_ASK = 8 * DEG;
 const PITCH_ROUND = 5 * DEG;

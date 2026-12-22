@@ -198,7 +198,7 @@ export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () 
     const { text } = step;
     const stands = (): boolean => steps().some((x) => name(x.text) === name(text));
     done.add(name(text));
-    if (/until this line changes/.test(text) && step.keys.length === 0) {
+    if (/until this line changes|^Wait:/.test(text) && step.keys.length === 0) {
       yield* until(() => over() || !steps().some((x) => x.text === text), 2000);
       // (What stands there now is new.)
       break;
@@ -215,10 +215,7 @@ export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () 
     const rises = limit !== undefined && drift() < Number(limit);
     const reached = (): boolean => (rises ? drift() >= Number(limit) : drift() <= Number(limit ?? 0.4));
     let best = drift();
-    const [, km] = /reads under (\d+) km/.exec(text) ?? [];
-    const meets = (): boolean => (p.snapshot.readouts.target?.closestApproaches ?? []).some((x) => x.distance < Number(km) * 1000) || p.snapshot.readouts.periapsisAltitudeAsl < 160_000;
     const reading = (): boolean => {
-      if (km) return meets();
       best = Math.min(best, drift());
       return reached() || (!rises && drift() > best + 0.3);
     };
@@ -259,7 +256,7 @@ export function* stepsOf(p: Seat, id: string, hand: Hand = HANDS.slow, over: () 
         ready = late;
       } else {
         const axes = { [b.action]: b.value };
-        while (!over() && (id === 'meet' ? !reading() : stands())) yield { axes };
+        while (!over() && (/reads/.test(text) ? !reading() : stands())) yield { axes };
         yield* run(late, { axes });
       }
     }

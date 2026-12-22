@@ -51,17 +51,34 @@ describe('in orbit', () => {
     ['solstice-kestrel', '3 km ahead that drifts off sideways', 3000, [8, 0, 12]],
     ['solstice-kestrel', '100 km ahead on the same orbit', 100_000, [0, 0, 0]],
     ['solstice-pelican', '3 km ahead that draws away', 3000, [0, -12, 0]],
+    ['solstice-pelican', '100 km ahead on an orbit that is tilted against its own', 100_000, [0, 0, 150]],
+    ['solstice-pelican', '40 km behind on an orbit that is tilted against its own', -40_000, [0, 0, -120]],
   ] as const)
     it(`"Meet another pilot" brings ${vehicle} beside a ship ${way}`, async () => {
       const page = await behindAnother(vehicle, back, drift);
       let lowest = Infinity;
-      for (let i = 0; i < 20 && !beside(page); i++) {
+      for (let i = 0; i < 40 && !beside(page); i++) {
         page.pursue('meet', 1500, { stop: beside });
         lowest = Math.min(lowest, page.snapshot.readouts.periapsisAltitude);
       }
-      expect(beside(page), `${page.snapshot.readouts.target!.range} m`).toBe(true);
+      expect(beside(page), `${page.snapshot.readouts.target!.range} m: ${steps(page, 'meet')}`).toBe(true);
       expect(lowest).toBeGreaterThan(150_000);
     }, 240_000);
+
+  it('a ship that is still on the heavy stage of its climb is sent to meet others, for it leaves that stage behind on the way', async () => {
+    const page = await launched('solstice-kestrel');
+    expect(steps(page, 'meet')).toMatch(/^Target another ship/);
+    const me = page.ship!;
+    const other = page.snapshot.vessels.filter((v) => v.id !== me.id).reduce((a, b) => (v3.dist(b.r, me.r) < v3.dist(a.r, me.r) ? b : a));
+    const { r, v } = me;
+    const ahead = 40_000 / v3.len(r);
+    const on = (x: Vec3): Vec3 => v3.add(v3.scale(x, Math.cos(ahead)), v3.scale(v3.cross(v3.normalize(v3.cross(r, v)), x), Math.sin(ahead)));
+    page.session.debug.setVesselState(other.id, me.bodyId, on(r), on(v));
+    page.session.commands.setTarget({ kind: 'vessel', id: other.id });
+    page.run(1);
+    for (let i = 0; i < 30 && !beside(page); i++) page.pursue('meet', 1500, { stop: beside });
+    expect(beside(page), `${page.snapshot.readouts.target!.range} m`).toBe(true);
+  }, 240_000);
 
   it('a crew is sent to the moon only in a ship that can stop there and come back', async () => {
     expect(steps(await launched('solstice-kestrel'), 'moon')).toMatch(/Launch a ship that carries more/);

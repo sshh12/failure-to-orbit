@@ -5,14 +5,14 @@
  */
 import { shipTitle } from '@/core/access/snapshotAccess';
 import type { ButtonAction, SasMode } from '@/core/contracts/controls';
-import type { BodyDef, DefLibrary, VehicleDef } from '@/core/contracts/defs';
-import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { BodyDef, DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
+import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { clamp, DEG, G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { spanText } from '@/core/spans';
 import { engineReady } from '@/pilot/generic/common';
-import { ENTRY_SHARE } from '@/pilot/launchGuide';
+import { ENTRY_SHARE, LIGHTING_TIME } from '@/pilot/launchGuide';
 import { nextRadiusCrossing } from '@/sim/orbit/events';
 import { makeOrbit } from '@/sim/orbit/kepler';
 import type { GuideGoal, GuideGoalStep } from '@/ui';
@@ -94,6 +94,14 @@ export interface Rendezvous {
   lost: boolean;
 }
 
+/** What is kept from one look at the ship to the next: a meeting with another pilot, and when the stage at the front of the stack last changed, s. */
+export interface Trip {
+  with: Rendezvous | null;
+  stage: number | null;
+  staged: number;
+}
+export const newTrip = (): Trip => ({ with: null, stage: null, staged: -Infinity });
+
 /** From here on two ships are steered by their drift, m; before, by their orbits. */
 const CLOSE = 5_000;
 /** This long before two ships meet, s, time runs normally. */
@@ -104,12 +112,16 @@ const MISSED = 1800;
 const IN_SIGHT = 3;
 /** A ship that catches up within this many orbits is on its way: more speed makes the meeting too fast to stop at. */
 const MANY = 16;
-/** Planes closer than this need no burn, rad. */
+/** Planes closer than this do for paths that meet as they are, rad. */
 const SAME_PLANE = 0.5 * DEG;
+/** Paths that do not meet yet never come close enough while one passes this far beside the other, m. */
+const BESIDE = CLOSE / 2;
 /** An orbit keeps this clear of the air, m. */
 const LOWEST = 160_000;
 /** A drift slower than this is a stop, m/s. */
 const STOPPED = 0.5;
+/** What the pull between two orbits adds to that while the nose turns to the other ship, m/s for each m between them. */
+const PULL = 4e-4;
 /** A ship is on its way to another one while less than this share of its speed goes past it. */
 const ASTRAY = 0.6;
 /** A hand on the throttle is this late, s. */
@@ -180,6 +192,9 @@ function targetOf(s: SimSnapshot): VesselSnapshot | undefined {
   return s.vessels.find((x) => x.id === (ref?.kind === 'vessel' ? ref.id : ref?.kind === 'port' ? ref.vesselId : null));
 }
 
+/** What a block of thrusters pushes the ship with along its nose, N. */
+const forward = (m: Extract<PartDef['modules'][number], { type: 'rcs' }>, p: PartSnapshot): number => m.thrusters.reduce((sum, t) => sum + t.thrust * Math.max(0, -quat.rotate(p.localRot, v3.new(...t.dir)).y), 0);
+
 /**
  * How the ship moves by small steps. `push`: of its thrusters along the nose, m/s^2, `gives`: what they can add before they run
  * dry, m/s, and `dry` where they have.
@@ -195,17 +210,25 @@ function handling(defs: DefLibrary, v: VesselSnapshot): { push: number; gives: n
     defs.parts[p.def]!.modules.forEach((m, i) => {
       const state = p.modules[i];
       if (m.type === 'rcs' && state?.type === 'rcs' && state.enabled) {
-        const forward = m.thrusters.reduce((sum, t) => sum + t.thrust * Math.max(0, -quat.rotate(p.localRot, v3.new(...t.dir)).y), 0);
+        const thrust = forward(m, p);
         const holds = v.parts.reduce((sum, x) => sum + (x.craftId === p.craftId && x.stageGroup === p.stageGroup ? (x.resources[m.resource] ?? 0) : 0), 0);
-        if (holds > 0 && forward > 0) {
-          push += forward;
+        if (holds > 0 && thrust > 0) {
+          push += thrust;
           tanks.set(`${p.craftId} ${p.stageGroup} ${m.resource}`, holds * m.isp * G0);
-        } else dry ||= forward > 0;
+        } else dry ||= thrust > 0;
       }
       if (m.type === 'engine' && state?.type === 'engine' && state.active && !state.flameout) engines.push({ thrust: m.thrustVac, least: m.throttleable ? m.minThrottle : 1, for: HAND + m.spoolDown });
     });
   }
   return { push: push / v.mass, gives: [...tanks.values()].reduce((sum, x) => sum + x, 0) / v.mass, dry, late: (lever) => (engines.length > 0 ? engines.reduce((sum, e) => sum + e.thrust * (e.least + (1 - e.least) * lever) * e.for, 0) / v.mass : Infinity) };
+}
+
+/** What the thrusters push with once the stage in use is left behind and `next`, the one above it, has the ship, m/s^2. */
+function pushAbove(defs: DefLibrary, v: VesselSnapshot, next: SimSnapshot['staging']['stages'][number]): number {
+  const inUse = new Set(v.parts.filter((p) => p.modules.some((m) => m.type === 'engine' && m.active)).map((p) => p.stageGroup));
+  const exhaust = (G0 * next.thrustVac) / next.weightFlowVac;
+  const mass = (next.thrustVac * next.burnTime) / (exhaust * (1 - Math.exp(-next.deltaVVac / exhaust)));
+  return v.parts.reduce((sum, p) => sum + (inUse.has(p.stageGroup) ? 0 : defs.parts[p.def]!.modules.reduce((x, m) => x + (m.type === 'rcs' ? forward(m, p) : 0), 0)), 0) / mass;
 }
 
 /** What the way to another ship is told with. */
@@ -232,20 +255,25 @@ function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, a
   const own = v3.normalize(v3.cross(v.r, v.v));
   const turn = (to: Vec3): number => Math.atan2(v3.dot(own, v3.cross(v.r, to)), v3.dot(v.r, to));
   const radius = v3.len(v.r);
-  const burning = r.throttle > 0 || s.appliedControls.translate.y > 0;
+  const pushes = s.appliedControls.translate.y > 0;
+  const burning = r.throttle > 0 || pushes;
   const later = step('Then this card says when to burn.');
   /** The nose to where the burn goes, and the burn once it is there. */
   const burn = (mode: Marker, why: string, fire: GuideGoalStep): GuideGoalStep[] => [
+    ...(s.warp.index > 0 ? [step('Slow time down to normal.', 'warpStop')] : []),
     ...(s.navball.mode === 'orbit' ? [] : [step('Press until the navball says Orbit.', 'toggleNavballMode')]),
     ...(r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')]),
     step(`${why}, and wait until the nose is there.`, `sas:${mode}`),
-    burning ? fire : aimed(mode) ? (lighter ?? fire) : later,
+    burning && r.sasMode === mode ? fire : aimed(mode) ? (lighter ?? fire) : later,
   ];
   const little = step('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp', 'throttleCut');
+  const hold = step('Hold the key until this line is gone: the thrusters push gently.', 'push');
 
+  const meeting = t.closestApproaches.find((x) => x.distance < CLOSE);
   const tilt = 2 * v3.len(v.v) * Math.sin(t.relativeInclination / 2);
-  if (r.throttle > 0 && /normal/.test(r.sasMode) && (t.relativeInclination < SAME_PLANE || tilt < late(r.throttle))) return [step('Cut the engines.', 'throttleCut')];
-  if (t.relativeInclination > SAME_PLANE) {
+  const flat = t.relativeInclination * radius < BESIDE;
+  if (r.throttle > 0 && /normal/.test(r.sasMode) && (flat || tilt < late(r.throttle))) return [step('Cut the engines.', 'throttleCut')];
+  if (meeting ? t.relativeInclination > SAME_PLANE : !flat) {
     if (tilt > 0.5 * r.deltaVTotal) return [step(`Its orbit is tilted ${Math.round(t.relativeInclination / DEG)}° against yours, and this ship cannot turn that far. Launch again when your pad passes under its path.`)];
     // (The ship rises through the other plane on the far side of this line. A crossing just behind is still the one to burn at.)
     const down = turn(v3.cross(own, v3.normalize(v3.cross(it.r, it.v))));
@@ -253,10 +281,10 @@ function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, a
     const wait = ((sinks ? down : down - Math.sign(down) * Math.PI) * radius * radius) / v3.len(v3.cross(v.r, v.v));
     const at = sinks ? 'DN' : 'AN';
     if (!burning && wait > READY) return pass(s.simUt + wait - READY, `First into its plane. The place for that burn is ${at} on the map, ${spanText(wait)} from here.`);
-    const starts = burning || wait < tilt / late(1);
-    return burn(sinks ? 'normal' : 'antinormal', 'First into its plane: point across the orbit', !starts ? step(`Wait: the burn starts at ${at} on the map.`) : tilt > STRONG * late(1) ? step('Full power, until this card tells you to cut the engines.', 'throttleFull', 'throttleCut') : little);
+    const gently = tilt < 2 * PATIENCE * push;
+    const starts = burning || wait < (gently ? tilt / push / 2 : tilt / late(1));
+    return burn(sinks ? 'normal' : 'antinormal', 'First into its plane: point across the orbit', !starts ? step(`Wait: the burn starts at ${at} on the map.`) : tilt > STRONG * late(1) ? step('Full power, until this card tells you to cut the engines.', 'throttleFull', 'throttleCut') : gently ? hold : little);
   }
-  const meeting = t.closestApproaches.find((x) => x.distance < CLOSE);
   if (meeting) {
     if (meeting.ut - s.simUt > SOON) return pass(meeting.ut - SOON, `Your paths meet in ${spanText(meeting.ut - s.simUt)}.`, true);
     return [s.warp.index > 0 ? step('Nearly there: slow time down to normal.', 'warpStop') : step('You are nearly there. Wait until this line changes.')];
@@ -276,29 +304,32 @@ function approach(s: SimSnapshot, v: VesselSnapshot, mu: number, { step, pass, a
   const below = r.apoapsisAltitudeAsl < height - CLOSE / 2;
   if (below || r.periapsisAltitudeAsl > height + CLOSE / 2)
     return burn(below ? 'prograde' : 'retrograde', `Your path does not reach its height yet. Point ${below ? 'forward' : 'backwards'}`, step(`Open the throttle a little, and cut when ${below ? 'Ap' : 'Pe'} on the map reads ${Math.round(height / 1000)} km.`, 'throttleUp', 'throttleCut'));
-  const way = sink ? 'retrograde' : 'prograde';
+  // (Past each other in less than one time round, two ships are not where their paths are equally high at the same time: more of the same never brings them there.)
+  const fast = left > 0 && left < 1;
+  const way = sink !== fast ? 'retrograde' : 'prograde';
   const equal = Math.abs(r.altitudeAsl - height) < (burning ? 2 * CLOSE : CLOSE / 2);
   if (!equal) {
     const orbit = makeOrbit(v.bodyId, mu, v.r, v.v, s.simUt);
-    const there = clamp(radius + height - r.altitudeAsl, radius + r.periapsisAltitudeAsl - r.altitudeAsl + 1, radius + r.apoapsisAltitudeAsl - r.altitudeAsl - 1);
+    const { p, e } = orbit.conic;
+    const there = clamp(radius + height - r.altitudeAsl, p / (1 + e) + 1, p / (1 - e) - 1);
     const at = Math.min(...([1, -1] as const).map((d) => nextRadiusCrossing(orbit, there, d, s.simUt) ?? Infinity));
     if (at - s.simUt > READY) return pass(at - READY, `The next burn is where you are as high as it is, ${spanText(at - s.simUt)} from here.`);
   }
   // (The lowest point has come down as far as it may, or the ship is past the other one: never round with the engines running.)
   if (r.throttle > 0 && r.sasMode !== way) return [step('Cut the engines.', 'throttleCut')];
-  const near = Math.abs(gap) / (3 * IN_SIGHT * period) < PATIENCE * push;
+  const near = (Math.abs(gap) * (fast ? 1 / left - 1 : 1 / IN_SIGHT)) / (3 * period) < PATIENCE * push;
   return burn(
     way,
-    sink ? 'It is ahead of you, and lower is faster. Point backwards' : 'It is to come up from behind, and higher is slower. Point forward',
-    !equal ? step('Wait: the burn starts where you are as high as it is.') : near || (left > 0 && left <= IN_SIGHT) ? step(`Hold the key until Target on the map reads under ${CLOSE / 1000} km: the thrusters push gently.`, 'push') : little,
+    fast ? `You pass each other too soon. Point ${way === 'prograde' ? 'forward' : 'backwards'}` : sink ? 'It is ahead of you, and lower is faster. Point backwards' : 'It is to come up from behind, and higher is slower. Point forward',
+    !equal ? step('Wait: the burn starts where you are as high as it is.') : near || (left >= 1 && left <= IN_SIGHT) ? hold : little,
   );
 }
 
 /**
  * The next goals of the active ship, which is in orbit. `keyFor`: the label of the key of an action. `trip`: what is kept
- * from one look to the next, of a meeting with another pilot.
+ * from one look to the next.
  */
-export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: GoalAction) => string | null, trip: { with: Rendezvous | null } = { with: null }): GuideGoal[] {
+export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: GoalAction) => string | null, trip: Trip = newTrip()): GuideGoal[] {
   const v = s.vessels.find((x) => x.id === s.activeVesselId);
   if (!v) return [];
   const step: Step = (text, ...actions) => ({ text, keys: actions.map(keyFor).filter((k): k is string => k !== null) });
@@ -309,6 +340,10 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const other = second && second.id !== v.vehicleId ? second.title : null;
   const { stages, nextStage } = s.staging;
   const ahead = stages.slice(nextStage);
+  if (trip.stage !== null && trip.stage !== nextStage) trip.staged = s.simUt;
+  trip.stage = nextStage;
+  // (No engine runs yet, and the thrusters may be off: another press would drop the stage that is about to take over.)
+  const starting = s.simUt - trip.staged < LIGHTING_TIME && (stages[nextStage - 1]?.thrustVac ?? 0) > 0 && (s.staging.lockout || !engineReady(v));
   const { push, gives, dry, late } = handling(defs, v);
   const thrusters = r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')];
 
@@ -347,7 +382,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const fresh = engineReady(v) || !ahead.some((x) => x.thrustVac > 0 && x.deltaVVac > 0) ? [] : [step('The tank in use is empty: fire the next stage.', 'stage')];
   const inUse = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
   /** The stage in use left behind, where the engine above it takes over. (Only with the nose where the next burn goes: a ship that flies back runs into it.) */
-  const lighter = inUse && ahead[0] && ahead[0].thrustVac > 0 && ahead[0].actionKinds.includes('decouple') ? step('The engine in use is too strong for this. Leave its stage behind, and press once more if you are asked.', 'stage') : null;
+  const lighter = inUse && ahead[0] && ahead[0].thrustVac > 0 && ahead[0].deltaVVac > 0 && ahead[0].actionKinds.includes('decouple') ? step('The engine in use is too strong for this. Leave its stage behind, and press once more if you are asked.', 'stage') : null;
   const countdown = r.nodeBurn?.timeToBurnStart ?? 0;
   const missing = r.nodeBurn?.dvRemainingMag ?? 0;
   const reads = (lever: number): string => `Cut when Δv remaining reads ${lever < 1 ? Math.max(1, Math.round(late(lever))) : 5 * Math.max(1, Math.round(late(lever) / 5))} m/s.`;
@@ -389,7 +424,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       if (full) return step('Full power, until this card tells you to cut the engines.', 'throttleFull');
       if (little) return step('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp');
       if (lighter && ahead[0]!.deltaVVac > dv) return lighter;
-      if (dv < gives && (dv < HOLDS * push || left < dv)) return step(`Hold the key for about ${spanText(Math.max(5, dv / push))}, until this line changes: the thrusters push gently.`, 'push');
+      if (dv < gives && (dv < HOLDS * push || left < dv)) return step(`Hold the key for about ${spanText(Math.max(5, dv / push))}, until this line is gone: the thrusters push gently.`, 'push');
       return left > dv ? step('Open the throttle a little, and cut it again at once. This card says when it is enough.', 'throttleUp', 'throttleCut') : null;
     };
     const path = pathWith(body.mu, v.r, v.v, 0);
@@ -460,12 +495,14 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const meet: GuideGoalStep[] = [];
   const near = t !== null && t.relSpeed !== null;
   if (near && s.warp.index > 0 && t.range < CLOSE) meet.push(step('Slow time down to normal first.', 'warpStop'));
-  if (push === 0 && dry) meet.push(step('The thrusters of this ship are empty: it cannot close in on another one. Let the other ship come to you.'));
-  else if (push < LEAST_PUSH) meet.push(step(`This ship is hard to bring close to another one: its thrusters are too weak. Stay in this orbit and let a lighter ship come to you${other ? `, such as ${other}` : ''}.`));
+  /** The thrusters it closes in with: those of the ship above, where the stage in use is left behind first. */
+  const nudge = Math.max(push, lighter ? pushAbove(defs, v, ahead[0]!) : 0);
+  if (nudge === 0 && dry) meet.push(step('The thrusters of this ship are empty: it cannot close in on another one. Let the other ship come to you.'));
+  else if (nudge < LEAST_PUSH) meet.push(step(`This ship is hard to bring close to another one: its thrusters are too weak. Stay in this orbit and let a lighter ship come to you${other ? `, such as ${other}` : ''}.`));
   else if (gone) meet.push(...regain(gone));
   else if (!near) meet.push(step('Target another ship: in the list of pilots, or with a click on the map.', 'toggleRoster', 'toggleMap'), step('This card then says how to get there.'));
   else {
-    const strong = lighter && inUse!.thrustVac / r.mass > TOO_STRONG ? lighter : null;
+    const strong = lighter && (push < LEAST_PUSH || inUse!.thrustVac / r.mass > TOO_STRONG) ? lighter : null;
     if (!strong) meet.push(...fresh);
     if (t.range > CLOSE) meet.push(...approach(s, v, body.mu, { step, pass, aimed, stays, lighter: strong, push, late }));
     else {
@@ -477,7 +514,8 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       const aside = Math.sqrt(Math.max(0, speed * speed - t.rangeRate * t.rangeRate));
       // (A stop that was begun is brought to its end: the nose against the drift says that one was.)
       const stopping = s.navball.mode === 'target' && r.sasEnabled && r.sasMode === 'retrograde';
-      const onCourse = speed <= STOPPED || (!stopping && t.rangeRate < 0 && aside < Math.max(ASTRAY * speed, 2 * STOPPED) && t.range > brakeAt && speed < closing + 2 && r.throttle === 0);
+      const pointing = s.navball.mode === 'target' && r.sasEnabled && r.sasMode === 'target';
+      const onCourse = speed <= STOPPED + (pointing ? PULL * t.range : 0) || (!stopping && t.rangeRate < 0 && aside < Math.max(ASTRAY * speed, 2 * STOPPED) && t.range > brakeAt && speed < closing + 2 && r.throttle === 0);
       if (!onCourse) {
         // (The engine is cut early by what it adds after the cut, and takes no drift that is smaller than its own least step.)
         const cut = Math.max(1, Math.round(late(LITTLE)));
@@ -490,7 +528,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   // (A step that ends with a cut is gone as soon as its burn is enough: the cut is not.)
   const cutKey = keyFor('throttleCut');
   if (r.throttle > 0 && !meet.some((x) => cutKey !== null && x.keys.includes(cutKey))) meet.unshift(step('Cut the engines.', 'throttleCut'));
-  if (push >= LEAST_PUSH) meet.push(vehicle && has(defs, vehicle, 'dockingPort') ? step('Then dock: within 200 m a card comes up here and shows you how.') : step(`This ship has no docking port.${other ? ` To dock, fly ${other}.` : ''}`));
+  if (nudge >= LEAST_PUSH) meet.push(vehicle && has(defs, vehicle, 'dockingPort') ? step('Then dock: within 200 m a card comes up here and shows you how.') : step(`This ship has no docking port.${other ? ` To dock, fly ${other}.` : ''}`));
   const goals: GuideGoal[] = [
     { id: 'home', title: 'Come home', steps: home },
     { id: 'meet', title: 'Meet another pilot', steps: meet },
@@ -545,5 +583,5 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
             : [step(speeds), step('Open the map, click your orbit to plan a burn there, and pull the prograde handle until the path reaches it.', 'toggleMap'), step('Then this card leads you there.')];
     goals.push({ id: 'moon', title: `Reach another world: ${moon.name}`, steps: there });
   }
-  return goals;
+  return starting ? goals.map((g) => ({ ...g, steps: [step('The next engine starts. Hands off until this line changes.')] })) : goals;
 }

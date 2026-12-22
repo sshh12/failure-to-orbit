@@ -52,6 +52,20 @@ describe('the way home', () => {
       expectDown(page);
     }, 240_000);
 
+  it('while the engine above a dropped stage starts, nothing orders the key that would drop that one too', async () => {
+    const page = await onOrbit('meridian-lunar', 3, [230, 235], 0);
+    page.frame(['stage']);
+    page.run(1);
+    if (/once more/.test(page.notes.at(-1) ?? '')) page.frame(['stage']);
+    const orders = new Set<string>();
+    for (let i = 0; i < 6 * 60; i++) {
+      page.frame();
+      for (const { steps } of page.assist.card!.goals) for (const { text, keys } of steps) if (keys.includes('Space')) orders.add(text);
+    }
+    expect(page.ship!.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && !m.flameout))).toBe(true);
+    expect([...orders]).toEqual([]);
+  }, 240_000);
+
   it('a burn that went on for too long is put right, and the crew lives', async () => {
     const page = await onOrbit('solstice-kestrel', 4, [200, 5000], 180);
     slowed(page, 0.965);
