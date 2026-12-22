@@ -17,15 +17,9 @@ import { createRealTerrain, loadLibrary } from '../../../tools/sim/realWorld';
 import type { BotPilot } from '../client/harness/world';
 import { fliesIn, KESTREL, own, PELICAN, STILL, waits, type ShipKind } from '../../unit/client/meetScene';
 import { ops, seed } from './script';
-import { control, endpoints, servedCommit, until as reached } from './stack';
+import { control, endpoints, servedCommit, until } from './stack';
 
 const FRAME_MS = 16;
-
-/** `until` of ./stack.ts; a wait that ends in vain says what each player sees. */
-const until = (what: string, test: () => boolean | Promise<boolean>, timeoutMs: number, everyMs?: number): Promise<number> =>
-  reached(what, test, timeoutMs, everyMs).catch((e: Error) => {
-    throw new Error([e.message, ...[ann, bob].filter(Boolean).map((p) => p.seen())].join('\n'));
-  });
 
 class Player {
   readonly session: NetSession;
@@ -86,20 +80,6 @@ class Player {
     }
   }
 
-  /** What the player has before the eyes, for a test that failed. */
-  seen(): string {
-    const s = this.session.replica.island ? this.session.peek() : null;
-    return `${this.callsign}: ${JSON.stringify({
-      link: this.session.stores.link.get().state,
-      terrainPending: this.session.terrainPending(),
-      ut: s?.simUt,
-      ships: s?.vessels.map((v) => ({ id: v.id, own: v.id === s.activeVesselId, helm: v.helm.callsign, links: v.links.length })),
-      docking: s?.readouts.docking,
-      events: this.events.slice(-6),
-      errors: [...new Set(this.errors.map((e) => (e instanceof Error ? e.stack ?? e.message : String(e)).slice(0, 700)))].slice(0, 3),
-    })}`;
-  }
-
   leave(): void {
     clearInterval(this.timer);
     this.session.dispose();
@@ -133,15 +113,35 @@ afterAll(() => {
   bob?.leave();
 });
 
+/** What a player sees and was refused: said when a wait runs out. */
+const stands = (p: Player): unknown => ({
+  callsign: p.callsign,
+  online: p.online,
+  ship: p.ship?.id ?? null,
+  helm: p.ship?.helm.callsign ?? null,
+  groundAwaited: p.session.terrainPending() !== null,
+  refused: p.events.flatMap((e) => (e.type === 'commandResult' && !e.ok ? [e.reason] : [])),
+  heard: p.events.flatMap((e) => (e.type === 'rcsPulse' ? [] : [e.type])).slice(-8),
+});
+/** Until both see it. A page that throws in a frame fails at once. */
+async function both(what: string, test: () => boolean, timeoutMs: number): Promise<void> {
+  try {
+    await until(what, () => ann.errors.length + bob.errors.length > 0 || test(), timeoutMs);
+  } catch (e) {
+    throw new Error(`${(e as Error).message}: ${JSON.stringify([ann, bob].map(stands))}`, { cause: e });
+  }
+  expect([...ann.errors, ...bob.errors]).toEqual([]);
+}
+
 const told = (p: Player, type: SimEvent['type']): number => p.events.filter((e) => e.type === type).length;
 
 it('one flies in and docks: both sit in one ship under one helm', async () => {
   const flight = fliesIn(defs, ann, bob);
   ann.pilot = flight.bot;
   bob.pilot = waits(bob, ann);
-  await until('the hard dock', () => flight.pilot.done || flight.pilot.failure !== null, 300_000);
+  await both('the hard dock', () => flight.pilot.done || flight.pilot.failure !== null, 300_000);
   expect(flight.pilot.failure).toBeNull();
-  await until('one ship in both pages', () => ann.ship !== undefined && ann.ship.id === bob.ship?.id && ann.ship.links.length === 1 && bob.ship.links.length === 1, 10_000);
+  await both('one ship in both pages', () => ann.ship !== undefined && ann.ship.id === bob.ship?.id && ann.ship.links.length === 1 && bob.ship.links.length === 1, 10_000);
   ann.pilot = bob.pilot = () => STILL;
   ship = ann.ship!.id;
   expect([told(ann, 'docked'), told(bob, 'docked')]).toEqual([1, 1]);
@@ -152,9 +152,9 @@ it('one flies in and docks: both sit in one ship under one helm', async () => {
 
 it('the server is stopped and started while they are docked: both come back to the one ship', async () => {
   await control('stop', 'game');
-  await until('both have lost the server', () => !ann.online && !bob.online, 30_000);
+  await both('both have lost the server', () => !ann.online && !bob.online, 30_000);
   await control('start', 'game');
-  await until('both back', () => ann.online && bob.online && ann.ship?.id === ship && bob.ship?.id === ship, 120_000);
+  await both('both back', () => ann.online && bob.online && ann.ship?.id === ship && bob.ship?.id === ship, 120_000);
   expect(ann.ship!.links).toHaveLength(1);
   expect(ann.ship!.crafts.map((c) => c.ownerCallsign).sort()).toEqual(['HERON-7', 'TERN-8']);
   expect(bob.ship!.helm.callsign).toBe('TERN-8');
@@ -162,13 +162,12 @@ it('the server is stopped and started while they are docked: both come back to t
 
 it('the pilot at the helm leaves and comes back; then the guest undocks, and each flies the own ship', async () => {
   expect((await bob.session.universe.detach()).ok).toBe(true);
-  await until('the helm is hers', () => ann.ship?.helm.callsign === 'HERON-7', 10_000);
+  await both('the helm is hers', () => ann.ship?.helm.callsign === 'HERON-7', 10_000);
   await bob.session.universe.attach(ship);
-  await until('he is back aboard', () => bob.ship?.id === ship, 20_000);
+  await both('he is back aboard', () => bob.ship?.id === ship, 20_000);
   expect(bob.session.commands.undock!(bob.port).ok).toBe(true);
-  await until('two ships again', () => ann.ship?.id === ann.vesselId && bob.ship?.id === bob.vesselId, 15_000);
+  await both('two ships again', () => ann.ship?.id === ann.vesselId && bob.ship?.id === bob.vesselId, 15_000);
   expect([ann.ship!.helm.callsign, bob.ship!.helm.callsign]).toEqual(['HERON-7', 'TERN-8']);
   for (const p of [ann, bob]) expect(p.session.commands.setSasMode('prograde').ok).toBe(true);
-  await until('both steer', () => [ann, bob].every((p) => p.session.peek().readouts.sasMode === 'prograde'), 5_000);
-  expect([...ann.errors, ...bob.errors]).toEqual([]);
+  await both('both steer', () => [ann, bob].every((p) => p.session.peek().readouts.sasMode === 'prograde'), 5_000);
 }, 90_000);

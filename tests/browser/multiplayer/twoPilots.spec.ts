@@ -41,7 +41,7 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   await inFlight(p);
   expect(p.vesselId).not.toBe(lost);
   await expect(card).toBeHidden();
-  await expect(page.locator('.hud .gcard').filter({ hasText: 'Launch guide' })).toBeVisible();
+  await expect(page.locator('.hud [data-testid="guide"]')).toBeVisible();
   await saveScreenshot(page, SHOTS, `${p.callsign}-flies-again`);
   // The autopilot flies it off the pad over the network, with no other key.
   await page.keyboard.press('F4');
@@ -119,7 +119,7 @@ test('two players launch side by side, see each other, survive a reload and a re
   await b.page.bringToFront();
   await expect.poll(() => b.page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'KESTREL-2 climbs' }).toBeGreaterThan(5000);
   await key(b.page, 'Escape', 'flightMenu');
-  await expect(b.page.locator('[data-shell]')).toContainText('It is saved in My Ships.');
+  await expect(b.page.locator('[data-shell]')).toContainText('If it survives, it is saved in My Ships.');
   await press(b.page, 'fm-leave');
   await waitMain(b.page, 'hub');
   for (let i = 0; i < 6 && (await hooks(b.page)).state !== 'hub/ships'; i++) await key(b.page, 'KeyE');
