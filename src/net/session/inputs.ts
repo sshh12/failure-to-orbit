@@ -247,10 +247,12 @@ export class InputBuffer {
       this.lastSeq = s.seq;
       this.stats.accepted++;
       this.buffer.push({ sample: s, receivedMs: nowMs, appliedTick: null, atOnce: false, acked: false });
-      const perTick = rate > 0 ? 1000 / (TICKS_PER_SECOND * rate) : 0;
-      const m = Math.max(-WIRE_RANGES.marginMaxMs, Math.min(WIRE_RANGES.marginMaxMs, (s.applyTick - clockTick) * perTick));
-      this.margins.push({ atMs: nowMs, ms: Math.round(m * 10) / 10 });
-      this.marginChanged = true;
+      // (On a clock that stands an input is neither early nor late.)
+      if (rate > 0) {
+        const m = Math.max(-WIRE_RANGES.marginMaxMs, Math.min(WIRE_RANGES.marginMaxMs, ((s.applyTick - clockTick) * 1000) / (TICKS_PER_SECOND * rate)));
+        this.margins.push({ atMs: nowMs, ms: Math.round(m * 10) / 10 });
+        this.marginChanged = true;
+      }
       out.push(s);
     }
     return out;

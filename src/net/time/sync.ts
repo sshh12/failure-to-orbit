@@ -145,12 +145,3 @@ export function nextLead(leadMs: number, marginMs: number, p: LeadParams): numbe
 export function stampTick(serverTickNow: number, leadMs: number, rate = 1): number {
   return serverTickNow + Math.ceil((leadMs * rate * TICKS_PER_SECOND) / 1000);
 }
-
-/**
- * The tick of a clock at up-time `upMs` (the closed form of ARCHITECTURE 5.2, as `ClockState` documents it):
- * min(untilTick, tick0 + floor(rate x 120 x (up - anchorUpMs) / 1000)).
- */
-export function clockTickAt(clock: { tick0: number; anchorUpMs: number; rate: number; untilTick: number | null }, upMs: number): number {
-  const t = clock.tick0 + Math.floor((clock.rate * TICKS_PER_SECOND * (upMs - clock.anchorUpMs)) / 1000);
-  return clock.untilTick === null ? t : Math.min(clock.untilTick, t);
-}

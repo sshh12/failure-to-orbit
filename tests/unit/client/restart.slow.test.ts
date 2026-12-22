@@ -253,6 +253,34 @@ describe('the server is started again under pilots in the climb', () => {
     ann.dispose();
   }, 300_000);
 
+  it('what a pilot orders while the flights wait for another is not refused: a ship on her pad lifts off when the wait is over', async () => {
+    const { world, pilots } = await climb(['ann', 'bob']);
+    const [ann, bob] = pilots as [Pilot, Pilot];
+    ann.bot.pilot = () => levers(1);
+    await world.run(20);
+    const pad = ann.sim.peek().readouts.altitudeAsl;
+    world.server.kill();
+    await outage(world, pilots, 10);
+    bob.bot.session.dispose();
+    await world.server.revive();
+    await world.run(world.rules.time.resumeWindow, () => ann.sim.peek().time.limitedBy !== null && ann.bot.session.stores.link.get().state === 'online');
+    expect(ann.sim.peek().time.rate).toBe(0);
+    const refusals: string[] = [];
+    const onFrame = ann.bot.onFrame!;
+    ann.bot.onFrame = (s, ...rest) => {
+      for (const e of s.events) if (e.type === 'commandResult' && !e.ok) refusals.push(e.reason ?? '');
+      onFrame(s, ...rest);
+    };
+    expect(ann.sim.commands.setRcsEnabled(true)).toMatchObject({ ok: true });
+    expect(ann.sim.commands.stage()).toMatchObject({ ok: true });
+    await world.run(world.rules.time.resumeWindow + 10);
+    expect(refusals).toEqual([]);
+    const craft = craftOf(world, ann)!;
+    expect(craft.rcsEnabled).toBe(true);
+    expect(ann.sim.peek().readouts.altitudeAsl - pad).toBeGreaterThan(20);
+    ann.bot.session.dispose();
+  }, 300_000);
+
   it('two ships in one island, one pilot not back in time: the other flies on when the window is over, on the live clock, and the ship without a pilot flies on beside him', async () => {
     const { world, pilots } = await climb(['ann', 'bob'], NEIGHBOURS);
     await world.run(40);

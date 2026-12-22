@@ -11,7 +11,8 @@ import { injectTransport } from '@/net/injector/injected';
 import type { InjectorProfile } from '@/net/injector/model';
 import { ClientSession } from '@/net/session/client';
 import { ClientDriver, ServerDriver } from '@/net/session/driver';
-import { clockTickAt, initialLead, leadParams, nextLead, stampTick } from '@/net/time/sync';
+import { clockTickAt } from '@/core/contracts/universe';
+import { initialLead, leadParams, nextLead, stampTick } from '@/net/time/sync';
 import { ManualScheduler } from '@/net/time/scheduler';
 import { createLoopbackPair } from '@/net/transport/loopback';
 

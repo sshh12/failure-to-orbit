@@ -8,7 +8,8 @@ import { webcrypto } from 'node:crypto';
 import type { ClockState, ServerMessage, TimeRequest, WireCommand, WireControls } from '@/core/contracts/net';
 import type { SeatResult, SpawnRequest, Subscriptions } from '@/core/contracts/session';
 import type { Vec3 } from '@/core/math/vec3';
-import { ClientDriver, ClientSession, clockTickAt, connectWebSocket, isControlFrame, RealScheduler, type Transport } from '@/net';
+import { clockTickAt } from '@/core/contracts/universe';
+import { ClientDriver, ClientSession, connectWebSocket, isControlFrame, RealScheduler, type Transport } from '@/net';
 import { proofBytes } from '../../../server/gate/identity';
 import { endpoints, until } from './stack';
 

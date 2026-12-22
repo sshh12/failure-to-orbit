@@ -47,11 +47,11 @@ import type { ClientMessage, ClockState, IslandKeyMessage, RateLimitedMessage, R
 import { TICKS_PER_SECOND, WIRE_CONSTANTS, WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { SeatResult, Subscriptions } from '@/core/contracts/session';
+import { clockTickAt } from '@/core/contracts/universe';
 import type { DecodeError } from '../codec/bytes';
 import { encodeMessage } from '../codec/framing';
 import { HandleTableOut } from '../codec/handles';
 import { farDeltaKey, isControlFrame, isStateOutcome, MAX_DROP_RANGES, obsoletedKeys, operationRole, supersedeKey } from '../codec/messages';
-import { clockTickAt } from '../time/sync';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';
 import { budgetClassOf, DownstreamBudget, OUTCOME_TIER, type BudgetAccount, type BudgetOptions } from './budget';
@@ -584,14 +584,20 @@ export class ServerSession {
     this.flush();
   }
 
-  /** The stamp window of ARCHITECTURE 26 on the pilot's clock: [clock(up) - inputBufferMs, clock(up) + roundTripAllowance]; null without a clock. */
+  /**
+   * The ticks a stamp may name on the pilot's clock: [clock(up) - inputBufferMs, clock(up) + roundTripAllowance]; null without
+   * a clock. While the clock stands (flights wait for a pilot) an order is for the tick it goes on with, so the allowance counts
+   * in ticks as at 1x: nothing a pilot does meanwhile is refused.
+   */
   private stampWindow(): { min: number; max: number; tick: number; rate: number } | null {
     const c = this.clock;
     if (!c) return null;
     const tick = clockTickAt(c, this.up);
-    const max = clockTickAt({ ...c, untilTick: null }, this.up + this.cfg.rules.time.roundTripAllowance * 1000);
-    const min = tick - Math.ceil((Math.max(c.rate, 0) * TICKS_PER_SECOND * WIRE_CONSTANTS.inputBufferMs) / 1000);
-    return { min, max, tick, rate: c.rate };
+    const allowance = this.cfg.rules.time.roundTripAllowance;
+    const max = Math.max(tick + Math.ceil(allowance * TICKS_PER_SECOND), clockTickAt({ ...c, untilTick: null }, this.up + allowance * 1000));
+    const rate = c.pending && this.up >= c.pending.upMs ? c.pending.rate : c.rate;
+    const min = tick - Math.ceil((Math.max(rate, 0) * TICKS_PER_SECOND * WIRE_CONSTANTS.inputBufferMs) / 1000);
+    return { min, max, tick, rate };
   }
 
   private onSessionMessage(m: ClientMessage): void {

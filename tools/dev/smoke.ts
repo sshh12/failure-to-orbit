@@ -18,7 +18,8 @@ import type { SeatResult } from '@/core/contracts/session';
 import type { PackList } from '@/core/contracts/terrain';
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
 import { otherGround } from '@/client/ground';
-import { ClientDriver, ClientSession, clockTickAt, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
+import { ClientDriver, ClientSession, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
+import { clockTickAt } from '@/core/contracts/universe';
 import { createPackTileSource } from '@/terrain/packSource';
 
 const VEHICLE = 'azimuth-pathfinder';

@@ -41,7 +41,7 @@ export { recordsOf, Sender, type SenderOptions, type SenderStats } from './trans
 
 // Time.
 export { ManualScheduler, RealScheduler, type Scheduler, type TimerHandle } from './time/scheduler';
-export { addSample, clockTickAt, estimateClock, initialLead, leadParams, nextLead, offsetOf, rttOf, stampTick, upAnchorMoved, UP_ANCHOR_TOLERANCE_MS, type LeadParams, type SyncEstimate, type SyncSample } from './time/sync';
+export { addSample, estimateClock, initialLead, leadParams, nextLead, offsetOf, rttOf, stampTick, upAnchorMoved, UP_ANCHOR_TOLERANCE_MS, type LeadParams, type SyncEstimate, type SyncSample } from './time/sync';
 
 // Session layer.
 export { ClientSession, type LaunchQueueState, type ClientAction, type ClientConfig, type ClientPhase, type ClientRefusal } from './session/client';

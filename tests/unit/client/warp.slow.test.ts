@@ -14,7 +14,7 @@ import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS, type DefLibrary, type ScenarioDef 
 import { TICKS_PER_SECOND, type ClockState } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
-import { clockTickAt } from '@/net';
+import { clockTickAt } from '@/core/contracts/universe';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { warpAltitudeLimitsOf } from '@/sim/bodies/shape';
 import { rootPosition } from '@/sim/orbit/conjunction/chain';
