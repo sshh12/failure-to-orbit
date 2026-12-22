@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createPilotDriver } from '@/app/pilot';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { LocalSession } from '@/core/contracts/session';
+import type { SimSession } from '@/core/contracts/session';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 
@@ -16,14 +16,14 @@ beforeAll(async () => {
   defs = await loadDefs(fsDefSource());
 });
 
-/** What the driver reads of a session to start: its scenario and the time of its state (no step is taken here). */
-const sessionOf = (scenarioId: string): LocalSession => ({ scenario: defs.scenarios[scenarioId]!, peek: () => ({ simUt: 0 }) }) as unknown as LocalSession;
+/** What the driver reads of a session to start: the time of its state (no step is taken here). */
+const idle = { peek: () => ({ simUt: 0 }) } as unknown as SimSession;
 
 describe('the pilot driver at a mission it cannot fly (B28)', () => {
   it('a scenario without a target body: start throws (the test API tells its caller), startOrReport stays disengaged and reports once', () => {
     const targetless = Object.values(defs.scenarios).find((s) => s.start.kind === 'pad' && !s.target)!;
     expect(targetless, 'a pad scenario of the library without a target body').toBeDefined();
-    const driver = createPilotDriver(defs, sessionOf(targetless.id));
+    const driver = createPilotDriver(defs, idle, targetless);
     expect(() => driver.start()).toThrow(/has no target body/);
     expect(driver.engaged).toBe(false);
     const reports: string[] = [];

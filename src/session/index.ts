@@ -7,7 +7,7 @@
  * render root at the active vessel's SOI body with a rebase when it changes, a private clock, craft blocks.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { LocalSession } from '@/core/contracts/session';
+import type { LocalSession, LocalUniverse } from '@/core/contracts/session';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { CraftIdSource } from '@/sim';
 import type { SessionStats } from './api';
@@ -60,7 +60,7 @@ export { LocalUniverseSession, type LocalSessionOptions } from './local';
 const diagnostics = new WeakMap<LocalSession, SessionDiagnostics>();
 
 /** Create the session of scenario `scenarioId` of the definition library, on the given terrain authority. */
-export function createSession(defs: DefLibrary, scenarioId: string, options: SessionOptions): LocalSession {
+export function createSession(defs: DefLibrary, scenarioId: string, options: SessionOptions): LocalUniverse {
   return createLocalSession(defs, scenarioId, options);
 }
 

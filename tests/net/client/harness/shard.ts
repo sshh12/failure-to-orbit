@@ -142,7 +142,7 @@ export class ShardRig implements WorldServer {
   }
 
   get u(): Universe {
-    return (this.core as unknown as { local: { u: Universe } }).local.u;
+    return (this.core as unknown as { dir: { u: Universe } }).dir.u;
   }
 
   private tell(m: ToShard): void {

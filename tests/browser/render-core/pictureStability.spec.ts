@@ -50,7 +50,7 @@ const SWITCH = process.env['STABILITY_SWITCH'] ?? '';
 const wanted = (...ids: string[]): boolean => WANTED.length === 0 || ids.some((id) => WANTED.some((w) => id.startsWith(w)));
 
 /** The trailer's rendering settings (trailer-platform-feedback.md 1.1) and the measurement handle (and the BRDF without its specular terms for that switch). */
-const BASE = `scale=1&governor=off&calibrate=0&hud=0&mute=1&pilotlabel=0&capturepill=0&coredebug=1${/(^|[,;])specular([,;]|$)/.test(SWITCH) ? '&corespec=0' : ''}${LOOK_PARAM}`;
+const BASE = `scale=1&governor=off&hud=0&mute=1&pilotlabel=0&capturepill=0&coredebug=1${/(^|[,;])specular([,;]|$)/.test(SWITCH) ? '&corespec=0' : ''}${LOOK_PARAM}`;
 const url = (q: string): string => `/?${q}&${BASE}`;
 
 /** The pad of LC-1 (data/defs/sites/ka-lae.location.json). */

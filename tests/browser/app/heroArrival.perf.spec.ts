@@ -215,7 +215,7 @@ async function visit(page: Page, done: { t: number; bytes: number; path: string 
 test('"Choose a craft" on a cold page and a warm one: the seconds to the turntable\'s craft, what the wait is made of, the cross-fade', async ({ page }) => {
   const { done } = await linkLog(page);
   const extra = process.env.HERO_QUERY ?? '';
-  const url = `/?mute=1&scale=1&governor=off&calibrate=0${extra ? `&${extra}` : ''}`;
+  const url = `/?mute=1&scale=1&governor=off${extra ? `&${extra}` : ''}`;
   const rows: Record<string, unknown>[] = [];
   await withGpuLock(async () => {
     await openPage(page, url, { timeoutMs: 600_000 });

@@ -49,7 +49,7 @@ async function launch(page: Page): Promise<void> {
 }
 
 test('the lunar stack: CABIN on the briefing begins the flight in the cabin, the outside presented until the eye is at its seat', async ({ page }) => {
-  await openPage(page, '/?mute=1&calibrate=0', { timeoutMs: 300_000 });
+  await openPage(page, '/?mute=1', { timeoutMs: 300_000 });
   await assertDiscreteGpu(page);
   await toBriefing(page, 'meridian-lunar');
   // (The segment is chosen by the pointer, as a player may: the arrow keys' path to it is the shell's to keep.)
@@ -74,7 +74,7 @@ test('the lunar stack: CABIN on the briefing begins the flight in the cabin, the
 });
 
 test('the Pathfinder (no cabin): the briefing offers no choice and the flight begins outside', async ({ page }) => {
-  await openPage(page, '/?mute=1&calibrate=0', { timeoutMs: 300_000 });
+  await openPage(page, '/?mute=1', { timeoutMs: 300_000 });
   await assertDiscreteGpu(page);
   await toBriefing(page, null);
   const offered = await page.locator('[data-focus="view-cockpit"]').count();

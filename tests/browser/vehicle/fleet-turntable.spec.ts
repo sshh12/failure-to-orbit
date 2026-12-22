@@ -31,7 +31,7 @@ const LATER_MS = Number(process.env.FLEET_TURNTABLE_LATER_MS ?? 0);
 test('every craft of the menu on its turntable', async ({ page }) => {
   test.setTimeout(900_000);
   if (STILL) await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openPage(page, '/?mute=1&calibrate=0', { timeoutMs: 300_000 });
+  await openPage(page, '/?mute=1', { timeoutMs: 300_000 });
   await key(page, 'Enter', 'hub/play');
   await key(page, 'Enter', 'deploy/vehicle');
   await heroSettled(page);

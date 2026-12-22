@@ -1,0 +1,503 @@
+/**
+ * The page's link to the shared universe: where its server is, which build it runs, who the player is, the public
+ * documents the menu shows, and the `NetSession` the player flies in.
+ *
+ * The page has ONE set of stores for its life (its panels subscribe once); sessions come and go behind them: a new
+ * one when an account is made or recovered, when another tab gave the account back, when the server came back as
+ * another build. The socket is open while the page has an account, in the menu too: My Ships are the server's word.
+ *
+ * WHAT THE PLAYER IS TOLD is `stores.link` and nothing else: a page without an account is 'online' as soon as the
+ * server answers its public documents; with one the state is the session's own. A server that cannot be reached is
+ * 'offline' with the reason, and asked again.
+ *
+ * VERSIONS. The gateway takes a client that names the server's own build and an equal definition library. The build is
+ * read from `status.json` before every session, so a server that was only restarted as a newer build is joined again
+ * without a reload. A page whose own definitions or protocol differ is older than the server: it reloads itself once
+ * for that server build, and says so plainly if that did not help.
+ */
+import { MutableStore, NetSession, ClientCensus, createNetStores, FEED_LINES, OFFLINE_LINK, type NetStores } from '@/client/net';
+import { Endpoints, type HttpFetch } from '@/client/endpoints';
+import { httpIdentityApi, type DeviceIdentity, type IdentityApi } from '@/client/identity';
+import type { PlanningProvider } from '@/client/planning';
+import { PublicPoller } from '@/client/poll';
+import type { DefLibrary } from '@/core/contracts/defs';
+import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument } from '@/core/contracts/net';
+import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
+import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
+import { hashLibrary } from '@/core/defs/hash';
+import { decodeDocument, type Scheduler, type Transport } from '@/net';
+import type { FlightEnd, IdentityHost } from '@/shell';
+import { CALLSIGN_WORDS, callsignProblem, suggestCallsign } from './callsign';
+
+/** What the link needs of the platform (the browser's: universePlatform.ts; a test's own). */
+export interface UniversePlatform {
+  fetch: HttpFetch;
+  /** The absolute address of the page's endpoint document. */
+  endpointsUrl: string;
+  openSocket(url: string): Transport;
+  scheduler: Scheduler;
+  random(): number;
+  openIdentity(api: IdentityApi): Promise<DeviceIdentity>;
+  /** The planning worker of a session (the session disposes it). */
+  planner?(): PlanningProvider;
+  /** What the tab remembers across its own reload (`sessionStorage`); null where the browser refuses it. */
+  tab: Pick<Storage, 'getItem' | 'setItem'> | null;
+  reload(): void;
+}
+
+export interface UniverseLinkOptions {
+  defs: DefLibrary;
+  platform: UniversePlatform;
+  reportError(message: string): void;
+  /** The flight ended for a reason of the link or the server (the menu says it and rises back). */
+  onFlightEnd(end: FlightEnd): void;
+}
+
+export interface UniverseLink {
+  readonly stores: ClientStores;
+  readonly universe: UniverseCommands;
+  /** Who the player is; null until this browser's key store was read. */
+  readonly identity: IdentityHost;
+  /** The height authority exists: a session can be opened from here on. */
+  terrainReady(terrain: TerrainProvider): void;
+  /** The live clock's time now, s since J2000, as the server last stated it; null before it has. */
+  liveUt(): number | null;
+  /** The session that flies `vesselId`, once its island and the ground it asks for are here and it holds the pilot's seat; null while it is on its way. A seat that will never be is the flight's end. */
+  seatedIn(vesselId: string): FlightSession | null;
+  /** The player flies this craft from now (null: no longer); the link then watches over the flight. */
+  fly(craft: { vesselId: string; name: string } | null): void;
+  /**
+   * A frame of the session on its way to the pilot's seat, before it is drawn: a seat taken in a ship the page still
+   * holds counts from a tick of its island, which has to be reached. The drawn session is the game's to advance.
+   */
+  advance(realDt: number): void;
+  /** The game shows the page's own scene again: sessions kept only for their last picture are let go. */
+  shown(session: FlightSession | null): void;
+  /** Take the account back from the tab or device that flies it. */
+  takeBack(): void;
+  setHidden(hidden: boolean): void;
+  /** The network session itself, for the test hooks; null without one. */
+  readonly session: NetSession | null;
+  dispose(): void;
+}
+
+/** How long the server is given to answer before 'connecting' becomes 'offline', and how often an unreachable one is asked, ms. */
+const PATIENCE_MS = 10_000;
+const RETRY_MS = 5_000;
+const RELOADED_FOR = 'fto.reloadedFor';
+
+const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
+  const { defs, platform } = o;
+  const { scheduler } = platform;
+  const stores: NetStores = createNetStores();
+  const census = new ClientCensus();
+  stores.link.set({ ...OFFLINE_LINK, state: 'connecting' });
+
+  // The feed is the public ticker and the lines the server says to this pilot, by wall time.
+  const publicFeed = new MutableStore<readonly FeedEvent[]>([]);
+  const ownFeed = new MutableStore<readonly FeedEvent[]>([]);
+  const mergeFeeds = (): void => {
+    const own = ownFeed.get().filter((e) => !publicFeed.get().some((p) => p.id === e.id));
+    stores.feed.set([...publicFeed.get(), ...own].sort((a, b) => a.wallMs - b.wallMs).slice(-FEED_LINES));
+  };
+  publicFeed.subscribe(mergeFeeds);
+  ownFeed.subscribe(mergeFeeds);
+
+  const endpoints = new Endpoints(platform.endpointsUrl, platform.fetch);
+  const poller = new PublicPoller({
+    endpoints,
+    scheduler,
+    random: platform.random,
+    stores: { ...stores, feed: publicFeed },
+    census,
+    decodeCensus: (bytes) => {
+      const doc = decodeDocument(bytes);
+      return doc.ok ? doc.document : null;
+    },
+    sessionToken: () => net?.client.session ?? null,
+  });
+
+  let disposed = false;
+  let terrain: TerrainProvider | null = null;
+  let device: DeviceIdentity | null = null;
+  /** The server does not know this browser's key any more: the player chooses a callsign again. */
+  let forgotten = false;
+  let status: { doc: StatusDocument; atMs: number } | null = null;
+  let net: NetSession | null = null;
+  let netStatus: StatusDocument | null = null;
+  let offLink: (() => void) | null = null;
+  /** The session the game draws, and sessions that ended while it did: their last picture stands until another one is drawn. */
+  let drawn: FlightSession | null = null;
+  const retired: NetSession[] = [];
+  let flying: { vesselId: string; name: string; token: string | null; checking: boolean } | null = null;
+  let ownHash: string | null = null;
+  const wanted: Subscriptions = {};
+  let retry: ReturnType<Scheduler['setTimer']> | null = null;
+  let patience: ReturnType<Scheduler['setTimer']> | null = null;
+  let countdown: ReturnType<Scheduler['setTimer']> | null = null;
+
+  const say = (state: LinkState['state'], reason: string | null = null): void => stores.link.set({ ...OFFLINE_LINK, state, reason });
+  const account = (): string | null => (forgotten ? null : (device?.accountId ?? null));
+
+  const readStatus = async (): Promise<StatusDocument> => {
+    await endpoints.read();
+    const out = await endpoints.request('pub', '/status.json');
+    if (!out.ok || out.response.status !== 200) throw new Error('The game server does not answer.');
+    const doc = (await out.response.json()) as StatusDocument;
+    if (typeof doc.build !== 'string' || typeof doc.defsHash !== 'string') throw new Error('The game server answered with something else than its status.');
+    status = { doc, atMs: scheduler.now() };
+    const rules = defs.rules?.[doc.rulesId];
+    if (!net && rules) stores.rules.set(rules);
+    return doc;
+  };
+
+  /** Ask for the server, now or after a wait; open the session when there is an account to open it for. */
+  const reach = (): void => {
+    scheduler.clearTimer(retry);
+    retry = null;
+    readStatus().then(
+      (doc) => {
+        if (disposed || net) return;
+        ownHash ??= hashLibrary(defs);
+        if (doc.defsHash !== ownHash) outdated(doc.build);
+        else if (device === null) return;
+        else if (account() !== null) open(doc);
+        else {
+          if (doc.state === 'open') say('online');
+          else say('maintenance', null);
+          again(doc.state === 'open' ? 4 * RETRY_MS : RETRY_MS);
+        }
+      },
+      () => {
+        if (disposed || net) return;
+        say('offline', 'The game server does not answer. Trying again.');
+        again(RETRY_MS);
+      },
+    );
+  };
+  const again = (ms: number): void => {
+    scheduler.clearTimer(retry);
+    retry = scheduler.setTimer(ms, reach);
+  };
+
+  /** This page is older than the server: one reload for that server build, then the plain word. */
+  const outdated = (serverBuild: string): void => {
+    let reloaded = true;
+    try {
+      reloaded = platform.tab === null || platform.tab.getItem(RELOADED_FOR) === serverBuild;
+      platform.tab?.setItem(RELOADED_FOR, serverBuild);
+    } catch {
+      // A browser that remembers nothing would reload for ever: say it instead.
+    }
+    if (!reloaded) {
+      say('incompatible', 'A new version is ready. Loading it.');
+      platform.reload();
+      return;
+    }
+    say('incompatible', 'The server runs another version than this page, and a reload did not bring the new one. Try again in a few minutes.');
+    again(12 * RETRY_MS);
+  };
+
+  const close = (): void => {
+    offLink?.();
+    offLink = null;
+    scheduler.clearTimer(patience);
+    patience = null;
+    scheduler.clearTimer(countdown);
+    countdown = null;
+    if (net && net === drawn) retired.push(net);
+    else net?.dispose();
+    net = null;
+    netStatus = null;
+  };
+
+  const open = (doc: StatusDocument): void => {
+    if (!terrain || !device || disposed) return;
+    close();
+    const link = new MutableStore<LinkState>(OFFLINE_LINK);
+    const planner = platform.planner?.();
+    const session = new NetSession({
+      defs,
+      terrain,
+      scheduler,
+      connect: endpoints.connector((url) => platform.openSocket(url), scheduler),
+      identity: device.sessionIdentity(),
+      build: doc.build,
+      defsHash: ownHash ?? doc.defsHash,
+      random: platform.random,
+      // (The pads are the public document's: every pad of every site, the same for every viewer.)
+      stores: { ...stores, link, feed: ownFeed, pads: new MutableStore(stores.pads.get()) },
+      census,
+      ...(planner ? { planning: { local: planner, now: () => scheduler.now() } } : {}),
+    });
+    net = session;
+    netStatus = doc;
+    offLink = link.subscribe(() => heard(link.get()));
+    say('connecting');
+    patience = scheduler.setTimer(PATIENCE_MS, () => {
+      patience = null;
+      if (net === session && stores.link.get().state === 'connecting') say('offline', 'The game server does not answer. Trying again.');
+    });
+    session.start();
+    if (Object.keys(wanted).length > 0) session.universe.subscribe(wanted);
+  };
+
+  /** The session's link has changed. */
+  const heard = (link: LinkState): void => {
+    if (!net) return;
+    if (link.state === 'incompatible') {
+      refused(link);
+      return;
+    }
+    // (A server that never answered stays 'offline' while the session tries again.)
+    if (link.state === 'connecting' && patience === null) return;
+    if (link.state !== 'connecting') {
+      scheduler.clearTimer(patience);
+      patience = null;
+    }
+    stores.link.set(link);
+    scheduler.clearTimer(countdown);
+    countdown = null;
+    if (link.state === 'reconnecting' && link.graceRemaining !== null) count(link, scheduler.now());
+    if (link.state === 'takenOver' && flying) {
+      const { name } = flying;
+      flying = null;
+      o.onFlightEnd({ cause: 'takenOver', craftName: name, reason: null });
+    }
+    if (link.state === 'online') stillAboard();
+  };
+
+  /** The seconds the seat is still held, counted down while the session says nothing new. */
+  const count = (link: LinkState, fromMs: number): void => {
+    countdown = scheduler.setTimer(1000, () => {
+      countdown = null;
+      const left = Math.max(0, link.graceRemaining! - (scheduler.now() - fromMs) / 1000);
+      stores.link.set({ ...stores.link.get(), graceRemaining: left });
+      if (left > 0) count(link, fromMs);
+    });
+  };
+
+  const refused = (link: LinkState): void => {
+    const reason = net!.client.refusal?.reason ?? null;
+    if (reason === 'auth') {
+      forgotten = true;
+      close();
+      if (flying) {
+        const { name } = flying;
+        flying = null;
+        o.onFlightEnd({ cause: 'sessionLost', craftName: name, reason: link.reason });
+      }
+      o.reportError(`universe: ${link.reason ?? 'the server does not know this account'}`);
+      say('online');
+      again(4 * RETRY_MS);
+      return;
+    }
+    if (reason === null) {
+      // The session could not read what the server sent: the word is its own.
+      stores.link.set(link);
+      return;
+    }
+    const was = netStatus?.build ?? '';
+    say('connecting', 'The server was updated.');
+    readStatus().then(
+      (doc) => {
+        if (disposed || !net) return;
+        close();
+        // (Only the server changed: its new build is joined. The same build refusing means this page is the old one.)
+        if (doc.build !== was && doc.defsHash === ownHash && reason !== 'protocol') open(doc);
+        else outdated(doc.build);
+      },
+      () => {
+        if (disposed || !net) return;
+        close();
+        say('offline', 'The game server does not answer. Trying again.');
+        again(RETRY_MS);
+      },
+    );
+  };
+
+  /**
+   * The link is back while the player flies. The same session goes on with its seat; another one (the old one's grace
+   * had ended, or the server came back as another build) asks for the seat again, once: the ship is the account's.
+   */
+  const stillAboard = (): void => {
+    const f = flying;
+    const session = net;
+    if (!f || !session || f.checking) return;
+    const token = session.client.session;
+    if (f.token === null) f.token = token;
+    if (f.token === token) return;
+    f.token = token;
+    f.checking = true;
+    const lost = (reason: string | null): void => {
+      if (flying !== f) return;
+      flying = null;
+      o.onFlightEnd({ cause: 'sessionLost', craftName: f.name, reason });
+    };
+    session.universe.attach(f.vesselId).then(
+      (r) => {
+        f.checking = false;
+        if (!r.ok) lost(r.reason);
+      },
+      (e: unknown) => {
+        f.checking = false;
+        lost(words(e));
+      },
+    );
+  };
+
+  // ------------------------------------------------------------------------------------------- the player
+
+  const adopt = (): void => {
+    forgotten = false;
+    close();
+    say('connecting');
+    reach();
+  };
+  const noDevice = (): never => {
+    throw new Error('This browser gives the game no place to keep its key');
+  };
+  const identity: IdentityHost = {
+    callsign: () => (account() !== null ? device!.callsign() : null),
+    check: (name) => {
+      const problem = callsignProblem(name);
+      return Promise.resolve(problem === null ? { status: 'available' } : { status: 'invalid', reason: problem });
+    },
+    generate: () => suggestCallsign(platform.random),
+    rule: () => CALLSIGN_WORDS,
+    async create(name) {
+      const d = device ?? noDevice();
+      if (forgotten) await d.forget();
+      const r = await d.create(name.trim().toUpperCase());
+      if (!r.ok) throw new Error(r.reason);
+      adopt();
+    },
+    async recover(code) {
+      const r = await (device ?? noDevice()).recover(code);
+      if (r.ok) adopt();
+      return r;
+    },
+    renewRecoveryCode: () => (device ?? noDevice()).renewRecoveryCode(),
+  };
+
+  platform.openIdentity(httpIdentityApi(endpoints)).then(
+    (d) => {
+      device = d;
+      if (disposed) d.close();
+      else if (status) reach();
+    },
+    (e: unknown) => o.reportError(`identity: ${words(e)}`),
+  );
+
+  // ----------------------------------------------------------------------------------------- the commands
+
+  const live = (): NetSession => {
+    if (!net) throw new Error(stores.link.get().reason ?? 'The universe cannot be reached now');
+    return net;
+  };
+  /** One seat at a time: a craft the account still sits in (this page's before a reload, a pad nobody flew from) is left first. */
+  const vacated = async (s: NetSession, next: string | null): Promise<void> => {
+    const sits = stores.ships.get().find((x) => x.sessionState === 'flownHere')?.vesselId ?? (s.seated ? s.activeVesselId : null);
+    if (sits !== null && sits !== next) await s.universe.detach();
+  };
+  const seat = async (next: string | null, ask: (s: NetSession) => Promise<SeatResult>): Promise<SeatResult> => {
+    const s = live();
+    await vacated(s, next);
+    return ask(s);
+  };
+  const universe: UniverseCommands = {
+    spawn: (request) => seat(null, (s) => s.universe.spawn(request)),
+    cancelSpawn: async () => live().universe.cancelSpawn(),
+    attach: (vesselId, clockId) => seat(vesselId, (s) => s.universe.attach(vesselId, clockId)),
+    detach: async () => live().universe.detach(),
+    subscribe(change) {
+      const { censusBodies, padSites: _pads, ...rest } = change;
+      if (censusBodies) poller.setMap(censusBodies);
+      Object.assign(wanted, rest);
+      if (net && Object.keys(rest).length > 0) net.universe.subscribe(rest);
+    },
+    rename: async (craftId, name) => live().universe.rename(craftId, name),
+    abandon: async (craftId) => live().universe.abandon(craftId),
+  };
+
+  poller.start();
+  reach();
+
+  return {
+    stores,
+    universe,
+    identity,
+    get session() {
+      return net;
+    },
+    terrainReady(t) {
+      terrain = t;
+      if (!net && status) reach();
+    },
+    liveUt() {
+      if (!status) return null;
+      return status.doc.liveTick / TICKS_PER_SECOND + (status.doc.state === 'open' ? (scheduler.now() - status.atMs) / 1000 : 0);
+    },
+    seatedIn(vesselId) {
+      if (!net) return null;
+      const s = net.seatState;
+      if (s.kind === 'seated' && s.vesselId === vesselId) {
+        // (Its first picture asks for the height under the craft: after a reload nothing of the body is in memory yet.)
+        if (net === drawn || net.terrainPending() === null) return net;
+        const refusal = net.terrainRefusal();
+        if (refusal && flying) {
+          const { name } = flying;
+          flying = null;
+          o.onFlightEnd({ cause: 'resumeRefused', craftName: name, reason: terrainRefusalText(refusal) });
+        }
+        return null;
+      }
+      if ((s.kind === 'refused' || s.kind === 'gone') && s.vesselId === vesselId && flying && net !== drawn) {
+        const { name } = flying;
+        flying = null;
+        o.onFlightEnd({ cause: 'resumeRefused', craftName: name, reason: s.kind === 'gone' ? net.peek().mission.failureReason : 'The craft is no longer there to sit in.' });
+      }
+      return null;
+    },
+    advance(realDt) {
+      if (flying && net && net !== drawn) net.advance(realDt);
+    },
+    fly(craft) {
+      flying = craft === null ? null : { ...craft, token: net?.client.session ?? null, checking: false };
+    },
+    shown(session) {
+      drawn = session;
+      for (const old of retired.splice(0)) {
+        if (old === session) retired.push(old);
+        else old.dispose();
+      }
+    },
+    takeBack() {
+      if (stores.link.get().state !== 'takenOver') return;
+      close();
+      say('connecting');
+      reach();
+    },
+    setHidden: (hidden) => poller.setHidden(hidden),
+    dispose() {
+      disposed = true;
+      scheduler.clearTimer(retry);
+      poller.stop();
+      drawn = null;
+      close();
+      for (const old of retired.splice(0)) old.dispose();
+      device?.close();
+    },
+  };
+}
+
+/** The shared universe of a page that has no game server (the dev server's page alone): its stores say so and its commands are refused. */
+export function noUniverse(): { stores: ClientStores; universe: UniverseCommands } {
+  const reason = 'This page has no game server.';
+  const stores = createNetStores();
+  stores.link.set({ ...OFFLINE_LINK, reason });
+  const no = (): Promise<never> => Promise.reject(new Error(reason));
+  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, detach: no, subscribe: () => undefined, rename: no, abandon: no } };
+}

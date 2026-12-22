@@ -87,6 +87,7 @@ describe('snapshot of an island of 64 vessels with a relevance cut of 10', () =>
         milestones: [],
         mission: { failed: false, failureReason: null, crewAlive: true },
         cheatCounter: 0,
+        callsignOf: () => null,
         liftoffUt: null,
       });
     };

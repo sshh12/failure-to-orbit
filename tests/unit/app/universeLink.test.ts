@@ -1,0 +1,259 @@
+/**
+ * The page's link to the shared universe (src/app/universeLink.ts) over the in-process server, on a virtual clock:
+ * what the player is told of the server, the account made at the first Play, and the ship after a server that came
+ * back as another build, another tab, and a page older than the server.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from '@/app/universeLink';
+import type { HttpResponse } from '@/client/endpoints';
+import { DeviceIdentity, memoryStorage, type IdentityStorage } from '@/client/identity';
+import { DEFAULT_UNIVERSE_RULES, type StatusDocument } from '@/core/contracts/net';
+import { hashLibrary } from '@/core/defs/hash';
+import { createLoopbackPair, type Transport } from '@/net';
+import type { FlightEnd } from '@/shell';
+import { library, seeded, World } from '../../net/client/harness/world';
+
+const SCENARIO = 'qa-powered-descent';
+
+const answer = (status: number, body: unknown): HttpResponse => ({
+  status,
+  headers: { get: () => null },
+  json: () => Promise.resolve(body),
+  arrayBuffer: () => Promise.reject(new Error('JSON only')),
+});
+
+/** One server behind its HTTP documents, and any number of pages in front of it. */
+class Site {
+  up = true;
+  accounts = 0;
+  /** What the status document states; the gateway checks the same two. */
+  readonly runs: { build: string; defsHash: string };
+  private readonly sockets = new Set<Transport>();
+  private readonly links: UniverseLink[] = [];
+  private readonly drawn = new Map<UniverseLink, NonNullable<UniverseLink['session']>>();
+
+  private constructor(readonly world: World) {
+    this.runs = world.server as unknown as { build: string; defsHash: string };
+    this.runs.defsHash = hashLibrary(world.defs);
+  }
+
+  static async open(): Promise<Site> {
+    return new Site(await World.create({ scenario: SCENARIO, defs: await library() }));
+  }
+
+  private status(): StatusDocument {
+    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick(), online: 0, softCap: 20 };
+  }
+
+  private fetch = (url: string, init?: { body?: string | Uint8Array }): Promise<HttpResponse> => {
+    if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: 'page-build', gate: ['ws://game'], api: ['http://game'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
+    if (!this.up) return Promise.reject(new Error('unreachable'));
+    if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
+    if (url === 'http://game/api/account') {
+      const { callsign } = JSON.parse(String(init?.body)) as { callsign: string };
+      return Promise.resolve(answer(201, { accountId: `acc-${++this.accounts}`, callsign, recoveryCode: 'CODE-1' }));
+    }
+    return Promise.resolve(answer(404, {}));
+  };
+
+  /** A page of a browser that keeps `storage` and `tab` across its reloads. */
+  page(storage: IdentityStorage = memoryStorage(), tab: Map<string, string> = new Map()): { link: UniverseLink; ends: FlightEnd[]; errors: string[]; reloads: () => number } {
+    let reloads = 0;
+    const ends: FlightEnd[] = [];
+    const errors: string[] = [];
+    const platform: UniversePlatform = {
+      fetch: this.fetch,
+      endpointsUrl: 'http://page/endpoints.json',
+      openSocket: () => {
+        if (!this.up) throw new Error('unreachable');
+        const [a, b] = createLoopbackPair(this.world.scheduler);
+        this.sockets.add(a);
+        this.world.server.accept(b);
+        return a;
+      },
+      scheduler: this.world.scheduler,
+      random: seeded(7),
+      openIdentity: (api) => DeviceIdentity.open({ storage, api, subtle: globalThis.crypto.subtle }),
+      tab: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => void tab.set(k, v) },
+      reload: () => void reloads++,
+    };
+    const link = createUniverseLink({ defs: this.world.defs, platform, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
+    link.terrainReady(this.world.clientTerrain());
+    this.links.push(link);
+    return { link, ends, errors, reloads: () => reloads };
+  }
+
+  /** What the page of `link` draws from now on (null: its own scene). */
+  show(link: UniverseLink, session: UniverseLink['session']): void {
+    if (session) this.drawn.set(link, session);
+    else this.drawn.delete(link);
+    link.shown(session);
+  }
+
+  /** Time passes, with the frames of every page as the game makes them, until `until`; false when it did not come. */
+  async run(seconds: number, until?: () => boolean): Promise<boolean> {
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      if (until?.()) return true;
+      await this.world.run(1 / 30);
+      // (WebCrypto and the JSON of a document answer outside the virtual clock.)
+      await new Promise((resolve) => setImmediate(resolve));
+      for (const l of this.links) {
+        l.advance(1 / 30);
+        const drawn = this.drawn.get(l);
+        drawn?.advance(1 / 30);
+        drawn?.snapshot();
+      }
+    }
+    return until?.() ?? true;
+  }
+
+  /** The server goes: its sockets end and nothing answers. */
+  stop(): void {
+    this.up = false;
+    for (const s of this.sockets) s.close(1006, 'gone');
+    this.sockets.clear();
+  }
+
+  dispose(): void {
+    for (const l of this.links) l.dispose();
+  }
+}
+
+let site: Site;
+afterEach(() => site.dispose());
+
+const state = (l: UniverseLink) => l.stores.link.get().state;
+
+/** A page whose player made an account and sits in a craft of hers. */
+async function inFlight(storage: IdentityStorage = memoryStorage()): Promise<ReturnType<Site['page']> & { vesselId: string }> {
+  const p = site.page(storage);
+  await site.run(5, () => state(p.link) === 'online');
+  await p.link.identity.create('heron-1');
+  expect(await site.run(5, () => p.link.session !== null && state(p.link) === 'online')).toBe(true);
+  const { vesselId } = await site.world.server.addScenarioCraft(SCENARIO, 'acc-1', { seated: false });
+  let seat: unknown = null;
+  void p.link.universe.attach(vesselId).then((r) => (seat = r));
+  await site.run(5, () => seat !== null);
+  expect(seat).toMatchObject({ ok: true });
+  p.link.fly({ vesselId, name: 'Kite' });
+  expect(await site.run(5, () => p.link.seatedIn(vesselId) !== null)).toBe(true);
+  site.show(p.link, p.link.session);
+  return { ...p, vesselId };
+}
+
+describe('a server that answers or does not', () => {
+  it('is online for a visitor without an account, who then flies under the callsign she chose', async () => {
+    site = await Site.open();
+    const { link } = site.page();
+    expect(state(link)).toBe('connecting');
+    expect(await site.run(5, () => state(link) === 'online')).toBe(true);
+    expect(link.session, 'no socket before there is an account').toBeNull();
+    expect(link.identity.callsign()).toBeNull();
+    expect(await link.identity.check('1x')).toMatchObject({ status: 'invalid' });
+    expect(await link.identity.check(link.identity.generate())).toEqual({ status: 'available' });
+    await link.identity.create('heron-1');
+    expect(link.identity.callsign()).toBe('HERON-1');
+    expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
+  });
+
+  it('is said to be unreachable, and is joined when it answers', async () => {
+    site = await Site.open();
+    site.up = false;
+    const { link } = site.page();
+    expect(await site.run(3, () => state(link) === 'offline')).toBe(true);
+    await expect(link.universe.attach('any')).rejects.toThrow();
+    site.up = true;
+    expect(await site.run(20, () => state(link) === 'online')).toBe(true);
+  });
+
+  it('knows a returning browser: the socket is opened without a question', async () => {
+    site = await Site.open();
+    const storage = memoryStorage();
+    const first = site.page(storage);
+    await site.run(5, () => state(first.link) === 'online');
+    await first.link.identity.create('HERON-1');
+    first.link.dispose();
+    const again = site.page(storage);
+    expect(await site.run(5, () => again.link.session !== null && state(again.link) === 'online')).toBe(true);
+    expect(again.link.identity.callsign()).toBe('HERON-1');
+    expect(site.accounts).toBe(1);
+  });
+});
+
+describe('a page and a server of different versions', () => {
+  it('reloads the older page once for that server, then says so', async () => {
+    site = await Site.open();
+    site.runs.defsHash = 'another-library';
+    const tab = new Map<string, string>();
+    const first = site.page(memoryStorage(), tab);
+    expect(await site.run(3, () => first.reloads() === 1)).toBe(true);
+    first.link.dispose();
+    const second = site.page(memoryStorage(), tab);
+    expect(await site.run(3, () => state(second.link) === 'incompatible')).toBe(true);
+    await site.run(30);
+    expect(second.reloads()).toBe(0);
+    expect(second.link.stores.link.get().reason).toMatch(/another version/);
+  });
+});
+
+describe('a pilot in flight', () => {
+  it('is counted down while the server is gone, and has her ship again when it is back as a newer build', async () => {
+    site = await Site.open();
+    const p = await inFlight();
+    const before = p.link.session;
+    site.stop();
+    expect(await site.run(5, () => p.link.stores.link.get().graceRemaining !== null)).toBe(true);
+    const held = p.link.stores.link.get().graceRemaining!;
+    await site.run(4);
+    expect(state(p.link)).toBe('reconnecting');
+    expect(p.link.stores.link.get().graceRemaining!).toBeLessThan(held - 2);
+    site.runs.build = 'build-next';
+    site.up = true;
+    expect(await site.run(60, () => p.link.session !== before && p.link.seatedIn(p.vesselId) !== null)).toBe(true);
+    expect(state(p.link)).toBe('online');
+    expect(p.ends).toEqual([]);
+    expect(p.reloads()).toBe(0);
+    expect(p.link.session!.peek().activeVesselId).toBe(p.vesselId);
+  });
+
+  it('leaves the ship for the menu and takes it up again on the same page', async () => {
+    site = await Site.open();
+    const p = await inFlight();
+    let left: unknown = null;
+    void p.link.universe.detach().then((r) => (left = r));
+    p.link.fly(null);
+    site.show(p.link, null);
+    expect(await site.run(5, () => left !== null)).toBe(true);
+    let seat: unknown = null;
+    void p.link.universe.attach(p.vesselId).then((r) => (seat = r));
+    await site.run(5, () => seat !== null);
+    expect(seat).toMatchObject({ ok: true });
+    p.link.fly({ vesselId: p.vesselId, name: 'Kite' });
+    expect(await site.run(5, () => p.link.seatedIn(p.vesselId) !== null)).toBe(true);
+    expect(p.ends).toEqual([]);
+  });
+
+  it('hears that another tab took the account over, and can take it back to the same ship', async () => {
+    site = await Site.open();
+    const storage = memoryStorage();
+    const p = await inFlight(storage);
+    const other = site.page(storage);
+    expect(await site.run(5, () => state(p.link) === 'takenOver')).toBe(true);
+    expect(p.ends).toEqual([{ cause: 'takenOver', craftName: 'Kite', reason: null }]);
+    expect(await site.run(5, () => state(other.link) === 'online')).toBe(true);
+    site.show(p.link, null);
+    p.link.takeBack();
+    expect(await site.run(5, () => state(p.link) === 'online')).toBe(true);
+    let seat: unknown = null;
+    void p.link.universe.attach(p.vesselId).then((r) => (seat = r));
+    await site.run(5, () => seat !== null);
+    expect(seat).toMatchObject({ ok: true });
+  });
+});
+
+it('a page without a game server says so and refuses every command', async () => {
+  site = await Site.open();
+  const none = noUniverse();
+  expect(none.stores.link.get()).toMatchObject({ state: 'offline', reason: expect.stringMatching(/no game server/) as string });
+  await expect(none.universe.detach()).rejects.toThrow(/no game server/);
+});

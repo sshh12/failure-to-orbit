@@ -133,10 +133,6 @@ export interface CalibrationSummary {
 export interface AppCalibration {
   /** The host's shots (game.ts draws `runner.scene()` while one is flown). */
   readonly runner: CalibrationRunner;
-  /** A first run is due (a clean profile; not `?safe=1`) and none was flown or tried on this page. */
-  firstRunDue(): boolean;
-  /** The page has tried its first run (whatever came of it): it is not begun again unasked. */
-  firstRunTried(): void;
   running(): boolean;
   last(): CalibrationSummary | null;
   /** The last run's progress, in the plate's words. */
@@ -240,7 +236,6 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
   // ------------------------------------------------------------------------------------- the calibration
   const runner = createCalibrationRunner({ ...deps.shots, table, canvas, gpu: deps.gpu, renderer });
   let running = false;
-  let firstRun = boot.calibrationDue === 'firstRun';
   let last: CalibrationSummary | null = null;
   let progress: string[] = [];
   const presetNow = (): string => gs.model().preset;
@@ -283,7 +278,6 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
       record = storeCalibration(input(), result, Date.now());
       gs = make(record.profile);
       await setQuality(record.profile);
-      firstRun = false;
       last = {
         outcome: result.outcome,
         preset: record.preset,
@@ -388,8 +382,6 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
     boot,
     calibration: {
       runner,
-      firstRunDue: () => firstRun && !running,
-      firstRunTried: () => void (firstRun = false),
       running: () => running,
       last: () => (last ? structuredClone(last) : null),
       progress: () => [...progress],

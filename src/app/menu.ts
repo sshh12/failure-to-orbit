@@ -5,11 +5,10 @@
  * glides between them, the transit to a pad with its gates and its exposure, the rise back, a resume, the input
  * context and the keyboard capture.
  *
- * ONE SESSION. The page's menu path holds one `LocalSession` for its life (the local universe; game.ts makes
- * it): it is the shell's `lobby` AND its `practice` (its link says 'local'; app-integration-2 hands the
- * `NetSession` in as `lobby`, and nothing else here changes). The shell owns the launch request (its
- * `SpawnFlow` calls `universe.spawn`); this host attaches on a resume and detaches on a leave, as the shell's
- * intents ask.
+ * TWO UNIVERSES. The shell's `lobby` is the shared universe (universeLink.ts), its `practice` the page's own
+ * session, which also is the menu's scene. The shell owns the launch request (its `SpawnFlow` calls
+ * `universe.spawn`); this host attaches on a resume, detaches on a leave, and asks the game to show the session the
+ * seat is in (`takeSeat`) and the scene again (`leaveSeat`).
  *
  * THE CAMERA. While the menu or the transit has the view, `frame()` returns the camera of the frame; in flight
  * it returns null and the flight's rigs (the view manager) have it. The hand-over gives the game the camera the
@@ -61,7 +60,7 @@ import { DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BIND
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects, type CoreRenderer } from '@/render/core';
 import { presentationVessel } from '@/session';
-import { createShell, offeredVehicles, recommendedPad, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type ScrimRect, type SettingsHost, type Shell, type ShellSession } from '@/shell';
+import { createShell, offeredVehicles, recommendedPad, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type Shell, type ShellSession } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
@@ -142,12 +141,20 @@ export interface MenuDeps {
   uiRoot: HTMLElement;
   defs: DefLibrary;
   gpu: GpuHandle;
-  /**
-   * The page's local universe as the shell holds it, its lobby and its practice: the session's stores and
-   * universe commands, or what stands for them until the session is made (pendingSession.ts: the shell's title is
-   * on the page before the height authority, and with it the session, exists).
-   */
-  session: ShellSession;
+  /** The shared universe: its stores and its commands, whether or not a server answers. */
+  lobby: ShellSession;
+  /** The page's own universe, or what stands for it until its session is made (pendingSession.ts: the title is on the page before the height authority). */
+  practice: ShellSession;
+  /** Who the player is in the shared universe; null on a page without one. */
+  identity: IdentityHost | null;
+  /** Take the account back from the tab or device that flies it. */
+  takeBack(): void;
+  /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
+  takeSeat(vesselId: string, name: string): void;
+  /** True once the picture is that session's, with the pilot in this craft. */
+  seated(vesselId: string): boolean;
+  /** The camera is back at the menu: the page's own scene is shown again. */
+  leaveSeat(): void;
   /** The height authority, once it exists (null before: a pad's height is then the site file's, or 0). */
   terrain(): TerrainProvider | null;
   /**
@@ -287,7 +294,7 @@ export interface MenuHost {
 }
 
 export function createMenuHost(deps: MenuDeps): MenuHost {
-  const { defs, session, canvas, input } = deps;
+  const { defs, canvas, input } = deps;
   const sites = Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
   if (sites.length === 0) throw new Error('The menu needs a launch site: none is defined under data/defs/sites.');
   // The home site: the first site of the home body by name; its first pad is the pad a first dive goes to.
@@ -296,8 +303,14 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const homePad = padOf(site);
   const radius = defs.bodies[site.bodyId]!.radius;
   const siteOf = (id: string | null): LaunchSiteDef => sites.find((s) => s.id === id) ?? site;
-  const stores = session.stores;
-  const universe = session.universe;
+  /** The shell, once it is made (it asks for a hero while it is being made). */
+  let shellMade: Shell | null = null;
+  /** The universe the player is choosing in: its rules, its pads. */
+  const chosen = (): ShellSession => (shellMade?.machine.state().side.includes('practice') ? deps.practice : deps.lobby);
+  /** The universe of the seat the transit goes to or the flight is in. */
+  let seatIn: ShellSession = deps.lobby;
+  /** A ship whose seat is taken and whose session is not in the picture yet. */
+  let resuming: string | null = null;
 
   /** The snapshot of the frame on screen (`frame()` is given it); null until the first frame. */
   let snap: SimSnapshot | null = null;
@@ -400,6 +413,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
    * shows under the rules in force, are made here one a frame while the boot's status line is on the title: the
    * key then finds them. (A key that comes before the last piece makes what is left itself, as before.)
    */
+  const warmUnder = (session: ShellSession): (() => void)[] => presentableVehicles(defs).map((vehicle) => (): void => void capabilities(vehicle, session.stores.rules.get()));
   const warmAnalyses: (() => void)[] = [
     ...Object.keys(defs.bodies)
       .sort()
@@ -410,7 +424,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           // A body the ladder has no route to (the analysis does not ask for it, or says so itself when it does).
         }
       }),
-    ...presentableVehicles(defs).map((vehicle) => (): void => void capabilities(vehicle, stores.rules.get())),
+    ...warmUnder(deps.lobby),
   ];
   /**
    * The mission a launch carries: the first mission scenario of the definitions in id order (a pad start with
@@ -495,12 +509,12 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
    */
   const classOf = (vehicleId: string): PadClass | null => {
     const vehicle = shown.get(vehicleId);
-    return vehicle ? capabilities(vehicle, stores.rules.get()).padClass : null;
+    return vehicle ? capabilities(vehicle, chosen().stores.rules.get()).padClass : null;
   };
   const displayPad = (vehicleId: string): string | null => {
     const cls = classOf(vehicleId);
     if (cls === null) return null;
-    const taken = new Set(stores.pads.get().filter((p) => p.siteId === site.id && p.state !== 'free').map((p) => p.padId));
+    const taken = new Set(chosen().stores.pads.get().filter((p) => p.siteId === site.id && p.state !== 'free').map((p) => p.padId));
     const ofClass = padsOf(site).filter((p) => p.class === cls);
     return (ofClass.find((p) => !taken.has(p.id)) ?? ofClass[0])?.id ?? null;
   };
@@ -514,7 +528,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return out;
   };
   /** The vessel of the universe that stands on the display craft's pad now (its pads store row 'occupied'), if any. */
-  const occupantOf = (padId: string): string | null => stores.pads.get().find((p) => p.siteId === site.id && p.padId === padId && p.state === 'occupied')?.vesselId ?? null;
+  const occupantOf = (padId: string): string | null => chosen().stores.pads.get().find((p) => p.siteId === site.id && p.padId === padId && p.state === 'occupied')?.vesselId ?? null;
   const displayCraft = (snapshot: SimSnapshot, d: NonNullable<typeof display>): VesselSnapshot | null => {
     const body = snapshot.bodies.find((b) => b.id === site.bodyId);
     if (!body) return null;
@@ -806,28 +820,40 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     flown = null;
     deps.leaveFlight();
     hero = { ...hero, subject: 'earth', quiet: false, free: whole() };
-    startGlide(() => shell.left());
+    startGlide(() => {
+      deps.leaveSeat();
+      shell.left();
+    });
     // The seat is left (U16: what then happens to the craft is what the flight menu stated; seatLeaving.ts, the one
     // rule a transit turned round follows too).
-    if (seatToLeave({ kind: 'leave' }, snap?.activeVesselId ?? null, null) !== null) void leaveSeat(universe, (m) => deps.reportError(`menu: ${m}`));
+    if (seatToLeave({ kind: 'leave' }, snap?.activeVesselId ?? null, null) !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
   };
-  /** A resume: the seat is taken, then the view flies to wherever the ship is and the flight's rigs have it. */
+  /** A resume: the seat is taken, then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
   const resume = (vesselId: string): void => {
-    const name = snap?.vessels.find((v) => v.id === vesselId)?.name ?? null;
-    const refused = (reason: string): void => shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
-    universe.attach(vesselId).then(
+    seatIn = deps.lobby;
+    const name = seatIn.stores.ships.get().find((s) => s.vesselId === vesselId)?.name ?? null;
+    const refused = (reason: string): void => {
+      resuming = null;
+      shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });
+    };
+    resuming = vesselId;
+    seatIn.universe.attach(vesselId).then(
       (r) => {
-        if (!r.ok) {
-          refused(r.reason);
-          return;
+        if (resuming !== vesselId) return;
+        if (!r.ok) refused(r.reason);
+        else {
+          acknowledged.push(vesselId);
+          deps.takeSeat(vesselId, name ?? 'Your ship');
         }
-        acknowledged.push(vesselId);
-        flown = vesselId;
-        owns = false;
-        deps.handOver(cameraState(), reduced ? 0 : RESUME_BLEND_S, () => shell.handOver(), null, 'chase');
       },
       (e: unknown) => refused(e instanceof Error ? e.message : String(e)),
     );
+  };
+  const resumed = (vesselId: string): void => {
+    resuming = null;
+    flown = vesselId;
+    owns = false;
+    deps.handOver(cameraState(), reduced ? 0 : RESUME_BLEND_S, () => shell.handOver(), null, 'chase');
   };
 
   // The scrim rectangles of the menu's panels: one buffer, published once, written through the core's writer.
@@ -854,13 +880,13 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   // carries the objectives of the definitions' mission for that vehicle from that site, when there is one, so
   // that every launch of it is a mission with its milestones. The shell builds the request; the mission is
   // added where the request leaves for the universe.
-  const local: ShellSession = {
-    stores,
+  const practice: ShellSession = {
+    stores: deps.practice.stores,
     universe: {
-      ...universe,
+      ...deps.practice.universe,
       spawn: (request) => {
         const mission = missionOf(request);
-        return universe.spawn(mission !== null ? { ...request, mission } : request).then((seat) => {
+        return deps.practice.universe.spawn(mission !== null ? { ...request, mission } : request).then((seat) => {
           // What the shell does with the answer in the answer's own task (hooks: `spawnAnswerMs`): from here to the
           // microtask after the one its continuation runs in. (The session's own part is before this line.)
           const t = performance.now();
@@ -870,7 +896,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       },
     },
   };
-  const shell = createShell({
+  const shell: Shell = createShell({
     root: deps.uiRoot,
     canvas,
     defs,
@@ -882,16 +908,16 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       label: keyLabel,
       flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },
-    lobby: local,
-    practice: local,
+    lobby: deps.lobby,
+    practice,
     publishScrim: (rects) => publishScrim(rects),
     boot: deps.boot,
     snapshot: () => snap,
-    // (No identity service on this page: the local universe's one pilot plays under its own callsign.)
     padLimitTolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE },
     capabilities,
     settings: deps.settings,
-    identity: null,
+    identity: deps.identity,
+    takeBack: () => deps.takeBack(),
     capacityReport: () => null,
     wallNow: () => Date.now(),
     captured: () => input.fullscreen,
@@ -935,6 +961,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         case 'transit':
           // (A transit begun under the turntable's cover sets off from the pose of the frame the cover holds.)
           leaveCover();
+          seatIn = i.practice ? deps.practice : deps.lobby;
           // (The briefing's "YOU START" choice, once the intent carries it: request shell-menu-11.)
           startTransit(i.request, startViewOf(i));
           return;
@@ -943,6 +970,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           if (transit) {
             transit.acknowledged = true;
             transit.vesselId = i.vesselId;
+            if (seatIn === deps.lobby) deps.takeSeat(i.vesselId, transit.request.name);
           }
           return;
         case 'riseBack':
@@ -951,9 +979,13 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
             // A transit turned round: the seat it was flying to, landed and never flown, is left by the Leave's own
             // command (seatLeaving.ts; B33: the pad then stood "Taken · by a briefing" for a craft nobody flew to).
             const seat = seatToLeave(i, snap?.activeVesselId ?? null, transit.vesselId);
+            const held = seat ?? (seatIn === deps.lobby ? transit.vesselId : null);
             transit = null;
-            startGlide();
-            if (seat !== null) void leaveSeat(universe, (m) => deps.reportError(`menu: ${m}`));
+            startGlide(() => deps.leaveSeat());
+            if (held !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
+          } else if (resuming !== null) {
+            resuming = null;
+            deps.leaveSeat();
           }
           return;
         case 'leave':
@@ -983,11 +1015,17 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     },
   });
 
+  shellMade = shell;
+
+  // (The server's rules arrive with the session: the crafts are judged under them a piece a frame, not in a key's handler.)
+  const offRules = deps.lobby.stores.rules.subscribe(() => void warmAnalyses.push(...warmUnder(deps.lobby)));
+
   const transitFrame = (tr: TransitRun, dt: number, frameMs: number): void => {
     const body = bodyOf(tr.site);
     const hold = holdProgress(tr.plan);
     const gates = deps.gates();
-    const gatesOpen = !tr.acknowledged || !gates.ground || !gates.models;
+    const arrived = tr.vesselId === null || seatIn !== deps.lobby || deps.seated(tr.vesselId);
+    const gatesOpen = !tr.acknowledged || !arrived || !gates.ground || !gates.models;
     tr.holding = gatesOpen && tr.u >= hold;
     if (tr.holding) tr.holdAngle += 0.5 * DEG * dt;
     else {
@@ -999,7 +1037,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       tr.u = Math.min(1, tr.u + (dt * tr.speed * tr.pace) / tr.plan.duration);
     }
     if (gatesOpen && tr.u > hold) tr.u = hold;
-    const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !gates.ground ? 'Loading the ground under the pad' : 'Rolling the craft out';
+    const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !arrived ? 'Joining your craft on the pad' : !gates.ground ? 'Loading the ground under the pad' : 'Rolling the craft out';
     shell.transitStatus(tr.holding ? waiting : tr.u < hold ? null : 'Pad clear', tr.holding);
     // At and below the hold the pad is in view: the exposure heads for what the meter reads there, so the
     // hand-over lands on the pad's settled exposure, by day or by night.
@@ -1155,7 +1193,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (opening.phase === 'warm') opening.phase = 'settle';
     },
     vehicleFacts(vehicle) {
-      const caps = analyses.get(stores.rules.get())?.get(vehicle.id);
+      const caps = [deps.practice, deps.lobby].map((x) => analyses.get(x.stores.rules.get())?.get(vehicle.id)).find((x) => x !== undefined);
       return caps ? { massWet: caps.massWet, diameter: caps.diameter, height: caps.height } : null;
     },
     get inTransit() {
@@ -1189,6 +1227,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     openingChoice() {
       const vehicle = offeredVehicles(defs)[0];
       if (!vehicle) return null;
+      const { stores } = chosen();
       const rules = stores.rules.get();
       const caps = capabilities(vehicle, rules);
       // (The pads' states are stated against the lobby's live tick, else the snapshot's: as the shell reads them.)
@@ -1232,12 +1271,20 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       return { ...snapshot, vessels: [...(occupant !== null ? snapshot.vessels.filter((v) => v.id !== occupant) : snapshot.vessels), craft] };
     },
     frame(snapshot, realDt, frameMs) {
-      // A new ROOT origin (the frame follows a craft that changed its sphere of influence, or another session):
-      // a pose held from the old frame is not a pose of this one. The view cuts to where the screen wants it.
+      // A new ROOT origin (another sphere of influence, or another session): what is held from the old frame is held
+      // over the ground it was over, so that a flight's end and a ship's return are flown and not cut.
       if (snapshot.frame.epoch !== lastEpoch) {
         lastEpoch = snapshot.frame.epoch;
-        lastPose = null;
-        glide = null;
+        const before = snap?.bodies.find((x) => x.id === site.bodyId);
+        const now = snapshot.bodies.find((x) => x.id === site.bodyId);
+        if (before && now) {
+          const turn = quat.mul(now.qFixedToRoot, quat.conj(before.qFixedToRoot));
+          const over = (p: EyePose): EyePose => ({ positionRoot: fixedToRoot(now, rootToFixed(before, p.positionRoot)), qViewToRoot: quat.normalize(quat.mul(turn, p.qViewToRoot)) });
+          if (lastPose) lastPose = over(lastPose);
+          if (glide) glide.from = over(glide.from);
+          if (cover?.from) cover.from = over(cover.from);
+          if (transit) transit.q0 = quat.normalize(quat.mul(turn, transit.q0));
+        }
       }
       snap = snapshot;
       if (scrimWaiting) publishScrim(scrimWaiting);
@@ -1250,8 +1297,12 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       }
       // The turntable turns by itself by day only (by night the lamps bloom while the camera moves: request shell-menu-9).
       if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += realDt * 3 * DEG;
-      if (transit) transitFrame(transit, realDt, frameMs);
-      else menuFrame(realDt);
+      if (resuming !== null && deps.seated(resuming)) resumed(resuming);
+      else if (transit) transitFrame(transit, realDt, frameMs);
+      else {
+        if (resuming !== null) shell.transitStatus('Joining your ship', true);
+        menuFrame(realDt);
+      }
       return owns ? cameraState() : null;
     },
     update(realDt, flightMenuPressed) {
@@ -1291,6 +1342,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       context: input.context,
     }),
     dispose() {
+      offRules();
       shell.dispose();
       scrimBuffer?.destroy();
     },

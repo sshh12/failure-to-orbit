@@ -22,7 +22,7 @@ test.use({ viewport: { width: 2560, height: 1440 } });
 test.describe.configure({ timeout: 9 * 60_000 });
 
 const OUT = path.join(repoRoot, 'out', 'screens', 'second-site', 'lens');
-const BASE = 'scale=1&governor=off&calibrate=0&hud=0&mute=1&pilotlabel=0&capturepill=0&coredebug=1';
+const BASE = 'scale=1&governor=off&hud=0&mute=1&pilotlabel=0&capturepill=0&coredebug=1';
 /** The pad of LC-1 (data/defs/sites/ka-lae.location.json). */
 const PAD = { latDeg: 18.987556, lonDeg: -155.603239 };
 const BAD = /GPU uncaptured error|Invalid CommandBuffer|write-write conflict|terrain:|pools too small/;

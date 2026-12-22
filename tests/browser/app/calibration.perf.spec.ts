@@ -1,23 +1,11 @@
 /**
- * THE CALIBRATION IN THE GAME (app-integration-1; ARCHITECTURE 23, 24; src/app/calibration.ts, graphics.ts,
- * game.ts `firstCalibration`), in real Chrome on the discrete GPU at 2560 x 1440, under the GPU lock:
- *
- *  1. FROM A CLEAN PROFILE: the title stands on the starting preset of the adapter's class and is never held by
- *     the calibration; the title's key opens the hub; when the shots' data is resident the shell's side state
- *     `calibrate` is entered BY THE PAGE (`Shell.calibrate()`): one plate, no key reaching the menu under it, a
- *     second call refused. The result on the reference GPU is ULTRA at the display's own pixels, stored under
- *     the adapter's fingerprint; the result's card says so; and THE CHOSEN PROFILE IS THE ONE IN FORCE IN FLIGHT,
- *     read back from the render core on the pad. A second load of the same profile starts on the stored record
- *     and begins no calibration; Settings > Graphics shows it, a change there is applied and stored as the
- *     player's own, and "Run the calibration again" flies it again (its shots are the pictures).
- *  2. WITH THE GPU BALLAST FLAG (`&ballast=`: a march over every internal pixel, about 7 ms at the starting
- *     preset): a LOWER profile is chosen, its confirmation holds with the governor off, and in flight on the pad
- *     with the governor on the frame holds 60 frames a second at quality scale 1.
+ * The calibration, run from Settings > Graphics, in Chrome on the discrete GPU at 2560 x 1440:
+ *  1. The title stands on the starting preset of the adapter's class and the first Play begins no calibration. The
+ *     run from Settings holds the keys, stores its result under the adapter's fingerprint, and that profile is in
+ *     force in flight. A second load starts on it; Settings shows it, changes it and runs it again.
+ *  2. With the GPU ballast (`&ballast=`) a lower profile is chosen, its confirmation holds, and the pad runs at 60.
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/calibration.perf.spec.ts --project=perf
- *
- * Record: out/app-integration-1/calibration.json. Pictures: out/screens/app-integration-1/calibration-*.png
- * (looked at; docs/handoff/app-integration-1.md).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +34,28 @@ const calibration = (page: Page): Promise<Calibration> => page.evaluate(() => wi
 const graphics = (page: Page) => page.evaluate(() => window.__graphics!());
 const side = async (page: Page): Promise<string[]> => ((await page.evaluate(() => window.__menu!.hooks())) as { side: string[] }).side;
 
-/** Until the page has begun its calibration by itself; says what it waited for (the shots' data, the scene). */
+/** From the hub: Settings > Graphics, and its run confirmed. */
+async function runFromSettings(page: Page): Promise<void> {
+  for (let i = 0; i < 8 && (await hooks(page)).state !== 'hub/settings'; i++) {
+    await page.keyboard.press('KeyE');
+    await settle(page, 10);
+  }
+  await page.locator('[data-focus="sec-graphics"]').click();
+  await page.locator('[data-focus="set-calibrate"]').click();
+  await page.waitForFunction(() => (window.__menu!.hooks() as { modalReady: boolean }).modalReady, undefined, { timeout: 30_000 });
+  await page.keyboard.press('Enter');
+}
+
+/** From Settings' page back to the hub's Play tab. */
+async function backToPlay(page: Page): Promise<void> {
+  for (let i = 0; i < 12 && (await hooks(page)).state !== 'hub/play'; i++) {
+    await page.keyboard.press((await hooks(page)).state === 'hub/settings' && i > 0 ? 'KeyQ' : 'Escape');
+    await settle(page, 10);
+  }
+  expect((await hooks(page)).state).toBe('hub/play');
+}
+
+/** Until the run flies its shots; says what it waited for (the shots' data, the scene). */
 async function waitRunning(page: Page, timeoutMs: number): Promise<number> {
   const t0 = Date.now();
   let said = '';
@@ -56,7 +65,7 @@ async function waitRunning(page: Page, timeoutMs: number): Promise<number> {
     const line = `data ${c.needs.have} of ${c.needs.total}${c.needs.failed.length > 0 ? `, ${c.needs.failed.length} failed` : ''}${c.needs.absent.length > 0 ? `, ${c.needs.absent.length} not on this page` : ''}, resident ${c.resident}; still arriving: ${(await page.evaluate(() => window.__app!.arriving())).join(', ') || 'nothing'}`;
     if (line !== said) console.log(`  waiting for the first calibration: ${line}`);
     said = line;
-    if (Date.now() - t0 > timeoutMs) throw new Error(`the page began no calibration in ${timeoutMs / 1000} s (${line}; due ${c.due})`);
+    if (Date.now() - t0 > timeoutMs) throw new Error(`the page began no calibration in ${timeoutMs / 1000} s (${line})`);
     await page.waitForTimeout(500);
   }
 }
@@ -99,7 +108,7 @@ async function flyToThePad(page: Page, turntablePicture: string): Promise<void> 
   await settle(page, 120);
 }
 
-test('from a clean profile: the first Play flies the calibration when its data is resident, chooses Ultra on the reference GPU, stores it for this adapter, and the chosen profile is in force in flight; a second load starts on it; Settings shows and changes it', async ({ page, pageLog }) => {
+test('from a clean profile: the first Play begins no calibration; the run from Settings chooses Ultra on the reference GPU, stores it for this adapter, and the chosen profile is in force in flight; a second load starts on it; Settings shows and changes it', async ({ page, pageLog }) => {
   await withGpuLock(async () => {
     const t0 = Date.now();
     await openPage(page, '/?mute=1', { timeoutMs: BOOT_MS });
@@ -108,20 +117,20 @@ test('from a clean profile: the first Play flies the calibration when its data i
     // THE TITLE IS NOT HELD BY THE CALIBRATION: Play is offered on the starting preset, nothing was flown, and
     // nothing of the shots' data was asked for before it.
     const atTitle = { g: await graphics(page), c: await calibration(page), h: await hooks(page) };
-    console.log(`title after ${titleS.toFixed(1)} s: ${JSON.stringify({ state: atTitle.g.state, pixelCap: atTitle.g.applied?.pixelCap })}; calibration ${JSON.stringify({ due: atTitle.c.due, running: atTitle.c.running, needs: { have: atTitle.c.needs.have, total: atTitle.c.needs.total } })}`);
+    console.log(`title after ${titleS.toFixed(1)} s: ${JSON.stringify({ state: atTitle.g.state, pixelCap: atTitle.g.applied?.pixelCap })}; calibration ${JSON.stringify({ running: atTitle.c.running, needs: { have: atTitle.c.needs.have, total: atTitle.c.needs.total } })}`);
     expect(atTitle.h.main).toBe('title');
     expect(atTitle.g.state!.origin).toBe('seed');
     expect(atTitle.g.state!.calibrationDue).toBe('firstRun');
     expect(atTitle.g.state!.preset, 'the starting preset of a discrete adapter').toBe('high');
-    expect(atTitle.c.due).toBe(true);
     expect(atTitle.c.running).toBe(false);
     expect(atTitle.c.last).toBeNull();
-    expect(await page.evaluate(() => window.__menu!.calibrate()), 'the title cannot show the plate: the entry is refused').toBe(false);
-
-    // THE FIRST PLAY: the hub; the page begins the calibration by itself once the shots' data is in.
+    // The first Play stands between the player and nothing: no run begins by itself.
     await key(page, 'Enter', 'hub/play');
+    await page.waitForTimeout(3000);
+    expect((await calibration(page)).running).toBe(false);
+    expect((await calibration(page)).needs.total, 'none of its data is asked for').toBe(0);
+    await runFromSettings(page);
     const waitedS = await waitRunning(page, 300_000);
-    console.log(`the first calibration began ${waitedS.toFixed(1)} s after the title's key`);
     expect(await side(page), 'the shell is in its side state').toContain('calibrate');
     await expect(page.locator('[data-testid="calibrating"]')).toBeVisible();
     // NO KEY REACHES THE MENU UNDER THE PLATE, and a second call is refused.
@@ -130,7 +139,6 @@ test('from a clean profile: the first Play flies the calibration when its data i
       await page.keyboard.press(code);
       expect((await hooks(page)).state, `${code} under the plate`).toBe(under);
     }
-    expect(await page.evaluate(() => window.__menu!.calibrate()), 'a second call while a run is in flight').toBe(false);
     expect((await hooks(page)).main).toBe('hub');
     await waitDone(page, 240_000, null);
 
@@ -145,7 +153,6 @@ test('from a clean profile: the first Play flies the calibration when its data i
     expect(done.last?.preset, 'the reference GPU gets Ultra').toBe('ultra');
     expect(done.last?.confirm?.held).toBe(true);
     expect(done.last?.stored).toMatchObject({ origin: 'calibration', preset: 'ultra', pixelCap: NATIVE_PIXEL_CAP });
-    expect(done.due, 'no first run is due any more').toBe(false);
     expect(g.state).toMatchObject({ preset: 'ultra', origin: 'calibration', stale: [], overrides: [] });
     expect(g.applied?.pixelCap, 'the renderer has the display\'s own pixels in force').toBe(NATIVE_PIXEL_CAP);
     // STORED UNDER THE ADAPTER'S FINGERPRINT (the gate's key).
@@ -168,6 +175,7 @@ test('from a clean profile: the first Play flies the calibration when its data i
     await page.waitForFunction(() => (window.__menu!.hooks() as { modal: string | null }).modal === null, undefined, { timeout: 30_000 });
 
     // THE CHOSEN PROFILE IS THE ONE IN FORCE IN FLIGHT, read back from the render core on the pad.
+    await backToPlay(page);
     await flyToThePad(page, 'calibration-after-turntable');
     const inFlight = await graphics(page);
     console.log(`in flight on the pad:${JSON.stringify({ state: inFlight.state, pixelCap: inFlight.applied?.pixelCap, governor: inFlight.governor })}`);
@@ -182,10 +190,9 @@ test('from a clean profile: the first Play flies the calibration when its data i
     // A SECOND LOAD OF THE SAME PROFILE: the record is there before the title; no calibration is begun.
     await openPage(page, '/?mute=1', { timeoutMs: BOOT_MS });
     const again = { g: await graphics(page), c: await calibration(page) };
-    console.log(`second load, at the title: ${JSON.stringify({ state: again.g.state, pixelCap: again.g.applied?.pixelCap, due: again.c.due })}`);
+    console.log(`second load, at the title: ${JSON.stringify({ state: again.g.state, pixelCap: again.g.applied?.pixelCap })}`);
     expect(again.g.state).toMatchObject({ preset: 'ultra', origin: 'calibration', calibrationDue: 'none' });
     expect(again.g.applied?.pixelCap).toBe(NATIVE_PIXEL_CAP);
-    expect(again.c.due).toBe(false);
     await key(page, 'Enter', 'hub/play');
     await page.waitForTimeout(3000);
     expect((await calibration(page)).running, 'a calibrated machine is not calibrated again unasked').toBe(false);
@@ -255,6 +262,7 @@ test('with the GPU ballast flag: a lower profile is chosen, its confirmation hol
     expect(ballastMs, 'the ballast is drawn').toBeGreaterThan(2);
 
     await key(page, 'Enter', 'hub/play');
+    await runFromSettings(page);
     const waitedS = await waitRunning(page, 300_000);
     await waitDone(page, 300_000, null);
     const done = await calibration(page);
@@ -275,6 +283,7 @@ test('with the GPU ballast flag: a lower profile is chosen, its confirmation hol
     await page.waitForFunction(() => (window.__menu!.hooks() as { modal: string | null }).modal === null, undefined, { timeout: 30_000 });
 
     // IN FLIGHT, on the pad, the governor on: the chosen profile is in force and the frame holds.
+    await backToPlay(page);
     await flyToThePad(page, 'calibration-ballast-turntable');
     await settle(page, 240);
     await page.evaluate(() => window.__app!.resetPerf());

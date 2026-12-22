@@ -8,7 +8,7 @@
  * latched controls would otherwise be overwritten every frame); view, map, HUD and pause keys keep working.
  */
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
-import type { LocalSession } from '@/core/contracts/session';
+import type { SimSession } from '@/core/contracts/session';
 import { createMissionPilot, type MissionPilot, type MissionPilotOptions } from '@/pilot';
 
 export interface PilotDriver {
@@ -17,7 +17,7 @@ export interface PilotDriver {
   /** The pilot of the last start (also after it finished or gave up), null before the first start. */
   readonly pilot: MissionPilot | null;
   /**
-   * Engage the pilot for `mission` (default: the session's own scenario). On the menu path the session's scenario
+   * Engage the pilot for `mission` (default: the page's own scenario). On the menu path the session's scenario
    * enters no craft and the mission is the one the launched craft carries: the caller names it.
    */
   start(mission?: ScenarioDef): void;
@@ -45,7 +45,7 @@ export interface PilotDriver {
  * `options` are handed to every pilot this driver makes (footage: `{ physicsWarp: false }` for `&pilotwarp=0`,
  * settings.ts); absent, the pilot's own defaults.
  */
-export function createPilotDriver(defs: DefLibrary, sim: LocalSession, options?: Pick<MissionPilotOptions, 'physicsWarp'>): PilotDriver {
+export function createPilotDriver(defs: DefLibrary, sim: Pick<SimSession, 'peek' | 'setControls' | 'commands'>, own: ScenarioDef, options?: Pick<MissionPilotOptions, 'physicsWarp'>): PilotDriver {
   let pilot: MissionPilot | null = null;
   let engaged = false;
   let prevUt = 0;
@@ -65,7 +65,7 @@ export function createPilotDriver(defs: DefLibrary, sim: LocalSession, options?:
   const start = (mission?: ScenarioDef): void => {
     if (engaged) return;
     // The pilot starts in the phase that fits the state it finds, so a fresh one is made for every start.
-    pilot = createMissionPilot(defs, mission ?? sim.scenario, options);
+    pilot = createMissionPilot(defs, mission ?? own, options);
     prevUt = sim.peek().simUt;
     engaged = true;
   };
@@ -82,7 +82,7 @@ export function createPilotDriver(defs: DefLibrary, sim: LocalSession, options?:
     },
     start,
     startOrReport(mission, onRefused) {
-      const scenario = mission ?? sim.scenario;
+      const scenario = mission ?? own;
       if (engaged || refused.has(scenario.id)) return;
       try {
         start(scenario);

@@ -163,6 +163,7 @@ describe('the first 45 s of an ascent watched from a neighbouring pad', () => {
   let craftId = '';
   let serverStages: string[] = [];
   let lines = '';
+  let names: Record<string, string | null> = {};
 
   beforeAll(async () => {
     const defs0 = await library();
@@ -200,9 +201,14 @@ describe('the first 45 s of an ascent watched from a neighbouring pad', () => {
     serverStages = world.server.events.filter((e) => e.event.type === 'stageFired').map((e) => (e.event.type === 'stageFired' ? `${e.event.vesselId}#${e.event.stageIndex}` : ''));
     lines = `${tierLines(watch).join('; ')}; engines ${watch.engineChanges.filter((c) => c.what !== 'throttle').map((c) => `${c.what} shown after ${c.shownAfterMs === null ? 'NEVER' : c.shownAfterMs.toFixed(0) + ' ms'}`).join(', ')}; stages shown ${[...watch.stagesShown].map(([k, n]) => `${k} x${n}`).join(', ')}; pieces ${[...watch.pieces.values()].map((p) => `${p.vesselId} ${p.frames} frames, ${p.missing} missing, largest step ${p.maxStep.toFixed(3)} m`).join(', ')}`;
     console.log(lines);
+    names = Object.fromEntries(bob.session.peek().vessels.flatMap((v) => v.crafts.map((c) => [c.ownerId, c.ownerCallsign])));
     ann.session.dispose();
     bob.session.dispose();
   }, 180_000);
+
+  it('each craft is shown with the callsign of its pilot', () => {
+    expect(names).toMatchObject({ ann: 'ANN', bob: 'BOB' });
+  });
 
   it('the rocket on the other pad is drawn where it stands, and within 5 m of the server while it climbs', () => {
     expect(watch.tiers.nearThrusting.compared, lines).toBeGreaterThan(500);

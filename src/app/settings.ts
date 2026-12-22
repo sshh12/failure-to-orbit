@@ -37,7 +37,6 @@
  *                         does not; see `packCache` below for the measurement)
  *   &nearsea=starts       the menu path begins the ocean's near sea with the starts, beside the lighting (default:
  *                         the ocean begins it after its first frame; the paired arm of request app-integration-38)
- *   &calibrate=0          the menu path begins no calibration by itself at the first Play (Settings still runs it)
  *   &ballast=<iterations> the GPU ballast flag: a slower graphics card, simulated (ballast.ts)
  *   &paused=1             the simulation paused from the first frame, as the pause key does: it stays at the
  *                         scenario's first instant
@@ -113,12 +112,6 @@ export interface AppSettings {
    */
   nearSea: 'starts' | 'first';
   /**
-   * The first Play's calibration is flown when it is due (default true). `&calibrate=0`: this page begins none
-   * by itself (the specs of the menu's flows and the mission: their keys must reach the menu, and their frame
-   * lines are not the shots'); Settings > Graphics still runs it when asked.
-   */
-  firstCalibration: boolean;
-  /**
    * THE GPU BALLAST FLAG (`&ballast=<iterations>`): a slower graphics card, simulated - a march of that many
    * steps over every internal pixel in a pass of its own (ballast.ts). With it the calibration must choose a
    * lower profile that still holds the frame rate (the brief's acceptance). 0: none, and the pass is not made.
@@ -154,7 +147,6 @@ export function readSettings(query: URLSearchParams): AppSettings {
     mapFlare: query.has('mapflare') ? query.get('mapflare') !== '0' : null,
     chaseMax: positiveParam(query, 'chasemax'),
     fovDeg: positiveParam(query, 'fov', 170),
-    firstCalibration: query.get('calibrate') !== '0',
     ballast: Number.isFinite(ballast) && ballast > 0 ? Math.round(ballast) : 0,
     scenarioId: query.get('scenario'),
     menu: query.get('menu') === '1',
