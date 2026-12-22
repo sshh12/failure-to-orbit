@@ -8,6 +8,7 @@ import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import type { DockingPortState } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { applyActuators, computeAuthority } from '@/sim/control/allocation';
 import { assembleVessel, splitForStage } from '@/sim/vessel/public';
 import { armPort, portConditions, portModulesOf, portStateAt, refreshPortStates } from '@/sim/vessel/modules/dockingPortState';
 import { givesCommandAuthority, hasCommandAuthority, isRemoteCapable } from '@/sim/vessel/modules/remoteCommand';
@@ -42,6 +43,21 @@ describe('command authority', () => {
     for (const m of capsule.modules) if (m.type === 'command') m.crewAlive = false;
     expect(givesCommandAuthority(capsule)).toBe(false);
     expect(hasCommandAuthority(kestrel)).toBe(false);
+  });
+});
+
+describe('a stage that turns on its thrusters', () => {
+  it('Azimuth S2: full pitch and yaw at once turn it and do not roll it', () => {
+    const v = assembleVessel(defs, 'azimuth-pathfinder', { stagesAlreadyFired: 3 });
+    const st = structureOf(v);
+    v.rcsEnabled = true;
+    computeAuthority(v, st);
+    for (const [pitch, yaw] of [[1, 1], [1, -1], [-1, 1]] as const) {
+      const { tx, ty, tz } = applyActuators(v, st, pitch, 0, yaw, { x: 0, y: 0, z: 0 }, 0, 0, []);
+      expect(Math.sign(tx)).toBe(pitch);
+      expect(Math.sign(tz)).toBe(yaw);
+      expect(Math.abs(ty)).toBeLessThan(0.02 * Math.abs(tx));
+    }
   });
 });
 
