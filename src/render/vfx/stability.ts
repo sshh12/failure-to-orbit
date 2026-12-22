@@ -2,8 +2,7 @@
  * THE MEASURE'S SWITCHES OF B11 (vfx round 2 of 2026-12-15: the night lift-off blinks, the project's fault B11).
  *
  * Each switch takes away ONE thing of the effects - or of what they read from the frame - that changes from one frame
- * to the next while the scene itself does not, so that a measure of the blinks (the render core's
- * tests/browser/render-core/pictureStability.spec.ts, its scene e-plume-night) can be flown with that thing off alone
+ * to the next while the scene itself does not, so that a measure of the blinks can be flown with that thing off alone
  * and with all of them off together on one commit. They are read once, when the feature is made, from the page's
  * address `vfxoff=<name>[,<name>...]` on a page opened with the measurement handle (`coredebug=1`), as the core reads
  * its own `corelook` and `corespec`; without the handle the address is not read and the game is drawn as it is.

@@ -41,7 +41,7 @@ import {
   RADAR_ALTITUDE_SWITCH,
 } from '@/ui';
 import { WARP_LEVELS } from '@/core/contracts/defs';
-import { LAB_STAGES, labVehicleParts, tagLabVehicle, vehicleStaging, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { LAB_STAGES, labVehicleParts, tagLabVehicle, vehicleStaging, withLabVehicle } from '../../support/labVehicle';
 import { describeStages as describeStageWords } from '@/core/defs/stageWords';
 import { UI_COLORS } from '@/core/ui/theme';
 import { balanceColumns } from '@/ui/hud/hud';

@@ -750,8 +750,7 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
 /**
  * The frozen start for reference captures: `?deterministic=1&paused=1`, as the lab pages have it.
  * The simulation never leaves the scenario's first instant, the camera stands in its final pose from the first
- * frame, and a frame-exact capture is the same picture on a second load, to the bit (the lead's probe,
- * tests/browser/shell/baseline-exact-probe.spec.ts, shows the same for three loads of both app checkpoints).
+ * frame, and a frame-exact capture is the same picture on a second load, to the bit.
  */
 test('frozen start (?deterministic=1&paused=1): the simulation stands at its first instant, the camera is at rest, a second load gives the same picture', async ({ page, pageLog }) => {
   test.setTimeout(15 * 60_000);

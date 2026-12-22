@@ -36,7 +36,7 @@
  *
  *  THE MESH STORE WRITES BANDS (textures.ts: the default piece, 64 rows of a 2048-wide map). A band written with
  *  an origin is, to the byte, the whole copy's rows, and every library texture at rest is the old way's at every
- *  mip level (labs/vehicle/textureProof.ts; tests/browser/cold-start/textureProof.spec.ts holds it in the suite).
+ *  mip level.
  */
 import { mipCount } from '../util/gpu';
 
@@ -154,8 +154,7 @@ interface Job<Enc, Img, Tex> {
 export const DEFAULT_PIECE_TEXELS = 2048 * 64;
 /**
  * Bytes handed to the GPU a frame by the mesh store's texture writes (and the features' geometry that takes from
- * the same budget): 2 MiB, four bands of a 2048-wide map. DERIVED
- * (tests/browser/render-core/textureBands.perf.spec.ts): the GPU process spends 0.29 to 0.46 ms per MiB of bands
+ * the same budget): 2 MiB, four bands of a 2048-wide map. MEASURED: the GPU process spends 0.29 to 0.46 ms per MiB of bands
  * in its WebGPU batches (0.83 in the noisiest fit), 0.03 to 0.10 ms per MiB of mip levels, about 1 ms of its own a
  * frame. The page's uploads were allowed 2 ms a frame: the same 2 ms of the GPU process at the
  * dearest rate is 2.4 MiB, rounded down to 2 MiB (no display interval of 33 ms at any budget measured, to 16 MiB).

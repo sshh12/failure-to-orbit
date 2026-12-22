@@ -32,7 +32,7 @@ import {
   viewForward,
   type ViewFrame,
 } from '@/camera';
-import { LAB_VEHICLE_ID, labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { LAB_VEHICLE_ID, labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 beforeAll(async () => {

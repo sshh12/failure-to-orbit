@@ -1,5 +1,5 @@
 {
-  "recorded": "RTX 5090, 2560 x 1440, 2026-12-01 (tests/browser/bench/calibration.perf.spec.ts; response body sizes)",
+  "recorded": "RTX 5090, 2560 x 1440, 2026-12-01 (response body sizes)",
   "boot": { "bytes": 321699164, "paths": [
     "/assets/terrain/earth-volcanic-coast/aa-aerial.ah.webp",
     "/assets/terrain/earth-volcanic-coast/aa-aerial.nra.webp",

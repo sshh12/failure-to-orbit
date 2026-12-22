@@ -1,7 +1,6 @@
 /**
- * Every render feature of the game, built through each package's public factory exactly as its hand-off
- * documents it (labs/integration/features.ts builds the same set
- * for the integration lab), plus the map view's overlay.
+ * Every render feature of the game, built through each package's public factory, plus the map view's overlay
+ * (labs/shell/features.ts builds the same set for a page without the game).
  *
  * Registration order: opaque geometry first (terrain, the giants' decks and rings, vessels, launch site), then water, sky, atmosphere and
  * clouds, the effects, and the cockpit last; `RenderFeature.order` decides the order inside each hook (the

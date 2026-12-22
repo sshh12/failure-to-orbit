@@ -15,7 +15,7 @@ import { v3 } from '@/core/math/vec3';
 import { chaseDistanceLimits, createChaseRig, createMapRig, MAP_MAX_DISTANCE, vesselComRoot, viewForward, type ChaseCinema, type MapCinema } from '@/camera';
 import { createCinema } from '@/app/cinema';
 import { readSettings } from '@/app/settings';
-import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 beforeAll(async () => {

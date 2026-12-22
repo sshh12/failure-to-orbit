@@ -37,7 +37,7 @@ export interface LabAppOptions {
   /**
    * How the features are started (default: one after the other, each start awaited before the next begins).
    * A page that starts them as a host with stages does - side by side, with `renderer.stageBegins()` and
-   * `stageRegistered()` (labs/render-core/start) - does it here: `start(feature)` is the
+   * `stageRegistered()` - does it here: `start(feature)` is the
    * kit's own start of one feature (`renderer.addFeature`, noted in the page's performance timeline).
    */
   startFeatures?: (renderer: CoreRenderer, features: readonly RenderFeature[], start: (feature: RenderFeature) => Promise<void>) => Promise<void>;
@@ -131,8 +131,7 @@ export async function createLabApp(options: LabAppOptions): Promise<LabApp> {
     const startFeature = async (f: RenderFeature): Promise<void> => {
       const from = performance.now();
       await renderer.addFeature(f);
-      // Each feature's start in the page's performance timeline, as the renderer's own is ('render-core.create'):
-      // tests/browser/cold-start/featureStarts.perf.spec.ts lays the main thread's tasks over it.
+      // Each feature's start in the page's performance timeline, as the renderer's own is ('render-core.create').
       performance.measure(`lab.start:${f.id}`, { start: from, end: performance.now() });
     };
     if (options.startFeatures) await options.startFeatures(renderer, featureList, startFeature);

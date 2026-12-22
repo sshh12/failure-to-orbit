@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { TileSourceSpec } from '@/core/contracts/terrain';
 import { absoluteTileSourceSpec, fetchTileSourceSpec, listTileSets } from '@/render/terrain/tileSourceSpec';
 
-const PAGE = 'http://127.0.0.1:5173/labs/terrain/?scene=lowOrbit';
+const PAGE = 'http://127.0.0.1:5173/labs/shell/?scene=lowOrbit';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {

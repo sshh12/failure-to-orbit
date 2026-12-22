@@ -1,5 +1,5 @@
 /**
- * What a picture of the sea is made from, as hashes (debug; OceanDebug.fingerprint, tests/browser/ocean/states.spec.ts):
+ * What a picture of the sea is made from, as hashes (debug; OceanDebug.fingerprint):
  * the ocean's own state of the latest frame and the shared resources its passes read. Two
  * frame-exact captures of one scene that differ in the sea differ in at least one of these, and the name says
  * which input was not the same on both loads. Nothing here runs unless a spec asks for it.

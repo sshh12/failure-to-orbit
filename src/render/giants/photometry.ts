@@ -29,7 +29,7 @@
  * The worker measures the map into row histograms (`MapHistograms`), the fit runs on them, and the worker writes the
  * deck's albedo as the texture the shader reads (mapWorker.ts): the shader multiplies nothing.
  *
- * What the model of the light leaves out, measured instead on the picture (tests/browser/giants): the multiple
+ * What the model of the light leaves out, measured instead on the picture: the multiple
  * scattering in the shell and between shell and deck, the sphericity of the shell, and that the renderer's view path
  * carries the deck's light by the direct beam and the march's multiple scattering, not by the single-scattered
  * forward share that `up` counts. Pure float64, unit-tested.

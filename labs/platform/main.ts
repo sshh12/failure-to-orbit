@@ -109,7 +109,7 @@ window.__platform = {
     return m.contentHash;
   },
 };
-// The harness contract (labs/template): the test API, the adapter report, ready. The lab draws nothing; the
+// The harness contract: the test API, the adapter report, ready. The lab draws nothing; the
 // adapter is asserted because every browser spec runs on the real GPU.
 const testApi = installTestApi({ kind: 'lab', name: 'platform', scenarioId: 'none' });
 acquireGpu({ onError: testApi.reportError }).then(

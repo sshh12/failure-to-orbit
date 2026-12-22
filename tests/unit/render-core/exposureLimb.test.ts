@@ -4,7 +4,7 @@
  * limb (the mean sphere says a part of it is visible) while the limb's air still takes its light (the
  * transmittance along its centre ray is 0, then a few thousandths): the rules under the sun bounded the
  * exposure at sunny 16 of that light and the target fell to EV_MIN (the measure's sunrise from 400 km,
- * tests/browser/render-core/pictureStability.spec.ts f-sunrise-leo: EV 5.2 -> -2.3 in three seconds, the
+ * an orbital sunrise: EV 5.2 -> -2.3 in three seconds, the
  * frame white, then back in one step). The frames below are made like the measure's: the planet's night side
  * with the bright air of the limb over its disc (lit geometry to the meter), the camera above the air.
  */

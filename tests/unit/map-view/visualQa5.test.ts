@@ -33,7 +33,7 @@ beforeAll(async () => {
 
 const pointer = (p: Partial<PointerState> = {}): PointerState => ({ x: -100, y: -100, dx: 0, dy: 0, buttons: 0, pressed: false, released: false, doubleClick: false, wheel: 0, shift: false, ctrl: false, alt: false, overUi: false, ...p });
 
-/** The lab's default view of the synthetic scene (labs/map-view/main.ts) at a distance from a body. */
+/** The lab's default view of the synthetic scene at a distance from a body. */
 function labCamera(s: SimSnapshot, bodyId: string, dist: number): CameraState {
   const body = s.bodies.find((b) => b.id === bodyId)!;
   const moon = s.bodies.find((b) => b.id === homeMoonId(defs))!;

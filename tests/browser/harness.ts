@@ -11,12 +11,8 @@
  *    the display awake, because Chrome paces frames at about 57.5 Hz while the monitor sleeps (see
  *    keepDisplayAwake). A spec that judges requestAnimationFrame pacing measures the harness clock first
  *    (measureHarnessClock) and judges only on a nominal one (expectNominalClock).
- *  - Reference images: open a checkpoint with openCheckpoint and compare with
- *    compareToBaseline / expectBaseline; only the lead records (recordBaseline). A reference capture is a
- *    lead-in that is thrown away and two captures that must be identical to the bit (baselineLogic.ts).
  */
-import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,10 +20,6 @@ import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { AdapterReport } from '../../src/core/contracts/testApi';
-import { captureFrameExact, describeStep, manifestProblems, type BaselineCheckpoint, type BaselineManifest, type BaselineStep, type BaselineTolerance, type ExactPair } from './baselineLogic';
-
-export { captureFrameExact, exactPairVerdict, manifestProblems, NotFrameExactError } from './baselineLogic';
-export type { BaselineCheckpoint, BaselineManifest, BaselineStep, BaselineTolerance, ExactCapture, ExactPair } from './baselineLogic';
 
 export { expect };
 
@@ -263,7 +255,7 @@ export let lastDisplayIdleSeconds: number | null = null;
 /**
  * Keep the display awake until the returned function is called (Windows; elsewhere a no-op).
  *
- * Why (measured 2026-11-11 with tests/browser/shell/frame-clock.perf.spec.ts): on
+ * Why (measured): on
  * Windows, Chrome's GPU process takes its frame clock from the monitor's vertical blank
  * (IDXGIOutput::WaitForVBlank). While the monitor SLEEPS that wait returns at once, and Chrome falls back to
  * sleeping one frame interval rounded up to a whole millisecond (17 ms), which with the scheduling overhead
@@ -421,197 +413,19 @@ export function expectNominalClock(clock: FrameClockStats, label = 'harness cloc
   );
 }
 
-// ------------------------------------------------------------------------------------- reference images
-
-/**
- * Reference images. The lead records one PNG per checkpoint in deterministic mode into
- * data/baselines/ (git-ignored) and tracks tests/browser/baselines.manifest.json: per checkpoint the page it
- * is captured from, the file, its sha256 and its tolerance. Packages that touch the renderer compare with
- * compareToBaseline / expectBaseline and never record.
- *
- * Deterministic, FRAME-EXACT capture. The page is opened with frozen presentation time (the labs'
- * `deterministic=1&paused=1`, the app's window.__test.setDeterministic / setPaused). When streaming is idle
- * the harness calls window.__test.renderExact(frames): the page restarts every temporal sequence (jitter,
- * noise, histories, exposure), renders exactly `frames` frames and holds the last one on screen; the
- * screenshot is of that held frame. Waiting "about N frames" and then taking a screenshot from Node is NOT
- * a capture: anything that integrates over frames is then at a different phase on every load (measured:
- * 18 % of the pixels of a low-orbit view differed between two loads, which forced a tolerance a 130 x 130
- * pixel change could pass under). A page without renderExact cannot be a source of reference images.
- * The environment a recording was made in (the tile sets' content hashes, the Chrome version, the adapter)
- * is stored with it: a comparison made in another environment says so.
- *
- * Difference measure, on 8-bit sRGB values, alpha ignored:
- *   meanAbs  mean over all pixels and the three channels of |a - b|
- *   p999     99.9th percentile over pixels of the largest channel difference of the pixel
- * so that a change of one pixel row of a 720-row image (0.139 % of the pixels) moves p999, and a faint
- * change everywhere moves meanAbs.
- *
- * Tolerance: each checkpoint is captured from three or more fresh page loads; its tolerance is three times
- * the largest difference between any two of them, and never below the manifest's floor. With a frame-exact
- * capture that difference is what the GPU itself does not repeat, which is nothing or nearly nothing; a
- * checkpoint whose loads differ visibly is not accepted as a reference until the cause is found.
- *
- * The first-capture rule (baselineLogic.ts): the capture of a load, for a recording and for
- * a comparison alike, is a lead-in that is thrown away and two more captures that must be identical to the
- * bit; the second of them is used. A page whose two captures differ is not frame-exact and fails as such.
- *
- * A checkpoint is its page plus its setup: steps run on the page's test handles after it has loaded (a
- * camera of the integration lab, the app's deterministic switches, frames stepped with the loop stopped).
- * openCheckpoint runs both, so that a recording and every later comparison stand at the same view.
- */
-export interface ImageDifference {
-  meanAbs: number;
-  p999: number;
-  maxAbs: number;
-  /** Fraction of pixels with any difference. */
-  differingFraction: number;
-  width: number;
-  height: number;
-}
-
-export interface BaselineComparison extends ImageDifference {
-  name: string;
-  tolerance: BaselineTolerance;
-  /** The checkpoint is marked exact in the manifest: it passes only when no pixel differs (the tolerance is not consulted). */
-  exact: boolean;
-  pass: boolean;
-  /** Tile sets whose content hash differs from the recording's ("earth ab20... -> 77c1..."); empty when the data is the recorded snapshot. */
-  dataChanged: string[];
-  /** What else differs from the recording's environment: the Chrome version, the adapter ("chrome 157.0.8103.78 -> 158.0.8200.10"). */
-  environmentChanged: string[];
-  /** Written when the comparison fails: the capture and a difference image (differences amplified 8x), for looking at. */
-  actualFile: string | null;
-  diffFile: string | null;
-  /** How the discarded lead-in capture differed from the capture that was compared; null when the caller supplied the capture. */
-  leadIn: ExactPair | null;
-}
-
-export interface BaselineStore {
-  /** Manifest file (default tests/browser/baselines.manifest.json). */
-  manifestFile?: string;
-}
-
-export const BASELINE_MANIFEST_FILE = path.join(repoRoot, 'tests', 'browser', 'baselines.manifest.json');
-
-export function readBaselineManifest(store: BaselineStore = {}): BaselineManifest {
-  const file = store.manifestFile ?? BASELINE_MANIFEST_FILE;
-  const m = JSON.parse(fs.readFileSync(file, 'utf8')) as BaselineManifest;
-  if (m.version !== 1) throw new Error(`${file}: unknown baseline manifest version ${String(m.version)}`);
-  return m;
-}
-
-/** Run a checkpoint's setup steps on the page (see BaselineStep). A call that returns false or null fails the setup. */
-export async function runBaselineSteps(page: Page, steps: readonly BaselineStep[], timeoutMs = 180_000): Promise<void> {
-  for (const step of steps) {
-    if ('waitIdle' in step) {
-      await page.waitForFunction(() => window.__test !== undefined && window.__test.isIdle(), undefined, { timeout: timeoutMs });
-    } else if ('waitFrames' in step) {
-      await page.evaluate((n) => window.__test!.waitFrames(n), step.waitFrames);
-    } else {
-      const outcome = await page.evaluate(
-        async ({ path: dotted, args, repeat }) => {
-          const parts = dotted.split('.');
-          let owner: unknown = window;
-          for (const part of parts.slice(0, -1)) {
-            owner = (owner as Record<string, unknown> | null | undefined)?.[part];
-            if (owner === null || owner === undefined) return `${part} is not on this page`;
-          }
-          const fn = (owner as Record<string, unknown>)[parts[parts.length - 1]!];
-          if (typeof fn !== 'function') return `${dotted} is not a function on this page`;
-          let result: unknown;
-          for (let i = 0; i < repeat; i++) result = await (fn as (...a: unknown[]) => unknown).apply(owner, args);
-          return result === false || result === null ? `it returned ${String(result)}: the page could not do what the step asks` : null;
-        },
-        { path: step.call, args: step.args ?? [], repeat: step.repeat ?? 1 },
-      );
-      if (outcome !== null) throw new Error(`checkpoint setup step ${describeStep(step)} failed: ${outcome}`);
-    }
-  }
-}
-
-/**
- * Open a checkpoint as its reference image was (or will be) recorded: its page at the manifest's viewport,
- * on the discrete GPU, then its setup steps. Follow with expectBaseline(page, name).
- */
-export async function openCheckpoint(page: Page, name: string, opts: BaselineStore & { timeoutMs?: number } = {}): Promise<BaselineCheckpoint> {
-  const m = readBaselineManifest(opts);
-  const entry = baselineEntry(m, name);
-  if (entry.page === null) throw new Error(`checkpoint "${name}" is not framed: it has no page`);
-  const [width, height] = m.viewport;
-  const size = page.viewportSize();
-  if (!size || size.width !== width || size.height !== height) throw new Error(`checkpoint "${name}" is captured at ${width} x ${height} (the manifest's viewport); the page is ${size ? `${size.width} x ${size.height}` : 'of no fixed size'}: test.use({ viewport, deviceScaleFactor: 1 })`);
-  await openPage(page, entry.page, { timeoutMs: opts.timeoutMs ?? 180_000 });
-  await assertDiscreteGpu(page);
-  await runBaselineSteps(page, entry.setup ?? [], opts.timeoutMs ?? 180_000);
-  return entry;
-}
-
-const sha256 = (buf: Buffer): string => createHash('sha256').update(buf).digest('hex');
-
-/** Content hashes of the baked tile sets on this machine (the site-data snapshot of a capture). */
-export function tileSnapshot(): Record<string, string> {
-  const root = path.join(repoRoot, 'data', 'tiles');
-  const out: Record<string, string> = {};
-  if (!fs.existsSync(root)) return out;
-  for (const e of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const manifest = path.join(root, e.name, 'manifest.json');
-    if (e.isDirectory() && fs.existsSync(manifest)) out[e.name] = (JSON.parse(fs.readFileSync(manifest, 'utf8')) as { contentHash?: string }).contentHash ?? 'unknown';
-  }
-  return out;
-}
-
-/** The difference measure of the reference images between two PNG buffers of equal size. */
-export function imageDifference(a: Buffer, b: Buffer): ImageDifference & { diff: Buffer } {
-  const A = PNG.sync.read(a);
-  const B = PNG.sync.read(b);
-  if (A.width !== B.width || A.height !== B.height) throw new Error(`imageDifference: size mismatch (${A.width}x${A.height} against ${B.width}x${B.height})`);
-  const n = A.width * A.height;
-  const histogram = new Uint32Array(256);
-  const out = new PNG({ width: A.width, height: A.height });
-  let sum = 0;
-  let max = 0;
-  let differing = 0;
-  for (let p = 0, i = 0; p < n; p++, i += 4) {
-    const dr = Math.abs(A.data[i]! - B.data[i]!);
-    const dg = Math.abs(A.data[i + 1]! - B.data[i + 1]!);
-    const db = Math.abs(A.data[i + 2]! - B.data[i + 2]!);
-    const d = Math.max(dr, dg, db);
-    sum += dr + dg + db;
-    histogram[d]!++;
-    if (d > 0) differing++;
-    if (d > max) max = d;
-    out.data[i] = Math.min(255, dr * 8);
-    out.data[i + 1] = Math.min(255, dg * 8);
-    out.data[i + 2] = Math.min(255, db * 8);
-    out.data[i + 3] = 255;
-  }
-  // 99.9th percentile: the smallest value v such that at least 99.9 % of the pixels differ by v or less.
-  const need = Math.ceil(0.999 * n);
-  let seen = 0;
-  let p999 = 0;
-  for (let v = 0; v < 256; v++) {
-    seen += histogram[v]!;
-    if (seen >= need) {
-      p999 = v;
-      break;
-    }
-  }
-  return { meanAbs: sum / (n * 3), p999, maxAbs: max, differingFraction: differing / n, width: A.width, height: A.height, diff: PNG.sync.write(out) };
-}
-
 /** Loads a frame-exact capture may need before streaming stays idle through its frames. */
 const EXACT_ATTEMPTS = 5;
 
 /**
- * The frame-exact capture of a reference image: wait for idle, have the page restart its temporal sequences,
+ * A frame-exact capture: wait for idle, have the page restart its temporal sequences,
  * render exactly `frames` frames and hold the last (window.__test.renderExact), then take the screenshot of
- * the held frame. If work arrived while the frames were rendered the frame is not the reference frame: wait
+ * the held frame. If work arrived while the frames were rendered, wait
  * for idle and ask again. The page must already be open in deterministic mode.
  */
 export async function captureDeterministic(page: Page, frames = 64, timeoutMs = 180_000): Promise<Buffer> {
   await page.waitForFunction(() => window.__test !== undefined, undefined, { timeout: timeoutMs });
   if (!(await page.evaluate(() => typeof window.__test!.renderExact === 'function'))) {
-    throw new Error('this page has no window.__test.renderExact (request lead-3): a reference image cannot be captured frame-exactly from it. For a screenshot that is not a reference use captureSettled.');
+    throw new Error('this page has no window.__test.renderExact: it cannot be captured frame-exactly.');
   }
   for (let attempt = 1; attempt <= EXACT_ATTEMPTS; attempt++) {
     await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: timeoutMs });
@@ -619,213 +433,5 @@ export async function captureDeterministic(page: Page, frames = 64, timeoutMs = 
     if (held.frames !== frames) throw new Error(`renderExact(${frames}) held frame ${held.frames}`);
     if (held.idle) return page.screenshot();
   }
-  throw new Error(`streaming did not stay idle through ${frames} frames in ${EXACT_ATTEMPTS} attempts: the page is not settled enough for a reference image`);
-}
-
-/**
- * The capture of a reference image under the first-capture rule: a lead-in frame-exact capture that is
- * thrown away, then two more that must be identical to the bit (NotFrameExactError otherwise); the second
- * is the capture. `what` names the checkpoint in the failure.
- */
-export async function captureReference(page: Page, frames = 64, what = 'the page', timeoutMs = 180_000): Promise<{ image: Buffer; leadIn: ExactPair }> {
-  return captureFrameExact(() => captureDeterministic(page, frames, timeoutMs), what);
-}
-
-/**
- * A screenshot of a settled page for looking at, NOT a reference image: waits for idle, lets `frames` frames
- * pass and takes the picture. Which frame it shows differs from load to load.
- */
-export async function captureSettled(page: Page, frames = 64, timeoutMs = 180_000): Promise<Buffer> {
-  await page.waitForFunction(() => window.__test !== undefined && window.__test.isIdle(), undefined, { timeout: timeoutMs });
-  await page.evaluate((n) => window.__test!.waitFrames(n), frames);
-  await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: timeoutMs });
-  await page.evaluate(() => window.__test!.waitFrames(4));
-  return page.screenshot();
-}
-
-/** The Chrome version and the adapter of a page, as stored with a recording. */
-async function environmentOf(page: Page): Promise<{ chrome: string; adapter: string }> {
-  const adapter = await page.evaluate(() => window.__test?.adapter ?? null);
-  return { chrome: page.context().browser()?.version() ?? 'unknown', adapter: adapter ? `${adapter.vendor} ${adapter.description}`.trim() : 'unknown' };
-}
-
-function baselineEntry(m: BaselineManifest, name: string): BaselineCheckpoint {
-  const entry = m.checkpoints[name];
-  if (!entry) throw new Error(`no checkpoint "${name}" in the baseline manifest (known: ${Object.keys(m.checkpoints).join(', ')})`);
-  return entry;
-}
-
-/**
- * Compare the page, as it is now, with the recorded reference image of checkpoint `name`. The caller has
- * opened the checkpoint's page (`readBaselineManifest().checkpoints[name].page`) at the manifest's viewport.
- * Reports the mean absolute difference and the 99.9th percentile against the checkpoint's tolerance; it does
- * not assert (expectBaseline does). The page is captured under the first-capture rule (a lead-in, then two
- * captures that must be identical: a page that is not frame-exact throws NotFrameExactError and is not
- * compared). `capture` compares a PNG the caller already took instead of the page.
- */
-export async function compareToBaseline(page: Page, name: string, opts: BaselineStore & { capture?: Buffer } = {}): Promise<BaselineComparison> {
-  const m = readBaselineManifest(opts);
-  const entry = baselineEntry(m, name);
-  if (entry.status !== 'recorded' || !entry.file || !entry.sha256 || !entry.tolerance) throw new Error(`checkpoint "${name}" has no recorded reference image yet (status ${entry.status}); the lead records it`);
-  const file = path.join(repoRoot, m.dir, entry.file);
-  if (!fs.existsSync(file)) throw new Error(`reference image ${path.relative(repoRoot, file)} is missing (data/baselines is not in git: it is restored from the lead's recording, never re-recorded by a package)`);
-  const reference = fs.readFileSync(file);
-  if (sha256(reference) !== entry.sha256) throw new Error(`reference image ${path.relative(repoRoot, file)} is not the recorded one (sha256 ${sha256(reference).slice(0, 16)}, manifest ${entry.sha256.slice(0, 16)})`);
-  const taken = opts.capture ? null : await captureReference(page, entry.frames, `checkpoint "${name}"`);
-  const actual = opts.capture ?? taken!.image;
-  const d = imageDifference(reference, actual);
-  // An exact checkpoint (its recording's loads were one picture) must not move a pixel; the others are held to their tolerance.
-  const exact = entry.exact === true;
-  const pass = exact ? d.maxAbs === 0 : d.meanAbs <= entry.tolerance.meanAbs && d.p999 <= entry.tolerance.p999;
-  const now = tileSnapshot();
-  const then = entry.recorded?.tiles ?? {};
-  const dataChanged = Object.keys({ ...then, ...now })
-    .sort()
-    .filter((k) => then[k] !== now[k])
-    .map((k) => `${k} ${then[k] ?? 'absent'} -> ${now[k] ?? 'absent'}`);
-  const env = await environmentOf(page);
-  const environmentChanged: string[] = [];
-  if (entry.recorded && entry.recorded.chrome !== env.chrome) environmentChanged.push(`chrome ${entry.recorded.chrome} -> ${env.chrome}`);
-  if (entry.recorded && entry.recorded.adapter !== env.adapter) environmentChanged.push(`adapter ${entry.recorded.adapter} -> ${env.adapter}`);
-  let actualFile: string | null = null;
-  let diffFile: string | null = null;
-  if (!pass) {
-    // (BASELINE_ACTUAL_DIR, relative to the repository: a directory of the run's own for the pictures that
-    // differ. Two image gates that run side by side - the gate's class gpu-shared - must not write each other's
-    // `<name>.actual.png`; without it the directory is the one every earlier run wrote.)
-    const own = process.env['BASELINE_ACTUAL_DIR'];
-    const dir = own ? path.resolve(repoRoot, own) : path.join(repoRoot, 'out', 'screens', 'baselines');
-    fs.mkdirSync(dir, { recursive: true });
-    actualFile = path.join(dir, `${name}.actual.png`);
-    diffFile = path.join(dir, `${name}.diff.png`);
-    fs.writeFileSync(actualFile, actual);
-    fs.writeFileSync(diffFile, d.diff);
-  }
-  return { name, meanAbs: d.meanAbs, p999: d.p999, maxAbs: d.maxAbs, differingFraction: d.differingFraction, width: d.width, height: d.height, tolerance: entry.tolerance, exact, pass, dataChanged, environmentChanged, actualFile, diffFile, leadIn: taken?.leadIn ?? null };
-}
-
-/** One line for logs and failure messages. */
-export function describeComparison(c: BaselineComparison): string {
-  return (
-    (c.exact
-      ? `${c.name}: EXACT (no pixel may differ): ${Math.round(c.differingFraction * c.width * c.height)} pixels differ, by up to ${c.maxAbs} level(s) (mean |diff| ${c.meanAbs.toFixed(4)}, 99.9th percentile ${c.p999})`
-      : `${c.name}: mean |diff| ${c.meanAbs.toFixed(4)} (tolerance ${c.tolerance.meanAbs.toFixed(4)}), 99.9th percentile ${c.p999} (tolerance ${c.tolerance.p999}), ` +
-        `max ${c.maxAbs}, ${(c.differingFraction * 100).toFixed(3)} % of pixels differ`) +
-    (c.dataChanged.length > 0 ? `; SITE DATA CHANGED since the recording: ${c.dataChanged.join(', ')}` : '') +
-    (c.environmentChanged.length > 0 ? `; ENVIRONMENT CHANGED since the recording: ${c.environmentChanged.join(', ')}` : '') +
-    (c.leadIn && !c.leadIn.identical ? `; the discarded lead-in capture differed in ${c.leadIn.differingPixels} pixels (request core-7)` : '') +
-    (c.actualFile ? `; see ${path.relative(repoRoot, c.actualFile)} and ${path.relative(repoRoot, c.diffFile!)}` : '')
-  );
-}
-
-/** compareToBaseline as an assertion: fails with the numbers, the files to look at, and a note when the site data differs. */
-export async function expectBaseline(page: Page, name: string, opts: BaselineStore & { capture?: Buffer } = {}): Promise<BaselineComparison> {
-  const c = await compareToBaseline(page, name, opts);
-  if (!c.pass) throw new Error(`reference image differs: ${describeComparison(c)}. Re-recording needs a note signed by the lead.`);
-  return c;
-}
-
-/** Fresh page loads a recording is made from (the tolerance comes from their largest pairwise difference). */
-export const BASELINE_LOADS = 3;
-
-/**
- * Record the reference image of checkpoint `name` (THE LEAD'S ACT: `note` is the signed note that goes into
- * the manifest; a package never calls this). `open` navigates the page to the checkpoint in deterministic
- * mode (openCheckpoint); it is called once per load, `loads` times (at least three), each a fresh
- * navigation. Each load is captured under the first-capture rule: a lead-in that is thrown away and two
- * captures that must be identical to the bit; a load that is not frame-exact throws NotFrameExactError and
- * NOTHING is recorded. The first load's capture becomes the reference; the tolerance is three times the
- * largest difference between any two of the loads' captures, at least the manifest's floor.
- */
-export async function recordBaseline(
-  page: Page,
-  name: string,
-  open: (page: Page) => Promise<void>,
-  opts: BaselineStore & { note: string; loads?: number },
-): Promise<{ entry: BaselineCheckpoint; selfDifference: ImageDifference; loads: number; leadInDifferingPixels: number[] }> {
-  if (!opts.note || opts.note.trim().length < 8) throw new Error('recordBaseline needs the lead-signed note (who, when, why)');
-  const loads = opts.loads ?? BASELINE_LOADS;
-  if (loads < BASELINE_LOADS) throw new Error(`a reference image is recorded from at least ${BASELINE_LOADS} loads (asked for ${loads})`);
-  const manifestFile = opts.manifestFile ?? BASELINE_MANIFEST_FILE;
-  const m = readBaselineManifest(opts);
-  const entry = baselineEntry(m, name);
-  // The framing is judged as a pending checkpoint's; what an earlier recording left on the entry (exact, or
-  // the reason it was not) is not part of the framing and is decided again below.
-  const { exact: _exactBefore, notExact: _reasonBefore, ...framing } = entry;
-  void _exactBefore;
-  void _reasonBefore;
-  const problems = manifestProblems({ ...m, checkpoints: { [name]: { ...framing, status: 'pending' } } });
-  if (problems.length > 0) throw new Error(`checkpoint "${name}" cannot be recorded as the manifest frames it: ${problems.join('; ')}`);
-  const captures: Buffer[] = [];
-  const leadInDifferingPixels: number[] = [];
-  for (let k = 0; k < loads; k++) {
-    if (k > 0) await page.goto('about:blank');
-    await open(page);
-    const taken = await captureReference(page, entry.frames, `checkpoint "${name}" (load ${k + 1} of ${loads})`);
-    captures.push(taken.image);
-    leadInDifferingPixels.push(taken.leadIn.differingPixels);
-  }
-  const first = captures[0]!;
-  // The largest difference between any two loads, statistic by statistic.
-  let self = imageDifference(first, first);
-  for (let a = 0; a < captures.length; a++) {
-    for (let b = a + 1; b < captures.length; b++) {
-      const d = imageDifference(captures[a]!, captures[b]!);
-      // WHERE two loads differ, said at once: the lead has to name the element in the manifest (`notExact`),
-      // and a count without a place sends him to record again to find it.
-      if (d.maxAbs > 0) {
-        const A = PNG.sync.read(captures[a]!);
-        const B = PNG.sync.read(captures[b]!);
-        const places: string[] = [];
-        let count = 0;
-        for (let p = 0, i = 0; p < A.width * A.height; p++, i += 4) {
-          if (A.data[i] === B.data[i] && A.data[i + 1] === B.data[i + 1] && A.data[i + 2] === B.data[i + 2]) continue;
-          count++;
-          if (places.length < 8) places.push(`(x ${p % A.width}, y ${Math.floor(p / A.width)}: ${A.data[i]}/${A.data[i + 1]}/${A.data[i + 2]} against ${B.data[i]}/${B.data[i + 1]}/${B.data[i + 2]})`);
-        }
-        console.log(`[baseline] ${name}: loads ${a + 1} and ${b + 1} differ in ${count} pixel(s): ${places.join(', ')}${count > places.length ? ', ...' : ''}`);
-      }
-      self = { ...d, meanAbs: Math.max(self.meanAbs, d.meanAbs), p999: Math.max(self.p999, d.p999), maxAbs: Math.max(self.maxAbs, d.maxAbs), differingFraction: Math.max(self.differingFraction, d.differingFraction) };
-    }
-  }
-  const tolerance: BaselineTolerance = {
-    meanAbs: Math.max(m.floor.meanAbs, 3 * self.meanAbs),
-    p999: Math.max(m.floor.p999, 3 * self.p999),
-  };
-  const dir = path.join(repoRoot, m.dir);
-  fs.mkdirSync(dir, { recursive: true });
-  const file = `${name}.png`;
-  fs.writeFileSync(path.join(dir, file), first);
-  const env = await environmentOf(page);
-  const head = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
-  // Exact when the loads are one picture and the lead has not said otherwise (a reason on the entry stands,
-  // whatever these three loads did: the lead has seen another state on other loads). Loads that differ keep
-  // the lead's reason, or get an empty one that the manifest's validation rejects until the lead has written it.
-  const identical = self.maxAbs === 0;
-  const { exact: _wasExact, notExact: reasonBefore, ...kept } = entry;
-  void _wasExact;
-  const recorded: BaselineCheckpoint = {
-    ...kept,
-    ...(identical && !reasonBefore ? { exact: true } : { notExact: reasonBefore ?? { reason: '', request: '' } }),
-    status: 'recorded',
-    file,
-    sha256: sha256(first),
-    width: self.width,
-    height: self.height,
-    tolerance,
-    selfDifference: { meanAbs: self.meanAbs, p999: self.p999 },
-    loads,
-    recorded: {
-      at: new Date().toISOString(),
-      commit: head.status === 0 ? head.stdout.trim() : 'unknown',
-      chrome: env.chrome,
-      adapter: env.adapter,
-      tiles: tileSnapshot(),
-      note: opts.note.trim(),
-      leadInDifferingPixels,
-    },
-  };
-  m.checkpoints[name] = recorded;
-  fs.writeFileSync(manifestFile, `${JSON.stringify(m, null, 1)}\n`);
-  return { entry: recorded, selfDifference: self, loads, leadInDifferingPixels };
+  throw new Error(`streaming did not stay idle through ${frames} frames in ${EXACT_ATTEMPTS} attempts: the page is not settled enough`);
 }

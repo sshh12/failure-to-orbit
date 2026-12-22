@@ -9,9 +9,9 @@ import type { SimEventType } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { v3 } from '@/core/math/vec3';
-import { LAB_PARTS, LabEngines, placeVehicle } from '../../../labs/audio/labVehicle';
-import { baseSnapshot, compose, externalAt, frames, labEngines, labVesselId, listener, makeEvent, SEA_LEVEL, seatOf, steadyEngines, type ListenerSpec, type SceneState } from '../../../labs/audio/scenes';
-import { eventsScript, modeScript, steadyScript } from '../../../labs/audio/scripts';
+import { LAB_PARTS, LabEngines, placeVehicle } from '../../../tests/support/audio/labVehicle';
+import { baseSnapshot, compose, externalAt, frames, labEngines, labVesselId, listener, makeEvent, SEA_LEVEL, seatOf, steadyEngines, type ListenerSpec, type SceneState } from '../../../tests/support/audio/scenes';
+import { eventsScript, modeScript, steadyScript } from '../../../tests/support/audio/scripts';
 
 let lib: DefLibrary;
 let cfg: AudioConfig;

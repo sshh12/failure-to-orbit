@@ -11,7 +11,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { createFakeSim } from '@/core/fakes/fakeSim';
-import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 beforeAll(async () => {

@@ -962,8 +962,8 @@ fn waterBodyAmbient(s: Surface, a: AmbientInput) -> WaterBody {
 /// round the mirror halved it towards the horizon, and the far sea stood at a sixth of its sky), with the sky
 /// behind it by the share the cloud lets through along the ray. The published tables are not that sky under
 /// cloud: they carry a cloud base of their own model and the SUNLIT air of a clear day in front of it; mirrored
-/// as they are, a sea under an overcast came out 1.5 times brighter than the deck above it (visual round 3,
-/// tests/browser/ocean/overcast.spec.ts). Energy: the mirrored field never holds more than the published sky and
+/// as they are, a sea under an overcast came out 1.5 times brighter than the deck above it.
+/// Energy: the mirrored field never holds more than the published sky and
 /// the clear sky's mean and the light the cloud passes on together; it is the published sky to the bit where the
 /// sun reaches the water, and the under-side alone under a closed deck; brdfWaterAmbient reflects the Fresnel
 /// share of it.

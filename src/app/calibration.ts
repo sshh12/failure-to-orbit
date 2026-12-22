@@ -1,6 +1,5 @@
 /**
- * THE CALIBRATION'S HOST OVER THE GAME
- * (labs/bench/main.ts is the reference host): the four scripted shots of the quality table flown through
+ * THE CALIBRATION'S HOST OVER THE GAME: the four scripted shots of the quality table flown through
  * the game's own renderer with every feature, a `LocalSession` of each shot's scenario on the page's own height
  * authority, and the game's own chase and cockpit rigs.
  *

@@ -468,7 +468,7 @@ let v = upsampleDepthAware(volumeTex, sceneDepthHalfTex, in.uv, d, false);
 let c = applyAtmosphere(in.uv, distanceToVolume, v.rgb, v.a);
 ```
 
-`labs/render-core/probes.ts` has a complete one (`volume`). For refraction, require `scene.colorCopyTransparent`, or
+For refraction, require `scene.colorCopyTransparent`, or
 `scene.colorCopy` in `drawWater`.
 
 ## 13. Meshes
@@ -551,14 +551,14 @@ holds the results. Then:
 
 - `?perf=features` puts each feature's draws in a pass of its own, for an exact cost.
 - `?governor=off&scale=1` pins quality and resolution.
-- **Measure with the GPU busy.** A fast card clocks down on a light scene and reports two to five times too much. The labs
-  have a ballast pass for this (`labs/integration/ballast.ts`).
+- **Measure with the GPU busy.** A fast card clocks down on a light scene and reports two to five times too much.
+  `src/app/ballast.ts` (`&ballast=`) loads it.
 - Compare medians over several windows; one hitch from another program is a window's 99th percentile.
 
 ## 17. Labs and tests
 
 A lab is a page with your feature, a fake simulation and no game around it, made with `createLabApp` of
-`@/render/core/lab`. `labs/template` is the starting point and `labs/integration` has every feature together. `createLabPlanetFeature` is a
+`@/render/core/lab`; `labs/shell` is one, with every feature. `createLabPlanetFeature` is a
 smooth stand-in planet. Addresses take:
 
 | Parameter | |
@@ -572,7 +572,7 @@ smooth stand-in planet. Addresses take:
 | `deterministic=1`, `paused=1` | Fixed steps, frozen time |
 | `frameorigin=<body>` | The same frame about another origin. A feature that keeps ROOT positions looks different |
 
-Browser specs live in `tests/browser/<package>` and run in the installed Chrome; copy `tests/browser/shell/lab-template.spec.ts`.
+Browser specs live in `tests/browser/<package>` and run in the installed Chrome.
 Only one WebGPU browser may run on a machine at a time: start them through `node tools/dev/heavy.mjs --class=gpu -- ...`.
 
 ## 18. Checklist

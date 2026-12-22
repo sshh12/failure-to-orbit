@@ -1,5 +1,5 @@
 /**
- * THE BLINK METER's PERIOD (round picture-stability 8; tests/browser/render-core/blinkMeter.ts
+ * THE BLINK METER's PERIOD (round picture-stability 8; tests/support/render-core/blinkMeter.ts
  * `blinkPeriod`, `summarise`). Until this round the meter's "period" was the first lag of 2..48 at which the raw series of
  * log(1 + blink pixels per frame) correlated with itself over 0.3: a series with a slow trend correlates at about 0.97 at
  * every small lag, so lag 2 won on every record of B11 ("period 2 (r 0.94 to 0.98)") whatever the blinks did. On
@@ -10,7 +10,7 @@
  * null where none stood out).
  */
 import { describe, expect, it } from 'vitest';
-import { PERIOD_FLOOR, blinkPeriod, describeSummary, summarise, type BlinkCapture, type BlinkFrame } from '../../browser/render-core/blinkMeter';
+import { PERIOD_FLOOR, blinkPeriod, describeSummary, summarise, type BlinkCapture, type BlinkFrame } from '../../support/render-core/blinkMeter';
 
 /** A seeded uniform generator in [0, 1) (mulberry32): the cases are the same on every run. */
 function rng(seed: number): () => number {

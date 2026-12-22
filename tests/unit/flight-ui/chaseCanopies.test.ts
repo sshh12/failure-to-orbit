@@ -23,7 +23,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { chaseSubject, createChaseRig, vesselComRoot, vesselRadiusAboutCom, type ChaseFreeArea } from '@/camera';
 import { canopyProfile, canopyRadius, clusterAngle } from '@/render/vfx/canopyModel';
 import type { CanopyStyleDef } from '@/render/vfx/data';
-import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 let base: SimSnapshot;

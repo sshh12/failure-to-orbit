@@ -12,7 +12,7 @@ import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { createFakeSession } from '@/core/fakes/fakeSession';
 import { v3 } from '@/core/math/vec3';
-import { LAB_VEHICLE_ID, labVehicleParts, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { LAB_VEHICLE_ID, labVehicleParts, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 beforeAll(async () => {

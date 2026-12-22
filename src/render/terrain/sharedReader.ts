@@ -53,7 +53,7 @@ setPackReaderFactory((spec) => sharedPackReader(spec) as unknown as ReturnType<t
  * What the page's readers have read so far, per pack list (`window.__packReaders()`): the requests, the bytes that
  * crossed the network and what was answered from the boot pack, the cache and the memory. A reader's requests are
  * a worker's: a page's emulated link throttles them (measured), but the page's network events and so its byte
- * count do not have them, so a measurement of a cold start reads them here (tests/browser/cold-start).
+ * count do not have them, so a measurement of a cold start reads them here.
  */
 export const packReaderStats = (): Promise<{ packListUrl: string; stats: PackSourceStats }[]> => Promise.all([...readers.entries()].map(async ([key, r]) => ({ packListUrl: key.slice(0, key.lastIndexOf('|')), stats: await r.readStats() })));
 if (typeof document !== 'undefined') (globalThis as { __packReaders?: typeof packReaderStats }).__packReaders = packReaderStats;

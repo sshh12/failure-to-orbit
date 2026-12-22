@@ -57,7 +57,7 @@ import { createShell, loadShellFonts, solarViewAt, type FlightEnd, type HeroSubj
 import { createTerrainProvider, createFetchTileSource } from '@/terrain';
 import { createMfdPainter, createNavballRenderer } from '@/ui';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
-import { buildFeatures, importPackages, type FeaturePackage } from '../integration/features';
+import { buildFeatures, importPackages, type FeaturePackage } from './features';
 import { createLabGraphicsHost } from './settingsHost';
 
 const query = new URLSearchParams(location.search);

@@ -1,5 +1,5 @@
 /**
- * The calibration (frontend-ux 5.2, 9.3), over a host page (the app, or labs/bench) that
+ * The calibration (frontend-ux 5.2, 9.3), over a host page that
  * knows the session, the pilot, the cameras and the renderer; this module knows none of them.
  *
  *  1. THE PROBE (`runProbe`, lead decision 6; not skippable): one second of the probe shot at the seed preset
@@ -468,7 +468,7 @@ export function runProbe(host: CalibrationHost, table: QualityTable, opts: Calib
 
 /**
  * The CPU score alone, as a calibration ends with it (the frame time at the fixed profile, the simulation
- * probes): for a page that measures it apart (tests/browser/bench/cpu.perf.spec.ts). `applied` is the
+ * probes): for a page that measures it apart. `applied` is the
  * profile in force; the host is left on the fixed profile (apply yours again).
  */
 export function measureCpu(host: CalibrationHost, table: QualityTable, opts: CalibrationOptions, applied: ResolutionProfile): Promise<{ score: number | null; cpu: CalibrationResult['cpu'] }> {

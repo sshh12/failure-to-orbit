@@ -17,7 +17,7 @@ import { createFakeSim } from '@/core/fakes/fakeSim';
 import { v3 } from '@/core/math/vec3';
 import { createChaseRig, createCockpitRig, createMapRig, createViewManager, type ViewFrame } from '@/camera';
 import { presentedEnd, VIEW_BLEND_AT_SEAT } from '@/camera/viewManager';
-import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 beforeAll(async () => {

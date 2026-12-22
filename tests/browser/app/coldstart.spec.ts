@@ -182,7 +182,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
   // not a spinner: the line must name more than one step and its count must move).
   const statusLine: { t: number; words: string }[] = [];
   // THE READER'S BYTES: the page's one reader of packs is a worker; the
-  // page's emulated link throttles its requests (tests/browser/cold-start/ranges.spec.ts measured it) but the
+  // page's emulated link throttles its requests (measured) but the
   // page's network events do not have them. Its own counters are sampled with the status line and added to the
   // megabytes of every mark.
   const reader: { t: number; requests: number; bytes: number }[] = [];

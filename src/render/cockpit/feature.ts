@@ -164,7 +164,7 @@ export interface CockpitFeature extends RenderFeature, TemporalFeature {
    */
   setDebugView(view: number): void;
   /**
-   * Cost attribution (cockpit lab `&ablate=<mask>`, tests/browser/cockpit/attribution.perf.spec.ts): switches
+   * Cost attribution: switches
    * single terms of the interior's shading and single draws off (ABLATE), and leaves out the assemblies of the
    * named families (the part of MeshBuilder.group names before the first ':'). 0 and no families = the picture.
    */
@@ -1524,7 +1524,7 @@ export function* uploadModel(ctx: RenderContext, model: CockpitModel, extra: Pic
     format: LABEL_ATLAS_FORMAT,
     size: [ATLAS_WIDTH, ATLAS_HEIGHT],
     mipLevelCount: mipCount(ATLAS_WIDTH, ATLAS_HEIGHT),
-    // COPY_SRC: tests read its first level back (the lab's atlasCheck, tests/browser/cockpit/atlas.spec.ts).
+    // COPY_SRC: a check can read its first level back.
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
   });
   made.push(atlas);

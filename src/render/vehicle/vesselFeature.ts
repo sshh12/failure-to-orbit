@@ -53,7 +53,7 @@ export interface VesselVisualOptions {
    */
   exteriorGlass?: boolean;
   /**
-   * TEST ONLY (tests/browser/integration/origin.spec.ts, the lab's `&norebase=ghosts`): do NOT read the ghosts'
+   * TEST ONLY (`&norebase=ghosts`): do NOT read the ghosts'
    * held positions in the new frame when the origin of ROOT positions is replaced. Default false.
    */
   debugNoGhostRebase?: boolean;

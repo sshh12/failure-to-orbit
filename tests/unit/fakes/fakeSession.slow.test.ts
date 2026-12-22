@@ -1108,7 +1108,7 @@ describe('conformance: the comparison finds a wrong value', () => {
       } else if (isRecord(a) && isRecord(b) && !isVec(a) && !isQuat(a)) for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) differing(a[key], b[key], at === '' ? key : `${at}.${key}`, out);
       else out.add(at);
     }
-    // The v1 name as a lab calls it (labs/integration: the parts, the vehicle, its stage labels; no stage is
+    // The v1 name as a lab calls it (the parts, the vehicle, its stage labels; no stage is
     // stated as fired) against the session-like fake of the same situation, both about the same origin.
     const stageLabels = defs.vehicles[VEHICLE]!.stages.map((x) => x.label);
     const fields = new Set<string>();
