@@ -41,7 +41,7 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   await inFlight(p);
   expect(p.vesselId).not.toBe(lost);
   await expect(card).toBeHidden();
-  await expect(page.locator('.hud .gcard')).toBeVisible();
+  await expect(page.locator('.hud .gcard:not(.dock)')).toBeVisible();
   // Nothing that was said of the lost ship is read over the new one.
   await expect(page.locator('.hud:not(.hud-warm) .toasts')).not.toContainText('destroyed');
   await saveScreenshot(page, SHOTS, `${p.callsign}-flies-again`);
