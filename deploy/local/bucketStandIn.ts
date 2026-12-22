@@ -35,7 +35,6 @@ export interface StandInOptions {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  host?: string;
   port?: number;
   now?: () => number;
   log?: (line: string) => void;
@@ -275,9 +274,9 @@ export function startBucketStandIn(o: StandInOptions): Promise<StandIn> {
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(o.port ?? 0, o.host ?? '127.0.0.1', () => {
+    server.listen(o.port ?? 0, '127.0.0.1', () => {
       const port = (server.address() as AddressInfo).port;
-      const url = `http://${o.host ?? '127.0.0.1'}:${port}`;
+      const url = `http://127.0.0.1:${port}`;
       log(`stand-in: bucket ${url}/${o.bucket}/p/, mirror ${url}/m/p/ (slices /m/p/<hash>/<S>/<n>)`);
       resolve({
         url,

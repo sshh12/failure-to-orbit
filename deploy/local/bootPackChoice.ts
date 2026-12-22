@@ -14,8 +14,7 @@
  *     stack's endpoint document (`bootPackIs`), its state file and `npm run stack -- status`. A measurement
  *     made on it is a measurement of the candidate, never of the deployed state;
  *   - no role, image or production path reads the variable: the launcher hands the roles an environment
- *     without any `STACK_` variable (`roleBaseEnv`), and the shell role is given a manifest path as before;
- *   - not with `--compose` (the pinned image's roles are started from the deploy files).
+ *     without any `STACK_` variable (`roleBaseEnv`), and the shell role is given a manifest path as before.
  */
 import fs from 'node:fs';
 import path from 'node:path';

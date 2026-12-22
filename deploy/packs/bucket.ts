@@ -5,11 +5,11 @@
  *
  * Configuration comes from the environment, one prefix per bucket (PACKS_ or DUMPS_):
  *   <P>_BUCKET             bucket name
- *   <P>_ENDPOINT           S3 endpoint URL (Railway's storage endpoint; MinIO or the stand-in locally)
+ *   <P>_ENDPOINT           S3 endpoint URL (Railway's storage endpoint; the stand-in's locally)
  *   <P>_REGION             signing region
  *   <P>_ACCESS_KEY_ID      credential (secret: never logged)
  *   <P>_SECRET_ACCESS_KEY  credential (secret: never logged)
- *   <P>_PATH_STYLE         1 for path-style addressing (MinIO, the stand-in); default virtual-hosted
+ *   <P>_PATH_STYLE         1 for path-style addressing (the stand-in); default virtual-hosted
  *
  * Object keys in `packs`: `p/<hash>` for every content-addressed object (packs, indexes, boot packs). Nothing
  * in this repository deletes or overwrites a key under `p/`: uploads use If-None-Match: * and skip what exists.
@@ -51,11 +51,11 @@ export function s3For(b: BucketConfig): S3Client {
     region: b.region,
     forcePathStyle: b.pathStyle,
     credentials: { accessKeyId: b.accessKeyId, secretAccessKey: b.secretAccessKey },
-    // Railway buckets and MinIO accept the classic checksums only when asked; keep requests plain.
+    // Railway's buckets accept the classic checksums only when asked; keep requests plain.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
     // A bucket that does not answer is an error, not a wait: without these a dropped connection hung the
-    // shell's boot-pack load for good (found on the first compose run); the callers retry.
+    // shell's boot-pack load for good; the callers retry.
     requestHandler: { connectionTimeout: 5_000, requestTimeout: 60_000 },
   });
 }

@@ -1,5 +1,5 @@
 /**
- * The cloud derating benchmark (platform-delivery D7; ARCHITECTURE 29.2 "one worker thread at 50 %"): real
+ * The cloud derating benchmark (how much slower a hosted processor steps than the development machine's): real
  * simulation regimes stepped by 1, 2, 4 and 8 worker threads that step the SAME tick together (a shared tick
  * counter; the main thread advances it every 8.333 ms by sleeping, the workers block on it: sleep-scheduled,
  * nothing spins), with per-thread step times (p50, p99), billed vCPU-seconds per vessel-second and the idle

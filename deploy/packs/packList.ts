@@ -1,14 +1,14 @@
 /**
  * The pack list (format `PackList` in src/terrain/packIndex.ts): what a client reads from
  * `TileSourceSpec.packListUrl`. A shared service of the program entry, handed to the role that answers
- * `/packs.json` (the hello stand-in for `game` in this wave, the `api` role of server/ from wave 5).
+ * `/packs.json` (`game`: server/api/api.ts).
  *
  * - The bucket mirror: one presigned GET URL per object (every pack and index of every set), signed with the
  *   date quantised to the UTC day and the presigner's longest lifetime (7 days). Every client gets the same
  *   URLs for a day, and a URL handed out at any moment of that day is good for at least six more days.
  * - The `packs` mirror (inside `shell` up to stage 2): `base` + hash in `ranges` mode, or + `/<n>` in `slices`
  *   mode with `sliceBytes`. The mode and the slice size are configuration (MIRROR_MODE, MIRROR_SLICE_BYTES),
- *   chosen by the measurement of ARCHITECTURE 10.4, never compiled into the client.
+ *   never compiled into the client: what serves fastest is found by measuring.
  * - The sets come from `deploy/pack-sets.json` (tracked; written by the upload tool: what is in the bucket)
  *   or, on the local stack, from the packer's `data/packs/<set>/current.json` pointers.
  */
@@ -88,7 +88,7 @@ export interface PackListOptions {
   /** The packs bucket (its credential signs the URLs); null leaves the bucket out of the list. */
   bucket: BucketConfig | null;
   mirror: MirrorConfig | null;
-  /** Mirror order; ARCHITECTURE 10.4 puts the bucket first. */
+  /** The order clients try them in: the bucket first, since its egress is free. */
   order: ('bucket' | 'mirror')[];
   sets: () => PackSetsDoc;
   now: () => number;

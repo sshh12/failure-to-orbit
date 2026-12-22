@@ -10,7 +10,7 @@
  * Exit 0 when the cluster is UTF8 with the built-in locale provider; 5 otherwise.
  */
 import pg from 'pg';
-import { clusterFacts } from './hello';
+import { clusterFacts } from './cluster';
 import type { RoleContext, RoleHandle, RoleModule } from './types';
 
 export const PRODUCTION_PG_SETTINGS: [string, string][] = [
