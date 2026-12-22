@@ -93,7 +93,7 @@ class LoopbackSocket implements WsSocketLike {
 }
 
 export class ShardRig implements WorldServer {
-  readonly build = 'build-test';
+  build = 'build-test';
   /** The rig's shard lands its islands on the canonical cut (its host is shared), and the sessions it serves land by it. */
   readonly cut = true;
   readonly contact = contactSettings();
@@ -111,6 +111,11 @@ export class ShardRig implements WorldServer {
   private sockets = 0;
   private asked = 0;
   private wallSkewMs = 0;
+  private gone = false;
+  /** False: the network between the pilots and the process is down (it runs on): no socket is taken. */
+  reachable = true;
+  /** Up-time as the process states it, and the scheduler's time it was stated at (it does not run while the process is gone). */
+  private up = { ms: 0, at: 0 };
   timeRequests = 0;
 
   constructor(private readonly context: WorldServerContext) {
@@ -155,13 +160,33 @@ export class ShardRig implements WorldServer {
 
   /** THE PROCESS IS KILLED AND STARTED AGAIN `outageS` of wall time later, from what its store holds: every socket is lost, nothing is said. */
   async restart(outageS: number): Promise<void> {
+    this.kill();
+    this.wallSkewMs += outageS * 1000;
+    await this.revive();
+  }
+
+  /** The process is gone without a word: no socket is taken and nothing is stepped until `revive`. */
+  kill(): void {
     this.gateway = null;
+    this.gone = true;
     for (const s of this.open) s.terminate();
     this.open.clear();
-    this.wallSkewMs += outageS * 1000;
+  }
+
+  /** The process is stopped as a deployment stops it: the shard freezes and writes, the sessions are told, then it is gone. */
+  async drain(): Promise<void> {
+    this.tell({ t: 'freeze', reason: 'drain' });
+    await this.pump();
+    this.gateway?.endAll('drain', 'The server is restarting.');
+    this.kill();
+  }
+
+  /** The process is started again from what its store holds. */
+  async revive(buildChanged = false): Promise<void> {
+    this.gone = false;
     this.handles = new HandleTableIn();
     this.core = this.makeCore();
-    this.tell({ t: 'start', stored: this.store, buildChanged: false, inputs: [...this.inputs.values()] });
+    this.tell({ t: 'start', stored: this.store, buildChanged, inputs: [...this.inputs.values()] });
     await this.start();
   }
 
@@ -212,6 +237,7 @@ export class ShardRig implements WorldServer {
           break;
         case 'ready':
           this.defsHash = m.defsHash;
+          this.up = { ms: m.upMs, at: this.context.scheduler.now() };
           this.gateway = new Gateway({
             rules: m.rules,
             build: this.build,
@@ -221,7 +247,7 @@ export class ShardRig implements WorldServer {
             toShard: (x) => this.tell(x),
             kick: () => undefined,
             standby: () => false,
-            upMs: () => this.context.scheduler.now(),
+            upMs: () => this.up.ms + this.context.scheduler.now() - this.up.at,
             sent: () => undefined,
             log: () => undefined,
             withholdPoses: this.contact.withhold,
@@ -331,6 +357,10 @@ export class ShardRig implements WorldServer {
   }
 
   accept(transport: Transport): void {
+    if (this.gone || !this.reachable) {
+      transport.close(1006, 'nobody answers');
+      return;
+    }
     if (!this.gateway) throw new Error('the rig takes no socket before its start (`ShardRig.start`)');
     const socket = new LoopbackSocket(transport);
     this.open.add(socket);
@@ -339,6 +369,7 @@ export class ShardRig implements WorldServer {
 
   /** One slice of the shard's work at the world's time: what the gateway's sessions said goes to the shard, then one pass. */
   async pump(): Promise<void> {
+    if (this.gone) return;
     this.gateway?.flushForwarded();
     await this.core.pass();
     if (this.fatal.length > 0) throw new Error(`the shard failed: ${this.fatal.join('; ')}`);
