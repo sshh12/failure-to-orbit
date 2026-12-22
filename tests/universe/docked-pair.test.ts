@@ -164,6 +164,18 @@ describe('the warp key of a docked pair on the live clock', () => {
     answer(rg, 'bob', false);
     expect(isLive(rg)).toEqual([true, true]);
     expect(notices(rg, 'ann')).toEqual(['BOB said no to the warp']);
+  it.each([['come together at a centimetre a second', -0.01], ['come together as to dock', -0.2]])('ships that %s five metres apart are free too', async (_what, drift) => {
+    const rg = await friends();
+    undock(rg, 15, drift);
+    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: true, rate: 50 });
+  });
+
+  it('a ship that another flies into at two metres a second is not', async () => {
+    const rg = await friends();
+    undock(rg, 40, -2);
+    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: false, reason: "Too close to BOB's heron: the two would touch within 30 s" });
+  });
+
     expect(prompts(rg, 'bob')).toEqual([]);
     rg.wait(rg.u.rules.time.proposalInterval + 1);
     press(rg, what);

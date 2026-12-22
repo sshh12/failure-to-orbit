@@ -113,8 +113,8 @@ export function shipText(u: UniverseCore, vesselId: string): string {
 /**
  * U11: may a vessel leave its clock alone at `tick`? Not while it is in contact, in soft capture, or a
  * ballistic screening predicts contact (a miss below `Ra + Rb + encounterMargin`) within
- * `departureContactLookahead` with another vessel of its island. Proximity alone never blocks: two ships that have just
- * undocked and drift apart are free at once.
+ * `departureContactLookahead` with another vessel of its island. Proximity alone never blocks: two ships that stand side by
+ * side, or have just undocked and drift apart, are free at once.
  */
 export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: true } | { ok: false; reason: string; vesselIds: string[] } {
   if (rec.inContact) return { ok: false, reason: 'Cannot leave while in contact', vesselIds: [] };
@@ -127,7 +127,8 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
   if (!island) return { ok: true };
   // (U11: proximity alone never blocks.)
   const seconds = u.rules.time.departureContactLookahead;
-  const comesCloser = (other: VesselRec): boolean => (u.separation(rec, other, Math.max(tick, rec.headTick, other.headTick))?.closingSpeed ?? 0) > 0;
+  // (Two that stand side by side, or come together as to dock, close by less in that time than the prediction is good to.)
+  const comesCloser = (other: VesselRec): boolean => (u.separation(rec, other, Math.max(tick, rec.headTick, other.headTick))?.closingSpeed ?? 0) * seconds > u.rules.time.encounterMargin;
   const refused = (other: string): ReturnType<typeof mayLeave> => ({ ok: false, reason: `Too close to ${shipText(u, other)}: the two would touch within ${seconds} s`, vesselIds: [other] });
   const others = [...island.vessels, ...island.copies.keys()].sort();
   for (const id of others) {
