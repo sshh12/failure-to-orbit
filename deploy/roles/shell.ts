@@ -9,7 +9,7 @@
  *                           size of BOOT_MANIFEST), verified by SHA-256, held in memory, immutable
  *   /p/<hash>/<S>/<n>       the packs mirror (deploy/roles/packs.ts), carried by shell up to stage 2
  *   /healthz                200 only once the boot pack is loaded and verified; 503 before
- *   /version.json           buildId, client build hash, boot manifest hash (the rollout checks them)
+ *   /version.json           buildId, client build hash, boot pack hash, and the sets of it that are of other tiles
  *   /_whoami                the address headers the origin received (the CDN measurement)
  *
  * Egress budgets per UTC day (settings; ARCHITECTURE 16.2), each a hard stop (a response's length is reserved
@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { getBytes, packKey, presignGet, s3For, bucketFromEnv, type BucketConfig } from '../packs/bucket';
+import { bootOfOtherTiles, packSetsFromEnv } from '../packs/packList';
 import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, SHARED_BYTES, splitUrl } from './http';
 import { createMirrorHandler, mirrorOptionsFromEnv } from './packs';
 import type { RoleContext, RoleHandle, RoleModule } from './types';
@@ -68,6 +69,8 @@ export const HASHED_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
 export interface BootManifestLite {
   hash: string;
   bytes: number;
+  /** The tiles it was built from: set -> contentHash. */
+  builtFrom?: Record<string, string | null>;
 }
 
 export interface EndpointDocument {
@@ -167,6 +170,8 @@ const shellRole: RoleModule = {
     const manifestFile = env.BOOT_MANIFEST ?? 'deploy/boot-manifest.json';
     const boot = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) as BootManifestLite;
     if (!/^[0-9a-f]{32}$/.test(boot.hash) || !(boot.bytes > 0)) throw new Error(`shell: ${manifestFile} has no valid hash and size`);
+    const bootStale = boot.builtFrom ? bootOfOtherTiles({ builtFrom: boot.builtFrom }, packSetsFromEnv(env)) : [];
+    if (bootStale.length > 0) ctx.log.error('boot-pack-of-other-tiles', { hash: boot.hash, sets: bootStale, what: 'every client passes these sets of it over: build the boot pack again and upload it' });
     const bucket = bucketFromEnv('PACKS', env);
     if (!bucket) throw new Error('shell: the PACKS_* bucket variables are needed (the boot pack and the mirror)');
     const client = s3For(bucket);
@@ -204,7 +209,7 @@ const shellRole: RoleModule = {
       }
     })();
 
-    const version = (): Record<string, unknown> => ({ buildId: ctx.build.buildId, commit: ctx.build.commit, clientBuild, bootPack: boot.hash, bootLoaded: bootBytes !== null });
+    const version = (): Record<string, unknown> => ({ buildId: ctx.build.buildId, commit: ctx.build.commit, clientBuild, bootPack: boot.hash, bootLoaded: bootBytes !== null, bootStale });
 
     /**
      * The paths whose bytes the shell meters itself: the boot pack (boot) and the build's files (client). The

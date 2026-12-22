@@ -19,11 +19,22 @@ export interface UploadProgress {
   seconds: number;
 }
 
-/** Upload one object file under `p/<hash>`; skipped when it exists with the same size. */
+const ATTEMPTS = 4;
+
+/** Upload one object file under `p/<hash>`; skipped when it exists with the same size, sent again when the connection fails. */
 export async function uploadObject(client: S3Client, b: BucketConfig, hash: string, file: string): Promise<UploadProgress> {
   const bytes = fs.statSync(file).size;
   const t0 = performance.now();
-  const uploaded = await putIfAbsent(client, b, packKey(hash), fs.createReadStream(file), bytes);
+  let uploaded = false;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      uploaded = await putIfAbsent(client, b, packKey(hash), fs.createReadStream(file), bytes);
+      break;
+    } catch (e) {
+      if (attempt === ATTEMPTS) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
+  }
   return { key: packKey(hash), bytes, uploaded, seconds: (performance.now() - t0) / 1000 };
 }
 
@@ -74,30 +85,16 @@ export async function verifySets(client: S3Client, b: BucketConfig, doc: PackSet
   return { missing, checked };
 }
 
-/** CORS for ranged GET from a cross-origin-isolated page: any origin, GET and HEAD, the Range header. */
+/** The local stack's page: the browser specs of a deployment run inside the stack, whose page is their origin. */
+const LOCAL_ORIGINS = ['http://127.0.0.1:47200', 'http://localhost:47200'];
+
 /**
- * Who may read the packs bucket from a page: the deployed shell's origin (the client) and the local stack's
- * page (port 47200: the browser specs against the deployed stage run inside the stack, whose page is their
- * origin). Nothing else: the presigned URLs work from any program, but no other site's page can read the bytes.
- * Railway's bucket (Tigris) takes no wildcard in an origin (measured: http://127.0.0.1:* is not honoured), so
- * the origins are exact. PACKS_CORS_ORIGINS (comma-separated) replaces the list, for a new shell domain.
+ * Let the pages of `origins` (and the local stack's) read the packs, and nobody else's: the presigned URLs work from any
+ * program, but no other site's page can read the bytes. Exact origins: the bucket honours no wildcard inside one.
  */
-export const PACKS_CORS_ORIGINS = ['https://shell-production-b6007648.up.railway.app', 'http://127.0.0.1:47200', 'http://localhost:47200'];
-
-export const PACKS_CORS = {
-  CORSRules: [
-    {
-      AllowedOrigins: process.env.PACKS_CORS_ORIGINS ? process.env.PACKS_CORS_ORIGINS.split(',').map((x) => x.trim()) : PACKS_CORS_ORIGINS,
-      AllowedMethods: ['GET', 'HEAD'],
-      AllowedHeaders: ['Range'],
-      ExposeHeaders: ['Content-Range', 'Content-Length', 'ETag'],
-      MaxAgeSeconds: 86400,
-    },
-  ],
-};
-
-export async function setPacksCors(client: S3Client, b: BucketConfig): Promise<unknown> {
-  await client.send(new PutBucketCorsCommand({ Bucket: b.bucket, CORSConfiguration: PACKS_CORS }));
-  const r = await client.send(new GetBucketCorsCommand({ Bucket: b.bucket }));
-  return r.CORSRules;
+export async function setPacksCors(client: S3Client, b: BucketConfig, origins: string[]): Promise<unknown> {
+  for (const o of origins) if (new URL(o).origin !== o) throw new Error(`"${o}" is no origin (scheme, host and port, without a path)`);
+  const rule = { AllowedOrigins: [...origins, ...LOCAL_ORIGINS], AllowedMethods: ['GET', 'HEAD'], AllowedHeaders: ['Range'], ExposeHeaders: ['Content-Range', 'Content-Length', 'ETag'], MaxAgeSeconds: 86400 };
+  await client.send(new PutBucketCorsCommand({ Bucket: b.bucket, CORSConfiguration: { CORSRules: [rule] } }));
+  return (await client.send(new GetBucketCorsCommand({ Bucket: b.bucket }))).CORSRules;
 }

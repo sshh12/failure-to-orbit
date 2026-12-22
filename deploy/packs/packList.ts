@@ -65,6 +65,18 @@ export function packSetsFromDir(packsDir: string): PackSetsDoc {
   return { v: 1, uploadedAt: 'local', sets };
 }
 
+/** The tile sets a boot pack was built from in another bake than the sets': every client passes them over (src/terrain/packSource.ts), so the first view waits for the network. */
+export function bootOfOtherTiles(boot: { builtFrom: Record<string, string | null> }, sets: PackSetsDoc): string[] {
+  return Object.entries(boot.builtFrom)
+    .filter(([set, contentHash]) => contentHash !== null && sets.sets[set] !== undefined && sets.sets[set].contentHash !== contentHash)
+    .map(([set]) => set);
+}
+
+/** The sets the environment names: `PACK_SETS_DIR` (a local data/packs), else `PACK_SETS_FILE` (the image's record of what was uploaded). */
+export function packSetsFromEnv(env: Record<string, string | undefined>): PackSetsDoc {
+  return env.PACK_SETS_DIR && !env.PACK_SETS_FILE ? packSetsFromDir(env.PACK_SETS_DIR) : readPackSetsFile(path.resolve(env.PACK_SETS_FILE ?? PACK_SETS_FILE));
+}
+
 export interface MirrorConfig {
   /** Absolute or relative URL ending in `/p/`. */
   base: string;

@@ -13,16 +13,14 @@
  * that fails. Nothing here needs a credential.
  */
 import { webcrypto } from 'node:crypto';
-import type { ClockState, LiveDocument, ServerMessage, StatusDocument, WireCommand } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClockState, type LiveDocument, type ServerMessage, type StatusDocument, type WireCommand } from '@/core/contracts/net';
 import type { SeatResult } from '@/core/contracts/session';
 import type { PackList } from '@/core/contracts/terrain';
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
-import { ClientDriver, ClientSession, clockTickAt, connectWebSocket, RealScheduler } from '@/net';
+import { ClientDriver, ClientSession, clockTickAt, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
 
 const VEHICLE = 'azimuth-pathfinder';
 const THRUST_S = 8;
-/** Ticks ahead of the server's clock a command is stamped for. */
-const LEAD_TICKS = 30;
 
 const args = process.argv.slice(2);
 const option = (name: string): string | null => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
@@ -50,15 +48,17 @@ async function until<T>(what: string | (() => string), ask: () => T | null | und
 async function checkShell(base: string): Promise<EndpointDocument> {
   const page = await get(`${base}/`);
   const html = await page.text();
-  need(page.status === 200 && /<script[^>]+type="module"/.test(html), `the page answered ${page.status} without a module script`);
+  need(page.status === 200, `the page answered ${page.status}`);
   need(page.headers.get('cross-origin-opener-policy') === 'same-origin' && page.headers.get('cross-origin-embedder-policy') === 'require-corp', 'the page is not cross-origin isolated (COOP and COEP)');
-  const script = /<script[^>]+src="([^"]+)"/.exec(html)?.[1];
-  need(script, 'the page names no script');
+  // (The page's own gate looks at the browser first and then loads the build's entry by its address.)
+  const script = /\/assets\/main-[\w-]+\.js/.exec(html)?.[0];
+  need(script, 'the page names no entry script of a build');
   const main = await get(new URL(script, `${base}/`).href);
   need(main.status === 200 && (main.headers.get('content-type') ?? '').includes('javascript'), `${script} answered ${main.status}`);
   await main.body?.cancel();
-  const version = (await (await get(`${base}/version.json`)).json()) as { buildId: string; commit: string | null; bootLoaded: boolean };
+  const version = (await (await get(`${base}/version.json`)).json()) as { buildId: string; commit: string | null; bootLoaded: boolean; bootStale: string[] };
   need(version.bootLoaded, 'the shell has not loaded its boot pack');
+  if (version.bootStale.length > 0) console.log(`note  the boot pack holds other tiles than the packs (${version.bootStale.join(', ')}): players wait longer for the first view`);
   passed('the page', `build ${version.buildId}, commit ${version.commit ?? 'unknown'}`);
   const endpoints = parseEndpointDocument(await (await get(`${base}/endpoints.json`)).json());
   for (const name of ['gate', 'api', 'pub'] as const) need(endpoints[name].length > 0, `/endpoints.json names no ${name}`);
@@ -106,7 +106,7 @@ async function checkPacks(e: EndpointDocument, status: StatusDocument, origin: s
     heads.push(Buffer.from(await r.arrayBuffer()).subarray(0, 1024).toString('hex'));
   }
   need(new Set(heads).size === 1, 'the mirrors answer different bytes for one object');
-  passed('the packs', `${list.mirrors.map((m) => m.id).join(' and ')}; ${Object.entries(status.tiles).map(([set, hash]) => `${set} ${hash}`).join(', ')}`);
+  passed('the packs', `${list.mirrors.map((m) => m.id).join(' and ')}; ${Object.keys(status.tiles).length} tile sets, earth ${status.tiles['earth']}, moon ${status.tiles['moon']}`);
 }
 
 async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
@@ -153,13 +153,19 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
   const of = <T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }>[] => heard.filter((m) => m.type === type) as Extract<ServerMessage, { type: T }>[];
   const tick = (): number => {
     need(clock && session.clock, 'the session has no clock');
-    return Math.floor(clockTickAt(clock, scheduler.now() + session.clock.upOffsetMs)) + LEAD_TICKS;
+    return stampTick(clockTickAt(clock, scheduler.now() + session.clock.upOffsetMs), initialLead(session.clock.rttMs, leadParams(DEFAULT_UNIVERSE_RULES)));
   };
+  /** A command, pressed again as a pilot would when the server found its stamp ahead (the clock estimate is a probe old). */
   const command = async (c: WireCommand): Promise<void> => {
-    let id = -1;
-    driver.enter((s) => void (id = s.command(tick(), c)));
-    const r = await until(`the answer to "${c.kind}"`, () => of('commandResult').find((m) => m.cmdId === id), 15_000);
-    need(r.ok, `"${c.kind}" was refused: ${r.reason}`);
+    for (let press = 1; ; press++) {
+      let id = -1;
+      driver.enter((s) => void (id = s.command(tick(), c)));
+      const r = await until(`the answer to "${c.kind}"`, () => of('commandResult').find((m) => m.cmdId === id), 15_000);
+      if (r.ok) return;
+      need(press < 10 && r.reason?.includes('time window'), `"${c.kind}" was refused: ${r.reason}`);
+      console.log(`note  "${c.kind}" was stamped ahead of the server's clock; pressed again`);
+      await sleep(500);
+    }
   };
   try {
     driver.start();
@@ -188,7 +194,7 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
     try {
       await sleep(500);
       await command({ kind: 'stage' });
-      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * 120, 40_000);
+      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * TICKS_PER_SECOND, 40_000);
     } finally {
       clearInterval(levers);
     }
@@ -214,10 +220,9 @@ async function main(): Promise<void> {
   await checkPacks(endpoints, status, shell ? new URL(shell).origin : null);
   if (!readOnly) await fly(endpoints, status);
   console.log('PASSED');
-  process.exit(0);
 }
 
 main().catch((e: unknown) => {
   console.error(`FAIL  ${(e as Error).message}`);
-  process.exit(1);
+  process.exitCode = 1;
 });
