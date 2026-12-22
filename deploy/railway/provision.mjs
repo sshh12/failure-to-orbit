@@ -9,7 +9,8 @@
  *                                   prints names, never values
  *   node deploy/railway/provision.mjs cors [--dry-run]       let the pages of the shell's domains read the packs bucket
  *   node deploy/railway/provision.mjs deploy <service> [<commit>]   upload a clean export of the commit (HEAD; tracked
- *                                   files only, never .env or data/) and build deploy/Dockerfile; an older commit is a
+ *                                   files only, never .env or data/), build deploy/Dockerfile and wait until it runs.
+ *                                   Exit 1 when it does not: the deployment before it still runs. An older commit is a
  *                                   rollback
  *   node deploy/railway/provision.mjs status <service>       its latest deployments
  *   node deploy/railway/provision.mjs ids                    the project, environment and service ids
@@ -36,7 +37,7 @@ const PG_IMAGE = 'ghcr.io/railwayapp-templates/postgres-ssl:18';
 const INITDB_ARGS = '--encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8';
 
 /** The CLI binary: RAILWAY_BIN, else the executable behind npm's shim on Windows, else `railway` on PATH. */
-function railwayBin() {
+export function railwayBin() {
   if (process.env.RAILWAY_BIN) return process.env.RAILWAY_BIN;
   if (process.platform === 'win32' && process.env.APPDATA) {
     const exe = path.join(process.env.APPDATA, 'npm', 'node_modules', '@railway', 'cli', 'bin', 'railway.exe');
@@ -226,8 +227,43 @@ function allowPages() {
   });
 }
 
-/** Upload a clean export of a commit (tracked files only) and build it as `service`. */
-function deploy(service, ref = 'HEAD') {
+/** The three latest deployments of a service, the newest first. */
+function deployments(serviceId) {
+  const d = gql(
+    'query($s:String!,$e:String!){ deployments(first:3, input:{serviceId:$s, environmentId:$e}){ edges{ node{ id status createdAt } } } }',
+    { s: serviceId, e: ENVIRONMENT },
+  );
+  return d.deployments.edges.map((e) => e.node);
+}
+
+const RUNS = new Set(['SUCCESS', 'SLEEPING']);
+const ENDED = new Set(['FAILED', 'CRASHED', 'REMOVING', 'REMOVED', 'SKIPPED']);
+
+/**
+ * Wait for the deployment `latest` names that is none of `before`: its id once it runs. Throws when it failed to build,
+ * never became healthy or fell over, and when it is still under way after `limitMs`.
+ */
+export async function untilRunning({ service, latest, before, limitMs = 30 * 60_000, everyMs = 5000 }) {
+  const t0 = Date.now();
+  for (let said = ''; ; await new Promise((r) => setTimeout(r, everyMs))) {
+    let d;
+    let status = 'not listed yet';
+    try {
+      d = latest().find((x) => !before.includes(x.id));
+      if (d) status = d.status;
+    } catch {
+      status = 'Railway does not answer';
+    }
+    if (status !== said) console.log(`${service}: ${(said = status)} after ${Math.round((Date.now() - t0) / 1000)} s`);
+    if (RUNS.has(status)) return d.id;
+    const logs = d ? `: railway logs --service ${service} --lines 200 [--build] ${d.id}` : '';
+    if (ENDED.has(status)) throw new Error(`${service}: THIS DEPLOYMENT DOES NOT RUN (${status}); one that ran before it still does. Its log${logs}`);
+    if (Date.now() - t0 > limitMs) throw new Error(`${service}: ${status} after ${Math.round(limitMs / 60_000)} minutes. Its log${logs}`);
+  }
+}
+
+/** Upload a clean export of a commit (tracked files only), build it as `service` and wait until it runs. */
+async function deploy(service, ref = 'HEAD') {
   const ids = services();
   if (!ids[service]) throw new Error(`deploy <service> [<commit>]: "${service ?? ''}" is none of ${Object.keys(ids).join(', ')}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-export-'));
@@ -243,19 +279,22 @@ function deploy(service, ref = 'HEAD') {
   if (x.status !== 0) throw new Error(x.stderr);
   fs.rmSync(tar);
   setVars(ids[service], { RAILWAY_DOCKERFILE_PATH: 'deploy/Dockerfile', COMMIT: commit });
+  const before = deployments(ids[service]).map((d) => d.id);
   const t0 = Date.now();
   // Run from inside the export: the CLI resolves its upload root from the working directory.
   const out = rw(['up', '--service', service, '--environment', 'production', '--project', PROJECT, '--detach', '--no-gitignore'], undefined, src);
   console.log(out.trim());
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log(JSON.stringify({ service, commit, uploadedS: (Date.now() - t0) / 1000 }));
+  const id = await untilRunning({ service, before, latest: () => deployments(ids[service]) });
+  console.log(JSON.stringify({ service, commit, deployment: id, tookS: Math.round((Date.now() - t0) / 1000) }));
+  return id;
 }
 
 /**
  * A one-off operator job inside the private network: a temporary service `ops` (no cron, restart Never) runs
  * ROLES=<role> once from a clean export with the database URL as a reference variable, then is deleted.
  */
-function opsJob(role, subject) {
+async function opsJob(role, subject) {
   if (role === 'wipe' && !subject) throw new Error('ops wipe <schema>: say which lobby is dropped (production\'s is "lobby")');
   const id = ensureService('ops');
   update('ops', id, { multiRegionConfig: { [REGION]: { numReplicas: 1 } }, dockerfilePath: 'deploy/Dockerfile', restartPolicyType: 'NEVER' });
@@ -265,8 +304,8 @@ function opsJob(role, subject) {
   const gameDomain = domainsOf('game', services().game)[0];
   const dumps = role === 'restore' ? bucketVars('DUMPS', bucketCreds('dumps')) : null;
   setVars(id, { ROLES: role, DATABASE_URL: '${{postgres.DATABASE_URL}}', ...(bench ? { BENCH_PACK_LIST: `https://${gameDomain}/packs.json`, BENCH_DEFS_DIR: '/app/client/defs', BENCH_WORKERS: '1,2,4,8', BENCH_SECONDS: '30', BENCH_IDLE_S: '20' } : {}), ...(role === 'wipe' ? { WIPE: subject } : {}), ...(dumps ? { ...dumps.always, ...dumps.once, RESTORE_KEY: subject ?? '' } : {}) });
-  deploy('ops');
-  console.log(`ops: deployed ROLES=${role}; read its log with: railway logs --service ops, then: node deploy/railway/provision.mjs ops-delete`);
+  const deployment = await deploy('ops');
+  console.log(`ops: ROLES=${role} has started. Read how it ended: railway logs --service ops --lines 100 ${deployment}\nthen: node deploy/railway/provision.mjs ops-delete`);
 }
 
 function opsDelete() {
@@ -302,15 +341,10 @@ function seal(only) {
   for (const v of sealState()) console.log(`${v.service.padEnd(9)} ${v.name.padEnd(28)} ${v.sealed ? 'sealed' : 'NOT sealed'}`);
 }
 
-/** The three latest deployments of a service: id, status, created, the COMMIT variable it was built with. */
 function deployStatus(service) {
   const ids = services();
   if (!ids[service]) throw new Error(`no service ${service}`);
-  const d = gql(
-    'query($s:String!,$e:String!){ deployments(first:3, input:{serviceId:$s, environmentId:$e}){ edges{ node{ id status createdAt } } } }',
-    { s: ids[service], e: ENVIRONMENT },
-  );
-  for (const e of d.deployments.edges) console.log(JSON.stringify(e.node));
+  for (const d of deployments(ids[service])) console.log(JSON.stringify(d));
 }
 
 // Run as a program; imported (deploy/railway/rotate-dumps.mjs, the tests), it only lends its helpers.
@@ -320,13 +354,17 @@ if (isMain && DRY && cmd !== 'services' && cmd !== 'cors') {
   console.error('--dry-run is of "services" and "cors" only');
   process.exit(2);
 }
+const refused = (e) => {
+  console.error(e.message);
+  process.exit(1);
+};
 if (!isMain) {
   // nothing to run
-} else if (cmd === 'ops') opsJob(arg ?? 'pgsettings', ref);
+} else if (cmd === 'ops') await opsJob(arg ?? 'pgsettings', ref).catch(refused);
 else if (cmd === 'ops-delete') opsDelete();
 else if (cmd === 'services') provisionServices();
 else if (cmd === 'cors') allowPages();
-else if (cmd === 'deploy') deploy(arg, ref);
+else if (cmd === 'deploy') await deploy(arg, ref).catch(refused);
 else if (cmd === 'status') deployStatus(arg);
 else if (cmd === 'seal') seal(arg);
 else if (cmd === 'seal-state') for (const v of sealState()) console.log(`${v.service.padEnd(9)} ${v.name.padEnd(28)} ${v.sealed ? 'sealed' : 'NOT sealed'}`);

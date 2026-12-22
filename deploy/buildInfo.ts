@@ -10,7 +10,7 @@
  * What equal buildIds prove, and what they do not: the same Node base image (by digest) and the same server
  * bundle, byte for byte. NOT the client build the shell serves (it has its own id, `clientBuild` in
  * /version.json: the hash of everything the client is built from, tools/dev/build-client.mjs) and not the
- * Debian packages of the runtime stage (pg_dump: pinned by version in deploy/Dockerfile). A rollout compares
+ * Debian packages of the runtime stage (pg_dump: held to its major in deploy/Dockerfile). A rollout compares
  * buildId AND clientBuild.
  */
 import { createHash } from 'node:crypto';
