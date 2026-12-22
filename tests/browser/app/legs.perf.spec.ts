@@ -14,7 +14,7 @@
  * interval (shader modules, pipelines, textures: menuDriver.ts `recordGpuMade`).
  *
  * ON THE DEV SERVER:        node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/legs.perf.spec.ts --project=perf
- * ON THE PRODUCTION PAGE:   STACK_NAME=fto-app-integration-1 npm run stack -- --page=build --shape=split -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/legs.perf.spec.ts --project=perf
+ * ON THE PRODUCTION PAGE:   STACK_NAME=fto-app-integration-1 npm run stack -- --page=build -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/legs.perf.spec.ts --project=perf
  *                           (`LEGS_LINK_MBIT=50` puts the cold start's link in front of the page; `LEGS_QUERY` adds switches of the page.)
  * After the hand-over: the first views of the flight (the cabin, the chase view again, the map and back), each a leg.
  *

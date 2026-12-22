@@ -16,10 +16,10 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { IslandInput } from '@/sim/island';
+import { HostMessages } from '@/universe/messages';
 import { fillByRule, replayJournal } from '@/universe/host';
 import { TPS } from '@/universe/records';
 import { CAPSULE, hostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica } from './replica';
 
 const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
@@ -27,7 +27,7 @@ const PASS_MS = (CONTROL_TICK_STEPS * 1000) / TPS;
 async function jump(seconds: number): Promise<void> {
   // (`recordOps`: the island's log, its step schedule among it, is what the stream carries to a replica.)
   const rg = await hostRig(undefined, { padDuties: false, shared: true, recordOps: true });
-  const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
+  const feed = new HostMessages(rg.host, { carryInputs: true });
   rg.parked('alpha', 'ann', 0, undefined, CAPSULE);
   rg.seat('ann', 'alpha');
   await rg.fly(2);

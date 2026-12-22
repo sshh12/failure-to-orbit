@@ -10,11 +10,10 @@ import { v3 } from '@/core/math/vec3';
 import { shipFiguresOf, shipIdsOf, shipsOf } from '@/universe/messages';
 import { controls } from '../unit/sim-island/helpers';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
-import type { PortKind } from './portRig';
 
 /** Ann flies a ferry under thrust in an island; her second ship, a capsule, is parked outside every island; bob's ship is not hers. */
-async function scene(port: PortKind): Promise<HostRig> {
-  const rg = await hostRig(undefined, { port });
+async function scene(): Promise<HostRig> {
+  const rg = await hostRig();
   rg.ship('ferry', 'ann', v3.zero(), v3.zero(), FERRY);
   rg.ship('capsule', 'ann', { x: 0, y: 40_000, z: 0 }, v3.zero(), CAPSULE);
   rg.ship('other', 'bob', { x: 0, y: 80_000, z: 0 }, v3.zero(), FERRY);
@@ -27,7 +26,7 @@ async function scene(port: PortKind): Promise<HostRig> {
 
 describe('My Ships across the seam: the two figures of a ship where the host stands, the message where the directory stands (request universe-directory-30)', () => {
   it('in one isolate the two halves are the message `shipsOf(host, accountId)` makes, to the byte; a ship the figures do not name states no crew and no delta-v', async () => {
-    const rg = await scene('direct');
+    const rg = await scene();
     const ids = shipIdsOf(rg.u, 'ann');
     expect(ids).toEqual(['capsule', 'ferry']);
     const figures = shipFiguresOf(rg.host, ids);
@@ -46,17 +45,5 @@ describe('My Ships across the seam: the two figures of a ship where the host sta
     expect({ crew: stated.crew, deltaVRemaining: stated.deltaVRemaining }).toEqual({ crew: 0, deltaVRemaining: 0 });
     expect(JSON.stringify({ ...stated, crew: 0, deltaVRemaining: 0 })).toBe(JSON.stringify({ ...whole.ships.find((s) => s.vesselId === 'ferry')!, crew: 0, deltaVRemaining: 0 }));
     rg.host.dispose();
-  }, 120_000);
-
-  it('where the host stands alone (a mirror with no directory beside it) the figures are made of the host and its port, and the message made of them on the directory\'s side is the one of one isolate', async () => {
-    const one = await scene('direct');
-    const two = await scene('mirror-split');
-    // The host cannot take the directory: the whole message is not to be had from it.
-    expect(() => shipsOf(two.host, 'ann')).toThrow(/does not stand in this isolate/);
-    const figures = shipFiguresOf(two.host, shipIdsOf(two.u, 'ann'));
-    expect(figures).toEqual(shipFiguresOf(one.host, shipIdsOf(one.u, 'ann')));
-    expect(JSON.stringify(shipsOf(two.u, 'ann', figures))).toBe(JSON.stringify(shipsOf(one.host, 'ann')));
-    one.host.dispose();
-    two.host.dispose();
   }, 120_000);
 });

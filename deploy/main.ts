@@ -2,9 +2,9 @@
  * The program entry (ARCHITECTURE 16.1): one Node program, one image, roles selected by configuration.
  *
  *   ROLES=shell            the static front end with the packs mirror (stage 0's `shell` service)
- *   ROLES=game             the combined server process (the hello stand-in in this wave)
+ *   ROLES=game             the server process: gateway, HTTP, store and the simulation's thread
  *   ROLES=dump             the cron job: runs once and exits with its result
- *   ROLES=gate | dir | sim-1 | api | pub | packs ...   the processes of the split and launch shapes
+ *   ROLES=packs            the packs mirror as a process of its own
  *
  * It starts each named role from the role manifest and hands it the shared services: the logger, the egress
  * meter (one per process), the build identity, the process's HTTP router on PORT and, where the packs

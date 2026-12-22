@@ -1,11 +1,10 @@
 /**
- * LANE EQUIVALENCE AND MIGRATION (docs/ARCHITECTURE.md 6.2, 28.2; the brief's row), on the shard's executor
+ * Lane equivalence, on the shard's executor
  * (server/shard/lanes.ts) in a real `ShardCore` on a clock the test moves: ONE RECORDED INPUT LOG, the same
  * stamps handed over at the same instants, through
  *
  *   the real-time lane (`lagCap` 0: the rules as they ship),
- *   the trailing lane in batches of 30 ticks and of 240 ticks (`lagCap` 2 s: a rules document of the test),
- *   and the trailing lane with A MIGRATION IN MID-FLIGHT between two hosts of the one process,
+ *   and the trailing lane in batches of 30 ticks and of 240 ticks (`lagCap` 2 s: a rules document of the test),
  *
  * and every run frozen at the same instant stands at the same tick with THE SAME ISLAND HASH. And the lane's
  * reason to exist: an input that arrives late by less than the lag (less a batch) is applied AT ITS STAMP in the
@@ -44,14 +43,14 @@ interface Flown {
   island: IslandLine;
   acks: Map<number, number>;
   stamps: Map<number, number>;
-  state: ShardState & { lanes: { realTime: number; batches: number; skipped: number; batchTicks: number; migrations: number } };
+  state: ShardState & { lanes: { realTime: number; batches: number; skipped: number; batchTicks: number } };
   keys: number;
   enters: number;
   rig: Rig;
 }
 
-/** One flight of the log. `lateBy`: sample `seq` is handed over that many ticks AFTER its stamp instead of `LEAD` before it. `migrateAt`: the islands change hosts at that tick after the seat. */
-async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: number; by: number }; migrateAt?: number }): Promise<Flown> {
+/** One flight of the log. `lateBy`: sample `seq` is handed over that many ticks AFTER its stamp instead of `LEAD` before it. */
+async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: number; by: number } }): Promise<Flown> {
   const a = await makeRig(null, o.rules ? { rulesDoc: o.rules, trailingBatchTicks: o.batch ?? 30 } : { rules: 'default' });
   a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
   a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Lanes' } });
@@ -62,7 +61,6 @@ async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: 
   const stamps = new Map<number, number>();
   /** When each sample is handed over, in ticks after the seat's tick. */
   const due = LOG.map((entry, i) => ({ entry, seq: i + 1, send: o.late && o.late.seq === i + 1 ? entry.at + o.late.by : entry.at - LEAD })).sort((x, y) => x.send - y.send);
-  let migrated: unknown = null;
   // A control tick at a time, as a shard's loop does; what is due at a tick is handed over before its pass.
   for (let tick = 0; tick <= END; tick += 4) {
     while (due.length > 0 && due[0]!.send <= tick) {
@@ -72,15 +70,8 @@ async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: 
       if (entry.stage) a.client(1, { type: 'input', samples: [sample] }, { type: 'command', cmdId: 7, tick: t0 + entry.at, command: { kind: 'stage' } });
       else a.client(1, { type: 'input', samples: [sample] });
     }
-    if (o.migrateAt !== undefined && tick === o.migrateAt) {
-      a.tell({ t: 'migrate', id: 9000 });
-      await a.core.pass();
-      migrated = (a.said.find((m) => m.t === 'answer' && m.id === 9000) as Extract<FromShard, { t: 'answer' }>).data;
-    }
     await a.run(1 / 30);
   }
-  if (o.migrateAt !== undefined) expect(migrated, 'the migration was carried out').toMatchObject({ refused: [] });
-  if (o.migrateAt !== undefined) expect((migrated as { moved: unknown[] }).moved.length).toBeGreaterThan(0);
   const state = (await a.state()) as Flown['state'];
   // THE FREEZE: every island at its clock, in any lane.
   a.tell({ t: 'freeze', reason: 'drain' });
@@ -94,12 +85,11 @@ async function flight(o: { rules?: UniverseRules; batch?: number; late?: { seq: 
   return { tick: frozen.liveTick, island, acks, stamps, state, keys: sent.filter((m) => m.type === 'islandKey').length, enters: sent.filter((m) => m.type === 'islandEnter').length, rig: a };
 }
 
-describe('lane equivalence and migration on the shard\'s executor (ARCHITECTURE 6.2, 28.2)', () => {
-  it('one input log through the real-time lane, the trailing lane in batches of 30 and of 240 ticks, and a migration in mid-flight between two hosts of the process: the same tick and THE SAME ISLAND HASH at the freeze; every input acknowledged at its stamp', async () => {
+describe('lane equivalence on the shard\'s executor (ARCHITECTURE 6.2, 28.2)', () => {
+  it('one input log through the real-time lane, the trailing lane in batches of 30 and of 240 ticks: the same tick and THE SAME ISLAND HASH at the freeze; every input acknowledged at its stamp', async () => {
     const real = await flight({});
     const t30 = await flight({ rules: LAG_RULES, batch: 30 });
     const t240 = await flight({ rules: LAG_RULES, batch: 240 });
-    const moved = await flight({ rules: LAG_RULES, batch: 30, migrateAt: 900 });
     // The real-time lane is the rules as they ship: no batch, no pass skipped.
     expect(real.state.lanes).toMatchObject({ batches: 0, skipped: 0, lagCap: 0 });
     expect(real.state.lanes.realTime).toBeGreaterThan(400);
@@ -116,7 +106,7 @@ describe('lane equivalence and migration on the shard\'s executor (ARCHITECTURE 
     expect(deltas(t30)).toBeLessThan(deltas(real) / 3);
     expect(deltas(t240)).toBeLessThan(deltas(t30));
     // The island under thrust, with the pilot aboard, in every run.
-    for (const f of [real, t30, t240, moved]) {
+    for (const f of [real, t30, t240]) {
       expect(f.tick).toBe(real.tick);
       expect(f.island.tick).toBe(real.island.tick);
       expect(f.island.members).toEqual(real.island.members);
@@ -126,11 +116,6 @@ describe('lane equivalence and migration on the shard\'s executor (ARCHITECTURE 
     // IDENTICAL ISLAND HASHES.
     expect(t30.island.hash).toBe(real.island.hash);
     expect(t240.island.hash).toBe(real.island.hash);
-    expect(moved.island.hash).toBe(real.island.hash);
-    // The migration: one move, the island sent whole to its pilot again, nothing logged but the move.
-    expect(moved.state.lanes.migrations).toBe(1);
-    expect(moved.enters).toBe(t30.enters + 1);
-    expect(moved.rig.logged.map((l) => l.event)).toEqual(['migrated']);
     expect(t30.rig.logged).toEqual([]);
   });
 

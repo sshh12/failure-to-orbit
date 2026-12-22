@@ -51,7 +51,7 @@ describe('the collision surface under a pad is built in slices before a craft is
       calls.push({ pass: passNo, max: maxVertices, evaluated: before - left, left, dir: `${dir.x} ${dir.y} ${dir.z}`, radius } as (typeof calls)[number]);
       return left;
     };
-    const a = await makeRig(null, { rules: 'default', shape: 'one', terrain });
+    const a = await makeRig(null, { rules: 'default', terrain });
     const pass = async (): Promise<void> => {
       passNo++;
       await a.run(1 / 30 - 0.001);

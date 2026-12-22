@@ -11,7 +11,7 @@ One Node program (`deploy/main.ts`, bundled to one ES module by `deploy/build/bu
 | Role | Module | What it is |
 |---|---|---|
 | `shell` | `roles/shell.ts` | static front end: the client build, `/endpoints.json`, `/boot/<hash>.pack` (loaded from the packs bucket at start, verified; health waits for it), the packs mirror, egress budgets, `/version.json`, `/_whoami` |
-| `packs` | `roles/packs.ts` | the mirror alone (stage 3; the `launch` shape) |
+| `packs` | `roles/packs.ts` | the mirror alone (stage 3) |
 | `dump` | `roles/dump.ts` | cron job: `pg_dump -Fc` to the dumps bucket, skip rule, budget, retention |
 | `pgsettings` | `roles/pgsettings.ts` | operator job: production's `ALTER SYSTEM` values, cluster facts |
 | `game`, `gate`, `dir`, `sim-<n>`, `api`, `pub` | `roles/hello.ts` | the hello stand-in until `server-persistence` points them at `server/` (wave 5) |
@@ -54,7 +54,7 @@ npx tsx tools/pack/cli.ts upload --sets=moon,sky,assets,earth [--boot=<hash>]   
 npx tsx tools/pack/cli.ts verify | cors | status
 
 # the local stack (ARCHITECTURE 16.4): see deploy/local/launcher.ts for every option
-STACK_NAME=fto-<package> npm run stack -- [--shape=combined|split|launch] [--page=dev|build] [--fresh] -- <command>
+STACK_NAME=fto-<package> npm run stack -- [--page=dev|build] [--fresh] -- <command>
 npm run stack -- status | down
 
 # stage 0 on Railway (deploy/railway/provision.mjs is the runbook; idempotent)

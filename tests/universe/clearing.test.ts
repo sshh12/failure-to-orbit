@@ -15,13 +15,12 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { canonicalPoseOp, isCanonicalPoseOp } from '@/net';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { replayJournal, rowRadius } from '@/universe/host';
-import { shipsOf, type HostMessages } from '@/universe/messages';
+import { shipsOf, HostMessages } from '@/universe/messages';
 import { DIRECTORY_ACCOUNT, type Effect } from '@/universe/records';
 import { orbiter } from '../unit/sim-island/helpers';
 import { aboutBody, TPS } from './fixtures';
 import { structureOf } from '@/sim/vessel';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, ServerHashes, flyControlTicks, overTheWire, sameIsland } from './replica';
 
 type Clearing = Extract<Effect, { kind: 'clearing' }>;
@@ -49,7 +48,7 @@ function enterIntruder(rg: HostRig, head: number, gap: number, dv: Vec3): void {
 /** A pilot flying `victim` for a second, then `intruder` (another owner's, unattended) appearing `gap` x its radius away with `dv`. */
 async function appear(gap: number, dv: Vec3): Promise<{ rg: HostRig; feed: HostMessages; islandId: string; radius: number; checkpoint: { bytes: Uint8Array; journalIndex: number; tick: number } }> {
   const rg = await hostRig(undefined, { padDuties: false });
-  const feed = messagesOver(rg.host, rg.u);
+  const feed = new HostMessages(rg.host);
   rg.ship('victim', 'vic');
   // (Its head one control tick after the second the pilot flies first: it appears at the first control tick after `appear` returns.)
   enterIntruder(rg, rg.u.liveTick() + TPS + 4, gap, dv);
@@ -277,7 +276,7 @@ describe('U5 at the timeout: the move reaches a replica as an operation (lead de
     // (PROTOCOL 9's STREAM, stated since the carrier is the default (F20): the end of the pair said again as the island, as
     // a receiver that does not read the `input` operation is sent it. The carried pair, the replica in the replicated
     // form: request -41 case (a) below.)
-    const feed = messagesOver(rg.host, rg.u, { carryInputs: false });
+    const feed = new HostMessages(rg.host, { carryInputs: false });
     rg.ship('victim', 'vic');
     // (Entered in the instant the victim was, its head a second ahead: the piloted ship is the later arrival by the tie-break.)
     enterIntruder(rg, rg.u.liveTick() + TPS, 1.2, v3.zero());
@@ -313,7 +312,7 @@ describe('U5 at the timeout: the move reaches a replica as an operation (lead de
 
   it('REQUEST universe-directory-41 CASE (a), WITH PROTOCOL 10\'s CARRIER (`carryInputs`): the pair made by an entry within the join distance and taken away at the timeout, and a settle of the craft, are journaled as \'input\' rows (no row \'settle\' or \'clearing\'), handed to the session as `input` operations at their ticks, and cost it no islandEnter: its replica, fed nothing but the stream, is the server\'s island (replicated hash) at every control tick from before the pair to after its end', async () => {
     const rg = await hostRig(undefined, { recordOps: true, padDuties: false, canonicalPose: canonicalPoseOp });
-    const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
+    const feed = new HostMessages(rg.host, { carryInputs: true });
     rg.ship('victim', 'vic');
     enterIntruder(rg, rg.u.liveTick() + 2 * TPS, 1.2, v3.zero());
     const islandId = rg.seat('vic', 'victim').islandId;

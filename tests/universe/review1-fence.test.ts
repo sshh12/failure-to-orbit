@@ -13,7 +13,6 @@ import type { DirectoryPort } from '@/universe/port';
 import type { HeldUniverse } from '@/universe/universe';
 import { at, beside, circular, coast, debris, fly, pick, rig, ship, type Rig } from './fixtures';
 import { hostRig } from './hostRig';
-import { portKind } from './portRig';
 
 /** Two piloted ships 3 km apart on one orbit (two islands of the live clock), a parked ship 400 m from the first, a spent stage in the first island. */
 async function scene(): Promise<{ rg: Rig; island: IslandRec; other: IslandRec; old: number; where: (tick: number) => { r: { x: number; y: number; z: number }; v: { x: number; y: number; z: number } } }> {
@@ -242,13 +241,8 @@ describe('review 1, finding 13: a fenced holder\'s call is refused, whatever the
     // goes through `holder` with the island's epoch (`host.epochOf`).
     const rg = await hostRig(undefined, { padDuties: false });
     const held: DirectoryPort = rg.host.u;
-    // (In process the port is the directory itself, own-side forms and all; behind the proxy and over a mirror,
-    // ./portRig.ts, it is another object.)
-    if (portKind() === 'direct') {
-      // @ts-expect-error the port has no own-side `admit`: a holder's call carries its epoch
-      expect(held.admit).toBeTypeOf('function');
-      expect(held).toBe(rg.u);
-    } else expect(held).not.toBe(rg.u);
+    // @ts-expect-error the port has no own-side `admit`: a holder's call carries its epoch
+    expect(held.admit).toBeTypeOf('function');
     rg.parked('alpha', 'ann', 0);
     rg.parked('parked', 'pat', 400);
     const seat = rg.seat('ann', 'alpha');

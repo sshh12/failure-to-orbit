@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDINGS 5 AND 9, BY THE LEAD's LAWS OF REQUEST
+ * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDING 5, BY THE LEAD's LAWS OF REQUEST
  * universe-directory-55. The review's probes A2, F2 (out/scratch/universe-directory-review-3/a-directory.test.ts,
  * f-directory.test.ts) and C (b-host.test.ts) made cases.
  *
@@ -9,8 +9,6 @@
  *       pilots who linked their clocks by their own word, and never inside a reconnect grace;
  *   (c) AN OWNER's ATTACH TO HER OWN SHIP THAT A STRANGER's ISLAND HOLDS RESERVED AND UNTOUCHED RELEASES THE RESERVATION and
  *       seats her at her ship's own time (U8b iii / iv); a seat ahead of the live clock is told with the distance.
- * F9. EVERY "GONE" FENCES: a host declared gone again before it said `restored` gets a new epoch, and a `restored` of the
- *     older epoch is refused.
  */
 import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
@@ -96,31 +94,5 @@ describe('review 3, finding 5: a pilot\'s clock moves only by her own word (requ
     expect(seat).toMatchObject({ ok: true });
     const told = pick(rg.effects(), 'notice').filter((n) => n.accountIds.includes('ann')).map((n) => n.text);
     expect(told, 'what Ann is told with her seat').toContain('You are seated 24.0 hours ahead of the live clock: nobody on it can meet you until it gets there, and nobody can go back');
-  });
-});
-
-describe('review 3, finding 9: a host declared gone twice (request -55, F9)', () => {
-  it('THE HOST THAT RESTORES AN ISLAND IS DECLARED GONE BEFORE IT HAS SAID `restored`: the island gets a new epoch, and what that restorer says afterwards is refused - the island stays held for the host that will restore it', async () => {
-    const rg = await hostRig(undefined, { recordOps: true, padDuties: false });
-    rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
-    const seat = rg.seat('ann', 'alpha');
-    rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: controls({ throttle: 1 }), sasHold: null });
-    rg.run(3);
-    rg.u.flush();
-    const epochOf = (): number => rg.u.islands.get(seat.islandId)!.epoch;
-    const one = rg.hostDies();
-    rg.hostGone();
-    const e1 = epochOf();
-    rg.time.advance(2000);
-    rg.u.run();
-    await rg.restoreIslands(one.held);
-    const second = rg.host;
-    // The restorer hangs before its first look: the server declares IT gone.
-    const two = rg.hostDies();
-    rg.u.hostGone(two.held);
-    expect(epochOf(), 'the second `hostGone` gives the island a new epoch').toBeGreaterThan(e1);
-    // ... and what it had under way arrives after all: its first look (`restored`), with the epoch it was given.
-    second.settle();
-    expect([...rg.u.islands.get(seat.islandId)!.heldFor], 'the island after the dead restorer spoke').toContain('host');
   });
 });

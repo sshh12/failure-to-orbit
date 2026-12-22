@@ -332,8 +332,6 @@ export interface ClockRec {
   behindOf: string | null;
   /** The rate of real time its executor achieves while it is behind (0 = held); null when it holds real time. */
   behindRate: number | null;
-  /** It is behind because the host of its island was gone and the flight was restored (15.4; `hostGone.restoredIsland`): the rejoin's key says so. Absent otherwise. */
-  behindWhy?: 'host';
   /** What `untilTick` is: the plan acts on it when the schedule gets there. */
   untilWhy: 'soi' | 'horizon' | 'chainEnd' | 'ladder' | 'encounter' | 'approach' | 'leadCap' | 'carryLimit' | 'stopAt' | 'cleared' | null;
   /** A clock nobody is on that paces an un-paced run (U13): the deferred lane steps it as fast as a core is free. */
@@ -374,16 +372,7 @@ export interface IslandRec {
   copies: Map<string, CopyRec>;
   mergeTick: number | null;
   mergeWith: string | null;
-  heldFor: Set<'reservation' | 'terrain' | 'pilots' | 'merge' | 'host'>;
-  /**
-   * THE HOST THAT HELD THIS ISLAND IS GONE (15.4; `hostGone.hostGone`): the up-time it was declared gone at, the
-   * tick the record stood at then, and the clock its vessels were on (a pilot aboard is on a clock of her own,
-   * held, from that moment). Present while the island is held for its host (`heldFor: 'host'`): the report of the
-   * holder that restored it ends it (`hostGone.restoredIsland`). Written with the record. `heard` (F25): the latest tick of
-   * the island its dead host told the directory of (`UniverseCore.heard`), at least its last report's: where the host that
-   * restores it flies it to before it reports (`UniverseHost.flyTo`).
-   */
-  gone?: { upMs: number; tick: number; clockId: string; heard?: number };
+  heldFor: Set<'reservation' | 'terrain' | 'pilots' | 'merge'>;
   /** Sequence number of the next directory input of this island. */
   inputSeq: number;
   /** A threshold watch is on (6.2): no commit lag. */

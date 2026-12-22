@@ -180,9 +180,7 @@ export interface Timer {
   cancelled: boolean;
 }
 
-// WHAT A RECORD ANSWERS WITHOUT THE DIRECTORY (the directory seam, ./mirror.ts): three answers of `UniverseCore`
-// that are functions of the records alone. The directory's own methods are these, and a mirror of the directory
-// in another isolate answers them of its own copy with the same arithmetic.
+// What a record answers without the directory: functions of the records alone.
 
 /**
  * `UniverseCore.stateAt` of a row WHERE ITS FORECAST IS NOT ASKED: null for a tombstone and before the head; a
@@ -280,21 +278,6 @@ export class UniverseCore {
   readonly goneIds = new Set<string>();
   /** Every vessel id ever issued: an id is never reused (ARCHITECTURE 3). (No second entry per live row: the row itself says that its id is taken.) */
   readonly issuedIds = { has: (id: string): boolean => this.vessels.has(id) || this.goneIds.has(id) };
-  /**
-   * THE LATEST TICK OF EACH ISLAND ITS HOLDER HAS TOLD THE DIRECTORY OF (a report, a birth, a weld, a dock, an undock: what
-   * the holder says at the island's tick; universe F25). A stepped island reports where it stands at its control ticks and
-   * what is born or welded at the tick it happens: the directory may hold rows of a holder's island up to a control tick past
-   * its last report. A host that is gone is flown again to here before it reports (`hostGone`, `UniverseHost.flyTo`).
-   * Transient: what a restarted process holds of its islands is the store's, and its holders tell it anew.
-   */
-  readonly heard = new Map<string, number>();
-
-  /** The holder of `islandId` has told of it at `tick` (`heard`). */
-  hear(islandId: string, tick: number | undefined): void {
-    if (tick === undefined) return;
-    const was = this.heard.get(islandId);
-    if (was === undefined || tick > was) this.heard.set(islandId, tick);
-  }
   readonly clocks: RecordMap<ClockRec> = new ClockMap(
     (table, key) => this.touch(table, key),
     (id) => this.carryLooks.add(id),
@@ -660,11 +643,6 @@ export class UniverseCore {
     return first !== undefined && first.upMs <= this.upNow();
   }
 
-  /** The up-time `timersDue` compares: of the timer at the head of the queue as it stands (cancelled or not; nothing is taken off by asking); null when the queue is empty. */
-  timerHeadUpMs(): number | null {
-    return this.timers[0]?.upMs ?? null;
-  }
-
   /** Work through every timer that is due at the injected up-time, each at its own instant. */
   run(): void {
     const now = this.upNow();
@@ -741,16 +719,6 @@ export class UniverseCore {
     return out;
   }
 
-  /**
-   * A list of effects taken out of the queue by somebody who takes only its own (several hosts on one directory,
-   * ./mirror.ts: an effect is taken by its addressee), in the order `drainEffects` hands them out: a run of
-   * `census` effects by vessel id.
-   */
-  handedOut(taken: Effect[]): Effect[] {
-    this.inCensusOrder(taken);
-    return taken;
-  }
-
   private inCensusOrder(out: Effect[]): void {
     for (let i = 0; i < out.length; i++) {
       if (out[i]!.kind !== 'census') continue;
@@ -768,22 +736,6 @@ export class UniverseCore {
     this.pending.push(w);
     // (A hand-over and a reservation are events of a change of the vessel's row: the row is in the same batch.)
     if (w.kind === 'holder' || w.kind === 'reservation') this.changed.rows.add(w.vesselId);
-  }
-
-  /**
-   * WHAT WAITS FOR THE NEXT BATCH AND IS TAKEN OUT OF IT AGAIN (15.4, a host that is gone: `hostGone.hostGone`): the
-   * writes `match` names leave the pending batch, in order, and are returned. A batch is the directory and its
-   * islands AT ONE MOMENT (`hostWrites`): what a host had said of its islands since the last batch, and can no
-   * longer complete with its own part, is in no batch at all, so the store holds those islands as their last
-   * batch left them. Nothing that was handed to the store is touched.
-   */
-  withdraw(match: (w: DirectoryWrite) => boolean): DirectoryWrite[] {
-    const out: DirectoryWrite[] = [];
-    if (this.pending.length === 0) return out;
-    const kept: DirectoryWrite[] = [];
-    for (const w of this.pending) (match(w) ? out : kept).push(w);
-    if (out.length > 0) this.pending = kept;
-    return out;
   }
 
   /**
@@ -828,25 +780,10 @@ export class UniverseCore {
     return this.batchSeq;
   }
 
-  /** Anything of the directory's OWN is waiting for the next batch: an event, or a record that was touched (it may turn out unchanged). */
-  private get ownUnwritten(): boolean {
-    const c = this.changed;
-    return this.pending.length > 0 || c.keys.size > 0 || c.tables.size > 0 || c.rows.size > 0 || c.mirrors.size > 0 || this.effects.length > 0;
-  }
-
-  /** Anything is waiting for the next batch: the directory's own, or what the host of its islands has not handed over. */
+  /** Anything is waiting for the next batch: the directory's own (an event, or a record that was touched), or what the host of its islands has not handed over. */
   private get unwritten(): boolean {
-    return this.ownUnwritten || (this.hostWrites?.unwritten() ?? false);
-  }
-
-  /**
-   * WHAT A HOST THAT STANDS ELSEWHERE COUNTS `writeSeq` FROM (./mirror.ts, `DirectoryStatus`; request
-   * universe-directory-25): the number of the last batch handed to the store, and whether anything of the
-   * directory's OWN waits for the next one. The host adds what it has not handed over itself: asking it here
-   * would be a question across the seam with every reply.
-   */
-  get batchState(): { batchSeq: number; unwritten: boolean } {
-    return { batchSeq: this.batchSeq, unwritten: this.ownUnwritten };
+    const c = this.changed;
+    return this.pending.length > 0 || c.keys.size > 0 || c.tables.size > 0 || c.rows.size > 0 || c.mirrors.size > 0 || this.effects.length > 0 || (this.hostWrites?.unwritten() ?? false);
   }
 
   /** The number of the last batch the store has made durable (`UniverseStorage.durableSeq`): what is beyond it is provisional (15.1). */
@@ -970,20 +907,6 @@ export class UniverseCore {
     rec.vx = v.x;
     rec.vy = v.y;
     rec.vz = v.z;
-  }
-
-  /**
-   * THE STATE OF A ROW AT A TICK THAT MAY BE BEFORE ITS HEAD (15.4: the directory follows a restored island back,
-   * `hostGone.restoredIsland`). The one place a head decreases: the island that holds the vessel was restored at
-   * its last durable batch, and what its dead host had reported after that batch is in no journal. Whatever was
-   * forecast of the row from the later head is dropped with it.
-   */
-  setBack(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
-    if (tick < rec.headTick) {
-      this.chains.delete(rec.id);
-      rec.headTick = tick;
-    }
-    this.setState(rec, tick, bodyId, landed, r, v);
   }
 
   /** The row as it is written ahead. */

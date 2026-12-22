@@ -33,9 +33,8 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import type { IslandInput } from '@/sim/island';
 import { decodeIslandInput } from '@/sim/island/codec';
-import { clockMessageOf } from '@/universe/messages';
+import { HostMessages, clockMessageOf } from '@/universe/messages';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, wireExact } from './replica';
 
 const PASS_MS = 1000 / 30;
@@ -53,7 +52,7 @@ interface Scene {
 
 async function scene(shared: boolean): Promise<Scene> {
   const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared, sharedDirectory: shared });
-  const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
+  const feed = new HostMessages(rg.host, { carryInputs: true });
   rg.parked('alpha', 'ann', 0, undefined, FERRY);
   rg.seat('ann', 'alpha');
   // (Her first request, 2x, takes her off the live clock onto a private clock of her own - a fork: an island of its own,

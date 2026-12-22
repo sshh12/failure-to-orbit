@@ -19,14 +19,12 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Island } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { restoreHost, UniverseHost, type HostFate, type HostOptions } from '@/universe/host';
-import type { HostGone } from '@/universe/hostGone';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import type { Effect, VesselRec } from '@/universe/records';
 import { restoreUniverse } from '@/universe/universe';
 import { orbiter } from '../unit/sim-island/helpers';
 import { flatTerrain } from '../unit/session/fixtures';
 import { EPOCH, rig, TPS, type Rig } from './fixtures';
-import { hostDied, mirrorEnds, portKind, portOver, type PortKind } from './portRig';
 
 /** Stages of the test vehicle that are gone: a capsule alone, and a ferry with an engine and propellant. */
 export const CAPSULE = 7;
@@ -36,9 +34,7 @@ export interface HostRig extends Rig {
   host: UniverseHost;
   /**
    * WHETHER THE RIG'S HOSTS ARE HOSTS OF A SHARED UNIVERSE (`HostOptions.shared`: the case's own, else
-   * `HOST_RIG_SHARED=1`). A case that makes a host of its own beside the rig's (a second worker, a host an island
-   * migrates to) makes it with this: a shard's hosts are all shared, and a hand-over between a shared host and one
-   * that is not is no shape of the server's (F21: two-hosts.test.ts's second host was made without it).
+   * `HOST_RIG_SHARED=1`).
    */
   shared: boolean;
   /** Radius of the low orbit the fixtures stand on, m. */
@@ -74,22 +70,10 @@ export interface HostRig extends Rig {
    * said of the restart itself (`Universe.restarted`): that is the caller's.
    */
   restore(stored?: StoredUniverse, terrain?: TerrainProvider): Promise<void>;
-  /**
-   * THE ISOLATE OF THE HOST ENDS AND THE DIRECTORY LIVES (ARCHITECTURE 15.4; src/universe/hostGone.ts): nothing
-   * of the host is written or asked again (`hostDied`). `dead` is the host as it died; `held` the islands it
-   * held, as a server counts them (over a mirror: `DirectoryEndpoint.held`). The rig's `host` stays the dead one
-   * until `restoreIslands`: nothing may be asked of it.
-   */
-  hostDies(): { dead: UniverseHost; held: string[] };
-  /** The server says so: `Universe.hostGone` (over a mirror through the dead host's endpoint, with what that host had not batched). */
-  hostGone(islandIds?: readonly string[]): HostGone;
-  /** Another isolate takes the islands from the store as it is (default: what the rig's store holds durable now), over the directory that lived: `restoreHost(options, stored, { islands })`. The rig's host is that one from here. */
-  restoreIslands(islandIds: readonly string[], stored?: StoredUniverse): Promise<void>;
 }
 
-export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, asked: Partial<Omit<HostOptions, 'universe'>> & { port?: PortKind; sharedDirectory?: boolean; /** The directory's `UniverseDeps.warmsPads` (request universe-directory-45): a launch waits for its pad's ground. */ warmsPads?: boolean } = {}, given: { defs: DefLibrary; system: BodySystem; epochTick: number } | null = null): Promise<HostRig> {
-  // (How the host reaches its directory, ./portRig.ts: the `Universe` itself unless the option or `HOST_RIG_PORT` says otherwise.)
-  const { port = portKind(), sharedDirectory: askedDirectory, warmsPads = false, ...options } = asked;
+export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, asked: Partial<Omit<HostOptions, 'universe'>> & { sharedDirectory?: boolean; /** The directory's `UniverseDeps.warmsPads` (request universe-directory-45): a launch waits for its pad's ground. */ warmsPads?: boolean } = {}, given: { defs: DefLibrary; system: BodySystem; epochTick: number } | null = null): Promise<HostRig> {
+  const { sharedDirectory: askedDirectory, warmsPads = false, ...options } = asked;
   // (`HOST_RIG_SHARED=1`: every host of the rig is a host of a shared universe, as the server's are - the rules' work
   // bound and THE CANONICAL CUT - unless the case states `shared` itself: the suites and the fuzz lanes flown so.)
   if (options.shared === undefined && process.env.HOST_RIG_SHARED === '1') options.shared = true;
@@ -130,7 +114,7 @@ export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, ask
   };
   const out: HostRig = {
     ...base,
-    host: new UniverseHost({ universe: portOver(base.u, port), ...options, terrain: terrainOf() }),
+    host: new UniverseHost({ universe: base.u, ...options, terrain: terrainOf() }),
     shared: options.shared ?? false,
     leo,
     events: [],
@@ -144,7 +128,7 @@ export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, ask
       // An owned craft has an account behind it (the expiry sweep, which the host runs when it is due, counts from its last session).
       if (owner !== null) out.u.account(owner);
       out.host.enter(vessel, base.earth, out.u.liveTick());
-      // (The row is the directory's own: over a mirror, ./portRig.ts, the host is answered with its port's copy.)
+      // (The row is the directory's own.)
       return { rec: out.u.row(id)!, vessel };
     },
     parked(id, owner, ahead, tick = out.u.liveTick(), stagesFired = CAPSULE, along = 0) {
@@ -214,30 +198,10 @@ export async function hostRig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, ask
       out.time = new ManualTime(stored.upMs, stored.wallMs);
       out.storage = new MemoryStorage(Infinity, stored, true);
       out.u = restoreUniverse({ defs: base.defs, system: base.system, rules: rulesNow, time: out.time, storage: out.storage, epochTick, ...(sharedDirectory ? { shared: true } : {}), ...(warmsPads ? { warmsPads: true } : {}) }, stored);
-      out.host = await restoreHost({ universe: portOver(out.u, port), ...options, terrain: terrain ?? terrainOf() }, stored);
+      out.host = await restoreHost({ universe: out.u, ...options, terrain: terrain ?? terrainOf() }, stored);
       // EVERY RESTORE OF EVERY SUITE IS EXACT: the fallback that brings an island to its journal's ticks when its
       // replay lands an advance elsewhere (`UniverseHost.restoredInexact`) is an emergency path of a deploy, and
       // must be taken by nothing here.
-      if (out.host.restoredInexact.length > 0) throw new Error(`host rig: ${out.host.restoredInexact.length} island(s) were not replayed exactly: ${out.host.restoredInexact.join('; ')}`);
-      listen(out.host);
-    },
-    hostDies() {
-      const dead = out.host;
-      const ends = mirrorEnds(dead.u);
-      const held = ends ? ends.endpoint.held : [...dead.islands.keys()].sort();
-      hostDied(dead.u, out.u);
-      return { dead, held };
-    },
-    hostGone(islandIds) {
-      const ends = mirrorEnds(out.host.u);
-      return ends ? ends.endpoint.hostGone(islandIds) : out.u.hostGone(islandIds ?? [...out.host.islands.keys()].sort());
-    },
-    async restoreIslands(islandIds, given) {
-      const stored = given ?? out.storage.read();
-      if (!stored) throw new Error('host rig: nothing was ever written: there is nothing to restore');
-      // (The isolate that held them is gone: what its islands held of the terrain authority went with it.)
-      out.host.dispose();
-      out.host = await restoreHost({ universe: portOver(out.u, port), ...options, terrain: terrainOf() }, stored, { islands: islandIds });
       if (out.host.restoredInexact.length > 0) throw new Error(`host rig: ${out.host.restoredInexact.length} island(s) were not replayed exactly: ${out.host.restoredInexact.join('; ')}`);
       listen(out.host);
     },

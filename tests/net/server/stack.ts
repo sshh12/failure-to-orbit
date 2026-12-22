@@ -14,7 +14,7 @@ import { migrate, startCheck } from '../../../server/db/schema';
 
 export interface StackState {
   name: string;
-  options: { shape: 'combined' | 'split' | 'launch'; profile: string; rules: string; compose: boolean };
+  options: { profile: string; rules: string; compose: boolean };
   processes: { name: string; pid: number; port: number | null; roles: string }[];
   postgres: { url: string; port: number; postmasterPid?: number | null };
   control?: { url: string; token: string };
@@ -55,7 +55,7 @@ export function endpoints(): EndpointDocument {
   return JSON.parse(fs.readFileSync(file, 'utf8')) as EndpointDocument;
 }
 
-/** A call on the launcher's control port: `stop`, `kill`, `start` a process of the shape by name, or `status`. */
+/** A call on the launcher's control port: `stop`, `kill`, `start` a process of the stack by name, or `status`. */
 export async function control(action: 'stop' | 'kill' | 'start' | 'status', name = ''): Promise<{ ok: boolean; [k: string]: unknown }> {
   const c = stackState().control;
   if (!c) throw new Error('the stack has no control port (the launcher of this build writes it into its state file)');

@@ -1,7 +1,7 @@
 /**
  * THE RULES' BOUND OF AN ISLAND'S STEP IS IN EFFECT ON THE SERVER (request server-persistence-17; contact-docking's
  * review 2, finding 4, line D: "the host's bound is not passed by the server"). The shard makes every host it runs
- * a host of a shared universe (`HostOptions.shared`, server/shard/core.ts and server/shard/seam.ts), and such a
+ * a host of a shared universe (`HostOptions.shared`, server/shard/core.ts), and such a
  * host reads the rules' `contact.islandWorkPerTick` (a bucket: an island steps only while its allowance covers
  * its next step, a step never cut; the universe's b217ab55) where the caller states none - the shard states none.
  * (Builder 16 kept this case out of the tree while request universe-directory-42 was open; builder 17 brings it in
@@ -14,8 +14,7 @@
  * enters it beside its pilot (its lattice, drift and spin). Ann's ship is a parked capsule of the operator's
  * seeding step on a circular orbit of 400 km; she attaches to it. Bob launches from a pad of Ka Lae and flies
  * under thrust: a second island with a pilot. Everything else is the shard as a session finds it: the default
- * rules, the passes of the rig at the control rate, the batches durable at once. THE CORE IN THIS ISOLATE (the
- * pile is entered at its host, which a core in a worker keeps behind the thread: the case is flown in one shape).
+ * rules, the passes of the rig at the control rate, the batches durable at once.
  *
  *   on time         BOB'S ISLAND STANDS AT ITS DUE TICK AFTER EVERY PASS and is never behind (counts: the plan's
  *                   due tick against the island's tick, no clock)
@@ -69,8 +68,7 @@ const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resol
 async function flight(): Promise<Flown> {
   const defs = await loadLibrary();
   const bodyId = defs.sites[SITE]!.bodyId;
-  const a = await makeRig(null, { rules: 'default', shape: 'one' });
-  expect(a.shape).toBe('one');
+  const a = await makeRig(null, { rules: 'default' });
   const host = (a.core as unknown as { host: UniverseHost }).host;
   const perTick = a.last('ready')!.rules.contact.islandWorkPerTick;
   const step = async (): Promise<void> => {

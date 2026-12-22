@@ -52,7 +52,6 @@ import { DAY, TPS, pick, rulesWith } from './fixtures';
 import { report } from './hostRestore';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { lookAtPads, padFaults, padWatch, type PadWatch } from './padView';
-import { messagesOver, type PortKind } from './portRig';
 
 const SEQUENCES = Number(process.env.FUZZ_ISLAND_SEQUENCES ?? 24);
 const FROM = Number(process.env.FUZZ_ISLAND_FROM ?? 1);
@@ -1053,104 +1052,5 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   it('seed 345 holds every invariant (a merge hands the copies of the island that goes to the island that is kept)', async () => {
     const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(345, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
-  });
-});
-
-/**
- * THE SESSIONS' STREAM AS TWO OBJECTS, EACH MADE ON ITS SIDE (request universe-directory-25, item 1; the lead's
- * line of 2026-12-03): every sequence of the lane is flown TWICE with a gateway's pass after every operation
- * (for every pilot: `take`, the key or a delta against the last key, the durable tick, the feed, the dropped
- * inputs).
- *
- *   IN ONE ISOLATE          `new HostMessages(host)` on a host that holds the `Universe` itself.
- *   EACH ON ITS SIDE        the host over a mirror WITH NO DIRECTORY BESIDE IT (`mirror-split`): an `IslandStream`
- *                           of the host alone, a `DirectoryDocuments` of the `Universe` alone, what the host told
- *                           handed on through the mirror's exchange, and the two JOINED BY THEIR PLACES.
- *
- * WHAT EVERY SESSION IS HANDED IS THE SAME, ENTRY FOR ENTRY: every message of every take in its order, bytes
- * included, and every frame. `FUZZ_SPLIT_SEQUENCES` (default 12; `FUZZ_SPLIT_REPORT=<file>` takes the line).
- */
-describe('the sessions\' stream as two objects, each on its side (request universe-directory-25, item 1)', () => {
-  const SPLITS = Number(process.env.FUZZ_SPLIT_SEQUENCES ?? 12);
-  const RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-
-  /** One sequence with a gateway's pass after every operation: what every session was handed, a line an entry, and what the pass counted. */
-  async function handed(seed: number, port: PortKind): Promise<{ lines: string[]; messages: number; decided: number; inputs: number; failure: string }> {
-    const rg = await hostRig(RULES, { port, recordOps: true });
-    // (PROTOCOL 10's CARRIER ON, request universe-directory-43: the island's inputs are handed as `input` operations, made
-    // where the host stands - the host's answer to each, `inputTaken`, is a tap of the host on both sides.)
-    const feed = messagesOver(rg.host, rg.u, { carryInputs: true });
-    const keys = new Map<string, SessionKey>();
-    const out = { lines: [] as string[], messages: 0, decided: 0, inputs: 0, failure: '' };
-    const pass = (i: number): void => {
-      for (const accountId of PILOTS) {
-        if (!rg.u.pilots.has(accountId)) continue;
-        const key = keys.get(accountId) ?? null;
-        const messages = feed.take(accountId, key ? { key, quantise: quantizePose } : null);
-        out.messages += messages.length;
-        for (const m of messages) {
-          if (m.type === 'notice' || m.type === 'seatResult' || m.type === 'spawnQueued' || m.type === 'clock' || m.type === 'prompts' || (m.type === 'event' && (m.event.type === 'claimLost' || m.event.type === 'padReleased'))) out.decided++;
-          if (m.type === 'islandOp' && m.body.op === 'input') out.inputs++;
-          out.lines.push(`${i} ${accountId} take ${text(m)}`);
-        }
-        // (A key when the members a key states changed or none is held, else a delta: the frames are the stream's too.)
-        const delta = key ? feed.delta(accountId, key, quantizePose) : null;
-        if (delta) out.lines.push(`${i} ${accountId} delta ${text(delta)}`);
-        else {
-          const next = feed.key(accountId);
-          if (next) keys.set(accountId, next);
-          else keys.delete(accountId);
-          out.lines.push(`${i} ${accountId} key ${text(next)}`);
-        }
-        out.lines.push(`${i} ${accountId} durable ${text(feed.durable(accountId))} feed ${text(feed.feedOf(accountId))} dropped ${text(feed.dropped(accountId))} enters ${text([...feed.entersOf(accountId)])}`);
-      }
-    };
-    try {
-      await sequence(seed, rg, { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() }, null, null, pass);
-    } catch (error) {
-      // (A seed that fails an invariant of the lane, which is the lane's own finding, must fail both flights at the same place.)
-      out.failure = (error as Error).message.split('\n')[0]!;
-    }
-    return out;
-  }
-
-  it(`${SPLITS} sequences: what the island's stream and the directory's documents hand every session, made each on its side of a mirror with no directory beside the host and joined by their places, is what HostMessages hands it in one isolate, entry for entry`, async () => {
-    const differences: string[] = [];
-    let entries = 0;
-    let messages = 0;
-    let decided = 0;
-    let inputs = 0;
-    for (let seed = FROM; seed < FROM + SPLITS; seed++) {
-      const one = await handed(seed, 'direct');
-      const two = await handed(seed, 'mirror-split');
-      entries += one.lines.length;
-      messages += one.messages;
-      decided += one.decided;
-      inputs += one.inputs;
-      const at = one.lines.findIndex((l, i) => l !== two.lines[i]);
-      if (at >= 0) differences.push(`island fuzz seed ${seed}, entry ${at}:\n each on its side: ${(two.lines[at] ?? '(none)').slice(0, 2000)}\n  in one isolate: ${one.lines[at]!.slice(0, 2000)}`);
-      else if (two.lines.length !== one.lines.length) differences.push(`island fuzz seed ${seed}: ${two.lines.length} entries each on its side against ${one.lines.length} in one isolate`);
-      else if (one.failure !== two.failure) differences.push(`island fuzz seed ${seed}: each on its side ended with "${two.failure}", in one isolate with "${one.failure}"`);
-    }
-    const line = `island fuzz, the stream as two objects: ${SPLITS} sequences from ${FROM}, ${entries} entries compared entry for entry (${messages} messages of takes, ${decided} of them what the directory decided, clocks and prompts, ${inputs} carried island inputs), ${differences.length} sequences differ${differences.length > 0 ? `: ${differences.map((d) => d.split('\n')[0]).join('; ')}` : ''}`;
-    console.log(line);
-    if (process.env.FUZZ_SPLIT_REPORT) appendFileSync(process.env.FUZZ_SPLIT_REPORT, `${line}\n`);
-    expect(differences.slice(0, 3).join('\n\n')).toBe('');
-    // (The flights did what the line is for: the sessions were handed operations, frames and decisions of the directory.)
-    expect(messages).toBeGreaterThan(20 * SPLITS);
-    expect(decided).toBeGreaterThan(SPLITS);
-  }, 7_200_000);
-
-  it('where the host stands alone a reach across throws: the directory is not to be had by the host, and the stream of such a host is made of the host alone', async () => {
-    const rg = await hostRig(RULES, { port: 'mirror-split' });
-    expect(() => localDirectory(rg.host)).toThrow(/does not stand in this isolate/);
-    expect(() => new HostMessages(rg.host)).toThrow(/does not stand in this isolate/);
-    expect(() => shipsOf(rg.host, 'ann')).toThrow(/does not stand in this isolate/);
-    // The two objects: the stream has the host, the documents the directory, and neither names the other.
-    const feed = messagesOver(rg.host, rg.u);
-    expect(feed.stream.host).toBe(rg.host);
-    expect(feed.documents.universe).toBe(rg.u);
-    expect(rg.host.u === rg.u).toBe(false);
-    rg.host.dispose();
   });
 });

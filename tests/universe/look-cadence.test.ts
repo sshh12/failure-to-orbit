@@ -11,14 +11,25 @@
  * makes one. Builder F8 counted the four; they are what one exchange per island per control tick is made of.
  *
  * Now the executor looks where formation has not looked SINCE THE LAST CONTROL TICK the island stood at or
- * passed. Counted here through the directory's side of a mirror (./portRig.ts), which sees every call.
+ * passed. Counted here at the directory's `holder.report`.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
 import { controls } from '../unit/sim-island/helpers';
-import { FERRY, hostRig } from './hostRig';
-import { mirrorEnds } from './portRig';
+import { FERRY, hostRig, type HostRig } from './hostRig';
+
+/** Counts the reports the rig's host makes to the directory from here on. */
+function countReports(rg: HostRig): () => number {
+  let n = 0;
+  const holder = rg.u.holder;
+  const report = holder.report;
+  holder.report = (...args) => {
+    n++;
+    return report(...args);
+  };
+  return () => n;
+}
 
 describe('the look of a host under the executor is at the control tick', () => {
   it('an island that stops being integrated between two control ticks is looked at WHERE IT STANDS before it rests: the craft under thrust is taken out by the directory, and the island of the pilot who coasts beside it is reported at that tick', async () => {
@@ -58,7 +69,7 @@ describe('the look of a host under the executor is at the control tick', () => {
 
   it('two pilots under thrust in one island, four seconds of the executor: ONE report to the directory per control tick, and the island as the directory holds it stands at the island\'s tick at every one',
     async () => {
-      const rg = await hostRig(undefined, { port: 'mirror', padDuties: false });
+      const rg = await hostRig(undefined, { padDuties: false });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
       rg.ship('beta', 'bob', { x: 0, y: 150, z: 0 }, v3.zero(), FERRY);
       const { islandId, island } = rg.seat('ann', 'alpha');
@@ -68,8 +79,7 @@ describe('the look of a host under the executor is at the control tick', () => {
       rg.host.input('bob', { kind: 'controls', vesselId: 'beta', controls: controls({ throttle: 0.05 }), sasHold: null });
       await rg.fly(1);
       expect(rg.host.islands.size).toBe(1);
-      const calls = mirrorEnds(rg.host.u)!.endpoint.count.calls;
-      const reports = (): number => calls.get('holder.report') ?? 0;
+      const reports = countReports(rg);
       const from = { tick: island.tick, reports: reports() };
       expect(from.tick % CONTROL_TICK_STEPS).toBe(0);
       let held = 0;
@@ -88,7 +98,7 @@ describe('the look of a host under the executor is at the control tick', () => {
 
   it('a craft that is seated between two control ticks: its island is looked at before it moves (formation takes the ship beside it in at that tick), then at the control ticks',
     async () => {
-      const rg = await hostRig(undefined, { port: 'mirror', padDuties: false });
+      const rg = await hostRig(undefined, { padDuties: false });
       rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
       rg.ship('parked', null, { x: 0, y: 200, z: 0 }, v3.zero(), FERRY);
       // (The live clock stands between two control ticks when the seat is taken.)
@@ -98,23 +108,23 @@ describe('the look of a host under the executor is at the control tick', () => {
       const opened = island.tick;
       expect(opened % CONTROL_TICK_STEPS).toBe(2);
       rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: controls({ throttle: 0.05 }), sasHold: null });
-      const calls = mirrorEnds(rg.host.u)!.endpoint.count.calls;
-      const before = calls.get('holder.report') ?? 0;
+      const reports = countReports(rg);
+      const before = reports();
       // One tick of the clock, one pass of the executor: the island is looked at where it was opened, once, and
       // THEN stepped (the ship beside it is in its journal at the tick it was opened at), to a tick that is no control tick.
       rg.time.advance(9);
       rg.host.run({ upMs: rg.time.upMs() });
       expect(island.tick).toBe(opened + 1);
-      expect((calls.get('holder.report') ?? 0) - before).toBe(1);
+      expect(reports() - before).toBe(1);
       expect(island.members.map((m) => m.vessel.id).sort()).toEqual(['alpha', 'parked']);
       const adds = rg.host.journalOf(islandId).filter((row) => row.kind === 'add');
       expect(adds.map((row) => row.tick)).toEqual([opened, opened]);
       // Three seconds on: a report at the control ticks it came to, and no other.
-      const from = calls.get('holder.report') ?? 0;
+      const from = reports();
       await rg.fly(3);
       const controlTicks = Math.floor(island.tick / CONTROL_TICK_STEPS) - Math.floor(opened / CONTROL_TICK_STEPS);
       expect(controlTicks).toBeGreaterThan(80);
-      expect((calls.get('holder.report') ?? 0) - from).toBe(controlTicks);
+      expect(reports() - from).toBe(controlTicks);
       rg.host.dispose();
     },
     60_000,

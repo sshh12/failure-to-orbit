@@ -22,10 +22,10 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { InputAckMessage } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import { decodeIsland } from '@/sim/island';
+import { HostMessages } from '@/universe/messages';
 import type { InputFate } from '@/universe/host';
 import { controls } from '../unit/sim-island/helpers';
 import { FERRY } from './hostRig';
-import { messagesOver } from './portRig';
 import { rigWithMessages } from './replica';
 
 interface Told {
@@ -220,7 +220,7 @@ describe('an acknowledgement says what happened and at which tick (request unive
     expect(feed.dropped('ann')).toEqual([]);
     // THE PROCESS DIES AND STARTS AGAIN: a new host over the store, a new assembler of its messages.
     await rg.restore();
-    const restored = messagesOver(rg.host, rg.u);
+    const restored = new HostMessages(rg.host);
     const told: Told[] = [];
     rg.host.taps.push({ inputApplied: (_account, _island, seq, stampTick, appliedTick, fate) => void told.push({ seq, stampTick, appliedTick, fate }) });
     const h = rg.host.islandOfMember('alpha')!;

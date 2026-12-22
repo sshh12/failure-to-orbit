@@ -12,7 +12,7 @@ import type { TimeRequest } from '@/core/contracts/net';
 import { chainHorizon } from '@/sim/orbit/conjunction';
 import { releaseCopy } from './claims';
 import { scheduleTick } from './clock';
-import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, newPrivateClock, ownSituation, planClock, rebind, settle, touchClock } from './clockPlan';
+import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
 import { joinDistance, toPassive } from './islands';

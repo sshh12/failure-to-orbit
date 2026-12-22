@@ -31,8 +31,6 @@ export interface BornVessel {
   v: Vec3;
   radius: number;
   massKg: number;
-  /** The tick of the island its holder bore it at, when the holder says it (`UniverseHost`): what the directory has heard of the island (`UniverseCore.heard`). The row stands at the island's record tick, as before. */
-  at?: number;
 }
 
 /** A row the directory holds (it was entered, or reopened, a moment ago) becomes a vessel of an island, handed over at the island's tick. */

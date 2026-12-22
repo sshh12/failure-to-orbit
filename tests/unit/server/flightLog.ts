@@ -1,14 +1,12 @@
 /**
- * ONE INPUT LOG FOR A SHARD (server/shard/core.ts), flown through a rig (`./rig.ts`) whatever stands behind it:
- * the core with its directory in one isolate, or the directory on the test's thread and the core in a worker
- * (`server/shard/split.ts`). Everything a session can say to a shard is in it once, in a fixed order on the
+ * ONE INPUT LOG FOR A SHARD (server/shard/core.ts), flown through a rig (`./rig.ts`). Everything a session can say to a shard is in it once, in a fixed order on the
  * rig's clock, so two flights of it can be compared record for record:
  *
  *   two pilots open, subscribe and ask names; each launches from a pad of one site; the first flies eight
  *   seconds under thrust with a lever sample every pass (the levers move), stages and switches SAS; the second
  *   leaves its seat, takes it again, sets a target, asks a time rate, is lost and resumes; the first asks its
  *   island again (`resync`); the public documents, the census, the operator's state and islands are asked;
- *   debris and a parked ship are seeded; the islands migrate to a second host; the universe is frozen for a lost
+ *   debris and a parked ship are seeded; the universe is frozen for a lost
  *   database and thawed, then drained; a new shard is made from the store twenty seconds later, both sessions
  *   resume, and the first flies two seconds more.
  *
@@ -87,8 +85,7 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
   const orbit = (nu: number, alt: number): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId, periapsisAltitude: alt, apoapsisAltitude: alt, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
   // ONE PASS AT A TIME, AND BETWEEN TWO PASSES EVERYTHING THE SHARD AWAITS HAS SETTLED (a turn of this thread's
   // event loop): ground that a request waits for comes in between two passes, and WHICH pass carries the request
-  // out must not depend on how many turns a rig's shape happens to give it (a core in a worker has a turn of its
-  // own loop between two passes; a core in this isolate has none unless it is given one).
+  // out must not depend on how many turns the caller happens to give it.
   const pass = async (r: Rig): Promise<void> => {
     await r.run(1 / 30 - 0.001);
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -147,7 +144,6 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
     if (k === 160) a.client(3, { type: 'attach', reqId: 160, vesselId: second, clockId: null });
     if (k === 150) a.tell({ t: 'ask', id: ++asked, what: 'status' }, { t: 'ask', id: ++asked, what: 'state' }, { t: 'ask', id: ++asked, what: 'islands' });
     if (k === 170) a.tell({ t: 'seed', id: ++asked, seeds: [{ form: 'row', kind: 'debris', crafts: [{ vehicleId: 'solstice-kestrel', ownerId: 'acc-2', command: false, name: 'Piece' }], massKg: 800, radius: 2, at: { orbit: orbit(10, 500_000) } }, { form: 'vehicles', orbit: orbit(60, 400_000), crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-2', name: 'Parked' }] }] });
-    if (k === 190) a.tell({ t: 'migrate', id: ++asked });
     if (k === 200) a.client(3, { type: 'command', cmdId: 200, tick: t0 + LEAD + 4 * k, command: { kind: 'abandon', craftId: 'no-such-craft' } }, { type: 'spawnCancel', reqId: 1 });
     if (k === 210) a.tell({ t: 'freeze', reason: 'recovering' });
     if (k === 220) a.tell({ t: 'thaw' });

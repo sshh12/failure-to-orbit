@@ -34,10 +34,10 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import type { Vec3 } from '@/core/math/vec3';
 import { cutStride } from '@/sim/island';
+import { HostMessages } from '@/universe/messages';
 import { TPS } from '@/universe/records';
 import { rulesWith } from './fixtures';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, wireExact } from './replica';
 
 interface Flight {
@@ -88,7 +88,7 @@ async function flight(strides: number, opts: { rate?: 1 | 1000; restoreAt?: numb
   const shared = opts.shared ?? true;
   const fast = opts.rate === 1000;
   const rg: HostRig = await hostRig(fast ? rulesWith({ time: { physicsWarpMax: 1000 } }) : undefined, { recordOps: true, padDuties: false, shared });
-  let feed = messagesOver(rg.host, rg.u);
+  let feed = new HostMessages(rg.host);
   if (fast) {
     rg.ship('alpha', 'ann', ...high(rg, 0), FERRY);
     rg.ship('beta', 'bob', ...high(rg, 600), FERRY);
@@ -133,7 +133,7 @@ async function flight(strides: number, opts: { rate?: 1 | 1000; restoreAt?: numb
     if (opts.restoreAt !== undefined && pass === opts.restoreAt) {
       await rg.restore();
       tap();
-      feed = messagesOver(rg.host, rg.u);
+      feed = new HostMessages(rg.host);
       bob.resume(feed);
     }
     if (!fast && (pass === 0 || t === MIDDLE + 1)) expect(rg.host.input('ann', { kind: 'controls', vesselId: 'alpha', controls: wireExact({ throttle: pass === 0 ? 1 : 0 }), sasHold: null }).acceptance.accepted).toBe(true);

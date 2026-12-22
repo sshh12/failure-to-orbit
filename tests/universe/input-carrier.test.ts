@@ -23,10 +23,9 @@ import { v3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
 import { decodeIslandInput } from '@/sim/island/codec';
 import type { SeatInput } from '@/universe/host';
-import type { HostMessages } from '@/universe/messages';
+import { HostMessages } from '@/universe/messages';
 import { DIRECTORY_ACCOUNT } from '@/universe/records';
 import { FERRY, hostRig, type HostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, flyControlTicks, wireExact } from './replica';
 
 /** The ticks a queued input is stamped ahead of the island (off its grid: the island lands on multiples of 4 at rate 1). */
@@ -45,7 +44,7 @@ interface Scene {
 /** `rails`: the three parked on one orbit 600 m apart (the island coasts on rails and lands on its grid, canonical-cut.test.ts's scene); else 150 m apart, inside each other's margin (the island steps every tick). */
 async function scene(carryInputs: boolean, rails = false): Promise<Scene> {
   const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared: true });
-  const feed = messagesOver(rg.host, rg.u, { carryInputs });
+  const feed = new HostMessages(rg.host, { carryInputs });
   if (rails) {
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', 'bob', 600, undefined, FERRY);
@@ -268,7 +267,7 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
     ['protocol 10\'s carrier (carryInputs true)', true],
   ])('a copy admitted and its reservation granted, %s: the islandEnter of the session, and its replica the island at every pass end', async (_stream, carryInputs) => {
     const rg = await hostRig(undefined, { recordOps: true });
-    const feed = messagesOver(rg.host, rg.u, { carryInputs });
+    const feed = new HostMessages(rg.host, { carryInputs });
     rg.parked('ann-1', 'ann', 0, undefined, FERRY);
     const { islandId } = rg.seat('ann', 'ann-1');
     const ann = new Replica(rg, feed, 'ann');
@@ -304,7 +303,7 @@ describe('protocol 10: the host\'s stream carries every input the island takes a
     const totals: number[] = [];
     for (const carryInputs of [false, true]) {
       const rg = await hostRig(undefined, { recordOps: true, padDuties: false, shared: true });
-      const feed = messagesOver(rg.host, rg.u, { carryInputs });
+      const feed = new HostMessages(rg.host, { carryInputs });
       const pilots = ['ann', 'bob', 'cy', 'dee', 'eve'];
       pilots.forEach((p, i) => rg.ship(`${p}-1`, p, { x: 0, y: 150 * i, z: 0 }, v3.zero(), FERRY));
       for (const p of pilots) rg.seat(p, `${p}-1`);

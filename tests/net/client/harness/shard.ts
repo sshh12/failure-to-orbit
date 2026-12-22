@@ -187,7 +187,6 @@ export class ShardRig implements WorldServer {
         case 'answer':
         case 'frozen':
         case 'closed':
-        case 'tookOver':
           break;
         default:
           this.gateway?.fromShard(m);

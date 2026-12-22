@@ -264,7 +264,7 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
   });
 
   it('THE SHARD\'s `hostSeqs` / `hostCmds` OF AN ACCOUNT WITH NO SESSION GO WHEN THE RECONNECT GRACE HAS PASSED (they were kept for ever, up to 300 entries each): two pilots fly, leave; kept within the grace, none after it', async () => {
-    const a = await makeRig(null, { rules: 'default', shape: 'one' });
+    const a = await makeRig(null, { rules: 'default' });
     for (const [n, pad] of [[1, 'lc-1'], [2, 'lc-2']] as const) {
       a.tell({ t: 'open', session: n, accountId: `acc-${n}`, callsign: `P${n}`, token: `tok-${n}`, resume: false });
       a.client(n, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad, slot: { kind: 'live' }, name: `Kept ${n}` } });

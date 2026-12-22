@@ -42,7 +42,7 @@ export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs:
   };
 }
 
-/** The schedule of a clock: what its closed form reads (a pending change of rate included), and nothing else of the record (a mirror of the directory answers these of its own copy: ./mirror.ts). */
+/** The schedule of a clock: what its closed form reads (a pending change of rate included). */
 export type ClockSchedule = Readonly<Pick<ClockRec, 'kind' | 'tick0' | 'anchorUpMs' | 'rate' | 'untilTick' | 'pending'>>;
 
 /** Where the schedule stands at `upMs`. */

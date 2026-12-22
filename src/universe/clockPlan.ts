@@ -894,7 +894,6 @@ export function forkVessel(u: UniverseCore, rec: VesselRec, tick: number, rate: 
   if (behindOf !== null) {
     clock.behind = true;
     clock.behindOf = behindOf;
-    if (from!.behindWhy !== undefined) clock.behindWhy = from!.behindWhy;
   }
   clock.requestedRate = rate;
   if (hostAccountId !== null) clock.acceptedBy.add(hostAccountId);

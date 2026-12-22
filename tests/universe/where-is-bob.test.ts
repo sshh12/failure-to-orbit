@@ -37,9 +37,9 @@ import type { Island, IslandCommand, IslandInput, IslandMember } from '@/sim/isl
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
 import { armPort } from '@/sim/vessel/modules/dockingPortState';
 import { FERRY_PORT, STATION_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
+import { HostMessages } from '@/universe/messages';
 import { EPOCH, TPS, world } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica } from './replica';
 
 /** A shard's pass, ticks of up-time. */
@@ -161,7 +161,7 @@ async function flight(round: Round, attachAt: number | null): Promise<Flown> {
   rg.u.connect('bob', 'BOB');
   const port = pair.parts.find((p) => p.instanceId === FERRY_PORT)!;
   const portKey = `${pair.crafts[port.craft]!.craftId}/${port.instanceId}`;
-  const feed = messagesOver(rg.host, rg.u);
+  const feed = new HostMessages(rg.host);
   // The server's replicated hash at its first report at a control tick, with the accounts whose inputs its queue holds then.
   const server = new Map<string, { hash: string; queued: Set<string> }>();
   rg.host.taps.push({

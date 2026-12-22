@@ -51,14 +51,6 @@ export interface ServerSettings {
   standbyPollMs: number;
   /** How often what the gateway holds for a shard is sent, ms (a quarter of a control tick by default). */
   linkFlushMs: number;
-  /**
-   * WHERE THE UNIVERSE STANDS IN THIS PROCESS (the directory seam's stage 5; `ISLAND_WORKERS`). `0`: ONE isolate
-   * holds the universe and its host with the islands, and the main thread the gateway and the writer (the shape
-   * of stages 0 and 1 until the seam). `1`: THE ONE `Universe` ON THE MAIN THREAD, beside the gateway and the
-   * writer, and the islands in ONE worker isolate behind the directory's port (server/shard/split.ts). More than
-   * one worker is not built (the endpoint hands every effect to the one host that drains).
-   */
-  islandWorkers: 0 | 1;
   cadence: CheckpointCadence;
   /** Seconds between the heartbeat batches of a universe in which nothing flies (6.2: with the metrics sample, every 30 s). */
   idleHeartbeatS: number;
@@ -179,12 +171,6 @@ function numberOf(env: Env, key: string, fallback: number): number {
   return n;
 }
 
-function islandWorkersOf(env: Env): 0 | 1 {
-  const v = env.ISLAND_WORKERS ?? '0';
-  if (v !== '0' && v !== '1') throw new Error(`ISLAND_WORKERS must be 0 (one isolate holds the universe and its islands) or 1 (the universe on the main thread, the islands in a worker), not "${v}"`);
-  return v === '1' ? 1 : 0;
-}
-
 function idleLevelOf(env: Env): 'warm' | 'light' {
   const v = env.IDLE_LEVEL ?? 'warm';
   if (v !== 'warm' && v !== 'light') throw new Error(`IDLE_LEVEL must be warm or light, not "${v}"`);
@@ -253,7 +239,6 @@ export function settingsFromEnv(env: Env): ServerSettings {
     leaseRenewMs: numberOf(env, 'LEASE_RENEW_MS', 5000),
     standbyPollMs: numberOf(env, 'STANDBY_POLL_MS', 1000),
     linkFlushMs: numberOf(env, 'LINK_FLUSH_MS', 8),
-    islandWorkers: islandWorkersOf(env),
     cadence: { ...DEFAULT_CHECKPOINT_CADENCE },
     idleHeartbeatS: numberOf(env, 'IDLE_HEARTBEAT_S', 30),
     idleLevel: idleLevelOf(env),

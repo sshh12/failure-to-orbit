@@ -405,9 +405,6 @@ export function absorb(u: UniverseCore, islandId: string, vesselId: string): boo
 export function dissolveIsland(u: UniverseCore, island: IslandRec): void {
   if (island.dissolved) return;
   island.dissolved = true;
-  // (What its holder had told of it goes with it: `UniverseCore.heard` kept an entry per island ever told of - review 3,
-  // finding 11; request -55, F11.)
-  u.heard.delete(island.id);
   for (const copy of [...island.copies.values()].sort(byVessel)) releaseCopy(u, island, copy.vesselId, 'dissolved');
   if (island.mergeWith !== null) {
     const other = u.islandRec(island.mergeWith);
@@ -542,7 +539,6 @@ function partedFromBehind(u: UniverseCore, clock: ClockRec, vesselIds: readonly 
   const own = newPrivateClock(u, pilots[0] ?? null, tick, 1);
   own.behind = true;
   own.behindOf = clock.behindOf;
-  if (clock.behindWhy !== undefined) own.behindWhy = clock.behindWhy;
   own.requestedRate = 1;
   for (const id of vesselIds) {
     const rec = u.vessels.get(id);

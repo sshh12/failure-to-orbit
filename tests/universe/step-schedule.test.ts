@@ -18,14 +18,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { IslandOpMessage } from '@/core/contracts/net';
+import { HostMessages } from '@/universe/messages';
 import { FERRY, hostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, sameIsland, wireExact } from './replica';
 
 describe('the stream carries the step schedule (request universe-directory-38)', () => {
   it('TWO SESSIONS ON ONE ISLAND: the other session is told, in `stepped` records stamped at the end of each run and in order with the operations, exactly the ticks the server\'s island stepped from the tick it entered on, a run joined between two sends; its replica, following them, is the island\'s hash at every control tick', async () => {
     const rg = await hostRig(undefined, { recordOps: true, padDuties: false });
-    const feed = messagesOver(rg.host, rg.u);
+    const feed = new HostMessages(rg.host);
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
     rg.parked('beta', 'bob', 30, undefined, FERRY);
     rg.seat('ann', 'alpha');

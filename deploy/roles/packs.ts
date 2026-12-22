@@ -138,7 +138,7 @@ export function mirrorOptionsFromEnv(ctx: RoleContext): MirrorOptions {
   return { client: s3For(bucket), bucket, mode, maxRangeBytes, egress: ctx.egress, log: ctx.log };
 }
 
-/** ROLES=packs: the mirror as a role of its own (stage 3; the `launch` shape of the local stack). */
+/** ROLES=packs: the mirror as a role of its own (stage 3). */
 const packsRole: RoleModule = {
   kind: 'service',
   async start(ctx): Promise<RoleHandle> {

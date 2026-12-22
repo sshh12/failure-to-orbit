@@ -19,7 +19,7 @@ const PASSES = 100;
  * A FLYING SESSION'S PASSES, AS A GATEWAY MAKES THEM: the island advances and reports, the directory's batch is
  * written, and then every session's own clock message and the census entry of its craft are made.
  */
-async function passes(): Promise<{ lines: string[]; chainRows: number; marked: number; batches: number; reports: number }> {
+async function passes(): Promise<{ lines: string[]; chainRows: number; batches: number; reports: number }> {
   const rg = await hostRig(undefined, { recordOps: true, padDuties: false });
   rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
   rg.ship('beta', 'bob', { x: 0, y: 150, z: 0 }, v3.zero(), FERRY);
@@ -31,7 +31,7 @@ async function passes(): Promise<{ lines: string[]; chainRows: number; marked: n
   for (const [accountId, vesselId] of [['ann', 'alpha'], ['bob', 'beta']] as const) rg.host.input(accountId, { kind: 'controls', vesselId, controls: wireExact({ throttle: 1 }), sasHold: null });
   await rg.fly(1);
   rg.u.flush();
-  const out = { lines: [] as string[], chainRows: 0, marked: 0, batches: 0, reports: 0 };
+  const out = { lines: [] as string[], chainRows: 0, batches: 0, reports: 0 };
   const from = rg.storage.writes('row').length;
   let head = rg.u.vessels.get('alpha')!.headTick;
   for (let k = 0; k < PASSES; k++) {
@@ -45,7 +45,6 @@ async function passes(): Promise<{ lines: string[]; chainRows: number; marked: n
       out.lines.push(`${k} ${accountId} ${JSON.stringify(clockMessageOf(rg.u, accountId, 'own'))}`);
       out.lines.push(`${k} ${accountId} ${JSON.stringify(censusEntryOf(rg.u, rg.u.vessels.get(vesselId)!, accountId))}`);
       // (What a gateway does between two sessions of a pass: the stream's take flushes.)
-      if (rg.u.batchState.unwritten) out.marked++;
       rg.u.flush();
     }
     out.batches += rg.storage.batches.length - before;
@@ -76,7 +75,6 @@ describe('making the own clock\'s message marks nothing (request universe-direct
       expect(clockMessageOf(rg.u, 'ann', 'own')).not.toBeNull();
       rg.u.flush();
       const batches = rg.storage.batches.length;
-      expect(rg.u.batchState.unwritten, 'nothing waits before the messages are made').toBe(false);
       let offers = 0;
       for (let k = 0; k < 100; k++) {
         const m = clockMessageOf(rg.u, 'ann', 'own');
@@ -86,9 +84,6 @@ describe('making the own clock\'s message marks nothing (request universe-direct
       }
       if (scene === 'behind, with the rejoin offered') expect(offers, 'the rejoin was offered in every one').toBeGreaterThanOrEqual(100);
       // NOTHING WAITS FOR A BATCH, AND A FLUSH WRITES NONE.
-      const marked = rg.u.changed;
-      const what = `${[...marked.keys].map(([table, keys]) => `${table}: ${[...keys].join(' ')}`).join('; ')}${marked.rows.size > 0 ? `; rows ${[...marked.rows].join(' ')}` : ''}${marked.mirrors.size > 0 ? `; live ${[...marked.mirrors].join(' ')}` : ''}${rg.u.pendingWrites > 0 ? `; ${rg.u.pendingWrites} writes` : ''}${rg.u.effects.length > 0 ? `; ${rg.u.effects.length} effects` : ''}`;
-      expect(rg.u.batchState.unwritten, `a read marked a record for the next batch (${what})`).toBe(false);
       rg.u.flush();
       expect(rg.storage.batches.length - batches).toBe(0);
       rg.host.dispose();
@@ -99,9 +94,8 @@ describe('making the own clock\'s message marks nothing (request universe-direct
 describe('a flying session\'s pass keeps no coast: the documents a gateway makes at every pass write nothing (request universe-directory-31, item 2, as the server measured it on 98017598)', () => {
   it('two pilots under thrust, each the other\'s target, a hundred passes with a report each: making every session\'s clock message and census entry leaves nothing for a batch, writes none, and no row of `chain` is written in the hundred passes', async () => {
     const now = await passes();
-    console.log(`a flying session's pass: ${PASSES} passes of two sessions, ${now.reports} reports; batches behind the documents ${now.batches}, rows of chain ${now.chainRows}, documents that left a mark ${now.marked}`);
+    console.log(`a flying session's pass: ${PASSES} passes of two sessions, ${now.reports} reports; batches behind the documents ${now.batches}, rows of chain ${now.chainRows}`);
     expect(now.reports, 'the island reported in (nearly) every pass: the head moved').toBeGreaterThan(PASSES / 2);
-    expect(now.marked, 'documents that left something for a batch').toBe(0);
     expect(now.batches, 'batches written behind the documents').toBe(0);
     expect(now.chainRows, 'rows of `chain` written in the hundred passes').toBe(0);
   }, 120_000);

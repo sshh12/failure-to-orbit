@@ -18,9 +18,9 @@ import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
 import { FERRY_PORT, TANDEM, tandemLibrary } from '../unit/docking/dockSession';
+import { HostMessages } from '@/universe/messages';
 import { EPOCH, world } from './fixtures';
 import { hostRig } from './hostRig';
-import { messagesOver } from './portRig';
 import { Replica, flyControlTicks } from './replica';
 
 describe('every pilot sits in her own craft (request universe-directory-34)', () => {
@@ -130,7 +130,7 @@ describe('every pilot sits in her own craft (request universe-directory-34)', ()
     const { defs, system } = await world();
     const { lib } = tandemLibrary(defs, 'station');
     const rg = await hostRig(undefined, { padDuties: false, recordOps: true }, { defs: lib, system, epochTick: EPOCH });
-    const feed = messagesOver(rg.host, rg.u, { carryInputs });
+    const feed = new HostMessages(rg.host, { carryInputs });
     const ids = seededCraftIds();
     const pair = assembleVessel(lib, TANDEM, { stagesAlreadyFired: 1, craft: { craftId: ids.next(TANDEM), joinedTick: rg.u.liveTick(), ids } });
     pair.crafts[0]!.ownerId = 'ann';

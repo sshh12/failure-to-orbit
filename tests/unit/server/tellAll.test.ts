@@ -39,7 +39,6 @@ interface Take {
 }
 
 interface Flown {
-  shape: string;
   linkAnswered: boolean;
   /** Passes from the link request's to the pass whose frame told the second session the prompt (null: never within 30). */
   promptAfter: number | null;
@@ -121,7 +120,7 @@ async function flight(): Promise<Flown> {
     for (const t of lifted) byPass.set(t.pass, [...(byPass.get(t.pass) ?? []), t]);
     const told = [...byPass.entries()].filter(([, list]) => list.map((t) => t.account).join() === 'acc-1,acc-2,acc-3');
     const marked = told.filter(([, list]) => list.some((t) => t.write !== list[0]!.write)).map(([p, list]) => ({ pass: p, writes: list.map((t) => `${t.account} write ${t.write} durable ${t.durable}`).join(', ') }));
-    return { shape: a.shape, linkAnswered: answered(30), promptAfter, padTakes, flyingLinkAnswered: answered(32), promptWhileFlying, passesFlying: told.length, marked, provisionalFlying: lifted.filter((t) => t.durable < t.write).length, takesFlying: lifted.length };
+    return { linkAnswered: answered(30), promptAfter, padTakes, flyingLinkAnswered: answered(32), promptWhileFlying, passesFlying: told.length, marked, provisionalFlying: lifted.filter((t) => t.durable < t.write).length, takesFlying: lifted.length };
   } finally {
     proto.take = take;
   }
@@ -130,7 +129,7 @@ async function flight(): Promise<Flown> {
 describe('one call of the door a pass for all sessions', () => {
   it('A LATER SESSION\'S CLOCKS AND PROMPTS ARE NOT HELD BY AN EARLIER SESSION\'S TELLING: on their pads the second pilot is told the first one\'s link request by the third pass after it; while the first flies, every session\'s take finds the directory as the first take of the pass found it, and the third session is told the flying pilot\'s link request by the third pass after it', async () => {
     const on = await flight();
-    console.log(`one call of the door a pass (${on.shape}): the link prompt told to the later session on the pads ${on.promptAfter} pass(es) after it was asked (${on.padTakes}), while the first flies ${on.promptWhileFlying}; under thrust ${on.passesFlying} passes with every session told, a later take finding another write number at ${on.marked.length}; takes provisional while it flies ${on.provisionalFlying} of ${on.takesFlying}.`);
+    console.log(`one call of the door a pass: the link prompt told to the later session on the pads ${on.promptAfter} pass(es) after it was asked (${on.padTakes}), while the first flies ${on.promptWhileFlying}; under thrust ${on.passesFlying} passes with every session told, a later take finding another write number at ${on.marked.length}; takes provisional while it flies ${on.provisionalFlying} of ${on.takesFlying}.`);
     // ON THEIR PADS: the request was taken and its prompt is told to the later session by the third pass after it.
     expect(on.linkAnswered).toBe(true);
     expect(on.promptAfter).not.toBeNull();

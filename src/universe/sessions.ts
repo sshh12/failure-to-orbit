@@ -196,10 +196,8 @@ export function socketLost(u: UniverseCore, accountId: string, restart = false):
   padSocketLost(u, accountId);
   if (!rec || !clock || pilot.holding) return;
   const island = islandOf(u, rec);
-  // (An island held for its pilots after a restart: its timers of U16 do not start here. Nor those of an island
-  // that is held for a host that is gone, 15.4: it does not move, and the latch of a flight that stands would be
-  // stamped at the tick it is restored at, into a burn its pilot may be back at by then. The grace runs.)
-  const held = island !== null && ((restart && island.heldFor.has('pilots')) || island.heldFor.has('host'));
+  // (An island held for its pilots after a restart: its timers of U16 do not start here. The grace runs.)
+  const held = island !== null && restart && island.heldFor.has('pilots');
   // (THE ISLAND IS NOT TOLD OF A SOCKET LOST, nor of one back, `socketBack` - request universe-directory-50, universe F23: since
   // the island's codec 9, 857877c1, the two `timer` inputs change no state of it - the seat's tick of an outage left the island,
   // nothing read it - and each cost a journal row, an `input` operation to every session of the island and a step at its tick
@@ -228,27 +226,6 @@ export function socketLost(u: UniverseCore, accountId: string, restart = false):
   if (member) member.requestedRate = Math.min(member.requestedRate, 1);
   u.touchMembers(clock, accountId);
   if (clock.kind !== 'live' && clock.kind !== 'cohort') forkLostMembers(u, clock);
-}
-
-/**
- * THE TIMERS OF U16 OF A PILOT WHOSE SOCKET IS LOST, FROM NOW: the latch of a solo flight, the dead-man timers of a
- * shared one. `socketLost` arms them when the socket is lost, and not for an island that is held for a host that
- * is gone (15.4): for that island they begin HERE, where it is released (`hostGone.release`). A flight that stood
- * has run no second of the latch's time; one that flies again with its pilot still away flies on her last levers
- * for the latch's time and no longer.
- */
-export function armLostTimers(u: UniverseCore, accountId: string): void {
-  const pilot = u.pilots.get(accountId);
-  if (!pilot || pilot.connected || pilot.holding) return;
-  const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (!rec) return;
-  const d = u.rules.disconnect;
-  if (isSolo(u, pilot, rec, islandOf(u, rec))) {
-    u.arm(`latch:${accountId}`, u.up + d.soloLatchTime * 1000, LOST_TIMER, accountId, 'latchEnd');
-    return;
-  }
-  u.arm(`deadRot:${accountId}`, u.up + d.sharedRotationLatch * 1000, LOST_TIMER, accountId, 'deadManRotation');
-  u.arm(`deadThr:${accountId}`, u.up + d.sharedThrottleLatch * 1000, LOST_TIMER, accountId, 'deadManThrottle');
 }
 
 /**

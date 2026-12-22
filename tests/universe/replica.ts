@@ -27,7 +27,6 @@ import type { SeatInput } from '@/universe/host';
 import { HostMessages, controlsOfWire, inputOfCommandEvent, inputsOfControlState, type EnterReason, type MessagesOptions, type SessionKey } from '@/universe/messages';
 import { TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
-import { messagesOver } from './portRig';
 
 /** Through the wire: the messages a client holds after decoding the frame a server encoded. */
 export function overTheWire(messages: readonly ServerMessage[], out: HandleTableOut, into: HandleTableIn): ServerMessage[] {
@@ -415,6 +414,5 @@ export async function flyControlTicks(rg: HostRig, seconds: number, each: (slice
 export async function rigWithMessages(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, messages: MessagesOptions = {}): Promise<{ rg: HostRig; feed: HostMessages }> {
   // (No shared range: the craft of these flights are entered by value, not launched through a pad of the directory.)
   const rg = await hostRig(rules, { recordOps: true, padDuties: false });
-  // (As a one-isolate caller makes it, or the two objects each on its side where the rig's host stands alone: ./portRig.ts.)
-  return { rg, feed: messagesOver(rg.host, rg.u, messages) };
+  return { rg, feed: new HostMessages(rg.host, messages) };
 }

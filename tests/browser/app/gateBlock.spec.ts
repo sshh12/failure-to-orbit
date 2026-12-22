@@ -9,7 +9,7 @@
  * under /assets):
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/gateBlock.spec.ts --project=functional
- *   STACK_NAME=fto-app-integration-1 node tools/dev/heavy.mjs --class=gpu -- npm run stack -- --page=build --shape=split -- npx playwright test tests/browser/app/gateBlock.spec.ts --project=functional
+ *   STACK_NAME=fto-app-integration-1 node tools/dev/heavy.mjs --class=gpu -- npm run stack -- --page=build -- npx playwright test tests/browser/app/gateBlock.spec.ts --project=functional
  *
  * (tests/browser/gate/built.spec.ts holds the same line on a build made in memory, with the gate's other pages.)
  * Pictures: out/screens/app-integration-1/gate-block-*.png (looked at).

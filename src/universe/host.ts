@@ -86,7 +86,6 @@ import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { anyPending, cloneVessel, decodeVessel, encodeVessel, isControllable, libraryResolver, structureOf, type DefResolver, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
 import type { NewVessel } from './core';
-import type { RestoredIsland } from './hostGone';
 import type { VesselReport } from './islands';
 import type { BornVessel, Piece } from './lineage';
 import { clearOfPad, threatensPad } from './pads';
@@ -219,13 +218,6 @@ export interface RunOptions {
  */
 export const PASS_LANDINGS = 65_536;
 
-/**
- * The island codec version an island's bytes were written in: the header of src/sim/island/codec.ts (`FSPI`, then the
- * version as a little-endian u16; `decodeIsland` refuses what it does not read, so this is read only of bytes it
- * reads). What a restore holds against the directory depends on it (`UniverseHost.sayCommitted`).
- */
-const islandBytesVersion = (bytes: Uint8Array): number => (bytes.length < 6 ? 0 : bytes[4]! | (bytes[5]! << 8));
-
 /** A row and a vessel of the same craft (the same craft ids, in any order). */
 const sameCrafts = (a: readonly { craftId: string }[], b: readonly { craftId: string }[]): boolean => a.length === b.length && a.every((c) => b.some((d) => d.craftId === c.craftId));
 
@@ -272,9 +264,6 @@ export const workBetween = (from: WorkCounts, to: WorkCounts, w: WorkWeights): n
 
 const NO_WORK: WorkCounts = [0, 0, 0, 0, 0, 0, 0];
 
-/** The island codec version that brought the word 'committed' of a reservation (request universe-directory-37): a checkpoint of an earlier one holds a committed copy as 'none' (`sayCommitted`). */
-const COMMITTED_SINCE_VERSION = 4;
-
 /** The work an island has done since it was made (or decoded), in units of cost (`workBetween`): read as differences. */
 export const workOf = (island: Island, w: WorkWeights): number => workBetween(NO_WORK, workCounts(island), w);
 
@@ -286,7 +275,7 @@ export const workOf = (island: Island, w: WorkWeights): number => workBetween(NO
 const firstStepWork = (members: number, w: WorkWeights): number => workBetween(NO_WORK, [1, members, 0, 0, 0, 0, 0], w);
 
 export interface HostOptions {
-  /** The directory, through its port (./port.ts): in process the `Universe` itself, in a worker a mirror of it. */
+  /** The directory, through its port (./port.ts): the `Universe` itself. */
   universe: DirectoryPort;
   terrain: TerrainProvider;
   /** The terrain request policy every island of the host pins its discs with. Default: one of its own. */
@@ -337,71 +326,6 @@ export interface HostOptions {
    * else (an in-process practice universe whose store is never read: `restoreHost` cannot restore it).
    */
   checkpoints?: CheckpointCadence | null;
-}
-
-/**
- * WHICH PART OF A STORE A HOST IS RESTORED FROM (`restoreHost`'s third argument; 15.4, a host that is gone while
- * its directory lives: ./hostGone.ts). Without one a host takes the whole store (a restart of the process: the
- * directory was restored from the same store). With one it takes THE ISLANDS IT IS TOLD, those `Universe.
- * hostGone` named, each as the store's last batch left it, over the directory that lived on: its first look
- * tells the directory where they stand (`holder.restored`), and the directory follows them back and releases them.
- */
-export interface HostSelection {
-  /** The islands this host takes. One the store holds nothing of (its dead host opened it after its last batch) is told to the directory as an island with no member: its rows are rolled back. */
-  islands: readonly string[];
-  /**
-   * Whether this host also takes what the store holds OUTSIDE every island: the vessels a host keeps by value on
-   * rails, in the Reduced tier, waiting for a run or on their way into an island, with the seats that wait with
-   * them. Default true: the host that died held them (one isolate of islands under a directory). A host that is
-   * restored beside another that lives states false: that one holds them.
-   */
-  outside?: boolean;
-}
-
-/** An island on its way between two hosts (workers, shards of one build), by value at a tick boundary (7.3). */
-export interface MigratingIsland {
-  islandId: string;
-  clockId: string;
-  tick: number;
-  /** The island in the island codec. */
-  bytes: Uint8Array;
-  /** The count of the island's operations (the wire's `islandOp.seq` goes on from it). */
-  opSeq: number;
-  /** What the sending host kept beside the island: the tick its control-tick work last looked at, the members whose trajectory changed since the last report, which members are copies of a vessel another clock paces, and the order its members came into being in. */
-  upkeepTick: number;
-  replan: string[];
-  clones: string[];
-  orders: [vesselId: string, order: number][];
-  /** The `seq` of the island's next journal row (`(islandId, seq)` names a row once, whichever host writes it). */
-  seq: number;
-  /** The pilots' inputs the sending host told 'queued' that the island still holds in its queue (`UniverseHost.dropQueued`); absent when there are none. */
-  queued?: { accountId: string; seq: number; vesselId: string; stampTick: number; tick: number }[];
-  /**
-   * The number of the last input of every account the island knows (a pilot aboard one of its vessels, an account
-   * with an input in its queue), as the sending host issued it: the receiving host numbers that account's next
-   * input after it. The island's queue, its order of the inputs of one tick and its hash stand on those numbers,
-   * and `(account, number)` names an input once across a migration (an acknowledgement, a `dropped`). Absent
-   * when no such account has given an input.
-   */
-  inputSeqs?: [accountId: string, seq: number][];
-  /**
-   * THE KIND OF HOST THAT LET IT GO (F21): a host of a shared universe lands its islands on the canonical cut, one
-   * that is not lands them anywhere (`HostOptions.shared`). An island handed from the one to the other rests and
-   * lands on another grid - the rouse of an input, and every landing after it, elsewhere (two-hosts.test.ts under
-   * `HOST_RIG_SHARED=1`, its second host made not shared: Bob's input applied at ..079 there and at ..072 on one
-   * host). `immigrate` refuses it before anything changes.
-   */
-  cut: boolean;
-  /**
-   * WHAT THE SENDING HOST DECIDED OF THE ISLAND AND NO RULE IMPLIES (F21; what `hosted/<island>` holds for a restored
-   * host, F20's `restore.work`): whether it is behind (U18), waiting for or held for the ground of a body (with the
-   * refusal its pilots were told), catching up after an outage, and the bucket of its work bound (`HostedIsland.work`;
-   * `at` is an up-time tick, which every host of a shard reads from one clock). Without them the receiving host gave
-   * the island a bucket of its own - an island that waited for its bucket stepped at once, and did not fall behind
-   * where the host that kept it did - and took a dilated island for one on its clock (one that caught up never held
-   * its clock again: `holdsAgain` is said by a host that knows it is behind). Absent: a host before F21.
-   */
-  kept?: { behind: boolean; terrainWait: boolean; terrainHold: boolean; terrainText: string | null; catchUp: boolean; work: { bucket: number; at: number; step: number; late?: boolean } | null };
 }
 
 /** The seats of a vessel the directory holds with its pilots aboard (`UniverseHost.carried`). */
@@ -647,14 +571,6 @@ export interface HostedIsland {
   /** A RESTORED island under the canonical cut until its journal is replayed to its end: the tick the island that wrote the batch stood at (`hostedDoc`'s `stands`), to which the replay brings it by the rule after its last row (`replayTail`). */
   stands?: number;
   /**
-   * AN ISLAND WITH NO PILOT ABOARD THAT WAS RELEASED FROM THE HOLD OF A HOST THAT WAS GONE (15.4; ./hostGone.ts,
-   * sentence (b) of the rule): it is short of its clock by the outage, and IT CATCHES UP BY ITSELF. It is not put
-   * onto a clock of its own (nobody is aboard to be offered the way back), and the executor brings it on, after
-   * every island that flies, by the deferred lane's slice a pass (`UniverseHost.run`), until it stands at its
-   * due tick. Transient: a host restored once more finds it short as any island.
-   */
-  catchUp?: boolean;
-  /**
    * THE BUCKET OF THE WORK BOUND (`RunOptions.workPerTick`, the lead's decision of 2026-12-08): the work this island
    * has been given and not spent, the up-time tick it was last given to, and the work of its last step (its counters'
    * differences: what its next step is taken to cost). Written beside the island (`hostedDoc`, since F20): a restored
@@ -786,14 +702,6 @@ export class UniverseHost {
   private readonly cloneIds = new Map<string, Set<string>>();
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
   private restoring = false;
-  /** The islands this host restored of a host that was gone, until the directory is told where each stands (`followBack`); null: none. */
-  private following: Set<string> | null = null;
-  /** Of those: the epoch the directory had given each when this host was made (`restored` states it; F26, review 3 finding 9). */
-  private readonly restoredEpoch = new Map<string, number>();
-  /** Of those: how many ticks each was flown to the directory's tick before it was told (`flyTo`), until it is told. */
-  private readonly flownAgain = new Map<string, number>();
-  /** The islands this host restored, until each is held against the directory's commits (`sayCommitted`); null: none. */
-  private committedAgain: Set<string> | null = null;
   /** The vessel ids that were retired in the island a vessel left for a stay outside every island (`add`, `keepRetired`): by vessel; written as `host|retired/<vessel>`. */
   private readonly retiredWith = new Map<string, string[]>();
   /** Restored islands formation had looked at without ever making a neighbour list of them (`putNear`, `settled`). */
@@ -919,8 +827,7 @@ export class UniverseHost {
   //
   //   AN ISLAND      its newest checkpoint (the island codec's bytes) and its journal from there on, replayed in
   //                  order. Every row has its `seq`. A checkpoint is written when the island is opened (the empty
-  //                  island: every vessel then enters it by an `add` row, by value), when it arrives by value
-  //                  (`immigrate`), and at the cadence of `HostOptions.checkpoints` (by ticks and by journal
+  //                  island: every vessel then enters it by an `add` row, by value), and at the cadence of `HostOptions.checkpoints` (by ticks and by journal
   //                  bytes). No structural change needs one: a merge, a split and a hand-over are `add` and
   //                  `remove` rows, and an `add` row holds the vessel by value in the vessel codec. A closed
   //                  island's checkpoint and journal are dropped (`bytes: null`).
@@ -1160,29 +1067,13 @@ export class UniverseHost {
 
   /**
    * `restoreHost`: this host, which holds nothing yet, becomes the host that wrote the last batch of `stored`.
-   * `selection` (`HostSelection`): of that host, the islands it names and no others, over a directory that lived
-   * on while the host was gone; what the store holds of another host's is left to it.
    */
-  async restoreFrom(stored: StoredUniverse, selection: HostSelection | null = null): Promise<void> {
+  async restoreFrom(stored: StoredUniverse): Promise<void> {
     if (this.cadence === null) throw new Error('universe host: a host that writes nothing ahead cannot be restored');
     if (this.islands.size > 0 || this.fars.size > 0 || this.orders.size > 0) throw new Error('universe host: only a host that holds nothing is restored');
-    const only = selection ? new Set(selection.islands) : null;
-    const outside = selection?.outside ?? true;
-    /** Whether a document of the host's tables is of the part this host takes: an island's by its id, a vessel's outside the islands with them; the numbers a host issues from are every host's. */
-    const mine = (name: DirectoryTable, key: string, doc: StoredValue): boolean => {
-      if (only === null) return true;
-      if (name === 'hosted') return only.has(key);
-      if (name === 'far') return outside;
-      const at = key.indexOf('/');
-      const kind = at < 0 ? key : key.slice(0, at);
-      if (kind === 'near') return only.has(key.slice(at + 1));
-      if (kind === 'movein') return outside && only.has((doc as { islandId: string }).islandId);
-      if (kind === 'tick' || kind === 'carried' || kind === 'retired') return outside;
-      return true;
-    };
     this.restoring = true;
     try {
-      const table = (name: DirectoryTable): [string, StoredValue][] => [...(stored.rows.get(name) ?? new Map<string, StoredValue>()).entries()].filter(([key, doc]) => mine(name, key, doc)).sort((a, b) => byId(a[0], b[0]));
+      const table = (name: DirectoryTable): [string, StoredValue][] => [...(stored.rows.get(name) ?? new Map<string, StoredValue>()).entries()].sort((a, b) => byId(a[0], b[0]));
       // What the store holds of the host's documents is what is written: nothing of the restore is a change.
       for (const name of HOST_TABLES) for (const [key, doc] of table(name)) this.docs.set(`${name}|${key}`, JSON.stringify(doc));
 
@@ -1220,13 +1111,7 @@ export class UniverseHost {
       const found: { id: string; bytes: Uint8Array; tick: number; journalSeq: number; rows: JournalRow[]; doc: HostedDoc }[] = [];
       for (const [id, s] of stored.islands) {
         if (!s.checkpoint || s.checkpoint.bytes === null) continue;
-        if (only !== null && !only.has(id)) continue;
-        let doc = hosted.get(id) as HostedDoc | undefined;
-        // (Over a directory that lived on: an island whose checkpoint reached the store and whose `hosted` document
-        // did not, its dead host opened it and a batch was made before the host could complete it, is held as an
-        // island nothing has looked at, on the clock the directory's record names.)
-        const record = only !== null ? this.u.islands.get(id) : undefined;
-        if (!doc && record) doc = [record.clockId, 0, -1, false, false, false, null, [], [], this.opened++];
+        const doc = hosted.get(id) as HostedDoc | undefined;
         if (!doc) throw new Error(`universe host: the store holds a checkpoint of island "${id}" and nothing of what its host kept beside it`);
         found.push({ id, bytes: s.checkpoint.bytes, tick: s.checkpoint.tick, journalSeq: s.checkpoint.journalSeq, rows: s.journal, doc });
       }
@@ -1316,265 +1201,9 @@ export class UniverseHost {
       }
       this.unwrittenIslands.clear();
       this.unwrittenFars.clear();
-      // (Over a directory that lived on: its first look tells the directory where each island stands, `followBack`.)
-      if (only !== null) this.following = new Set(only);
-      // THE EPOCH IT WAS GIVEN THE ISLANDS AT (review 3, finding 9; request -55, F9: EVERY "GONE" FENCES): its `restored`
-      // states it, not the directory's record as it stands when the word is said - a restorer declared gone in its turn
-      // before it spoke is then refused (`hostGone.restoredIslands`: an older epoch).
-      if (only !== null) for (const id of only) this.restoredEpoch.set(id, this.u.islands.get(id)?.epoch ?? 0);
-      // (Every island restored here from a checkpoint written before the word 'committed' - island codec version 4 - is
-      // held against the directory's commits once it is replayed: `sayCommitted`. Until F23 the line read "before the
-      // version in force", which since version 5 took every older checkpoint for one of version 3 and told an island of
-      // version 4 to 8 its commits again - the double word the comment below says it must not give; request
-      // universe-directory-50, item 2.)
-      const older = found.filter((f) => islandBytesVersion(f.bytes) < COMMITTED_SINCE_VERSION && this.islands.has(f.id)).map((f) => f.id);
-      if (older.length > 0) this.committedAgain = new Set(older);
     } finally {
       this.restoring = false;
     }
-  }
-
-  /**
-   * 'committed' SAID AGAIN AFTER A RESTORE (request universe-directory-37 (3)): an island read from a checkpoint of
-   * island codec version 3 holds a copy the directory had committed as 'none' (the word 'committed' came with
-   * version 4), and the island's weld rule takes an admitted copy only once it is 'committed'. Every island this
-   * host restored FROM A CHECKPOINT WRITTEN BEFORE VERSION 4 is held, once it is replayed to its end, against the
-   * directory's record: a member that came in as a copy (`admittedFromHead`), that the record counts among its
-   * VESSELS (committed: no copy any more) and that the island does not hold 'committed' is told so, one journaled
-   * `reservation` input a member, in vessel-id order, at the island's tick, as `claims.commit` tells it. NOT AN
-   * ISLAND OF VERSION 4: there a commit whose input the island had not been given when its host stopped is the
-   * directory's to carry, and it does (the restore lane, seed 2: told here too, it was told twice). Switch
-   * `restore.committed`.
-   */
-  private sayCommitted(): void {
-    const ids = this.committedAgain!;
-    for (const id of [...ids].sort(byId)) {
-      const h = this.islands.get(id);
-      const rec = this.u.islands.get(id);
-      if (h && h.tail) continue;
-      ids.delete(id);
-      if (!h || !rec) continue;
-      const told = h.island.members.filter((m) => m.admittedFromHead !== null && m.reservation !== 'committed' && rec.vessels.has(m.vessel.id)).map((m) => m.vessel.id).sort(byId);
-      for (const vesselId of told) {
-        const input: IslandInput = { tick: h.island.tick, accountId: DIRECTORY_ACCOUNT, seq: this.u.nextInputSeq(h.id) ?? 0, kind: 'reservation', vesselId, state: 'committed' };
-        const receipt = this.giveInput(h, input);
-        if (receipt.report) this.absorb(h, receipt.report);
-      }
-      if (told.length > 0) this.touched(h);
-    }
-    if (ids.size === 0) this.committedAgain = null;
-  }
-
-  /**
-   * THE FIRST LOOK OF A HOST THAT RESTORED THE ISLANDS OF ONE THAT WAS GONE (15.4; ./hostGone.ts, 5 and 6): the
-   * directory is told where every island it took stands, in one call (`holder.restored`), follows them back and
-   * releases them. Before that call: an island the store held and the directory has closed since is let go as
-   * the directory decided (`letGo`: its vessels go where their rows are). After it: a member the directory holds
-   * elsewhere by a decision of its own goes to its row (`toItsRow`); what the host of before kept beside each
-   * island that no longer holds (it was behind, it waited for the ground of a body, its formation had looked) is
-   * as of an island nothing has looked at; and AN ISLAND WITH NOBODY ABOARD CATCHES UP BY ITSELF (`catchUp`).
-   * An island whose journal is not replayed to its end yet (the ground of its body) is told when it is.
-   */
-  private followBack(): void {
-    const ids = this.following;
-    if (ids === null) return;
-    // (What is carried out below looks again: nothing is told twice.)
-    this.following = null;
-    const said: RestoredIsland[] = [];
-    const ready: string[] = [];
-    for (const id of [...ids].sort(byId)) {
-      const h = this.islands.get(id);
-      if (h && h.tail) continue;
-      ids.delete(id);
-      const rec = this.u.islands.get(id);
-      if (h && !rec) this.letGo(h);
-      else if (rec && rec.heldFor.has('host')) {
-        // A RESTORED ISLAND FLIES TO THE DIRECTORY'S TICK BEFORE IT REPORTS (`flyTo`): one that cannot yet (the ground of
-        // its body is on its way) is told at a later look, and nothing steps it meanwhile (it is held for its host).
-        if (h && !this.flyTo(h, rec.gone?.heard ?? rec.lastReportTick)) {
-          ids.add(id);
-          continue;
-        }
-        ready.push(id);
-      }
-    }
-    // A VESSEL THE DIRECTORY HANDED TO ONE OF THESE ISLANDS AFTER ITS LAST BATCH, WHICH THIS HOST HOLDS ELSEWHERE (in
-    // a far set, on its way, in another island it restored): it enters now, by value, as the hand-over the dead
-    // host never carried out or never wrote. What is then a row of an island and no member of it is a vessel
-    // this host knows nothing of: it came to be after the batch.
-    for (const id of ready) {
-      const h = this.islands.get(id);
-      const rec = this.u.islands.get(id);
-      if (!h || !rec) continue;
-      for (const vesselId of [...rec.vessels].sort(byId)) {
-        if (h.island.member(vesselId)) continue;
-        let held = this.farObject(vesselId) !== null || this.arriving.has(vesselId);
-        if (!held) for (const o of this.islands.values()) if (o !== h && !o.tail && o.island.member(vesselId) && !this.clones.has(o.island.member(vesselId)!.vessel)) held = true;
-        if (held) this.moveIn(h, vesselId, h.island.tick);
-      }
-    }
-    for (const id of ready) {
-      const h = this.islands.get(id);
-      const rec = this.u.islands.get(id);
-      if (!rec) continue;
-      if (!h) {
-        // (The store held nothing of it: its dead host opened it after its last batch.)
-        said.push({ islandId: id, epoch: this.restoredEpoch.get(id) ?? rec.epoch, tick: rec.tick, members: [], seats: [] });
-        continue;
-      }
-      const island = h.island;
-      // Its vessels: every member that is no copy of a passive vessel, and a copy the directory has made the island's since (a commit).
-      const mine = island.members.filter((m) => (m.admittedFromHead === null && !this.clones.has(m.vessel)) || rec.vessels.has(m.vessel.id));
-      const ownIds = new Set(mine.map((m) => m.vessel.id));
-      const seats: [string, string][] = [];
-      for (const accountId of [...this.u.pilots.keys()].sort(byId)) {
-        const seat = island.seatOf(accountId);
-        if (seat && ownIds.has(seat.vesselId)) seats.push([accountId, seat.vesselId]);
-      }
-      const flown = this.flownAgain.get(id) ?? 0;
-      this.flownAgain.delete(id);
-      said.push({ islandId: id, epoch: this.restoredEpoch.get(id) ?? rec.epoch, tick: island.tick, members: mine.map((m) => ({ report: this.reportOf(island, m, true), born: this.bornOf(island, m) })), seats, ...(flown > 0 ? { flown } : {}) });
-    }
-    // (An island that still replays its journal, or still flies to the directory's tick, is told at a later look.)
-    if (ids.size > 0) this.following = ids;
-    if (said.length === 0) return;
-    const answers = this.u.holder.restored(said);
-    // (Said once: from here the island's epoch is the directory's, as for every island this host holds.)
-    for (const s of said) this.restoredEpoch.delete(s.islandId);
-    for (const a of answers) {
-      const h = this.islands.get(a.islandId);
-      if (!a.ok || !h) continue;
-      h.replan.clear();
-      h.behind = false;
-      h.terrainWait = false;
-      h.terrainHold = false;
-      h.terrainText = null;
-      h.upkeepTick = -1;
-      this.neighbours.delete(h.id);
-      this.touched(h);
-      for (const id of a.elsewhere) this.toItsRow(h, id);
-      for (const id of a.entered) this.orderOf(id);
-      // (A copy the directory has made the island's since the batch, a commit, is the vessel itself from here.)
-      const now = this.u.islands.get(h.id);
-      if (now) for (const m of h.island.members) if (m.admittedFromHead !== null && now.vessels.has(m.vessel.id)) this.committed(h, m.vessel.id);
-      if (a.elsewhere.length > 0 && this.islands.get(h.id) === h) {
-        h.island.refreshMargins();
-        this.row(h, 'margins', h.island.tick, null);
-      }
-      if (a.pilots.length === 0 && !a.closed) h.catchUp = true;
-    }
-    this.drain();
-  }
-
-  /**
-   * THE LAW OF A RESTORED ISLAND (review 4 of contact-docking, N2; the lead's word of 2026-12-15): IT FLIES TO THE
-   * DIRECTORY'S TICK BEFORE IT REPORTS, AND THE DIRECTORY NEVER HEARS FROM IT A HEAD OLDER THAN THE ONE IT HOLDS.
-   * A host isolate that dies while its directory lives (15.4) leaves the directory ahead of the store: the dead host's
-   * reports after its last batch - births, welds, ends, heads - are in the directory's records, its journal rows of
-   * them in no batch (`hostGone`, rule 4). The island restored from the store stands at that batch. It reported from
-   * there (until F25): the directory followed its tick and its members' heads back (`setBack`), rolled back the rows born
-   * after the batch, and the island then flew the lost interval AGAIN AND REPORTED IT AGAIN - the same pieces under the
-   * same ids (the identity scheme's counts are the island's state). TRACED (review 4's q-host, kills without the flush,
-   * reproduced at the universe's level to the reviewer's figures: f25/q-kill.test.ts): (1) a piece the dead host saw born
-   * AND destroyed (or welded) in the lost interval has no row - its id is gone, not rolled back - and borne again its birth
-   * was refused ("issued before to a vessel that is gone"; seed 63352: `ff~landing-legs~2` born at ..073, destroyed at ..075,
-   * the host killed with the directory at ..080 and the store at ..064, borne again at ..073: refused, taken out of the
-   * island, the flight diverged, 20 refusals followed); (2) a row born in the interval and rolled back keeps the head the
-   * dead host reported, past the restored island's tick; borne again it is reopened there, and the island's next report,
-   * earlier, threw out of the pass ("head of X would decrease (U1)"; seed 110866: `fa~vela-2v~2`, head ..084, reported at
-   * ..080). NOW the restored island is flown, by its own rule (a step where it must integrate, a rails advance where it
-   * may: `fillByRule`'s), from where the store left it to THE LATEST TICK ITS DEAD HOST TOLD THE DIRECTORY OF (`IslandRec.
-   * gone.heard`: its last report, or a birth, weld, dock or undock up to a control tick after it), and nothing it does on
-   * the way is reported: what it does is what the dead host did and the directory holds (the island is a function of its
-   * bytes and its calls), but for the calls that were in no batch - the inputs given after it are lost with the host, as
-   * before - and where it differs the follow-back makes the records the island's AT THE DIRECTORY'S TICK (members entered,
-   * rows rolled back, seats made one), no head going back. Where it flew, it is checkpointed at once (in the batch of the
-   * follow-back's own records: the flight is no call a replay of its journal could make). False while the ground of its
-   * body is not in: it is told at a later look, and nothing steps it meanwhile (it is held for its host). Switch
-   * `hostGone.flyTo`.
-   */
-  private flyTo(h: HostedIsland, target: number): boolean {
-    const island = h.island;
-    const from = island.tick;
-    while (island.tick < target) {
-      if (this.islandWaits(h.id, island)) break;
-      if (this.queuedInputs.size > 0) this.appliedQueued(h);
-      if (!island.mustIntegrate()) {
-        const before = island.tick;
-        if (island.advanceTo(target).held) break;
-        if (island.tick > before) continue;
-      }
-      if (island.step().held) break;
-    }
-    if (island.tick > from) {
-      this.flownAgain.set(h.id, (this.flownAgain.get(h.id) ?? 0) + island.tick - from);
-      h.carries = false;
-      if (this.cadence !== null) this.writeCheckpoint(h);
-      this.touched(h);
-    }
-    return island.tick >= target;
-  }
-
-  /**
-   * A MEMBER OF A RESTORED ISLAND WHOSE ROW THE DIRECTORY HOLDS OUTSIDE THE ISLAND (after the island's last batch
-   * it went passive, or onto another island): THE DIRECTORY'S DECISION STANDS, and the vessel goes to where its
-   * row is. Into the island that holds the row when this host holds that island (by value, with its seats); into
-   * the far set of the clock that paces it when the directory holds it, AT THE ROW'S STATE (what the store held
-   * of the vessel is of the island's last batch: where it is, is the row's to say); nowhere when another holder
-   * has it, or it is gone.
-   */
-  private toItsRow(h: HostedIsland, vesselId: string): void {
-    const m = h.island.member(vesselId);
-    if (!m) return;
-    const row = this.u.vessels.get(vesselId);
-    const seats = this.seatsOf(h.island, vesselId);
-    const left = { bornTick: m.bornTick, revision: m.revision, pilot: m.pilot, attended: m.attended };
-    const copy = this.clones.has(m.vessel);
-    this.row(h, 'remove', h.island.tick, { vesselId, reason: 'left' });
-    if (this.queuedInputs.size > 0) this.dropQueued(h, vesselId);
-    const vessel = h.island.remove(vesselId, 'left');
-    h.replan.delete(vesselId);
-    if (!vessel || copy || !row || row.status === 'tombstone') return;
-    if (row.islandId !== null) {
-      const there = this.islands.get(row.islandId);
-      if (!there || there === h || there.island.member(vesselId)) return;
-      this.keepRetired(vesselId, h.island);
-      this.arriving.set(vesselId, { vessel, bodyId: h.island.bodyId, tick: h.island.tick, member: { bornTick: left.bornTick, revision: left.revision, ...(left.pilot !== null ? { pilot: left.pilot } : {}), ...(left.attended ? { attended: true } : {}) }, seats });
-      this.moveIn(there, vesselId, there.island.tick);
-      return;
-    }
-    if (this.farObject(vesselId)) return;
-    const clockId = row.clockId ?? this.u.live.id;
-    const s = this.u.stateAt(row, row.headTick);
-    if (s) {
-      const about = this.u.system.stateRoot(row.bodyId, row.headTick / TPS);
-      if (row.landed) {
-        vessel.r = v3.sub(s.r, about.r);
-        vessel.v = v3.sub(s.v, about.v);
-      } else setFromCom(vessel, v3.sub(s.r, about.r), v3.sub(s.v, about.v));
-    }
-    this.keepRetired(vesselId, h.island);
-    this.far(clockId).add(vessel, row.bodyId, row.headTick, { bornTick: left.bornTick, revision: left.revision, orbit: null, railsEvent: null, order: this.orderOf(vesselId) });
-    this.home.set(vesselId, clockId);
-    this.unwrittenFars.add(clockId);
-    // (Its pilots stayed aboard while the directory holds it: their seats wait with it, as when it left its island.)
-    if (seats.length > 0 && (row.status === 'attended' || row.status === 'cruising')) {
-      this.carried.set(vesselId, { pilot: left.pilot, attended: left.attended, seats });
-      this.putCarried(vesselId);
-    }
-  }
-
-  /** An island the store held that the directory has closed since its last batch: its vessels go where their rows are (`toItsRow`), and the store lets go of it as when it closes. */
-  private letGo(h: HostedIsland): void {
-    for (const m of h.island.members.slice()) this.toItsRow(h, m.vessel.id);
-    if (this.queuedInputs.size > 0) this.dropQueued(h, null);
-    this.flushRun(h);
-    h.island.dispose();
-    this.islands.delete(h.id);
-    this.islandsVersion++;
-    this.neighbours.delete(h.id);
-    this.closed(h);
-    this.tell('islandClosed', h.id);
   }
 
   /** The members of a restored island that are copies made for it are known as such again (when its journal is replayed to its end). */
@@ -1965,7 +1594,7 @@ export class UniverseHost {
    * weld ended (the directory refuses the birth, `lineage.bornInIsland`: the piece then has no row). So the ids
    * travel with the vessel: from island to island the source island's (`moveIn`), across a stay outside the
    * islands beside the vessel (`retiredWith`). Those the island has not retired yet are written in the `add` row
-   * and retired after the call: a replay, a restored host and a migrated island repeat it. Nothing new for a
+   * and retired after the call: a replay and a restored host repeat it. Nothing new for a
    * replica: an `add` costs every session aboard the island anew, whose bytes hold them.
    */
   private add(h: HostedIsland, vessel: Vessel, options: AddOptions, retired: readonly string[] = []): IslandMember {
@@ -2121,8 +1750,6 @@ export class UniverseHost {
     // step meanwhile, gives the host its turn here, and finds the craft in its island when the body is in.
     if (this.movingIn.size > 0 && !this.restoring) this.moveInWaiting();
     // (The islands of a host that was gone, restored here: the directory is told where they stand before anything else is said of them.)
-    if (this.following !== null && !this.restoring) this.followBack();
-    if (this.committedAgain !== null && !this.restoring) this.sayCommitted();
     // NOTHING PER STEP THAT IS NOT NEEDED PER STEP (request session-switch-2): this is called after every step of
     // every island. Nothing was said, no timer is due, the directory decided nothing: there is nothing to carry out
     // (the loop below would take an empty list, find no timer and drain nothing).
@@ -3614,7 +3241,7 @@ export class UniverseHost {
     // craft it came off. (The vessel's own `age` counts from the separation too.)
     const crafts = this.craftsOf(v).map((c) => ({ ...c, joinedTick: island.tick }));
     const state = this.rowState(v, island.bodyId, s.r, s.v, island.tick);
-    return { id: v.id, kind: this.kindOf(v, crafts), crafts, bodyId: island.bodyId, landed: state.landed, r: state.r, v: state.v, radius: rowRadius(v), massKg: v.mp.mass, at: island.tick };
+    return { id: v.id, kind: this.kindOf(v, crafts), crafts, bodyId: island.bodyId, landed: state.landed, r: state.r, v: state.v, radius: rowRadius(v), massKg: v.mp.mass };
   }
 
   /** What the directory is told of a member at the island's tick. */
@@ -3822,7 +3449,7 @@ export class UniverseHost {
   /**
    * WHAT THE HOST KEEPS APART FROM EVERY WELD (request universe-directory-26, item 1). Since contact-docking's
    * 42c12e25 the island's `protect` input sets the member's flag, which is ISLAND STATE (its bytes, its hash, the
-   * member's outcome): a replay of the journal, a restored host and a migrated island have it from the journal and
+   * member's outcome): a replay of the journal and a restored host have it from the journal and
    * the bytes, and nothing of it is kept beside the island. What the island cannot read off a member and the host
    * can: a vessel some pilot targets or sits in, or that the host's own hook names (`protects`: what a far set is
    * told today). At the control tick's upkeep, for every member that is a piece of debris (one craft that came off
@@ -4527,10 +4154,7 @@ export class UniverseHost {
     const deferred = options.deferredTicks ?? Math.max(1, Math.round(this.u.rules.time.deferredSlice * TPS));
     /** The islands that rest in this pass (`rests`). */
     const resting = new Set<HostedIsland>();
-    // (An island that catches up, `HostedIsland.catchUp`, is served after every island that flies: it starves none of them.)
-    const catches = (plan: IslandPlan): boolean => this.islands.get(plan.islandId)?.catchUp === true;
-    const order = plans.some(catches) ? [...plans.filter((p) => !catches(p)), ...plans.filter(catches)] : plans;
-    for (const plan of order) {
+    for (const plan of plans) {
       const h = this.islands.get(plan.islandId);
       if (!h) continue;
       // (What the executor finds of it, behind, waiting or held for terrain, is kept beside it: `hosted`.)
@@ -4549,15 +4173,6 @@ export class UniverseHost {
         continue;
       }
       let limit = plan.limitTick ?? h.island.tick + deferred;
-      // AN ISLAND WITH NO PILOT ABOARD THAT WAS RELEASED FROM THE HOLD OF A HOST THAT WAS GONE CATCHES UP BY ITSELF
-      // (15.4; `HostedIsland.catchUp`). It stands short of its clock by the outage. With a pilot aboard that is U18:
-      // a clock of her own, and the rejoin offered. With nobody aboard there is nobody to offer it to, and an island
-      // put onto a clock of its own stayed behind for good. So it stays on its clock and is BROUGHT ON, OUTSIDE THE
-      // FALL-BEHIND MEASURE, BY A BUDGET OF ITS OWN: the deferred lane's slice a pass (what the executor gives a run
-      // nobody attends), until it stands at its due tick. A pilot who comes aboard meanwhile ends it: the ordinary
-      // measure finds her island short and gives her her clock.
-      const catching = h.catchUp === true && plan.lane !== 'deferred' && !this.crewed(h);
-      if (h.catchUp && !catching) h.catchUp = false;
       if (plan.heldFor.includes('reservation')) {
         // U4: THE ISLAND ASKS. A copy that is admitted inside the armed margin at the last control tick of a pass
         // (a parked ship whose head the clock has just reached) holds the island from that tick, and the plan of a
@@ -4569,7 +4184,6 @@ export class UniverseHost {
         if (this.islands.get(plan.islandId) !== h || !rec) continue;
         if (rec.heldFor.size === 0 && plan.targetTick !== null) limit = h.island.mergeTick !== null ? Math.min(plan.targetTick, h.island.mergeTick) : plan.targetTick;
       }
-      if (catching) limit = Math.min(limit, h.island.tick + deferred);
       const from = h.island.tick;
       let steps = 0;
       // THE WORK THIS ISLAND MAY DO (`RunOptions.workPerTick`; the lead's decision of 2026-12-08): A BUCKET, counted in
@@ -4731,10 +4345,7 @@ export class UniverseHost {
         if (late) h.work.late = true;
         else delete h.work.late;
       }
-      if (catching) {
-        // (Brought on by its slice, not measured against its clock: it holds its clock again when it stands at its due tick.)
-        if (!short) h.catchUp = false;
-      } else if (short && !h.behind && !late) {
+      if (short && !h.behind && !late) {
         h.behind = true;
         // THE DILATED CLOCK BEGINS WHERE THE ISLAND STANDS (F20; the island gate with shared hosts, 25 of its first 1,000
         // seeds, seed 126 the first): a stepped island reports at its control ticks, so the directory's record of it may
@@ -4781,14 +4392,6 @@ export class UniverseHost {
     // (An island that fell behind in this pass is on its own clock from here.)
     for (const h of this.islands.values()) this.onClock(h);
     return plans;
-  }
-
-  /** True when a pilot is aboard a vessel of the island, by the directory's seats (one who holds, her vessel passive, is aboard none of it). */
-  private crewed(h: HostedIsland): boolean {
-    const rec = this.u.islands.get(h.id);
-    if (!rec) return false;
-    for (const p of this.u.pilots.values()) if (p.vesselId !== null && !p.holding && rec.vessels.has(p.vesselId)) return true;
-    return false;
   }
 
   /**
@@ -4899,100 +4502,6 @@ export class UniverseHost {
       if (waits.length === 0) return plans;
       await Promise.all(waits);
     }
-  }
-
-  /**
-   * MIGRATION BY VALUE, the sending side (7.3): an island leaves this host at a tick boundary as its bytes in
-   * the island codec, with what the receiver goes on from. The directory's record of the island is not
-   * touched (the same id; whoever decides the migration fences the epoch when the receiver is another shard);
-   * this host lets the island go and gives its terrain slots back. Refused (null) while any pair of it is in
-   * contact or soft capture (7.3), and for an unknown island. WHEN to migrate is the executor's
-   * (server-persistence): nothing here decides it.
-   */
-  emigrate(islandId: string): MigratingIsland | null {
-    const h = this.islands.get(islandId);
-    if (!h) return null;
-    if (h.island.captures.length > 0 || h.island.members.some((m) => m.vessel.hold === null && m.vessel.contact.anyContact)) return null;
-    this.flushRun(h);
-    // Which members are copies made for this island of a vessel that another clock paces (the vessel itself is elsewhere).
-    const clones = h.island.members.filter((m) => this.clones.has(m.vessel)).map((m) => m.vessel.id);
-    const out: MigratingIsland = { islandId, clockId: h.clockId, tick: h.island.tick, bytes: h.island.encode(), opSeq: h.opSeq, upkeepTick: h.upkeepTick, replan: [...h.replan].sort(), clones, orders: h.island.members.map((m) => [m.vessel.id, this.orderOf(m.vessel.id)]), seq: h.seq, cut: this.cut };
-    // (What this host decided of the island and no rule implies goes with it, as a restored host reads it from `hosted/<island>`.)
-    out.kept = { behind: h.behind, terrainWait: h.terrainWait ?? false, terrainHold: h.terrainHold ?? false, terrainText: h.terrainText ?? null, catchUp: h.catchUp ?? false, work: h.work ? { ...h.work } : null };
-    // (The island's queue is in its bytes; what the host answered of it goes with the island.)
-    const queued = this.queuedInputs.get(islandId);
-    if (queued) {
-      out.queued = queued.map((q) => ({ ...q }));
-      this.queuedInputs.delete(islandId);
-    }
-    // THE NUMBER OF THE LAST INPUT OF EVERY ACCOUNT THE ISLAND KNOWS (request universe-directory-25): a host numbers
-    // an account's inputs itself, the island's queue and its order of inputs of one tick carry those numbers, and
-    // `(account, number)` names an input once. The pilots aboard its vessels and whoever has an input queued in it.
-    const accounts = new Set<string>(queued ? queued.map((q) => q.accountId) : []);
-    for (const m of h.island.members) for (const p of this.u.pilotsAboard(m.vessel.id, true)) accounts.add(p.accountId);
-    const numbered = [...accounts].sort().filter((accountId) => this.inputSeq.has(accountId));
-    if (numbered.length > 0) out.inputSeqs = numbered.map((accountId): [string, number] => [accountId, this.inputSeq.get(accountId)!]);
-    h.island.dispose();
-    this.islands.delete(islandId);
-    this.islandsVersion++;
-    this.neighbours.delete(islandId);
-    // (The island lives on where it arrives: its checkpoint and journal stand in the store until the receiver's
-    // checkpoint replaces them; what THIS host kept beside it is no longer its to write.)
-    this.unwrittenIslands.delete(h);
-    this.cloneIds.delete(h.id);
-    this.docs.delete(`hosted|${h.id}`);
-    this.docs.delete(`host|near/${h.id}`);
-    this.tell('islandClosed', islandId);
-    return out;
-  }
-
-  /**
-   * MIGRATION BY VALUE, the receiving side: the island restored from its bytes is the island that left, and
-   * goes on at the same tick: the same hash at every control tick as if it had never moved (the island codec
-   * holds everything the hash covers; what the host kept beside it travels in `MigratingIsland`). The vessels
-   * the directory holds outside islands are asked of `HostOptions.materialise` when an island needs one.
-   */
-  immigrate(m: MigratingIsland): HostedIsland {
-    if (this.islands.has(m.islandId)) throw new Error(`universe host: island "${m.islandId}" is here already`);
-    // (Before anything changes: the caller still holds the island by value, for a host of its kind.)
-    if (m.cut !== this.cut) throw new Error(`universe host: island "${m.islandId}" was let go by a host ${m.cut ? 'that lands on the canonical cut' : 'off the canonical cut'} and this host ${this.cut ? 'lands on it' : 'does not'}: it would land on another grid here (a shard's hosts are all of one kind, HostOptions.shared)`);
-    const island = decodeIsland(this.islandDeps, m.bytes);
-    if (island.tick !== m.tick) throw new Error(`universe host: the bytes of island "${m.islandId}" are of tick ${island.tick}, not of ${m.tick}`);
-    island.recordOps = this.recordOps;
-    island.canonicalCut = this.cut;
-    const kept = m.kept;
-    const h: HostedIsland = { id: m.islandId, island, clockId: m.clockId, journal: [], replan: new Set(m.replan), stepRun: 0, opSeq: m.opSeq, behind: kept?.behind ?? false, upkeepTick: m.upkeepTick, terrainWait: kept?.terrainWait ?? false, terrainHold: kept?.terrainHold ?? false, terrainText: kept?.terrainText ?? null, seq: m.seq, order: this.opened++, checkpointTick: m.tick, journalBytes: 0, stepped: 0, tail: null };
-    if (kept?.catchUp) h.catchUp = true;
-    if (kept?.work) h.work = { ...kept.work };
-    this.islands.set(h.id, h);
-    this.islandsVersion++;
-    if (m.queued && m.queued.length > 0) this.queuedInputs.set(h.id, m.queued.map((q) => ({ ...q })));
-    // (The accounts' input numbers go on from where the sending host left them: written with the next batch, as every number the host issues from.)
-    for (const [accountId, seq] of m.inputSeqs ?? []) {
-      if (seq <= (this.inputSeq.get(accountId) ?? 0)) continue;
-      this.inputSeq.set(accountId, seq);
-      this.seqUnwritten.add(accountId);
-    }
-    for (const [id, order] of m.orders) {
-      if (this.orders.has(id)) continue;
-      this.orders.set(id, order);
-      this.put('host', `order/${id}`, order);
-    }
-    this.arrivals = Math.max(this.arrivals, ...m.orders.map(([, order]) => order + 1), 0);
-    for (const id of m.clones) {
-      const member = island.member(id);
-      if (!member) continue;
-      this.clones.add(member.vessel);
-      this.cloneOf(h.id, id, true);
-    }
-    // The island as it arrived is its checkpoint here: the journal of this host goes on from its next row.
-    if (this.cadence !== null) {
-      this.writeCheckpoint(h, m.bytes);
-      this.putIds();
-      this.touched(h);
-    }
-    this.tell('islandOpened', h.id, h.clockId, 'migrated');
-    return h;
   }
 
   /** The host is let go (a shard that drains, a universe that ends): every island and far set gives back what it held of the terrain. */
@@ -5179,15 +4688,9 @@ function rowBytes(row: JournalRow): number {
  * The promise settles when every island and far set has the ground it needs, or was refused it: an island
  * whose replay a refusal stopped stands with the rest of its journal (`HostedIsland.tail`) and is held for
  * terrain by the executor's first pass, as an island the provider refuses while it runs (U18).
- *
- * `selection`: A HOST THAT WAS GONE WHILE ITS DIRECTORY LIVED (15.4; ./hostGone.ts; `HostSelection`).
- * `options.universe` is then the directory that lived on (or a mirror of it), `stored` what its store holds, and
- * the host that comes back holds THE ISLANDS IT IS TOLD and no other island of the store. Nothing is decided,
- * written or told by the restore itself here either: THE HOST'S FIRST LOOK (`settle`, `run`) tells the directory
- * where those islands stand (`holder.restored`), which is where the directory follows them back and releases them.
  */
-export async function restoreHost(options: HostOptions, stored: StoredUniverse, selection: HostSelection | null = null): Promise<UniverseHost> {
+export async function restoreHost(options: HostOptions, stored: StoredUniverse): Promise<UniverseHost> {
   const host = new UniverseHost(options);
-  await host.restoreFrom(stored, selection);
+  await host.restoreFrom(stored);
   return host;
 }

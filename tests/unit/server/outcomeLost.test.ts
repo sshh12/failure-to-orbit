@@ -42,7 +42,7 @@ const sample = (seq: number, applyTick: number, throttle: number) => ({ seq, app
 
 describe('a state form that a session\'s budget let go, at the shard', () => {
   it('THE GATEWAY\'S `replicaLost` IS `Island.outcomeLost`: a member of a wreck that the island has no twin of, and one HELD ON THE BODY, is due a whole outcome at once and told WHOLE at the next control tick; no member said lost is told a state form before a whole outcome', async () => {
-    const rig = await makeRig(null, { shape: 'one', compactOutcomes: true });
+    const rig = await makeRig(null, { compactOutcomes: true });
     const islands = (): Hosted[] => [...(rig.core as unknown as { host: { islands: Map<string, Hosted> } }).host.islands.values()];
     rig.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
     await rig.run(0.2);

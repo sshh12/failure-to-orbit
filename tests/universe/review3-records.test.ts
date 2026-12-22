@@ -43,15 +43,4 @@ describe('review 3, finding 11: what grows without bound (request -55, F11)', ()
     rg.u.timeRequest('ann', 0, { kind: 'follow', accountId: null });
     expect([...rg.u.accounts.get('ann')!.cooldowns.keys()], 'cooldown keys after their time').toEqual([]);
   });
-
-  it('WHAT A HOLDER TOLD OF AN ISLAND GOES WITH THE ISLAND: an island told of and then closed leaves nothing in `heard`', async () => {
-    const rg = await rig();
-    ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
-    const islandId = fly(rg, 'ann', 'a').islandId!;
-    rg.u.hear(islandId, rg.u.liveTick());
-    expect(rg.u.heard.has(islandId)).toBe(true);
-    expect(rg.u.leave('ann')).toMatchObject({ ok: true });
-    expect(rg.u.islands.get(islandId)?.dissolved ?? true, 'the island closed with its only vessel parked').toBe(true);
-    expect(rg.u.heard.has(islandId), 'an entry for the closed island').toBe(false);
-  });
 });
