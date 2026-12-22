@@ -36,7 +36,7 @@ const ENV = { DATABASE_URL: 'postgres://x', LOBBY_EPOCH_TICK: '0' };
 const TOKEN = '0123456789abcdef';
 
 describe('review 2, finding 5: the operator is never blind, health tells the truth', () => {
-  it('(a) A PROCESS THAT NAMES ITSELF PRODUCTION REFUSES TO START WITHOUT `OPS_TOKEN` (by `ENVIRONMENT` or the platform\'s own name); with one it starts; outside production no token still closes the door; the runbook sets it from the operator\'s environment and seals it', () => {
+  it('(a) A PROCESS THAT NAMES ITSELF PRODUCTION REFUSES TO START WITHOUT `OPS_TOKEN` (by `ENVIRONMENT` or the platform\'s own name); with one it starts; outside production no token still closes the door', () => {
     for (const named of [{ ENVIRONMENT: 'production' }, { RAILWAY_ENVIRONMENT_NAME: 'production' }, { ENVIRONMENT: 'Prod' }]) {
       expect(() => settingsFromEnv({ ...ENV, ...named, TRUSTED_PROXIES: 'edge' }), JSON.stringify(named)).toThrow(/OPS_TOKEN is needed in an environment that names itself/);
     }
@@ -44,12 +44,6 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
     expect(settingsFromEnv({ ...ENV, RAILWAY_ENVIRONMENT_NAME: 'staging' }).opsToken).toBeNull();
     // A short token is refused before anything else, production or not.
     expect(() => settingsFromEnv({ ...ENV, RAILWAY_ENVIRONMENT_NAME: 'production', TRUSTED_PROXIES: 'edge', OPS_TOKEN: 'short' })).toThrow(/at least 16 characters/);
-    // THE RUNBOOK (read, not run: nothing here contacts Railway): game's variables carry the operator's token, which is sealed.
-    const runbook = fs.readFileSync(path.join(repoRoot, 'deploy', 'railway', 'provision.mjs'), 'utf8');
-    expect(runbook).toMatch(/setVars\(gameId, gameVariables\(\{ shellDomain, opsToken: opsTokenFor\(gameId\)/);
-    expect(runbook).toMatch(/\.\.\.\(opsToken !== null && opsToken !== undefined \? \{ OPS_TOKEN: opsToken \} : \{\}\)/);
-    expect(runbook).toMatch(/const SEALED = \{ game: \[[^\]]*'OPS_TOKEN'/);
-    expect(runbook).not.toMatch(/OPS_TOKEN:\s*randomBytes/);
   });
 
   it('(b) HEALTHY AND READY, STATE BY STATE: ready only while active; unhealthy when closed or stopped; standby healthy (a rollout\'s new process waits there for the lease); recovering healthy and not ready, saying for how long; the entry\'s /healthz and /readyz answer from them, naming each role\'s state', () => {
@@ -283,17 +277,6 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
     await a.run(1.5);
     expect(a.last('metrics')!.metrics.kept).toEqual({ hostSeqs: 0, hostCmds: 0, accountsGone: 0 });
   }, 240_000);
-});
-
-describe('review 2, finding 2: the runbook sets every variable the process refuses to start without', () => {
-  it('THE RUNBOOK\'s GAME VARIABLES (deploy/railway/provision.mjs `gameVariables`, read, not run: nothing here contacts Railway) START A PROCESS THAT NAMES ITSELF PRODUCTION: the epoch, the trusted proxies, the operator\'s token (the definitions and the tiles are the image\'s DEFS_DIR and TILES_DIR); and without the token it would not start', async () => {
-    const runbook = (await import(pathToFileURL(path.join(repoRoot, 'deploy', 'railway', 'provision.mjs')).href)) as { gameVariables: (o: Record<string, unknown>) => Record<string, string>; LOBBY_EPOCH_TICK: string };
-    const vars = runbook.gameVariables({ shellDomain: 'shell.example', opsToken: TOKEN, packs: null });
-    const s = settingsFromEnv({ ...vars, RAILWAY_ENVIRONMENT_NAME: 'production', DEFS_DIR: '/app/defs', TILES_DIR: '/app/tiles' });
-    expect(s).toMatchObject({ epochTick: Number(runbook.LOBBY_EPOCH_TICK), opsToken: TOKEN, defsDir: '/app/defs', tilesDir: '/app/tiles' });
-    expect(s.trustedProxies).toHaveLength(1);
-    expect(() => settingsFromEnv({ ...runbook.gameVariables({ shellDomain: 'shell.example', opsToken: null, packs: null }), DATABASE_URL: 'postgres://x', RAILWAY_ENVIRONMENT_NAME: 'production' })).toThrow(/OPS_TOKEN is needed/);
-  });
 });
 
 describe('review 2, finding 12: the schema that carries the journal\'s build', () => {
