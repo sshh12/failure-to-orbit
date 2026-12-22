@@ -103,7 +103,7 @@ describe('the egress meter', () => {
 
   it('the stage-0 budgets: shell 3, 1 and 8 GB a day and 300 MB per address in 10 minutes, public 2 GB, stream caps; each a setting', () => {
     const o = shellBudgetsFromEnv({});
-    expect(o.budgets).toEqual({ client: 3e9, boot: 1e9, mirror: 8e9, public: 2e9 });
+    expect(o.budgets).toEqual({ client: 10e9, boot: 1e9, mirror: 8e9, public: 2e9 });
     expect(o.perAddress).toEqual({ mirror: { bytes: 300e6, windowS: 600 } });
     expect(o.streams).toEqual({ mirror: { total: 128, perAddress: 32 }, boot: { total: 16, perAddress: 2 } });
     expect(shellBudgetsFromEnv({ EGRESS_PUBLIC_BYTES_PER_DAY: '7', MIRROR_MAX_STREAMS_PER_ADDRESS: '3' })).toMatchObject({ budgets: { public: 7 }, streams: { mirror: { perAddress: 3 } } });

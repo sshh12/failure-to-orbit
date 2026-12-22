@@ -220,7 +220,7 @@ export class EgressMeter {
 
 /**
  * The stage-0 budgets of the static roles and of the stand-in server roles (ARCHITECTURE 16.2), each a
- * variable: shell's client build 3 GB, boot pack 1 GB, mirror 8 GB a day (300 MB per address in 10 minutes);
+ * variable: shell's client build 10 GB, boot pack 1 GB, mirror 8 GB a day (300 MB per address in 10 minutes);
  * `public`, every other public response of any role (the pack list, /hello, /healthz, the endpoint document:
  * metered by the program entry), 2 GB a day; and the concurrent responses of the mirror and the boot pack, per
  * process and per address.
@@ -235,7 +235,7 @@ export function shellBudgetsFromEnv(env: Record<string, string | undefined>): Eg
   };
   return {
     budgets: {
-      client: num('EGRESS_CLIENT_BYTES_PER_DAY', 3e9),
+      client: num('EGRESS_CLIENT_BYTES_PER_DAY', 10e9),
       boot: num('EGRESS_BOOT_BYTES_PER_DAY', 1e9),
       mirror: num('EGRESS_MIRROR_BYTES_PER_DAY', 8e9),
       public: num('EGRESS_PUBLIC_BYTES_PER_DAY', 2e9),
