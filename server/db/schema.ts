@@ -1,7 +1,7 @@
 /**
  * The schema of one lobby. One Postgres schema per lobby; every connection of a role sets `search_path` to it
- * (`./pool.ts`). It has one version: a change of a statement below raises `SCHEMA_VERSION`, and a database of another
- * version is refused until an operator wipes it (nothing here drops anything).
+ * (`./pool.ts`). It has one version: a change of a statement below, or of a document of the
+ * directory that a restart reads, raises `SCHEMA_VERSION`, and a database of another version is refused until an operator wipes it (nothing here drops anything).
  *
  * WHAT IS HERE BEYOND THE TABLE OF 15.2, AND WHY. The directory's state reaches a store through the storage
  * contract of src/core/contracts/universe.ts (`DirectoryWrite`, `StoredUniverse`), which was settled after 15.2
@@ -33,8 +33,8 @@
  */
 import type pg from 'pg';
 
-/** The version of `TABLES`. */
-export const SCHEMA_VERSION = 6;
+/** The version of `TABLES` and of the directory's documents in them. */
+export const SCHEMA_VERSION = 7;
 
 /** `vessel.state` (15.2: passive | reserved | cruising | island | tombstone), from the row's status. */
 export const VESSEL_STATE: Record<string, number> = { passive: 0, attended: 1, cruising: 2, unattended: 3, reduced: 4, tombstone: 5 };
