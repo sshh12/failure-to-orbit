@@ -361,11 +361,14 @@ describe('warm', () => {
     });
     for (let i = 0; i < 8; i++) await Promise.resolve();
     expect(first, 'the named pipeline is on its way').toBe(false);
+    expect(lib.compilingOnly((label) => label.startsWith('terrain.'))).toBe(true);
     // The land's creation ends; the sea's goes on.
     d.waiting[0]!();
     await landWarm;
     await wait;
     expect(first).toBe(true);
+    expect(lib.compilingOnly((label) => label.startsWith('terrain.'))).toBe(false);
+    expect(lib.compilingOnly((label) => label.startsWith('ocean.'))).toBe(true);
     expect(land.generation, 'its item is built').toBe(1);
     expect(sea.generation).toBe(0);
     expect(lib.warming().pending, "the sea's creation is still outstanding").toBe(1);

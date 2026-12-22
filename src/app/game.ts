@@ -87,7 +87,7 @@ import { createPilotDriver, type PilotDriver } from './pilot';
 import type { AppSettings } from './settings';
 import type { SoundSettings } from './sound';
 import { stageStarts, type StartStage } from './stagedStart';
-import { titlePicturePipeline } from './startStages';
+import { keyPipeline, titlePicturePipeline } from './startStages';
 import { createStatusLine } from './statusLine';
 import { taskTurn } from './taskTurn';
 import { createFrameTimings, type FrameTimings } from './timing';
@@ -626,7 +626,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       gates: () => ({
         // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
         ground: !sim.held,
-        models: core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        models: features.ocean.isIdle?.() !== false && core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
       }),
       // What the arrival will show is asked for when the camera sets off (it is in already on the home site, asked
       // behind the title's key; a launch to another site or of another craft finds it on its way).
@@ -637,7 +637,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       },
       // What the stage's data has come to, after a frame (menu.ts `heroShown`): the
       // vessels not drawn yet and their parts on the way, the pads' structures being built, the height reads.
-      stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen }),
+      stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen, seaIn: features.ocean.isIdle?.() !== false }),
       // The ground of the camera's view (the turntable's arrival under cover): the rule the title's key is offered
       // on (`viewPending`: every tile the selection wants resident) and the material scales the camera can show.
       viewGround(bodyId, at) {
@@ -1056,7 +1056,6 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
    */
   const viewPending = (realDt: number): string[] => {
     readGround();
-    const compiling = core.shaders.pendingCompilations();
     // (A feature that has not started yet is not idle, and is not asked.)
     const idle = (f: { id: string; isIdle?(): boolean }): boolean => starts.started(f.id) && (f.isIdle === undefined || f.isIdle());
     const out: string[] = [];
@@ -1068,12 +1067,13 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // level the terrain loads ahead of the view, not the other home bodies. What is still arriving then is in
     // the reveal's record (`busy`) and in `window.__app.arriving()`.
     const menuPath = menu !== null;
+    const compiling = menuPath ? core.shaders.compilingOnly(keyPipeline) : core.shaders.pendingCompilations() > 0;
 
     // THE KEY WAITS FOR EVERY START (menu path): the hub's first choice is the craft on its pad, and a flight needs
     // the effects, the cabin and the map - what starts behind the first frame is in before anything is offered.
     const notStarted = starts.starting();
     if (notStarted.length > 0) out.push(`the start of ${notStarted.map((id) => nameOf({ id })).filter((name, i, all) => all.indexOf(name) === i).join(', ')}`);
-    else if (compiling === 0) loading.finish('pipelines', { detail: `render core and ${steps - 1} features · shader modules compiled` });
+    else if (!compiling) loading.finish('pipelines', { detail: `render core and ${steps - 1} features · shader modules compiled` });
     else out.push('shaders');
 
     loading.begin('sky');
@@ -1090,7 +1090,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // refining`, and `isIdle()` false meanwhile; the key waits for the tables, the noise and a map to draw from.)
     const air = features.atmosphere.status();
     const airForTheKey = menuPath && air.tablesReady && air.noiseReady && air.coverage.loaded >= air.coverage.total;
-    if ((idle(features.atmosphere) || airForTheKey) && idle(features.ocean)) loading.finish('atmosphere', airForTheKey && air.coverage.refining > 0 ? { detail: 'scattering tables, cloud noise, the cloud cover; the full cloud map is still arriving' } : undefined);
+    if ((idle(features.atmosphere) || airForTheKey) && (menuPath || idle(features.ocean))) loading.finish('atmosphere', airForTheKey && air.coverage.refining > 0 ? { detail: 'scattering tables, cloud noise, the cloud cover; the full cloud map is still arriving' } : undefined);
     else out.push('atmosphere');
 
     loading.begin('models');
@@ -1110,7 +1110,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       // (A feature that has not started is named above, with the starts.)
       if (!starts.started(f.id) || idle(f)) continue;
       // (Menu path: those named above are judged there by what the menu needs of them.)
-      if (menuPath && (f === features.sky || f === features.atmosphere || f === features.terrain || f === features.vessels || f === features.site || f === features.cockpit)) continue;
+      if (menuPath && (f === features.sky || f === features.atmosphere || f === features.ocean || f === features.terrain || f === features.vessels || f === features.site || f === features.cockpit)) continue;
       const name = PACKAGE_LABEL[features.packageOf[f.id] ?? ''] ?? f.id;
       if (!out.some((x) => name.startsWith(x) || (x === 'models' && (name === 'vehicle and site' || name === 'cockpit')))) out.push(name);
     }

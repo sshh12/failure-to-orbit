@@ -172,7 +172,7 @@ export interface MenuDeps {
   /** The cards' pictures, `id -> URL` (public/assets/ui/cards). */
   cards: Readonly<Record<string, string>>;
   reportError(message: string): void;
-  /** The gates of the transit that are the scene's: the simulation has the ground under the craft, the craft's models are in. */
+  /** The gates of the transit that are the scene's: the simulation has the ground under the craft; the craft's models and the near sea can be drawn. */
   gates(): { ground: boolean; models: boolean };
   /**
    * A transit's camera flight begins, to a pad of a site on `bodyId`: what its arrival will show is asked for now,
@@ -192,7 +192,7 @@ export interface MenuDeps {
    * a craft is drawn whole or not at all), the pads' structures being built (the site feature), and the height
    * authority's reads asked and answered (the ground under a craft, a site, a pad).
    */
-  stageArrival(): { vesselsWaiting: number; partsBuilding: number; siteBuilding: number; heightsAsked: number; heightsAnswered: number; mapsUnseen: number };
+  stageArrival(): { vesselsWaiting: number; partsBuilding: number; siteBuilding: number; heightsAsked: number; heightsAnswered: number; mapsUnseen: number; seaIn: boolean };
   /**
    * THE GROUND OF THE CAMERA'S VIEW of `bodyId`, as the terrain's selection for the last frame's camera has it (the
    * turntable's arrival under cover: builder 7): the tiles it wants and those of them that are resident, the deepest
@@ -621,7 +621,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const g = deps.viewGround(vessel.bodyId, groundPoints(vessel));
     const parts = vessel.parts.length;
     const built = a.vesselsWaiting > 0 ? Math.max(0, parts - a.partsBuilding) : parts;
-    const whole = cover?.phase === 'held' && a.vesselsWaiting === 0 && a.mapsUnseen === 0 && groundIn(g) && g.scalesShown >= g.scalesNeeded && !arriving;
+    const whole = cover?.phase === 'held' && a.vesselsWaiting === 0 && a.mapsUnseen === 0 && a.seaIn && groundIn(g) && g.scalesShown >= g.scalesNeeded && !arriving;
     // (The pieces: the craft's parts, and the points under the pad at their level.)
     const points = g.levelsAt.filter((l, i) => l >= g.wantedLevel - (i === 0 ? 0 : 1)).length;
     return { whole, done: built + points, total: parts + Math.max(1, g.levelsAt.length) };
@@ -1123,6 +1123,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     if (cover?.phase !== 'held') out.push('the cover');
     if (a.vesselsWaiting > 0) out.push(`the craft's parts (${a.partsBuilding} building)`);
     if (a.mapsUnseen > 0) out.push(`maps not on screen (${a.mapsUnseen})`);
+    if (!a.seaIn) out.push('the near sea');
     if (!groundIn(g)) out.push(`the ground under the pad (levels ${g.levelsAt.join(', ')} of ${g.wantedLevel})`);
     if (g.scalesShown < g.scalesNeeded) out.push(`the ground's material scales (${g.scalesShown} of ${g.scalesNeeded})`);
     // (Not waited for: the view's other tiles, which refine in place.)
