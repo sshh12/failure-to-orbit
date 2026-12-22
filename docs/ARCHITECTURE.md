@@ -116,7 +116,9 @@ lever is sent and no autopilot steers by it. It tries again every two seconds wh
 back the picture goes to the island the server sends, backwards too if the server's clock stood, and flies on from
 there. The server meanwhile releases an absent pilot's stick; a ship whose SAS is off is held where it points. Her
 engines are shut as soon as the ship stays out of the air without them for as long as her seat is held, so a climb goes
-on until she can find it still up there and a burn in orbit does not run on.
+on until she can find it still up there and a burn in orbit does not run on. A clock of her own above 1x stands. All of it
+goes by whose hands are on the levers, not by the link: a second page of hers takes the session over and opens in its
+menu, and her ship is an absent pilot's until that page goes back to it.
 
 What pilots know of each other is in two stores of the link: the roster (who is online, their ship, place and time
 against mine) and the feed (news of pilots, and quick phrases, both limited by the server). There is no free text between

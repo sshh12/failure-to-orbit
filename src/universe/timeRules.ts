@@ -22,7 +22,7 @@ import { TPS, byAccount, byVessel, msOf, ticksOf, type ClockRec, type PendingPro
 import { craftText } from './pilotList';
 import { screenAgainstClock, screenVessel } from './screening';
 import { carryLimit, joinWait, partyOf } from './solid';
-import { forkLostMembers, seatPilot, strikeAcceptance } from './sessions';
+import { forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
 import { timerKind } from './timers';
 
 const refuse = (reason: string, alternativeTick?: number): TimeAnswer => (alternativeTick === undefined ? { ok: false, reason } : { ok: false, reason, alternativeTick });
@@ -269,6 +269,8 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
   // one clock). A rate request is answered as everywhere inside a launch range: 1x.
   const leavesPad = request.kind === 'jumpToTick' || request.kind === 'jumpToClock' || request.kind === 'hold' || request.kind === 'askAdvance';
   if (rec.pad !== null && leavesPad && !(request.kind === 'jumpToClock' && padRejoin(u, rec, clock, request.clockId))) return refuse('On the pad: there is no jump, hold or join from a pad. Launch first');
+  // (Whoever flies the clock is at the levers.)
+  if (request.kind !== 'invite' && request.kind !== 'meet' && !hasHands(pilot)) handsOn(u, pilot);
   switch (request.kind) {
     case 'setRate': {
       const index = Math.max(0, Math.min(WARP_LEVELS.length - 1, Math.round(request.warpIndex)));
@@ -457,7 +459,7 @@ function propose(u: UniverseCore, pilot: PilotRec, clock: ClockRec, what: { kind
  * unanswered member passes a proposal unasked only:
  *   - when she LINKED her clock with the asker by her own word (a standing permission) and is idle at her keys; never inside a
  *     reconnect grace (a socket lost a moment ago is no word);
- *   - when her socket is lost and her vessel is hers alone with nobody connected aboard, and the proposal is the clock's own
+ *   - when nobody is at the levers of her vessel (a lost link, or a page of hers in its menu), and the proposal is the clock's own
  *     (`forVessel` false): she does not ride along, she is forked off at her rate (U16, `sessions.forkLostMembers`), so her
  *     clock does not move.
  * Anybody else WAITS, and a proposal unanswered at its ready-check is refused; the asker is told his way on.
@@ -465,7 +467,7 @@ function propose(u: UniverseCore, pilot: PilotRec, clock: ClockRec, what: { kind
 function passesUnasked(u: UniverseCore, accountId: string, asker: string, forVessel: boolean): boolean {
   const p = u.pilots.get(accountId);
   if (!p) return true;
-  if (!p.connected) return !forVessel && p.vesselId !== null && !u.pilotsAboard(p.vesselId).some((x) => x.connected);
+  if (!hasHands(p)) return !forVessel && p.vesselId !== null && !u.pilotsAboard(p.vesselId).some(hasHands);
   return linked(u, accountId, asker) && u.isIdle(accountId);
 }
 

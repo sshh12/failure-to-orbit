@@ -24,7 +24,7 @@ import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } 
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
-import { awaitsPilots, connect, endPilotHolds, endSeat, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
+import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
 
 /** The end of the resume window: nobody waits for the pilots who are not back, and the live clock runs if it still stands. */
@@ -279,6 +279,7 @@ export class Universe extends UniverseCore {
     if (!p) return;
     // The first input of a session seated on a pad is its flying to the craft (9.4).
     if (!p.flown && p.vesselId !== null) flownTo(this, accountId);
+    if (p.vesselId !== null && p.connected && !hasHands(p)) handsOn(this, p);
     p.lastInputUpMs = this.up;
     if (stampTick > p.lastStampedTick) p.lastStampedTick = stampTick;
     this.touch('input', accountId);

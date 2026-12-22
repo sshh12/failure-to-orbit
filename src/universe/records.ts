@@ -456,6 +456,8 @@ export type MovedShip = import('@/core/contracts/net').MovedShip;
 export interface PilotRec {
   accountId: string;
   sessionId: string;
+  /** The session that last sat down at the levers of the seat; another one of the account (a second page, in its menu) has the link and not the levers (`sessions.hasHands`). Absent: never seated. */
+  handsOf?: string;
   connected: boolean;
   /** Up-time the socket was declared lost at; null while connected. */
   lostUpMs: number | null;
@@ -473,7 +475,7 @@ export interface PilotRec {
   removedTold: number;
   /** The same count of `AccountRec.movedShips` (absent: 0). */
   movedTold?: number;
-  /** The clock from whose acceptances the loss of the socket struck the account (`sessions.socketLost`): the acceptance stands again when the socket is back on the same seat. Null or absent: none. */
+  /** The clock from whose acceptances the account was struck when its hands left the levers (`sessions.handsOff`): the acceptance stands again when they are back on the same seat. Null or absent: none. */
   lostAccepted?: string | null;
   /**
    * THE CRAFT HE SITS IN BY THE SEAT THE DIRECTORY GAVE ("one answer to where is Bob"):

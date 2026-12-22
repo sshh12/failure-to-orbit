@@ -426,6 +426,7 @@ export class DirectoryCore implements DirectoryDoor {
     if (!s) return;
     this.seats.delete(session);
     if (this.byAccount.get(s.accountId) === s) this.byAccount.delete(s.accountId);
+    // (Another session of the account has the link: its `connect` finds nobody at the levers.)
     if (over) return;
     // Declared at once (U16; D84, D89): the latches and the grace begin, a waiting launch request is passed over.
     this.u.socketLost(s.accountId);
