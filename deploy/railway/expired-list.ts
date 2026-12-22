@@ -4,7 +4,7 @@
  * bucket, and again after a refresh) and out/platform/missing-list.json (valid signatures for keys that do not
  * exist: 404). Uses the packs credential of the git-ignored .env; the files stay in out/.
  *
- *   npx tsx deploy/railway/expired-list.ts https://game-production-dfc41bff.up.railway.app
+ *   npx tsx deploy/railway/expired-list.ts https://failure-to-orbit-game.up.railway.app
  */
 import fs from 'node:fs';
 import path from 'node:path';

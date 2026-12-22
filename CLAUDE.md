@@ -7,7 +7,8 @@ structural; `docs/ROADMAP.md` says what must stay possible; `docs/OPERATIONS.md`
 
 - The server decides; the client predicts. Never show as fact something the server has not said.
 - `src/sim`, `src/universe`, `src/session`, `src/terrain`, `src/pilot`: no DOM, GPU, timers, `Date`, `Math.random`.
-- App, UI, map and renderer use `FlightSession` and `SimSnapshot` only, never a concrete session.
+- App, UI, map and renderer use `FlightSession` and `SimSnapshot` only, never a concrete session. Sessions are
+  made in two files only: `src/app/universeLink.ts` (`NetSession`) and `src/app/game.ts` (`createSession`, `rehearse`).
 - Engine code never names a specific body, vehicle, part or site. Content and rule values live in `data/defs`.
 - Nothing is released: one version of every format, no compatibility layers. Bump and wipe.
 - Planets, ship models and graphics are frozen until they are rebuilt by bake workflows. Fix only what breaks play.

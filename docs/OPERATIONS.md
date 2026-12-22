@@ -43,16 +43,15 @@ healthy, so a bad deploy leaves the old one running. People and `smoke.ts` look 
 
 ## 3. First deploy
 
-Everything here uses the `railway` CLI, logged in and linked to the project (`railway link`). Decide the public domain first: pilots' keys live in the browser under the
-page's origin, so a later change of domain costs every pilot their account unless they kept their recovery code.
+Done: the page is https://failure-to-orbit.up.railway.app, the game https://failure-to-orbit-game.up.railway.app. To do it again
+from nothing, with the `railway` CLI logged in and linked (`railway link`), follow the steps below. Keep the page's domain: pilots'
+keys live in the browser under it, so a change costs every pilot their account unless they kept their recovery code.
 
 ```sh
 railway bucket credentials --bucket packs --json | node deploy/railway/env-from-bucket.mjs PACKS   # once: the key, into .env
 
-# 1. The tiles this code was made for (section 4). Resumable: run it again after a break.
-npx tsx tools/pack/cli.ts upload --sets=moon,earth --boot=d5568d26a82417ffeb20846be8e907ec
+# 1. The bucket holds the tiles the image names. An empty one is filled first (section 4).
 npx tsx tools/pack/cli.ts verify
-git add deploy/pack-sets.json deploy/boot-manifest.json && git commit      # the image carries both files
 
 # 2. Services, volume, variables, domains, bucket CORS. Prints names, never values.
 node deploy/railway/provision.mjs services --dry-run
@@ -68,7 +67,7 @@ node deploy/railway/provision.mjs deploy shell
 node deploy/railway/provision.mjs deploy dump
 
 # 5. From outside: page, documents, packs, CORS, wss, account, pad, launch; it cleans up after itself.
-npx tsx tools/dev/smoke.ts https://<shell domain> --wait=300
+npx tsx tools/dev/smoke.ts https://failure-to-orbit.up.railway.app --wait=300
 ```
 
 `services` may be run at any time. It sets what follows from the deployment (addresses, ports, roles) and keeps what an operator
@@ -86,11 +85,6 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
   tiles than `data/tiles` holds now. `verify` fails when an object is missing or a set or the boot pack is of other tiles.
 - A boot pack of other tiles is not used by any client (the first view then waits for the network); `shell` logs
   `boot-pack-of-other-tiles`.
-- **Bucket against code.** Of 27 tile sets, only Earth and Moon in the bucket are older than the code. Every pad is identical in
-  both, and Earth's coarse ground differs by over 1 m on 0.004% of the globe. The Moon's differs on 0.6%, by up to 2.5 km: faults the
-  newer bake repaired. The proven height bounds (`src/terrain/provenFieldsHome.ts`) exist for the new hashes only: on the old
-  sets a ship coming down over high mountains can pass inside them before contact starts. The old sets do for a trial
-  deploy, since both sides read them; upload the new ones (7.8 GB: 38 packs of Earth, 9 of the Moon) before players arrive.
 
 ## 5. Day to day
 
@@ -98,7 +92,7 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 |---|---|
 | Update | Commit, then `provision.mjs deploy game`, `deploy shell`; then `smoke.ts`. Pilots reconnect to the new process |
 | Roll back | `provision.mjs deploy <service> <older commit>`; deploy `game` and `shell` from the same one. Across a change of stored format, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `drain-done`, `fault-exit`, `fatal` |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal` |
 | State | `/readyz`; `curl -H "x-ops-token: <token>" https://<game>/ops`: load, budgets, thresholds, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report` |
 | Wipe the universe | `railway down --service game`; `provision.mjs ops wipe lobby`; read the log; `ops-delete`; `deploy game` |
@@ -111,6 +105,12 @@ ships without the journal, so flights in progress come back as their last stored
 **Restore.** `railway down --service game`; `ops wipe lobby`; `ops restore` for the newest copy, or `ops restore <key>`; read the
 log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds the universe. Try it once before it is needed.
 
+**`row-set-aside` in the log.** The starting game could not read a stored row, moved it with all that was stored of its ships to
+the table `set_aside`, and opened without them; My Ships tells the owner. The line and `/ops` (`setAside`) name the row, the error
+and the ships. No tool puts a row back, nor does an older program alone. After a bad deploy, restore the last dump from before it
+(`ops restore <key>`) and deploy the older commit: everybody loses what they flew since. For a ship or two, fix the cause and
+tell the player instead.
+
 ## 6. Variables
 
 `provision.mjs` sets all that production needs; defaults are in `server/config.ts` and `deploy/roles/egress.ts`.
@@ -119,6 +119,7 @@ log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds th
 |---|---|---|
 | `LOBBY_EPOCH_TICK` | game | The tick a new universe starts at. A living one keeps its own |
 | `ADMISSION_CAP` | game | Players at once (20); further ones queue |
+| `ACCOUNTS_PER_ADDRESS_HOUR`, `ACCOUNTS_PER_ADDRESS_BURST` | game | New accounts from one address: 30 an hour, 20 at once (two thirds of the first, if unset) |
 | `TRUSTED_PROXIES=edge` | game, shell | The client's address is Railway's `X-Real-IP`; per-address limits count on it |
 | `OPS_TOKEN` | game | The operator's door, at least 16 characters |
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
