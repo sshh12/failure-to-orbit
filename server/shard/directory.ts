@@ -281,7 +281,7 @@ export class DirectoryCore implements DirectoryDoor {
   readonly wireBound = { cut: 0, leftOut: 0 };
   /** The public census (13.1), made at the first request for one. */
   private book: CensusBook | null = null;
-  /** The newest lines of the feed the directory made for any connected pilot, oldest first: `live.json`'s ticker. */
+  /** The newest lines of the feed, oldest first, whoever was there to be told: `live.json`'s ticker. */
   private readonly ticker: FeedEvent[] = [];
   /** How many quick phrases were said (a line's id is made of it). */
   private quickSaid = 0;
@@ -642,13 +642,9 @@ export class DirectoryCore implements DirectoryDoor {
       s.fullRelevant = false;
       if (relevant) out.push(relevant);
       if (s.sites.length > 0) out.push(padsMessageOf(u, s.sites.filter((id) => ownEntry(this.deps.defs.sites, id) !== undefined)));
-      // The feed ticker's lines the directory made for this pilot since the last second; the newest of anybody's are `live.json`'s.
+      // The feed ticker's lines that were made for this pilot since the last second.
       const feed = this.docs!.feedOf(part.second.lines);
-      if (feed) {
-        out.push(feed);
-        for (const line of feed.events) if (!this.ticker.some((t) => t.id === line.id)) this.ticker.push(line);
-        if (this.ticker.length > TICKER_LINES) this.ticker.splice(0, this.ticker.length - TICKER_LINES);
-      }
+      if (feed) out.push(feed);
       // The account's ships: after every change of a seat, and at the deployment's interval while it is connected (My Ships states the orbit).
       if (s.shipsDue || this.time.upMs() - s.shipsAt >= this.deps.settings.shipsEveryS * 1000) {
         s.shipsDue = false;
@@ -659,6 +655,14 @@ export class DirectoryCore implements DirectoryDoor {
     }
     this.frame(s);
     return null;
+  }
+
+  /** The feed's lines of the pass, for the public's ticker. */
+  news(lines: readonly FeedLine[]): void {
+    const feed = this.docs?.feedOf(lines);
+    if (!feed) return;
+    this.ticker.push(...feed.events);
+    if (this.ticker.length > TICKER_LINES) this.ticker.splice(0, this.ticker.length - TICKER_LINES);
   }
 
   tellShips(session: number, figures: readonly ShipFigures[]): ShipsDue | null {

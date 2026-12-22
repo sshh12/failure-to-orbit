@@ -102,8 +102,8 @@ export function clockUpMsAt(clock: Pick<ClockState, 'tick0' | 'anchorUpMs' | 'ra
 /** Who has authority over a vessel: the directory itself or one island. */
 export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: string };
 
-/** Why a vessel was removed. */
-export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
+/** Why a vessel was removed. 'burnedUp', 'impact' and 'destroyed' are the ends of a flight, 'lost' the edge of the system; the others are rules. */
+export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable';
 
 /** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline. */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';

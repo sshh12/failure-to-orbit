@@ -64,7 +64,7 @@ describe('the gateway session', () => {
 
   it('a client that still speaks protocol 4 is told so before any challenge: refused "protocol", "A new version is ready.", and the socket closes', () => {
     // (Protocol 11 since the input's route, the rules' new fields and the clock's pending change, tests/unit/net/protocol11.test.ts; 10 since the `input` operation, tests/unit/net/protocol10.test.ts; 9 since the schedule's `stepped` record, tests/unit/net/protocol9.test.ts; 8 since the rules' limits hold the near tier's numbers, 7 since `resync` and `inputDropped`, tests/unit/net/protocol7.test.ts: a client of 4 to 10 is told the same.)
-    expect(WIRE_PROTOCOL_VERSION).toBe(11);
+    expect(WIRE_PROTOCOL_VERSION).toBe(12);
     const s = new ServerSession(cfg(), 0, 0);
     s.messages([{ type: 'hello', protocol: 4, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
     const actions = s.drain();
@@ -584,7 +584,7 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: live, serverMs: WALL, upMs: 0 });
     s.setClock(live);
     s.drain();
-    const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'destroyed'];
+    const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed'];
     const ship = (i: number, agoS: number): RemovedShip => ({ craftId: `c${i}`, vesselId: `v${i}`, name: `Ship ${i}`, vehicleId: 'meridian-lunar', reason: REASONS[i % REASONS.length]!, removedWallMs: WALL - agoS * 1000 });
     // 70 craft removed within the retention (handed newest first), 5 removed before it.
     const young = Array.from({ length: 70 }, (_, i) => ship(i, i + 1));

@@ -1303,6 +1303,7 @@ export class ShardCore {
     for (const s of this.sessions.values()) parts.push({ session: s.n, part: this.partOf(s, second(s), half(s)) });
     if (parts.length > 0) for (let due = this.dir.tellAll(parts); due !== null; due = this.dir.tellShips(due.session, shipFiguresOf(this.host, due.ids)));
     this.totals.tellMs += this.deps.now() - tTell;
+    this.dir.news(this.stream.takeNews());
     // The heartbeat (the contract: a restored universe goes on from the up-time of the store's last batch).
     const beat = (this.idle ? this.deps.settings.idleHeartbeatS : 1) * 1000;
     if (!this.frozen && up - this.lastHeartbeatUp >= beat) {

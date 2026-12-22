@@ -185,13 +185,55 @@ describe('review 1, finding 17: an owner who returns is told what was removed wh
     expect(rg.u.removedWhileAway('ann')).toEqual([]);
   });
 
-  it('a ship removed while its owner HAS a session is not in the list (she was told then: vesselRemoved), another owner\'s removal is not hers, and the list is bounded: the newest 64 of an account', async () => {
+  it('a ship that ends while its owner is in the menu is in her list, now and in her next session; one that ends with her aboard is not: she saw it', async () => {
     const rg = await rig();
-    ship(rg, 'hers', 'ann', circular(rg.mu, 7_200_000));
+    ship(rg, 'left', 'ann', circular(rg.mu, 7_200_000));
+    ship(rg, 'flown', 'ann', circular(rg.mu, 7_400_000));
+    fly(rg, 'ann', 'flown');
+    rg.u.remove('left', 'burnedUp', true);
+    rg.u.remove('flown', 'impact', true);
+    const hers = (): [string, string][] => rg.u.removedWhileAway('ann').map((r) => [r.craftId, r.reason]);
+    expect(hers()).toEqual([['left', 'burnedUp']]);
+    // She may have closed the page before she looked: the next session says it once more, the one after no longer.
+    for (const expected of [[['left', 'burnedUp']], []]) {
+      rg.u.socketLost('ann');
+      rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+      rg.u.connect('ann');
+      expect(hers()).toEqual(expected);
+    }
+  });
+
+  it('what a ship left behind is no ship: the stage it dropped goes by its date, and its owner is told of no loss', async () => {
+    const rg = await rig();
+    ship(rg, 'kept', 'ann', circular(rg.mu, 7_200_000));
+    debris(rg, 'kept~stage', circular(rg.mu, 7_300_000), rg.u.liveTick(), 'ann');
+    rg.wait(rg.u.rules.expiry.debrisRetention + 3600);
+    expect(rg.u.sweep().removed.map((r) => r.vesselId)).toEqual(['kept~stage']);
+    rg.u.connect('ann');
+    expect(rg.u.removedWhileAway('ann')).toEqual([]);
+    expect(rg.u.vessel('kept')!.crafts[0]!.ownerId).toBe('ann');
+  });
+
+  it('a ship that breaks up goes on in the piece that can be flown: its owner is told of one end, the end of that piece', async () => {
+    const rg = await rig();
+    const at = circular(rg.mu, 7_200_000);
+    ship(rg, 'whole', 'ann', at);
+    const { islandId } = fly(rg, 'ann', 'whole');
+    const part = { craftId: 'whole~cabin', parent: 'whole', ownerId: 'ann', vehicleId: 'x', name: 'whole', command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0 };
+    const cabin = rg.u.born(islandId!, { id: 'whole~cabin', kind: 'ship', crafts: [part], bodyId: rg.earth, landed: false, r: at.r, v: at.v, radius: 2, massKg: 900, hulk: 'whole' });
+    expect(cabin).not.toBeNull();
+    rg.u.leave('ann');
+    rg.u.remove('whole', 'burnedUp', true);
+    expect(rg.u.removedWhileAway('ann')).toEqual([]);
+    rg.u.remove('whole~cabin', 'impact', true);
+    expect(rg.u.removedWhileAway('ann').map((r) => [r.vesselId, r.reason])).toEqual([['whole~cabin', 'impact']]);
+  });
+
+  it('another owner\'s loss is not hers, and the list is bounded: the newest 64 of an account', async () => {
+    const rg = await rig();
     ship(rg, 'his', 'bob', circular(rg.mu, 7_400_000));
     rg.u.connect('ann');
     rg.u.account('bob');
-    rg.u.remove('hers', 'recovered');
     rg.u.remove('his', 'lost');
     expect(rg.u.removedWhileAway('ann')).toEqual([]);
     expect(rg.u.removedWhileAway('bob').map((r) => [r.craftId, r.reason])).toEqual([['his', 'lost']]);

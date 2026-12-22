@@ -804,7 +804,7 @@ export class UniverseHost {
     const fate = this.fateOf(o.vessel, o.bodyId, o.vessel.r, reason, ut);
     this.fates.set(o.vessel.id, fate);
     this.deferredCalls.push(() => {
-      if (this.u.remove(o.vessel.id, 'destroyed', true) === 'none') this.forget(o.vessel.id, fate);
+      if (this.u.remove(o.vessel.id, reason, true) === 'none') this.forget(o.vessel.id, fate);
     });
   }
 
@@ -2958,7 +2958,8 @@ export class UniverseHost {
         continue;
       }
       this.orderOf(a.vesselId);
-      const born = this.bornOf(island, m);
+      const from = island.member(a.fromVesselId);
+      const born = { ...this.bornOf(island, m), hulk: from && isControllable(from.vessel) ? null : a.fromVesselId };
       const held = this.u.islands.has(h.id);
       const entered = held ? this.u.holder.born(h.id, born, this.epochOf(h.id)) : null;
       // A BIRTH UNDER AN ID THE DIRECTORY ISSUED BEFORE, TO A VESSEL THAT IS GONE (review 3 of contact-docking, finding 1:
@@ -2999,7 +3000,7 @@ export class UniverseHost {
       const fate: HostFate = { vesselId: d.vesselId, name: d.name, vessel: d.vessel, bodyId: d.bodyId, ut: d.ut, reason: d.reason, latitude: d.latitude, longitude: d.longitude, from: 'island' };
       this.fates.set(d.vesselId, fate);
       h.replan.delete(d.vesselId);
-      if (this.u.remove(d.vesselId, 'destroyed', true) === 'none') this.forget(d.vesselId, fate);
+      if (this.u.remove(d.vesselId, d.reason, true) === 'none') this.forget(d.vesselId, fate);
     }
     for (const id of report.replan) h.replan.add(id);
     if (report.frameChange) {

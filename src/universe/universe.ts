@@ -292,10 +292,9 @@ export class Universe extends UniverseCore {
   }
 
   /**
-   * WHAT WAS REMOVED WHILE THE ACCOUNT HAD NO SESSION (15.5: removal "is shown as such, with its reason"; review 1,
-   * finding 17): each craft of the account that the universe removed since its last session ended, with the
-   * reason and the wall time, NEWEST FIRST. Kept until the session in which it is first stated ends (a resume
-   * states it again); at most `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. `ShipsMessage.removed`.
+   * THE SHIPS THAT ENDED, OR STOPPED BEING THE ACCOUNT'S, WHILE ITS PILOT WAS NOT ABOARD (15.5: removal "is shown as
+   * such, with its reason"), with the reason and the wall time, NEWEST FIRST. Kept until the session that began with
+   * it stated ends (a resume states it again); at most `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. `ShipsMessage.removed`.
    */
   removedWhileAway(accountId: string): RemovedShip[] {
     return [...(this.accounts.get(accountId)?.removedShips ?? [])].reverse();
@@ -556,7 +555,7 @@ export class Universe extends UniverseCore {
     this.chains.delete(vesselId);
     row.integrated = false;
     row.inContact = false;
-    if (!controllable) for (const c of row.crafts) c.command = false;
+    if (!controllable) this.uncommanded(row);
   }
 
   /** The body an island is about, as its host holds it (the island it opened is about the body of its first vessel; a frame change). The record is not marked by this: a host that changes it at a frame change takes it by `islandRec` first. */

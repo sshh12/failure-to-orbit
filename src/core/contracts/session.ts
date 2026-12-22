@@ -43,14 +43,13 @@ export interface ClientStores {
   /** The account's ships (My Ships). */
   ships: Store<readonly ShipRecord[]>;
   /**
-   * What the universe removed of the account's craft WHILE IT HAD NO SESSION, as a returning owner is shown
-   * it (`RemovedShip` of the wire, protocol 5: `ShipsMessage.removed`): oldest first, at most
-   * `WIRE_CONSTANTS.removedShipsMax`; empty when nothing was removed. The menu words each line from the
-   * reason and the wall time (My Ships, "Removed while you were away").
+   * The ships of the account that ended, or stopped being its own, WHILE THE PLAYER WAS NOT ABOARD
+   * (`RemovedShip` of the wire: `ShipsMessage.removed`): oldest first, at most
+   * `WIRE_CONSTANTS.removedShipsMax`. The menu words each line from the reason and the wall time (My Ships).
    * WHO FILLS IT: a `NetSession` from every `ships` message that carries `removed` (a message without it
    * keeps what the store has; the gateway states it in the first `ships` of a session); a `LocalSession`
    * from its in-process directory (`Universe.removedWhileAway`). It is EMPTIED WHEN THE SESSION THAT WAS
-   * SHOWN IT ENDS: the next session is told only what was removed after that.
+   * SHOWN IT ENDS; what was added during a session is stated to the next one as well.
    */
   removedShips?: Store<readonly RemovedShip[]>;
   /**

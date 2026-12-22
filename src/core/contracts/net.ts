@@ -1513,8 +1513,9 @@ export interface CapabilityReport {
  * `time.rateChangeLead` and the work bound of `contact` (`islandWorkPerTick` and its six weights); `ClockState` states its
  * `pending` change of rate (the `clock` message and every message that holds a clock). Every new field at a value that
  * changes no behaviour until the universe's half reads it. Nothing else moved.
+ * 12: `RemovedShip.reason` says how a flight ended ('burnedUp', 'impact'). Nothing else moved.
  */
-export const WIRE_PROTOCOL_VERSION = 11;
+export const WIRE_PROTOCOL_VERSION = 12;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -2516,19 +2517,18 @@ export interface PadsMessage {
 }
 
 /**
- * A craft of the account that the universe removed while its owner had no session
- * (a removal "is shown as such, with its reason"). The menu words the
- * line from the reason and the date; the server sends no sentence.
+ * A ship of the account that ended, or stopped being its own, while the player was not aboard: never a stage or a
+ * piece it left behind. The menu words the line from the reason and the date; the server sends no sentence.
  */
 export interface RemovedShip {
   craftId: string;
-  /** The vessel that held it when it was removed. */
+  /** The vessel that held it then. */
   vesselId: string;
   /** The craft's name as its owner gave it (a client's name: at most `WIRE_RANGES.maxNameBytes`, no control characters). */
   name: string;
   vehicleId: VehicleId;
-  /** Why (15.5): the removal reasons of `vesselRemoved`, and 'destroyed' for a craft that flew its fate unattended. */
-  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'destroyed' | 'unreadable';
+  /** Why (15.5): the removal reasons of `vesselRemoved`, and 'destroyed' for a ship of which nothing is left that can be flown. */
+  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable';
   /** Wall time of the removal, ms since the Unix epoch. */
   removedWallMs: number;
 }
@@ -2557,7 +2557,7 @@ export interface ShipsMessage {
   type: 'ships';
   ships: ShipRecord[];
   /**
-   * What was removed since the account's last session ended, oldest first; empty or absent when nothing was.
+   * The ships lost since the account's last session began, oldest first; empty or absent when none was.
    * Stated in the first `ships` of a session and until that session ends (a resume states it again). BOUNDED,
    * whatever the universe hands the gateway session: a removal older than `UniverseRules.expiry.accountRetention`
    * is left out (an account away that long is itself removed), and of the rest the newest

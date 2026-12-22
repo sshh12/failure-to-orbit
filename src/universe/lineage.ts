@@ -31,6 +31,8 @@ export interface BornVessel {
   v: Vec3;
   radius: number;
   massKg: number;
+  /** The vessel it came off, when nobody can command what is left of that one. */
+  hulk?: string | null;
 }
 
 /** A row the directory holds (it was entered, or reopened, a moment ago) becomes a vessel of an island, handed over at the island's tick. */
@@ -90,6 +92,11 @@ export function bornInIsland(u: UniverseCore, islandId: string, v: BornVessel): 
       : u.addVessel({ id: v.id, kind: v.kind, crafts: v.crafts, tick: island.tick, bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg });
   enterIsland(u, island, rec, false);
   rec.integrated = true;
+  // THE SHIP GOES ON IN THE PIECE THAT CAN BE FLOWN: what it came off is debris from here, whose end is not the ship's.
+  const hulk = v.hulk ? u.vessels.get(v.hulk) : undefined;
+  const goOn = hulk?.crafts.filter((c) => c.command && v.crafts.some((p) => p.command && (p.parent === c.craftId || p.craftId === c.craftId))) ?? [];
+  for (const c of goOn) c.command = false;
+  if (hulk && goOn.length > 0) u.writeRow(hulk);
   return rec;
 }
 
