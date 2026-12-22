@@ -31,7 +31,7 @@ export type ModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
  * the key help, the chase camera back to its default framing (`ChaseRig.resetView()`), and the cockpit eye to the
  * next couch (`CockpitRig.cycleSeat()`), the launch guide's card and the autopilot to orbit (src/app/assist.ts).
  */
-export type UiAction = 'ui:keyHelp' | 'ui:resetCamera' | 'ui:nextSeat' | 'ui:guide' | 'ui:autopilot';
+export type UiAction = 'ui:keyHelp' | 'ui:resetCamera' | 'ui:nextSeat' | 'ui:guide' | 'ui:autopilot' | 'ui:dock';
 
 interface BindingBase {
   /** KeyboardEvent.code of the key. */
@@ -100,7 +100,6 @@ export const ALL_BUTTON_ACTIONS = [
   'flightMenu',
   'cycleTarget',
   'toggleRoster',
-  'dockingView',
   'openQuickComms',
   'acceptPrompt',
   'mfdCycle:0',
@@ -133,7 +132,7 @@ void buttonListIsComplete;
  * them before wave 4. Their keys are bound all the same; their lines join the reference card when the page
  * says that it serves them.
  */
-export const DEFERRED_ACTIONS = ['cycleTarget', 'toggleRoster', 'dockingView', 'openQuickComms', 'acceptPrompt'] as const satisfies readonly ButtonActionV2[];
+export const DEFERRED_ACTIONS = ['cycleTarget', 'toggleRoster', 'openQuickComms', 'acceptPrompt'] as const satisfies readonly ButtonActionV2[];
 export type DeferredAction = (typeof DEFERRED_ACTIONS)[number];
 
 /**
@@ -238,13 +237,12 @@ export const DEFAULT_BINDINGS: readonly Binding[] = Object.freeze([
   button('KeyO', 'toggleRoster'),
   button('KeyY', 'acceptPrompt'),
   button('Enter', 'openQuickComms'),
-  // The view at the control port. ARCHITECTURE 19 proposed V, which the next couch of the cabin has taken since
-  // ('ui:nextSeat'), and every letter is bound: it sits right of the three display keys.
-  button('Equal', 'dockingView'),
   // Cockpit multi-function displays (left, centre, right).
   button('Digit9', 'mfdCycle:0'),
   button('Digit0', 'mfdCycle:1'),
   button('Minus', 'mfdCycle:2'),
+  // (Every letter is taken.)
+  button('Equal', 'ui:dock'),
   // Presentation.
   button('Backquote', 'ui:keyHelp'),
   button('F1', 'ui:guide'),
@@ -391,7 +389,6 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   flightMenu: { group: 'Time & navigation', text: 'Flight menu' },
   cycleTarget: { group: 'Time & navigation', text: 'Next target' },
   toggleRoster: { group: 'Views', text: 'Roster' },
-  dockingView: { group: 'Views', text: 'Docking view' },
   openQuickComms: { group: 'Systems', text: 'Quick comms' },
   acceptPrompt: { group: 'Systems', text: 'Accept prompt' },
   'mfdCycle:0': { group: 'Cockpit displays', text: 'Left display page' },
@@ -400,6 +397,7 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   'ui:keyHelp': { group: 'Views', text: 'Key help' },
   'ui:guide': { group: 'Views', text: 'Launch guide' },
   'ui:autopilot': { group: 'Systems', text: 'Autopilot to orbit' },
+  'ui:dock': { group: 'Systems', text: 'Dock / undock' },
   'ui:resetCamera': { group: 'Views', text: 'Reset camera' },
   'ui:nextSeat': { group: 'Views', text: 'Next couch (cockpit view)' },
 };

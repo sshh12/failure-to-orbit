@@ -104,7 +104,7 @@ describe('flight controller', () => {
     const c = createFlightController();
     const snap = sim.snapshot();
     const before = sim.stateHash();
-    c.update(frame({}, ['toggleMap', 'cycleCamera', 'toggleHud', 'flightMenu', 'toggleRoster', 'dockingView', 'openQuickComms', 'acceptPrompt', 'cycleTarget', 'mfdCycle:0']), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
+    c.update(frame({}, ['toggleMap', 'cycleCamera', 'toggleHud', 'flightMenu', 'toggleRoster', 'openQuickComms', 'acceptPrompt', 'cycleTarget', 'mfdCycle:0']), snap, sim.commands, 1 / 60, { view: 'external', pointerCaptured: false });
     expect(sim.stateHash()).toBe(before);
   });
 });

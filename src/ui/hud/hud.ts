@@ -90,6 +90,7 @@ import { drawNavballBezel } from '../navball/bezel';
 import { HUD_BALL_LIP, HUD_BALL_RADIUS_FRACTION } from '../navball/navballMath';
 import type { NavballRendererImpl } from '../navball/navballRenderer';
 import { AttrSlot, bar, classFlag, el, FillSlot, Flag, hiddenFlag, hudButton, INTERACTIVE_ATTR, RevealSlot, TextSlot, ToneSlot } from './dom';
+import { DOCKING_CSS } from './docking';
 import { HUD_CSS, HUD_STYLE_ID } from './hudStyles';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 
@@ -395,7 +396,7 @@ export function createHud(opts: HudOptions): HudImpl {
   if (!document.getElementById(HUD_STYLE_ID)) {
     const style = document.createElement('style');
     style.id = HUD_STYLE_ID;
-    style.textContent = HUD_CSS;
+    style.textContent = HUD_CSS + DOCKING_CSS;
     document.head.appendChild(style);
   }
 

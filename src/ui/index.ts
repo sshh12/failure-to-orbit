@@ -3,6 +3,7 @@
  * formatters.  */
 export { createHud, HUD_OBSTACLE_SELECTOR, HUD_TEXT_HZ, type HudFailureAction, type HudImpl, type HudKeyHelpEntry, type HudLoss, type HudOptions } from './hud/hud';
 export { createGuideCard, type GuideAutopilotView, type GuideCard, type GuideCardOptions, type GuideCardView, type GuideGoal, type GuideGoalStep } from './hud/guide';
+export { createDockingCard, type DockingCard, type DockingCardView, type DockingRow } from './hud/docking';
 export { INTERACTIVE_ATTR } from './hud/dom';
 export { createNavballRenderer, markerInstances, NAVBALL_FORMAT, NAVBALL_TEXTURE_SIZE, type MarkerInstance, type NavballRendererImpl, type NavballRendererOptions } from './navball/navballRenderer';
 export {

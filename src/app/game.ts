@@ -47,7 +47,7 @@ import type { GpuHandle } from '@/core/gpu/device';
 import { createAudioEngine, type GameAudioEngine } from '@/audio';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { dirToLatLon } from '@/core/geo/cubeSphere';
-import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
+import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
 import { FlightLossWatch } from '@/pilot/flightLoss';
@@ -60,11 +60,12 @@ import { createSession, rehearse } from '@/session';
 import { DEFAULT_STREAMER_OPTIONS } from '@/render/terrain';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain';
 import type { IntakeStats } from '@/terrain/intake';
-import { createGuideCard, createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
-import { createFlightAssist, keyOf } from './assist';
+import { createDockingCard, createGuideCard, createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
+import { axisKeyOf, createFlightAssist, keyOf } from './assist';
 import { runToRest } from './cameraRest';
 import { createCinema } from './cinema';
 import type { Delivery } from './delivery';
+import { createDocking } from './docking';
 import { rankedOrder, timedFeature } from './featureTiming';
 import { createGameFeatures, type GameFeatures } from './features';
 import { createGpuBallast, type GpuBallast } from './ballast';
@@ -735,6 +736,29 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), damage: () => lossWatch.damage, setThrottle: (v) => controller.setThrottle(v) });
   const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => assist.toggleGuide(false), onAutopilot: () => assist.toggleAutopilot(), ...(deps.menu ? { onFlyAgain: () => menu?.flyAgain() } : {}) });
   hud.root.append(guideCard.root);
+  const axisKeys = (...axes: [Parameters<typeof axisKeyOf>[1], 1 | -1][]): string => axes.map(([a, sign]) => axisKeyOf(input.bindings, a, sign) ?? '').join(' ');
+  /** The view the player looked from before the docking port's. */
+  let lookedFrom = settings.view;
+  const docking = createDocking({
+    defs,
+    me: () => (sim.active !== home ? (link?.identity.callsign() ?? null) : null),
+    commands: () => sim.commands,
+    notify: (m, tone) => hud.notify(m, tone),
+    look(alongPort) {
+      if (alongPort && views.mode !== 'docking') lookedFrom = views.mode;
+      if (alongPort || views.mode === 'docking') views.setMode(alongPort ? 'docking' : lookedFrom, snapshot);
+    },
+    keys: {
+      dock: keyFor('ui:dock'),
+      sas: keyFor('toggleSas'),
+      slide: axisKeys(['translateX', -1], ['translateX', 1], ['translateZ', 1], ['translateZ', -1]),
+      along: axisKeys(['translateY', 1], ['translateY', -1]),
+      roll: axisKeys(['roll', -1], ['roll', 1]),
+    },
+  });
+  const dockingCard = createDockingCard({ key: keyFor('ui:dock'), onAction: () => docking.press() });
+  guideCard.root.prepend(dockingCard.root);
+  hud.root.append(dockingCard.sight);
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
 
   // ------------------------------------------------------------------------------------ cameras and views
@@ -747,7 +771,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // The cockpit rig sits in the cockpit layout's default seat; the `ui:nextSeat` key steps through the couches.
   const cockpitRig = createCockpitRig({ defs });
   const mapRig = createMapRig({ defs });
-  const views = createViewManager([chase, cockpitRig, mapRig], { defs, terrain, initialMode: settings.view });
+  const views = createViewManager([chase, cockpitRig, createPortRig({ defs }), mapRig], { defs, terrain, initialMode: settings.view });
   const mapper = createCameraInputMapper();
 
   // ------------------------------------------------------------------------------------- render features
@@ -1246,6 +1270,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       const vessel = snapshot.vessels.find((v) => v.id === snapshot.activeVesselId);
       if (seat !== null && vessel) hud.notify(`Seat: ${seatName(defs, vessel, seat)}`, 'info');
     }
+    if (f.ui.has('ui:dock') && !(menu?.owns ?? false)) docking.press();
     if (f.pressed.has('toggleHud')) hud.setVisible(!hud.visible);
     // Esc / P: the flight menu. On the menu path it is the shell's, over the live flight (nothing pauses in a
     // universe); on the direct path the key is answered with the local pause, which holds this session's simulation.
@@ -1372,6 +1397,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     }
     assist.update(snapshot, realDt, !inMenu && !pilot.engaged);
     if (!menuCamera) {
+      docking.update(snapshot, now / 1000);
+      dockingCard.show(docking.card);
+      dockingCard.showSight(view.camera.mode === 'docking');
       guideCard.show(assist.card);
       guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);

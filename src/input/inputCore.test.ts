@@ -143,7 +143,8 @@ describe('chords of the browser (Control and Meta)', () => {
     const c = createInputCore(DEFAULT_BINDINGS);
     expect(c.keyDown('Equal', false, NO_MODS)).toBe(true);
     expect(c.keyDown('KeyR', false, { ...NO_MODS, shift: true, alt: true })).toBe(true);
-    expect([...c.sample().pressed].sort()).toEqual(['dockingView', 'toggleRcs']);
+    const f = c.sample();
+    expect([[...f.pressed], [...f.ui]]).toEqual([['toggleRcs'], ['ui:dock']]);
     expect(c.keyUp('Equal')).toBe(true);
   });
 
@@ -237,7 +238,7 @@ describe('Esc and the flight menu', () => {
 
   it('the keys of the deferred actions stay bound whatever the page serves: their actions reach the frame', () => {
     const c = createInputCore(DEFAULT_BINDINGS);
-    for (const code of ['KeyB', 'KeyO', 'KeyY', 'Enter', 'Equal', 'Semicolon', 'Quote', 'Backslash']) expect(c.keyDown(code, false, NO_MODS), code).toBe(true);
-    expect([...c.sample().pressed].sort()).toEqual(['acceptPrompt', 'cycleTarget', 'dockingView', 'openQuickComms', 'sas:antiTarget', 'sas:portAlign', 'sas:target', 'toggleRoster']);
+    for (const code of ['KeyB', 'KeyO', 'KeyY', 'Enter', 'Semicolon', 'Quote', 'Backslash']) expect(c.keyDown(code, false, NO_MODS), code).toBe(true);
+    expect([...c.sample().pressed].sort()).toEqual(['acceptPrompt', 'cycleTarget', 'openQuickComms', 'sas:antiTarget', 'sas:portAlign', 'sas:target', 'toggleRoster']);
   });
 });
