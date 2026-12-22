@@ -4,7 +4,7 @@
  * launch-queue estimate grew, what was removed while the owner had no session, and how a ship is kept while its
  * owner is online. Every number in a sentence is a field of the rules document in force.
  */
-import type { ExpiryView, LaunchDelay, RemovedShip, UniverseRules } from '@/core/contracts/net';
+import type { ExpiryView, LaunchDelay, RemovedShip, ShipDamage, UniverseRules } from '@/core/contracts/net';
 import type { NumberFormat } from './format';
 import { formatReach, formatSpan, isNever } from './rulesView';
 
@@ -87,16 +87,35 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
     case 'lost':
       return { ago, label: 'Lost in deep space', why: `It flew more than ${reach(e.lostDistance)} from the centre of the system and was lost.` };
     case 'burnedUp':
-      return { ago, label: 'Burned up', why: 'It came down into the atmosphere with nobody at the controls and burned up.' };
+      return { ago, label: 'Burned up', why: 'It came down into the atmosphere while you were not aboard, and burned up.' };
     case 'impact':
-      return { ago, label: 'Destroyed on impact', why: 'It was destroyed in a crash with nobody at the controls: it hit the ground, or another craft hit it.' };
+      return { ago, label: 'Destroyed on impact', why: 'It crashed into the surface while you were not aboard. Nothing that is left of it can be flown.' };
+    case 'collision':
+      return { ago, label: 'Destroyed in a collision', why: 'It collided with another craft, or a piece of one, while you were not aboard. Nothing that is left of it can be flown.' };
+    case 'crewLost':
+      return { ago, label: 'Lost its crew', why: 'Its crew did not survive while you were not aboard, and it cannot be flown without one.' };
     case 'destroyed':
-      return { ago, label: 'Destroyed', why: 'It was damaged too badly to fly again: nothing that is left of it can be commanded.' };
+      return { ago, label: 'Broke up', why: 'It broke up while you were not aboard. Nothing that is left of it can be flown.' };
     case 'unreadable':
       return { ago, label: 'Could not be read back', why: 'After a restart the server could not read this ship as it was saved. What was saved is kept for the operator, but the ship is no longer in the universe.' };
     default:
       // A reason of a newer wire than this page knows (review 2, N8: without this the row's text threw on every tick).
       return { ago, label: 'Removed', why: 'The universe removed it. This version of the game does not know the reason it gave.' };
+  }
+}
+
+/** What broke parts off a ship that can still be flown, while its owner was not aboard. */
+export function damageWords(d: ShipDamage, nowWallMs: number, fmt: Fmt): string {
+  const ago = agoWords(d.wallMs, nowWallMs, fmt);
+  switch (d.cause) {
+    case 'burnedUp':
+      return `Parts of it burned away in the atmosphere ${ago}.`;
+    case 'collision':
+      return `It lost parts ${ago}: it collided with another craft, or a piece of one.`;
+    case 'impact':
+      return `It lost parts ${ago}: it came down hard on the surface.`;
+    case 'destroyed':
+      return `Parts of it broke off ${ago}.`;
   }
 }
 

@@ -479,6 +479,8 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   clock.acceptedBy.add(pilot.accountId);
   if (clock.kind === 'private' && (clock.hostAccountId === null || !clock.members.has(clock.hostAccountId))) clock.hostAccountId = pilot.accountId;
   rebind(u, clock);
+  // (She sees from here what broke on her ship while she was away.)
+  for (const c of rec.crafts) if (c.ownerId === pilot.accountId) delete c.damaged;
   pilot.vesselId = rec.id;
   pilot.clockId = clock.id;
   pilot.holding = false;

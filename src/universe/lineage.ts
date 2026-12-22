@@ -13,6 +13,7 @@
  * recorded echoes; whatever pointed at an id follows `mergedInto` (`UniverseCore.vessel`).
  */
 import type { CensusKind } from '@/core/contracts/net';
+import type { ShipEnd } from '@/core/contracts/universe';
 import type { Vec3 } from '@/core/math/vec3';
 import { assemblyId, isAssemblyId } from '@/sim/vessel';
 import type { UniverseCore } from './core';
@@ -31,8 +32,15 @@ export interface BornVessel {
   v: Vec3;
   radius: number;
   massKg: number;
-  /** The vessel it came off, when nobody can command what is left of that one. */
-  hulk?: string | null;
+}
+
+/** What an advance of an island did to one of its ships. */
+export interface ShipBreak {
+  craftId: string;
+  /** What broke it; null: nothing did, and the part that commands it left in another piece. */
+  cause: 'burnedUp' | 'collision' | 'impact' | 'destroyed' | 'crewLost' | null;
+  /** The craft the ship can be flown as from here: itself, or a piece of it; null: none, and the ship has ended. */
+  goesOn: string | null;
 }
 
 /** A row the directory holds (it was entered, or reopened, a moment ago) becomes a vessel of an island, handed over at the island's tick. */
@@ -92,12 +100,49 @@ export function bornInIsland(u: UniverseCore, islandId: string, v: BornVessel): 
       : u.addVessel({ id: v.id, kind: v.kind, crafts: v.crafts, tick: island.tick, bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg });
   enterIsland(u, island, rec, false);
   rec.integrated = true;
-  // THE SHIP GOES ON IN THE PIECE THAT CAN BE FLOWN: what it came off is debris from here, whose end is not the ship's.
-  const hulk = v.hulk ? u.vessels.get(v.hulk) : undefined;
-  const goOn = hulk?.crafts.filter((c) => c.command && v.crafts.some((p) => p.command && (p.parent === c.craftId || p.craftId === c.craftId))) ?? [];
-  for (const c of goOn) c.command = false;
-  if (hulk && goOn.length > 0) u.writeRow(hulk);
   return rec;
+}
+
+/** The accounts whose pilots see from their seat what becomes of a vessel. */
+const seenBy = (u: UniverseCore, rec: VesselRec): Set<string> => new Set(u.pilotsAboard(rec.id, true).filter((p) => p.connected).map((p) => p.accountId));
+
+/**
+ * THE SHIPS OF AN ISLAND FOLLOW WHAT BROKE THEM, once every piece has its row. A ship ends when nothing that is left
+ * of it can be commanded, for what did that: what becomes of the wreck later is no news of the ship. One that goes on
+ * in a piece is that piece, and what it came off is debris. An owner who is not aboard is left a note of the damage
+ * (`CraftRow.damaged`), which stands until she takes the seat.
+ */
+export function shipsBroken(u: UniverseCore, islandId: string, breaks: readonly ShipBreak[]): void {
+  const island = u.islandRec(islandId);
+  if (!island) return;
+  const find = (craftId: string): { rec: VesselRec; craft: Craft } | null => {
+    for (const id of island.vessels) {
+      const rec = u.vessels.get(id);
+      const craft = rec?.crafts.find((c) => c.craftId === craftId);
+      if (rec && craft) return { rec, craft };
+    }
+    return null;
+  };
+  for (const b of breaks) {
+    const was = find(b.craftId);
+    if (b.goesOn === null) {
+      if (!was?.craft.command) continue;
+      u.shipEnded(was.rec, was.craft, b.cause ?? 'destroyed', island.tick, seenBy(u, was.rec));
+      was.craft.command = false;
+      u.writeRow(was.rec);
+      continue;
+    }
+    const on = b.goesOn === b.craftId ? was : find(b.goesOn);
+    if (!on) continue;
+    if (was && was.craft !== on.craft) {
+      if (was.craft.damaged) on.craft.damaged = was.craft.damaged;
+      was.craft.command = false;
+      u.writeRow(was.rec);
+    }
+    const ownerId = on.craft.ownerId;
+    if (b.cause !== null && b.cause !== 'crewLost' && ownerId !== null && !seenBy(u, on.rec).has(ownerId)) on.craft.damaged = { cause: b.cause, wallMs: Math.round(u.wall) };
+    if (on.craft.damaged) u.writeRow(on.rec);
+  }
 }
 
 /**
@@ -201,6 +246,8 @@ export function weld(u: UniverseCore, vesselId: string, intoVesselId: string, at
 /** One piece of an assembly after an undock or a break: the craft ids aboard it and its state. */
 export interface Piece {
   craftIds: string[];
+  /** The records of the craft the assembly did not hold: what broke off one of its craft is a craft of its own. */
+  crafts?: readonly Craft[];
   bodyId: string;
   landed: boolean;
   r: Vec3;
@@ -219,17 +266,19 @@ export interface Piece {
 }
 
 /**
- * An assembly parts into pieces at its island's tick. Ids by the rule of the module comment. Pilots stay
- * with the piece that holds `seatOf(accountId)`'s craft. Returns the rows of the pieces, in the order given.
- * `at`: the tick of the undock where the island's holder says it (`dock`); null: the directory's tick of the island.
+ * An assembly parts into pieces at its island's tick, by an undock or a break; one piece is what is left when a
+ * craft of it is gone whole. Ids by the rule of the module comment. Pilots stay with the piece that holds
+ * `seatOf(accountId)`'s craft. Returns the rows of the pieces, in the order given. `at`: the tick of the parting where
+ * the island's holder says it (`dock`); null: the directory's tick of the island. `ended`: the ships that ended with
+ * it, and why; said of those that are in no piece (`shipsBroken` says it of a wreck).
  */
-export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readonly Piece[], seatCraft: (accountId: string) => string | null = () => null, at: number | null = null): VesselRec[] {
+export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readonly Piece[], seatCraft: (accountId: string) => string | null = () => null, at: number | null = null, ended: ReadonlyMap<string, ShipEnd> = new Map()): VesselRec[] {
   const whole = u.vessels.get(assemblyVesselId);
-  if (!whole || whole.status === 'tombstone' || whole.islandId === null || pieces.length < 2) return [];
+  if (!whole || whole.status === 'tombstone' || whole.islandId === null || pieces.length === 0) return [];
   const island = u.islandRec(whole.islandId);
   if (!island) return [];
   const tick = at ?? island.tick;
-  const craftOf = new Map(whole.crafts.map((c) => [c.craftId, c] as const));
+  const craftOf = new Map([...pieces.flatMap((p) => p.crafts ?? []), ...whole.crafts].map((c) => [c.craftId, c] as const));
   // The piece that keeps the assembly id: the most craft, tie the lowest craft id; only with two or more.
   let keeper = -1;
   pieces.forEach((p, i) => {
@@ -240,7 +289,7 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
   });
   // (A piece under an id issued before to another vessel is never entered: the undock is refused before anything of it
   // is changed, said, no throw - F20, a pass never throws; its holder says it is not followed.)
-  const keeps = (p: Piece, i: number): boolean => i === keeper && isAssemblyId(whole.id) && (p.vesselId === undefined || p.vesselId === whole.id);
+  const keeps = (p: Piece, i: number): boolean => (p.vesselId === undefined ? i === keeper && isAssemblyId(whole.id) : p.vesselId === whole.id);
   for (const [i, p] of pieces.entries()) {
     if (keeps(p, i)) continue;
     const n = p.craftIds.filter((id) => craftOf.has(id)).length;
@@ -250,6 +299,10 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
       u.effect({ kind: 'log', what: 'undock', detail: `the undock of "${whole.id}" at tick ${tick} is not entered: its piece's id "${id}" was issued before to another vessel, and an id is never issued twice` });
       return [];
     }
+  }
+  for (const c of whole.crafts) {
+    const reason = ended.get(c.craftId);
+    if (reason !== undefined && !pieces.some((p) => p.craftIds.includes(c.craftId))) u.shipEnded(whole, c, reason, tick, seenBy(u, whole));
   }
   // (Every pilot aboard goes with her piece, one at hold included: review 3, finding 7. Only one who flies attends it.)
   const pilots = u.pilotsAboard(whole.id, true);
@@ -262,8 +315,9 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
     const crafts = p.craftIds.map((id) => craftOf.get(id)).filter((c): c is Craft => c !== undefined);
     const kind: CensusKind = crafts.length > 1 ? 'assembly' : crafts.some((c) => c.command) ? 'ship' : 'debris';
     let rec: VesselRec;
-    if (i === keeper && isAssemblyId(whole.id) && (p.vesselId === undefined || p.vesselId === whole.id)) {
+    if (keeps(p, i)) {
       rec = whole;
+      rec.kind = kind;
       rec.crafts = crafts;
       u.setState(rec, tick, p.bodyId, p.landed, p.r, p.v);
       rec.radius = p.radius;

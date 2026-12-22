@@ -19,7 +19,7 @@
  * is in milliseconds since the Unix epoch. "No such tick" is null, never Infinity (the JSON rule of net.ts).
  */
 import type { BodyId, VehicleId } from './defs';
-import type { CensusKind, ClockKind, ClockState, PadClass } from './net';
+import type { CensusKind, ClockKind, ClockState, PadClass, ShipDamage } from './net';
 import { TICKS_PER_SECOND } from './net';
 import type { Vec3 } from '../math/vec3';
 
@@ -105,6 +105,9 @@ export type HolderRef = { kind: 'directory' } | { kind: 'island'; islandId: stri
 /** Why a vessel was removed. 'burnedUp', 'impact' and 'destroyed' are the ends of a flight, 'lost' the edge of the system; the others are rules. */
 export type RemovalReason = 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable';
 
+/** Why a ship ended: its vessel was removed, or nobody can command what is left of it (`RemovedShip.reason`). */
+export type ShipEnd = RemovalReason | 'collision' | 'crewLost';
+
 /** How a directory row stands. `tombstone`: no state, kept for lineage and its worldline. */
 export type VesselStatus = 'passive' | 'attended' | 'cruising' | 'unattended' | 'reduced' | 'tombstone';
 
@@ -126,6 +129,8 @@ export interface CraftRow {
   abandonedBy: string | null;
   /** Tick it joined this vessel (seniority in an assembly: the lowest is the most senior). */
   joinedTick: number;
+  /** `ShipRecord.damaged`; absent: nothing broke it since its owner last sat in it. */
+  damaged?: ShipDamage;
 }
 
 /** The state of a row at its head: on a conic about a body, or at rest on one. */

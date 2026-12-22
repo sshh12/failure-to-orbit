@@ -7,7 +7,7 @@ import type { PadClass, RemovedShip, ShipRecord } from '@/core/contracts/net';
 import { presentableVehicleIds } from '@/core/access/presentable';
 import { padsOf } from '@/core/defs/sites';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, withUnit } from './dom/kit';
-import { keptWords, newestFirst, removedWords } from './notices';
+import { damageWords, keptWords, newestFirst, removedWords } from './notices';
 import { PAD_CLASSES, padHosts } from './pads';
 import { formatSpan, isNever, retentionSentence, rulesView, type PadsByClass } from './rulesView';
 import { button, NAME_MAX, primary, readout, row, titles, vehicleTitle, type ScreenCtx, type ScreenView } from './screens';
@@ -122,8 +122,10 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     deps.intent({ kind: 'trackShip', vesselId: s.vesselId });
     return true;
   };
+  const harm = el('p', 'sh-body sh-warn');
+  harm.dataset['testid'] = 'ship-damage';
   const detailLabel = el('div', 'sh-label', 'Why it is kept');
-  detail.append(detailLabel, why, facts, block, actions, says);
+  detail.append(harm, detailLabel, why, facts, block, actions, says);
   const go = primary('ship-resume', 'Fly this ship', '', () => {
     const s = selected();
     if (s && goneId === null) resume(s);
@@ -157,7 +159,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       const s = all.find((x) => x.vesselId === p.id);
       if (!s) continue;
       const k = keptWords(s.expiry, now, rules, deps.format);
-      setText(p.parts.sub, where(s, ctx));
+      setText(p.parts.sub, `${s.damaged ? 'Damaged · ' : ''}${where(s, ctx)}`);
       setText(p.parts.value, k.value);
       setText(p.parts.caption, k.caption);
       p.parts.value.className = k.soon ? 'sh-warn' : '';
@@ -174,6 +176,9 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     }
     // The detail explains the line in focus: a removed craft (when, and why in the rule's own numbers), else the selected ship.
     const g = goneSelected();
+    const damaged = g ? null : selected()?.damaged ?? null;
+    setText(harm, damaged ? damageWords(damaged, now, deps.format) : '');
+    harm.hidden = damaged === null;
     setText(detailLabel, g ? 'What became of it' : 'Why it is kept');
     actions.hidden = says.hidden = g !== undefined;
     if (g) {

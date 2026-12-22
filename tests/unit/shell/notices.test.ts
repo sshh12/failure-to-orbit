@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_UNIVERSE_RULES, type ExpiryView, type LaunchDelay, type RemovedShip, type UniverseRules } from '@/core/contracts/net';
-import { agoWords, delayWords, keptWords, newestFirst, removedWords } from '@/shell/notices';
+import { agoWords, damageWords, delayWords, keptWords, newestFirst, removedWords } from '@/shell/notices';
 import { formatNumber } from '@/ui/format';
 
 const fmt = { number: formatNumber };
@@ -38,7 +38,7 @@ describe('why the launch queue estimate grew', () => {
 });
 
 describe('what was removed while the owner was away', () => {
-  const reasons: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed', 'unreadable'];
+  const reasons: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'collision', 'crewLost', 'destroyed', 'unreadable'];
 
   it('has a label and a sentence for every reason of the wire, each different', () => {
     const words = reasons.map((reason) => removedWords({ reason, removedWallMs: NOW - 3 * 86400_000 }, NOW, rules, fmt));
@@ -80,6 +80,13 @@ describe('what was removed while the owner was away', () => {
     expect(lapsed(1)).toContain('no longer yours. It is removed in 47 h, or later if it is docked to a ship somebody owns.');
     expect(lapsed(47.5)).toContain('It is removed in 30 min, or later');
     expect(lapsed(24 * 30)).toContain('no longer yours. It was removed 2 days after that, unless it is docked to a ship somebody owns.');
+  });
+
+  it('says what broke a ship that can still be flown, and when', () => {
+    const said = (['burnedUp', 'collision', 'impact', 'destroyed'] as const).map((cause) => plain(damageWords({ cause, wallMs: NOW - 5 * 3600_000 }, NOW, fmt)));
+    expect(new Set(said).size).toBe(4);
+    for (const s of said) expect(s).toMatch(/5 h ago.*\.$/);
+    expect(said[1]).toContain('collided with another craft');
   });
 
   it('says when, coarsely, and never a time in the future', () => {

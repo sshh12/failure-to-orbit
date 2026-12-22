@@ -91,7 +91,7 @@ import type {
 } from '@/core/contracts/net';
 import { CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
-import type { InputAcceptance, JournalRow, RemovalReason, WorldlineRow } from '@/core/contracts/universe';
+import type { InputAcceptance, JournalRow, ShipEnd, WorldlineRow } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -861,6 +861,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     // one. It is the pad's clearance, not the release of the clamps: by the rule of `pads.threatensPad` a vertical
     // launch is cleared at the range's altitude, some 50 s after its ignition.)
     liftoffTick: rec.clearedTick,
+    damaged: craft.damaged ?? null,
   };
 }
 
@@ -1185,7 +1186,7 @@ const NEWS_KEPT = 64;
 
 /** The rows the feed names ships by. */
 interface FeedRows {
-  readonly vessels: ReadonlyMap<string, { readonly crafts: readonly { readonly craftId: string; readonly name: string; readonly command: boolean }[] }>;
+  readonly vessels: ReadonlyMap<string, { readonly splitInto?: readonly string[] | null; readonly crafts: readonly { readonly craftId: string; readonly name: string; readonly command: boolean }[] }>;
 }
 
 /**
@@ -1194,7 +1195,9 @@ interface FeedRows {
  * ship they came off, and what becomes of them would read as the ship's own fate. A ship's end is `shipEndLine`'s.
  */
 export function feedLineOf(u: FeedRows, e: SimEvent): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } | null {
-  const ship = (id: string): string | null => u.vessels.get(id)?.crafts.find((c) => c.command)?.name ?? null;
+  // (The rows have followed the advance already: an assembly that parted in it is known by its pieces.)
+  const pieces = (id: string): readonly string[] => u.vessels.get(id)?.splitInto ?? [id];
+  const ship = (id: string): string | null => pieces(id).flatMap((p) => u.vessels.get(p)?.crafts ?? []).find((c) => c.command)?.name ?? null;
   const name = ship(e.vesselId);
   if (name === null) return null;
   const one = (kind: FeedEvent['kind'], text: string, other?: string): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } => ({ kind, text, vesselIds: other === undefined ? [e.vesselId] : [e.vesselId, other] });
@@ -1202,14 +1205,18 @@ export function feedLineOf(u: FeedRows, e: SimEvent): { kind: FeedEvent['kind'];
     case 'clampsReleased':
       return one('launch', `${name} lifted off`);
     case 'docked': {
-      // (The rows have followed the dock already: the craft that was absorbed is one of the assembly's.)
+      // (The craft that was absorbed is one of the assembly's.)
       const crafts = u.vessels.get(e.vesselId)!.crafts;
       const other = crafts.find((c) => c.craftId === e.absorbedVesselId);
       const first = crafts.find((c) => c.command && c !== other);
       return one('docked', other && first ? `${first.name} docked with ${other.name}` : `${name} docked`, e.absorbedVesselId);
     }
-    case 'undocked':
-      return one('undocked', `${name} undocked`);
+    case 'undocked': {
+      const left = e.newVesselIds.map(ship).find((n) => n !== null);
+      const stayed = pieces(e.vesselId).filter((id) => !e.newVesselIds.includes(id));
+      const from = stayed.map(ship).find((n) => n !== null);
+      return { kind: 'undocked', text: left && from ? `${left} undocked from ${from}` : `${left ?? name} undocked`, vesselIds: [...stayed, ...e.newVesselIds] };
+    }
     case 'collision': {
       // (An island tells of a collision from either side: two ships make one line.)
       const other = ship(e.otherVesselId);
@@ -1226,14 +1233,18 @@ export function feedLineOf(u: FeedRows, e: SimEvent): { kind: FeedEvent['kind'];
 }
 
 /** The feed line of a ship's end; null for a removal by a rule (a roll-back, a lapse, a limit), which is its owner's business alone. */
-export function shipEndLine(name: string, reason: RemovalReason): string | null {
+export function shipEndLine(name: string, reason: ShipEnd): string | null {
   switch (reason) {
     case 'burnedUp':
       return `${name} burned up in the atmosphere`;
     case 'impact':
       return `${name} was destroyed on impact`;
+    case 'collision':
+      return `${name} was destroyed in a collision`;
+    case 'crewLost':
+      return `${name} lost its crew`;
     case 'destroyed':
-      return `${name} was destroyed`;
+      return `${name} broke up`;
     case 'lost':
       return `${name} was lost in deep space`;
     default:
@@ -1931,7 +1942,7 @@ export class IslandStream implements HostListener {
     f.marginMs = at === null ? f.marginMs : at - this.port.up;
   }
 
-  events(source: { islandId: string | null; clockId: string; bodyId: string; tick: number }, events: readonly SimEvent[]): void {
+  events(source: { islandId: string | null; clockId: string; bodyId: string; tick: number; wrecked?: ReadonlySet<string> }, events: readonly SimEvent[]): void {
     // An island's event is provisional until the island is durable up to its tick (the batch of that control tick
     // is written after the step that made the event); an event of the directory's own, while writes are pending.
     // AND UNTIL THE CALL THAT MADE IT IS DURABLE (the lead's word of 2026-12-03: what is told before it is durable
@@ -1957,7 +1968,7 @@ export class IslandStream implements HostListener {
     }
     // The feed ticker and the ops log: a line for what the feed tells of, to the same pilots, with the same flag.
     // (Worded, numbered and dated here; the callsigns of the owners are the directory's to state: `FeedLine`.)
-    const ended = new Set(events.flatMap((e) => (e.type === 'vesselRemoved' ? [e.vesselId] : [])));
+    const ended = new Set([...(source.wrecked ?? []), ...events.flatMap((e) => (e.type === 'vesselRemoved' ? [e.vesselId] : []))]);
     for (const e of events) {
       // (A ship that did not survive its touchdown did not land: its end is the line.)
       if ((e.type === 'touchdown' || e.type === 'splash') && ended.has(e.vesselId)) continue;
@@ -2144,10 +2155,10 @@ export class IslandStream implements HostListener {
         return;
       }
       case 'shipEnded': {
-        // To whoever saw it from the island (`removalTold`: a pilot aboard has no seat any more), and to its owner.
+        // To whoever sees it from the island (`removalTold`: a pilot of a vessel that is gone has no seat any more), and to its owner.
         const text = shipEndLine(e.name, e.reason);
         if (text === null) return;
-        const to = new Set(this.removalTold.get(e.vesselId));
+        const to = new Set([...(this.removalTold.get(e.vesselId) ?? []), ...(e.islandId !== null ? this.aboard(e.islandId) : [])]);
         if (e.ownerId !== null && u.pilots.has(e.ownerId)) to.add(e.ownerId);
         this.line(to, e.tick, 'removed', text, [e.vesselId], e.ownerId !== null ? [e.ownerId] : [], this.provisional);
         return;

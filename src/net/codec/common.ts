@@ -24,6 +24,7 @@ import type {
   Prompt,
   RemovedShip,
   RosterEntry,
+  ShipDamage,
   ShipRecord,
   TargetRef,
   TimeLimit,
@@ -457,6 +458,8 @@ export const expiryView: Codec<ExpiryView> = struct<ExpiryView>({ atWallMs: null
 
 const PRESENCES = exhaustive<Presence>()(['solid', 'recordedEcho', 'projectedEcho'] as const);
 
+const DAMAGE_CAUSES = exhaustive<ShipDamage['cause']>()(['burnedUp', 'collision', 'impact', 'destroyed'] as const);
+
 export const shipRecord: Codec<ShipRecord> = struct<ShipRecord>({
   craftId: id,
   vesselId: id,
@@ -479,13 +482,14 @@ export const shipRecord: Codec<ShipRecord> = struct<ShipRecord>({
   presence: enumOf(PRESENCES),
   // `liftoffTick` (protocol 7): always on the wire, a nullable tick, and stated by every producer.
   liftoffTick: nullable(tick),
+  damaged: nullable(struct<ShipDamage>({ cause: enumOf(DAMAGE_CAUSES), wallMs: f64 })),
 });
 
 const LAUNCH_DELAY_KINDS = exhaustive<LaunchDelay['kind']>()(['padOccupied', 'stayExtended', 'padWithdrawn'] as const);
 /** Why a launch-queue estimate grew: the kind (1 byte) and the seconds it adds (a finite float64, not negative). */
 export const launchDelay: Codec<LaunchDelay> = struct<LaunchDelay>({ kind: enumOf(LAUNCH_DELAY_KINDS), seconds: ranged(0, Number.MAX_VALUE) });
 
-const REMOVED_REASONS = exhaustive<RemovedShip['reason']>()(['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed', 'unreadable'] as const);
+const REMOVED_REASONS = exhaustive<RemovedShip['reason']>()(['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'collision', 'crewLost', 'destroyed', 'unreadable'] as const);
 /** A craft removed while its owner was away: three ids, the owner's name for it (at most `WIRE_RANGES.maxNameBytes`), the reason (1 byte), the wall time. */
 export const removedShip: Codec<RemovedShip> = struct<RemovedShip>({
   craftId: id,

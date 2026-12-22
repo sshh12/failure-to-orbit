@@ -10,7 +10,7 @@
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { cancelSpawn, flownTo, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
-import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, StepBudget, StoredUniverse } from '@/core/contracts/universe';
+import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
 import { timerKind } from './timers';
 import type { Vec3 } from '@/core/math/vec3';
 import { fallBehind, holdsAgain, rejoin, rejoinOffer } from './behind';
@@ -22,7 +22,7 @@ import { cohortClock, localState, planClock, settleCarry, touchClock } from './c
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
-import { bornInIsland, dock, undock, weld, type BornVessel, type Piece } from './lineage';
+import { bornInIsland, dock, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { awaitsPilots, connect, endSeat, holdForPilots, pilotHoldsBehind, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
@@ -85,12 +85,14 @@ export interface HolderCalls {
    */
   docked(islandId: string, baseId: string, otherId: string, tick: number, epoch: number): VesselRec | null;
   /**
-   * AN ASSEMBLY OF THE ISLAND PARTED INTO `pieces` AT `tick` (./lineage.ts, `undock`): each piece a row by the rule
-   * of ids (a craft that leaves alone reopens its own row), `seats`: the craft each pilot aboard sits in
-   * (`[accountId, craftId]`). The rows of the pieces in the order given; none when the assembly is no vessel of
-   * the island.
+   * AN ASSEMBLY OF THE ISLAND PARTED INTO `pieces` AT `tick`, BY AN UNDOCK OR A BREAK (./lineage.ts, `undock`): each
+   * piece a row by the rule of ids (a craft that leaves alone reopens its own row), `seats`: the craft each pilot
+   * aboard sits in (`[accountId, craftId]`), `ended`: the ships that ended with it. The rows of the pieces in the order
+   * given; none when the assembly is no vessel of the island.
    */
-  undocked(islandId: string, assemblyVesselId: string, pieces: readonly Piece[], seats: readonly (readonly [string, string])[], tick: number, epoch: number): VesselRec[];
+  parted(islandId: string, assemblyVesselId: string, pieces: readonly Piece[], seats: readonly (readonly [string, string])[], ended: ReadonlyMap<string, ShipEnd>, tick: number, epoch: number): VesselRec[];
+  /** What an advance of the island broke, once the rows follow it (./lineage.ts, `shipsBroken`). */
+  broken(islandId: string, breaks: readonly ShipBreak[], epoch: number): void;
   /**
    * THE ISLAND WELDED THE PIECE OF DEBRIS `vesselId` INTO ITS VESSEL `intoVesselId` AT `tick` (`AdvanceReport.merged`;
    * ./lineage.ts, `weld`): the piece's row is a tombstone that names the vessel
@@ -353,11 +355,12 @@ export class Universe extends UniverseCore {
       if (!this.holds(islandId, epoch, 'docked') || this.vessels.get(baseId)?.islandId !== islandId) return null;
       return this.dock(baseId, otherId, tick);
     },
-    undocked: (islandId, assemblyVesselId, pieces, seats, tick, epoch) => {
-      if (!this.holds(islandId, epoch, 'undocked') || this.vessels.get(assemblyVesselId)?.islandId !== islandId) return [];
+    parted: (islandId, assemblyVesselId, pieces, seats, ended, tick, epoch) => {
+      if (!this.holds(islandId, epoch, 'parted') || this.vessels.get(assemblyVesselId)?.islandId !== islandId) return [];
       const craftOf = new Map(seats);
-      return this.undock(assemblyVesselId, pieces, (accountId) => craftOf.get(accountId) ?? null, tick);
+      return this.undock(assemblyVesselId, pieces, (accountId) => craftOf.get(accountId) ?? null, tick, ended);
     },
+    broken: (islandId, breaks, epoch) => void (this.holds(islandId, epoch, 'broken') && this.done(shipsBroken(this, islandId, breaks))),
     welded: (islandId, vesselId, intoVesselId, tick, epoch) => {
       if (!this.holds(islandId, epoch, 'welded') || this.vessels.get(vesselId)?.islandId !== islandId) return null;
       return this.weld(vesselId, intoVesselId, tick);
@@ -495,8 +498,8 @@ export class Universe extends UniverseCore {
     return this.done(dock(this, baseId, otherId, tick));
   }
 
-  undock(assemblyVesselId: string, pieces: readonly Piece[], seatCraft?: (accountId: string) => string | null, tick: number | null = null): VesselRec[] {
-    return this.done(undock(this, assemblyVesselId, pieces, seatCraft, tick));
+  undock(assemblyVesselId: string, pieces: readonly Piece[], seatCraft?: (accountId: string) => string | null, tick: number | null = null, ended?: ReadonlyMap<string, ShipEnd>): VesselRec[] {
+    return this.done(undock(this, assemblyVesselId, pieces, seatCraft, tick, ended));
   }
 
   weld(vesselId: string, intoVesselId: string, tick: number | null = null): VesselRec | null {

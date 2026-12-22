@@ -208,6 +208,10 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   const detail = page.locator('[data-testid="ship-detail"]');
   await expect(detail).toContainText('Kept while its owner is online.');
   await expect(detail).toContainText(/kept for 14\sdays after your last visit ends/);
+  // What broke it while she was away, on the ship it broke and no other.
+  const damage = page.locator('[data-testid="ship-damage"]');
+  await expect(damage).toHaveText(/^It lost parts 26\sh ago: it collided with another craft, or a piece of one\.$/);
+  await expect(page.locator('[data-focus="ship-ship-1"]')).toContainText('Damaged · Orbiting');
   await heroSettled(page);
   await shot(page, 'hub-ships-online-1280');
   // The store states a date (a ship kept by another owner's visits, in its last day): it is shown as a time left,
@@ -232,6 +236,7 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   expect((await hooks(page)).rebuilds).toBe(rebuilds);
   await press(page, 'ArrowDown', undefined, 'ship-ship-2');
   await expect(detail).toContainText('shortened: the universe is nearly full');
+  await expect(damage).toBeHidden();
   await heroSettled(page);
   await shot(page, 'hub-ships-dated-1280');
   expect(await clipped(page)).toEqual([]);

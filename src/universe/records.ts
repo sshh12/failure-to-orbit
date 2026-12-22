@@ -8,7 +8,7 @@
 import type { BodyId, VehicleId } from '@/core/contracts/defs';
 import type { CensusKind, ClockKind, TimeLimit, TimeOffer, TimeProposal } from '@/core/contracts/net';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { CraftRow, HolderRef, RemovalReason, VesselStatus } from '@/core/contracts/universe';
+import type { CraftRow, HolderRef, RemovalReason, ShipEnd, VesselStatus } from '@/core/contracts/universe';
 import type { IslandInput, ReservationState } from '@/sim/island';
 
 /** Ticks per second, and conversions of the rules' seconds. */
@@ -559,8 +559,8 @@ export type Effect =
   | { kind: 'offer'; accountId: string; vesselId: string | null; offers: TimeOffer[]; text: string }
   | { kind: 'notice'; accountIds: string[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }
   | { kind: 'removed'; vesselId: string; reason: RemovalReason; tick: number | null }
-  /** A ship ended at `tick`: its vessel was removed, or nothing that is left of it can be flown (`UniverseCore.shipEnded`). */
-  | { kind: 'shipEnded'; vesselId: string; name: string; ownerId: string | null; reason: RemovalReason; tick: number }
+  /** A ship ended at `tick`, in the island that held it: its vessel was removed, or nothing that is left of it can be flown (`UniverseCore.shipEnded`). */
+  | { kind: 'shipEnded'; vesselId: string; islandId: string | null; name: string; ownerId: string | null; reason: ShipEnd; tick: number }
   | { kind: 'census'; vesselId: string }
   | { kind: 'seat'; accountId: string; vesselId: string | null; clockId: string | null }
   | { kind: 'prompt'; accountId: string; proposalId: string; clockId: string }

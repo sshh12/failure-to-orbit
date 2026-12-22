@@ -10,7 +10,7 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
-import type { DirectoryTable, DirectoryWrite, RemovalReason, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
+import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { CoarseHeightFn } from '@/sim/orbit';
 import { makeOrbit } from '@/sim/orbit';
@@ -1029,16 +1029,16 @@ export class UniverseCore {
    * no more of it than one who closed the page. What a ship leaves behind - a spent stage, a broken-off piece - has
    * no command and is no ship: its end is no news of the ship.
    */
-  shipEnded(rec: VesselRec, craft: Craft, reason: RemovalReason, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
+  shipEnded(rec: VesselRec, craft: Craft, reason: ShipEnd, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
     if (!craft.command) return;
-    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
+    this.effect({ kind: 'shipEnded', vesselId: rec.id, islandId: rec.islandId, name: craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
     if (craft.ownerId === null || seen.has(craft.ownerId)) return;
     // (A pad's roll-back is told at once to whoever has a session.)
     if (reason === 'rolledBack' && this.pilots.get(craft.ownerId)?.connected) return;
     this.wentWhileAway(rec, craft, craft.ownerId, reason);
   }
 
-  /** Nobody can command what is left of a vessel any more: it is debris from here, and a ship it was has ended. */
+  /** Nobody can command a vessel that leaves its island: it is debris from here. (A ship that broke up there has ended already: `lineage.shipsBroken`.) */
   uncommanded(rec: VesselRec): void {
     for (const c of rec.crafts) {
       this.shipEnded(rec, c, 'destroyed', null);
@@ -1051,7 +1051,7 @@ export class UniverseCore {
    * goes on its own date), at `wallMs`. Kept for its owner's return (`Universe.removedWhileAway`), the newest
    * `removedShipsMax` of an account.
    */
-  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: RemovalReason, wallMs = this.wall): void {
+  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: ShipEnd, wallMs = this.wall): void {
     if (!craft.command) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);

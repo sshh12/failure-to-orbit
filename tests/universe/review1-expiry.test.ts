@@ -213,8 +213,9 @@ describe('review 1, finding 17: an owner who returns is told what was removed wh
     ship(rg, 'whole', 'ann', at);
     const { islandId } = fly(rg, 'ann', 'whole');
     const part = { craftId: 'whole~cabin', parent: 'whole', ownerId: 'ann', vehicleId: 'x', name: 'whole', command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0 };
-    const cabin = rg.u.born(islandId!, { id: 'whole~cabin', kind: 'ship', crafts: [part], bodyId: rg.earth, landed: false, r: at.r, v: at.v, radius: 2, massKg: 900, hulk: 'whole' });
+    const cabin = rg.u.born(islandId!, { id: 'whole~cabin', kind: 'ship', crafts: [part], bodyId: rg.earth, landed: false, r: at.r, v: at.v, radius: 2, massKg: 900 });
     expect(cabin).not.toBeNull();
+    rg.u.holder.broken(islandId!, [{ craftId: 'whole', cause: 'destroyed', goesOn: 'whole~cabin' }], rg.u.islands.get(islandId!)!.epoch);
     rg.u.leave('ann');
     rg.u.remove('whole', 'burnedUp', true);
     expect(rg.u.removedWhileAway('ann')).toEqual([]);

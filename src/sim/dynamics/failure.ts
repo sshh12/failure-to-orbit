@@ -60,6 +60,9 @@ export function loseCrewToBlow(vessel: Vessel, dv: number, cause: string, ut: nu
 /** 'collision': destroyed by a contact with another vessel (the island's pair pass). */
 export type DestroyCause = 'impact' | 'overheat' | 'overstress' | 'explosion' | 'collision';
 
+/** What `crewLost` says of a crew that went with its part. */
+export const CREW_LOST_BY: Readonly<Record<DestroyCause, string>> = { impact: 'Impact', overheat: 'Burned up', overstress: 'Vehicle break-up', explosion: 'Vehicle break-up', collision: 'Collision' };
+
 /**
  * Blast of an exploding tank: total radial impulse carried by the expanding gas over the whole sphere per
  * kg of propellant left, N s / kg (about a tenth of the propellant mass in TNT at close range). A piece
@@ -144,7 +147,7 @@ export function destroyParts(vessel: Vessel, indices: readonly number[], cause: 
   }
   if (crewLost) {
     vessel.crewAlive = crewAliveOf(vessel.parts);
-    ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId, cause: cause === 'impact' ? 'Impact' : cause === 'overheat' ? 'Burned up' : cause === 'collision' ? 'Collision' : 'Vehicle break-up' });
+    ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId, cause: CREW_LOST_BY[cause] });
   }
   const hadHold = vessel.hold;
   const created = separateVessel(vessel, [], indices, ctx);

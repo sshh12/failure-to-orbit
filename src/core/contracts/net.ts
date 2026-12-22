@@ -1346,6 +1346,14 @@ export interface ShipRecord {
    * states it (the universe since 810443a8, `LocalSession` and the fakes since the session's fix round).
    */
   liftoffTick: number | null;
+  /** What broke parts off the ship while its owner was not aboard; null when nothing did, and once the owner has taken its seat again. */
+  damaged: ShipDamage | null;
+}
+
+/** Parts of a ship were lost to the heat of an atmosphere, to another craft, to the ground, or in a break-up; the wall time, ms since the Unix epoch. */
+export interface ShipDamage {
+  cause: 'burnedUp' | 'collision' | 'impact' | 'destroyed';
+  wallMs: number;
 }
 
 /** One craft of an assembly in the assembly panel. */
@@ -1513,7 +1521,8 @@ export interface CapabilityReport {
  * `time.rateChangeLead` and the work bound of `contact` (`islandWorkPerTick` and its six weights); `ClockState` states its
  * `pending` change of rate (the `clock` message and every message that holds a clock). Every new field at a value that
  * changes no behaviour until the universe's half reads it. Nothing else moved.
- * 12: `RemovedShip.reason` says how a flight ended ('burnedUp', 'impact'). Nothing else moved.
+ * 12: `RemovedShip.reason` says how a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged`
+ * what broke a ship that is still its owner's. Nothing else moved.
  */
 export const WIRE_PROTOCOL_VERSION = 12;
 
@@ -2527,9 +2536,12 @@ export interface RemovedShip {
   /** The craft's name as its owner gave it (a client's name: at most `WIRE_RANGES.maxNameBytes`, no control characters). */
   name: string;
   vehicleId: VehicleId;
-  /** Why (15.5): the removal reasons of `vesselRemoved`, and 'destroyed' for a ship of which nothing is left that can be flown. */
-  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'destroyed' | 'unreadable';
-  /** Wall time of the removal, ms since the Unix epoch. */
+  /**
+   * Why (15.5): a rule of the universe, or how the flight ended. 'collision': another craft hit it; 'crewLost': its crew
+   * died, and nobody else could fly it; 'destroyed': it broke up.
+   */
+  reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'collision' | 'crewLost' | 'destroyed' | 'unreadable';
+  /** Wall time it ended, or stopped being the player's ('expired'), ms since the Unix epoch. */
   removedWallMs: number;
 }
 
