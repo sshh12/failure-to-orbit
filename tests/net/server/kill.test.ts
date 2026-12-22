@@ -181,12 +181,12 @@ async function storeView(): Promise<StoreView> {
     const crafts = await q<StoreView['crafts'][number]>('select id, vessel_id, owner_account from lobby.craft');
     const pads = await q<StoreView['pads'][number]>('select site_id, pad_id, vessel_id, account_id, state, tick_to from lobby.pad_slot');
     const removed = (await q<{ vessel_id: string }>('select vessel_id from lobby.vessel_removed')).map((r) => r.vessel_id);
-    const open = await q<{ island_id: string; open: boolean }>('select distinct on (island_id) island_id, (state is not null) as open from lobby.island_ckpt order by island_id, ord desc');
+    const open = await q<{ island_id: string }>('select island_id from lobby.island_ckpt');
     const bookings = (await q<{ key: string; body: string }>(`select key, body from lobby.directory_doc where tbl = 'interval'`))
       .map((r) => ({ key: r.key, doc: docFromText(r.body) as { phase?: string; accountId?: string | null } | null }))
       .filter((r) => r.doc?.phase === 'warming')
       .map((r) => ({ key: r.key, accountId: r.doc!.accountId ?? null }));
-    return { vessels, crafts, pads, removed, openIslands: open.filter((r) => r.open).map((r) => r.island_id).sort(), bookings };
+    return { vessels, crafts, pads, removed, openIslands: open.map((r) => r.island_id).sort(), bookings };
   } finally {
     await c.end();
   }

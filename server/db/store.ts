@@ -13,15 +13,14 @@
  *      directory's writes fail from the moment the token moves; `LeaseLost`);
  *   2. passes over what the store already holds (`store_head.seq`: facts are idempotent, 15.4);
  *   3. writes the documents, the vessel rows with their derived columns and craft, the worldlines, the stored
- *      vessels, ONE journal chunk per island (its rows packed and deflated), the checkpoints, the events;
+ *      vessels, the checkpoints, ONE journal chunk per island (its rows packed and deflated);
  *   4. moves `meta.change_seq` when it wrote anything but the head (15.2: what "something changed" means to the
  *      dump job; a heartbeat batch writes the head alone and does not move it);
  *   5. moves `store_head`.
  *
- * `island_jrnl`, `island_ckpt` and `event_log` are insert-only and partitioned on the transaction's wall time;
- * `makeAhead` makes the partitions of the next half hour on the spare connection, without waiting behind a reader
- * (review 2's finding 10; the writer makes one itself only where nobody made it ahead, and counts it), and
- * `dropExpired` drops the ones the retention rule lets go of. A failed transaction changes nothing and its batches are KEPT, in order: the store
+ * THE TABLES HOLD WHAT A RESTART NEEDS AND NOTHING ELSE: an island has one checkpoint, and the transaction that writes it
+ * deletes the island's journal before it; the one that closes the island deletes both. No sweep follows, so there is
+ * nothing a crash can come between. A failed transaction changes nothing and its batches are KEPT, in order: the store
  * pauses, tells its owner (`onFault`), and writes them once when it is resumed (a Postgres restart, 15.4).
  *
  * THE READ SIDE (`read`): what the store holds as of its last durable batch, in one read-only snapshot.
@@ -71,10 +70,6 @@ export interface StoreOptions {
   onDurable?: (seq: number) => void;
   /** A transaction failed and its batches are kept: the store is paused until `resume`. */
   onFault?: (error: Error) => void;
-  /** Hours, minutes and days the partitions of the journal, the checkpoints and the event log are kept at least. */
-  retention?: { journalHours: number; checkpointMinutes: number; eventDays: number };
-  /** How long a drop of the retention rule may wait for its lock before it is given up until the next sweep, ms (200). */
-  retentionLockTimeoutMs?: number;
   /**
    * The writer's own time on its thread, ms: every synchronous stretch of a transaction between two answers of
    * the database (merging the batches, building the statements and their values, deflating the journal, handing
@@ -189,8 +184,9 @@ class Pending {
   readonly dyn = new Map<string, Uint8Array | null>();
   readonly journal = new Map<string, JournalRow[]>();
   readonly checkpoints = new Map<string, IslandCheckpoint>();
+  /** Islands that closed: whatever the store holds of them goes before anything of these batches is written. */
+  readonly closed = new Set<string>();
   readonly outages: { from: number; to: number }[] = [];
-  readonly events: { wallMs: number; tick: number | null; kind: string; data: string }[] = [];
   readonly clocks = new Map<string, Extract<DirectoryWrite, { kind: 'clock' }>['clock']>();
   readonly pads = new Map<string, Extract<DirectoryWrite, { kind: 'padInterval' }>>();
   readonly accounts = new Map<string, { lastSessionWallMs: number; sessions: number }>();
@@ -222,7 +218,6 @@ class Pending {
           this.doc('mirror', w.vesselId, null);
           this.doc('chain', w.vesselId, null);
           this.removed.push({ id: w.vesselId, reason: w.reason, wallMs: w.wallMs });
-          this.events.push({ wallMs: b.wallMs, tick: null, kind: 'removed', data: JSON.stringify({ vesselId: w.vesselId, reason: w.reason }) });
           break;
         case 'worldline': {
           const have = this.worldlines.get(w.row.vesselId);
@@ -240,31 +235,39 @@ class Pending {
           else this.journal.set(w.row.islandId, [w.row]);
           break;
         }
-        case 'checkpoint':
-          this.checkpoints.set(w.checkpoint.islandId, w.checkpoint);
+        case 'checkpoint': {
+          const k = w.checkpoint;
+          if (k.bytes === null) {
+            this.closed.add(k.islandId);
+            this.checkpoints.delete(k.islandId);
+            this.journal.delete(k.islandId);
+            break;
+          }
+          this.checkpoints.set(k.islandId, k);
+          // (What the checkpoint holds is not written beside it.)
+          const tail = this.journal.get(k.islandId)?.filter((r) => r.seq! >= k.journalSeq) ?? [];
+          if (tail.length > 0) this.journal.set(k.islandId, tail);
+          else this.journal.delete(k.islandId);
           break;
+        }
         case 'dyn':
           this.dyn.set(w.vesselId, w.bytes);
           break;
         case 'outage':
           this.outages.push({ from: w.fromWallMs, to: w.toWallMs });
-          this.events.push({ wallMs: b.wallMs, tick: null, kind: 'outage', data: JSON.stringify({ fromWallMs: w.fromWallMs, toWallMs: w.toWallMs }) });
           break;
         case 'clock':
           this.clocks.set(w.clockId, w.clock);
           break;
         case 'padInterval':
           this.pads.set(`${w.siteId}/${w.padId}/${w.vesselId ?? ''}`, w);
-          this.events.push({ wallMs: b.wallMs, tick: w.fromTick, kind: 'padInterval', data: JSON.stringify({ siteId: w.siteId, padId: w.padId, vesselId: w.vesselId, accountId: w.accountId, phase: w.phase, ended: w.ended }) });
           break;
         case 'account':
           this.accounts.set(w.accountId, { lastSessionWallMs: w.lastSessionWallMs, sessions: w.sessions });
           break;
         case 'reservation':
-          this.events.push({ wallMs: b.wallMs, tick: w.tick, kind: 'reservation', data: JSON.stringify({ vesselId: w.vesselId, islandId: w.islandId, epoch: w.epoch, result: w.result }) });
-          break;
         case 'holder':
-          // The row of the same batch holds the holder and the epoch; the hand-overs themselves are not kept (they are the commonest event there is).
+          // Events: the state they tell of is a row of the same batch.
           break;
       }
     }
@@ -272,42 +275,15 @@ class Pending {
 
   /** Whether the transaction writes anything but the head (15.2: `meta.change_seq`). */
   get changes(): boolean {
-    return this.docs.size + this.vessels.size + this.removed.length + this.worldlines.size + this.dyn.size + this.journal.size + this.checkpoints.size + this.outages.length + this.events.length + this.clocks.size + this.pads.size + this.accounts.size > 0;
+    return this.docs.size + this.vessels.size + this.removed.length + this.worldlines.size + this.dyn.size + this.journal.size + this.checkpoints.size + this.closed.size + this.outages.length + this.clocks.size + this.pads.size + this.accounts.size > 0;
   }
 }
-
-const pad2 = (n: number): string => String(n).padStart(2, '0');
-
-/** The partition of a period that holds `ms`: its name's suffix and its bounds. */
-export function periodOf(ms: number, minutes: number): { suffix: string; from: string; to: string; fromMs: number; toMs: number } {
-  const span = minutes * 60_000;
-  const fromMs = Math.floor(ms / span) * span;
-  const d = new Date(fromMs);
-  const day = `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}`;
-  const suffix = minutes >= 1440 ? day : minutes >= 60 ? `${day}${pad2(d.getUTCHours())}` : `${day}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}`;
-  return { suffix, from: new Date(fromMs).toISOString(), to: new Date(fromMs + span).toISOString(), fromMs, toMs: fromMs + span };
-}
-
-const PARTITIONED: Record<string, number> = { island_jrnl: 60, island_ckpt: 5, event_log: 1440 };
-
-/**
- * HOW FAR AHEAD OF NEED THE PARTITIONS ARE MADE (`makeAhead`; review 2 of this package, finding 10): every period that
- * begins within this much of now. The game role makes them at its start and once a minute, so a period is made some
- * thirty times over before its first row, each time on the spare connection without waiting behind a reader.
- */
-export const PARTITIONS_AHEAD_MS = 30 * 60_000;
 
 export class PgStore implements UniverseStorage {
   durableSeq = 0;
   private queue: StoreBatch[] = [];
   /** What travels beside a waiting batch, by the batch's number (kept with it until its transaction commits). */
   private readonly beside = new Map<number, readonly SessionInput[]>();
-  /**
-   * The retention rule's drops: partitions dropped, and sweeps that ended at a partition somebody held a lock on (the last
-   * such); and the partitions made AHEAD of need (`makeAhead`) and those the writer still had to make on its own path (a
-   * period nobody made ahead: each such is a batch that may wait behind a reader, review 2's finding 10).
-   */
-  readonly retention: { dropped: number; passedOver: number; lastPassedOver: string | null; madeAhead: number; aheadPassedOver: number; madeOnWriter: number; lastMadeOnWriter: string | null } = { dropped: 0, passedOver: 0, lastPassedOver: null, madeAhead: 0, aheadPassedOver: 0, madeOnWriter: 0, lastMadeOnWriter: null };
   /** When each batch that is not durable yet was handed over (`performance.now()`), by its number, oldest first. */
   private readonly handedAt = new Map<number, number>();
   private takenSeq = 0;
@@ -319,9 +295,6 @@ export class PgStore implements UniverseStorage {
   private running: Promise<void> | null = null;
   private paused = false;
   private stopped = false;
-  private readonly partitions = new Set<string>();
-  /** The partitions the writer made inside the transaction under way (they go with it if it fails). */
-  private madeInTx: string[] = [];
   readonly stats: StoreStats = { transactions: 0, batches: 0, rows: 0, bytes: 0, journalRows: 0, journalBytesRaw: 0, journalBytesStored: 0, checkpoints: 0, checkpointBytesStored: 0, commitMs: [], lagMs: [], lagMax: null, waiting: 0, paused: false };
   /** WHAT THE WRITER KEEPS OF ITS INTERVAL, built from what is measured on this host (./reserve.ts). */
   readonly reserve: WriterReserve;
@@ -530,78 +503,6 @@ export class PgStore implements UniverseStorage {
     this.stats.bytes += bytes;
   }
 
-  /**
-   * THE PERIOD's PARTITION ON THE WRITER's PATH: made ahead of need by `makeAhead`, so here it is known and nothing is done.
-   * One that nobody made ahead (a store whose owner never asked, or a period every attempt to make ahead lost to a lock)
-   * is made here as before - `create ... partition of` takes ACCESS EXCLUSIVE on the parent and waits behind any reader -
-   * and counted (`retention.madeOnWriter`), so the operator sees it.
-   */
-  private async ensurePartition(c: Sql, table: string, ms: number): Promise<void> {
-    const p = periodOf(ms, PARTITIONED[table]!);
-    const name = `${table}_${p.suffix}`;
-    if (this.partitions.has(name)) return;
-    await c.query(`create table if not exists ${name} partition of ${table} for values from ('${p.from}') to ('${p.to}')`);
-    this.partitions.add(name);
-    this.madeInTx.push(name);
-    this.retention.madeOnWriter++;
-    this.retention.lastMadeOnWriter = name;
-  }
-
-  /**
-   * THE PARTITIONS ARE MADE AHEAD OF NEED, OUTSIDE THE BATCH's PATH (review 2 of this package, finding 10: the writer's
-   * first batch into a new period made its partition inside the batch's transaction with `create ... partition of`, which
-   * takes ACCESS EXCLUSIVE on the parent and waited behind a dump's ACCESS SHARE - past the 500 ms bound every clock froze
-   * until the reader ended). Every period that begins within `aheadMs` of now, of each partitioned table, ON THE SPARE
-   * CONNECTION, fenced by the token like any write: the table made apart (`like` its parent) and ATTACHED, which takes SHARE
-   * UPDATE EXCLUSIVE on the parent - it waits for no reader and holds up no insert - and ACCESS EXCLUSIVE only on the new,
-   * empty table; with a lock timeout all the same (a schema change in progress), a period whose lock is not had in time is
-   * passed over until the next call. Returns the partitions made.
-   */
-  async makeAhead(aheadMs = PARTITIONS_AHEAD_MS): Promise<string[]> {
-    const token = this.opts.token();
-    if (token === null) return [];
-    const now = this.opts.wallMs();
-    const lockMs = Math.max(1, Math.round(this.opts.retentionLockTimeoutMs ?? 200));
-    return this.opts.db.use('spare', async (c) => {
-      const have = await c.query<{ child: string }>(
-        `select k.relname as child from pg_inherits i join pg_class k on k.oid = i.inhrelid join pg_class p on p.oid = i.inhparent
-          where p.relnamespace = (select oid from pg_namespace where nspname = current_schema()) and p.relname = any($1::text[])`,
-        [Object.keys(PARTITIONED)],
-      );
-      for (const r of have.rows) this.partitions.add(r.child);
-      const attached = new Set(have.rows.map((r) => r.child));
-      const made: string[] = [];
-      for (const [table, minutes] of Object.entries(PARTITIONED)) {
-        for (let p = periodOf(now, minutes); ; p = periodOf(p.toMs, minutes)) {
-          const name = `${table}_${p.suffix}`;
-          if (!attached.has(name)) {
-            await c.query('begin');
-            try {
-              await c.query(`set local lock_timeout = '${lockMs}ms'`);
-              const lease = await c.query<{ token: string }>('select token from lease where name = $1 for share', [this.opts.leaseName]);
-              if (!lease.rows[0] || BigInt(lease.rows[0].token) !== token) throw new LeaseLost(token.toString(), lease.rows[0]?.token ?? null);
-              await c.query(`create table if not exists ${name} (like ${table} including all)`);
-              await c.query(`alter table ${table} attach partition ${name} for values from ('${p.from}') to ('${p.to}')`);
-              await c.query('commit');
-            } catch (e) {
-              await c.query('rollback').catch(() => undefined);
-              if ((e as { code?: string }).code === '55P03') {
-                this.retention.aheadPassedOver++;
-                break;
-              }
-              throw e;
-            }
-            this.partitions.add(name);
-            this.retention.madeAhead++;
-            made.push(name);
-          }
-          if (p.toMs > now + aheadMs) break;
-        }
-      }
-      return made;
-    });
-  }
-
   private async transact(batches: StoreBatch[]): Promise<void> {
     const token = this.opts.token();
     if (token === null) throw new LeaseLost('none', null);
@@ -610,8 +511,7 @@ export class PgStore implements UniverseStorage {
     for (const b of batches) p.add(b, this.beside.get(b.seq));
     this.opts.timed?.(performance.now() - tMerge);
     const codec = this.opts.codec();
-    const atMs = this.opts.wallMs();
-    const at = new Date(atMs).toISOString();
+    const at = new Date(this.opts.wallMs()).toISOString();
     const usage = this.opts.usage?.due() ?? [];
     let usageWritten = false;
     const aside = this.aside.slice();
@@ -635,7 +535,7 @@ export class PgStore implements UniverseStorage {
             [r.table, r.key, at, this.opts.build ?? null, r.error, r.vessels, enc, Buffer.from(data)],
           );
         }
-        await this.writeAll(c, p, codec, at, atMs);
+        await this.writeAll(c, p, codec, at);
         if (p.changes) await c.query(`update meta set value = value + 1 where key = 'change_seq'`);
         if (usage.length > 0) {
           await c.query(
@@ -651,14 +551,10 @@ export class PgStore implements UniverseStorage {
           [p.toSeq, p.upMs, p.wallMs],
         );
         await c.query('commit');
-        this.madeInTx = [];
         usageWritten = true;
         this.aside.splice(0, aside.length);
       } catch (e) {
         await c.query('rollback').catch(() => undefined);
-        // (A partition made inside the transaction went with it; those made ahead stand.)
-        for (const name of this.madeInTx) this.partitions.delete(name);
-        this.madeInTx = [];
         throw e;
       }
     });
@@ -678,7 +574,7 @@ export class PgStore implements UniverseStorage {
     });
   }
 
-  private async writeAll(c: Sql, p: Pending, codec: { vessel: number; island: number; defsHash: string }, at: string, atMs: number): Promise<void> {
+  private async writeAll(c: Sql, p: Pending, codec: { vessel: number; island: number; defsHash: string }, at: string): Promise<void> {
     // Documents: the newest of a key, or its deletion.
     const up = [...p.docs.values()].filter((d) => d.body !== null);
     const del = [...p.docs.values()].filter((d) => d.body === null);
@@ -809,9 +705,46 @@ export class PgStore implements UniverseStorage {
       this.count(dynSet.length, packed.reduce((n, x) => n + x.data.length, 0));
     }
 
+    // An island that closed leaves nothing; one that is checkpointed keeps its journal from the checkpoint on.
+    if (p.closed.size > 0) {
+      const ids = [...p.closed];
+      await c.query('delete from island_ckpt where island_id = any($1::text[])', [ids]);
+      await c.query('delete from island_jrnl where island_id = any($1::text[])', [ids]);
+      this.count(ids.length, 0);
+    }
+    if (p.checkpoints.size > 0) {
+      const list = [...p.checkpoints.values()];
+      const packed = list.map((k) => squeeze(k.bytes!));
+      const ids = list.map((k) => k.islandId);
+      const from = list.map((k) => k.journalSeq);
+      await c.query(
+        `insert into island_ckpt (island_id, tick, epoch, journal_seq, codec_version, defs_hash, enc, state, host, at)
+         select x.island_id, x.tick, x.epoch, x.journal_seq, $2::int, $3::text, x.enc, x.state, x.host, $4::timestamptz
+           from unnest($1::text[], $5::float8[], $6::bigint[], $7::bigint[], $8::smallint[], $9::bytea[], $10::text[]) as x(island_id, tick, epoch, journal_seq, enc, state, host)
+         on conflict (island_id) do update set tick = excluded.tick, epoch = excluded.epoch, journal_seq = excluded.journal_seq,
+           codec_version = excluded.codec_version, defs_hash = excluded.defs_hash, enc = excluded.enc, state = excluded.state, host = excluded.host, at = excluded.at`,
+        [
+          ids,
+          codec.island,
+          codec.defsHash,
+          at,
+          list.map((k) => k.tick),
+          list.map((k) => k.epoch),
+          from,
+          packed.map((x) => x.enc),
+          packed.map((x) => Buffer.from(x.data.buffer, x.data.byteOffset, x.data.byteLength)),
+          list.map((k) => docToText(k.host, `the checkpoint of ${k.islandId}`)),
+        ],
+      );
+      await c.query('delete from island_jrnl j using unnest($1::text[], $2::bigint[]) as x(island_id, journal_seq) where j.island_id = x.island_id and j.seq_to < x.journal_seq', [ids, from]);
+      const bytes = packed.reduce((n, x) => n + x.data.length, 0);
+      this.stats.checkpoints += list.length;
+      this.stats.checkpointBytesStored += bytes;
+      this.count(list.length, bytes);
+    }
+
     // The journal: one chunk per island and transaction.
     if (p.journal.size > 0) {
-      await this.ensurePartition(c, 'island_jrnl', atMs);
       const ids: string[] = [];
       const seqs: number[] = [];
       const seqTos: number[] = [];
@@ -839,35 +772,6 @@ export class PgStore implements UniverseStorage {
         [ids, seqs, seqTos, tickFrom, tickTo, counts, data, at, this.opts.build ?? null],
       );
       this.count(ids.length, data.reduce((n, d) => n + d.length, 0));
-    }
-
-    // The checkpoints: the newest of an island in this transaction; `state` null closes it.
-    if (p.checkpoints.size > 0) {
-      await this.ensurePartition(c, 'island_ckpt', atMs);
-      const list = [...p.checkpoints.values()];
-      const packed = list.map((k) => (k.bytes ? squeeze(k.bytes) : null));
-      await c.query(
-        `insert into island_ckpt (island_id, ord, tick, epoch, journal_seq, codec_version, defs_hash, enc, state, host, at)
-         select x.island_id, $2::bigint, x.tick, x.epoch, x.journal_seq, $3::int, $4::text, x.enc, x.state, x.host, $5::timestamptz
-           from unnest($1::text[], $6::float8[], $7::bigint[], $8::bigint[], $9::smallint[], $10::bytea[], $11::text[]) as x(island_id, tick, epoch, journal_seq, enc, state, host)`,
-        [
-          list.map((k) => k.islandId),
-          p.toSeq,
-          codec.island,
-          codec.defsHash,
-          at,
-          list.map((k) => k.tick),
-          list.map((k) => k.epoch),
-          list.map((k) => k.journalSeq),
-          packed.map((x) => x?.enc ?? 0),
-          packed.map((x) => (x ? Buffer.from(x.data.buffer, x.data.byteOffset, x.data.byteLength) : null)),
-          list.map((k) => docToText(k.host, `the checkpoint of ${k.islandId}`)),
-        ],
-      );
-      const bytes = packed.reduce((n, x) => n + (x?.data.length ?? 0), 0);
-      this.stats.checkpoints += list.length;
-      this.stats.checkpointBytesStored += bytes;
-      this.count(list.length, bytes);
     }
 
     if (p.outages.length > 0) {
@@ -926,106 +830,6 @@ export class PgStore implements UniverseStorage {
       );
       this.count(inputs.length, inputs.length * 24);
     }
-    if (p.events.length > 0) {
-      await this.ensurePartition(c, 'event_log', atMs);
-      await c.query(
-        `insert into event_log (at, tick, kind, data) select $1::timestamptz, x.tick, x.kind, x.data::jsonb from unnest($2::float8[], $3::text[], $4::text[]) as x(tick, kind, data)`,
-        [at, p.events.map((e) => e.tick), p.events.map((e) => e.kind), p.events.map((e) => e.data)],
-      );
-      this.count(p.events.length, p.events.reduce((n, e) => n + e.data.length, 0));
-    }
-  }
-
-  /**
-   * THE RETENTION RULE (15.3). Partitions are dropped, never vacuumed:
-   *   island_ckpt   every partition that ends before the one that holds the second-newest checkpoint of any
-   *                 island that is not closed (its newest when it has one), and is older than the minimum;
-   *   island_jrnl   every partition older than the minimum (two hours) that holds no row an island needs: no chunk
-   *                 of an open island at or after its newest checkpoint's `journal_seq`, none of an island with no
-   *                 checkpoint (review 2's finding 9: it was every partition before the newest checkpoint of the
-   *                 OLDEST open island, so one island that coasted pinned every island's journal);
-   *   event_log     older than its days.
-   * An island that coasts for hours has an old checkpoint (the cadence counts ticks stepped): the journal partition
-   * of its tail and the checkpoint partitions from its newest stay for as long as it does; the other islands'
-   * journal does not wait for it. Returns the partitions dropped.
-   */
-  async dropExpired(): Promise<string[]> {
-    const token = this.opts.token();
-    if (token === null) return [];
-    const keep = this.opts.retention ?? { journalHours: 2, checkpointMinutes: 15, eventDays: 30 };
-    const now = this.opts.wallMs();
-    const lockMs = Math.max(1, Math.round(this.opts.retentionLockTimeoutMs ?? 200));
-    // NEVER ON THE WRITER'S CONNECTION (review 1, finding 2): a `DROP` needs ACCESS EXCLUSIVE on the partition and
-    // its parent and waits behind any reader's lock (a dump holds ACCESS SHARE on every table until it ends); on the
-    // writer's connection every batch waited behind it (4,009 ms in the reviewer's case). On the spare connection,
-    // fenced by the token like any write, WITH A LOCK TIMEOUT: a drop that cannot have its lock within it is given
-    // up and the sweep ends there (the batches that queued behind its lock request waited that long at most, once
-    // a sweep); the next sweep tries again. `this.retention` says how often that happened.
-    return this.opts.db.use('spare', async (c) => {
-      const ranked = await c.query<{ at: Date; closed: boolean; rn: string }>(
-        `select at, closed, rn from (select at, state is null as closed, row_number() over (partition by island_id order by ord desc) as rn,
-                                            first_value(state is null) over (partition by island_id order by ord desc) as gone
-                                       from island_ckpt) r where rn <= 2 and not gone`,
-      );
-      let ckptFrom = now - keep.checkpointMinutes * 60_000;
-      let jrnlFrom = now - keep.journalHours * 3_600_000;
-      for (const r of ranked.rows) {
-        const ms = r.at.getTime();
-        ckptFrom = Math.min(ckptFrom, ms);
-        if (Number(r.rn) === 1) jrnlFrom = Math.min(jrnlFrom, ms);
-      }
-      const bounds: Record<string, number> = { island_ckpt: ckptFrom, island_jrnl: jrnlFrom, event_log: now - keep.eventDays * 86_400_000 };
-      const parts = await c.query<{ parent: string; child: string }>(
-        `select p.relname as parent, k.relname as child from pg_inherits i join pg_class k on k.oid = i.inhrelid join pg_class p on p.oid = i.inhparent
-          where k.relkind = 'r' and p.relnamespace = (select oid from pg_namespace where nspname = current_schema()) and p.relname = any($1::text[])`,
-        [Object.keys(PARTITIONED)],
-      );
-      // THE JOURNAL BY WHAT EACH ISLAND NEEDS, NOT BY THE OLDEST OPEN ISLAND (review 2's finding 9: one island that stays open
-      // without stepping kept its old checkpoint, and with it every island's journal, on a 5 GB volume): a journal
-      // partition older than the minimum goes when NO ROW IN IT IS NEEDED - a chunk of an open island at or after that
-      // island's newest checkpoint, or of an island with no checkpoint (what `read` replays). A journal row decides nothing
-      // of whether an island is open, so these drops need not go oldest first. (The checkpoints keep the rule above: the
-      // newest of an island says whether it is closed, so theirs go oldest first.)
-      const jrnlNeeded = async (child: string): Promise<boolean> =>
-        (
-          await c.query<{ needed: boolean }>(
-            `with newest as (select distinct on (island_id) island_id, journal_seq, state is null as closed from island_ckpt order by island_id, ord desc)
-             select exists (select 1 from ${child} j left join newest n on n.island_id = j.island_id
-                             where n.island_id is null or (not n.closed and j.seq_to >= n.journal_seq)) as needed`,
-          )
-        ).rows[0]!.needed;
-      const dropped: string[] = [];
-      for (const { parent, child } of parts.rows) {
-        const suffix = child.slice(parent.length + 1);
-        if (!/^\d{8,12}$/.test(suffix)) continue;
-        const fromMs = Date.UTC(Number(suffix.slice(0, 4)), Number(suffix.slice(4, 6)) - 1, Number(suffix.slice(6, 8)), suffix.length >= 10 ? Number(suffix.slice(8, 10)) : 0, suffix.length >= 12 ? Number(suffix.slice(10, 12)) : 0);
-        const toMs = fromMs + PARTITIONED[parent]! * 60_000;
-        if (parent === 'island_jrnl') {
-          if (toMs > now - keep.journalHours * 3_600_000 || (await jrnlNeeded(child))) continue;
-        } else if (toMs > bounds[parent]!) continue;
-        await c.query('begin');
-        try {
-          await c.query(`set local lock_timeout = '${lockMs}ms'`);
-          const lease = await c.query<{ token: string }>('select token from lease where name = $1 for share', [this.opts.leaseName]);
-          if (!lease.rows[0] || BigInt(lease.rows[0].token) !== token) throw new LeaseLost(token.toString(), lease.rows[0]?.token ?? null);
-          await c.query(`drop table if exists ${child}`);
-          await c.query('commit');
-        } catch (e) {
-          await c.query('rollback').catch(() => undefined);
-          // (55P03 lock_not_available: somebody reads the partition or its parent. Not a fault: passed over until the next sweep.)
-          if ((e as { code?: string }).code === '55P03') {
-            this.retention.passedOver++;
-            this.retention.lastPassedOver = child;
-            break;
-          }
-          throw e;
-        }
-        this.partitions.delete(child);
-        this.retention.dropped++;
-        dropped.push(child);
-      }
-      return dropped;
-    });
   }
 
   /** The pilots' last durable input numbers (`SessionInput`), as a restart hands them to its shard. */
@@ -1062,33 +866,14 @@ export class PgStore implements UniverseStorage {
         }
         const dyn = new Map<string, Uint8Array>();
         for (const d of (await c.query<{ vessel_id: string; enc: number; dyn: Buffer }>('select vessel_id, enc, dyn from vessel_dyn')).rows) dyn.set(d.vessel_id, unsqueeze(d.enc, d.dyn));
-        // The newest checkpoint of every island; one whose newest closes it is gone.
         const islands: StoredUniverse['islands'] = new Map();
-        const newest = await c.query<{ island_id: string; tick: number; epoch: string; journal_seq: string; enc: number; state: Buffer | null; host: string }>(
-          'select distinct on (island_id) island_id, tick, epoch, journal_seq, enc, state, host from island_ckpt order by island_id, ord desc',
-        );
-        const closed = new Set<string>();
-        const from = new Map<string, number>();
-        for (const k of newest.rows) {
-          if (k.state === null) {
-            closed.add(k.island_id);
-            continue;
-          }
-          const checkpoint: IslandCheckpoint = { islandId: k.island_id, epoch: Number(k.epoch), tick: k.tick, journalSeq: Number(k.journal_seq), bytes: unsqueeze(k.enc, k.state), host: docFromText(k.host) };
-          islands.set(k.island_id, { checkpoint, journal: [] });
-          from.set(k.island_id, checkpoint.journalSeq);
-        }
-        const chunks = await c.query<{ island_id: string; data: Buffer }>(
-          `with newest as (select distinct on (island_id) island_id, journal_seq, state is null as closed from island_ckpt order by island_id, ord desc)
-           select j.island_id, j.data from island_jrnl j left join newest n on n.island_id = j.island_id
-            where n.island_id is null or (not n.closed and j.seq_to >= n.journal_seq)
-            order by j.island_id, j.seq`,
-        );
-        for (const ch of chunks.rows) {
-          if (closed.has(ch.island_id)) continue;
+        for (const k of (await c.query<{ island_id: string; tick: number; epoch: string; journal_seq: string; enc: number; state: Buffer; host: string }>('select island_id, tick, epoch, journal_seq, enc, state, host from island_ckpt')).rows)
+          islands.set(k.island_id, { checkpoint: { islandId: k.island_id, epoch: Number(k.epoch), tick: k.tick, journalSeq: Number(k.journal_seq), bytes: unsqueeze(k.enc, k.state), host: docFromText(k.host) }, journal: [] });
+        for (const ch of (await c.query<{ island_id: string; data: Buffer }>('select island_id, data from island_jrnl order by island_id, seq')).rows) {
           let island = islands.get(ch.island_id);
           if (!island) islands.set(ch.island_id, (island = { checkpoint: null, journal: [] }));
-          const first = from.get(ch.island_id) ?? 0;
+          // (A checkpoint may lie inside a chunk: the chunk stands, its rows before the checkpoint do not count.)
+          const first = island.checkpoint?.journalSeq ?? 0;
           for (const [seq, epoch, kind, tick, input, bytes] of unpack(new Uint8Array(inflateRawSync(ch.data))) as [number, number, JournalRow['kind'], number, unknown, Uint8Array | null][]) {
             if (seq < first) continue;
             const row: JournalRow = { islandId: ch.island_id, epoch, kind, tick, input, seq };
@@ -1105,17 +890,15 @@ export class PgStore implements UniverseStorage {
   }
 
   /**
-   * The tails a restore replays that another build wrote: the journal chunks after each open island's newest checkpoint
+   * The tails a restore replays that another build wrote: the journal chunks after each island's checkpoint
    * whose `build` is not `build`. Such a tail may replay to another state under this build. Per island: the builds, the
    * rows, the ticks and journal numbers they span.
    */
   async foreignTails(build: string): Promise<{ islandId: string; builds: (string | null)[]; rows: number; seqFrom: number; seqTo: number; tickFrom: number; tickTo: number }[]> {
     return this.opts.db.use('reader', async (c) => {
       const r = await c.query<{ island_id: string; builds: (string | null)[]; rows: string; seq_from: string; seq_to: string; tick_from: number; tick_to: number }>(
-        `with newest as (select distinct on (island_id) island_id, journal_seq, state is null as closed from island_ckpt order by island_id, ord desc)
-         select j.island_id, array_agg(distinct j.build) as builds, sum(j.rows) as rows, min(j.seq) as seq_from, max(j.seq_to) as seq_to, min(j.tick_from) as tick_from, max(j.tick_to) as tick_to
-           from island_jrnl j left join newest n on n.island_id = j.island_id
-          where (n.island_id is null or (not n.closed and j.seq_to >= n.journal_seq)) and j.build is distinct from $1
+        `select j.island_id, array_agg(distinct j.build) as builds, sum(j.rows) as rows, min(j.seq) as seq_from, max(j.seq_to) as seq_to, min(j.tick_from) as tick_from, max(j.tick_to) as tick_to
+           from island_jrnl j where j.build is distinct from $1
           group by j.island_id order by j.island_id`,
         [build],
       );
@@ -1124,15 +907,14 @@ export class PgStore implements UniverseStorage {
   }
 
   /**
-   * WHAT THE STORED BLOBS WERE WRITTEN UNDER, read back: the newest checkpoint of every open island, and every vessel's
+   * WHAT THE STORED BLOBS WERE WRITTEN UNDER, read back: the checkpoint of every open island, and every vessel's
    * `dyn`, counted by codec version and library hash. A codec reads its own version alone: the decode sweep sets a row
    * of another one aside. This is what the start states of them.
    */
   async writtenUnder(): Promise<{ checkpoints: { codec: number; defsHash: string; count: number }[]; dyn: { codec: number; defsHash: string; count: number }[] }> {
     return this.opts.db.use('reader', async (c) => {
       const ck = await c.query<{ codec_version: number; defs_hash: string; n: string }>(
-        `with newest as (select distinct on (island_id) codec_version, defs_hash, state from island_ckpt order by island_id, ord desc)
-         select codec_version, defs_hash, count(*) as n from newest where state is not null group by 1, 2 order by 1, 2`,
+        'select codec_version, defs_hash, count(*) as n from island_ckpt group by 1, 2 order by 1, 2',
       );
       const dy = await c.query<{ codec_version: number; defs_hash: string; n: string }>('select codec_version, defs_hash, count(*) as n from vessel_dyn group by 1, 2 order by 1, 2');
       const list = (rows: { codec_version: number; defs_hash: string; n: string }[]) => rows.map((x) => ({ codec: x.codec_version, defsHash: x.defs_hash, count: Number(x.n) }));

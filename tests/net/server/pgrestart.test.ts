@@ -59,17 +59,16 @@ const POINTS: Point[] = [
   { kind: 'claim', atS: CLEAR_S + 8, mode: 'fast', downMs: 500, delayMs: 0 },
 ];
 
-/** What the store holds twice, if anything: journal chunks of one island that overlap, checkpoints of one island in one transaction; and its head. */
-async function storeTwice(): Promise<{ journalOverlaps: number; checkpointTwice: number; head: number; crafts: { id: string; vessel_id: string; owner_account: string | null }[] }> {
+/** What the store holds twice, if anything: journal chunks of one island that overlap; and its head. */
+async function storeTwice(): Promise<{ journalOverlaps: number; head: number; crafts: { id: string; vessel_id: string; owner_account: string | null }[] }> {
   const c = new pg.Client({ connectionString: stackState().postgres.url });
   await c.connect();
   try {
     const n = async (text: string): Promise<number> => Number((await c.query<{ n: string }>(text)).rows[0]!.n);
     const journalOverlaps = await n('select count(*) as n from lobby.island_jrnl a join lobby.island_jrnl b on a.island_id = b.island_id and a.seq <= b.seq_to and b.seq <= a.seq_to and a.ctid <> b.ctid');
-    const checkpointTwice = await n('select count(*) as n from (select island_id, ord from lobby.island_ckpt group by island_id, ord having count(*) > 1) x');
     const head = await n('select seq as n from lobby.store_head where id = 1');
     const crafts = (await c.query<{ id: string; vessel_id: string; owner_account: string | null }>('select id, vessel_id, owner_account from lobby.craft')).rows;
-    return { journalOverlaps, checkpointTwice, head, crafts };
+    return { journalOverlaps, head, crafts };
   } finally {
     await c.end();
   }
@@ -245,9 +244,8 @@ describe('Postgres restarted under a live directory: combined shape, host stack,
         await until('every input sample acknowledged or told dropped', () => client.silent(firstSeq, upTo).length === 0, 10_000, 50).catch(() => fail(`of the input samples ${firstSeq} to ${upTo - 1} these are neither acknowledged nor told dropped: ${client.silent(firstSeq, upTo).join(', ')}`));
         const twice = await storeTwice();
         const settled = await ops();
-        point.store = { journalOverlaps: twice.journalOverlaps, checkpointTwice: twice.checkpointTwice, head: twice.head, durableSeq: settled.store.durableSeq };
+        point.store = { journalOverlaps: twice.journalOverlaps, head: twice.head, durableSeq: settled.store.durableSeq };
         if (twice.journalOverlaps > 0) fail(`${twice.journalOverlaps} journal chunk(s) overlap another of their island: a batch was written twice`);
-        if (twice.checkpointTwice > 0) fail(`${twice.checkpointTwice} island(s) have two checkpoints of one transaction`);
         if (twice.head > settled.store.durableSeq) fail(`the store's head is batch ${twice.head}, past the process's durable batch ${settled.store.durableSeq}`);
         const mine = twice.crafts.filter((c) => c.vessel_id === vesselId);
         if (mine.length !== 1 || mine[0]!.owner_account !== client.accountId) fail(`the craft is there ${mine.length} times after the restart`);

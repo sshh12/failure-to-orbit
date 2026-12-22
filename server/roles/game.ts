@@ -177,7 +177,6 @@ const gameRole = {
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let renewTimer: ReturnType<typeof setInterval> | null = null;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
-    let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
     /** The process cannot go on as the writer of this lobby: it ends without draining, and what restarts it recovers from the store. */
     const die = (why: string, fields: Record<string, unknown> = {}): void => {
@@ -356,7 +355,6 @@ const gameRole = {
       token: () => lease.token,
       intervalMs: settings.batchMs,
       marginMs: settings.batchMarginMs,
-      retentionLockTimeoutMs: settings.retentionLockTimeoutMs,
       codec: () => codec,
       // (Every journal chunk carries the build that wrote it: a tail of another build is refused at a restart, finding 12.)
       build: ctx.build.buildId,
@@ -632,12 +630,6 @@ const gameRole = {
         const got = await lease.takeToken();
         if (!got.held) throw new Error(`the lease's token could not be taken (${got.reason})`);
         await store.open();
-        // THE PARTITIONS OF THE NEXT HALF HOUR, before the first batch and once a minute below (review 2's finding 10: made
-        // apart from the batch's path, they never wait behind a reader; a failure here is the writer's own fallback's).
-        await store.makeAhead().then(
-          (made) => made.length > 0 && log.info('partitions-made', { made }),
-          (e: unknown) => log.warn('partitions-ahead-failed', { error: (e as Error).message }),
-        );
         // THE MONTH TO DATE AND TODAY'S USE OF THE BYTE BUDGETS ARE READ BACK (27): a rollout or a crash resets neither.
         const month = new Date();
         usage.restore(await store.readUsage(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1)));
@@ -664,22 +656,6 @@ const gameRole = {
           watchIsolate();
         }, Math.max(10, Math.min(50, settings.durableBoundMs / 5)));
         stallTimer.unref();
-        // The retention rule, once a minute while anything was written since the last look (an idle universe drops nothing new).
-        let lastTx = -1;
-        sweepTimer = setInterval(() => {
-          if (state !== 'active') return;
-          store.makeAhead().then(
-            (made) => made.length > 0 && log.info('partitions-made', { made }),
-            (e: unknown) => log.warn('partitions-ahead-failed', { error: (e as Error).message }),
-          );
-          if (store.stats.transactions === lastTx) return;
-          lastTx = store.stats.transactions;
-          store.dropExpired().then(
-            (dropped) => dropped.length > 0 && log.info('partitions-dropped', { dropped }),
-            (e: unknown) => log.warn('retention-failed', { error: (e as Error).message }),
-          );
-        }, 60_000);
-        sweepTimer.unref();
       } catch (e) {
         die('the lease was taken and the start failed', { error: (e as Error).message });
       }
@@ -881,7 +857,7 @@ const gameRole = {
             lastDrain,
             recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, forMs: performance.now() - recovery.t0 } : null },
             // (`lag*`: hand-over to durable of each transaction's oldest batch, over the last 512: what a kill can roll back, less a control tick.)
-            store: { ...store.stats, oldestUnwrittenMs: store.oldestUnwrittenMs(), retention: { ...store.retention }, commitMs: undefined, lagMs: undefined, durableSeq: store.durableSeq, commitP50: commit[Math.floor(commit.length / 2)] ?? null, commitP99: commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null, lagP50: lag[Math.floor(lag.length / 2)] ?? null, lagP99: lag[Math.min(lag.length - 1, Math.floor(lag.length * 0.99))] ?? null, lagMaxOfLast: lag[lag.length - 1] ?? null, lagSamples: lag.length, lagRecent: store.stats.lagMs.slice(-16).map((x) => Math.round(x)), commitRecent: store.stats.commitMs.slice(-16).map((x) => Math.round(x * 10) / 10), reserve: store.reserve.parts() },
+            store: { ...store.stats, oldestUnwrittenMs: store.oldestUnwrittenMs(), commitMs: undefined, lagMs: undefined, durableSeq: store.durableSeq, commitP50: commit[Math.floor(commit.length / 2)] ?? null, commitP99: commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null, lagP50: lag[Math.floor(lag.length / 2)] ?? null, lagP99: lag[Math.min(lag.length - 1, Math.floor(lag.length * 0.99))] ?? null, lagMaxOfLast: lag[lag.length - 1] ?? null, lagSamples: lag.length, lagRecent: store.stats.lagMs.slice(-16).map((x) => Math.round(x)), commitRecent: store.stats.commitMs.slice(-16).map((x) => Math.round(x * 10) / 10), reserve: store.reserve.parts() },
             gateway: gateway ? { ...gateway.stats, inputs: gateway.inputs, bytesByClass: gateway.bytesByClass, bucketsKept: gateway.bucketsKept, limitsKept: gateway.limitsKept, sessions: gateway.sessionLines() } : null,
             mainThread: { totals: meter.totals(), lastMinute: meter.rate() },
             link: shard.stats,
@@ -982,7 +958,6 @@ const gameRole = {
         clearInterval(meterTimer);
         clearInterval(usageTimer);
         if (renewTimer !== null) clearInterval(renewTimer);
-        if (sweepTimer !== null) clearInterval(sweepTimer);
         if (stallTimer !== null) clearInterval(stallTimer);
         log.info('drain-start', { reason, was, deadlineInS: (deadlineMs - Date.now()) / 1000 });
         if (was === 'active') {

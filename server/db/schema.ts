@@ -27,15 +27,14 @@
  *
  * `island_jrnl` holds CHUNKS: the journal rows of one island in one transaction, packed and deflated (15.3: "a
  * journal chunk"), `seq` the first row's number and `seq_to` the last's, `build` the build that wrote them (a tail of
- * another build is replayed, and its island set aside when it replays to other vessels). `island_ckpt.state` null closes the
- * island (the contract's `bytes: null`). Both are insert-only and partitioned on `at` (the hour; five minutes);
- * `event_log` by day. Partitions are created by the writer when it first writes into a period and dropped by
- * the retention rule (`./store.ts`), nothing in them is ever updated.
+ * another build is replayed, and its island set aside when it replays to other vessels). `island_ckpt` holds one row per
+ * island that is open. The writer deletes what a checkpoint covers with the checkpoint, and both of an island that closes
+ * (`./store.ts`): neither table ever holds more than the flights in progress and their last minute of play.
  */
 import type pg from 'pg';
 
 /** The version of `TABLES` and of the directory's documents in them. */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** `vessel.state` (15.2: passive | reserved | cruising | island | tombstone), from the row's status. */
 export const VESSEL_STATE: Record<string, number> = { passive: 0, attended: 1, cruising: 2, unattended: 3, reduced: 4, tombstone: 5 };
@@ -72,16 +71,12 @@ const TABLES: readonly string[] = [
   `create table clock (id text primary key, kind smallint not null, tick0 float8 not null, anchor_uptime_ms float8 not null, rate float8 not null, until_tick float8, members jsonb)`,
   `create table pad_slot (site_id text not null, pad_id text not null, vessel_id text not null, tick_from float8 not null, tick_to float8, account_id text, state smallint not null, primary key (site_id, pad_id, vessel_id))`,
   `create table island_ckpt (
-     island_id text not null, ord bigint not null, tick float8 not null, epoch bigint not null, journal_seq bigint not null,
-     codec_version int not null, defs_hash text not null, enc smallint not null, state bytea, host text not null,
-     terrain_levels jsonb, at timestamptz not null) partition by range (at)`,
-  `create index island_ckpt_island on island_ckpt (island_id, ord desc)`,
+     island_id text primary key, tick float8 not null, epoch bigint not null, journal_seq bigint not null,
+     codec_version int not null, defs_hash text not null, enc smallint not null, state bytea not null, host text not null, at timestamptz not null)`,
   `create table island_jrnl (
      island_id text not null, seq bigint not null, seq_to bigint not null, tick_from float8 not null, tick_to float8 not null,
-     rows int not null, data bytea not null, at timestamptz not null, build text) partition by range (at)`,
-  `create index island_jrnl_island on island_jrnl (island_id, seq)`,
+     rows int not null, data bytea not null, at timestamptz not null, build text, primary key (island_id, seq))`,
   `create table plan (craft_id text not null, account_id text not null, nodes jsonb, target jsonb, primary key (craft_id, account_id))`,
-  `create table event_log (seq bigserial, at timestamptz not null, tick float8, kind text not null, data jsonb) partition by range (at)`,
   `create table rules (version int primary key, doc jsonb not null, activated_at timestamptz not null default now())`,
   `create table report (id bigserial primary key, at timestamptz not null default now(), reporter text, subject text, kind text, context jsonb)`,
   `create table lease (name text primary key, holder text not null, token bigint not null, renewed_at timestamptz not null)`,
