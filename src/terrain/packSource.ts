@@ -593,7 +593,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     if (first) hurry(key);
     const done = (): void => {
       inFlight.delete(key);
-      urgent.delete(key);
+      // (The cache may have answered it: no request ends then, and a long file waits for this one.)
+      if (urgent.delete(key) && urgent.size === 0 && pending.length > 0) schedule();
     };
     p.then(done, done);
     return p;

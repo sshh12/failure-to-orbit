@@ -316,6 +316,50 @@ describe('requests', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  it('a long file goes on when what it made way for was in the browser\'s store', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-g-'));
+    const mixed = path.join(dir, 'out');
+    const long = crypto.randomBytes(12e6);
+    fs.mkdirSync(path.join(dir, 'pictures'));
+    fs.writeFileSync(path.join(dir, 'pictures', 'long.bin'), long);
+    fs.writeFileSync(path.join(dir, 'pictures', 'short.bin'), 'short');
+    await packSet({ dir: path.join(dir, 'pictures'), set: 'pictures', type: 'files', out: mixed });
+    await packSet({ dir: path.join(tileRoot, 'fixture-earth'), set: 'fixture-earth', type: 'tiles', out: mixed, ...SMALL });
+    const { localPackList } = await import('../../../tools/pack/localPacks');
+    const inner = createLocalPackFetch(mixed);
+    const { fetch: f } = countingFetch(
+      async () => localPackList(mixed),
+      async (input, init) => {
+        await new Promise((r) => setTimeout(r, 5));
+        return inner(input, init);
+      },
+    );
+    const store = new Map<string, Uint8Array>();
+    let slow = 0;
+    const cache = {
+      get: async (key: string) => {
+        await new Promise((r) => setTimeout(r, slow));
+        return store.get(key) ?? null;
+      },
+      put: async (key: string, bytes: Uint8Array) => void (bytes.length < 1e6 && store.set(key, bytes)),
+      usage: () => ({ bytes: 0, entries: store.size }),
+      close: async () => undefined,
+    };
+    const visit = () => createPackTileSource({ packListUrl: LOCAL_PACK_LIST_URL, fetch: f, cache });
+    const [pad, other] = (await promisedTiles(createFsTileSource(tileRoot), 'fixture-earth')).filter((t) => t.key.level === 2 && t.layer === 'height');
+    await visit().tile('fixture-earth', 'height', pad!.key);
+    const again = visit();
+    await again.tile('fixture-earth', 'height', other!.key);
+    await again.file('pictures', 'short.bin');
+    slow = 60;
+    const file = again.file('pictures', 'long.bin');
+    await new Promise((r) => setTimeout(r, 30));
+    await again.tile('fixture-earth', 'height', pad!.key, true);
+    const here = await Promise.race([file, new Promise<null>((r) => setTimeout(() => r(null), 3_000))]);
+    expect(here && Buffer.from(here).equals(long), 'the long file is here').toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
   it('a slice is fetched once for all the tiles inside it, and sends at most 1.5 bytes per byte needed', async () => {
     const svc = listService(['mirror'], 'slices');
     const { fetch: f, urls } = countingFetch(() => svc.get());

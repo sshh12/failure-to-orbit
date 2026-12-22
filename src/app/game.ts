@@ -1428,7 +1428,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       // The menu's camera (the planet from its orbit, a turntable, a site, a pad, the transit): the same outputs the view manager builds.
       const awaited = menu!.awaitedAt;
       const observers = buildLodObservers(defs, shown, menuCamera, terrain);
-      if (awaited) observers.push({ positionRoot: awaited, radiusBias: 0 });
+      // (Right after the camera: the terrain takes the first few, and other craft may stand around.)
+      if (awaited) observers.splice(1, 0, { positionRoot: awaited, radiusBias: 0 });
       view = { camera: menuCamera, target: menuCamera, observers, listener: buildAudioListener(defs, shown, menuCamera) };
     } else {
       view = views.update(snapshot, mapper.map(f, realDt, { pointerConsumed: map.consumed, ...(map.focus ? { focus: map.focus } : {}) }), realDt, f.pressed);
