@@ -11,7 +11,7 @@
 import type { CameraState } from '@/core/contracts/render';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { ManeuverNode, Marker, MarkerKind, Patch, SimSnapshot, SurfaceTarget, VesselSnapshot } from '@/core/contracts/sim';
-import { targetNameOf } from '@/core/access/snapshotAccess';
+import { activeVesselOf, isShip, shipTitle, targetNameOf, targetVesselOf } from '@/core/access/snapshotAccess';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { conicFromState, conicMaxTrueAnomaly, conicPosition, conicRadiusCrossing, conicTrueAnomaly, timeSincePeriapsis, type ConicElements } from '@/core/math/conic';
 import { quat } from '@/core/math/quat';
@@ -227,8 +227,10 @@ export interface BodyItem extends PointItem {
 export interface VesselItem extends PointItem {
   vesselId: string;
   bodyId: string;
+  /** What the pilot calls it: another pilot's callsign, its own name, "You" with it beside other ships. */
   name: string;
   active: boolean;
+  target: boolean;
   debris: boolean;
   /** Screen direction of the velocity relative to the vessel's body (unit; 0, 0 when it points at the eye). */
   dirX: number;
@@ -866,13 +868,16 @@ export class SceneBuilder {
       if (!b) continue;
       scene.bodies.push(this.bodyItem(scene, g.id, b, g.pos, true, pxScale, `${b.name} (${g.plannedOnly ? 'planned encounter' : 'encounter'})`));
     }
+    const mine = activeVesselOf(snapshot);
+    const targetId = targetVesselOf(snapshot.readouts);
+    const company = mine !== null && snapshot.vessels.some((v) => v.id !== mine.id && v.controllable && isShip(v));
     for (const v of snapshot.vessels) {
       if (v.presentation === true) continue;
       const view = proj.toView(v.rRoot);
       // Debris are dots: only vessels drawn as arrowheads need their heading on screen.
       const speed = v.controllable ? v3.len(v.v) : 0;
       const heading = speed > 0 ? this.axisScreen(scene, view, v3.scale(v.v, 1 / speed)) : NO_HEADING;
-      const item: VesselItem = { id: v.id, x: 0, y: 0, front: false, hidden: 1, view, vesselId: v.id, bodyId: v.bodyId, name: v.name, active: v.id === snapshot.followedVesselId, debris: !v.controllable, dirX: heading.extent > 0 ? heading.dx : 0, dirY: heading.extent > 0 ? heading.dy : 0 };
+      const item: VesselItem = { id: v.id, x: 0, y: 0, front: false, hidden: 1, view, vesselId: v.id, bodyId: v.bodyId, name: company && v === mine ? `You · ${v.name}` : shipTitle(v, mine?.helm.accountId ?? null), active: v.id === snapshot.followedVesselId, target: v.id === targetId, debris: !v.controllable, dirX: heading.extent > 0 ? heading.dx : 0, dirY: heading.extent > 0 ? heading.dy : 0 };
       this.place(scene, item);
       scene.vessels.push(item);
     }
@@ -1887,11 +1892,12 @@ export class SceneBuilder {
     // Debris drawn in bulk (setDebrisOrbits) are faint and coarser; the hovered vessel's or debris' orbit is
     // drawn in the hover colour, one step wider, so it reads as the one the tooltip describes.
     const hovered = v.id === scene.options.highlightVesselId;
-    const bulk = !v.controllable && !hovered;
-    const rec = this.addConicLine(scene, `vessel:${v.id}`, bulk ? 'debrisOrbit' : 'vesselOrbit', c, b.pos, nu0, nu1, hovered ? COLORS.hoverOrbit : bulk ? COLORS.debrisOrbit : COLORS.vesselOrbit, hovered ? HOVER_ORBIT_WIDTH_PX : FAINT_LINE_WIDTH_PX, false);
+    const aimed = v.id === targetVesselOf(scene.snapshot.readouts);
+    const bulk = !v.controllable && !hovered && !aimed;
+    const rec = this.addConicLine(scene, `vessel:${v.id}`, bulk ? 'debrisOrbit' : 'vesselOrbit', c, b.pos, nu0, nu1, hovered ? COLORS.hoverOrbit : aimed ? COLORS.targetOrbit : bulk ? COLORS.debrisOrbit : COLORS.vesselOrbit, hovered ? HOVER_ORBIT_WIDTH_PX : FAINT_LINE_WIDTH_PX, false);
     // Another vessel's or a debris' orbit a few pixels across says nothing at this zoom and buries the body it
     // circles (twenty debris orbits around an 11 px planet icon read as a scribble); the hovered one stays.
-    if (rec && !hovered && rec.span < ORBIT_MIN_SPAN_PX * scene.proj.pxScale) {
+    if (rec && !hovered && !aimed && rec.span < ORBIT_MIN_SPAN_PX * scene.proj.pxScale) {
       scene.lines.pop();
       this.verts.n = rec.start;
     }

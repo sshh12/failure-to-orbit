@@ -101,8 +101,6 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
     expect(code('toggleRoster')).toEqual(['KeyO']);
     expect(code('acceptPrompt')).toEqual(['KeyY']);
     expect(code('openQuickComms')).toEqual(['Enter']);
-    // The docking view is not on V (the next couch has it, request core-6) but right of the display keys.
-    expect(code('dockingView')).toEqual(['Equal']);
     // The holds against a vessel or port target: the three keys right of L.
     expect(['target', 'antiTarget', 'portAlign'].map((m) => code(`sas:${m}`))).toEqual([['Semicolon'], ['Quote'], ['Backslash']]);
   });
@@ -115,15 +113,15 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
   });
 
   describe('the reference card lists what something serves', () => {
-    /** The keys nothing answers before the shared universe: the five deferred actions and the three holds against a target. */
-    const UNSERVED_KEYS = ['B', 'O', 'Y', 'Enter', '=', ';', "'", '\\'];
+    /** The keys nothing answers before the shared universe: the four deferred actions and the three holds against a target. */
+    const UNSERVED_KEYS = ['B', 'O', 'Y', 'Enter', ';', "'", '\\'];
     /** The card as the HUD shows it for a session that lists `modes`. */
     const card = (served: ServedActions | undefined, modes: readonly SasMode[]): { text: string; keys: string[] }[] =>
       keyHelpEntries(DEFAULT_BINDINGS, served)
         .filter((e) => keyHelpLineShown(e, modes))
         .map((e) => ({ text: e.text, keys: [...e.keys, ...e.lockedKeys] }));
 
-    it('a page that states nothing, on the real session: none of the eight keys nothing serves, no Esc, and P is the pause it is', async () => {
+    it('a page that states nothing, on the real session: none of the seven keys nothing serves, no Esc, and P is the pause it is', async () => {
       const defs = await loadLibrary();
       const session = await makeSim(defs, 'lunar-direct', flatTerrain(defs, { earth: -100, moon: 0 }));
       const modes = session.snapshot().readouts.sasModesAvailable;
@@ -136,8 +134,8 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
       // Every other line of the table is on the card: nothing else went with them.
       const all = keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS });
       const gone = all.filter((e) => !lines.some((l) => l.text === e.text)).map((e) => e.text);
-      expect(gone.sort()).toEqual(['Accept prompt', 'Docking view', 'Flight menu', 'Hold Anti-target', 'Hold Port alignment', 'Hold Target', 'Next target', 'Quick comms', 'Roster'].sort());
-      expect(lines.length).toBe(all.length - 8);
+      expect(gone.sort()).toEqual(['Accept an invitation', 'Flight menu', 'Hold Anti-target', 'Hold Port alignment', 'Hold Target', 'Target the next ship', 'Say something', 'Who is online'].sort());
+      expect(lines.length).toBe(all.length - 7);
       // The table itself is whole: every one of those keys is still bound to its action (the test above).
       for (const action of [...DEFERRED_ACTIONS, 'sas:target', 'sas:antiTarget', 'sas:portAlign', 'flightMenu']) {
         expect(DEFAULT_BINDINGS.some((b) => b.action === action), action).toBe(true);
@@ -147,10 +145,10 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
     it('a deferred action joins the card when the page says that it serves it, and only that one', () => {
       const modes = [...SAS_MODES];
       const withRoster = card({ actions: ['toggleRoster'] }, modes);
-      expect(withRoster.find((l) => l.text === 'Roster')).toEqual({ text: 'Roster', keys: ['O'] });
-      expect(withRoster.some((l) => l.text === 'Next target' || l.text === 'Docking view' || l.text === 'Quick comms' || l.text === 'Accept prompt')).toBe(false);
+      expect(withRoster.find((l) => l.text === 'Who is online')).toEqual({ text: 'Who is online', keys: ['O'] });
+      expect(withRoster.some((l) => l.keys.some((k) => ['B', 'Y', 'Enter'].includes(k)))).toBe(false);
       const everything = card({ flightMenu: true, actions: DEFERRED_ACTIONS }, modes);
-      for (const [text, key] of [['Next target', 'B'], ['Roster', 'O'], ['Accept prompt', 'Y'], ['Quick comms', 'Enter'], ['Docking view', '=']] as const) {
+      for (const [text, key] of [['Target the next ship', 'B'], ['Who is online', 'O'], ['Accept an invitation', 'Y'], ['Say something', 'Enter']] as const) {
         expect(everything.find((l) => l.text === text), text).toEqual({ text, keys: [key] });
       }
       expect(everything.find((l) => l.text === 'Flight menu')).toEqual({ text: 'Flight menu', keys: ['Esc', 'P'] });

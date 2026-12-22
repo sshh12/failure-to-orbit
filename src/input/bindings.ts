@@ -100,7 +100,6 @@ export const ALL_BUTTON_ACTIONS = [
   'flightMenu',
   'cycleTarget',
   'toggleRoster',
-  'dockingView',
   'openQuickComms',
   'acceptPrompt',
   'mfdCycle:0',
@@ -128,12 +127,10 @@ void axisListIsComplete;
 void buttonListIsComplete;
 
 /**
- * The v2 actions whose consumers arrive with the shared universe (ARCHITECTURE 19, additions for v2: the
- * target set, the roster, the docking view, quick comms, the prompt cards). No session and no page answers
- * them before wave 4. Their keys are bound all the same; their lines join the reference card when the page
- * says that it serves them.
+ * The actions about other pilots: a page without a shared universe answers none of them. Their keys are bound all
+ * the same; their lines join the reference card when the page says that it serves them.
  */
-export const DEFERRED_ACTIONS = ['cycleTarget', 'toggleRoster', 'dockingView', 'openQuickComms', 'acceptPrompt'] as const satisfies readonly ButtonActionV2[];
+export const DEFERRED_ACTIONS = ['cycleTarget', 'toggleRoster', 'openQuickComms', 'acceptPrompt'] as const satisfies readonly ButtonActionV2[];
 export type DeferredAction = (typeof DEFERRED_ACTIONS)[number];
 
 /**
@@ -233,14 +230,11 @@ export const DEFAULT_BINDINGS: readonly Binding[] = Object.freeze([
   // a page has one, P is the offline game's pause, as before v2, and Esc is the browser's alone.
   button('Escape', 'flightMenu', { requiresServed: true }),
   button('KeyP', 'flightMenu'),
-  // Targets, the roster, prompts and quick comms (ARCHITECTURE 19).
+  // Other pilots: targets, the pilot list, prompts and quick phrases.
   button('KeyB', 'cycleTarget'),
   button('KeyO', 'toggleRoster'),
   button('KeyY', 'acceptPrompt'),
   button('Enter', 'openQuickComms'),
-  // The view at the control port. ARCHITECTURE 19 proposed V, which the next couch of the cabin has taken since
-  // (request core-6, 'ui:nextSeat'), and every letter is bound: it sits right of the three display keys.
-  button('Equal', 'dockingView'),
   // Cockpit multi-function displays (left, centre, right).
   button('Digit9', 'mfdCycle:0'),
   button('Digit0', 'mfdCycle:1'),
@@ -354,7 +348,7 @@ const SAS_LABEL: Record<SasMode, string> = {
   portAlign: 'Port alignment',
 };
 
-export type BindingGroup = 'Attitude' | 'Translation' | 'Throttle & staging' | 'SAS' | 'Systems' | 'Time & navigation' | 'Views' | 'Cockpit displays';
+export type BindingGroup = 'Attitude' | 'Translation' | 'Throttle & staging' | 'SAS' | 'Systems' | 'Time & navigation' | 'Other pilots' | 'Views' | 'Cockpit displays';
 
 const AXIS_TEXT: Record<AxisAction, { group: BindingGroup; pos: string; neg: string }> = {
   pitch: { group: 'Attitude', pos: 'Pitch up', neg: 'Pitch down' },
@@ -389,11 +383,10 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   prevVessel: { group: 'Views', text: 'Previous vessel' },
   toggleHud: { group: 'Views', text: 'Hide / show HUD' },
   flightMenu: { group: 'Time & navigation', text: 'Flight menu' },
-  cycleTarget: { group: 'Time & navigation', text: 'Next target' },
-  toggleRoster: { group: 'Views', text: 'Roster' },
-  dockingView: { group: 'Views', text: 'Docking view' },
-  openQuickComms: { group: 'Systems', text: 'Quick comms' },
-  acceptPrompt: { group: 'Systems', text: 'Accept prompt' },
+  cycleTarget: { group: 'Other pilots', text: 'Target the next ship' },
+  toggleRoster: { group: 'Other pilots', text: 'Who is online' },
+  openQuickComms: { group: 'Other pilots', text: 'Say something' },
+  acceptPrompt: { group: 'Other pilots', text: 'Accept an invitation' },
   'mfdCycle:0': { group: 'Cockpit displays', text: 'Left display page' },
   'mfdCycle:1': { group: 'Cockpit displays', text: 'Centre display page' },
   'mfdCycle:2': { group: 'Cockpit displays', text: 'Right display page' },
@@ -440,7 +433,7 @@ export interface KeyHelpEntry {
   sasMode?: SasTargetMode;
 }
 
-export const BINDING_GROUP_ORDER: readonly BindingGroup[] = ['Attitude', 'Throttle & staging', 'SAS', 'Translation', 'Systems', 'Time & navigation', 'Views', 'Cockpit displays'];
+export const BINDING_GROUP_ORDER: readonly BindingGroup[] = ['Attitude', 'Throttle & staging', 'SAS', 'Translation', 'Systems', 'Time & navigation', 'Other pilots', 'Views', 'Cockpit displays'];
 
 const sasTargetModeOf = (b: Binding): SasTargetMode | null => SAS_TARGET_MODES.find((mode) => b.kind === 'button' && b.action === `sas:${mode}`) ?? null;
 

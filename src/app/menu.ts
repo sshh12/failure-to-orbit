@@ -56,7 +56,7 @@ import {
   type EyePose,
   type TransitPlan,
 } from '@/camera';
-import { DEFAULT_BINDINGS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS, type InputSystem } from '@/input';
+import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS, type InputSystem } from '@/input';
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects, type CoreRenderer } from '@/render/core';
 import { presentationVessel } from '@/session';
@@ -918,7 +918,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       transit: TRANSIT_BINDINGS,
       flightMenu: DEFAULT_BINDINGS.filter((b) => b.action === 'flightMenu').map((b) => b.code),
       label: keyLabel,
-      flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
+      flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },
     lobby: deps.lobby,
     practice,

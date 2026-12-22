@@ -8,9 +8,7 @@
  *   modifiers can never move the throttle.
  * - Fine control only toggles the sim flag; the input scaling is the simulation's job.
  * - View, HUD, flight-menu and cockpit-display actions are not the controller's: the app routes them to the view
- *   manager, HUD and cockpit. Nor are the actions of the shared universe that no session serves yet (the next
- *   target of the relevant set, the roster, the docking view, quick comms, prompts): the HUD and the shell of
- *   the multiplayer waves take them from `InputFrame.pressed`.
+ *   manager, HUD and cockpit; the actions about other pilots go to src/app/friends.ts.
  * - Refused commands (warp limits, staging lockout, no node for maneuver hold...) are reported through
  *   `notify`, which the app connects to Hud.notify.
  */
@@ -63,8 +61,19 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
   let throttle = 0;
   let synced = false;
 
+  /** Commands on their way to a server: its refusal arrives later, as an event. */
+  const pending = new Map<number, string>();
   const report = (what: string, r: CommandResult): void => {
     if (!r.ok) opts.notify?.(r.reason ?? `${what} refused`);
+    else if (r.pending && r.cmdId !== undefined) pending.set(r.cmdId, what);
+  };
+  const answered = (snapshot: SimSnapshot): void => {
+    if (pending.size === 0) return;
+    for (const e of snapshot.events) {
+      if (e.type !== 'commandResult' || !pending.has(e.cmdId)) continue;
+      if (!e.ok) opts.notify?.(e.reason ?? `${pending.get(e.cmdId)} refused`);
+      pending.delete(e.cmdId);
+    }
   };
 
   const run = (action: ButtonAction, snap: SimSnapshot, cmd: PlayerCommands): void => {
@@ -134,6 +143,7 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
         throttle = clamp(snapshot.appliedControls.throttle, 0, 1);
         synced = true;
       }
+      answered(snapshot);
       for (const action of input.pressed) if (isControllerAction(action)) run(action, snapshot, commands);
       if (!ctx.pointerCaptured) {
         const dt = clamp(realDt, 0, 0.25);

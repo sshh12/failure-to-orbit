@@ -61,6 +61,25 @@ export function followedVesselOf(snapshot: SimSnapshot): VesselSnapshot | null {
   return null;
 }
 
+/** The vessel that is the target, or that holds the targeted port; null for a body and without a target. */
+export function targetVesselOf(readouts: Readouts): string | null {
+  const ref = readouts.target?.ref;
+  return !ref || ref.kind === 'body' ? null : ref.kind === 'vessel' ? ref.id : ref.vesselId;
+}
+
+/** A ship somebody could fly or meet: not a stage, a fairing or the menu's display craft. */
+export const isShip = (v: VesselSnapshot): boolean => v.presentation !== true && v.crafts.some((c) => c.commandPart !== null);
+
+/**
+ * What a ship is called to the pilot `me` (an account id): the callsign of who flies it, whose it is when nobody does,
+ * and its own name when it is the pilot's.
+ */
+export function shipTitle(v: Pick<VesselSnapshot, 'name' | 'crafts' | 'helm'>, me: string | null): string {
+  if (v.helm.callsign !== null && v.helm.accountId !== me) return v.helm.callsign;
+  const base = v.crafts[0];
+  return base && base.ownerCallsign !== null && base.ownerId !== me ? `${base.ownerCallsign}'s ${v.name}` : v.name;
+}
+
 /** The craft of a vessel, base craft first (`VesselSnapshot.crafts`). */
 export function craftsOf(vessel: VesselSnapshot): readonly CraftSnapshot[] {
   return vessel.crafts;

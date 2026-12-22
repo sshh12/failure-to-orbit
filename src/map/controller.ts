@@ -18,7 +18,7 @@ import type { TargetRef } from '@/core/contracts/net';
 import type { CameraState } from '@/core/contracts/render';
 import type { ManeuverNode, Patch, SimSnapshot } from '@/core/contracts/sim';
 import type { MapElementInfo, MapUpdateResult, MapView } from '@/core/contracts/ui';
-import { bodyTarget, targetBodyOf } from '@/core/access/snapshotAccess';
+import { activeVesselOf, bodyTarget, isShip, shipTitle, targetVesselOf } from '@/core/access/snapshotAccess';
 import { utAtTrueAnomaly } from './anomalyTime';
 import {
   ARM_ALPHA,
@@ -148,7 +148,7 @@ type Pending =
   | { type: 'node'; nodeId: string; x: number; y: number; moved: number }
   /** A press on a trajectory: the patch and the true anomaly under the pointer, resolved at the press. */
   | { type: 'line'; patch: Patch; nu: number; x: number; y: number; moved: number }
-  | { type: 'body'; id: string; x: number; y: number; moved: number }
+  | { type: 'body' | 'vessel'; id: string; x: number; y: number; moved: number }
   | { type: 'empty'; x: number; y: number; moved: number };
 
 export interface PanelState {
@@ -302,6 +302,10 @@ function patchLine(scene: MapScene, list: 'current' | 'planned', index: number):
   return null;
 }
 
+const sameRef = (a: TargetRef | null, b: TargetRef | null): boolean => a === b || (a !== null && b !== null && a.kind !== 'port' && a.kind === b.kind && a.id === b.id);
+/** Aimed at already: a ship also while one of its docking ports is. */
+const aimsAt = (ref: TargetRef | null, readouts: SimSnapshot['readouts']): boolean => (ref?.kind === 'vessel' ? targetVesselOf(readouts) === ref.id : sameRef(ref, readouts.target?.ref ?? null));
+
 const rectsOverlap = (a: BlockedRect, b: BlockedRect): number => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 
 export class MapController implements MapView {
@@ -319,8 +323,8 @@ export class MapController implements MapView {
   private pending: Pending | null = null;
   private hover: Hover | null = null;
   private hoverPos: { x: number; y: number } | null = null;
-  /** A body click waiting out the double-click interval before it sets the target. */
-  private pendingTarget: { bodyId: string | null; due: number } | null = null;
+  /** A click on a body or a ship waiting out the double-click interval before it sets the target. */
+  private pendingTarget: { ref: TargetRef | null; due: number } | null = null;
   private commands: PlayerCommands | null = null;
   private panelFocused = false;
   private panelHovered = false;
@@ -513,14 +517,12 @@ export class MapController implements MapView {
       if (hit?.type === 'body') focus = { bodyId: hit.id };
       else if (hit?.type === 'vessel') focus = { vesselId: hit.id };
     }
-    // ---- a single body click: the target changes once no second click followed
+    // ---- a single click on a body or a ship: the target changes once no second click followed
     const t = this.pendingTarget;
-    if (t && tMs >= t.due && !pointer.released && !pointer.doubleClick && this.pending?.type !== 'body') {
+    if (t && tMs >= t.due && !pointer.released && !pointer.doubleClick && this.pending?.type !== 'body' && this.pending?.type !== 'vessel') {
       this.pendingTarget = null;
       // A click on the body being orbited clears whatever is targeted; on another body it targets that body.
-      if (t.bodyId === null) {
-        if (snapshot.readouts.target !== null) commands.setTarget(null);
-      } else if (targetBodyOf(snapshot.readouts) !== t.bodyId) commands.setTarget(bodyTarget(t.bodyId));
+      if (!aimsAt(t.ref, snapshot.readouts)) commands.setTarget(t.ref);
     }
 
     // ---- hover (for consumption, tooltips and the add-maneuver preview)
@@ -759,6 +761,14 @@ export class MapController implements MapView {
         const h = this.lineHit(scene, line, px, py, tol + line.width / 2);
         if (h) consider({ ...h, d: Math.max(0, h.d - line.width / 2) });
       }
+      // Another ship's orbit stands for the ship, behind the pilot's own path: a node goes where the two run together.
+      if (!best) {
+        for (const line of scene.lines) {
+          if (line.kind !== 'vesselOrbit') continue;
+          const h = this.lineHit(scene, line, px, py, tol + line.width / 2);
+          if (h) consider({ type: 'vessel', d: Math.max(0, h.d - line.width / 2), id: line.id.slice('vessel:'.length) });
+        }
+      }
     }
     if (best || !withBodies) return best;
     // Fallback: bodies (small icons by distance, discs by containment).
@@ -865,10 +875,8 @@ export class MapController implements MapView {
         return;
       }
       case 'vessel':
-        this.pending = { type: 'empty', x: px, y: py, moved: 0 };
-        return;
       case 'body':
-        this.pending = { type: 'body', id: hit.id, x: px, y: py, moved: 0 };
+        this.pending = { type: hit.type, id: hit.id, x: px, y: py, moved: 0 };
         return;
     }
   }
@@ -903,8 +911,14 @@ export class MapController implements MapView {
         // Clicking the body being orbited clears the target, any other body becomes it. Deferred by the
         // double-click interval: a double click focuses the body and must leave the target alone.
         const active = s.vessels.find((v) => v.id === s.activeVesselId);
-        const bodyId = active && active.bodyId === p.id ? null : p.id;
-        if (!this.pendingTarget || this.pendingTarget.bodyId !== bodyId) this.pendingTarget = { bodyId, due: tMs + DOUBLE_CLICK_MS };
+        this.targetSoon(active && active.bodyId === p.id ? null : bodyTarget(p.id), tMs);
+        return;
+      }
+      case 'vessel': {
+        // A click on another ship aims at it; the pilot's own and debris are only looked at.
+        const v = s.vessels.find((x) => x.id === p.id);
+        if (v && v.id !== s.activeVesselId && s.activeVesselId !== null && isShip(v)) this.targetSoon({ kind: 'vessel', id: v.id }, tMs);
+        else this.selected = null;
         return;
       }
       case 'empty':
@@ -913,6 +927,11 @@ export class MapController implements MapView {
       case 'node':
         return;
     }
+  }
+
+  private targetSoon(ref: TargetRef | null, tMs: number): void {
+    const was = this.pendingTarget;
+    if (!was || !sameRef(was.ref, ref)) this.pendingTarget = { ref, due: tMs + DOUBLE_CLICK_MS };
   }
 
   private applyDrag(scene: MapScene, pointer: PointerState, px: number, py: number, tMs: number): void {
@@ -1426,12 +1445,13 @@ export class MapController implements MapView {
         continue;
       }
       const r = (v.active ? 9.5 : 7) * k;
-      const e = point('v', v.vesselId, v.bodyId, v.x, v.y, r, ICON.vessel, v.active ? COLORS.vessel : COLORS.otherVessel, v.active ? 1 : 0.9, v.active ? ACTIVE_RANK : 1, v.name);
+      const e = point('v', v.vesselId, v.bodyId, v.x, v.y, r, ICON.vessel, v.active ? COLORS.vessel : v.target ? COLORS.targetVessel : COLORS.otherVessel, v.active || v.target ? 1 : 0.9, v.active ? ACTIVE_RANK : v.target ? 2 : 1, v.name);
       e.rot = v.dirX === 0 && v.dirY === 0 ? -Math.PI / 2 : Math.atan2(v.dirY, v.dirX);
       e.tx = v.dirX;
       e.ty = v.dirY;
-      e.priority = v.active ? 8.5 : 1;
+      e.priority = v.active ? 8.5 : v.target ? 8 : 1;
       e.label = oneLine(v.name);
+      if (v.target) e.labelColor = labelTint(COLORS.targetVessel);
       if (v.active) {
         e.labelColor = labelTint(COLORS.vessel);
         activeEntry = e;
@@ -1906,7 +1926,9 @@ export class MapController implements MapView {
       // vessel: its height above the body's reference radius stands in, which is the same on a sphere and off by
       // the bulge on an oblate body (request presentation-sweep-12).
       const alt = v.id === s.activeVesselId ? s.readouts.altitudeAsl : body ? Math.hypot(v.r.x, v.r.y, v.r.z) - body.radius : NaN;
-      return [v.name, `${v.controllable ? 'Vessel' : 'Debris'} around ${body?.name ?? v.bodyId}`, `Altitude ${formatDistance(alt, 'altitude')}`];
+      const title = shipTitle(v, activeVesselOf(s)?.helm.accountId ?? null);
+      const aims = s.activeVesselId !== null && v.id !== s.activeVesselId && isShip(v);
+      return [title, ...(title === v.helm.callsign ? [`Flies ${v.name}`] : []), `${v.controllable ? 'Vessel' : 'Debris'} around ${body?.name ?? v.bodyId}`, `Altitude ${formatDistance(alt, 'altitude')}`, ...(aims ? [v.id === targetVesselOf(s.readouts) ? 'Your target' : 'Click to target'] : [])];
     }
     return null;
   }

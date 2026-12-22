@@ -53,25 +53,27 @@ import type { Quat } from '@/core/math/quat';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
-import { createFlightController, createInputSystem, DEFAULT_BINDINGS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
+import { createFlightController, createInputSystem, DEFAULT_BINDINGS, DEFERRED_ACTIONS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
 import { cockpitLayouts } from '@/render/cockpit';
 import { coreOf, createRenderer, type CoreRenderer, type TextureUploadFrame } from '@/render/core';
 import { createSession, rehearse } from '@/session';
 import { DEFAULT_STREAMER_OPTIONS } from '@/render/terrain';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain';
 import type { IntakeStats } from '@/terrain/intake';
-import { createGuideCard, createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
+import { createFriendsHud, createGuideCard, createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
 import { createFlightAssist, keyOf } from './assist';
 import { runToRest } from './cameraRest';
 import { createCinema } from './cinema';
 import type { Delivery } from './delivery';
 import { rankedOrder, timedFeature } from './featureTiming';
 import { createGameFeatures, type GameFeatures } from './features';
+import { createFriends, TIME_RULES } from './friends';
 import { createGpuBallast, type GpuBallast } from './ballast';
 import { prepareAppGraphics, startAppGraphics, type AppGraphics } from './graphics';
 import { createStageFade } from './stageFade';
 import { handOverPresented } from './handOverView';
 import { holdHomeHeights, homeTerrainBodies, type HomeHeights } from './homeHeights';
+import { joinLink } from './joinLink';
 import { createLaunchRehearsal, type LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport, LoadingScreen, StepProgress } from './loading';
 import { createFlightSwitch, type FlightSwitch } from './flightSwitch';
@@ -79,6 +81,7 @@ import { linkNotice } from './linkNotice';
 import { createMenuHost, type MenuHost } from './menu';
 import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from './universeLink';
 import { ROLLED_BACK } from '@/client/net';
+import { createNameplates } from './nameplates';
 import { createPendingSession } from './pendingSession';
 import { mixAbout } from './poseMath';
 import { createPictureStops, type PictureStop, type PictureStopHit } from './pictureStops';
@@ -371,7 +374,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // On the menu path the page opens a flight menu (Esc, P: the shell's), so the table's `flightMenu` keys are
   // served; created BEFORE the shell so that its key listener runs first (the Esc that closes the flight menu is
   // still the menu's when the shell sees it).
-  const input = createInputSystem(canvas, { captureKeyboard: settings.captureKeyboard, ...(deps.menu ? { served: { flightMenu: true } } : {}) });
+  const input = createInputSystem(canvas, { captureKeyboard: settings.captureKeyboard, served: { actions: DEFERRED_ACTIONS, ...(deps.menu ? { flightMenu: true } : {}) } });
   let rendererOrNull: CoreRenderer | null = null;
   /** The height authority, once its pinned pyramids are in (the shell is on the page before). */
   let terrainOrNull: TerrainAuthority | null = null;
@@ -706,16 +709,30 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const keyFor = (action: ButtonAction | UiAction): string | null => keyOf(DEFAULT_BINDINGS, action);
   const startKind = scenario.start.kind;
   const lossWatch = new FlightLossWatch();
+  const friendsHud = createFriendsHud({
+    keys: { list: keyFor('toggleRoster'), accept: keyFor('acceptPrompt') },
+    timeRules: TIME_RULES,
+    onList: (open) => friends.openList(open),
+    onTarget: (id) => friends.aimAt(id),
+    onMeet: (id) => friends.meet(id),
+    onInviteLink: () => friends.copyLink(),
+    onAnswer: (id, accept) => friends.answer(id, accept),
+    onPhrase: (index) => friends.say(index),
+    onPhraseTo: () => friends.sayTo(),
+    onClearTarget: () => friends.clearTarget(),
+    onPorts: () => friends.aimAtPort(),
+  });
   const hud = createHud({
     defs,
     gpu,
     navball,
+    friends: friendsHud,
     dispatch: (a) => input.trigger(a),
     requestKeyboardCapture: () => void input.requestKeyboardCapture(),
     releaseKeyboardCapture: () => input.releaseKeyboardCapture(),
     // Clean footage: `?capturepill=0`.
     showCaptureControl: settings.capturePill,
-    keyHelp: keyHelpEntries(input.bindings, deps.menu ? { flightMenu: true } : undefined),
+    keyHelp: keyHelpEntries(input.bindings, { actions: DEFERRED_ACTIONS, ...(deps.menu ? { flightMenu: true } : {}) }),
     keyFor,
     commands: () => sim.commands,
     // A lost ship. Direct path: the scenario from its beginning. Menu path: the same launch again, or the menu, which
@@ -735,6 +752,19 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), damage: () => lossWatch.damage, setThrottle: (v) => controller.setThrottle(v) });
   const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => assist.toggleGuide(false), onAutopilot: () => assist.toggleAutopilot(), ...(deps.menu ? { onFlyAgain: () => menu?.flyAgain() } : {}) });
   hud.root.append(guideCard.root);
+  const friends = createFriends({
+    defs,
+    net: link,
+    shared: () => link !== null && sim.active !== home,
+    me: () => link?.identity?.callsign() ?? null,
+    commands: () => sim.commands,
+    bindings: input.bindings,
+    storage: pageStorage(),
+    notify: (m, tone) => hud.notify(m, tone),
+    inviteLink: (name) => joinLink(location, name),
+    copy: (text) => navigator.clipboard.writeText(text),
+  });
+  const nameplates = createNameplates({ defs });
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
 
   // ------------------------------------------------------------------------------------ cameras and views
@@ -1206,6 +1236,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     });
   };
 
+  /** What the nameplates keep clear of (read a few times a second: it is a layout). */
+  let platesClearOf: ReturnType<typeof hudObstacles> = [];
   const hudObstacles = (): { x: number; y: number; width: number; height: number }[] => {
     const out: { x: number; y: number; width: number; height: number }[] = [];
     const origin = canvas.getBoundingClientRect();
@@ -1236,7 +1268,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // Under the loading screen the keys do nothing (a Space pressed while waiting must not fire a stage).
     const held = loading.active;
     const sampled = input.sample();
-    const f = held ? { ...sampled, pressed: new Set<ButtonAction>(), ui: new Set<never>() } : sampled;
+    const awake = held ? { ...sampled, pressed: new Set<ButtonAction>(), ui: new Set<never>() } : sampled;
+    const f = !menu || !menu.owns ? friends.input(awake, snapshot, now / 1000) : awake;
     if (f.ui.has('ui:keyHelp')) hud.toggleKeyHelp();
     // Home: the chase view back to its default framing (request app-integration-14).
     if (f.ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
@@ -1371,7 +1404,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       }
     }
     assist.update(snapshot, realDt, !inMenu && !pilot.engaged);
+    friends.update(snapshot, now / 1000, !inMenu);
     if (!menuCamera) {
+      friendsHud.show(friends.view);
+      if (hud.visible && frames % OBSTACLE_INTERVAL === 0) platesClearOf = snapshot.vessels.length > 1 ? hudObstacles() : [];
+      friendsHud.showPlates(hud.visible ? nameplates.place({ snapshot, camera: view.camera, width: canvas.clientWidth, height: canvas.clientHeight, obstacles: platesClearOf, free: hud.freeArea(), now: now / 1000 }) : null);
       guideCard.show(assist.card);
       guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);

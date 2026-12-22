@@ -233,21 +233,19 @@ export type ButtonAction =
   | 'flightMenu'
   | 'cycleTarget'
   | 'toggleRoster'
-  | 'dockingView'
   | 'openQuickComms'
   | 'acceptPrompt';
 
 /**
  * v2 button actions (ARCHITECTURE 19): 'flightMenu' opens or closes the flight menu over the live flight
- * (Esc, P; it replaced v1's 'pause': nothing pauses in a shared universe); 'cycleTarget' selects the next target of the relevant set (B);
- * 'toggleRoster' shows or hides the roster (O); 'dockingView' is the view at the control port (the Equal
- * key: V is the next couch, `ui:nextSeat`; the presentation sweep's choice, accepted by the lead);
- * 'openQuickComms' opens the quick-comms wheel (Enter); 'acceptPrompt' accepts the oldest open prompt (Y).
+ * (Esc, P; it replaced v1's 'pause': nothing pauses in a shared universe); 'cycleTarget' aims at the next ship in view (B);
+ * 'toggleRoster' shows or hides the pilot list (O); 'openQuickComms' opens the quick phrases (Enter);
+ * 'acceptPrompt' accepts the oldest open prompt (Y).
  *
  * Members of `ButtonAction` since the lead step of sub-wave 3.2 (2026-11-16): the binding table and its
  * reference card (src/input/bindings.ts) list every action, and gain these entries in that sub-wave.
  */
-export type ButtonActionV2 = 'flightMenu' | 'cycleTarget' | 'toggleRoster' | 'dockingView' | 'openQuickComms' | 'acceptPrompt';
+export type ButtonActionV2 = 'flightMenu' | 'cycleTarget' | 'toggleRoster' | 'openQuickComms' | 'acceptPrompt';
 
 /** Pointer state for one frame, in CSS pixels relative to the canvas. Shared by camera rigs and the map view. */
 export interface PointerState {

@@ -125,7 +125,7 @@ describe('chords of the browser (Control and Meta)', () => {
   it('every bound key pressed with Control or Meta passes through: not the game\'s on keydown or keyup, no action, no axis, not held', () => {
     const codes = [...new Set(DEFAULT_BINDINGS.map((b) => b.code))].filter((code) => !MODIFIER_KEYS.includes(code));
     // The zoom, open, bookmark, redo and send chords that the v2 keys had taken, and the old ones (reload, find, print, tabs).
-    for (const code of ['Equal', 'KeyO', 'KeyB', 'KeyY', 'Enter', 'KeyR', 'KeyF', 'KeyP', 'Tab', 'Digit1', 'Minus', 'Digit0']) expect(codes, code).toContain(code);
+    for (const code of ['KeyO', 'KeyB', 'KeyY', 'Enter', 'KeyR', 'KeyF', 'KeyP', 'Tab', 'Digit1', 'Minus', 'Digit0']) expect(codes, code).toContain(code);
     for (const mods of [CTRL, META, { ...CTRL, shift: true }, { ...CTRL, alt: true }]) {
       const c = createInputCore(DEFAULT_BINDINGS);
       for (const code of codes) {
@@ -141,10 +141,10 @@ describe('chords of the browser (Control and Meta)', () => {
     }
     // Without the modifier the same keys are the game's.
     const c = createInputCore(DEFAULT_BINDINGS);
-    expect(c.keyDown('Equal', false, NO_MODS)).toBe(true);
+    expect(c.keyDown('KeyO', false, NO_MODS)).toBe(true);
     expect(c.keyDown('KeyR', false, { ...NO_MODS, shift: true, alt: true })).toBe(true);
-    expect([...c.sample().pressed].sort()).toEqual(['dockingView', 'toggleRcs']);
-    expect(c.keyUp('Equal')).toBe(true);
+    expect([...c.sample().pressed].sort()).toEqual(['toggleRcs', 'toggleRoster']);
+    expect(c.keyUp('KeyO')).toBe(true);
   });
 
   it('a press stays what it was until the key is released: the game\'s when Control comes later, the browser\'s when Control goes first', () => {
@@ -237,7 +237,7 @@ describe('Esc and the flight menu', () => {
 
   it('the keys of the deferred actions stay bound whatever the page serves: their actions reach the frame', () => {
     const c = createInputCore(DEFAULT_BINDINGS);
-    for (const code of ['KeyB', 'KeyO', 'KeyY', 'Enter', 'Equal', 'Semicolon', 'Quote', 'Backslash']) expect(c.keyDown(code, false, NO_MODS), code).toBe(true);
-    expect([...c.sample().pressed].sort()).toEqual(['acceptPrompt', 'cycleTarget', 'dockingView', 'openQuickComms', 'sas:antiTarget', 'sas:portAlign', 'sas:target', 'toggleRoster']);
+    for (const code of ['KeyB', 'KeyO', 'KeyY', 'Enter', 'Semicolon', 'Quote', 'Backslash']) expect(c.keyDown(code, false, NO_MODS), code).toBe(true);
+    expect([...c.sample().pressed].sort()).toEqual(['acceptPrompt', 'cycleTarget', 'openQuickComms', 'sas:antiTarget', 'sas:portAlign', 'sas:target', 'toggleRoster']);
   });
 });

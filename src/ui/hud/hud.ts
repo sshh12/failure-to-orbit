@@ -90,6 +90,8 @@ import { drawNavballBezel } from '../navball/bezel';
 import { HUD_BALL_LIP, HUD_BALL_RADIUS_FRACTION } from '../navball/navballMath';
 import type { NavballRendererImpl } from '../navball/navballRenderer';
 import { AttrSlot, bar, classFlag, el, FillSlot, Flag, hiddenFlag, hudButton, INTERACTIVE_ATTR, RevealSlot, TextSlot, ToneSlot } from './dom';
+import type { FriendsHud } from './friends';
+import { FRIENDS_CSS } from './friendsStyles';
 import { HUD_CSS, HUD_STYLE_ID } from './hudStyles';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 
@@ -144,6 +146,8 @@ export interface HudOptions {
   failureActions?: readonly HudFailureAction[];
   /** Asked with every snapshot: why the ship is lost and what to do differently, null while it is not. Default: the mission's own word. */
   loss?: (s: SimSnapshot) => HudLoss | null;
+  /** The parts about other pilots (friends.ts): the HUD gives them their places, the app what they show. */
+  friends?: FriendsHud;
   /** Further buttons on the key card's head (the launch guide). */
   helpActions?: readonly HudFailureAction[];
   /**
@@ -395,7 +399,7 @@ export function createHud(opts: HudOptions): HudImpl {
   if (!document.getElementById(HUD_STYLE_ID)) {
     const style = document.createElement('style');
     style.id = HUD_STYLE_ID;
-    style.textContent = HUD_CSS;
+    style.textContent = HUD_CSS + FRIENDS_CSS;
     document.head.appendChild(style);
   }
 
@@ -848,6 +852,14 @@ export function createHud(opts: HudOptions): HudImpl {
   const helpClass = classFlag(root, 'help-open');
 
   root.append(tc, tr, lcol, rcol, bottom, failed, help);
+  const { friends } = opts;
+  if (friends) {
+    root.prepend(friends.plates);
+    tr.prepend(...friends.right);
+    tc.insertBefore(friends.centre, toastsEl);
+    lcol.append(friends.left);
+    bottom.before(...friends.over);
+  }
 
   // ---------------------------------------------------------------------------------- navball canvas
   const ctx = ballCanvas.getContext('webgpu');

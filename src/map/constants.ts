@@ -204,6 +204,7 @@ export const COLORS = {
   /** Planned patches along the chain: yellow, orange, magenta, lime (clearly apart where two legs run side by side). */
   planned: [hex('#ffd166'), hex('#ff7a3d'), hex('#ee66e0'), hex('#a9e35e')] as readonly Rgba[],
   vesselOrbit: hex('#b8c4d6', 0.45),
+  targetOrbit: hex('#ff5bd6', 0.75),
   debrisOrbit: hex('#7d879a', 0.2),
   /** Orbit of the hovered vessel or debris. */
   hoverOrbit: hex('#f2f7ff', 0.85),
@@ -229,6 +230,8 @@ export const COLORS = {
   /** The active vessel's chevron: the colour of its own trajectory (COLORS.current[0]). */
   vessel: hex('#4fc3f7'),
   otherVessel: hex('#c9d3e0'),
+  /** The targeted ship and its orbit: the navball's target marker. */
+  targetVessel: hex('#ff5bd6'),
   debris: hex('#8a94a6', 0.85),
   body: hex('#c9d3e0'),
   text: hex('#eef4fb'),
