@@ -6,7 +6,7 @@
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/menu/mouse.spec.ts --project=functional
  */
 import { expect, expectNoErrors, test } from '../harness';
-import { click, clickPrompt, hooks, openLab, press, shot, waitMain, waitState } from './menuPage';
+import { click, clickPrompt, hooks, openLab, press, shot, waitFocus, waitMain, waitState } from './menuPage';
 
 test.setTimeout(15 * 60_000);
 
@@ -35,5 +35,28 @@ test('the deploy flow by mouse only, Back by the prompt bar, the tabs by click, 
   // Back from the hub by the prompt bar reaches the title.
   await clickPrompt(page, 'Back', 'title');
   expect((await hooks(page)).spawn).not.toBe('queued');
+  await expectNoErrors(page, pageLog);
+});
+
+test('the pointer passing over the craft list chooses nothing: a click does, and a second click goes on with it', async ({ page, pageLog }) => {
+  await openLab(page, '&queue=free');
+  await press(page, 'Enter', 'hub/play');
+  await press(page, 'Enter', 'deploy/vehicle', 'vehicle-*');
+  const craft = page.locator('.sh-rail-body [data-focus^="vehicle-"]');
+  const [first, second, third] = await Promise.all([0, 1, 2].map((i) => craft.nth(i).getAttribute('data-focus')));
+  const chosen = page.locator('.sh-list .is-selected');
+  await expect(chosen).toHaveAttribute('data-focus', first!);
+  for (const passed of [second!, third!]) {
+    await page.locator(`[data-focus="${passed}"]`).hover();
+    await waitFocus(page, passed);
+    await expect(chosen).toHaveAttribute('data-focus', first!);
+  }
+  await page.locator(`[data-focus="${third!}"]`).click();
+  await expect(chosen).toHaveAttribute('data-focus', third!);
+  expect((await hooks(page)).state).toBe('deploy/vehicle');
+  await page.locator(`[data-focus="${second!}"]`).hover();
+  await page.keyboard.press('ArrowUp');
+  await expect(chosen).toHaveAttribute('data-focus', first!);
+  await click(page, first!, 'deploy/pad');
   await expectNoErrors(page, pageLog);
 });

@@ -270,6 +270,8 @@ export function createShell(deps: ShellDeps): Shell {
   let note: { text: string; left: number } | null = null;
   let pointerDown = false;
   let pointerMoved = false;
+  /** The focus is where the pointer passed, not where a key or a click put it. */
+  let focusPointed = false;
   let shown = '';
   let lastName = '';
   let barKey = '';
@@ -1361,7 +1363,7 @@ export function createShell(deps: ShellDeps): Shell {
     v.live?.();
     if (!modal) {
       const remembered = v.focusNow ? null : changed ? focusMemory.get(name) : focusId;
-      setFocus(remembered && byFocusId(root, remembered) ? remembered : (v.focus && byFocusId(root, v.focus) ? v.focus : firstFocusable()), changed);
+      setFocus(remembered && byFocusId(root, remembered) ? remembered : (v.focus && byFocusId(root, v.focus) ? v.focus : firstFocusable()), changed, !(focusPointed && remembered === focusId));
     }
     refreshScrollCues(root);
     scrimFollow = SCRIM_FOLLOW_S;
@@ -1669,9 +1671,11 @@ export function createShell(deps: ShellDeps): Shell {
 
   const firstFocusable = (): string | null => (modal ? modal.root : rail).querySelector<HTMLElement>('[data-focus]')?.dataset['focus'] ?? root.querySelector<HTMLElement>('.sh-stage [data-focus]')?.dataset['focus'] ?? null;
 
-  const setFocus = (id: string | null, scroll: boolean): void => {
+  /** `picked` is false while the pointer only passes over a control: that lights it and chooses nothing. */
+  const setFocus = (id: string | null, scroll: boolean, picked = true): void => {
     for (const e of Array.from(root.querySelectorAll('.is-focus'))) e.classList.remove('is-focus');
     focusId = id;
+    focusPointed = !picked;
     if (!id) return;
     const e = byFocusId(modal ? modal.root : root, id);
     if (!e) return;
@@ -1679,7 +1683,7 @@ export function createShell(deps: ShellDeps): Shell {
     if (document.activeElement !== e) e.focus({ preventScroll: true });
     // A long list scrolls inside its box to keep a focus moved by KEY in view (never under a resting pointer).
     if (scroll) revealInScroll(e);
-    view?.onFocus?.(id);
+    view?.onFocus?.(id, picked);
   };
 
   const focusables = (): { id: string; rect: DOMRect }[] =>
@@ -1890,7 +1894,7 @@ export function createShell(deps: ShellDeps): Shell {
     const t = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-focus]');
     if (!t || !root.contains(t) || t.dataset['focus'] === focusId) return;
     if (modal && !modal.root.contains(t)) return;
-    setFocus(t.dataset['focus']!, false);
+    setFocus(t.dataset['focus']!, false, false);
   };
   let pointerAt = { x: NaN, y: NaN };
   const onPointerMove = (e: PointerEvent): void => {
@@ -1916,7 +1920,8 @@ export function createShell(deps: ShellDeps): Shell {
       setFocus(focusId, false);
       return;
     }
-    setFocus(t.dataset['focus']!, false);
+    // (The focus a press gives comes before its click, and the click does the choosing.)
+    setFocus(t.dataset['focus']!, false, !pointerDown);
   };
   const onPointerDown = (): void => {
     pointerDown = true;
