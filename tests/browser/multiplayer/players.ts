@@ -113,7 +113,7 @@ export async function leave({ page }: Player): Promise<void> {
   await settle(page, 6);
   if ((await hooks(page)).modal !== 'offerCode') return;
   await saveScreenshot(page, SHOTS, 'recovery-code-offered');
-  await page.waitForFunction(() => window.__shell!.hooks().modalReady);
+  await page.waitForFunction(() => window.__menu!.hooks()['modalReady']);
   await press(page, 'modal-secondary');
 }
 

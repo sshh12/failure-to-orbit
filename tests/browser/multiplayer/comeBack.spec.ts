@@ -59,7 +59,9 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   expect(refused).toBeGreaterThan(0);
   expect(away.resident, JSON.stringify(away)).toBeLessThan(away.wanted);
   await page.unroute(packs);
-  await expect.poll(async () => { const g = await ground(page); return g.resident / g.wanted; }, { timeout: 90_000 }).toBe(1);
+  // (As fine as beside a pad: the levels come in one under the other.)
+  await expect.poll(async () => { const g = await ground(page); return g.resident === g.wanted ? g.residentLevel : -1; }, { timeout: 90_000 }).toBeGreaterThan(14);
+  await settle(page, 60);
   await saveScreenshot(page, SHOTS, 'ground-back');
   await expect(last(page)).toHaveCount(0);
 
