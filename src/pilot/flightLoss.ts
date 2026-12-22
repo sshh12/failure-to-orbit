@@ -6,6 +6,7 @@
  */
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
+import { enginesThrust } from './generic/common';
 
 export interface FlightLoss {
   /** "Broke up: aerodynamic load at 12 km, 640 m/s". */
@@ -120,7 +121,7 @@ export class FlightLossWatch {
     const v = s.vessels.find((x) => x.id === this.shipId);
     if (v?.situation === 'prelaunch') this.standing = r.altitudeRadar;
     const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
-    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: r.thrust > 0 };
+    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0 };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
     else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
   }
