@@ -230,7 +230,7 @@ export interface GameDeps {
   onFatal: (message: string) => void;
   /**
    * THE MENU PATH (ARCHITECTURE 23): the shell over the live scene has the page from the title on, and a flight
-   * begins where its transit hands over (menu.ts). The session is then the page's local universe for its life.
+   * begins where its transit hands over (menu.ts). The page's own universe is then its scene, and Practice.
    * Absent: THE DIRECT PATH, as before the menu existed (`?scenario=`, `&pilot=1`): the scenario is flown at once
    * behind the loading screen.
    */
@@ -1141,8 +1141,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // THE KEY IS OFFERED: what waited behind it has the link now - the craft's, the pad's and the cabin's data (their
     // models and the reduced copies of their maps first); behind the turntable's craft drawn on its ground
     // (`releaseBehindHero`) the home bodies' heights and the full maps; behind the sites' body's heights that
-    // body's material set and what the page held back (the Milky Way's faces: delivery.ts `release`); then the
-    // calibration's data (`firstCalibration`).
+    // body's material set and what the page held back (the Milky Way's faces: delivery.ts `release`).
     bootTimeline.play = performance.now();
     sampleCompilations();
     clearInterval(compilationsTimer);

@@ -40,10 +40,18 @@ interface Player {
   vesselId: string;
 }
 
+/** Every player's page, for the pictures of a run that fails. */
+const open: [string, Page][] = [];
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) for (const [callsign, page] of open) await saveScreenshot(page, SHOTS, `failed-${callsign}`).catch(() => undefined);
+  open.length = 0;
+});
+
 /** A browser of its own: the title, and the menu behind it. */
 async function arrive(browser: Browser, callsign: string): Promise<Player> {
-  const context = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const context = await browser.newContext({ viewport: { width: 1024, height: 640 } });
   const page = await context.newPage();
+  open.push([callsign, page]);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openPage(page, '/?mute=1', { timeoutMs: BOOT_MS });
