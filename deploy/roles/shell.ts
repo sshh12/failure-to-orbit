@@ -13,7 +13,7 @@
  *   /_whoami                the address headers the origin received (the CDN measurement)
  *
  * Egress budgets per UTC day (settings; ARCHITECTURE 16.2), each a hard stop (a response's length is reserved
- * at admission, deploy/roles/egress.ts): the client build's files 3 GB (then 503 with Retry-After; the page
+ * at admission, deploy/roles/egress.ts): the client build's files 10 GB (then 503 with Retry-After; the page
  * keeps answering); the boot pack 1 GB and 16 responses at once, 2 per address (then a 302 to the presigned copy
  * in the bucket); the mirror 8 GB (then 429). The page, the endpoint document, version.json and /_whoami count
  * against the public budget of the program entry (deploy/main.ts). Every hashed route (/p/, /boot/, hashed assets) answers

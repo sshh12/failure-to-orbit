@@ -414,6 +414,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
             leaving = true;
             location.reload();
           }),
+          ground: { sets: homeTerrainBodies(defs).map((id) => defs.bodies[id]!.terrain!.tileset), source: deps.delivery.files },
           reportError,
           onFlightEnd: (end) => menu?.endFlight(end),
         })

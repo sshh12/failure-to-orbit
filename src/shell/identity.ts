@@ -97,7 +97,9 @@ function chooseView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, done
       },
       (e: unknown) => {
         flow.phase = 'choose';
-        flow.error = `The callsign could not be taken: ${e instanceof Error ? e.message : String(e)}`;
+        // (The service's own words: it knows what is taken, reserved or not allowed.)
+        const reason = e instanceof Error ? e.message : String(e);
+        flow.error = /[.!?]$/.test(reason) ? reason : `${reason}.`;
         ctx.send({ type: 'unlock' });
         paint();
       },

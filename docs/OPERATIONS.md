@@ -124,7 +124,7 @@ log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds th
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
 | `TILE_CACHE_MB`, `TILE_STORE_MB` | game | Pack bytes on disk (1024) and decoded tiles in memory (256) |
 | `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |
-| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_BOOT_BYTES_PER_DAY`, `EGRESS_MIRROR_BYTES_PER_DAY` | shell | Daily limits: 3, 1 and 8 GB, then refusal |
+| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_BOOT_BYTES_PER_DAY`, `EGRESS_MIRROR_BYTES_PER_DAY` | shell | Daily limits: 10, 1 and 8 GB, then refusal |
 
 ## 7. Capacity and cost
 
@@ -142,8 +142,11 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 - Prices: $10 per GB-month of memory, $20 per vCPU-month, $0.05 per GB sent, volume $0.15 and bucket $0.015 per GB-month.
   Bucket reads are free, which is why tiles come from the bucket and why its CORS rule must name the page's origin.
 - Estimates, a month: idle $7 to $13; five players round the clock $14 to $18; fourteen $28 to $32. Hobby includes $5.
-- Visitors cost more than players: a build is 175 MB (`assets/vehicle` alone 100 MB) and `shell` sends it. At 3 GB a day that
-  can be fewer than 20 first visits. Raise `EGRESS_CLIENT_BYTES_PER_DAY` before sharing the link widely; 100 GB costs $5.
+- Visitors cost more than players: a build is 175 MB (`assets/vehicle` alone 100 MB) and `shell` sends it, so the limit of
+  10 GB a day is at least 57 first visits. Past it a new visitor gets no game until 00:00 UTC.
+- What $50 a month allows: five players take $18, the other $32 buy 640 GB, 21 GB a day. `shell`'s limits add up to that:
+  client 10, mirror 8, other answers 2, boot pack 1. Spent in full every day they cost $31.50. Raising
+  `EGRESS_CLIENT_BYTES_PER_DAY` by 10 GB (57 more first visits a day) can cost $15 a month more.
 - The owner's ceilings: about $30 a month idle, $50 with five players. Ask before going past them or leaving Hobby.
 
 ## 8. Licences and credits

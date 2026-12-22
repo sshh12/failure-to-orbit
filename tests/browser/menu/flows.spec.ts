@@ -1,7 +1,6 @@
 /**
  * The flows the review of 2026-11-24 found broken (docs/qa/v2/shell-menu.review-1.md, Part B), each as the
  * browser test that would have caught it, over stores that TICK:
- *   blocker 1  the recovery code cannot be left by any key, tab or the browser's Back until it is confirmed;
  *   blocker 2  Abandon asks first and states the rule's effect; Rename has a real field; failures are shown;
  *   blocker 3  a waiting launch request follows the player as a chip, its seat leads to the pad through the
  *              "Your pad is ready" card, Practice while it waits asks first, and a request withdrawn in a held
@@ -25,12 +24,15 @@ const toBriefing = async (page: Parameters<typeof openLab>[0]): Promise<void> =>
   await press(page, 'Enter', 'deploy/briefing');
 };
 
-test('blocker 1: the recovery code cannot be left by a key, a tab or Back, and is gone from the page once confirmed', async ({ page, pageLog }) => {
+test('the first Play asks for a callsign, says what is wrong with one, offers free ones, and goes straight on with it', async ({ page, pageLog }) => {
   await openLab(page, '&queue=free&identity=new');
   await press(page, 'Enter', 'hub/play', 'launch');
   await press(page, 'Enter', 'hub/play/identity', 'callsign');
   // No tab bar on the identity screen: nothing to click away by.
   expect(await page.locator('.sh-topbar [data-focus^="tab-"]').count()).toBe(0);
+  // A callsign that would do stands in the field already.
+  await expect(page.locator('[data-focus="callsign-confirm"]')).toHaveAttribute('aria-disabled', 'false');
+  await page.locator('[data-focus="callsign"]').fill('');
   await page.keyboard.type('kestrel-41');
   await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('is taken');
   await expect(page.locator('[data-testid="callsign-verdict"] [data-suggestion]').first()).toHaveText('KESTREL-41-2');
@@ -44,30 +46,13 @@ test('blocker 1: the recovery code cannot be left by a key, a tab or Back, and i
   expect(await page.locator('[data-focus="callsign"]').inputValue()).toBe('freq-we');
   await page.locator('[data-focus="callsign"]').fill('');
   await page.keyboard.type('heron-9');
-  await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('HERON-9 is free');
+  await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('✓ HERON-9');
   await shot(page, 'identity-callsign-1280');
   expect(await clipped(page)).toEqual([]);
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelector('[data-testid="recovery-code"]') !== null, undefined, { timeout: 30_000 });
-  await waitFocus(page, 'recovery-saved');
-  expect((await hooks(page)).lock).toBe('identity');
-  const code = (await page.locator('[data-testid="recovery-code"]').textContent())!;
-  expect(code).toMatch(/^([2-9A-HJ-NP-Z]{4}-){4}[2-9A-HJ-NP-Z]{4}$/);
-  await shot(page, 'identity-recovery-1280');
-  expect(await clipped(page)).toEqual([]);
-  // Every way out the review found, and the others: none leaves the card, and the code stays.
-  for (const key of ['Escape', 'Backspace', 'KeyQ', 'KeyE', 'KeyF', 'KeyR', 'Delete', 'Tab']) await page.keyboard.press(key);
-  await page.goBack();
-  await settle(page, 10);
-  const sent = await page.evaluate(() => [{ type: 'tab', tab: 'credits' }, { type: 'back' }, { type: 'overlay', overlay: null }, { type: 'launch' }].map((e) => window.__shell!.shell.machine.send(e)));
-  expect(sent).toEqual([false, false, false, false]);
-  expect((await hooks(page)).state).toBe('hub/play/identity');
-  await expect(page.locator('[data-testid="recovery-code"]')).toHaveText(code);
-  // The explicit confirmation is the only way on; after it the code is nowhere in the page.
-  await page.locator('[data-focus="recovery-saved"]').focus();
-  await press(page, 'Enter', 'deploy/vehicle', 'vehicle-*');
+  // Straight on: no code to save first (Settings > Callsign makes one when it is asked for).
+  await waitState(page, 'deploy/vehicle');
   expect((await hooks(page)).lock).toBeNull();
-  expect(await page.evaluate((c) => document.documentElement.innerHTML.includes(c), code)).toBe(false);
   await expect(page.locator('.sh-who')).toContainText('HERON-9');
   await expectNoErrors(page, pageLog);
 });
@@ -81,7 +66,7 @@ test('blocker 2 and finding 11: Abandon asks first and states the rule; Rename h
   await press(page, 'ArrowDown', undefined, 'ship-ship-2');
   await press(page, 'ArrowDown', undefined, 'ship-ship-3');
   await expect(page.locator('[data-testid="ship-detail"]')).toContainText('another tab or device');
-  await expect(page.locator('.sh-prompts')).not.toContainText('Resume');
+  await expect(page.locator('.sh-prompts')).not.toContainText('Fly');
   await shot(page, 'hub-ships-flown-elsewhere-1280');
   await press(page, 'ArrowUp', undefined, 'ship-ship-2');
   await press(page, 'ArrowUp', undefined, 'ship-ship-1');
@@ -539,12 +524,14 @@ test('finding 13: a callsign check that fails is made once for that name, never 
   await press(page, 'Enter', 'hub/play', 'launch');
   await press(page, 'Enter', 'hub/play/identity', 'callsign');
   const checks = (): Promise<number> => page.evaluate(() => window.__shell!.identity.checks);
+  // (The callsign it starts with has its answer.)
+  await expect.poll(checks).toBe(1);
   // The service fails the next check (rate-limited, or down for a moment).
   await page.evaluate(() => window.__shell!.identity.failNextCheck('The service is busy'));
-  await page.keyboard.type('heron-9');
+  await page.locator('[data-focus="callsign"]').fill('heron-9');
   await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('could not be checked (The service is busy). Change it to try again.');
   const after = await checks();
-  expect(after).toBe(1);
+  expect(after).toBe(2);
   // Three seconds of text ticks: the name has its answer (a failure), and the service is not asked again.
   await settle(page, 180);
   expect(await checks()).toBe(after);
@@ -552,7 +539,7 @@ test('finding 13: a callsign check that fails is made once for that name, never 
   await expect(page.locator('[data-focus="callsign-confirm"]')).toHaveAttribute('aria-disabled', 'true');
   // A changed name is a new question: one more check, and its answer.
   await page.keyboard.type('1');
-  await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('is free');
+  await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText('✓ HERON-91');
   expect(await checks()).toBe(after + 1);
   await settle(page, 120);
   expect(await checks()).toBe(after + 1);

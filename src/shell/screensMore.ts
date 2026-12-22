@@ -103,7 +103,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const slots = el('span', '', '');
   const list = el('div', 'sh-list');
   const parts = ships.map((s) => {
-    const r = row(`ship-${s.vesselId}`, 'sh-none', playerText(s.name, NAME_MAX), '', '', '', () => resume(s), false);
+    const r = row(`ship-${s.vesselId}`, 'sh-none', playerText(s.name, NAME_MAX), '', '', '', () => (goneId === null && s.vesselId === ctx.sel.shipId ? resume(s) : choose(`ship-${s.vesselId}`)), false);
     list.append(r.row);
     return { id: s.vesselId, parts: r };
   });
@@ -114,7 +114,8 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const facts = el('p', 'sh-body sh-dim', '');
   // "Show on the map" is offered only where a host answers it (review 2, N14: a button and a key that did nothing).
   const canTrack = deps.spectate?.ship === true;
-  const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon', () => void abandon(), deps.keys.label('Delete')), ...(canTrack ? [button('ship-track', 'Show on the map', () => void track(), deps.keys.label('KeyF'))] : []));
+  const says = el('p', 'sh-body sh-dim', isNever(rules.expiry.unownedCraftRetention) ? 'Abandon gives the ship up for good.' : `Abandon gives the ship up for good; it is removed ${span(rules.expiry.unownedCraftRetention)} later.`);
+  const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(canTrack ? [button('ship-track', 'Show on the map', () => void track(), deps.keys.label('KeyF'))] : []));
   const track = (): boolean => {
     const s = selected();
     if (!s) return false;
@@ -122,8 +123,8 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     return true;
   };
   const detailLabel = el('div', 'sh-label', 'Why it is kept');
-  detail.append(detailLabel, why, facts, block, actions);
-  const go = primary('ship-resume', 'Resume', '', () => {
+  detail.append(detailLabel, why, facts, block, actions, says);
+  const go = primary('ship-resume', 'Fly this ship', '', () => {
     const s = selected();
     if (s && goneId === null) resume(s);
   }, deps.keys.label('Enter'));
@@ -137,7 +138,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const goneSelected = (): RemovedShip | undefined => (goneId === null ? undefined : removedNow().find((r) => r.craftId === goneId));
   const goneList = el('div', 'sh-list');
   const goneParts = removed.map((r) => {
-    const p = row(`gone-${r.craftId}`, 'sh-none', playerText(r.name, NAME_MAX), '', '', 'removed', () => undefined);
+    const p = row(`gone-${r.craftId}`, 'sh-none', playerText(r.name, NAME_MAX), '', '', 'removed', () => choose(`gone-${r.craftId}`));
     p.row.classList.add('sh-static');
     goneList.append(p.row);
     return { id: r.craftId, parts: p };
@@ -175,7 +176,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     // The detail explains the line in focus: a removed craft (when, and why in the rule's own numbers), else the selected ship.
     const g = goneSelected();
     setText(detailLabel, g ? 'Why it was removed' : 'Why it is kept');
-    actions.hidden = g !== undefined;
+    actions.hidden = says.hidden = g !== undefined;
     if (g) {
       const w = removedWords(g, now, rules, deps.format);
       const key = `${g.craftId}|${w.why}`;
@@ -188,7 +189,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       block.hidden = true;
       go.root.setAttribute('aria-disabled', 'true');
       go.sub.dataset['v'] = 'gone';
-      setText(go.sub, 'Removed: nothing to resume');
+      setText(go.sub, 'It was removed');
       return;
     }
     why.dataset['gone'] = '';
@@ -203,12 +204,22 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     setText(block, b ?? '');
     block.hidden = b === null;
     go.root.setAttribute('aria-disabled', String(b !== null));
-    // The ship's name under "Resume" is a player's string: an isolated run, as everywhere (found by hostile.spec.ts).
-    const under = b !== null ? 'Cannot be resumed now' : `name:${s.name}`;
+    // The ship's name under the button is a player's string: an isolated run, as everywhere (found by hostile.spec.ts).
+    const at = ` · ${where(s, ctx)}`;
+    const under = b !== null ? 'It cannot be flown now' : `name:${s.name}${at}`;
     if (go.sub.dataset['v'] !== under) {
       go.sub.dataset['v'] = under;
-      go.sub.replaceChildren(b !== null ? 'Cannot be resumed now' : playerText(s.name, NAME_MAX));
+      go.sub.replaceChildren(...(b !== null ? [under] : [playerText(s.name, NAME_MAX), at]));
     }
+  };
+  /** A ship, or a craft that is gone, becomes the one the detail and the keys are about. */
+  const choose = (id: string): void => {
+    const before = goneId;
+    goneId = id.startsWith('gone-') && removedNow().some((r) => r.craftId === id.slice('gone-'.length)) ? id.slice('gone-'.length) : null;
+    const sid = id.startsWith('ship-') ? id.slice('ship-'.length) : null;
+    const other = sid !== null && sid !== ctx.sel.shipId && shipsNow().some((s) => s.vesselId === sid);
+    if (other) ctx.sel.shipId = sid;
+    if (other || goneId !== before) live();
   };
   live();
   return {
@@ -221,7 +232,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       // A removed craft offers nothing but the way back.
       if (!s || goneId !== null) return [{ action: 'menu:back', text: 'Back' }];
       const can = resumeBlock(s, offered.has(s.vehicleId), ctx.linkUp()) === null;
-      return [...(can ? [{ action: 'menu:activate', text: 'Resume' }] : []), ...(ctx.linkUp() ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(canTrack ? [{ action: 'menu:secondary', text: 'Map' }] : []), { action: 'menu:back', text: 'Back' }];
+      return [...(can ? [{ action: 'menu:activate', text: 'Fly' }] : []), ...(ctx.linkUp() ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(canTrack ? [{ action: 'menu:secondary', text: 'Map' }] : []), { action: 'menu:back', text: 'Back' }];
     },
     // The keys of a ship act on the selected ship, never while the focus is on a craft that is gone.
     actions: { 'menu:secondary': () => canTrack && goneId === null && track(), 'menu:edit': () => goneId === null && rename(), 'menu:remove': () => goneId === null && abandon() },
@@ -229,14 +240,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     hero: () => ({ subject: 'earth' }),
     key: () => `${shipsNow().map((s) => `${s.vesselId}:${s.name}`).join('|')}#${removedNow().map((r) => r.craftId).join('|')}`,
     live,
-    onFocus: (id) => {
-      const before = goneId;
-      goneId = id.startsWith('gone-') && removedNow().some((r) => r.craftId === id.slice('gone-'.length)) ? id.slice('gone-'.length) : null;
-      const sid = id.startsWith('ship-') ? id.slice('ship-'.length) : null;
-      const picked = sid !== null && sid !== ctx.sel.shipId && shipsNow().some((s) => s.vesselId === sid);
-      if (picked) ctx.sel.shipId = sid;
-      if (picked || goneId !== before) live();
-    },
+    onFocus: (id, picked) => picked && choose(id),
   };
 }
 
@@ -295,8 +299,8 @@ export function universeScreen(ctx: ScreenCtx): ScreenView {
     focus: `rule-${ctx.sel.topic}`,
     hero: () => ({ subject: ctx.state.main === 'hub' ? 'earth' : 'flight' }),
     key: () => `${rules.id}|${rules.version}`,
-    onFocus: (id) => {
-      if (id.startsWith('rule-') && id.slice(5) !== ctx.sel.topic) show(id.slice(5));
+    onFocus: (id, picked) => {
+      if (picked && id.startsWith('rule-') && id.slice(5) !== ctx.sel.topic) show(id.slice(5));
     },
   };
 }
@@ -355,8 +359,8 @@ export function creditsScreen(ctx: ScreenCtx): ScreenView {
     prompts: () => [{ action: 'menu:activate', text: 'Go to' }, { action: 'menu:back', text: 'Back' }],
     focus: groups.size > 0 ? `credit-${[...groups.keys()][0]}` : undefined,
     hero: () => ({ subject: 'earth' }),
-    onFocus: (id) => {
-      if (id.startsWith('credit-')) heads.get(id.slice(7))?.scrollIntoView({ block: 'start' });
+    onFocus: (id, picked) => {
+      if (picked && id.startsWith('credit-')) heads.get(id.slice(7))?.scrollIntoView({ block: 'start' });
     },
   };
 }
