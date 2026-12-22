@@ -486,7 +486,7 @@ export function createFriends(o: FriendsOptions): Friends {
       link = o.inviteLink(callsign);
       viewDue = 0;
       o.copy(link).then(
-        () => o.notify('Link copied. Whoever opens it launches next to you', 'info'),
+        () => o.notify('Link copied. Whoever opens it launches next to you.', 'info'),
         () => o.notify('The browser did not copy the link: select it in the list and copy it', 'caution'),
       );
     },

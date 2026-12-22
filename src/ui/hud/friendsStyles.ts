@@ -14,7 +14,9 @@ export const FRIENDS_CSS = /* css */ `
 .hud .fr-why li + li { margin-top: calc(var(--u) * 0.4); }
 
 /* ---------------------------------------------------------------- pilot list */
-.hud .fr-list { position: absolute; right: calc(var(--rcol) + var(--gap) * 2); top: calc(var(--gap) + var(--u) * 4.4); width: calc(var(--u) * 46); max-height: calc(100% - var(--u) * 36); display: flex; flex-direction: column; padding: calc(var(--u) * 0.8) calc(var(--u) * 1.2) calc(var(--u) * 1); z-index: 2; }
+/* Under the line of the prompt and the toasts, which are wider than the gap beside it; a second one passes over it. */
+.hud .tc { z-index: 3; }
+.hud .fr-list { position: absolute; right: calc(var(--rcol) + var(--gap) * 2); top: calc(var(--u) * 17.4); width: calc(var(--u) * 46); max-height: calc(100% - var(--u) * 48); display: flex; flex-direction: column; padding: calc(var(--u) * 0.8) calc(var(--u) * 1.2) calc(var(--u) * 1); z-index: 2; }
 .hud .fr-rows { overflow-y: auto; margin: calc(var(--u) * 0.6) 0; }
 .hud .fr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(var(--u) * 1); align-items: center; padding: calc(var(--u) * 0.6) 0; border-top: 1px solid var(--line); }
 .hud .fr-who { display: flex; align-items: baseline; gap: 0.7em; }

@@ -125,7 +125,9 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await expect(hud(bob.page, 'target-panel')).toContainText('MIRA');
   await picture(bob, 'friends-target');
   // She is off the screen: an arrow points to her. Looking around brings her into view, under her name and distance.
-  await expect(hud(bob.page, 'target-arrow')).toBeVisible();
+  const arrow = hud(bob.page, 'target-arrow').locator('.fr-plate');
+  await expect(arrow).toContainText('MIRA');
+  await expect(arrow).toBeVisible();
   const plate = bob.page.locator('.hud:not(.hud-warm) .fr-plates > .fr-plate[data-tone="target"]');
   for (let i = 0; i < 24 && !(await plate.isVisible()); i++) {
     await bob.page.mouse.move(700, 400);
@@ -136,7 +138,7 @@ test('two friends find each other by link, in the list and in time, and talk', a
   }
   await expect(plate).toContainText('MIRA');
   await expect(plate).toContainText(/4\s018\sm/);
-  await expect(hud(bob.page, 'target-arrow')).toBeHidden();
+  await expect(arrow).toBeHidden();
   await picture(bob, 'friends-nameplate');
   await tap(bob, 'm');
   await settle(bob.page, 60);
