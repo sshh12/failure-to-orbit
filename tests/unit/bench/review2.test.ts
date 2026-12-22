@@ -148,16 +148,16 @@ describe('finding 1: a result is solved for a canvas, and says so', () => {
   it('a record of the probe alone (the rest was skipped) is decided again for a larger canvas', async () => {
     const s = memory();
     const small: [number, number] = [1600, 900];
-    const probe = await runProbe(fakeHost(2, { displayPx: small }), table, opts());
+    const probe = await runProbe(fakeHost(2.1, { displayPx: small }), table, opts());
     expect([probe.displayPx, probe.preset]).toEqual([small, 'ultra']);
     const rec = storeProbe(input(s, small), probe, 1);
     expect([rec.canvasPx, rec.canvasSolve]).toEqual([small, 'measured']);
     const b = startGraphics(input(s, UHD));
-    // What a probe flown on the large canvas itself says (Medium: High at 2.4 MP is predicted at 9.4 ms, just over the share).
-    const there = await runProbe(fakeHost(2, { displayPx: UHD }), table, opts());
+    // What a probe flown on the large canvas itself says (Medium: High is predicted over the share).
+    const there = await runProbe(fakeHost(2.1, { displayPx: UHD }), table, opts());
     expect([b.stored!.canvasPx, b.stored!.canvasSolve, b.preset]).toEqual([UHD, 'resolved', there.preset]);
     expect(there.preset).toBe('medium');
-    expect(fakeHost(2, { displayPx: UHD }).trueMs('liftoff', b.profile)).toBeLessThanOrEqual(limit);
+    expect(fakeHost(2.1, { displayPx: UHD }).trueMs('liftoff', b.profile)).toBeLessThanOrEqual(limit);
   });
 
   it("the reviewer's real case: a resize from 1280 x 720 to 2560 x 1440 after the second flight: everything is flown again on the new size", async () => {

@@ -140,12 +140,14 @@ const SHADOW_OFF_ELEVATION = -2 * DEG;
 const SHADOW_MAX_HALF_EXTENT = 2.5e6;
 /** Targets of the shadow pass: the map the render core reads, and the moments of the extinction for this package's lookups. */
 const SHADOW_TARGETS: GPUColorTargetState[] = [{ format: 'rgba32float' }, { format: 'rgba16float' }];
-/** Marches of a pixel that its radiance averages while nothing moves: the game, and a deterministic still. */
 /**
  * Levels of the moment map: the air and the far side of a cloud read it blurred (a shadow hundreds of
  * metres from the cloud that casts it has a penumbra, and 24 samples of a sight line cannot carry edges).
  */
 const MOMENT_MIPS = 4;
+/** Step budget for which the definition's step rule is written. */
+const FULL_STEPS = 96;
+/** Most marches of a pixel that its radiance averages: in the game, and in a deterministic still. */
 const HISTORY_MARCHES = 8;
 const HISTORY_MARCHES_STILL = 32;
 /** Change of the sun's direction over four frames (rad) from which a cloud pixel keeps no history at all. */
@@ -232,6 +234,7 @@ export class CloudSystem {
   private readonly quarterGeom: ManagedTarget;
   private readonly screen: ManagedTarget;
   private readonly depth: ManagedTarget;
+  private readonly motion: ManagedTarget;
   /** Radiance history and cloud geometry: two targets each, written and read in alternate frames (`cur`). */
   private readonly histories: [ManagedTarget, ManagedTarget];
   private readonly geoms: [ManagedTarget, ManagedTarget];
@@ -346,6 +349,7 @@ export class CloudSystem {
     this.quarterGeom = this.core.createTarget(`${id}.cloud.freshGeom`, 'rgba32float', 0.25);
     this.screen = this.core.createTarget(`${id}.cloud.screen`, 'rgba16float', 0.5, RT | GPUTextureUsage.COPY_SRC);
     this.depth = this.core.createTarget(`${id}.cloud.depth`, 'rg32float', 0.5);
+    this.motion = this.core.createTarget(`${id}.cloud.motion`, 'rgba16float', 0.5);
     this.geoms = [0, 1].map((i) => this.core.createTarget(`${id}.cloud.geom${i}`, 'rgba32float', 0.5, RT | GPUTextureUsage.COPY_SRC)) as [ManagedTarget, ManagedTarget];
     this.histories = [0, 1].map((i) => this.core.createTarget(`${id}.cloud.history${i}`, 'rgba16float', 0.5)) as [ManagedTarget, ManagedTarget];
     const tile = (label: string, format: GPUTextureFormat): GPUTexture => this.core.createTextureChecked({ label, format, size: [FINE_TILE_SIZE, FINE_TILE_SIZE], usage: RT | GPUTextureUsage.COPY_SRC });
@@ -370,7 +374,7 @@ export class CloudSystem {
     });
     this.resolveLayout = device.createBindGroupLayout({
       label: `${id}.cloudResolve`,
-      entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), tex(3), tex(4, 'unfilterable-float')],
+      entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), tex(3), tex(4, 'unfilterable-float'), tex(5, 'unfilterable-float')],
     });
     this.shadowLayout = device.createBindGroupLayout({
       label: `${id}.cloudShadow`,
@@ -388,7 +392,7 @@ export class CloudSystem {
       label: `${id}.cloudResolve`,
       fragment: CLOUD_RESOLVE_FS_WGSL,
       layouts: [this.resolveLayout],
-      targets: [{ format: 'rgba16float' }, { format: 'rg32float' }, { format: 'rgba32float' }, { format: 'rgba16float' }],
+      targets: [{ format: 'rgba16float' }, { format: 'rg32float' }, { format: 'rgba32float' }, { format: 'rgba16float' }, { format: 'rgba16float' }],
     });
     this.shadowPipeline = fullscreenPipeline({ label: `${id}.cloudShadow`, fragment: cloudShadowFsWgsl(false), layouts: [this.shadowLayout], targets: SHADOW_TARGETS });
     this.shadowInPlacePipeline = fullscreenPipeline({ label: `${id}.cloudShadowInPlace`, fragment: cloudShadowFsWgsl(true), layouts: [this.shadowInPlaceLayout], targets: SHADOW_TARGETS });
@@ -458,7 +462,7 @@ export class CloudSystem {
 
   /** Changes whenever a view handed out by this object was replaced (target sizes, coverage, noise). */
   get version(): number {
-    return this.resourceVersion + this.screen.version + this.depth.version + this.geoms[0].version + this.geoms[1].version;
+    return this.resourceVersion + this.screen.version + this.depth.version + this.motion.version + this.geoms[0].version + this.geoms[1].version;
   }
   /** Which of the two geometry targets this frame writes: `geomView` alternates between two views with it. */
   get parity(): number {
@@ -470,7 +474,11 @@ export class CloudSystem {
   get depthView(): GPUTextureView {
     return this.depth.view;
   }
-  /** Half-resolution cloud geometry along each ray (begin, end, mean distance; 3.0e38 = none), for the atmosphere march. */
+  /** Motion of the clouds over the screen ('clouds.motion'). */
+  get motionView(): GPUTextureView {
+    return this.motion.view;
+  }
+  /** Half-resolution cloud geometry along each ray (begin, end, mean distance; mean 3.0e38 = no cloud), for the atmosphere march. */
   get geomView(): GPUTextureView {
     return this.geoms[this.cur]!.view;
   }
@@ -846,11 +854,14 @@ export class CloudSystem {
 
   /**
    * March steps of a cloud ray this frame: the quality setting times the governor's quality scale (the
-   * long rays, towards the horizon and over a deck, are the ones that use the whole budget; the step rule
-   * is coarsened to fit it, shapes and opacity stay).
+   * long rays, towards the horizon and over a deck, are the ones that use the whole budget; what is left of
+   * a ray then is marched in longer and longer steps).
    */
   stepBudget(frame: FrameContext): number {
-    return Math.max(8, Math.round(coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY)['steps']! * frame.qualityScale));
+    return Math.max(8, Math.round(this.levelSteps() * frame.qualityScale));
+  }
+  private levelSteps(): number {
+    return coreOf(this.ctx).quality.params('clouds', ATMOSPHERE_QUALITY)['steps']!;
   }
 
   /** Switch the cloud terms of the uniform block and of the deferred lighting off. */
@@ -939,7 +950,9 @@ export class CloudSystem {
     u.set('cloudShell', R + params.bottomAltitude, R + params.topAltitude, params.bottomAltitude, params.topAltitude);
     u.set('cloudLow', params.lowThicknessM, params.lowExtinction, params.lowEdgeSoftness, params.lowCoverageGain);
     u.set('cloudLow2', params.fairWeatherCoverage, params.mesoscaleAmplitude, params.detailErosion, params.detailFadeFootprintM);
-    u.set('cloudLow3', params.lowThinDensity, params.lowDensityVariation, 0, 0);
+    // A lower quality level takes longer steps, so that a ray gets as far with its budget. (Not the governor's
+    // scale, which changes in flight: longer steps find a little less cloud.)
+    u.set('cloudLow3', params.lowThinDensity, params.lowDensityVariation, Math.max(1, FULL_STEPS / this.levelSteps()));
     // Each half-resolution pixel is marched every fourth frame, through a different point of its area and at
     // a different step phase each time (a function of the march index alone, so it also runs while the
     // frame's noise is frozen): the resolve averages the marches of a pixel into an edge as wide as the
@@ -1226,7 +1239,14 @@ export class CloudSystem {
       this.device.createBindGroup({
         label: `${this.id}.cloudResolve${i}`,
         layout: this.resolveLayout,
-        entries: [u, { binding: 1, resource: this.quarterColor.view }, { binding: 2, resource: this.quarterGeom.view }, { binding: 3, resource: this.histories[1 - i]!.view }, { binding: 4, resource: this.geoms[1 - i]!.view }],
+        entries: [
+          u,
+          { binding: 1, resource: this.quarterColor.view },
+          { binding: 2, resource: this.quarterGeom.view },
+          { binding: 3, resource: this.histories[1 - i]!.view },
+          { binding: 4, resource: this.geoms[1 - i]!.view },
+          { binding: 5, resource: this.ctx.resources.get('scene.depthHalf') },
+        ],
       }),
     );
     const shadowInputs: GPUBindGroupEntry[] = [u, { binding: 1, resource: this.coverageNow }, { binding: 2, resource: this.baseNoise }, { binding: 3, resource: this.detailNoise }, { binding: 9, resource: this.coverageWideNow }];
@@ -1332,6 +1352,7 @@ export class CloudSystem {
           { view: this.depth.view, clearValue: none, loadOp: 'clear', storeOp: 'store' },
           { view: this.geoms[this.cur]!.view, clearValue: none, loadOp: 'clear', storeOp: 'store' },
           { view: this.histories[this.cur]!.view, clearValue: neutral, loadOp: 'clear', storeOp: 'store' },
+          { view: this.motion.view, clearValue: { r: 0, g: 0, b: 1000, a: 0 }, loadOp: 'clear', storeOp: 'store' },
         ],
         timestampWrites: this.ctx.perf.gpuPass(`${this.id}.cloudResolve`) as GPURenderPassTimestampWrites | undefined,
       });
@@ -1375,7 +1396,8 @@ export class CloudSystem {
   /**
    * Read the resolved cloud buffers back (tests and diagnosis), half resolution, row 0 first:
    * `radiance` = rgba (pre-exposed, premultiplied radiance; a = transmittance), `geometry` = rgba (distance
-   * where the cloud begins, where it ends, its opacity-weighted mean; 3.0e38 = no cloud).
+   * where the cloud begins, where it ends, its opacity-weighted mean, marches averaged). Without a cloud the
+   * end and the mean are 3.0e38 and the begin is the distance of the scene.
    */
   async readBuffers(): Promise<{ width: number; height: number; radiance: Float32Array; geometry: Float32Array }> {
     const [width, height] = this.screen.size;
@@ -1389,8 +1411,9 @@ export class CloudSystem {
 
   /**
    * Read a rectangle of the tile targets of the full-resolution march back (tests and diagnosis), row 0
-   * first: `radiance` and `geometry` as in `readBuffers`. Tile texel (0, 0) is the render-target pixel
-   * `atmo.tile.xy` (the origin of the scissor rectangle that `AtmosphereDebug.selection()` reports).
+   * first: `radiance` and `geometry` as in `readBuffers` (without a cloud the begin is 3.0e38 as well). Tile
+   * texel (0, 0) is the render-target pixel `atmo.tile.xy` (the origin of the scissor rectangle that
+   * `AtmosphereDebug.selection()` reports).
    */
   async readFineBuffers(rect: { x: number; y: number; width: number; height: number }): Promise<{ width: number; height: number; radiance: Float32Array; geometry: Float32Array }> {
     const half = new Uint16Array(await readTexturePixels(this.device, this.fineColor, rect, 8));
@@ -1424,7 +1447,7 @@ export class CloudSystem {
   }
 
   dispose(): void {
-    for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, ...this.geoms, ...this.histories]) t.destroy();
+    for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, this.motion, ...this.geoms, ...this.histories]) t.destroy();
     this.fineColor.destroy();
     this.fineGeom.destroy();
     this.shadowTex.destroy();
