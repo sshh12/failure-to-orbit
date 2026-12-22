@@ -296,7 +296,7 @@ describe('two piloted craft near each other whose CLOCKS ARE APART are not one i
     const { rg, annClock, bobClock } = await clocksApart(300);
     const refused = rg.u.timeRequest('ann', rg.u.tickOf(annClock), { kind: 'jumpToClock', clockId: bobClock.id });
     expect(refused.ok).toBe(false);
-    expect(refused.reason).toMatch(/inside the join distance of beta, whose pilot is not linked with you/);
+    expect(refused.reason).toMatch(/right beside BOB's .*: its pilot has to invite you/);
     const ask = rg.u.timeRequest('ann', rg.u.tickOf(annClock), { kind: 'link', accountId: 'bob' });
     expect(rg.u.timeRequest('bob', rg.u.tickOf(bobClock), { kind: 'reply', proposalId: ask.proposalId!, accept: true }).ok).toBe(true);
     const granted = rg.u.timeRequest('ann', rg.u.tickOf(annClock), { kind: 'jumpToClock', clockId: bobClock.id });
@@ -314,7 +314,7 @@ describe('two piloted craft near each other whose CLOCKS ARE APART are not one i
     expect(rg.u.timeRequest('bob', rg.u.tickOf(bobClock), { kind: 'reply', proposalId: ask.proposalId!, accept: true }).ok).toBe(true);
     const refused = rg.u.timeRequest('ann', rg.u.tickOf(annClock), { kind: 'jumpToClock', clockId: bobClock.id });
     expect(refused.ok).toBe(false);
-    expect(refused.reason).toMatch(/The arrival would pass beta too closely/);
+    expect(refused.reason).toMatch(/The arrival would pass BOB's .* too closely/);
     // HOLD: rate 0, the pilot stays seated while the craft is, for every purpose, passive (U8).
     const held = rg.u.timeRequest('bob', rg.u.tickOf(bobClock), { kind: 'hold', on: true });
     expect(held, `the hold: ${held.reason ?? ''}`).toMatchObject({ ok: true });

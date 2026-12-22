@@ -476,6 +476,18 @@ export interface PilotRec {
   seatCraft?: string;
 }
 
+/** An open question of one pilot to another: to link, to meet at a tick (`meetTick`), or to come to the asker's time (`invite`). */
+export interface PendingPrompt {
+  from: string;
+  to: string;
+  meetTick: number | null;
+  /** Up-time it lapses at. */
+  untilUpMs: number;
+  invite?: true;
+  /** The inviter was told that the other one tried and could not. */
+  refusedTold?: true;
+}
+
 /** A pad of a site as the directory keeps it: its class, its limits, where it is, and its one timetable. */
 export interface PadRec {
   key: string;
@@ -524,7 +536,7 @@ export interface QueueEntry {
   pad?: string;
 }
 
-export type NoticeKind = 'departure' | 'arrival' | 'clearing' | 'keepOut' | 'range' | 'info' | 'inconsistency' | 'behind';
+export type NoticeKind = 'departure' | 'arrival' | 'clearing' | 'keepOut' | 'range' | 'info' | 'inconsistency' | 'behind' | 'invite';
 
 /** Everything the directory hands to its host besides the answer of the call: in the order it happened. */
 export type Effect =

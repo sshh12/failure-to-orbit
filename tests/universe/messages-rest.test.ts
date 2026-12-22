@@ -150,13 +150,13 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     expect(farSeen).toBe(40);
   }, 300_000);
 
-  it('the near tier\'s numbers are the rules\' (request universe-directory-21): asked with the attitude grid alone, a ship inside `limits.nearBand` is in the near band, one inside `limits.nearReach` in the far band, one beyond it in neither; a number stated for a session is that session\'s', async () => {
+  it('the near tier\'s numbers are the rules\' (request universe-directory-21): asked with the attitude grid alone, a ship inside `limits.nearBand` is in the near band, one inside `limits.nearReach` in the far band, one beyond it in neither unless a pilot flies it; a number stated for a session is that session\'s', async () => {
     const { rg, feed } = await rigWithMessages(rulesWith({ limits: { nearReach: 30_000, nearBand: 3000, relevantDistance: 12_000 } }));
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.ship('beta', 'bob', { x: 0, y: 2000, z: 0 }, v3.zero(), FERRY);
     rg.ship('gamma', 'cat', { x: 0, y: 10_000, z: 0 }, v3.zero(), FERRY);
     rg.ship('delta', 'dan', { x: 0, y: 50_000, z: 0 }, v3.zero(), FERRY);
-    for (const [account, vessel] of [['ann', 'alpha'], ['bob', 'beta'], ['cat', 'gamma'], ['dan', 'delta']] as const) rg.seat(account, vessel);
+    for (const [account, vessel] of [['ann', 'alpha'], ['bob', 'beta'], ['cat', 'gamma']] as const) rg.seat(account, vessel);
     await rg.fly(1);
     const ids = (m: { vessels: { vesselId: string }[] } | null): string[] => (m ? m.vessels.map((v) => v.vesselId).sort() : []);
     const byRules = feed.near('ann', { attitude: nearAttitude });
@@ -170,6 +170,11 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     const relevant = feed.relevant('ann')!;
     expect(relevant.type).toBe('relevantFull');
     expect((relevant as { entries: { vesselId: string }[] }).entries.map((e) => e.vesselId).sort()).toEqual(['alpha', 'beta', 'gamma']);
+    // A pilot in the fourth ship: it is followed wherever it is about the body, and so is a target.
+    rg.seat('dan', 'delta');
+    await rg.fly(1);
+    expect(ids(feed.near('ann', { attitude: nearAttitude }).far)).toEqual(['delta', 'gamma']);
+    expect((feed.relevant('ann', null, true) as { entries: { vesselId: string }[] }).entries.map((e) => e.vesselId).sort()).toEqual(['alpha', 'beta', 'delta', 'gamma']);
     rg.host.dispose();
   }, 120_000);
 
@@ -329,16 +334,16 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     expect(feed.feedOf('ann')).toBeNull();
     for (const tap of rg.host.taps) tap.events?.({ islandId: h.id, clockId: 'live', bodyId: rg.earth, tick: h.island.tick }, [
       { type: 'touchdown', ut: h.island.tick / TPS, vesselId: 'alpha', speed: 1.25, surface: 'land', partId: 'leg' },
-      { type: 'vesselRemoved', ut: h.island.tick / TPS, vesselId: 'beta', reason: 'pressure' },
+      { type: 'undocked', ut: h.island.tick / TPS, vesselId: 'alpha', partId: 'port', otherPartId: 'port', newVesselIds: ['beta'] },
       { type: 'engineIgnition', ut: h.island.tick / TPS, vesselId: 'alpha', partId: 'engine' },
     ]);
     const lines = wire(feed.feedOf('ann')!);
-    expect(lines.events.map((e) => e.kind)).toEqual(['landing', 'removed']);
+    expect(lines.events.map((e) => e.kind)).toEqual(['landing', 'undocked']);
     expect(lines.events[0]!.vesselIds).toEqual(['alpha']);
     expect(lines.events[0]!.callsigns).toEqual(['ANN']);
     expect(lines.events[0]!.tick).toBe(h.island.tick);
     expect(lines.events[0]!.text).toContain('touched down at 1.3 m/s');
-    expect(lines.events[1]!.text).toContain('(pressure)');
+    expect(lines.events[1]!.text).toContain('undocked');
     expect(new Set(lines.events.map((e) => e.id)).size).toBe(2);
     expect(feed.feedOf('ann')).toBeNull();
 

@@ -20,7 +20,7 @@ import type { UniverseRules } from '@/core/contracts/net';
 import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjunction';
 import type { Timer, UniverseCore } from './core';
 import { padsOf } from './pads';
-import { VesselRec, type AccountRec, type ClockRec, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PilotRec, type QueueEntry } from './records';
+import { VesselRec, type AccountRec, type ClockRec, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
 import { decodeDoc, docText, encodeDoc } from './stored';
 import { intervalName, type PadInterval } from './timetable';
 
@@ -464,7 +464,7 @@ export function loadState(u: UniverseCore, stored: StoredUniverse, core: CoreLoa
     .map(([, doc]) => decodeDoc(doc) as QueueEntry)
     .sort((a, b) => a.seq - b.seq);
 
-  for (const [id, doc] of table('prompt')) u.pendingLinks.set(id, decodeDoc(doc) as { from: string; to: string; meetTick: number | null });
+  for (const [id, doc] of table('prompt')) u.pendingLinks.set(id, decodeDoc(doc) as PendingPrompt);
   for (const [id, doc] of table('meeting')) u.meets.set(id, decodeDoc(doc) as { with: string; tick: number });
   for (const [id, doc] of table('deferred')) u.deferred.set(id, decodeDoc(doc) as DeferredAct[]);
   for (const [id, doc] of table('denied')) u.denied.set(id, decodeDoc(doc) as Set<string>);

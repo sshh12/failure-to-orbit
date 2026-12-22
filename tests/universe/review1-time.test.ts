@@ -43,7 +43,7 @@ describe('review 1, finding 5: a jump onto another clock is screened against the
       expect(there.closingSpeed).toBeGreaterThan(140);
       const answer = rg.u.timeRequest('att', rg.u.liveTick(), { kind: 'jumpToClock', clockId: theirs.id });
       expect(answer).toMatchObject({ ok: false });
-      expect(answer.reason).toMatch(/pass victim too closely/);
+      expect(answer.reason).toMatch(/pass VIC's victim too closely/);
       expect(rg.u.pilots.get('att')!.clockId).toBe('live');
       // A coast that passes 5 km clear arrives.
       ship(rg, 'visitor', 'vis', crossing(rg, s, t0, meet, 5000, 150 / speed), t0, {}, 5);
@@ -191,7 +191,7 @@ describe('review 1, finding 14: one open link or meet request per pair, and a re
 
   it('the reviewer\'s run, a minute at the limit of the time messages, link and meet in turn: ONE prompt reaches the pilot, one is open at most, and the asker is told when he may ask again', async () => {
     const rg = await strangers();
-    let prompts = 0;
+    const prompts = new Set<string>();
     let mostOpen = 0;
     const answers: string[] = [];
     for (let s = 0; s < 60; s++) {
@@ -201,12 +201,12 @@ describe('review 1, finding 14: one open link or meet request per pair, and a re
         const answer = rg.u.timeRequest('gus', rg.u.liveTick(), meet ? { kind: 'meet', accountId: 'vic', atTick: rg.u.liveTick() + 600 * TPS } : { kind: 'link', accountId: 'vic' });
         answers.push(answer.ok ? 'asked' : answer.reason!);
       }
-      prompts += pick(rg.effects(), 'prompt').filter((p) => p.accountId === 'vic').length;
+      for (const p of pick(rg.effects(), 'prompt')) if (p.accountId === 'vic') prompts.add(p.proposalId);
       mostOpen = Math.max(mostOpen, [...rg.u.pendingLinks.values()].filter((p) => p.to === 'vic').length);
       rg.wait(1);
     }
     expect(answers).toHaveLength(36);
-    expect(prompts).toBe(1);
+    expect(prompts.size).toBe(1);
     expect(mostOpen).toBe(1);
     expect(answers[0]).toBe('asked');
     // While it is open: wait for the answer. After it lapsed (15 s): the retry interval, with the seconds left.

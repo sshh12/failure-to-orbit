@@ -71,7 +71,7 @@ export interface ClientStores {
   movedShips?: Store<readonly MovedShip[]>;
   /** The assembly the pilot is aboard; null when the vessel is a single craft. */
   assembly: Store<AssemblyView | null>;
-  /** The subscribed roster page. */
+  /** The other pilots who are online. */
   roster: Store<readonly RosterEntry[]>;
   /** The rules document in force. */
   rules: Store<UniverseRules>;
@@ -196,8 +196,6 @@ export interface Subscriptions {
   relevantDistance?: number;
   /** Sites whose pads are watched. */
   padSites?: SiteId[];
-  /** Roster page: which list, and the paging cursor (null = first page). */
-  roster?: { filter: 'nearby' | 'docked' | 'lobby'; cursor: string | null } | null;
   /** The vessel whose committed worldline is wanted (the target, for echoes and the map), null = none. */
   worldlineOf?: string | null;
 }
@@ -245,6 +243,8 @@ export interface UniverseCommands {
   rename(craftId: string, name: string): Promise<CommandResult>;
   /** Give up ownership of a craft (it becomes unowned; a docked craft stays part of its assembly). */
   abandon(craftId: string): Promise<CommandResult>;
+  /** Say one of `QUICK_PHRASES` to a pilot, or to everybody (null). The sender hears it too, as a line of the feed: that is how it knows it was said. */
+  quick(phrase: string, toAccountId: string | null): void;
 }
 
 // ---------------------------------------------------------------------------------------------- planning

@@ -20,7 +20,7 @@ import type { Vec3 } from '@/core/math/vec3';
 import { committedTick, newClock, scheduleTick } from './clock';
 import { assertIssuedId, type CraftIdSource } from '@/sim/vessel';
 import { changedBeyondState, collectState, loadState } from './persist';
-import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PilotRec, type QueueEntry } from './records';
+import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
 import { timerDue, type TimerArg } from './timers';
 
 /** Entries of `shellLog` kept (a cache bound, not a rule: a kept screening that is older is made again). */
@@ -330,7 +330,7 @@ export class UniverseCore {
   /** How many craft ids the directory's own source has issued, by vehicle (the default of `craftIds`: stored, `meta/ids`). */
   readonly craftIssued = new Map<string, number>();
   /** Link and meet prompts that wait for their answer, by prompt id; meetings fixed, by account (U8). */
-  readonly pendingLinks = new RecordMap<{ from: string; to: string; meetTick: number | null }>().watched((id) => this.touch('prompt', id));
+  readonly pendingLinks = new RecordMap<PendingPrompt>().watched((id) => this.touch('prompt', id));
   readonly meets = new RecordMap<{ with: string; tick: number }>().watched((id) => this.touch('meeting', id));
   /** Count of passive rows (the cap of 15.5 counts these). */
   passiveCount = 0;

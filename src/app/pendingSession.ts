@@ -99,6 +99,7 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
     },
     rename: (craftId, name) => (real ? real.rename(craftId, name) : refused('rename')),
     abandon: (craftId) => (real ? real.abandon(craftId) : refused('abandon')),
+    quick: (phrase, toAccountId) => real?.quick(phrase, toAccountId),
   };
   return {
     stores,

@@ -76,8 +76,6 @@ import type {
   PromptsMessage,
   RelevantDeltaMessage,
   RelevantFullMessage,
-  RosterEntry,
-  RosterMessage,
   RulesMessage,
   SeatResultMessage,
   ServerMessage,
@@ -94,6 +92,7 @@ import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { InputAcceptance, JournalRow, WorldlineRow } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
 import { quat } from '@/core/math/quat';
+import { spanText } from '@/core/spans';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
@@ -645,8 +644,8 @@ function coastAt(u: Universe, rec: VesselRec, bodyId: string, tick: number): { r
 
 /**
  * The ids of a pilot's RELEVANT SET (tier C1): its own ships, its target, the vessels of its party, stations,
- * and every vessel about its body within `distance` of its own (the session's subscription; the directory
- * states no default). Sorted.
+ * every ship another pilot flies about its body, and every vessel there within `distance` of its own (the
+ * session's subscription; the directory states no default). Sorted.
  */
 export function relevantIdsOf(u: Universe, accountId: string, distance: number): string[] {
   const out = new Set<string>();
@@ -661,6 +660,7 @@ export function relevantIdsOf(u: Universe, accountId: string, distance: number):
     if (p?.vesselId) out.add(p.vesselId);
   }
   const own = pilot?.vesselId ? u.vessel(pilot.vesselId) : null;
+  if (own) for (const p of u.pilots.values()) if (p.vesselId !== null && u.vessel(p.vesselId)?.bodyId === own.bodyId) out.add(u.vessel(p.vesselId)!.id);
   const clock = pilot?.clockId ? u.clocks.get(pilot.clockId) : null;
   const tick = clock ? u.tickOf(clock) : null;
   const me = own && tick !== null ? coastAt(u, own, own.bodyId, tick) : null;
@@ -768,9 +768,20 @@ export function promptsOf(u: Universe, accountId: string): PromptsMessage {
   for (const [id, link] of u.pendingLinks) {
     if (link.to !== accountId) continue;
     const from = u.callsignOf(link.from);
-    prompts.push({ id, kind: link.meetTick === null ? 'link' : 'meet', fromCallsign: from, text: link.meetTick === null ? `${from} asks to link` : `${from} asks to meet`, expiresUpMs: null, onExpire: 'decline' });
+    const text = link.invite ? inviteText(u, link.from, accountId) : `${from} asks to ${link.meetTick === null ? 'link' : 'meet'}`;
+    prompts.push({ id, kind: link.invite ? 'invite' : link.meetTick === null ? 'link' : 'meet', fromCallsign: from, text, expiresUpMs: link.untilUpMs, onExpire: 'decline' });
   }
   return { type: 'prompts', prompts: prompts.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) };
+}
+
+/** What accepting an invitation does, with how far ahead the inviter is now. */
+function inviteText(u: Universe, from: string, to: string): string {
+  const tickOf = (accountId: string): number => {
+    const id = u.pilots.get(accountId)?.clockId ?? null;
+    return u.tickOf((id !== null ? u.clocks.get(id) : null) ?? u.live);
+  };
+  const ahead = (tickOf(from) - tickOf(to)) / TPS;
+  return ahead < 1 ? `${u.callsignOf(from)} invites you to their time` : `${u.callsignOf(from)} invites you to their time, ${spanText(ahead)} ahead`;
 }
 
 /** `rules`: the rules document in force. */
@@ -789,30 +800,6 @@ export function presenceOf(u: Universe): PresenceSummary {
     byBody[rec.bodyId] = (byBody[rec.bodyId] ?? 0) + 1;
   }
   return { online: u.pilots.size, flying, byBody, queued: u.queue.length };
-}
-
-/** `roster`, the lobby list: every connected pilot as the asker sees it (one page; the gateway pages it). */
-export function rosterOf(u: Universe, accountId: string): RosterMessage {
-  const me = u.pilots.get(accountId);
-  const mine = me?.clockId ? u.clocks.get(me.clockId) : null;
-  const party = partyOf(u, accountId);
-  const entries: RosterEntry[] = [];
-  for (const p of [...u.pilots.values()].sort((a, b) => (a.accountId < b.accountId ? -1 : 1))) {
-    if (p.accountId === accountId) continue;
-    const rec = p.vesselId !== null ? u.vessel(p.vesselId) : null;
-    const theirs = p.clockId ? u.clocks.get(p.clockId) : null;
-    entries.push({
-      accountId: p.accountId,
-      callsign: u.callsignOf(p.accountId),
-      relation: rec !== null && rec.id === me?.vesselId ? 'docked' : 'lobby',
-      vesselId: rec?.id ?? null,
-      bodyId: rec?.bodyId ?? null,
-      timeOffset: mine && theirs ? u.tickOf(theirs) - u.tickOf(mine) : 0,
-      linked: party.has(p.accountId),
-      blocked: false,
-    });
-  }
-  return { type: 'roster', filter: 'lobby', cursor: null, next: null, entries };
 }
 
 /** What the holder of a vessel knows of a craft of an account beyond its row (My Ships, 23). */
@@ -1163,7 +1150,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
     crafts,
     links: vessel ? vessel.links.map((l) => ({ a: partKeyOf(vessel, l.a), b: partKeyOf(vessel, l.b) })) : [],
     anchorCraftId: anchor.craftId,
-    helm: { accountId: helmPilot, callsign: helmPilot !== null ? u.callsignOf(helmPilot) : null, craftId: helmCraft ?? anchor.craftId, request: null },
+    helm: { accountId: helmPilot, callsign: helmPilot !== null ? u.callsignOf(helmPilot) : null, craftId: helmCraft ?? anchor.craftId },
   };
 }
 
@@ -1180,15 +1167,11 @@ export function feedEventOf(n: number, wallMs: number, tick: number | null, kind
   return { id: `f${n}-${tick ?? 'n'}`, wallMs: Math.round(wallMs), tick, kind, text, vesselIds: [...vesselIds], callsigns: [...callsigns], provisional };
 }
 
-/** The feed line of a simulation event (a launch, a docking, an undocking, a collision, a landing, a splashdown, a removal); null for an event the feed does not tell. */
+/** The feed line of a simulation event for the pilots of its island; null for an event the feed does not tell. (Launches, orbits, docks and losses are everybody's: ./news.ts.) */
 export function feedLineOf(u: { readonly vessels: ReadonlyMap<string, { readonly crafts: readonly { readonly name: string }[] }> }, e: SimEvent): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } | null {
   const name = (id: string): string => u.vessels.get(id)?.crafts[0]?.name ?? id;
   const one = (kind: FeedEvent['kind'], text: string, other?: string): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } => ({ kind, text, vesselIds: other === undefined ? [e.vesselId] : [e.vesselId, other] });
   switch (e.type) {
-    case 'clampsReleased':
-      return one('launch', `${name(e.vesselId)} lifted off`);
-    case 'docked':
-      return one('docked', `${name(e.vesselId)} docked with ${name(e.absorbedVesselId)}`, e.absorbedVesselId);
     case 'undocked':
       return one('undocked', `${name(e.vesselId)} undocked`);
     case 'collision':
@@ -1197,8 +1180,6 @@ export function feedLineOf(u: { readonly vessels: ReadonlyMap<string, { readonly
       return e.surface === 'water' ? null : one('landing', `${name(e.vesselId)} touched down at ${e.speed.toFixed(1)} m/s`);
     case 'splash':
       return one('splashdown', `${name(e.vesselId)} splashed down at ${e.speed.toFixed(1)} m/s`);
-    case 'vesselRemoved':
-      return one('removed', `${name(e.vesselId)} is gone (${e.reason})`);
     default:
       return null;
   }
@@ -2297,9 +2278,10 @@ export class IslandStream implements HostListener {
     const reach = o.reach ?? limits.nearReach;
     const nearBand = o.nearBand ?? limits.nearBand;
     const warmTau = o.warmTau ?? limits.nearWarmTau;
-    const place = (island: number, own: NearOrigin | null, vessel: Vessel, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null): void => {
+    // (A ship with a pilot and the target are followed wherever they are about the body: a rendezvous begins an orbit apart.)
+    const place = (island: number, own: NearOrigin | null, vessel: Vessel, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null, piloted: boolean): void => {
       const distance = v3.dist(s.r, me.r);
-      if (distance > reach) return;
+      if (distance > reach && !piloted && vessel.id !== pilot!.target) return;
       let origin = own ?? f.nearOrigins.get(island) ?? null;
       let at = origin && origin.bodyId === bodyId ? (origin.tick === tick ? { r: origin.r, v: origin.v } : propagate(makeOrbit(bodyId, mu, origin.r, origin.v, origin.tick / TPS), tick / TPS)) : null;
       if (!origin || !at || (own === null && v3.dist(s.r, at.r) > reach)) {
@@ -2322,13 +2304,13 @@ export class IslandStream implements HostListener {
       const ref = other.island.reference;
       const own: NearOrigin | null = ref ? { bodyId, tick: ref.tick, r: ref.r0, v: ref.v0 } : null;
       // (Each member where it IS at this session's tick: an island that rests stands at the tick of its last landing.)
-      for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), warm && m.pilot !== null ? wireControlsOf(other.island, m) : null);
+      for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), warm && m.pilot !== null ? wireControlsOf(other.island, m) : null, m.pilot !== null);
     }
     const outside = this.host.far(h.clockId);
     for (const obj of outside.objects) {
       if (obj.removed || obj.bodyId !== bodyId) continue;
       // (On its conic at this tick, wherever the far set last brought it to.)
-      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null);
+      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null, u.pilotsAboard(obj.vessel.id).length > 0);
     }
     for (const island of [...f.nearOrigins.keys()]) if (!used.has(island)) f.nearOrigins.delete(island);
     if (near.length > 0) out.near = { type: 'near', band: 'near', tick, vessels: near };

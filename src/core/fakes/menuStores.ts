@@ -392,6 +392,7 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
         stores.ships.set(list);
         return null;
       }),
+    quick: () => undefined,
   };
 
   return {

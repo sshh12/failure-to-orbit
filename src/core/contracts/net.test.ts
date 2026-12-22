@@ -76,7 +76,7 @@ describe('UniverseRules: the default document', () => {
     // The sender's two (the structural loan's cap, the backlog rule's time): seconds.
     expect([r.limits.downstreamStructureBorrow, r.limits.downstreamOutcomeWait]).toEqual([6, 0.25]);
     expect([r.docking.hardDockOffset, r.docking.hardDockAngleDeg, r.docking.hardDockSpeed, r.docking.hardDockDwell]).toEqual([0.003, 0.1, 0.003, 0.5]);
-    expect([r.docking.softCaptureClampTime, r.docking.linkBreakTime, r.docking.helmRequestTimeout]).toEqual([0.5, 0.2, 30]);
+    expect([r.docking.softCaptureClampTime, r.docking.linkBreakTime]).toEqual([0.5, 0.2]);
     expect(r.docking.defaultLendPolicy).toEqual({ lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' });
     expect([r.docking.maxCraftPerAssembly, r.docking.maxPartsPerAssembly, r.docking.islandVesselBudget]).toEqual([32, 600, 64]);
     expect([r.terrain.requestRadarAltitude, r.terrain.requestAltitude, r.terrain.requestSpeed]).toEqual([2000, 50_000, 200]);
@@ -139,7 +139,7 @@ describe('UniverseRules: the default document', () => {
     // Pad occupancy and safing, soft capture, port cooldown and the clearing timers are universe ticks.
     for (const key of ['pads.maxStay', 'pads.safingTime', 'docking.softCaptureClampTime', 'docking.portCooldownTime', 'claim.clearingTime', 'claim.clearingTimeout']) expect(UNIVERSE_RULE_TIMERS[key], key).toBe('ticks');
     // Reservation holds, ready-checks, helm requests, the reconnect grace and the resume window are up-time.
-    for (const key of ['pads.reservationHold', 'time.readyCheckTime', 'docking.helmRequestTimeout', 'disconnect.reconnectGrace', 'time.resumeWindow']) expect(UNIVERSE_RULE_TIMERS[key], key).toBe('upTime');
+    for (const key of ['pads.reservationHold', 'time.readyCheckTime', 'time.inviteTime', 'disconnect.reconnectGrace', 'time.resumeWindow']) expect(UNIVERSE_RULE_TIMERS[key], key).toBe('upTime');
     // A tick-based duration is a whole number of ticks.
     for (const [key, base] of Object.entries(UNIVERSE_RULE_TIMERS)) {
       if (base !== 'ticks') continue;

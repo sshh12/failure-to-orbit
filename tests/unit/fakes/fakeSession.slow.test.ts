@@ -437,7 +437,7 @@ function expectStores(session: FakeSession, s: SimSnapshot, label: string): void
     expect(view.vesselId, label).toBe(active.id);
     expect(view.crafts.map((c) => [c.craftId, c.name, c.ownerId, c.seniority]), label).toEqual(active.crafts!.map((c, i) => [c.id, c.name, c.ownerId, i]));
     expect(view.links, label).toEqual(active.links!.map((l) => ({ a: l.a, b: l.b })));
-    expect(view.helm, label).toEqual({ accountId: active.helm!.accountId, callsign: active.helm!.callsign, craftId: active.helm!.craftId, request: null });
+    expect(view.helm, label).toEqual({ accountId: active.helm!.accountId, callsign: active.helm!.callsign, craftId: active.helm!.craftId });
     expect(active.crafts!.some((c) => c.id === view.anchorCraftId), `${label}: the anchor is a craft of the assembly`).toBe(true);
     // Every port the panel lists is a part of its craft, and its peer is the craft at the other end of a link.
     for (const c of view.crafts) {
@@ -450,7 +450,7 @@ function expectStores(session: FakeSession, s: SimSnapshot, label: string): void
   }
   for (const entry of session.stores.roster.get()) {
     expect(s.vessels.some((v) => v.id === entry.vesselId), `${label}: the roster's ${entry.callsign} is in a vessel of the snapshot`).toBe(true);
-    if (entry.relation === 'docked') expect(entry.vesselId, label).toBe(active.id);
+    if (entry.aboard) expect(entry.vesselId, label).toBe(active.id);
   }
   for (const pad of session.stores.pads.get()) {
     if (pad.vesselId !== null) expect(census.has(pad.vesselId), `${label}: the vessel on the pad ${pad.padId} is in the census`).toBe(true);
@@ -1468,7 +1468,7 @@ describe('the fake session: scenes of the shared universe', () => {
     ]);
     expect(view.crafts.map((c) => c.attended)).toEqual([true, true, false]);
     expect(view.anchorCraftId).toBe(FAKE_VESSEL_ID);
-    expect(view.helm).toEqual({ accountId: v.helm!.accountId, callsign: v.helm!.callsign, craftId: v.helm!.craftId, request: null });
+    expect(view.helm).toEqual({ accountId: v.helm!.accountId, callsign: v.helm!.callsign, craftId: v.helm!.craftId });
     expect(session.stores.census.get().get(FAKE_ASSEMBLY_ID)!.kind).toBe('assembly');
     expect(session.stores.ships.get().map((r) => [r.vesselId, r.isAssembly, r.members])).toEqual([[FAKE_ASSEMBLY_ID, true, ['VEGA']]]);
   });
@@ -1803,7 +1803,7 @@ describe('the fake session: the docking approach, step by step', () => {
     expect(view.links).toEqual([{ a: d0.targetPort, b: d0.ownPort }]);
     // The anchor is the most senior craft with an owner (the station); the helm is the viewer's.
     expect(view.anchorCraftId).toBe(FAKE_STATION_ID);
-    expect(view.helm).toEqual({ accountId: 'fake-account', callsign: 'YOU', craftId: FAKE_VESSEL_ID, request: null });
+    expect(view.helm).toEqual({ accountId: 'fake-account', callsign: 'YOU', craftId: FAKE_VESSEL_ID });
     expect(session.stores.roster.get()).toEqual([]);
 
     // It stays docked, and the viewer flies the assembly: the helm's inputs turn the one vessel, the faces stay joined.

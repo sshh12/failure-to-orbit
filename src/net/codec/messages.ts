@@ -291,9 +291,6 @@ const wireCommand = union<import('@/core/contracts/net').WireCommand, 'kind'>('k
   armPort: { portId: id, armed: bool },
   undock: { portId: id },
   controlPoint: { partKey: nullable(id) },
-  requestHelm: {},
-  grantHelm: { accountId: id },
-  releaseHelm: {},
   lendPolicy: { craftId: id, policy: lendPolicyPatch },
   advanceLimit: { craftId: id, seconds: ranged(0, WIRE_RANGES.advanceLimitMaxSeconds) },
   transfer: { from: id, to: id, resource: id, rate: ranged(0, WIRE_RANGES.transferRateMax) },
@@ -316,6 +313,7 @@ const timeRequest = union<import('@/core/contracts/net').TimeRequest, 'kind'>('k
   meet: { accountId: id, atTick: tick },
   reply: { proposalId: id, accept: bool },
   askAdvance: { vesselId: id },
+  invite: { accountId: id },
 });
 
 const THRESHOLD_OUTCOMES = exhaustive<WireThresholdOutcome>()(['partDestroyed', 'jointBroken', 'crewLost', 'chuteFailed', 'touchdown', 'splash', 'splashed', 'asleep', 'awake'] as const);
@@ -759,13 +757,7 @@ add('pads', 55, 'server', 'latest', fieldsOf('pads', { pads: array(padState, 409
 // `moved` (protocol 6, request universe-directory-9): the same bound; its sender states at most that many, none older than the account retention.
 add('ships', 56, 'server', 'latest', fieldsOf('ships', { ships: array(shipRecord, 1024), removed: opt(array(removedShip, WIRE_CONSTANTS.removedShipsMax)), moved: opt(array(movedShip, WIRE_CONSTANTS.removedShipsMax)) }));
 add('assembly', 57, 'server', 'latest', fieldsOf('assembly', { view: nullable(assemblyView) }));
-add(
-  'roster',
-  58,
-  'server',
-  'latest',
-  fieldsOf('roster', { filter: enumOf(['nearby', 'docked', 'lobby'] as const), cursor: nullable(id), next: nullable(id), entries: array(rosterEntry, 4096) }),
-);
+add('roster', 58, 'server', 'latest', fieldsOf('roster', { entries: array(rosterEntry, 4096) }));
 add('prompts', 59, 'server', 'latest', fieldsOf('prompts', { prompts: array(prompt, 256) }));
 add('feed', 60, 'server', 'reliable', fieldsOf('feed', { events: array(feedEvent, 4096) }));
 add('rules', 61, 'server', 'reliable', fieldsOf('rules', { rules: universeRules }));

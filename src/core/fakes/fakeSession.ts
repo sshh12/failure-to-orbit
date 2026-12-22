@@ -656,6 +656,7 @@ export class FakeSession implements LocalSession {
       subscribe: () => undefined,
       rename: () => Promise.resolve(refused('rename a craft')),
       abandon: () => Promise.resolve(refused('abandon a craft')),
+      quick: () => undefined,
     });
   }
 
@@ -2176,8 +2177,8 @@ export class FakeSession implements LocalSession {
     const crafts = active.crafts;
     const roster: RosterEntry[] = this.others
       .filter((o) => o.attended && s.vessels.some((v) => v.id === o.id))
-      .map((o) => ({ accountId: o.ownerId ?? o.id, callsign: o.ownerCallsign ?? o.name, relation: 'nearby', vesselId: o.id, bodyId: active.bodyId, timeOffset: o.timeOffset, linked: scene === 'timeLive', blocked: false }));
-    if (scene === 'assembly') roster.push({ accountId: OTHER_ACCOUNT, callsign: OTHER_CALLSIGN, relation: 'docked', vesselId: active.id, bodyId: active.bodyId, timeOffset: 0, linked: true, blocked: false });
+      .map((o) => ({ accountId: o.ownerId ?? o.id, callsign: o.ownerCallsign ?? o.name, place: 'orbit', vesselId: o.id, shipName: o.name, vehicleId: this.scenario.vehicle, bodyId: active.bodyId, siteId: null, clockId: o.timeOffset === 0 ? s.time.clockId : 'fake-other-clock', timeOffset: o.timeOffset, aboard: false }));
+    if (scene === 'assembly') roster.push({ accountId: OTHER_ACCOUNT, callsign: OTHER_CALLSIGN, place: 'orbit', vesselId: active.id, shipName: active.name, vehicleId: active.vehicleId, bodyId: active.bodyId, siteId: null, clockId: s.time.clockId, timeOffset: 0, aboard: true });
     const orbiting = active.situation === 'orbiting';
     const otherOwners = crafts.filter((c) => c.id !== FAKE_VESSEL_ID && c.ownerCallsign !== null && c.ownerCallsign !== FAKE_CALLSIGN).map((c) => c.ownerCallsign!);
     const ships: ShipRecord[] = [
@@ -2223,15 +2224,15 @@ export class FakeSession implements LocalSession {
               vehicleId: c.vehicleId,
               ownerId: c.ownerId,
               ownerCallsign: c.ownerCallsign,
-              // A pilot is seated in the viewer's craft, and in the craft of an owner who is aboard (the roster's 'docked').
-              attended: c.id === FAKE_VESSEL_ID || roster.some((r) => r.relation === 'docked' && r.accountId === c.ownerId),
+              // A pilot is seated in the viewer's craft, and in the craft of an owner who is aboard (the roster's `aboard`).
+              attended: c.id === FAKE_VESSEL_ID || roster.some((r) => r.aboard && r.accountId === c.ownerId),
               seniority: i,
               policy: c.policy,
               ports: portsOf(c.id),
             })),
             links: active.links.map((l) => ({ a: l.a, b: l.b })),
             anchorCraftId: (crafts.find((c) => c.ownerId !== null) ?? crafts[0]!).id,
-            helm: { accountId: active.helm.accountId, callsign: active.helm.callsign, craftId: active.helm.craftId, request: null },
+            helm: { accountId: active.helm.accountId, callsign: active.helm.callsign, craftId: active.helm.craftId },
           }
         : null;
     return { census, ships, assembly, roster };

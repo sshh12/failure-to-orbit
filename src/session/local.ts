@@ -1920,6 +1920,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.flushStores();
         return Promise.resolve(done ? OK : refused('No such craft of this account, or a pilot is seated in it'));
       },
+      // (Nobody else is here to hear it.)
+      quick: () => undefined,
     };
   }
 

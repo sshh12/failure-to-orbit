@@ -20,7 +20,9 @@ import { assembleFrame, encodeMessage, HandleTableOut } from '@/net';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/expiry';
 import { CensusBook, clockMessageOf, DirectoryDocuments, nameInfoOf, padsMessageOf, presenceOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
+import { LobbyNews } from '@/universe/news';
 import type { SpawnAnswer } from '@/universe/pads';
+import { pilotFactsOf, rosterOf, type PilotFacts } from '@/universe/pilotList';
 import type { Effect, VehicleFacts } from '@/universe/records';
 import { restoreUniverse, Universe } from '@/universe/universe';
 import type { SessionInput, StoreBatch } from '../db/store';
@@ -241,6 +243,8 @@ interface Seat {
   sites: string[];
   relevantDistance: number;
   fullRelevant: boolean;
+  /** The pilot list the session was last sent, as text: it is sent when it changed. */
+  roster: string;
   shipsDue: boolean;
   shipsAt: number;
 }
@@ -250,6 +254,8 @@ const TICKER_LINES = 50;
 const CENSUS_KEEP = 64;
 /** How long a sphere's census of the second is kept, ms of up-time (13.1: a document is built at most once a second). */
 const CENSUS_CACHE_MS = 1000;
+/** How often the pilot list is made and the lobby's news are read off it, ms. */
+const PILOTS_EVERY_MS = 1000;
 /** How many rows of the directory the operator's state shows. */
 const ROWS_SHOWN = 200;
 
@@ -283,8 +289,11 @@ export class DirectoryCore implements DirectoryDoor {
   private book: CensusBook | null = null;
   /** The newest lines of the feed the directory made for any connected pilot, oldest first: `live.json`'s ticker. */
   private readonly ticker: FeedEvent[] = [];
-  /** How many quick phrases were said (a line's id is made of it). */
-  private quickSaid = 0;
+  /** How many quick phrases were said and news told (a line's id is made of it). */
+  private said = 0;
+  /** Who is online, as the last look found them, and what is told of it. */
+  private pilots: { atUp: number; facts: PilotFacts[] } = { atUp: -Infinity, facts: [] };
+  private readonly news = new LobbyNews((id) => this.deps.defs.bodies[id]?.name ?? id);
   /** Public documents answered, and the sweeps that ran before one (6.2) with what they removed. */
   private readonly documents = { asked: 0, sweeps: 0, swept: 0 };
   /** THE CENSUS'S BOUND (`census`): per sphere the snapshot and the deltas of the second; whether this pass has made its one build; and what was built, answered from what was kept, and made to wait a pass. */
@@ -311,6 +320,7 @@ export class DirectoryCore implements DirectoryDoor {
 
   /** What the directory decided for the sessions: the stream of the host that carries an effect out says it here (`StreamOptions.told`). */
   effect(e: Effect, at: number): void {
+    if (e.kind === 'removed') this.news.removed(e.vesselId, e.reason);
     this.docs!.effect(e, at);
   }
 
@@ -396,7 +406,7 @@ export class DirectoryCore implements DirectoryDoor {
       this.seats.delete(old.n);
     }
     const pilot = u.pilots.get(accountId)!;
-    const s: Seat = { n: session, accountId, token, out: [], clock: '', clocksSent: { own: '', live: '' }, sites: [], relevantDistance: this.rules.limits.relevantDistance, fullRelevant: true, shipsDue: true, shipsAt: 0 };
+    const s: Seat = { n: session, accountId, token, out: [], clock: '', clocksSent: { own: '', live: '' }, sites: [], relevantDistance: this.rules.limits.relevantDistance, fullRelevant: true, roster: '', shipsDue: true, shipsAt: 0 };
     this.seats.set(s.n, s);
     this.byAccount.set(accountId, s);
     const q = u.queue.find((e) => e.accountId === accountId);
@@ -480,7 +490,7 @@ export class DirectoryCore implements DirectoryDoor {
     const callsign = this.u.callsignOf(from.accountId);
     const vesselId = this.u.pilots.get(from.accountId)?.vesselId ?? null;
     const wallMs = Math.round(this.time.wallMs());
-    const line: FeedEvent = { id: `quick-${wallMs}-${++this.quickSaid}`, wallMs, tick: Math.floor(this.u.liveTick()), kind: 'quick', text: QUICK_PHRASES[phrase]!, vesselIds: vesselId === null ? [] : [vesselId], callsigns: [callsign], provisional: false };
+    const line: FeedEvent = { id: `quick-${wallMs}-${++this.said}`, wallMs, tick: Math.floor(this.u.liveTick()), kind: 'quick', text: QUICK_PHRASES[phrase]!, vesselIds: vesselId === null ? [] : [vesselId], callsigns: [callsign], provisional: false };
     // (The sender hears it too: that is how it knows the phrase was said.)
     for (const s of this.seats.values()) if (to === null || s === to || s === from) s.out.push({ type: 'feed', events: [line] });
   }
@@ -564,9 +574,28 @@ export class DirectoryCore implements DirectoryDoor {
   }
 
   tellAll(parts: readonly SessionPart[]): ShipsDue | null {
+    this.lookAtPilots();
     this.untold = parts;
     this.untoldAt = 0;
     return this.tellOn();
+  }
+
+  /** Once a second: who is online, and the news of it for everybody. */
+  private lookAtPilots(): void {
+    const up = this.time.upMs();
+    if (up - this.pilots.atUp < PILOTS_EVERY_MS) return;
+    this.pilots = { atUp: up, facts: pilotFactsOf(this.u) };
+    const wallMs = Math.round(this.time.wallMs());
+    const events = this.news.look(this.pilots.facts, up).map((n): FeedEvent => ({ id: `news-${wallMs}-${++this.said}`, wallMs, tick: Math.floor(this.u.liveTick()), ...n, provisional: false }));
+    if (events.length === 0) return;
+    for (const s of this.seats.values()) s.out.push({ type: 'feed', events });
+    this.tick(events);
+  }
+
+  /** Lines for `live.json`'s ticker, which keeps the newest. */
+  private tick(events: readonly FeedEvent[]): void {
+    for (const line of events) if (!this.ticker.some((t) => t.id === line.id)) this.ticker.push(line);
+    if (this.ticker.length > TICKER_LINES) this.ticker.splice(0, this.ticker.length - TICKER_LINES);
   }
 
   /** The sessions that wait are told, in order, up to the first whose ships are due. */
@@ -646,8 +675,13 @@ export class DirectoryCore implements DirectoryDoor {
       const feed = this.docs!.feedOf(part.second.lines);
       if (feed) {
         out.push(feed);
-        for (const line of feed.events) if (!this.ticker.some((t) => t.id === line.id)) this.ticker.push(line);
-        if (this.ticker.length > TICKER_LINES) this.ticker.splice(0, this.ticker.length - TICKER_LINES);
+        this.tick(feed.events);
+      }
+      const roster = rosterOf(u, s.accountId, this.pilots.facts);
+      const text = JSON.stringify(roster.entries);
+      if (text !== s.roster) {
+        s.roster = text;
+        out.push(roster);
       }
       // The account's ships: after every change of a seat, and at the deployment's interval while it is connected (My Ships states the orbit).
       if (s.shipsDue || this.time.upMs() - s.shipsAt >= this.deps.settings.shipsEveryS * 1000) {

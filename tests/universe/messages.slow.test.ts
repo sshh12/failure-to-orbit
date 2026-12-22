@@ -22,7 +22,8 @@ import { dequantizePose, makePose, quantizePose } from '@/net/codec/quant';
 import { seededCraftIds } from '@/sim/vessel';
 import { placeStart, settleLanded } from '@/sim/island/start';
 import { budgetOptionsOf } from '@/net/session/server';
-import { CensusBook, censusEntryOf, nameInfoOf, padsMessageOf, presenceOf, rosterOf, rulesOf, shipsOf, type KeyFrame, type SessionKey } from '@/universe/messages';
+import { CensusBook, censusEntryOf, nameInfoOf, padsMessageOf, presenceOf, rulesOf, shipsOf, type KeyFrame, type SessionKey } from '@/universe/messages';
+import { rosterOf } from '@/universe/pilotList';
 import { TestGateway } from '../unit/net/helpers/gateway';
 import { controls, orbiter } from '../unit/sim-island/helpers';
 import { TPS } from './fixtures';
@@ -387,7 +388,7 @@ describe('the menu\'s and the map\'s stores are filled from the host\'s messages
     expect(ships[0]).toMatchObject({ craftId: 'alpha', vesselId: 'alpha', isAssembly: false, sessionState: 'flownHere', situation: 'In orbit', bodyId: rg.earth, presence: 'solid', surface: null });
     expect(ships[0]!.deltaVRemaining).toBeGreaterThan(100);
     expect(ships[0]!.orbit!.periapsisAltitude).toBeGreaterThan(300_000);
-    expect(stores.roster).toEqual([expect.objectContaining({ accountId: 'bob', callsign: 'BOB', vesselId: 'beta', timeOffset: 0, linked: false })]);
+    expect(stores.roster).toEqual([expect.objectContaining({ accountId: 'bob', callsign: 'BOB', vesselId: 'beta', vehicleId: 'meridian-lunar', place: 'orbit', bodyId: rg.earth, clockId: 'live', timeOffset: 0, aboard: false })]);
     expect(stores.rules).toEqual(u.rules);
     expect(presenceOf(u)).toEqual({ online: 2, flying: 2, byBody: { [rg.earth]: 2 }, queued: 0 });
     expect(stores.prompts).toEqual([expect.objectContaining({ id: link.proposalId, kind: 'link', fromCallsign: 'BOB' })]);

@@ -85,7 +85,7 @@ function randomClock(g: Gen): ClockState {
 
 describe('protocol 11', () => {
   it('the version is 11; an `input` operation states its route, ONE VARINT - 1 byte under 128 ticks, 2 under 16,384, 3 beyond', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(11);
+    expect(WIRE_PROTOCOL_VERSION).toBe(12);
     const bytes = (ahead: number): number => encodeFrame([corpusMessage(5, ahead).message]).length;
     expect([127, 128, 16_383, 16_384].map((ahead) => bytes(ahead) - bytes(0))).toEqual([0, 1, 1, 2]);
   });
@@ -105,10 +105,9 @@ describe('protocol 11', () => {
         expect(m.body.op === 'input' && expected.body.op === 'input' && m.body.ahead, f.name).toBe(CORPUS_AHEAD[i]);
         expect(m.body.op === 'input' && decodeIslandInput(m.body.input), f.name).toEqual(corpusMessage(i, CORPUS_AHEAD[i]).input);
       } else if (m.type === 'rules') {
-        // (The record of the default document AT THE STEP: its new fields as protocol 11 stated them.)
-        expect(m.rules.time.rateChangeLead, f.name).toBe(0.25);
-        const c = m.rules.contact;
-        expect([c.islandWorkPerTick, c.workPerStep, c.workPerFreeStep, c.workPerProbeSubstep, c.workPerPairSubstep, c.workPerContactPair, c.workPerPairPass], f.name).toEqual([69, 4.6, 1.8, 0, 19.3, 0, 0]);
+        // (The default document of the day the frame was written: its tuning may have moved since, its layout may not.)
+        expect(Object.keys(m.rules.time).sort(), f.name).toEqual(Object.keys(DEFAULT_UNIVERSE_RULES.time).sort());
+        expect(m.rules.time.inviteTime, f.name).toBe(60);
       } else expect(m, f.name).toEqual(expected);
     }
     expect(CORPUS.frames).toHaveLength(CORPUS_INPUTS.length + 4);

@@ -352,7 +352,7 @@ describe('U8: jump, hold, meet', () => {
   // arrival: the same with a ship the island has only RESERVED. `jumpRefusal` screens no reserved vessel; the jump
   // releases the reservation, and the clock lands inside the ship it had been holding.)
   it('a jump of a clock is screened against what it LEAVES BEHIND, a ship its island has claimed (nobody aboard) and a ship its island has only reserved: 6 m from the jumper: "an encounter lies on the way"; 40 m: no encounter, but the arrival beside it is too close; 800 m: the jump is made, and the ship stays behind, passive at the tick the clock left, reserved by nobody', async () => {
-    for (const [gap, refusal, committed] of [[6, /An encounter with b lies on the way/, true], [40, /The arrival would pass b too closely/, true], [800, null, true], [6, /An encounter with b lies on the way/, false], [40, /The arrival would pass b too closely/, false], [800, null, false]] as const) {
+    for (const [gap, refusal, committed] of [[6, /An encounter with bob's b lies on the way/, true], [40, /The arrival would pass bob's b too closely/, true], [800, null, true], [6, /An encounter with bob's b lies on the way/, false], [40, /The arrival would pass bob's b too closely/, false], [800, null, false]] as const) {
       const rg = await solo();
       expect(rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) }).ok).toBe(true);
       const clock = clockOf(rg, 'ann');
@@ -399,7 +399,7 @@ describe('U8: jump, hold, meet', () => {
     const host = clockOf(rg, 'host');
     const refused = rg.u.timeRequest('guest', rg.u.liveTick(), { kind: 'jumpToClock', clockId: host.id });
     expect(refused.ok).toBe(false);
-    expect(refused.reason).toMatch(/inside the join distance of h/);
+    expect(refused.reason).toMatch(/right beside HOST's /);
     // Linked, the same jump is accepted.
     const link = rg.u.timeRequest('guest', rg.u.liveTick(), { kind: 'link', accountId: 'host' });
     rg.u.timeRequest('host', rg.u.tickOf(host), { kind: 'reply', proposalId: link.proposalId!, accept: true });

@@ -2772,6 +2772,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       meet: (accountId, atTick) => this.timeRequest({ kind: 'meet', accountId, atTick }),
       replyProposal: (proposalId, accept) => this.timeRequest({ kind: 'reply', proposalId, accept }),
       askAdvance: (vesselId) => this.timeRequest({ kind: 'askAdvance', vesselId }),
+      invite: (accountId) => this.timeRequest({ kind: 'invite', accountId }),
     };
   }
 
@@ -2859,6 +2860,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         this.driver.enter((s) => (cmdId = s.command(this.replica.tick, { kind: 'abandon', craftId })));
         return result(cmdId);
       },
+      quick: (phrase, toAccountId) => this.driver.enter((s) => s.quick(phrase, toAccountId)),
     };
   }
 

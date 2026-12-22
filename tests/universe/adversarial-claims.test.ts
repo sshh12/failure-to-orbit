@@ -221,7 +221,7 @@ async function strangerClaims(): Promise<Claims> {
   expect(rg.host.islandOfMember('mal-1')).toMatchObject({ clockId: kim.clockId });
   expect(rg.u.clocks.get(kim.clockId)!.members.get('mal')).toMatchObject({ bound: false });
   const joined = rg.u.tickOf(clockOf(rg, 'mal'));
-  expect(rg.u.timeRequest('mal', joined, { kind: 'jumpToClock', clockId: lee.clockId })).toMatchObject({ ok: false, reason: 'You joined a clock a moment ago: wait before joining another' });
+  expect(rg.u.timeRequest('mal', joined, { kind: 'jumpToClock', clockId: lee.clockId })).toMatchObject({ ok: false, reason: expect.stringMatching(/^You joined somebody a moment ago: you can join again in \d+ (s|min), or at once if they invite you$/) });
   expect(clockOf(rg, 'mal').id).toBe(kim.clockId);
   rg.run(t.joinCooldown);
   expect(rg.u.timeRequest('mal', rg.u.tickOf(clockOf(rg, 'mal')), { kind: 'jumpToClock', clockId: lee.clockId })).toMatchObject({ ok: true, clockId: lee.clockId });

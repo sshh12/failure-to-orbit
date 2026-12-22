@@ -88,6 +88,7 @@ function manual(): { universe: UniverseCommands; stores: { launchQueue: ReturnTy
     subscribe: () => undefined,
     rename: () => Promise.resolve({ ok: true }),
     abandon: () => Promise.resolve({ ok: true }),
+    quick: () => undefined,
   };
   return h;
 }

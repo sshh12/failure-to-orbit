@@ -162,7 +162,7 @@ describe('membership', () => {
     expect(rg.u.timeRequest('guest', rg.u.tickOf(hostClock), { kind: 'setRate', warpIndex: 0 }).ok).toBe(true);
     expect(hostClock.rate).toBe(2);
     rg.wait(5);
-    expect(join()).toMatchObject({ ok: false, reason: 'You joined a clock a moment ago: wait before joining another' });
+    expect(join()).toMatchObject({ ok: false, reason: expect.stringMatching(/^You joined somebody a moment ago: you can join again in \d+ (s|min), or at once if they invite you$/) });
     expect(hostClock.members.has('guest')).toBe(false);
     rg.wait(t.joinCooldown - 5 + 1);
     expect(join().ok).toBe(true);
@@ -171,7 +171,7 @@ describe('membership', () => {
     expect(hostClock.rate).toBe(3);
     expect(hostClock.members.has('guest')).toBe(false);
     rg.wait(t.joinCooldown + 1);
-    expect(join()).toMatchObject({ ok: false, reason: 'You joined a clock a moment ago: wait before joining another' });
+    expect(join()).toMatchObject({ ok: false, reason: expect.stringMatching(/^You joined somebody a moment ago: you can join again in \d+ (s|min), or at once if they invite you$/) });
     rg.wait(t.joinCooldownAfterFork - t.joinCooldown);
     expect(join().ok).toBe(true);
     expect(hostClock.rate).toBe(3);

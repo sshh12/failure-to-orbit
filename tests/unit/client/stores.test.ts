@@ -466,17 +466,17 @@ describe('the stores from the socket, through the real server half', () => {
   // (No producer the client was run against sends these four: the universe's host has no roster, no assembly
   // view, no prompt card and no feed for a session yet. They are pushed through the real server half and its
   // codec as a gateway would send them, and read from the stores the panels read.)
-  it('ROSTER, ASSEMBLY, PROMPTS AND FEED: each message is its store; a roster page and a prompt list replace what was there, a null assembly empties it, the feed appends and keeps its newest lines', async () => {
+  it('ROSTER, ASSEMBLY, PROMPTS AND FEED: each message is its store; a pilot list and a prompt list replace what was there, a null assembly empties it, the feed appends and keeps its newest lines', async () => {
     const stores = bot.session.stores;
     const versions = { roster: stores.roster.version, assembly: stores.assembly.version, prompts: stores.prompts.version, feed: stores.feed.version };
     const feedBefore = stores.feed.get().length;
     let rosterChanges = 0;
     const off = stores.roster.subscribe(() => rosterChanges++);
     const entries: RosterEntry[] = [
-      { accountId: 'bob', callsign: 'BOB', relation: 'nearby', vesselId: 'st1', bodyId: 'moon', timeOffset: 0, linked: true, blocked: false },
-      { accountId: 'cyd', callsign: 'CYD', relation: 'lobby', vesselId: null, bodyId: null, timeOffset: -3600, linked: false, blocked: true },
+      { accountId: 'bob', callsign: 'BOB', place: 'orbit', vesselId: 'st1', shipName: 'Station 1', vehicleId: 'meridian-lunar', bodyId: 'moon', siteId: null, clockId: 'live', timeOffset: 0, aboard: true },
+      { accountId: 'cyd', callsign: 'CYD', place: 'menu', vesselId: null, shipName: null, vehicleId: null, bodyId: null, siteId: null, clockId: null, timeOffset: -3600, aboard: false },
     ];
-    push({ type: 'roster', filter: 'lobby', cursor: null, next: 'page-2', entries });
+    push({ type: 'roster', entries });
     const view: AssemblyView = {
       vesselId,
       crafts: [
@@ -485,11 +485,11 @@ describe('the stores from the socket, through the real server half', () => {
       ],
       links: [{ a: 'c1/port-a', b: 'c2/port-a' }],
       anchorCraftId: 'c1',
-      helm: { accountId: 'ann', callsign: 'ANN', craftId: 'c1', request: { fromAccountId: 'bob', fromCallsign: 'BOB', expiresUpMs: 90_000 } },
+      helm: { accountId: 'ann', callsign: 'ANN', craftId: 'c1' },
     };
     push({ type: 'assembly', view });
     const prompts: Prompt[] = [
-      { id: 'p1', kind: 'helmRequest', fromCallsign: 'BOB', text: 'BOB asks for the helm', expiresUpMs: 90_000, onExpire: 'decline' },
+      { id: 'p1', kind: 'invite', fromCallsign: 'BOB', text: 'BOB invites you to their time', expiresUpMs: 90_000, onExpire: 'decline' },
       { id: 'p2', kind: 'notice', fromCallsign: null, text: 'Rules changed', expiresUpMs: null, onExpire: 'none' },
     ];
     push({ type: 'prompts', prompts });
@@ -503,8 +503,8 @@ describe('the stores from the socket, through the real server half', () => {
     expect(stores.feed.get().slice(feedBefore)).toEqual([line(0), line(1), line(2)]);
     expect(rosterChanges).toBe(1);
     for (const k of ['roster', 'assembly', 'prompts', 'feed'] as const) expect(stores[k].version, k).toBeGreaterThan(versions[k]);
-    // The next page replaces the roster; an empty list closes every prompt; the assembly ends; the feed goes on.
-    push({ type: 'roster', filter: 'lobby', cursor: 'page-2', next: null, entries: [entries[1]!] });
+    // The next list replaces the roster; an empty list closes every prompt; the assembly ends; the feed goes on.
+    push({ type: 'roster', entries: [entries[1]!] });
     push({ type: 'prompts', prompts: [] });
     push({ type: 'assembly', view: null });
     const more = Array.from({ length: 250 }, (_, i) => line(3 + i));

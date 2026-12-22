@@ -169,18 +169,14 @@ export interface PlayerCommands {
   replyProposal?(proposalId: string, accept: boolean): CommandResult;
   /** Ask the group that holds `vesselId`, or is behind with it, to advance to the pilot's tick (U9). */
   askAdvance?(vesselId: string): CommandResult;
+  /** Ask a pilot who is behind to jump to the pilot's clock; they accept with `replyProposal`. */
+  invite?(accountId: string): CommandResult;
   /** Arm or disarm one of the pilot's own docking ports; persists offline. */
   armPort?(portId: string, armed: boolean): CommandResult;
   /** Release a docked port: the owner of either port may (craft sovereignty, ARCHITECTURE 7.5). */
   undock?(portId: string): CommandResult;
   /** "Control from here": make one of the pilot's own parts (a command part or a docking port) the CTL frame; null = the craft's command part. */
   setControlPoint?(partKey: string | null): CommandResult;
-  /** Ask for the helm of the assembly; granted at once when vacant and the policy admits the pilot, else on acceptance or the timeout. */
-  requestHelm?(): CommandResult;
-  /** Hand the helm to a pilot aboard (answering a request or unasked). */
-  grantHelm?(accountId: string): CommandResult;
-  /** Leave the helm vacant. */
-  releaseHelm?(): CommandResult;
   /** Change what the helm may use of one of the pilot's own craft; absent keys keep their value. */
   setLendPolicy?(craftId: string, policy: Partial<LendPolicy>): CommandResult;
   /** How far ahead of the live clock a visitor may take one of the pilot's craft, in seconds (U2), up to the rules' cap. */

@@ -190,6 +190,9 @@ export interface UniverseRules {
      * meanwhile. Default 300 s (U9's `advanceRetryInterval`).
      */
     linkRetryInterval: number;
+    /** An invitation to jump to the asker's clock is open this long, and after one that was not taken the same pilot is asked again no sooner than this, s of up-time. Defaults 60 s, 30 s. */
+    inviteTime: number;
+    inviteRetryInterval: number;
     /**
      * 14 (request universe-directory-7): the census entry of a vessel that is integrated (a burn, an entry)
      * states its new elements at most this often, s of up-time, and at the end of the change
@@ -439,8 +442,6 @@ export interface UniverseRules {
     /** After an undock or a lost capture both ports refuse each other for this long or until this far apart. Defaults 10 s, 1 m. */
     portCooldownTime: number;
     portCooldownDistance: number;
-    /** An occupied helm is handed over on acceptance or after this long without helm input. Default 30 s. */
-    helmRequestTimeout: number;
     /** Policy of a craft whose owner set none, and of every unowned craft in an assembly. Default: attitude lent, engines and propellant not, helm 'crew'. */
     defaultLendPolicy: LendPolicy;
     /** Hard limits of an assembly: a capture that would exceed them is refused. Defaults 32 craft, 600 parts. */
@@ -657,7 +658,7 @@ export interface UniverseRules {
      * INTEREST MANAGEMENT (ARCHITECTURE 14, tiers B and C1; protocol 8, the lead's decision on request lead-15,
      * item 3: the tier's numbers were arguments of whoever called `HostMessages.near`). What a session is sent
      * of the vessels outside its island: those within `nearReach` of the pilot's vessel are in the near tier
-     * (default 300 km); within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
+     * (default 300 km), and beyond it the ships with a pilot and the target; within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
      * (20 km, 10), beyond it in the `far` band, on the coarse grid, `nearFarRate` samples a second (2); an
      * island whose reach time to another owner's vessel is at most `nearWarmTau` is warm and its pilots'
      * controls travel with its samples (60 s; 7.3); `relevantDistance` is the distance of the relevant set
@@ -758,6 +759,8 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     screenWindowMin: DAY,
     screenWindowPerRate: 20,
     linkRetryInterval: 300,
+    inviteTime: 60,
+    inviteRetryInterval: 30,
     censusRefreshInterval: 1,
     // (Request lead-20; restated by the lead 2026-12-15: 0.4 s, 48 ticks - the news's way out, 26 ticks at a 300 ms round trip,
     // and a replica's draw-ahead, 18; read only where a universe is shared.)
@@ -849,7 +852,6 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     linkBreakTime: 0.2,
     portCooldownTime: 10,
     portCooldownDistance: 1,
-    helmRequestTimeout: 30,
     defaultLendPolicy: { lendAttitude: true, lendEngines: false, lendPropellant: false, helm: 'crew' },
     maxCraftPerAssembly: 32,
     maxPartsPerAssembly: 600,
@@ -990,7 +992,6 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'docking.softCaptureClampTime': 'ticks',
   'docking.linkBreakTime': 'ticks',
   'docking.portCooldownTime': 'ticks',
-  'docking.helmRequestTimeout': 'upTime',
   'pads.reservationHold': 'upTime',
   'pads.maxStay': 'ticks',
   'pads.stayExtension': 'ticks',
@@ -1027,6 +1028,8 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'time.limitNoticeLead': 'ticks',
   'time.screenWindowMin': 'ticks',
   'time.linkRetryInterval': 'upTime',
+  'time.inviteTime': 'upTime',
+  'time.inviteRetryInterval': 'upTime',
   'time.censusRefreshInterval': 'upTime',
 };
 
@@ -1372,24 +1375,34 @@ export interface AssemblyView {
   crafts: AssemblyCraftView[];
   /** Dock links as pairs of port part keys. */
   links: { a: string; b: string }[];
-  /** Craft that anchors the assembly, and the helm: who flies, from which craft, with an open request if any. */
+  /** Craft that anchors the assembly, and the helm: who flies, from which craft. */
   anchorCraftId: string;
-  helm: { accountId: string | null; callsign: string | null; craftId: string; request: { fromAccountId: string; fromCallsign: string; expiresUpMs: number } | null };
+  helm: { accountId: string | null; callsign: string | null; craftId: string };
 }
 
-/** A pilot in the roster (ARCHITECTURE 25). */
+/**
+ * Where a pilot is: in no ship, on a pad, standing or floating on a body, in its air, on an arc that comes down again,
+ * in a closed orbit, or on the way out of the sphere of influence.
+ */
+export type PilotPlace = 'menu' | 'pad' | 'landed' | 'atmosphere' | 'suborbital' | 'orbit' | 'escape';
+
+/** A pilot who is online, as another one sees them (the pilot list). */
 export interface RosterEntry {
   accountId: string;
   callsign: string;
-  /** 'nearby' (in the near tier), 'docked' (aboard the pilot's assembly) or 'lobby'. */
-  relation: 'nearby' | 'docked' | 'lobby';
+  place: PilotPlace;
+  /** The ship they fly, its name and its vehicle, and the body it is at; all null in the menu. */
   vesselId: string | null;
+  shipName: string | null;
+  vehicleId: VehicleId | null;
   bodyId: BodyId | null;
-  /** The pilot's clock against the viewer's, in ticks (0 on the same clock), and whether they are linked. */
+  /** The launch site they stand at, or the one nearest to the ground under them; null where the body has none. */
+  siteId: SiteId | null;
+  /** The clock they are on (null in the menu), and how far it is ahead of the viewer's, in ticks (0 on the same clock, and to a viewer who is on none: against the live clock). */
+  clockId: string | null;
   timeOffset: number;
-  linked: boolean;
-  /** The viewer hides this pilot's quick-comms and name; their craft stays physical. */
-  blocked: boolean;
+  /** They sit in the vessel the viewer sits in. */
+  aboard: boolean;
 }
 
 /** A line of the feed ticker and the ops log (ARCHITECTURE 23). */
@@ -1398,7 +1411,7 @@ export interface FeedEvent {
   wallMs: number;
   /** Universe tick of the event; null for out-of-fiction notices. */
   tick: number | null;
-  kind: 'launch' | 'orbit' | 'docked' | 'undocked' | 'collision' | 'landing' | 'splashdown' | 'removed' | 'rules' | 'notice' | 'quick';
+  kind: 'online' | 'launch' | 'orbit' | 'docked' | 'undocked' | 'collision' | 'landing' | 'splashdown' | 'removed' | 'rules' | 'notice' | 'quick';
   text: string;
   /** Vessels and callsigns it names (the map can focus them). */
   vesselIds: string[];
@@ -1410,7 +1423,7 @@ export interface FeedEvent {
 /** A prompt card: something another pilot or the server asks the player (ARCHITECTURE 21). */
 export interface Prompt {
   id: string;
-  kind: 'warpProposal' | 'advanceRequest' | 'helmRequest' | 'meet' | 'link' | 'abandonChoice' | 'notice';
+  kind: 'invite' | 'warpProposal' | 'advanceRequest' | 'meet' | 'link' | 'abandonChoice' | 'notice';
   fromCallsign: string | null;
   text: string;
   /** Directory up-time (ms) at which it lapses, and what lapsing means. */
@@ -1515,8 +1528,9 @@ export interface CapabilityReport {
  * `time.rateChangeLead` and the work bound of `contact` (`islandWorkPerTick` and its six weights); `ClockState` states its
  * `pending` change of rate (the `clock` message and every message that holds a clock). Every new field at a value that
  * changes no behaviour until the universe's half reads it (request universe-directory-49). Nothing else moved.
+ * 12: the pilot list states ship, place, site and clock; `invite`; the helm request is gone.
  */
-export const WIRE_PROTOCOL_VERSION = 11;
+export const WIRE_PROTOCOL_VERSION = 12;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -1876,9 +1890,6 @@ export type WireCommand =
   | { kind: 'armPort'; portId: string; armed: boolean }
   | { kind: 'undock'; portId: string }
   | { kind: 'controlPoint'; partKey: string | null }
-  | { kind: 'requestHelm' }
-  | { kind: 'grantHelm'; accountId: string }
-  | { kind: 'releaseHelm' }
   | { kind: 'lendPolicy'; craftId: string; policy: Partial<LendPolicy> }
   | { kind: 'advanceLimit'; craftId: string; seconds: number }
   | { kind: 'transfer'; from: string; to: string; resource: import('./defs').ResourceId; rate: number }
@@ -1911,7 +1922,9 @@ export type TimeRequest =
   | { kind: 'follow'; accountId: string | null }
   | { kind: 'meet'; accountId: string; atTick: number }
   | { kind: 'reply'; proposalId: string; accept: boolean }
-  | { kind: 'askAdvance'; vesselId: string };
+  | { kind: 'askAdvance'; vesselId: string }
+  /** Ask a pilot who is behind to jump to the asker's clock; accepted with `reply`. */
+  | { kind: 'invite'; accountId: string };
 
 /** Client -> server: a time request stamped with the pilot's tick (U7); answered by `commandResult`, with the reason and an alternative when refused. */
 export interface TimeMessage {
@@ -2581,12 +2594,9 @@ export interface AssemblyMessage {
   view: AssemblyView | null;
 }
 
-/** Server -> client: one page of the roster; `next` is the cursor of the following page (null = last). */
+/** Server -> client: the other pilots who are online (replaces the list). */
 export interface RosterMessage {
   type: 'roster';
-  filter: 'nearby' | 'docked' | 'lobby';
-  cursor: string | null;
-  next: string | null;
   entries: RosterEntry[];
 }
 

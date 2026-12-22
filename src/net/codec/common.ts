@@ -23,6 +23,7 @@ import type {
   PadState,
   Prompt,
   RemovedShip,
+  PilotPlace,
   RosterEntry,
   ShipRecord,
   TargetRef,
@@ -538,22 +539,25 @@ export const assemblyView: Codec<AssemblyView> = struct<AssemblyView>({
     accountId: nullable(id),
     callsign: nullable(id),
     craftId: id,
-    request: nullable(struct<NonNullable<HelmView['request']>>({ fromAccountId: id, fromCallsign: id, expiresUpMs: f64 })),
   }),
 });
 
+const PILOT_PLACES = exhaustive<PilotPlace>()(['menu', 'pad', 'landed', 'atmosphere', 'suborbital', 'orbit', 'escape'] as const);
 export const rosterEntry: Codec<RosterEntry> = struct<RosterEntry>({
   accountId: id,
   callsign: id,
-  relation: enumOf(['nearby', 'docked', 'lobby'] as const),
+  place: enumOf(PILOT_PLACES),
   vesselId: nullable(id),
+  shipName: nullable(text),
+  vehicleId: nullable(id),
   bodyId: nullable(id),
+  siteId: nullable(id),
+  clockId: nullable(id),
   timeOffset: tick,
-  linked: bool,
-  blocked: bool,
+  aboard: bool,
 });
 
-const FEED_KINDS = exhaustive<FeedEvent['kind']>()(['launch', 'orbit', 'docked', 'undocked', 'collision', 'landing', 'splashdown', 'removed', 'rules', 'notice', 'quick'] as const);
+const FEED_KINDS = exhaustive<FeedEvent['kind']>()(['online', 'launch', 'orbit', 'docked', 'undocked', 'collision', 'landing', 'splashdown', 'removed', 'rules', 'notice', 'quick'] as const);
 export const feedEvent: Codec<FeedEvent> = struct<FeedEvent>({
   id,
   wallMs: f64,
@@ -565,7 +569,7 @@ export const feedEvent: Codec<FeedEvent> = struct<FeedEvent>({
   provisional: bool,
 });
 
-const PROMPT_KINDS = exhaustive<Prompt['kind']>()(['warpProposal', 'advanceRequest', 'helmRequest', 'meet', 'link', 'abandonChoice', 'notice'] as const);
+const PROMPT_KINDS = exhaustive<Prompt['kind']>()(['invite', 'warpProposal', 'advanceRequest', 'meet', 'link', 'abandonChoice', 'notice'] as const);
 export const prompt: Codec<Prompt> = struct<Prompt>({
   id,
   kind: enumOf(PROMPT_KINDS),
@@ -640,12 +644,10 @@ export const seatResult: Codec<SeatResult> = {
   random: (g) => (g.chance(0.5) ? { ok: true, vesselId: g.id(10), clockId: g.chance(0.3) ? null : g.id(6) } : { ok: false, reason: g.str(20), alternative: seatAlternative.random(g) }),
 };
 
-type RosterSub = NonNullable<Subscriptions['roster']>;
 export const subscriptions: Codec<Subscriptions> = struct<Subscriptions>({
   censusBodies: opt(array(id, 64)),
   relevantDistance: opt(ranged(0, WIRE_RANGES.relevantDistanceMax)),
   padSites: opt(array(id, 64)),
-  roster: opt(nullable(struct<RosterSub>({ filter: enumOf(['nearby', 'docked', 'lobby'] as const), cursor: nullable(id) }))),
   worldlineOf: opt(nullable(id)),
 });
 
@@ -783,6 +785,8 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     screenWindowMin: f64,
     screenWindowPerRate: f64,
     linkRetryInterval: f64,
+    inviteTime: f64,
+    inviteRetryInterval: f64,
     censusRefreshInterval: f64,
     // Protocol 11 (request lead-20): the lead of a change of rate on a shared clock.
     rateChangeLead: f64,
@@ -849,7 +853,6 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     linkBreakTime: f64,
     portCooldownTime: f64,
     portCooldownDistance: f64,
-    helmRequestTimeout: f64,
     defaultLendPolicy: lendPolicy,
     maxCraftPerAssembly: f64,
     maxPartsPerAssembly: f64,

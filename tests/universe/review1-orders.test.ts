@@ -94,7 +94,7 @@ describe('review 1, decisions by insertion order: two directories filled in diff
     };
     const one = await build(['bob', 'cat']);
     const two = await build(['cat', 'bob']);
-    expect(one.reason).toBe('The arrival is inside the join distance of bob-ship, whose pilot is not linked with you');
+    expect(one.reason).toBe("You would arrive right beside BOB's bob-ship: its pilot has to invite you");
     expect(two).toEqual(one);
   });
 
