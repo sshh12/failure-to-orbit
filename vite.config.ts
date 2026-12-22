@@ -13,9 +13,8 @@ const repoRoot = path.dirname(fileURLToPath(import.meta.url));
  *  - Never hard-code the port in tests: tests/browser/globalSetup.ts starts its own server on a free port.
  *  - /endpoints.json is the endpoint document of the local stack (ARCHITECTURE 16.4): served from the file
  *    named by STACK_ENDPOINTS, 404 without it (the app then offers Practice only).
- *  - The production client build is never written to the shared dist/ by a work package: the stack's page
- *    is `npm run stack:client` (data/stack/client/<source hash>/), CI's is `npm run build:ci`
- *    (out/ci/client/); both use this configuration unchanged (tools/dev/build-client.mjs).
+ *  - The stack's page is built by `npm run stack:client` (data/stack/client/<source hash>/), that of `npm run check`
+ *    and CI by `npm run build` (out/ci/client/). Both use this configuration unchanged (tools/dev/build-client.mjs).
  */
 export default defineConfig({
   root: repoRoot,

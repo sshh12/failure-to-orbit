@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * The production client build, written OUTSIDE the shared dist/ (lead-owned).
+ * The production client build.
  *
  *   npm run stack:client      node tools/dev/heavy.mjs --class=cpu -- node tools/dev/build-client.mjs --target=stack
- *       The page the local stack serves with --page=build (ARCHITECTURE 16.4). Written to
- *       data/stack/client/<source hash>/; a no-op when that directory is already complete, so running it
- *       twice builds once. It is the only client build a work package may run.
- *   npm run build:ci          (CI only) typecheck, then node tools/dev/build-client.mjs --target=ci
+ *       The page the local stack serves with --page=build. Written to
+ *       data/stack/client/<source hash>/; a no-op when that directory is already complete.
+ *   npm run build             this with --target=ci, then the server bundle; `npm run check` and CI end with it
  *       The same build into out/ci/client/, for the image.
  *
- * Both use vite.config.ts unchanged (one configuration for CI and for the stack); only the output directory
- * differs. Nothing here writes to dist/: `npm run build` stays the lead's own command on a quiet tree.
+ * Both use vite.config.ts unchanged; only the output directory differs.
  *
  * The source hash covers everything the bundle is made from: index.html, src/ (without tests), public/,
  * data/defs/ (the definitions and their render assets ship with the build), the names of the baked tile sets (the build emits their
