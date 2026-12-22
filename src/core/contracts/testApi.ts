@@ -125,7 +125,7 @@ export interface TestApi {
    * ('local' = an in-process universe, 'net' = the network replica; null = no session), the network probe
    * (null on a local session) and a copy of the client stores (null without stores).
    */
-  sessionKind?: 'local' | 'net' | null;
+  sessionKind?(): 'local' | 'net' | null;
   net?(): NetProbe | null;
   stores?(): StoresDump | null;
   /**

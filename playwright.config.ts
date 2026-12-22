@@ -10,9 +10,7 @@ import { chromeArgs } from './tests/browser/chromeArgs';
  *   functional  everything except *.perf.spec.ts and mission specs; safe to run while other agents use the GPU
  *   perf        *.perf.spec.ts; each test must wrap its measurement in withGpuLock()
  *   mission     tests/browser/mission/**; the long real-time acceptance flight
- *   acceptance  tests/acceptance/**; the two-browser stories, restart, expiry and whole flights of v2
- *               (ARCHITECTURE 28.5), run inside a local stack: npm run stack -- [options] --
- *               node tools/dev/heavy.mjs --class=gpu -- npx playwright test --project=acceptance
+ *   multiplayer tests/browser/multiplayer/**; two players on the whole local stack (npm run e2e:multiplayer)
  *
  * The dev server is started per run on a free port by globalSetup (E2E_BASE_URL); tests use appUrl(). It
  * is rooted in a SNAPSHOT OF THE LATEST COMMIT under out/scratch/harness/<run id>/ (the run id below), not
@@ -43,9 +41,9 @@ export default defineConfig({
     video: 'off',
   },
   projects: [
-    { name: 'functional', testIgnore: ['**/*.perf.spec.ts', 'mission/**'] },
+    { name: 'functional', testIgnore: ['**/*.perf.spec.ts', 'mission/**', 'multiplayer/**'] },
     { name: 'perf', testMatch: ['**/*.perf.spec.ts'] },
     { name: 'mission', testMatch: ['mission/**/*.spec.ts'], timeout: 3 * 60 * 60_000 },
-    { name: 'acceptance', testDir: 'tests/acceptance', testMatch: ['**/*.spec.ts'], timeout: 60 * 60_000 },
+    { name: 'multiplayer', testMatch: ['multiplayer/**/*.spec.ts'], timeout: 20 * 60_000 },
   ],
 });

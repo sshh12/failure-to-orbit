@@ -38,9 +38,9 @@
  * step and holds the last; the loop skips its frame while the core holds).
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { CameraState, ViewMode } from '@/core/contracts/render';
-import type { LocalSession } from '@/core/contracts/session';
+import type { LocalUniverse } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { MapUpdateResult } from '@/core/contracts/ui';
 import type { GpuHandle } from '@/core/gpu/device';
@@ -72,7 +72,11 @@ import { handOverPresented } from './handOverView';
 import { holdHomeHeights, homeTerrainBodies, type HomeHeights } from './homeHeights';
 import { createLaunchRehearsal, type LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport, LoadingScreen, StepProgress } from './loading';
+import { createFlightSwitch, type FlightSwitch } from './flightSwitch';
+import { linkNotice } from './linkNotice';
 import { createMenuHost, type MenuHost } from './menu';
+import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from './universeLink';
+import { ROLLED_BACK } from '@/client/net';
 import { createPendingSession } from './pendingSession';
 import { mixAbout } from './poseMath';
 import { createPictureStops, type PictureStop, type PictureStopHit } from './pictureStops';
@@ -231,6 +235,8 @@ export interface GameDeps {
    * behind the loading screen.
    */
   menu?: {
+    /** The platform of the shared universe (universePlatform.ts), given how the page reloads itself; null: this page has no game server. */
+    universe: ((reload: () => void) => UniversePlatform) | null;
     /** The boot's steps as the title's status line reports them (bootProgress.ts), and whether Play may open. */
     boot(): BootProgress;
     /** The settings the menu hosts beside its own (graphics.ts fills `graphics` when the model is built). */
@@ -247,8 +253,12 @@ export interface GameDeps {
 export interface Game {
   readonly defs: DefLibrary;
   readonly scenarioId: string;
-  /** The session the game flies (`createSession` of src/session). */
-  readonly sim: LocalSession;
+  /** What flies now, whichever session it is. */
+  readonly sim: FlightSwitch;
+  /** The page's own universe: the menu's scene, Practice, the direct path's flight. */
+  readonly home: LocalUniverse;
+  /** The link to the shared universe; null on the direct path and on a page without a game server. */
+  readonly link: UniverseLink | null;
   readonly terrain: TerrainAuthority;
   readonly renderer: CoreRenderer;
   readonly features: GameFeatures;
@@ -338,16 +348,16 @@ export interface Game {
  * ground is refused); in the frame loop when a frame throws; in `Game.stop()`, which the page calls when it goes.
  */
 export async function createGame(deps: GameDeps): Promise<Game> {
-  let session: LocalSession | null = null;
+  let session: { dispose(): void } | null = null;
   try {
     return await buildGame(deps, (made) => (session = made));
   } catch (e) {
-    (session as LocalSession | null)?.dispose();
+    (session as { dispose(): void } | null)?.dispose();
     throw e;
   }
 }
 
-async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => void): Promise<Game> {
+async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void }) => void): Promise<Game> {
   const { canvas, uiRoot, gpu, defs, scenarioId, settings, reportError, loading } = deps;
 
   // ---------------------------------------------------------------------------------------------- input
@@ -390,6 +400,26 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
   /** A step of the boot as a user-timing measure, `app.boot.<step>`, from `from` (the page's clock) to now: the cold-start spec reads them into its record. */
   const bootStep = (name: string, from: number): void => void performance.measure(`app.boot.${name}`, { start: from, end: performance.now() });
   const gameFrom = performance.now();
+  /** The shared universe (menu path): asked for before the title is up, so that the hub states it. */
+  const link =
+    deps.menu?.universe
+      ? createUniverseLink({
+          defs,
+          platform: deps.menu.universe(() => {
+            leaving = true;
+            location.reload();
+          }),
+          reportError,
+          onFlightEnd: (end) => menu?.endFlight(end),
+        })
+      : null;
+  if (link) onSession(link);
+  const linkHidden = (): void => link?.setHidden(document.hidden);
+  if (link) document.addEventListener('visibilitychange', linkHidden);
+  /** The page reloads itself for a newer version: the browser's question before leaving is not asked. */
+  let leaving = false;
+  /** A craft of the shared universe the pilot has the seat of: its session is shown as soon as it holds the seat. */
+  let seatOf: string | null = null;
   makeMenu();
   if (deps.menu) bootStep('the shell (the title is on the page)', gameFrom);
   /** The graphics profile and the Settings screen's model (menu path; graphics.ts). */
@@ -506,13 +536,21 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
   // request app-integration-17): in one piece it held the launch key's task for 527 ms. The frame loop advances
   // the session in every frame from the title on, so a pending launch is always carried forward.
   // The vehicle's analysis is the menu's own where its cards have made it (the session then makes none at the launch).
-  const sim = createSession(defs, scenarioId, { terrain, ...(deps.menu ? { launchSliceVertices: LAUNCH_SLICE_VERTICES, vehicleFacts: (vehicle) => menu?.vehicleFacts(vehicle) ?? null } : {}) });
-  onSession(sim);
-  if (pendingSession) {
-    // The shell's stores and commands are the session's from here.
-    if (!sim.stores || !sim.universe) throw new Error('The menu needs a session with stores and universe commands (a LocalSession over the universe).');
-    pendingSession.follow({ stores: sim.stores, universe: sim.universe });
-  }
+  // (The menu's scene stands at the shared universe's hour where the server has said it: the same sun as on the pads there.)
+  const liveUt = link?.liveUt() ?? null;
+  const scenario: ScenarioDef = liveUt !== null ? { ...defs.scenarios[scenarioId]!, startUt: liveUt } : defs.scenarios[scenarioId]!;
+  const home = createSession({ ...defs, scenarios: { ...defs.scenarios, [scenarioId]: scenario } }, scenarioId, { terrain, ...(deps.menu ? { launchSliceVertices: LAUNCH_SLICE_VERTICES, vehicleFacts: (vehicle) => menu?.vehicleFacts(vehicle) ?? null } : {}) });
+  onSession({
+    dispose() {
+      document.removeEventListener('visibilitychange', linkHidden);
+      link?.dispose();
+      home.dispose();
+    },
+  });
+  // Practice's stores and commands are the session's from here.
+  pendingSession?.follow(home);
+  link?.terrainReady(terrain);
+  const sim = createFlightSwitch(home);
   loading.update('sim', { detail: 'ground under the vehicle for the physics' });
   // (Menu path: the home bodies' heights wait for nobody and are asked for BEHIND THE HERO (`releaseBehindHero`: the
   // turntable's craft drawn on its ground, a transit, a flight), not here: asked for at the authority's creation they
@@ -529,12 +567,12 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
       if (why !== null) reportError(`terrain: ${why}`);
     });
   };
-  const simReady = sim.ready.then(() => {
+  const simReady = home.ready.then(() => {
     loading.finish('sim', { detail: 'ready' });
     bootStep('the session (made and ready)', sessionFrom);
     // A start that is not on a pad is headed by its craft, as the snapshot names it (`peek` drains no event).
-    const craft = sim.scenario.start.kind === 'pad' ? null : followedVesselOf(sim.peek());
-    if (craft) loading.setHeading(sim.scenario.name, craft.name);
+    const craft = scenario.start.kind === 'pad' ? null : followedVesselOf(sim.peek());
+    if (craft) loading.setHeading(scenario.name, craft.name);
   });
 
   // ------------------------------------------------------------------------------------- the menu's host
@@ -546,7 +584,22 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
       uiRoot,
       defs,
       gpu,
-      session: pendingSession,
+      // (A page without a game server has no shared universe: the card says so and offers Practice.)
+      lobby: link ?? noUniverse(),
+      practice: pendingSession,
+      identity: link?.identity ?? null,
+      takeBack: () => link?.takeBack(),
+      takeSeat(vesselId, name) {
+        seatOf = vesselId;
+        link?.fly({ vesselId, name });
+      },
+      seated: (vesselId) => seatOf === vesselId && sim.active !== home,
+      leaveSeat() {
+        seatOf = null;
+        link?.fly(null);
+        sim.use(home);
+        link?.shown(null);
+      },
       terrain: () => terrainOrNull,
       renderer: () => rendererOrNull,
       input,
@@ -645,7 +698,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     const b = DEFAULT_BINDINGS.find((x) => x.kind === 'button' && x.action === action && !x.requiresKeyboardLock);
     return b ? keyLabel(b.code) : null;
   };
-  const startKind = sim.scenario.start.kind;
+  const startKind = scenario.start.kind;
   const hud = createHud({
     defs,
     gpu,
@@ -661,7 +714,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     // A failed mission. Direct path: start the scenario again from its beginning (a fresh simulation; nothing is
     // edited). Menu path: the flight is over; the camera rises back and the menu says what happened.
     failureActions: deps.menu
-      ? [{ label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
+      ? [{ label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: snapshot.mission.failureReason === ROLLED_BACK ? 'rolledBack' : 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
       : [{ label: startKind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
   });
   hud.mount(uiRoot);
@@ -861,7 +914,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
 
   // ------------------------------------------------------------------------------------------ frame state
   // `&pilotwarp=0` (footage, visual QA): the pilot flies its integrated phases at 1x.
-  const pilot = createPilotDriver(defs, sim, settings.pilotWarp ? undefined : { physicsWarp: false });
+  const pilot = createPilotDriver(defs, sim, scenario, settings.pilotWarp ? undefined : { physicsWarp: false });
   /**
    * `&pilot=1` for a mission the scripted pilot cannot fly (a scenario without a target body): never a throw inside
    * the frame loop (B28 of docs/qa/v2/trailer-platform-feedback.md). The refusal is an error of the page
@@ -903,7 +956,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
 
   // The shell's rule (request shell-menu-2; src/shell/leaveOutcome.ts): no active vessel or a failed mission: no
   // guard; a stage fired: guard; otherwise only when the session's scenario starts somewhere other than a pad.
-  const inFlight = (): boolean => shouldGuardUnload(snapshot);
+  const inFlight = (): boolean => !leaving && shouldGuardUnload(snapshot);
   const removeGuard = installUnloadGuard(inFlight);
 
   if (menu) {
@@ -1242,7 +1295,17 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     timings.mark('controls');
 
     const advancing = !paused && !held && pictureStop === null;
-    if (advancing) sim.advance(realDt, pilot.onControlTick);
+    // The craft of the shared universe has arrived with its pilot in the seat: that session flies from this frame on.
+    const seated = seatOf !== null ? (link?.seatedIn(seatOf) ?? null) : null;
+    if (seated !== null && seated !== sim.active) {
+      sim.use(seated);
+      link?.shown(seated);
+    }
+    if (advancing) {
+      sim.advance(realDt, pilot.onControlTick);
+      // (The menu's scene keeps the live hour while the pilot is away.)
+      if (sim.active !== home) home.advance(realDt);
+    }
     snapshot = sim.snapshot();
     // A picture stop that is due in this frame holds the simulation from the next one on.
     if (advancing) pictureStop = pictureStops.check(snapshot);
@@ -1292,7 +1355,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     }
     if (!menuCamera) {
       hud.update(snapshot, view.camera, realDt);
-      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible });
+      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: link !== null && sim.active !== home ? linkNotice(link.stores.link.get()) : null });
     }
     timings.mark('hud');
     audio.update({ snapshot: shown, listener: view.listener, realDt, warpFactor: snapshot.warp.factor, paused: paused || held });
@@ -1317,7 +1380,6 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     // The shell's own frame (its screens read the stores; ARCHITECTURE 17.2), inside the CPU line.
     if (menu) menu.update(realDt, flightMenuPressed && !held);
     graphics?.frame(realDt);
-    if (graphics && menu && !held) firstCalibration(graphics, menu);
     timings.mark('shell');
     timings.end(frames, frameNote);
     ctx.perf.cpuEnd('frame');
@@ -1414,7 +1476,8 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     running = false;
     reportError(message);
     deps.onFatal(message);
-    sim.dispose();
+    link?.dispose();
+    home.dispose();
   };
 
   /**
@@ -1467,16 +1530,6 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
       );
   };
 
-  /**
-   * THE FIRST PLAY'S CALIBRATION (ARCHITECTURE 23, 24: "entered at the first Play ... and only when its data is
-   * resident"). When the record of this adapter says a first run is due: the shots' data is streamed from the
-   * moment Play is offered (never before the title: it must not share the link with what the title waits for),
-   * and once the title's key has opened the hub, the data is resident and the scene has nothing left to load,
-   * the shell is asked to begin (`Shell.calibrate()`: its plate, its result card; the run is graphics.ts's).
-   * The hub is the player's meanwhile: a launch begun before the data is in is not interrupted, and the check
-   * then waits for the next time the hub is in view. One attempt a page: an interrupted run stays due and is
-   * offered by Settings, never begun again unasked. `&calibrate=0`: none is begun.
-   */
   // ------------------------------------------------------------------------------- the launch's rehearsal
   /**
    * THE LAUNCH'S REHEARSAL (menu path; launchRehearsal.ts; request app-integration-34): a scratch session launches
@@ -1513,19 +1566,6 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
         onError: reportError,
       })
     : null;
-
-  let calibrationWarmed = false;
-  const firstCalibration = (g: AppGraphics, m: MenuHost): void => {
-    const c = g.calibration;
-    if (!settings.firstCalibration || !c.firstRunDue()) return;
-    // (Its data after the sites' body's heights, which come behind the hero: a craft on the turntable is wanted before a check is.)
-    if (!calibrationWarmed && behindHero !== null && (homeHeights?.ready() ?? true)) {
-      calibrationWarmed = true;
-      c.runner.warm().catch((e: unknown) => reportError(`calibration: its data could not be read: ${e instanceof Error ? e.message : String(e)}`));
-    }
-    if (m.shell.machine.state().main !== 'hub' || !c.runner.resident() || !renderer.isIdle()) return;
-    if (m.shell.calibrate()) c.firstRunTried();
-  };
 
   /** One frame of the hand-over: the menu's last pose, held about the craft, blended into the flight rigs' camera. */
   const handedOver = (v: ViewFrame, realDt: number): ViewFrame => {
@@ -1592,6 +1632,8 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     defs,
     scenarioId,
     sim,
+    home,
+    link,
     terrain,
     renderer,
     features,
@@ -1688,7 +1730,8 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
       renderer.dispose();
       // The flight is let go (`FlightSession.dispose`): its terrain holds are given back, so that the next flight of
       // this page's terrain authority is refused nothing for them. Last: nothing above reads the session any more.
-      sim.dispose();
+      link?.dispose();
+      home.dispose();
     },
   };
 }

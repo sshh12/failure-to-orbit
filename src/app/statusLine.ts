@@ -1,14 +1,14 @@
 /**
- * The app shell's own line over the scene, for the two states the HUD does not know about: the game is paused
- * (P), and the scripted test pilot is flying (with its phase). Drawn in the HUD's type and colours
+ * The app shell's own line over the scene, for the states the HUD does not know about: the game is paused (P), the
+ * link to the shared universe is not up, and the scripted test pilot is flying (with its phase). Drawn in the HUD's type and colours
  * (src/core/ui/theme.ts), centred, under the HUD's altitude plate and its toasts (the top centre column of the
  * HUD ends about 17 interface units down); hidden when neither applies or the HUD is hidden. The pilot's part
- * can be switched off for clean footage (`?pilotlabel=0`); PAUSED always shows.
+ * can be switched off for clean footage (`?pilotlabel=0`); PAUSED and the link always show.
  */
 import { UI_COLORS, UI_FONT_FAMILY } from '@/core/ui/theme';
 
 export interface StatusLine {
-  update(state: { paused: boolean; pilotPhase: string | null; hudVisible: boolean }): void;
+  update(state: { paused: boolean; pilotPhase: string | null; hudVisible: boolean; /** What the pilot is told of the link (linkNotice.ts); null: it is up. */ link: string | null }): void;
   readonly element: HTMLElement;
 }
 
@@ -43,21 +43,27 @@ export function createStatusLine(container: HTMLElement, options: { pilotLabel?:
   paused.style.fontWeight = '600';
   const pilot = document.createElement('span');
   pilot.style.color = UI_COLORS.label;
-  el.append(paused, pilot);
+  const link = document.createElement('span');
+  link.dataset['testid'] = 'link-notice';
+  link.style.color = UI_COLORS.caution;
+  link.style.fontWeight = '600';
+  el.append(paused, link, pilot);
   container.append(el);
 
   let last = '';
   return {
     element: el,
-    update({ paused: isPaused, pilotPhase: phase, hudVisible }) {
+    update({ paused: isPaused, pilotPhase: phase, hudVisible, link: linkWords }) {
       const pilotPhase = showPilot ? phase : null;
-      const key = `${isPaused}|${pilotPhase}|${hudVisible}`;
+      const key = `${isPaused}|${pilotPhase}|${hudVisible}|${linkWords}`;
       if (key === last) return;
       last = key;
       paused.style.display = isPaused ? '' : 'none';
+      link.style.display = linkWords !== null ? '' : 'none';
+      link.textContent = linkWords ?? '';
       pilot.style.display = pilotPhase !== null ? '' : 'none';
       pilot.textContent = pilotPhase !== null ? `TEST PILOT · ${pilotPhase}` : '';
-      el.style.display = hudVisible && (isPaused || pilotPhase !== null) ? 'flex' : 'none';
+      el.style.display = linkWords !== null || (hudVisible && (isPaused || pilotPhase !== null)) ? 'flex' : 'none';
     },
   };
 }

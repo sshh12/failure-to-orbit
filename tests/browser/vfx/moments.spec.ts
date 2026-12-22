@@ -41,7 +41,7 @@ const PARTS = (process.env['VFX_MOMENTS'] ?? '').split(',').map((s) => s.trim())
 const wanted = (part: string): boolean => PARTS.includes(part);
 
 /** The game's settings for pictures: full scale, no governor, no calibration, no HUD (the ground under the lander is what is judged), the measurement handles. */
-const GAME = 'scale=1&governor=off&calibrate=0&hud=0&mute=1&pilotlabel=0&capturepill=0&coredebug=1';
+const GAME = 'scale=1&governor=off&hud=0&mute=1&pilotlabel=0&capturepill=0&coredebug=1';
 
 test.use({ viewport: { width: 2560, height: 1440 } });
 test.describe.configure({ timeout: 19 * 60_000 });

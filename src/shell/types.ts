@@ -59,30 +59,22 @@ export interface BootProgress {
 export type CallsignCheck = { status: 'available' } | { status: 'taken'; suggestions: string[] } | { status: 'invalid'; reason: string };
 
 /**
- * The identity seam (ARCHITECTURE 25, decision 47; frontend-ux 5.4): the account's callsign (null until the
- * first Play creates the account), the service's check of a callsign, a callsign the service proposes, the
- * service's rule in words, and the account's creation (its recovery code, shown once).
+ * Who the player is in the shared universe: the account's callsign (null until the first Play creates the account),
+ * the check of a callsign, a suggestion, the rule in words, and the account's creation.
  */
 export interface IdentityHost {
   callsign(): string | null;
   check(name: string): Promise<CallsignCheck>;
   generate(): string;
   rule(): string;
-  create(name: string): Promise<{ recoveryCode: string }>;
+  create(name: string): Promise<unknown>;
   /**
-   * Bind this browser to the account a recovery code belongs to (Settings > Callsign): `callsign()` is that
-   * account's afterwards. THE CODE IS ROTATED ON USE (ARCHITECTURE 25: "entering it on a new device binds that
-   * device's key and rotates the code"): the code that was typed no longer works, and the answer carries the
-   * account's NEW code. The menu shows it through the recovery screen exactly as at the account's creation: the
-   * menu is held until the player confirms it is saved (review 2, N6: the answer used to be the callsign alone,
-   * and a player who had recovered once held a dead code and was shown no new one). A code the service does not
-   * know answers with its words why. Absent = the page cannot take a code.
+   * Bind this browser to the account a recovery code belongs to (Settings > Callsign). The code is used up: the
+   * answer carries the account's new one, which the menu shows until the player confirms it is saved. Absent = the
+   * page cannot take a code.
    */
   recover?(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string } | { ok: false; reason: string }>;
-  /**
-   * A new recovery code for this account (frontend-ux 5.14: "regenerate: invalidates the old one"): the old code
-   * stops working with the answer, and the new one is shown as at creation. Absent = the page offers none.
-   */
+  /** A recovery code for this account; one made before stops working. Absent = the page offers none. */
   renewRecoveryCode?(): Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>;
 }
 
@@ -306,6 +298,8 @@ export interface ShellDeps {
   padLimitTolerance: { massShare: number; diameter: number };
   settings: SettingsHost | null;
   identity: IdentityHost | null;
+  /** Take the account back from the tab or device that flies it (the link says 'takenOver'). Absent: the page cannot. */
+  takeBack?(): void;
   /** The capacity report of the lobby, when one is published (the Universe screen's slot); null otherwise. */
   capacityReport(): string | null;
   /** Wall clock, ms since the Unix epoch (My Ships' "last flown" and "kept for"). */

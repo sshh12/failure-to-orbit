@@ -8,11 +8,8 @@
  *                     in src/session returns it.
  *   NetSession        the network replica with prediction (src/client), the same FlightSession over a gateway.
  *
- * Migration (MIGRATION_V2). v1's `Sim` (sim.ts) is now an alias of `LocalSession`, and v1's `World`
- * (src/sim/world) is the implementation until `LocalSession` over src/universe replaces it (step 4.3).
- * `universe`, `stores` and `planning` are therefore OPTIONAL in this contract until that step: `World` has
- * none of them, a `LocalSession` over src/universe and every `NetSession` have all three. The contract
- * tighten after step 4.3 makes them required; until then a consumer that needs one checks for it.
+ * What only the in-process universe can do (steps, debug mutators, the state hash) is `LocalSession`'s own; the
+ * app, its map and its panels hold a `FlightSession`.
  */
 import type { ConicElements } from '../math/conic';
 import type { Vec3 } from '../math/vec3';
@@ -55,8 +52,6 @@ export interface ClientStores {
    * keeps what the store has; the gateway states it in the first `ships` of a session); a `LocalSession`
    * from its in-process directory (`Universe.removedWhileAway`). It is EMPTIED WHEN THE SESSION THAT WAS
    * SHOWN IT ENDS: the next session is told only what was removed after that.
-   * OPTIONAL until both producers fill it (request shell-menu-8, 2026-12-02; it then becomes required, as
-   * the v2 members did): a reader takes an absent store for an empty list. The fakes state it.
    */
   removedShips?: Store<readonly RemovedShip[]>;
   /**
@@ -72,9 +67,6 @@ export interface ClientStores {
    * NEWEST first: the store holds it as the wire states it, oldest first and none older than
    * `UniverseRules.expiry.accountRetention`). It is EMPTIED WHEN THE SESSION THAT WAS SHOWN IT ENDS: the
    * next session is told only what was moved after that.
-   * OPTIONAL as `removedShips` is and for the same reason (request shell-menu-8, second pass, 2026-12-02;
-   * both become required in one tighten, when both producers fill them): a reader takes an absent store for
-   * an empty list. The fakes state it.
    */
   movedShips?: Store<readonly MovedShip[]>;
   /** The assembly the pilot is aboard; null when the vessel is a single craft. */
@@ -328,11 +320,11 @@ export interface PlanningService {
 // ----------------------------------------------------------------------------------------------- session
 
 /**
- * What the app loop, the pilots and the tests hold (ARCHITECTURE 17.1). One frame of the app:
+ * What flies: the simulation half of a session, all a pilot or a lab's stand-in needs. One frame of the app:
  * `setControls(inputs)`; `advance(realDt, onControlTick)`; `snapshot()` once, handed to renderer, audio, HUD
  * and map.
  */
-export interface FlightSession {
+export interface SimSession {
   readonly defs: DefLibrary;
   /**
    * Advance by a real-time frame delta (s), honouring the clock's rate. Real time is accumulated and consumed
@@ -357,12 +349,30 @@ export interface FlightSession {
    * lists what is pending). For pilots, tests and the headless runner.
    */
   peek(): SimSnapshot;
-  /** Spawn, attach, detach, subscriptions, rename, abandon. Optional until step 4.3 (see the file header). */
-  readonly universe?: UniverseCommands;
-  /** Census, pads, ships, assembly, roster, rules, presence, feed, prompts, link state. Optional until step 4.3. */
-  readonly stores?: ClientStores;
-  /** Patch prediction, closest approaches, proximity plot, launch windows. Optional until step 4.3. */
-  readonly planning?: PlanningService;
+  /**
+   * Resolves when `snapshot()`, `peek()` and `advance()` may be called. In process: the ground under every vessel of
+   * the scenario is resident. Over a gateway: the pilot has a seat and its island has arrived; until then there is
+   * nothing to show, and those calls throw.
+   */
+  readonly ready: Promise<void>;
+  /**
+   * Null when the session waits for no terrain request; otherwise a promise for the requests in flight.
+   * Asking may itself ask the terrain authority for what the session needs now. A request may be REFUSED:
+   * the promise then stays open or settles with the ground still missing (either is allowed), so ask
+   * `terrainRefusal()` after every call of this, before awaiting and before going on.
+   */
+  terrainPending(): Promise<void> | null;
+  /**
+   * True while the clock may not move: the session needs ground that is not in memory yet (the body of an
+   * away world a vessel is within reach of, the disc under one). `advance` then does nothing.
+   */
+  readonly held: boolean;
+  /**
+   * The terrain authority REFUSED, for its byte budget, ground the clock is held for; null = none. A read: it asks
+   * for nothing and changes nothing. While it is non-null the clock stays held whatever `terrainPending()` answers
+   * (the terrain protocol of `LocalSession`).
+   */
+  terrainRefusal(): TerrainRefusal | null;
   /**
    * Ends the session for good: every terrain hold, timer, worker and storage handle of the session is
    * released; idempotent. After it `snapshot`, `peek`, `step`, `advance`, `setControls` and every command
@@ -370,6 +380,16 @@ export interface FlightSession {
    * disposed keeps its terrain, and the next session's `ready` may be refused for it.
    */
   dispose(): void;
+}
+
+/** What the app, its map and its panels hold: a flight and the universe around it (`LocalUniverse`, `NetSession`). */
+export interface FlightSession extends SimSession {
+  /** Spawn, attach, detach, subscriptions, rename, abandon. */
+  readonly universe: UniverseCommands;
+  /** Census, pads, ships, assembly, roster, rules, presence, feed, prompts, link state. */
+  readonly stores: ClientStores;
+  /** Patch prediction, closest approaches, proximity plot, launch windows. */
+  readonly planning: PlanningService;
 }
 
 /** Debug-only mutators. Every call increments cheatCounter. Never used by mission tests or pilots; they exist only in a LocalSession. */
@@ -406,34 +426,9 @@ export interface SessionDebug {
  * snapshot: `time.limitedBy` of kind 'held' carries the sentence, and the flight HUD shows it in the time
  * strip.
  */
-export interface LocalSession extends FlightSession {
+export interface LocalSession extends SimSession, Partial<Pick<FlightSession, 'universe' | 'stores' | 'planning'>> {
   /** The scenario this session was created from: the spawn recipe and, optionally, the objectives of its craft. */
   readonly scenario: ScenarioDef;
-  /**
-   * Resolves when the start state is usable: terrain under every scenario vessel is resident (collision
-   * surface warmed, pad elevation resolved). Await it before the first step, advance or snapshot.
-   */
-  readonly ready: Promise<void>;
-  /**
-   * Null when the session waits for no terrain request; otherwise a promise for the requests in flight.
-   * Asking may itself ask the terrain authority for what the session needs now. A request may be REFUSED:
-   * the promise then stays open or settles with the ground still missing (either is allowed), so ask
-   * `terrainRefusal()` after every call of this, before awaiting and before going on.
-   */
-  terrainPending(): Promise<void> | null;
-  /**
-   * True while the clock may not move: the session needs ground that is not in memory yet (the body of an
-   * away world a vessel is within reach of, the disc under one). `step`, `advanceRails` and `advance` then
-   * do nothing; a caller that awaits `terrainPending()` before each never meets it. Always false in a
-   * session whose terrain is all in memory from the start (a fake, a lab's simulation).
-   */
-  readonly held: boolean;
-  /**
-   * The terrain authority REFUSED, for its byte budget, ground the clock is held for; null = none (always,
-   * in a session whose terrain is all in memory). A read: it asks for nothing and changes nothing. While it
-   * is non-null the clock stays held whatever `terrainPending()` answers (the terrain protocol above).
-   */
-  terrainRefusal(): TerrainRefusal | null;
   /** Exactly one PHYSICS_DT step of integrated time (headless harness). */
   step(): void;
   /**
@@ -454,3 +449,6 @@ export interface LocalSession extends FlightSession {
   stateHash(): string;
   readonly debug: SessionDebug;
 }
+
+/** The in-process session over a whole universe (`createSession` of src/session): practice, the menu's scene, the headless mission. */
+export type LocalUniverse = LocalSession & FlightSession;

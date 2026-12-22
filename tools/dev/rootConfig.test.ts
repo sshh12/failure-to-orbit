@@ -144,15 +144,6 @@ describe('vitest and Playwright configuration', () => {
     expect(mission.include).toEqual(['tests/mission/**/*.test.ts']);
   });
 
-  it('Playwright has the acceptance project on tests/acceptance, and the functional project is unchanged', async () => {
-    const mod = (await import('../../playwright.config')) as { default: { testDir: string; globalSetup: string; projects: { name: string; testDir?: string; testIgnore?: string[] }[] } };
-    const cfg = mod.default;
-    expect(cfg.projects.map((p) => p.name)).toEqual(['functional', 'perf', 'mission', 'acceptance']);
-    expect(cfg.projects.find((p) => p.name === 'acceptance')!.testDir).toBe('tests/acceptance');
-    expect(cfg.projects.find((p) => p.name === 'functional')!.testIgnore).toEqual(['**/*.perf.spec.ts', 'mission/**']);
-    expect(cfg.testDir).toBe('tests/browser');
-  });
-
   it('package.json has the scripts the briefs name, and .gitignore the three data directories', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string>; dependencies: Record<string, string>; devDependencies: Record<string, string> };
     expect(pkg.scripts['typecheck']).toBe('tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json');

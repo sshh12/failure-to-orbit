@@ -1,0 +1,156 @@
+/**
+ * Two players in the shared universe, on the whole local stack: the server process, Postgres and the built page.
+ * Two browser contexts of one Chrome, each with its own account, launch from two pads and see each other; one reloads
+ * in flight and gets its ship back; the server restarts and both fly on.
+ *
+ *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
+ */
+import fs from 'node:fs';
+import type { Browser, Page } from '@playwright/test';
+import { assertDiscreteGpu, expect, openPage, saveScreenshot, test } from '../harness';
+import { heroSettled, hooks, settle, waitMain, waitState } from '../app/menuDriver';
+
+const BOOT_MS = 300_000;
+const SHOTS = 'multiplayer';
+
+/** What a page holds of the universe it flies in. */
+const flight = (page: Page) =>
+  page.evaluate(() => {
+    const s = window.__test!.state()!;
+    return {
+      kind: window.__test!.sessionKind!(),
+      mine: s.activeVesselId,
+      simUt: s.simUt,
+      vessels: s.vessels.map((v) => ({ id: v.id, name: v.name, owner: v.crafts[0]?.ownerCallsign ?? null })),
+      link: window.__test!.stores!()!.link,
+    };
+  });
+
+/** Click the control `focus` of the menu once it is there and can be used. */
+async function press(page: Page, focus: string): Promise<void> {
+  const control = page.locator(`[data-focus="${focus}"]:not([aria-disabled="true"])`).first();
+  await control.click({ timeout: 60_000 });
+  await settle(page, 6);
+}
+
+interface Player {
+  page: Page;
+  callsign: string;
+  errors: string[];
+  vesselId: string;
+}
+
+/** A browser of its own: the title, and the menu behind it. */
+async function arrive(browser: Browser, callsign: string): Promise<Player> {
+  const context = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openPage(page, '/?mute=1', { timeoutMs: BOOT_MS });
+  await assertDiscreteGpu(page);
+  await page.waitForFunction(() => window.__test!.stores!()!.link.state === 'online', undefined, { timeout: 60_000 });
+  await page.keyboard.press('Enter');
+  await waitState(page, 'hub/play');
+  return { page, callsign, errors, vesselId: '' };
+}
+
+/** The first Play with its callsign, a craft, the `nth` pad that takes it, and the launch. */
+async function launch(p: Player, nth: number): Promise<void> {
+  const { page } = p;
+  await press(page, 'launch');
+  if (await page.locator('[data-focus="callsign"]').isVisible()) {
+    // The field starts with a callsign that would do; this player types another.
+    expect(await page.locator('[data-focus="callsign"]').inputValue()).toMatch(/^[A-Z]+-\d{3}$/);
+    await saveScreenshot(page, SHOTS, `${p.callsign}-callsign`);
+    await page.locator('[data-focus="callsign"]').fill(p.callsign);
+    await press(page, 'callsign-confirm');
+  }
+  await waitState(page, 'deploy/vehicle');
+  await heroSettled(page);
+  await saveScreenshot(page, SHOTS, `${p.callsign}-hangar`);
+  await page.keyboard.press('Enter');
+  await waitState(page, 'deploy/pad');
+  await heroSettled(page);
+  await page.locator('[data-focus^="pad-"]').nth(nth).click();
+  await waitState(page, 'deploy/briefing');
+  await saveScreenshot(page, SHOTS, `${p.callsign}-briefing`);
+  await press(page, 'launch-commit');
+  await inFlight(p);
+}
+
+async function inFlight(p: Player): Promise<void> {
+  await waitMain(p.page, 'flight', 180_000);
+  await settle(p.page, 30);
+  const f = await flight(p.page);
+  expect(f.kind, 'the shared universe flies').toBe('net');
+  expect(f.mine).not.toBeNull();
+  p.vesselId = f.mine!;
+}
+
+const sees = (a: Player, b: Player): Promise<void> =>
+  expect
+    .poll(async () => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.owner ?? null, { timeout: 60_000, message: `${a.callsign} sees the ship of ${b.callsign}` })
+    .toBe(b.callsign);
+
+/** The page's flight goes on: the link is up, the same ship is under the pilot, and time passes. */
+async function fliesOn(p: Player): Promise<void> {
+  await expect.poll(async () => (await flight(p.page)).link.state, { timeout: 120_000 }).toBe('online');
+  await expect.poll(async () => (await flight(p.page)).mine, { timeout: 60_000 }).toBe(p.vesselId);
+  const t = (await flight(p.page)).simUt;
+  await expect.poll(async () => (await flight(p.page)).simUt, { timeout: 120_000, message: `${p.callsign}: time passes` }).toBeGreaterThan(t + 2);
+}
+
+async function control(action: 'stop' | 'start'): Promise<void> {
+  const state = JSON.parse(fs.readFileSync(process.env['STACK_STATE']!, 'utf8')) as { control: { url: string; token: string } };
+  const r = await fetch(`${state.control.url}/${action}?name=game`, { method: 'POST', headers: { 'x-stack-token': state.control.token } });
+  if (!r.ok) throw new Error(`${action}: ${await r.text()}`);
+}
+
+test('two players launch side by side, see each other, survive a reload and a restart of the server', async ({ browser }) => {
+  if (!process.env['STACK_URL']) throw new Error('This needs the local stack: npm run e2e:multiplayer');
+  const a = await arrive(browser, 'HERON-1');
+  await saveScreenshot(a.page, SHOTS, 'hub');
+  await launch(a, 0);
+  await saveScreenshot(a.page, SHOTS, 'a-on-the-pad');
+
+  const b = await arrive(browser, 'KESTREL-2');
+  await launch(b, 0);
+  await saveScreenshot(b.page, SHOTS, 'b-on-the-pad');
+  expect(b.vesselId).not.toBe(a.vesselId);
+  await sees(a, b);
+  await sees(b, a);
+
+  // A reloads in flight: the ship is offered first, and is the same one.
+  await a.page.evaluate(() => (window.onbeforeunload = null));
+  a.page.on('dialog', (d) => void d.accept());
+  await openPage(a.page, '/?mute=1', { timeoutMs: BOOT_MS });
+  await a.page.waitForFunction(() => window.__test!.stores!()!.ships.some((s) => s.sessionState === 'flownHere'), undefined, { timeout: 60_000 });
+  await a.page.keyboard.press('Enter');
+  await waitState(a.page, 'hub/play');
+  await expect(a.page.locator('[data-focus="return"]')).toContainText('Return to');
+  await heroSettled(a.page);
+  await saveScreenshot(a.page, SHOTS, 'a-return-offered');
+  const before = a.vesselId;
+  await press(a.page, 'return');
+  await inFlight(a);
+  expect(a.vesselId, 'the same ship').toBe(before);
+  await saveScreenshot(a.page, SHOTS, 'a-returned');
+  await sees(a, b);
+
+  // The server restarts under both.
+  await control('stop');
+  await expect(a.page.locator('[data-testid="link-notice"]')).toBeVisible({ timeout: 30_000 });
+  await settle(a.page, 60);
+  await saveScreenshot(a.page, SHOTS, 'a-server-restarting');
+  await control('start');
+  await Promise.all([fliesOn(a), fliesOn(b)]);
+  await expect(a.page.locator('[data-testid="link-notice"]')).toBeHidden();
+  await sees(a, b);
+  await sees(b, a);
+  await settle(b.page, 60);
+  await saveScreenshot(a.page, SHOTS, 'a-after-restart');
+  await saveScreenshot(b.page, SHOTS, 'b-after-restart');
+  expect((await hooks(a.page)).main).toBe('flight');
+  expect((await hooks(b.page)).main).toBe('flight');
+  expect([...a.errors, ...b.errors]).toEqual([]);
+});

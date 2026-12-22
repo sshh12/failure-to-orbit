@@ -60,6 +60,12 @@ export interface NetSessionOptions {
   /** Open a transport for a connection attempt (`nextCandidate`: the last gateway was in standby; src/client/endpoints). */
   connect(attempt: number, nextCandidate: boolean): Transport;
   identity: SessionIdentity;
+  /**
+   * The stores and the census the session fills. A page keeps one of each for its life - its panels subscribe once -
+   * and hands them to every session it opens; absent, the session makes its own.
+   */
+  stores?: NetStores;
+  census?: ClientCensus;
   build: string;
   defsHash: string;
   cpuScore?: number | null;
@@ -293,6 +299,18 @@ interface Asked {
   clocksThen: number;
 }
 
+/** Why the pilot's flight is over, as `mission.failureReason` words it. */
+export const ROLLED_BACK = 'Your craft was rolled back from its pad';
+const LOST = 'Your craft was destroyed';
+const OWN_END_WORDS: Partial<Record<Extract<SimEvent, { type: 'vesselRemoved' }>['reason'], string>> = {
+  rolledBack: ROLLED_BACK,
+  burnedUp: 'Your craft burned up',
+  impact: 'Your craft was destroyed on impact',
+  pressure: 'Your craft was crushed by the air',
+  lost: 'Your craft flew out of the charted universe',
+  recovered: 'Your craft was recovered',
+};
+
 /** What every call of a session that was disposed throws. */
 const DISPOSED = 'the session was disposed';
 
@@ -375,7 +393,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   readonly far: FarSet;
   readonly near: NearSet;
   /** The relevant set and the public census, merged (`stores.census`), and the solid/echo rule (`classify` of ./census). */
-  readonly census = new ClientCensus();
+  readonly census: ClientCensus;
   readonly replica: PredictingReplica;
   readonly client: ClientSession;
   readonly driver: ClientDriver;
@@ -441,6 +459,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private activeRevision = 0;
   /** The pilot's own craft is gone from her island (`syncRoster`): the view lost it, and the island's stream has ended or ends within a control tick. False again when she sits in a vessel. */
   private ownGone = false;
+  /** Why the server removed the craft the pilot last sat in; null while it has not said so. */
+  private ownEnd: Extract<SimEvent, { type: 'vesselRemoved' }>['reason'] | null = null;
   /** Times the replica could not be reconciled from what arrived AFTER the pilot's craft was gone (nothing is asked there: `askResync`). */
   private unfitAfterGone = 0;
   private resolveReady!: () => void;
@@ -621,6 +641,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.countBytes = opts.countBytes ?? false;
     this.drainUnderWatch = opts.drainUnderWatch ?? true;
     this.holdForeseen = opts.holdForeseen ?? true;
+    this.census = opts.census ?? new ClientCensus();
     this.system = createBodySystem(opts.defs);
     this.frames = new BodyFrames(this.system, opts.terrain, {}, this.rules.expiry.lostDistance);
     this.ownPolicy = new SessionPolicy(opts.terrain);
@@ -638,7 +659,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.inputs = { applyInput: (input) => this.seatInput(input) };
     this.lead = leadParams(this.rules);
     this.seatSends = new RateWindow(this.rules.limits.seatRequestsPerSecond, 1000);
-    this.net = createNetStores(this.rules);
+    this.net = opts.stores ?? createNetStores(this.rules);
     this.stores = this.net;
     this.ready = new Promise<void>((resolve) => (this.resolveReady = resolve));
     this.client = new ClientSession({ build: opts.build, defsHash: opts.defsHash, cpuScore: opts.cpuScore ?? null, accountId: this.accountId, rules: this.rules, random: opts.random ?? Math.random });
@@ -890,7 +911,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       surfaceTargets: this.surfaceTargets,
       terrain: { finalAt: (bodyId, dir) => this.policy.isFinalAt(bodyId, dir), pending: this.policy.pending() !== null, incompleteQueries: 0 },
       milestones: [],
-      mission: { failed: false, failureReason: null, crewAlive: true },
+      // (A craft that ended is a flight that is over: the HUD offers the way back on it, as after a failed mission.)
+      mission: { failed: this.ownGone, failureReason: this.ownGone ? (this.ownEnd !== null ? (OWN_END_WORDS[this.ownEnd] ?? LOST) : LOST) : null, crewAlive: !this.ownGone },
       cheatCounter: 0,
       liftoffUt: this.liftoffUt ?? this.recordedLiftoff(),
     };
@@ -1481,6 +1503,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       }
       this.activeRevision = m.revision;
       this.ownGone = false;
+      this.ownEnd = null;
       if (!this.view.present) this.view.regain();
     } else if (unapplied) {
       // A SEAT THE SERVER ANSWERED THAT THE ISLAND HAS NOT APPLIED (`SeatState` 'awaiting', 'refused'): NO CRAFT OF HERS ENDED,
@@ -1833,6 +1856,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   /** An event of the server: shown now, unless this client showed it when it predicted it. */
   private serverEvent(event: SimEvent, tick: number): void {
     if (event.type === 'vesselRemoved') {
+      if (event.vesselId === this.activeId) this.ownEnd = event.reason;
       // (Told once: the island's own event and the fate's notice to the craft's owner are the same removal. A vessel
       // of that id that came into being AFTER it is another: the server welds a piece of debris into its neighbour
       // and may split the two again a tick later, under the id the piece had.)

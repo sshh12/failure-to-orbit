@@ -109,9 +109,7 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const controls = row('sec-controls', 'sh-none', 'Controls', 'Every key of the flight and of the menu', null, null, () => x.openControls());
   const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here, and the recovery code', '', null, () => x.open('callsign'));
   list.append(graphics.row, display.row, controls.row, callsign.row);
-  const sound = el('p', 'sh-note', el('b', '', 'Sound'), ' comes with a later update. The game is silent for now; its volumes will be set here.');
-  sound.dataset['testid'] = 'sound-line';
-  const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list, sound));
+  const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list));
   const live = (): void => {
     if (g) {
       const w = profileWords(g.view(), g, x.formatWallDate);
@@ -436,7 +434,7 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     'div',
     'sh-group',
     el('p', 'sh-body', name !== null ? 'Everyone sees it above your craft. No sign-up, no email: this browser holds the key that is you.' : 'You choose one before your first launch. No sign-up, no email: this browser holds the key that is you.'),
-    el('p', 'sh-body sh-dim', 'The recovery code you saved brings your callsign and your ships to another browser, or back to this one after its data was cleared.'),
+    el('p', 'sh-body sh-dim', 'A recovery code brings your callsign and your ships to another browser, or back to this one after its data was cleared. Without one, clearing this browser loses them.'),
   );
   const buttons = el('div', 'sh-btns');
   if (identity && name === null && up) buttons.append(button('set-choose-callsign', 'Choose a callsign', () => x.chooseCallsign(), null));
@@ -449,19 +447,19 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   if (identity && renew && name !== null && closed === null) {
     const spec: ModalSpec = {
       name: 'renewCode',
-      title: 'Make a new recovery code?',
-      body: ['The code you saved stops working at once.', 'The new one is shown once: have something to write on, or a place to save a file.'],
+      title: 'Get your recovery code?',
+      body: ['A code you saved before stops working at once.', 'The code is shown once: have something to write on, or a place to save a file.'],
       primary: {
-        text: 'Make a new code',
+        text: 'Show my code',
         run: async () => {
           const r = await renew.call(identity);
           if (!r.ok) return r.reason;
           return () => x.showNewCode(r.recoveryCode, 'renewed');
         },
       },
-      secondary: { text: 'Keep my code' },
+      secondary: { text: 'Not now' },
     };
-    const b = button('set-renew-code', 'New recovery code', () => ctx.modal(spec), null);
+    const b = button('set-renew-code', 'Get my recovery code', () => ctx.modal(spec), null);
     if (!up) b.setAttribute('aria-disabled', 'true');
     buttons.append(b);
   }

@@ -25,7 +25,7 @@ const padRow = async (page: Page, padId: string): Promise<{ siteId: string; padI
   page.evaluate((id) => (window.__test!.stores!()?.pads ?? []).find((p) => p.padId === id) ?? null, padId);
 
 test('B33: the board after a craft that never flew is left from its pad (the trailer\'s repro), and the turntable of the craft the list opens on', async ({ page }) => {
-  await openPage(page, '/?mute=1&calibrate=0', { timeoutMs: 300_000 });
+  await openPage(page, '/?mute=1', { timeoutMs: 300_000 });
   await assertDiscreteGpu(page);
   await key(page, 'Enter', 'hub/play');
   await key(page, 'Enter', 'deploy/vehicle');

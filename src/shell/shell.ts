@@ -42,7 +42,7 @@ import { coastFor, mapPath, scaleBar, siteMapOf } from './siteMap';
 import { activate, byFocusId, clipText, el, focusable, installShellStyles, keyCap, MIN_WINDOW, nextInDirection, playerText, refreshScrollCues, revealInScroll, scrimRectsOf, setText, type Direction, type ScrimRect } from './dom/kit';
 import { identityLocked, identityScreen, needsIdentity, newIdentityFlow, replacedCodeFlow, type IdentityFlow } from './identity';
 import { LINK_DOT_CLASS, linkReachable, linkTone, linkWords } from './link';
-import { canCalibrateNow, createShellMachine, DEPLOY_STEPS, HUB_TABS, stateName, type DeployStep, type ShellEvent, type ShellMachine, type ShellState } from './machine';
+import { createShellMachine, DEPLOY_STEPS, HUB_TABS, stateName, type DeployStep, type ShellEvent, type ShellMachine, type ShellState } from './machine';
 import { ArrivalLine, heroDrawn } from './heroArrival';
 import { delayWords } from './notices';
 import { formatSpan, isNever } from './rulesView';
@@ -102,15 +102,6 @@ export interface Shell {
   /** The reverse transit is back at the menu. */
   left(): void;
   openFlightMenu(): void;
-  /**
-   * The HOST begins the calibration (the first Play's: ARCHITECTURE 23, "`calibrate` is entered at the first Play,
-   * or from Settings"): exactly what Settings' "Run it" does - `SettingsHost.graphics.calibration.run` is flown
-   * under the side state `calibrate`, one plate says which flight is on, no key reaches the menu, and the result
-   * comes back as the same card. FALSE, and nothing happens, when a run is already in flight, when the page has no
-   * run (`calibration.run` is null), or when the shell is in a state that cannot show the plate: anything but the
-   * hub with no overlay and no card open, a locked menu, a blocked universe (machine.ts `canCalibrateNow`).
-   */
-  calibrate(): boolean;
   /**
    * The HOST ended the flight (the player did not leave it): a pad roll-back after the longest stay, a takeover
    * by another tab, a destroyed vessel, a session lost in flight, a refused resume. The camera rises back (the
@@ -945,12 +936,14 @@ export function createShell(deps: ShellDeps): Shell {
         if (st.overlay === 'lobby') return S.lobbyScreen(c);
         if (st.overlay === 'identity' && deps.identity) {
           return identityScreen(c, deps.identity, identityFlow, () => {
-            const why = identityFlow.why;
+            const created = identityFlow.recoveryCode === null && identityFlow.phase === 'done';
             identityFlow = newIdentityFlow();
             machine.send({ type: 'unlock' });
-            // A first code leads on to the hangar; a code that replaced one goes back to where it was asked for (Settings > Callsign).
-            if (why === 'created') enterLive();
-            else send({ type: 'back' });
+            // A new callsign goes straight on to the hangar; a code goes back to where it was asked for (Settings > Callsign).
+            if (created) {
+              enterLive();
+              setNote(`Welcome, ${deps.identity?.callsign() ?? ''}. Your recovery code is in Settings, under Callsign.`);
+            } else send({ type: 'back' });
           });
         }
         switch (st.tab) {
@@ -1211,7 +1204,7 @@ export function createShell(deps: ShellDeps): Shell {
 
   // Link banners: what is wrong, in the player's words, and the one thing to do about it (its key is true).
   const banner = { root: null as HTMLElement | null, text: el('p', 'sh-body sh-name', ''), action: null as (() => void) | null };
-  const bannerState = (): { key: string; label: string; text: () => string; practice: boolean; tone: 'warn' | '' } | null => {
+  const bannerState = (): { key: string; label: string; text: () => string; practice: boolean; back?: boolean; tone: 'warn' | '' } | null => {
     const st = machine.state();
     if (practiceOn() || (st.main !== 'hub' && st.main !== 'deploy' && st.main !== 'flightMenu')) return null;
     const link = deps.lobby.stores.link.get();
@@ -1223,15 +1216,16 @@ export function createShell(deps: ShellDeps): Shell {
     switch (link.state) {
       case 'reconnecting':
         return { key: `reconnecting|${offer}`, label: 'Connection lost · reconnecting', text: () => `${reason('The universe is not answering.')}${deps.lobby.stores.link.get().graceRemaining !== null ? ` Your session is held for another ${span(Math.ceil(deps.lobby.stores.link.get().graceRemaining!))}.` : ''}`, practice: offer, tone: 'warn' };
-      case 'offline':
       case 'connecting':
+        return { key: `connecting|${offer}`, label: 'Connecting', text: () => reason('Joining the universe.'), practice: offer, tone: '' };
+      case 'offline':
         return { key: `offline|${offer}`, label: 'The universe cannot be reached', text: () => reason('Nothing you do here reaches it until the connection is back.'), practice: offer, tone: 'warn' };
       case 'takenOver':
-        return { key: 'takenOver', label: 'Flown from another session', text: () => 'This account is open in another tab or on another device. Only one session flies at a time.', practice: false, tone: 'warn' };
+        return { key: 'takenOver', label: 'Flown from another session', text: () => 'This account is open in another tab or on another device. Only one session flies at a time.', practice: false, back: inMenu && deps.takeBack !== undefined, tone: 'warn' };
       case 'maintenance':
         return { key: `maintenance|${offer}`, label: 'Maintenance', text: () => reason('The universe is down for maintenance. Your ships are saved.'), practice: offer, tone: '' };
       case 'incompatible':
-        return { key: 'incompatible', label: 'A new version is ready', text: () => 'Reload the page to join the universe.', practice: false, tone: '' };
+        return { key: 'incompatible', label: 'A new version is ready', text: () => reason('Reload the page to join the universe.'), practice: false, tone: '' };
       default:
         break;
     }
@@ -1267,10 +1261,10 @@ export function createShell(deps: ShellDeps): Shell {
         r.dataset['scrim'] = '';
         r.dataset['testid'] = 'link-banner';
         if (b.tone) r.dataset['tone'] = b.tone;
-        if (b.practice) {
-          banner.action = () => startPractice();
+        if (b.practice || b.back) {
+          banner.action = b.back ? () => deps.takeBack?.() : () => startPractice();
           const code = keyOf('menu', 'menu:secondary');
-          r.append(el('div', 'sh-btns', S.button('banner-practice', 'Practise offline', () => banner.action?.(), code ? deps.keys.label(code) : null)));
+          r.append(el('div', 'sh-btns', S.button(b.back ? 'banner-takeback' : 'banner-practice', b.back ? 'Play here instead' : 'Practise offline', () => banner.action?.(), code ? deps.keys.label(code) : null)));
         }
         banner.root = r;
         side.append(r);
@@ -2080,11 +2074,6 @@ export function createShell(deps: ShellDeps): Shell {
       overlayPanel = null;
       send({ type: 'openFlightMenu' });
       render();
-    },
-    calibrate() {
-      if (!canCalibrateNow(machine.state(), { running: calibrating !== null, runnable: Boolean(deps.settings?.graphics?.calibration.run), card: modal !== null })) return false;
-      runCalibration();
-      return calibrating !== null;
     },
     flightEnded(end) {
       const st = machine.state();

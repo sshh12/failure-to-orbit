@@ -25,18 +25,16 @@ async function shoot(page: Page, name: string): Promise<void> {
 /**
  * The query of the menu path. The menu's universe is the definitions' scenario whose start enters no craft; a
  * library that has none yet is opened on its mission scenario, by name (`&menuscenario=`), and the test says so.
- * `&calibrate=0`: these tests fly the menu's flows from a clean profile, where a first calibration is due; the
- * page begins none by itself here (its plate would take their keys: calibration.spec.ts flies it).
  */
 async function menuQuery(request: APIRequestContext): Promise<{ query: string; empty: boolean }> {
   const index = (await (await request.get(appUrl('/defs/index.json'))).json()) as { files: string[] };
   const ids = index.files.filter((f) => f.startsWith('scenarios/')).map((f) => f.replace(/^scenarios\//, '').replace(/\.json$/, ''));
   for (const id of ids.sort()) {
     const s = (await (await request.get(appUrl(`/defs/scenarios/${id}.json`))).json()) as { start: { kind: string } };
-    if (s.start.kind === 'none') return { query: 'mute=1&calibrate=0', empty: true };
+    if (s.start.kind === 'none') return { query: 'mute=1', empty: true };
   }
   console.log('the definitions have no scenario whose start enters no craft: the menu is opened on lunar-direct (its craft stands on the home pad)');
-  return { query: 'mute=1&calibrate=0&menuscenario=lunar-direct', empty: false };
+  return { query: 'mute=1&menuscenario=lunar-direct', empty: false };
 }
 
 const state = async (page: Page): Promise<{ activeVesselId: string | null; vessels: { id: string; name: string }[] }> =>
@@ -365,7 +363,7 @@ test('the menu path: the boot reports its steps, the title stands over the live 
   expect(h.owns).toBe(true);
   expect(h.context).toBe('menu');
   await expect(page.locator('[data-testid="begin"]')).toBeVisible();
-  expect(await page.evaluate(() => window.__test!.sessionKind)).toBe('local');
+  expect(await page.evaluate(() => window.__test!.sessionKind!())).toBe('local');
   expect((await page.evaluate(() => window.__test!.stores!()))?.link.state).toBe('local');
   // The graphics profile of this adapter was started before the title and is the one the renderer has in force
   // (a clean profile: nothing stored, so the starting preset of the adapter's class, and a calibration is due).

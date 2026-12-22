@@ -421,8 +421,9 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
   const link = deps.lobby.stores.link.get();
   const lobby = deps.lobby.stores.presence.get().lobbies[0] ?? null;
   switch (link.state) {
-    case 'offline':
     case 'connecting':
+      return 'Connecting to the universe. One moment.';
+    case 'offline':
       return 'The universe cannot be reached. Practice works offline.';
     case 'reconnecting':
       return 'Reconnecting to the universe. Practice works offline.';
@@ -431,7 +432,7 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
     case 'maintenance':
       return 'The universe is down for maintenance. Your ships are saved.';
     case 'incompatible':
-      return 'A new version is ready. Reload the page to join.';
+      return link.reason !== null ? clipText(link.reason, 160) : 'A new version is ready. Reload the page to join.';
     default:
       break;
   }
@@ -457,10 +458,14 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(presentableVehicleIds(deps.defs));
   const idleShips = () => deps.lobby.stores.ships.get().filter((s) => s.sessionState === 'idle' && offered.has(s.vehicleId));
+  /** The ship this account still sits in: the page was reloaded in flight. It leads the screen: it flies on without its pilot. */
+  const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);
+  const mine = closed === null ? aboard() : null;
+  const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. It flies on without you.`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
   const idle = idleShips();
   const lobbies = deps.lobby.stores.presence.get().lobbies;
-  const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), 'sh-lead', closed);
+  const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), back ? 'sh-small' : 'sh-lead', closed);
   const resumeText = idle[0] ? null : 'No ship yet. A ship you fly is kept here.';
   const resume = card(ctx, 'resume', 'hub-resume', '', 'Resume', '', () => ctx.send({ type: 'tab', tab: 'ships' }), 'sh-small', closed !== null && idle.length > 0 ? 'Your ships wait until the universe is back.' : resumeText);
   const practice = card(ctx, 'practice', 'hub-practice', 'Offline', 'Practice', 'Your own pads, no network. Nothing is kept.', () => ctx.startPractice(), 'sh-small', deps.practice ? null : 'This page offers no Practice.');
@@ -470,7 +475,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();
@@ -493,9 +498,9 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     bar: 'tabs',
     prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back' }],
     // With the live flow closed the focus starts where the player can go: Practice.
-    focus: closed !== null && deps.practice ? 'practice' : 'launch',
+    focus: closed !== null && deps.practice ? 'practice' : mine ? 'return' : 'launch',
     hero: () => ({ subject: 'earth' }),
-    key: () => `${liveClosedReason(ctx) ?? ''}|${idleShips().length > 0}|${deps.lobby.stores.presence.get().lobbies.map((l) => l.id).join(',')}`,
+    key: () => `${liveClosedReason(ctx) ?? ''}|${aboard()?.vesselId ?? ''}|${idleShips().length > 0}|${deps.lobby.stores.presence.get().lobbies.map((l) => l.id).join(',')}`,
     live,
   };
 }
@@ -1115,14 +1120,14 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
     ? [el('p', 'sh-body', 'Practice: your own pads and your own clock. Nothing is kept when you leave.')]
     : [
         el('p', 'sh-body', `The pad is held for you for ${spanOf(ctx, rules.pads.reservationHold)}. On it you have ${spanOf(ctx, rules.pads.maxStay)} before the craft goes back to the hangar.`),
-        el('p', 'sh-body', `Once it flies it is saved. ${retentionSentence(rules, deps.format)}`),
+        el('p', 'sh-body', `Once it has left the pad it is saved in My Ships. ${retentionSentence(rules, deps.format)}`),
         el('p', 'sh-body', 'Collisions are real.'),
       ];
   const phase = ctx.spawn.phase();
   const body = scrollBox(
     'briefing',
     phase.kind === 'refused' ? refusalCard(ctx, phase) : null,
-    el('label', 'sh-fieldset', el('span', 'sh-label', 'Name your craft · everyone sees it'), name),
+    el('label', 'sh-fieldset', el('span', 'sh-label', ctx.practice ? 'Name your craft' : 'Name your craft · everyone sees it'), name),
     vehicle.crew.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Crew'), el('p', 'sh-body', vehicle.crew.map((c) => c.name).join(' · '))) : null,
     vehicle.cockpit ? el('div', 'sh-group', el('div', 'sh-label', 'You start'), views) : el('div', 'sh-group', el('div', 'sh-label', 'You start'), el('p', 'sh-body', 'Outside: this craft has no cabin.')),
     el('div', 'sh-group', el('div', 'sh-label', 'When'), when),
@@ -1162,7 +1167,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   else foot.append(launch.root);
   const live = (): void => {
     const slot = sel.slot;
-    setText(when, slot.kind === 'live' ? 'Now, with everyone.' : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
+    setText(when, slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
     const own = ownOnPad();
     onPadGroup.hidden = own === null;
     setText(onPadLine, own !== null ? launchOverOwnCraft(clipText(own, 24)) : '');

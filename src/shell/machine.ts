@@ -156,19 +156,6 @@ function back(state: ShellState): ShellState | null {
   }
 }
 
-/**
- * Whether the calibration's plate can be shown NOW when the HOST asks for a run (`Shell.calibrate()`: the first
- * Play's): the menu proper is in view (the hub, no overlay over it), no card holds it, the universe is not blocked,
- * the page has a run to fly and none is in flight. Settings' own "Run it" asks nothing of this: its card is the
- * player's answer. Any other state (the title, a deploy step, the transit, a flight and its menu, leaving) cannot
- * show the plate without taking the place of something the player is answering or watching.
- */
-export function canCalibrateNow(state: ShellState, at: { running: boolean; runnable: boolean; card: boolean }): boolean {
-  if (at.running || !at.runnable || at.card) return false;
-  if (state.lock !== null || state.side.includes('blocked') || state.side.includes('calibrate')) return false;
-  return state.main === 'hub' && state.overlay === null;
-}
-
 /** A stable name for a state, for test hooks and the DOM's data-state: "hub/play", "deploy/pad", "flight". */
 export function stateName(s: ShellState): string {
   if (s.main === 'hub') return s.overlay !== null ? `hub/${s.tab}/${s.overlay}` : `hub/${s.tab}`;
