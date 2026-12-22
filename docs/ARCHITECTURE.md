@@ -27,6 +27,8 @@ Done means all of these hold on the hosted deployment:
 - **The app sees one interface.** `src/app`, `src/ui`, `src/map` and `src/render` depend on `FlightSession` and the
   `SimSnapshot` it returns (`src/core/contracts`), never on which session is behind it. `NetSession` is the shared
   universe; `LocalSession` is offline practice. A future viewer that does not simulate is a third implementation.
+  Only two files make sessions, and so name them: `src/app/universeLink.ts` the `NetSession`, `src/app/game.ts` the local
+  ones (practice and the scene behind the menu, the rehearsed launch, the graphics calibration's shots).
 - **Content is data.** Bodies, vehicles, parts, sites, rules and visuals live in `data/defs`. Engine code never names
   a specific one.
 - **Nothing released, nothing compatible.** Until the first public launch a universe may be wiped, and each stored or

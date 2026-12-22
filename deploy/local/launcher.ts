@@ -1,6 +1,6 @@
 /**
- * The local stack (hosting-small section 8): the whole game on this machine with no cloud
- * resource, from one command, inside the ONE `stack` slot of the heavy gate.
+ * The local stack: the whole game on this machine with no cloud resource, from one command, inside the ONE `stack`
+ * slot of the heavy gate.
  *
  *   npm run stack -- [options] -- <command>   bring the stack up, run <command> with STACK_URL, STACK_ENDPOINTS
  *                                             and STACK_STATE set, bring the stack down when it exits (whatever
@@ -18,15 +18,13 @@
  *   --fresh                         a new database (the data directory is deleted first)
  *   --mirror=slices|ranges          the mirror mode the stack's pack list announces (default slices of the
  *                                   measured size, MEASURED_SLICE_BYTES)
- *   --db=docker                     Postgres 18 in a container instead of the embedded one (needs Docker)
- *   --compose                       the high-fidelity form: deploy/local/compose.yml (needs Docker)
  *   STACK_NAME                      state under data/stack/<name> (default `default`)
  *   STACK_BOOT_PACK=<pack id>       MEASURING ONLY: the shell serves that CANDIDATE boot pack of data/packs/boot
  *                                   instead of the deploy manifest's, and the stack says so in its first log
  *                                   line, its endpoint document, its state and its status (./bootPackChoice.ts).
- *                                   Unset, nothing differs. Not with --compose
+ *                                   Unset, nothing differs
  *
- * What it starts (host form): a real PostgreSQL 18 from embedded-postgres in data/stack/<name>/pg, created
+ * What it starts: a real PostgreSQL 18 from embedded-postgres in data/stack/<name>/pg, created
  * with production's cluster settings (UTF8, the built-in C.UTF-8 locale) and refused if a data directory
  * was created otherwise; the bucket and mirror stand-in over data/packs (deploy/local/bucketStandIn.ts); the
  * role processes (`game` and `shell`: the server bundle, as in the image); the page; the endpoint document
@@ -34,7 +32,7 @@
  *
  * Two locks keep it to one stack: the gate's slot (the launcher refuses to run outside it) and the
  * launcher's own exclusive lock data/stack/.launcher.lock (taken before anything starts, so two stacks
- * can never run even if a wrapper dies). Ports are one fixed range (47200-47221): one stack at a time.
+ * can never run even if a wrapper dies). Ports are one fixed range (47200-47220): one stack at a time.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -45,7 +43,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { clusterFacts, productionLocale, type ClusterFacts } from '../roles/hello';
+import { clusterFacts, productionLocale, type ClusterFacts } from '../roles/cluster';
 import { MEASURED_SLICE_BYTES } from '../packs/packList';
 import { BOOT_PACK_SWITCH, chooseBootPack, roleBaseEnv, type BootPackChoice } from './bootPackChoice';
 import { startBucketStandIn, type StandIn } from './bucketStandIn';
@@ -62,7 +60,6 @@ export const PORTS = {
   /** The launcher's control port (stop, kill, start a process of the stack). */
   ctl: 47212,
   pg: 47220,
-  minio: 47221,
 } as const;
 export const CLUSTER_FLAGS = ['--encoding=UTF8', '--locale-provider=builtin', '--builtin-locale=C.UTF-8'];
 export { PRODUCTION_PG_SETTINGS as PRODUCTION_SETTINGS } from '../roles/pgsettings';
@@ -81,8 +78,6 @@ interface Options {
   rules: string;
   fresh: boolean;
   mirror: 'slices' | 'ranges';
-  db: 'embedded' | 'docker';
-  compose: boolean;
 }
 
 export interface ProcSpec {
@@ -183,7 +178,7 @@ function parseArgs(argv: string[]): { opts: Options; command: string[] } {
   const sep = argv.indexOf('--');
   const own = sep >= 0 ? argv.slice(0, sep) : argv;
   const command = sep >= 0 ? argv.slice(sep + 1) : [];
-  const opts: Options = { page: 'dev', profile: 'acceptance', rules: 'local', fresh: false, mirror: 'slices', db: 'embedded', compose: false };
+  const opts: Options = { page: 'dev', profile: 'acceptance', rules: 'local', fresh: false, mirror: 'slices' };
   for (const a of own) {
     const m = /^--([a-z]+)(?:=(.*))?$/.exec(a);
     if (!m) throw new Error(`unknown argument ${a}`);
@@ -197,8 +192,6 @@ function parseArgs(argv: string[]): { opts: Options; command: string[] } {
     else if (k === 'rules') opts.rules = v ?? 'local';
     else if (k === 'fresh') opts.fresh = true;
     else if (k === 'mirror') opts.mirror = one(['slices', 'ranges'] as const);
-    else if (k === 'db') opts.db = one(['docker'] as const);
-    else if (k === 'compose') opts.compose = true;
     else throw new Error(`unknown option --${k}`);
   }
   return { opts, command };
@@ -454,18 +447,11 @@ async function run(opts: Options, command: string[]): Promise<number> {
   if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error(`STACK_NAME "${name}" may hold letters, digits, dot, dash and underscore only`);
   if (process.env.HEAVY_GATE !== 'stack') throw new Error('the launcher runs only inside the stack slot of the heavy gate: use `npm run stack -- [options] -- <command>`');
   const candidate = process.env[BOOT_PACK_SWITCH];
-  if (candidate) {
-    // A candidate boot pack, for measuring: refused where it could not be served, and said before anything else.
-    if (opts.compose) throw new Error(`${BOOT_PACK_SWITCH} is for the local stack only: the compose form starts the pinned image's roles from the deploy files`);
-    say(`${chooseBootManifest()!.candidate!} (${BOOT_PACK_SWITCH}): this stack measures a candidate, not the deployed state`);
-  }
-  if (opts.compose) {
-    const { runCompose } = await import('./compose');
-    return runCompose({ name, opts, command, takeLock: () => takeLock(name), releaseLock, say });
-  }
+  // A candidate boot pack, for measuring: refused where it could not be served, and said before anything else.
+  if (candidate) say(`${chooseBootManifest()!.candidate!} (${BOOT_PACK_SWITCH}): this stack measures a candidate, not the deployed state`);
   if (opts.profile === 'load') {
     const free = os.freemem() / 1024 ** 3;
-    if (free < 16) throw new Error(`--profile=load needs 16 GB of physical memory free; ${free.toFixed(1)} GB is (ARCHITECTURE 16.4)`);
+    if (free < 16) throw new Error(`--profile=load needs 16 GB of physical memory free; ${free.toFixed(1)} GB is`);
   }
   takeLock(name);
   const t0 = performance.now();
@@ -480,7 +466,6 @@ async function run(opts: Options, command: string[]): Promise<number> {
   let pgStarted = false;
   let useFile: string | null = null;
   let exported = false;
-  let dockerDb: { stop: () => Promise<void> } | null = null;
   let controlServer: http.Server | null = null;
   const timings: Record<string, number> = {};
   const urls = { page: '', shell: `http://127.0.0.1:${PORTS.shell}`, packList: '', bucket: `http://127.0.0.1:${PORTS.bucket}/${STAND_IN.bucket}/p/`, mirror: '' };
@@ -520,7 +505,6 @@ async function run(opts: Options, command: string[]): Promise<number> {
       for (const c of children) if (c.child.exitCode === null && c.child.pid) killTree(c.child.pid);
       if (standIn) await standIn.close();
       if (pgStarted) await stopPostgres(pgDir);
-      if (dockerDb) await dockerDb.stop();
       if (useFile) fs.rmSync(useFile, { force: true });
       // (The export of the commit: plain files, no link; a launcher that died leaves it to the next start.)
       if (exported) {
@@ -553,18 +537,10 @@ async function run(opts: Options, command: string[]): Promise<number> {
     // Ports: one range, one stack. Anything listening there is a leftover of a dead stack.
     for (const [k, p] of Object.entries(PORTS)) if (await portOpen(p)) throw new Error(`port ${p} (${k}) is in use: another stack, or a leftover of one (\`npm run stack -- down\`)`);
 
-    // 1. Postgres: embedded (the default), or the compose file's Postgres 18 container behind the same URL
-    let pgRes: { initMs: number | null; readyMs: number; facts: ClusterFacts };
-    if (opts.db === 'docker') {
-      const { startDockerPostgres } = await import('./compose');
-      const d = await startDockerPostgres(name, opts.fresh, say);
-      dockerDb = d;
-      pgRes = { initMs: null, readyMs: d.readyMs, facts: d.facts };
-    } else {
-      pgRes = await startPostgres(pgDir, opts.fresh, path.join(logsDir, 'postgres.log'));
-      pgStarted = true;
-    }
-    state.postgres = { ...state.postgres, initMs: pgRes.initMs, readyMs: pgRes.readyMs, facts: pgRes.facts, postmasterPid: opts.db === 'docker' ? null : postmasterPid(pgDir) };
+    // 1. Postgres
+    const pgRes = await startPostgres(pgDir, opts.fresh, path.join(logsDir, 'postgres.log'));
+    pgStarted = true;
+    state.postgres = { ...state.postgres, initMs: pgRes.initMs, readyMs: pgRes.readyMs, facts: pgRes.facts, postmasterPid: postmasterPid(pgDir) };
     timings.postgresReadyMs = pgRes.readyMs;
     if (pgRes.initMs !== null) timings.postgresInitMs = pgRes.initMs;
     say(`postgres ${pgRes.facts.serverVersionNum} ${pgRes.facts.serverEncoding}/${pgRes.facts.localeProvider} ready in ${pgRes.readyMs.toFixed(0)} ms${pgRes.initMs !== null ? ` (initialised in ${pgRes.initMs.toFixed(0)} ms)` : ''}`);
@@ -585,7 +561,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     if (!boot) throw new Error('no boot pack in data/packs/boot: build one first (npx tsx tools/pack/cli.ts boot --build=<client build>)');
     const clientDir = opts.page === 'build' ? buildClient(served) : null;
     if (clientDir) {
-      // npm run stack:client never prunes a build that has a live use file beside it (lead-baseline-v2 section 12).
+      // npm run stack:client never prunes a build that has a live use file beside it.
       useFile = `${clientDir}.use-${process.pid}`;
       fs.writeFileSync(useFile, JSON.stringify({ pid: process.pid, stack: name, since: new Date().toISOString() }));
     }
@@ -619,7 +595,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     };
     const baseEnv = roleBaseEnv(process.env);
     // What the game role needs beside the database (server/config.ts). The operator switch is ON here and on
-    // rehearsal environments only (16.2): the stack's token is the operator's token.
+    // rehearsal environments only: the stack's token is the operator's token.
     const gameEnv: Record<string, string> = {
       LOBBY_EPOCH_TICK: process.env.STACK_EPOCH_TICK ?? LOCAL_EPOCH_TICK,
       OPS_TOKEN: token,
@@ -653,7 +629,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     };
     for (const spec of STACK_PROCESSES) startProc(spec);
 
-    // THE CONTROL PORT: what a suite does to a process of the stack where a container would be sent a signal
+    // THE CONTROL PORT: what a suite does to a process of the stack in place of a signal
     // (Windows cannot deliver SIGTERM to another process): `stop` is the drain by control message, `kill` the
     // death without a word, `start` the restart policy. The token is in the state file, which only this
     // machine reads (data/stack is not in the repository).
@@ -677,8 +653,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
         const action = url.pathname.slice(1);
         if (action === 'status') return reply(200, { ok: true, processes: children.map((c) => ({ name: c.name, pid: c.child.pid, running: c.child.exitCode === null && c.child.signalCode === null, exitCode: c.child.exitCode })) });
         if (action === 'pg-restart') {
-          // The database restarted under the live roles (15.4): `mode` fast (the default) or immediate, `downMs` between the stop and the start.
-          if (opts.db !== 'embedded') return reply(400, { ok: false, error: 'pg-restart restarts the embedded Postgres; this stack runs --db=docker' });
+          // The database restarted under the live roles: `mode` fast (the default) or immediate, `downMs` between the stop and the start.
           const mode = url.searchParams.get('mode') === 'immediate' ? 'immediate' : 'fast';
           const downMs = Math.max(0, Math.min(60_000, Number(url.searchParams.get('downMs') ?? 0) || 0));
           const r = await restartPostgres(pgDir, path.join(logsDir, 'postgres.log'), mode, downMs);

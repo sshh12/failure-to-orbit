@@ -11,10 +11,9 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startBucketStandIn, type StandIn } from '../../../deploy/local/bucketStandIn';
 import { decide, dumpKey, intervalHours, parseDumpKey, retention, type DumpObject } from '../../../deploy/roles/dump';
-import { gunzipSync } from 'node:zlib';
 import { bucketFromEnv, s3For } from '../../../deploy/packs/bucket';
 import { EgressMeter, shellBudgetsFromEnv } from '../../../deploy/roles/egress';
-import helloRole, { productionLocale } from '../../../deploy/roles/hello';
+import { productionLocale } from '../../../deploy/roles/cluster';
 import { admitPublic, HEALTHCHECK_HOST, PUBLIC_RESERVE_BYTES } from '../../../deploy/roles/http';
 import { createLogger } from '../../../deploy/roles/log';
 import { parseRoles } from '../../../deploy/roles/manifest';
@@ -508,8 +507,8 @@ describe('the public budget of the program entry', () => {
         req.end();
       });
     try {
-      expect((await get('/hello')).status).toBe(200);
-      expect((await get('/hello')).status).toBe(200);
+      expect((await get('/readyz')).status).toBe(200);
+      expect((await get('/readyz')).status).toBe(200);
       await new Promise((r) => setTimeout(r, 20));
       expect(egress.snapshot().routes.public!.used).toBe(160);
       const refused = await get('/packs.json');
@@ -519,54 +518,6 @@ describe('the public budget of the program entry', () => {
       expect((await get('/healthz', HEALTHCHECK_HOST)).status).toBe(200);
     } finally {
       server.close();
-    }
-  });
-});
-
-describe('the hello role', () => {
-  it('/hello says nothing of the platform (no deployment, replica or pid, no error text); /packs.json is gzip for a client that accepts it', async () => {
-    const handlers: RouteHandler[] = [];
-    const list = { v: 1, signedDay: null, refreshAfterS: 86400, mirrors: [{ id: 'm', mode: 'ranges', base: 'https://x.example/p/' }], sets: { s: { index: 'a'.repeat(32), indexBytes: 10 } } };
-    const h = await helloRole.start({
-      name: 'game',
-      env: { RAILWAY_DEPLOYMENT_ID: 'dep-secret', RAILWAY_REPLICA_ID: 'rep-secret' },
-      log: createLogger({}, () => undefined),
-      egress: new EgressMeter({ budgets: {} }),
-      build: { buildId: 'b1', nodeImageDigest: null, bundleHash: null, commit: null },
-      http: { add: (fn) => handlers.push(fn), port: 0 },
-      services: { packList: { get: async () => list as never } },
-    });
-    const server = http.createServer(async (req, res) => {
-      for (const fn of handlers) if (await fn(req, res)) return;
-      res.writeHead(404).end();
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const raw = (headers: Record<string, string>): Promise<{ enc: string | undefined; body: Buffer }> =>
-      new Promise((resolve, reject) => {
-        http
-          .get(`${base}/packs.json`, { headers }, (res) => {
-            const parts: Buffer[] = [];
-            res.on('data', (c: Buffer) => parts.push(c));
-            res.on('end', () => resolve({ enc: res.headers['content-encoding'], body: Buffer.concat(parts) }));
-          })
-          .on('error', reject);
-      });
-    try {
-      const hello = await (await fetch(`${base}/hello`)).text();
-      const doc = JSON.parse(hello) as Record<string, unknown>;
-      expect(Object.keys(doc).sort()).toEqual(['buildId', 'db', 'draining', 'instance', 'role', 'uptimeS']);
-      expect(doc.instance).toMatch(/^[0-9a-f]{8}$/);
-      expect(hello).not.toMatch(/dep-secret|rep-secret|"pid"|error/);
-      const gz = await raw({ 'Accept-Encoding': 'gzip' });
-      expect(gz.enc).toBe('gzip');
-      expect(JSON.parse(gunzipSync(gz.body).toString())).toEqual(list);
-      const plain = await raw({});
-      expect(plain.enc).toBeUndefined();
-      expect(JSON.parse(plain.body.toString())).toEqual(list);
-    } finally {
-      server.close();
-      await h.drain('test', Date.now());
     }
   });
 });

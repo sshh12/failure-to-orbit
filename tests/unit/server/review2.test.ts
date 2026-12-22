@@ -3,8 +3,7 @@
  * own holds (findings 1, 3, 4, 7 and 8 have theirs: hostileSweep, address, resumeTakeover, tests/unit/net/resyncCharged).
  *
  * FINDING 5, THE OPERATOR IS BLIND AND "HEALTHY" MEANS ONLY "NOT EXITED":
- *   (a) a process that names itself production refuses to start without OPS_TOKEN (as it does without TRUSTED_PROXIES), and
- *       the runbook sets it from the operator's own environment and seals it;
+ *   (a) a process that names itself production refuses to start without OPS_TOKEN (as it does without TRUSTED_PROXIES);
  *   (b) health tells the truth of each state of the game role and readiness is its own answer (server/health.ts; the entry's
  *       /healthz and /readyz, deploy/fault.ts `healthDocument`);
  *   (c) an uncaught exception or an unhandled rejection on the main thread is one line in the structured log and the end of

@@ -5,7 +5,7 @@
  * path; failover from the bucket to the mirror on an expired URL (403, one refresh, then the mirror) and on a
  * 404. Not a stack suite: it measures production, so it runs on purpose with the deployed URLs:
  *
- *   DEPLOYED_GAME=https://game-production-dfc41bff.up.railway.app DEPLOYED_EXPIRED_LIST=out/platform/expired-list.json \
+ *   DEPLOYED_GAME=https://failure-to-orbit-game.up.railway.app DEPLOYED_EXPIRED_LIST=out/platform/expired-list.json \
  *     node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/platform/deployed.spec.ts --project=functional
  *
  * DEPLOYED_EXPIRED_LIST is the deployed pack list re-signed eight days in the past, so its bucket URLs answer

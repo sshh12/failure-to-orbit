@@ -21,7 +21,6 @@ export const ROLE_MANIFEST: Record<string, RoleEntry> = {
   restore: { load: () => import('./lobby').then((m) => ({ default: m.restore })), owner: 'operator job' },
   pgsettings: { load: () => import('./pgsettings'), owner: 'platform-delivery (operator job)' },
   derating: { load: () => import('../bench/derating'), owner: 'platform-delivery (measurement job, D7)' },
-  standin: { load: () => import('./standin'), owner: 'platform-delivery (the compose form of the local stack only)' },
   game: { load: () => import('../../server/roles/game'), owner: 'server-persistence' },
 };
 

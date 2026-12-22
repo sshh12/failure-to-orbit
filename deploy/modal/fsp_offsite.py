@@ -10,7 +10,7 @@ fsp-offsite: the copies outside Railway. Environment `fsp`.
                  `fsp-dumps`, the only place that credential exists outside Railway) into the volume
                  `fsp-dumps`, keeping the newest 14.
 
-    modal run --env fsp deploy/modal/fsp_offsite.py::copy_packs --pack-list https://game-production-dfc41bff.up.railway.app/packs.json
+    modal run --env fsp deploy/modal/fsp_offsite.py::copy_packs --pack-list https://failure-to-orbit-game.up.railway.app/packs.json
     modal deploy --env fsp deploy/modal/fsp_offsite.py          (the nightly copy_dump schedule)
 """
 

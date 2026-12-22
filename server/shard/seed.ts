@@ -1,8 +1,8 @@
 /**
  * THE SEEDING STEP (the operator's, behind the operator switch; never on production): fixtures that no flight
  * over the wire can make today, entered into the universe at the live tick and MARKED SEEDED. What a rehearsal
- * and the acceptance suites need of them: a passive vessel off its pad (the expiry rows of ARCHITECTURE 15.5,
- * the idle state's sweep before the first document), a craft to coast in (a pilot attaches to a seeded ship of
+ * and the acceptance suites need of them: a passive vessel off its pad (the expiry rules, the idle state's
+ * sweep before the first document), a craft to coast in (a pilot attaches to a seeded ship of
  * its own), and a parked assembly of several craft (the rollout row).
  *
  * NO RULE OF THE GAME IS HERE. A seed of the form `vehicles` is built by the simulation's own functions

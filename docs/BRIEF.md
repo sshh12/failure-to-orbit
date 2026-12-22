@@ -26,6 +26,8 @@ The newest section wins where they differ.
 - The whole game must also run locally, end to end, with one command.
 - Identity is anonymous by default, with room for other sign-ins later. No alerting yet.
 - No more real-world tile datasets: everything new is procedural.
+- The game stays non-commercial for now, so the launch sites' CC BY-NC-SA imagery and the cloud map stay. A layer of our
+  own may replace them; it has to before the game earns money in any way.
 - Never touch the Railway project `haulpoint-tms`, or Modal apps outside the environment `fsp`.
 
 ## The original brief (2026-11)

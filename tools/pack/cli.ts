@@ -53,7 +53,7 @@ const OUT = path.join(repoRoot, 'data', 'packs');
 const MIN_FREE = 25e9;
 const PACKS_CAP = 20e9;
 /** The deployment `pull` reads from when none is named. */
-const DEPLOYED = 'https://shell-production-b6007648.up.railway.app';
+const DEPLOYED = 'https://failure-to-orbit.up.railway.app';
 const BOOT_MANIFEST = path.join(repoRoot, 'deploy', 'boot-manifest.json');
 
 const [cmd, ...rest] = process.argv.slice(2);

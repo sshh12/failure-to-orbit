@@ -13,9 +13,8 @@
  *   kill       after the launcher is killed, `down` leaves no process and no open port and the slot is reclaimed;
  *              a committed row survives that kill
  *   refuse     a data directory created with other cluster settings (the package's default) is refused
- *   offline    the stack starts with the Docker daemon stopped (no Docker process is involved), and while it runs
- *              no process of the stack holds a TCP connection to anything but the loopback interface (the network
- *              is not used: Get-NetTCPConnection of the launcher, the roles, Postgres and their children)
+ *   offline    while the stack runs no process of it holds a TCP connection to anything but the loopback
+ *              interface (Get-NetTCPConnection of the launcher, the roles, Postgres and their children)
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -187,21 +186,7 @@ async function main(): Promise<void> {
     fs.rmSync(path.dirname(dir), { recursive: true, force: true });
   }
 
-  // Only when asked (--only=refuse-docker): it needs Docker and the WSL VM cap. A Postgres container created
-  // with other cluster settings (FTO_PG_INITDB_ARGS, deploy/local/compose.yml) is refused like the embedded one.
-  if (only.includes('refuse-docker')) {
-    const prev = process.env.FTO_PG_INITDB_ARGS;
-    process.env.FTO_PG_INITDB_ARGS = '--encoding=SQL_ASCII --locale=C';
-    const x = stack('fto-pd-selftest-d', ['--db=docker', '--fresh'], ['node', '-e', '"0"']);
-    const code = await x.done;
-    if (prev === undefined) delete process.env.FTO_PG_INITDB_ARGS;
-    else process.env.FTO_PG_INITDB_ARGS = prev;
-    report('refuse-docker', code !== 0 && /refusing it/.test(x.out()), `exit ${code}: ${(x.out().match(/the Postgres container of .*?refusing it/) ?? ['(no refusal message)'])[0]}`);
-  }
-
   if (want('offline')) {
-    const dockerUp = spawnSync('docker', ['info'], { encoding: 'utf8', timeout: 15_000 }).status === 0;
-    const procs = spawnSync('powershell', ['-NoProfile', '-Command', 'Get-Process -Name "com.docker.backend","Docker Desktop","vmmemWSL" -ErrorAction SilentlyContinue | Measure-Object | Select-Object -ExpandProperty Count'], { encoding: 'utf8' }).stdout.trim();
     // The network: a stack up and serving (a request through the shell, the mirror and the pack list), then
     // every TCP connection its processes hold is sampled; none may leave the loopback interface.
     const t0 = Date.now();
@@ -217,7 +202,7 @@ async function main(): Promise<void> {
     }
     await x.done;
     const uniq = [...new Set(remote)];
-    report('offline', !dockerUp && uniq.length === 0, `Docker daemon ${dockerUp ? 'RUNNING' : 'not running'} (${procs} Docker or WSL VM processes); TCP connections off the loopback interface held by the stack's ${pids.length} processes (and children) in 5 samples: ${uniq.length === 0 ? 'none' : uniq.join(', ')}`);
+    report('offline', uniq.length === 0, `TCP connections off the loopback interface held by the stack's ${pids.length} processes (and children) in 5 samples: ${uniq.length === 0 ? 'none' : uniq.join(', ')}`);
   }
 
   for (const n of ['fto-pd-selftest-a', 'fto-pd-selftest-b']) fs.rmSync(path.join(REPO, 'data', 'stack', n), { recursive: true, force: true });

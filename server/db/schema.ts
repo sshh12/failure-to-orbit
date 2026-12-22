@@ -164,10 +164,10 @@ export async function startCheck(c: pg.Client | pg.PoolClient): Promise<{ server
   // WHAT "DURABLE" RESTS ON (review 1, finding 14): a commit this server tells its pilots of must have reached the
   // disk. A cluster that does not sync, or that answers a commit before its record is flushed, is refused.
   if (facts.fsync === 'off' || facts.synchronousCommit === 'off') {
-    throw new Error(`start check: this database runs with fsync=${facts.fsync} and synchronous_commit=${facts.synchronousCommit}; an acknowledged batch must be on the disk (ARCHITECTURE 15.1): both must be on`);
+    throw new Error(`start check: this database runs with fsync=${facts.fsync} and synchronous_commit=${facts.synchronousCommit}; an acknowledged batch must be on the disk: both must be on`);
   }
   if (facts.serverEncoding !== 'UTF8' || facts.localeProvider !== 'builtin') {
-    throw new Error(`start check: this database is ${facts.serverEncoding} with the ${facts.localeProvider} locale provider; the directory needs UTF8 and the built-in provider (initdb --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8; ARCHITECTURE 15.2)`);
+    throw new Error(`start check: this database is ${facts.serverEncoding} with the ${facts.localeProvider} locale provider; the directory needs UTF8 and the built-in provider (initdb --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8)`);
   }
   return facts;
 }

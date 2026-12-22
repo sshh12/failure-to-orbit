@@ -98,10 +98,9 @@ export interface ShardDeps {
 }
 
 /**
- * WRITE, THEN TELL (15.1; review 1, finding 3), for what THIS CORE passes on of the directory's answers (a seat,
- * a command's result, the acknowledgement of an input): held with the number of the batch that holds the
- * decision, told when the store says that batch is durable. Over the host's port (the universe's own `ToldGate`
- * is the same rule beside a `Universe`).
+ * WRITE, THEN TELL, for what THIS CORE passes on of the directory's answers (a seat, a command's result, the
+ * acknowledgement of an input): held with the number of the batch that holds the decision, told when the store
+ * says that batch is durable. (`DirectoryDocuments` holds the directory's own messages by the same rule.)
  */
 class Told<T> {
   private readonly held: { at: number; item: T }[] = [];

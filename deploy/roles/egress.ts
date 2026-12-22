@@ -1,8 +1,7 @@
 /**
  * The egress meter: bytes sent to the internet, counted in process per route, with a
  * daily budget per route reset at 00:00 UTC, and per-client-address windows. One instance per process,
- * created by the program entry and handed to every role (the static roles here, the server roles of
- * server/ from wave 5), so the budgets of one process are counted in one place.
+ * created by the program entry and handed to every role, so the budgets of one process are counted in one place.
  *
  * Every number is a setting. The meter admits a response before its first byte (`admit`: its length is
  * reserved against the route's daily budget and the address's window, and a stream slot is taken), so the
@@ -219,11 +218,10 @@ export class EgressMeter {
 }
 
 /**
- * The stage-0 budgets of the static roles and of the stand-in server roles, each a
- * variable: shell's client build 10 GB, boot pack 1 GB, mirror 8 GB a day (300 MB per address in 10 minutes);
- * `public`, every other public response of any role (the pack list, /hello, /healthz, the endpoint document:
- * metered by the program entry), 2 GB a day; and the concurrent responses of the mirror and the boot pack, per
- * process and per address.
+ * The daily budgets, each a variable: shell's client build 10 GB, boot pack 1 GB, mirror 8 GB (300 MB per address
+ * in 10 minutes); `public`, every other public response of any role (the pack list, /healthz, the endpoint
+ * document: metered by the program entry), 2 GB; and the concurrent responses of the mirror and the boot pack,
+ * per process and per address.
  */
 export function shellBudgetsFromEnv(env: Record<string, string | undefined>): EgressOptions {
   const num = (name: string, def: number): number => {

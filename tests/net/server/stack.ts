@@ -14,7 +14,7 @@ import { openSchema, startCheck } from '../../../server/db/schema';
 
 export interface StackState {
   name: string;
-  options: { profile: string; rules: string; compose: boolean };
+  options: { profile: string; rules: string };
   processes: { name: string; pid: number; port: number | null; roles: string }[];
   postgres: { url: string; port: number; postmasterPid?: number | null };
   control?: { url: string; token: string };

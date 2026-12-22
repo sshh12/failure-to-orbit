@@ -8,8 +8,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { StoredUniverse } from '@/core/contracts/universe';
+import { DirectoryDocuments } from '@/universe/messages';
 import { padsOf } from '@/universe/pads';
-import { ToldGate } from '@/universe/told';
 import { HEAVY_FACTS, TPS, circular, fly, heavyCrowd, heavyRequest, pick, rig, rulesWith, ship, type Rig } from './fixtures';
 import { restoredFrom, stateDiff } from './restore-audit';
 
@@ -294,10 +294,15 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     const { rg, pad } = await crowd();
     rg.u.flush();
     rg.storage.lag();
-    const gate = new ToldGate<{ who: string; answer: ReturnType<Rig['u']['spawn']> }>(rg.u);
+    // The server's own holder of what the directory decided for a session.
+    const documents = new DirectoryDocuments(rg.u);
+    const told = (): unknown[] => {
+      for (const e of rg.effects()) documents.effect(e, 0);
+      return documents.take('gus').entries.map((x) => x.message).filter((m) => m.type === 'spawnQueued');
+    };
     // A launch request is decided: a place in the queue. Its batch is taken by the store and is not durable yet.
-    gate.hold({ who: 'gus', answer: launch(rg, 'gus', pad, 7) });
-    expect(gate.release()).toEqual([]);
+    launch(rg, 'gus', pad, 7);
+    expect(told()).toEqual([]);
     expect(rg.storage.durableSeq).toBeLessThan(rg.u.writeSeq);
     // THE CRASH, here. The directory that comes back never took the request, and nobody was told it did.
     const lost = restoredFrom(rg, rg.storage.read()!, rg.u.rules).u;
@@ -305,9 +310,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     expect(lost.pilots.has('gus')).toBe(false);
     // The store makes the batch durable: now it is told.
     rg.storage.settle();
-    const told = gate.release();
-    expect(told).toHaveLength(1);
-    expect(told[0]!.answer).toMatchObject({ state: 'queued', position: 3 });
+    expect(told()).toMatchObject([{ reqId: 7, position: 3 }]);
     // THE CRASH, after the telling: the place that was told is there.
     const kept = restoredFrom(rg, rg.storage.read()!, rg.u.rules).u;
     expect(kept.queue.map((q) => q.accountId)).toEqual(['bob', 'cat', 'gus']);
