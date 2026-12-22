@@ -17,7 +17,6 @@ function browserStorage(persistent: boolean): IdentityStorage & { held: StoredId
       if (s.full) throw new DOMException('full', 'QuotaExceededError');
       s.held = record;
     },
-    clear: async () => void (s.held = null),
     persist: async () => {
       s.asked++;
       return persistent;

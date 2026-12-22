@@ -33,7 +33,6 @@ export interface StoredIdentity {
 export interface IdentityStorage {
   load(): Promise<StoredIdentity | null>;
   save(record: StoredIdentity): Promise<void>;
-  clear(): Promise<void>;
   /** Ask the browser to keep this origin's storage. True: it will; false: it may be evicted; null: the storage does not outlive the page at all (memory). */
   persist(): Promise<boolean | null>;
 }
@@ -228,10 +227,11 @@ export class DeviceIdentity {
     return a;
   }
 
-  /** Forget the account in this browser (the key is gone with it: only the recovery code leads back). */
+  /** The server has this account no more. The key is kept: the next account is asked for with it as often as it takes. */
   async forget(): Promise<void> {
-    await this.o.storage.clear();
-    this.record = null;
+    if (!this.record) return;
+    this.record = { keys: this.record.keys, account: null };
+    await this.o.storage.save(this.record).catch(() => undefined);
   }
 
   // ----------------------------------------------------------------------------------------- signing
@@ -308,10 +308,6 @@ export function memoryStorage(): IdentityStorage {
       held = record;
       return Promise.resolve();
     },
-    clear: () => {
-      held = null;
-      return Promise.resolve();
-    },
     persist: () => Promise.resolve(null),
   };
 }
@@ -352,7 +348,6 @@ export function indexedDbStorage(factory: IDBFactory, storageManager: { persist(
   return {
     load: async () => ((await run<StoredIdentity | undefined>('readonly', (s) => s.get(KEY) as IDBRequest<StoredIdentity | undefined>)) ?? null),
     save: async (record) => void (await run('readwrite', (s) => s.put(record, KEY))),
-    clear: async () => void (await run('readwrite', (s) => s.delete(KEY))),
     persist: async () => {
       if (!storageManager) return false;
       if (storageManager.persisted && (await storageManager.persisted())) return true;
