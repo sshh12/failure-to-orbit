@@ -121,9 +121,9 @@ describe('the cost numbers', () => {
     expect(CANNOT_SEE.join(' ')).toMatch(/Postgres.*shell.*dump.*volume.*buckets.*other project/);
 
     // What the operator must act on stands above the numbers: flights held for the database and why, ships the last start could not read.
-    const trouble = opsText({ role: 'game', build: 'b1', state: 'recovering', at: '2026-12-03T10:00:00.000Z', memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, held: { why: 'a batch could not be written', attempts: 40, error: 'could not extend file: No space left on device', forS: 21.4 }, setAside: { now: [{ table: 'vessel_dyn', key: 'v-7', error: 'cut short', vessels: ['v-7'] }], kept: 3 } });
-    expect(trouble).toContain('HELD FOR THE DATABASE for 21 s: a batch could not be written (attempt 40)\n  the database says: could not extend file: No space left on device');
-    expect(trouble).toContain('ROWS SET ASIDE: 3 kept, 1 at this start\n  vessel_dyn v-7, ships v-7: cut short');
+    const page = (o: Pick<Parameters<typeof opsText>[0], 'held' | 'setAside'>): string => opsText({ role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, ...o });
+    expect(page({ held: { why: 'a batch could not be written', attempts: 40, error: 'could not extend file: No space left on device', forS: 21.4 }, setAside: { now: [], kept: null } })).toContain('HELD FOR THE DATABASE for 21 s: a batch could not be written (attempt 40)\n  the database says: could not extend file: No space left on device');
+    expect(page({ held: null, setAside: { now: [{ table: 'vessel_dyn', key: 'v-7', error: 'cut short', vessels: ['v-7'] }], kept: 3 } })).toContain('ROWS SET ASIDE: 3 kept, 1 at this start\n  vessel_dyn v-7, ships v-7: cut short');
 
     const prom = metricsText([
       { name: 'fto_online', help: 'Sessions.', type: 'gauge', samples: [{ value: 3 }] },

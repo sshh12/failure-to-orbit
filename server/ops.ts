@@ -90,7 +90,7 @@ export function opsText(o: { role: string; build: string; state: string; at: str
     `${o.role} ${o.build}: ${o.state} at ${o.at}`,
     '',
     ...(o.held ? [`EVERY FLIGHT IS HELD FOR THE DATABASE for ${Math.round(o.held.forS)} s: ${o.held.why} (attempt ${o.held.attempts})`, `  the database says: ${o.held.error ?? 'nothing yet'}`, ''] : []),
-    ...(o.setAside.kept === 0 && o.setAside.now.length === 0 ? [] : [`ROWS SET ASIDE: ${o.setAside.kept ?? 'the database does not say how many'} kept, ${o.setAside.now.length} at this start`, ...o.setAside.now.slice(0, 20).map((r) => `  ${r.table} ${r.key}, ships ${r.vessels.join(' ') || 'none'}: ${r.error}`), '']),
+    ...(o.held || (o.setAside.kept === 0 && o.setAside.now.length === 0) ? [] : [`ROWS SET ASIDE: ${o.setAside.kept ?? 'the database does not say how many'} kept, ${o.setAside.now.length} at this start`, ...o.setAside.now.slice(0, 20).map((r) => `  ${r.table} ${r.key}, ships ${r.vessels.join(' ') || 'none'}: ${r.error}`), '']),
     `THE GAME'S OWN COST LINES (list prices; this service only; memory is ${o.memorySource === 'cgroup' ? 'the cgroup\'s memory.current, as billed' : 'the resident set of a host process, NOT a billed number'})`,
     `  month to date    memory ${usd(c.memory)}  CPU ${usd(c.cpu)}  egress ${usd(c.egress)}  total ${usd(c.total)}  over ${c.coveredHours.toFixed(1)} h measured`,
     `  projected, 730 h memory ${usd(c.projected.memory)}  CPU ${usd(c.projected.cpu)}  egress ${usd(c.projected.egress)}  total ${usd(c.projected.total)}  (mean ${c.meanGb.toFixed(3)} GB, ${c.meanVcpu.toFixed(4)} vCPU, ${c.egressGbPerDay.toFixed(3)} GB of egress a day)`,

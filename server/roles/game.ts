@@ -784,7 +784,7 @@ const gameRole = {
         if (p === '/ops') {
           // THE OPERATOR'S PAGE AS TEXT: what an alert would have said, beside its threshold (27).
           const view = await operatorView();
-          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace, held: recovery ? { why: recovery.why, attempts: recovery.attempts, error: recovery.error, forS: (performance.now() - recovery.t0) / 1000 } : null, setAside: { now: asideRows, kept: await store.keptAside() } }));
+          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace, held: recovery ? { why: recovery.why, attempts: recovery.attempts, error: recovery.error, forS: (performance.now() - recovery.t0) / 1000 } : null, setAside: { now: asideRows, kept: recovery ? null : await store.keptAside() } }));
           res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(b.length), 'Cache-Control': 'no-store' });
           res.end(b);
           return true;
