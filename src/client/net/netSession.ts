@@ -555,6 +555,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    * dropped by it.
    */
   private readonly seatSends: RateWindow;
+  /** The pilot's seat requests (spawn, attach, detach, withdrawal) that wait for room in that window, in the order she made them. */
+  private readonly seatTurns: { send: () => void; fail: (reason: string) => void; spawn: boolean }[] = [];
+  private seatTurnTimer: ReturnType<Scheduler['setTimer']> | null = null;
   private readonly resyncReasons: string[] = [];
   private readonly bytes: NetStats['bytes'] = { island: 0, near: 0, relevant: 0, other: 0 };
   private readonly messageCounts: Record<string, number> = {};
@@ -2438,6 +2441,17 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         // names no resync; a request that stands is one more reason to wait and ask again: it is sent again when the window
         // lets it (`retryAfterMs`), unless its own deadline comes first (`resyncDue`).
         if (m.what === 'seat' && this.resyncStanding !== null) this.resyncStanding.deadlineMs = Math.min(this.resyncStanding.deadlineMs, this.scheduler.now() + m.retryAfterMs);
+        // (Requests bunched up on the way can still be dropped: the pilot is told, nobody waits for an answer that never comes.)
+        if (m.what === 'seat') {
+          const reason = 'The server was asked for too much at once. Try again.';
+          for (const id of m.ids) {
+            this.seatWaits.get(id)?.({ ok: false, reason, alternative: null });
+            this.resultWaits.get(id)?.({ ok: false, reason });
+            this.seatWaits.delete(id);
+            this.resultWaits.delete(id);
+            if (this.spawnReq?.reqId === id) this.spawnReq = null;
+          }
+        }
         applyStoreMessage(this.net, m);
         return;
       default:
@@ -2445,7 +2459,31 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     }
   }
 
+  /** Send a seat request when the gateway's window has room for it: at once, or after the ones before it. */
+  private seatTurn(send: () => void, fail: (reason: string) => void, spawn = false): void {
+    this.seatTurns.push({ send, fail, spawn });
+    if (this.seatTurnTimer === null) this.sendSeatTurns();
+  }
+
+  private sendSeatTurns(): void {
+    this.seatTurnTimer = null;
+    while (this.seatTurns.length > 0) {
+      const now = this.scheduler.now();
+      const free = this.seatSends.nextFreeAt(now);
+      if (free > now) {
+        // (A millisecond past it: the gateway counts by its own clock.)
+        this.seatTurnTimer = this.scheduler.setTimer(free - now + 1, () => this.sendSeatTurns());
+        return;
+      }
+      this.seatSends.admit(now);
+      this.seatTurns.shift()!.send();
+    }
+  }
+
   private failWaits(reason: string): void {
+    this.scheduler.clearTimer(this.seatTurnTimer);
+    this.seatTurnTimer = null;
+    for (const turn of this.seatTurns.splice(0)) turn.fail(reason);
     for (const [, resolve] of this.seatWaits) resolve({ ok: false, reason, alternative: null });
     this.seatWaits.clear();
     for (const [, resolve] of this.resultWaits) resolve({ ok: false, reason });
@@ -2736,49 +2774,70 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
 
   private makeUniverse(): UniverseCommands {
     const result = (cmdId: number): Promise<CommandResult> => new Promise((resolve) => this.resultWaits.set(cmdId, resolve));
-    // (Each takes a place of the gateway's seat window, as a request for the island does: `seatSends`.)
-    const seatRequest = (): void => void this.seatSends.admit(this.scheduler.now());
     // (A seat asked for: where the session stood when it asked - an island that enters after it is judged, `seatInFreshIsland`.)
     const seatAsk = (): void => {
-      seatRequest();
       this.firstLevers = 'awaited';
       this.seatRequestedFrom = { island: this.replica.islandId, enters: this.replica.stats.enters };
     };
     return {
       spawn: (request) =>
         new Promise<SeatResult>((resolve) => {
-          let reqId = 0;
-          seatAsk();
-          this.driver.enter((s) => (reqId = s.spawn(request)));
-          this.spawnReq = { reqId, request, resolve };
-          this.seatWaits.set(reqId, resolve);
+          this.seatTurn(
+            () => {
+              let reqId = 0;
+              seatAsk();
+              this.driver.enter((s) => (reqId = s.spawn(request)));
+              this.spawnReq = { reqId, request, resolve };
+              this.seatWaits.set(reqId, resolve);
+            },
+            (reason) => resolve({ ok: false, reason, alternative: null }),
+            true,
+          );
         }),
       cancelSpawn: () => {
+        const unsent = this.seatTurns.findIndex((t) => t.spawn);
+        if (unsent >= 0) {
+          this.seatTurns.splice(unsent, 1)[0]!.fail('The launch request was withdrawn');
+          return Promise.resolve({ ok: true });
+        }
         const waiting = this.spawnReq;
         if (!waiting) return Promise.resolve(refused('No launch request is waiting'));
         this.spawnReq = null;
         this.seatWaits.delete(waiting.reqId);
-        seatRequest();
-        this.driver.enter((s) => s.cancelSpawn(waiting.reqId));
+        this.seatTurn(
+          () => this.driver.enter((s) => s.cancelSpawn(waiting.reqId)),
+          () => undefined,
+        );
         this.net.launchQueue.set(null);
         waiting.resolve({ ok: false, reason: 'The launch request was withdrawn', alternative: null });
         return Promise.resolve({ ok: true });
       },
       attach: (vesselId, clockId) =>
         new Promise<SeatResult>((resolve) => {
-          let reqId = 0;
-          seatAsk();
-          this.driver.enter((s) => (reqId = s.attach(vesselId, clockId ?? null)));
-          this.seatWaits.set(reqId, resolve);
+          this.seatTurn(
+            () => {
+              let reqId = 0;
+              seatAsk();
+              this.driver.enter((s) => (reqId = s.attach(vesselId, clockId ?? null)));
+              this.seatWaits.set(reqId, resolve);
+            },
+            (reason) => resolve({ ok: false, reason, alternative: null }),
+          );
         }),
       detach: () => {
-        let reqId = 0;
-        seatRequest();
-        this.driver.enter((s) => (reqId = s.detach()));
-        // A DETACHED PILOT STAYS BETWEEN SHIPS (the lead's word of 2026-12-03): from the server's answer on the
-        // session sits in no vessel (`seated`), whatever the island it still holds says of a seat, until a spawn or
-        // an attach is answered with one.
-        return result(reqId).then((answer) => {
+        const answered = new Promise<CommandResult>((resolve) => {
+          this.seatTurn(
+            () => {
+              let reqId = 0;
+              this.driver.enter((s) => (reqId = s.detach()));
+              this.resultWaits.set(reqId, resolve);
+            },
+            (reason) => resolve({ ok: false, reason }),
+          );
+        });
+        // A detached pilot stays between ships: from the server's answer on the session sits in no vessel (`seated`),
+        // whatever the island it still holds says of a seat, until a spawn or an attach is answered with one.
+        return answered.then((answer) => {
           if (answer.ok) {
             this.detached = true;
             this.touch();

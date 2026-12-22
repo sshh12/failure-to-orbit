@@ -66,6 +66,11 @@ export interface UniverseLink {
   seatedIn(vesselId: string): FlightSession | null;
   /** The player flies this craft from now (null: no longer); the link then watches over the flight. */
   fly(craft: { vesselId: string; name: string } | null): void;
+  /**
+   * A frame of the session on its way to the pilot's seat, before it is drawn: a seat taken in a ship the page still
+   * holds counts from a tick of its island, which has to be reached. The drawn session is the game's to advance.
+   */
+  advance(realDt: number): void;
   /** The game shows the page's own scene again: sessions kept only for their last picture are let go. */
   shown(session: FlightSession | null): void;
   /** Take the account back from the tab or device that flies it. */
@@ -455,6 +460,9 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
         o.onFlightEnd({ cause: 'resumeRefused', craftName: name, reason: s.kind === 'gone' ? net.peek().mission.failureReason : 'The craft is no longer there to sit in.' });
       }
       return null;
+    },
+    advance(realDt) {
+      if (flying && net && net !== drawn) net.advance(realDt);
     },
     fly(craft) {
       flying = craft === null ? null : { ...craft, token: net?.client.session ?? null, checking: false };

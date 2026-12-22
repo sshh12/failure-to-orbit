@@ -30,6 +30,7 @@ class Site {
   readonly runs: { build: string; defsHash: string };
   private readonly sockets = new Set<Transport>();
   private readonly links: UniverseLink[] = [];
+  private readonly drawn = new Map<UniverseLink, NonNullable<UniverseLink['session']>>();
 
   private constructor(readonly world: World) {
     this.runs = world.server as unknown as { build: string; defsHash: string };
@@ -82,7 +83,14 @@ class Site {
     return { link, ends, errors, reloads: () => reloads };
   }
 
-  /** Time passes, with a frame of every page's session, until `until`; false when it did not come. */
+  /** What the page of `link` draws from now on (null: its own scene). */
+  show(link: UniverseLink, session: UniverseLink['session']): void {
+    if (session) this.drawn.set(link, session);
+    else this.drawn.delete(link);
+    link.shown(session);
+  }
+
+  /** Time passes, with the frames of every page as the game makes them, until `until`; false when it did not come. */
   async run(seconds: number, until?: () => boolean): Promise<boolean> {
     for (let t = 0; t < seconds; t += 1 / 30) {
       if (until?.()) return true;
@@ -90,9 +98,10 @@ class Site {
       // (WebCrypto and the JSON of a document answer outside the virtual clock.)
       await new Promise((resolve) => setImmediate(resolve));
       for (const l of this.links) {
-        if (l.session?.seated !== true) continue;
-        l.session.advance(1 / 30);
-        l.session.snapshot();
+        l.advance(1 / 30);
+        const drawn = this.drawn.get(l);
+        drawn?.advance(1 / 30);
+        drawn?.snapshot();
       }
     }
     return until?.() ?? true;
@@ -128,7 +137,7 @@ async function inFlight(storage: IdentityStorage = memoryStorage()): Promise<Ret
   expect(seat).toMatchObject({ ok: true });
   p.link.fly({ vesselId, name: 'Kite' });
   expect(await site.run(5, () => p.link.seatedIn(vesselId) !== null)).toBe(true);
-  p.link.shown(p.link.session);
+  site.show(p.link, p.link.session);
   return { ...p, vesselId };
 }
 
@@ -207,6 +216,23 @@ describe('a pilot in flight', () => {
     expect(p.link.session!.peek().activeVesselId).toBe(p.vesselId);
   });
 
+  it('leaves the ship for the menu and takes it up again on the same page', async () => {
+    site = await Site.open();
+    const p = await inFlight();
+    let left: unknown = null;
+    void p.link.universe.detach().then((r) => (left = r));
+    p.link.fly(null);
+    site.show(p.link, null);
+    expect(await site.run(5, () => left !== null)).toBe(true);
+    let seat: unknown = null;
+    void p.link.universe.attach(p.vesselId).then((r) => (seat = r));
+    await site.run(5, () => seat !== null);
+    expect(seat).toMatchObject({ ok: true });
+    p.link.fly({ vesselId: p.vesselId, name: 'Kite' });
+    expect(await site.run(5, () => p.link.seatedIn(p.vesselId) !== null)).toBe(true);
+    expect(p.ends).toEqual([]);
+  });
+
   it('hears that another tab took the account over, and can take it back to the same ship', async () => {
     site = await Site.open();
     const storage = memoryStorage();
@@ -215,7 +241,7 @@ describe('a pilot in flight', () => {
     expect(await site.run(5, () => state(p.link) === 'takenOver')).toBe(true);
     expect(p.ends).toEqual([{ cause: 'takenOver', craftName: 'Kite', reason: null }]);
     expect(await site.run(5, () => state(other.link) === 'online')).toBe(true);
-    p.link.shown(null);
+    site.show(p.link, null);
     p.link.takeBack();
     expect(await site.run(5, () => state(p.link) === 'online')).toBe(true);
     let seat: unknown = null;
