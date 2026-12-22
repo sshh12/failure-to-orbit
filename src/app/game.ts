@@ -50,16 +50,17 @@ import { dirToLatLon } from '@/core/geo/cubeSphere';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
-import { shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
+import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
-import { createFlightController, createInputSystem, DEFAULT_BINDINGS, installUnloadGuard, keyHelpEntries, keyLabel, type FlightController, type InputSystem } from '@/input';
+import { createFlightController, createInputSystem, DEFAULT_BINDINGS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
 import { cockpitLayouts } from '@/render/cockpit';
 import { coreOf, createRenderer, type CoreRenderer, type TextureUploadFrame } from '@/render/core';
 import { createSession, rehearse } from '@/session';
 import { DEFAULT_STREAMER_OPTIONS } from '@/render/terrain';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain';
 import type { IntakeStats } from '@/terrain/intake';
-import { createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
+import { createGuideCard, createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
+import { createFlightAssist, keyOf } from './assist';
 import { runToRest } from './cameraRest';
 import { createCinema } from './cinema';
 import type { Delivery } from './delivery';
@@ -79,6 +80,7 @@ import { createPictureStops, type PictureStop, type PictureStopHit } from './pic
 import { seatName } from './seat';
 import { createPilotDriver, type PilotDriver } from './pilot';
 import type { AppSettings } from './settings';
+import type { SoundSettings } from './sound';
 import { stageStarts, type StartStage } from './stagedStart';
 import { titlePicturePipeline } from './startStages';
 import { createStatusLine } from './statusLine';
@@ -210,6 +212,8 @@ export interface GameDeps {
   defs: DefLibrary;
   scenarioId: string;
   settings: AppSettings;
+  /** The player's volume and mute (the Settings page writes them, the audio engine follows). */
+  sound: SoundSettings;
   /**
    * Where the page reads its baked data from (delivery.ts: the packs of the endpoint document, or the plain
    * tile files of a page without one): the height authority's source, and the same description for the terrain
@@ -641,10 +645,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     if (input.fullscreen) input.releaseKeyboardCapture();
     else void input.requestKeyboardCapture();
   };
-  const keyFor = (action: ButtonAction): string | null => {
-    const b = DEFAULT_BINDINGS.find((x) => x.kind === 'button' && x.action === action && !x.requiresKeyboardLock);
-    return b ? keyLabel(b.code) : null;
-  };
+  const keyFor = (action: ButtonAction | UiAction): string | null => keyOf(DEFAULT_BINDINGS, action);
   const startKind = sim.scenario.start.kind;
   const hud = createHud({
     defs,
@@ -658,11 +659,12 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
     keyHelp: keyHelpEntries(input.bindings, deps.menu ? { flightMenu: true } : undefined),
     keyFor,
     commands: () => sim.commands,
-    // A failed mission. Direct path: start the scenario again from its beginning (a fresh simulation; nothing is
-    // edited). Menu path: the flight is over; the camera rises back and the menu says what happened.
+    // A lost ship. Direct path: the scenario from its beginning. Menu path: the same launch again, or the menu, which
+    // says what happened.
     failureActions: deps.menu
-      ? [{ label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
+      ? [{ label: 'Fly again', title: 'The same ship, on the next free pad', run: () => menu?.flyAgain() }, { label: 'Back to the menu', title: 'Leave this flight and go back to the menu', run: () => menu?.endFlight({ cause: 'destroyed', craftName: snapshot.vessels.find((v) => v.id === snapshot.activeVesselId)?.name ?? null, reason: snapshot.mission.failureReason ?? null }) }]
       : [{ label: startKind === 'pad' ? 'Revert to launch' : 'Restart scenario', title: 'Start this scenario again from its beginning', run: () => location.reload() }],
+    helpActions: [{ label: 'Launch guide', title: 'Show the launch guide', run: () => assist.toggleGuide(true) }],
   });
   hud.mount(uiRoot);
   // The menu has the page until a flight is handed over: the HUD comes with the flight.
@@ -670,6 +672,9 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
   hud.setKeyboardLocked(input.keyboardLocked, input.fullscreen);
   const unsubscribeLock = input.onKeyboardLockChange((locked, fullscreen) => hud.setKeyboardLocked(locked, fullscreen));
   const controller = createFlightController({ notify: (m) => hud.notify(m) });
+  const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), setThrottle: (v) => controller.setThrottle(v) });
+  const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => assist.toggleGuide(false), onAutopilot: () => assist.toggleAutopilot() });
+  hud.root.append(guideCard.root);
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
 
   // ------------------------------------------------------------------------------------ cameras and views
@@ -706,7 +711,7 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
 
   // ------------------------------------------------------------------------------------------------ audio
   const audio = createAudioEngine({ onError: reportError });
-  if (settings.mute) audio.setMasterVolume(0);
+  deps.sound.attach(audio);
   // Every real gesture resumes the context (cheap while it runs; it is also when a lost device comes back).
   const resumeAudio = (): void => void audio.resume();
   window.addEventListener('keydown', resumeAudio, true);
@@ -1229,20 +1234,21 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
 
     // Controls: the keyboard (and the test API's held axes) unless the test pilot flies; nothing while paused.
     if (!paused && !held && !pilot.engaged && !inMenu) {
-      const ctl = controller.update(f, snapshot, sim.commands, realDt, { view: view.camera.kind, pointerCaptured: map.consumed });
-      sim.setControls({
+      const ctl = controller.update(assist.input(f, snapshot), snapshot, sim.commands, realDt, { view: view.camera.kind, pointerCaptured: map.consumed });
+      const controls = {
         ...ctl,
         pitch: testAxes.pitch ?? ctl.pitch,
         yaw: testAxes.yaw ?? ctl.yaw,
         roll: testAxes.roll ?? ctl.roll,
         translate: testAxes.translate ?? ctl.translate,
-      });
+      };
+      if (!assist.takes(controls)) sim.setControls(controls);
     }
     for (const a of f.pressed) if (a.startsWith('mfdCycle:')) features.cockpitControls.cyclePage(Number(a.slice('mfdCycle:'.length)));
     timings.mark('controls');
 
     const advancing = !paused && !held && pictureStop === null;
-    if (advancing) sim.advance(realDt, pilot.onControlTick);
+    if (advancing) sim.advance(realDt, pilot.onControlTick ?? assist.onControlTick);
     snapshot = sim.snapshot();
     // A picture stop that is due in this frame holds the simulation from the next one on.
     if (advancing) pictureStop = pictureStops.check(snapshot);
@@ -1290,7 +1296,10 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
         hudUnderMenu = null;
       }
     }
+    assist.update(snapshot, realDt, !inMenu && !pilot.engaged);
     if (!menuCamera) {
+      guideCard.show(assist.card);
+      guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);
       status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible });
     }

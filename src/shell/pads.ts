@@ -122,6 +122,15 @@ export function launchesPerHour(padCount: number, cycleSeconds: number | null): 
   return (padCount * 3600) / cycleSeconds;
 }
 
+/**
+ * The pad a ship flies from again: the one it left if that is free (or holds nothing but the player's own wreck, which
+ * a launch clears away), else a free one of the same site, else null (the caller asks `recommendedPad`).
+ */
+export function padAgain(site: LaunchSiteDef, padId: string, states: readonly PadState[], vehicleClass: PadClass, liveTick: number, fit: VehicleFit, local: boolean): string | null {
+  const open = padRows([site], states, vehicleClass, liveTick, fit).filter((r) => r.usable && (r.state?.state === 'free' || ownCraftOnPad(r.state, local, []) !== null));
+  return (open.find((r) => r.padId === padId) ?? open.find((r) => r.class === vehicleClass) ?? open[0])?.padId ?? null;
+}
+
 /** How far ahead of the live clock a cohort slot is, s. */
 export const cohortLeadSeconds = (cohortTick: number, liveTick: number): number => (cohortTick - liveTick) / TICKS_PER_SECOND;
 

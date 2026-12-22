@@ -63,6 +63,8 @@ export type ShellEvent =
   | { type: 'depart' }
   /** The host ended the flight (a pad roll-back, a takeover, a destroyed vessel, a session lost): the camera rises back. */
   | { type: 'ended' }
+  /** The ship was lost and the player flies the same one again: straight to the transit, without the menu. */
+  | { type: 'again' }
   | { type: 'lock'; name: string }
   | { type: 'unlock' }
   | { type: 'back' }
@@ -86,6 +88,7 @@ export function transition(state: ShellState, event: ShellEvent): ShellState | n
   // The host's ending of a flight is not a step of the player's: it applies under a card too and lets the card go
   // (review 2, N4: the lock refused it, the menu stayed on a flight that was over, and "Back to the flight" entered it).
   if (event.type === 'ended') return state.main === 'flight' || state.main === 'flightMenu' ? at({ main: 'leaving', lock: null }) : null;
+  if (event.type === 'again') return state.main === 'flight' || state.main === 'flightMenu' ? at({ main: 'transit', step: 'briefing', entry: 'launch', lock: null }) : null;
   if (state.lock !== null && event.type !== 'side') return null;
   switch (event.type) {
     case 'lock':

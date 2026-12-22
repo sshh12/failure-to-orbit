@@ -1,0 +1,157 @@
+/**
+ * Why a ship was lost, in one honest line, from the events and read-outs of the snapshots that led to it.
+ *
+ * The first thing that went wrong is the cause: a rocket that broke up in the air and fell for two minutes "broke up",
+ * and the fall is only how it ended. The numbers are those of the last snapshot in which the ship was still whole.
+ */
+import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
+
+export interface FlightLoss {
+  /** "Broke up: aerodynamic load at 12 km, 640 m/s". */
+  cause: string;
+  /** What to do differently next time; null when there is nothing useful to say. */
+  advice: string | null;
+}
+
+/** An air load (dynamic pressure x angle of attack, Pa rad) from which a break-up is the air's doing. */
+const AIR_LOAD = 1000;
+/** A joint that gives way less than this far above where the ship stands, m, is a landing gone wrong, not a break-up in flight. */
+const NEAR_GROUND = 30;
+/** The last read-outs of a ship are kept over this much time, s: the load that broke it is the peak just before. */
+const LOAD_MEMORY = 0.5;
+/** Reasons of `vesselRemoved` that are a loss (the others tidy up, or send the ship home). */
+const LOST: ReadonlySet<string> = new Set(['burnedUp', 'impact', 'lost', 'pressure']);
+
+const NEXT_TIME = {
+  airLoad: 'Low down, keep the nose within a few degrees of the prograde marker.',
+  tailFirst: 'It fell tail first. Keep the engines running until you are high up.',
+  gLoad: 'Ease the throttle when the g-load climbs.',
+  heat: 'Come in with the heat shield first, and less steeply.',
+  ground: 'Going up, keep the engines running; coming down, open the parachutes in good time.',
+};
+
+interface Flown {
+  altitude: number;
+  height: number;
+  speed: number;
+  gLoad: number;
+  airLoad: number;
+  tailFirst: boolean;
+}
+
+const distance = (m: number): string => (Math.abs(m) >= 10_000 ? `${Math.round(m / 1000)} km` : Math.abs(m) >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+const speed = (v: number): string => (v >= 2000 ? `${(v / 1000).toFixed(1)} km/s` : `${Math.round(v)} m/s`);
+
+export class FlightLossWatch {
+  private shipId: string | null = null;
+  private first: FlightLoss | null = null;
+  private ended = false;
+  private last: Flown | null = null;
+  private peakLoad = { air: 0, g: 0, ut: -Infinity };
+  private met: { speed: number; what: 'ground' | 'water' | 'launch pad' } | null = null;
+  /** The height of the read-outs is the middle's: what it reads while the ship stands. */
+  private standing = 0;
+
+  /** The loss, once the ship is gone; null while it flies (also damaged). Call it with every snapshot drained: it lives on their events. */
+  update(s: SimSnapshot): FlightLoss | null {
+    const active = s.activeVesselId;
+    if (active !== null && active !== this.shipId) this.begin(active);
+    const v = this.shipId !== null ? s.vessels.find((x) => x.id === this.shipId) : undefined;
+    // A ship that stands on a pad is a new flight, whatever happened to one of its name before.
+    if (v?.situation === 'prelaunch' && this.ended) this.begin(v.id);
+    if (this.shipId === null) return null;
+    for (const e of s.events) if (e.vesselId === this.shipId) this.hear(e, s);
+    if (s.mission.failed && !this.ended) {
+      this.ended = true;
+      this.first ??= { cause: s.mission.failureReason ?? 'The ship is lost', advice: null };
+    }
+    if (this.ended) return this.first;
+    if (active !== null) this.remember(s);
+    return null;
+  }
+
+  private begin(id: string): void {
+    this.shipId = id;
+    this.first = this.last = this.met = null;
+    this.standing = 0;
+    this.ended = false;
+    this.peakLoad = { air: 0, g: 0, ut: -Infinity };
+  }
+
+  private remember(s: SimSnapshot): void {
+    const r = s.readouts;
+    if (s.vessels.find((v) => v.id === this.shipId)?.situation === 'prelaunch') this.standing = r.altitudeRadar;
+    const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
+    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2 };
+    if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
+    else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
+  }
+
+  private hear(e: SimEvent, s: SimSnapshot): void {
+    const at = this.last;
+    const where = at ? ` at ${distance(at.altitude)}, ${speed(at.speed)}` : '';
+    switch (e.type) {
+      case 'touchdown':
+        this.met = { speed: e.speed, what: e.surface === 'water' ? 'water' : 'ground' };
+        return;
+      case 'splash':
+        this.met = { speed: e.speed, what: 'water' };
+        return;
+      case 'jointBroken':
+        if (!this.low()) this.note(this.brokeUp(where));
+        else if (this.met?.what === 'launch pad') this.note(this.hitGround());
+        return;
+      case 'collision': {
+        // What it left behind keeps its id as the stem: close to the ground that is the clamps it stood on, and
+        // higher up bumping into a dropped piece is not the cause of anything.
+        if (e.otherVesselId.startsWith(`${this.shipId}~`)) {
+          if (this.low()) this.met = { speed: e.relSpeed, what: 'launch pad' };
+          return;
+        }
+        if (e.partsDestroyed.length === 0) return;
+        const other = s.vessels.find((x) => x.id === e.otherVesselId)?.name;
+        this.note({ cause: `Collided with ${other ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null });
+        return;
+      }
+      case 'partDestroyed':
+        if (e.cause === 'overheat') this.note({ cause: `Burned up: heating${where}`, advice: NEXT_TIME.heat });
+        else if (e.cause === 'impact') this.note(this.hitGround());
+        else if (e.cause === 'overstress') this.note({ cause: `Crushed: air pressure${where}`, advice: null });
+        else if (e.cause === 'explosion') this.note({ cause: `Exploded${where}`, advice: null });
+        return;
+      case 'crewLost':
+        this.ended = true;
+        this.first ??= /G-LOC|decelerat/i.test(e.cause)
+          ? { cause: `Crew lost: ${Math.round(Math.max(this.peakLoad.g, at?.gLoad ?? 0))} g for too long${where}`, advice: NEXT_TIME.gLoad }
+          : { cause: `Crew lost: ${e.cause.toLowerCase()}${where}`, advice: null };
+        return;
+      case 'vesselRemoved':
+        if (!LOST.has(e.reason)) return;
+        this.ended = true;
+        this.first ??= e.reason === 'burnedUp' ? { cause: `Burned up: heating${where}`, advice: NEXT_TIME.heat } : e.reason === 'impact' ? this.hitGround() : { cause: `Lost${where}`, advice: null };
+        return;
+      default:
+    }
+  }
+
+  private low(): boolean {
+    return this.last !== null && this.last.height - this.standing < NEAR_GROUND;
+  }
+
+  /** The first damage of a flight is its cause; a ship that then lands safely was not lost. */
+  private note(loss: FlightLoss): void {
+    this.first ??= loss;
+  }
+
+  private brokeUp(where: string): FlightLoss {
+    const air = Math.max(this.peakLoad.air, this.last?.airLoad ?? 0);
+    if (air >= AIR_LOAD) return { cause: `Broke up: aerodynamic load${where}`, advice: this.last?.tailFirst ? NEXT_TIME.tailFirst : NEXT_TIME.airLoad };
+    return { cause: `Broke up: ${Math.round(Math.max(this.peakLoad.g, this.last?.gLoad ?? 0))} g${where}`, advice: NEXT_TIME.gLoad };
+  }
+
+  private hitGround(): FlightLoss {
+    const met = this.met;
+    const cause = met === null ? `Came down too fast: ${speed(this.last?.speed ?? 0)}` : `${met.what === 'launch pad' ? 'Fell back onto' : 'Hit'} the ${met.what} at ${speed(met.speed)}`;
+    return { cause, advice: NEXT_TIME.ground };
+  }
+}

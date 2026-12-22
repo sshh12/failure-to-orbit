@@ -12,7 +12,7 @@
  *              menu's own, kept in this browser (prefs.ts).
  *   Controls   the keys' reference.
  *   Callsign   who the player is here, and the recovery code's way in.
- *   Sound      is not built: one line says so.
+ *   Sound      the volume and mute.
  *
  * A value is changed with LEFT and RIGHT (with the mouse: its arrows, or a level of the strip); Enter on a value
  * steps up and starts over.
@@ -20,7 +20,7 @@
 import { el, focusable, playerText, scrollBox, setText } from './dom/kit';
 import { button, NAME_MAX, readout, row, titles, type ModalSpec, type PromptEntry, type ScreenCtx, type ScreenView } from './screens';
 import { calibrationWords, changeWords, graphicsRows, isCurrent, levelCells, lowestChange, profileWords, restartsView, ROW_PRESET, stepChange, UI_SCALES, type SettingsSection, type ValueRow } from './settingsView';
-import type { GraphicsChange, GraphicsHost } from './types';
+import type { GraphicsChange, GraphicsHost, SoundHost } from './types';
 
 export interface SettingsExtras {
   /** The page that is open; null = the list. */
@@ -108,10 +108,9 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const display = row('sec-display', 'sh-none', 'Display', 'The size of the menu, motion, fullscreen, where a flight starts', '', 'menu', () => x.open('display'));
   const controls = row('sec-controls', 'sh-none', 'Controls', 'Every key of the flight and of the menu', null, null, () => x.openControls());
   const callsign = row('sec-callsign', 'sh-none', 'Callsign', 'Who you are here, and the recovery code', '', null, () => x.open('callsign'));
-  list.append(graphics.row, display.row, controls.row, callsign.row);
-  const sound = el('p', 'sh-note', el('b', '', 'Sound'), ' comes with a later update. The game is silent for now; its volumes will be set here.');
-  sound.dataset['testid'] = 'sound-line';
-  const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list, sound));
+  const sound = row('sec-sound', 'sh-none', 'Sound', 'How loud the game is', '', null, () => x.open('sound'));
+  list.append(graphics.row, display.row, sound.row, controls.row, callsign.row);
+  const main = el('div', 'sh-rail-body', titles('Settings', 'Kept in this browser'), scrollBox('settings', list));
   const live = (): void => {
     if (g) {
       const w = profileWords(g.view(), g, x.formatWallDate);
@@ -120,6 +119,7 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
       setText(graphics.caption, g.overrides().length > 0 ? 'your own' : g.origin() === 'calibration' ? 'calibrated' : 'not calibrated');
     }
     setText(display.value, `${Math.round(ctx.scale * 100)} %`);
+    setText(sound.value, deps.settings ? soundWords(deps.settings.sound) : '');
     const name = deps.identity?.callsign() ?? null;
     if (callsign.value.dataset['name'] !== (name ?? '')) {
       callsign.value.dataset['name'] = name ?? '';
@@ -127,7 +127,7 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     }
   };
   live();
-  const remembered = x.last !== null && (x.last !== 'graphics' || g !== null) && x.last !== 'controls' && x.last !== 'sound' ? `sec-${x.last}` : null;
+  const remembered = x.last !== null && (x.last !== 'graphics' || g !== null) && x.last !== 'controls' ? `sec-${x.last}` : null;
   return { main, chrome: 'frame', bar: barOf(ctx), prompts: () => [{ action: 'menu:activate', text: 'Open' }, { action: 'menu:back', text: 'Back' }], focus: remembered ?? (g ? 'sec-graphics' : 'sec-display'), hero: heroOf(x, 'earth'), live };
 }
 
@@ -342,23 +342,60 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
 
 // ---------------------------------------------------------------------------------------------- display
 
+/** One value of a page of values: what it reads now, a step to either side, and Enter. */
+interface ValueSpec {
+  id: string;
+  label: string;
+  read(): Omit<ValueState, 'own'>;
+  step(dir: -1 | 1): void;
+  enter(): void;
+}
+
+/** A page that is a list of values, changed with left and right. */
+function valuesScreen(ctx: ScreenCtx, x: SettingsExtras, title: string, name: string, specs: readonly ValueSpec[]): ScreenView {
+  const list = el('div', 'sh-list');
+  const act = (f: () => void) => (): void => {
+    f();
+    live();
+  };
+  const rows = specs.map((spec) => {
+    const parts = valueRow(`set-${spec.id}`, spec.label, (dir) => act(() => spec.step(dir))(), act(spec.enter));
+    list.append(parts.row);
+    return { ...spec, parts };
+  });
+  const main = el('div', 'sh-rail-body', titles(title, 'Settings · kept in this browser'), scrollBox(name, list, el('div', 'sh-btns', back(ctx, x))));
+  function live(): void {
+    for (const r of rows) paint(r.parts, { ...r.read(), own: false });
+  }
+  live();
+  const stepFocused = (dir: -1 | 1): boolean => {
+    const id = focusedValue((k) => rows.some((q) => q.id === k));
+    const r = rows.find((q) => q.id === id);
+    if (!r) return false;
+    r.step(dir);
+    live();
+    return true;
+  };
+  return {
+    main,
+    chrome: 'frame',
+    bar: barOf(ctx),
+    prompts: () => [{ action: 'menu:right', text: 'Change' }, { action: 'menu:back', text: 'Back' }],
+    actions: { 'menu:left': () => stepFocused(-1), 'menu:right': () => stepFocused(1) },
+    focus: `set-${specs[0]!.id}`,
+    hero: heroOf(x, 'earth'),
+    live,
+  };
+}
+
 function displayScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const { deps, sel } = ctx;
-  const list = el('div', 'sh-list');
+  const specs: ValueSpec[] = [];
   const scaleAt = (): number => {
     const i = UI_SCALES.findIndex((s) => Math.abs(s - ctx.scale) < 0.01);
     return i < 0 ? UI_SCALES.indexOf(1) : i;
   };
-  const rows: { id: string; parts: ValueParts; read(): ValueState; step(dir: -1 | 1): void }[] = [];
-  const add = (id: string, label: string, read: () => Omit<ValueState, 'own'>, step: (dir: -1 | 1) => void, enter: () => void): void => {
-    const act = (f: () => void) => (): void => {
-      f();
-      live();
-    };
-    const parts = valueRow(`set-${id}`, label, (dir) => act(() => step(dir))(), act(enter));
-    rows.push({ id, parts, read: () => ({ ...read(), own: false }), step });
-    list.append(parts.row);
-  };
+  const add = (id: string, label: string, read: ValueSpec['read'], step: ValueSpec['step'], enter: ValueSpec['enter']): void => void specs.push({ id, label, read, step, enter });
   add(
     'scale',
     'Size of the menu',
@@ -385,9 +422,6 @@ function displayScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     },
     () => deps.intent({ kind: 'capture', on: !deps.captured() }),
   );
-  // A PREFERENCE OVER EVERY CRAFT (request shell-menu-11, as amended): Outside or the Cabin. A craft without a cabin
-  // always starts outside (`startViewFor`; the briefing offers it no choice), and the caption says so: until
-  // menu-round this line named the craft last chosen and called its inside view "Camera", a view no host draws.
   add(
     'startview',
     'A flight starts',
@@ -395,29 +429,34 @@ function displayScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
     (dir) => ctx.setStartView(dir > 0 ? 'cockpit' : 'chase'),
     () => ctx.setStartView(sel.startView === 'chase' ? 'cockpit' : 'chase'),
   );
-  const main = el('div', 'sh-rail-body', titles('Display', 'Settings · kept in this browser'), scrollBox('settings-display', list, el('div', 'sh-btns', back(ctx, x))));
-  function live(): void {
-    for (const r of rows) paint(r.parts, r.read());
-  }
-  live();
-  const stepFocused = (dir: -1 | 1): boolean => {
-    const id = focusedValue((k) => rows.some((q) => q.id === k));
-    const r = rows.find((q) => q.id === id);
-    if (!r) return false;
-    r.step(dir);
-    live();
-    return true;
-  };
-  return {
-    main,
-    chrome: 'frame',
-    bar: barOf(ctx),
-    prompts: () => [{ action: 'menu:right', text: 'Change' }, { action: 'menu:back', text: 'Back' }],
-    actions: { 'menu:left': () => stepFocused(-1), 'menu:right': () => stepFocused(1) },
-    focus: 'set-scale',
-    hero: heroOf(x, 'earth'),
-    live,
-  };
+  return valuesScreen(ctx, x, 'Display', 'settings-display', specs);
+}
+
+// ---------------------------------------------------------------------------------------------- sound
+
+/** A step of the volume. */
+const VOLUME_STEP = 0.1;
+const percent = (v: number): string => `${Math.round(v * 100)} %`;
+const soundWords = (s: SoundHost): string => (s.muted() ? 'Muted' : percent(s.volume()));
+
+function soundScreen(ctx: ScreenCtx, x: SettingsExtras, s: SoundHost): ScreenView {
+  const turn = (dir: -1 | 1): void => s.setVolume(Math.round((s.volume() + dir * VOLUME_STEP) / VOLUME_STEP) * VOLUME_STEP);
+  return valuesScreen(ctx, x, 'Sound', 'settings-sound', [
+    {
+      id: 'volume',
+      label: 'Volume',
+      read: () => ({ value: percent(s.volume()), caption: 'Engines, air, radio: everything you hear', canLower: s.volume() > 0, canRaise: s.volume() < 1 }),
+      step: turn,
+      enter: () => (s.volume() < 1 ? turn(1) : s.setVolume(0)),
+    },
+    {
+      id: 'mute',
+      label: 'Mute',
+      read: () => ({ value: s.muted() ? 'On' : 'Off', caption: 'Silence, and the volume stays as it was', canLower: s.muted(), canRaise: !s.muted() }),
+      step: (dir) => s.setMuted(dir > 0),
+      enter: () => s.setMuted(!s.muted()),
+    },
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------------- callsign
@@ -508,6 +547,7 @@ export function settingsScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const g = ctx.deps.settings?.graphics ?? null;
   if (x.section === 'graphics' && g) return graphicsScreen(ctx, x, g);
   if (x.section === 'display') return displayScreen(ctx, x);
+  if (x.section === 'sound' && ctx.deps.settings) return soundScreen(ctx, x, ctx.deps.settings.sound);
   if (x.section === 'callsign') return callsignScreen(ctx, x);
   return listScreen(ctx, x);
 }

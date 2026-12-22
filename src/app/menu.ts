@@ -281,6 +281,8 @@ export interface MenuHost {
   update(realDt: number, flightMenuPressed: boolean): void;
   /** The host ends the flight (the craft was lost): the camera rises back and the shell explains. */
   endFlight(end: FlightEnd): void;
+  /** The craft was lost: the same one is launched again and the view goes straight to its pad. */
+  flyAgain(): void;
   /** Test hooks (window.__menu): the shell's state, what is framed, the transit and the last finished transit. */
   hooks(): Record<string, unknown>;
   dispose(): void;
@@ -331,6 +333,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   let owns = true;
   /** The vessel that is flown (from the hand-over until the camera is back at the menu); null in the menu. */
   let flown: string | null = null;
+  /** The ship the pilot sat in last, for "Fly again": a destroyed one is in no snapshot any more. */
+  let lastFlown: { vehicleId: string; name: string } | null = null;
   const acknowledged: string[] = [];
   const opening: { phase: 'warm' | 'settle' | 'done'; k: number } = { phase: 'warm', k: 1 };
   const turntable = { yaw: 2.2, zoom: 1, drift: 0 };
@@ -798,6 +802,14 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     glide = null;
     deps.transitBegins?.(request, s.bodyId);
   };
+  /** The view leaves the lost craft for the menu's orbit, where a transit is planned from. */
+  const leaveWreck = (): void => {
+    owns = true;
+    flown = null;
+    deps.leaveFlight();
+    hero = { ...hero, subject: 'earth', quiet: false, free: whole() };
+    place(eyeFor(hero), [0, 0], null);
+  };
   /** Back at the menu: the reverse of the way in, then the shell is told. */
   const riseToMenu = (): void => {
     const from = deps.flightCamera();
@@ -935,8 +947,14 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         case 'transit':
           // (A transit begun under the turntable's cover sets off from the pose of the frame the cover holds.)
           leaveCover();
+          if (i.again) leaveWreck();
           // (The briefing's "YOU START" choice, once the intent carries it: request shell-menu-11.)
           startTransit(i.request, startViewOf(i));
+          if (i.again && transit) {
+            // From the hold over the pad: the dive from orbit was seen before the first launch.
+            transit.u = holdProgress(transit.plan);
+            transit.elapsed = Infinity;
+          }
           return;
         case 'spawnAcknowledged':
           acknowledged.push(i.vesselId);
@@ -1260,9 +1278,14 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       // One piece of the analyses a frame, from the shell's first frame on (the boot's frames, behind the title).
       warmAnalyses.shift()?.();
       shell.update(realDt);
+      const seat = !owns && snap ? snap.vessels.find((v) => v.id === snap!.activeVesselId) : undefined;
+      if (seat) lastFlown = { vehicleId: seat.vehicleId, name: seat.name };
     },
     endFlight(end) {
       shell.flightEnded(end);
+    },
+    flyAgain() {
+      if (lastFlown) shell.flyAgain(lastFlown);
     },
     hooks: () => ({
       ...shell.hooks(),

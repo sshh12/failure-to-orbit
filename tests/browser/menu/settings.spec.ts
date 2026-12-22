@@ -56,13 +56,11 @@ const idle = (page: Page): Promise<unknown> => page.waitForFunction(() => docume
 test('Settings > Graphics: the profile of this machine, a change applied to the scene behind and stored as the player own, the way back', async ({ page, pageLog }) => {
   await openLab(page, '&queue=free');
   await toSettings(page);
-  // The list: what can be set, with what is in force; one honest line about sound and no row for it.
+  // The list: what can be set, with what is in force.
   await expect(page.locator('[data-focus="sec-graphics"]')).toContainText('Chosen for this machine');
   await expect(page.locator('[data-focus="sec-graphics"]')).toContainText('Ultra');
-  // In a player's words, not a builder's (review 2, "developer words on player screens").
-  await expect(page.locator('[data-testid="sound-line"]')).toContainText('comes with a later update');
-  await expect(page.locator('[data-testid="sound-line"]')).not.toContainText('not built');
-  await expect(page.locator('[data-focus^="sec-"]')).toHaveCount(4);
+  await expect(page.locator('[data-focus="sec-sound"]')).toContainText('100 %');
+  await expect(page.locator('[data-focus^="sec-"]')).toHaveCount(5);
   await shot(page, 'settings-list-1280');
   expect(await clipped(page)).toEqual([]);
 

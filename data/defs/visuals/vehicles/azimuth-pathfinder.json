@@ -1,7 +1,7 @@
 {
   "vehicle": "azimuth-pathfinder",
   "title": "Azimuth 1 / Pathfinder",
-  "tagline": "The quickest way off the pad",
+  "tagline": "Fly this first: the quickest way to orbit",
   "description": "A two-stage light launcher with a small restartable probe. Pathfinder carries about 5 km/s of its own from low orbit: enough to orbit the Moon, Venus or Mars.",
   "role": "probe",
   "tags": [

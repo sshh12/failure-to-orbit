@@ -56,9 +56,9 @@ export class OrbitAutopilot {
   }
 
   /** Why the autopilot cannot take this ship now, or null when it can. */
-  static refusal(s: SimSnapshot, caps: VehicleCapabilities | null): string | null {
+  static refusal(s: SimSnapshot): string | null {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
-    if (!v || !v.controllable || caps === null) return 'No ship to fly';
+    if (!v || !v.controllable) return 'No ship to fly';
     if (v.situation === 'landed' || v.situation === 'splashed') return 'The autopilot starts from the pad or in flight';
     if (s.readouts.periapsisAltitude > 140_000) return 'You are in orbit already';
     const next = s.staging.nextStage;
@@ -67,10 +67,10 @@ export class OrbitAutopilot {
   }
 
   /** Take the controls; returns why not, or null when it flies. */
-  engage(caps: VehicleCapabilities | null): string | null {
+  engage(caps: VehicleCapabilities): string | null {
     const s = this.session.peek();
-    const refusal = OrbitAutopilot.refusal(s, caps);
-    if (refusal !== null || caps === null) return refusal;
+    const refusal = OrbitAutopilot.refusal(s);
+    if (refusal !== null) return refusal;
     this.pilot = createAscentPilot(caps);
     this.vesselId = s.activeVesselId;
     this.lastUt = s.simUt;
@@ -86,6 +86,11 @@ export class OrbitAutopilot {
   /** The player takes the ship back (a button, the lever, the stage key). */
   release(text = 'You have the controls'): void {
     if (this.pilot) this.end({ kind: 'player', text });
+  }
+
+  /** The flight is over for the player (the menu, another pilot): no word, and the lever stays where it is. */
+  stop(): void {
+    this.pilot = null;
   }
 
   /** One control tick. */
