@@ -128,9 +128,8 @@ export interface UniverseRules {
     departureNoticeTime: number;
     /** U14: longest forecast chain the directory computes for a passive vessel, in patches. Default 16. */
     forecastMaxPatches: number;
-    /** 5.2: cooldown before an account may join an attended clock again without a link, and the longer one for a clock whose host forked away from it. Defaults 60 s, 30 min. */
+    /** Cooldown before an account may join an attended clock again without a link or an invitation. Default 60 s. */
     joinCooldown: number;
-    joinCooldownAfterFork: number;
     /**
      * How long the live clock is held at most after a restart for pilots whose flights were under way (not at all when
      * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 30 s.
@@ -735,7 +734,6 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     departureNoticeTime: 10,
     forecastMaxPatches: 16,
     joinCooldown: 60,
-    joinCooldownAfterFork: 30 * 60,
     resumeWindow: 10,
     resumeWindowBuildChange: 30,
     cohortBucket: 5 * 60,
@@ -967,7 +965,6 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'time.advanceRetryInterval': 'upTime',
   'time.departureNoticeTime': 'upTime',
   'time.joinCooldown': 'upTime',
-  'time.joinCooldownAfterFork': 'upTime',
   'time.resumeWindow': 'upTime',
   'time.resumeWindowBuildChange': 'upTime',
   'time.cohortOfferWait': 'upTime',
@@ -1530,7 +1527,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 13;
+export const WIRE_PROTOCOL_VERSION = 14;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one

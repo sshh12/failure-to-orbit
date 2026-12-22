@@ -107,7 +107,7 @@ describe('an invitation', () => {
     rg.u.vessel('kestrel')!.integrated = true;
     rg.effects();
     for (let i = 0; i < 2; i++) expect(ask(rg, 'ann', { kind: 'reply', proposalId: asked.proposalId!, accept: true })).toMatchObject({ ok: false, reason: 'Only a coasting vessel can jump' });
-    expect(pick(rg.effects(), 'notice').map((n) => n.text)).toEqual(['ANN wants to join you and cannot yet: Only a coasting vessel can jump']);
+    expect(pick(rg.effects(), 'notice').map((n) => n.text)).toEqual(['ANN wants to join you and cannot yet. They were told: "Only a coasting vessel can jump"']);
     rg.u.vessel('kestrel')!.integrated = false;
     expect(ask(rg, 'ann', { kind: 'reply', proposalId: asked.proposalId!, accept: true })).toMatchObject({ ok: true });
   });

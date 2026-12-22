@@ -103,6 +103,17 @@ An invitation (`commands.invite`) is a prompt on the other pilot's screen; accep
 any other. A launch may start on the live clock or on the clock of a pilot who is flying (`SpawnSlot` kind `clock`): that
 is how a friend's link (`?join=<callsign>`) brings somebody to a friend who is ahead.
 
+Two pilots in docked ships are in one ship and at one time. Neither jumps while the other is there and online: a Join is
+refused with who is docked, and they undock first. A warp needs the word of both, from the moment they dock to the moment
+they undock and not a second longer (`companyChanged`); until both have said yes neither leaves the clock they are on, and
+who asked takes the question back by slowing down. Either slows both, and a faster rate that one of them gave up does not
+come back when the two part. Who only flies beside them was not asked and stays behind. A ship that another is about to
+hit cannot leave by a warp; one that merely stands beside it, comes in as to dock, or drifts away after the undock, can.
+
+A pad is booked in the time of the rocket that stands on it, and the booking goes with the rocket to whatever clock it is
+put on. The range takes a rocket off its pad when its stay is over, and never one that has lifted off: the pad waits
+until that one is clear.
+
 ## 7. Network
 
 One WebSocket per player. The client stamps inputs with ticks and runs its own island ahead of the server by about one
@@ -116,7 +127,10 @@ lever is sent and no autopilot steers by it. It tries again every two seconds wh
 back the picture goes to the island the server sends, backwards too if the server's clock stood, and flies on from
 there. The server meanwhile releases an absent pilot's stick; a ship whose SAS is off is held where it points. Her
 engines are shut as soon as the ship stays out of the air without them for as long as her seat is held, so a climb goes
-on until she can find it still up there and a burn in orbit does not run on.
+on until she can find it still up there and a burn in orbit does not run on. A clock of her own above 1x stands while she
+is alone on it. Nobody else's time stops with hers: for a pilot who flies on it, joins it or launches at it, it goes on at
+1x. All of it goes by whose hands are on the levers, not by the link: a second page of hers takes the session over and
+opens in its menu, and her ship is an absent pilot's until that page goes back to it.
 
 What pilots know of each other is in two stores of the link: the roster (who is online, their ship, place and time
 against mine) and the feed (news of pilots, and quick phrases, both limited by the server). There is no free text between

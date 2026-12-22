@@ -26,8 +26,10 @@ import { isLost, removeVessel } from './expiry';
 import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';
-import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type VesselRec } from './records';
+import { craftText } from './pilotList';
+import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type ProposalRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
+import { atLevers } from './sessions';
 import { carryLimit, partyOf } from './solid';
 import { checkMeet } from './timeRules';
 import { timerKind } from './timers';
@@ -102,14 +104,22 @@ export function inLaunchRange(u: UniverseCore, rec: VesselRec, tick: number): bo
   return false;
 }
 
+/** A vessel in a sentence for a player: "HERON's Kestrel". */
+export function shipText(u: UniverseCore, vesselId: string): string {
+  const rec = u.vessels.get(vesselId);
+  const craft = rec?.crafts.find((c) => c.command) ?? rec?.crafts[0];
+  return craft ? craftText(u, craft) : 'another ship';
+}
+
 /**
  * U11: may a vessel leave its clock alone at `tick`? Not while it is in contact, in soft capture, or a
  * ballistic screening predicts contact (a miss below `Ra + Rb + encounterMargin`) within
- * `departureContactLookahead` with another vessel of its island. Proximity alone never blocks.
+ * `departureContactLookahead` with another vessel of its island. Proximity alone never blocks: two ships that stand side by
+ * side, or have just undocked and drift apart, are free at once.
  */
 export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: true } | { ok: false; reason: string; vesselIds: string[] } {
   if (rec.inContact) return { ok: false, reason: 'Cannot leave while in contact', vesselIds: [] };
-  if (rec.softCapture) return { ok: false, reason: 'Cannot leave during soft capture', vesselIds: [] };
+  if (rec.softCapture) return { ok: false, reason: 'The docking ports still hold, or have just let go: wait a few seconds', vesselIds: [] };
   // (A READ of the island: its vessels and its copies. Taken through `islandRec` it was marked for the next batch,
   // and `look/<island>` is a table that is written at every touch without a comparison: every clock message of a
   // pilot who is behind, and every time view that asked whether a vessel may leave, WROTE the island's record,
@@ -118,11 +128,14 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
   if (!island) return { ok: true };
   // (U11: proximity alone never blocks.)
   const seconds = u.rules.time.departureContactLookahead;
+  // (Two that stand side by side, or come together as to dock, close by less in that time than the prediction is good to.)
+  const comesCloser = (other: VesselRec): boolean => (u.separation(rec, other, Math.max(tick, rec.headTick, other.headTick))?.closingSpeed ?? 0) * seconds > u.rules.time.encounterMargin;
+  const refused = (other: string): ReturnType<typeof mayLeave> => ({ ok: false, reason: `Too close to ${shipText(u, other)}: the two would touch within ${seconds} s`, vesselIds: [other] });
   const others = [...island.vessels, ...island.copies.keys()].sort();
   for (const id of others) {
     if (id === rec.id) continue;
     const other = u.vessels.get(id);
-    if (!other) continue;
+    if (!other || !comesCloser(other)) continue;
     const reach = rec.radius + other.radius + u.rules.time.encounterMargin;
     const at = Math.max(tick, rec.headTick, other.headTick);
     for (let s = 0; s <= seconds; s++) {
@@ -135,7 +148,7 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
           const fine = u.separation(rec, other, at + s * TPS + k * 6);
           if (fine && fine.distance < least) least = fine.distance;
         }
-        if (least < reach) return { ok: false, reason: `Cannot leave: contact with ${id} predicted within ${seconds} s`, vesselIds: [id] };
+        if (least < reach) return refused(id);
       }
     }
   }
@@ -148,8 +161,8 @@ export function mayLeave(u: UniverseCore, rec: VesselRec, tick: number): { ok: t
     const exempt = new Set<string>();
     for (const p of u.pilotsAboard(rec.id)) for (const x of partyOf(u, p.accountId)) exempt.add(x);
     const from = Math.max(tick, rec.headTick);
-    const hit = screenAgainstClock(u, rec, clock, exempt, from, from + ticksOf(seconds), u.rules.time.encounterMargin).hits[0];
-    if (hit) return { ok: false, reason: `Cannot leave: contact with ${hit.id} predicted within ${seconds} s`, vesselIds: [hit.id] };
+    const hit = screenAgainstClock(u, rec, clock, exempt, from, from + ticksOf(seconds), u.rules.time.encounterMargin).hits.find((h) => comesCloser(u.vessels.get(h.id)!));
+    if (hit) return refused(hit.id);
   }
   return { ok: true };
 }
@@ -250,7 +263,7 @@ function shedUnable(u: UniverseCore, clock: ClockRec, now: number, rate: number)
     const aboard = u.pilotsAboard(id).map((p) => p.accountId);
     const forked = forkVessel(u, rec, now, Math.max(0, Math.min(clock.rate, own)), aboard[0] ?? null);
     if (forked.ok) planClock(u, forked.clock, now);
-    else if (!stuck || own < stuck.rate) stuck = { rate: own, limitedBy: limit('encounter', `${id} cannot leave this clock now: ${forked.reason}`, [id]) };
+    else if (!stuck || own < stuck.rate) stuck = { rate: own, limitedBy: limit('encounter', `${shipText(u, id)} cannot be left behind yet: ${forked.reason}`, [id]) };
   }
   return stuck;
 }
@@ -348,6 +361,42 @@ function requested(clock: ClockRec): number {
   return clock.requestedRate;
 }
 
+/**
+ * The clock is asked for no more than `rate` from here, by anybody on it: a faster rate that one of them took back does not come
+ * again when he leaves, undocks or loses his link. The caller plans it.
+ */
+export function slowTo(u: UniverseCore, clock: ClockRec, rate: number): void {
+  clock.requestedRate = Math.min(clock.requestedRate, rate);
+  for (const m of clock.members.values()) {
+    if (m.requestedRate <= rate) continue;
+    m.requestedRate = rate;
+    u.touchMembers(clock, m.accountId);
+  }
+}
+
+/** Somebody needs the clock to run: a pilot at the levers of a ship on it, or one who waits for a pad at that time. */
+export function isFlown(u: UniverseCore, clock: ClockRec): boolean {
+  for (const id of clock.members.keys()) {
+    if (atLevers(u, id) && !u.pilots.get(id)!.holding) return true;
+  }
+  return u.queue.some((q) => q.clockId === clock.id);
+}
+
+/**
+ * A private clock stands while its pilot is away or holds. With the first other who flies on it, and with her own return, it
+ * goes on at 1x: nobody's time is stopped by another's absence. (One who waits at a meeting stands by her own word.) True: the
+ * caller plans it.
+ */
+export function wake(u: UniverseCore, clock: ClockRec): boolean {
+  if (clock.kind !== 'private' || clock.requestedRate > 0 || !isFlown(u, clock)) return false;
+  const tick = u.tickOf(clock);
+  if ([...clock.members.keys()].some((id) => u.meets.get(id)?.tick === tick)) return false;
+  clock.requestedRate = 1;
+  for (const m of clock.members.values()) m.requestedRate = 1;
+  u.touchMembers(clock);
+  return true;
+}
+
 /** The first approach of a pilot's coasting vessel to its selected target that will bring them inside the join distance. */
 function targetApproach(u: UniverseCore, clock: ClockRec, fromTick: number, toTick: number): Approach | null {
   let first: Approach | null = null;
@@ -426,14 +475,7 @@ export function onClockStop(u: UniverseCore, clockId: string): void {
     return;
   }
   const max = u.rules.time.physicsWarpMax;
-  const drop = (rate: number): void => {
-    clock.requestedRate = Math.min(clock.requestedRate, rate);
-    for (const m of clock.members.values()) {
-      if (m.requestedRate <= rate) continue;
-      m.requestedRate = rate;
-      u.touchMembers(clock, m.accountId);
-    }
-  };
+  const drop = (rate: number): void => slowTo(u, clock, rate);
   switch (clock.untilWhy) {
     case 'encounter':
     case 'leadCap':
@@ -808,6 +850,7 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
     return;
   }
   const members = [...clock.members.values()];
+  const ran = requested(clock);
   let bound = 0;
   for (const m of members) {
     const a = u.accountRec(m.accountId);
@@ -817,12 +860,40 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
   if (bound >= 2) {
     if (clock.kind !== 'shared') {
       clock.kind = 'shared';
-      for (const m of members) if (m.bound) m.requestedRate = Math.min(m.requestedRate, clock.requestedRate);
+      slowTo(u, clock, Math.min(clock.requestedRate, ...members.filter((m) => m.bound).map((m) => m.requestedRate)));
     }
   } else {
+    // (It goes on as it ran: the rate last agreed on may be one that a member took back.)
+    if (clock.kind === 'shared') clock.requestedRate = ran;
     clock.kind = 'private';
     for (const m of members) m.bound = false;
     if (clock.hostAccountId === null || !clock.members.has(clock.hostAccountId)) clock.hostAccountId = members.map((m) => m.accountId).sort()[0] ?? null;
+  }
+}
+
+/** A question is taken off the clock unanswered: those who had it on a card have it no more. */
+export function withdraw(u: UniverseCore, clock: ClockRec, p: ProposalRec, asked: readonly string[]): void {
+  clock.proposals = clock.proposals.filter((x) => x !== p);
+  u.disarm(`proposal:${p.id}`);
+  u.touch('clock', clock.id);
+  for (const accountId of [...asked].sort()) u.effect({ kind: 'prompt', accountId, proposalId: p.id, clockId: clock.id });
+}
+
+/**
+ * WHO SITS WITH WHOM CHANGED (a dock, an undock, a piece that broke off with its pilot, one of two who left): the members of their
+ * clocks are bound and free as they sit now, at once, and a question that was put to the company of before is withdrawn.
+ */
+export function companyChanged(u: UniverseCore, pilots: readonly PilotRec[]): void {
+  for (const id of new Set(pilots.map((p) => p.clockId))) {
+    const clock = id !== null ? u.clockOf(id) : null;
+    if (!clock) continue;
+    const everybodys = clock.kind === 'live' || clock.kind === 'cohort';
+    rebind(u, clock);
+    const theirs = pilots.map((p) => p.accountId);
+    for (const p of clock.proposals.filter((x) => (x.ofVesselId === null ? x.forVesselId === null : theirs.includes(x.fromAccountId) || pilots.some((q) => q.vesselId === x.ofVesselId)))) withdraw(u, clock, p, everybodys ? theirs : [...clock.members.keys()]);
+    if (everybodys) continue;
+    planClock(u, clock);
+    u.effect({ kind: 'clock', clockId: clock.id });
   }
 }
 
@@ -860,6 +931,7 @@ export function moveVesselToClock(u: UniverseCore, rec: VesselRec, toClock: Cloc
     u.effect({ kind: 'seat', accountId: p.accountId, vesselId: rec.id, clockId: toClock.id });
   }
   rebind(u, toClock);
+  wake(u, toClock);
   if (toClock.rate <= u.rules.time.physicsWarpMax) {
     rec.status = aboard.length > 0 ? 'attended' : rec.status === 'cruising' ? 'unattended' : rec.status;
     openIsland(u, toClock, [rec.id], Math.max(tick, rec.headTick), 'seat');
@@ -911,6 +983,6 @@ export function forkVessel(u: UniverseCore, rec: VesselRec, tick: number, rate: 
   clock.requestedRate = rate;
   if (hostAccountId !== null) clock.acceptedBy.add(hostAccountId);
   moveVesselToClock(u, rec, clock, tick, true);
-  if (stayed.length > 0) u.effect({ kind: 'notice', accountIds: stayed.sort(), notice: 'departure', text: `${rec.id} has left this clock`, vesselIds: [rec.id], untilUpMs: u.up + u.rules.time.departureNoticeTime * 1000 });
+  if (stayed.length > 0) u.effect({ kind: 'notice', accountIds: stayed.sort(), notice: 'departure', text: `${shipText(u, rec.id)} is at another time now`, vesselIds: [rec.id], untilUpMs: u.up + u.rules.time.departureNoticeTime * 1000 });
   return { ok: true, clock };
 }

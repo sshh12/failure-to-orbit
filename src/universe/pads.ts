@@ -36,7 +36,7 @@ import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import { padLimitsOf, padLocationOf } from '@/core/defs/sites';
 import { isAssemblyId, launchedCraftId } from '@/sim/vessel';
 import { upMsAtTick } from './clock';
-import { cohortClock } from './clockPlan';
+import { cohortClock, planClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { capAllowsLaunch, removeVessel, slotsUsed, sweep, sweepDue } from './expiry';
 import { islandInput, stamp } from './islands';
@@ -463,7 +463,7 @@ export function serveQueue(u: UniverseCore, siteId: string, clockId: string): vo
         const pilot = u.pilot(pick.accountId);
         if (pilot) {
           const rec = seatOnPad(u, pilot, pad, clock, tick, pick.request, pick.facts);
-          u.effect({ kind: 'seatResult', accountId: pick.accountId, reqId: pick.reqId, ok: true, vesselId: rec.id, clockId: clock.id, reason: null });
+          u.effect({ kind: 'seatResult', accountId: pick.accountId, reqId: pick.reqId, ok: true, vesselId: rec.id, clockId: pilot.clockId, reason: null });
         }
       }
       seated = true;
@@ -598,9 +598,20 @@ function seatWarmed(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
   if (entry === null) return freeBooking(u, pad, interval);
   if (!clock || !pilot) return dropQueued(u, entry, 'The launch could not be seated');
   if (pilot.vesselId !== null) return dropQueued(u, entry, 'Leave the present seat first');
+  const tick = u.tickOf(clock);
+  // (A clock that warps may have run past the ticks that were booked: the pad is booked anew where the clock is.)
+  const passed = tick >= interval.toTick;
+  if (passed) {
+    disarmInterval(u, pad, interval);
+    pad.timetable.remove(interval);
+    if (!pad.timetable.isFree(tick, cycleTicks(u)) || keepOutBlocked(u, pad, tick)) {
+      delete entry.pad;
+      return serveQueue(u, pad.siteId, clock.id);
+    }
+  }
   u.queue = u.queue.filter((q) => q !== entry);
-  const rec = seatOnPad(u, pilot, pad, clock, u.tickOf(clock), entry.request, entry.facts, interval);
-  u.effect({ kind: 'seatResult', accountId: entry.accountId, reqId: entry.reqId, ok: true, vesselId: rec.id, clockId: clock.id, reason: null });
+  const rec = seatOnPad(u, pilot, pad, clock, tick, entry.request, entry.facts, passed ? null : interval);
+  u.effect({ kind: 'seatResult', accountId: entry.accountId, reqId: entry.reqId, ok: true, vesselId: rec.id, clockId: pilot.clockId, reason: null });
   tellQueue(u, pad.siteId, clock.id);
   armQueueTimer(u, pad.siteId, clock.id);
 }
@@ -663,7 +674,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (clock.kind !== 'live' && clock.kind !== 'cohort') {
     const party = partyOf(u, accountId);
     if (![...clock.members.keys()].some((m) => party.has(m))) {
-      const wait = joinWait(u, accountId, clock);
+      const wait = joinWait(u, accountId);
       if (wait !== null) return refuse(wait);
       u.account(accountId).cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
     }
@@ -674,20 +685,25 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (u.queue.some((q) => q.request.site === request.site && q.clockId === clock.id)) serveQueue(u, request.site, clock.id);
   const tick = u.tickOf(clock);
   const pad = freePad(u, request, facts, tick);
+  const enqueue = (): QueueEntry => {
+    const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
+    u.queue.push(entry);
+    // (At the time of a friend who is away: no pad frees while it stands.)
+    if (wake(u, clock)) planClock(u, clock);
+    return entry;
+  };
   if (pad && warmFirst(u)) {
     // THE PAD IS BOOKED AND ITS GROUND MADE READY FIRST: the request is first in
     // the queue, served by that pad, and is seated at the host's word (`padWarm`).
-    const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
-    u.queue.push(entry);
-    bookWarming(u, entry, pad, clock, tick);
+    bookWarming(u, enqueue(), pad, clock, tick);
     return { state: 'queued', position: 1, etaSeconds: 0, padClass, reason: null };
   }
   if (pad) {
     const rec = seatOnPad(u, pilot, pad, clock, tick, request, facts);
-    return { state: 'seated', vesselId: rec.id, clockId: clock.id, siteId: pad.siteId, padId: pad.padId };
+    // (The clock she is on: somebody who warps is joined at their tick, and their rate is not taken along from a pad.)
+    return { state: 'seated', vesselId: rec.id, clockId: pilot.clockId ?? clock.id, siteId: pad.siteId, padId: pad.padId };
   }
-  const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
-  u.queue.push(entry);
+  const entry = enqueue();
   // (One plan for the call: what is told, the timer and the answer are made of it.)
   const plan = queuePlan(u, request.site, clock.id);
   tellQueue(u, request.site, clock.id, false, null, plan);
@@ -796,9 +812,30 @@ function intervalOf(u: UniverseCore, rec: VesselRec): { pad: PadRec; interval: P
   return pad && interval ? { pad, interval } : null;
 }
 
-/** The clock the pad interval a vehicle stands in was booked on (5.9: its ticks are that clock's), or null when it stands on no pad. */
-export function padClockOf(u: UniverseCore, rec: VesselRec): string | null {
-  return intervalOf(u, rec)?.interval.clockId ?? null;
+/** Whether the pad a vehicle stands on is booked for it at `tick` too. */
+export function padHolds(u: UniverseCore, rec: VesselRec, tick: number): boolean {
+  const found = intervalOf(u, rec);
+  return found !== null && tick < (stayUntil(u, found.interval) ?? found.interval.toTick);
+}
+
+/** The vehicle stands on the pad it was seated on. (One that no clamps held tells of no lift-off: it is off the ground then.) */
+export const standsOnPad = (rec: VesselRec): boolean => rec.pad !== null && rec.landed && rec.liftoffTick === null;
+
+/**
+ * THE BOOKING OF A PAD GOES WITH THE VEHICLE THAT STANDS ON IT TO THE CLOCK IT IS PUT ON, whichever rule moved it (its row says so
+ * itself: `UniverseCore.padMoves`). Its stay is counted on the clock its pilot sees.
+ */
+export function settlePads(u: UniverseCore): void {
+  const moved = [...u.padMoves].sort();
+  u.padMoves.clear();
+  for (const id of moved) {
+    const rec = u.vessels.get(id);
+    const found = rec ? intervalOf(u, rec) : null;
+    if (!rec || !found || rec.clockId === null || found.interval.clockId === rec.clockId) continue;
+    found.interval.clockId = rec.clockId;
+    writeInterval(u, found.pad, found.interval);
+    armInterval(u, found.pad, found.interval);
+  }
 }
 
 const PAD_TIMERS = ['padHold', 'padStay', 'padStayUp', 'padSafing', 'padGrace'] as const;
@@ -874,7 +911,12 @@ export function armInterval(u: UniverseCore, pad: PadRec, interval: PadInterval)
     const until = stayUntil(u, interval);
     const up = until !== null && clock ? upMsAtTick(clock, until) : null;
     if (up !== null) u.arm(timerKey('padStay', pad, interval), Math.max(up, u.up), PAD_STAY, pad.key, intervalName(interval));
-    if (interval.flownUpMs !== null) u.arm(timerKey('padStayUp', pad, interval), interval.flownUpMs + p.maxStayUpTime * 1000, PAD_STAY_UP, pad.key, intervalName(interval));
+    if (interval.flownUpMs !== null) {
+      const cap = interval.flownUpMs + p.maxStayUpTime * 1000;
+      const rec = interval.vesselId !== null ? u.vessels.get(interval.vesselId) : undefined;
+      // (In the air it is looked at again and again until it is clear of the pad: `stayOver`.)
+      u.arm(timerKey('padStayUp', pad, interval), rec && !rec.landed ? Math.max(cap, u.up + p.safingTime * 1000) : cap, PAD_STAY_UP, pad.key, intervalName(interval));
+    }
   } else {
     const up = clock ? upMsAtTick(clock, interval.toTick) : null;
     if (up === null) finishSafing(u, pad, interval);
@@ -916,12 +958,14 @@ export function tellWarming(u: UniverseCore): void {
 }
 const PAD_STAY = timerKind('padStay', intervalTimer((u, pad, interval) => stayDue(u, pad, interval)));
 const PAD_STAY_UP = timerKind('padStayUp', intervalTimer((u, pad, interval) => {
-  if (interval.phase === 'occupied') rollBack(u, pad, interval, 'The longest stay on the pad has passed');
+  if (interval.phase === 'occupied') stayOver(u, pad, interval);
 }));
 const PAD_SAFING = timerKind('padSafing', intervalTimer((u, pad, interval) => finishSafing(u, pad, interval)));
 const PAD_GRACE = timerKind('padGrace', intervalTimer((u, pad, interval) => {
   const accountId = interval.accountId;
   if (accountId !== null && u.pilot(accountId)?.connected) return;
+  const rec = interval.vesselId !== null ? u.vessels.get(interval.vesselId) : undefined;
+  if (rec && !standsOnPad(rec)) return;
   if (interval.phase === 'reserved' || interval.phase === 'occupied') rollBack(u, pad, interval, 'Disconnected on the pad');
 }));
 
@@ -1002,7 +1046,29 @@ function stayDue(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
     armInterval(u, pad, interval);
     // Whoever waits behind it is told at once that the wait grew, and why (lead decision F12).
     tellSite(u, pad.siteId, 'stayExtended');
-  } else rollBack(u, pad, interval, 'The longest stay on the pad has passed');
+  } else stayOver(u, pad, interval);
+}
+
+/**
+ * The stay on a pad is over: the vehicle that stands there goes back to the hangar. ONE THAT HAS LIFTED OFF IS TAKEN OFF NO PAD. In
+ * the air the pad stays its own until it is clear of it, or until the next launch is booked there; come down again, it
+ * rests like anything else inside a keep-out (`recoverResting`).
+ */
+function stayOver(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
+  const rec = interval.vesselId !== null ? u.vessels.get(interval.vesselId) : undefined;
+  if (!rec || standsOnPad(rec)) return rollBack(u, pad, interval, 'The longest stay on the pad has passed');
+  const clock = u.clockOf(interval.clockId);
+  const tick = clock ? u.tickOf(clock) : interval.toTick;
+  if (!rec.landed && rec.status !== 'passive') {
+    setStay(u, pad, interval, tick + ticksOf(u.rules.pads.safingTime), interval.stayExtended);
+    if (stayUntil(u, interval)! > tick) {
+      writeInterval(u, pad, interval);
+      armInterval(u, pad, interval);
+      tellSite(u, pad.siteId);
+      return;
+    }
+  }
+  padCleared(u, rec.id, tick);
 }
 
 /**

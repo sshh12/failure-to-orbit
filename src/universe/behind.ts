@@ -15,7 +15,7 @@ import { mayLeave, newPrivateClock, planClock, rebind } from './clockPlan';
 import type { UniverseCore } from './core';
 import { islandPilots, reclockIsland } from './islands';
 import { type ClockRec, type PilotRec, type TimeAnswer } from './records';
-import { timeRequest } from './timeRules';
+import { dockedWith, timeRequest } from './timeRules';
 
 /** A length of time as a pilot reads it in a sentence: tenths of a second below ten seconds, whole seconds below two minutes, whole minutes above. */
 export function secondsText(seconds: number): string {
@@ -155,7 +155,7 @@ export function rejoinOffer(u: UniverseCore, accountId: string): TimeOffer | nul
   const rec = pilot?.vesselId ? u.vessel(pilot.vesselId) : null;
   if (!clock || !left || !rec) return null;
   // (Quiescent for a jump; level with the clock it goes back to there is no jump - `timeRules.jumpToClock`.)
-  if ((rec.integrated || rec.inContact || rec.softCapture) && u.tickOf(clock) !== u.tickOf(left)) return null;
+  if ((rec.integrated || rec.inContact || rec.softCapture || dockedWith(u, rec, [accountId]).length > 0) && u.tickOf(clock) !== u.tickOf(left)) return null;
   if (!mayLeave(u, rec, u.tickOf(clock)).ok) return null;
   // (`toClockId`, protocol 7, request universe-directory-16: the offer names the clock it rejoins, as a `jump` offer names its clock; the request it stands for is `jumpToClock { clockId: toClockId }`.)
   return { kind: 'rejoin', toTick: u.tickOf(left), toClockId: left.id, label: 'REJOIN' };

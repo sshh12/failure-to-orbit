@@ -99,6 +99,14 @@ describe('flight controller', () => {
     expect(messages).toContain('No other controllable vessel');
   });
 
+  it('slower and stop are said at 1x too: they take back a warp that another pilot was asked for', () => {
+    const sim = createFakeSim(defs, { scene: 'lowOrbit' });
+    const said: number[] = [];
+    const commands = { ...sim.commands, setWarpLevel: (index: number) => (said.push(index), { ok: true }) };
+    createFlightController().update(frame({}, ['warpDown', 'warpStop']), sim.snapshot(), commands, 1 / 60, { view: 'external', pointerCaptured: false });
+    expect(said).toEqual([0, 0]);
+  });
+
   it('does not act on view, HUD, flight menu, roster, prompt, comms or cockpit actions', () => {
     const sim = createFakeSim(defs, { scene: 'pad' });
     const c = createFlightController();

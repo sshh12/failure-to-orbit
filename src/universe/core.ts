@@ -392,9 +392,11 @@ export class UniverseCore {
    * whose plan it no longer bounds is planned again, in the batch of the change. Transient: empty between calls.
    */
   readonly carryLooks = new Set<string>();
+  /** The vehicles on a pad that are on another clock than before: their bookings follow before the call or the timer returns (`pads.settlePads`). */
+  readonly padMoves = new Set<string>();
 
   /** What every row of this directory tells its changes to (`VesselRec.watch`). */
-  readonly rowWatch = { rows: this.changed.rows, live: this.changed.mirrors, clocks: this.carryLooks };
+  readonly rowWatch = { rows: this.changed.rows, live: this.changed.mirrors, clocks: this.carryLooks, pads: this.padMoves };
 
   /** `stored`: what a store holds of this universe (a restart, ./restore.ts); absent, a new universe begins. */
   constructor(deps: UniverseDeps, stored: StoredUniverse | null = null) {
@@ -439,6 +441,7 @@ export class UniverseCore {
       this.timers.sort((a, b) => a.upMs - b.upMs || a.seq - b.seq);
       // (Filling the records is no change of what a clock carries: every plan is the stored one.)
       this.carryLooks.clear();
+      this.padMoves.clear();
       return;
     }
     this.clocks.set(this.live.id, this.live);
@@ -677,6 +680,7 @@ export class UniverseCore {
    */
   protected settled(): void {
     this.carryLooks.clear();
+    this.padMoves.clear();
   }
 
   /**

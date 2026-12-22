@@ -9,7 +9,7 @@
  */
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { cancelSpawn, flownTo, liftedOff, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { cancelSpawn, flownTo, liftedOff, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
 import { timerKind } from './timers';
 import type { Vec3 } from '@/core/math/vec3';
@@ -18,13 +18,13 @@ import { admit, beginReservation, commit, releaseCopy, requestReservation, type 
 import { atHorizon, fateBegan } from './fates';
 import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
-import { cohortClock, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
+import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
-import { awaitsPilots, connect, endPilotHolds, endSeat, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
+import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
 
 /** The end of the resume window: nobody waits for the pilots who are not back, and the live clock runs if it still stands. */
@@ -132,6 +132,7 @@ export class Universe extends UniverseCore {
   protected override settled(): void {
     if (this.awaiting && !awaitsPilots(this)) this.resumed();
     settleCarry(this);
+    settlePads(this);
   }
 
   /** From a restart on, while the live clock stands for pilots who have not come back (`restarted`). */
@@ -279,6 +280,7 @@ export class Universe extends UniverseCore {
     if (!p) return;
     // The first input of a session seated on a pad is its flying to the craft (9.4).
     if (!p.flown && p.vesselId !== null) flownTo(this, accountId);
+    if (p.vesselId !== null && p.connected && !hasHands(p)) handsOn(this, p);
     p.lastInputUpMs = this.up;
     if (stampTick > p.lastStampedTick) p.lastStampedTick = stampTick;
     this.touch('input', accountId);
@@ -366,7 +368,11 @@ export class Universe extends UniverseCore {
       if (!this.holds(islandId, epoch, 'welded') || this.vessels.get(vesselId)?.islandId !== islandId) return null;
       return this.weld(vesselId, intoVesselId, tick);
     },
-    seatFollows: (islandId, accountId, vesselId, epoch) => this.holds(islandId, epoch, 'seatFollows') && this.done(seatFollows(this, islandId, accountId, vesselId)),
+    seatFollows: (islandId, accountId, vesselId, epoch) => {
+      const follows = this.holds(islandId, epoch, 'seatFollows') && seatFollows(this, islandId, accountId, vesselId);
+      if (follows) companyChanged(this, [this.pilots.get(accountId)!]);
+      return this.done(follows);
+    },
     fallBehind: (islandId, rate, why, epoch) => (this.holds(islandId, epoch, 'fallBehind') ? this.fallBehind(islandId, rate, why) : null),
     holdsAgain: (islandId, epoch) => void (this.holds(islandId, epoch, 'holdsAgain') && this.holdsAgain(islandId)),
   };
@@ -497,11 +503,15 @@ export class Universe extends UniverseCore {
   }
 
   dock(baseId: string, otherId: string, tick: number | null = null): VesselRec | null {
-    return this.done(dock(this, baseId, otherId, tick));
+    const pair = dock(this, baseId, otherId, tick);
+    if (pair) companyChanged(this, this.pilotsAboard(pair.id));
+    return this.done(pair);
   }
 
   undock(assemblyVesselId: string, pieces: readonly Piece[], seatCraft?: (accountId: string) => string | null, tick: number | null = null, ended?: ReadonlyMap<string, ShipEnd>): VesselRec[] {
-    return this.done(undock(this, assemblyVesselId, pieces, seatCraft, tick, ended));
+    const parted = undock(this, assemblyVesselId, pieces, seatCraft, tick, ended);
+    companyChanged(this, parted.flatMap((rec) => this.pilotsAboard(rec.id)));
+    return this.done(parted);
   }
 
   weld(vesselId: string, intoVesselId: string, tick: number | null = null): VesselRec | null {

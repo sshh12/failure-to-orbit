@@ -104,11 +104,10 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
       case 'warpUp':
         return report('Time warp', cmd.setWarpLevel(snap.warp.index + 1));
       case 'warpDown':
-        if (snap.warp.index > 0) report('Time warp', cmd.setWarpLevel(snap.warp.index - 1));
-        return;
+        // (At 1x too: it takes back a warp the pilot of a docked ship was asked for.)
+        return report('Time warp', cmd.setWarpLevel(Math.max(0, snap.warp.index - 1)));
       case 'warpStop':
-        if (snap.warp.index > 0) report('Time warp', cmd.setWarpLevel(0));
-        return;
+        return report('Time warp', cmd.setWarpLevel(0));
       case 'nextVessel':
         return report('Vessel switch', cmd.cycleActiveVessel(1));
       case 'prevVessel':

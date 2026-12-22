@@ -61,7 +61,7 @@ export class VesselRec {
    * whoever changes it (`UniverseCore.touchRow`): the crafts, a member of the reservation, the kind; and the
    * state vector and what an island reports with it (`UniverseCore.setState`, `touchLive`).
    */
-  watch: { rows: Set<string>; live: Set<string>; /** 5.2: the clocks whose carried craft changed (`UniverseCore.carryLooks`). */ clocks: Set<string> } | null = null;
+  watch: { rows: Set<string>; live: Set<string>; /** 5.2: the clocks whose carried craft changed (`UniverseCore.carryLooks`). */ clocks: Set<string>; /** The vehicles on a pad that were put on another clock (`pads.settlePads`). */ pads: Set<string> } | null = null;
 
   private rowChanged(): void {
     this.watch?.rows.add(this.id);
@@ -117,6 +117,7 @@ export class VesselRec {
     return this._clockId;
   }
   set clockId(v: string | null) {
+    if (this._pad !== null && v !== this._clockId) this.watch?.pads.add(this.id);
     this._clockId = v;
     this.rowChanged();
   }
@@ -310,6 +311,8 @@ export interface ProposalRec extends TimeProposal {
   declined: Set<string>;
   /** The visitor's vessel an advance is asked for. */
   forVesselId: string | null;
+  /** The ship whose pilots are asked, on a clock they share with everybody (the live clock, a cohort): they leave it together or not at all. Null: the bound members of the clock. */
+  ofVesselId: string | null;
 }
 
 /** A clock. The schedule is the closed form of `clockTickAt`. */
@@ -456,6 +459,8 @@ export type MovedShip = import('@/core/contracts/net').MovedShip;
 export interface PilotRec {
   accountId: string;
   sessionId: string;
+  /** The session that last sat down at the levers of the seat; another one of the account (a second page, in its menu) has the link and not the levers (`sessions.hasHands`). Absent: never seated. */
+  handsOf?: string;
   connected: boolean;
   /** Up-time the socket was declared lost at; null while connected. */
   lostUpMs: number | null;
@@ -473,7 +478,7 @@ export interface PilotRec {
   removedTold: number;
   /** The same count of `AccountRec.movedShips` (absent: 0). */
   movedTold?: number;
-  /** The clock from whose acceptances the loss of the socket struck the account (`sessions.socketLost`): the acceptance stands again when the socket is back on the same seat. Null or absent: none. */
+  /** The clock from whose acceptances the account was struck when its hands left the levers (`sessions.handsOff`): the acceptance stands again when they are back on the same seat. Null or absent: none. */
   lostAccepted?: string | null;
   /**
    * THE CRAFT HE SITS IN BY THE SEAT THE DIRECTORY GAVE ("one answer to where is Bob"):

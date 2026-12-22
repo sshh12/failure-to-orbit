@@ -13,7 +13,7 @@
  */
 import type { ClockKind, ClockState, TimeLimit, UniverseRules } from '@/core/contracts/net';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
-import { msOf, type ClockRec } from './records';
+import { msOf, type ClockRec, type MemberRec, type ProposalRec } from './records';
 
 export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs: number, rate: number, hostAccountId: string | null): ClockRec {
   return {
@@ -71,6 +71,9 @@ export function reanchor(c: ClockRec, upMs: number, tick: number, rate: number, 
   c.revision++;
 }
 
+/** The members a proposal is put to, its author among them. */
+export const askedBy = (c: ClockRec, p: ProposalRec): MemberRec[] => [...c.members.values()].filter((m) => (p.ofVesselId !== null ? m.vesselId === p.ofVesselId : m.bound));
+
 /** The clock as it travels (`ClockState` of net.ts). Callsigns and idleness are filled by the caller. */
 export function clockState(c: ClockRec, callsignOf: (accountId: string) => string, idleOf: (accountId: string) => boolean): ClockState {
   const members = [...c.members.values()]
@@ -85,7 +88,8 @@ export function clockState(c: ClockRec, callsignOf: (accountId: string) => strin
     untilTick: c.untilTick,
     limitedBy: c.limitedBy,
     members,
-    proposals: c.proposals.map((p) => ({ id: p.id, kind: p.kind, fromAccountId: p.fromAccountId, fromCallsign: p.fromCallsign, rate: p.rate, toTick: p.toTick, expiresUpMs: p.expiresUpMs })),
+    // (What two pilots in one ship ask each other concerns nobody else on the live clock: they have it as a prompt.)
+    proposals: c.proposals.filter((p) => p.ofVesselId === null).map((p) => ({ id: p.id, kind: p.kind, fromAccountId: p.fromAccountId, fromCallsign: p.fromCallsign, rate: p.rate, toTick: p.toTick, expiresUpMs: p.expiresUpMs })),
     // (Protocol 11: the change of rate the planner decided and that is not yet in effect - its tick, its up-time, its rate - or
     // null; request universe-directory-49 B, `ClockRec.pending`.)
     pending: c.pending ? { ...c.pending } : null,

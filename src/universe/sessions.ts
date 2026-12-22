@@ -16,8 +16,12 @@
  *                          is held: a climb goes on climbing until its pilot can find it still up there, and no burn
  *                          in orbit goes on without her, whatever it was for.
  *
- * Its clock: a private one above 1x goes to hold at max(last stamped tick, committed head); in company the
- * member counts as asking 1x for itself, and is forked when the others run on (U11).
+ * Its clock, when it is asked for more than 1x: her own one stands at max(last stamped tick, committed head) while nobody else
+ * flies on it, and is at 1x for those who do, or who come (`clockPlan.wake`). On a clock that is another's too she asks 1x for
+ * herself: she is forked and the others run on (U11), or, with others in her ship, they are at 1x with her.
+ *
+ * All of this is about hands, not about the link (`hasHands`): a page that takes the session over and stays in its menu
+ * is connected and holds no lever, and its ship is an absent pilot's until that page attaches to it or gives an input.
  *
  * After the reconnect grace, or on an explicit leave, the seat is empty from that tick and its engines shut; then a coasting
  * vessel becomes passive at its head and any other is flown to rest by an unattended run with no invented
@@ -29,15 +33,16 @@ import { chainHorizon } from '@/sim/orbit/conjunction';
 import { secondsText } from './behind';
 import { commit, dropCopies, islandParty, releaseCopy } from './claims';
 import { reanchor, scheduleTick } from './clock';
-import { dropClockIfEmpty, forkVessel, mayLeave, newPrivateClock, planClock, rebind, settle, touchClock } from './clockPlan';
+import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPrivateClock, planClock, rebind, settle, slowTo, touchClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
-import { padGivenUp, padSocketBack, padSocketLost, sessionGone } from './pads';
+import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { repaceFrom } from './fates';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
-import { TPS, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
+import { TPS, byAccount, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
-import { isSolidFor, partyOf } from './solid';
+import { isSolidFor, joinWait, partyOf } from './solid';
+import { questionsGoOn } from './timeRules';
 import { timerKind } from './timers';
 
 export type SeatAnswer = { ok: true; vesselId: string; clockId: string } | { ok: false; reason: string };
@@ -54,10 +59,12 @@ export function connect(u: UniverseCore, accountId: string, callsign: string, se
   renew(u, accountId);
   let pilot = u.pilot(accountId);
   if (pilot) {
-    // A second session takes the first over: it does not inherit a waiting launch request (5.9).
+    const flew = hasHands(pilot);
+    // A second session takes the first over: it does not inherit a waiting launch request (5.9), nor the levers.
     if (pilot.sessionId !== sessionId) sessionGone(u, accountId);
     pilot.sessionId = sessionId;
     if (!pilot.connected) socketBack(u, accountId);
+    else if (flew && !hasHands(pilot)) handsOff(u, pilot);
     pilot.lastInputUpMs = u.up;
     return pilot;
   }
@@ -70,22 +77,18 @@ function islandOf(u: UniverseCore, rec: VesselRec | null): IslandRec | null {
   return rec && rec.islandId !== null ? u.islandRec(rec.islandId) ?? null : null;
 }
 
-/** The pilot's island holds nothing of another owner and nobody else is aboard the pilot's vessel. */
-function isSolo(u: UniverseCore, pilot: PilotRec, rec: VesselRec, island: IslandRec | null): boolean {
-  if (u.pilotsAboard(rec.id).some((p) => p.accountId !== pilot.accountId)) return false;
-  if (!island) return true;
-  for (const id of [...island.vessels, ...island.copies.keys()]) {
-    const other = u.vessels.get(id);
-    if (other && u.ownersOf(other).some((o) => o !== pilot.accountId)) return false;
-  }
-  return true;
+/** The pilot is linked by the session that sat down at the levers. */
+export const hasHands = (p: PilotRec): boolean => p.connected && p.handsOf === p.sessionId;
+export function atLevers(u: UniverseCore, accountId: string): boolean {
+  const p = u.pilots.get(accountId);
+  return p !== undefined && hasHands(p);
 }
 
 /** The end of the reconnect grace of a lost socket, and the look at the engines of a craft whose pilot is away (U16). */
 const GRACE_END = timerKind('graceEnd', (u, accountId: string) => void endSeat(u, accountId, false));
 const ENGINE_CHECK = timerKind('engineCheck', (u, accountId: string) => {
   const pilot = u.pilot(accountId);
-  const rec = pilot && !pilot.connected && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
+  const rec = pilot && !hasHands(pilot) && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   if (!pilot || !rec) return;
   if (fallsWithin(u, rec, u.rules.disconnect.reconnectGrace - (u.up - (pilot.lostUpMs ?? u.up)) / 1000)) watchEngines(u, accountId);
   // (A craft that coasts burns nothing: its island is not made to step for it.)
@@ -179,15 +182,15 @@ export function awaitsPilots(u: UniverseCore): boolean {
 
 /**
  * An island waits no longer when every pilot aboard is back or has left it (the seat of one who stays away ends with the
- * grace), or, `waited`, when the others have waited long enough. A pilot who is still away then is away as after any lost
- * link: the craft flies on, its stick released, and its engines are looked at.
+ * grace), or, `waited`, when the others have waited long enough. The craft of a pilot whose hands are not on its levers
+ * then flies on as after any lost link: its stick is released, and its engines are looked at.
  */
 export function releasePilotHold(u: UniverseCore, island: IslandRec | null, waited = false): void {
   if (!island || !island.heldFor.has('pilots')) return;
-  const away = [...u.pilots.values()].filter((p) => !p.connected && p.vesselId !== null && island.vessels.has(p.vesselId));
-  if (away.length > 0 && !waited) return;
+  const aboard = [...u.pilots.values()].filter((p) => p.vesselId !== null && island.vessels.has(p.vesselId));
+  if (!waited && aboard.some((p) => !p.connected)) return;
   island.heldFor.delete('pilots');
-  for (const p of away) watchEngines(u, p.accountId);
+  for (const p of aboard) if (!hasHands(p)) watchEngines(u, p.accountId);
   planAtOnce(u, island.clockId);
 }
 
@@ -204,96 +207,104 @@ export function endPilotHolds(u: UniverseCore): void {
 export function socketLost(u: UniverseCore, accountId: string, restart = false): void {
   const pilot = u.pilot(accountId);
   if (!pilot || !pilot.connected) return;
-  const d = u.rules.disconnect;
+  const flew = hasHands(pilot);
   pilot.connected = false;
   pilot.lostUpMs = u.up;
-  // A pilot whose socket is lost agrees to nothing (`strikeAcceptance`); the acceptance stands again when the
-  // socket is back on the same seat (`socketBack`).
-  const seated = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
-  pilot.lostAccepted = seated && strikeAcceptance(u, seated, accountId) ? seated.id : null;
   // (What was moved while the account was away has been stated to this session up to here; what is moved from now on has not.)
   pilot.movedTold = u.accounts.get(accountId)?.movedShips?.length ?? 0;
-  u.arm(`grace:${accountId}`, u.up + d.reconnectGrace * 1000, GRACE_END, accountId);
+  u.arm(`grace:${accountId}`, u.up + u.rules.disconnect.reconnectGrace * 1000, GRACE_END, accountId);
+  padSocketLost(u, accountId);
+  if (flew) handsOff(u, pilot, restart);
+}
+
+/** Nobody is at the levers of the pilot's craft from here: her link is gone, or another page of hers has the session. */
+function handsOff(u: UniverseCore, pilot: PilotRec, restart = false): void {
+  const { accountId } = pilot;
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
-  padSocketLost(u, accountId);
+  // She agrees to nothing (`strikeAcceptance`) until she is at the levers of the same seat again (`handsOn`).
+  pilot.lostAccepted = clock && strikeAcceptance(u, clock, accountId) ? clock.id : null;
   if (!rec || !clock || pilot.holding) return;
   const island = islandOf(u, rec);
   // (An island held for its pilots after a restart: its timers of U16 do not start here. The grace runs.)
   const held = island !== null && restart && island.heldFor.has('pilots');
   timerInput(u, pilot, 'handsOff');
-  if (!held) watchEngines(u, accountId);
-  if (isSolo(u, pilot, rec, island)) {
-    if (clock.kind === 'private' && clock.rate > 1) {
-      // Hold at max(last stamped tick, committed head): nothing runs on for years.
-      const at = Math.min(scheduleTick(clock, u.up), Math.max(pilot.lastStampedTick, u.tickOf(clock)));
-      clock.requestedRate = 0;
-      const member = clock.members.get(accountId);
-      if (member) member.requestedRate = 0;
-      clock.stopAtTick = null;
-      planClock(u, clock, at);
-    }
-    return;
+  if (held) return;
+  watchEngines(u, accountId);
+  if (clock.kind === 'live' || clock.kind === 'cohort' || Math.max(clock.rate, clock.requestedRate) <= 1) return;
+  if (clock.kind !== 'private' || clock.hostAccountId !== accountId) return forkLostMembers(u, clock);
+  const now = scheduleTick(clock, u.up);
+  // (With nobody there to see it, it goes back to what she saw last: nothing runs on for years.)
+  const stands = clock.rate > 1 && !isFlown(u, clock);
+  slowTo(u, clock, stands ? 0 : 1);
+  clock.stopAtTick = null;
+  planClock(u, clock, stands ? Math.min(now, Math.max(pilot.lastStampedTick, u.tickOf(clock))) : now);
+  slowedFor(u, clock, [accountId]);
+}
+
+/** Those who fly on at 1x because the pilots `away` are not at their controls are told so, and what they can do. */
+function slowedFor(u: UniverseCore, clock: ClockRec, away: readonly string[]): void {
+  const names = away.map((a) => u.callsignOf(a)).join(' and ');
+  for (const m of [...clock.members.values()].sort(byAccount)) {
+    if (!atLevers(u, m.accountId)) continue;
+    const docked = away.some((a) => clock.members.get(a)?.vesselId === m.vesselId);
+    u.effect({ kind: 'notice', accountIds: [m.accountId], notice: 'info', text: `${names} ${away.length > 1 ? 'are' : 'is'} away from the controls: time goes on at 1x. ${docked ? 'To warp without them, undock first' : 'You can warp on without them'}`, vesselIds: [], untilUpMs: null });
   }
-  // The member counts as asking 1x for itself; when the others run on, it is forked (U11).
-  const member = clock.members.get(accountId);
-  if (member) member.requestedRate = Math.min(member.requestedRate, 1);
-  u.touchMembers(clock, accountId);
-  if (clock.kind !== 'live' && clock.kind !== 'cohort') forkLostMembers(u, clock);
 }
 
 /**
- * U16: a disconnected member whose vessel carries nobody else does not hold a clock that runs above 1x:
- * it is forked onto a private clock at 1x, unless U11 forbids the departure.
+ * U16: an absent member whose vessel carries nobody else does not hold a clock that runs above 1x:
+ * it is forked onto a private clock at 1x. One who shares her ship with a pilot at the levers, or whom U11 keeps, holds those
+ * she is bound to at 1x with her; a guest holds nobody.
  */
 export function forkLostMembers(u: UniverseCore, clock: ClockRec): void {
-  let wanted = 0;
-  for (const m of clock.members.values()) if (u.pilot(m.accountId)?.connected && (m.bound || clock.hostAccountId === m.accountId)) wanted = Math.max(wanted, m.requestedRate);
-  if (wanted <= 1) {
-    if (clock.kind === 'shared') planClock(u, clock);
-    return;
-  }
+  if (clock.requestedRate <= 1) return;
   const tick = u.tickOf(clock);
   // (By account id: the clocks the forks make take their numbers in the same order whatever order the members joined in.)
-  for (const m of [...clock.members.values()].sort((a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0))) {
-    const pilot = u.pilot(m.accountId);
-    if (!pilot || pilot.connected) continue;
-    if (u.pilotsAboard(m.vesselId).some((p) => p.connected)) continue;
+  for (const m of [...clock.members.values()].sort(byAccount)) {
+    if (!u.pilot(m.accountId) || u.pilotsAboard(m.vesselId).some(hasHands)) continue;
     const rec = u.vessels.get(m.vesselId);
     if (!rec || rec.clockId !== clock.id) continue;
     const forked = forkVessel(u, rec, tick, 1, m.accountId);
     if (forked.ok) planClock(u, forked.clock, tick);
   }
-  planClock(u, clock);
+  const away = [...clock.members.values()].filter((m) => m.bound && !atLevers(u, m.accountId)).map((m) => m.accountId).sort();
+  if (away.length > 0) slowTo(u, clock, 1);
+  planClock(u, clock, away.length > 0 ? scheduleTick(clock, u.up) : undefined);
+  if (away.length > 0) slowedFor(u, clock, away);
 }
 
-/** The socket is back inside the grace: the open timers close, and the throttle stands where it is until the pilot's first levers. */
+/** The socket is back inside the grace. The session that flew flies on: the throttle stands where it is until its first levers. */
 export function socketBack(u: UniverseCore, accountId: string): void {
   const pilot = u.pilot(accountId);
   if (!pilot || pilot.connected) return;
   pilot.connected = true;
   pilot.lostUpMs = null;
   pilot.lastInputUpMs = u.up;
-  for (const key of ['grace', 'engines']) u.disarm(`${key}:${accountId}`);
+  u.disarm(`grace:${accountId}`);
   padSocketBack(u, accountId);
   // (15.4: the island that was held for this pilot after a restart steps again when nobody else is awaited.)
   releasePilotHold(u, islandOf(u, pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null));
+  if (hasHands(pilot)) handsOn(u, pilot);
+}
+
+/** The pilot is at the levers of the craft she sits in: her link is back, or the page that took her session over goes on with the flight. */
+export function handsOn(u: UniverseCore, pilot: PilotRec): void {
+  const { accountId } = pilot;
+  pilot.handsOf = pilot.sessionId;
+  u.touch('session', accountId);
+  u.disarm(`engines:${accountId}`);
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
-  // The acceptance that the loss struck stands again: the owner is seated and connected on the same clock.
-  const member = clock ? clock.members.get(accountId) : undefined;
+  const member = clock?.members.get(accountId);
   if (clock && member && pilot.lostAccepted === clock.id) {
     clock.acceptedBy.add(accountId);
     member.accepted = true;
     u.touchMembers(clock);
   }
   pilot.lostAccepted = null;
-  if (clock && clock.kind === 'private' && clock.hostAccountId === accountId && clock.rate === 0 && !pilot.holding) {
-    // The hold of the loss ends: the pilot is back at 1x where the clock stood.
-    clock.requestedRate = 1;
-    const member = clock.members.get(accountId);
-    if (member) member.requestedRate = 1;
-    planClock(u, clock);
-  }
+  // (Asked, not reached yet: a rate changes a lead ahead.)
+  if (clock && wake(u, clock)) planClock(u, clock);
+  if (clock) questionsGoOn(u, clock, accountId);
 }
 
 /**
@@ -320,7 +331,8 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
   // A vehicle on its pad does not stay there without its pilot (9.4; session.ts: "the session gives the pad up
   // earlier with detach()"): rolled back to the hangar, no debris, the pad freed. The removal takes the seat.
   const onPad = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
-  if (onPad && onPad.pad !== null && u.pilotsAboard(onPad.id, true).length === 1) padGivenUp(u, onPad, explicit ? 'You left the craft on its pad: it was rolled back to the hangar' : 'The session ended on the pad: the craft was rolled back to the hangar');
+  // (One that has lifted off is given up by its pilot's own word only: without her it flies on like any other.)
+  if (onPad && onPad.pad !== null && (explicit || standsOnPad(onPad)) && u.pilotsAboard(onPad.id, true).length === 1) padGivenUp(u, onPad, explicit ? 'You left the craft on its pad: it was rolled back to the hangar' : 'The session ended on the pad: the craft was rolled back to the hangar');
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   const release = (): void => {
@@ -365,8 +377,7 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
   const others = u.pilotsAboard(rec.id).filter((p) => p.accountId !== accountId);
   release();
   if (others.length > 0) {
-    rebind(u, clock);
-    planClock(u, clock);
+    companyChanged(u, others);
     return { ok: true };
   }
   if (rec.status === 'cruising') {
@@ -483,9 +494,12 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   for (const c of rec.crafts) if (c.ownerId === pilot.accountId) delete c.damaged;
   pilot.vesselId = rec.id;
   pilot.clockId = clock.id;
+  pilot.handsOf = pilot.sessionId;
+  pilot.lostAccepted = null;
   pilot.holding = false;
   pilot.lastInputUpMs = u.up;
   pilot.lastStampedTick = tick;
+  wake(u, clock);
   // THE CRAFT HER SEAT NAMES, KEPT WITH HER RECORD (`PilotRec.seatCraft`): an undock
   // before the island applies the seat puts her where the seat will (`lineage.undock`).
   const craft = seatCraftOf(rec, pilot.accountId);
@@ -547,7 +561,10 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
   if (!rec.crafts.some((c) => c.ownerId === pilot.accountId && c.command)) return { ok: false, reason: 'Not a craft of this account with a command part' };
   if (u.busy.has(rec.id)) return { ok: false, reason: `A ${u.busy.get(rec.id)} of the vessel is in progress` };
   if (pilot.vesselId !== null && pilot.vesselId !== rec.id) return { ok: false, reason: 'Leave the present seat first' };
-  if (pilot.vesselId === rec.id && !pilot.holding && pilot.clockId !== null && rec.status !== 'passive') return { ok: true, vesselId: rec.id, clockId: pilot.clockId };
+  if (pilot.vesselId === rec.id && !pilot.holding && pilot.clockId !== null && rec.status !== 'passive') {
+    if (!hasHands(pilot)) handsOn(u, pilot);
+    return { ok: true, vesselId: rec.id, clockId: pilot.clockId };
+  }
   if (pilot.clockId !== null) {
     // Seated at hold, or on a clock without a vessel: that membership ends before the new seat is taken.
     const old = u.clockOf(pilot.clockId);
@@ -632,7 +649,7 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
         const tick = u.tickOf(asked);
         const account = u.account(pilot.accountId);
         const party = [...asked.members.keys()].some((m) => partyOf(u, pilot.accountId).has(m) && m !== pilot.accountId);
-        const cooled = party || u.up >= Math.max(account.cooldowns.get('join') ?? 0, account.cooldowns.get(`join:${asked.id}`) ?? 0);
+        const cooled = party || joinWait(u, pilot.accountId) === null;
         if (cooled && tick >= rec.headTick && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
           takeSeat(u, pilot, rec, asked, tick);
           if (!party && asked.kind !== 'live' && asked.kind !== 'cohort') account.cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);

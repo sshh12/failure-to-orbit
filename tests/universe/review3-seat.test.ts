@@ -97,9 +97,10 @@ describe('review 3, finding 4: a seat queued in an island its vessel leaves by v
           expect(islandWord(rg, 'bob')?.how ?? '', 'his seat waits in the island\'s queue').toMatch(/^a seat queued in island/);
         }
         if (k === 68) {
-          // Before the pass: Ann's 2x on the live clock forks the pair (physics warp) - to another island, by value.
+          // Before the pass: Ann's 2x on the live clock, which Bob agrees to, forks the pair (physics warp) - to another island, by value.
           const before = rg.u.vessel(pair.id)!.islandId;
-          rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 });
+          const asked = rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 });
+          rg.u.timeRequest('bob', rg.u.liveTick(), { kind: 'reply', proposalId: asked.proposalId!, accept: true });
           rg.host.settle();
           moved = rg.u.vessel(pair.id)!.islandId !== before;
         }

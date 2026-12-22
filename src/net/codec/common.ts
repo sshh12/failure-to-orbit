@@ -767,7 +767,6 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     departureNoticeTime: f64,
     forecastMaxPatches: f64,
     joinCooldown: f64,
-    joinCooldownAfterFork: f64,
     resumeWindow: f64,
     resumeWindowBuildChange: f64,
     cohortBucket: f64,

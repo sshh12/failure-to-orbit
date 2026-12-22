@@ -77,7 +77,7 @@ describe('review 1, finding 6: U11 looks at every solid vessel of the clock, not
     expect(closing.distance / closing.closingSpeed).toBeLessThan(26);
     const answer = rg.u.timeRequest('bob', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) });
     expect(answer).toMatchObject({ ok: false });
-    expect(answer.reason).toMatch(/Cannot leave: contact with alpha predicted within 30 s/);
+    expect(answer.reason).toMatch(/^Too close to ANN's .+: the two would touch within 30 s$/);
     expect(rg.u.pilots.get('bob')!.clockId).toBe('live');
     expect(rg.u.vessel('beta')!.islandId).toBe(b.islandId);
     // The same pair with 40 s to contact: nothing is predicted within 30 s, and the departure is not delayed.
@@ -98,7 +98,7 @@ describe('review 1, finding 6: U11 looks at every solid vessel of the clock, not
     expect(rg.u.islandOf('mine')!.copies.size).toBe(0);
     const answer = rg.u.timeRequest('me', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) });
     expect(answer).toMatchObject({ ok: false });
-    expect(answer.reason).toMatch(/contact with parked predicted within 30 s/);
+    expect(answer.reason).toMatch(/^Too close to pat's parked: the two would touch within 30 s$/);
   });
 });
 

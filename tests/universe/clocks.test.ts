@@ -145,7 +145,7 @@ describe('membership', () => {
     expect(own.rate).toBe(1);
   });
 
-  it('the warp-pinning guest (28.2): it does not slow the host, and cannot join again inside the cooldown: 60 s, and 30 minutes for a clock whose host forked away from it', async () => {
+  it('the warp-pinning guest (28.2): it does not slow the host and cannot join again for a minute; a guest whose host has warped on waits no longer than that', async () => {
     const rg = await rig();
     ship(rg, 'h', 'host', circular(rg.mu, 8_000_000));
     ship(rg, 'g', 'guest', circular(rg.mu, 9_000_000, 1.2, 2));
@@ -166,13 +166,11 @@ describe('membership', () => {
     expect(hostClock.members.has('guest')).toBe(false);
     rg.wait(t.joinCooldown - 5 + 1);
     expect(join().ok).toBe(true);
-    // The HOST changes its rate: the guest (who does not follow) forks at the old rate, and that clock is closed to it for the longer cooldown.
+    // The HOST changes its rate: the guest (who does not follow) forks at the old rate, and is a minute after its last join as free as anybody.
     expect(rg.u.timeRequest('host', rg.u.tickOf(hostClock), { kind: 'setRate', warpIndex: level(3) }).ok).toBe(true);
     expect(hostClock.rate).toBe(3);
     expect(hostClock.members.has('guest')).toBe(false);
     rg.wait(t.joinCooldown + 1);
-    expect(join()).toMatchObject({ ok: false, reason: expect.stringMatching(/^You joined somebody a moment ago: you can join again in \d+ (s|min), or at once if they invite you$/) });
-    rg.wait(t.joinCooldownAfterFork - t.joinCooldown);
     expect(join().ok).toBe(true);
     expect(hostClock.rate).toBe(3);
   });

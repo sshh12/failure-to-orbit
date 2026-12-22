@@ -641,7 +641,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private backAtMs: number | null = null;
   /**
    * The link was lost while the pilot's clock ran above the physics warp ('lost'), and the pilot's clock has
-   * been stated again since ('stated'): the display then goes back to the tick that clock stands at
+   * been stated again since, or was slowed there by somebody else ('stated'): the display then goes back to the tick that clock stands at
    * (`standBack`). The replica keeps its ring meanwhile (`PredictingReplica.holdRing`).
    */
   private cruiseLost: 'lost' | 'stated' | null = null;
@@ -2334,6 +2334,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         return;
       case 'clock':
         if (m.role === 'own') {
+          const ran = this.clockNow()?.rate ?? 0;
           // (A clock above the physics warp: the vessel left its island for the directory's rails at its first tick.
           // What the island still held in its queue for a later stamp is never applied, AND THE SERVER SAYS SO for
           // each: `inputDropped` for a lever sample, a second `commandResult` for a command. The replica's own
@@ -2343,6 +2344,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           // (Lost in a cruise: this is the clock as the server holds it. The hold ends with it, and the next frame stands back to it, `standBack`.)
           if (this.cruiseLost !== null) {
             if (this.net.link.get().state === 'online') this.lostAtUpMs = null;
+            this.cruiseLost = 'stated';
+          } else if (ran > PHYSICS_WARP_RATE && m.clock.rate < ran) {
+            // (Slowed by the word or the absence of another pilot: the display ran on while that was on its way.)
             this.cruiseLost = 'stated';
           }
           this.settleRate();
