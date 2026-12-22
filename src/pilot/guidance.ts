@@ -88,14 +88,19 @@ export interface Climb {
   burns: readonly Burn[];
 }
 
+/** The end of a climb may lie this far over the altitude it is aimed at, m. */
+const PLAN_OVER = 60_000;
 /** The step of the plan, the pause between two burns, and the time left under which only the climb rate is still steered, s. */
 const PLAN_STEP = 2;
 const PLAN_PAUSE = 6;
 const PLAN_END = 60;
 
 /**
- * Thrust elevation of a climb to a circular orbit at `target` that needs few corrections: planned over all the burns that
- * are left, its sine falls evenly from here on, so that the height, the end of the climb and orbital speed arrive together.
+ * Thrust elevation of a climb to a circular orbit near `target` that needs few corrections: planned over all the burns that
+ * are left, one steady elevation ends the climb as orbital speed is reached. Only a path that would end under the target or
+ * far over it is bent, by a sine that changes evenly from here on: to insist on the exact height would swing the nose far up
+ * and down again, most of all where a weak engine has the last word. For the same reason a ship that is higher already is
+ * not brought down.
  * `insertionPitch` corrects at once, which an autopilot can follow and a hand on the keys cannot.
  */
 export function steadyPitch(s: Climb): number {
@@ -125,11 +130,12 @@ export function steadyPitch(s: Climb): number {
       for (let p = 0; p < b.time && along < circular; p += PLAN_STEP) step(b.accel / (1 - Math.min(0.95, (b.accel * p) / b.exhaust)));
     });
     if (v1 <= 0) return 0;
-    const speed = vw - s.verticalSpeed;
-    const height = s.target - s.altitude - s.verticalSpeed * t + hw;
+    const level = (vw - s.verticalSpeed) / v1;
+    const end = s.altitude + s.verticalSpeed * t + level * h1 - hw;
+    const miss = clamp(end, s.target, Math.max(s.target + PLAN_OVER, s.altitude)) - end;
     const det = v1 * ht - vt * h1;
-    if (t < PLAN_END || Math.abs(det) < 1e-6) [start, slope] = [speed / v1, 0];
-    else [start, slope] = [(speed * ht - vt * height) / det, (v1 * height - speed * h1) / det];
+    if (t < PLAN_END || Math.abs(det) < 1e-6) [start, slope] = [level, 0];
+    else [start, slope] = [level - (vt * miss) / det, (v1 * miss) / det];
   }
   return Math.asin(clamp(start, -0.3, 0.9));
 }
