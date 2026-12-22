@@ -1,0 +1,223 @@
+/**
+ * A deployment from outside, end to end: what a player's browser needs, then a flight as a player's.
+ *
+ *   npx tsx tools/dev/smoke.ts https://<shell domain>          the page, its documents, the boot pack, both ways to a
+ *                                                              pack, the ground both sides stand on, and a flight
+ *   npx tsx tools/dev/smoke.ts --game=http://127.0.0.1:8080    a game process alone (no shell): the server and a flight
+ *
+ *   --read-only   no account and no flight
+ *   --wait=<s>    how long the game may take to serve (default 60)
+ *
+ * The flight: a new account, a pad, the launch, eight seconds of thrust as the server states it, then the craft is
+ * abandoned and the account deleted, so nothing of it stays in the universe. One line per check; exit 1 at the first
+ * that fails. Nothing here needs a credential.
+ */
+import { webcrypto } from 'node:crypto';
+import type { ClockState, LiveDocument, ServerMessage, StatusDocument, WireCommand } from '@/core/contracts/net';
+import type { SeatResult } from '@/core/contracts/session';
+import type { PackList } from '@/core/contracts/terrain';
+import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
+import { ClientDriver, ClientSession, clockTickAt, connectWebSocket, RealScheduler } from '@/net';
+
+const VEHICLE = 'azimuth-pathfinder';
+const THRUST_S = 8;
+/** Ticks ahead of the server's clock a command is stamped for. */
+const LEAD_TICKS = 30;
+
+const args = process.argv.slice(2);
+const option = (name: string): string | null => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
+const readOnly = args.includes('--read-only');
+const waitMs = Number(option('wait') ?? 60) * 1000;
+const shell = args.find((a) => !a.startsWith('--'))?.replace(/\/+$/, '') ?? null;
+const gameUrl = option('game')?.replace(/\/+$/, '') ?? null;
+
+const started = performance.now();
+const passed = (what: string, detail = ''): void => console.log(`ok    ${((performance.now() - started) / 1000).toFixed(1).padStart(5)} s  ${what}${detail ? `: ${detail}` : ''}`);
+const need: (ok: unknown, what: string) => asserts ok = (ok, what) => {
+  if (!ok) throw new Error(what);
+};
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const get = (url: string, headers: Record<string, string> = {}): Promise<Response> => fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+async function until<T>(what: string | (() => string), ask: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs: number, everyMs = 50): Promise<T> {
+  for (const t0 = performance.now(); ; await sleep(everyMs)) {
+    const got = await ask();
+    if (got) return got;
+    if (performance.now() - t0 > timeoutMs) throw new Error(`${typeof what === 'string' ? what : what()}: not within ${timeoutMs / 1000} s`);
+  }
+}
+
+/** The shell: the page a browser may isolate, its endpoint document, its boot pack. */
+async function checkShell(base: string): Promise<EndpointDocument> {
+  const page = await get(`${base}/`);
+  const html = await page.text();
+  need(page.status === 200 && /<script[^>]+type="module"/.test(html), `the page answered ${page.status} without a module script`);
+  need(page.headers.get('cross-origin-opener-policy') === 'same-origin' && page.headers.get('cross-origin-embedder-policy') === 'require-corp', 'the page is not cross-origin isolated (COOP and COEP)');
+  const script = /<script[^>]+src="([^"]+)"/.exec(html)?.[1];
+  need(script, 'the page names no script');
+  const main = await get(new URL(script, `${base}/`).href);
+  need(main.status === 200 && (main.headers.get('content-type') ?? '').includes('javascript'), `${script} answered ${main.status}`);
+  await main.body?.cancel();
+  const version = (await (await get(`${base}/version.json`)).json()) as { buildId: string; commit: string | null; bootLoaded: boolean };
+  need(version.bootLoaded, 'the shell has not loaded its boot pack');
+  passed('the page', `build ${version.buildId}, commit ${version.commit ?? 'unknown'}`);
+  const endpoints = parseEndpointDocument(await (await get(`${base}/endpoints.json`)).json());
+  for (const name of ['gate', 'api', 'pub'] as const) need(endpoints[name].length > 0, `/endpoints.json names no ${name}`);
+  if (base.startsWith('https:')) for (const url of [...endpoints.gate, ...endpoints.api, ...endpoints.pub]) need(/^(wss|https):/.test(url), `a secure page cannot use ${url}`);
+  for (const url of endpoints.gate) need(/^wss?:/.test(url), `the gate ${url} is no WebSocket address`);
+  const boot = await get(new URL(endpoints.bootPack.url, `${base}/`).href, { Range: 'bytes=0-3' });
+  need(boot.status === 206 && (await boot.text()) === 'FPB1', `the boot pack answered ${boot.status}`);
+  passed('the endpoints and the boot pack', `gate ${endpoints.gate[0]}, boot pack ${(endpoints.bootPack.bytes / 1e6).toFixed(1)} MB`);
+  return endpoints;
+}
+
+/** The game's documents: it serves, and the packs it hands out are the ground it stands on. */
+async function checkGame(e: EndpointDocument): Promise<StatusDocument> {
+  let last = 'no answer';
+  const status = await until(() => `the game at ${e.pub[0]} open (last: ${last})`, async () => {
+    try {
+      const doc = (await (await get(`${e.pub[0]}/status.json`)).json()) as StatusDocument;
+      last = doc.state;
+      return doc.state === 'open' ? doc : null;
+    } catch (err) {
+      last = (err as Error).message;
+      return null;
+    }
+  }, waitMs, 1000);
+  const ready = await get(`${e.api[0]}/readyz`);
+  need(ready.status === 200, `/readyz answered ${ready.status}`);
+  passed('the game serves', `build ${status.build}, ${status.online} online, cap ${status.softCap}`);
+  return status;
+}
+
+async function checkPacks(e: EndpointDocument, status: StatusDocument, origin: string | null): Promise<void> {
+  const res = await get(`${e.api[0]}/packs.json`);
+  if (res.status === 404 && origin === null) return passed('no pack list', `the server stands on tiles of its own (${Object.keys(status.tiles).join(', ')})`);
+  need(res.status === 200, `/packs.json answered ${res.status}`);
+  const list = (await res.json()) as PackList;
+  for (const [set, hash] of Object.entries(status.tiles)) need(list.sets[set]?.contentHash === hash, `the ground is not one: ${set} is ${hash} on the server and ${list.sets[set]?.contentHash ?? 'absent'} in the packs it hands out`);
+  const { index } = list.sets['moon'] ?? Object.values(list.sets)[0]!;
+  const heads: string[] = [];
+  for (const m of list.mirrors) {
+    const url = m.objects?.[index] ?? (m.mode === 'slices' ? `${m.base}${index}/${m.sliceBytes}/0` : `${m.base}${index}`);
+    const r = await get(url, { ...(m.mode === 'ranges' ? { Range: 'bytes=0-1023' } : {}), ...(origin ? { Origin: origin } : {}) });
+    need(r.status === (m.mode === 'ranges' ? 206 : 200), `the ${m.id} answered ${r.status} for a pack`);
+    const allowed = r.headers.get('access-control-allow-origin');
+    need(origin === null || allowed === '*' || allowed === origin, `the ${m.id} does not let a page of ${origin} read (CORS: ${allowed ?? 'no header'}); set it with: node deploy/railway/provision.mjs cors`);
+    heads.push(Buffer.from(await r.arrayBuffer()).subarray(0, 1024).toString('hex'));
+  }
+  need(new Set(heads).size === 1, 'the mirrors answer different bytes for one object');
+  passed('the packs', `${list.mirrors.map((m) => m.id).join(' and ')}; ${Object.entries(status.tiles).map(([set, hash]) => `${set} ${hash}`).join(', ')}`);
+}
+
+async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
+  const api = e.api[0]!;
+  const post = async (path: string, body: unknown): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const r = await fetch(`${api}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+  };
+  const key = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const sign = async (bytes: Uint8Array): Promise<Uint8Array> => new Uint8Array(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, bytes as Uint8Array<ArrayBuffer>));
+  const publicKey = Buffer.from(await webcrypto.subtle.exportKey('raw', key.publicKey)).toString('base64');
+  const made = await post('/api/account', { callsign: `SMOKE-${webcrypto.getRandomValues(new Uint32Array(1))[0]!.toString(36).toUpperCase()}`.slice(0, 14), publicKey });
+  need(made.status === 201, `no account: ${made.status} ${String(made.body['error'])}`);
+  const accountId = made.body['accountId'] as string;
+  passed('an account', String(made.body['callsign']));
+
+  const heard: ServerMessage[] = [];
+  let clock: ClockState | null = null;
+  let thrustSince: number | null = null;
+  let thrustTo = 0;
+  const scheduler = new RealScheduler();
+  const session = new ClientSession({ build: status.build, defsHash: status.defsHash, cpuScore: null, accountId, random: Math.random });
+  const enc = new TextEncoder();
+  const driver = new ClientDriver({
+    session,
+    scheduler,
+    connect: () => connectWebSocket(e.gate[0]!),
+    sign: (nonce, serverId, build) => sign(Buffer.concat([nonce, enc.encode(serverId), enc.encode(build)])),
+    onError: (err) => {
+      throw err;
+    },
+    onMessage: (m) => {
+      if (m.type === 'welcome') clock = m.liveClock;
+      else if (m.type === 'clock' && m.role === 'own') clock = m.clock;
+      else if (m.type === 'islandKey') {
+        // (Only its own island is near a craft on a pad; what thrusts here is what was launched here.)
+        if (m.vessels.some((v) => v.acc !== null && Math.hypot(v.acc.x, v.acc.y, v.acc.z) > 9.8)) {
+          thrustSince ??= m.tick;
+          thrustTo = m.tick;
+        }
+      } else if (m.type === 'seatResult' || m.type === 'commandResult' || m.type === 'ships' || m.type === 'refused') heard.push(m);
+    },
+  });
+  const of = <T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }>[] => heard.filter((m) => m.type === type) as Extract<ServerMessage, { type: T }>[];
+  const tick = (): number => {
+    need(clock && session.clock, 'the session has no clock');
+    return Math.floor(clockTickAt(clock, scheduler.now() + session.clock.upOffsetMs)) + LEAD_TICKS;
+  };
+  const command = async (c: WireCommand): Promise<void> => {
+    let id = -1;
+    driver.enter((s) => void (id = s.command(tick(), c)));
+    const r = await until(`the answer to "${c.kind}"`, () => of('commandResult').find((m) => m.cmdId === id), 15_000);
+    need(r.ok, `"${c.kind}" was refused: ${r.reason}`);
+  };
+  try {
+    driver.start();
+    await until(`a welcome from ${e.gate[0]}`, () => {
+      need(of('refused').length === 0, `the gate refused: ${of('refused')[0]?.reason}`);
+      return session.phase === 'online' && session.clock;
+    }, 20_000);
+    passed('the gate', `online, round trip ${Math.round(session.clock!.rttMs)} ms`);
+
+    const live = (await (await get(`${e.pub[0]}/live.json`)).json()) as LiveDocument;
+    const t0 = performance.now();
+    let seat: SeatResult | null = null;
+    for (const pad of live.pads.filter((p) => p.state === 'free')) {
+      let id = -1;
+      driver.enter((s) => void (id = s.spawn({ vehicleId: VEHICLE, site: pad.siteId, pad: pad.padId, slot: { kind: 'live' }, name: 'Smoke' })));
+      seat = (await until('the answer to the spawn', () => of('seatResult').find((m) => m.reqId === id), 60_000)).result;
+      if (seat.ok) {
+        passed('a pad', `${pad.siteId}/${pad.padId} in ${Math.round(performance.now() - t0)} ms`);
+        break;
+      }
+    }
+    need(seat !== null, 'no pad is free');
+    need(seat.ok, `no pad took the craft: ${seat.ok ? '' : seat.reason}`);
+    const vesselId = seat.vesselId;
+    const levers = setInterval(() => driver.enter((s) => void (session.phase === 'online' && s.input({ throttle: 255, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }, tick(), null))), 100);
+    try {
+      await sleep(500);
+      await command({ kind: 'stage' });
+      await until(`${THRUST_S} s of thrust`, () => thrustSince !== null && thrustTo - thrustSince >= THRUST_S * 120, 40_000);
+    } finally {
+      clearInterval(levers);
+    }
+    passed('a launch', `${THRUST_S} s of thrust as the server states it`);
+    const ship = await until('the craft in the account\'s ships', () => of('ships').at(-1)?.ships.find((s) => s.vesselId === vesselId), 15_000);
+    await command({ kind: 'abandon', craftId: ship.craftId });
+    passed('left', 'the craft is abandoned');
+  } finally {
+    driver.stop();
+    const { nonce } = (await (await get(`${api}/api/challenge`)).json()) as { nonce: string };
+    const gone = await post('/api/account/delete', { accountId, nonce, proof: Buffer.from(await sign(enc.encode(`delete:${accountId}:${nonce}`))).toString('base64') });
+    need(gone.status === 200, `the account was not deleted: ${gone.status} ${String(gone.body['error'])}`);
+  }
+}
+
+async function main(): Promise<void> {
+  if ((shell === null) === (gameUrl === null)) {
+    console.error('usage: npx tsx tools/dev/smoke.ts <shell url> | --game=<game url> [--read-only] [--wait=<s>]');
+    process.exit(2);
+  }
+  const endpoints = shell ? await checkShell(shell) : { v: 1, build: '', gate: [gameUrl!.replace(/^http/, 'ws')], api: [gameUrl!], pub: [gameUrl!], bootPack: { url: '', hash: '', bytes: 0 } };
+  const status = await checkGame(endpoints);
+  await checkPacks(endpoints, status, shell ? new URL(shell).origin : null);
+  if (!readOnly) await fly(endpoints, status);
+  console.log('PASSED');
+  process.exit(0);
+}
+
+main().catch((e: unknown) => {
+  console.error(`FAIL  ${(e as Error).message}`);
+  process.exit(1);
+});
