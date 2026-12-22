@@ -105,6 +105,8 @@ export function createDockingCard(o: { key: string | null; onAction(): void }): 
 export const DOCKING_CSS = `
 /* ------------------------------------------------------------- docking */
 .hud .guide:has(> .dock:not([hidden])) > .gcard:not(.dock) { display: none; }
+/* (The numbers of the approach stand on the card, beside what to do about them.) */
+.hud:has(.dock:not([hidden]) .dk-scope:not([hidden])) .fr-trows, .hud:has(.dock:not([hidden]) .dk-scope:not([hidden])) .fr-ports { display: none; }
 .hud .dk-scope { display: flex; align-items: center; gap: calc(var(--u) * 1.2); margin: calc(var(--u) * 0.7) 0; }
 .hud .dk-scope svg { flex: none; width: calc(var(--u) * 13); height: calc(var(--u) * 13); }
 .hud .dk-edge, .hud .dk-ring, .hud .dk-cross { fill: none; stroke: var(--label); stroke-width: 1; opacity: 0.7; }

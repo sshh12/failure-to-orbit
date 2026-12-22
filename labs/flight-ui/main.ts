@@ -15,6 +15,8 @@
  *                              along the ground track; 0 without one)
  *   failed=1, terrainPending=1, lockout=1   a heat-shield burn-through (mission failed), the terrain-loading notice,
  *                              a staging interlock
+ *   company=launch|docking|orbit  other pilots about: the pilot list, an invitation, the feed, a target, and the guide or
+ *                              the docking card (company.ts)
  *   guard=1                    install the beforeunload guard (flight always in progress)
  *   mfd=1                      show the six MFD pages instead of the flight view
  *   ballast=<iterations>       perf: a GPU ballast pass before the navball (ballast.ts; setBallast() at run time)
@@ -72,6 +74,7 @@ import { createFlightController, createInputSystem, DEFAULT_BINDINGS, installUnl
 import { buildMfdPage, createHud, createMfdPainter, createNavballRenderer, formatAltitude, MFD_PAGES, projectMarker, type BodyAlbedoMap, type NavballRendererImpl } from '@/ui';
 import { createLabBackdrop, LAB_GROUND } from './backdrop';
 import { createGpuBallast } from './ballast';
+import { createCompany, type CompanyScene } from './company';
 import { airDensity, ellipseState, entryAtG, integrateEntry, labStageFigures, partsMass, speedOfSound, stageEngineGroup, withTrajectory, type EntrySample } from './flightState';
 import { createGpuTimer } from './gpuTimer';
 import { LAB_STAGES, LAB_VEHICLE_ID, labCylinders, labVehicleParts, tagLabVehicle, withLabVehicle, type LabGroup } from './labVehicle';
@@ -682,10 +685,13 @@ async function boot(): Promise<void> {
     const b = DEFAULT_BINDINGS.find((x) => x.kind === 'button' && x.action === action && !x.requiresKeyboardLock);
     return b ? keyLabel(b.code) : null;
   };
+  const companyScene = params.get('company') as CompanyScene | null;
+  const company = companyScene ? createCompany(companyScene) : null;
   const hud = createHud({
     defs,
     gpu,
     navball,
+    ...(company ? { friends: company.friends } : {}),
     dispatch: (a) => input.trigger(a),
     requestKeyboardCapture: () => void input.requestKeyboardCapture(),
     releaseKeyboardCapture: () => input.releaseKeyboardCapture(),
@@ -703,6 +709,7 @@ async function boot(): Promise<void> {
     ],
   });
   hud.mount(uiRoot);
+  company?.mount(hud);
   const stillUrl = params.get('still') ?? params.get('cabin');
   if (stillUrl) {
     // Over the backdrop canvas, under the HUD.

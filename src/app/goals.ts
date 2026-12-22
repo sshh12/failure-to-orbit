@@ -49,7 +49,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: But
     step('Target another ship: in the list of pilots, or with a click on the map.', 'toggleRoster', 'toggleMap'),
     step('Wait for the same plane, then match its height: burn prograde to rise, retrograde to sink.', 'sas:prograde', 'sas:retrograde'),
     step('Close by, point against your drift and burn until the relative speed is near zero.', 'sas:retrograde'),
-    ...(vehicle && has(defs, vehicle, 'dockingPort') ? [step('Then dock, nose to nose, slower than 0.3 m/s.')] : other ? [step(`This ship has no docking port. To dock, fly ${other}.`)] : []),
+    ...(vehicle && has(defs, vehicle, 'dockingPort') ? [step('Then dock: within 200 m a card comes up here and shows you how.')] : other ? [step(`This ship has no docking port. To dock, fly ${other}.`)] : []),
   ];
   const goals: GuideGoal[] = [
     { id: 'home', title: 'Come home', steps: home },

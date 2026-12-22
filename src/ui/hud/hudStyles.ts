@@ -564,7 +564,9 @@ export const HUD_CSS = /* css */ `
 .hud .gbar { margin-top: calc(var(--u) * 0.8); }
 .hud .ggoals { display: flex; flex-direction: column; gap: calc(var(--u) * 0.5); margin-top: calc(var(--u) * 0.8); }
 .hud .ggoals .ggoal { width: 100%; text-align: left; font-weight: 600; }
-.hud .ggoals .ggoal[aria-expanded="true"] { border-color: var(--accent); }
+.hud .ggoals .ggoal[aria-expanded="true"] { display: flex; justify-content: space-between; border-color: var(--accent); }
+.hud .gback { font-weight: 500; color: var(--label); }
+.hud .gcard:has(.ggoal[aria-expanded="true"]) > :is(.gdots, .gtitle, .gtext) { display: none; }
 .hud .ggoals ol { margin: calc(var(--u) * 0.5) 0 calc(var(--u) * 0.2); padding-left: 1.5em; font-size: 0.88em; line-height: 1.45; }
 .hud .ggoals li .kbd { margin-left: 0.4em; }
 .hud .gpilot { display: flex; align-items: center; gap: 0.7em; background: var(--bg-strong); box-shadow: var(--edge); padding: calc(var(--u) * 0.45) calc(var(--u) * 1.1); }

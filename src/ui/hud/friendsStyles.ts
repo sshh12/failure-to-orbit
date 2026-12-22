@@ -14,9 +14,11 @@ export const FRIENDS_CSS = /* css */ `
 .hud .fr-why li + li { margin-top: calc(var(--u) * 0.4); }
 
 /* ---------------------------------------------------------------- pilot list */
-/* Under the line of the prompt and the toasts, which are wider than the gap beside it; a second one passes over it. */
+/* Under the line of the prompt, which is wider than the gap beside it. The notices go lower while the list or the phrases
+   stand beside them: over the instruments, between the guide and the list. */
 .hud .tc { z-index: 3; }
-.hud .fr-list { position: absolute; right: calc(var(--rcol) + var(--gap) * 2); top: calc(var(--u) * 17.4); width: calc(var(--u) * 46); max-height: calc(100% - var(--u) * 48); display: flex; flex-direction: column; padding: calc(var(--u) * 0.8) calc(var(--u) * 1.2) calc(var(--u) * 1); z-index: 2; }
+.hud:has(.fr-list:not([hidden])) .toasts, .hud:has(.fr-say:not([hidden])) .toasts { position: absolute; left: 50%; top: calc(100vh - var(--gap) - var(--u) * 31); width: max-content; max-width: calc(var(--u) * 58); transform: translate(calc(-50% - var(--u) * 17), -100%); }
+.hud .fr-list { position: absolute; right: calc(var(--rcol) + var(--gap) * 2); top: calc(var(--u) * 19.8); width: calc(var(--u) * 46); max-height: calc(100% - var(--u) * 50); display: flex; flex-direction: column; padding: calc(var(--u) * 0.8) calc(var(--u) * 1.2) calc(var(--u) * 1); z-index: 2; }
 .hud .fr-rows { overflow-y: auto; margin: calc(var(--u) * 0.6) 0; }
 .hud .fr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(var(--u) * 1); align-items: center; padding: calc(var(--u) * 0.6) 0; border-top: 1px solid var(--line); }
 .hud .fr-who { display: flex; align-items: baseline; gap: 0.7em; }
@@ -45,6 +47,9 @@ export const FRIENDS_CSS = /* css */ `
 /* Beside the altimeter: the band the scene's subject never stands in. */
 .hud .fr-feed { position: absolute; left: calc(var(--lcol) + var(--gap) * 2); top: var(--gap); width: calc(var(--u) * 42); display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 0.8); }
 .hud .fr-lines { display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 0.35); max-width: 100%; }
+/* (The prompt reaches over the end of a long line: with one, the newest lines stand above it, and the phrases under it.) */
+.hud:has(.fr-prompt:not([hidden])) .fr-line:nth-last-child(n + 4) { display: none; }
+.hud:has(.fr-prompt:not([hidden])) .fr-feed:has(.fr-say:not([hidden])) .fr-lines { min-height: calc(var(--u) * 17.6); }
 .hud .fr-line { background: rgba(12, 17, 25, 0.78); border-radius: calc(var(--u) * 0.5); padding: calc(var(--u) * 0.25) calc(var(--u) * 0.9); font-size: 0.92em; line-height: 1.3; color: #d3deec; animation: hud-toast-in 160ms ease-out; }
 .hud .fr-line.said { background: var(--bg-strong); box-shadow: var(--edge); color: var(--text); font-size: 1em; }
 .hud .fr-line.said b { color: var(--accent); }
