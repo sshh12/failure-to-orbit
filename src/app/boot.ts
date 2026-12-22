@@ -65,7 +65,7 @@ export interface BootDeps {
    * requests the entry made ahead (deliveryAhead.ts): what the delivery is handed.
    */
   fetch: typeof fetch;
-  onFatal(message: string): void;
+  onFatal(message: string, starting: boolean): void;
 }
 
 /** A step of the boot as a user-timing measure, `app.boot.<step>` (the cold-start spec reads them into its record: what ran side by side, and for how long). */
