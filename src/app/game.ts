@@ -616,12 +616,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       reportError,
       ...(deps.menu.reducedMotion !== undefined ? { reducedMotion: deps.menu.reducedMotion } : {}),
       ...(deps.menu.uiScale !== undefined ? { uiScale: deps.menu.uiScale } : {}),
-      // THE TRANSIT NEVER WAITS FOR THE NETWORK'S FULL MAPS, AND NEVER SHOWS LESS THAN WHAT IS THERE (the lead's
-      // decision on request app-integration-32, item 4). Its hold is for what would be MISSING at its arrival:
-      // the craft and its pad stand whole (every part's and every structure's geometry in: never half a craft)
-      // and of every map of theirs at least the reduced copy is on screen (`unseen` 0). The full maps have the
-      // camera's own flight to arrive in; where they are not in when it arrives, the flight begins on the reduced
-      // copies and they refine in place. (A frame-exact capture still waits for them: the features' `isIdle()`.)
+      // THE TRANSIT NEVER WAITS FOR THE NETWORK'S FULL MAPS, AND NEVER SHOWS LESS THAN WHAT IS THERE. Its hold is for
+      // what would be MISSING at its arrival: the craft and its pad stand whole (every part's and every structure's
+      // geometry in: never half a craft) and of every map of theirs at least the reduced copy is on screen (`unseen` 0).
+      // Where the full maps are not in, the flight begins on the reduced copies and they refine in place.
+      // (A frame-exact capture still waits for them: the features' `isIdle()`.)
       gates: () => ({
         // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
         ground: !sim.held,
@@ -1200,7 +1199,6 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     startHomeHeights();
     const held = homeHeights as HomeHeights | null;
     void (held ? held.first.then(() => padGround) : Promise.resolve()).then(() => {
-      deps.delivery.releaseHero();
       mapsAsked = true;
       // (The terrain feature loads a set's layers when the camera comes within their range: asked for only then, a
       // transit's dive to another pad finds the terrain busy for the whole set.)
@@ -1417,10 +1415,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       else if (menu.stageMayChange()) stageFade.keep();
       else stageFade.idle();
     }
-    // THE HERO FIRST ON THE LINE: what waits behind the turntable's craft goes once it is drawn on its ground, or
-    // once a transit or a flight has the view (they need the full maps themselves).
+    // THE HERO FIRST ON THE LINE: what waits behind the turntable's craft goes once it is drawn on its ground, or once
+    // a flight has the view. Not on the way to a pad: the ground there needs the link, and the reduced maps are drawn.
+    deps.delivery.fullMaps(mapsAsked && !menu?.inTransit);
     releaseRest();
-    if (menu && !held && behindHero === null && (menu.heroArrived || menu.inTransit || !menu.owns)) releaseBehindHero(menu.heroArrived ? 'the turntable\'s craft drawn on its ground' : menu.inTransit ? 'a transit' : 'a flight');
+    if (menu && !held && behindHero === null && ((menu.heroArrived && !menu.inTransit) || !menu.owns)) releaseBehindHero(menu.owns ? 'the turntable\'s craft drawn on its ground' : 'a flight');
     timings.mark('render');
     // The shell's own frame (its screens read the stores), inside the CPU line.
     if (menu) menu.update(realDt, flightMenuPressed && !held);
