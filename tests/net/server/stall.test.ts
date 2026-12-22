@@ -32,6 +32,8 @@ import { control, endpoints, servedCommit, sleep, stackState, until } from './st
 const SCRIPT_S = 80;
 /** The bound the game role runs with (its default unless the stack was given another). */
 const BOUND_MS = Number(process.env.STACK_GAME_DURABLE_BOUND_MS ?? 3000);
+/** How long a pilot may still be told of what was durable before: a second, and the way to them. */
+const DURABLE_TOLD_MS = 1_200;
 /** What it takes to notice the bound and to stand: the watch's period, a pass, the link's flush, a frame on its way. */
 const NOTICE_MS = 200;
 const msOf = (ticks: number): number => (ticks * 1000) / TICKS_PER_SECOND;
@@ -107,9 +109,10 @@ describe('a batch writer that waits: combined shape, host stack, one isolate', (
           longest = Math.max(longest, now - at);
           if (client.frameTick > tick) [tick, at] = [client.frameTick, now];
         }, 5);
-        await sleep(Math.min(commitMs, 350));
+        // (The pilot is told once a second: what was durable before the wait may still be on its way for so long.)
+        await sleep(Math.min(commitMs, DURABLE_TOLD_MS));
         const durableAt = client.durableTick;
-        await sleep(Math.max(0, commitMs - 350));
+        await sleep(Math.max(0, commitMs - DURABLE_TOLD_MS));
         const durableDuring = client.durableTick - durableAt;
         await held?.release();
         await sleep(2_000);
@@ -122,7 +125,7 @@ describe('a batch writer that waits: combined shape, host stack, one isolate', (
       write();
       console.log(JSON.stringify(slow));
       for (const s of slow) if (s.commitMs + 500 < BOUND_MS) expect(s, `a commit of ${s.commitMs} ms`).toMatchObject({ stalls: 0 });
-      for (const s of slow) if (s.commitMs > 0) expect(s.durableDuring).toBe(0);
+      for (const s of slow) if (s.commitMs > DURABLE_TOLD_MS) expect(s.durableDuring, `told durable during a commit of ${s.commitMs} ms`).toBe(0);
       const stallsBefore = ((await ops()) as unknown as { recovery: RecoveryOps }).recovery.stalls;
 
       // 1. THE WAIT, NOTICED.
