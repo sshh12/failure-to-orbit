@@ -48,6 +48,8 @@ interface Port {
   def: DockingPortModuleDef;
 }
 
+const GROUNDED: ReadonlySet<VesselSnapshot['situation']> = new Set<VesselSnapshot['situation']>(['prelaunch', 'landed', 'splashed']);
+
 const LIMITS: Record<string, string> = { lateral: 'too far to the side', angle: 'at an angle', roll: 'rolled', closing: 'at the wrong speed', lateralSpeed: 'sliding sideways', rate: 'turning' };
 
 export function createDocking(o: DockingOptions): Docking {
@@ -86,10 +88,11 @@ export function createDocking(o: DockingOptions): Docking {
    */
   const nearest = (s: SimSnapshot, me: VesselSnapshot): { own: Port; other: Port; gap: number } | null => {
     let best: { own: Port; other: Port; gap: number; cost: number } | null = null;
-    const own = portsOf(me).filter((p) => free(p) && mine(me, p.part.craftId));
+    const own = GROUNDED.has(me.situation) ? [] : portsOf(me).filter((p) => free(p) && mine(me, p.part.craftId));
     if (own.length === 0) return null;
     for (const v of s.vessels) {
-      if (v.id === me.id || v.presence !== 'solid' || v3.dist(v.rRoot, me.rRoot) > OFFER_RANGE * 2) continue;
+      // (A spent stage with a free port is no ship to dock with.)
+      if (v.id === me.id || v.presence !== 'solid' || !v.crafts.some((c) => c.commandPart !== null) || v3.dist(v.rRoot, me.rRoot) > OFFER_RANGE * 2) continue;
       for (const other of portsOf(v).filter(free))
         for (const a of own) {
           const from = a.def.portType === other.def.portType ? portPose(defs, me, a.key) : null;
