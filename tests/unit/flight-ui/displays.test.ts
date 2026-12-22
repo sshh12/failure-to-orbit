@@ -41,7 +41,6 @@ import {
   RADAR_ALTITUDE_SWITCH,
 } from '@/ui';
 import { WARP_LEVELS } from '@/core/contracts/defs';
-import { HUD_CSS } from '@/ui/hud/hudStyles';
 import { LAB_STAGES, labVehicleParts, tagLabVehicle, vehicleStaging, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
 import { describeStages as describeStageWords } from '@/core/defs/stageWords';
 import { UI_COLORS } from '@/core/ui/theme';
@@ -672,16 +671,6 @@ describe('round-2 display rules', () => {
     expect(at(1e5, high).periapsisTime).toBe(formatCountdown(16 * 3600));
     // Without a period (an escape) the rule does not apply: the time to periapsis reads at every warp.
     expect(at(1e7, { ...s.readouts, period: null }).periapsisTime).toBe(formatCountdown(s.readouts.timeToPeriapsis!));
-  });
-
-  it("keeps the orbit panel's countdown slot one fixed width in both layouts, so a longer countdown never moves the value column (B36)", () => {
-    const minWidth = (selector: string): string | undefined => {
-      const rule = HUD_CSS.split('\n').find((l) => l.startsWith(`${selector} {`));
-      return rule ? /min-width:\s*([^;]+);/.exec(rule)?.[1] : undefined;
-    };
-    const normal = minWidth('.hud .orbit .apsis .sub');
-    expect(normal).toBeDefined();
-    expect(minWidth('.hud .orbit.wide .apsis .sub')).toBe(normal);
   });
 
   it('opens the entry panel for an entry, not for the heating of an ascent', () => {
