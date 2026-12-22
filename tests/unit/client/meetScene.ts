@@ -85,13 +85,13 @@ export const portState = (s: SimSnapshot, partKey: string): DockingPortState | u
     ?.parts.find((p) => `${p.craftId}/${p.instanceId}` === partKey)
     ?.modules.find((m): m is DockingPortState => m.type === 'dockingPort');
 
-/** The friend has turned the nose to this pilot's ship and holds it there. */
+/** The friend has turned the nose to this pilot's ship and holds it there (parallel to hers: near by, a little beside her). */
 function facesMe(s: SimSnapshot, friend: Pick<Friend, 'port'>): boolean {
   const other = holding(s, friend.port);
   const mine = own(s);
   if (!other || !mine) return false;
   const nose = quat.rotate(other.q, { x: 0, y: 1, z: 0 });
-  return v3.dot(nose, v3.normalize(v3.sub(mine.r, other.r))) > Math.cos(3 * DEG) && v3.len(other.w) < 0.1 * DEG;
+  return v3.dot(nose, v3.normalize(v3.sub(mine.r, other.r))) > Math.cos(10 * DEG) && v3.len(other.w) < 0.1 * DEG;
 }
 
 export const STILL = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 };

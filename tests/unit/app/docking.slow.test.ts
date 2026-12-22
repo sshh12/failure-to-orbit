@@ -75,12 +75,15 @@ describe('docking with a friend, by the card', () => {
   it('ships that are near offer to dock; one presses the key, and the other is told', async () => {
     await m.world.run(2);
     expect(ann.docking.card).toMatchObject({ title: 'BOB is near', action: { label: 'Dock' } });
+    const offered = parseFloat(ann.docking.card!.text);
     ann.docking.press();
     await m.world.run(3);
     expect(ann.alongPort).toBe(true);
     expect(ann.snapshot.readouts.sasMode).toBe('target');
     expect(ann.docking.card).toMatchObject({ title: 'Docking with BOB', text: "BOB's port is closed. Ask them to press =." });
     expect(bob.docking.card).toMatchObject({ title: "ANN's port is open", action: { label: 'Dock' } });
+    // The same distance as offered, though the ships still point elsewhere.
+    expect(Math.abs(parseFloat(ann.docking.card!.scope!.rows.find((r) => r.label === 'Distance')!.value) - offered)).toBeLessThan(3);
   }, 120_000);
 
   it('both ports turn to each other; the view looks along the port at the friend', async () => {

@@ -171,10 +171,11 @@ export function createDocking(o: DockingOptions): Docking {
   };
 
   const rowsOf = (d: DockingReadout): DockingRow[] => {
-    const close = d.axial < NEAR;
-    const tone = (ok: boolean): DockingRow['tone'] => (ok ? 'good' : close ? 'caution' : '');
+    // From port to port, as the offer says it: along the axis alone, a port behind the own one would read as touching.
+    const gap = Math.hypot(d.axial, ...d.lateral);
+    const tone = (ok: boolean): DockingRow['tone'] => (ok ? 'good' : gap < NEAR ? 'caution' : '');
     return [
-      { label: 'Distance', value: `${Math.max(0, d.axial).toFixed(d.axial < 10 ? 2 : 1)} m`, tone: '' },
+      { label: 'Distance', value: `${gap.toFixed(gap < 10 ? 2 : 1)} m`, tone: '' },
       { label: d.closing >= 0 ? 'Closing' : 'Backing off', value: `${Math.abs(d.closing).toFixed(2)} m/s`, tone: tone(d.within.closing) },
       { label: 'To the side', value: `${Math.hypot(...d.lateral).toFixed(2)} m`, tone: tone(d.within.lateral) },
       { label: 'Angle', value: `${Math.hypot(...d.angleDeg).toFixed(1)}°`, tone: tone(d.within.angle) },

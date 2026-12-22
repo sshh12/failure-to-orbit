@@ -23,7 +23,6 @@ async function tap(p: Player, code: string): Promise<void> {
   await p.page.keyboard.press(code);
   await settle(p.page, 12);
 }
-const phase = (p: Player): Promise<string | null> => p.page.evaluate(() => window.__test!.state()!.readouts.docking?.phase ?? null);
 const aboard = (p: Player): Promise<{ id: string; owners: (string | null)[]; helm: string | null }> =>
   p.page.evaluate(() => {
     const s = window.__test!.state()!;
@@ -55,11 +54,9 @@ const fliesByTheCard = (page: Page): Promise<void> =>
       const root = document.querySelector('.hud:not(.hud-warm) [data-testid="docking"]');
       const d = s?.readouts.docking;
       const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(root?.querySelector('.dk-dot')?.getAttribute('transform') ?? '');
-      if (!s || !d || d.phase === 'hard') {
-        window.__test!.setControls({ roll: 0, translate: { x: 0, y: 0, z: 0 } });
-        if (d?.phase === 'hard') clearInterval(timer);
-        return;
-      }
+      const docked = (s?.vessels.find((x) => x.id === s.activeVesselId)?.crafts.length ?? 0) > 1;
+      if (docked) clearInterval(timer);
+      if (!s || !d || docked) return window.__test!.setControls({ roll: 0, translate: { x: 0, y: 0, z: 0 } });
       if (!at || d.phase === 'soft' || !d.targetArmed || !d.within.angle) return window.__test!.setControls({ roll: 0, translate: { x: 0, y: 0, z: 0 } });
       // (The ring is what the latches take, 12 units of the dial: 0.2 m.)
       const off = { x: (Number(at[1]) / 12) * 0.2, up: (-Number(at[2]) / 12) * 0.2 };
@@ -85,8 +82,8 @@ test('two friends dock, share a ship through a change of the helm and a restart,
       const s = window.__test!.state()!;
       return s.vessels.find((v) => v.id === s.activeVesselId)!.crafts[0]!.ownerId!;
     });
-  const ship = async (p: Player, vehicleId: string, trueAnomalyDeg: number) => ({ form: 'vehicles', orbit: { bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg }, crafts: [{ vehicleId, stagesAlreadyFired: 4, ownerId: await account(p), name: `${p.callsign}'s ship` }] });
-  const { made } = await ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds: [await ship(ann, 'solstice-kestrel', 40), await ship(bob, 'solstice-pelican', 40.000254)] });
+  const ship = async (p: Player, vehicleId: string, name: string, trueAnomalyDeg: number) => ({ form: 'vehicles', orbit: { bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg }, crafts: [{ vehicleId, stagesAlreadyFired: 4, ownerId: await account(p), name }] });
+  const { made } = await ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds: [await ship(ann, 'solstice-kestrel', 'Kestrel', 40), await ship(bob, 'solstice-pelican', 'Pelican', 40.000254)] });
   await takesShip(ann, made[0]!.vesselId);
   await takesShip(bob, made[1]!.vesselId);
 
@@ -107,7 +104,7 @@ test('two friends dock, share a ship through a change of the helm and a restart,
   await fliesByTheCard(ann.page);
   await expect.poll(() => ann.page.evaluate(() => window.__test!.state()!.readouts.docking?.axial ?? 99), { timeout: 240_000, message: 'she closes in' }).toBeLessThan(4);
   await picture(ann, 'dock-close');
-  await expect.poll(() => phase(ann), { timeout: 240_000, message: 'the hard dock' }).toBe('hard');
+  await expect.poll(async () => (await aboard(ann)).owners, { timeout: 60_000, message: 'the dock' }).toEqual(['ANNA', 'BORIS']);
   await expect.poll(async () => (await aboard(bob)).owners, { timeout: 15_000 }).toEqual(['ANNA', 'BORIS']);
   const shared = await aboard(ann);
   expect(await aboard(bob)).toEqual(shared);
