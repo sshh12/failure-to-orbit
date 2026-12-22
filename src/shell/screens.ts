@@ -326,6 +326,8 @@ interface VehicleMenuText {
   difficulty: string;
   /** Shown first to a new player (fleet-data: the light and medium vehicles). */
   firstOffer?: boolean;
+  /** What the craft is for a new player, said on its row of the list. */
+  badge?: string;
 }
 const menuTextIn = (defs: DefLibrary, vehicleId: string): VehicleMenuText | null => (defs.sections[`visuals/vehicles/${vehicleId}`] as VehicleMenuText | undefined) ?? null;
 const menuTextOf = (ctx: ScreenCtx, vehicleId: string): VehicleMenuText | null => menuTextIn(ctx.deps.defs, vehicleId);
@@ -647,7 +649,8 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   const rows = new Map<string, HTMLElement>();
   for (const v of vehicles) {
     const { cls } = classOfVehicle(ctx, v);
-    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
+    const badge = menuTextOf(ctx, v.id)?.badge;
+    const r = row(`vehicle-${v.id}`, 'sh-none', vehicleTitle(ctx, v), `${badge ? `${badge} · ` : ''}${v.crew.length > 0 ? `${v.crew.length} crew` : 'No crew'} · ${cap(cls)} pads`, null, null, () => goOn(v));
     rows.set(v.id, r.row);
     list.append(r.row);
   }

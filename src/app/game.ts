@@ -568,7 +568,8 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
       // camera's own flight to arrive in; where they are not in when it arrives, the flight begins on the reduced
       // copies and they refine in place. (A frame-exact capture still waits for them: the features' `isIdle()`.)
       gates: () => ({
-        ground: sim.terrainPending() === null && !sim.held,
+        // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
+        ground: !sim.held,
         models: core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
       }),
       // What the arrival will show is asked for when the camera sets off (it is in already on the home site, asked
@@ -675,8 +676,8 @@ async function buildGame(deps: GameDeps, onSession: (session: LocalSession) => v
   hud.setKeyboardLocked(input.keyboardLocked, input.fullscreen);
   const unsubscribeLock = input.onKeyboardLockChange((locked, fullscreen) => hud.setKeyboardLocked(locked, fullscreen));
   const controller = createFlightController({ notify: (m) => hud.notify(m) });
-  const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), setThrottle: (v) => controller.setThrottle(v) });
-  const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => assist.toggleGuide(false), onAutopilot: () => assist.toggleAutopilot() });
+  const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), damage: () => lossWatch.damage, setThrottle: (v) => controller.setThrottle(v) });
+  const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => assist.toggleGuide(false), onAutopilot: () => assist.toggleAutopilot(), ...(deps.menu ? { onFlyAgain: () => menu?.flyAgain() } : {}) });
   hud.root.append(guideCard.root);
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
 

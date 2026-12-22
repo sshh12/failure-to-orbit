@@ -954,6 +954,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
             // From the hold over the pad: the dive from orbit was seen before the first launch.
             transit.u = holdProgress(transit.plan);
             transit.elapsed = Infinity;
+            transit.speed = 2.5;
           }
           return;
         case 'spawnAcknowledged':

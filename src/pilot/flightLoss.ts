@@ -52,6 +52,11 @@ export class FlightLossWatch {
   /** The height of the read-outs is the middle's: what it reads while the ship stands. */
   private standing = 0;
 
+  /** What broke of the ship under the pilot while it still flies: the cause it will be lost for, if it is. */
+  get damage(): FlightLoss | null {
+    return this.ended ? null : this.first;
+  }
+
   /** What the last update said. */
   get loss(): FlightLoss | null {
     return this.ended ? this.first : null;

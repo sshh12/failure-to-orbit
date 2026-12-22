@@ -558,7 +558,8 @@ export const HUD_CSS = /* css */ `
 .hud .gtext { margin-top: calc(var(--u) * 0.25); font-size: 0.92em; line-height: 1.35; }
 .hud .gkeys { display: flex; align-items: center; gap: calc(var(--u) * 0.6); margin-top: calc(var(--u) * 0.7); font-weight: 600; }
 .hud .gkeys .kbd { font-size: 1.15em; padding: 0.12em 0.7em; background: rgba(85, 212, 255, 0.2); border-color: var(--accent); }
-.hud .gkeys[hidden], .hud .ggoals[hidden], .hud .gbar[hidden], .hud .gpilot[hidden] { display: none; }
+.hud .gagain { margin-top: calc(var(--u) * 0.8); }
+.hud .gagain[hidden], .hud .gkeys[hidden], .hud .ggoals[hidden], .hud .gbar[hidden], .hud .gpilot[hidden] { display: none; }
 .hud .gbar { margin-top: calc(var(--u) * 0.8); }
 .hud .ggoals { display: flex; flex-direction: column; gap: calc(var(--u) * 0.5); margin-top: calc(var(--u) * 0.8); }
 .hud .ggoals .ggoal { width: 100%; text-align: left; font-weight: 600; }

@@ -32,6 +32,8 @@ export interface GuideCardView {
   /** 0..1, or null for no bar. */
   progress: number | null;
   goals: readonly GuideGoal[];
+  /** Offer the launch again under the text. */
+  again?: boolean;
 }
 
 /** The autopilot's button: what it does now (`on`: it flies, and the button gives the ship back). */
@@ -47,6 +49,8 @@ export interface GuideCardOptions {
   autopilotKey: string | null;
   onDismiss(): void;
   onAutopilot(): void;
+  /** Absent: the page has no second launch to offer. */
+  onFlyAgain?(): void;
 }
 
 export interface GuideCard {
@@ -66,12 +70,14 @@ export function createGuideCard(o: GuideCardOptions): GuideCard {
   const dots = el('div', 'gdots');
   const keys = el('div', 'gkeys');
   const goals = el('div', 'ggoals');
+  const again = hudButton([el('b', '', ['Fly again'])], 'gagain', 'The same ship, on the next free pad', () => o.onFlyAgain?.());
+  const againShow = hiddenFlag(again);
   const progress = bar('gbar');
   const progressShow = hiddenFlag(progress.root);
   const keysShow = hiddenFlag(keys);
   const goalsShow = hiddenFlag(goals);
   const close = hudButton(['Hide', ...(o.guideKey ? [cap(o.guideKey)] : [])], 'gclose', 'Hide the guide; the same key brings it back', () => o.onDismiss());
-  const card = el('div', 'panel gcard', [el('div', 'ghead', [el('span', 'gname', [heading.node]), close]), dots, el('div', 'gtitle', [title.node]), el('div', 'gtext', [text.node]), keys, progress.root, goals], { role: 'status', 'aria-live': 'polite' });
+  const card = el('div', 'panel gcard', [el('div', 'ghead', [el('span', 'gname', [heading.node]), close]), dots, el('div', 'gtitle', [title.node]), el('div', 'gtext', [text.node]), keys, again, progress.root, goals], { role: 'status', 'aria-live': 'polite' });
   const cardShow = hiddenFlag(card);
   const tone = new AttrSlot(card, 'data-tone');
 
@@ -114,6 +120,7 @@ export function createGuideCard(o: GuideCardOptions): GuideCard {
       heading.set(v.heading);
       title.set(v.title);
       text.set(v.text);
+      againShow.set(v.again === true && o.onFlyAgain !== undefined);
       progressShow.set(v.progress !== null);
       if (v.progress !== null) progress.fill.set(v.progress);
       const dotsKey = `${v.stages.join('|')}#${v.stage}`;

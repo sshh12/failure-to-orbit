@@ -11,6 +11,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { createFlightController, DEFAULT_BINDINGS, type Binding, type FlightInputFrame, type UiAction } from '@/input';
+import { FlightLossWatch } from '@/pilot/flightLoss';
 import { createSession } from '@/session';
 import { fleetTerrain } from '../fleet/flights';
 
@@ -30,12 +31,13 @@ const NO_AXES: Record<AxisAction, number> = { pitch: 0, yaw: 0, roll: 0, transla
 /** The page's frame loop as far as the assist is in it. */
 class Page {
   readonly notes: string[] = [];
+  private readonly loss = new FlightLossWatch();
   readonly assist: FlightAssist;
   readonly controller = createFlightController({ notify: (m) => this.notes.push(m) });
   snapshot: SimSnapshot;
 
   private constructor(readonly session: ReturnType<typeof createSession>, storage: ReturnType<typeof memory>, bindings: readonly Binding[]) {
-    this.assist = createFlightAssist({ defs, session, bindings, storage, notify: (m) => this.notes.push(m), setThrottle: (v) => this.controller.setThrottle(v) });
+    this.assist = createFlightAssist({ defs, session, bindings, storage, notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v) });
     this.snapshot = session.snapshot();
   }
 
@@ -55,6 +57,7 @@ class Page {
     }
     this.session.advance(1 / 60, this.assist.onControlTick);
     this.snapshot = this.session.snapshot();
+    this.loss.update(this.snapshot);
     this.assist.update(this.snapshot, 1 / 60, flying);
   }
 
@@ -139,6 +142,15 @@ describe('the guide card', () => {
     page.frame(['stage']);
     page.run(0.5);
     expect(page.snapshot.staging.nextStage).toBe(2);
+  });
+
+  it('tells a player whose ship came apart so, with the cause, and offers the launch again while the wreck still falls', async () => {
+    const page = await Page.open('fleet-azimuth-pathfinder');
+    page.liftOff(40);
+    for (let i = 0; i < 60 * 30 && !page.assist.card?.again; i++) page.frame([], { yaw: 1 });
+    expect(page.snapshot.mission.failed).toBe(false);
+    expect(page.assist.card).toMatchObject({ tone: 'warn', again: true, text: expect.stringContaining('Broke up: aerodynamic load') });
+    expect(page.assist.autopilot).toBeNull();
   });
 
   it('a player who has put the guide away stages with one press', async () => {

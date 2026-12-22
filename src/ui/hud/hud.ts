@@ -961,6 +961,8 @@ export function createHud(opts: HudOptions): HudImpl {
         if (e.vesselId === s.followedVesselId) notify(`Part destroyed (${e.cause})`);
         break;
       case 'activeVesselChanged': {
+        // (What is left to look at after a loss is not a ship somebody was given.)
+        if (s.mission.failed || s.activeVesselId === null) break;
         const v = s.vessels.find((x) => x.id === e.vesselId);
         notify(`Now controlling ${v?.name ?? e.vesselId}`, 'info');
         break;

@@ -23,6 +23,8 @@ export interface AssistOptions {
   bindings: readonly Binding[];
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   notify(message: string, tone?: 'caution' | 'info'): void;
+  /** What broke of the ship while it still flies (null: nothing). */
+  damage?(): { cause: string } | null;
   /** The throttle lever of the keyboard's controller: it starts where the autopilot left it. */
   setThrottle(value: number): void;
 }
@@ -194,6 +196,14 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     const { status } = pilot;
     if (status) return { ...noKeys, heading: 'Autopilot flies', tone: 'wait', stage: advice?.stage ?? 0, title: status.now, text: `Next: ${status.next}. Touch the stick to take over.`, key: null, progress: null };
     if (!open) return null;
+    const broken = inOrbit ? null : (o.damage?.() ?? null);
+    if (broken) {
+      const own = s.vessels.find((x) => x.id === shipId);
+      const canopies = own?.parts.some((p) => p.modules.some((m) => m.type === 'parachute')) ?? false;
+      const stage = keyOf(bindings, 'stage');
+      const text = canopies ? `${broken.cause}. This piece has parachutes: open them below 5 km.` : `${broken.cause}. What is left of it does not reach orbit.`;
+      return { ...noKeys, tone: 'warn', stage: advice?.stage ?? 0, title: 'The ship has come apart', text, key: canopies && stage ? { verb: 'Press', caps: [stage] } : null, progress: null, again: true };
+    }
     if (inOrbit) {
       const situation = s.vessels.find((x) => x.id === shipId)?.situation;
       if (situation === 'landed' || situation === 'splashed') return { ...noKeys, tone: 'done', stage: GUIDE_STAGES.length - 1, title: 'You are down', text: 'From orbit back to the ground, in one piece.', key: null, progress: null };
@@ -254,7 +264,7 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     },
     get autopilot() {
       if (pilot.engaged) return { on: true, label: 'Take the controls', title: 'The autopilot flies: take the ship back (any stick key does it too)' };
-      if (!snapshot || inOrbit || !advice || OrbitAutopilot.refusal(snapshot) !== null) return null;
+      if (!snapshot || inOrbit || !advice || o.damage?.() || OrbitAutopilot.refusal(snapshot) !== null) return null;
       return { on: false, label: 'Autopilot to orbit', title: 'Let the autopilot fly this ship into orbit; the stick takes it back at any time' };
     },
     toggleGuide,
