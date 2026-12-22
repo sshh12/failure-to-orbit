@@ -4,7 +4,7 @@
  * down, `pg_ctl start`) while a pilot is under thrust and while a claim is being committed, and the game process
  * LIVES THROUGH IT:
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 \
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 \
  *     npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/pgrestart.test.ts
  *
  * (about three minutes; the numbers are out/scratch/server-persistence/pgrestart.json.)

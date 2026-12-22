@@ -14,7 +14,7 @@
  *  3. THE SAME WAIT, 8.6 s OF IT, AND THE PROCESS KILLED WHILE THE WRITER WAITS: the island is restored at a tick
  *     no further behind the last frame the client was sent than the bound and what it takes to notice it.
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/stall.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/stall.test.ts
  *
  * The numbers: out/scratch/server-persistence/stall.json.
  */

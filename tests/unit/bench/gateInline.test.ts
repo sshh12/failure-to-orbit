@@ -10,7 +10,7 @@ import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { gateCsp, inlineGate, scriptText } from '../../../tools/server/gatePlugin';
 
-const PAGE = '<!doctype html><html><head><meta name="fsp-main" content="/src/app/main.ts"></head><body><div id="boot-splash"></div>\n<script type="module" src="/src/gate/boot.ts" data-fsp-gate></script>\n<p id="after">after</p></body></html>';
+const PAGE = '<!doctype html><html><head><meta name="fto-main" content="/src/app/main.ts"></head><body><div id="boot-splash"></div>\n<script type="module" src="/src/gate/boot.ts" data-fto-gate></script>\n<p id="after">after</p></body></html>';
 
 /**
  * The text of the first script element of a page and what follows its end tag, as the HTML tokenizer finds
@@ -132,7 +132,7 @@ describe('finding 9a: the inlined gate is right for any code', () => {
     // The value was not kept: the replacement wrote "</script" for "</SCRIPT".
     expect(run(textual(HOSTILE[3]![1]))).toBe('</script >');
     // And "<script" was not escaped at all: after a "<!--" in a string it took the rest of the page into the script.
-    const page = PAGE.replace(/<script\b[^>]*data-fsp-gate[^>]*><\/script>/, () => `<script data-fsp-gate>${"__ok='<!--'+'<script>'"}</script>`);
+    const page = PAGE.replace(/<script\b[^>]*data-fto-gate[^>]*><\/script>/, () => `<script data-fto-gate>${"__ok='<!--'+'<script>'"}</script>`);
     expect(parseScript(page)!.rest).toBe('');
     expect(parseScript(inlineGate(PAGE, "__ok='<!--'+'<script>'"))!.rest).toContain('<p id="after">');
   });
@@ -140,7 +140,7 @@ describe('finding 9a: the inlined gate is right for any code', () => {
   it('code without any of the sequences is not touched, and is not parsed', () => {
     const code = "var a=1<2,b='<p>',c=/<b>/;__ok=a";
     expect(scriptText(code)).toBe(code);
-    expect(inlineGate(PAGE, code)).toContain(`<script data-fsp-gate>${code}</script>`);
+    expect(inlineGate(PAGE, code)).toContain(`<script data-fto-gate>${code}</script>`);
     expect(scriptText('this is not javascript at all')).toBe('this is not javascript at all');
     // A page without the marked script is left as it is.
     expect(inlineGate('<html></html>', 'x<!--y')).toBe('<html></html>');
@@ -160,7 +160,7 @@ describe('finding 9a: the inlined gate is right for any code', () => {
 
 describe('finding 9b: the hashes are of the bytes the browser hashes', () => {
   const sha256 = (text: string): string => `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
-  const lf = '<html><head><style>\n  body { margin: 0 }\n  p { color: red }\n</style></head><body><script data-fsp-gate>var a=1;\nvar b=2;\n</script></body></html>';
+  const lf = '<html><head><style>\n  body { margin: 0 }\n  p { color: red }\n</style></head><body><script data-fto-gate>var a=1;\nvar b=2;\n</script></body></html>';
   it('a page with CRLF line ends, and one with lone CRs, give the hashes of the page with LF: what the HTML parser leaves in the element', () => {
     const want = gateCsp(lf);
     expect(want['script-src']).toEqual([sha256('var a=1;\nvar b=2;\n')]);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildDefBundle, DEF_BUNDLE_META, defBundleText } from '../../src/core/defs/bundle';
 import { fsDefSource } from '../../src/core/defs/fsSource';
-import { defsBundleOf, fableDataPlugin, ISOLATION_HEADERS, listTilesets } from './dataPlugin';
+import { defsBundleOf, gameDataPlugin, ISOLATION_HEADERS, listTilesets } from './dataPlugin';
 
 type Handler = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
@@ -60,7 +60,7 @@ function get(url: string): Promise<Reply> {
 }
 
 beforeAll(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'fable-data-plugin-'));
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-data-plugin-'));
   write('data/tiles/moon/manifest.json', '{"id":"moon"}');
   write('data/tiles/earth/manifest.json', '{"id":"earth"}');
   write('data/tiles/earth/height/0/0/0/0.hgt', 'tile');
@@ -70,7 +70,7 @@ beforeAll(() => {
   write('data/defs/bodies/earth.json', '{}');
   write('data/defs/audio/mix.json', '{}');
   write('data/secret.txt', 'outside every mount');
-  const plugin = fableDataPlugin(root);
+  const plugin = gameDataPlugin(root);
   (plugin.configureServer as unknown as (server: { middlewares: { use(h: Handler): void } }) => void)({ middlewares: { use: (h) => (handler = h) } });
   emitted = new Map();
   (plugin.generateBundle as unknown as (this: { emitFile(f: { fileName: string; source: string | Uint8Array }): void }) => void).call({
@@ -82,7 +82,7 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('fableDataPlugin', () => {
+describe('gameDataPlugin', () => {
   it('lists the baked tile sets at /tiles/index.json: directories with a manifest, sorted (request render-core-2)', async () => {
     expect(listTilesets(path.join(root, 'data', 'tiles'))).toEqual(['earth', 'moon']);
     expect(listTilesets(path.join(root, 'data', 'nowhere'))).toEqual([]);
@@ -126,7 +126,7 @@ describe('fableDataPlugin', () => {
 
 describe('frozen definitions (the browser tests\' server)', () => {
   it('serves the library as it was when the server started, whatever is saved, added or removed afterwards', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fable-data-frozen-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-data-frozen-'));
     const put = (rel: string, content: string): void => {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.writeFileSync(path.join(dir, rel), content);
@@ -136,7 +136,7 @@ describe('frozen definitions (the browser tests\' server)', () => {
     put('data/tiles/earth/manifest.json', '{"id":"earth"}');
     const live = handler;
     try {
-      const plugin = fableDataPlugin(dir, { freezeDefs: true });
+      const plugin = gameDataPlugin(dir, { freezeDefs: true });
       (plugin.configureServer as unknown as (server: { middlewares: { use(h: Handler): void } }) => void)({ middlewares: { use: (h) => (handler = h) } });
       // Another agent saves a definition, adds one and removes one.
       put('data/defs/parts/tank.json', '{"dryMass":2}');
@@ -153,7 +153,7 @@ describe('frozen definitions (the browser tests\' server)', () => {
       put('data/tiles/earth/manifest.json', '{"id":"earth","v":2}');
       expect((await get('/tiles/earth/manifest.json')).body).toBe('{"id":"earth","v":2}');
       // Without the switch the same directory is read live.
-      const plain = fableDataPlugin(dir, { freezeDefs: false });
+      const plain = gameDataPlugin(dir, { freezeDefs: false });
       (plain.configureServer as unknown as (server: { middlewares: { use(h: Handler): void } }) => void)({ middlewares: { use: (h) => (handler = h) } });
       expect((await get('/defs/parts/tank.json')).body).toBe('{"dryMass":2}');
       expect(JSON.parse((await get('/defs/index.json')).body)).toEqual({ files: ['parts/new-part.json', 'parts/tank.json'] });
@@ -172,7 +172,7 @@ describe('the definitions as one file (request lead-18)', () => {
     generateBundle(this: { emitFile(f: { fileName: string; source: string | Uint8Array }): void }): void;
   };
   const run = (command: 'build' | 'serve'): { files: Map<string, string>; tags: ReturnType<Hooks['transformIndexHtml']> } => {
-    const plugin = fableDataPlugin(root) as unknown as Hooks;
+    const plugin = gameDataPlugin(root) as unknown as Hooks;
     plugin.configResolved({ command, base: '/' });
     plugin.buildStart();
     const files = new Map<string, string>();

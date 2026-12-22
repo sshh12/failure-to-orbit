@@ -17,7 +17,7 @@
 import type { Db } from './pool';
 
 /** The first key of the advisory lock (the second is the hash of the schema and the lease's name). */
-const LOCK_CLASS = 0x465350;
+const LOCK_CLASS = 0x46544f; // "FTO"
 
 export interface LeaseOptions {
   db: Db;

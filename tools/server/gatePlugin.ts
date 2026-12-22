@@ -4,7 +4,7 @@
  * until the gate has passed.
  *
  * The page as written (index.html) holds no code: `<script type="module" src="/src/gate/boot.ts"
- * data-fsp-gate>` and `<meta name="fsp-main" content="/src/app/main.ts">`. The development server serves it
+ * data-fto-gate>` and `<meta name="fto-main" content="/src/app/main.ts">`. The development server serves it
  * as it is (the gate is then a handful of module requests before the program). In a BUILD this plugin
  *   1. bundles src/gate/boot.ts with rolldown (Vite's own bundler) into one minified classic script compiled
  *      for `GATE_TARGET`, a much older syntax level than the program's: a browser that cannot run the game
@@ -27,8 +27,8 @@ import type { Plugin } from 'vite';
 import { GATE_CSS } from '../../src/gate/page';
 
 /** The gate script element of the page and the meta element that names the program. */
-const GATE_SCRIPT = /<script\b[^>]*\bdata-fsp-gate\b[^>]*>\s*<\/script>/;
-const MAIN_META = /(<meta\s+name="fsp-main"\s+content=")([^"]*)("\s*\/?>)/;
+const GATE_SCRIPT = /<script\b[^>]*\bdata-fto-gate\b[^>]*>\s*<\/script>/;
+const MAIN_META = /(<meta\s+name="fto-main"\s+content=")([^"]*)("\s*\/?>)/;
 /** The syntax level the gate is compiled for: async functions, and nothing newer (no `?.`, `??`, `catch {`, object spread). */
 export const GATE_TARGET = 'es2017';
 /** The file of the build that lists what a Content-Security-Policy must allow for the page. */
@@ -149,18 +149,18 @@ export function scriptText(code: string): string {
 export function inlineGate(html: string, gateCode: string): string {
   if (!GATE_SCRIPT.test(html)) return html;
   const safeCode = scriptText(gateCode);
-  return html.replace(GATE_SCRIPT, () => `<script data-fsp-gate>${safeCode}</script>`);
+  return html.replace(GATE_SCRIPT, () => `<script data-fto-gate>${safeCode}</script>`);
 }
 
-/** The program the page names (`<meta name="fsp-main">`), or null. */
+/** The program the page names (`<meta name="fto-main">`), or null. */
 export function mainOf(html: string): string | null {
   const m = MAIN_META.exec(html);
   return m ? m[2]! : null;
 }
 
-/** The page with another address in `<meta name="fsp-main">`. */
+/** The page with another address in `<meta name="fto-main">`. */
 export function setMain(html: string, url: string): string {
-  if (!MAIN_META.test(html)) throw new Error('gatePlugin: the page has no <meta name="fsp-main" content="...">');
+  if (!MAIN_META.test(html)) throw new Error('gatePlugin: the page has no <meta name="fto-main" content="...">');
   const escaped = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   return html.replace(MAIN_META, (_m, a: string, _old: string, c: string) => a + escaped + c);
 }
@@ -208,7 +208,7 @@ export function gatePlugin(repoRoot: string): Plugin[] {
   const page = (): string => fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
   return [
     {
-      name: 'fsp-gate',
+      name: 'fto-gate',
       configResolved(config) {
         building = config.command === 'build';
         base = config.base;
@@ -218,7 +218,7 @@ export function gatePlugin(repoRoot: string): Plugin[] {
         const html = page();
         if (!GATE_SCRIPT.test(html)) return;
         const main = mainOf(html);
-        if (!main) this.error('gatePlugin: index.html has the gate script but no <meta name="fsp-main" content="...">');
+        if (!main) this.error('gatePlugin: index.html has the gate script but no <meta name="fto-main" content="...">');
         mainId = path.join(repoRoot, main);
         if (!fs.existsSync(mainId)) this.error(`gatePlugin: the program ${main} named by index.html does not exist`);
         // The program is an entry of its own: nothing in the page names it until the gate has passed.
@@ -234,7 +234,7 @@ export function gatePlugin(repoRoot: string): Plugin[] {
       },
     },
     {
-      name: 'fsp-gate:page',
+      name: 'fto-gate:page',
       enforce: 'post',
       generateBundle(_options, bundle) {
         if (!building || !mainId) return;
@@ -243,7 +243,7 @@ export function gatePlugin(repoRoot: string): Plugin[] {
         for (const file of Object.values(bundle)) {
           if (file.type !== 'asset' || !file.fileName.endsWith('.html')) continue;
           const html = typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8');
-          if (!/<script data-fsp-gate>/.test(html)) continue;
+          if (!/<script data-fto-gate>/.test(html)) continue;
           const css = (main as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata?.importedCss;
           if (css && css.size > 0) this.error(`gatePlugin: the program imports CSS (${[...css].join(', ')}): the gate loads a script only; inline the styles or teach src/gate to add the sheet after a pass`);
           const out = setMain(html, base + main.fileName);

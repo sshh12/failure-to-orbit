@@ -5,7 +5,7 @@
  * 404 for an indexed object and, after one refresh of the pack list, on a 403; and a terrain hash at fixed
  * points through the pack source equals the terrain guard. Runs INSIDE the stack (page=dev serves the lab):
  *
- *   STACK_NAME=fsp-platform-delivery npm run stack -- -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/platform/packs.spec.ts --project=functional
+ *   STACK_NAME=fto-platform-delivery npm run stack -- -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/platform/packs.spec.ts --project=functional
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';

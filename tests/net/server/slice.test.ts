@@ -13,7 +13,7 @@
  * THE RULES ARE THE DEFAULT ONES (the pad duties of 9.4 with range safety: universe-directory-12 item 1 is mended
  * by ce8fdc17), on a new database:
  *
- *   STACK_NAME=fsp-server-persistence NET=1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server
+ *   STACK_NAME=fto-server-persistence NET=1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server
  *
  * (the stack's own default is the library's rule set `local`; the store suite of the same directory runs beside it)
  *

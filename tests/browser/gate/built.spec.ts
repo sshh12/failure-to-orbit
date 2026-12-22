@@ -47,7 +47,7 @@ async function serveBuild(context: BrowserContext, fail: (file: string) => boole
   return asked;
 }
 
-const mainChunk = (): string => /<meta name="fsp-main" content="([^"]+)"/.exec(built.html)![1]!;
+const mainChunk = (): string => /<meta name="fto-main" content="([^"]+)"/.exec(built.html)![1]!;
 
 test('the built page passes with no request before the checks, then loads the program', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -55,15 +55,15 @@ test('the built page passes with no request before the checks, then loads the pr
   const page = await context.newPage();
   await page.goto(appUrl('/?governor=off&mute=1&capturepill=0'));
   await page.waitForFunction(() => window.__test !== undefined, undefined, { timeout: 90_000 });
-  const handoff = await page.evaluate(() => window.__fspGate!);
+  const handoff = await page.evaluate(() => window.__ftoGate!);
   expect(handoff.report.pass).toBe(true);
   expect(handoff.ms).toBeLessThan(2000);
   // The document, then the program: the gate itself asked for nothing.
   expect(asked[0]).toBe('/');
   expect(asked[1]).toBe(mainChunk());
   expect(asked.filter((p) => p.includes('/src/'))).toEqual([]);
-  expect(await page.locator('#fsp-gate').count()).toBe(0);
-  expect(await page.locator('script[data-fsp-gate]').evaluate((s) => [(s as HTMLScriptElement).src, (s as HTMLScriptElement).type, s.textContent!.length > 4000])).toEqual(['', '', true]);
+  expect(await page.locator('#fto-gate').count()).toBe(0);
+  expect(await page.locator('script[data-fto-gate]').evaluate((s) => [(s as HTMLScriptElement).src, (s as HTMLScriptElement).type, s.textContent!.length > 4000])).toEqual(['', '', true]);
   console.log(`[gate built] build ${built.seconds.toFixed(1)} s; pass in ${handoff.ms.toFixed(0)} ms; first requests: ${asked.slice(0, 4).join(', ')}`);
   await context.close();
 });
@@ -73,11 +73,11 @@ test('the built page blocks a phone without one request for the program', async 
   const asked = await serveBuild(context);
   const page = await context.newPage();
   await page.goto(appUrl('/'));
-  await page.waitForSelector('#fsp-gate[data-reason="mobile"]', { timeout: 30_000 });
+  await page.waitForSelector('#fto-gate[data-reason="mobile"]', { timeout: 30_000 });
   await page.waitForLoadState('networkidle');
   expect(asked.filter((p) => FORBIDDEN.test(p))).toEqual([]);
   expect(asked.filter((p) => p !== '/' && p !== '/status.json')).toEqual([]);
-  await expect(page.locator('#fsp-gate h1')).toHaveText(/desktop computer/i);
+  await expect(page.locator('#fto-gate h1')).toHaveText(/desktop computer/i);
   await saveScreenshot(page, 'capability-settings', 'gate-built-mobile');
   await context.close();
 });
@@ -91,12 +91,12 @@ test('the built page ends on deviceFailed with Reload when the graphics process 
   const page = await context.newPage();
   const t0 = Date.now();
   await page.goto(appUrl('/'));
-  await page.waitForSelector('#fsp-gate[data-reason="deviceFailed"]', { timeout: 30_000 });
+  await page.waitForSelector('#fto-gate[data-reason="deviceFailed"]', { timeout: 30_000 });
   const waited = (Date.now() - t0) / 1000;
   expect(waited).toBeGreaterThan(7.5);
   expect(waited).toBeLessThan(14);
-  await expect(page.locator('#fsp-gate')).toContainText('did not answer the request for a graphics adapter within 8 seconds');
-  await expect(page.locator('#fsp-gate button[data-action="reload"]')).toBeVisible();
+  await expect(page.locator('#fto-gate')).toContainText('did not answer the request for a graphics adapter within 8 seconds');
+  await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
   await page.waitForLoadState('networkidle');
   expect(asked.filter((p) => FORBIDDEN.test(p))).toEqual([]);
   await saveScreenshot(page, 'capability-settings', 'gate-built-deviceFailed');
@@ -108,9 +108,9 @@ test('the built page says the game could not be loaded when the program chunk do
   const asked = await serveBuild(context, (file) => `/${file}` === mainChunk());
   const page = await context.newPage();
   await page.goto(appUrl('/'));
-  await page.waitForSelector('#fsp-gate[data-reason="loadFailed"]', { timeout: 30_000 });
-  await expect(page.locator('#fsp-gate h1')).toHaveText(/could not be loaded/i);
-  await expect(page.locator('#fsp-gate button[data-action="reload"]')).toBeVisible();
+  await page.waitForSelector('#fto-gate[data-reason="loadFailed"]', { timeout: 30_000 });
+  await expect(page.locator('#fto-gate h1')).toHaveText(/could not be loaded/i);
+  await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
   expect(asked.filter((p) => p === mainChunk())).toHaveLength(1);
   expect(await page.evaluate(() => window.__test === undefined)).toBe(true);
   await saveScreenshot(page, 'capability-settings', 'gate-built-loadFailed');
@@ -123,12 +123,12 @@ test('the built page says the game could not be loaded when the program arrives 
   const page = await context.newPage();
   const t0 = Date.now();
   await page.goto(appUrl('/'));
-  await page.waitForSelector('#fsp-gate[data-reason="loadFailed"]', { timeout: 30_000 });
+  await page.waitForSelector('#fto-gate[data-reason="loadFailed"]', { timeout: 30_000 });
   // WAS: the boot screen with "Still loading. If nothing happens, reload the page" after 12 s.
   expect((Date.now() - t0) / 1000).toBeLessThan(10);
-  await expect(page.locator('#fsp-gate h1')).toHaveText(/could not be loaded/i);
-  await expect(page.locator('#fsp-gate')).toContainText('the game stopped as it started: boom as it starts.');
-  await expect(page.locator('#fsp-gate button[data-action="reload"]')).toBeVisible();
+  await expect(page.locator('#fto-gate h1')).toHaveText(/could not be loaded/i);
+  await expect(page.locator('#fto-gate')).toContainText('the game stopped as it started: boom as it starts.');
+  await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
   expect(await page.locator('#boot-splash').count()).toBe(0);
   await saveScreenshot(page, 'capability-settings', 'gate-built-startFailed');
   await context.close();

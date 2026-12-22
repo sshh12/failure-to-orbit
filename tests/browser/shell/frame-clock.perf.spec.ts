@@ -268,12 +268,12 @@ Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-public class FableDisplayState : NativeWindow {
+public class FtoDisplayState : NativeWindow {
   [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid PowerSettingGuid, int Flags);
   [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(IntPtr handle);
   public int State = -1;
   static Guid ConsoleDisplayState = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
-  public FableDisplayState() { CreateHandle(new CreateParams()); }
+  public FtoDisplayState() { CreateHandle(new CreateParams()); }
   public int Read() {
     IntPtr h = RegisterPowerSettingNotification(Handle, ref ConsoleDisplayState, 0);
     DateTime t = DateTime.Now;
@@ -287,7 +287,7 @@ public class FableDisplayState : NativeWindow {
   }
 }
 '@
-$d = New-Object FableDisplayState
+$d = New-Object FtoDisplayState
 "display=$($d.Read())"
 `);
   const m = /display=(-?\d+)/.exec(out);
@@ -298,10 +298,10 @@ $d = New-Object FableDisplayState
 function displayPower(state: 'off'): void {
   if (state !== 'off') return;
   powershell(`
-Add-Type -Namespace Fable -Name Monitor -MemberDefinition @'
+Add-Type -Namespace Fto -Name Monitor -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr hWnd, uint Msg, System.IntPtr wParam, System.IntPtr lParam);
 '@
-[void][Fable.Monitor]::PostMessage([System.IntPtr]0xFFFF, 0x0112, [System.IntPtr]0xF170, [System.IntPtr]2)
+[void][Fto.Monitor]::PostMessage([System.IntPtr]0xFFFF, 0x0112, [System.IntPtr]0xF170, [System.IntPtr]2)
 "sent"
 `);
 }

@@ -116,7 +116,7 @@ window.__platform = {
     return { bytesMs, decodedMs: performance.now() - t0, bytes: b.length, stats: src.stats() };
   },
   async opfsOwnership() {
-    const dirName = 'fsp-packs-lab-ownership';
+    const dirName = 'fto-packs-lab-ownership';
     const root = await navigator.storage.getDirectory();
     await root.removeEntry(dirName, { recursive: true }).catch(() => undefined);
     const h = 'b'.repeat(32);

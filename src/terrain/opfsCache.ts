@@ -6,7 +6,7 @@
  * entry can never be stale. The cache keeps at most `maxBytes`; past it, the least recently used entries are
  * removed until 90 % of the budget is in use. Recency is a counter, not a clock (src/terrain is headless).
  *
- * Layout: one directory (`fsp-packs` by default) holding one file per entry and `ledger.json` (entry, bytes,
+ * Layout: one directory (`fto-packs` by default) holding one file per entry and `ledger.json` (entry, bytes,
  * last use). The ledger is written after every LEDGER_EVERY puts, after every eviction and on `flush()`; at
  * open, entry files the ledger does not know (written after its last save) are adopted as the least recently
  * used, so nothing is lost or orphaned, and anything else in the directory is removed.
@@ -17,7 +17,7 @@
  * a read slower, never fail it.
  *
  * One owner: the directory and its ledger have one writer across the origin's tabs and workers, the holder of
- * the Web Lock `fsp-opfs-cache:<dir>` (taken when the cache opens, held until `close()` or the end of the
+ * the Web Lock `fto-opfs-cache:<dir>` (taken when the cache opens, held until `close()` or the end of the
  * context). A context that does not get the lock opens the cache READ-ONLY: it reads entries by key (with the
  * same size check) and its puts are no-ops, so two writers can never evict, adopt or rewrite the ledger
  * against each other. Without the Web Locks API (none in Node) the cache is the owner.
@@ -39,7 +39,7 @@ export interface ByteCache {
   close(): Promise<void>;
 }
 
-export const OPFS_CACHE_DIR = 'fsp-packs';
+export const OPFS_CACHE_DIR = 'fto-packs';
 const LEDGER = 'ledger.json';
 const LEDGER_EVERY = 64;
 const KEY_RE = /^[0-9a-f]{32}\.\d+\.(\d+)$/;
@@ -137,7 +137,7 @@ export async function openOpfsCache(o: OpfsCacheOptions): Promise<ByteCache> {
   const dirName = o.dirName ?? OPFS_CACHE_DIR;
   const dir = await root.getDirectoryHandle(dirName, { create: true });
   const locks = o.locks === undefined ? webLocks() : o.locks;
-  const release = locks ? await tryLock(locks, `fsp-opfs-cache:${dirName}`) : noop;
+  const release = locks ? await tryLock(locks, `fto-opfs-cache:${dirName}`) : noop;
 
   /** A file's bytes when its size is the key's length; null for a miss. Never throws. */
   const readChecked = async (key: string): Promise<Uint8Array | null> => {

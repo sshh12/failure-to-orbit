@@ -44,7 +44,7 @@ export function stackEndpointsPlugin(headers: Record<string, string> = {}): Plug
     res.end(req.method === 'HEAD' ? undefined : body);
   };
   return {
-    name: 'fable-stack-endpoints',
+    name: 'fto-stack-endpoints',
     configureServer(server) {
       server.middlewares.use(handler);
     },

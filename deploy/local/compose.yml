@@ -1,7 +1,7 @@
 # The high-fidelity form of the local stack (ARCHITECTURE 16.4): reached ONLY through the launcher,
-#   STACK_NAME=fsp-<package> npm run stack -- --compose -- <suite>
+#   STACK_NAME=fto-<package> npm run stack -- --compose -- <suite>
 # which holds the stack slot, refuses unless the WSL 2 VM is capped at 6 GB (%UserProfile%\.wslconfig),
-# starts the Docker daemon if it is stopped and stops what it started. Project name fsp-<STACK_NAME>.
+# starts the Docker daemon if it is stopped and stops what it started. Project name fto-<STACK_NAME>.
 #
 #   postgres  the Postgres 18 image Railway's template is built on, created with production's cluster
 #             settings (POSTGRES_INITDB_ARGS) and production's ALTER SYSTEM values
@@ -13,13 +13,13 @@
 #             the host follows game's presigned URLs to it. Not the host's stand-in: on this machine no
 #             container reaches a process on the Windows host (found on the first compose run, 2026-11-17)
 #   dump      the dump role of the same image, on demand: docker compose run --rm dump
-name: fsp-local
+name: fto-local
 
 x-image: &image
   build:
     context: ../..
     dockerfile: deploy/Dockerfile
-  image: fsp-roles:local
+  image: fto-roles:local
 
 x-packs: &packs
   PACKS_BUCKET: packs
@@ -36,17 +36,17 @@ services:
     image: postgres:18-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
     environment:
       POSTGRES_PASSWORD: stack-local
-      POSTGRES_DB: fsp
-      # Production's cluster settings. FSP_PG_INITDB_ARGS replaces them ONLY to prove the refusal: a cluster
+      POSTGRES_DB: fto
+      # Production's cluster settings. FTO_PG_INITDB_ARGS replaces them ONLY to prove the refusal: a cluster
       # created otherwise must be refused by the launcher (tests/unit/platform/stack-selftest.ts, refuse-docker).
-      POSTGRES_INITDB_ARGS: ${FSP_PG_INITDB_ARGS:---encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8}
+      POSTGRES_INITDB_ARGS: ${FTO_PG_INITDB_ARGS:---encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8}
     command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_wal_size=256MB", "-c", "min_wal_size=64MB", "-c", "max_connections=40"]
     ports: ["127.0.0.1:47220:5432"]
     volumes: ["pg:/var/lib/postgresql"]
     mem_limit: 512m
     cpus: 1
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d fsp"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fto"]
       interval: 1s
       timeout: 3s
       retries: 60
@@ -94,7 +94,7 @@ services:
     environment:
       ROLES: game
       PORT: "8080"
-      DATABASE_URL: postgres://postgres:stack-local@postgres:5432/fsp
+      DATABASE_URL: postgres://postgres:stack-local@postgres:5432/fto
       PACK_MIRROR_ORDER: bucket,mirror
       MIRROR_BASE: http://127.0.0.1:47202/p/
       MIRROR_MODE: slices
@@ -138,7 +138,7 @@ services:
     profiles: ["jobs"]
     environment:
       ROLES: dump
-      DATABASE_URL: postgres://postgres:stack-local@postgres:5432/fsp
+      DATABASE_URL: postgres://postgres:stack-local@postgres:5432/fto
       DUMPS_BUCKET: dumps
       DUMPS_ENDPOINT: http://minio:9000
       DUMPS_REGION: us-east-1

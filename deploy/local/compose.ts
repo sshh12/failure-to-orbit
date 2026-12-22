@@ -68,7 +68,7 @@ export function stopDaemon(say: (l: string) => void): void {
 }
 
 /**
- * `--db=docker`: the compose file's Postgres 18 service alone (project fsp-<name>), on the stack's Postgres port,
+ * `--db=docker`: the compose file's Postgres 18 service alone (project fto-<name>), on the stack's Postgres port,
  * with production's cluster settings; refused like the embedded one if the cluster is not UTF8 / builtin.
  */
 export async function startDockerPostgres(
@@ -77,7 +77,7 @@ export async function startDockerPostgres(
   say: (l: string) => void,
 ): Promise<{ readyMs: number; facts: import('../roles/hello').ClusterFacts; stop: () => Promise<void> }> {
   assertDockerAllowed();
-  const project = `fsp-${name}`.toLowerCase();
+  const project = `fto-${name}`.toLowerCase();
   const started = await ensureDaemon(say);
   if (fresh) docker(['compose', '-f', COMPOSE_FILE, '-p', project, 'down', '-v'], 120_000);
   const t0 = performance.now();
@@ -86,7 +86,7 @@ export async function startDockerPostgres(
   const readyMs = performance.now() - t0;
   const { default: pg } = await import('pg');
   const { clusterFacts, productionLocale } = await import('../roles/hello');
-  const c = new pg.Client({ connectionString: 'postgres://postgres:stack-local@127.0.0.1:47220/fsp' });
+  const c = new pg.Client({ connectionString: 'postgres://postgres:stack-local@127.0.0.1:47220/fto' });
   await c.connect();
   const facts = await clusterFacts(c);
   await c.end();
@@ -116,14 +116,14 @@ export interface ComposeRun {
 const quoteArg = (a: string): string => (/^[A-Za-z0-9_\-./:=@,+\\*]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
 
 /**
- * Bring the compose stack up (project fsp-<name>), run the command with STACK_URL (the shell in the image),
+ * Bring the compose stack up (project fto-<name>), run the command with STACK_URL (the shell in the image),
  * STACK_ENDPOINTS and COMPOSE_PROJECT set, and take everything down again.
  */
 export async function runCompose(o: ComposeRun): Promise<number> {
   assertDockerAllowed();
   if (o.opts.shape !== 'combined') throw new Error('the compose form runs the combined shape (the suites of 28.6 that need signals and the pinned build)');
   o.takeLock();
-  const project = `fsp-${o.name}`.toLowerCase();
+  const project = `fto-${o.name}`.toLowerCase();
   const dataDir = path.join(REPO, 'data', 'stack', o.name);
   fs.mkdirSync(dataDir, { recursive: true });
   let started = false;

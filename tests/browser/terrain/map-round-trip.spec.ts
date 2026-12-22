@@ -88,7 +88,7 @@ test('the map round trip on the pad: what arrives in the map and on the way back
   const round = { rest, inTheMap: d(rest, inMap), onTheWayBack: d(inMap, back), afterTheReturn: d(inMap, idle), atTheEnd: idle, deepest: { rest: rest.deepest, inMap: inMap.deepest, firstFrameBack: back.deepest, atTheEnd: idle.deepest } };
   const dir = path.join(process.cwd(), 'out', 'terrain');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'map-round-trip.json'), JSON.stringify({ when: new Date().toISOString(), commit: process.env.FSP_HARNESS_COMMIT?.slice(0, 8) ?? '', ...round }, null, 1));
+  fs.writeFileSync(path.join(dir, 'map-round-trip.json'), JSON.stringify({ when: new Date().toISOString(), commit: process.env.FTO_HARNESS_COMMIT?.slice(0, 8) ?? '', ...round }, null, 1));
   const say = (x: { uploaded: number; evicted: number; evictedOfView: number; streamedAgain: number; cancelled: number }): string =>
     `${x.uploaded} uploaded (${x.streamedAgain} of them streamed again), ${x.evicted} evicted (${x.evictedOfView} of them a view had used at some time), ${x.cancelled} cancelled`;
   console.log(

@@ -33,7 +33,7 @@ export interface AudioEngineStatus {
 }
 
 /** The engine plus read-only handles that labs and offline renders reuse (config, decoded assets). */
-export interface FableAudioEngine extends AudioEngine {
+export interface GameAudioEngine extends AudioEngine {
   readonly config: AudioConfig | null;
   readonly bank: AssetBank | null;
   readonly defs: DefLibrary | null;
@@ -55,7 +55,7 @@ function analyserLevels(a: AnalyserNode, time: Float32Array<ArrayBuffer>, freq: 
   return levelsFromAnalyser(time, freq, a.context.sampleRate);
 }
 
-export function createAudioEngine(options: AudioEngineOptions = {}): FableAudioEngine {
+export function createAudioEngine(options: AudioEngineOptions = {}): GameAudioEngine {
   const make = options.createContext ?? ((o: AudioContextOptions) => new AudioContext(o));
   let ctx: AudioContext | null = null;
   let config: AudioConfig | null = null;
@@ -135,7 +135,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): FableAudioE
   };
   const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
 
-  const engine: FableAudioEngine = {
+  const engine: GameAudioEngine = {
     get config() {
       return config;
     },

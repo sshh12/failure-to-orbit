@@ -18,7 +18,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-USER_AGENT = "fable-bake/1.0 (build-time data bake)"
+USER_AGENT = "fto-bake/1.0 (build-time data bake)"
 CHUNK = 64 * 1024 * 1024
 
 

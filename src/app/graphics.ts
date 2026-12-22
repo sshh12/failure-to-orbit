@@ -1,6 +1,6 @@
 /**
  * The game's graphics profile (ARCHITECTURE 24; docs/handoff/capability-settings.md section 10 and 10b): what
- * the capability gate found is read from `window.__fspGate`, the record of this adapter from `localStorage`
+ * the capability gate found is read from `window.__ftoGate`, the record of this adapter from `localStorage`
  * (src/bench `startGraphics`, fitted to the canvas at its settled size), the profile is applied through
  * `Renderer.setQuality` before the title, and the Settings screen's graphics page is capability-settings' own
  * model over this page's renderer (`GraphicsHost`: a change is applied at once, the scene behind the menu is
@@ -194,7 +194,7 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
 
   // What the gate found (the adapter's key, its traits, its class, the browser and the display, `?safe=1`). A page
   // that was loaded without the gate's script states the same from the device it has.
-  const gate = window.__fspGate;
+  const gate = window.__ftoGate;
   const report = deps.gpu.report;
   const adapterKey = gate?.report.fingerprint ?? adapterKeyOf({ vendor: report.vendor, architecture: report.architecture, description: report.description });
   const context = gate?.context ?? contextOf({ browser: /Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent)?.[0]?.toLowerCase().replace('/', ' ') ?? 'unknown', displayPx: [window.screen.width * window.devicePixelRatio, window.screen.height * window.devicePixelRatio], dpr: window.devicePixelRatio });

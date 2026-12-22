@@ -12,7 +12,7 @@
  *     passes that were long or late with what they carried, the site's load, and the longest the flying pilot went
  *     without a frame.
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/tail.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/tail.test.ts
  *
  * WHAT IT HOLDS (asserted): every reservation is seated; the run made at least 1,000 transactions' ages (`ALONE_S`,
  * four minutes under thrust alone: the precondition); no transaction's oldest batch was older than the row's 250 ms

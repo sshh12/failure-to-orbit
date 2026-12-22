@@ -304,7 +304,7 @@ export function memoryStorage(): IdentityStorage {
  * objects by structured clone: the private half stays non-extractable), and `navigator.storage.persist()`
  * for the promise to keep it. `storageManager` absent: the browser cannot be asked (taken as not persistent).
  */
-export function indexedDbStorage(factory: IDBFactory, storageManager: { persist(): Promise<boolean>; persisted?(): Promise<boolean> } | null, name = 'fsp-identity'): IdentityStorage {
+export function indexedDbStorage(factory: IDBFactory, storageManager: { persist(): Promise<boolean>; persisted?(): Promise<boolean> } | null, name = 'fto-identity'): IdentityStorage {
   const STORE = 'identity';
   const KEY = 'device';
   const open = (): Promise<IDBDatabase> =>

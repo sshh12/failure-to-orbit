@@ -21,7 +21,7 @@ const sha256 = (text: string): string => `sha256-${createHash('sha256').update(t
 
 describe('the page as written', () => {
   it('holds no code: the gate is a module script with a src, the program a meta element', () => {
-    expect(indexHtml).toMatch(/<script type="module" src="\/src\/gate\/boot\.ts" data-fsp-gate><\/script>/);
+    expect(indexHtml).toMatch(/<script type="module" src="\/src\/gate\/boot\.ts" data-fto-gate><\/script>/);
     expect(mainOf(indexHtml)).toBe('/src/app/main.ts');
     // No other script element, and none that names the program.
     expect(indexHtml.match(/<script\b/g)).toHaveLength(1);
@@ -53,24 +53,24 @@ describe('the gate bundle', () => {
     expect(code).toMatch(/async /);
   });
   it('holds the style it injects, byte for byte (the hash of gate-csp.json is of this text)', () => {
-    expect(code).toContain('#fsp-gate{position:fixed');
-    expect(GATE_CSS).toContain('#fsp-gate{position:fixed');
+    expect(code).toContain('#fto-gate{position:fixed');
+    expect(GATE_CSS).toContain('#fto-gate{position:fixed');
   });
 });
 
 describe('inlineGate', () => {
   it('puts the code in place of the gate script element', () => {
     const out = inlineGate(indexHtml, '(function(){window.x=1})();');
-    expect(out).toContain('<script data-fsp-gate>(function(){window.x=1})();</script>');
+    expect(out).toContain('<script data-fto-gate>(function(){window.x=1})();</script>');
     expect(out).not.toContain('/src/gate/boot.ts');
     expect(earlyRequests(out)).toEqual([]);
   });
   it("leaves `$'`, `$&` and `$1` in the code alone (the reviewer's probe: its bytes went from 44 to 876 through a replacement string)", () => {
     const probe = "var a='costs $'+1;var b=\"x$&y\";var c=/^\\d+$/;";
     const out = inlineGate(indexHtml, probe);
-    const inlined = /<script data-fsp-gate>([\s\S]*?)<\/script>/.exec(out)![1]!;
+    const inlined = /<script data-fto-gate>([\s\S]*?)<\/script>/.exec(out)![1]!;
     expect(inlined).toBe(probe);
-    expect(out.length).toBe(indexHtml.length - '<script type="module" src="/src/gate/boot.ts" data-fsp-gate></script>'.length + '<script data-fsp-gate></script>'.length + probe.length);
+    expect(out.length).toBe(indexHtml.length - '<script type="module" src="/src/gate/boot.ts" data-fto-gate></script>'.length + '<script data-fto-gate></script>'.length + probe.length);
   });
   it('escapes what would end the script element, and leaves other pages alone', () => {
     const out = inlineGate(indexHtml, 'var s="</script><!--";');
@@ -99,7 +99,7 @@ describe('the built page (an in-memory production build; nothing is written)', (
   it('carries the gate inline and starts the checks with no request', () => {
     const scripts = [...built.html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
     expect(scripts).toHaveLength(1);
-    expect(scripts[0]![1]).toBe(' data-fsp-gate');
+    expect(scripts[0]![1]).toBe(' data-fto-gate');
     expect(scripts[0]![2]!.length).toBeGreaterThan(4000);
     expect(earlyRequests(built.html)).toEqual([]);
     expect(built.html).not.toMatch(/modulepreload|crossorigin/);
@@ -116,13 +116,13 @@ describe('the built page (an in-memory production build; nothing is written)', (
     // The gate is no chunk of the build: its code is in the page and nowhere else.
     const chunks = [...built.files.entries()].filter(([, f]) => f.chunk !== null);
     expect(chunks.filter(([, f]) => (f.chunk!.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/gate/'))).toEqual([]);
-    expect(String(file!.body)).not.toContain('fsp-gate-style');
+    expect(String(file!.body)).not.toContain('fto-gate-style');
     console.log(`[gate build] the program ${main}: ${Buffer.byteLength(String(file!.body))} B; ${chunks.length} chunk(s) in the build`);
   });
   it('emits the hashes a Content-Security-Policy must allow, and they are the hashes of the page', () => {
     const csp = JSON.parse(String(built.files.get(GATE_CSP_FILE)!.body)) as { page: string; 'script-src': string[]; 'style-src': string[] };
     expect(csp.page).toBe('index.html');
-    const script = /<script data-fsp-gate>([\s\S]*?)<\/script>/.exec(built.html)![1]!;
+    const script = /<script data-fto-gate>([\s\S]*?)<\/script>/.exec(built.html)![1]!;
     const style = /<style>([\s\S]*?)<\/style>/.exec(built.html)![1]!;
     expect(csp['script-src']).toEqual([sha256(script)]);
     expect(csp['style-src']).toEqual([sha256(style), sha256(GATE_CSS)]);

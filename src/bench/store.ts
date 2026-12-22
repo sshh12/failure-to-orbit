@@ -1,6 +1,6 @@
 /**
  * The graphics settings on this device (frontend-ux 9.6; user decision: settings stay on the device):
- * `localStorage['fsp.graphics.v1']` holds one record per ADAPTER (the gate's `adapterKeyOf`, and beside it
+ * `localStorage['fto.graphics.v1']` holds one record per ADAPTER (the gate's `adapterKeyOf`, and beside it
  * the gate's `adapterTraitsOf`: see below), each with what was measured, the canvas it was solved for, the
  * profile it gave (`base`), the player's own choices on top of it (`overrides`), the profile applied
  * (`profile` = base + overrides) and the governor's record of the last sessions. Every access is wrapped: a
@@ -35,7 +35,7 @@ import { NATIVE_PIXEL_CAP, QUALITY_LEVELS, validateProfile, type ResolutionProfi
 import type { CostModel, ShotMeasurement } from './costModel';
 import { PRESET_NAMES, type PresetName, type QualityTable } from './table';
 
-export const GRAPHICS_STORE_KEY = 'fsp.graphics.v1';
+export const GRAPHICS_STORE_KEY = 'fto.graphics.v1';
 /** Records kept, the most recently written first. */
 export const GRAPHICS_STORE_MAX = 4;
 /** The floor prompt: sessions in a row, and the share of flight time at the floor in each. */
@@ -65,7 +65,7 @@ export interface GraphicsOverrides {
 export interface StoredGraphics {
   /** The adapter's key (`CapabilityReport.fingerprint`). */
   adapterKey: string;
-  /** What tells this adapter from another of the same key (the gate's `adapterTraitsOf`, `window.__fspGate.traits`), as it was when the record was measured; null: unknown, or a record of before this member. */
+  /** What tells this adapter from another of the same key (the gate's `adapterTraitsOf`, `window.__ftoGate.traits`), as it was when the record was measured; null: unknown, or a record of before this member. */
   adapterTraits: string | null;
   /** Where `base` came from: a full calibration, the one-second probe alone (the rest was skipped), a calibration that failed (the safe preset), or the seed preset of the class hint (nothing measured). */
   origin: 'calibration' | 'probe' | 'failed' | 'seed';

@@ -56,7 +56,7 @@ function freePort(): Promise<number> {
  *    for such a module with it, in front of the server's own handling (the server's cache alone was seen
  *    to give a module in its saved form). A module is served for the whole run as it was then;
  *  - the definition files are read once, at the server's start, and served from that copy
- *    (FSP_FREEZE_DEFS, tools/server/dataPlugin.ts).
+ *    (FTO_FREEZE_DEFS, tools/server/dataPlugin.ts).
  * NOT frozen in either mode: the tile and sky data (read from disk at each request, through the links) and
  * the spec files, which Playwright loads as it goes. With the escape, the HTML files and a module that only
  * a non-literal dynamic import reaches are read from the working tree when they are asked for.
@@ -115,7 +115,7 @@ export async function serveRun(o: { serve: ServeMode; commit?: string }): Promis
   let server: ViteDevServer | null = null;
   try {
     const port = await freePort();
-    process.env.FSP_FREEZE_DEFS = '1';
+    process.env.FTO_FREEZE_DEFS = '1';
     const serverFrom = Date.now();
     server = await createServer({
       root,
@@ -145,11 +145,11 @@ export async function serveRun(o: { serve: ServeMode; commit?: string }): Promis
     console.log(`[harness] setup took ${seconds(Date.now() - startedMs)} s: dead runs ${seconds(cleanedMs - startedMs)}, ${snapshot ? `snapshot ${seconds(snapshot.ms)}, ` : ''}server ${seconds(freezeFrom - serverFrom)}, freeze ${seconds(frozenMs - freezeFrom)}, the list of differences ${seconds(Date.now() - frozenMs)}`);
     process.env.E2E_BASE_URL = `http://127.0.0.1:${port}`;
     // For the spec that proves the freeze (tests/browser/shell/harness-freeze.spec.ts): this server is the frozen one.
-    process.env.FSP_HARNESS_FROZEN = '1';
+    process.env.FTO_HARNESS_FROZEN = '1';
     // What the pages of this run are, for harness.ts (a recording names the commit its pictures were drawn from).
-    process.env.FSP_HARNESS_SERVED = o.serve;
-    if (snapshot) process.env.FSP_HARNESS_COMMIT = commit.sha;
-    else delete process.env.FSP_HARNESS_COMMIT;
+    process.env.FTO_HARNESS_SERVED = o.serve;
+    if (snapshot) process.env.FTO_HARNESS_COMMIT = commit.sha;
+    else delete process.env.FTO_HARNESS_COMMIT;
     const running = server;
     return async () => {
       await running.close();

@@ -90,7 +90,7 @@ async function sweep(src: TileSource, fsSource: TileSource, set: string, batch =
 
 beforeAll(async () => {
   tileRoot = await syntheticTileRoot();
-  out = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-packs-'));
+  out = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-'));
   for (const set of SETS) results[set] = await packSet({ dir: path.join(tileRoot, set), set, type: 'tiles', out, ...SMALL });
   standIn = await startBucketStandIn({ packsDir: out, bucket: 'packs', ...CREDS, now: () => clock });
 }, 120_000);
@@ -115,7 +115,7 @@ describe('the packer', () => {
   });
 
   it('is deterministic: the same tiles give the same pack and index names in another directory', async () => {
-    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-packs-b-'));
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-b-'));
     try {
       const r = await packSet({ dir: path.join(tileRoot, 'fixture-moon'), set: 'fixture-moon', type: 'tiles', out: other, ...SMALL });
       expect(r.index).toBe(results['fixture-moon']!.index);
@@ -126,8 +126,8 @@ describe('the packer', () => {
   });
 
   it('is incremental: a re-run over unchanged tiles reads no tile and writes nothing; a changed tile rewrites only its own pack', async () => {
-    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-tiles-'));
-    const outB = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-packs-c-'));
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-tiles-'));
+    const outB = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-c-'));
     try {
       fs.cpSync(path.join(tileRoot, 'fixture-earth'), path.join(copy, 'fixture-earth'), { recursive: true, preserveTimestamps: true });
       const dir = path.join(copy, 'fixture-earth');
@@ -157,8 +157,8 @@ describe('the packer', () => {
 
 describe('byte verification and the release check (tools/pack/verify.ts)', () => {
   it('a clean set verifies in whole-pack mode and may be released; a changed pack byte or a newer bake may not', async () => {
-    const packs = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-packs-v-'));
-    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-tiles-v-'));
+    const packs = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-v-'));
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-tiles-v-'));
     try {
       const sourceDir = path.join(src, 'fixture-moon');
       fs.cpSync(path.join(tileRoot, 'fixture-moon'), sourceDir, { recursive: true, preserveTimestamps: true });
@@ -228,7 +228,7 @@ describe('the pack source returns the bytes of the fs source for every tile', ()
 describe('requests', () => {
   it('neighbouring tiles asked for together are coalesced into few ranges', async () => {
     // Packs of a realistic size relative to the tiles (the fixture's 160 kB packs hold one or two groups).
-    const big = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-packs-d-'));
+    const big = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-d-'));
     await packSet({ dir: path.join(tileRoot, 'fixture-earth'), set: 'fixture-earth', type: 'tiles', out: big, minBytes: 2e6, maxBytes: 8e6, cutModulus: 64 });
     const { fetch: f, urls } = countingFetch(async () => (await import('../../../tools/pack/localPacks')).localPackList(big), createLocalPackFetch(big));
     const src = createPackTileSource({ packListUrl: LOCAL_PACK_LIST_URL, fetch: f });
@@ -435,7 +435,7 @@ describe('failover', () => {
 
 describe('a refreshed pack list', () => {
   it('naming another index object for a set (a release) makes the source read the set again from it', async () => {
-    const alt = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-packs-rel-'));
+    const alt = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-rel-'));
     try {
       fs.cpSync(path.join(out, 'fixture-moon'), path.join(alt, 'fixture-moon'), { recursive: true });
       const before = readCurrent(alt, 'fixture-moon')!;

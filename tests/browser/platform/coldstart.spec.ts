@@ -5,7 +5,7 @@
  * bucket stand-in. The title itself is assembled later (app-integration-1): here the page's own requests beyond
  * the boot set are held back, so the measurement is the boot set alone. Runs INSIDE the stack with --page=build:
  *
- *   STACK_NAME=fsp-platform-delivery npm run stack -- --page=build -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/platform/coldstart.spec.ts --project=functional
+ *   STACK_NAME=fto-platform-delivery npm run stack -- --page=build -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/platform/coldstart.spec.ts --project=functional
  */
 import fs from 'node:fs';
 import type { StackState } from '../../../deploy/local/launcher';

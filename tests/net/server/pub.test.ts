@@ -9,7 +9,7 @@
  * the normal batch and read back by the process that follows a restart, the spent budget with it.
  *
  * RUN (the day's budget and the address window are made small, so that a suite can spend them):
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_PUB_BYTES_PER_DAY=8000000 \
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_PUB_BYTES_PER_DAY=8000000 \
  *     STACK_GAME_PUB_PER_ADDRESS_BYTES=300000 STACK_GAME_TRUSTED_PROXIES=127.0.0.1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/pub.test.ts
  *
  * (`TRUSTED_PROXIES`: the suite's readers name an address each by header, and a header is believed only from a
@@ -198,9 +198,9 @@ describe('the API and the publisher: combined shape, host stack, one isolate', (
     expect(bulk.status).toBe(200);
     expect((bulk.json.accounts as { accountId?: string }[]).filter((a) => a.accountId)).toHaveLength(3);
     const metrics = Buffer.from((await get(`${api()}/metrics`, { 'x-ops-token': token() })).bytes).toString('utf8');
-    expect(metrics).toContain('fsp_state{state="active"} 1');
-    expect(metrics).toMatch(/fsp_cost_usd\{line="total",span="projected"\} [0-9.e+-]+/);
-    expect(metrics).toMatch(/fsp_trigger_threshold\{name="main_thread_utilisation"\} 0\.5/);
+    expect(metrics).toContain('fto_state{state="active"} 1');
+    expect(metrics).toMatch(/fto_cost_usd\{line="total",span="projected"\} [0-9.e+-]+/);
+    expect(metrics).toMatch(/fto_trigger_threshold\{name="main_thread_utilisation"\} 0\.5/);
     const page = Buffer.from((await get(`${api()}/ops`, { 'x-ops-token': token() })).bytes).toString('utf8');
     expect(page).toContain('WHAT THIS PAGE CANNOT SEE');
     for (const line of first.cannotSee) expect(page).toContain(line);

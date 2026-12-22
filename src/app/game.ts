@@ -44,7 +44,7 @@ import type { LocalSession } from '@/core/contracts/session';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import type { MapUpdateResult } from '@/core/contracts/ui';
 import type { GpuHandle } from '@/core/gpu/device';
-import { createAudioEngine, type FableAudioEngine } from '@/audio';
+import { createAudioEngine, type GameAudioEngine } from '@/audio';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { dirToLatLon } from '@/core/geo/cubeSphere';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
@@ -261,7 +261,7 @@ export interface Game {
   readonly navball: NavballRendererImpl;
   readonly input: InputSystem;
   readonly controller: FlightController;
-  readonly audio: FableAudioEngine;
+  readonly audio: GameAudioEngine;
   readonly pilot: PilotDriver;
   readonly timings: FrameTimings;
   /** The menu's host on the menu path (the shell, its camera, the transit); null on the direct path. */

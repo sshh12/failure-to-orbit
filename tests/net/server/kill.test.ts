@@ -4,7 +4,7 @@
  * seeded instant and started again, and what must hold of the recovery holds. Resumable by seed range, a summary
  * file per range:
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 KILL_FROM=0 KILL_TO=18 \
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 KILL_FROM=0 KILL_TO=18 \
  *     npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/kill.test.ts
  *
  * (about 42 s a point: the resume window holds the live clock 30 s after every restart; 18 points are 13 minutes;

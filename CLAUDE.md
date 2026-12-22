@@ -1,0 +1,29 @@
+# Failure to Orbit
+
+A shared, true-scale spaceflight universe in the browser. Read `docs/ARCHITECTURE.md` before changing anything
+structural; `docs/ROADMAP.md` says what must stay possible; `docs/OPERATIONS.md` covers running and deploying.
+
+## Rules
+
+- The server decides; the client predicts. Never show as fact something the server has not said.
+- `src/sim`, `src/universe`, `src/session`, `src/terrain`, `src/pilot`: no DOM, GPU, timers, `Date`, `Math.random`.
+- App, UI, map and renderer use `FlightSession` and `SimSnapshot` only, never a concrete session.
+- Engine code never names a specific body, vehicle, part or site. Content and rule values live in `data/defs`.
+- Nothing is released: one version of every format, no compatibility layers. Bump and wipe.
+- Planets, ship models and graphics are frozen until they are rebuilt by bake workflows. Fix only what breaks play.
+- Tests assert behaviour a player or operator would notice. No tests of tooling, documents or source text.
+- Comments say why, briefly. No history, request numbers, dates or names of who did what.
+- Documentation is the few files in `docs/`. Do not add status logs, hand-offs or reviews; git has the history.
+
+## Commands
+
+- `npm run dev`: the game with offline practice. `npm run stack`: the whole game with server and Postgres.
+- `npm run check`: types, boundaries and fast tests. Run it before every commit.
+- Heavy jobs go through `node tools/dev/heavy.mjs --class=cpu|gpu|stack -- <command>`. **One WebGPU browser at a time**:
+  the development machine has crashed under parallel GPU load.
+- Browser tests need installed Chrome (`channel: 'chrome'`); Playwright's own shell has no WebGPU.
+
+## Data
+
+`data/tiles`, `data/packs` and `data/sky` are git-ignored, large, and the only local master copies. Never run a script that
+walks or edits `data/` without excluding them, and never delete a directory that contains a link into them.

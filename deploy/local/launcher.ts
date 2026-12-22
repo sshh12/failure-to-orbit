@@ -79,7 +79,7 @@ export { PRODUCTION_PG_SETTINGS as PRODUCTION_SETTINGS } from '../roles/pgsettin
 import { PRODUCTION_PG_SETTINGS as PRODUCTION_SETTINGS } from '../roles/pgsettings';
 const PG_USER = 'postgres';
 const PG_PASSWORD = 'stack-local';
-const PG_DB = 'fsp';
+const PG_DB = 'fto';
 const STAND_IN = { bucket: 'packs', accessKeyId: 'stack-local', secretAccessKey: 'stack-local-secret' };
 /** The epoch of a local lobby: a tick on the grid in 2029 (the universe suites' epoch). `STACK_EPOCH_TICK` states another. */
 const LOCAL_EPOCH_TICK = '112588900000';
@@ -311,7 +311,7 @@ export const pgUrl = (db = PG_DB): string => `postgres://${PG_USER}:${PG_PASSWOR
  * inherits pg_ctl's handles, and a pipe it holds would keep spawnSync waiting for ever.
  */
 function pgCtl(bin: string, args: string[]): { status: number; out: string } {
-  const file = path.join(os.tmpdir(), `fsp-pgctl-${process.pid}-${Date.now()}.log`);
+  const file = path.join(os.tmpdir(), `fto-pgctl-${process.pid}-${Date.now()}.log`);
   const fd = fs.openSync(file, 'w');
   try {
     const r = spawnSync(bin, args, { stdio: ['ignore', fd, fd], windowsHide: true });

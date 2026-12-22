@@ -222,7 +222,7 @@ async function generate(root: string): Promise<void> {
 
 /** Tile root holding fixture-moon and fixture-earth (generated on first use, then reused). */
 export async function syntheticTileRoot(): Promise<string> {
-  const final = path.join(os.tmpdir(), `fable-terrain-core-fixtures-v${FIXTURE_VERSION}`);
+  const final = path.join(os.tmpdir(), `fto-terrain-core-fixtures-v${FIXTURE_VERSION}`);
   if (existsSync(path.join(final, 'COMPLETE'))) return final;
   const tmp = `${final}.tmp-${process.pid}-${Math.floor(Math.random() * 1e9)}`;
   await fs.rm(tmp, { recursive: true, force: true });

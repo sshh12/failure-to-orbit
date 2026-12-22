@@ -47,7 +47,7 @@ function coverPng(width: number, height: number, seed = 0): Buffer {
 
 beforeAll(async () => {
   const root = await syntheticTileRoot();
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-derived-'));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-derived-'));
   sourceDir = path.join(tmp, 'tiles', SET);
   overlay = path.join(tmp, 'derived', SET);
   packs = path.join(tmp, 'packs');

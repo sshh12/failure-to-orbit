@@ -120,21 +120,21 @@ export function startFailedCopy(message: string): Copy {
   };
 }
 
-/** The style of the gate's pages (one element, `#fsp-gate-style`; a Content-Security-Policy must allow it: tools/server/gatePlugin.ts lists its hash). */
+/** The style of the gate's pages (one element, `#fto-gate-style`; a Content-Security-Policy must allow it: tools/server/gatePlugin.ts lists its hash). */
 export const GATE_CSS = `
-#fsp-gate{position:fixed;inset:0;z-index:1000;overflow:auto;background:radial-gradient(120% 90% at 50% 30%,#0c1522 0%,#070b12 55%,#04060a 100%);color:#eef4fb;font:15px/1.5 Bahnschrift,'DIN Alternate','Segoe UI',system-ui,sans-serif}
-#fsp-gate .w{max-width:46rem;margin:0 auto;padding:12vh 6vw 4rem}
-#fsp-gate .k{letter-spacing:.24em;color:#55d4ff;font-size:.8rem}
-#fsp-gate h1{font-size:1.9rem;font-weight:600;margin:.6rem 0 .8rem;text-transform:uppercase;letter-spacing:.04em}
-#fsp-gate p,#fsp-gate li{color:#b9c4d4}
-#fsp-gate ol{padding-left:1.2rem}
-#fsp-gate button,#fsp-gate a.b{display:inline-block;margin:.4rem .6rem .4rem 0;padding:.45rem 1rem;border:1px solid #55d4ff;background:transparent;color:#eef4fb;font:inherit;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer}
-#fsp-gate button:focus-visible,#fsp-gate a.b:focus-visible{outline:2px solid #fff;outline-offset:2px}
-#fsp-gate pre{white-space:pre-wrap;word-break:break-all;background:#0a111b;border:1px solid #1d2a3a;padding:.8rem;color:#9fb0c6;font-size:.8rem}
-#fsp-gate .live{margin-top:1.4rem;color:#8fe3a8}
-#fsp-gate .f{margin-top:2.4rem;font-size:.85rem;color:#7d8aa0}
-#fsp-banner{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;gap:1rem;align-items:center;justify-content:center;padding:.4rem 1rem;background:#1a2433;color:#eef4fb;font:13px/1.4 'Segoe UI',system-ui,sans-serif}
-#fsp-banner button{background:transparent;border:1px solid #55d4ff;color:#eef4fb;font:inherit;cursor:pointer}
+#fto-gate{position:fixed;inset:0;z-index:1000;overflow:auto;background:radial-gradient(120% 90% at 50% 30%,#0c1522 0%,#070b12 55%,#04060a 100%);color:#eef4fb;font:15px/1.5 Bahnschrift,'DIN Alternate','Segoe UI',system-ui,sans-serif}
+#fto-gate .w{max-width:46rem;margin:0 auto;padding:12vh 6vw 4rem}
+#fto-gate .k{letter-spacing:.24em;color:#55d4ff;font-size:.8rem}
+#fto-gate h1{font-size:1.9rem;font-weight:600;margin:.6rem 0 .8rem;text-transform:uppercase;letter-spacing:.04em}
+#fto-gate p,#fto-gate li{color:#b9c4d4}
+#fto-gate ol{padding-left:1.2rem}
+#fto-gate button,#fto-gate a.b{display:inline-block;margin:.4rem .6rem .4rem 0;padding:.45rem 1rem;border:1px solid #55d4ff;background:transparent;color:#eef4fb;font:inherit;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer}
+#fto-gate button:focus-visible,#fto-gate a.b:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#fto-gate pre{white-space:pre-wrap;word-break:break-all;background:#0a111b;border:1px solid #1d2a3a;padding:.8rem;color:#9fb0c6;font-size:.8rem}
+#fto-gate .live{margin-top:1.4rem;color:#8fe3a8}
+#fto-gate .f{margin-top:2.4rem;font-size:.85rem;color:#7d8aa0}
+#fto-banner{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;gap:1rem;align-items:center;justify-content:center;padding:.4rem 1rem;background:#1a2433;color:#eef4fb;font:13px/1.4 'Segoe UI',system-ui,sans-serif}
+#fto-banner button{background:transparent;border:1px solid #55d4ff;color:#eef4fb;font:inherit;cursor:pointer}
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
@@ -145,9 +145,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 }
 
 function addStyle(): void {
-  if (document.getElementById('fsp-gate-style')) return;
+  if (document.getElementById('fto-gate-style')) return;
   const s = el('style', GATE_CSS);
-  s.id = 'fsp-gate-style';
+  s.id = 'fto-gate-style';
   document.head.appendChild(s);
 }
 
@@ -229,12 +229,12 @@ export function safeUrl(href: string): string {
 function showPage(key: GateReason | 'loadFailed', copy: Copy, report: GateReport, urls: BlockPageUrls, insecure: boolean): HTMLElement {
   addStyle();
   const root = el('div');
-  root.id = 'fsp-gate';
+  root.id = 'fto-gate';
   root.setAttribute('role', 'alert');
   root.dataset['reason'] = key;
   const w = el('div', undefined, 'w');
   root.appendChild(w);
-  w.appendChild(el('div', 'FABLE SPACE PROGRAM', 'k'));
+  w.appendChild(el('div', 'FAILURE TO ORBIT', 'k'));
   w.appendChild(el('h1', copy.headline));
   if (copy.body) w.appendChild(el('p', copy.body));
   const list = el('ol');
@@ -248,7 +248,7 @@ function showPage(key: GateReason | 'loadFailed', copy: Copy, report: GateReport
     copyLink.onclick = () => void copyText(link, copyLink, 'Link copied');
     actions.appendChild(copyLink);
     const mail = el('a', 'E-mail me the link', 'b');
-    mail.href = `mailto:?subject=${encodeURIComponent('Fable Space Program')}&body=${encodeURIComponent(link)}`;
+    mail.href = `mailto:?subject=${encodeURIComponent('Failure to Orbit')}&body=${encodeURIComponent(link)}`;
     actions.appendChild(mail);
   }
   if (key === 'noWebGpu' && insecure) {
@@ -298,7 +298,7 @@ function showPage(key: GateReason | 'loadFailed', copy: Copy, report: GateReport
   const splash = document.getElementById('boot-splash');
   if (splash) splash.remove();
   document.body.appendChild(root);
-  document.title = `Fable Space Program - ${copy.headline}`;
+  document.title = `Failure to Orbit - ${copy.headline}`;
   return root;
 }
 
@@ -323,7 +323,7 @@ export function showBanner(warnings: readonly string[]): HTMLElement | null {
   if (warnings.length === 0) return null;
   addStyle();
   const bar = el('div');
-  bar.id = 'fsp-banner';
+  bar.id = 'fto-banner';
   bar.setAttribute('role', 'status');
   bar.appendChild(el('span', warnings.join(' ')));
   const close = el('button', 'Dismiss');

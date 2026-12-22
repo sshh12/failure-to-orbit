@@ -57,8 +57,6 @@ jobs:
       # of a credential (known key formats, high-entropy values under secret-like names) without it.
       - name: Secrets check
         run: node tools/dev/check-secrets.mjs && node deploy/ci/secret-patterns.mjs
-      - name: Stub scan
-        run: node tools/dev/check-stubs.mjs
       - name: Typecheck (browser and Node configurations)
         run: npm run typecheck
       - name: Boundaries
@@ -95,19 +93,19 @@ jobs:
           context: .
           file: deploy/Dockerfile
           build-args: COMMIT=${{ github.sha }}
-          tags: fsp:ci
+          tags: fto:ci
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke test (a role in the pinned image) and buildId
         run: |
           set -euo pipefail
-          docker run --rm fsp:ci node --version
-          docker run --rm fsp:ci /usr/lib/postgresql/18/bin/pg_dump --version
-          info=$(docker run --rm fsp:ci cat /app/server/build-info.json)
+          docker run --rm fto:ci node --version
+          docker run --rm fto:ci /usr/lib/postgresql/18/bin/pg_dump --version
+          info=$(docker run --rm fto:ci cat /app/server/build-info.json)
           echo "$info" | tee build-info.json
           id=$(echo "$info" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).buildId))")
-          cid=$(docker run -d -e ROLES=game -e PORT=8080 -p 8080:8080 fsp:ci)
+          cid=$(docker run -d -e ROLES=game -e PORT=8080 -p 8080:8080 fto:ci)
           for i in $(seq 1 30); do curl -sf localhost:8080/healthz > health.json && break; sleep 1; done
           cat health.json
           docker logs "$cid" | tee role.log

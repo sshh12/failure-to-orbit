@@ -4,7 +4,7 @@
  * And the admission cap that is in force refuses the session beyond it with `full`.
  *
  * RUN (the stack's launcher sets the switch on; this run turns it off and makes the cap two):
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_OPERATOR_SWITCH=off STACK_GAME_ADMISSION_CAP=2 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/switch.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_OPERATOR_SWITCH=off STACK_GAME_ADMISSION_CAP=2 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/switch.test.ts
  */
 import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

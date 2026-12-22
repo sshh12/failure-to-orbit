@@ -7,7 +7,7 @@
  *   SoundModel                         pure frame -> targets model (what is heard)
  *   renderOffline(cfg, defs, bank, s)  deterministic offline render with every bus and path captured
  */
-export { createAudioEngine, type AudioEngineOptions, type AudioEngineStatus, type FableAudioEngine } from './engine';
+export { createAudioEngine, type AudioEngineOptions, type AudioEngineStatus, type GameAudioEngine } from './engine';
 export { parseAudioConfig, readSnapshotPath, AUDIO_SECTIONS, ALL_EVENT_TYPES, BUS_NAMES, type AudioConfig, type BusId, type EngineProfile, type EventSoundDef } from './config';
 export { createAudioGraph, renderAlarmBuffer, ceilingCurve, TAP_NAMES, type AssetBank, type AudioGraph, type AudioGraphStats, type TapName, type PathName } from './graph';
 export { SoundModel, ambienceAssetIds, type ModelOutput, type EngineVoiceTarget, type OneShotRequest, type SourcePaths, type AirPath, type BodyPath, type AmbienceTarget } from './model';

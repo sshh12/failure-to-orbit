@@ -217,10 +217,10 @@ function recoveryView(ctx: ScreenCtx, host: IdentityHost, flow: IdentityFlow, do
     const code = flow.recoveryCode;
     if (code === null) return;
     if (blobUrl !== null) URL.revokeObjectURL(blobUrl);
-    blobUrl = URL.createObjectURL(new Blob([`Fable Space Program recovery code for ${callsign}\n${code}\n`], { type: 'text/plain' }));
+    blobUrl = URL.createObjectURL(new Blob([`Failure to Orbit recovery code for ${callsign}\n${code}\n`], { type: 'text/plain' }));
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = `fable-space-program-${callsign.toLowerCase().replace(/[^a-z0-9-]/g, '')}-recovery.txt`;
+    a.download = `failure-to-orbit-${callsign.toLowerCase().replace(/[^a-z0-9-]/g, '')}-recovery.txt`;
     a.click();
     setText(said, 'Saved to your downloads.');
   });

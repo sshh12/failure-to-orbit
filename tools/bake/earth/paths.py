@@ -29,7 +29,7 @@ RADIUS = 6_371_000.0                               # BodyDef.radius of Earth (da
 GLOBAL_MAX_LEVEL = 7
 RESIDENT_HEIGHT_LEVEL = 3
 
-USER_AGENT = "fable-space-game-bake/1.0 (offline tile bake; polite, cached, resumable)"
+USER_AGENT = "failure-to-orbit-bake/1.0 (offline tile bake; polite, cached, resumable)"
 
 for _d in (CACHE, WORK, STATE, REFS, OUT):
     _d.mkdir(parents=True, exist_ok=True)

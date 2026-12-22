@@ -182,7 +182,7 @@ export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> 
   }
 
   const requiredFeatures = [...REQUIRED_FEATURES, ...OPTIONAL_FEATURES.filter((f) => adapter.features.has(f))];
-  const device = await adapter.requestDevice({ label: 'fable-main', requiredFeatures, requiredLimits });
+  const device = await adapter.requestDevice({ label: 'fto-main', requiredFeatures, requiredLimits });
 
   device.addEventListener('uncapturederror', (ev) => {
     opts.onError?.(`GPU uncaptured error: ${(ev as GPUUncapturedErrorEvent).error.message}`);

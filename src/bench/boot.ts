@@ -40,12 +40,12 @@ import { governorRule, presetProfile, seedPreset, type AdapterClass, type Preset
 
 export interface GraphicsBootInput {
   table: QualityTable;
-  /** The adapter's key, from the gate's report (`window.__fspGate.report.fingerprint`). */
+  /** The adapter's key, from the gate's report (`window.__ftoGate.report.fingerprint`). */
   adapterKey: string;
-  /** What tells this adapter from another of the same key (`window.__fspGate.traits`); absent or null when unknown. */
+  /** What tells this adapter from another of the same key (`window.__ftoGate.traits`); absent or null when unknown. */
   adapterTraits?: string | null;
   adapterClass: AdapterClass;
-  /** The browser and the display a calibration made now is measured under (`window.__fspGate.context`); null when unknown. */
+  /** The browser and the display a calibration made now is measured under (`window.__ftoGate.context`); null when unknown. */
   context: StoredContext | null;
   safe: boolean;
   storage: KeyValueStore | null;

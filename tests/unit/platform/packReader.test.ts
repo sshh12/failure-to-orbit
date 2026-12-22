@@ -28,7 +28,7 @@ const ports: { close(): void }[] = [];
 
 beforeAll(async () => {
   tileRoot = await syntheticTileRoot();
-  out = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-reader-'));
+  out = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-reader-'));
   await packSet({ dir: path.join(tileRoot, SET), set: SET, type: 'tiles', out, minBytes: 2e6, maxBytes: 8e6, cutModulus: 64 });
   fsSource = createFsTileSource(tileRoot);
 }, 120_000);

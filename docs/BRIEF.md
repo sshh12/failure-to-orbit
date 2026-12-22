@@ -1,3 +1,35 @@
+# The owner's brief
+
+The newest section wins where they differ.
+
+## 2026-12-21: the pivot to an MVP
+
+> - for now lets focus on getting the game e2e playable multiplayer and hosted (less/pause on planet set, minor graphics
+>   things, more ships etc.). below are some future directions to steer architecture towards (ie delete and rebuild as
+>   needed if what we built wont work) but not yet explicitly build these features on yet.
+> - rename the project+repo+UIs to "Failure to Orbit" (rather than fable space program)
+> - lets clean up the repo, purging all misc scripts etc and bloated .md files not needed
+> - we will in the future swap out all planets for agent baked procedural rendering (dont do any more work here, e.g.
+>   we'll have a dynamic workflow script build a planet), we'll also use a similar workflow for baking new ships and
+>   other asserts.
+> - we will in the future want to allow folks on even poor/mobile devices to play in the same universe with just certain
+>   downgraded or ideally server-side computed features (while keeping photo realism for the best devices)
+> - we will in the future want to add multiplayer constructed space stations, ground bases, mining, astronomy,
+>   cars/vehicles, physics accurate airplanes/gliders/jets etc. also the ability to EVA or walk around within ships,
+>   within moving ground/fly/orbiting ships. can imagine that its literally a full sandbox game even if you just stayed
+>   on earth.
+
+## Standing decisions
+
+- Hosting is Railway, with Modal for offline jobs. About $50 a month at about 5 players, about $30 idle. Stay on the
+  Hobby plan; tell the owner before Pro or any rise in standing spend.
+- The whole game must also run locally, end to end, with one command.
+- Identity is anonymous by default, with room for other sign-ins later. No alerting yet.
+- No more real-world tile datasets: everything new is procedural.
+- Never touch the Railway project `haulpoint-tms`, or Modal apps outside the environment `fsp`.
+
+## The original brief (2026-11)
+
 Build a AAA-quality, photorealistic spaceflight simulator that runs in desktop Chrome/Edge on WebGPU, on a modern dedicated GPU. Don't build a WebGL fallback or a mobile version.
 
 World

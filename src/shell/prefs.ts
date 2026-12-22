@@ -1,7 +1,7 @@
 /**
  * What the menu itself remembers between visits (review finding 31): the hub's last tab, the Settings section,
  * the start view and the craft's name of the last briefing, the size of the menu and "less motion". Stored per
- * BROWSER PROFILE in `localStorage['fsp.menu.v1']`; nothing here is the account's or the universe's.
+ * BROWSER PROFILE in `localStorage['fto.menu.v1']`; nothing here is the account's or the universe's.
  *
  * Every access is wrapped: a private window that refuses storage, a full quota or a value someone edited by hand
  * gives "nothing stored" for the fields that cannot be read, and the menu runs on its defaults. A stored value is
@@ -10,7 +10,7 @@
 import { HUB_TABS, type HubTab } from './machine';
 import { SETTINGS_SECTIONS, UI_SCALES, type SettingsSection } from './settingsView';
 
-export const MENU_PREFS_KEY = 'fsp.menu.v1';
+export const MENU_PREFS_KEY = 'fto.menu.v1';
 /** Longest craft name kept, in characters (the briefing field's own limit). */
 const NAME_MAX = 32;
 

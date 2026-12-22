@@ -8,7 +8,7 @@
  *
  * Runs INSIDE the local stack, which serves the pack list and the packs of data/packs:
  *
- *   STACK_NAME=fsp-presentation-sweep npm run stack -- -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/terrain/source.spec.ts --project=functional
+ *   STACK_NAME=fto-presentation-sweep npm run stack -- -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/terrain/source.spec.ts --project=functional
  */
 import fs from 'node:fs';
 import path from 'node:path';

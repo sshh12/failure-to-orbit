@@ -7,7 +7,7 @@
  * have them: the reader's bytes are counted here from its own counters, and the share of the link's time they
  * are is stated beside each mark.
  *
- *   STACK_NAME=fsp-cold-start node tools/dev/heavy.mjs --class=gpu -- npm run stack -- --page=build --shape=split -- npx playwright test tests/browser/cold-start/coldstart.spec.ts --project=functional
+ *   STACK_NAME=fto-cold-start node tools/dev/heavy.mjs --class=gpu -- npm run stack -- --page=build --shape=split -- npx playwright test tests/browser/cold-start/coldstart.spec.ts --project=functional
  *
  * Marks: the title (the shell's wordmark and status line), the first frame of the scene, THE PLANET (the terrain
  * feature reports every tile the menu's view wants resident), PLAY (the boot's own word), and what arrived after.

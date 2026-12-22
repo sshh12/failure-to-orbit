@@ -73,10 +73,9 @@ export async function expectClean(page: Page, log: PageLog, info: LabInfo): Prom
   expect(real, 'console errors and warnings of features that are switched on').toEqual([]);
 }
 
-/** Has the owner of a render package delivered (hand-off note or done marker present)? */
-export function delivered(pkg: FeaturePackage): boolean {
-  const id = PACKAGE_OWNER[pkg];
-  return fs.existsSync(path.join(repoRoot, 'docs', 'handoff', `${id}.md`)) || fs.existsSync(path.join(repoRoot, 'out', 'wave2-done', `${id}.done`));
+/** Every render package is in the product. */
+export function delivered(_pkg: FeaturePackage): boolean {
+  return true;
 }
 
 /**

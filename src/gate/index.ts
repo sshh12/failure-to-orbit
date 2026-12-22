@@ -2,8 +2,8 @@
  * The capability gate's entry (ARCHITECTURE 24; frontend-ux 9.1, 9.7). The page starts it BEFORE the main
  * bundle and before any tile request, through the boot module:
  *
- *   <meta name="fsp-main" content="/src/app/main.ts" />
- *   <script type="module" src="/src/gate/boot.ts" data-fsp-gate></script>
+ *   <meta name="fto-main" content="/src/app/main.ts" />
+ *   <script type="module" src="/src/gate/boot.ts" data-fto-gate></script>
  *
  * In a build tools/server/gatePlugin.ts compiles the gate for old browsers and puts it INTO the page in
  * place of that script element, so the checks start with no request, and writes the main chunk's address
@@ -19,15 +19,15 @@
  *    screen reveals a line with what the game needs after a few seconds (index.html, CSS only).
  *
  * Page switch: `?safe=1` (start at the Low preset without a calibration: the recovery after a crash). The
- * gate passes it on in `window.__fspGate.safe`, which `startGraphics` of src/bench honours; the
+ * gate passes it on in `window.__ftoGate.safe`, which `startGraphics` of src/bench honours; the
  * `deviceFailed` page links it. The documents the gate reads are named in the page by
- * `<meta name="fsp-status" content="...">` and `<meta name="fsp-credits" content="...">`.
+ * `<meta name="fto-status" content="...">` and `<meta name="fto-credits" content="...">`.
  */
 import { browserEnv, runGate, type GateEnv, type GateResult } from './checks';
 import { showBanner, showBlockPage, showLoadFailed, showStartFailed } from './page';
 import { contextOf, type CalibrationContext, type GateReport } from './report';
 
-/** What the gate leaves for the app at `window.__fspGate`. */
+/** What the gate leaves for the app at `window.__ftoGate`. */
 export interface GateHandoff {
   report: GateReport;
   warnings: string[];
@@ -43,7 +43,7 @@ export interface GateHandoff {
 
 declare global {
   interface Window {
-    __fspGate?: GateHandoff;
+    __ftoGate?: GateHandoff;
   }
 }
 
@@ -66,7 +66,7 @@ function loadModule(url: string): Promise<void> {
 }
 
 export interface GateStart {
-  /** Loads the main bundle after a pass (default: the module `<meta name="fsp-main">` names). */
+  /** Loads the main bundle after a pass (default: the module `<meta name="fto-main">` names). */
   loadMain?: () => Promise<unknown>;
   /** The environment the checks read (default: this page's). */
   env?: GateEnv;
@@ -76,7 +76,7 @@ export interface GateStart {
 export async function startGate(opts: GateStart = {}): Promise<GateResult> {
   const t0 = performance.now();
   const safe = /[?&]safe=1(&|$)/.test(location.search);
-  const urls = { status: meta('fsp-status', '/status.json'), credits: meta('fsp-credits', '/defs/visuals/credits.json') };
+  const urls = { status: meta('fto-status', '/status.json'), credits: meta('fto-credits', '/defs/visuals/credits.json') };
   let result: GateResult;
   try {
     result = await runGate(opts.env || browserEnv());
@@ -87,7 +87,7 @@ export async function startGate(opts: GateStart = {}): Promise<GateResult> {
     result = { report, missing: [], warnings: [], insecure: false, traits: '' };
   }
   const report = result.report;
-  window.__fspGate = { report, warnings: result.warnings, safe, ms: performance.now() - t0, context: contextOf(report), traits: result.traits };
+  window.__ftoGate = { report, warnings: result.warnings, safe, ms: performance.now() - t0, context: contextOf(report), traits: result.traits };
   document.documentElement.dataset['gate'] = report.pass ? 'pass' : `blocked:${report.reason}`;
   if (!report.pass) {
     showBlockPage(report, urls, result.insecure);
@@ -108,10 +108,10 @@ export async function startGate(opts: GateStart = {}): Promise<GateResult> {
   // screen's "Still loading" line. Once the boot screen is gone the program owns its errors.
   const stop = watchStart(startFailed);
   try {
-    const main = meta('fsp-main', '');
+    const main = meta('fto-main', '');
     if (opts.loadMain) await opts.loadMain();
     else if (main) await loadModule(main);
-    else throw new Error('the page names no program (meta fsp-main)');
+    else throw new Error('the page names no program (meta fto-main)');
   } catch (e) {
     stop();
     loadFailed(e instanceof Error ? e.message : String(e));

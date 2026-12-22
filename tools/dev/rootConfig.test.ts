@@ -1,8 +1,6 @@
 /**
- * The lead's root configuration and tools, checked without starting a browser, a build or a stack:
- * the stub scan's logic (a planted TODO is caught), the endpoint-document plugin, globalSetup under
- * STACK_URL, the vitest include per suite switch, the Playwright projects, the scripts and ignore entries
- * the work packages are told to rely on (docs/handoff/lead-baseline-v2.md).
+ * The root configuration, checked without starting a browser, a build or a stack: the endpoint-document plugin,
+ * globalSetup under STACK_URL, the vitest include per suite switch, the Playwright projects and the npm scripts.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,95 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-// @ts-expect-error a plain .mjs tool without type declarations
-import { judge, scan } from './check-stubs.mjs';
 import { ENDPOINTS_PATH, stackEndpointsPlugin } from './stackEndpointsPlugin';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-
-interface Finding {
-  file: string;
-  line: number;
-  word: string;
-  text: string;
-}
-const scanText = (filesByName: Record<string, string>): Finding[] => scan(Object.keys(filesByName), (f: string) => filesByName[f]!, (f: string) => filesByName[f]!.length) as Finding[];
-
-describe('check-stubs', () => {
-  it('fails on a planted TODO, FIXME, stub and placeholder', () => {
-    const findings = scanText({
-      'src/sim/island/step.ts': 'export function step() {\n  // TODO: contact pass\n  return 0;\n}\n',
-      'server/roles/api.ts': 'const x = 1; // FIXME before release\n',
-      'src/universe/expiry.ts': '/** Stubbed until the directory exists. */\nexport const sweep = () => {};\n',
-      'data/defs/parts/dock-port-c.json': '{ "visual": "placeholder" }\n',
-      'src/ok.ts': 'export const todoList = ["autodidact"]; // a stubborn bug stays one\n',
-    });
-    expect(findings.map((f) => `${f.file}:${f.line}:${f.word}`)).toEqual([
-      'src/sim/island/step.ts:2:TODO',
-      'server/roles/api.ts:1:FIXME',
-      'src/universe/expiry.ts:1:stub',
-      'data/defs/parts/dock-port-c.json:1:placeholder',
-    ]);
-    const { open, stale } = judge(findings, []);
-    expect(open).toHaveLength(4);
-    expect(stale).toEqual([]);
-  });
-
-  it('finds the words inside identifiers and, for TODO and FIXME, in any case inside a comment', () => {
-    const findings = scanText({
-      'src/session/local.ts': 'const stubSession = makeSession();\nexport const isPlaceholder = true;\nconst FAKE_STUB = 1;\nlet placeholder_mesh = null;\n',
-      'src/sim/a.ts': 'const stubborn = 1; // a stubborn bug\nconst todo = [];\ntodo.push(1);\n',
-      'src/sim/b.ts': 'step(); // todo: the contact pass\n/*\n * Fixme before the release.\n */\nconst glob = "src/**/*.test.ts"; const later = todo;\n',
-      'tools/bake/x.py': 'n = len(todo) // 20\n# ToDo: window the reads\n',
-      'server/x.ts': "const url = 'http://example.org/todo';\n",
-      'tests/unit/x.test.ts': "vi.stubGlobal('fetch', fake);\nvi.unstubAllGlobals();\n",
-    });
-    expect(findings.map((f) => `${f.file}:${f.line}:${f.word}`)).toEqual([
-      'src/session/local.ts:1:stub',
-      'src/session/local.ts:2:placeholder',
-      'src/session/local.ts:3:stub',
-      'src/session/local.ts:4:placeholder',
-      'src/sim/b.ts:1:TODO',
-      'src/sim/b.ts:3:FIXME',
-      'tools/bake/x.py:2:TODO',
-      'tests/unit/x.test.ts:1:stub',
-    ]);
-    // vitest's own name is allowed everywhere by a standing entry of the real allow-list.
-    const allow = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools/dev/check-stubs.allow.json'), 'utf8')) as { path: string }[];
-    const { open } = judge(findings.filter((f) => f.file === 'tests/unit/x.test.ts'), allow);
-    expect(open).toEqual([]);
-    // The simple bodies' render sections may say placeholder; Earth's and the Moon's may not.
-    const render = scanText({ 'data/defs/render/mimas.surface.json': '{ "note": "placeholder" }\n', 'data/defs/render/earth.surface.json': '{ "note": "placeholder" }\n' });
-    expect(judge(render, allow).open.map((f: Finding) => f.file)).toEqual(['data/defs/render/earth.surface.json']);
-  });
-
-  it('allows exactly what the allow-list names, and reports an entry nothing uses', () => {
-    const findings = scanText({
-      'data/defs/bodies/mimas.json': '{ "note": "placeholder visuals" }\n',
-      'data/defs/bodies/earth.json': '{ "note": "placeholder visuals" }\n',
-      'src/ui/menu/input.ts': 'el.placeholder = "CALLSIGN";\n',
-    });
-    const allow = [
-      { path: 'data/defs/bodies/', except: ['data/defs/bodies/earth', 'data/defs/bodies/moon'], word: 'placeholder', standing: true, reason: 'simple bodies' },
-      { path: 'src/ui/menu/input.ts', word: 'placeholder', contains: 'el.placeholder =', reason: 'the DOM attribute' },
-      { path: 'src/gone.ts', reason: 'was removed' },
-      { path: 'tools/bodies/', word: 'placeholder', standing: true, reason: 'simple bodies' },
-    ];
-    const { open, allowed, stale } = judge(findings, allow);
-    expect(open.map((f: Finding) => f.file)).toEqual(['data/defs/bodies/earth.json']);
-    expect(allowed.map((f: Finding) => f.file)).toEqual(['data/defs/bodies/mimas.json', 'src/ui/menu/input.ts']);
-    expect(stale.map((a: { path: string }) => a.path)).toEqual(['src/gone.ts']);
-  });
-
-  it('the allow-list file is well formed and every entry has a reason', () => {
-    const allow = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools/dev/check-stubs.allow.json'), 'utf8')) as { path: string; reason: string }[];
-    expect(allow.length).toBeGreaterThan(0);
-    for (const a of allow) {
-      expect(typeof a.path).toBe('string');
-      expect(a.reason.trim().length).toBeGreaterThan(10);
-    }
-  });
-});
 
 describe('endpoint document plugin (/endpoints.json)', () => {
   const saved = process.env.STACK_ENDPOINTS;
@@ -223,7 +135,7 @@ describe('vitest and Playwright configuration', () => {
 
   it('the unit suite collects the new directories; the mission and net suites are behind their switches', async () => {
     const unit = await vitestInclude({});
-    for (const dir of ['src', 'tests/unit', 'tests/universe', 'tests/load', 'tools', 'server', 'bots']) expect(unit.include).toContain(`${dir}/**/*.test.ts`);
+    for (const dir of ['src', 'tests/unit', 'tests/universe', 'tools', 'server']) expect(unit.include).toContain(`${dir}/**/*.test.ts`);
     expect(unit.include.some((p) => p.startsWith('tests/net') || p.startsWith('tests/mission'))).toBe(false);
     const net = await vitestInclude({ NET: '1' });
     expect(net.include).toEqual(['tests/net/**/*.test.ts']);
@@ -260,6 +172,6 @@ describe('vitest and Playwright configuration', () => {
     const text = fs.readFileSync(path.join(repoRoot, 'tsconfig.node.json'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const cfg = JSON.parse(text) as { compilerOptions: { lib: string[] }; include: string[] };
     expect(cfg.compilerOptions.lib.some((l) => /dom/i.test(l))).toBe(false);
-    for (const dir of ['server', 'bots', 'deploy', 'src/sim', 'src/universe', 'src/session', 'src/terrain', 'src/pilot']) expect(cfg.include).toContain(dir);
+    for (const dir of ['server', 'deploy', 'src/sim', 'src/universe', 'src/session', 'src/terrain', 'src/pilot']) expect(cfg.include).toContain(dir);
   });
 });

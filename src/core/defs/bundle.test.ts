@@ -112,8 +112,8 @@ describe("the URL's rule", () => {
     querySelector: (selector: string) => (selector === `meta[name="${DEF_BUNDLE_META}"]` && content !== null ? { getAttribute: (name: string) => (name === 'content' ? content : null) } : null),
   });
 
-  it('is the content of the page\'s <meta name="fsp-defs">; a page without the element names no bundle', () => {
-    expect(DEF_BUNDLE_META).toBe('fsp-defs');
+  it('is the content of the page\'s <meta name="fto-defs">; a page without the element names no bundle', () => {
+    expect(DEF_BUNDLE_META).toBe('fto-defs');
     expect(defBundleUrl(page('/assets/defs-0123456789abcdef.json'))).toBe('/assets/defs-0123456789abcdef.json');
     expect(defBundleUrl(page(null))).toBeNull();
     expect(defBundleUrl(page(''))).toBeNull();

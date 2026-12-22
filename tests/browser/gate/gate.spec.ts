@@ -17,7 +17,7 @@ async function openBlocked(context: BrowserContext, reason: string, timeout = 30
   const requests: string[] = [];
   page.on('request', (r) => requests.push(r.url()));
   await page.goto(appUrl('/'));
-  await page.waitForSelector(`#fsp-gate[data-reason="${reason}"]`, { timeout });
+  await page.waitForSelector(`#fto-gate[data-reason="${reason}"]`, { timeout });
   // A stray request would show before the network has been quiet for 500 ms.
   await page.waitForLoadState('networkidle');
   return { page, requests };
@@ -25,9 +25,9 @@ async function openBlocked(context: BrowserContext, reason: string, timeout = 30
 
 async function checkBlockPage(page: Page, requests: string[], reason: string, headline: RegExp): Promise<void> {
   expect(requests.filter((u) => FORBIDDEN.test(new URL(u).pathname)), 'requests of the main bundle or data').toEqual([]);
-  await expect(page.locator('#fsp-gate h1')).toHaveText(headline);
-  await expect(page.locator('#fsp-gate button[data-action="copy-report"]')).toBeVisible();
-  const handoff = await page.evaluate(() => window.__fspGate!);
+  await expect(page.locator('#fto-gate h1')).toHaveText(headline);
+  await expect(page.locator('#fto-gate button[data-action="copy-report"]')).toBeVisible();
+  const handoff = await page.evaluate(() => window.__ftoGate!);
   expect(handoff.report.pass).toBe(false);
   expect(handoff.report.reason).toBe(reason);
   expect(await page.evaluate(() => document.documentElement.dataset['gate'])).toBe(`blocked:${reason}`);
@@ -41,7 +41,7 @@ test('a phone gets the mobile block page and never the main bundle', async ({ br
   const context = await browser.newContext({ ...devices['Pixel 7'] });
   const { page, requests } = await openBlocked(context, 'mobile');
   await checkBlockPage(page, requests, 'mobile', /desktop computer/i);
-  await expect(page.locator('#fsp-gate a', { hasText: 'E-mail me the link' })).toHaveAttribute('href', /^mailto:/);
+  await expect(page.locator('#fto-gate a', { hasText: 'E-mail me the link' })).toHaveAttribute('href', /^mailto:/);
   await context.close();
 });
 
@@ -69,7 +69,7 @@ test('an adapter without texture-compression-bc gets the missingFeature block pa
   });
   const { page, requests } = await openBlocked(context, 'missingFeature');
   await checkBlockPage(page, requests, 'missingFeature', /missing something/i);
-  await expect(page.locator('#fsp-gate')).toContainText('texture-compression-bc');
+  await expect(page.locator('#fto-gate')).toContainText('texture-compression-bc');
   await context.close();
 });
 
@@ -88,9 +88,9 @@ test('a graphics process that never answers ends on the deviceFailed page with R
   const { page, requests } = await openBlocked(context, 'deviceFailed');
   const waited = (Date.now() - t0) / 1000;
   await checkBlockPage(page, requests, 'deviceFailed', /could not be started/i);
-  await expect(page.locator('#fsp-gate')).toContainText('was not created within 8 seconds');
-  await expect(page.locator('#fsp-gate button[data-action="reload"]')).toBeVisible();
-  await expect(page.locator('#fsp-gate a[data-action="safe"]')).toHaveAttribute('href', /[?&]safe=1/);
+  await expect(page.locator('#fto-gate')).toContainText('was not created within 8 seconds');
+  await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
+  await expect(page.locator('#fto-gate a[data-action="safe"]')).toHaveAttribute('href', /[?&]safe=1/);
   expect(waited).toBeGreaterThan(7.5);
   expect(waited).toBeLessThan(14);
   console.log(`[gate] a device request that never settles: the deviceFailed page after ${waited.toFixed(1)} s`);
@@ -105,14 +105,14 @@ test('a program that does not arrive ends on a page with Reload, and Reload asks
     return route.abort('failed');
   });
   const { page } = await openBlocked(context, 'loadFailed');
-  await expect(page.locator('#fsp-gate h1')).toHaveText(/could not be loaded/i);
+  await expect(page.locator('#fto-gate h1')).toHaveText(/could not be loaded/i);
   expect(await page.evaluate(() => document.documentElement.dataset['gate'])).toBe('loadFailed');
-  expect(await page.evaluate(() => window.__fspGate!.report.pass)).toBe(true);
+  expect(await page.evaluate(() => window.__ftoGate!.report.pass)).toBe(true);
   expect(await page.locator('#boot-splash').count()).toBe(0);
   await saveScreenshot(page, 'capability-settings', 'gate-loadFailed');
   expect(asked).toBe(1);
-  await page.locator('#fsp-gate button[data-action="reload"]').click();
-  await page.waitForSelector('#fsp-gate[data-reason="loadFailed"]', { timeout: 30_000 });
+  await page.locator('#fto-gate button[data-action="reload"]').click();
+  await page.waitForSelector('#fto-gate[data-reason="loadFailed"]', { timeout: 30_000 });
   expect(asked).toBe(2);
   await context.close();
 });
@@ -127,12 +127,12 @@ test('a program that arrives and throws as it starts ends on the load-failure pa
     const page = await context.newPage();
     const t0 = Date.now();
     await page.goto(appUrl('/'));
-    await page.waitForSelector('#fsp-gate[data-reason="loadFailed"]', { timeout: 30_000 });
+    await page.waitForSelector('#fto-gate[data-reason="loadFailed"]', { timeout: 30_000 });
     // At once, not after the boot screen's 12 s.
     expect((Date.now() - t0) / 1000, name).toBeLessThan(10);
-    await expect(page.locator('#fsp-gate h1')).toHaveText(/could not be loaded/i);
-    await expect(page.locator('#fsp-gate')).toContainText(said);
-    await expect(page.locator('#fsp-gate button[data-action="reload"]')).toBeVisible();
+    await expect(page.locator('#fto-gate h1')).toHaveText(/could not be loaded/i);
+    await expect(page.locator('#fto-gate')).toContainText(said);
+    await expect(page.locator('#fto-gate button[data-action="reload"]')).toBeVisible();
     expect(await page.locator('#boot-splash').count()).toBe(0);
     expect(await page.evaluate(() => document.documentElement.dataset['gate'])).toBe('loadFailed');
     if (name === 'an exception as the module runs') await saveScreenshot(page, 'capability-settings', 'gate-startFailed');
@@ -145,7 +145,7 @@ test('a program that arrives and throws as it starts ends on the load-failure pa
   await page.goto(appUrl('/'));
   await page.waitForFunction(() => (window as unknown as { __started?: boolean }).__started === true, undefined, { timeout: 30_000 });
   await page.waitForTimeout(1500);
-  expect(await page.locator('#fsp-gate').count()).toBe(0);
+  expect(await page.locator('#fto-gate').count()).toBe(0);
   expect(await page.evaluate(() => document.documentElement.dataset['gate'])).toBe('pass');
   await context.close();
 });
@@ -170,7 +170,7 @@ test('on this machine the gate passes, hands the report over and loads the app',
   page.on('request', (r) => requests.push(r.url()));
   await page.goto(appUrl('/?governor=off&mute=1&capturepill=0&safe=1'));
   await page.waitForFunction(() => window.__test !== undefined, undefined, { timeout: 60_000 });
-  const handoff = await page.evaluate(() => window.__fspGate!);
+  const handoff = await page.evaluate(() => window.__ftoGate!);
   expect(handoff.report.pass).toBe(true);
   expect(handoff.report.vendor).toBe(process.env.E2E_GPU_VENDOR ?? 'nvidia');
   expect(handoff.report.adapterClass).toBe('discrete');
@@ -179,7 +179,7 @@ test('on this machine the gate passes, hands the report over and loads the app',
   expect(handoff.context.displayBucket).toBeGreaterThan(38);
   expect(handoff.safe).toBe(true);
   expect(handoff.ms).toBeLessThan(2000);
-  expect(await page.locator('#fsp-gate').count()).toBe(0);
+  expect(await page.locator('#fto-gate').count()).toBe(0);
   expect(await page.evaluate(() => document.documentElement.dataset['gate'])).toBe('pass');
   // The gate's module came before the app's.
   const gateAt = requests.findIndex((u) => u.includes('/src/gate/'));

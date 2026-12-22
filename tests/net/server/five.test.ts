@@ -5,7 +5,7 @@
  * whole process, the main thread's utilisation and what of it the writer, the gateway and the link took, the
  * shard's pass, the working set and what the terrain authority holds. Every input of every client acknowledged.
  *
- *   STACK_NAME=fsp-server-persistence NET=1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/five.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/five.test.ts
  *
  * The numbers are written to out/scratch/server-persistence/five.json. HOST NUMBERS: Windows host Node, embedded
  * Postgres; never a pinned-image or deployed number, and five scripted ascents at once are not the "normal mix".

@@ -30,7 +30,7 @@ only when every role of the process is healthy.
 | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | game (45), postgres (60) | the drain window after SIGTERM |
 | `DATABASE_URL` | game, dump, pgsettings | `${{postgres.DATABASE_URL}}` (never leaves Railway) |
 | `PACKS_BUCKET`, `PACKS_ENDPOINT`, `PACKS_REGION`, `PACKS_ACCESS_KEY_ID`, `PACKS_SECRET_ACCESS_KEY`, `PACKS_PATH_STYLE` | game, shell (and the upload tool on this machine) | the packs bucket |
-| `DUMPS_BUCKET`, `DUMPS_ENDPOINT`, `DUMPS_REGION`, `DUMPS_ACCESS_KEY_ID`, `DUMPS_SECRET_ACCESS_KEY`, `DUMPS_PATH_STYLE` | dump ONLY (and the Modal secret `fsp-dumps`) | the dumps bucket; the dump role refuses to start if it also holds the packs credential |
+| `DUMPS_BUCKET`, `DUMPS_ENDPOINT`, `DUMPS_REGION`, `DUMPS_ACCESS_KEY_ID`, `DUMPS_SECRET_ACCESS_KEY`, `DUMPS_PATH_STYLE` | dump ONLY (and the Modal secret `fto-dumps`) | the dumps bucket; the dump role refuses to start if it also holds the packs credential |
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game (the pack list), shell (`MIRROR_SLICE_BYTES`) | the mirror the pack list announces; mode `slices`, 262144 bytes (measured, D5) |
 | `PACK_SETS_FILE` / `PACK_SETS_DIR` | game | the sets the pack list offers: `deploy/pack-sets.json` in the image (what was uploaded) / a local `data/packs` |
 | `PACK_MIRROR_ORDER` | game | default `bucket,mirror` |
@@ -54,7 +54,7 @@ npx tsx tools/pack/cli.ts upload --sets=moon,sky,assets,earth [--boot=<hash>]   
 npx tsx tools/pack/cli.ts verify | cors | status
 
 # the local stack (ARCHITECTURE 16.4): see deploy/local/launcher.ts for every option
-STACK_NAME=fsp-<package> npm run stack -- [--shape=combined|split|launch] [--page=dev|build] [--fresh] -- <command>
+STACK_NAME=fto-<package> npm run stack -- [--shape=combined|split|launch] [--page=dev|build] [--fresh] -- <command>
 npm run stack -- status | down
 
 # stage 0 on Railway (deploy/railway/provision.mjs is the runbook; idempotent)
@@ -64,8 +64,8 @@ node deploy/railway/provision.mjs deploy <service>    # clean export of HEAD, bu
 node deploy/railway/provision.mjs ops pgsettings      # ALTER SYSTEM in the private network; then: railway restart --service postgres
 node deploy/railway/usage.mjs snapshot | report       # the cost reading (ARCHITECTURE 29.2)
 
-# Modal (environment fsp)
-npx tsx deploy/modal/make-requests.ts && modal run --env fsp deploy/modal/fsp_probe.py
+# Modal (environment fto)
+npx tsx deploy/modal/make-requests.ts && modal run --env fto deploy/modal/fto_probe.py
 ```
 
 `deploy/local/compose.yml` (the pinned image, Postgres 18, MinIO, and `packs-store`: the bucket stand-in as a role
@@ -75,10 +75,10 @@ stopped and stops it again. On this machine containers cannot reach processes on
 in the compose form depends on the host's stand-in. The suites:
 
 ```sh
-STACK_NAME=fsp-platform-delivery npm run stack -- --compose --fresh -- npx vitest run --no-file-parallelism tests/unit/platform/localStack.stack.test.ts tests/unit/platform/compose.stack.test.ts
-STACK_NAME=fsp-platform-delivery npm run stack -- --db=docker -- npx vitest run tests/unit/platform/localStack.stack.test.ts
+STACK_NAME=fto-platform-delivery npm run stack -- --compose --fresh -- npx vitest run --no-file-parallelism tests/unit/platform/localStack.stack.test.ts tests/unit/platform/compose.stack.test.ts
+STACK_NAME=fto-platform-delivery npm run stack -- --db=docker -- npx vitest run tests/unit/platform/localStack.stack.test.ts
 npx tsx tests/unit/platform/stack-selftest.ts --only=refuse-docker
 ```
 
-Variables of the compose form: `FSP_PG_INITDB_ARGS` (only to prove the refusal), and the ones the launcher
+Variables of the compose form: `FTO_PG_INITDB_ARGS` (only to prove the refusal), and the ones the launcher
 sets for the command: `COMPOSE_PROJECT`, `COMPOSE_FILE`, `STACK_URL`, `STACK_ENDPOINTS`.

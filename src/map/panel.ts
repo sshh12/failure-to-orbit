@@ -37,38 +37,38 @@ const ICONS = {
  * map's interface scale: 1 at 720p, 1.5 at 1080p), so the panel keeps its size relative to the HUD beside it.
  */
 const STYLE_UI = `
-.fable-map-panel { position: absolute; z-index: 20; width: 248px; padding: 9px 10px 8px; box-sizing: border-box;
+.fto-map-panel { position: absolute; z-index: 20; width: 248px; padding: 9px 10px 8px; box-sizing: border-box;
   background: ${HUD.panel}; border: 1px solid ${HUD.line}; border-radius: 7px;
   font: 600 13px/1.25 ${MAP_FONT_FAMILY}; font-variant-numeric: tabular-nums; color: ${HUD.text}; user-select: none;
   box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45); }
-.fable-map-panel * { box-sizing: border-box; }
-.fable-map-panel .hdr { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
-.fable-map-panel .cap { font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; color: ${HUD.label}; }
-.fable-map-panel .hdr .cap { flex: 1; }
-.fable-map-panel .hdr .title { color: ${HUD.accent}; letter-spacing: 0.04em; }
-.fable-map-panel .row { display: grid; grid-template-columns: 58px 24px 1fr 24px 26px; align-items: center; gap: 3px; margin: 3px 0; }
-.fable-map-panel .row .cap { display: flex; align-items: center; gap: 4px; }
-.fable-map-panel .row .u { font-size: 11px; font-weight: 500; color: ${HUD.dim}; }
-.fable-map-panel .row.pro .k { color: #d7e85a; } .fable-map-panel .row.nrm .k { color: #e35cf5; } .fable-map-panel .row.rad .k { color: #47c8ff; }
-.fable-map-panel .row .span3 { grid-column: 2 / 5; }
-.fable-map-panel .row .span4 { grid-column: 2 / 6; }
-.fable-map-panel .sep { height: 1px; background: ${HUD.line}; margin: 6px 0 5px; }
-.fable-map-panel input { width: 100%; min-width: 0; background: ${HUD.field}; color: ${HUD.text}; border: 1px solid ${HUD.fieldEdge};
+.fto-map-panel * { box-sizing: border-box; }
+.fto-map-panel .hdr { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
+.fto-map-panel .cap { font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; color: ${HUD.label}; }
+.fto-map-panel .hdr .cap { flex: 1; }
+.fto-map-panel .hdr .title { color: ${HUD.accent}; letter-spacing: 0.04em; }
+.fto-map-panel .row { display: grid; grid-template-columns: 58px 24px 1fr 24px 26px; align-items: center; gap: 3px; margin: 3px 0; }
+.fto-map-panel .row .cap { display: flex; align-items: center; gap: 4px; }
+.fto-map-panel .row .u { font-size: 11px; font-weight: 500; color: ${HUD.dim}; }
+.fto-map-panel .row.pro .k { color: #d7e85a; } .fto-map-panel .row.nrm .k { color: #e35cf5; } .fto-map-panel .row.rad .k { color: #47c8ff; }
+.fto-map-panel .row .span3 { grid-column: 2 / 5; }
+.fto-map-panel .row .span4 { grid-column: 2 / 6; }
+.fto-map-panel .sep { height: 1px; background: ${HUD.line}; margin: 6px 0 5px; }
+.fto-map-panel input { width: 100%; min-width: 0; background: ${HUD.field}; color: ${HUD.text}; border: 1px solid ${HUD.fieldEdge};
   border-radius: 3px; padding: 2px 4px; font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
-.fable-map-panel input:focus { outline: none; border-color: ${HUD.accent}; }
-.fable-map-panel button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; padding: 0;
+.fto-map-panel input:focus { outline: none; border-color: ${HUD.accent}; }
+.fto-map-panel button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; padding: 0;
   background: #121b27; color: ${HUD.text}; border: 1px solid ${HUD.fieldEdge}; border-radius: 3px; font: inherit; font-size: 11px;
   letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; }
-.fable-map-panel button:hover:not(:disabled) { background: #1a2738; border-color: ${HUD.accent}; }
-.fable-map-panel button:disabled { opacity: 0.35; cursor: default; }
-.fable-map-panel .row button { width: 24px; height: 24px; color: inherit; }
-.fable-map-panel .row button svg { width: 16px; height: 16px; }
-.fable-map-panel .row.pro button { color: #d7e85a; } .fable-map-panel .row.nrm button { color: #e35cf5; } .fable-map-panel .row.rad button { color: #47c8ff; }
-.fable-map-panel .hdr button { flex: 0 0 22px; font-size: 14px; }
-.fable-map-panel .btns { display: grid; grid-template-columns: 1fr 1fr 34px; gap: 5px; margin-top: 8px; }
-.fable-map-panel .btns [data-action="delete"] { color: ${HUD.warning}; }
-.fable-map-panel svg { width: 14px; height: 14px; }
-.fable-map-panel .hint { margin-top: 6px; font-size: 10px; line-height: 1.35; font-weight: 500; letter-spacing: 0.04em; color: ${HUD.dim}; text-align: center; }
+.fto-map-panel button:hover:not(:disabled) { background: #1a2738; border-color: ${HUD.accent}; }
+.fto-map-panel button:disabled { opacity: 0.35; cursor: default; }
+.fto-map-panel .row button { width: 24px; height: 24px; color: inherit; }
+.fto-map-panel .row button svg { width: 16px; height: 16px; }
+.fto-map-panel .row.pro button { color: #d7e85a; } .fto-map-panel .row.nrm button { color: #e35cf5; } .fto-map-panel .row.rad button { color: #47c8ff; }
+.fto-map-panel .hdr button { flex: 0 0 22px; font-size: 14px; }
+.fto-map-panel .btns { display: grid; grid-template-columns: 1fr 1fr 34px; gap: 5px; margin-top: 8px; }
+.fto-map-panel .btns [data-action="delete"] { color: ${HUD.warning}; }
+.fto-map-panel svg { width: 14px; height: 14px; }
+.fto-map-panel .hint { margin-top: 6px; font-size: 10px; line-height: 1.35; font-weight: 500; letter-spacing: 0.04em; color: ${HUD.dim}; text-align: center; }
 `;
 const STYLE = STYLE_UI.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1 * var(--mu, 1px))');
 
@@ -102,14 +102,14 @@ export class NodePanel {
     fixed: boolean,
   ) {
     const doc = root.ownerDocument;
-    if (!doc.getElementById('fable-map-panel-style')) {
+    if (!doc.getElementById('fto-map-panel-style')) {
       const st = doc.createElement('style');
-      st.id = 'fable-map-panel-style';
+      st.id = 'fto-map-panel-style';
       st.textContent = STYLE;
       doc.head.appendChild(st);
     }
     const el = doc.createElement('div');
-    el.className = 'fable-map-panel';
+    el.className = 'fto-map-panel';
     el.dataset['mapPanel'] = '1';
     el.style.position = fixed ? 'fixed' : 'absolute';
     el.style.display = 'none';

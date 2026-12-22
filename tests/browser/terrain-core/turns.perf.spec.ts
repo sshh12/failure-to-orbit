@@ -225,7 +225,7 @@ test('display intervals beside slices that allocate as the decode does', async (
     }
     const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> => {
       const w = stream.writable.getWriter();
-      void w.write(bytes);
+      void w.write(bytes as Uint8Array<ArrayBuffer>);
       void w.close();
       return new Uint8Array(await new Response(stream.readable).arrayBuffer());
     };

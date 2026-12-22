@@ -6,7 +6,7 @@
  * gateway's or by the directory (the universe may refuse a rate for what it is - inside the launch range, say - and that is
  * said apart). The unit case: tests/unit/net/timeWindow.test.ts.
  *
- *   STACK_NAME=fsp-server-persistence NET=1 npm run stack -- --fresh --rules=default -- node tools/dev/at-head.mjs -- npx vitest run tests/net/server/timeWindow.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 npm run stack -- --fresh --rules=default -- node tools/dev/at-head.mjs -- npx vitest run tests/net/server/timeWindow.test.ts
  */
 import { describe, expect, it } from 'vitest';
 import { hashLibrary } from '@/core/defs/hash';

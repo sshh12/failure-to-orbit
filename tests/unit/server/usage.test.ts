@@ -120,11 +120,11 @@ describe('the cost numbers', () => {
     expect(CANNOT_SEE.join(' ')).toMatch(/Postgres.*shell.*dump.*volume.*buckets.*other project/);
 
     const prom = metricsText([
-      { name: 'fsp_online', help: 'Sessions.', type: 'gauge', samples: [{ value: 3 }] },
-      { name: 'fsp_egress_bytes_total', help: 'Bytes.', type: 'counter', samples: [{ labels: { route: 'sock"ets' }, value: 10 }, { labels: { route: 'api' }, value: null }] },
-      { name: 'fsp_absent', help: 'Nothing.', type: 'gauge', samples: [{ value: null }] },
+      { name: 'fto_online', help: 'Sessions.', type: 'gauge', samples: [{ value: 3 }] },
+      { name: 'fto_egress_bytes_total', help: 'Bytes.', type: 'counter', samples: [{ labels: { route: 'sock"ets' }, value: 10 }, { labels: { route: 'api' }, value: null }] },
+      { name: 'fto_absent', help: 'Nothing.', type: 'gauge', samples: [{ value: null }] },
     ]);
-    expect(prom).toBe('# HELP fsp_online Sessions.\n# TYPE fsp_online gauge\nfsp_online 3\n# HELP fsp_egress_bytes_total Bytes.\n# TYPE fsp_egress_bytes_total counter\nfsp_egress_bytes_total{route="sock\\"ets"} 10\n');
+    expect(prom).toBe('# HELP fto_online Sessions.\n# TYPE fto_online gauge\nfto_online 3\n# HELP fto_egress_bytes_total Bytes.\n# TYPE fto_egress_bytes_total counter\nfto_egress_bytes_total{route="sock\\"ets"} 10\n');
   });
 });
 

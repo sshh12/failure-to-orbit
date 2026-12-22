@@ -60,7 +60,7 @@ describe('the shell sends text compressed', () => {
   const picture = Buffer.from(Array.from({ length: 2000 }, (_, i) => (i * 37) & 0xff));
 
   beforeAll(async () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-shell-encoding-'));
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-shell-encoding-'));
     const packs = path.join(tmp, 'packs');
     fs.mkdirSync(path.join(packs, 'boot'), { recursive: true });
     const boot = encodeBootPack([{ entry: { set: 'earth', path: 'manifest.json', o: 0, n: 0 }, bytes: new TextEncoder().encode('{"x":1}') }]);

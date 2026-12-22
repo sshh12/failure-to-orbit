@@ -3,7 +3,7 @@
  * the normal mix for 30 minutes at most 0.75 GB and 0.15 vCPU for game"), ON THE HOST STACK, ONE ISOLATE: never a
  * pinned-image number.
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 \
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 \
  *     npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/mix.test.ts
  *
  * (`MIX_MINUTES`, 30 by default; the numbers go to out/scratch/server-persistence/mix.json.)

@@ -19,7 +19,7 @@ import { appUrl, expect, test } from '../harness';
 const probeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'labs', 'harness', 'probe.ts');
 
 test.describe('the page server is frozen at the start of the run', () => {
-  test.skip(process.env.FSP_HARNESS_FROZEN !== '1', 'only the server that globalSetup starts is frozen (not a stack page, not E2E_BASE_URL)');
+  test.skip(process.env.FTO_HARNESS_FROZEN !== '1', 'only the server that globalSetup starts is frozen (not a stack page, not E2E_BASE_URL)');
 
   test('a module saved during the run is served as it was when the run started', async ({ page, request }) => {
     const moduleUrl = appUrl('/labs/harness/probe.ts');

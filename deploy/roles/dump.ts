@@ -163,7 +163,7 @@ export async function runDump(o: { databaseUrl: string; plan: DumpPlan; bucket: 
   const d = decide(marker, dumps, o.now(), o.budget);
   if (marker === null) o.log.warn('dump-no-marker', { schema: o.plan.schema, note: `no ${o.plan.schema}.meta (a lobby before its first start): the skip rule has no change marker` });
   if (d.run) {
-    const file = path.join(os.tmpdir(), `fsp-dump-${process.pid}.dump`);
+    const file = path.join(os.tmpdir(), `fto-dump-${process.pid}.dump`);
     const t0 = performance.now();
     const args = o.plan.pgDumpArgs(file, o.databaseUrl);
     const code = await new Promise<number>((resolve) => {

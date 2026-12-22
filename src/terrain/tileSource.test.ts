@@ -23,7 +23,7 @@ let base: string;
 
 beforeAll(async () => {
   root = await syntheticTileRoot();
-  packs = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-ts-'));
+  packs = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-ts-'));
   await packSet({ dir: path.join(root, 'fixture-moon'), set: 'fixture-moon', type: 'tiles', out: packs });
   // A plain HTTP server: /tiles/** from the tile root (the fetch kind), /packs.json and /p/<hash> from the packs.
   server = http.createServer((req, res) => {

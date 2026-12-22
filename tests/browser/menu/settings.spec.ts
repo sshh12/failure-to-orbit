@@ -108,10 +108,10 @@ test('Settings > Graphics: the profile of this machine, a change applied to the 
   await expect(profile).toContainText('Your own choice');
   await expect(profile).toContainText('1 setting is your own choice');
   expect(await valueOf(page, 'preset')).toBe('CUSTOM');
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lab.shell.fsp.graphics.v1') ?? '{"records":[]}') as { records: { overrides: { levels: Record<string, string> } }[] });
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lab.shell.fto.graphics.v1') ?? '{"records":[]}') as { records: { overrides: { levels: Record<string, string> } }[] });
   expect(stored.records[0]?.overrides.levels['clouds']).toBe('high');
   // The game's own record is never touched by this page.
-  expect(await page.evaluate(() => localStorage.getItem('fsp.graphics.v1'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('fto.graphics.v1'))).toBeNull();
   await shot(page, 'settings-graphics-own-1280');
 
   // A setting that restarts the view: the screen says so while the renderer's fade runs, then that it is done.
@@ -222,7 +222,7 @@ test('what the menu and the graphics settings remember is restored on the next v
   await expect(page.locator('[data-focus="set-startview"] .sh-value')).toHaveText('Cabin');
   await expect(page.locator('[data-focus="set-scale"] .sh-value')).toHaveText('115 %');
   // The briefing starts with the stored view.
-  const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('fsp.menu.v1') ?? '{}') as Record<string, unknown>);
+  const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('fto.menu.v1') ?? '{}') as Record<string, unknown>);
   expect(prefs).toMatchObject({ tab: 'settings', section: 'display', startView: 'cockpit', uiScale: 1.15, reducedMotion: true });
   await expectNoErrors(page, pageLog);
 });

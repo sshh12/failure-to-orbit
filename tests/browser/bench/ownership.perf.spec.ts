@@ -187,7 +187,7 @@ test('two visible pages of the game: neither calibrates while the other draws; a
     const liftoff = alone.result.shots.find((m) => m.shotId === 'liftoff')!;
     console.log(`[ownership] with the other tab closed: ${describeResult(alone.result)}, lift-off p95 ${liftoff.gpuP95.toFixed(2)} ms over ${liftoff.frames} frames; locks held before the run: ${before.join(', ')}; during it: ${during.join(', ')}; after it: ${after.join(', ')}`);
     // The page says that it draws all along; the calibration's lock is held for the run and for nothing else.
-    expect([before, during, after]).toEqual([['fsp.drawing:shared'], ['fsp.calibration:exclusive', 'fsp.drawing:shared'], ['fsp.drawing:shared']]);
+    expect([before, during, after]).toEqual([['fto.drawing:shared'], ['fto.calibration:exclusive', 'fto.drawing:shared'], ['fto.drawing:shared']]);
     expect([alone.result.outcome, alone.result.preset]).toEqual(['calibrated', 'ultra']);
     // Alone it draws every frame of the shot (the disturbed run of run10 drew 120 of 240).
     expect(liftoff.frames).toBeGreaterThan(200);

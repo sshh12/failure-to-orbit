@@ -6,7 +6,7 @@
  * Sound starts on the first real key press or click (the engine is created suspended).
  * Query: ?scene=<FakeScene>&stack=<booster|upper|tli|lander|ascent|capsule|vehicle:<id>>&kind=<interior|external|map>
  */
-import { createAudioEngine, type FableAudioEngine } from '@/audio';
+import { createAudioEngine, type GameAudioEngine } from '@/audio';
 import type { AudioBusName, AudioFrame, AudioProbe } from '@/core/contracts/audio';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { ViewKind } from '@/core/contracts/render';
@@ -23,7 +23,7 @@ import { compose, externalAt, labVesselId, listener, makeEvent, SEA_LEVEL, type 
 declare global {
   interface Window {
     __audioLab?: AudioLabApi;
-    __audioLabLive?: { set(partial: Partial<LiveState>): void; get(): LiveState; fire(type: SimEventType): void; ignite(): void; fireSolids(): void; shutdown(): void; updateCost(): { frames: number; p50: number; p99: number; max: number }; /** Forget the frames measured so far (to measure the frames around one event). */ resetUpdateCost(): void; engine: FableAudioEngine };
+    __audioLabLive?: { set(partial: Partial<LiveState>): void; get(): LiveState; fire(type: SimEventType): void; ignite(): void; fireSolids(): void; shutdown(): void; updateCost(): { frames: number; p50: number; p99: number; max: number }; /** Forget the frames measured so far (to measure the frames around one event). */ resetUpdateCost(): void; engine: GameAudioEngine };
   }
 }
 

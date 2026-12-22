@@ -38,7 +38,7 @@ interface Account {
   code: string;
 }
 
-const ACCOUNTS = 'fsp-net-lab-accounts';
+const ACCOUNTS = 'fto-net-lab-accounts';
 
 function accounts(): Account[] {
   return JSON.parse(localStorage.getItem(ACCOUNTS) ?? '[]') as Account[];
@@ -93,7 +93,7 @@ const service: IdentityApi & { verify(accountId: string, data: Uint8Array<ArrayB
 
 export async function runIdentity(show: (text: string) => void): Promise<IdentityReport> {
   const storage = indexedDbStorage(indexedDB, navigator.storage);
-  const bus = new BroadcastChannel('fsp-net-lab-identity');
+  const bus = new BroadcastChannel('fto-net-lab-identity');
   const tabs: TabChannel = {
     post: (message) => bus.postMessage(message),
     listen: (handler) => (bus.onmessage = (event) => handler(event.data)),

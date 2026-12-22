@@ -32,7 +32,7 @@ function deployManifest(id: string, bytes: number): string {
 }
 
 beforeEach(() => {
-  repo = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-bootchoice-'));
+  repo = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-bootchoice-'));
 });
 afterEach(() => {
   fs.rmSync(repo, { recursive: true, force: true });

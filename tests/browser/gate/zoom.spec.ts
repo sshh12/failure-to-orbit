@@ -46,7 +46,7 @@ test('page zoom moves the device pixel ratio and not the screen; the gate displa
   const rows: Row[] = [];
   const host = new URL(appUrl('/')).hostname;
   for (const zoom of ZOOMS) {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-zoom-'));
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-zoom-'));
     const level = Math.log(zoom) / Math.log(1.2);
     fs.mkdirSync(path.join(profile, 'Default'), { recursive: true });
     fs.writeFileSync(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ partition: { default_zoom_level: { x: level }, per_host_zoom_levels: { x: { [host]: { last_modified: '13370000000000000', zoom_level: level } } } } }));
@@ -56,7 +56,7 @@ test('page zoom moves the device pixel ratio and not the screen; the gate displa
       await context.route('**/src/app/main.ts*', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.__programAsked = true;' }));
       const page = context.pages()[0] ?? (await context.newPage());
       await page.goto(appUrl('/'));
-      await page.waitForFunction(() => window.__fspGate !== undefined, undefined, { timeout: 60_000 });
+      await page.waitForFunction(() => window.__ftoGate !== undefined, undefined, { timeout: 60_000 });
       rows.push(
         await page.evaluate(
           (z): Row => ({
@@ -66,9 +66,9 @@ test('page zoom moves the device pixel ratio and not the screen; the gate displa
             dpr: window.devicePixelRatio,
             inner: [window.innerWidth, window.innerHeight],
             outer: [window.outerWidth, window.outerHeight],
-            reportDisplayPx: window.__fspGate!.report.displayPx,
-            reportDpr: window.__fspGate!.report.dpr,
-            bucket: window.__fspGate!.context.displayBucket,
+            reportDisplayPx: window.__ftoGate!.report.displayPx,
+            reportDpr: window.__ftoGate!.report.dpr,
+            bucket: window.__ftoGate!.context.displayBucket,
             gate: document.documentElement.dataset['gate'] ?? '',
           }),
           zoom,

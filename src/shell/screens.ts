@@ -361,7 +361,7 @@ export function titleScreen(ctx: ScreenCtx): ScreenView {
   const loadFill = el('i', '');
   const load = el('div', 'sh-title-load', loadLabel, el('div', 'sh-bar', loadFill));
   load.dataset['testid'] = 'boot-progress';
-  stage.append(el('div', 'sh-title-mark', el('div', 'sh-wordmark', el('span', '', 'Fable'), el('span', 'sh-wm-2', 'Space Program')), load));
+  stage.append(el('div', 'sh-title-mark', el('div', 'sh-wordmark', el('span', '', 'Failure'), el('span', 'sh-wm-2', 'to Orbit')), load));
   const online = el('span', 'sh-num', '');
   const flying = el('span', 'sh-num', '');
   const who = el('div', 'sh-title-who', el('div', '', el('i', 'sh-dot'), online, ' online'), el('div', '', flying, ' in flight'));

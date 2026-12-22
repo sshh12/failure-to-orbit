@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Stage 0 on Railway's Hobby plan (ARCHITECTURE 16.2), with the logged-in CLI: idempotent, so it is also the
- * runbook. The project `fable-space-program` (environment production) and its buckets `packs` and `dumps`
+ * runbook. The project `failure-to-orbit` (environment production) and its buckets `packs` and `dumps`
  * exist (created by `railway init` and `railway bucket create`, see docs/handoff/platform-delivery.md).
  *
  *   node deploy/railway/provision.mjs services     create postgres, game, shell, dump with their settings,
@@ -231,7 +231,7 @@ function provisionServices() {
 /** Upload a clean export of HEAD (tracked files only) and build it as `service`. */
 function deploy(service) {
   if (!service) throw new Error('deploy <service>');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-export-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-export-'));
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);

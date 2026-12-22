@@ -1,6 +1,6 @@
 # The ONE image (ARCHITECTURE 16.1): every role of the game runs from it, selected by ROLES.
-#   docker build -f deploy/Dockerfile --build-arg COMMIT=$(git rev-parse HEAD) -t fsp .
-#   docker run -e ROLES=shell -e PORT=8080 ... fsp
+#   docker build -f deploy/Dockerfile --build-arg COMMIT=$(git rev-parse HEAD) -t fto .
+#   docker run -e ROLES=shell -e PORT=8080 ... fto
 #
 # Node is pinned by digest (journal replay is defined on the exact runtime). The build computes the buildId
 # from that digest and the server bundle's hash (deploy/build/stamp.mjs); CI builds this same file at the

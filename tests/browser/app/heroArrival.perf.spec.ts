@@ -21,7 +21,7 @@
  * seconds run from that move; without it, the craft the list opens on. `HERO_LINK_MBIT` (default 50) puts the cold
  * start's link in front of the page; `HERO_QUERY` adds switches (`packcache=1` on the production page).
  *
- *   STACK_NAME=fsp-app-integration-1 STACK_BOOT_PACK=<pack> npm run stack -- --page=build --shape=split -- node tools/dev/heavy.mjs --class=gpu-quiet -- npx playwright test tests/browser/app/heroArrival.perf.spec.ts --project=perf
+ *   STACK_NAME=fto-app-integration-1 STACK_BOOT_PACK=<pack> npm run stack -- --page=build --shape=split -- node tools/dev/heavy.mjs --class=gpu-quiet -- npx playwright test tests/browser/app/heroArrival.perf.spec.ts --project=perf
  *
  * Record: out/app-integration-1/hero-arrival-<production|dev>[-<HERO_RUN>].json. Nothing is asserted on a time; the
  * line asserted is the lead's: no key of the craft offered while it is not drawn, and the arrival a cross-fade.

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { stackEndpointsPlugin } from './tools/dev/stackEndpointsPlugin';
-import { fableDataPlugin, ISOLATION_HEADERS } from './tools/server/dataPlugin';
+import { gameDataPlugin, ISOLATION_HEADERS } from './tools/server/dataPlugin';
 import { gatePlugin } from './tools/server/gatePlugin';
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +22,7 @@ export default defineConfig({
   resolve: { alias: { '@': path.join(repoRoot, 'src') } },
   // gatePlugin: in a build the capability gate is compiled into index.html and the program becomes an entry
   // chunk that only the gate names (request capability-settings-1; tools/server/gatePlugin.ts).
-  plugins: [fableDataPlugin(repoRoot), stackEndpointsPlugin(ISOLATION_HEADERS), gatePlugin(repoRoot)],
+  plugins: [gameDataPlugin(repoRoot), stackEndpointsPlugin(ISOLATION_HEADERS), gatePlugin(repoRoot)],
   // The project has no runtime npm dependencies, so there is nothing to pre-bundle. Without this, a cold
   // server globbed every *.html under the root to find entries, which walked data/ (hundreds of thousands
   // of tile files) and held the first page load for minutes. A package that adds a browser dependency

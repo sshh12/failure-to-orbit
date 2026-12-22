@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <!-- Documents the capability gate's block page reads (src/gate/index.ts): players online, and the credits. -->
-    <meta name="fsp-status" content="/status.json" />
-    <meta name="fsp-credits" content="/defs/visuals/credits.json" />
+    <meta name="fto-status" content="/status.json" />
+    <meta name="fto-credits" content="/defs/visuals/credits.json" />
     <!-- The program the gate loads after a pass (src/gate/index.ts). -->
-    <meta name="fsp-main" content="/src/app/main.ts" />
-    <title>Fable Space Program</title>
+    <meta name="fto-main" content="/src/app/main.ts" />
+    <title>Failure to Orbit</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23cfd6e4'/%3E%3C/svg%3E" />
     <style>
       html,
@@ -126,7 +126,7 @@
     <div id="ui-root"></div>
     <div id="boot-splash" role="status">
       <div>
-        <div>FABLE SPACE PROGRAM</div>
+        <div>FAILURE TO ORBIT</div>
         <div id="boot-status">Loading the program</div>
       </div>
       <p>Still loading. If nothing happens, <a href="">reload the page</a>. The game needs an up-to-date desktop Chrome or Edge with a dedicated graphics card.</p>
@@ -139,9 +139,9 @@
       </div>
     </div>
     <!-- The capability gate (ARCHITECTURE 24) runs first: src/gate/boot.ts starts the checks, and the program
-         named by the meta element fsp-main is requested only when they pass (a blocked visitor never asks for
+         named by the meta element fto-main is requested only when they pass (a blocked visitor never asks for
          it). In a build tools/server/gatePlugin.ts compiles the gate INTO this page in place of the script
-         element below and writes the main chunk into fsp-main. -->
-    <script type="module" src="/src/gate/boot.ts" data-fsp-gate></script>
+         element below and writes the main chunk into fto-main. -->
+    <script type="module" src="/src/gate/boot.ts" data-fto-gate></script>
   </body>
 </html>

@@ -1,9 +1,9 @@
 /**
  * The local stack from the inside (ARCHITECTURE 16.4), in each of its three forms:
  *
- *   STACK_NAME=fsp-platform-delivery npm run stack -- --page=build -- npx vitest run tests/unit/platform/localStack.stack.test.ts
- *   STACK_NAME=fsp-platform-delivery npm run stack -- --db=docker -- npx vitest run tests/unit/platform/localStack.stack.test.ts
- *   STACK_NAME=fsp-platform-delivery npm run stack -- --compose -- npx vitest run tests/unit/platform/localStack.stack.test.ts
+ *   STACK_NAME=fto-platform-delivery npm run stack -- --page=build -- npx vitest run tests/unit/platform/localStack.stack.test.ts
+ *   STACK_NAME=fto-platform-delivery npm run stack -- --db=docker -- npx vitest run tests/unit/platform/localStack.stack.test.ts
+ *   STACK_NAME=fto-platform-delivery npm run stack -- --compose -- npx vitest run tests/unit/platform/localStack.stack.test.ts
  *
  * The host form and --db=docker set STACK_STATE (the launcher's state); the compose form sets COMPOSE_PROJECT,
  * COMPOSE_FILE and STACK_ENDPOINTS (deploy/local/compose.ts). The Postgres checks run against whichever cluster
@@ -59,7 +59,7 @@ function target(): Target {
       readyMs: s.postgres.readyMs,
       facts: s.postgres.facts,
       bootPack: s.bootPack!,
-      project: docker ? `fsp-${s.name}`.toLowerCase() : null,
+      project: docker ? `fto-${s.name}`.toLowerCase() : null,
       composeFile: COMPOSE_FILE,
       host: s,
     };
@@ -67,7 +67,7 @@ function target(): Target {
   const ep = JSON.parse(fs.readFileSync(process.env.STACK_ENDPOINTS!, 'utf8')) as { bootPack: { hash: string; bytes: number } };
   return {
     form: 'compose',
-    pgUrl: 'postgres://postgres:stack-local@127.0.0.1:47220/fsp',
+    pgUrl: 'postgres://postgres:stack-local@127.0.0.1:47220/fto',
     shell: process.env.STACK_URL ?? 'http://127.0.0.1:47202',
     packList: 'http://127.0.0.1:47203/packs.json',
     endpointsFile: process.env.STACK_ENDPOINTS!,

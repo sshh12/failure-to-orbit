@@ -1,7 +1,7 @@
 /**
  * The compose form of the local stack (ARCHITECTURE 16.4; the brief's compose acceptance), run INSIDE it:
  *
- *   STACK_NAME=fsp-platform-delivery npm run stack -- --compose --fresh -- npx vitest run --no-file-parallelism tests/unit/platform/localStack.stack.test.ts tests/unit/platform/compose.stack.test.ts
+ *   STACK_NAME=fto-platform-delivery npm run stack -- --compose --fresh -- npx vitest run --no-file-parallelism tests/unit/platform/localStack.stack.test.ts tests/unit/platform/compose.stack.test.ts
  *   (one file after the other: the in-stack suite kills the container's Postgres on purpose)
  *
  * (deploy/local/compose.ts sets COMPOSE_PROJECT, COMPOSE_FILE, STACK_URL and STACK_ENDPOINTS; skipped elsewhere).
@@ -34,7 +34,7 @@ import { createPackTileSource } from '../../../src/terrain/packSource';
 
 const PROJECT = process.env.COMPOSE_PROJECT;
 const FILE = process.env.COMPOSE_FILE ?? path.resolve('deploy', 'local', 'compose.yml');
-const PG_URL = (db = 'fsp'): string => `postgres://postgres:stack-local@127.0.0.1:47220/${db}`;
+const PG_URL = (db = 'fto'): string => `postgres://postgres:stack-local@127.0.0.1:47220/${db}`;
 const compose = (args: string[], input?: Buffer, timeout = 600_000) =>
   spawnSync('docker', ['compose', '-f', FILE, '-p', PROJECT!, ...args], { input, encoding: input ? undefined : 'utf8', timeout, windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
 const text = (b: string | Buffer | null | undefined): string => (b === null || b === undefined ? '' : b.toString());
@@ -73,7 +73,7 @@ describe.skipIf(!PROJECT)('the compose form (needs COMPOSE_PROJECT: npm run stac
   });
 
   it('image smoke: game and shell in the pinned image print the buildId of the host build of the same commit', async () => {
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-hostbundle-'));
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-hostbundle-'));
     try {
       const b = spawnSync('node', ['deploy/build/build-server.mjs', `--out=${out}`], { encoding: 'utf8' });
       expect(b.status, b.stderr).toBe(0);
@@ -152,7 +152,7 @@ describe.skipIf(!PROJECT)('the compose form (needs COMPOSE_PROJECT: npm run stac
     //    bridges that connection to the embedded cluster, and pg_restore inside the container talks to a local
     //    port that the container bridges to the host's connection (a reverse tunnel of one connection).
     const { initdb, pg_ctl } = await pgBinaries();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-restore-pg-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-restore-pg-'));
     const pw = path.join(dir, '..', `${path.basename(dir)}.pw`);
     fs.writeFileSync(pw, 'stack-local\n');
     let started = false;

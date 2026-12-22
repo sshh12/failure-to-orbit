@@ -14,7 +14,7 @@
  *
  * WHO WRITES IT: the production build only (tools/server/dataPlugin.ts, `npm run stack:client` and CI's
  * build): `assets/defs-<16 hex digits of the SHA-256 of its text>.json`, beside the program's chunks and
- * cached like them (a hashed asset is immutable), and named to the page by `<meta name="fsp-defs"
+ * cached like them (a hashed asset is immutable), and named to the page by `<meta name="fto-defs"
  * content="/assets/defs-<hash>.json">` in the built index.html. The files and their index are still in the
  * build (`defs/**`: the gate's block page reads the credits there). THE DEV SERVER AND EVERY HEADLESS SUITE
  * READ THE INDEX AND THE FILES AS BEFORE: their page names no bundle.
@@ -33,7 +33,7 @@ export interface DefBundle {
 }
 
 /** The `name` of the meta element by which a built page names its definitions bundle. */
-export const DEF_BUNDLE_META = 'fsp-defs';
+export const DEF_BUNDLE_META = 'fto-defs';
 
 /** Read every listed file of `source` into a bundle (the paths in the listing's order). */
 export async function buildDefBundle(source: DefSource): Promise<DefBundle> {
@@ -94,7 +94,7 @@ export async function fetchDefBundle(url: string): Promise<DefBundle> {
 }
 
 /**
- * THE URL'S RULE: the bundle a page names in `<meta name="fsp-defs" content="<url>">`, or null. Only a page of
+ * THE URL'S RULE: the bundle a page names in `<meta name="fto-defs" content="<url>">`, or null. Only a page of
  * the production build has the element (the build writes it with the bundle); the dev server's pages, the
  * labs and every headless reader have none and read the index and the files.
  */

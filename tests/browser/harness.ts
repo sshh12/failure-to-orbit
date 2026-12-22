@@ -202,7 +202,7 @@ export async function waitIdle(page: Page, frames = 4, timeoutMs = 120_000): Pro
  * starts rendering.
  */
 export async function withGpuLock<T>(fn: () => Promise<T>, timeoutMs = 20 * 60_000): Promise<T> {
-  const lock = path.join(os.tmpdir(), 'fable-gpu-perf.lock');
+  const lock = path.join(os.tmpdir(), 'fto-gpu-perf.lock');
   const t0 = Date.now();
   for (;;) {
     try {
@@ -255,20 +255,20 @@ export async function withGpuLock<T>(fn: () => Promise<T>, timeoutMs = 20 * 60_0
  */
 const KEEP_AWAKE_PS = `
 $ErrorActionPreference = 'Stop'
-Add-Type -Namespace Fable -Name Power -MemberDefinition @'
+Add-Type -Namespace Fto -Name Power -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);
 [DllImport("kernel32.dll")] public static extern uint GetTickCount();
 [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, uint dwData, System.UIntPtr dwExtraInfo);
 [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
 '@
-$lii = New-Object Fable.Power+LASTINPUTINFO
+$lii = New-Object Fto.Power+LASTINPUTINFO
 $lii.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($lii)
-[void][Fable.Power]::GetLastInputInfo([ref]$lii)
-$idle = [int](([Fable.Power]::GetTickCount() - $lii.dwTime) / 1000)
-[Fable.Power]::mouse_event(1, 1, 0, 0, [System.UIntPtr]::Zero)
-[Fable.Power]::mouse_event(1, -1, 0, 0, [System.UIntPtr]::Zero)
-[void][Fable.Power]::SetThreadExecutionState([uint32]2147483651)
+[void][Fto.Power]::GetLastInputInfo([ref]$lii)
+$idle = [int](([Fto.Power]::GetTickCount() - $lii.dwTime) / 1000)
+[Fto.Power]::mouse_event(1, 1, 0, 0, [System.UIntPtr]::Zero)
+[Fto.Power]::mouse_event(1, -1, 0, 0, [System.UIntPtr]::Zero)
+[void][Fto.Power]::SetThreadExecutionState([uint32]2147483651)
 if ($idle -gt 60) { Start-Sleep -Milliseconds 3000 }
 [Console]::Out.WriteLine("awake idle=$idle")
 [Console]::Out.Flush()
@@ -817,7 +817,7 @@ export async function recordBaseline(
   const env = await environmentOf(page);
   // The commit the pictures were drawn from: the one the run's pages are a snapshot of (globalSetup.ts), which
   // is not HEAD any more when somebody has committed during the run; HEAD where the harness serves no snapshot.
-  const served = process.env.FSP_HARNESS_COMMIT ?? '';
+  const served = process.env.FTO_HARNESS_COMMIT ?? '';
   const head = spawnSync('git', ['rev-parse', '--short', /^[0-9a-f]{40,64}$/.test(served) ? served : 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
   // Exact when the loads are one picture and the lead has not said otherwise (a reason on the entry stands,
   // whatever these three loads did: the lead has seen another state on other loads). Loads that differ keep

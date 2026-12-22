@@ -29,7 +29,7 @@ export interface EndpointDocument {
   pub: string[];
 }
 
-const HOW = 'run it inside the local stack: STACK_NAME=fsp-server-persistence NET=1 npm run stack -- -- npx vitest run tests/net/server';
+const HOW = 'run it inside the local stack: STACK_NAME=fto-server-persistence NET=1 npm run stack -- -- npx vitest run tests/net/server';
 
 export function stackState(): StackState {
   const file = process.env.STACK_STATE;

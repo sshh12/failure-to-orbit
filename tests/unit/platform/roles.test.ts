@@ -192,7 +192,7 @@ describe('the shell role against the bucket stand-in', () => {
   let health: () => { ok: boolean };
 
   beforeAll(async () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-shell-'));
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-shell-'));
     const packs = path.join(tmp, 'packs');
     fs.mkdirSync(path.join(packs, 'boot'), { recursive: true });
     fs.mkdirSync(path.join(packs, 'set'), { recursive: true });
@@ -345,7 +345,7 @@ describe('the shell role against the bucket stand-in', () => {
 
 describe('the shell refuses to be healthy without the right boot pack', () => {
   it('a manifest naming bytes the bucket does not hold keeps the health check failing', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-shell-bad-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-shell-bad-'));
     const packs = path.join(tmp, 'packs');
     fs.mkdirSync(path.join(packs, 'boot'), { recursive: true });
     const real = encodeBootPack([]);
@@ -399,7 +399,7 @@ describe('the mirror handler: hard bounds', () => {
   }
 
   beforeAll(async () => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-mirror-'));
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-mirror-'));
     fs.mkdirSync(path.join(tmp, 'set'), { recursive: true });
     pack = Buffer.alloc(80 * S + 77);
     for (let i = 0; i < pack.length; i++) pack[i] = (i * 13) & 0xff;

@@ -12,6 +12,7 @@
 !tools/dev/build-client.mjs
 !tools/dev/stackEndpointsPlugin.ts
 !tools/server/**
+!server/**
 !deploy/**
 **/*.test.ts
 **/.env*

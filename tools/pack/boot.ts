@@ -56,7 +56,7 @@ export const itemName = (it: BootItem): string =>
 /**
  * Bytes of the first paint of a client build - THE PROGRAM THE TITLE OVER THE PLANET NEEDS:
  *   - index.html and every script and stylesheet it references;
- *   - the entry the capability gate loads after a pass (`<meta name="fsp-main" content="/assets/main-....js">`)
+ *   - the entry the capability gate loads after a pass (`<meta name="fto-main" content="/assets/main-....js">`)
  *     and the chunks THAT ENTRY imports dynamically: the entry is a few kilobytes that start the program with
  *     `import("./boot-....js")`, and the program is the megabytes (on the build of 2026-12-03: 14 kB and 3.98 MB;
  *     counted without it, the budget took the program for 0.04 MB);
@@ -70,7 +70,7 @@ export function firstPaintBytes(buildDir: string): { bytes: number; files: strin
   const queue: string[] = [];
   for (const m of html.matchAll(/(?:src|href)="\/?([^"]+\.(?:js|css))"/g)) queue.push(m[1]!);
   const entries = new Set<string>();
-  for (const m of html.matchAll(/<meta\s+name="fsp-main"\s+content="\/?([^"]+\.js)"/g)) {
+  for (const m of html.matchAll(/<meta\s+name="fto-main"\s+content="\/?([^"]+\.js)"/g)) {
     entries.add(m[1]!);
     queue.push(m[1]!);
   }

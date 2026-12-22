@@ -4,7 +4,7 @@
  * (src/sim/nav) on the process's planning thread (server/api/planThread.ts), and the answer is the one this
  * process computes from the same request, to the byte. Combined shape, host stack, one isolate:
  *
- *   STACK_NAME=fsp-server-persistence NET=1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/plan.test.ts   # half a minute
+ *   STACK_NAME=fto-server-persistence NET=1 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/plan.test.ts   # half a minute
  *
  * What it holds: without a live session 401 and nothing computed; the thread is started by the first plan (the
  * process had none); the second ask of the same request is the cache's; a second account's same request is

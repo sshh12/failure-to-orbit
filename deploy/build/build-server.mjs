@@ -40,7 +40,7 @@ const result = await build({
   // pg's optional native binding is never used (pure JavaScript client).
   external: ['pg-native', 'cloudflare:sockets'],
   // The bundled CommonJS dependencies call require() for Node built-ins.
-  banner: { js: "import { createRequire as __fspCreateRequire } from 'node:module'; const require = __fspCreateRequire(import.meta.url);" },
+  banner: { js: "import { createRequire as __ftoCreateRequire } from 'node:module'; const require = __ftoCreateRequire(import.meta.url);" },
 });
 const file = result.outputFiles.find((f) => f.path.endsWith('main.mjs'));
 if (!file) throw new Error('build-server: esbuild wrote no main.mjs');

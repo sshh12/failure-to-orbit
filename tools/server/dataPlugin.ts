@@ -18,7 +18,7 @@
  *
  * THE DEFINITIONS AS ONE FILE (request lead-18; src/core/defs/bundle.ts): a BUILD also emits every JSON file
  * under data/defs as one bundle, `assets/defs-<16 hex digits of the SHA-256 of its text>.json` (a hashed
- * asset: immutable, like the program's chunks), and names it to the built page with `<meta name="fsp-defs"
+ * asset: immutable, like the program's chunks), and names it to the built page with `<meta name="fto-defs"
  * content="<base>assets/defs-<hash>.json">` - the page's entry reads the definitions in that one request.
  * The files and their index are still emitted (`defs/**`). The dev and preview servers' pages name no
  * bundle: they read the index and the files.
@@ -94,7 +94,7 @@ export function listTilesets(tilesRoot: string): string[] {
 
 /**
  * The definition files as they are NOW: the listing and every file's bytes. A server started with
- * FSP_FREEZE_DEFS=1 (the browser tests' server: tests/browser/globalSetup.ts) serves /defs from this copy
+ * FTO_FREEZE_DEFS=1 (the browser tests' server: tests/browser/globalSetup.ts) serves /defs from this copy
  * for as long as it lives, so that every page of a run loads the same library whatever another agent
  * saves under data/defs meanwhile. (Tiles and sky data are not copied: they are large, and a bake that
  * rewrites them while a run reads them is a thing to avoid, not to hide.)
@@ -125,7 +125,7 @@ export function defsBundleOf(defsRoot: string): { fileName: string; text: string
   return { fileName: `assets/defs-${createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16)}.json`, text, files: names.length };
 }
 
-export function fableDataPlugin(repoRoot: string, options: { freezeDefs?: boolean } = {}): Plugin {
+export function gameDataPlugin(repoRoot: string, options: { freezeDefs?: boolean } = {}): Plugin {
   const mounts: { prefix: string; dir: string }[] = [
     { prefix: '/tiles/', dir: path.join(repoRoot, 'data', 'tiles') },
     { prefix: '/sky/', dir: path.join(repoRoot, 'data', 'sky') },
@@ -133,7 +133,7 @@ export function fableDataPlugin(repoRoot: string, options: { freezeDefs?: boolea
   ];
   const defsRoot = path.join(repoRoot, 'data', 'defs');
   const tilesRoot = path.join(repoRoot, 'data', 'tiles');
-  const frozen = (options.freezeDefs ?? process.env.FSP_FREEZE_DEFS === '1') ? snapshotDefs(defsRoot) : null;
+  const frozen = (options.freezeDefs ?? process.env.FTO_FREEZE_DEFS === '1') ? snapshotDefs(defsRoot) : null;
 
   const handler = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
     const rawUrl = req.url ?? '/';
@@ -206,7 +206,7 @@ export function fableDataPlugin(repoRoot: string, options: { freezeDefs?: boolea
   let base = '/';
 
   return {
-    name: 'fable-data',
+    name: 'fto-data',
     configResolved(config) {
       building = config.command === 'build';
       base = config.base;

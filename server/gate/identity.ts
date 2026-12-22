@@ -27,9 +27,9 @@ const RAW_KEY_BYTES = 65;
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_CHARS = 20;
 const HASH_PREFIX = 'scrypt15$';
-const HASH_SALT = 'fsp-recovery-v1';
+const HASH_SALT = 'fto-recovery-v1';
 /** Callsigns nobody may take: they read as the game or its operators speaking. */
-export const RESERVED_CALLSIGNS = ['ADMIN', 'ADMINISTRATOR', 'MOD', 'MODERATOR', 'OPERATOR', 'SERVER', 'SYSTEM', 'SUPPORT', 'STAFF', 'OFFICIAL', 'FABLE', 'CAPCOM', 'MISSION-CONTROL', 'NULL', 'UNDEFINED', 'ANONYMOUS'];
+export const RESERVED_CALLSIGNS = ['ADMIN', 'ADMINISTRATOR', 'MOD', 'MODERATOR', 'OPERATOR', 'SERVER', 'SYSTEM', 'SUPPORT', 'STAFF', 'OFFICIAL', 'FTO', 'FAILURE', 'CAPCOM', 'MISSION-CONTROL', 'NULL', 'UNDEFINED', 'ANONYMOUS'];
 
 export function proofBytes(nonce: Uint8Array, serverId: string, build: string): Uint8Array {
   const enc = new TextEncoder();

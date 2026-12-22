@@ -21,7 +21,7 @@
  * so the command states them and the suite refuses a stack that has not both; `WRECK_STATED=1` flies the
  * stated-pose stream with whole members on purpose (the comparison of 5.8).
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_COMPACT_OUTCOMES=on STACK_GAME_WITHHOLD_POSES=on npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/wreck.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 STACK_GAME_COMPACT_OUTCOMES=on STACK_GAME_WITHHOLD_POSES=on npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/wreck.test.ts
  *
  * The numbers: out/scratch/server-persistence/wreck-compact-withhold.json (`wreck.json` with `WRECK_STATED=1`).
  * HOST NUMBERS on a loopback link, never a deployed number.

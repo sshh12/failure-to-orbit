@@ -55,7 +55,7 @@ interface Launched {
 async function launch(headed: boolean): Promise<Launched> {
   const exe = CHROME.find((p) => fs.existsSync(p));
   if (!exe) throw new Error(`no Chrome at ${CHROME.join(' or ')} (E2E_CHROME_PATH names another)`);
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-hidden-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-hidden-'));
   const args = [...chromeArgs().filter((a) => !/background|Occlusion/i.test(a)), '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--window-size=2560,1440', ...(headed ? [] : ['--headless=new']), 'about:blank'];
   const child: ChildProcess = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   const close = async (browser?: Browser): Promise<void> => {

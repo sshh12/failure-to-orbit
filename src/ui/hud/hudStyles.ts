@@ -11,7 +11,7 @@
  */
 import { UI_COLORS, UI_FONT_FAMILY } from '@/core/ui/theme';
 
-export const HUD_STYLE_ID = 'fable-hud-style';
+export const HUD_STYLE_ID = 'fto-hud-style';
 
 export const HUD_CSS = /* css */ `
 .hud {

@@ -7,11 +7,11 @@
  */
 import { isMainThread, workerData } from 'node:worker_threads';
 
-export const ISOLATE_KIND = 'fsp-shard-isolate';
+export const ISOLATE_KIND = 'fto-shard-isolate';
 /** A shard's isolate that holds the islands alone, the universe standing on the main thread (`./split.ts`). */
-export const ISLAND_KIND = 'fsp-island-isolate';
+export const ISLAND_KIND = 'fto-island-isolate';
 /** The planning endpoint's thread (`../api/planThread.ts`, which runs itself in a thread of this kind once it is loaded). */
-export const PLAN_THREAD_KIND = 'fsp-plan-thread';
+export const PLAN_THREAD_KIND = 'fto-plan-thread';
 
 const kind = isMainThread ? null : ((workerData as { kind?: string } | null)?.kind ?? null);
 if (kind === ISOLATE_KIND) void import('./isolate').then((m) => m.runIsolate());

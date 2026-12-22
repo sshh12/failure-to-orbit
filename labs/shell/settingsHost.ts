@@ -5,7 +5,7 @@
  *
  * What this page stands in for, and says so:
  *  - THE RECORD. The game's start (`startGraphics` on the gate's report) reads the record of this adapter from
- *    `localStorage['fsp.graphics.v1']`. This lab never reads or writes the game's record: its own is kept under
+ *    `localStorage['fto.graphics.v1']`. This lab never reads or writes the game's record: its own is kept under
  *    `lab.shell.` + that key. With nothing stored there it starts from a RECORDED calibration of the reference
  *    machine (src/core/fakes/recordedCalibration.ts), so that the rows carry measured costs; `&graphics=fresh`
  *    starts with nothing measured (the seed preset of the adapter's class), `&graphics=display` and

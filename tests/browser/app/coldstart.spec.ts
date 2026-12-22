@@ -8,7 +8,7 @@
  * against the budget of 25 MB and 8 s to the title, with what was fetched by kind. Reported; the lines that
  * are asserted are the ones this page can hold today (the title is on the page before the scene's data is in).
  *
- *   STACK_NAME=fsp-app-integration-1 npm run stack -- --page=build --shape=split -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/coldstart.spec.ts --project=functional
+ *   STACK_NAME=fto-app-integration-1 npm run stack -- --page=build --shape=split -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/coldstart.spec.ts --project=functional
  *
  * THE SHAPE: `split` (or `launch`), because the page reads PACKS only where an API candidate of the endpoint
  * document serves the pack list, and in the combined shape the game role does not serve one yet (the page then

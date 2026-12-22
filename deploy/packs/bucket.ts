@@ -1,7 +1,7 @@
 /**
  * The two buckets (ARCHITECTURE 10.4): `packs` (packs, index objects and the boot pack; its credential is held
  * by game, shell and the upload tool) and `dumps` (database dumps and sampled journals; its credential is held
- * only by the dump role and, as a Modal secret, by fsp-offsite and fsp-audit).
+ * only by the dump role and, as a Modal secret, by fto-offsite and fto-audit).
  *
  * Configuration comes from the environment, one prefix per bucket (PACKS_ or DUMPS_):
  *   <P>_BUCKET             bucket name

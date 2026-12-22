@@ -152,7 +152,7 @@ test('from a clean profile: the first Play flies the calibration when its data i
     const stored = await page.evaluate(() => {
       const key = window.__graphics!().state!.adapterKey;
       const raw = Object.keys(localStorage).map((k) => localStorage.getItem(k) ?? '').find((v) => v.includes('"origin":"calibration"')) ?? '';
-      return { key, gateKey: window.__fspGate?.report.fingerprint ?? null, holdsKey: raw.includes(JSON.stringify(key)), bytes: raw.length };
+      return { key, gateKey: window.__ftoGate?.report.fingerprint ?? null, holdsKey: raw.includes(JSON.stringify(key)), bytes: raw.length };
     });
     console.log(`  stored: ${JSON.stringify(stored)}`);
     expect(stored.holdsKey, 'the record is stored under the adapter\'s key').toBe(true);

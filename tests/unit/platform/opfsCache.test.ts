@@ -111,7 +111,7 @@ describe('the OPFS cache', () => {
     await c.put(key(100, 50), bytes(50));
     await c.flush();
     await c.close();
-    const dir = root.dirs.get('fsp-packs')!;
+    const dir = root.dirs.get('fto-packs')!;
     // Something cut one file short and left another empty (a crash, the browser clearing storage part-way).
     dir.files.set(key(0, 100), bytes(60));
     dir.files.set(key(500, 10), new Uint8Array(0));
@@ -134,7 +134,7 @@ describe('the OPFS cache', () => {
   it('a quota error on write is a no-op: no entry, no partial file, room made for the next one; a ledger that cannot be written is ignored', async () => {
     const root = new MemDir();
     const c = await openOpfsCache({ maxBytes: 1e6, root, locks: null });
-    const dir = root.dirs.get('fsp-packs')!;
+    const dir = root.dirs.get('fto-packs')!;
     for (let i = 0; i < 4; i++) await c.put(key(i * 100, 100), bytes(100, i));
     dir.quota = 450; // the browser's quota for the origin is less than the cache's budget
     await expect(c.put(key(1000, 100), bytes(100))).resolves.toBeUndefined();
@@ -150,7 +150,7 @@ describe('the OPFS cache', () => {
 
   it('through the pack source: a cache whose every call throws, or that never opened, is a miss, never a failed read', async () => {
     const tiles = await syntheticTileRoot();
-    const packs = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-opfs-'));
+    const packs = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-opfs-'));
     try {
       await packSet({ dir: path.join(tiles, 'fixture-moon'), set: 'fixture-moon', type: 'tiles', out: packs });
       const k = { face: 1 as const, level: 1, x: 0, y: 1 };
@@ -177,10 +177,10 @@ describe('the OPFS cache', () => {
     expect(b.mode).toBe('read-only');
     await a.put(key(0, 100), bytes(100, 1));
     expect(await b.get(key(0, 100))).toEqual(bytes(100, 1));
-    const writesBefore = root.dirs.get('fsp-packs')!.writes;
+    const writesBefore = root.dirs.get('fto-packs')!.writes;
     await b.put(key(100, 100), bytes(100, 2));
     await b.flush();
-    expect(root.dirs.get('fsp-packs')!.writes).toBe(writesBefore);
+    expect(root.dirs.get('fto-packs')!.writes).toBe(writesBefore);
     expect(await a.get(key(100, 100))).toBeNull();
     // The owner evicts under the reader: the reader sees a miss, not an error.
     for (let i = 1; i <= 12; i++) await a.put(key(i * 1000, 100), bytes(100, 3));

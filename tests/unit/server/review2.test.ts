@@ -125,7 +125,7 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
   });
 
   it('(c) ON A REAL PROCESS: a child `node` with the entry\'s handlers and a role\'s door, which throws in a timer (and, in a second child, leaves a rejection unhandled), logs one line, goes through the door and exits with 1 - no raw stack', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-fault-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-fault-'));
     try {
       const fault = pathToFileURL(path.join(repoRoot, 'deploy', 'fault.ts')).href;
       const run = (how: string): { status: number | null; out: string[]; err: string } => {

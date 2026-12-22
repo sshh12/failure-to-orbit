@@ -27,12 +27,12 @@ const write = (rel: string, body: string): void => {
 };
 
 beforeAll(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fsp-buildset-'));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-buildset-'));
   build = path.join(tmp, 'client', BUILD);
   packs = path.join(tmp, 'packs');
   // As the build is: the gate inline in the page, an entry of a few bytes named by a meta tag, the program
   // behind the entry's dynamic import, a lazy chunk and a worker behind the program.
-  write('index.html', '<!doctype html><meta name="fsp-main" content="/assets/main-AAAA.js" /><script data-fsp-gate>/* the gate */</script>');
+  write('index.html', '<!doctype html><meta name="fto-main" content="/assets/main-AAAA.js" /><script data-fto-gate>/* the gate */</script>');
   write('assets/main-AAAA.js', 'import{g}from"./gate-CCCC.js";g();import(`./boot-BBBB.js`);'.padEnd(700, ' '));
   write('assets/gate-CCCC.js', 'export const g=()=>{};'.padEnd(300, ' '));
   write('assets/boot-BBBB.js', 'import{a}from"./vendor-DDDD.js";import(`./needs-EEEE.js`);new Worker(new URL(`/assets/tileWorker-FFFF.js`,``+import.meta.url),{type:`module`});'.padEnd(5000, ' '));

@@ -22,7 +22,7 @@
  *
  * With ONE worker there is no other worker's session to hold untouched.
  *
- *   STACK_NAME=fsp-server-persistence NET=1 STACK_GAME_ISLAND_WORKERS=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/worker.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_ISLAND_WORKERS=1 STACK_GAME_ACCOUNTS_PER_ADDRESS_HOUR=1000 npm run stack -- --fresh --rules=default -- npx vitest run tests/net/server/worker.test.ts
  *
  * The numbers: out/scratch/server-persistence/worker.json.
  */

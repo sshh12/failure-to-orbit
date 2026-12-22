@@ -9,7 +9,7 @@
  * under /assets):
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/gateBlock.spec.ts --project=functional
- *   STACK_NAME=fsp-app-integration-1 node tools/dev/heavy.mjs --class=gpu -- npm run stack -- --page=build --shape=split -- npx playwright test tests/browser/app/gateBlock.spec.ts --project=functional
+ *   STACK_NAME=fto-app-integration-1 node tools/dev/heavy.mjs --class=gpu -- npm run stack -- --page=build --shape=split -- npx playwright test tests/browser/app/gateBlock.spec.ts --project=functional
  *
  * (tests/browser/gate/built.spec.ts holds the same line on a build made in memory, with the gate's other pages.)
  * Pictures: out/screens/app-integration-1/gate-block-*.png (looked at).
@@ -30,12 +30,12 @@ async function blocked(context: BrowserContext, name: string): Promise<{ page: P
   });
   const page = await context.newPage();
   await page.goto(appUrl('/'));
-  await page.waitForSelector('#fsp-gate[data-reason]', { timeout: 30_000 });
+  await page.waitForSelector('#fto-gate[data-reason]', { timeout: 30_000 });
   await page.waitForLoadState('networkidle');
   // (A page that would go on asks for its program within a moment of the gate's verdict: none may come.)
   await page.waitForTimeout(1500);
-  const reason = (await page.locator('#fsp-gate').getAttribute('data-reason')) ?? '';
-  console.log(`${WHERE}, ${name}: the block page "${reason}" ("${((await page.locator('#fsp-gate h1').textContent()) ?? '').trim()}"); asked for ${asked.length} address(es): ${asked.join(', ')}`);
+  const reason = (await page.locator('#fto-gate').getAttribute('data-reason')) ?? '';
+  console.log(`${WHERE}, ${name}: the block page "${reason}" ("${((await page.locator('#fto-gate h1').textContent()) ?? '').trim()}"); asked for ${asked.length} address(es): ${asked.join(', ')}`);
   await saveScreenshot(page, 'app-integration-1', `gate-block-${name}`);
   return { page, asked, reason };
 }
@@ -44,7 +44,7 @@ test('a phone gets the block page and asks for nothing of the program', async ({
   const context = await browser.newContext({ ...devices['Pixel 7'] });
   const { page, asked, reason } = await blocked(context, 'phone');
   expect(reason).toBe('mobile');
-  await expect(page.locator('#fsp-gate h1')).toHaveText(/desktop computer/i);
+  await expect(page.locator('#fto-gate h1')).toHaveText(/desktop computer/i);
   expect(asked.filter((p) => PROGRAM.test(p)), 'nothing of the program was asked for').toEqual([]);
   expect(await page.evaluate(() => typeof window.__menu), 'no program runs').toBe('undefined');
   await context.close();

@@ -2,8 +2,8 @@
  * The pack sweep and the trace replay (platform-delivery acceptance; ARCHITECTURE 10.4). Run INSIDE the local
  * stack, which provides the bucket stand-in and the shell's mirror:
  *
- *   STACK_NAME=fsp-platform-delivery npm run stack -- -- npx tsx tests/unit/platform/pack-sweep.ts sweep [--sets=moon,earth]
- *   STACK_NAME=fsp-platform-delivery npm run stack -- -- npx tsx tests/unit/platform/pack-sweep.ts trace docs/capacity/traces/<file>.json
+ *   STACK_NAME=fto-platform-delivery npm run stack -- -- npx tsx tests/unit/platform/pack-sweep.ts sweep [--sets=moon,earth]
+ *   STACK_NAME=fto-platform-delivery npm run stack -- -- npx tsx tests/unit/platform/pack-sweep.ts trace docs/capacity/traces/<file>.json
  *
  * sweep  every tile the manifest promises (every layer, every level), every plain file of every packed tile
  *        set, read through createPackTileSource in four modes and compared byte for byte with the fs source:

@@ -17,7 +17,7 @@ import { click, heroSettled, openLab, press, shot, waitMain, waitState } from '.
 test.setTimeout(12 * 60_000);
 
 const transitOf = (page: Page) => page.evaluate(() => window.__shell!.lastTransit());
-const storedView = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('fsp.menu.v1') ?? '{}') as { startView?: string }).startView ?? null);
+const storedView = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('fto.menu.v1') ?? '{}') as { startView?: string }).startView ?? null);
 
 /**
  * From "Choose a craft", the craft `vehicleId` - the next row by `key` when the focus is not on it - by the keyboard
