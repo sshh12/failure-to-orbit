@@ -384,6 +384,7 @@ export const HUD_CSS = /* css */ `
 .hud .toggles button.abort { color: var(--warning); border-color: rgba(255, 98, 98, 0.45); }
 /* SAS mode buttons: the marker icon fills the button (about 18 px at 720p); the key is in the tooltip and key help. */
 .hud .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--u) * 0.35); }
+.hud .modes.more { grid-template-columns: repeat(6, 1fr); }
 .hud .modes button { height: calc(var(--u) * 3.05); padding: 8% 10%; display: flex; align-items: center; justify-content: center; }
 .hud .modes button svg { width: 100%; height: 100%; }
 .hud .modes button.on { border-color: rgba(95, 227, 154, 0.95); background: rgba(95, 227, 154, 0.2); box-shadow: inset 0 0 0 1px rgba(95, 227, 154, 0.6); }

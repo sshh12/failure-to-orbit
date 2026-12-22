@@ -46,7 +46,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: But
     : [step(`This ship has no parachutes: it stays up here.${other ? ` ${other} brings its crew home.` : ''}`)];
 
   const meet: GuideGoalStep[] = [
-    step('Open the map and click another ship to target it.', 'toggleMap'),
+    step('Target another ship: in the list of pilots, or with a click on the map.', 'toggleRoster', 'toggleMap'),
     step('Wait for the same plane, then match its height: burn prograde to rise, retrograde to sink.', 'sas:prograde', 'sas:retrograde'),
     step('Close by, point against your drift and burn until the relative speed is near zero.', 'sas:retrograde'),
     ...(vehicle && has(defs, vehicle, 'dockingPort') ? [step('Then dock, nose to nose, slower than 0.3 m/s.')] : other ? [step(`This ship has no docking port. To dock, fly ${other}.`)] : []),

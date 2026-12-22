@@ -20,21 +20,22 @@ beforeAll(async () => {
 
 const pointer = (p: Partial<PointerState>): PointerState => ({ x: 0, y: 0, dx: 0, dy: 0, buttons: 0, pressed: false, released: false, doubleClick: false, wheel: 0, shift: false, ctrl: false, alt: false, overUi: false, ...p });
 
-/** The player's ship and MIRA's, higher and on the far side of the same plane. */
-function map() {
+/** The player's ship and MIRA's: higher and on the far side of the same plane, or at `radius` times the player's own place. */
+function map(radius = -1.6) {
   const base = createFakeSim(defs, { scene: 'lowOrbit' }).snapshot();
   const me: VesselSnapshot = { ...base.vessels[0]!, helm: { ...base.vessels[0]!.helm, accountId: 'acc-BOB', callsign: 'BOB' } };
   const body = base.bodies.find((b) => b.id === me.bodyId)!;
+  const speed = Math.sign(radius) / Math.sqrt(Math.abs(radius));
   const mira: VesselSnapshot = {
     ...me,
     id: 'mira-ship',
     name: 'Curlew 7',
     crafts: me.crafts.map((c) => ({ ...c, commandPart: 'capsule' })),
     helm: { ...me.helm, accountId: 'acc-MIRA', callsign: 'MIRA' },
-    r: v3.scale(me.r, -1.6),
-    v: v3.scale(me.v, -0.79),
-    rRoot: v3.add(body.rRoot, v3.scale(me.r, -1.6)),
-    vRoot: v3.add(body.vRoot, v3.scale(me.v, -0.79)),
+    r: v3.scale(me.r, radius),
+    v: v3.scale(me.v, speed),
+    rRoot: v3.add(body.rRoot, v3.scale(me.r, radius)),
+    vRoot: v3.add(body.vRoot, v3.scale(me.v, speed)),
   };
   let target: TargetRef | null = null;
   const W = base.patches.current[0]!.conic.W;
@@ -51,7 +52,7 @@ function map() {
     return r;
   };
   frame({});
-  return { m, frame, clock, target: () => target, vessel: () => m.currentScene!.vessels.find((v) => v.vesselId === 'mira-ship')!, texts: () => m.frame(snapshot(), camera, CSS)!.texts.flat().map((t) => t.text), wait: (ms: number) => ((clock.t += ms), frame({})) };
+  return { m, frame, clock, target: () => target, aim: () => ((target = { kind: 'vessel', id: 'mira-ship' }), frame({})), vessel: () => m.currentScene!.vessels.find((v) => v.vesselId === 'mira-ship')!, texts: () => m.frame(snapshot(), camera, CSS)!.texts.flat().map((t) => t.text), wait: (ms: number) => ((clock.t += ms), frame({})) };
 }
 
 describe('another pilot on the map', () => {
@@ -59,6 +60,13 @@ describe('another pilot on the map', () => {
     const r = map();
     expect(r.texts()).toContain('MIRA');
     expect(r.texts().some((t) => t.startsWith('You · '))).toBe(true);
+  });
+
+  it('is named beside the own ship, too close to tell apart, while it is the target', () => {
+    const r = map(1.0005);
+    expect(r.texts()).not.toContain('MIRA');
+    r.aim();
+    expect(r.texts()).toEqual(expect.arrayContaining(['MIRA', expect.stringMatching(/^You · /)]));
   });
 
   it('a click on the ship makes it the target once no second click followed; a double click only looks at it', () => {

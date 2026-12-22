@@ -31,9 +31,20 @@ async function tap(p: Player, code: string): Promise<void> {
   await settle(p.page, 12);
 }
 
+/** The link a pilot copies from the list of pilots, as a friend would paste it. */
+async function copiesLink(p: Player): Promise<string> {
+  await p.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await tap(p, 'o');
+  await hud(p.page, 'invite-friends').click();
+  await expect(p.page.locator('.hud .toasts')).toContainText(/copied/i);
+  const link = await p.page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(link).origin).toBe(new URL(p.page.url()).origin);
+  return new URL(link).search.slice(1);
+}
+
 /** From a friend's link to the flight: the card of the friend, a craft, and no choice of a pad. */
-async function followsLink(browser: Browser, callsign: string, friend: Player): Promise<Player> {
-  const p = await arrive(browser, callsign, { query: `&join=${friend.callsign}`, viewport });
+async function followsLink(browser: Browser, callsign: string, friend: Player, link: string): Promise<Player> {
+  const p = await arrive(browser, callsign, { query: `&${link}`, viewport });
   const { page } = p;
   await expect(page.locator('[data-focus="join-friend"]')).toContainText(`Fly with ${friend.callsign}`);
   await settle(page, 60);
@@ -70,7 +81,10 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await launch(mira, 0);
 
   // BOB opens her link: the pad beside hers, now.
-  const bob = await followsLink(browser, 'BOB', mira);
+  const link = await copiesLink(mira);
+  await picture(mira, 'friends-invite-friends');
+  await tap(mira, 'o');
+  const bob = await followsLink(browser, 'BOB', mira, link);
   await sees(bob, mira);
   await sees(mira, bob);
   const near = await bob.page.evaluate(() => {
@@ -110,6 +124,20 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await expect.poll(() => targetOf(bob)).toBe(mira.vesselId);
   await expect(hud(bob.page, 'target-panel')).toContainText('MIRA');
   await picture(bob, 'friends-target');
+  // She is off the screen: an arrow points to her. Looking around brings her into view, under her name and distance.
+  await expect(hud(bob.page, 'target-arrow')).toBeVisible();
+  const plate = bob.page.locator('.hud:not(.hud-warm) .fr-plates > .fr-plate[data-tone="target"]');
+  for (let i = 0; i < 24 && !(await plate.isVisible()); i++) {
+    await bob.page.mouse.move(700, 400);
+    await bob.page.mouse.down({ button: 'right' });
+    await bob.page.mouse.move(820, 400, { steps: 4 });
+    await bob.page.mouse.up({ button: 'right' });
+    await settle(bob.page, 20);
+  }
+  await expect(plate).toContainText('MIRA');
+  await expect(plate).toContainText(/4\s018\sm/);
+  await expect(hud(bob.page, 'target-arrow')).toBeHidden();
+  await picture(bob, 'friends-nameplate');
   await tap(bob, 'm');
   await settle(bob.page, 60);
   await picture(bob, 'friends-map');
@@ -160,7 +188,7 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await mira.page.context().close();
 
   // Somebody follows BOB's link while he is ahead: the launch starts at his time.
-  const ivo = await followsLink(browser, 'IVO', bob);
+  const ivo = await followsLink(browser, 'IVO', bob, await copiesLink(bob));
   await expect.poll(async () => (await time(ivo)).clockId).toBe((await time(bob)).clockId);
   await expect(hud(ivo.page, 'time-chip')).toContainText('ahead of live');
   await picture(ivo, 'friends-ivo-at-his-time');

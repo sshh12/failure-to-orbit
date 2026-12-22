@@ -715,12 +715,13 @@ export function createHud(opts: HudOptions): HudImpl {
     // key help, as on KSP's mode buttons.
     const b = hudButton([svgIcon(icon, { color })], '', `Hold ${SAS_NAMES[mode]} (${key})`, () => dispatch(`sas:${mode}`));
     modes.append(b);
-    // A hold against a vessel or port target is in the row only while the session offers it (a third row
-    // under the eight); the others are always there and dimmed while unavailable.
+    // A hold against a vessel or port target is there only while the session offers it (the buttons are then
+    // narrower: a third row has no room); the others are always there and dimmed while unavailable.
     const show = SAS_TARGET_MODE_SET.has(mode) ? hiddenFlag(b) : null;
     show?.set(false);
     modeButtons.set(mode, { on: classFlag(b, 'on'), enabled: new Flag((on) => b.setAttribute('aria-disabled', on ? 'false' : 'true')), show });
   });
+  const holdsTarget = classFlag(modes, 'more');
   const sasCaption = new TextSlot('');
   const sasPanel = el('div', 'panel sas bl', [toggles, modes, el('div', 'modecap', [sasCaption.node])], { 'data-show': 'external map' });
 
@@ -1280,6 +1281,7 @@ export function createHud(opts: HudOptions): HudImpl {
     gearOn.set(r.legsDeployed === true);
     lightsOn.set(r.lightsOn);
     fineOn.set(r.fineControl);
+    holdsTarget.set(r.sasModesAvailable.some((mode) => SAS_TARGET_MODE_SET.has(mode)));
     for (const mode of SAS_BUTTON_MODES) {
       const b = modeButtons.get(mode)!;
       const available = r.sasModesAvailable.includes(mode);

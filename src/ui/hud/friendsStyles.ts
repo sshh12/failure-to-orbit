@@ -8,7 +8,7 @@ export const FRIENDS_CSS = /* css */ `
 .hud .fr-time[data-live="false"] .fr-chip { border-color: rgba(255, 187, 77, 0.7); }
 .hud .fr-online { background: var(--bg-strong); box-shadow: var(--edge); }
 .hud .fr-online .kbd { margin-left: 0.2em; }
-.hud .fr-why { position: absolute; right: 0; top: calc(100% + var(--u) * 0.8); width: calc(var(--u) * 44); padding: calc(var(--u) * 1) calc(var(--u) * 1.4); visibility: hidden; z-index: 3; }
+.hud .fr-why { position: absolute; right: 0; top: calc(100% + var(--u) * 0.8); width: calc(var(--u) * 33); padding: calc(var(--u) * 1) calc(var(--u) * 1.4); visibility: hidden; z-index: 3; }
 .hud .fr-time:hover .fr-why, .hud .fr-time[data-open="true"] .fr-why { visibility: visible; }
 .hud .fr-why ol { margin: calc(var(--u) * 0.5) 0 0; padding-left: 1.4em; font-size: 0.9em; line-height: 1.4; }
 .hud .fr-why li + li { margin-top: calc(var(--u) * 0.4); }

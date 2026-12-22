@@ -257,7 +257,7 @@ export function createFriends(o: FriendsOptions): Friends {
       rows.push({ label: t.rangeRate <= 0 ? 'Closing' : 'Opening', value: formatSpeed(Math.abs(t.rangeRate)) });
       if (t.relSpeed !== null) rows.push({ label: 'Relative speed', value: formatSpeed(t.relSpeed) });
       const next = t.closestApproaches.find((a) => a.ut > s.ut);
-      if (next) rows.push({ label: 'Closest approach', value: `${formatDistance(next.distance)} in ${formatDuration(next.ut - s.ut)}` });
+      if (next) rows.push({ label: 'Closest', value: `${formatDistance(next.distance)} in ${formatDuration(next.ut - s.ut)}` });
       if (t.relativeInclination !== null && t.range > PORT_RANGE) rows.push({ label: 'Plane angle', value: formatDeg((t.relativeInclination * 180) / Math.PI) });
     }
     const me = activeVesselOf(s);
@@ -382,7 +382,7 @@ export function createFriends(o: FriendsOptions): Friends {
         if (left.length > 0) {
           warned = true;
           pressed.delete('warpUp');
-          o.notify(`Warping takes you ahead of ${names(left)}. They can join you later. Press ${key('warpUp')} again to warp`, 'info');
+          o.notify(`Warping takes you ahead of ${names(left)}. They can join you later. Press “${key('warpUp')}” again to warp.`, 'info');
           try {
             o.storage?.setItem(WARP_WARNING_KEY, 'seen');
           } catch {

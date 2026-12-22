@@ -274,7 +274,7 @@ describe('targets', () => {
     expect(p.friends.view.target!.name).toBe('MIRA');
     expect(said['Distance']).toMatch(/^12\.4/);
     expect(said['Closing']).toBe('2.0 m/s');
-    expect(said['Closest approach']).toBe('1 200 m in 10:00');
+    expect(said['Closest']).toBe('1 200 m in 10:00');
   });
 
   it('a pilot at another time becomes the target when their ship comes into view, unless another one is chosen meanwhile', () => {
