@@ -1,13 +1,8 @@
 /**
- * The snapshot reference of the wave-3 World (island-core acceptance: "SimSnapshot from the view equals
- * the wave-3 World's on 200 recorded states").
- *
- * A scripted drive of nine scenarios (the pad of `lunar-direct` and the eight QA captures of the nominal
- * flight) on a flat terrain: thrust, staging, a target, a maneuver node, SAS modes, a frame loop with a
- * fractional frame time (presentation interpolation), rails warp and a rails advance. At 200 states the
- * snapshot is reduced to one hash per BLOCK (numbers by their float64 bits), so a difference names the
- * state and the block. `viewReference.json` was recorded once from the World as it stood at the tag
- * `post-tighten-2026-11-24`, before island-core changed anything (`viewReference.record.ts`).
+ * A scripted drive of nine scenarios (the pad of `lunar-direct` and the eight QA captures of the nominal flight) on a
+ * flat terrain: thrust, staging, a target, a maneuver node, SAS modes, a frame loop with a fractional frame time, rails
+ * warp and a rails advance. At 200 states the snapshot is reduced to one hash per block (numbers by their float64
+ * bits), so a difference names the state and the block.
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';

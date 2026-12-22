@@ -18,7 +18,7 @@ import { belowFloor, floorAltitude } from '../bodies/shape';
 import { CONTROL_TICKS, SUN_SAMPLE_TICKS, TICKS_PER_SECOND, ceilTick, utOfTick } from '../clock';
 import { nextGridTick } from './schedule';
 import { nextRadiusCrossing } from '../orbit/events';
-import { rcsTranslationActive } from '../control/allocation';
+import { canTurnCoasting, rcsTranslationActive } from '../control/allocation';
 import { collidersOf, queryCounters } from '../vessel/collide/colliders';
 import { planCollision, type CollisionPlan } from '../contact/damage';
 import { BLOW_LEVER, makePairPass, motionBound, type PairPass } from '../contact/pass';
@@ -115,6 +115,11 @@ import { IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, TerrainPolicy, VESSEL_DISC
 export const ROTATION_WARP_LIMIT = 0.5 * DEG;
 /** SAS pointing error below which the attitude tracks the hold direction across a rails advance, rad. */
 export const SAS_TRACK_ERROR = 2 * DEG;
+/** In real time a piloted coast is stepped until the nose is this close to the direction the SAS holds (rad), at this rate at most (rad/s: the direction itself turns with the orbit). */
+const SETTLED_ERROR = 0.3 * DEG;
+const SETTLED_DIRECTION_RATE = 0.2 * DEG;
+/** The same for a stability hold: the turn has stopped, rad/s. */
+const SETTLED_RATE = 0.05 * DEG;
 /** After a member's own sphere-of-influence crossing was put off (the island crosses with its anchor), its conic is examined again this much later, s. */
 export const SOI_RECHECK_TIME = 600;
 /** Collision vertices warmed per control tick around the predicted touchdown point of a piloted member. */
@@ -1633,8 +1638,30 @@ export class IslandImpl implements Island {
     // An input that is due and not applied yet may start a burn: the next step applies it and then knows. ONE THAT WILL
     // BE REFUSED FORCES NO STEP (request contact-docking-6): a rails advance applies it (refuses it, told as ever).
     if (this.dueInputMayStep()) return true;
-    for (const rec of this.active) if (this.memberMustIntegrate(rec, this.envAt(rec, this.ut), this.ut)) return true;
+    for (const rec of this.active) if (this.memberMustIntegrate(rec, this.envAt(rec, this.ut), this.ut) || this.turning(rec)) return true;
     return false;
+  }
+
+  /**
+   * The pilot or the SAS is turning a coasting member. A rails advance freezes the attitude, so in real time such a
+   * member is stepped; it stays on its conic meanwhile and nothing of its orbit is integrated (`stepMember`), which is
+   * why `integrationCause` names none. Only an island that is told its clock's rate can tell real time from a warp
+   * (`canonicalCut`); a session that steps every tick of real time anyway does not need the rule.
+   */
+  private turning(rec: Rec): boolean {
+    if (!this.canonicalCut || this.rate > this.deps.rules.time.physicsWarpMax) return false;
+    const seat = this.seatFor(rec);
+    const v = rec.vessel;
+    if (!seat || v.hold !== null || !v.crewAlive || !canTurnCoasting(v)) return false;
+    const c = seat.controls;
+    if (c.pitch !== 0 || c.yaw !== 0 || c.roll !== 0) return true;
+    if (!v.sas.enabled) return false;
+    const rate = v3.len(v.w);
+    const dir = this.sasHoldDirection(rec, seat, this.ut);
+    if (dir === null) return rate > SETTLED_RATE;
+    const error = v3.angle(quat.rotate(v.q, { x: 0, y: 1, z: 0 }), dir);
+    // (Once the coast has frozen the attitude to the direction it follows it by itself.)
+    return this.railsWarp && rec.trackHold ? error > SAS_TRACK_ERROR : error > SETTLED_ERROR || rate > SETTLED_DIRECTION_RATE;
   }
 
   nextEvent(): IslandEvent | null {

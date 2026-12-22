@@ -988,7 +988,7 @@ export interface Island {
    * instants. Returns the report; `island.tick` says where it landed.
    */
   advanceTo(tick: number): AdvanceReport;
-  /** True when any member must be integrated at the next tick (no rails advance is possible). */
+  /** True when any member must be integrated, or is being turned by its pilot or SAS in real time, at the next tick (no rails advance is possible). */
   mustIntegrate(): boolean;
   /**
    * Why that member must be integrated at the next tick; null = it need not (or there is no such member). A

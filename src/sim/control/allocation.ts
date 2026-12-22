@@ -271,6 +271,12 @@ export function applyActuators(vessel: Vessel, st: Structure, ux: number, uy: nu
   return out;
 }
 
+/** True when the vessel can turn itself in a vacuum with the engines off: a reaction wheel, or thrusters switched on. */
+export function canTurnCoasting(vessel: Vessel): boolean {
+  for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'reactionWheel' || (m.type === 'rcs' && vessel.rcsEnabled && m.enabled)) return true;
+  return false;
+}
+
 /** True when an RCS translation command would actually fire a thruster. */
 export function rcsTranslationActive(vessel: Vessel, translate: Vec3): boolean {
   if (!vessel.rcsEnabled || vessel.hold === 'clamps' || vessel.hold === 'ground') return false;

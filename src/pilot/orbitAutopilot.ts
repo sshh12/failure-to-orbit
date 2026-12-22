@@ -1,0 +1,116 @@
+/**
+ * "Autopilot to orbit": the generic ascent pilot at the controls of a player's own ship. It flies through the public
+ * controls only (the snapshot, the stick and lever, the commands), so it works on any session, a networked one with
+ * its latency included, and it lets go as soon as the player touches the stick.
+ */
+import type { ControlInputs } from '@/core/contracts/controls';
+import type { FlightSession } from '@/core/contracts/session';
+import type { SimSnapshot } from '@/core/contracts/sim';
+import type { VehicleCapabilities } from '@/core/contracts/vehicle';
+import { createAscentPilot, type AscentPilot } from './generic/ascent';
+
+export interface AutopilotStatus {
+  /** What it does now, and what it does next. */
+  now: string;
+  next: string;
+}
+
+/** How a hand-back came about: the player took over, the orbit is reached, or the pilot cannot go on (`text` says why). */
+export interface AutopilotEnd {
+  kind: 'player' | 'orbit' | 'gaveUp';
+  text: string;
+}
+
+/** A stick deflection that counts as the player's hand. */
+const STICK = 0.05;
+
+const STATUS: Record<string, AutopilotStatus> = {
+  init: { now: 'Taking the controls', next: 'climb to orbit' },
+  pad: { now: 'Lighting the engines', next: 'lift off' },
+  vertical: { now: 'Climbing straight up', next: 'tilt east' },
+  turn: { now: 'Bending the path toward the horizon', next: 'drop the first stage when it is empty' },
+  upper: { now: 'Building up sideways speed', next: 'coast to the top, or straight into orbit' },
+  coast: { now: 'Coasting to the top of the path', next: 'burn along the horizon there' },
+  circularise: { now: 'Closing the orbit', next: 'engines off' },
+  orbit: { now: 'Engines off', next: 'hand the ship back to you' },
+};
+
+export class OrbitAutopilot {
+  private pilot: AscentPilot | null = null;
+  private vesselId: string | null = null;
+  private lastUt = 0;
+  private lever = 0;
+
+  constructor(
+    private readonly session: Pick<FlightSession, 'peek' | 'setControls' | 'commands'>,
+    /** Told once per flight of the autopilot, with the lever it leaves behind. */
+    private readonly onEnd: (end: AutopilotEnd, lever: number) => void,
+  ) {}
+
+  get engaged(): boolean {
+    return this.pilot !== null;
+  }
+
+  get status(): AutopilotStatus | null {
+    return this.pilot ? (STATUS[this.pilot.phase] ?? STATUS['init']!) : null;
+  }
+
+  /** Why the autopilot cannot take this ship now, or null when it can. */
+  static refusal(s: SimSnapshot, caps: VehicleCapabilities | null): string | null {
+    const v = s.vessels.find((x) => x.id === s.activeVesselId);
+    if (!v || !v.controllable || caps === null) return 'No ship to fly';
+    if (v.situation === 'landed' || v.situation === 'splashed') return 'The autopilot starts from the pad or in flight';
+    if (s.readouts.periapsisAltitude > 140_000) return 'You are in orbit already';
+    const next = s.staging.nextStage;
+    if (!s.staging.stages.some((x, i) => i >= next - 1 && x.thrustVac > 0 && (x.propellantFraction ?? 1) > 0)) return 'No engine left to reach orbit with';
+    return null;
+  }
+
+  /** Take the controls; returns why not, or null when it flies. */
+  engage(caps: VehicleCapabilities | null): string | null {
+    const s = this.session.peek();
+    const refusal = OrbitAutopilot.refusal(s, caps);
+    if (refusal !== null || caps === null) return refusal;
+    this.pilot = createAscentPilot(caps);
+    this.vesselId = s.activeVesselId;
+    this.lastUt = s.simUt;
+    this.lever = s.readouts.throttle;
+    return null;
+  }
+
+  /** The player's stick this frame: any deflection takes the ship back. */
+  playerInput(c: ControlInputs): void {
+    if (this.pilot && Math.max(Math.abs(c.pitch), Math.abs(c.yaw), Math.abs(c.roll)) > STICK) this.release('You have the controls');
+  }
+
+  /** The player takes the ship back (a button, the lever, the stage key). */
+  release(text = 'You have the controls'): void {
+    if (this.pilot) this.end({ kind: 'player', text });
+  }
+
+  /** One control tick. */
+  tick(): void {
+    const pilot = this.pilot;
+    if (!pilot) return;
+    const s = this.session.peek();
+    if (s.activeVesselId !== this.vesselId) {
+      this.end({ kind: 'gaveUp', text: 'The ship is gone' });
+      return;
+    }
+    const out = pilot.update(s, this.session.commands, Math.max(0, s.simUt - this.lastUt));
+    this.lastUt = s.simUt;
+    if (pilot.failure !== null) {
+      // (The pilot's answer to its own failure is a neutral lever; the ship keeps the one it had.)
+      this.end({ kind: 'gaveUp', text: 'The autopilot cannot reach orbit from here' });
+      return;
+    }
+    this.lever = out.throttle;
+    this.session.setControls(out);
+    if (pilot.done) this.end({ kind: 'orbit', text: 'In orbit: the ship is yours' });
+  }
+
+  private end(end: AutopilotEnd): void {
+    this.pilot = null;
+    this.onEnd(end, this.lever);
+  }
+}
