@@ -1010,7 +1010,7 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       misses = 0;
       if (!inCloud) {
         // Cloud after clear air: its surface is found between the last clear position and this sample by
-        // bisection (to a fifth of the step), and the march goes on from there. What the cloud returns
+        // bisection (to a tenth of the step), and the march goes on from there. What the cloud returns
         // comes from its first mean free paths: steps that start on the surface split that layer the same
         // way for every ray.
         // (A field that is only a fraction of the footprint has an upper and a lower edge, which are found
@@ -1020,7 +1020,7 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
         if (!longStep) {
           var lo = sClear;
           var hi = ss;
-          for (var i = 0; i < 7 && hi - lo > 0.2 * dt; i++) {
+          for (var i = 0; i < 7 && hi - lo > 0.1 * dt; i++) {
             let sm = 0.5 * (lo + hi);
             let dm = cloudDensityAt(col, atmoRayAltitude(ray, sm), cloudNoiseVec(bi, d * (ray.t0 + sm)), footprint, 1);
             if (dm.sigma > 0.0) { hi = sm; } else { lo = sm; }
