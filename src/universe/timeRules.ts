@@ -577,8 +577,7 @@ export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonl
     accepting.add(a);
     for (const other of u.accounts.values()) if (other.follow === a) accepting.add(other.id);
   }
-  // NOBODY IS CARRIED THROUGH TIME BY ANOTHER PILOT'S JUMP: who sits in a ship that is docked to this one has a word in it.
-  const docked = u.pilotsAboard(rec.id).filter((p) => p.connected && !accepting.has(p.accountId)).map((p) => u.callsignOf(p.accountId));
+  const docked = dockedWith(u, rec, accountIds).map((p) => u.callsignOf(p.accountId));
   if (docked.length > 0) return refuse(`${docked.join(' and ')} ${docked.length > 1 ? 'are' : 'is'} docked to you: undock first`);
   let carry: number | null = null;
   for (const c of rec.crafts) {
@@ -587,6 +586,14 @@ export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonl
     if (carry === null || at < carry) carry = at;
   }
   if (carry !== null && toTick > carry) return refuse('Past the carry limit: an owner aboard has not agreed', Math.max(fromTick, carry));
+/**
+ * NOBODY IS CARRIED THROUGH TIME BY ANOTHER PILOT'S JUMP: those who sit in a ship that is docked to this one and have not agreed
+ * to the jump of `accountIds` (who follows one of them has).
+ */
+export function dockedWith(u: UniverseCore, rec: VesselRec, accountIds: readonly string[]): PilotRec[] {
+  return u.pilotsAboard(rec.id).filter((p) => p.connected && !accountIds.includes(p.accountId) && !accountIds.includes(u.accountRec(p.accountId)?.follow ?? ''));
+}
+
   if (rec.landed) return null;
   const lookahead = ticksOf(t.jumpArrivalLookahead);
   const chain = u.chainOf(rec, toTick + lookahead);

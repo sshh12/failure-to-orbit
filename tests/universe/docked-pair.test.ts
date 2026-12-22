@@ -70,6 +70,20 @@ describe('a docked pair and a Join', () => {
     expect(lead(rg, 'ann') / 86400).toBeCloseTo(20, 2);
     expect(lead(rg, 'bob')).toBe(0);
   });
+
+  it('a pair that fell behind is not offered the way back while they are docked, for it would be refused; each has it once they have undocked', async () => {
+    const rg = await friends();
+    const island = rg.u.vessel(rg.u.pilots.get('ann')!.vesselId!)!.islandId!;
+    rg.u.fallBehind(island, 0.5);
+    rg.wait(20);
+    rg.u.holdsAgain(island);
+    rg.wait(1);
+    expect(lead(rg, 'ann')).toBeLessThan(-5);
+    expect([rg.u.rejoinOffer('ann'), rg.u.rejoinOffer('bob')]).toEqual([null, null]);
+    undock(rg);
+    for (const who of ['ann', 'bob']) expect(rg.u.rejoinOffer(who), who).toMatchObject({ kind: 'rejoin', toClockId: 'live' });
+    expect(rg.u.rejoin('ann')).toMatchObject({ ok: true, clockId: 'live' });
+  });
 });
 
 describe('a pair that docks and parts', () => {
