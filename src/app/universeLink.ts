@@ -17,7 +17,7 @@
  * other ground as the same build, so its status is read again after every reconnection.
  */
 import { MutableStore, NetSession, ClientCensus, createNetStores, FEED_LINES, OFFLINE_LINK, type NetStores } from '@/client/net';
-import { Endpoints, type HttpFetch } from '@/client/endpoints';
+import { Endpoints, TurnedAway, type HttpFetch } from '@/client/endpoints';
 import { httpIdentityApi, type DeviceIdentity, type IdentityApi } from '@/client/identity';
 import { otherGround } from '@/client/ground';
 import type { PlanningProvider } from '@/client/planning';
@@ -150,7 +150,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   const readStatus = async (): Promise<StatusDocument> => {
     await endpoints.read();
     const out = await endpoints.request('pub', '/status.json');
-    if (!out.ok || out.response.status !== 200) throw new Error('The game server does not answer.');
+    if (!out.ok || out.response.status !== 200) throw (!out.ok && out.last && (await TurnedAway.by(out.last))) || new Error('The game server does not answer.');
     const doc = (await out.response.json()) as StatusDocument;
     if (typeof doc.build !== 'string' || typeof doc.defsHash !== 'string') throw new Error('The game server answered with something else than its status.');
     status = { doc, atMs: scheduler.now() };
@@ -193,16 +193,22 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
           again(doc.state === 'open' ? 4 * RETRY_MS : RETRY_MS);
         }
       },
-      () => {
+      (e: unknown) => {
         if (disposed || net) return;
-        say('offline', 'The game server does not answer. Trying again.');
-        again(RETRY_MS);
+        unanswered(e);
       },
     );
   };
   const again = (ms: number): void => {
     scheduler.clearTimer(retry);
     retry = scheduler.setTimer(ms, reach);
+  };
+
+  /** No status came: say why, and ask again (a limit that ends at midnight is not asked every few seconds). */
+  const unanswered = (e: unknown): void => {
+    const limit = e instanceof TurnedAway ? e : null;
+    say('offline', limit?.message ?? 'The game server does not answer. Trying again.');
+    again(Math.min(12 * RETRY_MS, Math.max(RETRY_MS, 1000 * (limit?.retryAfterS ?? 0))));
   };
 
   /** This page is older than the server: one reload for that server, then the plain word. */
@@ -352,11 +358,10 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
         if (doc.build !== was && older === null && reason !== 'protocol') open(doc);
         else outdated(older ?? doc.build);
       },
-      () => {
+      (e: unknown) => {
         if (disposed || !net) return;
         close();
-        say('offline', 'The game server does not answer. Trying again.');
-        again(RETRY_MS);
+        unanswered(e);
       },
     );
   };

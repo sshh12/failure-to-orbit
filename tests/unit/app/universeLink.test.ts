@@ -32,6 +32,8 @@ class Site {
   pageGround: Record<string, string> = { earth: 'e1' };
   /** Why the server takes no callsign; null when it does. */
   refuses: { status: number; error: string } | null = null;
+  /** What the limits of the server or of the page answer to a request for an address; empty: nothing is turned away. */
+  readonly limits = new Map<string, string>();
   /** What the status document states; the gateway checks the same two. */
   readonly runs: { build: string; defsHash: string };
   private readonly sockets = new Set<Transport>();
@@ -52,6 +54,8 @@ class Site {
   }
 
   private fetch = (url: string, init?: { body?: string | Uint8Array }): Promise<HttpResponse> => {
+    const limit = this.limits.get(url);
+    if (limit !== undefined) return Promise.resolve({ ...answer(429, { error: limit, retryAfterS: 3600 }), headers: { get: () => '3600' } });
     if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: 'page-build', gate: ['ws://game'], api: ['http://game'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
     if (!this.up) return Promise.reject(new Error('unreachable'));
     if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
@@ -151,6 +155,19 @@ async function inFlight(storage: IdentityStorage = memoryStorage()): Promise<Ret
 }
 
 describe('a server that answers or does not', () => {
+  it('A PAGE TURNED AWAY BY A LIMIT says which and until when, not that the server does not answer, and gets in when it ends', async () => {
+    site = await Site.open();
+    const why = 'Your network address has been sent all it may be in a day. This opens again at 00:00 UTC, in 5 h.';
+    for (const url of ['http://page/endpoints.json', 'http://game/status.json']) {
+      site.limits.set(url, why);
+      const p = site.page();
+      expect(await site.run(20, () => state(p.link) === 'offline'), url).toBe(true);
+      expect(p.link.stores.link.get().reason, url).toBe(why);
+      site.limits.clear();
+      expect(await site.run(70, () => state(p.link) === 'online'), url).toBe(true);
+    }
+  });
+
   it('is online for a visitor without an account, who then flies under the callsign she chose', async () => {
     site = await Site.open();
     const { link } = site.page();

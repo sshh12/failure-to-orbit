@@ -12,6 +12,7 @@
  * renderer, the simulation or the shell statically (tests/unit/app/entry.test.ts holds the list).
  */
 import { installTestApi } from '@/core/testing/testApi';
+import { refusalWords } from '@/gate/refusal';
 import { createBootProgress } from './bootProgress';
 import { definitionsAhead } from './defsAhead';
 import { deliveryAhead, servedByDevServer } from './deliveryAhead';
@@ -40,6 +41,10 @@ function showFatal(message: string): void {
   const text = document.getElementById('fatal-message');
   if (text) text.textContent = message;
   box?.classList.add('visible');
+  // (A file that the server's limits held back is behind most of what fails then: their sentence is the player's.)
+  void refusalWords().then((words) => {
+    if (text && words !== null) text.textContent = words;
+  });
 }
 
 // WHAT THE ENTRY ASKS FOR BESIDE THE PROGRAM'S DOWNLOAD (the cold start's first seconds: nothing waits for the

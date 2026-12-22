@@ -24,7 +24,8 @@
  * `<meta name="fto-status" content="...">` and `<meta name="fto-credits" content="...">`.
  */
 import { browserEnv, runGate, type GateEnv, type GateResult } from './checks';
-import { showBanner, showBlockPage, showLoadFailed, showStartFailed } from './page';
+import { showBanner, showBlockPage, showLoadFailed, showRefused, showStartFailed } from './page';
+import { refusalWords } from './refusal';
 import { contextOf, type CalibrationContext, type GateReport } from './report';
 
 /** What the gate leaves for the app at `window.__ftoGate`. */
@@ -94,19 +95,17 @@ export async function startGate(opts: GateStart = {}): Promise<GateResult> {
     return result;
   }
   showBanner(result.warnings);
-  const loadFailed = (message: string): void => {
+  const failed = async (show: typeof showLoadFailed, message: string): Promise<void> => {
     document.documentElement.dataset['gate'] = 'loadFailed';
-    showLoadFailed(report, message, urls);
-  };
-  const startFailed = (message: string): void => {
-    document.documentElement.dataset['gate'] = 'loadFailed';
-    showStartFailed(report, message, urls);
+    const words = await refusalWords();
+    if (words !== null) showRefused(report, words, urls);
+    else show(report, message, urls);
   };
   // A program that ARRIVES AND THROWS AS IT STARTS (review 2, finding 9d): until the program has taken the
   // boot screen away (it removes #boot-splash when its own loading screen is up), an uncaught error or an
   // unhandled rejection of the page shows the load-failed page with what was thrown, instead of the boot
   // screen's "Still loading" line. Once the boot screen is gone the program owns its errors.
-  const stop = watchStart(startFailed);
+  const stop = watchStart((message) => void failed(showStartFailed, message));
   try {
     const main = meta('fto-main', '');
     if (opts.loadMain) await opts.loadMain();
@@ -114,7 +113,7 @@ export async function startGate(opts: GateStart = {}): Promise<GateResult> {
     else throw new Error('the page names no program (meta fto-main)');
   } catch (e) {
     stop();
-    loadFailed(e instanceof Error ? e.message : String(e));
+    await failed(showLoadFailed, e instanceof Error ? e.message : String(e));
   }
   return result;
 }
