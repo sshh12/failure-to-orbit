@@ -478,7 +478,7 @@ export class CloudSystem {
   get motionView(): GPUTextureView {
     return this.motion.view;
   }
-  /** Half-resolution cloud geometry along each ray (begin, end, mean distance; 3.0e38 = none), for the atmosphere march. */
+  /** Half-resolution cloud geometry along each ray (begin, end, mean distance; mean 3.0e38 = no cloud), for the atmosphere march. */
   get geomView(): GPUTextureView {
     return this.geoms[this.cur]!.view;
   }
@@ -950,7 +950,9 @@ export class CloudSystem {
     u.set('cloudShell', R + params.bottomAltitude, R + params.topAltitude, params.bottomAltitude, params.topAltitude);
     u.set('cloudLow', params.lowThicknessM, params.lowExtinction, params.lowEdgeSoftness, params.lowCoverageGain);
     u.set('cloudLow2', params.fairWeatherCoverage, params.mesoscaleAmplitude, params.detailErosion, params.detailFadeFootprintM);
-    u.set('cloudLow3', params.lowThinDensity, params.lowDensityVariation, 0, 0);
+    // A lower quality level takes longer steps, so that a ray gets as far with its budget. (Not the governor's
+    // scale, which changes in flight: longer steps find a little less cloud.)
+    u.set('cloudLow3', params.lowThinDensity, params.lowDensityVariation, Math.max(1, FULL_STEPS / this.levelSteps()));
     // Each half-resolution pixel is marched every fourth frame, through a different point of its area and at
     // a different step phase each time (a function of the march index alone, so it also runs while the
     // frame's noise is frozen): the resolve averages the marches of a pixel into an edge as wide as the
@@ -967,10 +969,7 @@ export class CloudSystem {
     u.set('cloudLight', params.diffuseScatter, 0.75 * (1 - params.diffusionG), params.topReliefM, frame.qualityScale);
     u.set('cloudPhase', params.phaseG1, params.phaseG2, params.phaseMix, params.sunReachM);
     const halfH = Math.ceil(frame.renderSize[1] / 2);
-    // A lower quality level takes longer steps, so that a ray gets as far with its budget. (Not the governor's
-    // scale, which changes in flight: longer steps find a little less cloud.)
-    const coarse = Math.max(1, FULL_STEPS / this.levelSteps());
-    u.set('cloudMarch', params.stepFactor * coarse, params.stepMinM * coarse, params.stepMaxM * coarse, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
+    u.set('cloudMarch', params.stepFactor, params.stepMinM, params.stepMaxM, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
 
     // Motion of a body-fixed point since the previous frame: prev = p + (Rp R^T - I) p + (cp - Rp R^T c).
     const dm = mat3.fromQuat(quat.mul(pose.prevQFixedToRoot, quat.conj(pose.qFixedToRoot)));
@@ -1397,7 +1396,8 @@ export class CloudSystem {
   /**
    * Read the resolved cloud buffers back (tests and diagnosis), half resolution, row 0 first:
    * `radiance` = rgba (pre-exposed, premultiplied radiance; a = transmittance), `geometry` = rgba (distance
-   * where the cloud begins, where it ends, its opacity-weighted mean; 3.0e38 = no cloud).
+   * where the cloud begins, where it ends, its opacity-weighted mean, marches averaged). Without a cloud the
+   * end and the mean are 3.0e38 and the begin is the distance of the scene.
    */
   async readBuffers(): Promise<{ width: number; height: number; radiance: Float32Array; geometry: Float32Array }> {
     const [width, height] = this.screen.size;
@@ -1411,8 +1411,9 @@ export class CloudSystem {
 
   /**
    * Read a rectangle of the tile targets of the full-resolution march back (tests and diagnosis), row 0
-   * first: `radiance` and `geometry` as in `readBuffers`. Tile texel (0, 0) is the render-target pixel
-   * `atmo.tile.xy` (the origin of the scissor rectangle that `AtmosphereDebug.selection()` reports).
+   * first: `radiance` and `geometry` as in `readBuffers` (without a cloud the begin is 3.0e38 as well). Tile
+   * texel (0, 0) is the render-target pixel `atmo.tile.xy` (the origin of the scissor rectangle that
+   * `AtmosphereDebug.selection()` reports).
    */
   async readFineBuffers(rect: { x: number; y: number; width: number; height: number }): Promise<{ width: number; height: number; radiance: Float32Array; geometry: Float32Array }> {
     const half = new Uint16Array(await readTexturePixels(this.device, this.fineColor, rect, 8));

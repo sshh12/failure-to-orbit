@@ -36,7 +36,7 @@ const FIELDS = [
   ['reprojT', 'vec4f', 'xyz = t'],
   ['cloudLow', 'vec4f', 'low layer: thickness (m), extinction (1 / m), edge softness, coverage gain of the map'],
   ['cloudLow2', 'vec4f', 'fair-weather coverage, mesoscale amplitude, detail erosion strength, detail fade footprint (m)'],
-  ['cloudLow3', 'vec4f', 'low layer: extinction factor of the thinnest cloud the map shows, mesoscale variation of the extinction (octaves, +-)'],
+  ['cloudLow3', 'vec4f', 'low layer: extinction factor of the thinnest cloud the map shows, mesoscale variation of the extinction (octaves, +-); z = how many times longer the march steps of the quality level are (1 = as the definition says)'],
   ['cloudHigh', 'vec4f', 'upper body: thickness min, thickness max (m), extinction min, extinction max (1 / m)'],
   ['cloudHigh2', 'vec4f', 'coverage where the upper body starts, where it is full, where it starts to reach down to the low layer, where it does'],
   ['cloudDeep', 'vec4f', 'deep column extinction (1 / m), ground albedo for the bounce, ambient scale, multi-scatter octave gain'],
