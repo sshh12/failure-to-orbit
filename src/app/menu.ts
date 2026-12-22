@@ -95,6 +95,10 @@ const SITE_SPAN = 0.2;
 const BRIEFING_STACK_HEIGHT = 40;
 /** Seconds the view takes from the menu to a ship that is resumed (a log-distance arc to wherever it is). */
 export const RESUME_BLEND_S = 3;
+/** How long a transit whose craft is ready waits over the pad for the ground in view: on a slow link the last tiles come under the flight. */
+const GROUND_WAIT_S = 8;
+/** How far around a pad its ground must be in before the camera comes down to it, m. */
+const GROUND_AROUND = 1000;
 /** Seconds the view takes from the transit's last pose into the chase rig's. */
 export const HAND_OVER_BLEND_S = 1.2;
 
@@ -136,6 +140,9 @@ interface TransitRun {
   startView: StartView;
   /** The player has asked for the autopilot on the way. */
   autopilot: boolean;
+  /** The ground of the pad and around it was in, as fine as the view over it wants it (or has been waited for long enough), and the seconds waited. */
+  groundIn: boolean;
+  groundWait: number;
 }
 
 export interface MenuDeps {
@@ -283,7 +290,7 @@ export interface MenuHost {
   stageHeld(): boolean;
   /**
    * True once the turntable's craft has been drawn whole on its ground on this page (game.ts: what the page asks
-   * behind the hero - the home bodies' heights, the full maps - waits for it, or for a transit or a flight).
+   * behind the hero - the home bodies' heights, the full maps - waits for it, or for a flight).
    */
   readonly heroArrived: boolean;
   /** After the frame is drawn: true when it changed what the stage draws in one step (no glide carried it) - the kept frame is to be blended away over it. */
@@ -615,6 +622,12 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return [foot, under, v3.normalize(v3.sub(v3.scale(foot, 2), under))];
   };
   const groundIn = (g: ReturnType<MenuDeps['viewGround']>): boolean => g.wanted > 0 && g.levelsAt.length > 0 && g.levelsAt[0]! >= g.wantedLevel && g.levelsAt.every((l) => l >= g.wantedLevel - 1);
+  /** The pad's centre and four points around it, as directions from the body's centre. */
+  const padSurroundings = (s: LaunchSiteDef, pad: string): Vec3[] => {
+    const { e, n, u } = padFrame(s, pad);
+    const far = GROUND_AROUND / defs.bodies[s.bodyId]!.radius;
+    return [u, ...[v3.scale(e, far), v3.scale(e, -far), v3.scale(n, far), v3.scale(n, -far)].map((d) => v3.normalize(v3.add(u, d)))];
+  };
   /** The turntable's stage at the camera's pose, whole: what the cover waits for. Pieces in of pieces needed meanwhile. */
   const turntableStage = (vessel: VesselSnapshot): { whole: boolean; done: number; total: number } => {
     const a = deps.stageArrival();
@@ -816,6 +829,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       elapsed: 0,
       startView,
       autopilot: false,
+      groundIn: false,
+      groundWait: 0,
     };
     lastTransit = null;
     glide = null;
@@ -1055,7 +1070,13 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const hold = holdProgress(tr.plan);
     const gates = deps.gates();
     const arrived = tr.vesselId === null || seatIn !== deps.lobby || deps.seated(tr.vesselId);
-    const gatesOpen = !tr.acknowledged || !arrived || !gates.ground || !gates.models;
+    const craftWaits = !tr.acknowledged || !arrived || !gates.ground || !gates.models;
+    // (Looked at from just above the hold: a flight that finds its ground in does not stop there.)
+    if (!tr.groundIn && tr.u > 0.9 * hold) {
+      if (!craftWaits) tr.groundWait += dt;
+      tr.groundIn = tr.groundWait > GROUND_WAIT_S || groundIn(deps.viewGround(tr.site.bodyId, padSurroundings(tr.site, tr.request.pad)));
+    }
+    const gatesOpen = craftWaits || !tr.groundIn;
     tr.holding = gatesOpen && tr.u >= hold;
     if (tr.holding) tr.holdAngle += 0.5 * DEG * dt;
     else {
@@ -1067,7 +1088,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       tr.u = Math.min(1, tr.u + (dt * tr.speed * tr.pace) / tr.plan.duration);
     }
     if (gatesOpen && tr.u > hold) tr.u = hold;
-    const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !arrived ? 'Joining your craft on the pad' : !gates.ground ? 'Loading the ground under the pad' : 'Rolling the craft out';
+    const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !arrived ? 'Joining your craft on the pad' : !gates.ground ? 'Loading the ground under the pad' : !gates.models ? 'Rolling the craft out' : 'Loading the ground around the pad';
     const words = tr.holding ? waiting : tr.u < hold ? null : 'Pad clear';
     shell.transitStatus(tr.autopilot ? [...(words !== null ? [words] : []), 'The autopilot flies from the pad'].join(' · ') : words, tr.holding);
     // At and below the hold the pad is in view: the exposure heads for what the meter reads there, so the
