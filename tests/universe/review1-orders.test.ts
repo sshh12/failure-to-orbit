@@ -118,9 +118,12 @@ describe('review 1, decisions by insertion order: two directories filled in diff
       for (const who of order) expect(rg.u.timeRequest(who, rg.u.liveTick(), { kind: 'jumpToClock', clockId: hostClock() }).ok, `${who} joins`).toBe(true);
       const clock = rg.u.clocks.get(hostClock())!;
       expect([...clock.members.keys()].sort()).toEqual(['amy', 'host', 'zed']);
-      // Both guests lose their sockets (in the order they joined); the host asks for more: the lost members are forked.
+      // At 1x both lose their sockets (in the order they joined), and stay; the host asks for more: the lost members are forked.
+      rg.u.timeRequest('host', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: 0 });
+      rg.wait(1);
       for (const who of order) rg.u.socketLost(who);
       rg.wait(rg.u.rules.disconnect.engineCheck + 1);
+      expect([...clock.members.keys()].sort()).toEqual(['amy', 'host', 'zed']);
       rg.effects();
       const asked = rg.u.timeRequest('host', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: 3 });
       expect(asked.ok).toBe(true);

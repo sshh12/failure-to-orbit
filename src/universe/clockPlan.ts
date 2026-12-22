@@ -27,8 +27,9 @@ import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';
 import { craftText } from './pilotList';
-import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type VesselRec } from './records';
+import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type ProposalRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
+import { atLevers } from './sessions';
 import { carryLimit, partyOf } from './solid';
 import { checkMeet } from './timeRules';
 import { timerKind } from './timers';
@@ -360,6 +361,42 @@ function requested(clock: ClockRec): number {
   return clock.requestedRate;
 }
 
+/**
+ * The clock is asked for no more than `rate` from here, by anybody on it: a faster rate that one of them took back does not come
+ * again when he leaves, undocks or loses his link. The caller plans it.
+ */
+export function slowTo(u: UniverseCore, clock: ClockRec, rate: number): void {
+  clock.requestedRate = Math.min(clock.requestedRate, rate);
+  for (const m of clock.members.values()) {
+    if (m.requestedRate <= rate) continue;
+    m.requestedRate = rate;
+    u.touchMembers(clock, m.accountId);
+  }
+}
+
+/** Somebody needs the clock to run: a pilot at the levers of a ship on it, or one who waits for a pad at that time. */
+export function isFlown(u: UniverseCore, clock: ClockRec): boolean {
+  for (const id of clock.members.keys()) {
+    if (atLevers(u, id) && !u.pilots.get(id)!.holding) return true;
+  }
+  return u.queue.some((q) => q.clockId === clock.id);
+}
+
+/**
+ * A private clock stands while its pilot is away or holds. With the first other who flies on it, and with her own return, it
+ * goes on at 1x: nobody's time is stopped by another's absence. (One who waits at a meeting stands by her own word.) True: the
+ * caller plans it.
+ */
+export function wake(u: UniverseCore, clock: ClockRec): boolean {
+  if (clock.kind !== 'private' || clock.requestedRate > 0 || !isFlown(u, clock)) return false;
+  const tick = u.tickOf(clock);
+  if ([...clock.members.keys()].some((id) => u.meets.get(id)?.tick === tick)) return false;
+  clock.requestedRate = 1;
+  for (const m of clock.members.values()) m.requestedRate = 1;
+  u.touchMembers(clock);
+  return true;
+}
+
 /** The first approach of a pilot's coasting vessel to its selected target that will bring them inside the join distance. */
 function targetApproach(u: UniverseCore, clock: ClockRec, fromTick: number, toTick: number): Approach | null {
   let first: Approach | null = null;
@@ -438,14 +475,7 @@ export function onClockStop(u: UniverseCore, clockId: string): void {
     return;
   }
   const max = u.rules.time.physicsWarpMax;
-  const drop = (rate: number): void => {
-    clock.requestedRate = Math.min(clock.requestedRate, rate);
-    for (const m of clock.members.values()) {
-      if (m.requestedRate <= rate) continue;
-      m.requestedRate = rate;
-      u.touchMembers(clock, m.accountId);
-    }
-  };
+  const drop = (rate: number): void => slowTo(u, clock, rate);
   switch (clock.untilWhy) {
     case 'encounter':
     case 'leadCap':
@@ -830,7 +860,7 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
   if (bound >= 2) {
     if (clock.kind !== 'shared') {
       clock.kind = 'shared';
-      for (const m of members) if (m.bound) m.requestedRate = Math.min(m.requestedRate, clock.requestedRate);
+      slowTo(u, clock, Math.min(clock.requestedRate, ...members.filter((m) => m.bound).map((m) => m.requestedRate)));
     }
   } else {
     // (It goes on as it ran: the rate last agreed on may be one that a member took back.)
@@ -839,6 +869,14 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
     for (const m of members) m.bound = false;
     if (clock.hostAccountId === null || !clock.members.has(clock.hostAccountId)) clock.hostAccountId = members.map((m) => m.accountId).sort()[0] ?? null;
   }
+}
+
+/** A question is taken off the clock unanswered: those who had it on a card have it no more. */
+export function withdraw(u: UniverseCore, clock: ClockRec, p: ProposalRec, asked: readonly string[]): void {
+  clock.proposals = clock.proposals.filter((x) => x !== p);
+  u.disarm(`proposal:${p.id}`);
+  u.touch('clock', clock.id);
+  for (const accountId of [...asked].sort()) u.effect({ kind: 'prompt', accountId, proposalId: p.id, clockId: clock.id });
 }
 
 /**
@@ -852,12 +890,7 @@ export function companyChanged(u: UniverseCore, pilots: readonly PilotRec[]): vo
     const everybodys = clock.kind === 'live' || clock.kind === 'cohort';
     rebind(u, clock);
     const theirs = pilots.map((p) => p.accountId);
-    for (const p of clock.proposals.filter((x) => (x.ofVesselId === null ? x.forVesselId === null : theirs.includes(x.fromAccountId) || pilots.some((q) => q.vesselId === x.ofVesselId)))) {
-      clock.proposals = clock.proposals.filter((x) => x !== p);
-      u.disarm(`proposal:${p.id}`);
-      u.touch('clock', clock.id);
-      for (const accountId of (everybodys ? theirs : [...clock.members.keys()]).sort()) u.effect({ kind: 'prompt', accountId, proposalId: p.id, clockId: clock.id });
-    }
+    for (const p of clock.proposals.filter((x) => (x.ofVesselId === null ? x.forVesselId === null : theirs.includes(x.fromAccountId) || pilots.some((q) => q.vesselId === x.ofVesselId)))) withdraw(u, clock, p, everybodys ? theirs : [...clock.members.keys()]);
     if (everybodys) continue;
     planClock(u, clock);
     u.effect({ kind: 'clock', clockId: clock.id });
@@ -898,6 +931,7 @@ export function moveVesselToClock(u: UniverseCore, rec: VesselRec, toClock: Cloc
     u.effect({ kind: 'seat', accountId: p.accountId, vesselId: rec.id, clockId: toClock.id });
   }
   rebind(u, toClock);
+  wake(u, toClock);
   if (toClock.rate <= u.rules.time.physicsWarpMax) {
     rec.status = aboard.length > 0 ? 'attended' : rec.status === 'cruising' ? 'unattended' : rec.status;
     openIsland(u, toClock, [rec.id], Math.max(tick, rec.headTick), 'seat');

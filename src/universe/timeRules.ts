@@ -13,7 +13,7 @@ import { spanText } from '@/core/spans';
 import { chainHorizon } from '@/sim/orbit/conjunction';
 import { releaseCopy } from './claims';
 import { askedBy, scheduleTick } from './clock';
-import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, touchClock } from './clockPlan';
+import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, slowTo, touchClock, withdraw } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
 import { joinDistance, toPassive } from './islands';
@@ -21,7 +21,7 @@ import { padHolds } from './pads';
 import { TPS, byAccount, byVessel, msOf, ticksOf, type ClockRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
 import { screenAgainstClock, screenVessel } from './screening';
 import { carryLimit, joinWait, partyOf } from './solid';
-import { forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
+import { atLevers, forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
 import { timerKind } from './timers';
 
 const refuse = (reason: string, alternativeTick?: number): TimeAnswer => (alternativeTick === undefined ? { ok: false, reason } : { ok: false, reason, alternativeTick });
@@ -311,7 +311,8 @@ function padRejoin(u: UniverseCore, rec: VesselRec, clock: ClockRec, toClockId: 
  * key on the pad took her off the live clock for good, its answer "1x, Inside the launch range"). Null: the fork goes on.
  */
 function unchangedBy(u: UniverseCore, clock: ClockRec, rec: VesselRec, tick: number, factor: number): TimeAnswer | null {
-  if (factor <= clock.rate) return null;
+  if (factor < clock.rate) return null;
+  if (factor === clock.rate) return { ok: true, rate: clock.rate, clockId: clock.id };
   const own = ownSituation(u, clock, rec, tick);
   let would: number = WARP_LEVELS[0];
   for (const l of WARP_LEVELS) if (l <= Math.min(factor, own.cap)) would = l;
@@ -388,7 +389,7 @@ function setRate(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: VesselR
     return setRate(u, pilot, forked.clock, rec, tick, factor);
   }
   if (factor <= 1 || factor <= clock.rate) {
-    member.requestedRate = factor;
+    slowTo(u, clock, factor);
     planClock(u, clock, tick);
     return { ok: true, rate: clock.rate, clockId: clock.id };
   }
@@ -465,6 +466,20 @@ function propose(u: UniverseCore, pilot: PilotRec, clock: ClockRec, what: WarpAs
 }
 
 function tellAsker(u: UniverseCore, p: ProposalRec, text: string): void {
+/** Who asked the others to warp and then slows down does not ask any more. */
+function takeBack(u: UniverseCore, pilot: PilotRec, clock: ClockRec): void {
+  for (const p of clock.proposals.filter((x) => x.fromAccountId === pilot.accountId && x.forVesselId === null)) {
+    const asked = askedBy(clock, p).map((m) => m.accountId);
+    withdraw(u, clock, p, asked);
+    tellAsker(u, p, `${asked.filter((a) => a !== pilot.accountId).map((a) => u.callsignOf(a)).join(', ')} is no longer asked to warp`);
+  }
+}
+
+/** A pilot is at the levers again: what she asked or agreed to before she was away, and the others have answered since, is decided. */
+export function questionsGoOn(u: UniverseCore, clock: ClockRec, accountId: string): void {
+  for (const p of [...clock.proposals]) if (p.forVesselId === null && p.accepted.has(accountId)) resolveProposal(u, clock.id, p.id, false);
+}
+
   u.effect({ kind: 'notice', accountIds: [p.fromAccountId], notice: 'info', text, vesselIds: [], untilUpMs: null });
 }
 
@@ -722,12 +737,7 @@ function jumpToTick(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Vess
     repaceFrom(u, clock);
   }
   setAccepted(u, target, pilot.accountId);
-  target.requestedRate = Math.min(target.requestedRate, 1);
-  for (const m of target.members.values()) {
-    if (m.requestedRate <= 1) continue;
-    m.requestedRate = 1;
-    u.touchMembers(target, m.accountId);
-  }
+  slowTo(u, target, 1);
   target.stopAtTick = null;
   // Every vessel that is still on the clock lands at the tick, on its own coast; each arrives beside
   // whatever is there (U5 treats it as the later arrival).
@@ -1188,8 +1198,7 @@ function finishAdvance(u: UniverseCore, group: ClockRec, proposal: ProposalRec, 
       rec.committedUpMs = u.up;
     }
   }
-  group.requestedRate = Math.min(group.requestedRate, 1);
-  for (const m of group.members.values()) m.requestedRate = Math.min(m.requestedRate, 1);
+  slowTo(u, group, 1);
   planClock(u, group, toTick);
   // The visitor it advanced for joins the group as a guest.
   const rec = visitor.vesselId !== null ? u.vessel(visitor.vesselId) : null;

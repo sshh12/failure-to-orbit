@@ -331,10 +331,9 @@ describe('U16: disconnect and logout', () => {
     rg.u.timeRequest('guest', rg.u.liveTick(), { kind: 'jumpToClock', clockId: clockOf(rg, 'host').id });
     const clock = clockOf(rg, 'host');
     expect(clock.kind).toBe('shared');
-    // The host asks for 1x (the lowest request rules a shared clock); the guest still asks for what the clock ran at.
+    // The host asks for 1x (the lowest request rules a shared clock).
     rg.u.timeRequest('host', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: 0 });
     expect(clock.rate).toBe(1);
-    expect(clock.members.get('guest')!.requestedRate).toBeGreaterThan(1);
     // Put the two in one island so that the lost pilot's island holds another owner's vessel.
     const ih = rg.u.islandOf('h')!;
     const ig = rg.u.islandOf('g')!;

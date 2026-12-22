@@ -36,7 +36,7 @@ import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import { padLimitsOf, padLocationOf } from '@/core/defs/sites';
 import { isAssemblyId, launchedCraftId } from '@/sim/vessel';
 import { upMsAtTick } from './clock';
-import { cohortClock } from './clockPlan';
+import { cohortClock, planClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { capAllowsLaunch, removeVessel, slotsUsed, sweep, sweepDue } from './expiry';
 import { islandInput, stamp } from './islands';
@@ -685,12 +685,17 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (u.queue.some((q) => q.request.site === request.site && q.clockId === clock.id)) serveQueue(u, request.site, clock.id);
   const tick = u.tickOf(clock);
   const pad = freePad(u, request, facts, tick);
+  const enqueue = (): QueueEntry => {
+    const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
+    u.queue.push(entry);
+    // (At the time of a friend who is away: no pad frees while it stands.)
+    if (wake(u, clock)) planClock(u, clock);
+    return entry;
+  };
   if (pad && warmFirst(u)) {
     // THE PAD IS BOOKED AND ITS GROUND MADE READY FIRST: the request is first in
     // the queue, served by that pad, and is seated at the host's word (`padWarm`).
-    const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
-    u.queue.push(entry);
-    bookWarming(u, entry, pad, clock, tick);
+    bookWarming(u, enqueue(), pad, clock, tick);
     return { state: 'queued', position: 1, etaSeconds: 0, padClass, reason: null };
   }
   if (pad) {
@@ -698,8 +703,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
     // (The clock she is on: somebody who warps is joined at their tick, and their rate is not taken along from a pad.)
     return { state: 'seated', vesselId: rec.id, clockId: pilot.clockId ?? clock.id, siteId: pad.siteId, padId: pad.padId };
   }
-  const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
-  u.queue.push(entry);
+  const entry = enqueue();
   // (One plan for the call: what is told, the timer and the answer are made of it.)
   const plan = queuePlan(u, request.site, clock.id);
   tellQueue(u, request.site, clock.id, false, null, plan);

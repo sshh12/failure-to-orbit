@@ -113,6 +113,50 @@ describe('a pair that docks and parts', () => {
     expect(lead(rg, goes) - at).toBeGreaterThan(400);
   });
 
+  it.each([['leaves the ship', 0], ['loses the link for good', 1], ['opens a second page and then leaves', 2]])('who slowed the two to 1x and then %s does not leave the other in the old warp', async (_what, how) => {
+    const rg = await warpedTogether();
+    const from = lead(rg, 'ann');
+    if (how === 1) {
+      rg.u.socketLost('bob');
+      rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+    } else {
+      if (how === 2) rg.u.connect('bob', 'BOB', 'bob-2');
+      rg.wait(5);
+      expect(rg.u.leave('bob')).toMatchObject({ ok: true });
+    }
+    rg.wait(60);
+    expect(clockOf(rg, 'ann').rate).toBe(1);
+    expect(lead(rg, 'ann') - from).toBeCloseTo(0, 1);
+    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: true, rate: 50 });
+  });
+
+  it('a pilot who goes away from the controls in their warp brings both to 1x, and the other is told what to do; a warp needs the word of both again', async () => {
+    const rg = await friends();
+    warp(rg, 'ann', 50);
+    answer(rg, 'bob', true);
+    rg.wait(20);
+    rg.effects();
+    rg.u.connect('bob', 'BOB', 'bob-2');
+    expect(notices(rg, 'ann')).toEqual(['BOB is away from the controls: time goes on at 1x. To warp without them, undock first']);
+    rg.wait(5);
+    rg.u.attach('bob', rg.u.pilots.get('bob')!.vesselId!);
+    rg.wait(5);
+    expect([clockOf(rg, 'ann').rate, clockOf(rg, 'bob')]).toEqual([1, clockOf(rg, 'ann')]);
+  });
+
+  it('after they have undocked, a link that is gone for two seconds parts nobody: they stay at one time, solid to each other', async () => {
+    const rg = await warpedTogether();
+    undock(rg);
+    rg.wait(3);
+    rg.effects();
+    rg.u.socketLost('bob');
+    rg.wait(2);
+    rg.u.socketBack('bob');
+    rg.wait(2);
+    expect(clockOf(rg, 'bob')).toBe(clockOf(rg, 'ann'));
+    expect(notices(rg, 'ann')).toEqual([]);
+  });
+
   it('ships that have just undocked and drift apart are free at once: nobody has to wait for ten metres between them', async () => {
     const rg = await warpedTogether();
     undock(rg, 9, 0.08);
