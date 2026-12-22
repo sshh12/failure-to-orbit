@@ -24,8 +24,13 @@
  *       refuses a set without a clean `check` of its current index, or a tile set packed from another
  *       contentHash than its manifest's now (the release check)
  *   npx tsx tools/pack/cli.ts verify            every object of deploy/pack-sets.json is in the bucket, and every
- *       tile set there has the contentHash of data/tiles/<set>/manifest.json (exit 1 when not)
- *   npx tsx tools/pack/cli.ts cors              set and read back the bucket's CORS rule
+ *       tile set there has the contentHash of data/tiles/<set>/manifest.json, and the boot pack of
+ *       deploy/boot-manifest.json is there and of the same tiles (exit 1 when not)
+ *   npx tsx tools/pack/cli.ts cors --origins=https://a,https://b    let the pages of these origins read the bucket
+ *       (`node deploy/railway/provision.mjs cors` calls it with the shell's domains)
+ *   npx tsx tools/pack/cli.ts pull [--from=https://<shell domain>] [--sets=earth,moon]    the packs and the boot pack a
+ *       deployment hands its players into data/packs (all of them: about 17 GB), what the local stack runs on; needs
+ *       no credential, resumes, replaces nothing
  *
  * Disk: a pack is not written when it would leave less than 25 GB free (PACKAGE_RULES 13d); data/packs is
  * capped at 20 GB in total and the run stops before passing it.
@@ -33,19 +38,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bucketFromEnv, s3For } from '../../deploy/packs/bucket';
-import { PACK_SETS_FILE, readPackSetsFile } from '../../deploy/packs/packList';
+import { bucketFromEnv, headSize, packKey, s3For } from '../../deploy/packs/bucket';
+import { bootOfOtherTiles, PACK_SETS_FILE, readPackSetsFile } from '../../deploy/packs/packList';
 import { setPacksCors, uploadObject, uploadSets, verifySets } from '../../deploy/packs/upload';
 import { buildBootPack, type BootConfig, type BootManifest } from './boot';
 import { buildOfSet, buildSetName, isBuildData, pruneBuildSets } from './buildSet';
 import { DERIVED_ROOT, derivedProblems, deriveTileSet } from './derived';
 import { packedSets, packSet, pruneSet } from './packer';
+import { pull } from './pull';
 import { assertReleasable, sourceContentHash, verifySetBytes } from './verify';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = path.join(repoRoot, 'data', 'packs');
 const MIN_FREE = 25e9;
 const PACKS_CAP = 20e9;
+/** The deployment `pull` reads from when none is named. */
+const DEPLOYED = 'https://shell-production-b6007648.up.railway.app';
 const BOOT_MANIFEST = path.join(repoRoot, 'deploy', 'boot-manifest.json');
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -201,6 +209,10 @@ async function main(): Promise<void> {
       for (const set of (opts.sets ?? '').split(',').filter(Boolean)) console.log(set, JSON.stringify(pruneSet(OUT, set)));
       return;
     }
+    case 'pull': {
+      console.log(JSON.stringify(await pull({ from: (opts.from ?? DEPLOYED).replace(/\/+$/, ''), sets: opts.sets ? opts.sets.split(',') : null, out: OUT, log })));
+      return;
+    }
     case 'upload':
     case 'verify':
     case 'cors': {
@@ -210,7 +222,8 @@ async function main(): Promise<void> {
       const client = s3For(b);
       const setsFile = path.join(repoRoot, PACK_SETS_FILE);
       if (cmd === 'cors') {
-        console.log(JSON.stringify(await setPacksCors(client, b)));
+        if (!opts.origins) throw new Error('cors: --origins=<https://...>[,...] is needed');
+        console.log(JSON.stringify(await setPacksCors(client, b, opts.origins.split(','))));
         return;
       }
       if (cmd === 'verify') {
@@ -221,8 +234,12 @@ async function main(): Promise<void> {
           .filter(([, e]) => e.type === 'tiles')
           .map(([set, e]) => ({ set, released: e.contentHash, tree: sourceContentHash(sourceDirOf(set)) }))
           .filter((x) => x.released !== x.tree);
-        console.log(JSON.stringify({ ...r, stale }));
-        if (r.missing.length > 0 || stale.length > 0) process.exitCode = 1;
+        // And of the boot pack: of other tiles, every client passes it over.
+        const boot = JSON.parse(fs.readFileSync(BOOT_MANIFEST, 'utf8')) as BootManifest;
+        if ((await headSize(client, b, packKey(boot.hash))) !== boot.bytes) r.missing.push(`${boot.hash} (the boot pack)`);
+        const staleBoot = bootOfOtherTiles(boot, doc);
+        console.log(JSON.stringify({ ...r, stale, staleBoot }));
+        if (r.missing.length > 0 || stale.length > 0 || staleBoot.length > 0) process.exitCode = 1;
         return;
       }
       if (opts.boot) {
@@ -241,7 +258,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error('usage: tools/pack/cli.ts tiles|files|derive|check|boot|status|prune|upload|verify|cors [options]  (see the header of this file)');
+      console.error('usage: tools/pack/cli.ts tiles|files|derive|check|boot|status|prune|upload|verify|cors|pull [options]  (see the header of this file)');
       process.exitCode = 2;
   }
 }

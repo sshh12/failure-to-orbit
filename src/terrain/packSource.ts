@@ -25,7 +25,9 @@
  *   is not a CORS-safelisted response header).
  * - The optional cache is keyed by content address (`<hash>.<offset>.<length>`), so a changed URL never
  *   causes a re-download. It only accelerates: a cache that cannot open, or any error of one, is a miss.
- * - A boot pack (FPB1) can be added: its tiles and files are served from memory before anything is fetched.
+ * - A boot pack (FPB1) can be added: its tiles and files are served from memory, set by set, WHERE THE SET IS THE ONE IN
+ *   FORCE: a boot pack of another bake (its manifest's contentHash is not the pack list's) is passed over, because
+ *   coarse levels of one bake under fine levels of another are ground that nobody else stands on.
  */
 import type { TileManifest, TileSource } from '../core/contracts/terrain';
 import { layerHasTile } from '../core/contracts/terrain';
@@ -119,6 +121,8 @@ export interface PackSourceStats {
   packListLoads: number;
   /** Cache operations that failed (each was treated as a miss or a no-op; a cache that did not open counts 1). */
   cacheErrors: number;
+  /** Sets of the boot pack that are of another bake than the pack list's: read from the packs instead. */
+  bootSetsRefused: string[];
 }
 
 export interface PackTileSource extends TileSource {
@@ -191,7 +195,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     else active--;
   };
   const memoryBudget = o.memoryCacheBytes ?? 0;
-  const stats: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0 };
+  const stats: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
   // The memory of recent reads: content address -> bytes, in order of last use (a Map keeps insertion order).
   const memory = new Map<string, Uint8Array>();
   const remember = (key: string, bytes: Uint8Array): void => {
@@ -233,6 +237,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   const penalty = new Map<string, number>();
   let readCounter = 0;
   const boot = { tiles: new Map<string, Uint8Array>(), files: new Map<string, Uint8Array>(), ranges: new Map<string, Uint8Array>() };
+  /** The contentHash the boot pack's manifest of a tile set states (a file set's manifest states none). */
+  const bootBuiltFrom = new Map<string, string>();
 
   // ----------------------------------------------------------------------------------------- pack list
   const loadList = (): Promise<ListState> => {
@@ -268,6 +274,19 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       return loadList();
     }
     return cur;
+  };
+  /** What the boot pack holds of `set` under `key`, when it is of the bake in force. */
+  const fromBoot = async (held: Map<string, Uint8Array>, set: string, key: string): Promise<Uint8Array | null> => {
+    const b = held.get(key);
+    if (!b) return null;
+    const built = bootBuiltFrom.get(set);
+    const inForce = built === undefined ? null : (await getList()).doc.sets[set]?.contentHash;
+    if (built !== undefined && inForce !== built) {
+      if (!stats.bootSetsRefused.includes(set)) stats.bootSetsRefused.push(set);
+      return null;
+    }
+    stats.fromBoot++;
+    return b;
   };
   /** After a 403 on a list of generation `gen`: one shared refresh (a newer list is used as it is). */
   const refreshAfter = async (gen: number): Promise<ListState> => {
@@ -576,11 +595,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
 
   const readFile = async (set: string, relPath: string): Promise<Uint8Array> => {
     const rel = relPath.replace(/^\/+/, '');
-    const b = boot.files.get(`${set}/${rel}`);
-    if (b) {
-      stats.fromBoot++;
-      return b;
-    }
+    const b = await fromBoot(boot.files, set, `${set}/${rel}`);
+    if (b) return b;
     const st = await loadSet(set);
     const e = st.header.files[rel];
     if (!e) throw new Error(`pack source: set "${set}" has no file ${rel}`);
@@ -606,11 +622,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       const m = await manifest(set);
       const lm = m.layers[layer];
       if (!lm || !layerHasTile(lm, key)) return null;
-      const b = boot.tiles.get(bootTileKey(set, layer, key));
-      if (b) {
-        stats.fromBoot++;
-        return b;
-      }
+      const b = await fromBoot(boot.tiles, set, bootTileKey(set, layer, key));
+      if (b) return b;
       const st = await loadSet(set);
       const lk = st.layerKind.get(layer);
       if (!lk) throw new Error(`pack source: set "${set}" packs no layer ${layer}`);
@@ -635,11 +648,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     file: readFile,
     async fileRange(set, relPath, from, length) {
       const rel = relPath.replace(/^\/+/, '');
-      const b = boot.ranges.get(`${set}/${rel}@${from}+${length}`);
-      if (b) {
-        stats.fromBoot++;
-        return b;
-      }
+      const b = await fromBoot(boot.ranges, set, `${set}/${rel}@${from}+${length}`);
+      if (b) return b;
       const st = await loadSet(set);
       const e = st.header.files[rel];
       if (!e) throw new Error(`pack source: set "${set}" has no file ${rel}`);
@@ -651,7 +661,13 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       for (const e of header.entries) {
         const b = data.subarray(e.o, e.o + e.n);
         if ('layer' in e) boot.tiles.set(bootTileKey(e.set, e.layer, { face: e.face as TileKey['face'], level: e.level, x: e.x, y: e.y }), b);
-        else if (e.from === undefined) boot.files.set(`${e.set}/${e.path}`, b);
+        else if (e.from === undefined) {
+          boot.files.set(`${e.set}/${e.path}`, b);
+          if (e.path === 'manifest.json') {
+            const { contentHash } = JSON.parse(new TextDecoder().decode(b)) as { contentHash?: string };
+            if (contentHash) bootBuiltFrom.set(e.set, contentHash);
+          }
+        }
         else boot.ranges.set(`${e.set}/${e.path}@${e.from}+${e.n}`, b);
       }
     },

@@ -29,13 +29,7 @@ export function splitUrl(req: http.IncomingMessage): { path: string; query: stri
   return i < 0 ? { path: raw, query: null } : { path: raw.slice(0, i), query: raw.slice(i + 1) };
 }
 
-/**
- * The client's address: THE ONE DERIVATION THE GAME ROLE USES TOO (server/address.ts `requestAddress`; review 2's findings 3
- * and 13 - this file believed the FIRST `X-Forwarded-For` entry from anyone, a client's own text): the socket's peer, and
- * the last hop of `X-Forwarded-For` only from a proxy `TRUSTED_PROXIES` names (`edge` where the platform's edge is the only
- * peer, the runbook's hosting). The setting is read once from the process's environment and refused there by name when it is
- * no address list (server/address.ts `trustedProxiesOf`).
- */
+/** The client's address (server/address.ts), by the process's `TRUSTED_PROXIES`, read once. */
 export function clientAddress(req: http.IncomingMessage): string {
   trusted ??= trustedProxiesOf(process.env['TRUSTED_PROXIES']);
   return requestAddress(req, trusted);

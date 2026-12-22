@@ -1,17 +1,14 @@
-# CI (ARCHITECTURE 16.2, "Mechanics shared by the stages"): on pushes to main and pull requests into main (and
-# by hand), within 8 minutes. Every action is pinned by commit SHA; the comment names the tag it was resolved from.
+# CI: on pushes to main and pull requests into main (and by hand). Every action is pinned by commit SHA; the comment names the tag it was resolved from.
 #   checks  the secrets check, the stub scan (TODO / FIXME / stub / placeholder), typecheck (browser and Node
 #           configurations), the boundary rules, the unit suites on synthetic terrain (CI has no baked tiles
 #           and no GPU: real-data tests skip themselves), and the production client build
-#   image   the ONE image from deploy/Dockerfile, a smoke test of a role in it, and its buildId (the hash of the
-#           Node image digest and the server bundle) recorded in the job summary and as an artefact; at
-#           stage 0 Railway builds the same Dockerfile at the same commit, and the rollout compares the ids.
-#           Equal buildIds prove the same Node base and server bundle only: the client build is compared by
-#           its own id (clientBuild in /version.json), the pg_dump package by its pinned version
+#   image   the image from deploy/Dockerfile, then a flight in it: the game role with a real Postgres and
+#           production's variables, on made-up terrain (the baked tiles are not in the repository), flown by
+#           tools/dev/smoke.ts and stopped by SIGTERM. Railway builds the same Dockerfile at the same commit; the
+#           buildId (Node image digest and server bundle) in the summary is what /version.json there states
 #   publish (written, used from stage 1 only: repository variable PUBLISH_IMAGE=true) pushes the image to
 #           GHCR and records its digest; Railway's Hobby plan cannot pull a private registry image
-# The repository is private, so Actions minutes are finite: path filters skip pushes that touch only
-# documents, and every job has a hard time budget.
+# Path filters skip pushes that touch only documents, and every job has a hard time budget.
 name: ci
 
 on:
@@ -83,9 +80,21 @@ jobs:
 
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -97,22 +106,29 @@ jobs:
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Smoke test (a role in the pinned image) and buildId
+      - name: Install (the smoke test runs outside the image)
+        run: npm ci --no-audit --no-fund --ignore-scripts && npm rebuild esbuild
+      - name: What the image holds
         run: |
           set -euo pipefail
-          docker run --rm fto:ci node --version
           docker run --rm fto:ci /usr/lib/postgresql/18/bin/pg_dump --version
-          info=$(docker run --rm fto:ci cat /app/server/build-info.json)
-          echo "$info" | tee build-info.json
-          id=$(echo "$info" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).buildId))")
-          cid=$(docker run -d -e ROLES=game -e PORT=8080 -p 8080:8080 fto:ci)
-          for i in $(seq 1 30); do curl -sf localhost:8080/healthz > health.json && break; sleep 1; done
-          cat health.json
-          docker logs "$cid" | tee role.log
-          docker rm -f "$cid"
-          grep -q "\"buildId\":\"$id\"" health.json
-          grep -q "\"buildId\":\"$id\"" role.log
-          echo "buildId \`$id\` (commit ${{ github.sha }})" >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm fto:ci cat /app/server/build-info.json | tee build-info.json
+          echo "buildId \`$(jq -r .buildId build-info.json)\` (commit ${{ github.sha }})" >> "$GITHUB_STEP_SUMMARY"
+      - name: A flight in the image, and its end
+        run: |
+          set -euo pipefail
+          npx tsx tools/dev/synthetic-tiles.ts "$RUNNER_TEMP/tiles"
+          docker run -d --name game --network host -v "$RUNNER_TEMP/tiles:/tiles:ro" \
+            -e ROLES=game -e PORT=8080 -e ENVIRONMENT=production -e TILES_DIR=/tiles \
+            -e DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres -e LOBBY_EPOCH_TICK=112588900000 \
+            -e OPS_TOKEN="ci-$(openssl rand -hex 16)" -e TRUSTED_PROXIES=edge fto:ci
+          trap 'docker logs game' EXIT
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:8080/readyz; do sleep 1; done'
+          npx tsx tools/dev/smoke.ts --game=http://127.0.0.1:8080
+          docker stop --time 45 game
+          docker logs game > game.log 2>&1
+          grep -q '"event":"drain-done"' game.log
+          test "$(docker inspect -f '{{.State.ExitCode}}' game)" = 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-info

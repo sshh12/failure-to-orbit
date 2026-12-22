@@ -1,23 +1,25 @@
 #!/usr/bin/env node
 /**
- * Stage 0 on Railway's Hobby plan (ARCHITECTURE 16.2), with the logged-in CLI: idempotent, so it is also the
- * runbook. The project `failure-to-orbit` (environment production) and its buckets `packs` and `dumps`
- * exist (created by `railway init` and `railway bucket create`, see docs/handoff/platform-delivery.md).
+ * The deployment on Railway (Hobby plan), with the logged-in CLI. Idempotent; the procedure is docs/OPERATIONS.md.
  *
- *   node deploy/railway/provision.mjs services     create postgres, game, shell, dump with their settings,
- *                                                   limits, volume, variables (secrets passed on stdin to the
- *                                                   API, never on a command line or in a log), domains, CDN
- *   node deploy/railway/provision.mjs deploy <svc>  upload a clean export of HEAD (git archive: tracked files
- *                                                   only, never .env or data/) and build deploy/Dockerfile;
- *                                                   the documented fallback while the GitHub App has no access
- *                                                   (OPEN_QUESTIONS Q5)
- *   node deploy/railway/provision.mjs ids           print the project, environment and service ids
- *   node deploy/railway/provision.mjs ops <role>    run an operator job role once in a temporary service `ops`
- *                                                   (pgsettings: ALTER SYSTEM to production's values;
- *                                                   derating: the D7 benchmark at 8 vCPU / 8 GB)
- *   node deploy/railway/provision.mjs ops-delete    delete the temporary service
+ *   node deploy/railway/provision.mjs services [--dry-run]   postgres, game, shell and dump with their settings, volume,
+ *                                   domains and variables, then the packs bucket's CORS rule. What follows from the
+ *                                   deployment is set every time; what an operator tunes (limits, the admission cap, the
+ *                                   operator's token, credentials...) is set once and kept. --dry-run changes nothing and
+ *                                   prints names, never values
+ *   node deploy/railway/provision.mjs cors [--dry-run]       let the pages of the shell's domains read the packs bucket
+ *   node deploy/railway/provision.mjs deploy <service> [<commit>]   upload a clean export of the commit (HEAD; tracked
+ *                                   files only, never .env or data/) and build deploy/Dockerfile; an older commit is a
+ *                                   rollback
+ *   node deploy/railway/provision.mjs status <service>       its latest deployments
+ *   node deploy/railway/provision.mjs ids                    the project, environment and service ids
+ *   node deploy/railway/provision.mjs ops <role>             run an operator job role once in a temporary service `ops`
+ *                                   (pgsettings: ALTER SYSTEM to production's values; derating: the CPU benchmark;
+ *                                   "wipe lobby": drop the universe; "restore [<key>]": put a database copy back)
+ *   node deploy/railway/provision.mjs ops-delete             delete the temporary service
+ *   node deploy/railway/provision.mjs seal [<service>,...]   seal the credentials (irreversible); seal-state lists them
  *
- * Nothing here touches another project: every call names the project id below.
+ * Secrets reach Railway on stdin, never on a command line, and are never printed. Every call names the project id below.
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -63,186 +65,183 @@ export function services() {
   return Object.fromEntries(d.project.services.edges.map((e) => [e.node.name, e.node.id]));
 }
 
+const DRY = process.argv.includes('--dry-run');
+/** Carry out a change and say its name; in a dry run only say it. */
+function change(what, carryOut) {
+  console.log(`${DRY ? 'would: ' : ''}${what}`);
+  return DRY ? null : carryOut();
+}
+
+/** The service's id; null in a dry run for one that is not there yet. */
 function ensureService(name) {
   const have = services();
-  if (have[name]) return have[name];
-  const d = gql(`mutation($i:ServiceCreateInput!){ serviceCreate(input:$i){ id name } }`, { i: { projectId: PROJECT, name } });
-  console.log(`created service ${name} ${d.serviceCreate.id}`);
-  return d.serviceCreate.id;
+  return have[name] ?? change(`create service ${name}`, () => gql(`mutation($i:ServiceCreateInput!){ serviceCreate(input:$i){ id name } }`, { i: { projectId: PROJECT, name } }).serviceCreate.id);
 }
 
-function update(serviceId, input) {
-  gql(`mutation($s:String!,$e:String!,$i:ServiceInstanceUpdateInput!){ serviceInstanceUpdate(serviceId:$s, environmentId:$e, input:$i) }`, { s: serviceId, e: ENVIRONMENT, i: input });
+function update(name, serviceId, input) {
+  change(`${name}: settings ${Object.keys(input).join(', ')}`, () => gql(`mutation($s:String!,$e:String!,$i:ServiceInstanceUpdateInput!){ serviceInstanceUpdate(serviceId:$s, environmentId:$e, input:$i) }`, { s: serviceId, e: ENVIRONMENT, i: input }));
 }
 
-function limits(serviceId, vCPUs, memoryGB) {
-  gql(`mutation($i:ServiceInstanceLimitsUpdateInput!){ serviceInstanceLimitsUpdate(input:$i) }`, { i: { environmentId: ENVIRONMENT, serviceId, vCPUs, memoryGB } });
+/** CPU and memory limits, where the service has none of its own yet. */
+function limits(name, serviceId, vCPUs, memoryGB) {
+  if (serviceId !== null && gql('query($e:String!,$s:String!){ serviceInstanceLimitOverride(environmentId:$e, serviceId:$s) }', { e: ENVIRONMENT, s: serviceId }).serviceInstanceLimitOverride) return;
+  change(`${name}: limits ${vCPUs} vCPU, ${memoryGB} GB`, () => gql(`mutation($i:ServiceInstanceLimitsUpdateInput!){ serviceInstanceLimitsUpdate(input:$i) }`, { i: { environmentId: ENVIRONMENT, serviceId, vCPUs, memoryGB } }));
 }
 
 export function setVars(serviceId, variables) {
   gql(`mutation($i:VariableCollectionUpsertInput!){ variableCollectionUpsert(input:$i) }`, { i: { projectId: PROJECT, environmentId: ENVIRONMENT, serviceId, variables, skipDeploys: true } });
 }
 
-function varsOf(serviceId) {
-  return gql(`query($p:String!,$e:String!,$s:String!){ variables(projectId:$p, environmentId:$e, serviceId:$s) }`, { p: PROJECT, e: ENVIRONMENT, s: serviceId }).variables;
+/** Every variable of the environment by name, service and whether it is sealed: a sealed one is in this list alone. */
+function variableNames() {
+  return gql('query($id:String!){ environment(id:$id){ variables(first:500){ edges{ node{ name isSealed serviceId } } } } }', { id: ENVIRONMENT }).environment.variables.edges.map((e) => e.node);
+}
+
+/** Set what follows from the deployment, and of what is set once whatever the service does not have. */
+function provisionVariables(name, serviceId, { always, once }) {
+  const have = new Set(variableNames().filter((v) => serviceId !== null && v.serviceId === serviceId).map((v) => v.name));
+  const missing = Object.fromEntries(Object.entries(once).filter(([k]) => !have.has(k)));
+  const kept = Object.keys(once).filter((k) => have.has(k));
+  if (kept.length > 0) console.log(`${name}: kept as they are: ${kept.join(', ')}`);
+  change(`${name}: variables ${[...Object.keys(always), ...Object.keys(missing).map((k) => `${k} (new)`)].join(', ')}`, () => setVars(serviceId, { ...always, ...missing }));
 }
 
 export function bucketCreds(name) {
   return JSON.parse(rw(['bucket', 'credentials', '--bucket', name, '--json']));
 }
 
-function domainOf(serviceId, name) {
-  const d = gql(`query($p:String!,$e:String!,$s:String!){ domains(projectId:$p, environmentId:$e, serviceId:$s){ serviceDomains { domain } } }`, { p: PROJECT, e: ENVIRONMENT, s: serviceId });
-  if (d.domains.serviceDomains.length > 0) return d.domains.serviceDomains[0].domain;
-  const c = gql(`mutation($i:ServiceDomainCreateInput!){ serviceDomainCreate(input:$i){ domain } }`, { i: { environmentId: ENVIRONMENT, serviceId, targetPort: 8080 } });
-  console.log(`domain for ${name}: ${c.serviceDomainCreate.domain}`);
-  return c.serviceDomainCreate.domain;
+/** The domains of a service, its own before Railway's; one is made where it has none. */
+function domainsOf(name, serviceId) {
+  const d = serviceId === null ? null : gql(`query($p:String!,$e:String!,$s:String!){ domains(projectId:$p, environmentId:$e, serviceId:$s){ customDomains { domain } serviceDomains { domain } } }`, { p: PROJECT, e: ENVIRONMENT, s: serviceId }).domains;
+  const have = d ? [...d.customDomains, ...d.serviceDomains].map((x) => x.domain) : [];
+  if (have.length > 0) return have;
+  const made = change(`${name}: a domain`, () => gql(`mutation($i:ServiceDomainCreateInput!){ serviceDomainCreate(input:$i){ domain } }`, { i: { environmentId: ENVIRONMENT, serviceId, targetPort: 8080 } }).serviceDomainCreate.domain);
+  return [made ?? `${name}.invalid`];
 }
 
-/**
- * THE OPERATOR's TOKEN (review 2 of server-persistence, finding 5 (a)): a `game` that names itself production refuses to
- * start without one (server/config.ts), and without one /ops, /ops.json and /metrics answer 404. It is the operator's, so it
- * is never generated here where nobody could read it again once sealed: it comes from the provisioner's own environment
- * (`OPS_TOKEN`, at least 16 characters, sent to Railway on stdin like every variable and never printed), else the one the
- * service already holds is kept; with neither, provisioning stops and says so. Sealed with the other secrets (`seal`).
- */
-function opsTokenFor(gameId) {
-  const given = process.env.OPS_TOKEN;
-  if (given !== undefined && given !== '') {
-    if (given.length < 16) throw new Error('OPS_TOKEN must be at least 16 characters');
-    return given;
-  }
-  if (Object.hasOwn(varsOf(gameId) ?? {}, 'OPS_TOKEN')) return null;
-  throw new Error("provisioning game needs the operator's token: set OPS_TOKEN (at least 16 characters, kept in your password store) in this shell's environment; it is sent to Railway on stdin and never printed");
-}
-
-/**
- * THE LOBBY's EPOCH (`LOBBY_EPOCH_TICK`: needed, no default - server/config.ts): the tick the lobby's clocks count from. A
- * lobby keeps the value it was first given (the runbook never changes one that is set); a new one gets the value the local
- * stack and every suite run with.
- */
+/** The tick a new lobby's clocks count from (`LOBBY_EPOCH_TICK`): the value the local stack and every suite run with. A lobby keeps the one it was first given. */
 export const LOBBY_EPOCH_TICK = '112588900000';
 
-/** Where the tiles the shard reads are mounted in `game` (a volume of the service; the image's `TILES_DIR`). */
-export const TILES_MOUNT = '/app/tiles';
+/** A bucket's variables: where it is follows from the deployment, the key pair is set once (a sealed one is never touched). */
+const bucketVars = (prefix, c) => ({
+  always: { [`${prefix}_BUCKET`]: c.bucketName, [`${prefix}_ENDPOINT`]: c.endpoint, [`${prefix}_REGION`]: c.region, [`${prefix}_PATH_STYLE`]: c.urlStyle === 'path' ? '1' : '0' },
+  once: { [`${prefix}_ACCESS_KEY_ID`]: c.accessKeyId, [`${prefix}_SECRET_ACCESS_KEY`]: c.secretAccessKey },
+});
 
 /**
- * THE GAME SERVICE's VARIABLES (review 2 of server-persistence, finding 2: the runbook set neither LOBBY_EPOCH_TICK, which
- * the process refuses to start without, nor the operator's token or the trusted proxies a production process needs now):
- * every variable `game` reads that has no default fit for production. `DEFS_DIR` and `TILES_DIR` are the image's own
- * (deploy/Dockerfile). `opsToken` null: the service keeps the one it holds; `epochTick` null: likewise.
+ * The game service's variables: everything the process reads that has no default fit for production (the definitions are
+ * the image's own, the tiles come from the packs). `opsToken` is the operator's own or a new random one: Railway shows it
+ * to whoever may open the service's variables, and it is printed nowhere.
  */
-export function gameVariables({ shellDomain, databaseUrl = '${{postgres.DATABASE_URL}}', opsToken, epochTick = LOBBY_EPOCH_TICK, packs }) {
+export function gameVariables({ shellDomain, opsToken = randomBytes(24).toString('hex'), packs }) {
+  const bucket = bucketVars('PACKS', packs);
   return {
-    ROLES: 'game',
-    PORT: '8080',
-    DATABASE_URL: databaseUrl,
-    RAILWAY_DEPLOYMENT_DRAINING_SECONDS: '45',
-    ADMISSION_CAP: '20',
-    MIRROR_BASE: `https://${shellDomain}/p/`,
-    MIRROR_MODE: 'slices',
-    // The one source of truth of the slice size: the pack list states it and slice URLs carry it (/p/<hash>/<S>/<n>).
-    MIRROR_SLICE_BYTES: String(256 * 1024),
-    // THE PLATFORM's EDGE IS THE ONLY PEER of either service (review 2's finding 3): the per-address limits count the hop the
-    // edge appends to X-Forwarded-For (server/address.ts `requestAddress`); a production process refuses to start without it.
-    TRUSTED_PROXIES: 'edge',
-    ...(epochTick !== null ? { LOBBY_EPOCH_TICK: epochTick } : {}),
-    ...(opsToken !== null && opsToken !== undefined ? { OPS_TOKEN: opsToken } : {}),
-    ...(packs ? bucketVars('PACKS', packs) : {}),
+    always: {
+      ROLES: 'game',
+      PORT: '8080',
+      DATABASE_URL: '${{postgres.DATABASE_URL}}',
+      RAILWAY_DEPLOYMENT_DRAINING_SECONDS: String(GAME_DRAIN_S),
+      MIRROR_BASE: `https://${shellDomain}/p/`,
+      MIRROR_MODE: 'slices',
+      // (The pack list states the slice size and slice URLs carry it: the shell needs no setting of its own.)
+      MIRROR_SLICE_BYTES: String(256 * 1024),
+      // Nothing but Railway's edge opens a socket to a service (server/address.ts).
+      TRUSTED_PROXIES: 'edge',
+      ...bucket.always,
+    },
+    once: { ADMISSION_CAP: '20', LOBBY_NAME: 'Public', LOBBY_REGION: 'us-east', LOBBY_EPOCH_TICK, OPS_TOKEN: opsToken, ...bucket.once },
   };
 }
 
-const bucketVars = (prefix, c) => ({
-  [`${prefix}_BUCKET`]: c.bucketName,
-  [`${prefix}_ENDPOINT`]: c.endpoint,
-  [`${prefix}_REGION`]: c.region,
-  [`${prefix}_ACCESS_KEY_ID`]: c.accessKeyId,
-  [`${prefix}_SECRET_ACCESS_KEY`]: c.secretAccessKey,
-  [`${prefix}_PATH_STYLE`]: c.urlStyle === 'path' ? '1' : '0',
-});
-
-function provisionServices() {
-  const region = { multiRegionConfig: { [REGION]: { numReplicas: 1 } } };
-  // postgres: the template's image at major 18, its volume, the cluster settings BEFORE the first boot.
-  const pgId = ensureService('postgres');
-  const pgVars = varsOf(pgId);
-  if (!pgVars.POSTGRES_PASSWORD) {
-    setVars(pgId, {
-      POSTGRES_USER: 'postgres',
-      POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
-      POSTGRES_DB: 'railway',
-      PGDATA: '/var/lib/postgresql/data/pgdata',
-      PGPORT: '5432',
-      POSTGRES_INITDB_ARGS: INITDB_ARGS,
-      SSL_CERT_DAYS: '820',
-      RAILWAY_DEPLOYMENT_DRAINING_SECONDS: '60',
-      DATABASE_URL: 'postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{POSTGRES_DB}}',
-    });
-    console.log('postgres: variables set (password generated inside Railway; POSTGRES_INITDB_ARGS before the first boot)');
-  }
-  const vols = gql(`query($p:String!){ project(id:$p){ volumes { edges { node { id name volumeInstances { edges { node { serviceId mountPath } } } } } } } }`, { p: PROJECT });
-  const hasVol = vols.project.volumes.edges.some((e) => e.node.volumeInstances.edges.some((v) => v.node.serviceId === pgId));
-  if (!hasVol) {
-    gql(`mutation($i:VolumeCreateInput!){ volumeCreate(input:$i){ id } }`, { i: { projectId: PROJECT, environmentId: ENVIRONMENT, serviceId: pgId, mountPath: '/var/lib/postgresql/data' } });
-    console.log('postgres: volume created at /var/lib/postgresql/data');
-  }
-  update(pgId, { ...region, restartPolicyType: 'ALWAYS', source: { image: PG_IMAGE } });
-  limits(pgId, 1, 0.5);
-
-  // game: the hello stand-in until wave 5; built by Railway from the Dockerfile; autodeploy off (no repo source).
-  const gameId = ensureService('game');
-  update(gameId, { ...region, dockerfilePath: 'deploy/Dockerfile', healthcheckPath: '/healthz', healthcheckTimeout: 120, drainingSeconds: 45, restartPolicyType: 'ALWAYS' });
-  limits(gameId, 2, 2);
-  const shellId = ensureService('shell');
-  update(shellId, { ...region, dockerfilePath: 'deploy/Dockerfile', healthcheckPath: '/healthz', healthcheckTimeout: 120, restartPolicyType: 'ALWAYS', watchPatterns: ['src/**', 'public/**', 'index.html', 'data/defs/**', 'deploy/roles/shell.ts', 'deploy/roles/packs.ts', 'deploy/boot-manifest.json'] });
-  limits(shellId, 0.5, 0.25);
-  const dumpId = ensureService('dump');
-  update(dumpId, { ...region, dockerfilePath: 'deploy/Dockerfile', cronSchedule: '7 * * * *', restartPolicyType: 'NEVER' });
-  limits(dumpId, 1, 0.5);
-
-  const gameDomain = domainOf(gameId, 'game');
-  const shellDomain = domainOf(shellId, 'shell');
-  const packs = bucketCreds('packs');
-  const dumps = bucketCreds('dumps');
-  const gameHas = varsOf(gameId) ?? {};
-  setVars(gameId, gameVariables({ shellDomain, opsToken: opsTokenFor(gameId), epochTick: Object.hasOwn(gameHas, 'LOBBY_EPOCH_TICK') ? null : LOBBY_EPOCH_TICK, packs }));
-  // THE TILES THE SHARD READS: a volume of the service at the image's TILES_DIR (review 2's finding 2). FILLING IT - the
-  // tile tree of the launch bodies - is an operator's job that is NOT BUILT: until it is, `game` starts on Railway with an
-  // empty tree and its ground refuses (the local proof mounts the baked tree: docs/handoff/server-persistence.md).
-  const gameVol = vols.project.volumes.edges.some((e) => e.node.volumeInstances.edges.some((v) => v.node.serviceId === gameId));
-  if (!gameVol) {
-    gql(`mutation($i:VolumeCreateInput!){ volumeCreate(input:$i){ id } }`, { i: { projectId: PROJECT, environmentId: ENVIRONMENT, serviceId: gameId, mountPath: TILES_MOUNT } });
-    console.log(`game: volume created at ${TILES_MOUNT}`);
-  }
-  setVars(shellId, {
-    ROLES: 'shell',
-    PORT: '8080',
-    TRUSTED_PROXIES: 'edge',
-    ENDPOINT_GATE: `https://${gameDomain}`,
-    ENDPOINT_API: `https://${gameDomain}`,
-    ENDPOINT_PUB: `https://${gameDomain}`,
-    ...bucketVars('PACKS', packs),
-  });
-  setVars(dumpId, { ROLES: 'dump', DATABASE_URL: '${{postgres.DATABASE_URL}}', DUMP_BUDGET_BYTES_PER_DAY: '1500000000', ...bucketVars('DUMPS', dumps) });
-  console.log(`variables set: game (packs credential), shell (packs credential), dump (dumps credential only)`);
-  console.log(JSON.stringify({ postgres: pgId, game: gameId, shell: shellId, dump: dumpId, gameDomain, shellDomain }));
+/** The shell's: what the page is told of the game, on a secure page over secure addresses. */
+export function shellVariables({ gameDomain, packs }) {
+  const bucket = bucketVars('PACKS', packs);
+  return {
+    always: { ROLES: 'shell', PORT: '8080', TRUSTED_PROXIES: 'edge', ENDPOINT_GATE: `wss://${gameDomain}`, ENDPOINT_API: `https://${gameDomain}`, ENDPOINT_PUB: `https://${gameDomain}`, ...bucket.always },
+    once: bucket.once,
+  };
 }
 
-/** Upload a clean export of HEAD (tracked files only) and build it as `service`. */
-function deploy(service) {
-  if (!service) throw new Error('deploy <service>');
+/** Seconds the game has from SIGTERM to freeze the flights and write them. */
+const GAME_DRAIN_S = 45;
+
+function provisionServices() {
+  const given = process.env.OPS_TOKEN;
+  if (given && given.length < 16) throw new Error('OPS_TOKEN must be at least 16 characters');
+  const region = { multiRegionConfig: { [REGION]: { numReplicas: 1 } } };
+
+  // postgres: the template's image at major 18, its volume, the cluster settings BEFORE the first boot.
+  const pgId = ensureService('postgres');
+  if (!variableNames().some((v) => pgId !== null && v.serviceId === pgId && v.name === 'POSTGRES_PASSWORD')) {
+    change('postgres: the cluster\'s variables and a new password', () =>
+      setVars(pgId, {
+        POSTGRES_USER: 'postgres',
+        POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
+        POSTGRES_DB: 'railway',
+        PGDATA: '/var/lib/postgresql/data/pgdata',
+        PGPORT: '5432',
+        POSTGRES_INITDB_ARGS: INITDB_ARGS,
+        SSL_CERT_DAYS: '820',
+        RAILWAY_DEPLOYMENT_DRAINING_SECONDS: '60',
+        DATABASE_URL: 'postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{POSTGRES_DB}}',
+      }));
+  }
+  const vols = gql(`query($p:String!){ project(id:$p){ volumes { edges { node { volumeInstances { edges { node { serviceId } } } } } } } }`, { p: PROJECT }).project.volumes.edges.flatMap((e) => e.node.volumeInstances.edges.map((v) => v.node.serviceId));
+  if (pgId === null || !vols.includes(pgId)) change('postgres: a volume', () => gql(`mutation($i:VolumeCreateInput!){ volumeCreate(input:$i){ id } }`, { i: { projectId: PROJECT, environmentId: ENVIRONMENT, serviceId: pgId, mountPath: '/var/lib/postgresql/data' } }));
+  update('postgres', pgId, { ...region, restartPolicyType: 'ALWAYS', source: { image: PG_IMAGE } });
+  limits('postgres', pgId, 1, 0.5);
+
+  // The three roles of the one image, built by Railway from the Dockerfile. A new game process is healthy when it has its
+  // ground and waits for the lease (server/health.ts), not when it serves: the old one gives the lease up only when it is
+  // told to stop, which Railway does once the new one is healthy. A check of /readyz would wait for ever.
+  const image = { ...region, dockerfilePath: 'deploy/Dockerfile' };
+  const gameId = ensureService('game');
+  update('game', gameId, { ...image, healthcheckPath: '/healthz', healthcheckTimeout: 300, drainingSeconds: GAME_DRAIN_S, restartPolicyType: 'ALWAYS' });
+  limits('game', gameId, 4, 4);
+  const shellId = ensureService('shell');
+  update('shell', shellId, { ...image, healthcheckPath: '/healthz', healthcheckTimeout: 120, restartPolicyType: 'ALWAYS' });
+  limits('shell', shellId, 1, 0.5);
+  const dumpId = ensureService('dump');
+  update('dump', dumpId, { ...image, cronSchedule: '7 * * * *', restartPolicyType: 'NEVER' });
+  limits('dump', dumpId, 1, 0.5);
+
+  const [gameDomain] = domainsOf('game', gameId);
+  const [shellDomain] = domainsOf('shell', shellId);
+  const packs = bucketCreds('packs');
+  provisionVariables('game', gameId, gameVariables({ shellDomain, packs, ...(given ? { opsToken: given } : {}) }));
+  provisionVariables('shell', shellId, shellVariables({ gameDomain, packs }));
+  const dumps = bucketVars('DUMPS', bucketCreds('dumps'));
+  provisionVariables('dump', dumpId, { always: { ROLES: 'dump', DATABASE_URL: '${{postgres.DATABASE_URL}}', ...dumps.always }, once: { DUMP_BUDGET_BYTES_PER_DAY: '1500000000', ...dumps.once } });
+  allowPages();
+  console.log(`page: https://${shellDomain}\ngame: https://${gameDomain}`);
+}
+
+/** The packs bucket's CORS rule: the pages of every domain the shell answers on, and nothing else. */
+function allowPages() {
+  const origins = domainsOf('shell', services().shell ?? null).map((d) => `https://${d}`);
+  change(`packs bucket: readable from pages of ${origins.join(', ')}`, () => {
+    const c = bucketVars('PACKS', bucketCreds('packs'));
+    const r = spawnSync(process.execPath, ['--import', 'tsx', 'tools/pack/cli.ts', 'cors', `--origins=${origins.join(',')}`], { cwd: REPO, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...c.always, ...c.once } });
+    if (r.status !== 0) throw new Error(`the bucket's CORS rule was not set: ${r.stderr.trim()}`);
+  });
+}
+
+/** Upload a clean export of a commit (tracked files only) and build it as `service`. */
+function deploy(service, ref = 'HEAD') {
+  const ids = services();
+  if (!ids[service]) throw new Error(`deploy <service> [<commit>]: "${service ?? ''}" is none of ${Object.keys(ids).join(', ')}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-export-'));
-  const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+  const commit = spawnSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+  if (!commit) throw new Error(`deploy: no commit ${ref}`);
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);
   const tar = path.join(src, 'export.tar');
-  const a = spawnSync('git', ['archive', '--format=tar', '-o', tar, 'HEAD'], { cwd: REPO, encoding: 'utf8' });
+  const a = spawnSync('git', ['archive', '--format=tar', '-o', tar, commit], { cwd: REPO, encoding: 'utf8' });
   if (a.status !== 0) throw new Error(a.stderr);
   // A relative archive name inside the target: GNU tar reads "C:..." as a remote host.
   const x = spawnSync('tar', ['-xf', 'export.tar'], { cwd: src, encoding: 'utf8' });
   if (x.status !== 0) throw new Error(x.stderr);
   fs.rmSync(tar);
-  const ids = services();
   setVars(ids[service], { RAILWAY_DOCKERFILE_PATH: 'deploy/Dockerfile', COMMIT: commit });
   const t0 = Date.now();
   // Run from inside the export: the CLI resolves its upload root from the working directory.
@@ -256,15 +255,16 @@ function deploy(service) {
  * A one-off operator job inside the private network: a temporary service `ops` (no cron, restart Never) runs
  * ROLES=<role> once from a clean export with the database URL as a reference variable, then is deleted.
  */
-function opsJob(role) {
+function opsJob(role, subject) {
+  if (role === 'wipe' && !subject) throw new Error('ops wipe <schema>: say which lobby is dropped (production\'s is "lobby")');
   const id = ensureService('ops');
-  update(id, { multiRegionConfig: { [REGION]: { numReplicas: 1 } }, dockerfilePath: 'deploy/Dockerfile', restartPolicyType: 'NEVER' });
-  // The derating benchmark (D7) runs at the largest Hobby replica, 8 vCPU / 8 GB, for the minutes it takes;
-  // the service is deleted afterwards (ops-delete), so nothing stays at that size.
+  update('ops', id, { multiRegionConfig: { [REGION]: { numReplicas: 1 } }, dockerfilePath: 'deploy/Dockerfile', restartPolicyType: 'NEVER' });
+  // (The service is deleted afterwards, so nothing stays at the benchmark's size.)
   const bench = role === 'derating';
-  limits(id, bench ? 8 : 1, bench ? 8 : 0.5);
-  const gameDomain = domainOf(services().game, 'game');
-  setVars(id, { ROLES: role, DATABASE_URL: '${{postgres.DATABASE_URL}}', ...(bench ? { BENCH_PACK_LIST: `https://${gameDomain}/packs.json`, BENCH_DEFS_DIR: '/app/client/defs', BENCH_WORKERS: '1,2,4,8', BENCH_SECONDS: '30', BENCH_IDLE_S: '20' } : {}) });
+  limits('ops', id, bench ? 8 : 1, bench ? 8 : 0.5);
+  const gameDomain = domainsOf('game', services().game)[0];
+  const dumps = role === 'restore' ? bucketVars('DUMPS', bucketCreds('dumps')) : null;
+  setVars(id, { ROLES: role, DATABASE_URL: '${{postgres.DATABASE_URL}}', ...(bench ? { BENCH_PACK_LIST: `https://${gameDomain}/packs.json`, BENCH_DEFS_DIR: '/app/client/defs', BENCH_WORKERS: '1,2,4,8', BENCH_SECONDS: '30', BENCH_IDLE_S: '20' } : {}), ...(role === 'wipe' ? { WIPE: subject } : {}), ...(dumps ? { ...dumps.always, ...dumps.once, RESTORE_KEY: subject ?? '' } : {}) });
   deploy('ops');
   console.log(`ops: deployed ROLES=${role}; read its log with: railway logs --service ops, then: node deploy/railway/provision.mjs ops-delete`);
 }
@@ -277,20 +277,16 @@ function opsDelete() {
 }
 
 /**
- * The secret variables, sealed (irreversible): a sealed value reaches builds and deployments but never the
- * UI, the API or the CLI again. POSTGRES_PASSWORD is referenced by postgres's DATABASE_URL, which game, dump
- * and the ops jobs reference in turn; it is sealed only after a deployment proved that a reference to a sealed
- * variable resolves (`seal-probe`, platform-delivery hand-off).
+ * The credentials, sealed (irreversible): a sealed value reaches builds and deployments but never the UI, the API or the
+ * CLI again. The operator's token is not among them: an operator has to be able to read it.
  */
-const SEALED = { game: ['PACKS_SECRET_ACCESS_KEY', 'OPS_TOKEN'], shell: ['PACKS_SECRET_ACCESS_KEY'], dump: ['DUMPS_SECRET_ACCESS_KEY'], postgres: ['POSTGRES_PASSWORD'] };
+const SEALED = { game: ['PACKS_SECRET_ACCESS_KEY'], shell: ['PACKS_SECRET_ACCESS_KEY'], dump: ['DUMPS_SECRET_ACCESS_KEY'], postgres: ['POSTGRES_PASSWORD'] };
 
 /** Which secret variables are sealed (names only). */
 export function sealState() {
   const ids = services();
   const byId = Object.fromEntries(Object.entries(ids).map(([n, id]) => [id, n]));
-  const d = gql('query($id:String!){ environment(id:$id){ variables(first:500){ edges{ node{ name isSealed serviceId } } } } }', { id: ENVIRONMENT });
-  return d.environment.variables.edges
-    .map((e) => e.node)
+  return variableNames()
     .filter((n) => /SECRET|PASSWORD|TOKEN/.test(n.name))
     .map((n) => ({ service: byId[n.serviceId] ?? n.serviceId, name: n.name, sealed: n.isSealed }));
 }
@@ -317,20 +313,25 @@ function deployStatus(service) {
   for (const e of d.deployments.edges) console.log(JSON.stringify(e.node));
 }
 
-// Run as a program; imported (deploy/railway/rotate-dumps.mjs), it only lends its helpers.
+// Run as a program; imported (deploy/railway/rotate-dumps.mjs, the tests), it only lends its helpers.
 const isMain = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-const [cmd, arg] = isMain ? process.argv.slice(2) : ['(imported)'];
+const [cmd, arg, ref] = isMain ? process.argv.slice(2).filter((a) => a !== '--dry-run') : ['(imported)'];
+if (isMain && DRY && cmd !== 'services' && cmd !== 'cors') {
+  console.error('--dry-run is of "services" and "cors" only');
+  process.exit(2);
+}
 if (!isMain) {
   // nothing to run
-} else if (cmd === 'ops') opsJob(arg ?? 'pgsettings');
+} else if (cmd === 'ops') opsJob(arg ?? 'pgsettings', ref);
 else if (cmd === 'ops-delete') opsDelete();
 else if (cmd === 'services') provisionServices();
-else if (cmd === 'deploy') deploy(arg);
+else if (cmd === 'cors') allowPages();
+else if (cmd === 'deploy') deploy(arg, ref);
 else if (cmd === 'status') deployStatus(arg);
 else if (cmd === 'seal') seal(arg);
 else if (cmd === 'seal-state') for (const v of sealState()) console.log(`${v.service.padEnd(9)} ${v.name.padEnd(28)} ${v.sealed ? 'sealed' : 'NOT sealed'}`);
 else if (cmd === 'ids') console.log(JSON.stringify({ project: PROJECT, environment: ENVIRONMENT, services: services() }));
 else {
-  console.error('usage: node deploy/railway/provision.mjs services | deploy <service> | status <service> | ids | ops <role> | ops-delete');
+  console.error('usage: node deploy/railway/provision.mjs services [--dry-run] | cors [--dry-run] | deploy <service> [<commit>] | status <service> | ids | ops <role> [<subject>] | ops-delete | seal | seal-state');
   process.exit(2);
 }

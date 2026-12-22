@@ -42,7 +42,7 @@ class Site {
   }
 
   private status(): StatusDocument {
-    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick(), online: 0, softCap: 20 };
+    return { pollAfterS: 4, state: 'open', build: this.runs.build, defsHash: this.runs.defsHash, rulesId: DEFAULT_UNIVERSE_RULES.id, rulesVersion: DEFAULT_UNIVERSE_RULES.version, liveTick: this.world.server.u.liveTick(), online: 0, softCap: 20, tiles: {} };
   }
 
   private fetch = (url: string, init?: { body?: string | Uint8Array }): Promise<HttpResponse> => {

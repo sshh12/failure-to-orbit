@@ -240,5 +240,9 @@ export type FromShard =
   | { t: 'frozen'; seq: number; freezeMs: number; liveTick: number; islands: IslandLine[] }
   | { t: 'metrics'; metrics: ShardMetrics }
   | { t: 'answer'; id: number; data: unknown }
+  /** The isolate has its library and the ground of the launch bodies: it can take the universe over at once (said once, before any `start` is answered). */
+  | { t: 'prepared'; ms: number }
+  /** The isolate's pass waits for tiles that are on their way, for this long: said once a second meanwhile. Its thread is alive. */
+  | { t: 'waiting'; forMs: number }
   /** The shard cannot go on (an error of its pass): the process logs it and exits without draining. */
   | { t: 'fatal'; error: string };

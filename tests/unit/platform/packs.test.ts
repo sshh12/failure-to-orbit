@@ -12,7 +12,7 @@ import { layerHasTile } from '../../../src/core/contracts/terrain';
 import type { FaceId, TileKey } from '../../../src/core/geo/cubeSphere';
 import { createFsTileSource } from '../../../src/terrain/fsTileSource';
 import { createPackTileSource, type PackTileSource } from '../../../src/terrain/packSource';
-import type { PackList } from '../../../src/terrain/packIndex';
+import { encodeBootPack, type PackList } from '../../../src/terrain/packIndex';
 import { startBucketStandIn, type StandIn } from '../../../deploy/local/bucketStandIn';
 import { createPackListService, packSetsFromDir } from '../../../deploy/packs/packList';
 import { createLocalPackFetch, LOCAL_PACK_LIST_URL } from '../../../tools/pack/localPacks';
@@ -444,7 +444,7 @@ describe('a refreshed pack list', () => {
       expect(after.index).not.toBe(before.index);
       let now = Date.UTC(2026, 10, 12, 15, 0, 0);
       let release = false;
-      const doc = (index: string, indexBytes: number): PackList => ({ v: 1, signedDay: null, refreshAfterS: 60, mirrors: [{ id: 'local', mode: 'ranges', base: 'http://local.packs.invalid/p/' }], sets: { 'fixture-moon': { index, indexBytes } } });
+      const doc = (index: string, indexBytes: number): PackList => ({ v: 1, signedDay: null, refreshAfterS: 60, mirrors: [{ id: 'local', mode: 'ranges', base: 'http://local.packs.invalid/p/' }], sets: { 'fixture-moon': { index, indexBytes, contentHash: before.contentHash } } });
       const { fetch: f, urls } = countingFetch(async () => (release ? doc(after.index, after.indexBytes) : doc(before.index, before.indexBytes)), createLocalPackFetch(alt));
       const src = createPackTileSource({ packListUrl: LOCAL_PACK_LIST_URL, fetch: f, now: () => now });
       const want = await expected();
@@ -467,4 +467,32 @@ describe('a refreshed pack list', () => {
 
   const tile = { layer: 'height', key: { face: 0 as FaceId, level: 1, x: 1, y: 0 } };
   const expected = (): Promise<Uint8Array | null> => createFsTileSource(tileRoot).tile('fixture-moon', tile.layer, tile.key);
+});
+
+describe('a boot pack', () => {
+  it('serves a tile set of the bake in force from memory, and is passed over for one of another bake', async () => {
+    const fsSource = createFsTileSource(tileRoot);
+    const key: TileKey = { face: 0, level: 0, x: 0, y: 0 };
+    const real = await fsSource.tile('fixture-moon', 'height', key);
+    const manifest = JSON.parse(fs.readFileSync(path.join(tileRoot, 'fixture-moon', 'manifest.json'), 'utf8')) as TileManifest;
+    const marked = new Uint8Array(real!).fill(9);
+    const pack = (contentHash: string): Uint8Array =>
+      encodeBootPack([
+        { entry: { set: 'fixture-moon', path: 'manifest.json', o: 0, n: 0 }, bytes: new TextEncoder().encode(JSON.stringify({ ...manifest, contentHash })) },
+        { entry: { set: 'fixture-moon', layer: 'height', ...key, o: 0, n: 0 }, bytes: marked },
+      ]);
+    const service = listService(['bucket'], 'ranges');
+    const source = (contentHash: string): PackTileSource => {
+      const s = createPackTileSource({ packListUrl: 'http://x.invalid/packs.json', fetch: countingFetch(() => service.get()).fetch, now: () => clock });
+      s.addBootPack(pack(contentHash));
+      return s;
+    };
+    const inForce = source(manifest.contentHash);
+    expect(await inForce.tile('fixture-moon', 'height', key)).toEqual(marked);
+    expect(inForce.stats().bootSetsRefused).toEqual([]);
+    const stale = source('another-bake');
+    expect(await stale.tile('fixture-moon', 'height', key)).toEqual(real);
+    expect((await stale.manifest('fixture-moon')).contentHash).toBe(manifest.contentHash);
+    expect(stale.stats().bootSetsRefused).toEqual(['fixture-moon']);
+  });
 });

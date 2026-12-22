@@ -1,0 +1,175 @@
+# Operations
+
+Running the game, hosting it, and the data it is made of. The design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## 1. Run it locally
+
+Node 24 and an installed Chrome or Edge with WebGPU.
+
+```sh
+npm install
+npx tsx tools/pack/cli.ts pull                   # terrain, sky and boot pack from the hosted game into data/packs: about 17 GB
+npm run stack -- --page=build                    # page, server, Postgres and a stand-in for the bucket; http://127.0.0.1:47200
+npm run stack -- --page=build -- <command>       # the same around a command; then everything stops
+npm run stack -- status | down
+```
+
+- `pull` needs no credential, checks every object against its hash, resumes, and refuses to replace a set packed here
+  from other tiles. `--sets=earth,moon,sky,assets` is the least that flies; `--from=https://<shell>` names another deployment.
+- `npm run dev` is offline practice on **plain** tiles (`data/tiles`, `data/sky`), which only a machine that baked them has.
+- The server reads its ground from the same packs its clients do. `TILES_DIR=<dir>` stands it on a directory instead; it
+  refuses one of another bake than the packs it hands out.
+
+## 2. What is hosted
+
+One image (`deploy/Dockerfile`), its role chosen by `ROLES`. Railway, Hobby plan, region us-east4, one replica each:
+
+| Service | Does | Health check |
+|---|---|---|
+| `game` | Gateway, simulation, API, public documents, pack list | `/healthz` |
+| `shell` | The page, `/endpoints.json`, boot pack, mirror of the packs | `/healthz` (200 once the boot pack is loaded) |
+| `postgres` | Accounts, ships, checkpoints; a 5 GB volume | |
+| `dump` | Every hour at :07, `pg_dump` into the bucket `dumps` | |
+
+Buckets: `packs` (terrain, sky, assets) and `dumps`. The project is addressed by id in `deploy/railway/provision.mjs`, so its
+display name may change; **service and bucket names may not**. Modal, environment `fsp`, app `fsp-offsite`: a nightly copy of the
+newest dump, and a copy of the packs on request. Never touch the other project in the Railway workspace, and set no
+workspace spending limit: it would stop that project too.
+
+**Why the platform checks `/healthz` and not `/readyz`.** Only one game process may hold the universe. In a deploy the new one
+loads its ground, reports healthy and waits; Railway then stops the old one, and the new one takes over. It is *ready* only
+after that, so a check of `/readyz` would wait for ever. A process that cannot read its definitions or its ground never becomes
+healthy, so a bad deploy leaves the old one running. People and `smoke.ts` look at `/readyz`.
+
+## 3. First deploy
+
+Everything here uses the `railway` CLI, logged in and linked to the project (`railway link`). Decide the public domain first: pilots' keys live in the browser under the
+page's origin, so a later change of domain costs every pilot their account unless they kept their recovery code.
+
+```sh
+railway bucket credentials --bucket packs --json | node deploy/railway/env-from-bucket.mjs PACKS   # once: the key, into .env
+
+# 1. The tiles this code was made for (section 4). Resumable: run it again after a break.
+npx tsx tools/pack/cli.ts upload --sets=moon,earth --boot=d5568d26a82417ffeb20846be8e907ec
+npx tsx tools/pack/cli.ts verify
+git add deploy/pack-sets.json deploy/boot-manifest.json && git commit      # the image carries both files
+
+# 2. Services, volume, variables, domains, bucket CORS. Prints names, never values.
+node deploy/railway/provision.mjs services --dry-run
+node deploy/railway/provision.mjs services
+
+# 3. Database settings, once.
+node deploy/railway/provision.mjs ops pgsettings && railway logs --service ops
+railway restart --service postgres && node deploy/railway/provision.mjs ops-delete
+
+# 4. The program. `deploy` uploads the committed files of HEAD and Railway builds them.
+node deploy/railway/provision.mjs deploy game
+node deploy/railway/provision.mjs deploy shell
+node deploy/railway/provision.mjs deploy dump
+
+# 5. From outside: page, documents, packs, CORS, wss, account, pad, launch; it cleans up after itself.
+npx tsx tools/dev/smoke.ts https://<shell domain> --wait=300
+```
+
+`services` may be run at any time. It sets what follows from the deployment (addresses, ports, roles) and keeps what an operator
+tunes: limits, `ADMISSION_CAP`, `LOBBY_NAME`, `LOBBY_REGION`, `OPS_TOKEN`, credentials. The operator's token is made on the first
+run and never printed: read it in Railway's dashboard. After adding a custom domain to `shell`, run `services` again: it is
+preferred for the mirror's address, and bucket CORS follows (`provision.mjs cors` does that alone).
+
+## 4. Tiles: one set for everybody
+
+`deploy/pack-sets.json` is the one statement of the tiles in force. The image carries it, the game stands on it and hands it to
+clients as `/packs.json`, and `/status.json` states each set's content hash. To change tiles: bake, pack, `check`, upload,
+`verify`, commit the two files, deploy `game`, then `shell`.
+
+- `upload` skips what is there, sends indexes last and retries; it refuses a set that is unchecked or was packed from other
+  tiles than `data/tiles` holds now. `verify` fails when an object is missing or a set or the boot pack is of other tiles.
+- A boot pack of other tiles is not used by any client (the first view then waits for the network); `shell` logs
+  `boot-pack-of-other-tiles`.
+- **Bucket against code.** Of 27 tile sets, only Earth and Moon in the bucket are older than the code. Every pad is identical in
+  both, and Earth's coarse ground differs by over 1 m on 0.004% of the globe. The Moon's differs on 0.6%, by up to 2.5 km: faults the
+  newer bake repaired. The proven height bounds (`src/terrain/provenFieldsHome.ts`) exist for the new hashes only: on the old
+  sets a ship coming down over high mountains can pass inside them before contact starts. The old sets do for a trial
+  deploy, since both sides read them; upload the new ones (7.8 GB: 38 packs of Earth, 9 of the Moon) before players arrive.
+
+## 5. Day to day
+
+| Task | How |
+|---|---|
+| Update | Commit, then `provision.mjs deploy game`, `deploy shell`; then `smoke.ts`. Pilots reconnect to the new process |
+| Roll back | `provision.mjs deploy <service> <older commit>`; deploy `game` and `shell` from the same one. Across a change of stored format, wipe too |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `drain-done`, `fault-exit`, `fatal` |
+| State | `/readyz`; `curl -H "x-ops-token: <token>" https://<game>/ops`: load, budgets, thresholds, cost. `/metrics` for Prometheus |
+| Cost | `node deploy/railway/usage.mjs snapshot`, then `report` |
+| Wipe the universe | `railway down --service game`; `provision.mjs ops wipe lobby`; read the log; `ops-delete`; `deploy game` |
+| Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
+| New key for `dumps` | `node deploy/railway/rotate-dumps.mjs` (also renews the Modal secret) |
+
+**Back up.** The hourly dump is skipped when nothing changed. Kept: 24 hourly, 14 daily, 8 weekly. A dump holds accounts and
+ships without the journal, so flights in progress come back as their last stored state.
+
+**Restore.** `railway down --service game`; `ops wipe lobby`; `ops restore` for the newest copy, or `ops restore <key>`; read the
+log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds the universe. Try it once before it is needed.
+
+## 6. Variables
+
+`provision.mjs` sets all that production needs; defaults are in `server/config.ts` and `deploy/roles/egress.ts`.
+
+| Variable | Service | Meaning |
+|---|---|---|
+| `LOBBY_EPOCH_TICK` | game | The tick a new universe starts at. A living one keeps its own |
+| `ADMISSION_CAP` | game | Players at once (20); further ones queue |
+| `TRUSTED_PROXIES=edge` | game, shell | The client's address is Railway's `X-Real-IP`; per-address limits count on it |
+| `OPS_TOKEN` | game | The operator's door, at least 16 characters |
+| `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
+| `TILE_CACHE_MB`, `TILE_STORE_MB` | game | Pack bytes on disk (1024) and decoded tiles in memory (256) |
+| `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |
+| `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_BOOT_BYTES_PER_DAY`, `EGRESS_MIRROR_BYTES_PER_DAY` | shell | Daily limits: 3, 1 and 8 GB, then refusal |
+
+## 7. Capacity and cost
+
+Measured on a development PC with real clients at full throttle; Railway's processors may be slower.
+
+| In flight | vCPU | Memory | Socket traffic |
+|---|---|---|---|
+| 0 | | 0.4 GB | |
+| 1 | 0.13 | 0.4 GB | 2.4 kB/s |
+| 5 | 0.18 | 0.5 GB | 28 kB/s |
+| 14 | 0.28 | 0.7 GB | 101 kB/s |
+
+- A cold server reads about 107 MB of ground, is healthy after 2 to 5 s and serves after 3 to 8 s (the longer times: over a home
+  connection from the deployed mirror; from beside the bucket it is not measured).
+- Prices: $10 per GB-month of memory, $20 per vCPU-month, $0.05 per GB sent, volume $0.15 and bucket $0.015 per GB-month.
+  Bucket reads are free, which is why tiles come from the bucket and why its CORS rule must name the page's origin.
+- Estimates, a month: idle $7 to $13; five players round the clock $14 to $18; fourteen $28 to $32. Hobby includes $5.
+- Visitors cost more than players: a build is 175 MB (`assets/vehicle` alone 100 MB) and `shell` sends it. At 3 GB a day that
+  can be fewer than 20 first visits. Raise `EGRESS_CLIENT_BYTES_PER_DAY` before sharing the link widely; 100 GB costs $5.
+- The owner's ceilings: about $30 a month idle, $50 with five players. Ask before going past them or leaving Hobby.
+
+## 8. Licences and credits
+
+`data/defs/visuals/credits.json` lists every source; the Credits screen shows each one's title, attribution and licence. Add an
+entry with every new source. What matters for a public site:
+
+- **Sentinel-2 cloudless**, the ground around Ka Lae and Madrakah: CC BY-NC-SA 4.0. **No commercial use**: replace it before
+  the game earns money in any way.
+- **The global cloud map** (clouds.matteason.co.uk): the service states **no licence**. Credited, but permission is unproven.
+- HYG star catalogue: CC BY-SA 4.0, derived tables included. ESA WorldCover, Solar System Scope, Hubble OPAL maps: CC BY 4.0.
+- Copernicus GLO-30 and Terrarium: attribution. NASA and USGS: public domain with credit. Barlow: OFL 1.1; its licence file
+  must ship. Sounds: ElevenLabs terms.
+
+## 9. Data and bakes
+
+`data/tiles`, `data/sky` and `data/packs` are not in git and are the only local masters. Bakes read `data/cache` (tens of GB of
+downloads), run under `node tools/dev/heavy.mjs --class=bake --`, and each writes a content hash that packs and proofs follow.
+
+| Data | Recipe |
+|---|---|
+| Earth | `python -I tools/bake/earth/bake.py all`: site, heights, watermask, albedo, night, landcover, globals. `clouds` takes a new live snapshot: the shipped map cannot be made again |
+| Moon | `tools/bake/moon/`: `heights_global.py`, `heights_polar.py`, `region.py`, `target.py`, `albedo.py` (LOLA: 8.5 GB) |
+| Other bodies, sky | `tools/bake/planet/bake.py <id>`; `tools/bake/sky/bake.py` |
+| Height bounds | After any change of heights: `tools/bodies/terrain-bounds-home.ts` (Earth, Moon), `terrain-bounds.ts` (the rest) |
+| Pads | `tools/vehicle/pad-layout.ts`, `site-ground.ts survey`, then `verify` |
+| Decals | `bake-decals.ts`, always then `decal-coverage.ts`, then `coarse.ts` |
+| Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg) |
+| Packs | `npx tsx tools/pack/cli.ts tiles`, `files`, `check`, then `boot --build=data/stack/client/<hash>` |

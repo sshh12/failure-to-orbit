@@ -9,9 +9,13 @@ import type { FromShard, ToShard } from '../link/messages';
 import { portLink, type LinkEnd } from '../link/port';
 import { ISOLATE_KIND } from './entry';
 import type { IsolateInit } from './isolate';
+import { supplyOf, type TileOrigin } from './tiles';
+
+/** What an isolate is started with, its tiles by where this process has them from (`./tiles.ts`). */
+export type ShardInit = Omit<IsolateInit, 'kind' | 'tiles'> & { tiles: TileOrigin };
 
 export interface ShardHostOptions {
-  init: Omit<IsolateInit, 'kind'>;
+  init: ShardInit;
   flushMs: number;
   /** The isolate's old-generation heap limit, MB (a worker isolate's budget is 200 MB plus what it holds of islands; 16.2). */
   heapLimitMb: number;
@@ -44,8 +48,10 @@ export class ShardHost {
     const self = fileURLToPath(import.meta.url);
     const bundled = !self.endsWith('.ts');
     const file = bundled ? self : path.join(path.dirname(self), 'entry.ts');
+    const { tiles, transfer } = supplyOf(this.opts.init.tiles);
     const worker = new Worker(file, {
-      workerData: { ...this.opts.init, kind: ISOLATE_KIND } satisfies IsolateInit,
+      workerData: { ...this.opts.init, tiles, kind: ISOLATE_KIND } satisfies IsolateInit,
+      transferList: transfer,
       execArgv: bundled ? [] : ['--import', 'tsx'],
       resourceLimits: { maxOldGenerationSizeMb: this.opts.heapLimitMb },
     });

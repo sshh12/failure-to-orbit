@@ -20,12 +20,11 @@
  */
 import http from 'node:http';
 import { isMainThread, workerData } from 'node:worker_threads';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBuildIdentity } from './buildInfo';
 import { healthDocument, installFaultHandlers, type FaultDoor } from './fault';
 import { bucketFromEnv } from './packs/bucket';
-import { createPackListService, mirrorFromEnv, packSetsFromDir, PACK_SETS_FILE, readPackSetsFile, type PackListService } from './packs/packList';
+import { createPackListService, mirrorFromEnv, packSetsFromEnv, type PackListService } from './packs/packList';
 import { EgressMeter, shellBudgetsFromEnv } from './roles/egress';
 import { admitPublic, json } from './roles/http';
 import { createLogger } from './roles/log';
@@ -45,12 +44,11 @@ const doors: FaultDoor[] = [];
 function packListService(): PackListService | null {
   const bucket = bucketFromEnv('PACKS', env);
   const mirror = mirrorFromEnv(env);
-  const dir = env.PACK_SETS_DIR;
-  const file = env.PACK_SETS_FILE ?? (dir ? null : PACK_SETS_FILE);
   if (!bucket && !mirror) return null;
-  const sets = dir ? () => packSetsFromDir(dir) : () => readPackSetsFile(path.resolve(file!));
+  // Read once: the server stands on these tiles until it ends, so its clients are handed the same ones until then.
+  const doc = packSetsFromEnv(env);
   const order = (env.PACK_MIRROR_ORDER ?? 'bucket,mirror').split(',').map((s) => s.trim()) as ('bucket' | 'mirror')[];
-  return createPackListService({ bucket, mirror, order, sets, now: () => Date.now() });
+  return createPackListService({ bucket, mirror, order, sets: () => doc, now: () => Date.now() });
 }
 
 async function main(): Promise<void> {

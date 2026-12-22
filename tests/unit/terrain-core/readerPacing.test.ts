@@ -45,7 +45,7 @@ const idOf = (layer: string, k: TileKey): string => `${layer}/${k.face}/${k.leve
 async function memorySource(inner: TileSource, layers: string[]): Promise<PackTileSource & { held: Map<string, Uint8Array | null>; reads: number }> {
   const held = new Map<string, Uint8Array | null>();
   for (const layer of layers) for (const k of pyramid()) held.set(idOf(layer, k), await inner.tile(SET, layer, k));
-  const stats: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0 };
+  const stats: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
   const out = {
     held,
     reads: 0,
@@ -263,7 +263,7 @@ describe('THE SAME BITS through a paced reader', () => {
         addBootPack: () => undefined,
         packList: () => Promise.resolve({} as PackList),
         sets: () => Promise.resolve([]),
-        stats: () => ({ requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0 }),
+        stats: () => ({ requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] }),
       };
       const served = servePackReader(pack, port2 as unknown as ReaderPort, pacing);
       return { client: connectPackReader(port1 as unknown as ReaderPort), counters: served.counters };

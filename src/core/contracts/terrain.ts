@@ -537,7 +537,9 @@ export interface TilePackIndex {
  *   mirrors   ordered candidates. `objects` maps a content hash to its own (presigned) URL; otherwise the URL
  *             is `base + hash` (mode `ranges`) or `base + hash + '/' + n` (mode `slices`, slice n of
  *             `sliceBytes`). Relative URLs resolve against the pack list's own URL.
- *   sets      per set the index object (hash and bytes).
+ *   sets      per set the index object (hash and bytes) and, of a tile set, its manifest's contentHash: THE GROUND
+ *             IN FORCE. The server's height authority reads the same list, so a client that holds bytes of another
+ *             contentHash (an old boot pack, a page older than the server) stands on other ground.
  */
 export interface PackListMirror {
   id: string;
@@ -554,5 +556,5 @@ export interface PackList {
   /** Seconds after which a client fetches the list again (it also does on a 403). */
   refreshAfterS: number;
   mirrors: PackListMirror[];
-  sets: Record<string, { index: string; indexBytes: number }>;
+  sets: Record<string, { index: string; indexBytes: number; contentHash: string | null }>;
 }
