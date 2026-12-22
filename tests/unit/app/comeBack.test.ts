@@ -52,6 +52,14 @@ describe('the last screen', () => {
     expect(stoppedScreen('graphics', ship, false, '2 min').button).toBe('Reload the page');
   });
 
+  it('claims no more than it knows of what went before, and says where the ship is found when the button does not lead to it', () => {
+    for (const why of ['graphics', 'fault'] as const) {
+      expect(text(stoppedScreen(why, ship, false, '2 min'))).not.toMatch(/twice|again and again|wrong again/);
+      expect(text(stoppedScreen(why, ship, false, '2 min'))).toContain('you find Curlew under My Ships');
+      for (const none of ['practice', null] as const) expect(text(stoppedScreen(why, none, false, '2 min'))).not.toContain('My Ships');
+    }
+  });
+
   it('says plainly why the game did not start, and never an error of the program', () => {
     const card = Object.assign(new Error('No WebGPU adapter was returned by the browser.'), { name: 'GpuUnavailableError' });
     expect(text(notStartedScreen(card, null))).toContain('graphics card');
