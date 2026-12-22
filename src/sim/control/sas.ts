@@ -128,6 +128,12 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
       theta[1] = 0;
       rollFree = true;
       sas.hasTarget = false;
+      // The re-capture after a stick input belongs to the stability hold. Left pending it would damp its axis for
+      // as long as the direction is held: a hold chosen just after a tap of the stick would never steer.
+      for (let i = 0; i < 3; i++) {
+        sas.inputActive[i] = false;
+        sas.releaseTimer[i] = -1;
+      }
     } else {
       if (!sas.hasTarget) {
         sas.target = quat.clone(vessel.q);

@@ -17,7 +17,7 @@
  */
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { v3 } from '@/core/math/vec3';
-import { ascentSinPitch, NOMINAL_PITCH_PROGRAMME, programmePitch } from '../guidance';
+import { circularisationDeltaV, insertionPitch, NOMINAL_PITCH_PROGRAMME, programmePitch } from '../guidance';
 import { above, deg, GenericPilot, horizontalOf } from './common';
 
 export interface AscentOptions {
@@ -43,13 +43,13 @@ const BURNOUT_GRACE = 7;
 /** Pure jettisons wait for thin air: dynamic pressure under this (Pa) and above this altitude (m). */
 const JETTISON_Q = 400;
 const JETTISON_ALTITUDE = 55000;
+/** A stage press the ship does not show after this long, s, was refused. */
+const STAGE_ANSWER_TIME = 3;
 /** Above this dynamic pressure (Pa) the nose stays within MAX_AOA of the airflow. */
 const HIGH_Q = 6000;
 const MAX_AOA = deg(2);
 /** From the ground of an airless body: straight up this high (m) before the closed loop steers. */
 const SURFACE_CLEAR_HEIGHT = 150;
-/** The apoapsis may stand this far (m) above the target altitude before the climb is aimed lower. */
-const APOAPSIS_BAND = 15000;
 /** A coast to the apoapsis is taken above this altitude (m) and when the apoapsis is at least this far ahead (s). */
 const COAST_ALTITUDE = 80000;
 const COAST_MIN_TIME = 60;
@@ -83,11 +83,35 @@ export class AscentPilot extends GenericPilot {
   }
 
   protected start(): void {
-    this.h0 = this.rd.altitudeAsl;
-    // The stack may start part fired (a scenario's stagesAlreadyFired): the next stage is the craft's.
-    this.staged = (this.v.crafts.find((c) => c.id === this.v.helm.craftId) ?? this.v.crafts[0])?.staging.nextStage ?? 0;
-    if (this.fromSurface) this.go('vertical', 120);
-    else this.go('pad', 60);
+    this.staged = this.craftStage();
+    if (this.v.situation === 'landed' || this.v.situation === 'splashed') {
+      if (!this.fromSurface) return this.fail('the ship stands on the ground, not on its pad');
+    }
+    if (this.fromSurface || this.v.situation === 'prelaunch') {
+      this.h0 = this.rd.altitudeAsl;
+      if (this.fromSurface) this.go('vertical', 120);
+      else this.go('pad', 60);
+      return;
+    }
+    // Taken over in flight. The engines may have been off, so a burn-out is judged only after they had time to light.
+    this.lastStageUt = this.ut;
+    if (this.rd.altitudeAsl > JETTISON_ALTITUDE || this.staged > 1) this.go('upper', 1800);
+    else if (this.rd.altitudeAsl < NOMINAL_PITCH_PROGRAMME.startHeight) this.go('vertical', 120);
+    else this.go('turn', 600);
+  }
+
+  /** The next stage as the ship itself counts it. */
+  private craftStage(): number {
+    return (this.v.crafts.find((c) => c.id === this.v.helm.craftId) ?? this.v.crafts[0])?.staging.nextStage ?? 0;
+  }
+
+  /**
+   * The pilot's count of stages against the ship's. The ship's is ahead when somebody else fired one, and behind for
+   * longer than an answer takes when the press was refused after all (a networked ship answers later).
+   */
+  private syncStages(): void {
+    const own = this.craftStage();
+    if (own > this.staged || (own < this.staged && this.sinceStaging > STAGE_ANSWER_TIME)) this.staged = own;
   }
 
   private stage(why: string): boolean {
@@ -114,6 +138,7 @@ export class AscentPilot extends GenericPilot {
   }
 
   protected tick(): void {
+    this.syncStages();
     const q = this.rd.dynamicPressure;
     this.maxQ = Math.max(this.maxQ, q);
     this.maxQAlpha = Math.max(this.maxQAlpha, q * Math.abs(this.rd.angleOfAttack));
@@ -209,11 +234,7 @@ export class AscentPilot extends GenericPilot {
 
   /** Speed missing at the apoapsis for a circular orbit there, m/s (vis-viva on the read-outs' apsides). */
   private circularisationDeltaV(): number {
-    const mu = this.muOfBody();
-    const R = v3.len(this.v.r) - this.rd.altitudeAsl;
-    const ra = R + this.rd.apoapsisAltitude;
-    const a = R + 0.5 * (this.rd.apoapsisAltitude + this.rd.periapsisAltitude);
-    return Math.max(0, Math.sqrt(mu / ra) - Math.sqrt(Math.max(0, mu * (2 / ra - 1 / a))));
+    return circularisationDeltaV(this.muOfBody(), v3.len(this.v.r) - this.rd.altitudeAsl, this.rd.apoapsisAltitude, this.rd.periapsisAltitude);
   }
 
   /** The throttle near the end of an insertion: gentle as the periapsis comes close (it rises fast at orbital speed). */
@@ -251,14 +272,10 @@ export class AscentPilot extends GenericPilot {
     const q = this.rd.dynamicPressure;
     const r = v3.len(this.v.r);
     const mu = this.muOfBody();
-    // Once the apoapsis is above the target band, aim the climb lower by as much: a stage with much thrust then
-    // spends it horizontally, and the orbit closes near the target instead of high above it.
-    const over = Math.max(0, this.rd.apoapsisAltitude - (this.targetAltitude + APOAPSIS_BAND));
-    const hTarget = this.targetAltitude - Math.min(over, 0.5 * this.targetAltitude);
-    const sinPitch = ascentSinPitch({ mu, r, h: this.rd.altitudeAsl, hTarget, vr: this.rd.verticalSpeed, vh: this.rd.horizontalSpeed, thrustAccel: this.thrustAccel(), tauH: 90, tauV: 12, vrMin: -60, vrMax: 450, sinMin: -0.3, sinMax: 0.92 });
-    let dir = above(Math.asin(sinPitch), heading, up);
+    const pitch = insertionPitch({ mu, r, altitude: this.rd.altitudeAsl, apoapsis: this.rd.apoapsisAltitude, verticalSpeed: this.rd.verticalSpeed, horizontalSpeed: this.rd.horizontalSpeed, thrustAccel: this.thrustAccel(), target: this.targetAltitude });
+    let dir = above(pitch, heading, up);
     if (q > HIGH_Q) dir = this.withinAirflow(dir);
-    this.pointAt(dir, { dorsal: above(Math.asin(sinPitch) + Math.PI / 2, heading, up) });
+    this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up) });
     // Close to the orbit, gently: the periapsis rises fast at orbital speed.
     const short = this.cutoffPeriapsis - this.rd.periapsisAltitude;
     const near = this.rd.altitudeAsl > 0.6 * this.targetAltitude && short < 60000 ? Math.max(0.25, short / 60000) : 1;
