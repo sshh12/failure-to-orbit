@@ -20,6 +20,9 @@ export interface ReaderInit {
   pacing?: ReaderPacing | null;
 }
 
+/** Connections a browser opens to a host that speaks HTTP/1.1, as buckets do: a request beyond them would wait in the browser, where no neighbour joins it. */
+const HOST_CONNECTIONS = 6;
+
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 scope.onmessage = (ev: MessageEvent<ReaderInit>): void => {
   const { spec, memoryBytes, pacing = null } = ev.data;
@@ -28,6 +31,7 @@ scope.onmessage = (ev: MessageEvent<ReaderInit>): void => {
     // A cache is an accelerator only: where the origin-private file system is missing the reader reads without one.
     cache: spec.cache && opfsAvailable() ? openOpfsCache({ maxBytes: spec.cache.maxBytes }) : null,
     memoryCacheBytes: memoryBytes,
+    maxConcurrent: HOST_CONNECTIONS,
   });
   // From here on every message of this scope is a request (packReader.ts replaces the handler).
   servePackReader(source, scope as unknown as ReaderPort, pacing);

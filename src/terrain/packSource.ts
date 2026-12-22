@@ -6,12 +6,13 @@
  * - The pack list (from `packListUrl`) names the mirrors in order, each mirror's addressing mode (`ranges` of
  *   `/p/<hash>` or fixed aligned `slices` `/p/<hash>/<S>/<n>` of S = `sliceBytes`) and every set's index object. The
  *   mode and the slice size come from the list; nothing of either is compiled in.
- * - Index objects are read lazily: the header first, then one section (at most 4096 records of one level and
- *   face) when a tile of it is first asked for.
- * - Requests made in the same turn are batched: wanted byte ranges of one pack are sorted and neighbouring
- *   ones (gap at most `coalesceGapBytes`) are merged into one range of at most `maxRangeBytes`. In slice mode
- *   a range maps to the slices it touches, and fetched slices are kept in memory (`sliceCacheBytes`) for the
- *   neighbours that follow.
+ * - Index objects are read lazily, in blocks of INDEX_BLOCK: the header's first, then those of a section (at most
+ *   4096 records of one level and face) when a tile of it is first asked for. The coarse levels' sections are a few
+ *   bytes each and lie side by side, so one block holds what would be dozens of requests.
+ * - What is wanted waits until a request may leave (at most `maxConcurrent` are out), the first asked first, and takes
+ *   its neighbours in the pack with it: ranges closer than `coalesceGapBytes` are merged into one of at most
+ *   `maxRangeBytes`. The slower the link answers, the more is merged. In slice mode a range maps to the slices it
+ *   touches, and fetched slices are kept in memory (`sliceCacheBytes`) for the neighbours that follow.
  * - Failover, per request: the next mirror is tried on 429, any 5xx, a timeout or network error, a 404 for an
  *   object the index promises, any other 4xx, and a body whose length is not the one the index implies; a
  *   403 (an expired signature) first refreshes the pack list ONCE and retries the same mirror, then moves on.
@@ -53,8 +54,10 @@ import { validateTileManifest } from './tileSource';
 
 /** Reads after a failure during which a mirror is tried after the others. */
 export const PENALTY_READS = 64;
-/** First read of an index object (the header usually fits). */
-const INDEX_HEAD_PROBE = 64 * 1024;
+/** Index objects are read in blocks of this size (the header usually fits the first). */
+const INDEX_BLOCK = 64 * 1024;
+/** Index blocks kept for the sections beside the ones read. */
+const INDEX_BLOCKS_KEPT = 32;
 /** The largest read the memory of recent reads keeps (tiles and index sections; not a sky face or a global map). */
 export const MEMORY_ENTRY_MAX_BYTES = 1024 * 1024;
 
@@ -79,7 +82,10 @@ export interface PackSourceOptions {
   sliceCacheBytes?: number;
   /** Microtask turns a batch waits for siblings before it is sent. Default 3. */
   batchTurns?: number;
-  /** Requests in flight at once, over all mirrors (a burst of thousands of tiles is queued, not opened at once). Default 24. */
+  /**
+   * Requests in flight at once, over all mirrors. Default 24. More than the host's connections (a browser opens six to
+   * a host that speaks HTTP/1.1) would wait in the browser, where nothing merges them any more.
+   */
   maxConcurrent?: number;
   /**
    * Bytes of recent reads kept in memory (least recently used out first; entries of at most
@@ -140,7 +146,6 @@ export interface PackTileSource extends TileSource {
 interface SetState {
   header: TilePackIndex;
   indexHash: string;
-  manifest: Promise<TileManifest> | null;
   /** (kind, level, face) -> section numbers. */
   sectionsBy: Map<string, number[]>;
   sectionData: Map<number, Promise<DataView>>;
@@ -322,7 +327,9 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     let r: Response;
     try {
       const signal = AbortSignal.timeout(timeoutFor(whole ?? end - start));
-      r = await doFetch(url, whole === null ? { headers: { Range: `bytes=${start}-${end - 1}` }, signal } : { signal });
+      // A range past the browser's HTTP cache: that cache answers the ranges of one address strictly one after another,
+      // and a pack is one address. What is worth keeping is in the source's own cache.
+      r = await doFetch(url, whole === null ? { headers: { Range: `bytes=${start}-${end - 1}` }, cache: 'no-store', signal } : { signal });
     } catch (e) {
       const name = (e as { name?: string })?.name;
       throw new MirrorError(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network', `${m.id}: ${(e as Error).message}`);
@@ -441,53 +448,54 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   };
 
   // ------------------------------------------------------------------------------------------ batching
+  /** What is wanted and has not left, in the order it was asked for. */
   let pending: Want[] = [];
   let scheduled = false;
+  /** Merged ranges on their way. */
+  let sending = 0;
   const inFlight = new Map<string, Promise<Uint8Array>>();
+
+  /** The oldest want and every other one whose range joins it, in the order of their offsets; taken out of `pending`. */
+  const takeRun = (): Want[] => {
+    const first = pending[0]!;
+    const near = pending.filter((w) => w.hash === first.hash).sort((x, y) => x.offset - y.offset || x.length - y.length);
+    let lo = near.indexOf(first);
+    let hi = lo + 1;
+    let start = first.offset;
+    let end = first.offset + first.length;
+    const joins = (w: Want | undefined): boolean => w !== undefined && w.offset <= end + gap && w.offset + w.length >= start - gap && Math.max(end, w.offset + w.length) - Math.min(start, w.offset) <= maxRange;
+    for (;;) {
+      const w = joins(near[hi]) ? near[hi++]! : joins(near[lo - 1]) ? near[--lo]! : null;
+      if (!w) break;
+      start = Math.min(start, w.offset);
+      end = Math.max(end, w.offset + w.length);
+    }
+    const run = near.slice(lo, hi);
+    const taken = new Set(run);
+    pending = pending.filter((w) => !taken.has(w));
+    return run;
+  };
 
   const flush = (): void => {
     scheduled = false;
-    const batch = pending;
-    pending = [];
-    const byHash = new Map<string, Want[]>();
-    for (const w of batch) {
-      let l = byHash.get(w.hash);
-      if (!l) byHash.set(w.hash, (l = []));
-      l.push(w);
-    }
-    for (const [hash, wants] of byHash) {
-      wants.sort((a, b) => a.offset - b.offset || a.length - b.length);
-      let group: Want[] = [];
-      let gStart = 0;
-      let gEnd = 0;
-      const send = (): void => {
-        if (group.length === 0) return;
-        const members = group;
-        const s = gStart;
-        const e = gEnd;
-        fetchRange(hash, s, e).then(
+    while (pending.length > 0 && sending < maxConcurrent) {
+      const run = takeRun();
+      const start = run[0]!.offset;
+      const end = run.reduce((m, w) => Math.max(m, w.offset + w.length), 0);
+      sending++;
+      fetchRange(run[0]!.hash, start, end)
+        .then(
           (bytes) => {
-            for (const w of members) w.resolve(bytes.subarray(w.offset - s, w.offset - s + w.length));
+            for (const w of run) w.resolve(bytes.subarray(w.offset - start, w.offset - start + w.length));
           },
           (err) => {
-            for (const w of members) w.reject(err);
+            for (const w of run) w.reject(err);
           },
-        );
-        group = [];
-      };
-      for (const w of wants) {
-        const wEnd = w.offset + w.length;
-        if (group.length > 0 && w.offset <= gEnd + gap && Math.max(gEnd, wEnd) - gStart <= maxRange) {
-          group.push(w);
-          gEnd = Math.max(gEnd, wEnd);
-        } else {
-          send();
-          group = [w];
-          gStart = w.offset;
-          gEnd = wEnd;
-        }
-      }
-      send();
+        )
+        .finally(() => {
+          sending--;
+          if (pending.length > 0) schedule();
+        });
     }
   };
 
@@ -530,10 +538,10 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         schedule();
       });
       remember(key, bytes);
-      if (c)
-        await c.put(key, bytes.slice()).catch(() => {
-          stats.cacheErrors++;
-        });
+      // (Nobody waits for the cache to have it.)
+      c?.put(key, bytes).catch(() => {
+        stats.cacheErrors++;
+      });
       return bytes;
     })();
     inFlight.set(key, p);
@@ -542,6 +550,34 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       () => inFlight.delete(key),
     );
     return p;
+  };
+
+  /** The index blocks read last, or on their way. */
+  const indexBlocks = new Map<string, Promise<Uint8Array>>();
+  const indexBlock = (hash: string, block: number): Promise<Uint8Array> => {
+    const key = `${hash}.${block}`;
+    const held = indexBlocks.get(key);
+    if (held) return held;
+    const read = readBytes(hash, block * INDEX_BLOCK, Math.min(INDEX_BLOCK, sizeOf(hash) - block * INDEX_BLOCK));
+    indexBlocks.set(key, read);
+    read.catch(() => indexBlocks.delete(key));
+    if (indexBlocks.size > INDEX_BLOCKS_KEPT) indexBlocks.delete(indexBlocks.keys().next().value!);
+    return read;
+  };
+  /** Bytes of an index object, read in whole blocks. */
+  const readIndex = async (hash: string, offset: number, length: number): Promise<Uint8Array> => {
+    const first = Math.floor(offset / INDEX_BLOCK);
+    const last = Math.floor((offset + length - 1) / INDEX_BLOCK);
+    const blocks = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => indexBlock(hash, first + i)));
+    const at = offset - first * INDEX_BLOCK;
+    if (blocks.length === 1) return blocks[0]!.subarray(at, at + length);
+    const out = new Uint8Array(length);
+    let done = -at;
+    for (const b of blocks) {
+      out.set(done < 0 ? b.subarray(-done, -done + length) : b.subarray(0, length - done), Math.max(0, done));
+      done += b.length;
+    }
+    return out;
   };
 
   // ---------------------------------------------------------------------------------------- the sets
@@ -556,11 +592,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         const entry = doc.sets[set];
         if (!entry) throw new Error(`pack source: the pack list offers no set "${set}"`);
         setIndex.set(set, entry.index);
-        const probe = Math.min(INDEX_HEAD_PROBE, entry.indexBytes);
-        let head = await readBytes(entry.index, 0, probe);
-        const len = indexHeaderLength(head.subarray(0, 8));
-        if (8 + len > head.length) head = await readBytes(entry.index, 0, 8 + len);
-        const header = decodeIndexHeader(head.subarray(8, 8 + len));
+        const len = indexHeaderLength(await readIndex(entry.index, 0, 8));
+        const header = decodeIndexHeader(await readIndex(entry.index, 8, len));
         if (header.set !== set) throw new Error(`pack source: index ${entry.index} is of set "${header.set}", not "${set}"`);
         for (const pk of header.packs) objectBytes.set(pk.hash, pk.bytes);
         const sectionsBy = new Map<string, number[]>();
@@ -572,7 +605,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         });
         const layerKind = new Map<string, [number, number]>();
         header.kinds.forEach((k, ki) => k.layers.forEach((layer, li) => layerKind.set(layer, [ki, li])));
-        return { header, indexHash: entry.index, manifest: null, sectionsBy, sectionData: new Map(), groupSets: new Map(), layerKind };
+        return { header, indexHash: entry.index, sectionsBy, sectionData: new Map(), groupSets: new Map(), layerKind };
       })();
       p.catch(() => {
         if (sets.get(set) === p) sets.delete(set);
@@ -586,7 +619,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     let p = st.sectionData.get(i);
     if (!p) {
       const s = st.header.sections[i]!;
-      p = readBytes(st.indexHash, s.offset, s.bytes).then((b) => new DataView(b.buffer, b.byteOffset, b.byteLength));
+      p = readIndex(st.indexHash, s.offset, s.bytes).then((b) => new DataView(b.buffer, b.byteOffset, b.byteLength));
       p.catch(() => st.sectionData.delete(i));
       st.sectionData.set(i, p);
     }
@@ -603,17 +636,21 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     return readBytes(st.header.packs[e[0]]!.hash, e[1], e[2]);
   };
 
+  /** The manifests read, with the index object of the set each belongs to. */
+  const manifests = new Map<string, { index: string | undefined; read: Promise<TileManifest> }>();
   const manifest = async (set: string): Promise<TileManifest> => {
-    const st = await loadSet(set);
-    if (st.header.type !== 'tiles') throw new Error(`pack source: set "${set}" is a file set, it has no tile manifest`);
-    if (!st.manifest) {
-      const p = readFile(set, 'manifest.json').then((b) => validateTileManifest(JSON.parse(new TextDecoder().decode(b)) as unknown, set));
-      p.catch(() => {
-        if (st.manifest === p) st.manifest = null;
-      });
-      st.manifest = p;
-    }
-    return st.manifest;
+    const index = (await getList()).doc.sets[set]?.index;
+    const held = manifests.get(set);
+    if (held && held.index === index) return held.read;
+    // The index is asked for beside it: what the boot pack holds waits for neither, and the first tile it does not
+    // hold finds the index there.
+    loadSet(set).catch(() => undefined);
+    const read = readFile(set, 'manifest.json').then((b) => validateTileManifest(JSON.parse(new TextDecoder().decode(b)) as unknown, set));
+    manifests.set(set, { index, read });
+    read.catch(() => {
+      if (manifests.get(set)?.read === read) manifests.delete(set);
+    });
+    return read;
   };
 
   return {

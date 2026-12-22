@@ -243,6 +243,33 @@ describe('requests', () => {
     fs.rmSync(big, { recursive: true, force: true });
   });
 
+  it('while requests are slow to answer, tiles asked for one after another share the next one, and the index is read once', async () => {
+    const big = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-s-'));
+    await packSet({ dir: path.join(tileRoot, 'fixture-earth'), set: 'fixture-earth', type: 'tiles', out: big, minBytes: 2e6, maxBytes: 8e6, cutModulus: 64 });
+    const { localPackList } = await import('../../../tools/pack/localPacks');
+    const inner = createLocalPackFetch(big);
+    const { fetch: f, urls } = countingFetch(
+      async () => localPackList(big),
+      async (input, init) => {
+        await new Promise((r) => setTimeout(r, 60));
+        return inner(input, init);
+      },
+    );
+    const src = createPackTileSource({ packListUrl: LOCAL_PACK_LIST_URL, fetch: f, maxConcurrent: 2 });
+    const tiles = (await promisedTiles(createFsTileSource(tileRoot), 'fixture-earth')).filter((t) => t.key.level === 2);
+    const asked: Promise<unknown>[] = [];
+    for (const t of tiles) {
+      asked.push(src.tile('fixture-earth', t.layer, t.key));
+      await new Promise((r) => setImmediate(r));
+    }
+    await Promise.all(asked);
+    const { index, indexBytes } = localPackList(big).sets['fixture-earth']!;
+    expect(tiles.length).toBeGreaterThan(50);
+    expect(urls.filter((u) => u.includes(index)).length).toBeLessThanOrEqual(Math.ceil(indexBytes / 65536));
+    expect(urls.length * 4).toBeLessThanOrEqual(tiles.length);
+    fs.rmSync(big, { recursive: true, force: true });
+  });
+
   it('a slice is fetched once for all the tiles inside it, and sends at most 1.5 bytes per byte needed', async () => {
     const svc = listService(['mirror'], 'slices');
     const { fetch: f, urls } = countingFetch(() => svc.get());

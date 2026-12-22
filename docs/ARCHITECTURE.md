@@ -124,6 +124,11 @@ Baked tiles are packed into content-addressed packs in a bucket. Browsers and th
 same packs by range request, so there is no volume to fill and both always stand on the same ground. The pack list
 (`/packs.json`) names the set in force.
 
+A page reads through one worker (`packReaderWorker`), which every other thread asks. A bucket takes some 0.3 s to answer a
+range whatever its size, and a browser opens six connections to it. So six requests are out at a time, what waits is merged
+with its neighbours in the pack, and ranges are read past the browser's HTTP cache, which would answer those of one pack
+one after another.
+
 ## 11. Tests
 
 | Suite | Command | When |
