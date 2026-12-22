@@ -92,7 +92,9 @@ class Site {
 
   /** Time passes, with the frames of every page as the game makes them, until `until`; false when it did not come. */
   async run(seconds: number, until?: () => boolean): Promise<boolean> {
-    for (let t = 0; t < seconds; t += 1 / 30) {
+    // Keys and signatures take real time: on a slow machine the virtual clock would run out before they are made.
+    const realEnd = until ? performance.now() + 5000 : 0;
+    for (let t = 0; t < seconds || performance.now() < realEnd; t += 1 / 30) {
       if (until?.()) return true;
       await this.world.run(1 / 30);
       // (WebCrypto and the JSON of a document answer outside the virtual clock.)
