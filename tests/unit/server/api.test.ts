@@ -132,11 +132,11 @@ describe('the API: what may be drawn in a day', () => {
     expect(r.headers['Content-Length']).toBe(String(r.body.length));
   });
 
-  it('ONE ADDRESS CANNOT SPEND THE STRANGERS\' DAY: with the shipped limits it is stopped at a tenth, and once the pack lists have spent the day an account can still be made', async () => {
-    const big = { packList: () => Promise.resolve({ v: Array.from({ length: 200_000 }, (_, i) => Math.sin(i)) }) };
+  it('ONE ADDRESS CANNOT SPEND THE STRANGERS\' DAY: with the shipped limits it is stopped at a hundredth, and once the pack lists have spent the day an account can still be made', async () => {
+    const big = { packList: () => Promise.resolve({ v: Array.from({ length: 20_000 }, (_, i) => Math.sin(i)) }) };
     const one = rig(big);
-    for (let k = 0; k < 100; k++) await one.ask({ path: '/packs.json' });
-    expect(one.api.day.used).toBeLessThan(0.12 * one.api.day.bytesPerDay);
+    for (let k = 0; k < 200; k++) await one.ask({ path: '/packs.json' });
+    expect(one.api.day.used).toBeLessThan(0.012 * one.api.day.bytesPerDay);
     expect((await one.ask({ path: '/packs.json' }))!.status).toBe(429);
     expect((await one.ask({ path: '/packs.json', address: '10.0.0.2' }))!.status).toBe(200);
     let made = 0;
@@ -145,6 +145,24 @@ describe('the API: what may be drawn in a day', () => {
     expect((await many.ask({ path: '/packs.json', address: '10.0.0.9' }))!.status).toBe(429);
     expect((await many.ask({ path: '/api/challenge', address: '10.0.0.9' }))!.status).toBe(200);
     expect(made).toBe(1);
+  });
+
+  it('A HUNDRED ADDRESSES THAT TAKE ALL THEY ARE GIVEN DO NOT KEEP A PAGE FROM STARTING, nor eight players behind one address who come five times each', async () => {
+    // (A pack list of the size of the real one, 15 kB packed.)
+    const { api, ask } = rig({ packList: () => Promise.resolve({ v: Array.from({ length: 1700 }, (_, i) => Math.sin(i)) }) });
+    const script = Array.from({ length: 100 }, (_, a) => `203.0.113.${a}`);
+    for (let open = script; open.length > 0; ) {
+      const next: string[] = [];
+      for (const address of open) if ((await ask({ path: '/packs.json', address }))!.status === 200) next.push(address);
+      open = next;
+    }
+    const size = (await ask({ path: '/packs.json', address: '198.51.100.7' }))!;
+    expect(size.status).toBe(200);
+    expect(size.body.length).toBeGreaterThan(14_000);
+    expect(api.day.half).toBe(true);
+    for (let k = 0; k < 8 * 5; k++) expect((await ask({ path: '/packs.json', address: '198.51.100.8' }))!.status).toBe(200);
+    const refused = (await ask({ path: '/packs.json', address: script[0]! }))!;
+    expect(JSON.parse(textOf(refused)).error).toMatch(/^Your network address has been sent all it may be in a day\. This opens again at 00:00 UTC/);
   });
 });
 

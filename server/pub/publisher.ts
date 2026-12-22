@@ -20,9 +20,10 @@
  *      an anonymous request is answered 429 with `Retry-After`. ONE SENDER HAS A RATE OF ITS OWN BEFORE THAT, and
  *      what it is refused there is counted in nothing that others share.
  *   3. THE BYTE BUDGETS protect the bill (./budget.ts `RouteBytes`): a day's bytes for strangers with a share of it
- *      per address, and another for signed-in pilots (`authorization: Bearer <token>`) with a share per account: a
- *      player in flight keeps the census for the map when strangers have spent theirs. From half of the strangers'
- *      day `pollAfterS` is at its maximum; once it is spent a request is answered 429 until 00:00 UTC.
+ *      per address (a fifth of it once half of the day is spent: `LATE_SHARE`), and another for signed-in pilots
+ *      (`authorization: Bearer <token>`) with a share per account: a player in flight keeps the census for the map when
+ *      strangers have spent theirs. From half of the strangers' day `pollAfterS` is at its maximum; once it is spent a
+ *      request is answered 429 until 00:00 UTC.
  *   4. `/status.json` IS THE LAST TO GO: a page cannot start without it, it is a few hundred bytes, and it is built once
  *      a second whoever asks. It is outside the shared request budget, and a tenth more than the day's bytes is kept for it.
  *
@@ -51,7 +52,7 @@ export interface PublisherSettings extends RouteByteSettings {
   addressBurst: number;
 }
 
-export const PUBLISHER_DEFAULTS: PublisherSettings = { pollS: 4, pollMaxS: 30, requestBudget: 50, refuseFactor: 4, cacheMs: 1000, bytesPerDay: 2e9, perAddressBytesPerDay: 200e6, sessionBytesPerDay: 1e9, perAccountBytesPerDay: 100e6, tokenRequestsPerS: 5, tokenBurst: 20, addressRequestsPerS: 10, addressBurst: 40 };
+export const PUBLISHER_DEFAULTS: PublisherSettings = { pollS: 4, pollMaxS: 30, requestBudget: 50, refuseFactor: 4, cacheMs: 1000, bytesPerDay: 2e9, perAddressBytesPerDay: 50e6, sessionBytesPerDay: 1e9, perAccountBytesPerDay: 100e6, tokenRequestsPerS: 5, tokenBurst: 20, addressRequestsPerS: 10, addressBurst: 40 };
 
 /** The directory, asked for a document (in `game`: the shard's isolate over the role link). */
 export interface DocumentSource {

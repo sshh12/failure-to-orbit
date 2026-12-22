@@ -292,7 +292,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
       refuseFactor: numberOf(env, 'PUB_REFUSE_FACTOR', 4),
       cacheMs: numberOf(env, 'PUB_CACHE_MS', 1000),
       bytesPerDay: numberOf(env, 'PUB_BYTES_PER_DAY', 2e9),
-      perAddressBytesPerDay: numberOf(env, 'PUB_PER_ADDRESS_BYTES_PER_DAY', 200e6),
+      perAddressBytesPerDay: numberOf(env, 'PUB_PER_ADDRESS_BYTES_PER_DAY', 50e6),
       sessionBytesPerDay: numberOf(env, 'PUB_SESSION_BYTES_PER_DAY', 1e9),
       perAccountBytesPerDay: numberOf(env, 'PUB_PER_ACCOUNT_BYTES_PER_DAY', 100e6),
       tokenRequestsPerS: numberOf(env, 'PUB_TOKEN_REQUESTS_PER_S', 5),
@@ -302,7 +302,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
     },
     api: {
       bytesPerDay: numberOf(env, 'API_BYTES_PER_DAY', 0.5e9),
-      perAddressBytesPerDay: numberOf(env, 'API_PER_ADDRESS_BYTES_PER_DAY', 50e6),
+      perAddressBytesPerDay: numberOf(env, 'API_PER_ADDRESS_BYTES_PER_DAY', 5e6),
       sessionBytesPerDay: numberOf(env, 'API_SESSION_BYTES_PER_DAY', 0.5e9),
       perAccountBytesPerDay: numberOf(env, 'API_PER_ACCOUNT_BYTES_PER_DAY', 50e6),
       tokenRequestsPerS: numberOf(env, 'API_TOKEN_REQUESTS_PER_S', 2),

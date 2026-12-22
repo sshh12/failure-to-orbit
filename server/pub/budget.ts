@@ -105,6 +105,14 @@ export class DayShare {
     readonly bytes: number,
     private readonly now: () => number,
     private readonly maxKeys = 10_000,
+/**
+ * WHAT ONE ADDRESS MAY TAKE OF A DAY'S SMALL ANSWERS ONCE HALF OF THE DAY IS SPENT, a part of its share: the second half is
+ * kept for addresses that have had little, or as many scripts as there are shares in a day would close the route, and
+ * with it the start of the game, for everybody. (Not for the build's files and the packs, of which one household needs
+ * its whole share.)
+ */
+export const LATE_SHARE = 1 / 5;
+
   ) {}
 
   private roll(): void {
@@ -119,8 +127,9 @@ export class DayShare {
     return this.byKey.get(key) ?? 0;
   }
 
-  open(key: string): boolean {
-    return this.use(key) < this.bytes;
+  /** Whether the key may be sent more; `late`: half of the day that is shared is spent (`LATE_SHARE`). */
+  open(key: string, late = false): boolean {
+    return this.use(key) < (late ? this.bytes * LATE_SHARE : this.bytes);
   }
 
   /** Bytes sent to the key; negative: given back (a response that ended early). */
@@ -174,7 +183,7 @@ export class RouteBytes {
    */
   refusal(address: string, small: boolean): { of: 'day' | 'address'; reason: string; retryAfterS: number } | null {
     const dayOpen = small ? this.day.openToSmall : this.day.open;
-    if (dayOpen && this.addresses.open(address)) return null;
+    if (dayOpen && this.addresses.open(address, this.day.half)) return null;
     const ends = this.day.secondsToReset();
     const of = dayOpen ? 'address' : 'day';
     if (of === 'day') this.day.refuse();

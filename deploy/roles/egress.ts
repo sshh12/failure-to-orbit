@@ -10,13 +10,15 @@
  * Counted: body bytes. Not counted: response headers (a few hundred bytes a response).
  */
 
-import { DayShare, spentWords } from '../../server/pub/budget';
+import { DayShare, LATE_SHARE, spentWords } from '../../server/pub/budget';
 
 export interface EgressOptions {
   /** Route -> daily byte budget. A route without one is metered but never refused. */
   budgets: Record<string, number>;
   /** Route -> the most of its day that one client address is sent, bytes. */
   perAddress?: Record<string, number>;
+  /** The routes of small answers, of which an address gets less once half of the day is spent (`LATE_SHARE`). */
+  small?: readonly string[];
   now?: () => number;
   /** Route -> concurrent responses allowed in the process and per client address. */
   streams?: Record<string, { total: number; perAddress: number }>;
@@ -112,9 +114,11 @@ export class EgressMeter {
     const b = this.o.budgets[route];
     const share = this.shares[route];
     const caps = this.o.streams?.[route];
+    const used = this.used.get(route) ?? 0;
+    const late = b !== undefined && used >= b / 2 && this.o.small?.includes(route) === true;
     let reason: AdmissionRefusal | null = null;
-    if (b !== undefined && (this.used.get(route) ?? 0) + bytes > b) reason = 'budget';
-    else if (share && address !== undefined && share.use(address) + bytes > share.bytes) reason = 'address';
+    if (b !== undefined && used + bytes > b) reason = 'budget';
+    else if (share && address !== undefined && share.use(address) + bytes > share.bytes * (late ? LATE_SHARE : 1)) reason = 'address';
     else if (caps && (this.streams.get(route) ?? 0) >= caps.total) reason = 'streams';
     else if (caps && address !== undefined && (this.addressStreams.get(`${route}\n${address}`) ?? 0) >= caps.perAddress) reason = 'streams';
     if (reason) {
@@ -204,7 +208,8 @@ export class EgressMeter {
  * WHAT ONE ADDRESS MAY TAKE never stops a player: a build is 175 MB, of which a first visit fetches some 130, and a
  * visit after a deploy fetches at least the program (7.5 MB, named by its content). Eight players behind one address,
  * each with a whole build and four such returns in a day, take 8 x (175 + 4 x 7.5) MB = 1.64 GB; one player whose
- * browser keeps nothing takes 5 x 175 MB = 0.88 GB in five visits. The page itself is some 25 kB a visit.
+ * browser keeps nothing takes 5 x 175 MB = 0.88 GB in five visits. The page itself is some 25 kB a visit: 1 MB for forty
+ * visits, against the 10 MB that are left of an address's share when half of the day is spent.
  */
 export function shellBudgetsFromEnv(env: Record<string, string | undefined>): EgressOptions {
   const num = (name: string, def: number): number => {
@@ -225,8 +230,9 @@ export function shellBudgetsFromEnv(env: Record<string, string | undefined>): Eg
     perAddress: {
       client: num('EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY', 2e9),
       mirror: num('EGRESS_MIRROR_PER_ADDRESS_BYTES_PER_DAY', 1.5e9),
-      public: num('EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY', 100e6),
+      public: num('EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY', 50e6),
     },
+    small: ['public'],
     // A client keeps at most 24 requests in flight (src/terrain/packSource.ts), so 32 per address never
     // refuses one well-behaved client; the boot pack is fetched once per start.
     streams: {

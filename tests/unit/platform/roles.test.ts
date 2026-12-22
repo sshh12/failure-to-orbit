@@ -127,6 +127,18 @@ describe('the egress meter', () => {
     }
   });
 
+  it('A HUNDRED ADDRESSES THAT TAKE ALL THEY ARE GIVEN DO NOT SHUT THE PAGE for the others', () => {
+    const m = new EgressMeter({ ...shellBudgetsFromEnv({}), now: () => Date.UTC(2026, 11, 22, 10, 0, 0) });
+    const load = (address: string): boolean => {
+      const a = m.admit('public', PUBLIC_RESERVE_BYTES, address);
+      a?.settle(30e3);
+      return a !== null;
+    };
+    let script = Array.from({ length: 100 }, (_, i) => `203.0.113.${i}`);
+    while (script.length > 0) script = script.filter(load);
+    for (let n = 0; n < 8 * 5; n++) expect(load('home')).toBe(true);
+  });
+
   it('THE OPERATOR IS TOLD ONCE A DAY for each limit that turns players away, and which variable sets it', () => {
     let t = Date.UTC(2026, 10, 12, 10, 0, 0);
     const told: string[] = [];
