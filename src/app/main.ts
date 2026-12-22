@@ -40,7 +40,7 @@ try {
 } catch {
   // This browser keeps nothing for a tab.
 }
-const comeBack = createComeBack(tab, Date.now);
+const comeBack = createComeBack(tab, () => Date.now());
 
 /** The page's last screen; `leave`: how its button reloads the page. */
 function showLast(said: LastScreen, leave: () => void = () => location.reload()): void {

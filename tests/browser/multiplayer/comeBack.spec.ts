@@ -88,11 +88,15 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   await backInShip(p, ship);
   await saveScreenshot(page, SHOTS, 'card-lost-back-in-ship');
 
-  // A FAULT IN A FRAME, long after that: she reads that the ship flies on, and one key takes her back.
-  await page.evaluate(() => sessionStorage.clear());
+  // A FAULT IN A FRAME, an hour after that: she reads that the ship flies on, and one key takes her back.
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 3_600_000;
+  });
   const fault = (): Promise<void> => page.evaluate(() => { GPUQueue.prototype.submit = () => { throw new Error('a fault of the test'); }; });
   await fault();
-  await expect(last(page)).toContainText('Curlew is not lost');
+  await expect(last(page)).toContainText(/Curlew.* is not lost/);
+  await expect(last(page).getByRole('button')).toHaveText(/^Go back to Curlew/);
   await expect(last(page)).not.toContainText('a fault of the test');
   await saveScreenshot(page, SHOTS, 'fault-in-a-frame');
   await page.keyboard.press('Enter');
