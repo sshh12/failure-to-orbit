@@ -16,7 +16,7 @@ vi.mock('@/shell', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   createShell: (deps: { intent(i: unknown): void }) => {
     shell.intent = deps.intent;
-    return { transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state }) } };
+    return { transitStatus() {}, left() {}, handOver() {}, update() {}, flightEnded: (end: { cause: string }) => void shell.told.push(end.cause), takeUp: (_id: string, name: string) => (shell.takenUp.push(name), true), flyAgain() {}, openFlightMenu() {}, dispose() {}, hooks: () => ({}), machine: { state: () => ({ main: shell.state, side: [] }) } };
   },
 }));
 
@@ -62,17 +62,21 @@ async function menuOver(sim: FlightSession, deps: Partial<MenuDeps> = {}): Promi
   } as unknown as MenuDeps);
 }
 
-/** A shared launch seated and still waiting for the ground under its pad; then the player goes back and does `next`. */
-async function goneBack(next: (intent: (i: ShellIntent) => void, request: SpawnRequest) => void): Promise<number> {
+const frame = (screen: string, subject: 'earth' | 'site' | 'turntable', r: SpawnRequest): ShellIntent =>
+  ({ kind: 'frame', screen, subject, vehicleId: subject === 'earth' ? null : r.vehicleId, siteId: subject === 'earth' ? null : r.site, padId: null, exploded: false, quiet: false, free }) as unknown as ShellIntent;
+
+/** A shared launch seated and still waiting for the ground under its pad; then the player goes back and does `next`. What became of the seats, in order. */
+async function goneBack(next: (intent: (i: ShellIntent) => void, request: SpawnRequest, frames: (seconds: number) => void | Promise<void>) => void | Promise<void>, deps: Partial<MenuDeps> = {}): Promise<string[]> {
   const sim = createLocalSession(defs, 'local-universe', { terrain: flatTerrain(defs, { earth: 21.62, moon: -1900 }) });
   await sim.ready;
-  let seatsLeft = 0;
-  const host = await menuOver(sim, { leaveSeat: () => void seatsLeft++ });
+  const seats: string[] = [];
+  const universe = { ...sim.universe, attach: () => Promise.resolve({ ok: true, vesselId: 'v7' }) } as unknown as FlightSession['universe'];
+  const host = await menuOver(sim, { lobby: { stores: sim.stores, universe }, takeSeat: (_id, name) => void seats.push(`takes ${name}`), leaveSeat: () => void seats.push('leaves'), seated: (id) => id !== 'v7', ...deps });
   const intent = shell.intent as (i: ShellIntent) => void;
   const frames = (seconds: number): void => {
     for (let t = 0; t < seconds; t += 1 / 30) {
       sim.advance(1 / 30);
-      host.frame(sim.snapshot(), 1 / 30, 33);
+      host.frame(host.present(sim.snapshot(), 1 / 30), 1 / 30, 33);
     }
   };
   const scenario = defs.scenarios['lunar-direct']!;
@@ -86,19 +90,42 @@ async function goneBack(next: (intent: (i: ShellIntent) => void, request: SpawnR
   intent({ kind: 'spawnAcknowledged', vesselId: seat.vesselId });
   frames(20);
   intent({ kind: 'riseBack', reason: 'back' });
-  next(intent, request);
+  await next(intent, request, frames);
   frames(6);
   sim.dispose();
-  return seatsLeft;
+  return seats;
 }
 
 describe('going back from a launch that waits above its pad', () => {
   it('lets the seat go when the pad list is drawn at once, as the menu does', async () => {
-    expect(await goneBack((intent, r) => intent({ kind: 'frame', screen: 'deploy/pad', subject: 'site', vehicleId: r.vehicleId, siteId: r.site, padId: null, exploded: false, quiet: false, free } as unknown as ShellIntent))).toBe(1);
+    expect(await goneBack((intent, r) => intent(frame('deploy/pad', 'site', r)))).toEqual(['takes Kite', 'leaves']);
   });
 
   it('lets the seat go before a Practice flight that is started while the view still rises', async () => {
-    expect(await goneBack((intent, request) => intent({ kind: 'transit', request, practice: true, again: false } as ShellIntent))).toBe(1);
+    expect(await goneBack((intent, request) => intent({ kind: 'transit', request, practice: true, again: false } as ShellIntent))).toEqual(['takes Kite', 'leaves']);
+  });
+
+  it('lets the seat go when she goes on back through a craft screen whose ground has not come in', async () => {
+    const back = goneBack(
+      (intent, r, frames) => {
+        for (const screen of [frame('deploy/pad', 'site', r), frame('deploy/vehicle', 'turntable', r), frame('hub/play', 'earth', r)]) {
+          intent(screen);
+          frames(0.5);
+        }
+      },
+      { viewGround: () => ({ wanted: 0, resident: 0, settled: [false], scalesShown: 0, scalesNeeded: 0 }) },
+    );
+    expect(await back).toEqual(['takes Kite', 'leaves']);
+  });
+
+  it('lets it go before she takes up another ship, and not that one', async () => {
+    const back = goneBack(async (intent, r, frames) => {
+      intent(frame('hub/ships', 'earth', r));
+      frames(0.2);
+      intent({ kind: 'resume', vesselId: 'v7' } as ShellIntent);
+      await Promise.resolve();
+    });
+    expect(await back).toEqual(['takes Kite', 'leaves', 'takes Your ship']);
   });
 });
 

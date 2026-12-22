@@ -357,7 +357,14 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   let lastPose: EyePose | null = null;
   let lastHint: ExposureAsk | null = null;
   let lastEpoch = -1;
-  let glide: { from: EyePose; fromLens: [number, number]; t: number; then: (() => void) | null } | null = null;
+  let glide: { from: EyePose; fromLens: [number, number]; t: number } | null = null;
+  /** What waits until the camera has left what it looked at (the seat that is let go): run once, at the end of the glide or of whatever ends it. */
+  let afterGlide: (() => void) | null = null;
+  const settleGlide = (): void => {
+    const due = afterGlide;
+    afterGlide = null;
+    due?.();
+  };
   /** The camera is on its way to a screen's hero, or has reached it and the exposure has not caught up yet. */
   let arriving = true;
   let owns = true;
@@ -815,10 +822,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
 
   const startGlide = (then: (() => void) | null = null): void => {
     arriving = true;
+    if (then) afterGlide = then;
     // (Before the first frame there is no pose to glide from: the first frame stands where the screen wants it.)
-    // (What waits for the end of a glide waits for the end of the one that takes its place.)
-    if (snap) glide = { from: current(), fromLens: lens, t: 0, then: then ?? glide?.then ?? null };
-    else then?.();
+    if (snap) glide = { from: current(), fromLens: lens, t: 0 };
+    else settleGlide();
   };
   const startTransit = (request: SpawnRequest, startView: StartView): void => {
     const s = siteOf(request.site);
@@ -851,9 +858,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       ground: 'awaited',
     };
     lastTransit = null;
-    const due = glide?.then;
     glide = null;
-    due?.();
+    settleGlide();
     deps.transitBegins?.(request, s.bodyId);
   };
   /** The view leaves the lost craft for the menu's orbit, where a transit is planned from. */
@@ -882,6 +888,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   };
   /** A resume: the seat is taken, then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
   const resume = (vesselId: string): void => {
+    // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
+    settleGlide();
     seatIn = deps.lobby;
     const name = seatIn.stores.ships.get().find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
@@ -1199,7 +1207,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     }
     if (!cover && vessel && key !== null && !stageSeen.has(key)) {
       cover = { phase: 'arming', key, from: lastPose };
-      glide = null;
       return;
     }
     if (cover?.phase === 'arming') {
@@ -1222,6 +1229,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       // Under cover: 'arming' keeps the camera where it is for the frame that is kept; 'held' puts it at the turntable.
       const turntable = cover.phase === 'held' ? turntablePose(hero) : null;
       glide = null;
+      settleGlide();
       if (turntable) place(turntable, lensFor(hero), heroHint(hero));
       else place(current(), lens, heroHint(hero));
       return;
@@ -1237,7 +1245,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // changed under the glide was a jump of k times the change in one frame: tens of metres beside the pad.)
     const posed = hero.subject !== 'turntable' || turntablePose(hero) !== null;
     const targetId = `${hero.subject}|${hero.siteId ?? ''}|${hero.padId ?? ''}|${hero.subject === 'turntable' ? (hero.vehicleId ?? '') : ''}|${posed ? 1 : 0}`;
-    if (glide && targetPosed !== null && targetId !== targetPosed && lastPose) glide = { from: lastPose, fromLens: lens, t: 0, then: glide.then };
+    if (glide && targetPosed !== null && targetId !== targetPosed && lastPose) glide = { from: lastPose, fromLens: lens, t: 0 };
     targetPosed = targetId;
     if (opening.phase !== 'done' && hero.subject === 'earth') {
       // The opening move: from the bearing of a dive to the home pad round to the menu's own framing.
@@ -1256,9 +1264,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       const pose = mixAbout(earth.rRoot, from, target, k, lift);
       place(pose, [glide.fromLens[0] + (shift[0] - glide.fromLens[0]) * k, glide.fromLens[1] + (shift[1] - glide.fromLens[1]) * k], heroHint(hero));
       if (glide.t >= 1) {
-        const then = glide.then;
         glide = null;
-        then?.();
+        settleGlide();
       }
     } else place(target, shift, heroHint(hero));
   };
