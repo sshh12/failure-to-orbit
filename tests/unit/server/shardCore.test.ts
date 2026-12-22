@@ -167,7 +167,7 @@ describe('the shard core', () => {
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
     await a.run(0.2);
     expect(a.last('opened')).toMatchObject({ ok: true, seat: { vesselId: null } });
-    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Союз-7' } });
+    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Soyuz-7' } });
     await a.run(0.5);
     // A LAUNCH IS BOOKED BEFORE ITS SEAT: told it waits first in the queue with no
     // wait named while the ground under its pad warms, then seated by the directory's effect (`seatResult` in its frames).

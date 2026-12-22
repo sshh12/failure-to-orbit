@@ -21,6 +21,7 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { QUICK_PHRASES, type ClientMessage, type WireCommand } from '@/core/contracts/net';
+import { shipNameRefusal } from '../gate/callsign';
 
 /** THE ONE LOOKUP BY A NAME THAT CAME OVER THE WIRE: the table's own entry, never one of its prototype's. */
 export function own<T>(table: Readonly<Record<string, T>>, id: string): T | undefined {
@@ -50,7 +51,8 @@ export function refusalOf(m: ClientMessage, defs: DefLibrary, clocks: ReadonlyMa
       if (r.mission !== undefined && !own(defs.scenarios, r.mission)) return `No such mission: ${r.mission}`;
       if (r.slot.kind === 'cohort' && !whole(r.slot.tick)) return 'The launch slot names no tick';
       if (r.slot.kind === 'clock' && !clocks.has(r.slot.clockId)) return `No such clock: ${r.slot.clockId}`;
-      return null;
+      // (Every player reads it: in the list of pilots, over the ship, in the news.)
+      return shipNameRefusal(r.name);
     }
     case 'attach':
       // (A seat on a clock the directory does not hold is no seat: refused here, where the directory would pass over the name.)
@@ -97,6 +99,8 @@ function commandRefusal(c: WireCommand, defs: DefLibrary): string | null {
       return Number.isFinite(c.rate) ? null : 'The transfer names no rate';
     case 'advanceLimit':
       return Number.isFinite(c.seconds) && c.seconds >= 0 ? null : 'The limit names no time';
+    case 'rename':
+      return shipNameRefusal(c.name);
     default:
       return null;
   }
