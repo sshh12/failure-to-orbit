@@ -45,7 +45,7 @@ import type { UniverseRules } from '@/core/contracts/net';
 import type { SimEvent } from '@/core/contracts/sim';
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { TerrainProvider } from '@/core/contracts/terrain';
-import { DEFAULT_CHECKPOINT_CADENCE, HOST_TABLES, type CheckpointCadence, type DirectoryTable, type InputAcceptance, type IslandFacts, type IslandPlan, type JournalRow, type RemovalReason, type StepBudget, type StoredUniverse, type StoredValue } from '@/core/contracts/universe';
+import { DEFAULT_CHECKPOINT_CADENCE, HOST_TABLES, type CheckpointCadence, type DirectoryTable, type InputAcceptance, type IslandFacts, type IslandPlan, type JournalRow, type RemovalReason, type ShipEnd, type StepBudget, type StoredUniverse, type StoredValue } from '@/core/contracts/universe';
 import { hashLibrary } from '@/core/defs/hash';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -83,11 +83,12 @@ import {
 export type PoseOp = Extract<IslandOp, { op: 'pose' }>;
 import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
-import { anyPending, cloneVessel, decodeVessel, encodeVessel, isControllable, libraryResolver, structureOf, type DefResolver, type Vessel } from '@/sim/vessel';
+import { CREW_LOST_BY } from '@/sim/dynamics/failure';
+import { anyPending, cloneVessel, decodeVessel, encodeVessel, isControllable, launchedCraftId, libraryResolver, structureOf, type DefResolver, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
 import type { NewVessel } from './core';
 import type { VesselReport } from './islands';
-import type { BornVessel, Piece } from './lineage';
+import type { BornVessel, Piece, ShipBreak } from './lineage';
 import { clearOfPad, threatensPad } from './pads';
 import { bandOf } from './screening';
 import { DIRECTORY_ACCOUNT, TPS, type Craft, type Effect, type VesselRec } from './records';
@@ -143,8 +144,8 @@ export interface HostFate {
 
 /** What a host tells whoever presents it (a `LocalSession`) or sends it on (a gateway). Every member is optional. */
 export interface HostListener {
-  /** Events of an island's advance or of the objects of a clock outside its islands, about `bodyId`. */
-  events?(source: { islandId: string | null; clockId: string; bodyId: string; tick: number }, events: readonly SimEvent[]): void;
+  /** Events of an island's advance or of the objects of a clock outside its islands, about `bodyId`; `wrecked`: the vessels that are no ship any more after them. */
+  events?(source: { islandId: string | null; clockId: string; bodyId: string; tick: number; wrecked?: ReadonlySet<string> }, events: readonly SimEvent[]): void;
   /** What one advance of an island did (after the host has told the directory about it). */
   advanced?(islandId: string, report: AdvanceReport, landedOnRails: boolean): void;
   /** A vessel came into being inside an island. */
@@ -219,6 +220,12 @@ export interface RunOptions {
 export const PASS_LANDINGS = 65_536;
 
 /** A row and a vessel of the same craft (the same craft ids, in any order). */
+/** The departures that are the end of a vessel. */
+const ENDS: ReadonlySet<string> = new Set(['burnedUp', 'impact', 'destroyed']);
+
+/** What a ship is said to have broken by, where an advance names more than one thing: what began it before what followed from it. */
+const CAUSE_ORDER = ['burnedUp', 'collision', 'impact', 'destroyed', 'crewLost'] as const;
+
 const sameCrafts = (a: readonly { craftId: string }[], b: readonly { craftId: string }[]): boolean => a.length === b.length && a.every((c) => b.some((d) => d.craftId === c.craftId));
 
 /** The operations of an island a touch makes (`UniverseHost.firstTouch`): what names a copy among them commits it. */
@@ -804,7 +811,7 @@ export class UniverseHost {
     const fate = this.fateOf(o.vessel, o.bodyId, o.vessel.r, reason, ut);
     this.fates.set(o.vessel.id, fate);
     this.deferredCalls.push(() => {
-      if (this.u.remove(o.vessel.id, 'destroyed', true) === 'none') this.forget(o.vessel.id, fate);
+      if (this.u.remove(o.vessel.id, reason, true) === 'none') this.forget(o.vessel.id, fate);
     });
   }
 
@@ -2924,23 +2931,36 @@ export class UniverseHost {
     } finally {
       this.takenAfterOps = null;
     }
-    // THE DIRECTORY'S ROWS FOLLOW A DOCK AND AN UNDOCK BEFORE ANYBODY IS TOLD OF IT (7.5: "the directory makes that
-    // change ... before the `docked` event is released"): `docked`, `undocked`.
-    let parted: Set<string> | null = null;
-    if (report.events.length > 0) {
-      for (const e of report.events) {
-        if (e.type === 'docked') this.docked(h, e);
-        else if (e.type === 'undocked') this.undocked(h, e, (parted ??= new Set()));
+    const breaks = this.breaksOf(h, report);
+    const ended = new Map<string, ShipEnd>();
+    for (const b of breaks) if (b.goesOn === null) ended.set(b.craftId, b.cause!);
+    const wrecked = new Set<string>();
+    if (breaks.length > 0) {
+      const goesOn = new Map(breaks.map((b) => [b.craftId, b.goesOn] as const));
+      for (const id of this.u.islands.get(h.id)?.vessels ?? []) {
+        const ships = this.u.vessels.get(id)?.crafts.filter((c) => c.command) ?? [];
+        if (ships.length > 0 && ships.every((c) => goesOn.has(c.craftId) && goesOn.get(c.craftId) !== c.craftId)) wrecked.add(id);
       }
     }
-    if (report.events.length > 0) this.tell('events', { islandId: h.id, clockId: h.clockId, bodyId: island.bodyId, tick: island.tick }, report.events);
+    // THE DIRECTORY'S ROWS FOLLOW A DOCK AND A PARTING BEFORE ANYBODY IS TOLD OF IT (7.5: "the directory makes that
+    // change ... before the `docked` event is released"): `docked`, `parted`.
+    const haveRows = new Set<string>();
+    if (report.events.length > 0 || report.departures.length > 0) {
+      for (const e of report.events) {
+        if (e.type === 'docked') this.docked(h, e);
+        else if (e.type === 'undocked') this.parted(h, e.vesselId, Math.round(e.ut * TPS), report, ended, haveRows);
+      }
+      const assemblies = [...(this.u.islands.get(h.id)?.vessels ?? [])].filter((id) => (this.u.vessels.get(id)?.crafts.length ?? 0) > 1);
+      for (const id of assemblies.sort(byId)) this.parted(h, id, island.tick, report, ended, haveRows);
+    }
+    if (report.events.length > 0) this.tell('events', { islandId: h.id, clockId: h.clockId, bodyId: island.bodyId, tick: island.tick, wrecked }, report.events);
     if (report.ops.length > 0) this.tell('ops', h.id, report.ops);
     for (const t of taken) this.tell('inputTaken', ...t);
     for (const a of report.arrivals) {
       const m = island.member(a.vesselId);
       if (!m) continue;
-      if (parted !== null && parted.has(a.vesselId)) {
-        // (A piece of an undock: its row was made, or reopened, with the assembly's by the directory's rule of ids.)
+      if (haveRows.has(a.vesselId)) {
+        // (A piece of an assembly: its row was made, or reopened, with the assembly's by the directory's rule of ids.)
         this.tell('born', h.id, a.vesselId, a.fromVesselId);
         continue;
       }
@@ -2972,7 +2992,10 @@ export class UniverseHost {
       }
       this.tell('born', h.id, a.vesselId, a.fromVesselId);
     }
+    // (Who saw it from the seat is asked of a ship that ended before the seats follow its pieces, of one that goes on after.)
+    if (breaks.length > 0) this.u.holder.broken(h.id, breaks.filter((b) => b.goesOn === null), this.epochOf(h.id));
     if (report.arrivals.length > 0) this.seatsFollow(h, report.arrivals);
+    if (breaks.length > 0) this.u.holder.broken(h.id, breaks.filter((b) => b.goesOn !== null), this.epochOf(h.id));
     // THE ROWS FOLLOW A WELD (`AdvanceReport.merged`): after the vessels born in this
     // advance have their rows (a piece may be welded into one of them), in the island's order.
     // EACH INTO THE VESSEL THAT HOLDS ITS PARTS AT THE END OF THE REPORT (review 4 of contact-docking, finding N1; switch
@@ -3000,7 +3023,7 @@ export class UniverseHost {
       const fate: HostFate = { vesselId: d.vesselId, name: d.name, vessel: d.vessel, bodyId: d.bodyId, ut: d.ut, reason: d.reason, latitude: d.latitude, longitude: d.longitude, from: 'island' };
       this.fates.set(d.vesselId, fate);
       h.replan.delete(d.vesselId);
-      if (this.u.remove(d.vesselId, 'destroyed', true) === 'none') this.forget(d.vesselId, fate);
+      if (this.u.remove(d.vesselId, d.reason, true) === 'none') this.forget(d.vesselId, fate);
     }
     for (const id of report.replan) h.replan.add(id);
     if (report.frameChange) {
@@ -3095,58 +3118,102 @@ export class UniverseHost {
   }
 
   /**
-   * THE HOST FOLLOWS AN UNDOCK (`docked`): the island parted an assembly into the piece that keeps the vessel
-   * object and the new ones (`undocked.newVesselIds`), each with the id the rule of ids gives it. The pieces are
-   * handed to the directory with the tick (`holder.undocked`: a craft that leaves alone REOPENS ITS OWN ROW, the
-   * piece with the most craft keeps the assembly's while it has two or more, the pilots go with the piece their
-   * seat is in), and the ids the directory gives must be the island's. `parted` takes the ids of the new pieces:
-   * their arrivals are not entered a second time.
+   * THE HOST FOLLOWS AN ASSEMBLY THAT PARTED, by an undock or by a break (a joint or a port that gave way, a craft of it
+   * destroyed whole: the island says neither by an event of its own). The pieces, each with the id the rule of ids gives
+   * it, are handed to the directory with the tick (`holder.parted`: a craft that is left alone REOPENS ITS OWN ROW, the
+   * piece with the most craft keeps the assembly's while it has two or more, the pilots go with the piece their seat is
+   * in), and the ids the directory gives must be the island's. A piece that was destroyed in the same advance is one
+   * too: its row is what the departure removes. Nothing to follow while the row's craft are all in the member of its
+   * id. `haveRows` takes the ids of the pieces: their arrivals are not entered a second time.
    */
-  private undocked(h: HostedIsland, e: Extract<SimEvent, { type: 'undocked' }>, parted: Set<string>): void {
+  private parted(h: HostedIsland, wholeId: string, tick: number, report: AdvanceReport, ended: ReadonlyMap<string, ShipEnd>, haveRows: Set<string>): void {
     const u = this.u;
     const island = h.island;
-    const whole = u.vessels.get(e.vesselId);
-    if (!whole || whole.status === 'tombstone' || whole.islandId !== h.id || e.newVesselIds.length === 0) return;
-    const before = new Set(whole.crafts.map((c) => c.craftId));
-    // The piece that keeps the vessel object, whatever its id is now: the member, not among the new ones, that holds a craft of the assembly.
-    const members: IslandMember[] = [];
-    for (const m of island.members) {
-      if (e.newVesselIds.includes(m.vessel.id) || !m.vessel.crafts.some((c) => before.has(c.craftId))) continue;
-      members.push(m);
-      break;
-    }
-    for (const id of e.newVesselIds) {
-      const m = island.member(id);
-      if (m) members.push(m);
-    }
-    if (members.length < 2) return;
-    const pieces: Piece[] = members.map((m) => {
+    const whole = u.vessels.get(wholeId);
+    if (!whole || whole.status === 'tombstone' || whole.islandId !== h.id || whole.crafts.length < 2) return;
+    const holds = (v: Vessel): boolean => v.crafts.some((c) => whole.crafts.some((w) => w.craftId === c.craftId));
+    const members = island.members.filter((m) => holds(m.vessel));
+    if (members.length === 1 && members[0]!.vessel.id === wholeId && whole.crafts.every((w) => members[0]!.vessel.crafts.some((c) => c.craftId === w.craftId))) return;
+    const pieces: (Piece & { vesselId: string })[] = members.map((m) => {
       const born = this.bornOf(island, m);
-      const craftIds = born.crafts.map((c) => c.craftId);
-      // (THE ID OF EVERY PIECE IS THE ISLAND'S, request universe-directory-32: the directory takes it and derives none.)
-      return { craftIds, bodyId: born.bodyId, landed: born.landed, r: born.r, v: born.v, radius: born.radius, massKg: born.massKg, vesselId: m.vessel.id, ...(craftIds.length === 1 ? { singleVesselId: m.vessel.id } : {}) };
+      return { craftIds: born.crafts.map((c) => c.craftId), crafts: born.crafts, bodyId: born.bodyId, landed: born.landed, r: born.r, v: born.v, radius: born.radius, massKg: born.massKg, vesselId: m.vessel.id };
     });
+    for (const d of report.departures) {
+      if (d.vesselId === wholeId || !ENDS.has(d.reason) || !holds(d.vessel)) continue;
+      pieces.push({ craftIds: d.vessel.crafts.map((c) => c.craftId), crafts: this.craftsOf(d.vessel), bodyId: whole.bodyId, landed: whole.landed, r: { x: whole.x, y: whole.y, z: whole.z }, v: { x: whole.vx, y: whole.vy, z: whole.vz }, radius: whole.radius, massKg: whole.massKg, vesselId: d.vesselId });
+    }
+    if (pieces.length === 0) return;
+    for (const p of pieces) if (p.craftIds.length === 1) p.singleVesselId = p.vesselId;
     const seats: [string, string][] = [];
-    for (const p of u.pilotsAboard(e.vesselId, true)) {
+    for (const p of u.pilotsAboard(wholeId, true)) {
       const seat = island.seatOf(p.accountId);
       const craftId = seat ? members.find((m) => m.vessel.id === seat.vesselId)?.vessel.crafts[0]?.craftId : undefined;
       if (craftId !== undefined) seats.push([p.accountId, craftId]);
     }
-    const tick = Math.round(e.ut * TPS);
-    const rows = u.holder.undocked(h.id, e.vesselId, pieces, seats, tick, this.epochOf(h.id));
-    if (rows.length !== members.length) {
-      this.tell('effect', { kind: 'log', what: 'undock', detail: `the undock of "${e.vesselId}" at tick ${tick} is not followed by the directory: it is no vessel of island ${h.id}` });
+    const rows = u.holder.parted(h.id, wholeId, pieces, seats, ended, tick, this.epochOf(h.id));
+    if (rows.length !== pieces.length) {
+      this.tell('effect', { kind: 'log', what: 'undock', detail: `the parting of "${wholeId}" at tick ${tick} is not followed by the directory: it is no vessel of island ${h.id}` });
       return;
     }
     rows.forEach((row, i) => {
-      if (row.id !== members[i]!.vessel.id) throw new Error(`universe host: the directory names a piece of the undock at tick ${tick} "${row.id}" and its island "${members[i]!.vessel.id}"`);
+      if (row.id !== pieces[i]!.vesselId) throw new Error(`universe host: the directory names a piece of the parting at tick ${tick} "${row.id}" and its island "${pieces[i]!.vesselId}"`);
+      if (row.id !== wholeId) haveRows.add(row.id);
     });
-    for (const id of e.newVesselIds) parted.add(id);
-    if (!rows.some((row) => row.id === e.vesselId)) this.renamed(h, e.vesselId);
+    if (!rows.some((row) => row.id === wholeId)) this.renamed(h, wholeId);
     for (const m of members) {
       this.orderOf(m.vessel.id);
       h.replan.add(m.vessel.id);
     }
+  }
+
+  /**
+   * WHAT AN ADVANCE BROKE, SHIP BY SHIP: what did it, and what the ship can be flown as now. Read before the rows follow
+   * the advance: a row still names the ship as it was. The cause is what the island says of the ship's own parts, those
+   * of the pieces it broke into included; the reason of a departure alone does not tell the ground from another craft.
+   */
+  private breaksOf(h: HostedIsland, report: AdvanceReport): ShipBreak[] {
+    if (report.arrivals.length === 0 && !report.events.some((e) => e.type === 'partDestroyed' || e.type === 'jointBroken' || e.type === 'crewLost')) return [];
+    const u = this.u;
+    const vessels = new Map(report.departures.map((d) => [d.vesselId, d.vessel] as const));
+    for (const m of h.island.members) vessels.set(m.vessel.id, m.vessel);
+    const flown = new Set<string>();
+    for (const v of vessels.values()) if (v.parts.length > 0) for (const c of this.craftsOf(v)) if (c.command) flown.add(c.craftId);
+    const born = report.arrivals.flatMap((a) => vessels.get(a.vesselId)?.crafts ?? []);
+    const launched = (vesselId: string): string[] => {
+      const row = u.vessels.get(vesselId);
+      return (row && row.crafts.length > 0 ? row.crafts : vessels.get(vesselId)?.crafts ?? []).map((c) => launchedCraftId(c.craftId));
+    };
+    const out: ShipBreak[] = [];
+    for (const id of [...(u.islands.get(h.id)?.vessels ?? [])].sort(byId)) {
+      for (const craft of u.vessels.get(id)?.crafts ?? []) {
+        if (!craft.command) continue;
+        // The craft and what broke off it in this advance, piece of a piece included.
+        const own = new Set([craft.craftId]);
+        for (let n = 0; n < own.size; ) {
+          n = own.size;
+          for (const c of born) if (c.parent !== null && own.has(c.parent)) own.add(c.craftId);
+        }
+        const aboard = new Set([id]);
+        for (const [vesselId, v] of vessels) if (v.crafts.some((c) => own.has(c.craftId))) aboard.add(vesselId);
+        const top = launchedCraftId(craft.craftId);
+        // A joint that gives way and a tank that bursts are what follows: of what hit the ship, or of the ground it met.
+        const struck = report.events.some((e) => e.type === 'collision' && aboard.has(e.vesselId) && !launched(e.otherVesselId).includes(top));
+        const down = report.events.some((e) => (e.type === 'touchdown' || e.type === 'splash') && aboard.has(e.vesselId));
+        const begun = struck ? 'collision' : down ? 'impact' : null;
+        const causes = new Set<ShipBreak['cause']>();
+        for (const e of report.events) {
+          if (e.type === 'partDestroyed' || e.type === 'jointBroken') {
+            if (![...own].some((c) => e.partId.startsWith(`${c}/`))) continue;
+            const by = e.type === 'partDestroyed' ? e.cause : null;
+            causes.add(by === 'overheat' ? 'burnedUp' : by === 'impact' ? 'impact' : begun ?? 'destroyed');
+          } else if (e.type === 'crewLost' && aboard.has(e.vesselId)) causes.add(e.cause === CREW_LOST_BY.overheat ? 'burnedUp' : e.cause === CREW_LOST_BY.impact ? 'impact' : begun ?? 'crewLost');
+        }
+        const cause = CAUSE_ORDER.find((c) => causes.has(c)) ?? null;
+        const goesOn = flown.has(craft.craftId) ? craft.craftId : [...own].find((c) => flown.has(c)) ?? null;
+        if (cause !== null || (goesOn !== null && goesOn !== craft.craftId)) out.push({ craftId: craft.craftId, cause, goesOn });
+      }
+    }
+    return out;
   }
 
   /**

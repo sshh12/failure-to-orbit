@@ -58,7 +58,7 @@ export function connect(u: UniverseCore, accountId: string, callsign: string, se
     pilot.lastInputUpMs = u.up;
     return pilot;
   }
-  pilot = { accountId, sessionId, connected: true, lostUpMs: null, vesselId: null, clockId: null, holding: false, lastInputUpMs: u.up, lastStampedTick: 0, flown: false, target: null, removedTold: 0 };
+  pilot = { accountId, sessionId, connected: true, lostUpMs: null, vesselId: null, clockId: null, holding: false, lastInputUpMs: u.up, lastStampedTick: 0, flown: false, target: null, removedTold: account.removedShips.length };
   u.pilots.set(accountId, pilot);
   return pilot;
 }
@@ -197,8 +197,7 @@ export function socketLost(u: UniverseCore, accountId: string, restart = false):
   // socket is back on the same seat (`socketBack`).
   const seated = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   pilot.lostAccepted = seated && strikeAcceptance(u, seated, accountId) ? seated.id : null;
-  // (What was removed while the account was away has been stated to this session up to here; what goes from now on has not.)
-  pilot.removedTold = u.accounts.get(accountId)?.removedShips.length ?? 0;
+  // (What was moved while the account was away has been stated to this session up to here; what is moved from now on has not.)
   pilot.movedTold = u.accounts.get(accountId)?.movedShips?.length ?? 0;
   u.arm(`grace:${accountId}`, u.up + d.reconnectGrace * 1000, GRACE_END, accountId);
   const rec = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
@@ -331,9 +330,8 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
       // The session is lost past its grace: its waiting launch request goes with it (5.9).
       sessionGone(u, accountId);
       u.pilots.delete(accountId);
-      // The session that was told what had been removed while its owner was away has ended: the next one is told what
-      // goes from here, AND WHAT WENT WHILE THIS SESSION'S SOCKET WAS LOST (it was never stated to anybody: after a
-      // restart that is everything the graces of the restart took).
+      // The session that was told what had gone while its owner was away has ended: the next one is told what went
+      // since this one began (`PilotRec.removedTold`; after a restart, everything the graces of the restart took).
       const account = u.accountRec(accountId);
       if (account) account.removedShips = account.removedShips.slice(pilot.removedTold);
       if (account?.movedShips) account.movedShips = account.movedShips.slice(pilot.movedTold ?? account.movedShips.length);
@@ -481,6 +479,8 @@ export function takeSeat(u: UniverseCore, pilot: PilotRec, rec: VesselRec, clock
   clock.acceptedBy.add(pilot.accountId);
   if (clock.kind === 'private' && (clock.hostAccountId === null || !clock.members.has(clock.hostAccountId))) clock.hostAccountId = pilot.accountId;
   rebind(u, clock);
+  // (She sees from here what broke on her ship while she was away.)
+  for (const c of rec.crafts) if (c.ownerId === pilot.accountId) delete c.damaged;
   pilot.vesselId = rec.id;
   pilot.clockId = clock.id;
   pilot.holding = false;

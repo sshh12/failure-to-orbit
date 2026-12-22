@@ -2,7 +2,7 @@
  * The flight menu's "If you leave now" (U16; frontend-ux 5.16), computed from the snapshot and
  * the rules in force. What U16 does on an explicit leave: the throttle is closed at the leave tick; then a
  * quiescent vessel becomes passive at its head, and any other is flown to rest by an unattended run with no
- * invented input (no stage fired, no chute opened); a private clock holds. The lines say which of these
+ * invented input (no stage fired, no chute opened); a private clock ends with its last pilot. The lines say which of these
  * applies to the craft as it is now, and for how long the ship is kept (`expiry.craftRetention`).
  *
  * Also the page's leave-guard rule (`shouldGuardUnload`): only a flight under way arms the browser's "leave
@@ -76,6 +76,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
   const powered = r.throttle > 0 && r.thrust > 0;
   const lines: string[] = [];
   let caution = false;
+  let inPeril = false;
   const statusParts: string[] = [];
   if (powered) statusParts.push(`ENGINES FIRING ${Math.round(r.throttle * 100)} %`);
   if (r.sasEnabled) statusParts.push(`SAS ${r.sasMode.replace(/([A-Z])/g, ' $1').toUpperCase()}`);
@@ -106,17 +107,19 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
     case 'flying':
     case 'suborbital': {
       caution = true;
+      inPeril = true;
       if (impact) lines.push(`${name} is on a course to the ground and reaches it in ${formatDuration(impact.tEnd - s.ut)}: nobody fires a stage or opens a parachute for you.`);
-      else lines.push(`${name} flies on unattended until it comes to rest: nobody fires a stage or opens a parachute for you.`);
+      else lines.push(`${name} flies on unattended until it comes to rest or is destroyed: nobody fires a stage or opens a parachute for you.`);
       break;
     }
   }
   if (v.crafts.length > 1) {
     lines.push('The assembly stays docked; the helm passes to another pilot aboard, if there is one.');
   }
-  if (s.time.clockKind === 'private' && s.time.relation !== 'live') lines.push('Its private clock holds where it is; nothing runs on while you are away.');
+  // (A ship that is warped ahead is where it will be: others find it when the live clock has come so far.)
+  if (!practice && s.time.clockKind === 'private' && s.time.relation === 'ahead') lines.push('Your clock is ahead of the live one: others meet the ship once the live clock has caught up.');
   // What renews what: the owner's last SESSION, and any session renews every craft.
-  lines.push(practice ? 'This is Practice: nothing is kept when you leave.' : `It is saved in My Ships. ${retentionSentence(rules, fmt)}`);
+  lines.push(practice ? 'This is Practice: nothing is kept when you leave.' : `${inPeril ? 'If it survives, it' : 'It'} is saved in My Ships. ${retentionSentence(rules, fmt)}`);
   return { status: statusParts.join(' · '), lines, tone: caution ? 'caution' : 'calm' };
 }
 

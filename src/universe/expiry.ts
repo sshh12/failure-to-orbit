@@ -144,18 +144,22 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
       if (island.vessels.size === 0) dissolveIsland(u, island);
     }
   }
+  const seen = new Set<string>();
   for (const p of u.pilotsAboard(rec.id, true)) {
+    if (p.connected) seen.add(p.accountId);
     const clock = p.clockId !== null ? u.clockOf(p.clockId) : null;
     clock?.members.delete(p.accountId);
     p.vesselId = null;
     p.clockId = null;
     p.holding = false;
     u.effect({ kind: 'seat', accountId: p.accountId, vesselId: null, clockId: null });
-    u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text: reason === 'unreadable' ? 'Your ship could not be read back after a server restart and was set aside' : `Recovered by the range (${reason})`, vesselIds: [rec.id], untilUpMs: null });
+    // (The end of a flight is told by the event of it, a roll-back by the pad.)
+    const text = reason === 'unreadable' ? 'Your ship could not be read back after a server restart and was set aside' : reason === 'recovered' ? 'Your ship was recovered by the range' : null;
+    if (text !== null) u.effect({ kind: 'notice', accountIds: [p.accountId], notice: 'range', text, vesselIds: [rec.id], untilUpMs: null });
   }
   u.busy.delete(rec.id);
   u.denied.delete(rec.id);
-  u.deleteRow(rec, reason, tick);
+  u.deleteRow(rec, reason, tick, seen);
   return 'removed';
 }
 
@@ -404,8 +408,8 @@ export function sweep(u: UniverseCore): SweepReport {
       const at = lapseWallMs(u, c.ownerId);
       if (at <= wall && !u.pilots.has(c.ownerId)) {
         if (rec.reservation !== null) continue;
-        // It is not the owner's from here: said to the owner when it comes back (review 1, finding 17).
-        u.wentWhileAway(rec, c, c.ownerId, 'expired');
+        // It is not the owner's from its date on, which may be days before the sweep that finds it: said to the owner when it comes back.
+        u.wentWhileAway(rec, c, c.ownerId, 'expired', at);
         disown(u, rec, c, null);
         lapsed = true;
         if (at > lastLapse) lastLapse = at;

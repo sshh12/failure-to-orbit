@@ -186,7 +186,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
           ),
           line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships. A ship you abandon while it is docked still counts until its station is gone. One launch more than that asks which ship to give up.`),
           line('expiry.unownedAssemblyRetention', `A docked ship is never removed alone. A station is kept as long as any owner aboard is still inside their ${keptFor}; a ship whose owner has lapsed stays attached, unowned. When no owner is left the whole station is removed together after ${span(e.unownedAssemblyRetention)}.`),
-          line('expiry.unownedCraftRetention', `A ship you abandon (not docked) is removed ${span(e.unownedCraftRetention)} later. Nobody can claim it.`),
+          line('expiry.unownedCraftRetention', `A ship that is nobody's any more, because you abandoned it or its time ran out, is removed ${span(e.unownedCraftRetention)} later, unless it is docked. Nobody can claim it.`),
           line(
             'expiry.pressureStart',
             never
@@ -245,9 +245,9 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         summary: `Your flight is carried for ${span(d.reconnectGrace)}`,
         lines: [
           line('disconnect.lossTimeout', `A connection counts as lost after ${span(d.lossTimeout)} of silence.`),
-          line('disconnect.soloLatchTime', `Alone, your controls stay as they were for ${span(d.soloLatchTime)}; then the craft stops turning and the throttle closes.`),
+          line('disconnect.soloLatchTime', `Alone, your controls stay as they were for ${span(d.soloLatchTime)}; then the stick is let go and the throttle closes.`),
           line('disconnect.sharedThrottleLatch', `Near another player's craft the throttle closes after ${span(d.sharedThrottleLatch)}.`),
-          line('disconnect.reconnectGrace', `The server carries your flight for ${span(d.reconnectGrace)}. After that, or when you leave, the throttle closes and the craft flies on unattended until it is at rest. Nobody stages or opens a parachute for you.`),
+          line('disconnect.reconnectGrace', `The server carries your flight for ${span(d.reconnectGrace)}. After that, or when you leave, the throttle closes. A ship in orbit stays in its orbit; any other flies on unattended until it is at rest or destroyed. Nobody stages or opens a parachute for you.`),
         ],
       },
       {

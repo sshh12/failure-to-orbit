@@ -118,7 +118,7 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await press(page, 'KeyE', 'hub/hangar');
   await press(page, 'KeyE', 'hub/ships', 'ship-ship-1');
   const gone = page.locator('[data-testid="ships-removed"]');
-  await expect(gone).toContainText('Removed while you were away');
+  await expect(gone).toContainText('Ships you no longer have');
   // The fixture's list: newest first, whatever order the store states (the wire's is oldest first).
   const stored = await page.evaluate(() => window.__shell!.fixture.removedShips.get().map((r) => ({ id: r.craftId, at: r.removedWallMs, reason: r.reason })));
   expect(stored.length).toBeGreaterThanOrEqual(3);
@@ -127,7 +127,7 @@ test('My Ships states what was removed while the owner was away: when, why with 
   // Each line: the name, the reason as a label, how long ago.
   const first = gone.locator('[data-focus^="gone-"]').first();
   await expect(first).toContainText(/ago|just now/);
-  await expect(first.locator('small')).toHaveText('removed');
+  await expect(first.locator('small')).toHaveText('ended');
   // By key: past the ships and their actions down to the removed craft; each takes the focus and explains itself.
   const reach = async (id: string): Promise<void> => {
     for (let i = 0; i < 14 && (await hooks(page)).focus !== id; i++) await page.keyboard.press('ArrowDown');
@@ -137,7 +137,7 @@ test('My Ships states what was removed while the owner was away: when, why with 
   const expired = stored.find((r) => r.reason === 'expired')!;
   await reach(`gone-${expired.id}`);
   const detail = page.locator('[data-testid="ship-detail"]');
-  await expect(detail).toContainText('Why it was removed');
+  await expect(detail).toContainText('What became of it');
   // The rule's own number, from the document in force (the default rules keep a ship 14 days).
   await expect(detail).toContainText(/You had not visited for 14\sdays/);
   // A removed craft offers nothing but the way back: no Fly, Rename, Abandon or Map, and Enter does nothing.
@@ -163,7 +163,7 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await reach('ship-ship-1');
   await expect(detail).toContainText('Why it is kept');
   // The news stands at the head of the screen too, whatever the window's height.
-  await expect(page.locator('.sh-subtitle')).toContainText('3 removed while you were away');
+  await expect(page.locator('.sh-subtitle')).toContainText('3 you no longer have');
   await expect(page.locator('.sh-prompts')).toContainText('Fly');
   // A hostile name: markup, a right-to-left override and far too long. It is text, isolated and clipped.
   const rebuilds = (await hooks(page)).rebuilds;
@@ -208,6 +208,10 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   const detail = page.locator('[data-testid="ship-detail"]');
   await expect(detail).toContainText('Kept while its owner is online.');
   await expect(detail).toContainText(/kept for 14\sdays after your last visit ends/);
+  // What broke it while she was away, on the ship it broke and no other.
+  const damage = page.locator('[data-testid="ship-damage"]');
+  await expect(damage).toHaveText(/^It lost parts 26\sh ago: it collided with another craft, or a piece of one\.$/);
+  await expect(page.locator('[data-focus="ship-ship-1"]')).toContainText('Damaged · Orbiting');
   await heroSettled(page);
   await shot(page, 'hub-ships-online-1280');
   // The store states a date (a ship kept by another owner's visits, in its last day): it is shown as a time left,
@@ -232,6 +236,7 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   expect((await hooks(page)).rebuilds).toBe(rebuilds);
   await press(page, 'ArrowDown', undefined, 'ship-ship-2');
   await expect(detail).toContainText('shortened: the universe is nearly full');
+  await expect(damage).toBeHidden();
   await heroSettled(page);
   await shot(page, 'hub-ships-dated-1280');
   expect(await clipped(page)).toEqual([]);

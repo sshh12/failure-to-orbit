@@ -1,10 +1,9 @@
 /**
  * THE LOBBY'S NEWS: what everybody is told of the others - somebody came online, launched, reached orbit, landed,
- * docked, was lost. Read off the pilot list once a second, so it says what is seen in the list and nothing else.
+ * docked. Read off the pilot list once a second, so it says what is seen in the list and nothing else.
  * Every kind is said once per ship (and body), and no pilot fills the feed: at most `PER_MINUTE` lines each.
  */
 import type { FeedEvent } from '@/core/contracts/net';
-import type { RemovalReason } from '@/core/contracts/universe';
 import type { PilotFacts } from './pilotList';
 
 /** Somebody who comes back sooner than this was only away for a moment, ms. */
@@ -32,28 +31,19 @@ interface Known {
 export class LobbyNews {
   private readonly known = new Map<string, Known>();
   private looked = false;
-  private lost: { accountId: string; facts: PilotFacts }[] = [];
 
   /** `bodyName`: a body as the player reads it. */
   constructor(private readonly bodyName: (bodyId: string) => string) {}
-
-  /** A vessel is gone from the universe. Said at the next look, if somebody flew it. */
-  removed(vesselId: string, reason: RemovalReason): void {
-    if (reason !== 'destroyed') return;
-    for (const [accountId, k] of this.known) if (k.facts?.vesselId === vesselId) this.lost.push({ accountId, facts: k.facts });
-  }
 
   look(all: readonly PilotFacts[], up: number): NewsLine[] {
     const out: NewsLine[] = [];
     const say = (accountId: string, kind: NewsLine['kind'], text: string, facts: PilotFacts): void => {
       const k = this.known.get(accountId)!;
       k.saidUp = k.saidUp.filter((t) => up - t < 60_000);
-      // (A loss is always told: it ends the story the other lines began.)
-      if (kind !== 'removed' && (k.saidUp.length >= PER_MINUTE || out.length >= PER_LOOK)) return;
+      if (k.saidUp.length >= PER_MINUTE || out.length >= PER_LOOK) return;
       k.saidUp.push(up);
       out.push({ kind, text: `${facts.callsign} ${text}`, vesselIds: facts.vesselId === null ? [] : [facts.vesselId], callsigns: [facts.callsign] });
     };
-    for (const { accountId, facts } of this.lost.splice(0)) say(accountId, 'removed', `lost ${facts.shipName}`, facts);
     const joined = new Set<string>();
     for (const f of all) {
       let k = this.known.get(f.accountId);

@@ -56,7 +56,7 @@ const handInput = (tick: number, vesselId: string, input: Uint8Array, checksum =
 const lights = (): IslandInput => ({ kind: 'command', vesselId: 'alpha', command: { kind: 'lights' }, tick: CORPUS_TICK, accountId: 'ann', seq: 3 });
 
 describe('protocol 10', () => {
-  it('the version is 11 (protocol 11 states the route of each: protocol11.test.ts); an `input` operation of every kind it carries travels as it is, its bytes are the island\'s own encoding of the input, and what each costs is stated', () => {
+  it('an `input` operation of every kind it carries travels as it is, its bytes are the island\'s own encoding of the input, and what each costs is stated', () => {
     expect(WIRE_PROTOCOL_VERSION).toBe(12);
     // THE BOUND: the largest input is an `add`, the vessel's bytes at most a wire blob's and 512 B of its own.
     expect(MAX_ISLAND_INPUT_BYTES).toBe(MAX_BLOB_BYTES + 512);

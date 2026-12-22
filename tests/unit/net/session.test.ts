@@ -584,7 +584,7 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveClock: live, serverMs: WALL, upMs: 0 });
     s.setClock(live);
     s.drain();
-    const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'destroyed'];
+    const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed'];
     const ship = (i: number, agoS: number): RemovedShip => ({ craftId: `c${i}`, vesselId: `v${i}`, name: `Ship ${i}`, vehicleId: 'meridian-lunar', reason: REASONS[i % REASONS.length]!, removedWallMs: WALL - agoS * 1000 });
     // 70 craft removed within the retention (handed newest first), 5 removed before it.
     const young = Array.from({ length: 70 }, (_, i) => ship(i, i + 1));

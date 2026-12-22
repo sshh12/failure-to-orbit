@@ -385,7 +385,7 @@ describe('the stores from the socket, through the real server half', () => {
   });
 
   it('ships, with what was removed and moved while the owner was away: a message without them keeps what the store has', async () => {
-    const ship = (name: string): ShipRecord => ({ craftId: name, vesselId: name, name, vehicleId: 'veh', isAssembly: false, members: [], situation: 'orbit', bodyId: 'home', orbit: { apoapsisAltitude: 4e5, periapsisAltitude: 4e5, inclination: 0 }, surface: null, crew: 0, deltaVRemaining: 100, lastFlownWallMs: 1, expiry: { atWallMs: null, rule: 'craftRetention', reasonText: 'Kept', protectedBy: null }, nodesSaved: 0, sessionState: 'idle', flownBy: null, headTick: 1, presence: 'solid', liftoffTick: null });
+    const ship = (name: string): ShipRecord => ({ craftId: name, vesselId: name, name, vehicleId: 'veh', isAssembly: false, members: [], situation: 'orbit', bodyId: 'home', orbit: { apoapsisAltitude: 4e5, periapsisAltitude: 4e5, inclination: 0 }, surface: null, crew: 0, deltaVRemaining: 100, lastFlownWallMs: 1, expiry: { atWallMs: null, rule: 'craftRetention', reasonText: 'Kept', protectedBy: null }, nodesSaved: 0, sessionState: 'idle', flownBy: null, headTick: 1, presence: 'solid', liftoffTick: null, damaged: null });
     // (Wall times of the harness's universe: the gateway session leaves out a removal older than the account retention.)
     const wall = 1_884_968_818_000;
     const removed: RemovedShip[] = [{ craftId: 'c9', vesselId: 'c9', name: 'Old', vehicleId: 'veh', reason: 'expired', removedWallMs: wall - 5000 }];

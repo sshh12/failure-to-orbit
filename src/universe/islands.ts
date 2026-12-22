@@ -334,7 +334,7 @@ export function toReduced(u: UniverseCore, vesselId: string, measuredDebris = fa
   if (!island || rec.clockId === null) return false;
   // `measuredDebris`: the island's host read it off the vessel (nobody can command it, nobody is aboard, no
   // chute is open): the row follows what the vessel is now.
-  if (measuredDebris) for (const c of rec.crafts) c.command = false;
+  if (measuredDebris) u.uncommanded(rec);
   if (!isDebrisRow(u, rec)) return false;
   island.vessels.delete(rec.id);
   for (const key of [...island.clearing.keys()]) {

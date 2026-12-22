@@ -287,7 +287,7 @@ export class DirectoryCore implements DirectoryDoor {
   readonly wireBound = { cut: 0, leftOut: 0 };
   /** The public census (13.1), made at the first request for one. */
   private book: CensusBook | null = null;
-  /** The newest lines of the feed the directory made for any connected pilot, oldest first: `live.json`'s ticker. */
+  /** The newest lines of the feed, oldest first, whoever was there to be told: `live.json`'s ticker. */
   private readonly ticker: FeedEvent[] = [];
   /** How many quick phrases were said and news told (a line's id is made of it). */
   private said = 0;
@@ -320,7 +320,6 @@ export class DirectoryCore implements DirectoryDoor {
 
   /** What the directory decided for the sessions: the stream of the host that carries an effect out says it here (`StreamOptions.told`). */
   effect(e: Effect, at: number): void {
-    if (e.kind === 'removed') this.news.removed(e.vesselId, e.reason);
     this.docs!.effect(e, at);
   }
 
@@ -671,12 +670,9 @@ export class DirectoryCore implements DirectoryDoor {
       s.fullRelevant = false;
       if (relevant) out.push(relevant);
       if (s.sites.length > 0) out.push(padsMessageOf(u, s.sites.filter((id) => ownEntry(this.deps.defs.sites, id) !== undefined)));
-      // The feed ticker's lines the directory made for this pilot since the last second; the newest of anybody's are `live.json`'s.
+      // The feed ticker's lines that were made for this pilot since the last second.
       const feed = this.docs!.feedOf(part.second.lines);
-      if (feed) {
-        out.push(feed);
-        this.tick(feed.events);
-      }
+      if (feed) out.push(feed);
       const roster = rosterOf(u, s.accountId, this.pilots.facts);
       const text = JSON.stringify(roster.entries);
       if (text !== s.roster) {
@@ -693,6 +689,12 @@ export class DirectoryCore implements DirectoryDoor {
     }
     this.frame(s);
     return null;
+  }
+
+  /** The feed's lines of the pass, for the public's ticker. */
+  tickLines(lines: readonly FeedLine[]): void {
+    const feed = this.docs?.feedOf(lines);
+    if (feed) this.tick(feed.events);
   }
 
   tellShips(session: number, figures: readonly ShipFigures[]): ShipsDue | null {

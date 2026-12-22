@@ -305,6 +305,44 @@ describe('the messages that complete the set, each through the wire\'s codec', (
     expect(worstRailsTurn).toBeLessThan(0.002);
   }, 300_000);
 
+  it('the feed tells what becomes of a ship whoever is there to see it, and nothing of what it left behind', async () => {
+    const { rg, feed } = await rigWithMessages();
+    const news = (): string[] => feed.stream.takeNews().map((l) => l.text);
+    for (const [id, owner] of [['alpha', 'ann'], ['beta', 'bob'], ['gamma', null]] as const) rg.ship(id, owner, { x: 0, y: id.length * 1000 + (id === 'beta' ? 90_000 : 0), z: 0 }, v3.zero(), FERRY);
+    const names = Object.fromEntries(['alpha', 'beta'].map((id) => [id, rg.u.vessel(id)!.crafts[0]!.name]));
+    const h = rg.u.connect('ann', 'ANN') && rg.u.attach('ann', 'alpha');
+    expect(h).toMatchObject({ ok: true });
+    news();
+    // Pieces of a ship carry its name: no line says the ship came down, crashed or is gone when a piece did.
+    for (const c of rg.u.vessel('gamma')!.crafts) {
+      c.command = false;
+      c.name = names['alpha']!;
+    }
+    const source = { islandId: 'i', clockId: 'live', bodyId: rg.earth, tick: rg.u.liveTick() };
+    const ut = source.tick / TPS;
+    feed.stream.events(source, [
+      { type: 'touchdown', ut, vesselId: 'gamma', speed: 240, surface: 'land', partId: 'leg' },
+      { type: 'vesselRemoved', ut, vesselId: 'gamma', reason: 'burnedUp' },
+    ]);
+    rg.u.remove('gamma', 'burnedUp', true);
+    rg.host.settle();
+    expect(news()).toEqual([]);
+    // Nobody is aboard bob's ship and bob is not here: the public reads its end all the same, and so does ann, far off.
+    rg.u.remove('beta', 'burnedUp', true);
+    rg.host.settle();
+    expect(news()).toEqual([`${rg.u.callsignOf('bob')}'s ${names['beta']} burned up in the atmosphere`]);
+    expect(feed.feedOf('ann')!.events.map((e) => e.text)).toEqual([`${rg.u.callsignOf('bob')}'s ${names['beta']} burned up in the atmosphere`]);
+    // ann's own, with her aboard: she reads it too, and a crash is not told as a landing before it.
+    feed.stream.events(source, [
+      { type: 'touchdown', ut, vesselId: 'alpha', speed: 78, surface: 'land', partId: 'leg' },
+      { type: 'vesselRemoved', ut, vesselId: 'alpha', reason: 'impact' },
+    ]);
+    rg.u.remove('alpha', 'impact', true);
+    rg.host.settle();
+    expect(news()).toEqual([`ANN's ${names['alpha']} was destroyed on impact`]);
+    expect(feed.feedOf('ann')!.events.map((e) => e.text)).toEqual([`ANN's ${names['alpha']} was destroyed on impact`]);
+  });
+
   it('worldline, assembly, feed, commandResult: from the store\'s rows, the directory\'s row, the island\'s events and the host\'s answers', async () => {
     const { rg, feed } = await rigWithMessages();
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);

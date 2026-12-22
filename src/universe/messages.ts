@@ -89,7 +89,7 @@ import type {
 } from '@/core/contracts/net';
 import { CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
-import type { InputAcceptance, JournalRow, WorldlineRow } from '@/core/contracts/universe';
+import type { InputAcceptance, JournalRow, ShipEnd, WorldlineRow } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
 import { quat } from '@/core/math/quat';
 import { spanText } from '@/core/spans';
@@ -848,6 +848,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     // one. It is the pad's clearance, not the release of the clamps: by the rule of `pads.threatensPad` a vertical
     // launch is cleared at the range's altitude, some 50 s after its ignition.)
     liftoffTick: rec.clearedTick,
+    damaged: craft.damaged ?? null,
   };
 }
 
@@ -1167,19 +1168,63 @@ export function feedEventOf(n: number, wallMs: number, tick: number | null, kind
   return { id: `f${n}-${tick ?? 'n'}`, wallMs: Math.round(wallMs), tick, kind, text, vesselIds: [...vesselIds], callsigns: [...callsigns], provisional };
 }
 
-/** The feed line of a simulation event for the pilots of its island; null for an event the feed does not tell. (Launches, orbits, docks and losses are everybody's: ./news.ts.) */
-export function feedLineOf(u: { readonly vessels: ReadonlyMap<string, { readonly crafts: readonly { readonly name: string }[] }> }, e: SimEvent): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } | null {
-  const name = (id: string): string => u.vessels.get(id)?.crafts[0]?.name ?? id;
+/** How many lines of the feed the stream keeps for whoever takes them (`IslandStream.takeNews`). */
+const NEWS_KEPT = 64;
+
+/** The rows the feed names ships by. */
+interface FeedRows {
+  readonly vessels: ReadonlyMap<string, { readonly splitInto?: readonly string[] | null; readonly crafts: readonly { readonly craftId: string; readonly name: string; readonly command: boolean }[] }>;
+}
+
+/**
+ * The feed line of a simulation event for the pilots of its island; null for an event the feed does not tell. (Launches,
+ * orbits and docks are everybody's: ./news.ts.) THE FEED TELLS OF SHIPS: a spent stage and a broken-off piece carry the name of the
+ * ship they came off, and what becomes of them would read as the ship's own fate. A ship's end is `shipEndLine`'s.
+ */
+export function feedLineOf(u: FeedRows, e: SimEvent): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } | null {
+  // (The rows have followed the advance already: an assembly that parted in it is known by its pieces.)
+  const pieces = (id: string): readonly string[] => u.vessels.get(id)?.splitInto ?? [id];
+  const ship = (id: string): string | null => pieces(id).flatMap((p) => u.vessels.get(p)?.crafts ?? []).find((c) => c.command)?.name ?? null;
+  const name = ship(e.vesselId);
+  if (name === null) return null;
   const one = (kind: FeedEvent['kind'], text: string, other?: string): { kind: FeedEvent['kind']; text: string; vesselIds: string[] } => ({ kind, text, vesselIds: other === undefined ? [e.vesselId] : [e.vesselId, other] });
   switch (e.type) {
-    case 'undocked':
-      return one('undocked', `${name(e.vesselId)} undocked`);
-    case 'collision':
-      return one('collision', `${name(e.vesselId)} collided with ${name(e.otherVesselId)} at ${e.relSpeed.toFixed(1)} m/s`, e.otherVesselId);
+    case 'undocked': {
+      const left = e.newVesselIds.map(ship).find((n) => n !== null);
+      const stayed = pieces(e.vesselId).filter((id) => !e.newVesselIds.includes(id));
+      const from = stayed.map(ship).find((n) => n !== null);
+      return { kind: 'undocked', text: left && from ? `${left} undocked from ${from}` : `${left ?? name} undocked`, vesselIds: [...stayed, ...e.newVesselIds] };
+    }
+    case 'collision': {
+      // (An island tells of a collision from either side: two ships make one line.)
+      const other = ship(e.otherVesselId);
+      if (other !== null && e.otherVesselId < e.vesselId) return null;
+      return one('collision', `${name} collided with ${other ?? 'debris'} at ${e.relSpeed.toFixed(1)} m/s`, e.otherVesselId);
+    }
     case 'touchdown':
-      return e.surface === 'water' ? null : one('landing', `${name(e.vesselId)} touched down at ${e.speed.toFixed(1)} m/s`);
+      return e.surface === 'water' ? null : one('landing', `${name} touched down at ${e.speed.toFixed(1)} m/s`);
     case 'splash':
-      return one('splashdown', `${name(e.vesselId)} splashed down at ${e.speed.toFixed(1)} m/s`);
+      return one('splashdown', `${name} splashed down at ${e.speed.toFixed(1)} m/s`);
+    default:
+      return null;
+  }
+}
+
+/** The feed line of a ship's end, everybody's; null for a removal by a rule (a roll-back, a lapse, a limit), which is its owner's business alone. */
+export function shipEndLine(name: string, reason: ShipEnd): string | null {
+  switch (reason) {
+    case 'burnedUp':
+      return `${name} burned up in the atmosphere`;
+    case 'impact':
+      return `${name} was destroyed on impact`;
+    case 'collision':
+      return `${name} was destroyed in a collision`;
+    case 'crewLost':
+      return `${name} lost its crew`;
+    case 'destroyed':
+      return `${name} broke up`;
+    case 'lost':
+      return `${name} was lost in deep space`;
     default:
       return null;
   }
@@ -1606,6 +1651,8 @@ export class IslandStream implements HostListener {
   }
 
   private feedSeq = 0;
+  /** The lines nobody has taken yet (`takeNews`), the newest `NEWS_KEPT`. */
+  private readonly news: FeedLine[] = [];
 
   /** The last input row the host journaled, with the number of the batch that holds it (`journal`, `inputApplied`). */
   private journaled: { accountId: string; seq: number; batch: number } | null = null;
@@ -1863,7 +1910,7 @@ export class IslandStream implements HostListener {
     f.marginMs = at === null ? f.marginMs : at - this.port.up;
   }
 
-  events(source: { islandId: string | null; clockId: string; bodyId: string; tick: number }, events: readonly SimEvent[]): void {
+  events(source: { islandId: string | null; clockId: string; bodyId: string; tick: number; wrecked?: ReadonlySet<string> }, events: readonly SimEvent[]): void {
     // An island's event is provisional until the island is durable up to its tick (the batch of that control tick
     // is written after the step that made the event); an event of the directory's own, while writes are pending.
     // AND UNTIL THE CALL THAT MADE IT IS DURABLE (the lead's word of 2026-12-03: what is told before it is durable
@@ -1889,15 +1936,30 @@ export class IslandStream implements HostListener {
     }
     // The feed ticker and the ops log: a line for what the feed tells of, to the same pilots, with the same flag.
     // (Worded, numbered and dated here; the callsigns of the owners are the directory's to state: `FeedLine`.)
+    const ended = new Set([...(source.wrecked ?? []), ...events.flatMap((e) => (e.type === 'vesselRemoved' ? [e.vesselId] : []))]);
     for (const e of events) {
+      // (A ship that did not survive its touchdown did not land: its end is the line.)
+      if ((e.type === 'touchdown' || e.type === 'splash') && ended.has(e.vesselId)) continue;
       const line = feedLineOf(this.port, e);
       if (!line) continue;
       const ownerIds = new Set<string>();
       for (const id of line.vesselIds) for (const c of this.port.vessels.get(id)?.crafts ?? []) if (c.ownerId !== null) ownerIds.add(c.ownerId);
-      const { callsigns: _none, ...worded } = feedEventOf(++this.feedSeq, this.port.wall, source.tick, line.kind, line.text, line.vesselIds, [], provisional);
-      const event: FeedLine = { ...worded, ownerIds: [...ownerIds] };
-      for (const accountId of to) this.feed(accountId).lines.push(event);
+      this.line(to, source.tick, line.kind, line.text, line.vesselIds, [...ownerIds], provisional);
     }
+  }
+
+  /** A line of the feed: to the sessions of `to`, and to the public's ticker whoever is there to see it. */
+  private line(to: Iterable<string>, tick: number, kind: FeedEvent['kind'], text: string, vesselIds: readonly string[], ownerIds: string[], provisional: boolean): void {
+    const { callsigns: _none, ...worded } = feedEventOf(++this.feedSeq, this.port.wall, tick, kind, text, vesselIds, [], provisional);
+    const event: FeedLine = { ...worded, ownerIds };
+    for (const accountId of to) this.feed(accountId).lines.push(event);
+    this.news.push(event);
+    if (this.news.length > NEWS_KEPT) this.news.shift();
+  }
+
+  /** Every line of the feed since the last call, oldest first, whoever was told of it. */
+  takeNews(): FeedLine[] {
+    return this.news.splice(0);
   }
 
   advanced(islandId: string, report?: AdvanceReport): void {
@@ -2040,6 +2102,12 @@ export class IslandStream implements HostListener {
         for (const [mine, other] of [[e.a, e.b], [e.b, e.a]] as const) {
           for (const p of u.pilotsAboard(mine)) this.say(p.accountId, eventMessageOf({ type: 'rangeClearing', ut: e.tick / TPS, vesselId: mine, otherVesselId: other, active: e.on }, e.tick, u.islands.get(e.islandId)?.epoch ?? 0, this.provisional));
         }
+        return;
+      }
+      case 'shipEnded': {
+        const text = shipEndLine(e.name, e.reason);
+        if (text === null) return;
+        this.line(u.pilots.keys(), e.tick, 'removed', text, [e.vesselId], e.ownerId !== null ? [e.ownerId] : [], this.provisional);
         return;
       }
       case 'clock':

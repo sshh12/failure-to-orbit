@@ -168,7 +168,7 @@ describe('a launch at a friend\'s time', () => {
 });
 
 describe("the lobby's news", () => {
-  it('tell who came online, launched, reached orbit and was lost: once each, and not at the start of a server or for a link that blinks', async () => {
+  it('tell who came online, launched and reached orbit: once each, and not at the start of a server or for a link that blinks', async () => {
     const rg = await pair();
     const news = new LobbyNews(() => 'Earth');
     const look = (): string[] => news.look(pilotFactsOf(rg.u), rg.u.up).map((l) => l.text);
@@ -188,7 +188,5 @@ describe("the lobby's news", () => {
     let up = rg.u.up;
     const seen = (place: PilotPlace): string[] => news.look([{ ...ann, vesselId: 'finch', shipName: 'Finch', place }, ...others], (up += 30_000)).map((l) => l.text);
     expect((['pad', 'atmosphere', 'suborbital', 'orbit', 'suborbital', 'orbit'] as const).flatMap(seen)).toEqual(['ANN launched Finch', 'ANN reached Earth orbit']);
-    news.removed('finch', 'destroyed');
-    expect(seen('orbit')).toEqual(['ANN lost Finch']);
   });
 });

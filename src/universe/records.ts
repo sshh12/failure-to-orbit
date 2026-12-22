@@ -8,7 +8,7 @@
 import type { BodyId, VehicleId } from '@/core/contracts/defs';
 import type { CensusKind, ClockKind, TimeLimit, TimeOffer, TimeProposal } from '@/core/contracts/net';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
-import type { CraftRow, HolderRef, RemovalReason, VesselStatus } from '@/core/contracts/universe';
+import type { CraftRow, HolderRef, RemovalReason, ShipEnd, VesselStatus } from '@/core/contracts/universe';
 import type { IslandInput, ReservationState } from '@/sim/island';
 
 /** Ticks per second, and conversions of the rules' seconds. */
@@ -427,7 +427,7 @@ export interface AccountRec {
    * last session, and at least the notice after the sweep that decided it. Null = not shortened. Any session ends it.
    */
   pressureAtWallMs: number | null;
-  /** The craft of the account that were removed while it had no session, oldest first (`Universe.removedWhileAway`; review 1, finding 17). Emptied when the session that was told ends. */
+  /** The ships of the account that ended, or lapsed, while its pilot was not aboard, oldest first (`Universe.removedWhileAway`). Emptied when the session that was told ends. */
   removedShips: import('@/core/contracts/net').RemovedShip[];
   /** The craft of the account that the range MOVED while it had no session (U5 at the timeout), oldest first (`Universe.movedWhileAway`). Emptied like `removedShips`. Absent: none. */
   movedShips?: MovedShip[];
@@ -459,7 +459,7 @@ export interface PilotRec {
   /** Has flown to the craft it was seated in on a pad (9.4: `maxStay` starts then). */
   flown: boolean;
   target: string | null;
-  /** How many entries of its account's removed-while-away list had been stated to this session when its socket was lost (what was added after that is kept for the next session). */
+  /** How many entries its account's list of ended ships had when this session began: they go when it ends. What was added since is stated to it as well, and once more to the next one: this one may have closed the page before it looked. */
   removedTold: number;
   /** The same count of `AccountRec.movedShips` (absent: 0). */
   movedTold?: number;
@@ -571,6 +571,8 @@ export type Effect =
   | { kind: 'offer'; accountId: string; vesselId: string | null; offers: TimeOffer[]; text: string }
   | { kind: 'notice'; accountIds: string[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }
   | { kind: 'removed'; vesselId: string; reason: RemovalReason; tick: number | null }
+  /** A ship ended at `tick`, in the island that held it: its vessel was removed, or nothing that is left of it can be flown (`UniverseCore.shipEnded`). `name`: as everybody reads it, with whose it was. */
+  | { kind: 'shipEnded'; vesselId: string; name: string; ownerId: string | null; reason: ShipEnd; tick: number }
   | { kind: 'census'; vesselId: string }
   | { kind: 'seat'; accountId: string; vesselId: string | null; clockId: string | null }
   | { kind: 'prompt'; accountId: string; proposalId: string; clockId: string }

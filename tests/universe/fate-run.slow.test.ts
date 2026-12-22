@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
+import { comStateOf } from '@/sim/island';
 import { replayJournal, type HostListener } from '@/universe/host';
 import { controls, orbiter } from '../unit/sim-island/helpers';
 import { at, beside, circular, coast, fly, rig, ship, TPS } from './fixtures';
@@ -146,15 +147,36 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
       expect(seen.closed).toContain(own!.id);
       expect(rg.host.islands.has(own!.id)).toBe(false);
       expect(rg.u.vessels.get('s')?.status ?? 'tombstone').toBe('tombstone');
-      // Its owner, when she comes back, is told what became of it (review 1, finding 17), and of the piece it shed on the way down.
+      // Its owner, when she comes back, is told what became of it: the heat burst a tank and killed its crew. The empty
+      // capsule's fall to the ground, and what it shed on the way, is no news of the ship.
       rg.u.connect('ann', 'ANN');
-      const told = rg.u.removedWhileAway('ann').map((r) => [r.vesselId, r.reason]);
-      expect(told).toContainEqual(['s', 'destroyed']);
-      expect(told.every(([id, reason]) => id!.startsWith('s') && reason === 'destroyed')).toBe(true);
+      expect(rg.u.removedWhileAway('ann').map((r) => [r.vesselId, r.reason])).toEqual([['s', 'burnedUp']]);
       rg.host.dispose();
     },
     300_000,
   );
+
+  it('a ship left on an orbit that dips into the air flies on when it has climbed out of it, whichever way up it is: no island is opened for it over and over, and it does not stand still', async () => {
+    for (const noseUp of [true, false]) {
+      const rg = await hostRig();
+      const seen = islandsOf(rg);
+      const top = rg.system.body(rg.earth).def.atmosphere!.simTop;
+      // Its centre of mass is a metre clear of the air and climbing; its origin, metres from it, is above or below.
+      const vessel = orbiter(rg.defs, 's', CAPSULE, rg.mu, rg.system.body(rg.earth).radius + top + 1, v3.zero(), { x: 30, y: 0, z: 0 });
+      const half = Math.SQRT1_2;
+      vessel.q = { x: 0, y: 0, z: noseUp ? -half : half, w: half };
+      const offset = v3.sub(comStateOf(vessel).r, vessel.r);
+      expect(Math.abs(offset.x)).toBeGreaterThan(1.5);
+      vessel.r = v3.sub(vessel.r, offset);
+      for (const c of vessel.crafts) c.ownerId = 'ann';
+      rg.u.account('ann');
+      rg.host.enter(vessel, rg.earth, rg.u.liveTick());
+      await rg.fly(3);
+      expect(rg.u.vessel('s')!.status, `nose up: ${noseUp}`).toBe('passive');
+      expect(seen.opened).toEqual([]);
+      rg.host.dispose();
+    }
+  });
 
   // REVIEW 2, N6. `UniverseHost.rests` had a clause: an island does not rest while a ship of its clock's far set
   // meets the air by the clock's tick (it lands at that entry instead). Replaced by `return true`, every test

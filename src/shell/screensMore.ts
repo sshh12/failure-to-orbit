@@ -7,7 +7,7 @@ import type { PadClass, RemovedShip, ShipRecord } from '@/core/contracts/net';
 import { presentableVehicleIds } from '@/core/access/presentable';
 import { padsOf } from '@/core/defs/sites';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, withUnit } from './dom/kit';
-import { keptWords, newestFirst, removedWords } from './notices';
+import { damageWords, keptWords, newestFirst, removedWords } from './notices';
 import { PAD_CLASSES, padHosts } from './pads';
 import { formatSpan, isNever, retentionSentence, rulesView, type PadsByClass } from './rulesView';
 import { button, NAME_MAX, primary, readout, row, titles, vehicleTitle, type ScreenCtx, type ScreenView } from './screens';
@@ -122,15 +122,16 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     deps.intent({ kind: 'trackShip', vesselId: s.vesselId });
     return true;
   };
+  const harm = el('p', 'sh-body sh-warn');
+  harm.dataset['testid'] = 'ship-damage';
   const detailLabel = el('div', 'sh-label', 'Why it is kept');
-  detail.append(detailLabel, why, facts, block, actions, says);
+  detail.append(harm, detailLabel, why, facts, block, actions, says);
   const go = primary('ship-resume', 'Fly this ship', '', () => {
     const s = selected();
     if (s && goneId === null) resume(s);
   }, deps.keys.label('Enter'));
 
-  // What the universe removed while the owner had no session (a removal is shown as such, with
-  // its reason), newest first. A line takes the focus and explains itself; it offers nothing to do: the craft is gone.
+  // The ships that ended, or stopped being the player's, while she was not aboard, each with its reason, newest first. A line takes the focus and explains itself; it offers nothing to do: the craft is gone.
   const removedNow = (): RemovedShip[] => newestFirst(deps.lobby.stores.removedShips?.get() ?? []);
   const removed = removedNow();
   /** The removed craft the focus is on, or null while it is on a ship or elsewhere. */
@@ -138,12 +139,12 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const goneSelected = (): RemovedShip | undefined => (goneId === null ? undefined : removedNow().find((r) => r.craftId === goneId));
   const goneList = el('div', 'sh-list');
   const goneParts = removed.map((r) => {
-    const p = row(`gone-${r.craftId}`, 'sh-none', playerText(r.name, NAME_MAX), '', '', 'removed', () => choose(`gone-${r.craftId}`));
+    const p = row(`gone-${r.craftId}`, 'sh-none', playerText(r.name, NAME_MAX), '', '', 'ended', () => choose(`gone-${r.craftId}`));
     p.row.classList.add('sh-static');
     goneList.append(p.row);
     return { id: r.craftId, parts: p };
   });
-  const gone = removed.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Removed while you were away'), goneList) : null;
+  const gone = removed.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Ships you no longer have'), goneList) : null;
   if (gone) gone.dataset['testid'] = 'ships-removed';
   const none = el('p', 'sh-note', removed.length > 0 ? 'You have no ship now. A ship you fly is kept here.' : 'No ship yet. A ship you fly is kept here.');
   const body = scrollBox('ships', ships.length > 0 ? list : none, ships.length > 0 || removed.length > 0 ? detail : null, gone);
@@ -152,13 +153,13 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     const now = deps.wallNow();
     const all = shipsNow();
     const gones = removedNow();
-    // The head of the screen says how many ships there are and, to an owner who returns, how many were removed meanwhile (the list is below, perhaps under the fold).
-    setText(slots, `${deps.format.number(all.length)} of ${deps.format.number(rules.expiry.shipSlots)} ships${gones.length > 0 ? ` · ${deps.format.number(gones.length)} removed while you were away` : ''}`);
+    // The head of the screen says how many ships there are and, to an owner who returns, how many are gone (the list is below, perhaps under the fold).
+    setText(slots, `${deps.format.number(all.length)} of ${deps.format.number(rules.expiry.shipSlots)} ships${gones.length > 0 ? ` · ${deps.format.number(gones.length)} you no longer have` : ''}`);
     for (const p of parts) {
       const s = all.find((x) => x.vesselId === p.id);
       if (!s) continue;
       const k = keptWords(s.expiry, now, rules, deps.format);
-      setText(p.parts.sub, where(s, ctx));
+      setText(p.parts.sub, `${s.damaged ? 'Damaged · ' : ''}${where(s, ctx)}`);
       setText(p.parts.value, k.value);
       setText(p.parts.caption, k.caption);
       p.parts.value.className = k.soon ? 'sh-warn' : '';
@@ -175,7 +176,10 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     }
     // The detail explains the line in focus: a removed craft (when, and why in the rule's own numbers), else the selected ship.
     const g = goneSelected();
-    setText(detailLabel, g ? 'Why it was removed' : 'Why it is kept');
+    const damaged = g ? null : selected()?.damaged ?? null;
+    setText(harm, damaged ? damageWords(damaged, now, deps.format) : '');
+    harm.hidden = damaged === null;
+    setText(detailLabel, g ? 'What became of it' : 'Why it is kept');
     actions.hidden = says.hidden = g !== undefined;
     if (g) {
       const w = removedWords(g, now, rules, deps.format);
@@ -185,11 +189,11 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
         why.replaceChildren(w.why);
       }
       const vehicle = deps.defs.vehicles[g.vehicleId];
-      setText(facts, `${vehicle ? `${vehicleTitle(ctx, vehicle)} · ` : ''}removed ${w.ago}`);
+      setText(facts, `${vehicle ? `${vehicleTitle(ctx, vehicle)} · ` : ''}yours until ${w.ago}`);
       block.hidden = true;
       go.root.setAttribute('aria-disabled', 'true');
       go.sub.dataset['v'] = 'gone';
-      setText(go.sub, 'It was removed');
+      setText(go.sub, 'You no longer have it');
       return;
     }
     why.dataset['gone'] = '';

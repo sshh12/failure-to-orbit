@@ -10,7 +10,7 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { WIRE_CONSTANTS, type CensusKind, type UniverseRules } from '@/core/contracts/net';
-import type { DirectoryTable, DirectoryWrite, RemovalReason, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
+import type { DirectoryTable, DirectoryWrite, RemovalReason, ShipEnd, StoredUniverse, UniverseStorage, UniverseTimeSource, VesselLive, VesselRow } from '@/core/contracts/universe';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { CoarseHeightFn } from '@/sim/orbit';
 import { makeOrbit } from '@/sim/orbit';
@@ -80,6 +80,8 @@ export class RecordSet extends Set<string> {
     super.clear();
   }
 }
+
+const NOBODY: ReadonlySet<string> = new Set();
 
 /** The key of a member's document and of an acceptance: the clock and the account (a clock id holds no `/`). */
 export const memberKey = (clockId: string, accountId: string): string => `${clockId}/${accountId}`;
@@ -1003,8 +1005,8 @@ export class UniverseCore {
     this.writeRow(rec);
   }
 
-  /** Delete a vessel at every universe time at once, with its worldline (15.5). The id stays issued. */
-  deleteRow(rec: VesselRec, reason: RemovalReason, tick: number | null): void {
+  /** Delete a vessel at every universe time at once, with its worldline (15.5). The id stays issued. `seen`: `shipEnded`. */
+  deleteRow(rec: VesselRec, reason: RemovalReason, tick: number | null, seen: ReadonlySet<string>): void {
     if (rec.status === 'passive') {
       this.passiveCount--;
       this.unindexPassive(rec);
@@ -1017,25 +1019,48 @@ export class UniverseCore {
     this.coasts.delete(rec.id);
     this.deferred.delete(rec.id);
     this.write({ kind: 'removed', vesselId: rec.id, reason, wallMs: this.wall });
-    // 15.5, "shown as such, with its reason" (review 1, finding 17): an owner WITHOUT a session is told when it comes
-    // back. (An owner with one is told now: `vesselRemoved`.) The newest `removedShipsMax` of an account are kept.
-    for (const c of rec.crafts) if (c.ownerId !== null) this.wentWhileAway(rec, c, c.ownerId, reason);
+    for (const c of rec.crafts) this.shipEnded(rec, c, reason, tick, seen);
     this.effect({ kind: 'removed', vesselId: rec.id, reason, tick });
   }
 
   /**
-   * A craft is no longer its owner's by a rule of the universe: its row was removed, or its ownership lapsed
-   * (15.5: the craft is unowned from then on, and goes on its own date). When the owner has no session the
-   * loss is kept for its return (`Universe.removedWhileAway`), the newest `removedShipsMax` of an account.
+   * A SHIP HAS ENDED (15.5): its row is removed, or nothing that is left of it can be flown. Said to the feed, and
+   * kept for its owner unless she saw it from her seat (`seen`): one who left the ship and stays in the menu sees
+   * no more of it than one who closed the page. What a ship leaves behind - a spent stage, a broken-off piece - has
+   * no command and is no ship: its end is no news of the ship.
    */
-  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: RemovalReason): void {
-    // (An owner whose session is there but whose socket is lost is told nothing now: it is told when it resumes,
-    // or by its next session. At a restart that is every owner, and a row is set aside as unreadable only there.)
-    if (reason !== 'unreadable' && this.pilots.get(ownerId)?.connected) return;
+  shipEnded(rec: VesselRec, craft: Craft, reason: ShipEnd, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
+    if (!craft.command) return;
+    this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
+    if (craft.ownerId === null || seen.has(craft.ownerId)) return;
+    // (A pad's roll-back is told at once to whoever has a session.)
+    if (reason === 'rolledBack' && this.pilots.get(craft.ownerId)?.connected) return;
+    this.wentWhileAway(rec, craft, craft.ownerId, reason);
+  }
+
+  /** Nobody can command a vessel that leaves its island: it is debris from here. (A ship that broke up there has ended already: `lineage.shipsBroken`.) */
+  uncommanded(rec: VesselRec): void {
+    for (const c of rec.crafts) {
+      this.shipEnded(rec, c, 'destroyed', null);
+      c.command = false;
+    }
+  }
+
+  /**
+   * A ship is no longer its owner's: it ended, or its ownership lapsed (15.5: the craft is unowned from then on, and
+   * goes on its own date), at `wallMs`. Kept for its owner's return (`Universe.removedWhileAway`), the newest
+   * `removedShipsMax` of an account.
+   */
+  wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: ShipEnd, wallMs = this.wall): void {
+    if (!craft.command) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);
-    list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: this.wall });
-    if (list.length > WIRE_CONSTANTS.removedShipsMax) list.splice(0, list.length - WIRE_CONSTANTS.removedShipsMax);
+    list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: Math.round(wallMs) });
+    const over = list.length - WIRE_CONSTANTS.removedShipsMax;
+    if (over <= 0) return;
+    list.splice(0, over);
+    const pilot = this.pilots.get(ownerId);
+    if (pilot) pilot.removedTold = Math.max(0, pilot.removedTold - over);
   }
 
   /**

@@ -4,7 +4,7 @@
  * launch-queue estimate grew, what was removed while the owner had no session, and how a ship is kept while its
  * owner is online. Every number in a sentence is a field of the rules document in force.
  */
-import type { ExpiryView, LaunchDelay, RemovedShip, UniverseRules } from '@/core/contracts/net';
+import type { ExpiryView, LaunchDelay, RemovedShip, ShipDamage, UniverseRules } from '@/core/contracts/net';
 import type { NumberFormat } from './format';
 import { formatReach, formatSpan, isNever } from './rulesView';
 
@@ -35,14 +35,18 @@ export function delayWords(reason: LaunchDelay | null | undefined, fmt: Fmt): st
   return `${cause}: up to ${spans(fmt)(bound)} more.`;
 }
 
+/** A length of a minute or more in whole units of the kind `formatSpan` words it in (minutes, hours, days, years), rounded down. */
+function wholeSpan(s: number, fmt: Fmt): string {
+  const unit = s < 2 * 3600 ? 60 : s < 2 * 86400 ? 3600 : s < 2 * 365.25 * 86400 ? 86400 : 365.25 * 86400;
+  return spans(fmt)(Math.max(1, Math.floor(s / unit)) * unit);
+}
+
 /** How long ago, coarse and in whole units, rounded down: "just now", "a minute ago", "40 min ago", "3 days ago" (for three days and five hours). */
 export function agoWords(wallMs: number, nowWallMs: number, fmt: Fmt): string {
   const s = Math.max(0, (nowWallMs - wallMs) / 1000);
   if (s < 60) return 'just now';
   if (s < 120) return 'a minute ago';
-  // The unit `formatSpan` words a span of this length in: minutes, hours, days, years.
-  const unit = s < 2 * 3600 ? 60 : s < 2 * 86400 ? 3600 : s < 2 * 365.25 * 86400 ? 86400 : 365.25 * 86400;
-  return `${spans(fmt)(Math.floor(s / unit) * unit)} ago`;
+  return `${wholeSpan(s, fmt)} ago`;
 }
 
 /** One removed craft as My Ships states it: when, and why in one sentence with the rule's own numbers. */
@@ -63,8 +67,13 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
   const reach = (m: number): string => formatReach(m, (x, d = 0) => fmt.number(x, d));
   const ago = agoWords(r.removedWallMs, nowWallMs, fmt);
   switch (r.reason) {
-    case 'expired':
-      return { ago, label: 'Not visited in time', why: isNever(e.craftRetention) ? 'Its time in this universe ran out.' : `You had not visited for ${span(e.craftRetention)}. A ship is kept that long after its owner's last visit.` };
+    case 'expired': {
+      // (It stopped being the player's then; it is removed later, and may still be seen in its orbit until it is.)
+      if (isNever(e.craftRetention)) return { ago, label: 'Not visited in time', why: 'Its time in this universe ran out.' };
+      const left = e.unownedCraftRetention - (nowWallMs - r.removedWallMs) / 1000;
+      const since = isNever(e.unownedCraftRetention) ? 'It stays where it was.' : left > 0 ? `It is removed in ${wholeSpan(left, fmt)}, or later if it is docked to a ship somebody owns.` : `It was removed ${span(e.unownedCraftRetention)} after that, unless it is docked to a ship somebody owns.`;
+      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)}, and from then on it was no longer yours. ${since}` };
+    }
     case 'pressure':
       return { ago, label: 'Removed for space', why: `The universe was nearly full. Above ${fmt.number(e.pressureStart * 100)}${NBSP}% of its ${fmt.number(e.lobbyObjectCap)} stored objects, the ships of pilots who have been away longest go first.` };
     case 'limit':
@@ -77,13 +86,36 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
       return { ago, label: 'Recovered by the range', why: `It lay at rest inside a pad's safety zone for ${span(p.restRecoveryTime)}, and the range recovered it to open the pad.` };
     case 'lost':
       return { ago, label: 'Lost in deep space', why: `It flew more than ${reach(e.lostDistance)} from the centre of the system and was lost.` };
+    case 'burnedUp':
+      return { ago, label: 'Burned up', why: 'It came down into the atmosphere while you were not aboard, and the heat destroyed it.' };
+    case 'impact':
+      return { ago, label: 'Destroyed on impact', why: 'It crashed into the surface while you were not aboard. Nothing that is left of it can be flown.' };
+    case 'collision':
+      return { ago, label: 'Destroyed in a collision', why: 'It collided with another craft, or a piece of one, while you were not aboard. Nothing that is left of it can be flown.' };
+    case 'crewLost':
+      return { ago, label: 'Lost its crew', why: 'Its crew did not survive while you were not aboard, and it cannot be flown without one.' };
     case 'destroyed':
-      return { ago, label: 'Destroyed', why: 'It was destroyed while it flew on with nobody at the controls.' };
+      return { ago, label: 'Broke up', why: 'It broke up while you were not aboard. Nothing that is left of it can be flown.' };
     case 'unreadable':
       return { ago, label: 'Could not be read back', why: 'After a restart the server could not read this ship as it was saved. What was saved is kept for the operator, but the ship is no longer in the universe.' };
     default:
       // A reason of a newer wire than this page knows (review 2, N8: without this the row's text threw on every tick).
       return { ago, label: 'Removed', why: 'The universe removed it. This version of the game does not know the reason it gave.' };
+  }
+}
+
+/** What broke parts off a ship that can still be flown, while its owner was not aboard. */
+export function damageWords(d: ShipDamage, nowWallMs: number, fmt: Fmt): string {
+  const ago = agoWords(d.wallMs, nowWallMs, fmt);
+  switch (d.cause) {
+    case 'burnedUp':
+      return `Parts of it burned away in the atmosphere ${ago}.`;
+    case 'collision':
+      return `It lost parts ${ago}: it collided with another craft, or a piece of one.`;
+    case 'impact':
+      return `It lost parts ${ago}: it came down hard on the surface.`;
+    case 'destroyed':
+      return `Parts of it broke off ${ago}.`;
   }
 }
 
