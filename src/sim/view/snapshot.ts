@@ -36,7 +36,7 @@ export interface ViewVessel {
    * below are the state about the body.
    */
   vessel: Vessel;
-  /** The account at its helm; null: nobody, or a vessel outside the island (nobody flies one). */
+  /** The account at its helm: of the island's member, or what the host was told of a vessel outside it (`PresentedHost.pilotOf`); null: nobody. */
   pilot: string | null;
   bodyId: string;
   /** Position and velocity of the vessel's VES origin in BCI of `bodyId` at the tick. */
