@@ -23,7 +23,7 @@ import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
-import type { TerrainProvider } from '@/core/contracts/terrain';
+import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { hashLibrary } from '@/core/defs/hash';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { FlightEnd, IdentityHost } from '@/shell';
@@ -62,7 +62,7 @@ export interface UniverseLink {
   terrainReady(terrain: TerrainProvider): void;
   /** The live clock's time now, s since J2000, as the server last stated it; null before it has. */
   liveUt(): number | null;
-  /** The session that flies `vesselId`, once its island is here and holds the pilot's seat; null while it is on its way. A seat that will never be is the flight's end. */
+  /** The session that flies `vesselId`, once its island and the ground it asks for are here and it holds the pilot's seat; null while it is on its way. A seat that will never be is the flight's end. */
   seatedIn(vesselId: string): FlightSession | null;
   /** The player flies this craft from now (null: no longer); the link then watches over the flight. */
   fly(craft: { vesselId: string; name: string } | null): void;
@@ -438,7 +438,17 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     seatedIn(vesselId) {
       if (!net) return null;
       const s = net.seatState;
-      if (s.kind === 'seated' && s.vesselId === vesselId) return net;
+      if (s.kind === 'seated' && s.vesselId === vesselId) {
+        // (Its first picture asks for the height under the craft: after a reload nothing of the body is in memory yet.)
+        if (net === drawn || net.terrainPending() === null) return net;
+        const refusal = net.terrainRefusal();
+        if (refusal && flying) {
+          const { name } = flying;
+          flying = null;
+          o.onFlightEnd({ cause: 'resumeRefused', craftName: name, reason: terrainRefusalText(refusal) });
+        }
+        return null;
+      }
       if ((s.kind === 'refused' || s.kind === 'gone') && s.vesselId === vesselId && flying && net !== drawn) {
         const { name } = flying;
         flying = null;

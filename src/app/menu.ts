@@ -1299,7 +1299,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += realDt * 3 * DEG;
       if (resuming !== null && deps.seated(resuming)) resumed(resuming);
       else if (transit) transitFrame(transit, realDt, frameMs);
-      else menuFrame(realDt);
+      else {
+        if (resuming !== null) shell.transitStatus('Joining your ship', true);
+        menuFrame(realDt);
+      }
       return owns ? cameraState() : null;
     },
     update(realDt, flightMenuPressed) {

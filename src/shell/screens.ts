@@ -462,7 +462,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
   const aboard = () => deps.lobby.stores.ships.get().find((s) => s.sessionState === 'flownHere' && offered.has(s.vehicleId)) ?? null;
   const closed = liveClosedReason(ctx);
   const mine = closed === null ? aboard() : null;
-  const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. It flies on without you.`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
+  const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. ${/^(landed|splashed|prelaunch)/i.test(mine.situation) ? 'It waits for you.' : 'It flies on without you.'}`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
   const idle = idleShips();
   const lobbies = deps.lobby.stores.presence.get().lobbies;
   const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), back ? 'sh-small' : 'sh-lead', closed);

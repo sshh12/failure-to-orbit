@@ -590,6 +590,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       identity: link?.identity ?? null,
       takeBack: () => link?.takeBack(),
       takeSeat(vesselId, name) {
+        // (Every craft of the shared universe may come into view, those on the ground too: the home bodies' heights are due.)
+        releaseBehindHero('a craft of the shared universe');
         seatOf = { vesselId, name };
         link?.fly(seatOf);
       },
@@ -1295,7 +1297,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
     const advancing = !paused && !held && pictureStop === null;
     // The craft of the shared universe has arrived with its pilot in the seat: that session flies from this frame on.
-    const seated = seatOf !== null ? (link?.seatedIn(seatOf.vesselId) ?? null) : null;
+    const heights = homeHeights as HomeHeights | null;
+    const seated = seatOf !== null && heights !== null && (heights.ready() || heights.failed() !== null) ? (link?.seatedIn(seatOf.vesselId) ?? null) : null;
     if (seated !== null && seated !== sim.active) {
       sim.use(seated);
       link?.shown(seated);

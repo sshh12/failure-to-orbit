@@ -159,6 +159,7 @@ test('two players launch side by side, see each other, survive a reload and a re
   await saveScreenshot(a.page, SHOTS, 'a-return-offered');
   const before = a.vesselId;
   await press(a.page, 'return');
+  await saveScreenshot(a.page, SHOTS, 'a-joining');
   await inFlight(a);
   expect(a.vesselId, 'the same ship').toBe(before);
   await saveScreenshot(a.page, SHOTS, 'a-returned');
