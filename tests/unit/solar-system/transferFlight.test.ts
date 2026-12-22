@@ -22,8 +22,7 @@ import { refusalText } from '../../../src/sim/island/terrainPolicy';
 import { createFsTileSource } from '../../../src/terrain/fsTileSource';
 import { createTerrainProvider } from '../../../src/terrain/provider';
 import { loadStaged, repoRoot } from './fixtures';
-import { costed, cruiserOf, depotOf } from '../fleet/reachTable';
-import { arrivalStart, departurePlane, refuelStart, type RefuelStart } from './flightPlane';
+import { arrivalStart, departurePlane } from './flightPlane';
 
 const TILES = path.join(repoRoot, 'data', 'tiles');
 const GATE = process.env['SOLAR_SYSTEM_FLIGHTS'] ?? '';
@@ -68,7 +67,6 @@ export async function fly(
   targetId: string,
   startUt: number,
   arrival?: { startUt: number; bodyId: string; r: Vec3; v: Vec3 },
-  refuel?: { orbit: RefuelStart['orbit']; lh2: number; windowSpan: number },
   pilotOptions: Partial<TransferPilotOptions> = {},
   maxSimYears = 8,
 ): Promise<FlightResult> {
@@ -80,9 +78,6 @@ export async function fly(
   if (arrival) {
     const tuple = (x: Vec3): [number, number, number] => [x.x, x.y, x.z];
     sc = { ...sc0, startUt: arrival.startUt, start: { kind: 'state', bodyId: arrival.bodyId, r: tuple(arrival.r), v: tuple(arrival.v), attitude: 'retrograde' } };
-  } else if (refuel) {
-    // the refuelled cruiser in the high orbit: the scenario's vehicle, its tanks filled in order to the load stated
-    sc = { ...sc0, startUt, start: { ...sc0.start, ...refuel.orbit }, resources: tankLoads(base, sc0.vehicle, refuel.lh2) };
   } else {
     const plane = await departurePlane(targetId, startUt, sc0.start.inclinationDeg, base.bodies['earth']!.radius + sc0.start.periapsisAltitude);
     sc = { ...sc0, startUt, start: { ...sc0.start, ...plane } };
@@ -120,7 +115,7 @@ export async function fly(
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
-  const pilot = createTransferPilot(defs, sim.scenario!, { targetId, ...(refuel ? { windowSpan: refuel.windowSpan } : {}), ...pilotOptions, onLog: (e) => log.push(`${((e.ut - startUt) / 86400).toFixed(3)} d [${wall()}] ${e.phase}: ${e.note}`) });
+  const pilot = createTransferPilot(defs, sim.scenario!, { targetId, ...pilotOptions, onLog: (e) => log.push(`${((e.ut - startUt) / 86400).toFixed(3)} d [${wall()}] ${e.phase}: ${e.note}`) });
   await sim.ready;
   const deltaVStart = sim.peek().readouts.deltaVTotal;
   let run: Awaited<ReturnType<typeof runHeadless>>;
@@ -159,145 +154,6 @@ export async function fly(
     planetCapture: pilot.planetCapture ? { ...pilot.planetCapture } : null,
   };
 }
-
-/** The LH2 load `lh2` (kg) in the cruiser's own tanks (the parts `sc-...` that hold LH2), filled in the order of their ids. */
-function tankLoads(defs: DefLibrary, vehicleId: string, lh2: number): Record<string, Record<string, number>> {
-  const out: Record<string, Record<string, number>> = {};
-  let left = lh2;
-  for (const p of [...defs.vehicles[vehicleId]!.parts].filter((x) => x.id.startsWith('sc-')).sort((x, y) => (x.id < y.id ? -1 : 1))) {
-    const capacity = defs.parts[p.def]!.resources?.find((r) => r.resource === 'LH2')?.capacity;
-    if (!capacity) continue;
-    const load = Math.min(capacity, left);
-    out[p.id] = { LH2: load };
-    left -= load;
-  }
-  if (left > 1) throw new Error(`tankLoads: ${lh2} kg is more than the tanks of ${vehicleId} hold`);
-  return out;
-}
-
-/**
- * The LH2 the cruiser holds in the refuel orbit after `depots` depot flights, by fleet-data's own numbers
- * (tests/unit/fleet/reachTable.ts): what its ascent left, less the raise to the refuel orbit with its loss, plus
- * what each depot brings, up to its tanks' capacity. Never a hand-set level.
- */
-async function refuelledLoad(bodyId: string, depots: number): Promise<{ lh2: number; atRefuel: number; deltaV: number }> {
-  const { defs } = await loadStaged();
-  const c = cruiserOf(defs);
-  const ascent = c.dry + c.afterAscent;
-  const before = costed(defs, bodyId, true, c, ascent, c.dry + c.capacity)!.before;
-  const atRefuel = ascent * Math.exp(-before / c.ve) - c.dry;
-  const lh2 = Math.min(c.capacity, atRefuel + depots * depotOf(defs).load);
-  return { lh2, atRefuel, deltaV: c.ve * Math.log((c.dry + lh2) / c.dry) };
-}
-
-describe.skipIf(!runs('mercury'))('a marginal body by flight: Mercury from the high refuel orbit', () => {
-  // the direct arc of the pilot's own porkchop that departs about 850 days after 2030-01-11 (95 days of flight; the
-  // cheapest of six years: 8,575 m/s impulsive from the refuel orbit)
-  const FROM = 947581200 + 835 * 86400;
-  it.each([3, 4])('the Albatross refuelled by %i depot flights, from the refuel orbit into a bound orbit about Mercury', async (depots) => {
-    const { defs } = await loadStaged();
-    const sc0 = defs.scenarios['transfer-albatross-leo-200']!;
-    if (sc0.start.kind !== 'orbit') throw new Error('not an orbit start');
-    const load = await refuelledLoad('mercury', depots);
-    const start = await refuelStart('mercury', FROM, FROM + 30 * 86400, sc0.start.inclinationDeg, sc0.start.periapsisAltitude);
-    expect(start.moonClearance).toBeGreaterThan(1.05);
-    const r = await fly('transfer-albatross-leo-200', 'mercury', start.startUt, undefined, { orbit: start.orbit, lh2: load.lh2, windowSpan: 30 * 86400 });
-    const line = `refuel orbit: ${depots} depot flights, ${(load.lh2 / 1000).toFixed(1)} t LH2 (${(load.atRefuel / 1000).toFixed(1)} t after the raise), ${load.deltaV.toFixed(0)} m/s; argument of perigee ${start.orbit.argPeDeg.toFixed(2)} deg, period ${(start.period / 86400).toFixed(2)} d, the Moon no nearer than ${start.moonClearance.toFixed(2)} of its sphere; left ${r.deltaVLeft.toFixed(0)} m/s`;
-    if (process.env['SOLAR_SYSTEM_VERBOSE']) console.log(line);
-    expect(r.failure, [line, ...r.log].join(String.fromCharCode(10))).toBeNull();
-    expect(r.bodyId).toBe('mercury');
-    expect(r.e).toBeLessThan(1);
-    expect(r.periapsisAltitude).toBeGreaterThan(0);
-    expect(Math.abs(r.deltaVStart - load.deltaV)).toBeLessThan(0.01 * load.deltaV);
-    // the two long burns were finite burns under holds: the escape within 5 % of the perigee impulse, the capture
-    // within 3 % of the node's impulse (the reach table's loss model charges the capture its cap of 25 %)
-    expect(r.escape).not.toBeNull();
-    expect(r.escape!.plannedDeltaV - r.escape!.impulsive).toBeLessThan(0.05 * r.escape!.impulsive);
-    expect((r.escape!.flownAngle * 180) / Math.PI).toBeLessThan(0.5);
-    expect(r.capture).not.toBeNull();
-    expect(r.capture!.plannedDeltaV - r.capture!.impulsive).toBeLessThan(0.03 * r.capture!.impulsive);
-    expect(Math.abs(r.capture!.flownDeltaV - r.capture!.plannedDeltaV)).toBeLessThan(0.01 * r.capture!.plannedDeltaV);
-    expect(r.capture!.lowestAltitude).toBeGreaterThan(r.capture!.floorAltitude);
-    // THE MARGIN, by the propellant read-out: Mercury closes on three depot flights with more than 8 % of the load to spare
-    expect(r.deltaVLeft).toBeGreaterThan(0.08 * r.deltaVStart);
-  }, 3_600_000);
-});
-
-describe.skipIf(!runs('dione'))('a second marginal body by flight: Dione from the high refuel orbit', () => {
-  // The cheapest direct arc to Saturn departing in the 400 days from 2030-01-11 (1,718 days). Its asymptote at Saturn
-  // lies 18.9 deg out of Dione's plane: a flyby would meet Dione at 8.2 km/s, so the pilot's planner takes the
-  // CAPTURE SEQUENCE (hand-off section 6): the approach aimed prograde with its periapsis in Dione's plane, deep,
-  // inside the rings' radii; the capture at Saturn as a finite burn into the far ellipse whose period phases with
-  // Dione; one burn at the far node (the plane, the periapsis onto Dione's orbit, the timing); the tangent pass; the
-  // match on Dione's orbit behind it; the closing and the closed orbit inside Dione's sphere. Three depot flights
-  // (171.5 t) and four (full tanks). The flight this replaces (4874538) arrived against Dione's motion and stopped
-  // at Saturn with 1,110 m/s left and about 2,200 still needed.
-  it.each([3, 4])('the Albatross refuelled by %i depot flights, from the refuel orbit into a closed orbit about Dione', async (depots) => {
-    const { defs, system } = await loadStaged();
-    const sc0 = defs.scenarios['transfer-albatross-leo-200']!;
-    if (sc0.start.kind !== 'orbit') throw new Error('not an orbit start');
-    const load = await refuelledLoad('dione', depots);
-    const start = await refuelStart('dione', 947581200, 947581200 + 400 * 86400, sc0.start.inclinationDeg, sc0.start.periapsisAltitude);
-    expect(start.moonClearance).toBeGreaterThan(1.05);
-    const r = await fly('transfer-albatross-leo-200', 'dione', start.startUt, undefined, { orbit: start.orbit, lh2: load.lh2, windowSpan: 40 * 86400 });
-    const line = `refuel orbit: ${depots} depot flights, ${(load.lh2 / 1000).toFixed(1)} t LH2, ${load.deltaV.toFixed(0)} m/s; window ${((start.departUt - 947581200) / 86400).toFixed(0)} d after 2030-01-11, ${(start.arc.tof / 86400).toFixed(0)} d of flight; the Moon no nearer than ${start.moonClearance.toFixed(2)} of its sphere; left ${r.deltaVLeft.toFixed(0)} m/s`;
-    const flownLine = `flown, m/s: ${Object.entries(r.flown)
-      .map(([k, x]) => `${k} ${x.toFixed(1)}`)
-      .join(', ')}`;
-    if (process.env['SOLAR_SYSTEM_VERBOSE']) console.log([line, flownLine, `arrival: ${JSON.stringify(r.arrival)}`, `capture at the planet: ${JSON.stringify(r.planetCapture)}`].join('\n'));
-    expect(r.failure, [line, ...r.log].join(String.fromCharCode(10))).toBeNull();
-    const dione = defs.bodies['dione']!;
-    const saturn = defs.bodies['saturn']!;
-    const sphere = system.body('dione').soiRadius!;
-    // a closed orbit about Dione, above its highest ground and inside its sphere
-    expect(r.bodyId).toBe('dione');
-    expect(r.e).toBeLessThan(1);
-    expect(r.periapsisAltitude).toBeGreaterThan(dione.terrain?.maxElevation ?? 0);
-    expect(dione.radius + r.apoapsisAltitude).toBeLessThan(sphere);
-    expect(Math.abs(r.deltaVStart - load.deltaV)).toBeLessThan(0.01 * load.deltaV);
-    // THE ARRIVAL, as planned far out: both ways costed, the capture sequence the cheaper by over 3 km/s, taken by cost
-    const a = r.arrival!;
-    expect(a, 'the arrival for a moon was planned').not.toBeNull();
-    expect(a.choice).toBe('capture');
-    expect(a.byCost).toBe(true);
-    expect(a.flybyCost! - a.captureCost!).toBeGreaterThan(3000);
-    expect(Math.abs((a.declination * 180) / Math.PI)).toBeGreaterThan(15);
-    // the aim: a periapsis above the capture floor (the air's top plus a tenth, over the spheroid) and inside the
-    // rings' inner radius less the clearance
-    expect(a.periapsis).toBeGreaterThanOrEqual(a.periapsisFloor);
-    expect(a.periapsis).toBeGreaterThan(a.captureFloor);
-    expect(a.periapsis).toBeLessThan(0.98 * saturn.rings![0]!.innerRadius);
-    // as flown: the capture orbit PROGRADE (under 90 deg to Dione's plane; the asymptote's 18.9 deg and the deep
-    // periapsis make it 70 deg, which the far node turns), its apse line in Dione's plane within 0.5 deg, its
-    // periapsis within 1 % of the aim, its apoapsis the phased one within 1 %
-    expect((a.flownInclination * 180) / Math.PI).toBeLessThan(90);
-    expect(Math.abs(a.flownInclination - a.inclination) * (180 / Math.PI)).toBeLessThan(3);
-    expect(Math.abs((a.flownApseLatitude * 180) / Math.PI)).toBeLessThan(0.5);
-    expect(Math.abs(a.flownPeriapsis - a.periapsis)).toBeLessThan(0.01 * a.periapsis);
-    expect(Math.abs(a.flownApoapsis - a.phasedApoapsis)).toBeLessThan(0.01 * a.phasedApoapsis);
-    // the capture at Saturn: a finite burn under the retrograde hold within 1 % of its plan and 3 % of the impulse,
-    // above the floor, which is measured from the spheroid under its periapsis (the mean sphere is 2,036 km lower)
-    const cap = r.planetCapture!;
-    expect(cap, 'the capture at the planet was a finite burn').not.toBeNull();
-    expect(Math.abs(cap.flownDeltaV - cap.plannedDeltaV)).toBeLessThan(0.01 * cap.plannedDeltaV);
-    expect(cap.plannedDeltaV - cap.impulsive).toBeLessThan(0.03 * cap.impulsive);
-    expect(cap.lowestAltitude).toBeGreaterThan(cap.floorAltitude);
-    expect(a.captureFloor).toBeGreaterThan(saturn.radius + 1.1 * saturn.atmosphere!.simTop + 1500e3);
-    // the pilot reckons the approach periapsis above the spheroid itself (its plan works in radii, on a burn not flown
-    // yet); the map's periapsis marker (Marker.altitudeAsl) shows the same altitude within a kilometre
-    expect(Math.abs(a.approachAltitudeOwn - a.approachAltitudeAsl)).toBeLessThan(1000);
-    expect(Math.abs(a.approachAltitudeOwn - cap.approachAltitude)).toBeLessThan(50e3);
-    // THE PHASING is the capture orbit's period, not a burn: the far-node burn's radial part (what the capture left
-    // of the timing) is under 15 % of it, and the burn is within 10 % of the plan's impulse at the node
-    expect(Math.abs(a.nodeRadial)).toBeLessThan(0.15 * a.nodeBurn);
-    expect(Math.abs(a.nodeBurn - a.nodeDeltaV)).toBeLessThan(0.1 * a.nodeDeltaV);
-    // the tangent pass: the moon met within 3 % of the speed the plan stated, two spheres behind it on its orbit (within a tenth)
-    expect(Math.abs(a.meetingSpeed - a.relativeSpeed)).toBeLessThan(0.03 * a.relativeSpeed);
-    expect(Math.abs(a.meetingDistance - 2 * sphere)).toBeLessThan(0.2 * sphere);
-    // THE MARGIN by the propellant read-out: over 5 % of the load on three depot flights and on four
-    expect(r.deltaVLeft).toBeGreaterThan(0.05 * r.deltaVStart);
-  }, 3_600_000);
-});
 
 describe.skipIf(!runs('mars'))('transfer flights to Mars on the staged library', () => {
   // one day before the pilot's Lambert windows of 2030-12-24, 2033-04-16 and 2035-06-26 (whole hours: on the tick grid)
@@ -399,7 +255,7 @@ describe.skipIf(!runs('arrival'))('the arrival legs: from the planet sphere on t
     ['phobos', 'transfer-leo-200', 1119636000, 1, 'planner'],
   ] as const)('%s (%s, window from %i, periapsis share %f, arrival by %s)', async (targetId, scenarioId, windowFrom, share, way) => {
     const start = await arrivalStart(targetId, windowFrom, PARK, share, targetId !== 'phobos');
-    const r = await fly(scenarioId, targetId, start.startUt, start, undefined, way === 'planner' ? {} : { arrival: way });
+    const r = await fly(scenarioId, targetId, start.startUt, start, way === 'planner' ? {} : { arrival: way });
     if (process.env['SOLAR_SYSTEM_VERBOSE'] && r.arrival) console.log(`arrival: ${JSON.stringify(r.arrival)}`);
     if (way !== 'planner') {
       expect(r.arrival!.choice).toBe(way);

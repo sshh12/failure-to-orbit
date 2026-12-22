@@ -39,7 +39,6 @@ from planet import config, heights, procedural, rt  # noqa: E402
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 DATA_CAP_GB = 22.0
-GUARD_TILES = rt.REPO_ROOT / "tests" / "unit" / "terrain-core" / "terrain-guard.tiles.json"
 
 
 class Silent:
@@ -471,13 +470,9 @@ def verify_global(rep: Report, all_ids: list[str]) -> dict:
         # public domain, CC BY, or a product whose published metadata states no access or use constraints
         rep.check("all", f"credit {cid}: redistributable licence",
                   "public domain" in lic or "cc by" in lic or "no access or use constraints" in lic, c["licence"])
-    # Earth and Moon untouched: manifests' contentHash and per-directory file counts from the terrain guard
-    guard = rt.read_json(GUARD_TILES) if GUARD_TILES.is_file() else None
     for ts in ("earth", "moon"):
         mp = rt.TILES_ROOT / ts / "manifest.json"
         rep.check("all", f"{ts} tile set present (never written by this tool)", mp.is_file())
-    if guard is not None:
-        rep.check("all", "terrain guard tile record available", True, str(GUARD_TILES.relative_to(rt.REPO_ROOT)))
     # sizes
     data_gb = 0.0
     planet = 0
@@ -488,36 +483,16 @@ def verify_global(rep: Report, all_ids: list[str]) -> dict:
     # and data/cache, data/stack are working directories (reported, not counted)
     baked_other = sum(rt.dir_size(rt.DATA_ROOT / d) for d in ("sky", "staged", "defs") if (rt.DATA_ROOT / d).is_dir())
     working = {d: rt.dir_size(rt.DATA_ROOT / d) for d in ("cache", "packs", "stack") if (rt.DATA_ROOT / d).is_dir()}
-    earth_moon = _guard_bytes(guard)
+    earth_moon = sum(rt.dir_size(rt.TILES_ROOT / ts) for ts in ("earth", "moon"))
     other = baked_other
     data_gb = (planet + baked_other + earth_moon) / 1e9
     rep.check("all", f"baked data/ (tiles, sky, staged, defs) under {DATA_CAP_GB} GB", data_gb < DATA_CAP_GB,
-              f"{data_gb:.2f} GB (earth+moon tiles {earth_moon / 1e9:.2f} GB from the terrain guard record, the other tile sets "
+              f"{data_gb:.2f} GB (earth+moon tiles {earth_moon / 1e9:.2f} GB, the other tile sets "
               f"{planet / 1e9:.2f} GB, sky+staged+defs {baked_other / 1e9:.2f} GB); working directories, not counted: "
               + ", ".join(f"{k} {v / 1e9:.2f} GB" for k, v in working.items()))
     free = rt.disk_free_gb()
     rep.check("all", "disk keeps at least 25 GB free", free >= rt.DISK_FLOOR_GB, f"{free:.1f} GB free")
     return {"dataGB": round(data_gb, 3), "planetTilesBytes": planet, "otherDataBytes": other, "diskFreeGB": round(free, 1)}
-
-
-def _guard_bytes(guard) -> int:
-    if not guard:
-        return 0
-    total = 0
-
-    def walk(o):
-        nonlocal total
-        if isinstance(o, dict):
-            if "bytes" in o and isinstance(o["bytes"], (int, float)):
-                total += int(o["bytes"])
-                return
-            for v in o.values():
-                walk(v)
-        elif isinstance(o, list):
-            for v in o:
-                walk(v)
-    walk(guard)
-    return total
 
 
 ALBEDO_MEANS = rt.STAGED_RENDER / "albedo-means.json"

@@ -8,7 +8,6 @@ import { quat } from '../../../src/core/math/quat';
 import { v3, type Vec3 } from '../../../src/core/math/vec3';
 import { MOON_FLYBY_SHARE, TransferPilot } from '../../../src/pilot/generic/transfer';
 import { bestWindow, captureDeltaVFromExcess, ejectionDeltaV, meanOrbit, synodic, type WindowArc } from '../../../src/pilot/generic/transferMath';
-import { REFUEL_HIGH_ORBIT_SOI_SHARE } from '../../../src/sim/nav/reach';
 import { makeOrbit, propagate } from '../../../src/sim/orbit/kepler';
 import { loadStaged } from './fixtures';
 
@@ -134,84 +133,4 @@ export async function arrivalStart(targetId: string, windowFromUt: number, parki
   const startUt = Math.round(tPeri - hi);
   const s = propagate(hyp, startUt);
   return { startUt, bodyId: planetId, r: s.r, v: s.v };
-}
-
-/** The refuelled start of a transfer: the cruiser in the high refuel orbit, set for a window. */
-export interface RefuelStart {
-  startUt: number;
-  /** The members of the scenario's orbit start that differ from the parking orbit's. */
-  orbit: { periapsisAltitude: number; apoapsisAltitude: number; inclinationDeg: number; lanDeg: number; argPeDeg: number; trueAnomalyDeg: number };
-  /** The window it is set for, the perigee passage of the departure, the orbit's period (s). */
-  arc: WindowArc;
-  departUt: number;
-  period: number;
-  /** Least distance to the origin's largest moon from the start to the departure, as a share of that moon's sphere (above 1: no encounter). */
-  moonClearance: number;
-}
-
-/**
- * The start of a flight from the HIGH REFUEL ORBIT of fleet-data's architecture (perigee at `parkingAltitude`,
- * apoapsis REFUEL_HIGH_ORBIT_SOI_SHARE of the Earth's sphere), as the cruiser is left there for a window: the
- * cheapest direct arc to `targetId` departing in [fromUt, toUt] by the pilot's own costs (the tangential perigee
- * burn from this orbit, the capture at the target); the orbit plane holding that arc's asymptote (at the scenario's
- * inclination or one degree more than the asymptote's declination); the apse line where the perigee impulse
- * leaves on the asymptote (the perigee the asymptote's turn angle before it); the craft at its apoapsis one and a
- * half revolutions before the departure's perigee passage (whole seconds).
- */
-export async function refuelStart(targetId: string, fromUt: number, toUt: number, floorInclinationDeg: number, parkingAltitude: number): Promise<RefuelStart> {
-  const { defs, system } = await loadStaged();
-  const snaps = system.buildBodySnapshots(fromUt);
-  const by = (id: string): BodySnapshot => snaps.find((b) => b.id === id)!;
-  const origin = by('earth');
-  const star = by(defs.bodies['earth']!.parent!);
-  const planetId = defs.bodies[targetId]!.parent === star.id ? targetId : defs.bodies[targetId]!.parent!;
-  const planet = by(planetId);
-  const muS = defs.bodies[star.id]!.mu;
-  const muO = defs.bodies['earth']!.mu;
-  const pdef = defs.bodies[planetId]!;
-  const rp = defs.bodies['earth']!.radius + parkingAltitude;
-  const ra = REFUEL_HIGH_ORBIT_SOI_SHARE * origin.soiRadius!;
-  const a = (rp + ra) / 2;
-  const period = 2 * Math.PI * Math.sqrt((a * a * a) / muO);
-  const vp = Math.sqrt(muO * (2 / rp - 1 / a));
-  // the pilot's arrival costs (as pilotWindow): the capture at the planet, or for a moon the speed relative to it where the flyby crosses its orbit
-  const rPeri = (pdef.shape ? pdef.shape.equatorialRadius : pdef.radius) + TransferPilot.defaultPeriapsisAltitude(defs, planetId);
-  const rpT = planetId === targetId ? rPeri : Math.max(rPeri, MOON_FLYBY_SHARE * meanOrbit(by(targetId), planet, pdef.mu).a);
-  const raT = Math.max(1.01 * rpT, 0.3 * (planet.soiRadius ?? 0));
-  const arc = bestWindow({
-    origin,
-    planet,
-    parent: star,
-    muParent: muS,
-    departCost: (vinf) => Math.sqrt(v3.dot(vinf, vinf) + (2 * muO) / rp) - vp,
-    arriveCost: planetId === targetId ? (vinf) => captureDeltaVFromExcess(pdef.mu, vinf, rpT, raT) : (vinf) => Math.sqrt(vinf * vinf + (2 * pdef.mu) / rpT) - Math.sqrt(pdef.mu / rpT),
-    fromUt,
-    toUt,
-  })!;
-  const s = v3.normalize(arc.vInfDepart);
-  const dec = Math.asin(s.z);
-  const inc = Math.max((floorInclinationDeg * Math.PI) / 180, Math.abs(dec) + Math.PI / 180);
-  const lan = Math.atan2(s.y, s.x) + Math.asin(-Math.tan(dec) / Math.tan(inc));
-  const n: Vec3 = { x: Math.cos(lan), y: Math.sin(lan), z: 0 };
-  const W: Vec3 = { x: Math.sin(inc) * Math.sin(lan), y: -Math.sin(inc) * Math.cos(lan), z: Math.cos(inc) };
-  const m = v3.cross(W, n);
-  const vinf2 = v3.dot(arc.vInfDepart, arc.vInfDepart);
-  const argPe = Math.atan2(v3.dot(s, m), v3.dot(s, n)) - Math.acos(-1 / (1 + (rp * vinf2) / muO));
-  const P = v3.add(v3.scale(n, Math.cos(argPe)), v3.scale(m, Math.sin(argPe)));
-  const Q = v3.cross(W, P);
-  const startUt = Math.round(arc.departUt - 1.5 * period);
-  // the least distance to the Moon on the way to the departure (the apoapsis lies in the Moon's range of distances)
-  const orbit = makeOrbit('earth', muO, v3.scale(P, rp), v3.scale(Q, vp), arc.departUt);
-  const moonSoi = by('moon').soiRadius!;
-  let least = Infinity;
-  for (let t = startUt; t <= arc.departUt; t += 300) least = Math.min(least, v3.len(v3.sub(propagate(orbit, t).r, system.stateRelative('moon', 'earth', t).r)));
-  const deg = (x: number): number => ((((x * 180) / Math.PI) % 360) + 360) % 360;
-  return {
-    startUt,
-    orbit: { periapsisAltitude: parkingAltitude, apoapsisAltitude: ra - defs.bodies['earth']!.radius, inclinationDeg: (inc * 180) / Math.PI, lanDeg: deg(lan), argPeDeg: deg(argPe), trueAnomalyDeg: 180 },
-    arc,
-    departUt: arc.departUt,
-    period,
-    moonClearance: least / moonSoi,
-  };
 }

@@ -11,9 +11,9 @@
  *  - fixture-earth (R = 6,371,000 m): heights and land cover, global 0-2, sparse 3-5 around the fixture pad
  *    at 19.1 N 155.5 W (face 1); an island with a coast, sand, lava and scrub classes.
  * In both, a third of the height tiles use twice their level's preferred scale (fixtureScaleFactor).
- * The set is generated once per FIXTURE_VERSION into os.tmpdir() and reused (atomic rename).
+ * The set is generated once per FIXTURE_VERSION into os.tmpdir() and reused.
  */
-import { existsSync, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { BodyDef, DefLibrary, LaunchSiteDef, SitePadShapeDef, TerrainAmplificationDef } from '../../src/core/contracts/defs';
@@ -220,22 +220,54 @@ async function generate(root: string): Promise<void> {
   await writeFile(path.join(root, 'fixture-earth', 'manifest.json'), new TextEncoder().encode(JSON.stringify(earth, null, 1)));
 }
 
-/** Tile root holding fixture-moon and fixture-earth (generated on first use, then reused). */
-export async function syntheticTileRoot(): Promise<string> {
-  const final = path.join(os.tmpdir(), `fto-terrain-core-fixtures-v${FIXTURE_VERSION}`);
-  if (existsSync(path.join(final, 'COMPLETE'))) return final;
-  const tmp = `${final}.tmp-${process.pid}-${Math.floor(Math.random() * 1e9)}`;
-  await fs.rm(tmp, { recursive: true, force: true });
-  await generate(tmp);
-  await fs.writeFile(path.join(tmp, 'COMPLETE'), 'ok');
+/** Whether every file the finished set listed is still there: a system cleaner of the temp directory takes files one by one. */
+async function complete(root: string): Promise<boolean> {
   try {
-    await fs.rename(tmp, final);
+    const files = (await fs.readFile(path.join(root, 'COMPLETE'), 'utf8')).split('\n');
+    await Promise.all(files.map((f) => fs.access(path.join(root, f))));
+    return true;
   } catch {
-    // Another process won the race; its copy is identical.
-    await fs.rm(tmp, { recursive: true, force: true });
-    if (!existsSync(path.join(final, 'COMPLETE'))) throw new Error(`fixture directory ${final} is incomplete; delete it and re-run`);
+    return false;
   }
-  return final;
+}
+
+/**
+ * Tile root holding fixture-moon and fixture-earth: generated on first use into `base`, then reused. A damaged set is
+ * moved aside and replaced. Test workers call this side by side: each generates into a directory of its own and the
+ * rename decides whose is kept, so nobody ever reads a set that is being written.
+ */
+export async function syntheticTileRoot(base = os.tmpdir()): Promise<string> {
+  const final = path.join(base, `fto-terrain-core-fixtures-v${FIXTURE_VERSION}`);
+  if (await complete(final)) return final;
+  const unique = `${process.pid}-${Math.floor(Math.random() * 1e9)}`;
+  const tmp = `${final}.tmp-${unique}`;
+  await generate(tmp);
+  const files = (await fs.readdir(tmp, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => path.relative(tmp, path.join(e.parentPath, e.name)));
+  await fs.writeFile(path.join(tmp, 'COMPLETE'), files.join('\n'));
+  const aside: string[] = [];
+  const drop = (dirs: string[]): Promise<unknown> => Promise.all(dirs.map((d) => fs.rm(d, { recursive: true, force: true }).catch(() => undefined)));
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      await fs.rename(tmp, final);
+      await drop(aside);
+      return final;
+    } catch {
+      // Something stands there: another worker's finished set, or the damaged one, which goes first.
+      if (await complete(final)) {
+        await drop([tmp, ...aside]);
+        return final;
+      }
+      try {
+        await fs.rename(final, `${final}.damaged-${unique}-${attempt}`);
+        aside.push(`${final}.damaged-${unique}-${attempt}`);
+      } catch {
+        // Another worker moved it first, or still has a file of it open.
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
+  // The damaged set cannot be moved (a file of it is held open): this process reads its own copy.
+  return tmp;
 }
 
 async function readJson(file: string): Promise<unknown> {
