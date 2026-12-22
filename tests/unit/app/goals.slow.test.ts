@@ -105,7 +105,7 @@ describe('in orbit', () => {
       carryOut(page, 'stay');
       const { eccentricity, periapsisAltitude, throttle } = page.snapshot.readouts;
       expect(eccentricity).toBeLessThan(0.6);
-      expect(periapsisAltitude).toBeGreaterThan(20_000);
+      expect(periapsisAltitude).toBeGreaterThan(50_000);
       expect(throttle).toBe(0);
       expect(page.damage).toEqual([]);
     }, 240_000);

@@ -76,6 +76,8 @@ const TOO_STRONG = 10;
 
 /** A nose this close to where it is to point is there, rad. */
 const AIMED = 10 * DEG;
+/** A ship that turns slower than this has come to rest, rad/s. */
+const STEADY = 1 * DEG;
 /** A path that passes a world lower than this, m, may end on its mountains. */
 const LOW_PASS = 30_000;
 /** A ring farther out than this share of the reach of a world's pull does not hold. */
@@ -86,8 +88,9 @@ const STEEP_SHARE = 0.34;
 const GENTLE_SHARE = 0.43;
 /** An orbit rounder than this is a ring. */
 const RING = 0.25;
-/** The ship is made ready for a burn or for the air this long before, s. */
+/** The ship is made ready for a burn or for the air this long before, s, and one whose thrusters are weak for it this much earlier. */
 const READY = 300;
+const SLUGGISH = 3;
 /** Real seconds before an event under which time runs too fast for a hand, and over which it may run faster. */
 const RUSH = 10;
 const DULL = 120;
@@ -192,8 +195,8 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const thrusters = r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')];
 
   const orbitBall = s.navball.mode === 'target' ? [step('Press until the navball says Orbit.', 'toggleNavballMode')] : [];
-  // (A burn is ordered when the nose is there: before, it is a burn to somewhere else.)
-  const aimed = (mode: 'maneuver' | 'retrograde'): boolean => r.sasEnabled && r.sasMode === mode && (s.navball.markers[mode]?.y ?? -1) > Math.cos(AIMED);
+  // (A burn is ordered when the nose is there and stays there: a heavy ship swings past, and it is a burn to somewhere else.)
+  const aimed = (mode: 'maneuver' | 'retrograde'): boolean => r.sasEnabled && r.sasMode === mode && v3.len(v.w) < STEADY && (s.navball.markers[mode]?.y ?? -1) > Math.cos(AIMED);
   const later = step('Then this card says when to burn.');
   const brakes = (text: string, action: GoalAction): GuideGoalStep => (aimed('retrograde') ? step(text, action) : later);
   /** Time runs faster and slower again until `wait` seconds are over; null when they are. */
@@ -332,6 +335,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
     const engines = stages.slice(Math.max(0, nextStage - 1)).find((x) => x.thrustVac > 0);
     const early = brake / 2 / ((engines?.thrustVac ?? 0) / r.mass);
     const until = (r.timeToPeriapsis ?? 0) - early;
+    const ready = push < LEAST_PUSH ? SLUGGISH * READY : READY;
     const stay: GuideGoalStep[] =
       // (The order comes early by what a strong engine still does after it. A burn that began late brings the path down onto the ground.)
       r.eccentricity < RING || (r.throttle > 0 && fresh.length === 0 && (brake < late(r.throttle) || (r.eccentricity < 1 && r.periapsisAltitudeAsl < LOW_PASS)))
@@ -344,8 +348,8 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
               ? [step(astray(r.periapsisAltitudeAsl, body)!, 'toggleMap')]
               : r.throttle > 0
                 ? [...fresh, step('Brake until this card tells you to cut the engines.')]
-                : r.verticalSpeed < 0 && until > READY
-                  ? [...(ride(until - READY) ?? []), step('At the lowest point of your path you brake, and this card says how.')]
+                : r.verticalSpeed < 0 && until > ready
+                  ? [...(ride(until - ready) ?? []), step('At the lowest point of your path you brake, and this card says how.')]
                   : [...(ride(0) ?? []), ...backwards, r.verticalSpeed < 0 && until > 0 ? step('Wait: at the lowest point of the path the burn starts.') : brake > STRONG * late(1) ? brakes('Full power, until this card tells you to cut the engines.', 'throttleFull') : brakes('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp')];
     goals.unshift({ id: 'stay', title: `Stop at ${body.name}`, steps: stay });
   }
