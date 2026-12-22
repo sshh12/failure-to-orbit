@@ -6,8 +6,8 @@
  *
  *   - THE PACK LIST: `<api candidate>/packs.json`, the first candidate of the document that answers it. The page
  *     then reads every tile and every file of a set from content-addressed packs (`createPackTileSource`,
- *     src/terrain/packSource.ts; the origin-private cache in front only when the page asks for it, `&packcache=1`:
- *     as it stands it costs a first visit more than the download, settings.ts `packCache`): THE PAGE'S ONE READER
+ *     src/terrain/packSource.ts, with the origin-private cache in front: what a visit has read the next one has):
+ *     THE PAGE'S ONE READER
  *     (src/render/terrain/sharedReader.ts: a worker) for the height authority and the bridge, and the same
  *     description (`TileSourceSpec`) for the terrain feature and its workers, which names the same reader, so
  *     that what is drawn and what is collided with are the same bytes, read once.
@@ -43,11 +43,7 @@ import { ENDPOINTS_URL } from './deliveryAhead';
 export { ENDPOINTS_URL };
 /** The plain tile tree of a page without packs (tools/server/dataPlugin.ts). */
 export const PLAIN_TILES_URL = '/tiles';
-/**
- * The origin-private cache of pack bytes, bytes: a first session reads 461 to 577 MB (docs/handoff/
- * platform-delivery.md, D8), and a flight to the Moon and back about three times that; the cache evicts the
- * least recently read beyond this.
- */
+/** The origin-private cache of pack bytes, bytes: a session reads some 500 MB, a flight to another body and back about three times that. */
 export const PACK_CACHE_BYTES = 2 * 1024 * 1024 * 1024;
 /** The address prefixes the bridge answers, and the set a path under each is read from (`null`: the path's first segment names the set). */
 export const BRIDGED: readonly { prefix: string; set: string | null }[] = [
@@ -146,7 +142,7 @@ export interface DeliveryOptions {
   askEndpoints?: boolean;
   /** False: no boot pack is fetched (`&bootpack=0`: what the pack costs and saves is measured with and without). */
   bootPack?: boolean;
-  /** False: no origin-private cache. The page's own default is false, by measurement (settings.ts `packCache`; `&packcache=1` turns it on). */
+  /** False: no origin-private cache (`&packcache=0`). */
   cache?: boolean;
   /**
    * True: the bridge answers the addresses of `HELD_BACK` only after `release()` and those of `HELD_FOR_HERO` only

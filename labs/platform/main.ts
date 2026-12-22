@@ -7,7 +7,7 @@
 import { acquireGpu } from '@/core/gpu/device';
 import { installTestApi } from '@/core/testing/testApi';
 import type { TileKey } from '@/core/geo/cubeSphere';
-import { openOpfsCache, OPFS_CACHE_DIR } from '@/terrain/opfsCache';
+import { OPFS_CACHE_DIR } from '@/terrain/opfsCache';
 import { createPackTileSource, type PackSourceStats } from '@/terrain/packSource';
 import { createTileSource } from '@/terrain/tileSource';
 import { digestTiles, type TileReq } from './shared';
@@ -26,7 +26,7 @@ export interface ReadResult {
 }
 
 interface PlatformApi {
-  readMain(packListUrl: string, set: string, tiles: TileReq[], cacheBytes: number | null): Promise<ReadResult>;
+  readMain(packListUrl: string, set: string, tiles: TileReq[]): Promise<ReadResult>;
   readWorker(packListUrl: string, set: string, tiles: TileReq[], cacheBytes: number | null): Promise<ReadResult>;
   clearCache(): Promise<void>;
   /** A pack list held in the page (a blob: URL), for lists the spec builds (mirror only, expired URLs). */
@@ -34,22 +34,8 @@ interface PlatformApi {
   /** Time to the first tile's bytes and to it decoded (an image layer through createImageBitmap). */
   firstTile(packListUrl: string, set: string, req: TileReq): Promise<{ bytesMs: number; decodedMs: number; bytes: number; stats: PackSourceStats }>;
   specFromCreateTileSource(packListUrl: string): Promise<string>;
-  /** The OPFS cache across two contexts (this page and a worker) and with a truncated entry (fix round, item 4). */
-  opfsOwnership(): Promise<OpfsOwnership>;
-}
-
-export interface OpfsOwnership {
-  mainMode: string;
-  workerMode: string;
-  /** Bytes the worker read of the entry the page wrote (null: a miss). */
-  workerGot: number | null;
-  /** The worker's put left no file. */
-  workerPutIgnored: boolean;
-  /** A file whose size is not its key's length: a miss, and removed. */
-  truncatedMiss: boolean;
-  truncatedRemoved: boolean;
-  /** After the page closed its cache, a new one is the owner. */
-  reopenedMode: string;
+  /** The bytes a worker finds in the OPFS cache of an entry another worker wrote, while that one holds the cache and after it is gone (null: a miss, or no cache). */
+  cacheOfTwoWorkers(): Promise<{ whileHeld: number | null; after: number | null }>;
 }
 
 const info = document.getElementById('info')!;
@@ -58,9 +44,9 @@ const say = (s: string): void => {
 };
 
 window.__platform = {
-  async readMain(packListUrl, set, tiles, cacheBytes) {
+  async readMain(packListUrl, set, tiles) {
     const t0 = performance.now();
-    const src = createPackTileSource({ packListUrl, cache: cacheBytes ? openOpfsCache({ maxBytes: cacheBytes }) : null });
+    const src = createPackTileSource({ packListUrl });
     const hashes = await digestTiles(src, set, tiles);
     say(`main thread: ${tiles.length} tiles of ${set} in ${(performance.now() - t0).toFixed(0)} ms`);
     return { hashes, stats: src.stats(), ms: performance.now() - t0, isolated: crossOriginIsolated };
@@ -97,41 +83,25 @@ window.__platform = {
     bmp.close();
     return { bytesMs, decodedMs: performance.now() - t0, bytes: b.length, stats: src.stats() };
   },
-  async opfsOwnership() {
-    const dirName = 'fto-packs-lab-ownership';
+  async cacheOfTwoWorkers() {
+    const key = `${'b'.repeat(32)}.0.1000`;
+    const probe = (write: boolean): Promise<{ worker: Worker; got: number | null }> =>
+      new Promise((resolve, reject) => {
+        const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (e: MessageEvent<{ got: number | null }>) => resolve({ worker, got: e.data.got });
+        worker.onerror = (e) => reject(new Error(e.message));
+        worker.postMessage({ kind: 'cache-probe', dirName: 'fto-packs-lab', key, write });
+      });
     const root = await navigator.storage.getDirectory();
-    await root.removeEntry(dirName, { recursive: true }).catch(() => undefined);
-    const h = 'b'.repeat(32);
-    const a = await openOpfsCache({ maxBytes: 1e6, dirName });
-    await a.put(`${h}.0.1000`, new Uint8Array(1000).fill(5));
-    await a.flush();
-    const worker = await new Promise<{ mode: string; got: number | null }>((resolve, reject) => {
-      const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-      w.onmessage = (e: MessageEvent<{ mode: string; got: number | null } | { error: string }>) => {
-        w.terminate();
-        if ('error' in e.data) reject(new Error(e.data.error));
-        else resolve(e.data);
-      };
-      w.onerror = (e) => reject(new Error(e.message));
-      w.postMessage({ kind: 'opfs-probe', dirName, read: `${h}.0.1000`, write: `${h}.1000.10` });
-    });
-    const dir = await root.getDirectoryHandle(dirName);
-    const exists = async (name: string): Promise<boolean> => dir.getFileHandle(name).then(() => true, () => false);
-    const workerPutIgnored = !(await exists(`${h}.1000.10`));
-    // A file cut short (as a crash or a cleared write could leave it): 10 bytes under a key of 100.
-    const truncated = `${h}.5000.100`;
-    const fw = await (await dir.getFileHandle(truncated, { create: true })).createWritable();
-    await fw.write(new Uint8Array(10));
-    await fw.close();
-    await a.close();
-    const c = await openOpfsCache({ maxBytes: 1e6, dirName });
-    const truncatedMiss = (await c.get(truncated)) === null;
-    const truncatedRemoved = !(await exists(truncated));
-    const out: OpfsOwnership = { mainMode: a.mode, workerMode: worker.mode, workerGot: worker.got, workerPutIgnored, truncatedMiss, truncatedRemoved, reopenedMode: c.mode };
-    await c.close();
-    await root.removeEntry(dirName, { recursive: true }).catch(() => undefined);
-    say(`opfs ownership: ${JSON.stringify(out)}`);
-    return out;
+    await root.removeEntry('fto-packs-lab', { recursive: true }).catch(() => undefined);
+    const first = await probe(true);
+    const second = await probe(false);
+    second.worker.terminate();
+    // Ended as a page's reload ends it: without a word.
+    first.worker.terminate();
+    const third = await probe(false);
+    third.worker.terminate();
+    return { whileHeld: second.got, after: third.got };
   },
   async specFromCreateTileSource(packListUrl) {
     const src = createTileSource({ kind: 'pack', packListUrl });

@@ -10,26 +10,22 @@ interface Job {
   cacheBytes: number | null;
 }
 
-interface OpfsProbe {
-  kind: 'opfs-probe';
+interface CacheProbe {
+  kind: 'cache-probe';
   dirName: string;
-  read: string;
-  write: string;
+  key: string;
+  /** Put the entry when it is not there. */
+  write: boolean;
 }
 
-self.onmessage = async (e: MessageEvent<Job | OpfsProbe>) => {
+self.onmessage = async (e: MessageEvent<Job | CacheProbe>) => {
   const t0 = performance.now();
   if ('kind' in e.data) {
-    // The OPFS cache opened while the page holds it: read-only here.
-    try {
-      const { dirName, read, write } = e.data;
-      const c = await openOpfsCache({ maxBytes: 1e6, dirName });
-      const got = await c.get(read);
-      await c.put(write, new Uint8Array(10));
-      self.postMessage({ mode: c.mode, got: got ? got.length : null });
-    } catch (err) {
-      self.postMessage({ error: (err as Error).message });
-    }
+    // (The worker keeps the cache open until it is terminated.)
+    const { dirName, key, write } = e.data;
+    const c = await openOpfsCache({ maxBytes: 1e6, dirName }).catch(() => null);
+    if (write) await c?.put(key, new Uint8Array(1000).fill(5));
+    self.postMessage({ got: (await c?.get(key))?.length ?? null });
     return;
   }
   try {

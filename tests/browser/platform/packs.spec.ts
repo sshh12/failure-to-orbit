@@ -57,7 +57,7 @@ test('main thread and worker read tiles byte-identical through the pack source, 
   const tiles = moonTiles();
   const want = expected(tiles);
   const list = state().urls.packList;
-  const main = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [list, tiles] as const);
+  const main = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [list, tiles] as const);
   expect(main.isolated).toBe(true);
   expect(main.hashes).toEqual(want);
   expect(main.stats.failures).toEqual({});
@@ -81,11 +81,11 @@ test('the OPFS cache answers every tile after a reload, with no request to a mir
   const tiles = moonTiles();
   const list = state().urls.packList;
   await page.evaluate(() => window.__platform!.clearCache());
-  const first = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, 200e6), [list, tiles] as const);
+  const first = await page.evaluate(([u, t]) => window.__platform!.readWorker(u, 'moon', t, 200e6), [list, tiles] as const);
   expect(first.stats.fromNetwork).toBeGreaterThan(0);
   await page.reload();
   await page.waitForFunction(() => window.__platform !== undefined);
-  const again = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, 200e6), [list, tiles] as const);
+  const again = await page.evaluate(([u, t]) => window.__platform!.readWorker(u, 'moon', t, 200e6), [list, tiles] as const);
   expect(again.hashes).toEqual(expected(tiles));
   expect(again.stats.fromNetwork).toBe(0);
   expect(again.stats.requests.bucket ?? 0).toBe(0);
@@ -94,9 +94,8 @@ test('the OPFS cache answers every tile after a reload, with no request to a mir
   console.log(`reload: ${again.stats.fromCache} reads from OPFS, ${again.stats.requests.packList} pack-list request, 0 tile requests (${again.ms.toFixed(0)} ms; ${first.ms.toFixed(0)} ms cold)`);
 });
 
-test('the OPFS cache has one owner across the page and a worker; a truncated entry is a miss and is removed', async ({ page }) => {
-  const r = await page.evaluate(() => window.__platform!.opfsOwnership());
-  expect(r).toEqual({ mainMode: 'owner', workerMode: 'read-only', workerGot: 1000, workerPutIgnored: true, truncatedMiss: true, truncatedRemoved: true, reopenedMode: 'owner' });
+test('what one worker put into the OPFS cache is there for the next one once the first is gone; a second one beside it has no cache', async ({ page }) => {
+  expect(await page.evaluate(() => window.__platform!.cacheOfTwoWorkers())).toEqual({ whileHeld: null, after: 1000 });
 });
 
 test('failover: 429 and a 404 for an indexed object move to the mirror; a 403 refreshes the pack list once', async ({ page }) => {
@@ -105,7 +104,7 @@ test('failover: 429 and a 404 for an indexed object move to the mirror; a 403 re
   const list = state().urls.packList;
   // 429 on every bucket request
   await faults({ add: [{ target: 'bucket', status: 429, count: 100000 }] });
-  let r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [list, tiles] as const);
+  let r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [list, tiles] as const);
   expect(r.hashes).toEqual(want);
   expect(r.stats.failures.bucket?.['429']).toBeGreaterThan(0);
   expect(r.stats.requests.mirror).toBeGreaterThan(0);
@@ -113,14 +112,14 @@ test('failover: 429 and a 404 for an indexed object move to the mirror; a 403 re
   await faults({ clear: true });
   const moonIndex = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'data', 'packs', 'moon', 'current.json'), 'utf8')) as { index: string }).index;
   await faults({ add: [{ target: 'bucket', status: 404, count: 100000, hash: moonIndex }] });
-  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [list, tiles] as const);
+  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [list, tiles] as const);
   expect(r.hashes).toEqual(want);
   expect(r.stats.failures.bucket?.['404']).toBeGreaterThan(0);
   expect(r.stats.requests.mirror).toBeGreaterThan(0);
   // one 403 (an expired signature): the list is fetched again and the bucket serves
   await faults({ clear: true });
   await faults({ add: [{ target: 'bucket', status: 403, count: 1 }] });
-  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [list, tiles] as const);
+  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [list, tiles] as const);
   expect(r.hashes).toEqual(want);
   // Seen as a network error in the page (no CORS on the bucket's 403, as on Railway): one refresh, then the bucket.
   expect((r.stats.failures.bucket?.['403'] ?? 0) + (r.stats.failures.bucket?.network ?? 0)).toBe(1);
@@ -129,7 +128,7 @@ test('failover: 429 and a 404 for an indexed object move to the mirror; a 403 re
   // a 403 that persists after the refresh: the mirror
   await faults({ clear: true });
   await faults({ add: [{ target: 'bucket', status: 403, count: 2 }] });
-  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t, null), [list, tiles] as const);
+  r = await page.evaluate(([u, t]) => window.__platform!.readMain(u, 'moon', t), [list, tiles] as const);
   expect(r.hashes).toEqual(want);
   expect(r.stats.packListLoads).toBe(2);
   expect(r.stats.requests.mirror).toBeGreaterThan(0);
