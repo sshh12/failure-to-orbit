@@ -33,7 +33,7 @@ describe('the order of the stream: a frame of tick T is made after, and handed a
     const { rg, feed } = await rigWithMessages();
     const alpha = rg.parked('alpha', 'ann', 0, undefined, FERRY);
     const beta = rg.parked('beta', 'bob', 80, undefined, FERRY, -CLOSING);
-    // THE SCENE IS A MEETING THAT DESTROYS (request universe-directory-27). A part's crash tolerance is a floor since
+    // THE SCENE IS A MEETING THAT DESTROYS. A part's crash tolerance is a floor since
     // the simulation's 8ce4b333: no contact destroys a part while the normal closing speed at it is at or under its
     // own tolerance. At 5 m/s, which this scene had, joints still broke (a `split`) and no part was destroyed; the
     // operation a key must never run ahead of is the one that takes parts, and members with them, out of the list.

@@ -1,5 +1,5 @@
 /**
- * A REMOVAL IS TOLD TO A SESSION ONCE (ARCHITECTURE 13.5, 17.2: an event is an edge; request universe-directory-11).
+ * A REMOVAL IS TOLD TO A SESSION ONCE (an event is an edge).
  * A vessel that goes from an island is told of by two paths: the island's own event, to every pilot aboard the
  * island, and the fate, to every connected owner of a craft of the vessel. A session aboard the island that also
  * owned a craft of the vessel was sent `vesselRemoved` twice (netcode-client's reversal line, seed 2: the lander's

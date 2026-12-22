@@ -1,5 +1,5 @@
 /**
- * Pipelines created ahead (`shaders.warm`, request app-integration-11) on the real device: the items are built
+ * Pipelines created ahead (`shaders.warm`) on the real device: the items are built
  * when `warm` resolves, their pipelines draw, and the synchronous creation that `get()` then makes is answered
  * from the device's cache (the GPU process has nothing left to compile). Times of a control set created
  * synchronously are recorded beside it (out/core-support/warm.json).

@@ -1,5 +1,5 @@
 /**
- * AN ISLAND'S STATE IS ITS BYTES, IN THE PACKAGE'S OTHER SCENES (request contact-docking-13; builder 20; the harness and the
+ * AN ISLAND'S STATE IS ITS BYTES, IN THE PACKAGE'S OTHER SCENES (builder 20; the harness and the
  * law: roundTrip.ts). Each scene flown as it is and with its island encoded and decoded before every tick: at every tick
  * the two are the same bytes, to the scene's counted bound. THE SCENES: the shared wreck scenes (wreckScenes.ts: the wreck
  * of tens of outcomes, the pile the weld rule takes, the pile a host welds), a dock and an undock in low orbit, a craft at

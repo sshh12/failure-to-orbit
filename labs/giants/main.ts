@@ -72,7 +72,7 @@ export interface GiantsLab {
    */
   measureDisc(bins: number): Promise<DiscMeasure>;
   /**
-   * A test hull for the rings' shadow (request core-15): a 6 m box of concrete placed where the sunlight reaches it
+   * A test hull for the rings' shadow: a 6 m box of concrete placed where the sunlight reaches it
    * through the ring plane at `ringRadiusKm` from the centre (a quarter turn from the Sun's meridian, 20,000 km from the plane on its
    * unlit side), the camera `viewM` metres from it towards the planet's side; null takes it away. Returns the
    * Sun's elevation over the ring plane (deg).
@@ -157,11 +157,11 @@ async function boot(): Promise<void> {
       }
       atmosphere = createAtmosphereFeature();
       if (query.get('atmosphere') !== '0') list.push(atmosphere);
-      // The maps at /defs/render/<id>/ like the definitions (request lead-19, part 3: the frozen server reads them
+      // The maps at /defs/render/<id>/ like the definitions (the frozen server reads them
       // through, the build ships them).
       giants = createGiantsFeature({ ringFilter: query.get('ringFilter') !== '0', deckDetail: query.get('detail') !== '0', deckRelief: query.get('relief') !== '0' });
       if (query.get('giants') !== '0') list.push(giants);
-      // Ballast for perf specs (a GPU at the clock of a real frame; RENDER_API section 14).
+      // Ballast for perf specs (a GPU at the clock of a real frame).
       heavy = createLabHeavy(num('heavy', 0));
       list.push(heavy.feature);
       list.push(craftFeature);

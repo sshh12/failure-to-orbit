@@ -1,5 +1,5 @@
 /**
- * ANY LENS, FLOWN (request terrain-render-15): the two pages of the request at 2560 x 1440, the game's own page and
+ * ANY LENS, FLOWN: the two pages of the request at 2560 x 1440, the game's own page and
  * frame loop as the picture-stability round flew them (scale 1, governor off), with the terrain's counters and
  * pictures.
  *   - i-fov8: the lift-off page with the chase camera at fov 8; then a ground camera 6.6 km from LC-1, 20 m up, at

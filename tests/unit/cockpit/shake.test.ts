@@ -1,5 +1,5 @@
 /**
- * The cabin's shake as the display can show it (request cockpit-23; src/render/cockpit/shake.ts): band-limited
+ * The cabin's shake as the display can show it (src/render/cockpit/shake.ts): band-limited
  * under the frame rate's Nyquist rate, its frame-to-frame turn bounded in pixels, and the shake as it was where
  * the frame rate shows all of it.
  */

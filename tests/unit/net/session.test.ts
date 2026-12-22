@@ -1,5 +1,5 @@
 /**
- * Unit tests of the session layer's parts: the gateway's rate limits and stamp bound (ARCHITECTURE 26), the
+ * Unit tests of the session layer's parts: the gateway's rate limits and stamp bound, the
  * handshake timeout, standby, refusals of messages out of order, the input buffer's acknowledgements, the
  * backoff, the downstream budget, the back-pressure sender, time sync and the input-margin loop.
  */

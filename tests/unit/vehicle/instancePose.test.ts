@@ -1,6 +1,6 @@
 /**
  * The pose of a part's item written into kept objects (src/render/vehicle/instancePose.ts) is, TO THE BIT, what
- * the vessel feature composed with v3.add, quat.rotate and quat.mul (request app-integration-28: the garbage
+ * the vessel feature composed with v3.add, quat.rotate and quat.mul (the garbage
  * goes, the picture does not move).
  */
 import { describe, expect, it } from 'vitest';

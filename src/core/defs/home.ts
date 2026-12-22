@@ -1,5 +1,5 @@
 /**
- * Bodies BY ROLE (docs/ARCHITECTURE.md section 3; PACKAGE_RULES rule 3: engine code names no body).
+ * Bodies BY ROLE (engine code names no body).
  *
  * The ROOT of the body tree (`DefLibrary.rootBodyId`) is whatever the library's tree hangs from: the Earth in
  * the three-body library of v1, the Sun in the library of the whole solar system. It is NOT "the body the

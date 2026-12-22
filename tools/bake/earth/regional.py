@@ -1,6 +1,6 @@
 """Helpers shared by the regional image layers (albedo, watermask, landcover).
 
-Coverage-edge feather (ARCHITECTURE 7.1): the outer FEATHER_TEXELS texels of the coverage of every regional
+Coverage-edge feather: the outer FEATHER_TEXELS texels of the coverage of every regional
 level are blended into the bilinear upsample of the parent level AS STORED (decoded parent tiles), with weight
 w = smootherstep(d / FEATHER_TEXELS), d = distance in texels from the texel centre to the coverage boundary, so
 the outermost texel row (d = 0.5) is the parent upsample to within 1e-5 and the renderer can switch levels at

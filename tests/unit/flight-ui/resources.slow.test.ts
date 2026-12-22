@@ -4,8 +4,8 @@
  * Before the sweep `describeResources` read the vehicle definition: a part's group from `VehicleDef.parts`,
  * the groups in the order of `VehicleDef.stageGroups`, a group's label from that list. Since the sweep it
  * reads the snapshot alone: a part states its group, the group's label and the group's place in its vehicle's
- * list (`PartSnapshot.stageGroup` / `stageLabel` / `stageOrder`; the order since the tighten step, request
- * presentation-sweep-10), and the groups are sorted by that place.
+ * list (`PartSnapshot.stageGroup` / `stageLabel` / `stageOrder`; the order since the tighten step),
+ * and the groups are sorted by that place.
  *
  * This test holds every vehicle of the library to the computation of before, in the real session
  * (`createSession`), through every stage of its stack and in every scenario of the library: what the HUD's

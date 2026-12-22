@@ -113,7 +113,7 @@ interface PerfView {
   /** The view must hold at least this many instances of ground cover (its cost is then in the terrain's lines). */
   cover?: number;
   /**
-   * A bounded overrun granted by the lead (2026-11-12; docs/handoff/terrain-render.md section 14) until the
+   * A bounded overrun granted by the lead (2026-11-12) until the
    * work item named in `until` has landed. The budget line stays what it is and is printed beside the
    * measurement in every run; the test holds the line to `ceiling` (the worst measurement of that day plus
    * 5 %), so the spec still catches a regression. Not a budget: when the work item lands the entry goes.

@@ -1,5 +1,5 @@
 /**
- * The vessel codec (docs/ARCHITECTURE.md 7.2): the complete dynamic state of a vessel as bytes, exact in
+ * The vessel codec: the complete dynamic state of a vessel as bytes, exact in
  * every regime, versioned because ships outlive deploys. Used by persistence, hand-over between workers,
  * keyframes, and (through `stateHash`) the determinism checks.
  *
@@ -142,7 +142,7 @@ const utf8 = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
 /**
- * The UTF-8 of a string of a blob's tables, encoded ONCE (request island-core-12: a quarter of the time of a
+ * The UTF-8 of a string of a blob's tables, encoded ONCE (a quarter of the time of a
  * copy of an island was `TextEncoder.encode` of the same ids, definition names and member keys at every copy).
  * A memo of a pure function: the bytes are the encoder's. Short strings only; emptied when it reaches its bound.
  */
@@ -481,7 +481,7 @@ function str(strings: readonly string[], i: number): string {
  * True when `x` has the shape of `model`: the same keys with values of the same kind, arrays of the same length.
  * A member that is NULL in the model (a fresh state's: a docking port's `peer`, which names the port it is
  * captured by or docked to once it is) says nothing of the shape it has when it is set: null, a number, a
- * string or a plain object fit it (request contact-docking-1: a docked port's peer made every docked assembly
+ * string or a plain object fit it (a docked port's peer made every docked assembly
  * undecodable).
  */
 function sameShape(model: unknown, x: unknown): boolean {

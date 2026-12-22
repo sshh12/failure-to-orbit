@@ -1,5 +1,5 @@
 /**
- * A PLUME IS DRAWN ONLY WHILE THE SIMULATION APPLIES ITS FORCE (request vfx-15; the lead's point 5): the proof. Not an
+ * A PLUME IS DRAWN ONLY WHILE THE SIMULATION APPLIES ITS FORCE (the lead's point 5): the proof. Not an
  * acceptance run: skipped unless VFX_RAILS names its parts (`flight`, `moment`, or both, comma-separated).
  *
  * FLIGHT - the fleet-pads builder's rails flight again (tests/browser/vehicle/nozzle-cool.spec.ts, its flight): the

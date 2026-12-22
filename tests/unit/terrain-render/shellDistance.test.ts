@@ -1,6 +1,6 @@
 /**
  * The selection's distance to a tile (quadtree.ts `shellDistanceRaw`) takes ONE arcsine for the nearest of its
- * candidates where it took one per candidate (request terrain-render-13: a camera in motion walks some two thousand
+ * candidates where it took one per candidate (a camera in motion walks some two thousand
  * nodes a frame). The arcsine and 2 arcsin(c / 2) are increasing, so the answer is the very same number: held to the
  * bit here against the form before (its twin, below) over tiles of every level and points near and far, above and
  * below, inside and outside the footprints.

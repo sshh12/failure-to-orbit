@@ -1,5 +1,5 @@
 /**
- * The flight-view round's pictures (docs/handoff/map-view.md, FLIGHT-VIEW), on the product's page
+ * The flight-view round's pictures (FLIGHT-VIEW), on the product's page
  * (`/?scenario=<id>`), at the mission's picture size (2560 x 1440):
  *  - item 1, THE MAP OPENS ON WHERE THE CRAFT IS: the map opened by the M key alone (no focus, no zoom, no
  *    orbit set by the spec) on the pad, in the parking orbit, after the injection (the transfer to the Moon's

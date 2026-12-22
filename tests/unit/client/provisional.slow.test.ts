@@ -1,6 +1,6 @@
 /**
- * WHAT THE SERVER SAID PROVISIONALLY: WHAT CLEARS IT, AND WHAT THE PICTURE DOES WHEN IT IS TAKEN BACK (request
- * docs/requests/netcode-client-6.md; the universe's 39fdadd1; the lead's word of 2026-12-03).
+ * WHAT THE SERVER SAID PROVISIONALLY: WHAT CLEARS IT, AND WHAT THE PICTURE DOES WHEN IT IS TAKEN BACK
+ * (the universe's 39fdadd1; the lead's word of 2026-12-03).
  *
  * THE RULE THE CLIENT CLEARS BY. An event of the server says `provisional` until the call that made it is durable.
  * AN EVENT IS DURABLE ONCE A `durable` MESSAGE THAT ARRIVES AFTER IT NAMES ITS TICK OR A LATER ONE: by the order of

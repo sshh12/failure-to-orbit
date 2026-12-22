@@ -64,7 +64,7 @@ export function createSharedResources(device: GPUDevice): CoreSharedResources {
     'atmosphere.aerialPerspective': createSolidTexture(device, 'default.aerialPerspective', 'rgba16float', [0, 0, 0, 1], { dimension: '3d' }).createView(),
     // a = 0: not published; applyAtmosphere then uses the mean transmittance of 'atmosphere.aerialPerspective'.
     'atmosphere.aerialTransmittance': createSolidTexture(device, 'default.aerialTransmittance', 'rgba16float', [1, 1, 1, 0], { dimension: '3d' }).createView(),
-    // a = 0: no shell crossed, no in-scatter (request atmosphere-clouds-16; read with textureLoad, every texel is this one).
+    // a = 0: no shell crossed, no in-scatter (read with textureLoad, every texel is this one).
     'atmosphere.shellScatter': tex2d('shellScatter', 'rgba16float', [0, 0, 0, 0]),
     'clouds.shadowMap': tex2d('cloudShadowMap', 'r16float', [0]),
     'clouds.coverageMap': tex2d('cloudCoverageMap', 'r8unorm', [0]),
@@ -97,7 +97,7 @@ export function createSharedResources(device: GPUDevice): CoreSharedResources {
     'shadow.cascades': depthDefault('shadowCascades', 1, true, 1),
     // count = 0: sampleSunShadow returns 1.
     'shadow.uniforms': uniform('shadowUniforms', new Float32Array(SHADOW_UNIFORM_BYTES / 4)),
-    // tau 0: no ring dims the sun (the lighting publishes its table at once; request core-15).
+    // tau 0: no ring dims the sun (the lighting publishes its table at once).
     'rings.opticalDepth': texArray('ringsOpticalDepth', 'r16float', [0]),
   };
 

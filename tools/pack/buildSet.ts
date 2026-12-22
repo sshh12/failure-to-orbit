@@ -1,5 +1,5 @@
 /**
- * THE FILE SET OF A CLIENT BUILD (request platform-delivery-4 item 1): the terrain's material sets, the
+ * THE FILE SET OF A CLIENT BUILD: the terrain's material sets, the
  * vehicle's textures, the cockpit's and the sound, as packs.
  *
  * Those files are made WITH the program (a material set's `set.json` carries what the shader's uniforms read;
@@ -14,7 +14,7 @@
  *     its own build and cannot be answered with another's;
  *   - CHECKED AGAINST THE BUILD: `cli.ts check --sets=assets-<build>` reads every file back and compares it with
  *     the build's, byte for byte; without a clean check `upload` refuses the set (verify.ts `assertReleasable`).
- * The delivery of these files stays the client build's static files (docs/handoff/cold-start.md section 5); the
+ * The delivery of these files stays the client build's static files; the
  * packed set is for a loader that reads through the page's pack reader.
  */
 import fs from 'node:fs';

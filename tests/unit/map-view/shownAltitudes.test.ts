@@ -1,6 +1,6 @@
 /**
  * The altitudes the map shows are above the body's TRUE (flattened) surface (the condition of the second review
- * of solar-system-sim for switching the other bodies on; its finding 4; request solar-system-sim-6).
+ * of solar-system-sim for switching the other bodies on; its finding 4).
  *
  * A marker states its altitude twice: `altitude`, above the body's reference radius (a planner's number), and
  * `altitudeAsl`, above the surface of reference under the point (what the altimeter reads there; the convention

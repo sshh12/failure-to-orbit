@@ -1,6 +1,6 @@
 /**
  * THE MENU'S LEGS, FRAME BY FRAME ("the page never stalls": no display interval of 33 ms or more from the title's
- * key to control on the pad; requests app-integration-33 and terrain-core-5): by keyboard from the title - the hub,
+ * key to control on the pad): by keyboard from the title - the hub,
  * "Choose a craft", "Choose a pad", the briefing, the launch key, the transit, the hand-over - at 2560 x 1440 with
  * the renderer pinned (`&scale=1&governor=off`), under the GPU lock. The key is pressed as soon as it is offered,
  * so the home bodies' heights arrive in the first leg.
@@ -107,7 +107,7 @@ function causesOf(l: LongInterval, made: readonly string[], browser: LongFrame |
   if (created.length > 0) out.push(`the device was asked for ${created.length} thing(s): ${created.slice(0, 6).join('; ')}${created.length > 6 ? `; and ${created.length - 6} more` : ''}`);
   const megapixels = written.reduce((a, m) => a + (m.split(' ')[1] ?? '').split('x').reduce((p, n) => p * Number(n), 1), 0) / 1e6;
   // (A frame of the menu writes under a megapixel: tiles a few at a time, a model's map in bands. Four or more in one interval is an upload worth naming.)
-  // The writes BY THEIR TEXTURE (request fleet-pads-2): the destination's label, how many writes and their megapixels.
+  // The writes BY THEIR TEXTURE: the destination's label, how many writes and their megapixels.
   if (megapixels >= 4) {
     const byLabel = new Map<string, { n: number; mp: number }>();
     for (const m of written) {
@@ -121,7 +121,7 @@ function causesOf(l: LongInterval, made: readonly string[], browser: LongFrame |
     out.push(`${written.length} texture writes, ${megapixels.toFixed(1)} megapixels: ${named.slice(0, 8).join('; ')}${named.length > 8 ? `; and ${named.length - 8} more` : ''}`);
   }
   // What the mesh store handed the GPU in the interval's frames, by texture and by feature, against its budget
-  // (request fleet-pads-2; `MeshSystem.textureWrites`, game.ts `LongInterval.uploads`).
+  // (`MeshSystem.textureWrites`, game.ts `LongInterval.uploads`).
   for (const f of l.uploads ?? []) if (f.bytes > 0) out.push(`the store wrote ${(f.bytes / 1048576).toFixed(2)} MiB (budget ${(f.budget / 1048576).toFixed(2)}): ${[...f.textures.map((t) => `${t.label} ${t.bands} bands${t.mips ? ' + a mip level' : ''} (${t.bandsLeft} bands, ${t.mipsLeft} levels left)`), ...f.features.map((x) => `${x.label} ${(x.bytes / 1048576).toFixed(2)} MiB`)].join('; ')}`);
   if (l.previousFrameMs >= 8) out.push(`the frame function before it took ${l.previousFrameMs.toFixed(1)} ms`);
   if (l.rehearsal) out.push(`A SLICE OF THE LAUNCH'S REHEARSAL ran behind the frame before it: ${l.rehearsal.phase}, ${l.rehearsal.sliceMs.toFixed(1)} ms after a frame function of ${l.previousFrameMs.toFixed(1)} ms`);
@@ -255,7 +255,7 @@ test('the menu\'s legs at 2560 x 1440: every display interval of 33 ms or more f
     console.log(`legs: THE CRAFT FLOWN: ${flownCraft || '(unknown)'}${CRAFT ? ' (named by LEGS_CRAFT)' : ' (the one the list opens on)'}, to the pad ${flownPad || '(unknown)'}`);
 
     // THE FIRST VIEWS OF THE FLIGHT (B24 of docs/qa/v2/trailer-platform-feedback.md: first-use hitches of 450 to
-    // 550 ms at the first exterior view; request app-integration-37): from the chase view the transit ended in, C
+    // 550 ms at the first exterior view): from the chase view the transit ended in, C
     // to the cabin, C back to the chase view, M to the map and M back - each the session's first switch of its
     // kind, each a leg with every interval of 33 ms or more named (a pipeline made at its first use is in `made`).
     // The switch is the test API's (`__test.setView`: the view manager's own switch, as the mission spec takes its

@@ -2,7 +2,7 @@
  * Two players in the shared universe, on the whole local stack: the server process, Postgres and the built page.
  * Two browser contexts of one Chrome, each with its own account, launch from two pads and see each other; one reloads
  * in flight and gets its ship back; the server restarts and both fly on; one leaves its ship and takes it up again from
- * My Ships.
+ * My Ships; the other loses its ship and flies again.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
@@ -71,6 +71,11 @@ async function launch(p: Player, nth: number): Promise<void> {
     // The field starts with a callsign that would do; this player types another.
     expect(await page.locator('[data-focus="callsign"]').inputValue()).toMatch(/^[A-Z]+-\d{3}$/);
     await saveScreenshot(page, SHOTS, `${p.callsign}-callsign`);
+    // The server has the last word, and the player reads it.
+    await page.locator('[data-focus="callsign"]').fill('ADMIN');
+    await press(page, 'callsign-confirm');
+    await expect(page.locator('[data-testid="callsign-verdict"]')).toContainText(/reserved/i);
+    await saveScreenshot(page, SHOTS, `${p.callsign}-callsign-refused`);
     await page.locator('[data-focus="callsign"]').fill(p.callsign);
     await press(page, 'callsign-confirm');
   }
@@ -109,15 +114,42 @@ const sees = (a: Player, b: Player): Promise<void> =>
 /** `b`'s ship as `a` sees it: its distance from the body's centre, m. */
 const heightOf = async (a: Player, b: Player): Promise<number> => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.height ?? NaN;
 
-/** Attitude hold, full throttle, ignition; then `a` sees `b` climb. */
+/** Full throttle and ignition (attitude hold is on already); then `a` sees `b` climb. */
 async function climbs(a: Player, b: Player): Promise<void> {
   const ground = await heightOf(a, b);
   await b.page.bringToFront();
-  for (const key of ['t', 'z', ' ']) {
+  await expect.poll(() => b.page.evaluate(() => window.__test!.state()!.readouts.sasEnabled), { timeout: 15_000, message: 'attitude hold at hand-over' }).toBe(true);
+  for (const key of ['z', ' ']) {
     await b.page.keyboard.press(key);
     await settle(b.page, 10);
   }
   await expect.poll(async () => (await heightOf(a, b)) - ground, { timeout: 60_000, message: `${a.callsign} sees ${b.callsign} climb` }).toBeGreaterThan(300);
+}
+
+/** `p` cuts the engines just off the pad, loses the ship, and flies the next one from the card that says so. */
+async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
+  const { page } = p;
+  const lost = p.vesselId;
+  await climbs(watcher, p);
+  await page.keyboard.press('x');
+  const card = page.locator('.hud .failed');
+  await expect(card).toBeVisible({ timeout: 120_000 });
+  await expect(card).toContainText('SHIP LOST');
+  await settle(page, 30);
+  await saveScreenshot(page, SHOTS, `${p.callsign}-lost`);
+  await card.getByText('Fly again').click();
+  await expect.poll(async () => ((await flight(page)).mine ?? lost) !== lost, { timeout: 180_000, message: 'another ship' }).toBe(true);
+  await inFlight(p);
+  expect(p.vesselId).not.toBe(lost);
+  await expect(card).toBeHidden();
+  await expect(page.locator('.hud .gcard')).toBeVisible();
+  await saveScreenshot(page, SHOTS, `${p.callsign}-flies-again`);
+  // The autopilot flies it off the pad over the network, with no other key.
+  await page.keyboard.press('F4');
+  await expect.poll(() => page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'the autopilot climbs' }).toBeGreaterThan(2000);
+  // Nothing of the suborbital path runs out of its panel.
+  expect(await page.locator('.hud .orbit .apsis > *').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().right > e.closest('.panel')!.getBoundingClientRect().right - 2).map((e) => e.textContent))).toEqual([]);
+  await saveScreenshot(page, SHOTS, `${p.callsign}-autopilot`);
 }
 
 /** The page's flight goes on: the link is up, the same ship is under the pilot, and time passes. */
@@ -206,5 +238,7 @@ test('two players launch side by side, see each other, survive a reload and a re
   expect(b.vesselId, 'the ship that was left').toBe(left);
   await saveScreenshot(b.page, SHOTS, 'b-resumed');
   await sees(a, b);
+
+  await losesAndFliesAgain(a, b);
   expect([...a.errors, ...b.errors]).toEqual([]);
 });

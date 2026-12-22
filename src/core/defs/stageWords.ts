@@ -1,6 +1,6 @@
 /**
  * What a stage of a vehicle says about itself that does not change during a flight: what it burns, what its
- * parachute actions do, and the engines it ignites (requests presentation-sweep-3). A session states these
+ * parachute actions do, and the engines it ignites. A session states these
  * per stage in `StageInfo` (src/core/contracts/sim.ts: `burnLabel`, `thrustVac`, `weightFlowVac`,
  * `actionChutes`, `chuteEnvelopes`), so that no consumer indexes `defs.vehicles` by a runtime id for words.
  *

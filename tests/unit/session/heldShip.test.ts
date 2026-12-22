@@ -1,5 +1,5 @@
 /**
- * THE HELD SHIP AT THE LEVEL OF THE HOST (lead decision of 2026-11-30; ARCHITECTURE 6.2): every unattended
+ * THE HELD SHIP AT THE LEVEL OF THE HOST (lead decision of 2026-11-30): every unattended
  * commandable ship of a session that meets air runs in ITS OWN ISLAND at full fidelity, whatever body it is
  * about. The owner's rails warp is bounded by the minimum over their own craft, and the refusal NAMES THE
  * CRAFT AND THE REASON. Another craft's loss does not fail the objectives of the pilot's craft.

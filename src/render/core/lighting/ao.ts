@@ -5,7 +5,7 @@
  * half-resolution pixel was computed at, which the lighting pass uses for its depth-aware upsample.
  * The per-pixel rotation and step jitter come from the frame blue noise; TAA integrates it.
  *
- * The contact shadow (requests cockpit-10, vehicle-pad-10). A depth buffer says what is in FRONT of a point
+ * The contact shadow. A depth buffer says what is in FRONT of a point
  * of the ray, not whether the ray goes through it. The first rule of the march: a sample that lies behind
  * a surface by less than 0.6 x the march length is shadowed (10 samples). Far from the camera that stands.
  * Near it the rule draws what is not there: a ray that passes behind the silhouette of a wall is "inside"

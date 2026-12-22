@@ -1,9 +1,9 @@
 /**
- * The damage rules of a collision against their tables (ARCHITECTURE 7.4; docs/research/v2/fleet-docking.md
- * 4.5): `planCollision` is a pure function of two vessels and the impacts of a tick, so every regime is
+ * The damage rules of a collision against their tables:
+ * `planCollision` is a pure function of two vessels and the impacts of a tick, so every regime is
  * tested on numbers computed here by hand, one per cent inside and outside each threshold.
  *
- * THE CRASH LAW (request contact-docking-15): a part is destroyed when the speed at which it meets what it hits is over its
+ * THE CRASH LAW: a part is destroyed when the speed at which it meets what it hits is over its
  * crash tolerance; against another vessel that speed is its vessel's change of velocity in an inelastic meeting,
  * |v_rel| x m_other / (m_own + m_other), |v_rel| the whole relative speed of the two contact points (`ImpactRecord.speed`).
  */

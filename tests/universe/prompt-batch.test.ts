@@ -1,6 +1,6 @@
 /**
- * A PROMPT WAITS FOR THE BATCH THAT HELD ITS DECISION, NOT FOR THE NEWEST (request universe-directory-33;
- * `DirectoryDocuments.take`, part 3).
+ * A PROMPT WAITS FOR THE BATCH THAT HELD ITS DECISION, NOT FOR THE NEWEST
+ * (`DirectoryDocuments.take`, part 3).
  *
  * Part 3 of a take (the own clock's message, the live clock's, the prompts) was told only when the store's
  * `durableSeq` had reached the directory's CURRENT `writeSeq` (`provisionalNow`). An island in flight writes a batch

@@ -1,5 +1,5 @@
 /**
- * The outside of an interior view at its own exposure (request cockpit-16): one fullscreen triangle at the
+ * The outside of an interior view at its own exposure: one fullscreen triangle at the
  * depth of INTERIOR_RANGE multiplies the HDR target by a gain under 1 wherever the scene lies beyond it (the
  * world in the windows, the sky included), after the transparents and before the temporal resolve and the
  * bloom. The depth test is the mask: per pixel, with the frame's jitter, so the resolve anti-aliases the

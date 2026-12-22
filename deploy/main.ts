@@ -1,5 +1,5 @@
 /**
- * The program entry (ARCHITECTURE 16.1): one Node program, one image, roles selected by configuration.
+ * The program entry: one Node program, one image, roles selected by configuration.
  *
  *   ROLES=shell            the static front end with the packs mirror (stage 0's `shell` service)
  *   ROLES=game             the server process: gateway, HTTP, store and the simulation's thread

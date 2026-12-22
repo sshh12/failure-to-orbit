@@ -1,5 +1,5 @@
 /**
- * The menu's host in the app (ARCHITECTURE 23; docs/handoff/shell-menu.md 0c): the shell's state machine and DOM
+ * The menu's host in the app: the shell's state machine and DOM
  * over the live scene, and everything the shell asks of its host outside the DOM: the camera of every screen
  * (the planet from the menu orbit, a craft on the turntable, a site from above, one pad from its hold), the
  * glides between them, the transit to a pad with its gates and its exposure, the rise back, a resume, the input
@@ -132,7 +132,7 @@ interface TransitRun {
   /** Where the camera looked when the flight began (view to ROOT), and the seconds since: the view turns onto the path from it. */
   q0: Quat;
   elapsed: number;
-  /** Where the player sits when the flight begins: the choice the shell's intent carried (handOverView.ts; request shell-menu-11). */
+  /** Where the player sits when the flight begins: the choice the shell's intent carried (handOverView.ts). */
   startView: StartView;
 }
 
@@ -159,7 +159,7 @@ export interface MenuDeps {
   terrain(): TerrainProvider | null;
   /**
    * The renderer, once it exists: the shell is made BEFORE it, so that the title's wordmark and status line stand
-   * while the scene is built (ARCHITECTURE 23: the page shows real progress from its first moment). Until then
+   * while the scene is built (the page shows real progress from its first moment). Until then
    * no frame is asked of this host and the scrim rectangles wait.
    */
   renderer(): CoreRenderer | null;
@@ -185,7 +185,7 @@ export interface MenuDeps {
    */
   focusMoved?(vehicleId: string | null, siteId: string | null, padId: string | null): void;
   /**
-   * HOW FAR THE STAGE'S DATA HAS COME, as the scene says after its last frame (request app-integration-41, what
+   * HOW FAR THE STAGE'S DATA HAS COME, as the scene says after its last frame (what
    * `heroShown` reports): the vessels of the frame not drawn yet and their parts on the way (the vessel feature:
    * a craft is drawn whole or not at all), the pads' structures being built (the site feature), and the height
    * authority's reads asked and answered (the ground under a craft, a site, a pad).
@@ -244,7 +244,7 @@ export interface MenuHost {
   /** True while a transit HOLDS above its pad (a gate is open: the launch's answer, the ground, the craft): the camera drifts, the picture waits. */
   readonly holding: boolean;
   /**
-   * THE LAUNCH A REHEARSAL FLIES before the page's first flight (launchRehearsal.ts; request app-integration-34):
+   * THE LAUNCH A REHEARSAL FLIES before the page's first flight (launchRehearsal.ts):
    * the first mission of the definitions in id order that a presentable craft flies from the home site, as the
    * menu would launch it - that craft from the mission's own pad, the mission riding on the spawn. It is the
    * launch the hub's first choices lead to; a player who chooses another craft or pad still finds the launch's
@@ -260,13 +260,13 @@ export interface MenuHost {
   openingChoice(): { vehicleId: string; site: string; pad: string } | null;
   /**
    * The pads of the home site the turntable stands the offered crafts on now, one of each class at most (a craft
-   * stands on a pad of its own class: request app-integration-42), in the list's order - the craft it opens on first.
+   * stands on a pad of its own class), in the list's order - the craft it opens on first.
    */
   turntablePads(): { site: string; pad: string }[];
   /** One frame while the menu or the transit has the view: the camera to render with; null in flight. */
   frame(snapshot: SimSnapshot, realDt: number, frameMs: number): CameraState | null;
   /**
-   * A CHANGE OF THE STAGE IS PENDING (request app-integration-41): the hero the shell asked for is not what the stage
+   * A CHANGE OF THE STAGE IS PENDING: the hero the shell asked for is not what the stage
    * draws (its craft, its ground or its structures are on their way) and no glide carries the camera - each frame is
    * to be kept once it is drawn, for the fade from it (stageFade.ts).
    */
@@ -410,7 +410,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const shown = new Map(presentableVehicles(defs).map((v) => [v.id, v]));
   const presentable = new Set(shown.keys());
   /**
-   * THE ANALYSES MADE AHEAD, A PIECE A FRAME (request app-integration-21): the hub's first screen asks for the
+   * THE ANALYSES MADE AHEAD, A PIECE A FRAME: the hub's first screen asks for the
    * craft's capabilities in the title's own key handler, and the first analysis is the reach ladder over every
    * body (222 ms in Node for the lunar stack, 187 of them `deltaVToOrbit` for 31 bodies; 238 to 269 ms of one
    * task in Chrome at the title's key). So the reach cost of each body, then the analysis of each vehicle the menu
@@ -491,7 +491,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return vehicleId === null || !s ? null : (s.vessels.find((v) => v.vehicleId === vehicleId && (v.presentation === true || v.id === s.followedVesselId)) ?? null);
   };
   /**
-   * THE DISPLAY CRAFT (request app-integration-16; `presentationVessel` of the session's package): the vehicle the
+   * THE DISPLAY CRAFT (`presentationVessel` of the session's package): the vehicle the
    * turntable shows, standing on a pad of the home site as a snapshot and nothing else. The universe does not
    * know it: no session holds it, nobody sits in it, and `window.__test.state()` never lists it. `explode` goes
    * to `want` over EXPLODE_S (the Hangar's stage view draws the stage pieces apart).
@@ -502,7 +502,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /** How far each part of a vehicle is lifted in the stage view drawn fully apart, by part instance: made once per vehicle. */
   const apart = new Map<string, Map<string, number>>();
   /**
-   * THE PAD OF THE HOME SITE THE DISPLAY CRAFT STANDS ON, OF THE CRAFT'S OWN CLASS (request app-integration-42, the
+   * THE PAD OF THE HOME SITE THE DISPLAY CRAFT STANDS ON, OF THE CRAFT'S OWN CLASS (the
    * lead's rule of 2026-12-15): a pad's mount - its deck, its opening, its clamp seats - is built to its class, so the
    * craft stands on the first pad of ITS CLASS - the class the menu's own analysis states of it (`capabilities`:
    * fleet-data's `padClass`, the cards' "Light pads"; made ahead behind the title, `warmAnalyses`) - that no craft of
@@ -565,7 +565,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return vessel;
   };
   /**
-   * WHAT THE STAGE DRAWS NOW (`ShellDeps.heroShown`; request app-integration-41), as this frame's snapshot and the
+   * WHAT THE STAGE DRAWS NOW (`ShellDeps.heroShown`), as this frame's snapshot and the
    * scene's last frame say: the turntable's craft once it stands on its pad AND the vessel feature draws it (a craft
    * is drawn whole or not at all); while its stage arrives under cover the planet held over it is what is seen
    * ('earth', `cover`); a site at once, and a pad once the pads' structures are built (a site with a pad standing at
@@ -576,7 +576,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /**
    * THE TURNTABLE'S ARRIVAL UNDER COVER (builder 7, item 1: the turntable stands when the ground under its pad is in).
    * The terrain loads the ground of the CAMERA's view: its selection is culled against the camera's frustum and its
-   * horizon, and it has no view ahead for an eye that is not the camera's (request terrain-render-16). So the ground
+   * horizon, and it has no view ahead for an eye that is not the camera's. So the ground
    * of the turntable's view comes in only once the camera is there - and a turntable whose stage has not been seen
    * whole on this page is approached UNDER COVER: one frame where the camera is is kept ('arming'), the camera goes
    * to the turntable's pose under that frame held at full opacity ('held': stageFade.ts `hold`), and when the stage
@@ -715,7 +715,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     const eye = fixedToRoot(body, holdPointFixed(plan));
     return { positionRoot: eye, qViewToRoot: lookAt(eye, fixedToRoot(body, v3.add(f.position, v3.scale(f.u, plan.holdAltitude * 0.15))), quat.rotate(body.qFixedToRoot, f.u)) };
   };
-  /** What a screen's hero asks of the exposure (RENDER_API 19.4); null = the meter's own reading. */
+  /** What a screen's hero asks of the exposure; null = the meter's own reading. */
   const heroHint = (h: Hero): ExposureAsk | null => {
     const night = h.subject === 'site' ? isNight(siteOf(h.siteId)) : h.subject === 'pad' ? isNight(siteOf(h.siteId), h.padId ?? undefined) : h.subject === 'turntable' ? isNight(site) : false;
     const hint = menuExposureHint({ subject: h.subject, exploded: false }, night, meter(), MENU_EXPOSURE, arriving);
@@ -933,7 +933,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     capacityReport: () => null,
     wallNow: () => Date.now(),
     captured: () => input.fullscreen,
-    // What the stage draws now (request app-integration-41): the shell offers a hero's keys and cards only while it
+    // What the stage draws now: the shell offers a hero's keys and cards only while it
     // is drawn, and says what is arriving meanwhile.
     heroShown: () => drawnStage(),
     reportError: deps.reportError,
@@ -1275,7 +1275,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     present(snapshot, realDt) {
       // (No display craft in the boot's frames: run a3 named what is made at the first turntable, and it is not
       // the craft's - the ocean's four shader modules and pipelines, made when the sea is first seen from low
-      // down: request app-integration-25. A craft in the scene during the boot reached none of them.)
+      // down. A craft in the scene during the boot reached none of them.)
       if (!display) return snapshot;
       // The display craft stands while the turntable is the hero and until the camera has left it (a glide away
       // from the pad still sees it); a transit and a flight have none.
@@ -1317,7 +1317,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
         opening.k = reduced ? 0 : Math.max(0, opening.k - realDt / OPENING_S);
         if (opening.k === 0) opening.phase = 'done';
       }
-      // The turntable turns by itself by day only (by night the lamps bloom while the camera moves: request shell-menu-9).
+      // The turntable turns by itself by day only (by night the lamps bloom while the camera moves).
       if (hero.subject === 'turntable' && turntableDrifts(isNight(site), reduced)) turntable.drift += realDt * 3 * DEG;
       if (resuming !== null && deps.seated(resuming)) resumed(resuming);
       else if (transit) transitFrame(transit, realDt, frameMs);
@@ -1352,7 +1352,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       hero: { ...hero, lens, gliding: glide !== null, arriving: (arriving || cover !== null) && !transit && owns },
       // (With the classes of the craft and of its pad: a craft stands on a pad of its own class, request app-integration-42.)
       display: display ? { ...display, craftClass: classOf(display.vehicleId), padClass: padsOf(site).find((p) => p.id === display!.padId)?.class ?? null, occupantHidden: occupantOf(display.padId) } : null,
-      // What the stage draws (the shell's `heroShown`) and the stage's cross-fades (request app-integration-41).
+      // What the stage draws (the shell's `heroShown`) and the stage's cross-fades.
       heroShown: drawnStage(),
       stageFade: deps.fadeStats?.() ?? null,
       // The turntable's arrival under cover (builder 7): its phase, what it waits for, the turntables seen whole.

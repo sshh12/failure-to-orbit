@@ -1,5 +1,5 @@
 /**
- * The `dump` role (ARCHITECTURE 15.3, 16.2): a cron job (hourly on Railway) of the ONE image, holding the
+ * The `dump` role: a cron job (hourly on Railway) of the ONE image, holding the
  * `dumps` credential and nothing else of value. Each run:
  *
  *  1. refuses to run unless `pg_dump`'s major equals the server's (the image installs the PGDG

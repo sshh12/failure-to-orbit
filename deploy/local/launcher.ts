@@ -1,5 +1,5 @@
 /**
- * The local stack (ARCHITECTURE 16.4; hosting-small section 8): the whole game on this machine with no cloud
+ * The local stack (hosting-small section 8): the whole game on this machine with no cloud
  * resource, from one command, inside the ONE `stack` slot of the heavy gate.
  *
  *   npm run stack -- [options] -- <command>   bring the stack up, run <command> with STACK_URL, STACK_ENDPOINTS
@@ -303,7 +303,7 @@ export async function stopPostgres(dir: string, mode: 'fast' | 'immediate' = 'fa
 }
 
 /**
- * THE DATABASE RESTARTED UNDER LIVE ROLES (ARCHITECTURE 15.4; the control port's `pg-restart`): `pg_ctl stop` (every
+ * THE DATABASE RESTARTED UNDER LIVE ROLES (the control port's `pg-restart`): `pg_ctl stop` (every
  * session ends, as a template update's restart ends them), a stated time down, `pg_ctl start` until it accepts
  * connections. What it returns times the restart: the directory's freeze is measured against `ms`.
  */

@@ -1,5 +1,5 @@
 /**
- * THE PAIR PASS'S OWN WORK IS COUNTED (request contact-docking-18; builder 24). The universe bounds an island's work a tick by
+ * THE PAIR PASS'S OWN WORK IS COUNTED (builder 24). The universe bounds an island's work a tick by
  * the counts the island reports (`Island.counters`; src/universe/host.ts `workOf`), fitted to what a step costs; the four it had
  * (free vessel steps, probe sub-steps, pair sub-steps, pairs in the contact regime) do not name what a PILE'S step spends its
  * time on - the pass's distance queries between members that stand within each other's reach, in the contact regime or not.

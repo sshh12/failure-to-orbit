@@ -306,7 +306,7 @@ async function deckCeiling(page: Page): Promise<{ maxAlbedo: number | null; stat
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// RULING 1 (request planet-render-2; findings 3 and 12): Jupiter's disc and crescent. The ceiling is 0.97, the light
+// RULING 1 (findings 3 and 12): Jupiter's disc and crescent. The ceiling is 0.97, the light
 // is kept, the contrast the ceiling allows ordered red / green / blue, the zones cream, the belts tan to brown.
 // ---------------------------------------------------------------------------------------------------------------
 test('R1 jupiter: the ceiling, the light, belt to zone, the zones\' and the belts\' hues, no cyan; the limb', async ({ page, pageLog }) => {
@@ -375,7 +375,7 @@ test('R1 jupiter: the ceiling, the light, belt to zone, the zones\' and the belt
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// RULING 2 (request planet-render-2): the deck close up is weather, not grain.
+// RULING 2: the deck close up is weather, not grain.
 // ---------------------------------------------------------------------------------------------------------------
 const NADIR: [string, number][] = [
   ['3000km', 3.0e6],
@@ -445,7 +445,7 @@ test('R2 jupiter: the detail is strongest where the planet shears (the 23.7 N je
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// RULING A (request planet-render-3): THE WEATHER BEGINS WHERE THE MAP ENDS. Jupiter's disc at phase 0 from 20, 8 and 4
+// RULING A: THE WEATHER BEGINS WHERE THE MAP ENDS. Jupiter's disc at phase 0 from 20, 8 and 4
 // radii through one lens (fov 7: 242, 85 and 36 km a pixel; the map's texel 110 km), with the map alone (detail=0) and
 // with the weather; the line: a belt's edge deviates from its parallel by no more than the map's own deviation there
 // plus one pixel (acceptance/measure.ts edgeDeviation, the four strongest edges of the central columns).
@@ -475,7 +475,7 @@ test('A jupiter: a belt\'s edge against its parallel at 20 / 8 / 4 radii - the m
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// RULING B (request planet-render-3): THE DISC's EXPOSURE IS CHOSEN FROM A SHEET. Jupiter's disc at phase 0 and 60,
+// RULING B: THE DISC's EXPOSURE IS CHOSEN FROM A SHEET. Jupiter's disc at phase 0 and 60,
 // Saturn with its rings at phase 30 (2017-05-01, the rings open), each at the meter's own settled EV and at one third,
 // two thirds and one stop less light (the renderer's exposure override); under each picture the EV and the
 // PRE-EXPOSED values (the HDR target before the display curve: luminance x exposure) of the brightest zone and of the
@@ -882,7 +882,7 @@ test('F7 neptune: no stains, no ruled line, white clouds (restated by ruling E: 
     const s = await shot(page, `F7-neptune-disc-${phase}`, { radii: 20, phaseDeg: phase, fovDeg: 7 });
     const disc = await discOf(page);
     const ruled = M.ruledLines(s.pic, disc);
-    // RULING E (request planet-render-3): a block is CLOUD where its luminance is at least 1.25 times the median of its
+    // RULING E: a block is CLOUD where its luminance is at least 1.25 times the median of its
     // latitude's; cloud blocks are held to "clouds white" (their spread reported: the lead sets the number from the
     // picture), every other block to the stain line. Both masks over the disc in one picture.
     const masks = M.cloudAndStainMasks(s.pic, disc);

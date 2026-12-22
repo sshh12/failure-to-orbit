@@ -1,5 +1,5 @@
 /**
- * Calibration and graphics settings (ARCHITECTURE 24; docs/handoff/capability-settings.md is the manual):
+ * Calibration and graphics settings (docs/handoff/capability-settings.md is the manual):
  * the quality table, the cost model and the solver, the one-second probe and the calibration over a host
  * page, the CPU score, the settings on this device and the graphics model the settings screen renders.
  */

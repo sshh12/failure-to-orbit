@@ -10,7 +10,7 @@
  * once, behind the loading screen (`isDirectPath`).
  *
  *   ?scenario=<id>        fly this scenario at once (the direct path)
- *   &pilot=1              start the scripted test pilot (src/pilot) as soon as the page is ready (ARCHITECTURE 18.2):
+ *   &pilot=1              start the scripted test pilot (src/pilot) as soon as the page is ready:
  *                         on the direct path at the reveal (the default mission scenario when none is named); with
  *                         `&menu=1` on the menu path, where the transit hands the launched craft over
  *   &menu=1               the menu path even with `&pilot=1` (the browser mission through the menu)
@@ -40,8 +40,8 @@
  *   &ballast=<iterations> the GPU ballast flag: a slower graphics card, simulated (ballast.ts)
  *   &paused=1             the simulation paused from the first frame, as the pause key does: it stays at the
  *                         scenario's first instant
- *                         Both together are the FROZEN START for reference captures, as the lab pages have it
- *                         (request lead-6): the camera also stands in its final pose from the first frame
+ *                         Both together are the FROZEN START for reference captures, as the lab pages have it:
+ * the camera also stands in its final pose from the first frame
  *                         (no opening swing, no blend, the head's sway settled), so that
  *                         `window.__test.renderExact` gives the same picture on every load.
  *
@@ -50,7 +50,7 @@
  *                         ascent, braking, entry and chutes at 1x; rails warp on coasts is unchanged
  *   &mapmax=<m>           the map view's farthest distance from its focus surface (default MAP_MAX_DISTANCE,
  *                         2e9 m; e.g. 1e13 for the whole solar system). With it the map view draws no lens
- *                         flare (the star's glare washes out a zoomed-out map; docs/requests/home-by-role-4.md)
+ *                         flare (the star's glare washes out a zoomed-out map)
  *   &mapflare=0|1         no lens flare in the map view / the flare there as the game draws it (default: 1,
  *                         0 when `&mapmax=` is given)
  *   &chasemax=<m>         the chase camera's farthest distance (default: the craft's cameras.chase.maxDistance)
@@ -98,11 +98,11 @@ export interface AppSettings {
    * visit the cache as it stands costs more than the whole download (the cold start on the stack's production
    * page at 50 Mbit/s, runs c6 and c7 of 2026-12-03: Play at 378.9 s with it, 95.1 s without; the terrain
    * feature's first view 278 s against 22 s). It comes back as the default when its owner has cured it (the
-   * builder of the loaders; docs/handoff/app-integration-1.md section 5a.1).
+   * builder of the loaders).
    */
   packCache: boolean;
   /**
-   * When the ocean's near sea is begun on the menu path (request app-integration-38): 'first' (DEFAULT) by the
+   * When the ocean's near sea is begun on the menu path: 'first' (DEFAULT) by the
    * ocean itself in a task after its first frame, so that the lighting the title's first frame waits for compiles
    * alone; 'starts' (`&nearsea=starts`) with the first stage's starts, beside the lighting. CHOSEN BY THE RECORD
    * (the cold start in gpu-quiet, three of each arm alternating): the first frame 0.2 to 0.4 s earlier with

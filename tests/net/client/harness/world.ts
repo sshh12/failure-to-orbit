@@ -4,7 +4,7 @@
  *
  * The loop (`World.run`) moves the clock from event to event: the server's executor every control tick of
  * up-time (it awaits terrain, so it is no timer), each bot's frame at 60 Hz (`advance`, then `snapshot`, as
- * the app's loop does: docs/ARCHITECTURE.md 17.2), and whatever the sockets, the injector and the session
+ * the app's loop does), and whatever the sockets, the injector and the session
  * machines scheduled between. Nothing reads a real clock: a run is a function of its seeds.
  *
  * What a bot records of its flight is what the acceptance asks of the client:
@@ -57,7 +57,7 @@ export interface WorldServer {
   readonly islandParts: ReadonlyMap<string, number>;
   /** The server's island at a tick of `hashes`, bytes and all (what a comparison decodes where the hashes differ: ./compare.ts); undefined beyond the record's window. */
   tickRecord(key: string): ServerTick | undefined;
-  /** Every outcome the islands reported, in order (request netcode-client-16: a tick one of them will still change is not settled). */
+  /** Every outcome the islands reported, in order (a tick one of them will still change is not settled). */
   readonly outcomes: OutcomeLog;
   /** The ticks at which the island followed a member through a contact, by `<islandId>@<tick>` (what the frames drew of it: `Bot.grind`). */
   readonly contactTicks: ReadonlySet<string>;
@@ -162,7 +162,7 @@ export class Bot {
    */
   readonly hashes = { compared: 0, equal: 0, different: 0, kinds: Object.fromEntries(KINDS.map((k) => [k, 0])) as KindCounts, unjudged: 0, unsettled: 0, afterMergeLargest: { position: 0, velocity: 0 }, first: [] as string[], byWhat: new Map<string, { first: string; count: number }>() };
   /**
-   * WHAT REACHED THE SESSION OF THE ISLANDS' OUTCOMES (request netcode-client-16): the stamps of every `outcome` operation its
+   * WHAT REACHED THE SESSION OF THE ISLANDS' OUTCOMES: the stamps of every `outcome` operation its
    * stream handed it, by island number and member, read where the session takes a message (before its gate, its replica or a
    * test's tap on either acts on it); the outcomes the server's islands reported that are not settled for this bot yet
    * (`pendingOutcomes`, read from `WorldServer.outcomes` after `outcomesRead`); and the spans of a member whose outcome the

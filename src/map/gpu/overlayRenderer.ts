@@ -4,8 +4,8 @@
  * to camera-relative float32 only here, as the last step.
  *
  * Its four pipelines are added to the feature's set (the render core's PipelineSet, mapView.ts): created ahead
- * and asynchronously from the end of the feature's start on, none with the synchronous call (request
- * map-view-8: the display was late by 183 and 67 ms behind the four synchronous ones). Every one has an
+ * and asynchronously from the end of the feature's start on, none with the synchronous call
+ * (the display was late by 183 and 67 ms behind the four synchronous ones). Every one has an
  * explicit layout, as a set's pipelines must, and the bind groups are made from those layouts, not read back
  * from a pipeline. `draw` is for frames that asked the set's `ready()`.
  */

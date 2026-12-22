@@ -86,7 +86,7 @@ describe('Moon ephemeris', () => {
     expect(Math.abs(sumLon / n)).toBeLessThan(1);
   });
 
-  // v2 (ARCHITECTURE 8.3; the body contract's `soiRadius`): "auto" is min(Hill, max(a (m/M)^0.4, 2.5 R)). For
+  // v2 (the body contract's `soiRadius`): "auto" is min(Hill, max(a (m/M)^0.4, 2.5 R)). For
   // the Moon the Hill radius binds (61.5e6 m against the Laplace radius 66.1e6 m of v1's rule); the shipped
   // Moon states its SOI as a number, which is unchanged.
   it('SOI radius is the data value; "auto" gives min(Hill, max(a (m/M)^0.4, 2.5 R))', () => {

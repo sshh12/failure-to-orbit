@@ -1,5 +1,5 @@
 /**
- * THE NEAR SEA'S TABLES, built off the page's main thread (request ocean-20: the ocean's start was one task of
+ * THE NEAR SEA'S TABLES, built off the page's main thread (the ocean's start was one task of
  * 539 ms - on the ocean lab 605 ms: the foam's lace 415 ms, the wave cascades 108 ms, the roughness field's mean
  * 54 ms - with the sky's and the atmosphere's starts waiting behind it).
  *

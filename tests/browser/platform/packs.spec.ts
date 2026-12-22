@@ -1,5 +1,5 @@
 /**
- * The pack source in real Chrome against the local stack (platform-delivery acceptance; ARCHITECTURE 10.4):
+ * The pack source in real Chrome against the local stack (platform-delivery acceptance):
  * a cross-origin-isolated page reads tiles through the pack source on the main thread and in a worker (CORS,
  * COEP, no dependence on Content-Range), hits the OPFS cache on reload, fails over to the mirror on 429, on a
  * 404 for an indexed object and, after one refresh of the pack list, on a 403. Runs INSIDE the stack (page=dev serves the lab):

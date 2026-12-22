@@ -1,5 +1,5 @@
 /**
- * The tick grid (docs/ARCHITECTURE.md section 3, MIGRATION_V2 step 3.1): the clock is a whole tick of
+ * The tick grid: the clock is a whole tick of
  * 1/120 s. Every scenario starts on a tick, every rails advance lands on a tick (the first one at or after
  * the requested instant or the next event), an event keeps its own float instant inside the tick, a vessel
  * leaves rails at a grid tick by an exact Kepler evaluation, and the real-time loop carries the rest of a

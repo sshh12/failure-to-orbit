@@ -1,5 +1,5 @@
 /**
- * Navball state (docs/research/sim-design.md 18.1, NavballState in src/core/contracts/sim.ts).
+ * Navball state (NavballState in src/core/contracts/sim.ts).
  *
  * Horizon frame = ENU at the vessel's sub-point of its SOI body (geocentric up). Markers are unit vectors
  * in the VES frame. Orbit mode: prograde = v (BCI); surface mode: prograde = v - spin x r. Normal follows

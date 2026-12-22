@@ -156,7 +156,7 @@ describe('an undock under main-engine thrust: the ferry is stopped by the statio
       expect(parts.end).toBeGreaterThan(0);
       expect(ordinary.end).toBeGreaterThan(0);
       expect(parts.spin).toBeGreaterThan(0.3);
-      // Damage by the crash law (request contact-docking-15): she arrives at the port at well under its 2.5 m/s. What either
+      // Damage by the crash law: she arrives at the port at well under its 2.5 m/s. What either
       // flight loses as she slides off the turning station is the law's on ITS OWN PATH: the two flights part ways where the
       // ordinary pair, born a depth inside, is pushed out at the surface (until the law of the whole speed both lost the port
       // the station strikes her capsule with; since it, the nascent flight loses nothing and the ordinary pair, whose ports are

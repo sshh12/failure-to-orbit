@@ -589,7 +589,7 @@ export const capsuleMouldline: PartGenerator = ({ def, params, defs }) => {
       b.at(on(-o.hw + 0.1, 0, 0), () => {
         // A solid pull bar on a base plate, not a rod standing off the skin: the gap under a stand-off rail is
         // below what the shadow cascades and the screen-space contact shadow resolve, and its shadow was a
-        // ragged band wider than the rail (request vehicle-pad-10).
+        // ragged band wider than the rail.
         box(b, 0.05, 0.006, 0.22, [0, 0.003, 0], 'handle');
         box(b, 0.022, 0.03, 0.18, [0, 0.019, 0], 'handle');
       });

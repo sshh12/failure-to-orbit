@@ -1,5 +1,5 @@
 /**
- * B26 OF THE TRAILER EFFORT (docs/qa/v2/trailer-platform-feedback.md; request app-integration-37): THE DAWN DIVE
+ * B26 OF THE TRAILER EFFORT: THE DAWN DIVE
  * WENT NEAR-BLACK FOR 1.4 s. `?menu=1&menuscenario=trailer-menu-dawn` (the sun 3.7 degrees over Ka Lae), Play,
  * Launch: by day the dive holds the pad's sunlit prior until the meter reads within `dayFollowEv` (3 EV) of it, and
  * the prior was 14 + sin(elevation) - 14.06 at 3.7 degrees - where the sunlit ground at sunrise meters 10 to 11.

@@ -1,5 +1,5 @@
 /**
- * U12 to U19 (ARCHITECTURE 5.3): passive against passive, fates and the pacing clock, forecast chains,
+ * U12 to U19: passive against passive, fates and the pacing clock, forecast chains,
  * burns, disconnect and logout, the lead cap, overload and holds, the three timer bases.
  */
 import { describe, expect, it } from 'vitest';

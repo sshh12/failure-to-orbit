@@ -133,7 +133,7 @@ test('moving the camera away and back reproduces the frame; TAA keeps the detail
   // motion vectors zeroed 0.40. Water keeps a little less than terrain because its shading is view-dependent
   // (reflections slide over the surface as the camera moves).
   expect(flying / still).toBeGreaterThan(0.6);
-  // Without the mask the animated sea measured 0.47-0.48 of the still one (request ocean-4).
+  // Without the mask the animated sea measured 0.47-0.48 of the still one.
   expect(animated / still).toBeGreaterThan(0.6);
   expect(animated).toBeGreaterThan(animatedNoMask * 1.15);
   await expectNoErrors(page, pageLog);

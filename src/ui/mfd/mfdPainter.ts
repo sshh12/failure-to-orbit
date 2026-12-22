@@ -1068,7 +1068,7 @@ export interface MfdPainterOptions {
   shadeBudgetMs?: number;
 }
 
-/** Default per-paint shading budget of the ORB page's body graphic, ms (request cockpit-17: a paint under 1 ms). */
+/** Default per-paint shading budget of the ORB page's body graphic, ms (a paint under 1 ms). */
 export const SHADE_BUDGET_MS = 0.45;
 
 /** Radius (px) of the coarse body graphic the ORB page shows from a body's first paint until the full one is shaded. */

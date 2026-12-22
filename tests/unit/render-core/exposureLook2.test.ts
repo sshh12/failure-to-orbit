@@ -1,5 +1,5 @@
 /**
- * The meter's rules of look 2 (the switch RendererOptions.look; requests ocean-13, ocean-10) on what the meter
+ * The meter's rules of look 2 (the switch RendererOptions.look) on what the meter
  * was actually given in the scenes they are for: ten inputs recorded with CoreRenderer.meterInput() on
  * 2026-11-17 (the curve A/B spec; fixtures/meterRecords.json, histograms as [bin, count] pairs) from the pad
  * at noon, the lift-off, the dawn splashdown of the real app (before the contact, with both canopies

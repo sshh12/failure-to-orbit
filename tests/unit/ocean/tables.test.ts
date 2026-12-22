@@ -1,5 +1,5 @@
 /**
- * The ocean's start and the near sea's tables (request ocean-20: the start was one task of 539 ms).
+ * The ocean's start and the near sea's tables (the start was one task of 539 ms).
  *
  * The start needs two numbers of the sea for its chunk `brdf_water`, and gets both without building a table:
  *  - the roughness field's mean, RECORDED in the body's ocean definition (`roughnessFieldMean`): held here to

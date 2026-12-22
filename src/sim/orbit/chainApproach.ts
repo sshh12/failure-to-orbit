@@ -1,5 +1,5 @@
 /**
- * Closest approaches between two conic chains (ARCHITECTURE 8.4, 21; PlanningService.closestApproaches,
+ * Closest approaches between two conic chains (PlanningService.closestApproaches,
  * `Marker` kind 'targetApproach'): the own planned (or current) chain against a target's committed-then-
  * forecast chain, across sphere-of-influence changes of either.
  *

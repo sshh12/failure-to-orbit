@@ -35,7 +35,7 @@ metres within tens of metres) wherever ETOPO is deeper than that slope, follows 
 (bays and shelves), and becomes ETOPO itself d1 from the coast. A Gaussian-smoothed SIGNED distance is exactly
 the distance at a straight coast (smoothing keeps linear functions), so the slope starts at the coastline, while
 the smoothing removes the creases a plain Euclidean distance has along the medial axes of bays and headlands
-(they showed as facets fanning out from the coast, docs/requests/terrain-core-3.md). Ocean samples are at most
+(they showed as facets fanning out from the coast). Ocean samples are at most
 -MIN_SEA_M and land samples at least MIN_LAND_M, so the stored sign is the coastline's (heights.py also keeps the
 sign through quantisation).
 """

@@ -280,7 +280,7 @@ describe('orchestrator facade', () => {
     expect(r.ablatorFraction).toBe(1);
     expect(r.legsDeployed).toBe(false);
     expect(r.lightsOn).toBe(false);
-    // No air in this environment: the chute light says nothing (request flight-ui-9; in air: chutes-thermal.test.ts).
+    // No air in this environment: the chute light says nothing (in air: chutes-thermal.test.ts).
     expect(r.chuteEnvelope).toBeNull();
     expect(r.liftVectorUp).toBeNull();
     expect(r.gDoseLimit).toBe(15);
@@ -385,7 +385,7 @@ describe('structural failure', () => {
     expect(kick.y).toBeGreaterThan(1);
     expect(kick.y).toBeLessThan(20);
     expect(Math.hypot(kick.x, kick.z)).toBeLessThan(1e-6 + 0.05 * kick.y);
-    // THE CREW'S BLOW (request contact-docking-15; src/sim/dynamics/failure.ts): the push is one blow to the crew, lost when it
+    // THE CREW'S BLOW (src/sim/dynamics/failure.ts): the push is one blow to the crew, lost when it
     // is over what the capsule could meet anything at.
     const capsule = v.parts.find((p) => p.instanceId === 'capsule')!;
     expect(v.crewAlive).toBe(v3.len(kick) <= crewBlowLimit(capsule));

@@ -1,5 +1,5 @@
 /**
- * What is known about a vehicle before it flies (docs/ARCHITECTURE.md section 9.2): the read-outs the menu
+ * What is known about a vehicle before it flies: the read-outs the menu
  * shows and the generic pilots plan with (`VehicleCapabilities`, computed by `analyzeVehicle` in
  * src/sim/vessel, never authored), and the findings of `validateVehicle` (`Issue`). Both are plain data so
  * that the shell's stores, the hangar and the pilots receive them without importing the simulation.
@@ -52,7 +52,7 @@ export interface ReachEntry {
   needsRefuel: boolean;
 }
 
-/** Everything the menu and the generic pilots read about a vehicle (ARCHITECTURE 9.2). */
+/** Everything the menu and the generic pilots read about a vehicle. */
 export interface VehicleCapabilities {
   vehicleId: VehicleId;
   /** Lift-off mass and dry mass, kg; height and largest diameter of the stack, m; part count. */

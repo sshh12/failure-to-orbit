@@ -1,5 +1,5 @@
 /**
- * The reduced copies of the vehicle's and the launch complex's textures (request vehicle-pad-14): beside every
+ * The reduced copies of the vehicle's and the launch complex's textures: beside every
  * map `public/assets/vehicle/<name>.png` a map `public/assets/vehicle/coarse/<name>.png` with a quarter of the
  * side, each texel the mean of 4 x 4 texels of the baked map (colour maps in linear light). A page draws a
  * craft from the reduced copies first and replaces them in place (src/render/core/mesh/textureLoads.ts).

@@ -1,11 +1,11 @@
 /**
- * THE REHEARSAL (request app-integration-28; the lead's order of 2026-12-03). The single large frames of a launch
+ * THE REHEARSAL (the lead's order of 2026-12-03). The single large frames of a launch
  * are mostly THE FIRST RUN OF THEIR CODE: the same ascent flown three times in one process has its ignition at
  * 12.0, 2.0 and 1.5 ms. A rehearsal runs that code once before the flight needs it: A SECOND SESSION, on the same
  * terrain authority, whose craft is launched as the flight's will be, whose stages are pressed at once with the
  * levers open, flown in frames until each press has done its work, and THROWN AWAY.
  *
- * IT IS OFFERED IN SLICES COUNTED IN WORK. The session reads no clock and sets no timer (PACKAGE_RULES 6): the
+ * IT IS OFFERED IN SLICES COUNTED IN WORK. The session reads no clock and sets no timer: the
  * caller takes one `slice()` when it has room for one (a frame of a camera flight, a turn behind a title) and
  * the rehearsal does a counted amount in it. THE SLICES, IN ORDER (`Rehearsal.phase`):
  * A SLICE NEVER WAITS: nothing is awaited inside one. Where the scratch session is not ready yet, or the ground it
@@ -18,7 +18,7 @@
  *                itself, IN ONE TASK OF ITS OWN (a third of a second on real ground: for a tool and a test, not
  *                for a page).
  *   'launching'  only with `launch`: THE SCRATCH CRAFT IS LAUNCHED BY THE SESSION'S OWN SLICED LAUNCH
- *                (`SessionOptions.launchSliceVertices`, request app-integration-17): the request is made, and
+ *                (`SessionOptions.launchSliceVertices`): the request is made, and
  *                EVERY SLICE OF THE REHEARSAL IS ONE `advance` OF THE SCRATCH SESSION, WHICH LETS ONE SLICE OF THE
  *                LAUNCH GO ON (the vehicle's analysis; the bound by place; the list of tiles; the pad's collision
  *                surface, `launchSliceVertices` vertices each; the seat). So NO SLICE OF A REHEARSAL IS LARGER

@@ -1,5 +1,5 @@
 /**
- * THE PLANNING ENDPOINT'S THREAD (docs/ARCHITECTURE.md 6.3; `POST /api/plan`): the cache of `./plan.ts` in a worker
+ * THE PLANNING ENDPOINT'S THREAD (`POST /api/plan`): the cache of `./plan.ts` in a worker
  * thread of its own, one request at a time. WHY A THREAD: a plan is the client's worker's work. Most are under a
  * millisecond (a craft in low orbit: 0.3 ms), but one request may ask for 4,096 samples, 64 patches or a month of
  * launch windows, and a computation of tens of milliseconds on the process's main thread is a gateway that pumps

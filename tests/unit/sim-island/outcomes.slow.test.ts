@@ -1,5 +1,5 @@
 /**
- * Threshold outcomes as operations (ARCHITECTURE 6.4; lead decision of the fix round, finding 7). A
+ * Threshold outcomes as operations (lead decision of the fix round, finding 7). A
  * predicting replica never produces a threshold outcome: it holds the part at its limit. The authoritative
  * island journals each outcome as an operation (`destroy` and `split` for what leaves or parts, `outcome`
  * for what a member is afterwards), and a replica that applies the operations stamped k when it stands at k

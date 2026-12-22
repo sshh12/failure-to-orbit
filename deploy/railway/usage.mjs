@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The cost reading of the stage-0 skeleton (ARCHITECTURE 29.2, "one formula"; hosting-small section 9 item 1).
+ * The cost reading of the stage-0 skeleton ("one formula"; hosting-small section 9 item 1).
  *
  *   node deploy/railway/usage.mjs snapshot          append one reading to docs/capacity/railway-usage.jsonl:
  *                                                    the workspace's usage and estimated bill, the game

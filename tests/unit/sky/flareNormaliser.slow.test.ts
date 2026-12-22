@@ -1,5 +1,5 @@
 /**
- * THE FLARE'S NORMALISATION IS NEVER MADE WHOLE IN A FRAME (request app-integration-20: the browser mission's one
+ * THE FLARE'S NORMALISATION IS NEVER MADE WHOLE IN A FRAME (the browser mission's one
  * long stall, 617 ms in the sky's `prepare` in the frame of the Moon's arrival, was `flareNormalisation` made at
  * once in the frame in which the star's angular radius had moved by 0.1 % since the last one: 2.7 million profile
  * evaluations, a third of a second of one core headless).

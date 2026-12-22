@@ -54,7 +54,7 @@ This is an early build, not a finished game.
 | `.` `,` | Time warp |
 | `` ` `` | All the keys |
 
-Turn SAS on, go to full throttle and fire the first stage. Tilt about 10 degrees east at one kilometre, hold prograde from
+SAS is on already: go to full throttle and fire the first stage. Tilt about 10 degrees east at one kilometre, hold prograde from
 three, drop each stage when it is empty, and burn again at the top of the arc.
 
 ## Run it yourself

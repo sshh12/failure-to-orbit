@@ -1,6 +1,6 @@
 /**
- * The scripted mission pilot for the lunar direct-ascent mission (docs/research/sim-design.md 16.2,
- * extended with precision landing and recovery-zone targeting): pad, ascent, parking orbit, translunar
+ * The scripted mission pilot for the lunar direct-ascent mission
+ * (extended with precision landing and recovery-zone targeting): pad, ascent, parking orbit, translunar
  * injection, mid-course corrections, lunar orbit insertion, plane trim, deorbit, powered descent to the
  * scenario's landing target, surface stay, lunar ascent, trans-Earth injection aimed at a recovery zone,
  * corrections, entry on the lift-vector rule, parachutes, splashdown.

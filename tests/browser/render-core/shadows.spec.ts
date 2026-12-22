@@ -353,7 +353,7 @@ test('low sun: shadow edges from the far staggered cascades are straight (no tee
   expect(orbitCascade.everyFrame).toBe(false);
   // The cascade is fitted to the ground it shadows: finer texels along the light than a square map has.
   expect(orbitCascade.aspect).toBeGreaterThan(2);
-  // ShadowCascadeView.texelSizeV (request render-core-3) is that finer axis: texelSize / aspect; texelSize
+  // ShadowCascadeView.texelSizeV is that finer axis: texelSize / aspect; texelSize
   // stays the coarser one. Square cascades report the same value on both axes.
   expect(orbitCascade.texelSizeV).toBeCloseTo(orbitCascade.texelSize / orbitCascade.aspect, 1);
   for (const c of await cascadesNow()) {

@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDINGS 4 AND 7, BY THE LEAD's LAWS OF REQUEST
+ * REVIEW 3 OF THE PACKAGE, FINDINGS 4 AND 7, BY THE LEAD's LAWS OF REQUEST
  * universe-directory-55 - one craft's seat in another's hands. The review's probes B2 and A1 (out/scratch/
  * universe-directory-review-3/b-host.test.ts, a-directory.test.ts) made cases.
  *

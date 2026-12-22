@@ -1,5 +1,5 @@
 /**
- * GPU load governor (ARCHITECTURE 10.5) + dynamic resolution. Pure state machine: unit-tested in vitest.
+ * GPU load governor + dynamic resolution. Pure state machine: unit-tested in vitest.
  *
  * TRIMMING, when the smoothed GPU time is over the pressure line (`pressure` x budget): first lower
  * FrameContext.qualityScale (features scale their march steps and particle counts with it), and only when
@@ -21,7 +21,7 @@
  * `retryFramesMax` frames at worst, never a resolution that pumps.
  */
 export interface GovernorConfig {
-  /** GPU frame budget, ms (ARCHITECTURE 17: 11 ms). */
+  /** GPU frame budget, ms (11 ms). */
   budgetMs: number;
   /** Trim when the smoothed GPU time exceeds this fraction of the budget. */
   pressure: number;

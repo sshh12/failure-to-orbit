@@ -95,11 +95,11 @@ export interface LightingInputsProbe {
   /**
    * One local light (cd, white) `height` metres above the site-frame point `at`: a point light, or with
    * `spot` a spot light whose beam axis is `spot.dir` (site ENU) with half angles `spot.cone` (rad); `radius`
-   * is the source radius (requests vfx-5, vehicle-pad-2); `range` defaults to 4 x height.
+   * is the source radius; `range` defaults to 4 x height.
    */
   setPointLight(v: PointLightProbe | null): void;
   /**
-   * A pad's floodlights (request shell-menu-5): `masts` spots with `castShadow` on a ring of radius `ring` (m)
+   * A pad's floodlights: `masts` spots with `castShadow` on a ring of radius `ring` (m)
    * about the site's origin, the first due east and on counter-clockwise, `height` up, each aimed at `aim`
    * (site ENU); cd on the axis, white. They are `frame.lights` 0 .. masts - 1 (before the point light).
    */
@@ -132,7 +132,7 @@ export interface Probes {
    */
   setCloudLayer(on: boolean | { begin: number; end: number }): void;
   /**
-   * The cloud probe's aerial perspective (request atmosphere-clouds-4): 'atmosphere.aerialPerspective' with
+   * The cloud probe's aerial perspective: 'atmosphere.aerialPerspective' with
    * in-scatter inscatter (cd/m^2, grey) and mean transmittance mean everywhere, and with perChannel
    * 'atmosphere.aerialTransmittance' (rgb, a = 1) as well; null = the defaults.
    */

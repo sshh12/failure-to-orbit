@@ -107,7 +107,7 @@ describe('the planning endpoint: the pure functions behind a cache per vessel an
 
 /**
  * THE ENDPOINT WITH THE SIMULATION'S OWN FUNCTIONS (src/sim/nav/planRequest.ts, planCompute.ts: the lead's decision
- * on request lead-17, moved by request netcode-client-4) on the live definition library: what `POST /api/plan`
+ * on request lead-17, moved) on the live definition library: what `POST /api/plan`
  * answers is what the client's in-process handler answers for the same text; how long the heaviest requests the
  * route admits take, which is why the cache runs on a thread of its own; and that thread (`PlanThread`), started
  * with its first request, killed under a request and started again.

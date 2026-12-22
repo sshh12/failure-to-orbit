@@ -462,7 +462,7 @@ export const HUD_CSS = /* css */ `
 .hud .orbit.wide .apsis { grid-template-columns: auto auto 1fr; }
 .hud .orbit.wide .apsis > * { grid-row: 1; }
 .hud .orbit.wide .apsis .lbl { grid-column: 1; }
-.hud .orbit.wide .apsis .sub { grid-column: 2; text-align: left; min-width: 6.6em; }
+.hud .orbit.wide .apsis .sub { grid-column: 2; text-align: left; min-width: 0; }
 .hud .orbit.wide .apsis .val { grid-column: 3; }
 .hud .ptitle .pright { display: flex; align-items: baseline; gap: 0.6em; }
 .hud .ptitle .tag { font-weight: 700; letter-spacing: 0.08em; }

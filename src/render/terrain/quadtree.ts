@@ -60,7 +60,7 @@ export class TileNode {
    * parent's range allows it (`hMin`, `hMax` of a tile that is not baked). The two are the same wherever a
    * tile stays within its parent's range and the slack of its level; where its bake leaves that, the decision
    * keeps to the allowed range, so that a tile is never nearer by its own bounds than by the bounds it was
-   * asked for with (request ocean-15: the settled selection must not depend on what happens to be resident).
+   * asked for with (the settled selection must not depend on what happens to be resident).
    */
   dMin: number;
   dMax: number;
@@ -124,7 +124,7 @@ export class TileNode {
    * Frame of the upload pass that made the tile READY. Its layers are not given up in that frame (poolPolicy.ts
    * `evictable`): the pass encodes the mips of every layer it wrote at its end, and a layer written twice in one
    * pass was two colour attachments of one mip pass - a validation error that invalidated the frame's whole
-   * upload (request terrain-render-15).
+   * upload.
    */
   readyFrame = -1;
 
@@ -222,13 +222,13 @@ export interface SelectParams {
    * Ask for the tiles under the view EAGER_LEVELS levels at a time: where a wanted tile is not resident, its
    * children and theirs are wanted as well, judged by the bounds they inherit (a little wider than their own
    * will be). After a cut and at the start the workers then stay busy and a view streams in a third of the
-   * round trips (request app-integration-11). Deeper than that the inherited bounds are too wide to ask by:
+   * round trips. Deeper than that the inherited bounds are too wide to ask by:
    * the whole chain at once asked for twice the tiles of the pad view.
    */
   eager?: boolean;
   /**
    * A frame index that counts as "the frame before" besides `frameIndex - 1`: after the temporal sequences
-   * have been restarted with a step in the frame index (RENDER_API section 13, frame-exact capture), the
+   * have been restarted with a step in the frame index (frame-exact capture), the
    * frame of the last selection before the step. Without it every drawn tile above level 0 took the step
    * for a cut and faded in again, level by level (a tile's children are not drawn while it fades): 21 frames
    * per level of the view, 150 frames in low orbit.
@@ -337,7 +337,7 @@ export class BodyQuadtree {
 
   /**
    * THE BOUNDS OF A TILE AND OF EVERYTHING BELOW IT, as a function of the bakes that are known and of nothing
-   * else (request ocean-15): not of the order in which tiles arrived, and not of when a node was made.
+   * else: not of the order in which tiles arrived, and not of when a node was made.
    *  - not baked: what its parent's range allows it (the parent's range widened by the slack of its level);
    *  - baked: its own vertex range, extended towards the parent's surface by at most that slack (the morph);
    *    `dMin` / `dMax`, `ask`, `askTop` and `standIn` as TileNode says.
@@ -602,8 +602,8 @@ export class BodyQuadtree {
   private counted = false;
 
   /**
-   * WHAT A CAMERA SELECTION THAT IS KEPT DEPENDS ON besides its parameters (request app-integration-27, and
-   * core-2 part 3: a view at rest walked the tree in every frame for the same answer, 0.6 to 0.8 ms with
+   * WHAT A CAMERA SELECTION THAT IS KEPT DEPENDS ON besides its parameters
+   * (a view at rest walked the tree in every frame for the same answer, 0.6 to 0.8 ms with
    * 1,300 tiles). `version` changes whenever a bake arrives or goes (a tile became READY or was evicted);
    * `deferWake` is the earliest frame at which a tile the last camera selection was refused (given up for
    * want of a pool layer) may be asked for again. A caller that finds the parameters, `version` and the
@@ -679,7 +679,7 @@ export class BodyQuadtree {
     // Quadrants the node draws itself (child beyond its range, not ready, or culled), and which of those
     // can be seen: by the bound of what the node draws there (its own geometry over the quadrant), never by
     // the bounds of the child, which are another surface's and are the child's own only where the child
-    // happens to be resident (request ocean-15: one view, loaded thirteen times, had nine sets of them).
+    // happens to be resident (one view, loaded thirteen times, had nine sets of them).
     let mask = 0;
     let seen = 0;
     for (let q = 0; q < 4; q++) {
@@ -791,7 +791,7 @@ export class BodyQuadtree {
 
 /**
  * shellDistance of tileMath.ts without allocations (the selection's inner loop). The nearest of the candidates is
- * found by their sines and chords, and its angle taken once (request terrain-render-13: a camera in motion walks
+ * found by their sines and chords, and its angle taken once (a camera in motion walks
  * some two thousand nodes a frame, four children each and every observer for each, up to six arcsines a call): the
  * arcsine and 2 arcsin(c / 2) are increasing, so the angle is the very number the smallest of the per-candidate
  * angles was (tests/unit/terrain-render/shellDistance.test.ts holds it to the bit against the form before).

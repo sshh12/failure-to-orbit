@@ -1,5 +1,5 @@
 /**
- * REVIEW 3 OF THE PACKAGE (docs/qa/v2/universe-directory.review-3.md), FINDINGS 1 AND 2, BY THE LEAD's LAWS OF REQUEST
+ * REVIEW 3 OF THE PACKAGE, FINDINGS 1 AND 2, BY THE LEAD's LAWS OF REQUEST
  * universe-directory-55 - what a player meets first. The review's probes E and F1 (out/scratch/universe-directory-review-3/
  * e-pad.test.ts, f-directory.test.ts) made cases.
  *

@@ -3,7 +3,7 @@
  * goes through one Projector built from the CameraState of the frame, so what is drawn and what the
  * pointer is tested against are the same numbers.
  *
- * Conventions (docs/ARCHITECTURE.md sections 3 and 4): positions are ROOT-frame float64; the camera eye is
+ * Conventions: positions are ROOT-frame float64; the camera eye is
  * the origin of "view" space (+X right, +Y up, looking down -Z); the projection is
  * mat4.perspectiveReversedZInfinite(fovY, aspect, NEAR_PLANE). Screen coordinates are device pixels with
  * the origin at the top-left corner and +y down (the framebuffer convention of WebGPU).

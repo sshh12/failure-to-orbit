@@ -1,5 +1,5 @@
 /**
- * WHAT THE EFFECTS DRAW OF A CRAFT'S ENGINES AND THRUSTERS (request vfx-15, the lead's law of 2026-12-15): A PLUME IS
+ * WHAT THE EFFECTS DRAW OF A CRAFT'S ENGINES AND THRUSTERS (the lead's law of 2026-12-15): A PLUME IS
  * DRAWN ONLY WHILE THE SIMULATION APPLIES ITS FORCE. What is drawn follows what the simulation does to the craft on the
  * tick, not a module state that happens to stand at a value. Pure (no GPU).
  *

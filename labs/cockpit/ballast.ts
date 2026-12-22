@@ -1,6 +1,6 @@
 /**
  * GPU ballast for the cockpit perf spec: a fullscreen burn in the compute hook so the GPU is as busy as a
- * game frame while the cockpit's passes are timed (RENDER_API section 14: an RTX 5090 with only a lab's
+ * game frame while the cockpit's passes are timed (an RTX 5090 with only a lab's
  * 1-2 ms of work clocks down and reads 2-5 x slower). An empty pass right behind the burn takes the tail
  * of the burn that is still in flight at its end timestamp, so it is not charged to the next pass.
  */

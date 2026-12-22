@@ -1,8 +1,8 @@
 /**
  * What the milestone evaluator is told about a craft's flight (milestones.ts, `MilestoneHost`): the standard
  * numbers of a record, the touchdown numbers, the peaks and the separation bookkeeping. Read-only over the
- * vessel: nothing here moves anything. (With the milestones it is the objective observer's: objectives.ts;
- * MIGRATION_V2 section 5. Both stood in src/sim/world until session-switch.)
+ * vessel: nothing here moves anything. (With the milestones it is the objective observer's: objectives.ts.
+ * Both stood in src/sim/world until session-switch.)
  */
 import type { SurfaceTarget } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';

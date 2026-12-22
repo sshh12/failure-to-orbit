@@ -7,7 +7,7 @@
  * A READY tile with READY children, a pinned tile (always-resident levels) and a tile touched recently are
  * never evicted, so a drawn tile's parents and image owners are always resident.
  *
- * Full pools (request app-integration-7). The pools are fixed, and a view can ask for more tiles than they
+ * Full pools. The pools are fixed, and a view can ask for more tiles than they
  * hold (the pad at 1440p with a vessel observer did). Three things keep that from costing anything but
  * detail: `demand()` reports the live demand on each pool so that the feature can shrink its level ranges
  * until the view fits (feature.ts, `lodScale`); a frame looks for an evictable tile at most once per kind of
@@ -255,8 +255,8 @@ export class TileStreamer {
    * THE ALWAYS-RESIDENT TILES THAT ARE NOT RESIDENT YET (true: it will need an image layer as well), and how many
    * of them need an image. Their layers are KEPT FREE for them (`reserve`): no other arrival takes the last free
    * layers they will need, so an always-resident tile finds a layer whatever a view has asked for - a full pool
-   * refuses what a view asks beyond it, it never refuses the levels that stand in for everything else (request
-   * terrain-render-15: a long lens's view filled the pools and the page failed on an always-resident tile).
+   * refuses what a view asks beyond it, it never refuses the levels that stand in for everything else
+   * (a long lens's view filled the pools and the page failed on an always-resident tile).
    */
   private readonly pinsWaiting = new Map<TileNode, boolean>();
   private pinImagesWaiting = 0;
@@ -311,7 +311,7 @@ export class TileStreamer {
     const init: WorkerInit = { type: 'init', defs: workerDefs, source: absoluteTileSourceSpec(this.source, globalThis.location.href), bodies: bodyIds, cacheBytes: this.options.workerCacheBytes };
     // On packs the workers read through THE PAGE'S ONE READER (sharedReader.ts): each gets a port of it, and
     // none makes a pack source of its own (eight sources read the indexes and the coarse pyramid eight times
-    // and each other's neighbours again: 630 MB for the menu's view, docs/handoff/cold-start.md).
+    // and each other's neighbours again: 630 MB for the menu's view).
     const reader = init.source.kind === 'pack' ? sharedPackReader(init.source) : null;
     for (const slot of this.workers) {
       const port = reader?.connect();
@@ -436,7 +436,7 @@ export class TileStreamer {
     job.node.state = TILE_UPLOADING;
     this.arrived.push({ result: msg, node: job.node, body: job.body, at: performance.now() + this.delayMs, stalled: 0 });
     // The next job goes out at once: the bake rate must not depend on the frame rate (at start-up the first
-    // frames take half a second each, and eight workers baked 90 tiles in 11 s; request app-integration-11).
+    // frames take half a second each, and eight workers baked 90 tiles in 11 s).
     this.dispatch();
   }
 
@@ -679,8 +679,8 @@ export class TileStreamer {
       if (this.evictedLately.delete(`${a.body.id}/${n.id}`)) this.s.streamedAgainTotal++;
       count++;
       // What else a tile needs before it can be drawn is made here, inside the upload's time (the loop's
-      // clock and the running cost of a tile hold it): the feature's record of the tile (request
-      // app-integration-27: built in the frame that first drew a tile, the records of a batch of arrivals
+      // clock and the running cost of a tile hold it): the feature's record of the tile
+      // (built in the frame that first drew a tile, the records of a batch of arrivals
       // were 1.8 to 2.8 ms of one frame).
       this.onReady?.(a.body, n);
       s.lastUploadTileMs += lap();

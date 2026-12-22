@@ -268,7 +268,7 @@ export interface LightingDef {
   plasmaLuminance: number;
   plasmaColor: [number, number, number];
   /**
-   * What the cockpit tells the exposure meter the panes show of the entry sheath (request cockpit-19: the
+   * What the cockpit tells the exposure meter the panes show of the entry sheath (the
    * meter cannot see it): pairs [plasma intensity, luminance through a window in cd/m^2], rising. The
    * picture's own value is the vfx package's 'vfx.plasmaWindow' (a GPU resource the cockpit's shaders read);
    * these numbers are that package's reported values, for the meter's hint only.
@@ -289,7 +289,7 @@ export interface ExperienceDef {
     maxAmplitude: number;
     frequencies: number[];
     buffet: { peak: number; mach: number; width: number };
-    /** How the shake is shown at the frame rate the frames are drawn at (shake.ts; request cockpit-23). */
+    /** How the shake is shown at the frame rate the frames are drawn at (shake.ts). */
     display: ShakeDisplay;
   };
 }

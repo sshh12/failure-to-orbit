@@ -196,7 +196,7 @@ test('lighting inputs: transmittance, cloud shadows, sky irradiance, probe SH an
   expect(g(await centre()) / g(base)).toBeCloseTo(0.5, 2);
   await page.evaluate(() => window.__rc!.probes.inputs.setTransmittance(null));
 
-  // Far cloud shadow from the coverage map (request atmosphere-clouds-6): of the sun's illuminance the share
+  // Far cloud shadow from the coverage map: of the sun's illuminance the share
   // exp(-c x tau / mu_s) arrives at all, exp(-c (1 + 7 c) x tau / mu_s) of it in the beam, the rest from the
   // cloud base. A horizontal matt card in the open receives the two together.
   await page.evaluate(() => window.__rc!.probes.inputs.setCloudFar({ coverage: 0.5, opticalDepth: 1 }));
@@ -210,7 +210,7 @@ test('lighting inputs: transmittance, cloud shadows, sky irradiance, probe SH an
   // the ground: exp(-map x scale / mu_s).
   await page.evaluate(() => window.__rc!.probes.inputs.setCloudNear({ opticalDepth: 0.5 }));
   expect(g(await centre()) / g(base)).toBeCloseTo(Math.exp(-0.5 / muS), 2);
-  // The map is depth-resolved (request atmosphere-clouds-3). The ground INSIDE the layer, a quarter of its
+  // The map is depth-resolved. The ground INSIDE the layer, a quarter of its
   // depth below the top (top 2 m above the ground, 8 m deep): a quarter of the optical depth above it.
   await page.evaluate(() => window.__rc!.probes.inputs.setCloudNear({ opticalDepth: 0.5, top: 2, thickness: 8 }));
   expect(g(await centre()) / g(base)).toBeCloseTo(Math.exp(-0.125 / muS), 2);
@@ -287,7 +287,7 @@ test('lighting inputs: transmittance, cloud shadows, sky irradiance, probe SH an
   expect(lit / expectLight).toBeGreaterThan(0.95);
   expect(lit / expectLight).toBeLessThan(1.08);
 
-  // Source radius (request vfx-5): the same light as a sphere of 3 m radius 1 m above the card (the card is
+  // Source radius: the same light as a sphere of 3 m radius 1 m above the card (the card is
   // inside it) gives the illuminance at the source's surface, I / R^2, not I / d^2: nine times less.
   await page.evaluate(() => {
     const c = window.__rc!.stand!.whiteCard.pos;
@@ -313,7 +313,7 @@ test('lighting inputs: transmittance, cloud shadows, sky irradiance, probe SH an
   expect(besidePoint).toBeLessThan(1e-6);
   expect(besideSphere).toBeGreaterThan(0.02 * ((albedo * (1e5 / 2.5)) / Math.PI) * exposure);
 
-  // Spot light (request vehicle-pad-2), 4 m above the card, cone 10 / 20 deg: on the axis the point light's
+  // Spot light, 4 m above the card, cone 10 / 20 deg: on the axis the point light's
   // value; the card 15 deg off the axis gets the smoothstep in the cosine (0.62); 30 deg off it gets nothing.
   const spot = async (tiltDeg: number): Promise<number> => {
     await page.evaluate((tilt) => {
@@ -357,7 +357,7 @@ test('lighting inputs: transmittance, cloud shadows, sky irradiance, probe SH an
   console.log(`standard material: env.sh9 alone ${stepEnv.toFixed(5)}, env.sh9 + sky table ${stepEnvSky.toFixed(5)}; no ambient ${g(stepBase).toFixed(5)}, sky table alone ${stepSky.toFixed(5)}`);
   expect(Math.abs(stepEnvSky - stepEnv)).toBeLessThan(1e-4 * stepEnv);
   expect(Math.abs(stepSky - g(stepBase))).toBeLessThan(1e-4 * g(stepBase));
-  // Under cloud (request atmosphere-clouds-6, addendum) a probe-lit surface takes the cloud base as well:
+  // Under cloud (addendum) a probe-lit surface takes the cloud base as well:
   // the probe is captured at the camera and does not hold the cloud over this surface. The step's top
   // receives the share exp(-0.5 / mu_s) of its clear value (beam + cloud base), not the beam alone, and of
   // the probe's light it keeps mix(0.35, 1, beam).

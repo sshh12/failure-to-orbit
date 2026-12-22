@@ -1,7 +1,7 @@
 /**
  * Lab-only GPU ballast for the perf spec. An RTX-class GPU that only has this lab's fraction of a millisecond of
  * work per frame drops into a low clock state, and small passes then read several times slower with a p99 that
- * jumps from run to run (docs/handoff/render-core.md section 4.1). The navball budget (ARCHITECTURE 17.1) is for
+ * jumps from run to run. The navball budget is for
  * the game's frame, which keeps the GPU busy for 9-11 ms, so the perf spec measures with this pass burning a
  * set number of hash iterations per pixel of a 2560 x 1440 scratch target (about 7 ms once calibrated).
  *

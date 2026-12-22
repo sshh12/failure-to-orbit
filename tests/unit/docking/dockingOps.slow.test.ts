@@ -1,5 +1,5 @@
 /**
- * Docking as OPERATIONS and as island state (ARCHITECTURE 7.5; island-core's hand-off 1.4, 1.6; work package
+ * Docking as OPERATIONS and as island state (island-core's hand-off 1.4, 1.6; work package
  * contact-docking): a replica that applies the server's `capture`, `release` and `merge` at their stamps and
  * the undock command at its tick follows a dock and an undock with the server's ids; a checkpoint in the
  * middle of a soft capture continues bit for bit; two craft at one port in one step are ordered by id, and the
@@ -111,7 +111,7 @@ describe('docking as operations', () => {
     expect(docked).toBe(true);
     expect(restored).toBeGreaterThanOrEqual(5);
     for (const c of copies) expect(c.island.members.map((m) => m.vessel.id)).toEqual(live.members.map((m) => m.vessel.id));
-    // AND THE DOCKED ASSEMBLY ITSELF DECODES (request contact-docking-1: a hard-docked port names its peer, which the
+    // AND THE DOCKED ASSEMBLY ITSELF DECODES (a hard-docked port names its peer, which the
     // vessel codec's fit check refused): restored from its bytes it goes on as the one that was never encoded.
     const assembly = decodeIsland(s.deps, live.encode());
     expect(assembly.members[0]!.vessel.links).toHaveLength(1);

@@ -1,5 +1,5 @@
 /**
- * TWO EXPOSURES IN AN INTERIOR VIEW (request core-22, round picture-stability 9; RENDER_API 13, "Two exposures in an
+ * TWO EXPOSURES IN AN INTERIOR VIEW (round picture-stability 9; RENDER_API 13, "Two exposures in an
  * interior view"). The lead's law: in the cockpit the eye sees both - the world through the windows exposed as the chase
  * view of the same moment exposes it, the cabin as rule 9 exposes it, meeting at the window's frame.
  *
@@ -235,7 +235,7 @@ async function sheet(page: Page, file: string, title: string, rows: { label: str
 }
 
 /**
- * THE HISTORY WHERE A PIXEL CHANGES FROM CABIN TO WINDOW (request core-22, point 6; the lead's care): the head turned at 1.5
+ * THE HISTORY WHERE A PIXEL CHANGES FROM CABIN TO WINDOW (the lead's care): the head turned at 1.5
  * degrees a frame for 24 frames from the seat's view (the live loop, one frame each), the resolved image of the last frame
  * against the same view settled; pixels off by more than 30 % of the settled one (the atmosphere suite's own rule),
  * counted in a band of 6 px either side of the window's edge (where the material id changes) and elsewhere - one exposure

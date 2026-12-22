@@ -1,4 +1,4 @@
-"""Colour constraint of the Moon's `albedo` layer and `albedoLowRes` map (request sky-lighting-6).
+"""Colour constraint of the Moon's `albedo` layer and `albedoLowRes` map.
 
     data/cache/moon/venv/Scripts/python.exe -I tools/bake/moon/colour.py [--steps fit,apply,build] [--force]
 

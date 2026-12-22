@@ -1,5 +1,5 @@
 /**
- * A KEY STATES THE CRAFT WITH A PILOT AT ITS HELM, STEPPED OR NOT (request universe-directory-15, netcode-client:
+ * A KEY STATES THE CRAFT WITH A PILOT AT ITS HELM, STEPPED OR NOT (netcode-client:
  * a predicting replica can integrate a craft the server holds at rest under its pilot, and then no key and no
  * delta stated the craft). `islandKeyOf` stated the members whose mode is `integrated` and no other; it now
  * states the helm's craft too, with the island's own pose of that tick and its control state, once a key. A

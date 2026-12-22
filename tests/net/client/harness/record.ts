@@ -21,7 +21,7 @@ export class IslandRecord {
   poseSeconds = 30;
   /** The islands at the ticks hashed, bytes and all (`WorldServer.tickRecord`): as many ticks as `hashes` keeps at most. */
   readonly ticks = new ServerTicks(this.poseSeconds * TICKS_PER_SECOND * 2);
-  /** Every outcome the host's islands reported (`WorldServer.outcomes`; request netcode-client-16). */
+  /** Every outcome the host's islands reported (`WorldServer.outcomes`). */
   readonly outcomes = new OutcomeLog();
   readonly islandParts = new Map<string, number>();
   readonly contactTicks = new Set<string>();

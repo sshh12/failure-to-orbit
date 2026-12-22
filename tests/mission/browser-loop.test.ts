@@ -1,6 +1,6 @@
 /**
  * The mission through the browser's door: the same pilot, driven by `Sim.advance(1/60, onControlTick)` once
- * per frame with a `snapshot()` per frame, as the app loop does (docs/ARCHITECTURE.md 18.2), on the real
+ * per frame with a `snapshot()` per frame, as the app loop does, on the real
  * Sim and the real tiles. The number of frames is the real time the browser mission will take at 60 Hz.
  */
 import { beforeAll, describe, expect, it } from 'vitest';

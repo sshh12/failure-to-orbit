@@ -10,7 +10,7 @@
  *   timed   forwarded and timed (the ten frame hooks).
  * A member the feature does not have is absent from the wrapper as well, so the core sees the same set of
  * hooks and the same optional calls as without the wrapper. `MEMBERS` is typed by the contract's keys: a
- * member added to the contract does not compile until it is listed here (request core-5: a wrapper that copied
+ * member added to the contract does not compile until it is listed here (a wrapper that copied
  * named members dropped `resetTemporal` and `quality`).
  * Cost: two clock reads per hook call (a few microseconds per frame over all features).
  *

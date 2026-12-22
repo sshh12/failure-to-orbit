@@ -960,7 +960,7 @@ struct Orbital {
   grad: vec3f,         // extra height gradient (body-fixed)
 }
 
-/// Orbital-scale detail (ARCHITECTURE 7.1): octaves of band-limited noise between the pixel footprint and
+/// Orbital-scale detail: octaves of band-limited noise between the pixel footprint and
 /// what the imagery (albedo) and the tile's normal map (relief) resolve.
 fn orbitalDetail(t: TileRecord, local: vec3f, cb: ClassBlend, footprint: f32, imageTexel: f32, normalTexel: f32, steep: f32) -> Orbital {
   var o: Orbital;
@@ -1432,7 +1432,7 @@ ${DETAIL_WGSL}
   // and the mean of lit and shaded grains is what the facet term of the regolith BRDF and the slope's own
   // cosine already give, smoothly.
   packed.extra.b = saturate(detail.shadow * mat.p8.a * smoothstep(0.03, 0.14, muTerrain));
-  // RT4.a: the smallest filter of the sun-shadow lookup, in metres on the ground (request terrain-render-4).
+  // RT4.a: the smallest filter of the sun-shadow lookup, in metres on the ground.
   // The terrain casts from its own tiles, so the shadow of a crater rim on its floor is drawn by a mesh of
   // quads of this tile's level: filtered over one such quad its edge is the smooth curve of the rim, not the
   // polygon (no gear teeth from orbit). Near the eye it is left to the lookup's own filter: a vessel's or a

@@ -2,8 +2,8 @@
  * Request island-core-7, end to end: a predicting replica that is given NOTHING but what the wire carries
  * (the `islandEnter` and every `islandOp`, encoded to frames and decoded again) is the server at every
  * control tick of a real break-up. It finds the member of an operation by the message's `vesselId`, never by
- * a slot of the body, and applies each operation when it stands at the message's `tick` (THE STAMP,
- * docs/handoff/island-core.md 1.4): after its own step from tick - 1, before the step of this tick.
+ * a slot of the body, and applies each operation when it stands at the message's `tick` (THE STAMP):
+ * after its own step from tick - 1, before the step of this tick.
  *
  * The flights are the island's own (tests/unit/sim-island/replica.test.ts, finding N2 of its second review):
  * the capsule and the stack of 42 parts thrown at the air, where a destroy removes a whole member in the same
@@ -31,7 +31,7 @@ function overTheWire<T extends IslandEnterMessage | IslandOpMessage>(messages: r
 }
 
 /**
- * What a predicting client does with the operations it receives (docs/handoff/island-core.md 1.4, wire-protocol
+ * What a predicting client does with the operations it receives (wire-protocol
  * 0.9): it runs ahead of them, keeps the bytes of its island at every tick it has stood at (after its own step
  * to the tick, before any operation of that stamp), and when an operation arrives it ROLLS BACK to the stamp,
  * APPLIES the operations of that stamp in the order of their `seq`, and REPLAYS to where it stood, applying
@@ -114,8 +114,8 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
    *   (a) AT EVERY CONTROL TICK the replica agrees with the server by the island's law (`replicaAgrees`: a debris
    *       member in contact within its tolerance, everything else to the bit);
    *   (b) AT EVERY CONTROL TICK AT WHICH THE SERVER FOLLOWS NO PIECE OF DEBRIS through a contact the replica IS
-   *       the server's hash; by count, every such tick of the scene, counted from the server's island (request
-   *       server-persistence-22: "never fewer than three in four" was a number of the seeds - of 240 control ticks
+   *       the server's hash; by count, every such tick of the scene, counted from the server's island
+   *       ("never fewer than three in four" was a number of the seeds - of 240 control ticks
    *       222, 194, 221 and 211 for the stack's seeds 16, 3, 5 and 9 at e7328e88 - and seed 3 made 165 under
    *       contact-docking's crash law of 9fbf205a, where more pieces of its break-up survive to grind on the ground).
    */
@@ -180,7 +180,7 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
         }
         expect(applied).toBe(offered);
         expect(controlTicks).toBeGreaterThan(100);
-        // THE SHARE AT THE SERVER'S HASH, FROM THE RULE (request server-persistence-22, builder 19; it was "three in
+        // THE SHARE AT THE SERVER'S HASH, FROM THE RULE (builder 19; it was "three in
         // four", the seeds' number under the crash law before contact-docking's 9fbf205a, and seed 3 made 165 of 240
         // under the new one): the replica is held to the server's hash AT EVERY CONTROL TICK AT WHICH THE SERVER FOLLOWS
         // NO PIECE OF DEBRIS THROUGH A CONTACT (b), and at the others to the island's law alone (a) - a piece of debris

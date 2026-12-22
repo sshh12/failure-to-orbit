@@ -116,8 +116,8 @@ interface CockpitLabApi {
    */
   occlusionCheck(count: number): Promise<{ vertices: number; values: number; mean: number; p995: number; max: number; flips: number; meanAo: number }>;
   /**
-   * The label atlas the feature holds (painted in the cabin's worker, copied in bands of rows: request
-   * cockpit-24) against the atlas made as the feature made it before: painted on this page's main thread and
+   * The label atlas the feature holds (painted in the cabin's worker, copied in bands of rows)
+   * against the atlas made as the feature made it before: painted on this page's main thread and
    * copied whole. Texels of the first level that differ (0 = the same atlas), the largest difference, the first
    * texel that differs, the texels with ink, and how long the main thread's painting took here.
    */

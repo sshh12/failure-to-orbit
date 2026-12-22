@@ -1,5 +1,5 @@
 /**
- * cold-start, the cloud map (requests atmosphere-clouds-14 and platform-delivery-4 item 2), measured by itself
+ * cold-start, the cloud map, measured by itself
  * on the atmosphere lab: the planet's cloud deck from 800 km, the menu's height.
  *
  * The lab reads the dev server's plain files, whose manifest names no reduced cover (the baked set is not

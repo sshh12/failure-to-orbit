@@ -1,5 +1,5 @@
 /**
- * THE SETTLED SELECTION IS A FUNCTION OF THE CAMERA AND THE BODY (request ocean-15: "a picture is a function of
+ * THE SETTLED SELECTION IS A FUNCTION OF THE CAMERA AND THE BODY ("a picture is a function of
  * the scene"). One view is loaded many times, each load with a history of its own: the order in which the wanted
  * tiles arrive (children before their parents among them), the share of them that arrives at all, other cameras
  * the loader looked from before (eager descents, prefetch passes) and what those left resident, tiles let go of

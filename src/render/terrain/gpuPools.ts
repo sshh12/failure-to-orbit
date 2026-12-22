@@ -103,8 +103,8 @@ export class BatchMipGenerator {
   private nextUniform = 0;
   private wanted = 0;
   /**
-   * The bind group of each (pool, mip level, uniform buffer): made once, then reused (request terrain-render-13:
-   * a frame's mip passes made one bind group each - up to 31 a frame - inside the upload's time).
+   * The bind group of each (pool, mip level, uniform buffer): made once, then reused
+   * (a frame's mip passes made one bind group each - up to 31 a frame - inside the upload's time).
    */
   private readonly binds = new Map<LayerPool, GPUBindGroup[]>();
 

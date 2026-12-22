@@ -1,4 +1,4 @@
-"""A stored height tile patched IN ITS OWN ENCODING (docs/handoff/terrain-artefacts.md, section 12).
+"""A stored height tile patched IN ITS OWN ENCODING.
 
 `frt1.encode_height` chooses a tile's offset from its extremes, so encoding a tile again after some of its samples
 changed can shift EVERY stored count (the same heights, other bytes), and whatever reads the counts with the

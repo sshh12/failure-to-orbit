@@ -1,5 +1,5 @@
 /**
- * A READ OF A DOCUMENT DOES NOT WRITE (request universe-directory-31, item 2; `messages.clockMessageOf`).
+ * A READ OF A DOCUMENT DOES NOT WRITE (`messages.clockMessageOf`).
  *
  * A gateway asks the own clock's message of every session at every pass, to send it when it differs from what the
  * session holds. Making it took the pilot, the clock and the island through the accessors of a caller that may

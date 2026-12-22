@@ -1,5 +1,5 @@
 /**
- * The cost of the UI scrim step (ARCHITECTURE 18.8; RENDER_API 19.3; finding 12 of the presentation sweep's
+ * The cost of the UI scrim step (finding 12 of the presentation sweep's
  * review): the tonemap pass (`core.tonemap`, GPU timestamps) at 2560 x 1440, drawn three ways in ONE run on
  * one page, the windows alternating so that a drift of the machine falls on all alike:
  *

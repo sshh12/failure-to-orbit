@@ -1,5 +1,5 @@
 /**
- * THE LANES' EXECUTOR OF A SHARD (docs/ARCHITECTURE.md 6.2): WHEN the islands are stepped. What is stepped, how
+ * THE LANES' EXECUTOR OF A SHARD: WHEN the islands are stepped. What is stepped, how
  * far it may go and what an input stamped for a tick becomes are the universe's (`Universe.plan`, the scheduler
  * interface: the caller says how much up-time it has, the universe answers each island's lane, target, limit,
  * due tick and commit lag; `UniverseHost.runAwaited`, the one loop every lane runs). NO RULE IS HERE: this file

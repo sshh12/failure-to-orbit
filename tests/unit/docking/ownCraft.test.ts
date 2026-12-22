@@ -189,8 +189,8 @@ describe("her own craft's commands from her seat, at the helm or not (COMMAND_AU
     expect(hers).not.toBe(island.seatOf(SAM)!.vesselId);
     expect(island.member(hers)!.pilot).toBe(ANN);
     expect(island.member(island.seatOf(SAM)!.vesselId)!.pilot).toBe(SAM);
-    // An account commands nothing of a vessel she is not aboard. A PILOT's INPUT IS ADDRESSED TO HER SEAT (request
-    // contact-docking-23): a command naming Sam's vessel is HERS - the stated id is her belief and decides nothing - applied to
+    // An account commands nothing of a vessel she is not aboard. A PILOT's INPUT IS ADDRESSED TO HER SEAT:
+    // a command naming Sam's vessel is HERS - the stated id is her belief and decides nothing - applied to
     // the member her seat is in (her stage there is locked out after the one she fired; her SAS is her ferry's helm's), and
     // Sam's stack and switches are untouched. An account with no seat in the island commands nothing at all, as before.
     const sams = island.seatOf(SAM)!.vesselId;

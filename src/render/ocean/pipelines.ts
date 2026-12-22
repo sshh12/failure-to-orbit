@@ -1,5 +1,5 @@
 /**
- * The ocean's pipelines, none of which is created in a frame (request app-integration-25: the four of the near
+ * The ocean's pipelines, none of which is created in a frame (the four of the near
  * field were made at their first use, and the display stood for 8.6 to 10.4 s the first time the sea was seen
  * from low down).
  *

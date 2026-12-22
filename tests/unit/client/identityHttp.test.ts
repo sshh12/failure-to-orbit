@@ -1,8 +1,8 @@
 /**
- * THE ACCOUNT SERVICE OVER HTTP (`httpIdentityApi` of src/client/identity; request netcode-client-1, item 2).
+ * THE ACCOUNT SERVICE OVER HTTP (`httpIdentityApi` of src/client/identity).
  * `DeviceIdentity` with Node's WebCrypto against AN IN-PROCESS HANDLER OF THE SERVER'S SHAPES, reached through
  * the real endpoint reader (`Endpoints`) with two API candidates. The handler is written from the server's
- * hand-off (docs/handoff/server-persistence.md, section 0), not from its code:
+ * hand-off, not from its code:
  *
  *   POST /api/account { callsign, publicKey }                201 { accountId, callsign, recoveryCode }
  *   POST /api/recover { code, publicKey }                    200 the same three; 401 { error } for a code not known

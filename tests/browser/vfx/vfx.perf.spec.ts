@@ -28,7 +28,7 @@ const WINDOW_FRAMES = 110;
  * must the mean of the per-frame sums with a fifth to spare. withGpuLock keeps other PERF specs away, but
  * other agents' functional specs render on the same GPU while this runs, and a switch to another process
  * lands as a spike of 0.2 ms to several ms on whatever pass is in flight: a window that fails on a busy
- * machine while the mean is far below the budget is such a spike (PACKAGE_RULES 16: the number is then
+ * machine while the mean is far below the budget is such a spike (the number is then
  * provisional, to be re-measured on a quiet machine, not asserted away). All four windows are logged.
  */
 const SCENARIOS: Scenario[] = [

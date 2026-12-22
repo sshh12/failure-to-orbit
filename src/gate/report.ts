@@ -1,5 +1,5 @@
 /**
- * The capability gate's pure part (ARCHITECTURE 24, frontend-ux 9.1-9.2): the report, the adapter class, the
+ * The capability gate's pure part (frontend-ux 9.1-9.2): the report, the adapter class, the
  * mobile rule, the browser family, the operating system and the two keys of the stored graphics settings.
  * The gate runs before the main bundle, so it imports NOTHING (tools/dev/boundaries.test.ts): the required
  * features and limits and the class table are copies of src/core/gpu/device.ts, and

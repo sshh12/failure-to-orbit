@@ -1,5 +1,5 @@
 /**
- * The STRUCTURAL checks of a vehicle (docs/ARCHITECTURE.md 9.2): what can be said of a `VehicleDef` from the
+ * The STRUCTURAL checks of a vehicle: what can be said of a `VehicleDef` from the
  * part library alone, without placing a part. The loader refuses a library whose vehicle fails one of them
  * (src/core/defs/loader.ts); `validateVehicle` of src/sim/vessel/validate.ts runs them first and reports them
  * as issues, then adds what needs the assembler and the collider library (sizes of mated nodes, overlap,

@@ -1,5 +1,5 @@
 /**
- * The tile-source seam (ARCHITECTURE 10.2, 10.4; presentation-sweep acceptance): the terrain lab streams
+ * The tile-source seam (presentation-sweep acceptance): the terrain lab streams
  * through a `TileSourceSpec` of kind `fetch` (the plain files under /tiles, the default of every page) and of
  * kind `pack` (content-addressed packs, read by ranges from the local stack's mirrors), and both draw the
  * same frames to the bit. Each view is captured frame-exactly (a lead-in capture and two that must be one

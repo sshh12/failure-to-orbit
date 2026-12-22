@@ -1,5 +1,5 @@
 /**
- * The body library as it shipped BEFORE the activation of the Sun-rooted set (MIGRATION_V2 step 4.4): the Earth
+ * The body library as it shipped BEFORE the activation of the Sun-rooted set: the Earth
  * at the root, the Moon, the Sun as a light. Its three body files are kept under tools/bodies/reference/v1/bodies
  * (written once by tools/bodies/activate.mjs from the files the activation replaced) and every other file is the
  * live library's: the sites, the vehicles, the scenarios, the render and terrain sections the body files refer to.

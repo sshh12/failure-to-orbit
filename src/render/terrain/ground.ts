@@ -1,6 +1,6 @@
 /**
  * What a placement on the ground (the rock field, the ground cover) may know of the ground under an observer
- * before it asks the height authority for anything (request app-integration-30).
+ * before it asks the height authority for anything.
  *
  * The authority serves bodies lazily: a body that no slot holds has NO HEIGHTS, only bounds, and every
  * synchronous query of it throws `TerrainNotLoadedError` (src/core/contracts/terrain.ts). The terrain itself is

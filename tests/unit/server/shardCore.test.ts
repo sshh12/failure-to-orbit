@@ -43,7 +43,7 @@ interface Rig {
   /** The live clock's tick at the last pass, rounded up to a whole tick. */
   liveTick(): Promise<number>;
   last<T extends FromShard['t']>(t: T): Extract<FromShard, { t: T }> | undefined;
-  /** The seat a session was given, a booked launch's `seatResult` in its frames or the link's `seat` (./rig.ts `Rig.seat`; request universe-directory-45 way (a)). */
+  /** The seat a session was given, a booked launch's `seatResult` in its frames or the link's `seat` (./rig.ts `Rig.seat`). */
   seat(session: number, reqId?: number): Extract<FromShard, { t: 'seat' }> | undefined;
 }
 
@@ -169,7 +169,7 @@ describe('the shard core', () => {
     expect(a.last('opened')).toMatchObject({ ok: true, seat: { vesselId: null } });
     a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Союз-7' } });
     await a.run(0.5);
-    // A LAUNCH IS BOOKED BEFORE ITS SEAT (request universe-directory-45 way (a)): told it waits first in the queue with no
+    // A LAUNCH IS BOOKED BEFORE ITS SEAT: told it waits first in the queue with no
     // wait named while the ground under its pad warms, then seated by the directory's effect (`seatResult` in its frames).
     expect((a.messages.get(1) ?? []).find((m) => m.type === 'spawnQueued')).toMatchObject({ reqId: 1, position: 1, etaSeconds: 0 });
     const seat = a.seat(1)!;
@@ -256,7 +256,7 @@ describe('the shard core', () => {
   }, 120_000);
 
   /**
-   * REQUEST universe-directory-14 (docs/requests/universe-directory-14.md), the case. ARCHITECTURE 15.4, "Flights
+   * REQUEST universe-directory-14, the case. ARCHITECTURE 15.4, "Flights
    * in progress": after a restart "a non-quiescent island starts held on its own clock until every pilot attached
    * before the outage has resumed or the reconnect grace has ended"; "no burn flown without its pilot". What the
    * universe does: nothing holds the island for its pilots (`IslandRec.heldFor` has the member 'pilots' and
@@ -287,7 +287,7 @@ describe('the shard core', () => {
   }, 120_000);
 
   /**
-   * THE GROUND A SHARD HOLDS AND THE IDLE STATE (ARCHITECTURE 6.2, 10.5; server/shard/ground.ts), on a stand-in
+   * THE GROUND A SHARD HOLDS AND THE IDLE STATE (server/shard/ground.ts), on a stand-in
    * that writes down every hold: the home bodies from the start and no pad; a site's pads from the first request
    * that names the site, and the request answered after them; the shard RESTS when nothing has flown, nobody was
    * connected and no vessel was on a clock for the interval (everything let go, the launch bodies held again),

@@ -1,5 +1,5 @@
 /**
- * The Armed tier as events (ARCHITECTURE 6.2; src/sim/island/armed.ts): an Armed member is not stepped and
+ * The Armed tier as events (src/sim/island/armed.ts): an Armed member is not stepped and
  * not placed, and no wake-up is missed. The oracle of these tests is the rule itself, evaluated here on
  * every pair at every test tick from the members' states: a member that was Armed and is inside a margin at
  * a test tick has left the tier in that very tick, and none has left it without a reason.

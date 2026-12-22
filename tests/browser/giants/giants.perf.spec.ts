@@ -1,7 +1,7 @@
 /**
  * planet-render round 1, acceptance (e): the frame's cost with a giant filling the screen and with none in view,
  * at 1440p, quality 1, in attribution mode (every feature's hook in its own timed pass), with a ballast that holds
- * the GPU at the clock of a real frame (RENDER_API section 14). Reported per pass: the median over windows of each
+ * the GPU at the clock of a real frame. Reported per pass: the median over windows of each
  * window's p50 and p99. Lines of ARCHITECTURE 29.1's LEO column the giant's passes stand against: the terrain's
  * G-buffer (1.5 ms; the deck is the giant's surface), the atmosphere (0.9 ms); the rings have no line (a package
  * without one may cost 0.1 ms). Class gpu, alone on the GPU.

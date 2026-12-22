@@ -1,5 +1,5 @@
 /**
- * The pilot's seat as the view drives it (ARCHITECTURE 6.3, 7.1 "View"; 7.2 "nothing reaches an island except
+ * The pilot's seat as the view drives it (7.1 "View"; 7.2 "nothing reaches an island except
  * as a tick-stamped input"). The plan is the view's and is no island state: what the island must know of it
  * travels in the pilot's inputs. The hold direction of a 'maneuver' or target SAS mode goes with the
  * controls, the velocity the prograde / normal / radial holds refer to is the `reference` input (it follows
@@ -59,7 +59,7 @@ export class PilotSeat {
   }
 
   /**
-   * THE SEAT'S VESSEL IS GONE (the lead's rule of 2026-12-03; requests universe-directory-28 and netcode-client-5):
+   * THE SEAT'S VESSEL IS GONE (the lead's rule of 2026-12-03):
    * the host still names a vessel as the pilot's, the view has not been told that it is lost, and nothing holds
    * it any more: an operation of the island destroyed it, or a hard dock merged it into another vessel. From the
    * step in which that happens until the host has said what the pilot has now (the wreck in view, a survivor,

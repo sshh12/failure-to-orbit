@@ -1,5 +1,5 @@
 /**
- * THE SPLASH CROWN IS TRANSLUCENT WATER (request vfx-14): spray lit by the sky and the sun - thin sheets and droplets,
+ * THE SPLASH CROWN IS TRANSLUCENT WATER: spray lit by the sky and the sun - thin sheets and droplets,
  * grey-blue where the sky lights them, warm only where a low sun shines through from behind, NEVER BRIGHTER THAN A WHITE
  * CARD IN THE SAME LIGHT (src/render/vfx/sprayLight.ts). Not an acceptance run: skipped unless VFX_CROWN names its arms
  * (comma-separated):

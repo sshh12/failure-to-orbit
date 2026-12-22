@@ -1,5 +1,5 @@
 /**
- * Planning state of one pilot's vessel, local to the view (ARCHITECTURE 6.3, 7.1 "View"): the selected
+ * Planning state of one pilot's vessel, local to the view (7.1 "View"): the selected
  * target, the maneuver nodes, the predicted patches, the bookkeeping of the burn in hand, the stage figures
  * and the navball's mode. Nothing here is simulation state of the island: the island learns of a plan only
  * through the hold direction the pilot's controls carry.
@@ -210,7 +210,7 @@ export class Planning {
     this.targetRevision = t.revision;
     if (!v3.isFinite(t.r) || !v3.isFinite(t.v)) return;
     const system = this.frames.system;
-    // Both chains are searched over THREE revolutions (ARCHITECTURE 8.4): the target's forecast is predicted as far, and
+    // Both chains are searched over THREE revolutions: the target's forecast is predicted as far, and
     // a chain that ends on a closed conic with no event in three revolutions is followed round it that long.
     const forecast = predictPatchesWithOrbits(system, { bodyId: t.bodyId, r: t.r, v: t.v }, s.ut, [], { terrainHeight: this.frames.coarseHeight, encounterRevolutions: THREE_PERIOD_ENCOUNTER_SEARCH, ...this.lost() });
     this.approaches = distinctApproaches(system, threeRevolutions(ownChain(p.current, p.planned)), threeRevolutions(forecast.current));
@@ -249,7 +249,7 @@ export class Planning {
     }
     // The cache is refreshed by physics steps and by changes of the vehicle, neither of which happens on a
     // coast: delta-v, burn time and propellant do not change there, the local gravity does. The ratio is
-    // restated at the gravity of now on every read (request flight-ui-8).
+    // restated at the gravity of now on every read.
     if (s.present) {
       const g = this.frames.gravityAt(s.bodyId, s.r);
       for (let i = 0; i < this.stageInfo.length; i++) this.stageInfo[i]!.twr = this.stageAcceleration[i]! / g;

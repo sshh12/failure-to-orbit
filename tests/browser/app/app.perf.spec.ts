@@ -9,7 +9,7 @@
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/app.perf.spec.ts --project=perf
  *
  * The requestAnimationFrame lines are judged only on the nominal 60 Hz harness clock (measured after each run's
- * windows, tests/browser/harness.ts `measureHarnessClock` / `expectNominalClock`; request app-integration-8): with
+ * windows, tests/browser/harness.ts `measureHarnessClock` / `expectNominalClock`): with
  * the monitor asleep Chrome paces frames at 57.5 Hz, and the test then fails saying that they were not judged.
  *
  * 2560 x 1440 at render scale 1 (1440p internal), quality governor off (qualityScale 1), measured under the
@@ -295,7 +295,7 @@ async function terrainParts(page: Page, name: string): Promise<Record<string, { 
 
 /**
  * Wait for streaming to finish; at 1440p the terrain on the pad never becomes idle (its tile pool is full and a
- * few hundred uploads wait for a slot for ever: request app-integration-7), so after a minute the frame is measured
+ * few hundred uploads wait for a slot for ever), so after a minute the frame is measured
  * as it is, with the busy features and the terrain's counters recorded beside the numbers.
  */
 async function settle(page: Page): Promise<{ idle: boolean; busy: string[]; terrain: unknown; loading: string }> {
@@ -336,7 +336,7 @@ function judgePacing(clock: FrameClockStats, checkpoints: Checkpoint[]): void {
 }
 
 /**
- * The frame-interval line of the checkpoints (ARCHITECTURE 29), judged on a nominal clock only; on any other
+ * The frame-interval line of the checkpoints, judged on a nominal clock only; on any other
  * the test fails with the reason (it is never judged against a slower clock, and never passed unjudged).
  */
 function expectPacing(clock: FrameClockStats, checkpoints: Checkpoint[]): void {

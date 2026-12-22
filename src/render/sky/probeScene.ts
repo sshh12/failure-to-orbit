@@ -41,7 +41,7 @@ export interface ProbeScene {
 /**
  * Bodies the render core lights a surface at `point` with as planetshine, and their weights: the receiver is
  * the nearest body when the point is lower than half its radius above it (then the list is computed at that
- * body's centre), else free space at the camera (deferred lighting, RENDER_API section 7).
+ * body's centre), else free space at the camera (deferred lighting).
  */
 export function planetshineWeights(point: Vec3, cameraRoot: Vec3, snapshot: SimSnapshot, defs: DefLibrary): Map<string, number> {
   const out = new Map<string, number>();

@@ -7,7 +7,7 @@
  */
 import type { BodyDef, DeckRenderDef, RingRenderDef } from '@/core/contracts/defs';
 
-/** The deck's detail below its map (round 3, item 1; detail.ts): `DeckRenderDef.detail` (request lead-27), checked by the loader. */
+/** The deck's detail below its map (round 3, item 1; detail.ts): `DeckRenderDef.detail`, checked by the loader. */
 export type DeckDetail = DeckRenderDef['detail'];
 export type DeckData = DeckRenderDef;
 export type RingData = RingRenderDef;
@@ -19,7 +19,7 @@ export interface GiantData {
   rings: RingData | null;
 }
 
-/** One map of a `<id>.maps.json` descriptor (the planet bake's; docs/handoff/planet-bake.md section 1). */
+/** One map of a `<id>.maps.json` descriptor (the planet bake's). */
 export interface MapDescriptor {
   path: string;
   width: number;

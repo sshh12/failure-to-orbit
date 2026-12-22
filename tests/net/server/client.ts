@@ -289,7 +289,7 @@ export class WireClient {
     return id;
   }
 
-  /** A time request (`time` of the session layer, which paces it as the directory counts it: request server-persistence-27); its id. */
+  /** A time request (`time` of the session layer, which paces it as the directory counts it); its id. */
   time(tick: number, request: TimeRequest): number {
     let id = -1;
     this.driver.enter((s) => {

@@ -1,5 +1,5 @@
 /**
- * Time synchronisation and the input-margin loop, as pure functions (ARCHITECTURE 13.2, 13.5).
+ * Time synchronisation and the input-margin loop, as pure functions.
  *
  * Time sync: `timeSync` round trips give samples (client send, server receive, server send, client receive,
  * and the directory up-time at the server's send). The round trip is what the network took
@@ -95,7 +95,7 @@ export function addSample(samples: readonly SyncSample[], s: SyncSample, keep = 
 // ------------------------------------------------------------------------------------- input margin
 
 export interface LeadParams {
-  /** The jitter buffer: two control ticks (ARCHITECTURE 6.2), ms. */
+  /** The jitter buffer: two control ticks, ms. */
   jitterBufferMs: number;
   /** The margin the loop aims for, ms (one control tick early by default). */
   targetMarginMs: number;

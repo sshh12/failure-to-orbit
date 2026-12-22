@@ -1,5 +1,5 @@
 /**
- * The records of the directory (docs/ARCHITECTURE.md 5.1, 6.1): vessels, clocks, islands as the directory
+ * The records of the directory: vessels, clocks, islands as the directory
  * knows them, accounts and their sessions, and what the directory hands to whoever hosts it (`Effect`).
  *
  * A passive vessel costs one `VesselRec` and one craft entry and nothing else: its forecast chain exists
@@ -281,7 +281,7 @@ export class VesselRec {
   }
 }
 
-/** A member of a clock (ARCHITECTURE 5.2). */
+/** A member of a clock. */
 export interface MemberRec {
   accountId: string;
   vesselId: string;
@@ -302,7 +302,7 @@ export interface ProposalRec extends TimeProposal {
   forVesselId: string | null;
 }
 
-/** A clock (ARCHITECTURE 5.2). The schedule is the closed form of `clockTickAt`. */
+/** A clock. The schedule is the closed form of `clockTickAt`. */
 export interface ClockRec {
   id: string;
   kind: ClockKind;
@@ -360,7 +360,7 @@ export interface CopyRec {
   outsideSinceTick: number | null;
 }
 
-/** An island as the directory knows it (ARCHITECTURE 5.1, 6.1). */
+/** An island as the directory knows it. */
 export interface IslandRec {
   id: string;
   clockId: string;
@@ -403,7 +403,7 @@ export interface IslandRec {
   prevReportUpMs: number;
 }
 
-/** An account as the directory keeps it (ARCHITECTURE 15.5, 25, 26). */
+/** An account as the directory keeps it. */
 export interface AccountRec {
   id: string;
   callsign: string;
@@ -437,7 +437,7 @@ export interface AccountRec {
  * A craft of an account that the range moved to clear another craft while its owner had no session (U5 at the
  * timeout: by the commit order the later arrival of a pair can be a ship whose owner is away; the second review's
  * finding N2). Nothing was removed: the ship is where the range put it, and its owner is told that, how far, and
- * when: `ShipsMessage.moved` of the wire (protocol 6, request universe-directory-9; `messages.shipsOf`). The
+ * when: `ShipsMessage.moved` of the wire (protocol 6; `messages.shipsOf`). The
  * shape is the wire's.
  */
 export type MovedShip = import('@/core/contracts/net').MovedShip;
@@ -466,7 +466,7 @@ export interface PilotRec {
   /** The clock from whose acceptances the loss of the socket struck the account (`sessions.socketLost`): the acceptance stands again when the socket is back on the same seat. Null or absent: none. */
   lostAccepted?: string | null;
   /**
-   * THE CRAFT HE SITS IN BY THE SEAT THE DIRECTORY GAVE (request universe-directory-51, "one answer to where is Bob"):
+   * THE CRAFT HE SITS IN BY THE SEAT THE DIRECTORY GAVE ("one answer to where is Bob"):
    * the craft the `seat` input of his seat names (`sessions.seatCraftOf`), kept while he is seated - his own craft,
    * which a dock or an undock does not change. Between the attach and the seat's stamp the island holds no seat of his
    * (the input waits in its queue), and an undock between puts him where that input will: in the piece that holds this
@@ -517,7 +517,7 @@ export interface QueueEntry {
   /** The kind of delay last told with the estimate (lead decision F12); null = the plain plan. */
   toldReason: import('@/core/contracts/net').LaunchDelay['kind'] | null;
   /**
-   * THE PAD BOOKED FOR IT WHILE ITS GROUND IS MADE READY (`site/pad`; request universe-directory-45, way (a)): the request
+   * THE PAD BOOKED FOR IT WHILE ITS GROUND IS MADE READY (`site/pad`): the request
    * is served - an interval of its own in that pad's timetable, phase 'warming' - and waits for the host's word that the
    * ground is warm (`pads.padWarm`), first in the queue's order. Absent: it waits for a pad.
    */
@@ -538,7 +538,7 @@ export type Effect =
   | { kind: 'islandOpen'; islandId: string; clockId: string; tick: number; vesselIds: string[]; reason: 'seat' | 'materialise' | 'run' | 'fate' | 'split' }
   | { kind: 'islandClosed'; islandId: string; tick: number }
   /**
-   * A piece of debris is in the Reduced tier from `tick` (ARCHITECTURE 6.2): held by the directory, stepped by
+   * A piece of debris is in the Reduced tier from `tick`: held by the directory, stepped by
    * its host at `time.reducedStep`, paced by `clockId` and solid to the islands of that clock. `from`: the
    * island it left, or null when it was passive and its fate began (U13).
    */
@@ -564,7 +564,7 @@ export type Effect =
   | { kind: 'prompt'; accountId: string; proposalId: string; clockId: string }
   | { kind: 'padReleased'; accountId: string | null; siteId: string; padId: string; reason: 'cleared' | 'rolledBack' | 'safed' }
   /**
-   * A PAD IS BOOKED FOR A LAUNCH AND ITS GROUND IS TO BE MADE READY (request universe-directory-45, way (a); a directory
+   * A PAD IS BOOKED FOR A LAUNCH AND ITS GROUND IS TO BE MADE READY (a directory
    * whose host warms a pad's ground, `UniverseDeps.warmsPads`): the host warms the collision surface under the pad
    * (`HostOptions.warmPad`, asked at every pass) and says when it is warm (`Universe.padWarm`); the craft is built and
    * seated after that, on a warm surface. Said when the interval is booked and again by a directory restored with it.

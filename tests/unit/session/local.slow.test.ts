@@ -1,6 +1,6 @@
 /**
  * LocalSession over the in-process universe (`createSession`, `createLocalSession`): a scripted flight on the
- * real tiles. Until session-switch (MIGRATION_V2 step 4.3) these flights were compared, to the bit, with the
+ * real tiles. Until session-switch these flights were compared, to the bit, with the
  * same flights on the single-clock host `World`, which is gone; what the first one pins is what both hosts
  * had on the day of the switch (2026-12-02: the same control ticks, steps, vessels, milestones and session
  * hash; the attended craft equal to the bit at every 25th control tick). The whole mission against the

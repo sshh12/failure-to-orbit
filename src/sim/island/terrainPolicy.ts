@@ -1,5 +1,5 @@
 /**
- * Deterministic terrain loading of an island and of its host (ARCHITECTURE 7.6).
+ * Deterministic terrain loading of an island and of its host.
  *
  * Terrain is requested only at step boundaries and only from physical triggers:
  *  - slot 'body:<island>': the island's BODY (its resident pyramid, what the stable surface is made of) while a

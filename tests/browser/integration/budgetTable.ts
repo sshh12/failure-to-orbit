@@ -6,8 +6,8 @@
  * TWO KINDS OF ROW.
  *  - 'lines': a checkpoint of the table. Each loaded package is held to the sum of its lines, the frame (the
  *    sum of the packages' p99s) to 11 ms.
- *  - 'frame': a view with every package loaded that is asserted on the FRAME TOTAL alone (request
- *    terrain-render-10): the terrain's three ground views that are over its own line under a lead waiver.
+ *  - 'frame': a view with every package loaded that is asserted on the FRAME TOTAL alone:
+ * the terrain's three ground views that are over its own line under a lead waiver.
  *    A package over its line is tolerable only while the frame holds; the packages' sums are reported.
  *
  * NAMED LEAD WAIVERS. A waiver is granted in the package's own perf spec (`leadWaiver`), with a ceiling in
@@ -100,7 +100,7 @@ export const NAMED_WAIVERS: readonly NamedWaiver[] = [
 
 export const waiversOf = (row: string, pkg: string): NamedWaiver[] => NAMED_WAIVERS.filter((w) => w.row === row && w.pkg === pkg);
 
-/** The checkpoints of the table, in the order of every line's values (ARCHITECTURE 29.1). */
+/** The checkpoints of the table, in the order of every line's values. */
 export const TABLE_CHECKPOINTS = ['pad lift-off', 'ascent 10-40 km', 'LEO', 'LEO cockpit', 'lunar descent', 'reentry', 'splashdown'] as const;
 
 export interface TableLine {

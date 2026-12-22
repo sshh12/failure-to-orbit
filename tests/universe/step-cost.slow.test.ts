@@ -22,8 +22,8 @@
  *                      rules' counts an island of `LATTICE_HOLDS` craft holds real time, one of `LATTICE_FALLS` falls behind -
  *                      the number of craft in mutual contact at which an island begins to fall behind, as THE RULES IN
  *                      FORCE promise it (the weights of 2026-12-15, the pile's term counted), the same number on every
- *                      machine, and what it costs on the development core and on the reference class (request lead-26,
- *                      5(c)). Ordinary contact flown on a shared host at the allowance and at a quarter of it, and the wreck
+ *                      machine, and what it costs on the development core and on the reference class.
+ * Ordinary contact flown on a shared host at the allowance and at a quarter of it, and the wreck
  *                      of tens: ./ordinary-contact.test.ts.
  */
 import { appendFileSync } from 'node:fs';
@@ -123,11 +123,11 @@ function latticeStep(count: number): number {
 
 /**
  * THE NUMBER (request -44 item 2, "say at how many craft in mutual contact an island begins to fall behind"): measured with
- * the rules in force on the review's lattice. FROM THE WEIGHTS OF 2026-12-15 (request lead-26: the medians of three quiet fits,
+ * the rules in force on the review's lattice. FROM THE WEIGHTS OF 2026-12-15 (the medians of three quiet fits,
  * the pile's one term `pieceMeasures`) the counts follow the cost: a lattice of 9 craft holds real time, one of 10 falls
  * behind (until then, with the pile's term 0, the counts said 80 and 90 while the cost said some 7). THE NUMBER IS THE SAME ON
  * EVERY MACHINE (the bound counts; it never reads a clock); WHAT IT COSTS IS THE MACHINE'S (the lead's first answer in lead-26,
- * 5(c), universe F25): a unit is a microsecond of a step on the DEVELOPMENT CORE, and the REFERENCE CLASS (ARCHITECTURE 1: a
+ * 5(c), universe F25): a unit is a microsecond of a step on the DEVELOPMENT CORE, and the REFERENCE CLASS (a
  * Railway vCPU, taken as the development core derated 2.5 times) spends 2.5 microseconds on it. The lattice of 9 craft, 344
  * units a step: 344 us on the development core (4.1 % of a 120 Hz tick of 8,333 us), 860 us on the reference class (10 % of a
  * tick, within the allowance's quarter of one, 2,083 us); of 10 craft, 1,093: 1.09 ms on the development core (13 % of a
@@ -136,7 +136,7 @@ function latticeStep(count: number): number {
  */
 const LATTICE_HOLDS = 9;
 const LATTICE_FALLS = 10;
-/** The reference class against the development core (ARCHITECTURE 1, as the allowance's derivation takes it: request lead-22). */
+/** The reference class against the development core (as the allowance's derivation takes it). */
 const REFERENCE_DERATE = 2.5;
 /** A 120 Hz tick, us. */
 const TICK_US = 1e6 / 120;

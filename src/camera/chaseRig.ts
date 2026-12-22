@@ -11,7 +11,7 @@
  * entering a sphere of influence) keeps the camera's angles and swings it to them in the new body's frame over
  * CHASE_BODY_BLEND_SECONDS with the C-infinity smooth step.
  *
- * Framing (request app-integration-10). The camera's elevation is the reference elevation plus the player's
+ * Framing. The camera's elevation is the reference elevation plus the player's
  * pitch. The reference elevation keeps the body in the frame where the geometry allows it
  * (`chaseReferenceElevation`): near the body the view runs along the horizon with the limb below the vehicle
  * (12 degrees of elevation, as on the pad); as the vessel climbs away the camera rises over it, so that the
@@ -25,7 +25,7 @@
  * the default azimuth is the vessel's (behind the nose; from starboard while it stands), except at a launch
  * pad with a flame trench: there the eye stands CHASE_TRENCH_OFFSET off the trench's axis, on the side the
  * sun lights and clear of the umbilical tower, so that the two jets of exhaust the trench throws out are
- * seen from the side, left and right of the vehicle, not end-on behind it (request vfx-11). The distance is the
+ * seen from the side, left and right of the vehicle, not end-on behind it. The distance is the
  * default distance for the vessel as it is now (`chaseAutoDistance`: the vehicle's
  * `cameras.chase.defaultDistance`, or less for what is left of it after staging) times the player's zoom.
  *
@@ -90,7 +90,7 @@ export interface ChaseRigOptions {
   frameBody?: boolean;
   /**
    * At a launch pad with a flame trench, look from CHASE_TRENCH_OFFSET off the trench's axis by default
-   * (request vfx-11; default true). Needs `frameBody`. False: from the vessel's starboard side, as before.
+   * (default true). Needs `frameBody`. False: from the vessel's starboard side, as before.
    */
   padView?: boolean;
   /**
@@ -187,9 +187,9 @@ export const CHASE_ROLL_SECONDS = 0.6;
  * heading (the vfx finds it the same way: `trenchModels` in data/defs/visuals/plumes.json).
  */
 export const CHASE_TRENCH_MODELS: readonly string[] = ['pad.flameTrench'];
-/** At a pad with a flame trench the default view stands this far off the trench's axis, rad (request vfx-11). */
+/** At a pad with a flame trench the default view stands this far off the trench's axis, rad. */
 export const CHASE_TRENCH_OFFSET = 70 * DEG;
-/** ...and not within this of the vessel's ventral side, off which the umbilical tower stands (request app-integration-3), rad. */
+/** ...and not within this of the vessel's ventral side, off which the umbilical tower stands, rad. */
 export const CHASE_TOWER_CLEAR = 50 * DEG;
 /** The pad's default view holds within this distance of the pad, m: on it and through the first minute of a launch. */
 export const CHASE_PAD_RANGE = 12_000;
@@ -256,7 +256,7 @@ function anglesOf(frame: Quat, dirRoot: Vec3): { azimuth: number; elevation: num
 const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
 
 /**
- * The distance limits of the chase camera about a vessel, m, from the snapshot alone (ARCHITECTURE 20): the
+ * The distance limits of the chase camera about a vessel, m, from the snapshot alone: the
  * chase distances its craft state (`CraftSnapshot.chase`) combined with the vessel's bounding radius, never a
  * vehicle definition, so an assembly and a design that is not in the library are framed correctly.
  *  - One craft: its own distances, the nearest never inside 1.05 radii of the vessel.
@@ -505,7 +505,7 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
   const noseAzimuth = (s: SimSnapshot, v: VesselSnapshot, frame: Quat): number => {
     // Standing on a surface (on the pad, landed) a vertical vessel is seen from its starboard side instead: a
     // launch site's umbilical tower stands off the ventral side, and looking through its lattice hides the
-    // vehicle (request app-integration-3).
+    // vehicle.
     const nose = quat.rotate(v.q, v3.unitY());
     const up = quat.rotate(frame, v3.unitZ());
     let h = v3.reject(v3.neg(nose), up);

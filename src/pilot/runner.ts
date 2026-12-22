@@ -1,5 +1,5 @@
 /**
- * Headless flight loop (docs/research/sim-design.md 4.3) under the terrain protocol of the Sim contract:
+ * Headless flight loop under the terrain protocol of the Sim contract:
  *
  *   await sim.ready
  *   loop:  await sim.terrainPending() while it is non-null, asking sim.terrainRefusal() after every call

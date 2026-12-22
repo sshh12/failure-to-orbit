@@ -1,7 +1,6 @@
 /**
  * THE INTAKE OF TILES: what a tile source answers is taken up (inflated, decoded, placed in the cache, its seams
- * reconciled) in SLICES OF A STATED SIZE, with a turn of the event loop between two slices (request
- * app-integration-33).
+ * reconciled) in SLICES OF A STATED SIZE, with a turn of the event loop between two slices.
  *
  * THE TURN IS GIVEN, NEVER TAKEN (the lead's word of 2026-12-03). The height authority is deterministic and
  * headless: it owns no clock, no timer and no channel, in the golden flight and on the server as on a page. A

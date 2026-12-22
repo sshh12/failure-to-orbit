@@ -1,6 +1,6 @@
 /**
- * A ROLLBACK RING OVER `Island.saveState` / `restoreState`, as a holder of states must build one (request
- * island-core-12; the client's `IslandCopier` of src/client/net/replica.ts is the place it goes): the rule for
+ * A ROLLBACK RING OVER `Island.saveState` / `restoreState`, as a holder of states must build one
+ * (the client's `IslandCopier` of src/client/net/replica.ts is the place it goes): the rule for
  * structural operations as code, used by the proofs of the state copy and by its cost table (tools/sim).
  *
  * A state is of one SHAPE of the island and is not carried across a structural operation. So the ring keeps,

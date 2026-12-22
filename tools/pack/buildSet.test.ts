@@ -1,5 +1,5 @@
 /**
- * The file set of a client build (tools/pack/buildSet.ts; request platform-delivery-4 item 1): named by the
+ * The file set of a client build (tools/pack/buildSet.ts): named by the
  * build, packed from the build's own data files, and refused by the check when a file of the build differs.
  * And the boot budget's count of the program: the chunk the gate loads after a pass is first paint.
  */

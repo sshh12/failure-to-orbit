@@ -1,6 +1,6 @@
 /**
- * The second review's real cases on the real renderer (docs/qa/v2/capability-settings.review-2.md, findings 1
- * and 4), in the bench lab under the GPU lock:
+ * The second review's real cases on the real renderer,
+ * in the bench lab under the GPU lock:
  *  - `calibrate()` twice 0.3 s apart: both calls get the one run's result (it was: the second 'failed' after
  *    0.41 s and stored and applied Low meanwhile);
  *  - a setting changed from outside ten seconds into a run: the run is aborted as 'changed' and nothing is

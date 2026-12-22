@@ -1,5 +1,5 @@
 /**
- * The default chase view of the game from low orbit to deep space and back (request app-integration-10): the
+ * The default chase view of the game from low orbit to deep space and back: the
  * body of the vessel's sphere of influence is in the frame below the vehicle, the sun is behind the camera, and
  * the vehicle is seen from a distance that fits what is left of it. The app at its QA scenarios, nothing
  * touched by the player; pictures in out/screens/core-support/chase-<scenario>.png (looked at).

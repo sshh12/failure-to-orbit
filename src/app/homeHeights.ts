@@ -1,5 +1,5 @@
 /**
- * THE HOME BODIES' HEIGHTS, ASKED FOR BESIDE THE FEATURES' STARTS (request app-integration-26, item 2).
+ * THE HOME BODIES' HEIGHTS, ASKED FOR BESIDE THE FEATURES' STARTS.
  *
  * On the menu path the height authority is made with `preload: []`: nothing of any body is read at its creation
  * (the launch systems' pinned pyramids were 99.66 MB before the session and the features could be made, run c6).
@@ -10,7 +10,7 @@
  *     did when the authority preloaded it.
  *
  * NOTHING OF THE BOOT WAITS FOR THEM (game.ts): the terrain feature draws a body the authority does not hold
- * from its tiles (request app-integration-30, terrain-render's 62082888), so the first frame of the scene and
+ * from its tiles (terrain-render's 62082888), so the first frame of the scene and
  * the title's key need no height; nor does the turntable's craft on a pad that states its elevation (builder 7:
  * they are asked for behind it, game.ts `releaseBehindHero`). What stands on a body at the natural height of its
  * ground waits for it itself (menu.ts `displayCraft` on a pad without a stated elevation), and a launch (the

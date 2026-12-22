@@ -1,5 +1,5 @@
 /**
- * REVIEW 3's `p-ids3` AND `p-ids4` AS CASES OF THE PACKAGE (request contact-docking-14, the design's section 6): seeded crashes
+ * REVIEW 3's `p-ids3` AND `p-ids4` AS CASES OF THE PACKAGE (the design's section 6): seeded crashes
  * of craft OF ONE VEHICLE (the same part names) about one point, the wreckage left to the island's own rules (the weld rules
  * under the stated vessel budget, the crash law) - nothing made by hand. On the code before the step the reviewer found a vessel
  * id naming a second craft in 1 of 30, 3 of 20 and 0 of 10 flights of ferries, 4 / 12 / 1 of the stack's, and THROUGH A HOST a

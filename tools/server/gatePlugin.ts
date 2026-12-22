@@ -1,5 +1,5 @@
 /**
- * Puts the capability gate (src/gate, ARCHITECTURE 24) INTO the built page, so that no request stands
+ * Puts the capability gate (src/gate) INTO the built page, so that no request stands
  * between the first byte and the checks, and a blocked visitor's browser is never told where the program is
  * until the gate has passed.
  *

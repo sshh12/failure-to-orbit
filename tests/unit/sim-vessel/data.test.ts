@@ -224,7 +224,7 @@ describe('capsule equals the shared mould line', () => {
     expect(cap.attachNodes.find((n) => n.id === 'top')!.pos[1]).toBe(mould.apexTunnel.yTop);
     // The vehicle's cockpit camera sits in the commander's seat. The field is in the hashed state (the codec's
     // vehicle reference, the command part's camera seat), so it cannot change before the tighten step after
-    // sub-wave 3.2 (MIGRATION_V2 principle 5): the change to the pilot's couch of request cockpit-18 was
+    // sub-wave 3.2: the change to the pilot's couch of request cockpit-18 was
     // taken back, and the cockpit takes its default eye point from its own layout data.
     const vehicle = defs.vehicles[VEHICLE]!;
     expect(vehicle.cameras.cockpit).toEqual({ part: 'capsule', seat: 'cdr' });

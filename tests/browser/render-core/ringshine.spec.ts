@@ -1,5 +1,5 @@
 /**
- * RINGSHINE ON SATURN'S NIGHT SIDE (request core-18; round picture-stability 7, item 2): the giants' lab, Saturn from 15
+ * RINGSHINE ON SATURN'S NIGHT SIDE (round picture-stability 7, item 2): the giants' lab, Saturn from 15
  * equatorial radii on the anti-sun side and from 150 degrees round from the sun's meridian, above the rings' lit face (the
  * lab's `ring` view: the camera's elevation over the ring plane and its azimuth from the sun's meridian). Each view held
  * and rendered frame-exactly twice at one exposure (the one the meter settles at with the rings' light on): the core's stage
@@ -34,7 +34,7 @@ interface Core {
   setStages(s: Record<string, boolean>): unknown;
 }
 
-/** A module that includes the chunk 'far_atmosphere' (request core-19), which no pipeline of the game includes yet: compiled on the page. */
+/** A module that includes the chunk 'far_atmosphere', which no pipeline of the game includes yet: compiled on the page. */
 const FAR_CHECK = `#include "far_atmosphere"
 @group(1) @binding(0) var transmittanceLutCheck: texture_2d_array<f32>;
 @fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(farShellTransmittance(transmittanceLutCheck, p.xyz, 0u), 1.0); }

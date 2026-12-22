@@ -1,6 +1,6 @@
 /**
- * THE SHARED WELD SCENE OVER THE WIRE: contact-docking's `pileAHostWelds` ("A PILE A HOST WELDS", tests/unit/docking/wreckScenes.ts;
- * request contact-docking-10) flown by the client's harness server with one session aboard. A CASE DOES NOT HUNT SEEDS FOR A
+ * THE SHARED WELD SCENE OVER THE WIRE: contact-docking's `pileAHostWelds` ("A PILE A HOST WELDS", tests/unit/docking/wreckScenes.ts)
+ * flown by the client's harness server with one session aboard. A CASE DOES NOT HUNT SEEDS FOR A
  * SCENE (the lead's word of 2026-12-08, on weldRing's red after the canonical cut moved seed 1116's flight): the scene's
  * guarantees are the scene's (at least `welds` welds within `ticks`, each a `remove` and a `replace` of the rule 'contact'; no
  * outcome before the first touch at `meets[0]` s; the piloted capsule never touched), held by its own case on a bare island

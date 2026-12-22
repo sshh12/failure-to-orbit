@@ -9,8 +9,8 @@
  *   &safe=1                 the seed is the safe preset (as the gate's ?safe=1)
  *   &timestamps=0           measure as a device without timestamp queries does (queue completion latency per frame)
  *   &class=<discrete|unknown|integrated>   the adapter class the seed is taken for (default: the adapter's own)
- * The page's library holds the presentable vehicles (src/core/access/presentable.ts; request
- * capability-settings-2) and their scenarios; the shots fly meridian-lunar.
+ * The page's library holds the presentable vehicles (src/core/access/presentable.ts)
+ * and their scenarios; the shots fly meridian-lunar.
  * plus the camera / renderer parameters of createLabApp.
  *
  * On load the renderer runs on the SEED preset of the adapter class hint (nothing has been measured: the
@@ -153,7 +153,7 @@ async function main(): Promise<void> {
   // The calibration's needs list brings every full map of the craft and the launch complex before a shot is
   // drawn: this page asks its mesh store for the full maps ALONE. Shown from their reduced copies first, as a
   // game page shows them, the shots draw 8 MB of copies more than the list holds - 156.1 MB where the line for
-  // what a player downloads before the pre-flight check is 150 (request capability-settings-10).
+  // what a player downloads before the pre-flight check is 150.
   app.renderer.core.meshes.setCoarseFirst(false);
   const navball = createNavballRenderer(app.gpu);
   ctx.resources.publish('ui.navball', navball.view);
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   const sceneOf = (shot: ShotDef): BenchScene => ({ ...shot, yawDeg: 250, pitchDeg: 8 });
   /** Start a scene's scenario and place its camera; the pilot does not ignite yet (`ignite`). */
   const placeScene = async (shot: BenchScene): Promise<void> => {
-    // A session takes its place once it is ready (request session-switch-1): the page's frame loop draws from
+    // A session takes its place once it is ready: the page's frame loop draws from
     // `current` at every frame and never awaits, and a session answers no snapshot before its `ready`.
     const next = createSession(defs, shot.scenario, { terrain });
     // (A session whose start was refused is ended too: it keeps what its start asked of the terrain authority otherwise.)

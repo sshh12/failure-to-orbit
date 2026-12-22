@@ -31,7 +31,7 @@
  *                     no whole state of the island sent since: read from the island's bytes as `inContact` is, against the
  *                     reconciliation tolerances (`TOLERANCE` of src/client/net/replica.ts); every other member and item to
  *                     the bit.
- *   `outcomeReplaced` (request netcode-client-16) A MEMBER WHOSE OUTCOME, stamped at or before the tick, THE SESSION's
+ *   `outcomeReplaced` A MEMBER WHOSE OUTCOME, stamped at or before the tick, THE SESSION's
  *                     BUDGET REPLACED BY A LATER ONE OF THE SAME MEMBER (it never left the server): the replica holds the
  *                     member from the later stamp on and the ticks between are never corrected - that member, any field,
  *                     until the later stamp. Every other member to the bit.
@@ -119,7 +119,7 @@ export interface ReportedOutcome {
 }
 
 /**
- * EVERY `outcome` OPERATION THE SERVER's ISLANDS REPORTED (request netcode-client-16: what a session's stream was offered), in
+ * EVERY `outcome` OPERATION THE SERVER's ISLANDS REPORTED (what a session's stream was offered), in
  * the order reported; the newest `keep` are kept. A bot reads those after the last it read (`since`).
  */
 export class OutcomeLog {

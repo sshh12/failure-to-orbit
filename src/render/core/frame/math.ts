@@ -46,7 +46,7 @@ export interface Projection {
 }
 
 /**
- * The lens shift of a camera (CameraState.lensShift; ARCHITECTURE 18.8) in NDC units: the point of the frame
+ * The lens shift of a camera (CameraState.lensShift) in NDC units: the point of the frame
  * the view axis passes through, as a fraction of the half viewport from the centre (x right, y up). [0, 0]
  * when the camera states none or a component that is not a finite number; each component is held within
  * -1..1 (the view axis stays inside the frame).
@@ -212,7 +212,7 @@ export function sunVisibilityAt(point: Vec3, snapshot: SimSnapshot, defs: DefLib
     const sep = v3.angle(to, sun.dirRoot);
     vis *= discVisibleFraction(sun.angularRadius, ro, sep);
   }
-  // The rings of the focus system's bodies (request core-15); nothing is multiplied where no body has them.
+  // The rings of the focus system's bodies; nothing is multiplied where no body has them.
   for (const b of snapshot.bodies) {
     if (!system.has(b.id)) continue;
     const def = defs.bodies[b.id];
@@ -222,7 +222,7 @@ export function sunVisibilityAt(point: Vec3, snapshot: SimSnapshot, defs: DefLib
 }
 
 /**
- * Share of the sunlight that one body's rings pass to a ROOT-frame point (request core-15; the WGSL twin is
+ * Share of the sunlight that one body's rings pass to a ROOT-frame point (the WGSL twin is
  * `ringSunTransmittance` of the deferred lighting): the sun ray from the point crosses the ring plane (the body's
  * equatorial plane) once at most; there the normal optical depth of `RingRenderDef.opticalDepth` (linear between its
  * entries, no penumbra) gives exp(-tau x scale / |cos|), cos the sun's elevation over the plane.
@@ -246,7 +246,7 @@ export function ringTransmittanceOf(def: BodyDef, body: BodySnapshot, point: Vec
 }
 
 /**
- * A ROOT-axes vector into the SPHERE SPACE of a body with a shape (request core-14; the WGSL twin is
+ * A ROOT-axes vector into the SPHERE SPACE of a body with a shape (the WGSL twin is
  * `bodyToSphere` of the frame chunk): scaled by R / a across the spin axis and by R / c along it, so that the
  * ellipsoid of `BodyDef.shape` is the sphere of `BodyDef.radius`. The vector itself for a body without a shape.
  */
@@ -268,7 +268,7 @@ function shapedOccluderVisible(def: BodyDef, body: BodySnapshot, point: Vec3, l:
 
 /**
  * Transmittance per channel (linear sRGB) of the atmospheres of the snapshot's bodies along the ray from a
- * ROOT-frame point in the unit direction `dir` to infinity (request sky-lighting-10: the sun seen through the
+ * ROOT-frame point in the unit direction `dir` to infinity (the sun seen through the
  * limb's air): Rayleigh, Mie (scattering + absorption) and the ozone tent of each body's
  * `render.atmosphere`, integrated numerically through its shell with samples crowded towards the ray's closest
  * approach (where a grazing ray meets the dense air). A ray that meets a body's reference sphere gives 0.
@@ -282,7 +282,7 @@ export function atmosphereTransmittanceAlong(point: Vec3, dir: Vec3, snapshot: S
     if (!def || !atm) continue;
     const R = def.radius;
     const top = R + atm.topAltitude;
-    // A body with a shape in its sphere space (request core-14): the ray's point and direction scaled, its length
+    // A body with a shape in its sphere space: the ray's point and direction scaled, its length
     // parameter t still metres of the real ray (aa = |direction|^2 there; exactly 1 for a sphere).
     const o = def.shape ? bodyToSphere(def, b, v3.sub(point, b.rRoot)) : v3.sub(point, b.rRoot);
     const dv = def.shape ? bodyToSphere(def, b, dir) : dir;
@@ -330,7 +330,7 @@ export interface ShineLight {
   illuminance: Vec3Tuple;
   /**
    * Angular radius of the shining body's disc seen from the point the light was evaluated at (rad): the
-   * source size of the occlusion test (request sky-lighting-8). Absent = a point source.
+   * source size of the occlusion test. Absent = a point source.
    */
   angularRadius?: number;
 }
@@ -339,7 +339,7 @@ const luma = (c: Readonly<Vec3Tuple>): number => 0.2126 * c[0] + 0.7152 * c[1] +
 
 /**
  * Fraction of the disc of body `shiningId` that every OTHER non-star body of the focus system (frame/bodies.ts)
- * leaves visible from a ROOT-frame point (request sky-lighting-8): the overlap of discs used by
+ * leaves visible from a ROOT-frame point: the overlap of discs used by
  * `sunVisibilityAt`, with the shining body's own angular radius as the source. 0 when the Moon is behind the
  * Earth seen from low orbit, 0.5 when the limb halves it. The WGSL twin is `shineVisibility()` of the eclipse
  * chunk, which walks the frame's bodies.

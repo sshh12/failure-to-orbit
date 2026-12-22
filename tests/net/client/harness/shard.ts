@@ -202,7 +202,7 @@ export class ShardRig implements WorldServer {
    * with A FRAME THAT STATES A POSE (a key, or a delta with a member's pose or contact state). Read from the shard's own frames,
    * decoded with one handle table (the link's handles are the shard's, not a session's: tests/unit/server/rig.ts decodes so);
    * before the gateway's budget (which may still replace a waiting delta).
-   * PROTOCOL 11 (request lead-25): EVERY CARRIED INPUT'S STATED ROUTE AGAINST THE RECORD - its `ahead` must be its stamp less
+   * PROTOCOL 11: EVERY CARRIED INPUT'S STATED ROUTE AGAINST THE RECORD - its `ahead` must be its stamp less
    * the tick the island stood at when it took it (`IslandRecord.takenAt`; 0 for one taken in the call): `routesWrong` counts
    * those that state another (`wrong`: the first few), `routes` the stated ones by route. (`queuedPassed` stays a count of the
    * takes the frame rule of protocol 10 would have read wrong: no receiver reads the frame for the route now.)

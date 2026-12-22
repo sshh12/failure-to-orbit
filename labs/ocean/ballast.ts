@@ -1,7 +1,7 @@
 /**
  * GPU ballast for perf measurements: a fullscreen pass of adjustable cost encoded first in the frame (compute
  * hook), so the GPU runs at the clock of a real 9-11 ms frame while the ocean's passes are timed (an idle RTX
- * 5090 reads 2-5 times slower; docs/handoff/render-core.md 4.1). An empty pass right behind it absorbs the
+ * 5090 reads 2-5 times slower). An empty pass right behind it absorbs the
  * tail of the burn that is still in flight at its end timestamp.
  */
 import type { RenderContext, RenderFeature } from '@/core/contracts/render';

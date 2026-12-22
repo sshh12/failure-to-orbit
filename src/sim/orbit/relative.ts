@@ -1,5 +1,5 @@
 /**
- * Relative geometry between an orbit and a target plane (docs/research/sim-design.md 3.6): relative
+ * Relative geometry between an orbit and a target plane: relative
  * inclination, and the true anomalies of the ascending / descending nodes on the target's orbit plane.
  */
 import type { ConicElements } from '../../core/math/conic';

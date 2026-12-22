@@ -68,7 +68,7 @@ export function buildHapkeLut(p: HapkeParams, n = 256): Float32Array {
 }
 
 /**
- * How the stage's fragment shader is written (request core-11, why one lighting pipeline takes the browser 3
+ * How the stage's fragment shader is written (why one lighting pipeline takes the browser 3
  * to 4 s to create). The two forms compute the same terms from the same expressions in the same order:
  *
  *  - 'sites': the direct BRDF is called where each kind of light is handled - for the sun, in the
@@ -98,17 +98,17 @@ export const LIGHTING_FORM_DEFAULT: LightingForm = 'loop';
  */
 export const SUN_LIT_FORMAT: GPUTextureFormat = 'r8unorm';
 
-/** Texels of a ring's optical-depth row at level 0 (request core-15) and its levels (down to one texel). */
+/** Texels of a ring's optical-depth row at level 0 and its levels (down to one texel). */
 export const RING_DEPTH_WIDTH = 512;
 export const RING_DEPTH_LEVELS = 10;
 
 /**
- * The chunk 'rings' (request core-15's second half, round picture-stability 6; RENDER_API section 8): the rings' shadow
+ * The chunk 'rings' (request core-15's second half, round picture-stability 6): the rings' shadow
  * for any pass. The includer declares `ringDepthTex: texture_2d_array<f32>` - the shared resource 'rings.opticalDepth',
  * through the scene binding set 'rings' (the deferred lighting binds the same texture in its own group) - and has the
  * frame uniforms and `linearClamp`. The deferred lighting's function, moved here as it was (no pixel moves).
  */
-export const RINGS_WGSL = /* wgsl */ `/// Share of the sunlight that the frame bodies' rings pass to a camera-relative point (request core-15; 1 = none in
+export const RINGS_WGSL = /* wgsl */ `/// Share of the sunlight that the frame bodies' rings pass to a camera-relative point (1 = none in
 /// the way): the sun ray from the point crosses each ring plane once at most; there the normal optical depth tau(r)
 /// is read over the width the solar disc covers on the plane (the penumbra: its mip, and the share of that width
 /// inside the annulus), and the slant transmittance exp(-tau x scale / |dot(sunDir, normal)|) multiplies. A frame
@@ -168,12 +168,12 @@ export function ringDepthLevels(opticalDepth: readonly number[]): Float32Array[]
 }
 
 /**
- * The rings' light on their own body's deck (request core-18; `ringshineLight`): only for a pixel of a ringed frame body's
+ * The rings' light on their own body's deck (`ringshineLight`): only for a pixel of a ringed frame body's
  * deck (BodyUniform.rings.w > 0, within 2 % of its radius of its sphere), where the sun is under the horizon. Every other
  * pixel - every view without a ringed body - runs none of it.
  */
 const RINGSHINE_BLOCK = /* wgsl */ `
-  // ---- ringshine (request core-18): the rings' light on their own body's deck, where the sun is under the horizon
+  // ---- ringshine: the rings' light on their own body's deck, where the sun is under the horizon
   if (bi >= 0 && frame.bodies[bi].rings.w > 0.0 && s.altitude < 0.02 * bodyRadius) {
     let rs = ringshineLight(u32(bi), pos, muS);
     if (rs.e.r + rs.e.g + rs.e.b > 0.0) { lit += brdfDirect(s, rs.dir) * rs.e * g.ao; }
@@ -186,7 +186,7 @@ const lightsAtSites = (): string => /* wgsl */ `
   var lit = vec3f(0.0);
   let muS = dot(upA, sunA);
   var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
-  // Clouds (request atmosphere-clouds-6): x = share of the sun's illuminance in the direct beam, y = share
+  // Clouds: x = share of the sun's illuminance in the direct beam, y = share
   // that arrives at all. The beam is the sun term; y - x comes from the cloud base and is ambient light.
   // (Looked up at night as well: the share of the sky that is seen under cloud must not jump at sunset.)
   var cl = vec2f(1.0);
@@ -205,7 +205,7 @@ const lightsAtSites = (): string => /* wgsl */ `
     // it faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
     var nShadow = s.n;
     if (s.materialId == MATERIAL_CLOTH && dot(s.n, sunDir) < 0.0) { nShadow = -s.n; }
-    // Terrain and regolith may ask for a wider filter in RT4.a (request terrain-render-4): the shadow of a
+    // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
     // coarse terrain mesh on itself is softened to the size of its caster quads.
     var soft = 0.0;
     if (s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
@@ -228,7 +228,7 @@ ${RINGSHINE_BLOCK}
   for (var k = 0u; k < 2u; k++) {
     let sh = frame.shine[receiver * 2u + k];
     if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
-      // The other bodies hide the shining one by the overlap of their discs (request sky-lighting-8: the Moon
+      // The other bodies hide the shining one by the overlap of their discs (the Moon
       // under a low orbit's horizon lights nothing). A planet's disc is an extended source without a shadow
       // map: the baked occlusion (RT0.a) stands in for the vessel's own parts, as it does for the probe. A
       // closed cabin writes 0 and receives none of it.
@@ -259,7 +259,7 @@ const lightsInOneLoop = (): string => /* wgsl */ `
   var lit = vec3f(0.0);
   let muS = dot(upA, sunA);
   var vis = sunVisibility(pos, sunDir) * ringSunTransmittance(pos, sunDir);
-  // Clouds (request atmosphere-clouds-6): x = share of the sun's illuminance in the direct beam, y = share
+  // Clouds: x = share of the sun's illuminance in the direct beam, y = share
   // that arrives at all. The beam is the sun term; y - x comes from the cloud base and is ambient light.
   // (Looked up at night as well: the share of the sky that is seen under cloud must not jump at sunset.)
   var cl = vec2f(1.0);
@@ -280,7 +280,7 @@ const lightsInOneLoop = (): string => /* wgsl */ `
     // it faces. Every other material is dark through its BRDF on faces turned away (the lookup returns 1).
     var nShadow = s.n;
     if (s.materialId == MATERIAL_CLOTH && dot(s.n, sunDir) < 0.0) { nShadow = -s.n; }
-    // Terrain and regolith may ask for a wider filter in RT4.a (request terrain-render-4): the shadow of a
+    // Terrain and regolith may ask for a wider filter in RT4.a: the shadow of a
     // coarse terrain mesh on itself is softened to the size of its caster quads.
     var soft = 0.0;
     if (s.materialId == MATERIAL_TERRAIN || s.materialId == MATERIAL_REGOLITH) { soft = decodeShadowSoftness(g.clearcoatRoughness); }
@@ -312,7 +312,7 @@ ${AMBIENT_INPUT}
     } else if (slot < 3u) {
       let sh = frame.shine[receiver * 2u + (slot - 1u)];
       if (sh.illuminance.r + sh.illuminance.g + sh.illuminance.b > 0.0) {
-        // The other bodies hide the shining one by the overlap of their discs (request sky-lighting-8: the Moon
+        // The other bodies hide the shining one by the overlap of their discs (the Moon
         // under a low orbit's horizon lights nothing). A planet's disc is an extended source without a shadow
         // map: the baked occlusion (RT0.a) stands in for the vessel's own parts, as it does for the probe. A
         // closed cabin writes 0 and receives none of it.
@@ -474,7 +474,7 @@ ${bindings}
 @group(2) @binding(8) var ringDepthTex: texture_2d_array<f32>;   // r = the normal optical depth of frame body i's rings by radius (layer i; mips)
 @group(2) @binding(9) var ringshineTex: texture_2d_array<f32>;   // frame body i's ringshine: layer 2i the irradiance on a face up over the sun's, 2i + 1 its direction (east, north, up)
 #include "rings"
-/// The rings' light on frame body i's deck (request core-18; lighting/ringshine.ts): from the body's table over the latitude
+/// The rings' light on frame body i's deck (lighting/ringshine.ts): from the body's table over the latitude
 /// and the longitude from the sun's meridian (its sphere space; the table holds 0 to 180 degrees, the other half its
 /// mirror), as a direction and an illuminance on a face toward it; where the sun stands ${RINGSHINE_DAY_SIN} (its sine) over
 /// the point's horizon none, a smoothstep down to ${RINGSHINE_NIGHT_SIN} (muS: the sun's sine there, sphere space).
@@ -510,7 +510,7 @@ fn ringshineLight(i: u32, pos: vec3f, muS: f32) -> RingshineLight {
   out.e = frame.sunIlluminance.rgb * e * (night / max(dot(dir, up), 0.05));
   return out;
 }
-// Shadow maps of spot lights (request vehicle-pad-2): a light whose endKind.w is 3 + k has map k.
+// Shadow maps of spot lights: a light whose endKind.w is 3 + k has map k.
 struct SpotShadowU { viewProj: array<mat4x4f, ${SPOT_SHADOW_MAX}>, params: array<vec4f, ${SPOT_SHADOW_MAX}> }   // params: tan(half fov), near, far
 @group(3) @binding(0) var spotShadowTex: texture_depth_2d_array;
 @group(3) @binding(1) var<uniform> spotShadowU: SpotShadowU;
@@ -598,7 +598,7 @@ struct LightingOut {
   let depth = textureLoad(sceneDepthOpaqueTex, pix, 0);
   let emissive = textureLoad(gEmissive, pix, 0).rgb;
   let g = gbufferUnpack(textureLoad(gAlbedo, pix, 0), textureLoad(gNormal, pix, 0), textureLoad(gMaterial, pix, 0), textureLoad(gExtra, pix, 0));
-  // A closed interior lit by its own feature (request core-22): its light is complete in RT5, at the cabin's exposure.
+  // A closed interior lit by its own feature: its light is complete in RT5, at the cabin's exposure.
   if (g.materialId == MATERIAL_INTERIOR) { return LightingOut(vec4f(writeHdr(emissive), 1.0), vec4f(0.0)); }
   let pos = positionFromDepth(in.uv, depth);
   let dist = length(pos);
@@ -636,7 +636,7 @@ struct LightingOut {
     s.altitude = r - bodyRadius;
     sunDir = b.sunDir.xyz;
   }
-  // The pixel as the atmosphere's tables see it (request core-14): a body with a shape is taken in its sphere space,
+  // The pixel as the atmosphere's tables see it: a body with a shape is taken in its sphere space,
   // as the atmosphere feature marches its shell (the deck's ellipsoid is the tables' ground there): r, the up and
   // the sun's direction for the transmittance and the sky light; the ambient's tilt takes the ellipsoid's normal.
   // The BRDF keeps the real normal and the real sun direction. A body without a shape takes s.up and sunDir.
@@ -728,12 +728,12 @@ export class DeferredLighting {
         texture: { sampleType: binding === 6 ? ('unfilterable-float' as const) : ('float' as const), viewDimension: binding >= 8 ? ('2d-array' as const) : ('2d' as const) },
       })),
     });
-    // The rings' light on their body's deck (request core-18; lighting/ringshine.ts): two layers per frame body - the
+    // The rings' light on their body's deck (lighting/ringshine.ts): two layers per frame body - the
     // irradiance on a face up over the sun's (rgb), and the light's mean direction in (east, north, up) - zero for a body
     // without rings. Written by updateRingshine.
     this.ringshine = device.createTexture({ label: 'lighting.ringshine', format: 'rgba16float', size: [RINGSHINE_LON, RINGSHINE_LAT, 2 * MAX_BODIES], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.ringshineView = this.ringshine.createView({ dimension: '2d-array' });
-    // The rings' optical depth by radius, one layer per frame body (request core-15): written by setBodies with the
+    // The rings' optical depth by radius, one layer per frame body: written by setBodies with the
     // Hapke rows; 0 (no ring) for a body without rings.
     this.ringDepth = device.createTexture({ label: 'lighting.ringDepth', format: 'r16float', size: [RING_DEPTH_WIDTH, 1, MAX_BODIES], mipLevelCount: RING_DEPTH_LEVELS, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.ringView = this.ringDepth.createView({ dimension: '2d-array' });
@@ -796,7 +796,7 @@ export class DeferredLighting {
       for (let i = 0; i < 256; i++) lut[b * 256 + i] = f32ToF16(row[i]!);
     }
     this.ctx.device.queue.writeTexture({ texture: this.hapkeLut }, lut, { bytesPerRow: 512 }, [256, MAX_BODIES]);
-    // The rings (request core-15): each layer's mip chain from its body's RingRenderDef.opticalDepth, 0 without.
+    // The rings: each layer's mip chain from its body's RingRenderDef.opticalDepth, 0 without.
     for (let b = 0; b < MAX_BODIES; b++) {
       const def = defs.bodies[bodyIds[b] ?? ''];
       const table = def?.rings?.length ? def.render.rings?.opticalDepth : undefined;
@@ -811,7 +811,7 @@ export class DeferredLighting {
   }
 
   /**
-   * The rings' light on their body's deck (request core-18; lighting/ringshine.ts): for each frame body with rings and their
+   * The rings' light on their body's deck (lighting/ringshine.ts): for each frame body with rings and their
    * tables, its table is computed (on the CPU: 6 to 31 ms for Saturn) and written when the body comes into the frame and
    * whenever the sun's elevation over its ring plane (in its sphere space) has moved by RINGSHINE_RECOMPUTE_SIN since; a
    * layer whose body has no rings is zero. A frame without a ringed body computes and writes nothing.

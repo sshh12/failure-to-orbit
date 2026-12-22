@@ -2,7 +2,7 @@
  * Simulation <-> presentation contract. The sim (src/sim) produces immutable SimSnapshots; renderer,
  * audio, HUD, map view and pilots consume them and answer only with ControlInputs / PlayerCommands.
  *
- * Frames (all right-handed, SI units; see docs/ARCHITECTURE.md section 3):
+ * Frames (all right-handed, SI units):
  *  - ROOT: the RENDER ROOT. Axes inertial (+Z = Earth north pole of J2000, +X = J2000 equinox); origin near
  *    the viewer, stated by `SimSnapshot.frame`: the centre of the SOI body of the focus when that body is a
  *    planet or moon, the focus island's reference-orbit point in the Sun's sphere of influence. It is NOT
@@ -10,7 +10,7 @@
  *    `vRoot`, `positionRoot`, `posRoot`, `qFixedToRoot`, `spinRoot`, `bodyPosAtEnd`) is expressed in it.
  *    Presentation uses only differences of ROOT positions and ROOT axes, so it is origin-agnostic; whatever
  *    holds a ROOT position across frames applies `frame.rebase` once when `frame.epoch` changes
- *    (src/core/math/frame.ts). Until `frame` is produced (MIGRATION_V2 step 3.5) the origin is the centre
+ *    (src/core/math/frame.ts). Until `frame` is produced the origin is the centre
  *    of the library's root body and never changes.
  *  - BCI(b): centred on body b, axes parallel to ROOT.
  *  - BCBF(b): body-fixed, +Z spin axis, +X prime meridian.
@@ -18,7 +18,7 @@
  *    direction), +X starboard, +Z dorsal.
  *  - CTL: the frame of the helm's control part; control inputs and the navball refer to it.
  *
- * Ids (docs/ARCHITECTURE.md section 3). A CRAFT id (`CraftSnapshot.id`) is unique in the universe, never
+ * Ids. A CRAFT id (`CraftSnapshot.id`) is unique in the universe, never
  * changes and is never reused. A part's INSTANCE id (`PartSnapshot.instanceId`) is unique within its craft
  * only. Three characters compose ids, and an id issued for a launched craft, a vehicle id and an instance id
  * contain none of them:
@@ -34,7 +34,7 @@
  * `PartSnapshot.craftId`, the craft of a vessel are `VesselSnapshot.crafts`. A part in an event is named by
  * its part key, which is compared with the key of a part and never taken apart (see `SimEvent`).
  *
- * v2 fields (MIGRATION_V2 section 4) are REQUIRED since the tighten step after sub-wave 3.2 (2026-11-24):
+ * v2 fields are REQUIRED since the tighten step after sub-wave 3.2 (2026-11-24):
  * every producer states them, the session and the hand-built snapshots of the fakes, the labs and the tests
  * alike, and no consumer has a fallback for a missing one. The v1 members they replaced are gone
  * (`SimSnapshot.tick`, `Readouts.targetBodyId` and `.targetClosestApproach`, the aliases `Sim` and
@@ -85,8 +85,7 @@ export interface Marker {
   /**
    * The same point above the body's SURFACE OF REFERENCE under it (the convention of `Readouts.altitudeAsl`: the
    * spheroid of `BodyDef.shape` at that latitude, less the sea level where the body has an ocean), m: on every
-   * marker that states `altitude`, and equal to it on a body without a shape. THE MAP'S LABELS SHOW THIS ONE
-   * (request solar-system-sim-6).
+   * marker that states `altitude`, and equal to it on a body without a shape. THE MAP'S LABELS SHOW THIS ONE.
    */
   altitudeAsl?: number;
   /** Kind-specific number: relative inclination (rad) for AN/DN, separation (m) for closestApproach, speed for entry. */
@@ -232,13 +231,13 @@ export type ModuleState =
   | { type: 'heatShield'; ablatorFraction: number; surfaceTemp: number }
   | { type: 'light'; on: boolean }
   | { type: 'antenna'; deployed: boolean }
-  /** v2: a docking port (ARCHITECTURE 7.5); a member since the first port parts exist (request fleet-data-1, 2026-11-24). */
+  /** v2: a docking port; a member since the first port parts exist (2026-11-24). */
   | DockingPortState;
 
 /**
- * v2: runtime state of a `dockingPort` module (ARCHITECTURE 7.5).
+ * v2: runtime state of a `dockingPort` module.
  *
- * A member of `ModuleState` since 2026-11-24 (request fleet-data-1), with `DockingPortModuleDef` in
+ * A member of `ModuleState` since 2026-11-24, with `DockingPortModuleDef` in
  * `ModuleDef` (defs.ts).
  */
 export type DockingPortState = {
@@ -273,7 +272,7 @@ export interface PartSnapshot {
   stageGroup: string;
   stageLabel: string;
   /**
-   * v2 (request presentation-sweep-10): the place of the part's group in the list of flow groups of the
+   * v2: the place of the part's group in the list of flow groups of the
    * vehicle its craft was built from (`VehicleDef.stageGroups`; 0 = the first). Resource bars and the
    * systems page list the groups of a craft in this order, which is the vehicle designer's and not the
    * order in which the part list happens to show them. -1 for a part whose group the vehicle does not list.
@@ -292,7 +291,7 @@ export interface PartSnapshot {
   /** True while hidden inside a closed fairing (no aero/heating; still rendered). */
   shielded: boolean;
   /**
-   * v2 (request presentation-sweep-2): set on the one part of a jettisoned
+   * v2: set on the one part of a jettisoned
    * fairing PETAL, which is a vessel and a craft of its own: sector `index` (0-based) of `count`, and `of`,
    * the instance id of the fairing part it was a petal of. That fairing was a part of the craft this petal's
    * craft left (`CraftSnapshot.parent`), and it is the part a `fairingJettisoned` event names. null for
@@ -322,7 +321,7 @@ export interface VesselAeroState {
 /**
  * The cockpit of a craft, resolved from its command part (v2). The simulation states it per craft so that
  * no consumer indexes `defs.vehicles` by a runtime id for it: the cockpit eye is the viewer's own command
- * part (ARCHITECTURE 7.2, 9.1, 20), and a craft whose design is not in the library has one all the same.
+ * part, and a craft whose design is not in the library has one all the same.
  * The values are the command part's own (`command.cockpit`, `command.sensorCamera` of its definition, with
  * the vehicle's authoring conveniences `VehicleDef.cockpit` and `cameras.cockpit` copied onto the part at
  * assembly); nothing here changes during a flight.
@@ -343,7 +342,7 @@ export interface CraftCockpit {
    */
   sensorMount: { pos: Vec3Tuple; lookDir: Vec3Tuple; upDir: Vec3Tuple } | null;
   /**
-   * v2 (request presentation-sweep-3): the crew of the craft by seat, as
+   * v2: the crew of the craft by seat, as
    * the vehicle the craft was built from lists them (`VehicleDef.crew`): `seat` is the id of a seat of the
    * command part (`command.seats`), `name` the crew member's. Empty for a craft without crew. A seat's
    * readable name is the cockpit layout's label where it has one, else this name, else the seat's id;
@@ -352,7 +351,7 @@ export interface CraftCockpit {
   crew: { seat: string; name: string }[];
 }
 
-/** One craft of a vessel (v2; ARCHITECTURE 7.2). A vessel that never docked has exactly one. */
+/** One craft of a vessel (v2). A vessel that never docked has exactly one. */
 export interface CraftSnapshot {
   /**
    * Unique in the universe: no two craft share it, whatever vessels they are part of. It never changes
@@ -360,7 +359,7 @@ export interface CraftSnapshot {
    * reused. It contains neither '/' nor '~' (the header's "Ids"). At a separation the piece that holds the
    * craft's root part keeps the craft and its id; every other piece that takes parts of it away is a new
    * craft with the id `<parent craft id>.<instance id of its root part>` (a function of ids, so a replay
-   * issues the same one) and `parent` set (ARCHITECTURE 7.2, "Craft identity"). It is not the vessel's id
+   * issues the same one) and `parent` set ("Craft identity"). It is not the vessel's id
    * in general and is never parsed.
    */
   id: string;
@@ -420,7 +419,7 @@ export interface VesselSnapshot {
    * axes are the CTL frame.
    */
   helm: { accountId: string | null; callsign: string | null; craftId: string; controlPart: string };
-  /** v2: how the vessel exists for the viewer (ARCHITECTURE 5.4). */
+  /** v2: how the vessel exists for the viewer. */
   presence: Presence;
   /** v2: the vessel's time minus the viewer's clock, in ticks (0 when on the viewer's clock). */
   timeOffset: number;
@@ -536,7 +535,7 @@ export interface NavballState {
   /**
    * Rotation about the nose, degrees in (-180, 180]: 0 with the dorsal side (+Z of VES) up, positive =
    * rotation about +Y (dorsal side toward starboard, clockwise seen from behind): the sign of
-   * `ControlInputs.roll` (ARCHITECTURE section 3). 0 when the nose is vertical.
+   * `ControlInputs.roll`. 0 when the nose is vertical.
    */
   rollDeg: number;
 }
@@ -555,7 +554,7 @@ export interface StageInfo {
   propellantFraction: number | null;
   /** Icons of the individual actions (engine, decoupler, chute...). */
   actionKinds: string[];
-  // v2 (request presentation-sweep-3): what the stage says about itself
+  // v2: what the stage says about itself
   // that does not change during a flight, from the vehicle the craft was built from and its parts'
   // definitions (src/core/defs/stageWords.ts, `describeStages`: one derivation for every producer). No
   // consumer looks the vehicle up by a runtime id for them.
@@ -570,7 +569,7 @@ export interface StageInfo {
    * in vacuum, N, and their propellant's weight flow at standard gravity, N/s (the sum of thrustVac /
    * ispVac: mass flow times g0). Both 0 for a stage that ignites none. The full-throttle acceleration at the
    * stage's present mass is ve (1 - exp(-deltaVVac / ve)) / burnTime with ve = g0 thrustVac / weightFlowVac:
-   * a figure that does not depend on local gravity (request flight-ui-8).
+   * a figure that does not depend on local gravity.
    */
   thrustVac: number;
   weightFlowVac: number;
@@ -611,8 +610,8 @@ export interface Readouts {
    * ocean), the convention of `altitudeAsl`, of the atmosphere and of the floor. Equal to the two fields above
    * on a body without a shape and without a sea level other than 0; on an oblate body they differ by the bulge
    * (an equatorial circle 774 km above Jupiter's 1-bar level reads 2,355 km above the reference radius). THE HUD
-   * AND THE MAP SHOW THESE; pilots and planners keep reading the reference-radius pair (request
-   * solar-system-sim-6; review 1 of solar-system-sim, finding 4).
+   * AND THE MAP SHOW THESE; pilots and planners keep reading the reference-radius pair
+   * (review 1 of solar-system-sim, finding 4).
    */
   apoapsisAltitudeAsl: number;
   periapsisAltitudeAsl: number;
@@ -682,7 +681,7 @@ export interface Readouts {
   landingTarget: LandingTargetReadout | null;
 }
 
-/** Navigation to the selected target (v2; ARCHITECTURE 21). Distances m, speeds m/s. */
+/** Navigation to the selected target (v2). Distances m, speeds m/s. */
 export interface TargetReadout {
   ref: TargetRef;
   name: string;
@@ -707,11 +706,11 @@ export interface TargetReadout {
    * body target and beyond the range in which the frame is meaningful.
    */
   lvlh: { radial: number; along: number; cross: number } | null;
-  /** The one action that makes an echo reachable (ARCHITECTURE 5.4); null when the target is solid. */
+  /** The one action that makes an echo reachable; null when the target is solid. */
   offer: TimeOffer | null;
 }
 
-/** The docking instrument (v2; ARCHITECTURE 7.5, 21): the control port against the targeted port. */
+/** The docking instrument (v2): the control port against the targeted port. */
 export interface DockingReadout {
   /** Part keys of the own (control) port and the target port. */
   ownPort: string;
@@ -855,7 +854,7 @@ export type SimEvent =
   | SimEventV2;
 
 /**
- * The events added by v2 (ARCHITECTURE 5, 7.4, 7.5, 9.4), all members of `SimEvent`. `activeVesselChanged`,
+ * The events added by v2, all members of `SimEvent`. `activeVesselChanged`,
  * `warpChanged`, `milestone` and `missionFailed` above are per session: they describe the viewer's own
  * seat, clock and objectives. No session emits a v2 event before the code that causes it exists (docking
  * and contact in wave 5, the directory in wave 4.2).
@@ -886,7 +885,7 @@ export type SimEventV2 =
   /** U5: the server is pushing this vessel clear of `otherVesselId` ("RANGE: CLEARING"); `active` false = clearance reached. */
   | (EventBase & { type: 'rangeClearing'; otherVesselId: string; active: boolean })
   /**
-   * The session replaced what it drew of `vesselId` by more than the blend carries (ARCHITECTURE 13.5: 5 m):
+   * The session replaced what it drew of `vesselId` by more than the blend carries (5 m):
    * the HUD says RESYNCED. `size` m; `cause`: a correction of the predicting replica ('correction') or the
    * island sent again by the server ('island'). ONLY a network session emits it, and it is made by the
    * client: no server sends it (it has a place in the wire's codec because every variant of the union has
@@ -910,7 +909,7 @@ export interface WarpState {
   onRails: boolean;
 }
 
-/** Where the origin of the render root is (ARCHITECTURE section 3). Axes are always parallel to ICRF. */
+/** Where the origin of the render root is. Axes are always parallel to ICRF. */
 export type FrameOrigin =
   /** The centre of a body (the SOI body of the focus). */
   | { kind: 'body'; bodyId: string }
@@ -958,10 +957,10 @@ export interface SimSnapshot {
    * detect "no change"). It replaced v1's `tick` (in v2 "tick" means the universe tick of 1/120 s).
    */
   revision: number;
-  /** v2: the render root this snapshot's ROOT positions are relative to (ARCHITECTURE section 3). */
+  /** v2: the render root this snapshot's ROOT positions are relative to. */
   frame: SnapshotFrame;
   /**
-   * v2: the viewer's clock for the time strip (ARCHITECTURE 5.4). `warp` below stays and is derived from
+   * v2: the viewer's clock for the time strip. `warp` below stays and is derived from
    * it.
    */
   time: TimeView;
@@ -970,8 +969,8 @@ export interface SimSnapshot {
    * The scenario the session was created from; null for a session without one (a lobby). `milestones`,
    * `mission` and `cheatCounter` then describe the active craft's objectives and are empty / not failed /
    * 0 without them. IN A NETWORK SESSION `scenario` IS NULL AND `milestones` IS EMPTY FOR GOOD: a craft of
-   * the lobby has no scenario and no objectives are on the wire. That is a state, not a gap (request
-   * lead-14 item 2); a scripted pilot over the wire flies on its own judgement.
+   * the lobby has no scenario and no objectives are on the wire. That is a state, not a gap;
+   * a scripted pilot over the wire flies on its own judgement.
    */
   scenario: { id: string; startKind: ScenarioDef['start']['kind']; stagesAlreadyFired: number } | null;
   /** Named surface places of this scenario (landing target, recovery zones, launch site). */

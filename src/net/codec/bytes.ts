@@ -1,5 +1,5 @@
 /**
- * Byte writer and reader of the wire codec (ARCHITECTURE 13.1: little-endian, varints, UTF-8 strings).
+ * Byte writer and reader of the wire codec (little-endian, varints, UTF-8 strings).
  *
  * The WRITER grows its buffer by doubling and is meant to be reused: after the first frames it allocates
  * nothing (`reset()` keeps the buffer). The READER never throws and never reads outside its window: every

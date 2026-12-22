@@ -1,5 +1,5 @@
 /**
- * The game's graphics profile (ARCHITECTURE 24; docs/handoff/capability-settings.md section 10 and 10b): what
+ * The game's graphics profile: what
  * the capability gate found is read from `window.__ftoGate`, the record of this adapter from `localStorage`
  * (src/bench `startGraphics`, fitted to the canvas at its settled size), the profile is applied through
  * `Renderer.setQuality` before the title, and the Settings screen's graphics page is capability-settings' own
@@ -251,7 +251,7 @@ export async function startAppGraphics(deps: AppGraphicsDeps): Promise<AppGraphi
     progress = [];
     const before = quality.profile();
     try {
-      // The shots' data first (ARCHITECTURE 23: only when it is resident): whatever is still missing is streamed
+      // The shots' data first (only when it is resident): whatever is still missing is streamed
       // now, under the plate's first line.
       if (!runner.resident()) {
         onProgress({ phase: 'waiting', index: 0, of: 0, label: 'the data of the short flights is arriving', elapsedS: 0 });

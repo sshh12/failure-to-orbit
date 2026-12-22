@@ -1,6 +1,6 @@
 /**
- * The server half of the session layer: what the gateway runs per socket (ARCHITECTURE 13.2, 13.6, 16.1,
- * 26, U16). A pure state machine with no I/O, like the client half: the driver feeds it decoded client
+ * The server half of the session layer: what the gateway runs per socket
+ * (U16). A pure state machine with no I/O, like the client half: the driver feeds it decoded client
  * messages, transport events, the time and the host's answers (the account and resume checks, seat results,
  * the shard's input applications, everything to send downstream), and carries out what it asks (send encoded
  * records, close, verify a signature or a resume, forward a client message to the universe, declare the
@@ -68,7 +68,7 @@ const DEBRIS_KEPT = 4096;
 const CLOSING_KEPT = 1024;
 const NEWBORN_KEPT = 1024;
 /**
- * THE KINDS OF A THRESHOLD OUTCOME THAT CHANGE WHAT A MEMBER IS (request server-persistence-25, the lead's decision point
+ * THE KINDS OF A THRESHOLD OUTCOME THAT CHANGE WHAT A MEMBER IS (the lead's decision point
  * 1; src/sim/island api.ts `ThresholdOutcome`): a part destroyed and a joint broken (a break), a crew lost, a canopy
  * failed, a splashdown confirmed, a sleep and a wake (the family the island tells at its tick). A whole outcome that
  * names one is a RECORD (budget.ts, "RECORDS AND POSITIONS"). `touchdown` and `splash` are events that change nothing of
@@ -82,7 +82,7 @@ const RANK_UNKNOWN_DISTANCE = 1e12;
 type LimitedKind = RateLimitedMessage['what'] | 'ping' | 'timeSync';
 
 /**
- * The rate windows of one account (ARCHITECTURE 26: limits are per account). The host keeps one per account
+ * The rate windows of one account (limits are per account). The host keeps one per account
  * and hands it to each new session of it with the auth or resume answer, so a reconnect does not reset them.
  */
 export class AccountLimits {
@@ -184,7 +184,7 @@ export type ServerAction =
   /**
    * THIS SESSION WAS NOT SENT A STATE-FORM OUTCOME OF A MEMBER (the budget let it go: too many waited). The host
    * tells the island that it no longer knows what a replica holds of the member (`Island.replicaLost(vesselId)`):
-   * the member's next outcome is then whole (docs/requests/server-persistence-9.md).
+   * the member's next outcome is then whole.
    */
   | { kind: 'replicaLost'; island: number; vesselId: string };
 
@@ -424,7 +424,7 @@ export class ServerSession {
   }
 
   /**
-   * THE ENDS OF FOLLOWINGS (request server-persistence-25, the lead's decision point 1): each named outcome - an island's
+   * THE ENDS OF FOLLOWINGS (the lead's decision point 1): each named outcome - an island's
    * number, a member, a stamp - is THE LAST OUTCOME THE ISLAND REPORTED OF THE MEMBER BEFORE ITS WORD ON IT WENT NULL,
    * and is a RECORD (budget.ts, "RECORDS AND POSITIONS"). The host says it before it pushes the frame that may carry
    * the outcome; one that waits in the budget already (the word went null after it was offered) is named a record
@@ -760,7 +760,7 @@ export class ServerSession {
       const noted = this.noteOperation(m);
       this.offer(m, supersedeKey(m), noted.rank, noted.alsoNames, noted.own, noted.record);
       // A member whose state-form outcomes the budget let go (too many waited): the host tells the island, whose
-      // next outcome of the member is whole (request server-persistence-9: "deliver each, or call `replicaLost`").
+      // next outcome of the member is whole ("deliver each, or call `replicaLost`").
       for (const member of this.budget.takeLost()) {
         const at = member.indexOf(':');
         this.out({ kind: 'replicaLost', island: Number(member.slice(0, at)), vesselId: member.slice(at + 1) });

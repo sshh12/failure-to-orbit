@@ -1,5 +1,5 @@
 /**
- * THE RULES' BOUND OF AN ISLAND'S WORK ON A HOST OF A SHARED UNIVERSE (request universe-directory-36; the lead's
+ * THE RULES' BOUND OF AN ISLAND'S WORK ON A HOST OF A SHARED UNIVERSE (the lead's
  * decisions of 2026-12-08: the number is a rules field, `contact.islandWorkPerTick`, read by every host of a shared
  * universe and by no `LocalSession`; and THE ALLOWANCE ACCUMULATES, with no floor of a step a pass;
  * `HostOptions.shared`, switches `host.work.rules`, `host.work.pairs`, `host.work.bucket`).

@@ -1,5 +1,5 @@
 /**
- * Frame-exact captures of the cabin (request lead-5; RENDER_API section 13): a cockpit view captured with
+ * Frame-exact captures of the cabin: a cockpit view captured with
  * `window.__test.renderExact` is the same picture, bit for bit, in two consecutive captures, on the same
  * page after another history (animated frames in between: the displays pace, the lamps blink, the probe
  * runs on) and on two fresh loads. What makes it so in this package: `CockpitFeature.resetTemporal()` (the
@@ -47,8 +47,8 @@ for (const v of VIEWS) {
   test(`renderExact, ${v.name}: the same picture bit for bit in consecutive captures, after another history and on two fresh loads`, async ({ page, pageLog }) => {
     await openPage(page, url(v.query), { timeoutMs: 240_000 });
     await assertDiscreteGpu(page);
-    // The first capture of a load is thrown away, as the recorder of the reference images does (request lead-5,
-    // Acceptance). It is compared all the same and the result logged: see FIRST CAPTURE in the header.
+    // The first capture of a load is thrown away, as the recorder of the reference images does
+    // (Acceptance). It is compared all the same and the result logged: see FIRST CAPTURE in the header.
     const first = await captureDeterministic(page, FRAMES);
     const a = await captureDeterministic(page, FRAMES);
     const again = await captureDeterministic(page, FRAMES);

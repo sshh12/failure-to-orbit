@@ -45,7 +45,7 @@ function dock(copier: 'state' | 'codec'): Dock {
   server.recordOps = true;
   server.applyInput(input(server.tick, { kind: 'seat', vesselId: 'visitor', aboard: true }));
   const before = server.members.map((m) => m.vessel.id);
-  // (By the server's schedule, as every session's replica since request contact-docking-6: fed the server's `stepped` records and a frame of every control tick.)
+  // (By the server's schedule, as every session's replica: fed the server's `stepped` records and a frame of every control tick.)
   const replica = new PredictingReplica(s.deps, PILOT, { ringTicks: 120, tailTicks: 720, copier: copier === 'state' ? stateCopier : codecCopier, followSchedule: true });
   replica.enter({ island: 1, islandId: server.id, epoch: 1, tick: server.tick }, server.encode());
   const queue: { at: number; fn: () => void }[] = [];

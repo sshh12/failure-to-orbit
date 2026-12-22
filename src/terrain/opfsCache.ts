@@ -1,5 +1,5 @@
 /**
- * Content-addressed byte cache for the pack source (ARCHITECTURE 10.4), in the origin-private file system.
+ * Content-addressed byte cache for the pack source, in the origin-private file system.
  *
  * Keys are content addresses: `<object hash>.<offset>.<length>` (a byte range of an immutable pack or index
  * object), so a changed URL - a new day's signature, another mirror - never causes a re-download, and an

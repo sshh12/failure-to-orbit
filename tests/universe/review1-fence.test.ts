@@ -1,5 +1,5 @@
 /**
- * REVIEW 1, FINDING 13: the epoch fence is on EVERY call a holder makes (ARCHITECTURE 6.1: "writes, frames and
+ * REVIEW 1, FINDING 13: the epoch fence is on EVERY call a holder makes ("writes, frames and
  * events that carry an old epoch are rejected"). `report`, `reserve`, `commit` and `acceptInput` took the
  * island's epoch; a shard presumed dead could still hand a vessel to the directory, split an island or decide a
  * merge. One test per call: the holder's own call with the epoch it holds is answered; after the fence the same

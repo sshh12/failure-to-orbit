@@ -1,5 +1,5 @@
 /**
- * Lambert's problem (ARCHITECTURE 8.4; the interplanetary planner): the conic about a body with
+ * Lambert's problem (the interplanetary planner): the conic about a body with
  * gravitational parameter mu that goes from r1 to r2 in a given time of flight, by universal variables
  * (Bate, Mueller and White 5.3; Vallado algorithm 58). Zero revolutions; prograde or retrograde with respect
  * to a reference normal (default +Z of ICRF, which every ecliptic-near orbit shares). Pure float64.

@@ -1,5 +1,5 @@
 /**
- * THE ISLAND'S SIDE OF THE CARRIERS (request contact-docking-8; the lead's decision on request universe-directory-6: the wire
+ * THE ISLAND'S SIDE OF THE CARRIERS (the lead's decision on request universe-directory-6: the wire
  * carries an island input it has no carrier of its own for as ONE operation `{ op: 'input'; input: bytes }` in the island's
  * OWN input encoding, in place of saying the whole island again to every session).
  *
@@ -60,7 +60,7 @@ function scene(): Island {
   island.add(orbiter(s.defs, 'beta', 7, mu, leo, { x: 0, y: 0, z: 5000 }));
   island.add(orbiter(s.defs, 'gamma', 7, mu, leo, { x: 0, y: 0, z: -5000 }), { admittedFromHead: 41 });
   // (Seated in the helm's craft as the directory seats an account that owns no craft of the vessel: no craft named. Naming
-  // 'alpha', which pilot-a sits in, is refused since request contact-docking-16: a craft another account sits in is hers.)
+  // 'alpha', which pilot-a sits in, is refused: a craft another account sits in is hers.)
   expect(island.applyInput(input(island.tick, { kind: 'seat', vesselId: 'alpha', aboard: true }, PILOT_B)).accepted).toBe(true);
   expect(island.seatOf(PILOT_B)!.craftId).toBe('alpha');
   for (const id of ['alpha', 'beta', 'gamma']) island.settle(id);

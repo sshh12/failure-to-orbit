@@ -1,5 +1,5 @@
 /**
- * E of the package on REAL ISLANDS (docs/ARCHITECTURE.md 6.1, 6.2, 7.2, 7.3): the directory's effects carried
+ * E of the package on REAL ISLANDS: the directory's effects carried
  * out by `UniverseHost`, the scheduler's plan and its executor, every input acknowledged with its applied
  * tick, the journal with the landing tick of every rails advance, and a replay from a checkpoint that
  * reproduces the island hash, reservation results and timer-derived inputs included.
@@ -100,7 +100,7 @@ describe('UniverseHost: the island lifecycle behind the effects (6.1)', () => {
     rg.run(5);
     const rows = rg.host.journalOf(islandId, checkpoint.journalIndex);
     const timers = rows.filter((r) => r.kind === 'input' && (r.input as { kind: string }).kind === 'timer').map((r) => (r.input as { timer: string }).timer);
-    // (The socket lost and back are told to no island since request universe-directory-50: they change no state of it.)
+    // (The socket lost and back are told to no island: they change no state of it.)
     expect(timers).toEqual(['latchEnd']);
     expect(rows.some((r) => r.kind === 'advance')).toBe(true);
     expect(rows.some((r) => r.kind === 'step')).toBe(true);

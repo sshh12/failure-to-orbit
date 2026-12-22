@@ -1,5 +1,5 @@
 /**
- * A PLUME IS DRAWN ONLY WHILE THE SIMULATION APPLIES ITS FORCE (request vfx-15; src/render/vfx/actuation.ts): nothing of
+ * A PLUME IS DRAWN ONLY WHILE THE SIMULATION APPLIES ITS FORCE (src/render/vfx/actuation.ts): nothing of
  * a vessel on rails whatever its module states read; a residual flame aged by the universe's seconds since the cut, the
  * same at x1, under physics warp and on rails.
  */

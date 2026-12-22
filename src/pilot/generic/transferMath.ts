@@ -3,7 +3,7 @@
  * bodies' states and orbits in the snapshot. Patched conics between two bodies about one parent; Hohmann
  * transfers between the mean orbits; Lambert arcs between the bodies' positions propagated on their osculating
  * conics; the hyperbolic ejection from a parking orbit toward an asymptote in space. The pilot imports src/core
- * only (ARCHITECTURE 2), so this is its own copy of these formulas, not the planner of src/sim/nav (the
+ * only, so this is its own copy of these formulas, not the planner of src/sim/nav (the
  * universal-variable Lambert below is the same method as src/sim/orbit/lambert.ts, with a bisection in place of
  * Brent's method; tests/unit/solar-system/transferMath.test.ts holds the two together).
  */

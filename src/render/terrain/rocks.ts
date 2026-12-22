@@ -535,8 +535,8 @@ export class RockRenderer {
   private readonly emptyGroup: GPUBindGroup;
 
   /**
-   * ONE STEP OF A CHUNK'S BUILD, and whether the chunk is built with it. A chunk is gathered OVER FRAMES
-   * (request app-integration-27): asking the authority for every rock of a 40 m chunk down to the size the
+   * ONE STEP OF A CHUNK'S BUILD, and whether the chunk is built with it. A chunk is gathered OVER FRAMES:
+   * asking the authority for every rock of a 40 m chunk down to the size the
    * camera can resolve is 1.4 ms where it holds six rocks and 8 to 10 ms where it holds two thousand (measured
    * on the lunar site), and that was one frame: 8 to 12.6 ms of this renderer in single frames below 250 m of
    * the way down, with a budget that was only tested between chunks. So the chunk is asked for sub-cell by

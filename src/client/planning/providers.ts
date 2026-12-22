@@ -1,5 +1,5 @@
 /**
- * THE THREE PROVIDERS OF PLANNING (ARCHITECTURE 6.3; brief `netcode-client`): in process (Node, bots, tests),
+ * THE THREE PROVIDERS OF PLANNING (brief `netcode-client`): in process (Node, bots, tests),
  * a planning worker (the browser) and the API's endpoint, each a `PlanningProvider` that takes a `PlanRequest`
  * and answers with what `computePlan` makes of it. The worker's two ends and the endpoint's two ends are all
  * here: `workerProvider` / `servePlanning`, `endpointProvider` / `PlanningHandler`.
@@ -174,7 +174,7 @@ const percentile = (sorted: readonly number[], q: number): number => (sorted.len
 
 /**
  * THE API'S HANDLER, in process: the same `computePlan`, cached per key (vessel revision, target revision and
- * the call's arguments: ARCHITECTURE 6.3). `scope` separates callers that must not share answers: the key
+ * the call's arguments). `scope` separates callers that must not share answers: the key
  * names revisions, and the STATES arrive in the request, so a route that serves strangers passes the account
  * (an answer computed from one account's request is then never handed to another's); a deployment that
  * derives the states from its own universe may share them and pass none.

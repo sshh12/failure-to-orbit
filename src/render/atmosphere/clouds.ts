@@ -777,7 +777,7 @@ export class CloudSystem {
   /** A coverage texture (with mips) from an image file of a tile set: `channels` 2 = grey + alpha, else colour. */
   private async coverageFromFile(bodyId: string, tileset: string, path: string, channels: number): Promise<GPUTexture> {
     const bytes = await this.files!.file(tileset, path);
-    // Two channels arrive as grey + alpha: never let the decoder premultiply (ARCHITECTURE section 1, row 5).
+    // Two channels arrive as grey + alpha: never let the decoder premultiply (row 5).
     const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     await this.coveragePassesReady();
     const device = this.device;

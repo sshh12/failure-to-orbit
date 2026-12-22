@@ -1,11 +1,11 @@
 /**
- * B22 OF THE TRAILER EFFORT (docs/qa/v2/trailer-platform-feedback.md; request app-integration-37): THE
+ * B22 OF THE TRAILER EFFORT: THE
  * COCKPIT-TO-CHASE BLEND SHOWED ONE FRAME OF THE HULL AND THEN ABOUT 20 NEAR-WHITE FRAMES (`c11-onetake-pad`
  * 3.13 to 3.43 s, mean luma 233 of 255). The view manager's blend (src/camera/viewManager.ts) carries the eye
  * along a log-polar path about the centre of mass, which leaves the cabin within a few frames of the seat; its
  * presented kind and `insideVesselId` switched at the MIDPOINT, so for a third of a second the eye was outside
  * while the exposure was metered as a cabin's. Now they switch where the eye leaves its seat (and, into the
- * cabin, where it reaches it): the core's cut between views (request cockpit-14) follows the eye from there.
+ * cabin, where it reaches it): the core's cut between views follows the eye from there.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CameraInput, CameraRig } from '@/core/contracts/render';

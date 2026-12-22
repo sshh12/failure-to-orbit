@@ -1,5 +1,5 @@
 /**
- * The Mach number a vessel reports (request flight-ui-6): 0 where there is no air, the model's value in an
+ * The Mach number a vessel reports: 0 where there is no air, the model's value in an
  * atmosphere. The model's own value (speed over the sample's speed of sound, which VACUUM also carries) is
  * untouched: the dynamics and the parachute envelopes use it exactly as before.
  */
@@ -69,7 +69,7 @@ describe('reported Mach number', () => {
     const withModel = chuteEnvelope(def, altitude, v.aero.mach, speed, v.aero.q);
     // The judgement itself (what the failure rule of a deployed chute uses) is with the model value.
     expect(withModel).toBe('unsafe');
-    // 300 km up there is no air: the read-out carries nothing (request flight-ui-9).
+    // 300 km up there is no air: the read-out carries nothing.
     expect(env.atmosphereAt(altitude).density).toBe(0);
     expect(nextChuteEnvelope(v, env)).toBeNull();
     expect(vesselReadouts(v, env).chuteEnvelope).toBeNull();

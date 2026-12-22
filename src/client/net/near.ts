@@ -1,5 +1,5 @@
 /**
- * THE NEAR TIER ON THE CLIENT (docs/ARCHITECTURE.md 13.5, 14 tier B): the vessels of the other islands of the
+ * THE NEAR TIER ON THE CLIENT (14 tier B): the vessels of the other islands of the
  * pilot's clock, Reduced-tier debris and unattended runs, as the socket states them (`nearOrigin`, `near`: a
  * quantised pose against the reference orbit of the vessel's own island, throttle, thrust direction, stage
  * index and ignition state; 10 Hz within 20 km, 2 Hz beyond).

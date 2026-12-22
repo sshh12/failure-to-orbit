@@ -1,5 +1,5 @@
 /**
- * The in-process `PlanningService` of a `LocalSession` (src/core/contracts/session.ts; ARCHITECTURE 6.3): the
+ * The in-process `PlanningService` of a `LocalSession` (src/core/contracts/session.ts): the
  * same pure functions of src/sim/orbit and src/sim/nav the planning worker and the API endpoint run, called
  * directly on the session's authoritative state. Every call is keyed by the revisions of what it depends on:
  * a key whose vessel or target revision is no longer the current one is rejected with an `Error` named

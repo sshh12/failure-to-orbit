@@ -4,7 +4,7 @@
  * progress on the page before this module is requested, so the first paint after the capability gate does not
  * wait for it; `bootGame` does the rest, on either path (settings.ts `isDirectPath`):
  *
- * THE MENU PATH (the game; ARCHITECTURE 23): no loading screen.
+ * THE MENU PATH (the game): no loading screen.
  *   1. acquire the high-performance WebGPU adapter and device, load the definitions and the menu's type faces
  *   2. build the game (game.ts) on the page's local universe (the scenario whose start enters no craft): height
  *      authority and session, the shell over the live scene (menu.ts: its title carries the boot's steps on its
@@ -18,7 +18,7 @@
  *   2. the game on the scenario asked for (default with `&pilot=1` alone: the definitions' mission)
  *   3. the frame loop runs under the loading screen until the view at the start position is final, then fades.
  *
- * Every subsystem is attached through its contract (src/core/contracts); see docs/handoff/app-integration-1.md.
+ * Every subsystem is attached through its contract (src/core/contracts).
  */
 import type { DefSource } from '@/core/defs/loader';
 import { loadDefs } from '@/core/defs/loader';

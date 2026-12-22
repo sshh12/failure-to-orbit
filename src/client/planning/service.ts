@@ -1,5 +1,5 @@
 /**
- * `PlanningService` OF A NETWORK SESSION (session.ts; ARCHITECTURE 6.3; brief `netcode-client`). Every call
+ * `PlanningService` OF A NETWORK SESSION (session.ts; brief `netcode-client`). Every call
  * states its request from what the session holds (`PlanningSource`), looks for the key in its cache, asks the
  * chooser where the request runs and hands it to that provider. The call returns at once; nothing of the
  * computation is on the caller's thread unless the session was given the in-process provider (Node, bots).

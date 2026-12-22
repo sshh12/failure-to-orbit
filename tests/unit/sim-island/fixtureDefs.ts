@@ -17,7 +17,7 @@
  * Every frozen definition is held to the hash the file states for it (`vehicleHash`, `partFingerprint`): a file edited by
  * hand, or a change of what the codec hashes of a definition, fails here, naming it. What stays live: the bodies (a change
  * of a body's simulated fields - gravity, rotation, the air - moves these fixtures as it moves the golden flight: the lead's
- * decision, docs/PACKAGE_RULES.md 7a), the sites, the rules documents and the sections (nothing of an island in orbit reads
+ * decision), the sites, the rules documents and the sections (nothing of an island in orbit reads
  * them); the resource list is not read by the simulation (a part's resources are kilograms in the vessel).
  */
 import fs from 'node:fs';

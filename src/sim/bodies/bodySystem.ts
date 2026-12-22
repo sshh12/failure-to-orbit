@@ -5,9 +5,9 @@
  *
  * Frames: the system ROOT = BCI of the root body (the root sits at the origin). BCI(b) axes are parallel to
  * it, so a body's BCBF -> BCI orientation is also its BCBF -> ROOT orientation. (The RENDER root handed to
- * presentation is chosen by the view, ARCHITECTURE 3; this file's ROOT is the system root.)
+ * presentation is chosen by the view; this file's ROOT is the system root.)
  *
- * v2 (ARCHITECTURE 8; MIGRATION_V2 step 4.1c). The root may be the star and an attractor (the Sun-rooted
+ * v2. The root may be the star and an attractor (the Sun-rooted
  * library: Sun, 8 planets, 20 moons, Ceres, Pluto, Charon); every v2 member of the body contract is honoured:
  *  - orbits: 'kepler' with secular rates and the fitted mean motion (SecularKeplerEphemeris), in the plane
  *    frames 'ecliptic', 'parentEquator' and an explicit pole; a frozen ellipse (no rates, no fitted mean
@@ -75,7 +75,7 @@ export interface BodyInfo {
   readonly systemId: string | null;
 }
 
-/** What happens to a vessel at the edges of the system (ARCHITECTURE 8.3), as `boundaryOf` reports it. */
+/** What happens to a vessel at the edges of the system, as `boundaryOf` reports it. */
 export type SystemBoundary = 'lost' | 'photosphere' | null;
 
 export interface BodySystem {

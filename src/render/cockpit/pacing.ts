@@ -1,5 +1,5 @@
 /**
- * When each display is painted (the lead's rule of visual round 5, request app-integration-12):
+ * When each display is painted (the lead's rule of visual round 5):
  *
  *  1. A display showing a FAST page (flight data a pilot flies by: attitude, rates, speeds, altitude; the
  *     layout's `displays.fastPages`) is painted `rateHz` times a second or better whenever a camera can read
@@ -70,7 +70,7 @@ export class DisplayPacer {
   }
 
   /**
-   * Back to "nothing painted" (the frame-exact capture's restart, RENDER_API section 13): every display is
+   * Back to "nothing painted" (the frame-exact capture's restart): every display is
    * dirty, the slots are staggered from time 0 as at construction, and the measured costs are forgotten (they
    * are wall-clock knowledge: a slow page's interval follows them). What is painted in which frame after this
    * is a function of the times and pages given from here on.

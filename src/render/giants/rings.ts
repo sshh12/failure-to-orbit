@@ -55,7 +55,7 @@ export function ringMips(rgba: ArrayLike<number>, width: number, colour?: Float3
  * (the denser ring the brighter: the structure of the opaque B ring, which the saturated law alone cannot show), the
  * region's mean kept. A region without its own photometry (`scaleOf`) takes another's times a factor.
  */
-/** `RingRenderDef.photometry` (request lead-27) and one of its regions. */
+/** `RingRenderDef.photometry` and one of its regions. */
 export type RingPhotometry = RingRenderDef['photometry'];
 export type RingRegion = RingPhotometry['regions'][number];
 
@@ -115,14 +115,14 @@ export function ringColours(alpha: ArrayLike<number>, width: number, innerKm: nu
   return out;
 }
 
-/** What the rings tell the meter (request core-17: `addLitHint`): the mean luminance of their visible pixels and their share of the frame. */
+/** What the rings tell the meter (`addLitHint`): the mean luminance of their visible pixels and their share of the frame. */
 export interface RingsHint {
   luminance: number;
   coverage: number;
 }
 
 /**
- * THE RINGS' HINT TO THE METER (review 1's finding 5; the core's `addLitHint`, request core-17): the frame sampled by a
+ * THE RINGS' HINT TO THE METER (review 1's finding 5; the core's `addLitHint`): the frame sampled by a
  * grid of `nx` x `ny` view rays; a ray counts where it meets the ring plane between the radii, in front of the eye and
  * not behind the planet (the ellipsoid as the sphere R of its sphere space); there the ring's luminance by the shader's
  * own law (lit face single scattering, unlit face diffuse transmission, the planet's shadow as a hard cylinder), from

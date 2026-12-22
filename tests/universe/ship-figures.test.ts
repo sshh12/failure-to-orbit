@@ -1,5 +1,5 @@
 /**
- * MY SHIPS ACROSS THE SEAM (request universe-directory-30): of a `ShipRecord` everything is the directory's but
+ * MY SHIPS ACROSS THE SEAM: of a `ShipRecord` everything is the directory's but
  * two figures only the holder of the vessel has, its crew and the delta-v it has left. `shipFiguresOf(host, ids)`
  * makes them WHERE THE HOST STANDS, of the host and its port alone; `shipsOf(u, accountId, figures)` makes the
  * message WHERE THE DIRECTORY STANDS. `shipsOf(host, accountId)` is the two together for a host with its

@@ -1,5 +1,5 @@
 /**
- * The role contract of the program entry (ARCHITECTURE 16.1). One Node program starts the roles that ROLES
+ * The role contract of the program entry. One Node program starts the roles that ROLES
  * names, each from the entry the role manifest gives (deploy/roles/manifest.ts), and hands each the shared
  * services: the logger, the egress meter, the build identity, the HTTP router of the process and, where the
  * packs credential is configured, the pack-list service. server/ never imports deploy/: its roles receive

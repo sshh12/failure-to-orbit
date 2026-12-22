@@ -1,5 +1,5 @@
 /**
- * The reduced copies of the vehicle's textures (tools/vehicle/coarse.ts; request vehicle-pad-14): the
+ * The reduced copies of the vehicle's textures (tools/vehicle/coarse.ts): the
  * reduction is a box mean (colour in linear light), and the copies on disk are the reductions of the baked
  * maps on disk, texel for texel: a map that is baked again without its copy fails here.
  */

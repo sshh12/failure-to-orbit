@@ -1904,7 +1904,7 @@ export class MapController implements MapView {
       // The active vessel's altitude is the altimeter's (`Readouts.altitudeAsl`: above the surface of reference
       // under it, as every altitude the map and the HUD show). The snapshot states no such altitude of another
       // vessel: its height above the body's reference radius stands in, which is the same on a sphere and off by
-      // the bulge on an oblate body (request presentation-sweep-12).
+      // the bulge on an oblate body.
       const alt = v.id === s.activeVesselId ? s.readouts.altitudeAsl : body ? Math.hypot(v.r.x, v.r.y, v.r.z) - body.radius : NaN;
       return [v.name, `${v.controllable ? 'Vessel' : 'Debris'} around ${body?.name ?? v.bodyId}`, `Altitude ${formatDistance(alt, 'altitude')}`];
     }

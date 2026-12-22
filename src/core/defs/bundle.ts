@@ -1,5 +1,5 @@
 /**
- * THE DEFINITIONS AS ONE FILE (request lead-18; the lead's decision on the cold start's run c12: 235 files are
+ * THE DEFINITIONS AS ONE FILE (the lead's decision on the cold start's run c12: 235 files are
  * a round trip each on the page's six connections, 0.95 s behind the program even when asked for ahead).
  *
  * A BUNDLE is every JSON file of a defs root by its path, parsed: `{ v: 1, files: { "bodies/earth.json": {...},

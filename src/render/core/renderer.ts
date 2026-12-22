@@ -53,7 +53,7 @@ import { createTextureChecked, f16ToF32, generateBlueNoise, MipGenerator, readTe
 export interface RendererOptions {
   /**
    * A pinned internal resolution scale (the labs' and the app's `scale=`): it wins over the pixel cap and
-   * the floor of a quality profile. Everything else of the quality is `Renderer.setQuality` (RENDER_API 20).
+   * the floor of a quality profile. Everything else of the quality is `Renderer.setQuality`.
    */
   quality?: Partial<Pick<QualitySettings, 'renderScaleMin' | 'renderScaleMax'>>;
   tilesUrl?: string;
@@ -68,28 +68,28 @@ export interface RendererOptions {
   perfFeatures?: boolean;
   governor?: Partial<GovernorConfig>;
   /**
-   * Create pipelines ahead on the browser's worker threads (`shaders.warm`, `CoreRenderer.warm`; RENDER_API
-   * section 5). False: every pipeline is compiled synchronously where it is first needed, as before the
+   * Create pipelines ahead on the browser's worker threads (`shaders.warm`, `CoreRenderer.warm`).
+   * False: every pipeline is compiled synchronously where it is first needed, as before the
    * request app-integration-11 (for comparison, and to rule the asynchronous compiles out when a driver
    * misbehaves). Default: true, unless the page's address carries `warm=0`.
    */
   pipelineWarm?: boolean;
   /**
    * TEST ONLY (tests/browser/integration/origin.spec.ts, the lab's `&norebase=core`): do NOT read the previous
-   * frame's snapshot and camera in the new frame when the origin of ROOT positions is replaced (RENDER_API
-   * 19.1). The origin test shows with it that it sees a missing rebase. Default false; nothing else sets it.
+   * frame's snapshot and camera in the new frame when the origin of ROOT positions is replaced.
+   * The origin test shows with it that it sees a missing rebase. Default false; nothing else sets it.
    */
   debugNoFrameRebase?: boolean;
   /**
-   * The shader of the contact shadow (lighting/ao.ts; requests cockpit-10, vehicle-pad-10): 'near' (the
+   * The shader of the contact shadow (lighting/ao.ts): 'near' (the
    * default: the rules for the near field) or 'first' (the first rule alone, the pass as it was: for A/B).
    * Also by the page's address, `contact=first`, and by the env of the page's server, VITE_CORE_CONTACT=first
    * (a test run that exercises a whole suite with it).
    */
   contactShader?: ContactShader;
   /**
-   * The one switch of the display curve and the meter's bounds (requests ocean-10, ocean-13; RENDER_API
-   * section 13.1). 11 (the default since the lead's choice in round picture-stability 7, DEFAULT_LOOK: the family's member
+   * The one switch of the display curve and the meter's bounds.
+   * 11 (the default since the lead's choice in round picture-stability 7, DEFAULT_LOOK: the family's member
    * 10b, post/tonemap.ts FAMILY_10B; look 4, the default before it, on a measurement page only, `corelook=4&coredebug=1`) =
    * look 3 under a knee at 0.7 pre-exposed and above it the brightest channel's shoulder and the saturation's schedule
    * along OKLab's hue (look 4: the hue-true shoulder, HUE_SHOULDER), with the meter's bounds on
@@ -104,13 +104,13 @@ export interface RendererOptions {
   /**
    * The meter's bound by the incident light, DEFAULT TRUE since 2026-12-02 (lead decision): by day the
    * exposure is never darker than the incident-light exposure for the sun at the camera (post/exposure.ts,
-   * INCIDENT_MARGIN_EV, INCIDENT_BOUND_DEFAULT; RENDER_API 13.1). `false` turns it off: the meter as it was
+   * INCIDENT_MARGIN_EV, INCIDENT_BOUND_DEFAULT). `false` turns it off: the meter as it was
    * until then, kept for one round. So do `coreincident=0` in the page's address and VITE_CORE_INCIDENT=0
    * in the env of the page's server.
    */
   incidentBound?: boolean;
   /**
-   * TWO EXPOSURES IN AN INTERIOR VIEW (request core-22, round picture-stability 9; off by default until the lead turns it
+   * TWO EXPOSURES IN AN INTERIOR VIEW (round picture-stability 9; off by default until the lead turns it
    * on in the game): the frame is exposed for the outside - the exterior meter over the samples that are not the cabin's
    * (G-buffer MATERIAL_ID.interior) - and the cabin for itself, by the interior rules over its own samples
    * (`FrameContext.cabinExposure`). Exterior and map views do not change. Also by the page's address, `coretwo=1|0`, by
@@ -118,8 +118,8 @@ export interface RendererOptions {
    */
   twoExposures?: boolean;
   /**
-   * How the deferred lighting's fragment shader is written (lighting/deferred.ts `LightingForm`; request
-   * core-11): the same terms from the same expressions, with the direct BRDF called at three sites ('sites')
+   * How the deferred lighting's fragment shader is written (lighting/deferred.ts `LightingForm`):
+   * the same terms from the same expressions, with the direct BRDF called at three sites ('sites')
    * or once in a loop over the lights ('loop'), or at two: the sun's own as at the sites, the other lights at one
    * ('sun-loop'). Default LIGHTING_FORM_DEFAULT. Also by the page's address,
    * `corelighting=sites|loop|sun-loop`, and by the env of the page's server, VITE_CORE_LIGHTING (a run that exercises
@@ -135,7 +135,7 @@ const VITE_ENV: Record<string, string | undefined> | undefined = (import.meta as
  * The sun-shadow chunk with switches for A/B pictures of its filter, read from ShadowUniforms.count.y
  * (ShadowSystem.debugFlags): 1 = the kernel is not turned per pixel, 2 = no dithered cross-fade between
  * cascades, 8 = no cascade shadow at all (what of a picture's grain is the shadow's), 16 = every lookup is
- * the one-tap sampleSunShadowHard (request ocean-9: what it draws, on any page). Only pages that ask for it
+ * the one-tap sampleSunShadowHard (what it draws, on any page). Only pages that ask for it
  * (`shadowdebug=1`, VITE_CORE_SHADOW_DEBUG=1) compile this text.
  */
 function shadowsWithSwitches(wgsl: string, reportError: (m: string) => void): string {
@@ -245,10 +245,10 @@ export interface CoreStages {
    * for one that lights the scene, as the effects will say of the plume once request vfx-17 is built. Off in the game.
    */
   meterLightsAssumed: boolean;
-  /** The rings' light on their own body's deck (request core-18; lighting/ringshine.ts). On in the game; off for the A/B on one page. */
+  /** The rings' light on their own body's deck (lighting/ringshine.ts). On in the game; off for the A/B on one page. */
   ringshine: boolean;
   /**
-   * Two exposures in an interior view (request core-22; RendererOptions.twoExposures): the outside's for the frame, the
+   * Two exposures in an interior view (RendererOptions.twoExposures): the outside's for the frame, the
    * cabin's for MATERIAL_ID.interior pixels. OFF by default until the lead turns it on in the game.
    */
   meterTwoExposures: boolean;
@@ -296,21 +296,21 @@ export interface ExposureInfo {
   histogramWeight: number;
   evPrior: number;
   evHistogram: number;
-  /** Interior views (request cockpit-7): share of the frame that is lit geometry beyond the cabin, its exterior EV100, its weight. */
+  /** Interior views: share of the frame that is lit geometry beyond the cabin, its exterior EV100, its weight. */
   outsideFraction: number;
   evOutside: number;
   outsideWeight: number;
-  /** Weight of the bound from below under the sun (request vfx-7): 1 = held at sunny 16 - 0.5 EV or above. */
+  /** Weight of the bound from below under the sun: 1 = held at sunny 16 - 0.5 EV or above. */
   sunlitFloor: number;
   /** The candidate bound by the incident light (RendererOptions.incidentBound): its weight in the last frame, 0..1, and what it took off the target, EV (0 or negative). Both 0 with the switch off. */
   incident: number;
   incidentEv: number;
-  /** Interior views: the gain on what lies beyond the cabin (1 = none; request cockpit-16) and what it follows. */
+  /** Interior views: the gain on what lies beyond the cabin (1 = none) and what it follows. */
   farGain: number;
   farLevel: number;
   farWeight: number;
   /**
-   * Two exposures (request core-22): on for this view (an interior view with the switch on), the cabin's exposure and its
+   * Two exposures: on for this view (an interior view with the switch on), the cabin's exposure and its
    * target, and the outside's share of the sampled pixels. With one exposure the cabin's is the frame's and the share 1.
    */
   twoExposures: boolean;
@@ -341,8 +341,8 @@ export interface CoreRenderer extends Renderer {
   /** Switch the sub-pixel TAA jitter off / on (off: consecutive frames are pixel-identical, for A/B readbacks). */
   setJitter(enabled: boolean): void;
   /**
-   * Frame-exact rendering, what a page's `window.__test.renderExact` calls (request lead-3; RENDER_API
-   * section 13, "Frame-exact capture"). Needs deterministic mode; the caller has frozen its presentation
+   * Frame-exact rendering, what a page's `window.__test.renderExact` calls
+   * ("Frame-exact capture"). Needs deterministic mode; the caller has frozen its presentation
    * time and found the page idle. `renderFrame` is the page's own frame function at the fixed deterministic
    * step: every call must end in exactly one `render`. In this order:
    *  1. every temporal sequence starts again at its origin (the TAA jitter and history, the frame index of
@@ -377,7 +377,7 @@ export interface CoreRenderer extends Renderer {
   exactInfo(): ExactInfo | null;
   /** Force EV100 (null = automatic): the frame's (with two exposures, the outside's). */
   setExposureOverride(ev100: number | null): void;
-  /** Force the cabin's EV100 with two exposures (request core-22; null = metered). Nothing in any other view. */
+  /** Force the cabin's EV100 with two exposures (null = metered). Nothing in any other view. */
   setCabinExposureOverride(ev100: number | null): void;
   /**
    * The rules of the screen-space contact shadow (lighting/ao.ts: `ContactShadowParams`; what is not given
@@ -435,7 +435,7 @@ export interface CoreRenderer extends Renderer {
    */
   warm(options?: { first?: (label: string) => boolean }): Promise<void>;
   /**
-   * FOR A HOST THAT STARTS FEATURES SIDE BY SIDE (request core-11). Call `stageBegins()` before the stage's
+   * FOR A HOST THAT STARTS FEATURES SIDE BY SIDE. Call `stageBegins()` before the stage's
    * first `addFeature`, and `stageRegistered()` when every feature of the stage that replaces a default chunk
    * of the core has registered its own (the land's, the regolith's and the water's BRDF, which the deferred
    * lighting includes: the terrain's and the ocean's features, in their `init`). Between the two calls a
@@ -616,7 +616,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   shaders.register('rings', RINGS_WGSL);
   shaders.register('local_lights', LOCAL_LIGHTS_WGSL);
   shaders.register('atmosphere_common', ATMOSPHERE_COMMON_WGSL);
-  // The shell between the eye and a point beyond the aerial volume (request core-19): for a transparent of your own.
+  // The shell between the eye and a point beyond the aerial volume: for a transparent of your own.
   shaders.register('far_atmosphere', FAR_ATMOSPHERE_WGSL);
   shaders.register('shadows', shadowSwitches ? shadowsWithSwitches(SHADOWS_WGSL, reportError) : SHADOWS_WGSL);
   shaders.register('shadow_pass', SHADOW_PASS_WGSL);
@@ -680,9 +680,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
 
   const mips = new MipGenerator(device);
   const shadows = new ShadowSystem(device, resources, quality.shadowResolution, reportError);
-  // Shadow maps of up to SPOT_SHADOW_MAX spot lights with castShadow (request vehicle-pad-2).
+  // Shadow maps of up to SPOT_SHADOW_MAX spot lights with castShadow.
   const spotShadows = new SpotShadows(device, shadows.passLayout, reportError);
-  // Which of them cast: a budget with a stable choice (request shell-menu-5; shadows/spotShadows.ts).
+  // Which of them cast: a budget with a stable choice (shadows/spotShadows.ts).
   const spotChooser = new SpotShadowChooser();
   let spotChoice: { light: number; slot: number }[] = [];
   let spotOverride: number[] | null = null;
@@ -701,7 +701,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let cloudShadow: CloudShadowParams = { near: null, far: null };
   /** Emitters over sky pixels reported by the features in `prepare` (CoreApi.addEmissiveHint), for the next metering. */
   let emissiveHints: EmissiveHint[] = [];
-  /** Sunlit transparents reported by the features in `prepare` (CoreApi.addLitHint, request core-17), for the next metering. */
+  /** Sunlit transparents reported by the features in `prepare` (CoreApi.addLitHint), for the next metering. */
   let litHints: LitHint[] = [];
   let targets: Targets | null = null;
 
@@ -949,7 +949,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let realTime = 0;
   let prevSnapshot: SimSnapshot | null = null;
   let prevCamera: CameraState | null = null;
-  /** The epoch of the ROOT frame the previous frame's snapshot and camera are held in (ARCHITECTURE section 3). */
+  /** The epoch of the ROOT frame the previous frame's snapshot and camera are held in. */
   const frameEpochs = new FrameEpochTracker();
   let prevViewProj: Mat4 = mat4.identity();
   let frameContext: FrameContext | null = null;
@@ -972,7 +972,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let jitterEnabled = true;
   /** The gain on what an interior view shows beyond its cabin (1 = none), following its target as the exposure does. */
   let farGain = 1;
-  // Two exposures (request core-22): the cabin's EV100 (the frame's in every view that is not an interior view with the
+  // Two exposures: the cabin's EV100 (the frame's in every view that is not an interior view with the
   // switch on), its target, its override, what a frame-exact capture holds of it, the exposure its history was written with.
   let cabinEv100 = EV_DARK_FLOOR;
   let cabinTarget = EV_DARK_FLOOR;
@@ -1189,7 +1189,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       hapkeBodyIds = frameIds;
       lighting.setBodies(defs, frameIds);
     }
-    // The rings' light on their body's deck (request core-18): each ringed frame body's table, computed again when the sun's
+    // The rings' light on their body's deck: each ringed frame body's table, computed again when the sun's
     // elevation over its ring plane has moved (lighting/ringshine.ts). Nothing for a frame without a ringed body.
     lighting.updateRingshine(defs, frameIds, snapshot, stages.ringshine);
 
@@ -1235,16 +1235,16 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     // orbit and moved the exposure 13 EV in a second as it crossed the sphere's limb.)
     const meterSunVisibility = stages.meterSunFromPicture ? (meter.discVisibility() ?? sunVisibility) : Math.max(sunVisibility, meter.discVisibility() ?? 0);
     const sunDiscInView = meterSunVisibility > 0 && sunInView(camera, sun.dirRoot, sun.angularRadius, rw / rh);
-    // A camera in space meters with the sun's illuminance AFTER the air between it and the sun (request
-    // sky-lighting-10: just over the limb that air leaves a few per cent; what is near the camera is lit by
+    // A camera in space meters with the sun's illuminance AFTER the air between it and the sun
+    // (just over the limb that air leaves a few per cent; what is near the camera is lit by
     // the same light); with the disc in the frame that light is also a floor of the exposure. A camera inside
-    // an atmosphere has the sun through its air as well, less what clear air under a high sun takes (request
-    // atmosphere-clouds-10, exposure.ts sunThroughAir: noon is unchanged, dawn is no longer exposed as noon).
+    // an atmosphere has the sun through its air as well, less what clear air under a high sun takes
+    // (exposure.ts sunThroughAir: noon is unchanged, dawn is no longer exposed as noon).
     const inSpace = aboveEveryAtmosphere(camera.positionRoot, snapshot, defs);
     const air = atmosphereTransmittanceAlong(camera.positionRoot, sun.dirRoot, snapshot, defs);
     const sunAtCamera = sunThroughAir(sun.illuminance, 0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2], inSpace);
     const sunInFrame: number | undefined = inSpace && sunDiscInView ? sunAtCamera * meterSunVisibility : undefined;
-    // Elevation of the sun over the ground under the camera (the bound from below under the sun, request vfx-7).
+    // Elevation of the sun over the ground under the camera (the bound from below under the sun).
     const below = nearestBody(camera.positionRoot, snapshot, defs);
     const sunElevationSin = below ? v3.dot(v3.normalize(v3.sub(camera.positionRoot, below.body.rRoot)), sun.dirRoot) : undefined;
     // (Rule 12, round picture-stability 9: a sunlit body, the disc or a told surface - what is lit whichever side the camera sees.)
@@ -1266,7 +1266,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       ...(stages.meterEmitterLights ? { emitterLights: true } : {}),
       ...(sunInFrame !== undefined ? { sunInFrame } : {}),
       ...(sunElevationSin !== undefined ? { sunElevationSin } : {}),
-      // Where the direct sun is nearly gone the sky is what lights the frame (request atmosphere-clouds-11).
+      // Where the direct sun is nearly gone the sky is what lights the frame.
       skyInAir: inSpace ? 0 : depthInAir(camera.positionRoot, snapshot, defs),
       sunDirectShare: meterSunVisibility * (0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2]),
       kind: camera.kind,
@@ -1277,12 +1277,12 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       // the scene - the plume's flame on the night lift-off's pages, as request vfx-17 asks the effects to say.)
       emissive: stages.meterLightsAssumed ? assumeLights(emissiveHints) : emissiveHints,
       // A told sunlit surface (rule 10) and the sun that lights it: the star at the camera's distance with nothing in the way
-      // (request core-21, round picture-stability 8: `sunAtCamera` is 0 lux in a planet's shadow).
+      // (round picture-stability 8: `sunAtCamera` is 0 lux in a planet's shadow).
       ...(litHints.length > 0 ? { lit: litHints, sunUnoccluded: sun.illuminance } : {}),
     }, Math.min(realDt, 0.1), stages.meterTwoExposures);
     emissiveHints = [];
     litHints = [];
-    // A change of view kind is a cut: the new shot's exposure, not an eye that adapts (request cockpit-14).
+    // A change of view kind is a cut: the new shot's exposure, not an eye that adapts.
     const stepDt = Math.min(realDt, 0.1);
     if (meteredKind !== null && meteredKind !== camera.kind) cutAdapt = CUT_ADAPT_SECONDS;
     meteredKind = camera.kind;
@@ -1302,7 +1302,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     else if (!evInitialised) ev100 = metering.targetEv100;
     else if (cutAdapt > 0) ev100 = meter.adaptAfterCut(ev100, metering.targetEv100, stepDt);
     else ev100 = meter.adapt(ev100, metering.targetEv100, stepDt);
-    // Two exposures (request core-22): in an interior view with the switch on the frame's exposure above is the
+    // Two exposures: in an interior view with the switch on the frame's exposure above is the
     // outside's, and the cabin's follows its own target by the interior law (a cut cuts both; a capture meters and holds
     // both). Everywhere else the cabin's exposure is the frame's, so a cut into the cockpit starts it where the frame's stood.
     twoNow = stages.meterTwoExposures && camera.kind === 'interior' && metering.cabin !== undefined;
@@ -1318,7 +1318,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     else if (!evInitialised) cabinEv100 = cabinTarget;
     else if (cutAdapt > 0) cabinEv100 = meter.adaptAfterCut(cabinEv100, cabinTarget, stepDt);
     else cabinEv100 = meter.adaptCabin(cabinEv100, cabinTarget, stepDt);
-    // The outside of an interior view at its own exposure (request cockpit-16): at once in the first frame
+    // The outside of an interior view at its own exposure: at once in the first frame
     // and after a cut, with the cut's time constant while its window lasts, else over a quarter of a second.
     // (Not with two exposures: the outside has the frame's own.)
     const farTarget = camera.kind === 'interior' && !twoNow ? interiorFarGain(metering.farLevel, ev100, metering.farWeight) : 1;
@@ -1444,7 +1444,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
         attribution,
       );
     }
-    // 2a. spot-light shadow maps: the core mesh system's casters (request vehicle-pad-2)
+    // 2a. spot-light shadow maps: the core mesh system's casters
     for (const sp of spotPasses) {
       const pass = encoder.beginRenderPass({
         label: `shadow.spot${sp.index}`,
@@ -1564,7 +1564,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     }
 
     // 8b. exposure histogram of what is LIT: opaque geometry, water, atmosphere and clouds, before anything
-    // that emits in front of them is drawn (a flame over the pad must not stop the camera down: request vfx-4).
+    // that emits in front of them is drawn (a flame over the pad must not stop the camera down).
     // (Two exposures, request core-22: while the switch is on the pass sorts the cabin's samples by the material id, in
     // every view - an exterior view holds none - and takes their light at the cabin's exposure.)
     if (stages.meterHistogram) meter.run(encoder, frame, perf, frameBindGroup, T.views.hdr, T.views.depthCopy, T.views.sunLit, T.views.material, { twoExposures: stages.meterTwoExposures, cabinGain: cabinExposure / exposure }, stages.meterDisc);
@@ -1967,8 +1967,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   };
 
   if (pipelineWarm) {
-    // The core's pipelines are created from here on, all at once, on the browser's worker threads (request
-    // app-integration-11: they were compiled one after the other on the main thread, the mesh and lighting
+    // The core's pipelines are created from here on, all at once, on the browser's worker threads
+    // (they were compiled one after the other on the main thread, the mesh and lighting
     // pipelines inside the first frame). Not awaited: the features start meanwhile, `renderer.warm()` waits
     // for all of it, and a frame that comes first builds what is missing as before.
     void warmCore().catch(() => {});

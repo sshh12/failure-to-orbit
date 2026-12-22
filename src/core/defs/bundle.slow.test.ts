@@ -1,5 +1,5 @@
 /**
- * The definitions as one file (bundle.ts; request lead-18): THE LIBRARY LOADED FROM THE BUNDLE IS THE LIBRARY
+ * The definitions as one file (bundle.ts): THE LIBRARY LOADED FROM THE BUNDLE IS THE LIBRARY
  * LOADED FROM THE FILES - built here from data/defs as the production build builds it, written as its file's
  * text, read back, and loaded.
  */

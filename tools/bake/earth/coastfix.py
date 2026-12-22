@@ -616,7 +616,7 @@ def apply_albedo(l7_changed: list[tuple[int, int, int]]) -> dict:
     return out
 
 
-# -- step two: the resident levels 0..PINNED (docs/handoff/terrain-artefacts.md, section 12) --------------------------
+# -- step two: the resident levels 0..PINNED --------------------------
 # A resident tile is the stable surface of the simulation, so its correction is LOCAL and proven per tile: a height
 # tile is the first bake's file with the changed samples patched in (common/hpatch.py: scale and offset kept, every
 # other sample the same 16-bit count), and no sample may change beyond RESIDENT_RADIUS_KM of a RING: of the samples

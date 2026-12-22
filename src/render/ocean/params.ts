@@ -84,7 +84,7 @@ export interface OceanTunables {
   wakeExtent: number;
   wakeFoamPerSplash: number;
   /**
-   * The water's answer to a vessel entering it (request vfx-9): ring waves of rippleWavelength (m) leave the hull's
+   * The water's answer to a vessel entering it: ring waves of rippleWavelength (m) leave the hull's
    * radius R0, rippleAmplitude x R0 x strength high there (the parameter is that FRACTION of the radius; strength =
    * entry speed / 6 m/s, at most 1), for rippleLifetime (s); a foam patch spreads to (1.2 + splashFoamSpread) R0
    * within two or three seconds, thins from its first second on with a time constant of splashFoamTime / 3 and is
@@ -109,7 +109,7 @@ export interface OceanTunables {
   /**
    * The mean of the raw roughness field with the four numbers above (`fieldModel.fieldMean`: 57,600 evaluations,
    * 54 to 94 ms), RECORDED in the definition: `brdf_water` divides by it, and the chunk is built in the start's
-   * first synchronous part, where nothing may take that long (request ocean-20). The unit test holds it to the
+   * first synchronous part, where nothing may take that long. The unit test holds it to the
    * computed mean exactly and prints the number to record; a page whose record does not fit its parameters
    * reports it when the near sea's tables are built (tables.ts).
    */
@@ -130,7 +130,7 @@ export interface OceanTunables {
   /** Reactive-mask value inside the sun's glitter path (sparkles are new every few frames). */
   glintReactive: number;
   /**
-   * Largest reactive-mask value for the temporal resolve ('post.reactive', RENDER_API section 18), reached where
+   * Largest reactive-mask value for the temporal resolve ('post.reactive'), reached where
    * the shortest wave the pixel resolves changes its phase by much more than 0.1 rad per frame.
    */
   taaReactive: number;

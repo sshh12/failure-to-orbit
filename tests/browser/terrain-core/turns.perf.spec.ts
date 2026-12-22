@@ -1,5 +1,5 @@
 /**
- * WHAT CHROME DRAWS BESIDE THE HEIGHTS' KINDS OF WORK (request app-integration-33, item 1): a page of its own (no
+ * WHAT CHROME DRAWS BESIDE THE HEIGHTS' KINDS OF WORK: a page of its own (no
  * game, no server: an https origin the test answers itself, a WebGPU canvas of 2560 x 1440 cleared every frame,
  * as a page that draws), and the main thread given, arm by
  * arm, the shapes of work a body's load gives it on the production page - the display intervals (rAF) of each arm
@@ -17,7 +17,7 @@
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/terrain-core/turns.perf.spec.ts --project=perf
  *
- * Writes out/terrain-core/turns.json. A measurement (PACKAGE_RULES 16): it asserts only that every arm ran.
+ * Writes out/terrain-core/turns.json. A measurement: it asserts only that every arm ran.
  */
 import fs from 'node:fs';
 import path from 'node:path';

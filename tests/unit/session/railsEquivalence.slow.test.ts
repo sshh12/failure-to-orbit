@@ -1,5 +1,5 @@
 /**
- * Rails equivalence of the tick-grid step (MIGRATION_V2 step 3.1; lead decision in
+ * Rails equivalence of the tick-grid step (lead decision in
  * docs/requests/sim-core-v2-1.md, item 2): the Kepler propagator (src/sim/orbit) is untouched by the step,
  * only the instants a rails advance lands on moved to whole ticks. From the state of every coast milestone
  * of the v1 baseline (tests/mission/baseline-v1.json), rails advances to a handful of later instants land on
@@ -97,7 +97,7 @@ describe('rails advances from the coast states of the v1 baseline', () => {
     expect(landings).toBeGreaterThanOrEqual(24);
     // 0 m and 0 m/s at every landing: the world's rails state IS that evaluation. Against the evaluation at
     // the absolute time (what v1 did, and what was bit-identical to v1 at 36 of 36 landings before the
-    // tick-pure rule; docs/handoff/sim-core-v2.md) the landing differs by the rounding of that time: under
+    // tick-pure rule) the landing differs by the rounding of that time: under
     // one ulp of the epoch (1.2e-7 s) of flight, a fraction of a millimetre.
     expect(worstAgainstAbsolute).toBeLessThan(2e-3);
     expect(worstTimeOfFlight).toBeLessThan(1.3e-7);

@@ -5,7 +5,7 @@
  * local lights, map fill light), plus what only the near field can do: resolved wave normals with their
  * footprint-filtered variance, refraction of the seabed from 'scene.colorCopy' / 'scene.depthOpaque' with a
  * chromatic offset in the shallows and caustics on the bed, foam (whitecaps of the foam map, surf, wake, all
- * drawn through the foam lace), reflections of vessels. The hand-over (ARCHITECTURE 10.2): detail, refraction and
+ * drawn through the foam lace), reflections of vessels. The hand-over: detail, refraction and
  * depth-based foam fade to zero by fadeStart; between fadeStart and fadeEnd the surface is the flat sea-level
  * sheet with the radiance brdf_water gave the sheet's own G-buffer inputs in the deferred pass (read from
  * 'scene.colorCopy'), opacity falling from 1 to 0.
@@ -79,7 +79,7 @@ const OCEAN_SLOPE_KNEE = 0.4;
 // Widths on the ground (m) of the swash's white running edge and of its film of bubbles, whatever the beach's slope.
 const OCEAN_LIP_BAND_M = 0.5;
 const OCEAN_SWASH_BAND_M = 9.0;
-// THE SURF'S FOAM (request ocean-24, second-site builder 3): a coverage that is born where a crest breaks, thick only
+// THE SURF'S FOAM (second-site builder 3): a coverage that is born where a crest breaks, thick only
 // in a narrow band there, thinning behind it into lace whose holes grow, then streaks, then nothing, carried by the
 // water. Its constants:
 // - the film of water (m) from which foam rides at its full density; a thinner film carries proportionally less (over a
@@ -255,7 +255,7 @@ fn oceanStreakLattice(q: vec2f, period: vec2f) -> f32 {
   return mix(a, b, s.y);
 }
 
-/// THE FOAM'S WIND STREAKS (request ocean-24): where on the water foam gathers, 0..1 with a mean of a half, at plane
+/// THE FOAM'S WIND STREAKS: where on the water foam gathers, 0..1 with a mean of a half, at plane
 /// offset 'p' (m) for a pixel of footprint 'fp' (m). Old foam does not lie evenly: the wind and the currents it drives
 /// draw it into streaks along the wind and leave lanes of clear water between them. Two octaves of noise fixed to
 /// the planet, cells 32 x 6 m and 12 x 2.4 m along and across the wind, each fading to its mean where the pixel no
@@ -292,7 +292,7 @@ fn oceanGroundOver(p: vec2f) -> f32 {
 /// How far the water at plane offset 'p' is ENCLOSED (0..1): ground over the sea (oceanGroundOver) 12 or 30 m away
 /// every way round - along the swell 'dir' both ways and across it both ways. The swell is drawn at full height over a
 /// pool behind a rim of lava, and a crest that stood over its shallow water made foam there: a sheet of lace over a pool
-/// tens of metres inland (request ocean-24). A shore, a platform awash, a beach have a way out to open water (the swell
+/// tens of metres inland. A shore, a platform awash, a beach have a way out to open water (the swell
 /// is the planet's, unrefracted: which way the sea lies is not its direction). Stops at the first open way.
 /// (Second-site builder 3's 19c98964, taken out in 1fc8be02 as the suspected cost of the near pass; round terrain-sea 4
 /// showed it was not - the pass with it 1.016 ms, without it 1.012 to 1.027 - and round terrain-sea 5 puts it back.)
@@ -1246,7 +1246,7 @@ struct FsOut {
     breaker = max(breaker, 0.6 * smoothstep(0.75, 0.98, w));
     density = 1.0 - (1.0 - density) * (1.0 - 0.85 * w);
   }
-  // The foam of an impact (request vfx-9; round terrain-sea 5: the lead's law for a splashdown, judged on the
+  // The foam of an impact (round terrain-sea 5: the lead's law for a splashdown, judged on the
   // integrated splash). Until then: a plateau of density 0.85 to 0.55 of its reach with a THICK disc to 0.8 of it in the
   // first second, scaled by the bounding sphere about the vessel's origin (3.8 m for a capsule of 2 m) - on the
   // integrated splash a large flat white sheet with a hard outline and dark holes round the capsule; and on the lab's
@@ -1394,7 +1394,7 @@ struct FsOut {
   s.albedo = select(vec3f(0.0), ga.rgb, sheet || strayWater || seabedPix);
   // Over an object in the water: the imagery colour of the seabed beside it (the water keeps its own colour).
   if (beside.x < 0.5 * OCEAN_DEEP) { s.albedo = textureLoad(gbufferAlbedoTex, vec2i(beside.yz * size), 0).rgb; }
-  // Inside fadeStart that colour is the BED the terrain drew (request ocean-23), and the bed of a pale shelf is far
+  // Inside fadeStart that colour is the BED the terrain drew, and the bed of a pale shelf is far
   // brighter than any colour of water (sand 0.15 - 0.3 against water under 0.05): it is seen through the column by
   // the bottom term, and does not tint the water itself. (A dark bed, the basalt sand of the first site, tints as
   // before: luminance under 0.1.) A BED, not a bright speck of a dark one: the pebbles and stones of the first
@@ -1470,7 +1470,7 @@ ${
   var lit = vec3f(0.0);
   var bottomFar = vec3f(0.0);
   var sunEff = vec3f(0.0);
-  // Clouds, as the deferred lighting applies them to the far sheet (request ocean-cs-2): the direct beam is the
+  // Clouds, as the deferred lighting applies them to the far sheet: the direct beam is the
   // sun term; what the cloud passes on diffusely is white light from the cloud base, ambient.
   var cl = vec2f(1.0);
   if ((prof & 256u) == 0u) { cl = cloudLight(posRel, bi, s.up, r, sunDir); }
@@ -1559,7 +1559,7 @@ ${
     let L = frame.lights[i];
     var toL = L.posRange.xyz - posRel;
     if (L.endKind.w > 0.5) {
-      // THE LIGHT's IMAGE IN THE WATER (request ocean-26: the flame's light glittered in the sea at night, 95 % of the
+      // THE LIGHT's IMAGE IN THE WATER (the flame's light glittered in the sea at night, 95 % of the
       // night lift-off's blinks): the point of a capsule light that the mirror ray passes nearest, not the point
       // nearest the water - a flame's image is where its reflection is, along the whole flame.
       let ab = L.endKind.xyz - L.posRange.xyz;
@@ -1575,7 +1575,7 @@ ${
       let window = sq(saturate(1.0 - sq(d2 / range2)));
       // The source's own size widens the mirror's lobe, as the sun's disc does (0.6 times its angular radius): a light
       // metres wide some hundreds of metres away is a disc several times the sun's, mirrored by many facets at once (a
-      // sheen with its glints in it), not a point that one facet in thousands mirrors for one frame (request ocean-26).
+      // sheen with its glints in it), not a point that one facet in thousands mirrors for one frame.
       s.lightAlpha = 0.6 * min(L.intensity.a * inverseSqrt(max(d2, 1e-8)), 0.5);
       lit += brdfWaterDirect(s, toL * inverseSqrt(max(d2, 1e-8))) * L.intensity.rgb * (window / max(d2, 1e-4));
     }

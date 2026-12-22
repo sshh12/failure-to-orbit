@@ -1,5 +1,5 @@
 /**
- * Shadow maps of spot lights (request vehicle-pad-2, part 2). Up to SPOT_SHADOW_MAX spot lights with
+ * Shadow maps of spot lights. Up to SPOT_SHADOW_MAX spot lights with
  * `castShadow` (chosen by SpotShadowChooser) get a perspective depth map each, rendered every frame from the core mesh system's casters
  * (vehicles, site structures: everything drawn through mesh batches with `castShadow`); the deferred pass looks
  * them up with a 3 x 3 bilinear PCF. Terrain and features with their own geometry receive these shadows but do
@@ -50,7 +50,7 @@ export interface SpotShadowPass {
 }
 
 /**
- * THE BUDGET OF SHADOWED SPOTS (request shell-menu-5). A scene may register any number of spots with
+ * THE BUDGET OF SHADOWED SPOTS. A scene may register any number of spots with
  * `castShadow` (a pad's floodlight masts, a lander's lamps); SPOT_SHADOW_MAX of them cast per frame and the
  * others light without a shadow. That is the design, not a fault: nothing is logged for it. Which ones cast:
  *

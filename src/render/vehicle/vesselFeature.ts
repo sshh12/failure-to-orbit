@@ -10,13 +10,13 @@
  *    sheds after lift-off, arm retraction) is kept per part and survives staging. A part is known by the part
  *    key of its LINEAGE: the launched craft its craft descends from (`CraftSnapshot.parent`, followed while
  *    the parent is known) and its instance id, which a separation does not change. Two craft of one vehicle,
- *    docked or not, are two lineages: their parts never share state (ARCHITECTURE 18.7). No id is taken apart.
+ *    docked or not, are two lineages: their parts never share state. No id is taken apart.
  *    The state is kept for the parts that are drawn (partHistory.ts): what no vessel of the snapshot and no
  *    vessel still fading out holds is forgotten when the set of drawn parts changes.
  *  - The engines a part carries (their soot stains it) come from the part list (mounts.ts), never from a
  *    vehicle definition.
  *  - Every vessel instance is a MOVING shadow caster: it is drawn only into cascades that are re-rendered
- *    every frame (ARCHITECTURE 10.1). `stats.staggeredSubmissions` counts the staggered cascades into which
+ *    every frame. `stats.staggeredSubmissions` counts the staggered cascades into which
  *    a shadow draw of this feature put any triangle (measured on the mesh batches), and stays 0.
  *  - Every LOD of a model is a single-LOD model of its own and the feature picks which to draw (lod.ts):
  *    by projected size with hysteresis, and a switch is a quarter-second cross-fade in time, so no part is
@@ -209,8 +209,8 @@ export function departedVessels(prev: SimSnapshot, snapshot: SimSnapshot): Vesse
   const now = new Set(snapshot.vessels.map((v) => v.id));
   // A hard dock may leave BOTH vessels of the pair out of the new snapshot (the merged vessel is a new one, or the
   // base vessel's id goes with the absorbed one's): every vessel whose parts the merged vessel of a docking (the
-  // vessel its event names) holds is drawn there from now on, whatever else the event names (request
-  // vehicle-pad-15, B15).
+  // vessel its event names) holds is drawn there from now on, whatever else the event names
+  // (B15).
   const merged = new Set<string>();
   for (const ev of snapshot.events) if (ev.type === 'docked') merged.add(ev.vesselId);
   let held: Set<string> | null = null;
@@ -384,7 +384,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
    * A vessel with this part is in the scene: the textures of EVERY model of the part are asked for, also of the
    * models that only a later pose draws (a charred shield, a crushed pad, a lamp), so that none of them starts
    * to arrive in the middle of a flight. The models themselves are generated at the feature's start; their
-   * textures are not (request vehicle-pad-14: the menu shows no craft and asks for none).
+   * textures are not (the menu shows no craft and asks for none).
    */
   const askTextures = (models: PartModels): void => {
     if (models.texturesAsked) return;
@@ -755,7 +755,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     isIdle: () => building.size === 0 && coreOf(ctx).meshes.isIdle(),
 
     /**
-     * Frame-exact capture (RENDER_API 13): every LOD is chosen afresh from where the camera stands, without
+     * Frame-exact capture: every LOD is chosen afresh from where the camera stands, without
      * the hysteresis of where it stood before and without a cross-fade in progress.
      */
     resetTemporal() {

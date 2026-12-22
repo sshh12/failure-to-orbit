@@ -1,5 +1,5 @@
 /**
- * The scripted test pilot inside the page (ARCHITECTURE 18.2): the same pilot that flies the headless mission
+ * The scripted test pilot inside the page: the same pilot that flies the headless mission
  * (src/pilot), driven by the simulation's own control ticks, `Sim.advance(realDt, onControlTick)`, 30 times a
  * second of simulation time. Inside a tick it reads `sim.peek()` and answers with `sim.setControls()` and
  * `sim.commands`: the two interfaces the keyboard uses. It never touches vehicle state, time or the debug API.

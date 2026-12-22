@@ -1,6 +1,6 @@
 /**
- * Bodies with a shape and bodies without a surface, on the staged Sun-rooted library (request
- * solar-system-sim-1; ARCHITECTURE 8.3): the air a member flies through is sampled at its altitude above the
+ * Bodies with a shape and bodies without a surface, on the staged Sun-rooted library:
+ * the air a member flies through is sampled at its altitude above the
  * body's spheroid, and a member below the floor of a body without a surface is destroyed, cause
  * 'overstress', by the authoritative mode only.
  */

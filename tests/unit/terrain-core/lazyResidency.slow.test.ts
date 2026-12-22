@@ -1,5 +1,5 @@
 /**
- * Lazy per-body residency of the terrain provider (ARCHITECTURE 10.2, 10.5; MIGRATION_V2 4.1c) on the baked
+ * Lazy per-body residency of the terrain provider on the baked
  * tile sets, and the rule of review 1, finding 1: AN UNLOADED BODY HAS NO HEIGHTS, ONLY BOUNDS.
  *  - a provider over the staged library (27 terrain bodies) with `preload: 'launchSystems'` costs what today's
  *    two-body provider costs: it READS THE SAME (manifests, tile files, plain files and their bytes, counted at
@@ -129,15 +129,15 @@ describe.skipIf(!HAS_ALL)('lazy per-body residency on the baked tile sets', () =
     expect(today.reads.tilesets).toEqual(['earth', 'moon']);
     expect(today.reads.tiles + today.reads.files).toBeGreaterThan(0);
     expect(all27.bytes).toBeLessThanOrEqual(today.bytes * 1.1);
-    // WHAT IS COUNTABLE BESIDE THE READS (request home-by-role-5, item 5; review 1 of bodies-activation, 9f: the
+    // WHAT IS COUNTABLE BESIDE THE READS (review 1 of bodies-activation, 9f: the
     // reads alone let a creation pass that kept memory for bodies nobody asked for): no creation charges a lazy
     // body's memo, and every body outside the launch systems is unloaded, held by nobody, with 0 bytes.
     for (const r of [...todayRuns, ...all27Runs]) {
       expect(r.charged).toBe(0);
       expect(r.notEmpty).toEqual([]);
     }
-    // THE TIME (the median of three creations each): a wall-clock assertion is no line of a correctness gate
-    // (PACKAGE_RULES 16): asserted only in a perf run of this file by itself,
+    // THE TIME (the median of three creations each): a wall-clock assertion is no line of a correctness gate:
+    // asserted only in a perf run of this file by itself,
     //   TERRAIN_PERF=1 node tools/dev/heavy.mjs --class=cpu -- npx vitest run tests/unit/terrain-core/lazyResidency.test.ts
     // (add --silent=false to see the figures printed above). In ONE process the second set of creations runs on
     // the heap the first left behind (811 and 981 ms beside a GPU batch on 2026-12-03, the reads identical):

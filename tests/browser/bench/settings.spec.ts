@@ -1,6 +1,6 @@
 /**
  * Renderer.setQuality in real Chrome on the integration lab (capability-settings acceptance; `&withart=1`: the
- * library's vehicles without art are left out, request capability-settings-2):
+ * library's vehicles without art are left out):
  *  - Ultra is today's picture: a frame-exact capture of the reference checkpoint `pad-noon` is the same to
  *    the bit before any profile, with the Ultra preset applied, and again after Low and back to Ultra;
  *  - every declared setting through every level, then every preset five times over: no GPU error, no leaked

@@ -8,7 +8,7 @@
  * resting vessel therefore truly stops instead of creeping.
  *
  * A LEG THAT COLLAPSES (its pad met the ground faster than the pad's crash tolerance, or its strut was pushed past its
- * stroke and `LEG_OVERSTROKE`) STILL MEETS THE GROUND (request contact-docking-7): from the sub-step of its collapse, what
+ * stroke and `LEG_OVERSTROKE`) STILL MEETS THE GROUND: from the sub-step of its collapse, what
  * is left of it is a rigid structural contact at the length its strut had when it collapsed - its pad moved up the strut
  * by that length (kept in the leg's `compression`), with the vessel's structural stiffness and damping and, at its first
  * contact, ITS PAD'S OWN CRASH TOLERANCE (the definitions'). A COLLAPSED LEG CARRIES LOAD, IT DOES NOT SHIELD WHAT IS ABOVE IT
@@ -308,7 +308,7 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     const vz = b.vz + m[6]! * cxv + m[7]! * cyv + m[8]! * czv - (sp.x * py - sp.y * px);
 
     // THE SPEED AT WHICH THE PROBE MEETS THE SURFACE: its point's whole velocity against the turning ground (or the water
-    // on it), normal and tangential (request contact-docking-15; the ground is of no finite mass: its frame is the frame of
+    // on it), normal and tangential (the ground is of no finite mass: its frame is the frame of
     // the meeting).
     const meet = Math.sqrt(vx * vx + vy * vy + vz * vz);
 
@@ -356,7 +356,7 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     const tvz = vz - vn * nz;
 
     if (!pr.s.inContact) {
-      // First contact: the touchdown event, then THE CRASH LAW (request contact-docking-15): A PART IS DESTROYED OR BREAKS
+      // First contact: the touchdown event, then THE CRASH LAW: A PART IS DESTROYED OR BREAKS
       // OFF WHEN THE SPEED AT WHICH IT MEETS WHAT IT HITS IS OVER ITS CRASH TOLERANCE - the whole speed of its point against
       // the ground, whatever share of it is along the normal. A leg pad's leg collapses; any other probe's part is destroyed.
       // No other factor: a part that may meet the ground faster by design says so in its definition. A contact that goes on

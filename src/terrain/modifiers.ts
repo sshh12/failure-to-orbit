@@ -10,7 +10,7 @@
  * for physics and rendering alike. 'sample' / 'terrain' elevation = the natural DATA height at the centre
  * (final data, no procedural detail), resolved once when the provider is created.
  *
- * A site with `pad.shape` (request terrain-render-6) is levelled by its shape instead of one disc: exactly
+ * A site with `pad.shape` is levelled by its shape instead of one disc: exactly
  * flat inside the core and on the areas, a share of the natural relief elsewhere inside flatRadius, natural
  * from blendRadius on, every blend with a ragged edge (SitePadShapeDef in src/core/contracts/defs.ts). The
  * weight never reaches beyond blendRadius, so every proximity test by blendRadius stays valid.
@@ -53,7 +53,7 @@ export interface FlattenDisc {
   source: string;
   /** cos of the blend radius angle (fast reject). */
   cosBlend: number;
-  /** The site's shape (request terrain-render-6); absent = the plain disc. */
+  /** The site's shape; absent = the plain disc. */
   shape?: FlattenShape;
 }
 

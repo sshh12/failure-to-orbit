@@ -12,7 +12,7 @@
  * fine data; it is C2 in lambda.
  * Effective level E: E = g, E_L = E_(L-1) + s_L (L - E_(L-1)) (manifest only), s_L = the weight of the height
  * layer's `sourceCoverage` rectangles when the manifest has them (where a level holds data finer than its
- * parent, docs/requests/terrain-core-1.md): like w_L but rising over SOURCE_BLEND_TILES (coverage.ts); else
+ * parent): like w_L but rising over SOURCE_BLEND_TILES (coverage.ts); else
  * s_L = w_L (the contract's recursion). The margin the bakes add around their source data holds parent-identical
  * data, so keying E on coverage there would switch off the parent's procedural detail with nothing to replace it.
  * Data scale: the chain at lambda_s = lambda_data(E_m) gives the data height, slope and land cover that drive

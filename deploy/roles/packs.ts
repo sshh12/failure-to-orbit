@@ -1,5 +1,5 @@
 /**
- * The `packs` mirror role (ARCHITECTURE 10.4, 16.1): a streaming proxy of the packs bucket with immutable
+ * The `packs` mirror role: a streaming proxy of the packs bucket with immutable
  * cache headers, for Railway's CDN to cache. Up to stage 2 it runs INSIDE the `shell` service (the shell
  * role adds this handler to its router); from stage 3 it is its own service (ROLES=packs).
  *

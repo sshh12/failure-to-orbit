@@ -1,5 +1,5 @@
 /**
- * Build identity (ARCHITECTURE 16.2). A journal is valid only for the build that wrote it, and at stage 0
+ * Build identity. A journal is valid only for the build that wrote it, and at stage 0
  * Railway builds the image itself, so the build computes a `buildId` from the Node image digest and the hash
  * of the server bundle; CI builds the same Dockerfile at the same commit and records its `buildId`, and the
  * rollout refuses a deployment whose `buildId` differs. Every role prints it at start.

@@ -1,5 +1,5 @@
 /**
- * THE HOST'S VESSEL CODEC IS MADE WHEN THE HOST IS (request session-switch-10). It holds the hash of the whole
+ * THE HOST'S VESSEL CODEC IS MADE WHEN THE HOST IS. It holds the hash of the whole
  * definition library (the canonical text of every body, site, part, vehicle, rule and scenario: 13 to 15 ms),
  * which the first vessel a host put into an island paid inside the turn that seated a pilot: in a session that
  * begins in the menu's universe, the frame of its first launch. Nothing is written or decided by making it; the

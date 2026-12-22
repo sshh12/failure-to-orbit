@@ -1,5 +1,5 @@
 /**
- * WebSocket transports (ARCHITECTURE 13.1: one binary WebSocket per playing client).
+ * WebSocket transports (one binary WebSocket per playing client).
  *
  *  - `webSocketTransport` wraps a socket with the WHATWG interface: the browser's WebSocket, Node's own
  *    global WebSocket (a bot), or anything shaped like it.

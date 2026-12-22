@@ -1,5 +1,5 @@
 /**
- * The census entry codec (ARCHITECTURE 13.3, 14): one encoding of a `CensusEntry` for the relevant set on
+ * The census entry codec: one encoding of a `CensusEntry` for the relevant set on
  * the socket (strings as session handles) and for the public census documents (strings in the document's
  * own table). About 84 bytes for a coasting ship with one patch.
  *

@@ -1,5 +1,5 @@
 /**
- * LocalSession over the in-process universe (docs/ARCHITECTURE.md 17.1; MIGRATION_V2 step 4.2): a directory
+ * LocalSession over the in-process universe: a directory
  * (`Universe`), its host of real islands (`UniverseHost`), no sockets, no lag, authoritative state presented
  * directly. It is what `createSession` returns since session-switch (step 4.3); the single-clock host `World`
  * that stood before it (src/sim/world) is gone.
@@ -81,7 +81,7 @@ export interface LocalSessionOptions {
    */
   vehicleFacts?: (vehicle: VehicleDef, launchBodyId: string) => { massWet: number; diameter: number; height: number } | null;
   /**
-   * A LAUNCH IN SLICES, FOR A FRAME LOOP THAT MUST NOT STALL (request app-integration-17). Given (a whole number
+   * A LAUNCH IN SLICES, FOR A FRAME LOOP THAT MUST NOT STALL. Given (a whole number
    * of at least 1; 1,024 is about 3 ms of a desktop core), `universe.spawn` prepares the craft's place in
    * slices of that many vertices of the collision surface under the pad, ONE SLICE PER CALL OF `advance`, and is
    * answered from the `advance` that finishes it: the request is pending meanwhile, changes nothing and can be
@@ -187,7 +187,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    * it is in no ship list, and it goes back to the hangar (`rollBack`) when the pilot leaves it or when the next
    * launch is seated, whichever comes first.
    *
-   * "FLOWN" MATTERS ONCE A CRAFT HAS LEFT ITS PAD (request session-switch-14, the lead's decisions of 2026-12-08: one
+   * "FLOWN" MATTERS ONCE A CRAFT HAS LEFT ITS PAD (the lead's decisions of 2026-12-08: one
    * rule in every universe). A CRAFT THAT HAS NOT CLEARED ITS PAD WHEN ITS PILOT LEAVES IT GOES BACK TO THE HANGAR AND
    * THE PAD IS RELEASED, FLOWN OR NOT (`standsOnItsPad`): never touched, throttled up and shut down again, staged and
    * still in its clamps, 50 m up, or hopped and down on its pad again. LEAVING IS LEAVING HOWEVER IT IS DONE:
@@ -208,10 +208,10 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    */
   private readonly onPad = new Map<string, { site: string; pad: string; flown: boolean }>();
   /**
-   * A LAUNCH CAN BE ANSWERED IN SLICES (request app-integration-17: with the pad's ground in memory the whole
+   * A LAUNCH CAN BE ANSWERED IN SLICES (with the pad's ground in memory the whole
    * spawn ran in the caller's task, half a second in a browser, of which the collision surface under the pad
    * was the greater part). THE BUDGET OF A SLICE IS COUNTED IN WORK, NEVER IN TIME (the session reads no clock
-   * and sets no timer: PACKAGE_RULES 4): `launchSliceVertices` vertices of that surface (the terrain's own
+   * and sets no timer): `launchSliceVertices` vertices of that surface (the terrain's own
    * count budget, `prewarmCollision`), or one vehicle's analysis, or one question of the terrain authority that
    * it answers in one piece (its bound by place; the list of the disc's tiles). ONE SLICE IS DONE PER CALL OF `advance`: the
    * frame loop that calls it gives the launch its turns, so the same sequence of calls gives the same sequence
@@ -349,7 +349,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     this.startCraftId = empty ? null : this.ids.next(scenario.vehicle);
     this.startTick = tickOfInstant(scenario.startUt, `scenarios/${scenarioId}.json: startUt`);
     this.clockTick = this.startTick;
-    // The local universe: its epoch is the scenario's start (ARCHITECTURE 7.7), its time the session's to move.
+    // The local universe: its epoch is the scenario's start, its time the session's to move.
     this.time = new ManualTime(0, 0);
     this.storage = new MemoryStorage(8);
     this.directory = new Universe({ defs, system: this.system, rules: this.rules, time: this.time, storage: this.storage, epochTick: this.startTick, craftIds: this.ids });
@@ -758,7 +758,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    * Move the pilot to another vessel: the seat ends on the one it was in (U16, an explicit leave: the vessel
    * goes passive where it coasts, and flies on unattended in its island where it cannot) and is taken on the
    * next (U8b). A vessel nobody can be seated in (debris) is followed without a seat. TAKING ANOTHER VESSEL IS
-   * LEAVING THE ONE SHE SAT IN (request session-switch-14): a craft that stands on its pad goes back to the hangar
+   * LEAVING THE ONE SHE SAT IN: a craft that stands on its pad goes back to the hangar
    * and its pad is free in this turn, as at `detach` (`onPad`). Not when the session hands her to a survivor
    * (`handedOver`): the craft she sat in is gone then.
    */
@@ -1092,7 +1092,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   }
 
   /**
-   * TWO VESSELS OF THE SESSION DOCKED HARD (request universe-directory-28: the host has made the directory's rows
+   * TWO VESSELS OF THE SESSION DOCKED HARD (the host has made the directory's rows
    * follow before it tells the event; the session's half, written and flown by the universe's builder F13 and
    * made this package's by the lead's word). The island merged the absorbed vessel into the other and emptied
    * its object, which is no member, no far object and no departed vessel: it leaves the roster here (a craft
@@ -1116,7 +1116,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
 
   /**
    * A VESSEL OF THE SESSION UNDOCKED INTO TWO. The island seats the pilot at the helm in the piece that holds the
-   * part she flies from (`Island.seatOf`: a pilot stays with her craft, request contact-docking-2); when that
+   * part she flies from (`Island.seatOf`: a pilot stays with her craft); when that
    * piece is not the vessel object the session has as hers (the assembly's object goes with its first part: a
    * station her ferry was docked to), the session's active vessel is the piece she is in. Returns the change.
    */
@@ -1191,7 +1191,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   /**
    * Control-tick cadence while a craft stands on its pad (`onPad`): one that is no longer held there has lifted off (a
    * craft without clamps says so by no event: `liftoffs`), and ONE THAT HAS CLEARED ITS PAD STANDS ON IT NO MORE, then
-   * or ever after (request session-switch-14; the lead's item 3 of 2026-12-08: a lander at rest on the Moon stood on its
+   * or ever after (the lead's item 3 of 2026-12-08: a lander at rest on the Moon stood on its
    * launch pad again, and a launch to that pad rolled it back). The pads store is told.
    */
   private notePads(): void {
@@ -1275,7 +1275,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    * snapshot names no active vessel from here, and follows what is left), out of the roster at the next control
    * tick, where the session's rule of a loss applies as it always did (a survivor of hers, else the wreck).
    * NOT a vessel that a hard dock merged into another: it is not destroyed, and the pilot is seated on the
-   * assembly by the host's following of the dock (request universe-directory-28).
+   * assembly by the host's following of the dock.
    */
   private noticeLoss(): void {
     const v = this.active;
@@ -1368,7 +1368,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     this.touch();
   }
 
-  /** Formation about the pilot's island, now (the host's rule: ARCHITECTURE 7.3). */
+  /** Formation about the pilot's island, now (the host's rule). */
   form(): void {
     this.live();
     const h = this.hostedIsland();
@@ -1768,7 +1768,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       feed: new SessionStore<readonly FeedEvent[]>(() => this.feedLines.slice()),
       prompts: fixed<readonly Prompt[]>([]),
       link: fixed(LOCAL_LINK),
-      // NO LAUNCH OF A LocalSession WAITS FOR ITS PAD (request session-switch-14, `onPad`): the queue is a shared universe's.
+      // NO LAUNCH OF A LocalSession WAITS FOR ITS PAD (`onPad`): the queue is a shared universe's.
       launchQueue: fixed<LaunchQueueEntry | null>(null),
     };
   }
@@ -1859,8 +1859,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       detach: () => {
         const seated = this.seatedIn();
         if (seated === null) return Promise.resolve(refused('The session has no seat'));
-        // A CRAFT THAT HAS NOT CLEARED ITS PAD IS ROLLED BACK AT THE LEAVE, FLOWN OR NOT (request session-switch-14, the
-        // lead's decisions of 2026-12-08; for a craft never flown since request session-switch-12): it goes back to
+        // A CRAFT THAT HAS NOT CLEARED ITS PAD IS ROLLED BACK AT THE LEAVE, FLOWN OR NOT (the
+        // lead's decisions of 2026-12-08; for a craft never flown): it goes back to
         // the hangar and its pad is free when this command answers, as the shared directory gives the pad up at a
         // leave (src/universe/sessions.ts `leaveSeat` -> pads.ts `padGivenUp`). `onPad` says where its pad ends: the
         // pad's clearance. Until 2026-12-08 a craft never flown waited on its pad until the next launch was seated,
@@ -1932,8 +1932,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    * the class limits of the rules; the alternative names a pad that takes it).
    *
    * THE PAD THAT WAS ASKED, AND NO OTHER (lead decision of 2026-12-03), AND IT IS NEVER TAKEN: the only craft that can
-   * stand on a pad is the one the pilot sits in, and A LAUNCH FROM THAT SEAT IS LEAVING IT (request session-switch-14,
-   * the lead's ruling (a) of 2026-12-08; the server refuses a spawn while seated, so there the leave comes first):
+   * stand on a pad is the one the pilot sits in, and A LAUNCH FROM THAT SEAT IS LEAVING IT
+   * (the lead's ruling (a) of 2026-12-08; the server refuses a spawn while seated, so there the leave comes first):
    * at the commit point that craft, when it has not cleared its pad, goes back to the hangar, flown or not, before the
    * new one is put down (`padReleased` 'rolledBack'; the new craft may stand where it stood). Until that request a
    * flown craft stayed on its pad and a launch to that pad waited for the end of its stay in the visible queue.
@@ -2036,8 +2036,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.policy.drop(`vessel:${first.vessel.id}`);
         return no(`The ground under ${padTitle(site, chosen.padId)} could not be loaded: ${said.startsWith(prefix) ? said.slice(prefix.length) : said}`);
       }
-      // THE COLLISION SURFACE UNDER THE PAD IS WARMED IN SLICES, before the commit point (request app-integration-17:
-      // it was the greater part of one task of half a second at the seat). The pad is fixed to its body, so the
+      // THE COLLISION SURFACE UNDER THE PAD IS WARMED IN SLICES, before the commit point
+      // (it was the greater part of one task of half a second at the seat). The pad is fixed to its body, so the
       // disc under the craft as it was first placed is the disc under the craft that will stand there; each slice
       // evaluates `launchSliceVertices` vertices of the memo and waits for the next `advance`. The request is pending
       // meanwhile and changes nothing.
@@ -2072,7 +2072,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       }
       // THE COMMIT POINT. From here the launch is answered in one piece: nothing waits, and a cancel that comes later finds no pending request.
       this.launching = null;
-      // A LAUNCH FROM A SEAT IS LEAVING IT (request session-switch-14, the lead's ruling (a)): the craft the pilot sits
+      // A LAUNCH FROM A SEAT IS LEAVING IT (the lead's ruling (a)): the craft the pilot sits
       // in, when it has not cleared its pad, goes back to the hangar before the new one is put down, flown or not, and
       // its pad is free (the new craft may stand where it stood). One that has cleared its pad is a ship of hers: the
       // seat is only left (U16, below). (The clock ran while the ground came in: this is the craft as it is now.)

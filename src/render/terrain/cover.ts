@@ -577,7 +577,7 @@ interface Chunk {
 }
 
 /**
- * A chunk's scatter in parts (request terrain-render-13): its candidates are walked over as many frames as the build
+ * A chunk's scatter in parts: its candidates are walked over as many frames as the build
  * budget asks, from where the last part stopped. The candidates are a function of their index alone (hashes of the
  * chunk's key and the index), and what decides each of them - the land cover's class, the clumps, the site, the
  * height authority - does not change between frames, so the chunk built in parts is the chunk built at once, instance

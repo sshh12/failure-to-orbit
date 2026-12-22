@@ -12,18 +12,20 @@
  *
  * VERSIONS. The gateway takes a client that names the server's own build and an equal definition library. The build is
  * read from `status.json` before every session, so a server that was only restarted as a newer build is joined again
- * without a reload. A page whose own definitions or protocol differ is older than the server: it reloads itself once
- * for that server build, and says so plainly if that did not help.
+ * without a reload. A page whose own definitions, protocol or ground differ is older than the server: it reloads itself
+ * once for that server build and ground, and says so plainly if that did not help. A server that comes back may stand on
+ * other ground as the same build, so its status is read again after every reconnection.
  */
 import { MutableStore, NetSession, ClientCensus, createNetStores, FEED_LINES, OFFLINE_LINK, type NetStores } from '@/client/net';
 import { Endpoints, type HttpFetch } from '@/client/endpoints';
 import { httpIdentityApi, type DeviceIdentity, type IdentityApi } from '@/client/identity';
+import { otherGround } from '@/client/ground';
 import type { PlanningProvider } from '@/client/planning';
 import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
-import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
+import { terrainRefusalText, type TerrainProvider, type TileSource } from '@/core/contracts/terrain';
 import { hashLibrary } from '@/core/defs/hash';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { FlightEnd, IdentityHost } from '@/shell';
@@ -48,6 +50,8 @@ export interface UniversePlatform {
 export interface UniverseLinkOptions {
   defs: DefLibrary;
   platform: UniversePlatform;
+  /** The page's own tiles, and the sets of them a pilot meets first: they must be the server's. */
+  ground: { sets: readonly string[]; source: Pick<TileSource, 'manifest'> };
   reportError(message: string): void;
   /** The flight ended for a reason of the link or the server (the menu says it and rises back). */
   onFlightEnd(end: FlightEnd): void;
@@ -133,6 +137,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   const retired: NetSession[] = [];
   let flying: { vesselId: string; name: string; token: string | null; checking: boolean } | null = null;
   let ownHash: string | null = null;
+  /** The link was lost since the server's status was last read. */
+  let away = false;
   const wanted: Subscriptions = {};
   let retry: ReturnType<Scheduler['setTimer']> | null = null;
   let patience: ReturnType<Scheduler['setTimer']> | null = null;
@@ -153,15 +159,32 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     return doc;
   };
 
+  /** What of the server this page is too old for: its build, or its ground; null when they fit. */
+  const newer = async (doc: StatusDocument): Promise<string | null> => {
+    ownHash ??= hashLibrary(defs);
+    if (doc.defsHash !== ownHash) return doc.build;
+    try {
+      const sets = await otherGround(doc.tiles, o.ground.sets, o.ground.source);
+      return sets.length > 0 ? `${doc.build} on ${sets.map((s) => `${s} ${doc.tiles[s] ?? 'none'}`).join(', ')}` : null;
+    } catch (e) {
+      // (A page that cannot read its own ground says so where it needs it.)
+      o.reportError(`universe: this page's ground could not be compared with the server's: ${words(e)}`);
+      return null;
+    }
+  };
+  const readServer = async (): Promise<{ doc: StatusDocument; older: string | null }> => {
+    const doc = await readStatus();
+    return { doc, older: await newer(doc) };
+  };
+
   /** Ask for the server, now or after a wait; open the session when there is an account to open it for. */
   const reach = (): void => {
     scheduler.clearTimer(retry);
     retry = null;
-    readStatus().then(
-      (doc) => {
+    readServer().then(
+      ({ doc, older }) => {
         if (disposed || net) return;
-        ownHash ??= hashLibrary(defs);
-        if (doc.defsHash !== ownHash) outdated(doc.build);
+        if (older !== null) outdated(older);
         else if (device === null) return;
         else if (account() !== null) open(doc);
         else {
@@ -182,12 +205,12 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     retry = scheduler.setTimer(ms, reach);
   };
 
-  /** This page is older than the server: one reload for that server build, then the plain word. */
-  const outdated = (serverBuild: string): void => {
+  /** This page is older than the server: one reload for that server, then the plain word. */
+  const outdated = (server: string): void => {
     let reloaded = true;
     try {
-      reloaded = platform.tab === null || platform.tab.getItem(RELOADED_FOR) === serverBuild;
-      platform.tab?.setItem(RELOADED_FOR, serverBuild);
+      reloaded = platform.tab === null || platform.tab.getItem(RELOADED_FOR) === server;
+      platform.tab?.setItem(RELOADED_FOR, server);
     } catch {
       // A browser that remembers nothing would reload for ever: say it instead.
     }
@@ -211,6 +234,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     else net?.dispose();
     net = null;
     netStatus = null;
+    away = false;
   };
 
   const open = (doc: StatusDocument): void => {
@@ -266,7 +290,26 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       flying = null;
       o.onFlightEnd({ cause: 'takenOver', craftName: name, reason: null });
     }
-    if (link.state === 'online') stillAboard();
+    if (link.state === 'reconnecting') away = true;
+    if (link.state === 'online') {
+      stillAboard();
+      if (away) sameGround();
+    }
+  };
+
+  /** The link is back: the server behind it may have been given other ground meanwhile. */
+  const sameGround = (): void => {
+    away = false;
+    const session = net;
+    readServer().then(
+      ({ older }) => {
+        if (disposed || older === null || net !== session) return;
+        close();
+        outdated(older);
+      },
+      // (Lost again: the next return asks.)
+      () => (away = true),
+    );
   };
 
   /** The seconds the seat is still held, counted down while the session says nothing new. */
@@ -301,13 +344,13 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     }
     const was = netStatus?.build ?? '';
     say('connecting', 'The server was updated.');
-    readStatus().then(
-      (doc) => {
+    readServer().then(
+      ({ doc, older }) => {
         if (disposed || !net) return;
         close();
         // (Only the server changed: its new build is joined. The same build refusing means this page is the old one.)
-        if (doc.build !== was && doc.defsHash === ownHash && reason !== 'protocol') open(doc);
-        else outdated(doc.build);
+        if (doc.build !== was && older === null && reason !== 'protocol') open(doc);
+        else outdated(older ?? doc.build);
       },
       () => {
         if (disposed || !net) return;

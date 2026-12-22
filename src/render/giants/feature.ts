@@ -7,7 +7,7 @@
  *
  * Frame:
  *   prepare           start loading a frame giant's data the first time it is a frame body; write its uniforms;
- *                     upload its map in bands under the frame's byte budget (RENDER_API 10.1, takeUploadBytes),
+ *                     upload its map in bands under the frame's byte budget (takeUploadBytes),
  *                     then its mip levels one a frame; the deck shows its disc-mean colour until the map is whole
  *   drawGBuffer       the deck: one quad over its bounding cone, ray-traced per pixel (shaders.ts)
  *   drawTransparent   the rings
@@ -70,7 +70,7 @@ export interface GiantStatus {
   rings: boolean;
   /** The weather (weather.ts): its vortices as drawn (centre deg, semi-axes km, turns). */
   vortices: { latDeg: number; lonDeg: number; semiAxesKm: [number, number]; turns: number }[];
-  /** The rings' last hint to the meter (request core-17), or null: what `addLitHint` was given. */
+  /** The rings' last hint to the meter, or null: what `addLitHint` was given. */
   hint: { luminance: number; coverage: number } | null;
 }
 
@@ -608,7 +608,7 @@ export function createGiantsFeature(options: GiantsFeatureOptions = {}): GiantsF
         if (g.ring) whole = stepRing(g, g.ring.strip, `${id}.rings.${g.id}`) && whole;
         if (whole) g.state = 'ready';
         g.drawDeck = writeDeck(g, frame, i, detailWhole && g.map!.levelsDone >= g.map!.levels && g.axis!.rowsDone >= g.axis!.height);
-        // The deck tells the meter its lit disc as the rings tell theirs (request core-23, written by the core's builder by
+        // The deck tells the meter its lit disc as the rings tell theirs (written by the core's builder by
         // the lead's leave): the meter's rule 10 seats a told sunlit world by its incident light. The deck is geometry the
         // histogram already holds: told as such, it adds no pixel.
         if (g.drawDeck) {
@@ -634,7 +634,7 @@ export function createGiantsFeature(options: GiantsFeatureOptions = {}): GiantsF
         if (g.ring && g.ring.strip.levelsDone >= g.ring.strip.levels.length) {
           writeRings(g, frame, i);
           g.drawRings = true;
-          // The rings tell the meter what they show (request core-17: drawn after the histogram, they are otherwise
+          // The rings tell the meter what they show (drawn after the histogram, they are otherwise
           // invisible to it, and alone in the frame they burned out to white).
           const pose = frame.bodies[i]!;
           const basis = cameraBasis(frame.camera);

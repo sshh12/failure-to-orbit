@@ -186,8 +186,8 @@ test.describe('transparents through applyAtmosphere', () => {
       const o = seen['o']!;
       rows.push(`${name}: transparent rgb ${t.map((v) => v.toFixed(0)).join(', ')} / opaque rgb ${o.map((v) => v.toFixed(0)).join(', ')} (ratio ${(luminance(t) / luminance(o)).toFixed(4)})`);
       // Luminance within 5 %, and every channel within 5 %: the in-scatter in front of the quad, and the
-      // light of the quad itself through the per-channel transmittance of 'atmosphere.aerialTransmittance'
-      // (request atmosphere-clouds-4): a white emitter behind 50 km of air is reddened like the opaque scene.
+      // light of the quad itself through the per-channel transmittance of 'atmosphere.aerialTransmittance':
+      // a white emitter behind 50 km of air is reddened like the opaque scene.
       expect(luminance(t) / luminance(o), name).toBeGreaterThan(0.95);
       expect(luminance(t) / luminance(o), name).toBeLessThan(1.05);
       for (let c = 0; c < 3; c++) expect(Math.abs(t[c]! / o[c]! - 1), `${name} channel ${c}`).toBeLessThan(0.05);
@@ -258,7 +258,7 @@ test.describe('transparents through applyAtmosphere', () => {
     expect(Math.abs(below)).toBeLessThan(0.02);
     expect(above).toBeGreaterThan(0.85);
     // 15 km up, 9 km above the tops and 385 km from the eye: in front of the cloud, and seen, now that
-    // 'clouds.depth' carries where the cloud begins and ends (request atmosphere-clouds-1, resolved).
+    // 'clouds.depth' carries where the cloud begins and ends (resolved).
     expect(justAbove).toBeGreaterThan(0.85);
     await expectNoErrors(page, pageLog);
   });

@@ -1,5 +1,5 @@
 /**
- * RINGSHINE (request core-18; round picture-stability 7, item 2): the rings' light on their own body's deck, a table over the
+ * RINGSHINE (round picture-stability 7, item 2): the rings' light on their own body's deck, a table over the
  * latitude and the longitude from the sun's meridian computed on the CPU (lighting/ringshine.ts) and sampled by the deferred
  * lighting on a ringed body's deck where the sun is under the horizon. Saturn from the definitions; the acceptance is the
  * request's (review 1's line): on the night hemisphere that faces the rings' lit face the deck's I/F reaches 0.003 to 0.03

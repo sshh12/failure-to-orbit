@@ -203,7 +203,7 @@ export class MfdDisplays {
    *
    * `visible` false (no camera can read the screens: the cabin is drawn at a far detail level, or not at
    * all, or the view is the map): nothing is painted; every display is repainted within three frames of the
-   * cabin coming back into view (request app-integration-12).
+   * cabin coming back into view.
    *
    * `exact` (the frame is rendered with frozen time: a deterministic screenshot, a frame-exact capture): the
    * page is painted to its finished state within the frame and the pacing ignores what the paint cost, so

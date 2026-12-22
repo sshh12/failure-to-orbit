@@ -5,7 +5,7 @@
  *    by "sky" on bodies with an atmosphere (the real table comes from the atmosphere package);
  *  - a magenta background behind the body silhouette (crack and hole detection);
  *  - an 'ocean.nearField' publisher (what the ocean feature will publish);
- *  - a GPU ballast pass for performance measurements (an idle RTX 5090 clocks down, RENDER_API section 14).
+ *  - a GPU ballast pass for performance measurements (an idle RTX 5090 clocks down).
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { RENDER_FORMATS, type RenderContext, type RenderFeature } from '@/core/contracts/render';
@@ -126,7 +126,7 @@ export function createMagentaBackground(offsets: Record<string, number>): Render
               if ((bodyFlags(i) & BODY_FLAG_TERRAIN) == 0u) { continue; }
               let b = frame.bodies[i];
               let rs = b.center.w + offsets[i];
-              // Cancellation-free ray / sphere test from the eye at radius r0 (RENDER_API section 4).
+              // Cancellation-free ray / sphere test from the eye at radius r0.
               let r0 = b.cameraUp.w;
               let mu = dot(d, b.cameraUp.xyz);
               let c = cross(d, b.cameraUp.xyz);

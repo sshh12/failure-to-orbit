@@ -28,8 +28,8 @@ import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
  * Poses and module states of every part (deep copies). Fits FakeSimOptions.parts.
  *
  * `inAir`: whether there is air at the vessel now. Without air a parachute's `envelope` is stated as null:
- * a parachute needs air, and nothing is judged where there is none (as `Readouts.chuteEnvelope`, request
- * flight-ui-9). The vessel's own state keeps the judgement it steps with (a canopy above its altitude limit
+ * a parachute needs air, and nothing is judged where there is none (as `Readouts.chuteEnvelope`).
+ * The vessel's own state keeps the judgement it steps with (a canopy above its altitude limit
  * fails by it), so the saved state and its hash are what they were. Default true: a caller that knows no
  * environment (a lab's display vessel) states the judgement as it is.
  */
@@ -51,7 +51,7 @@ export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[
       craftId: craft.craftId,
       stageGroup: p.stageGroup,
       stageLabel: craft.vehicle.stageGroups.find((g) => g.id === p.stageGroup)?.label ?? p.stageGroup,
-      // The place of the group in the vehicle's own list of flow groups (request presentation-sweep-10).
+      // The place of the group in the vehicle's own list of flow groups.
       stageOrder: craft.vehicle.stageGroups.findIndex((g) => g.id === p.stageGroup),
       def: p.def.id,
       localPos: v3.clone(p.pos),
@@ -115,7 +115,7 @@ export function craftSnapshots(vessel: Vessel, stages?: (craft: number) => Stage
       // A callsign is the universe's knowledge of an account; a vessel knows the account id only.
       ownerCallsign: null,
       commandPart: command ? command.instanceId : null,
-      // The cockpit of the command part, as the part carries it (ARCHITECTURE 7.2): nothing looks it up in the library.
+      // The cockpit of the command part, as the part carries it: nothing looks it up in the library.
       // The crew by seat is the list of the vehicle the craft was built from (labels: nothing of it is state).
       cockpit:
         command && command.command
@@ -611,7 +611,7 @@ export type VesselReadouts = Pick<
 
 /**
  * The Mach number a vessel reports: 0 where there is no air (above an atmosphere's top, on an airless body),
- * the model's Mach number inside an atmosphere (request flight-ui-6: in vacuum the model's value is the speed
+ * the model's Mach number inside an atmosphere (in vacuum the model's value is the speed
  * over a nominal speed of sound, which is no reading).
  */
 export function reportedMach(vessel: Vessel): number {
@@ -621,8 +621,8 @@ export function reportedMach(vessel: Vessel): number {
 /**
  * Envelope light of the next parachute stage that has not fired, for the current flight condition; null
  * when no chute stage remains AND where there is no air (above the simulated atmosphere, on a body without
- * one): a parachute needs air, and altitude, Mach number and dynamic pressure say nothing about it there
- * (request flight-ui-9). Inside an atmosphere the light is what it was.
+ * one): a parachute needs air, and altitude, Mach number and dynamic pressure say nothing about it there.
+ * Inside an atmosphere the light is what it was.
  */
 export function nextChuteEnvelope(vessel: Vessel, env: VesselEnvironment): ChuteEnvelope | null {
   const craft = vessel.helm.craft;
@@ -719,7 +719,7 @@ export function vesselReadouts(vessel: Vessel, env: VesselEnvironment, stages?: 
  * The g load a read-out shows. A vessel that is held (on the launch clamps, landed at rest, asleep) is
  * pressed on its support by the local gravity: it shows |g| / g0 (1.00 on the pad, 0.17 on the Moon),
  * not the filtered proper acceleration, which settles for a moment after the vessel is put down and is not
- * integrated while it is held (request flight-ui-9). In flight it is the vessel's filtered g load. The
+ * integrated while it is held. In flight it is the vessel's filtered g load. The
  * vessel's state (`Vessel.gLoad`, the crew's dose) is not touched.
  */
 export function shownGLoad(vessel: Vessel, gravity: number | undefined): number {
@@ -737,7 +737,7 @@ export function radarAltitude(vessel: Vessel, env: VesselEnvironment): number {
 }
 
 /**
- * The radar altitude a read-out shows: the same quantity held or flying (request flight-ui-9). While the
+ * The radar altitude a read-out shows: the same quantity held or flying. While the
  * launch clamps hold the vessel it is the height of the VEHICLE's lowest probe (the clamps are ground
  * equipment that stays behind), so the number goes on through the release instead of jumping from 0;
  * landed at rest it is the clearance of the feet, which is zero to the depth they have settled.

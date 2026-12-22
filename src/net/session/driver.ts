@@ -214,8 +214,8 @@ export interface ServerHost {
   error?(e: unknown, driver: ServerDriver): void;
   /**
    * This session was NOT sent a state-form outcome of a member (its budget let it go: too many waited). The host
-   * tells the island, `Island.replicaLost(vesselId)`: the member's next outcome is whole
-   * (docs/requests/server-persistence-9.md). A host that does not hear this must not switch the state form on.
+   * tells the island, `Island.replicaLost(vesselId)`: the member's next outcome is whole.
+   * A host that does not hear this must not switch the state form on.
    */
   replicaLost?(island: number, vesselId: string, driver: ServerDriver): void;
 }

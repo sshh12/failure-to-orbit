@@ -1,5 +1,5 @@
 /**
- * THE CABIN'S SHAKE AS THE DISPLAY CAN SHOW IT (request cockpit-23). The structure-borne vibration of the layout
+ * THE CABIN'S SHAKE AS THE DISPLAY CAN SHOW IT. The structure-borne vibration of the layout
  * (`experience.vibration`: a few sines, 7.3 to 17.6 Hz for the Kestrel, up to 4 mm) moves the cabin against the
  * crew's head. Sampled at the frame rate, a component near half of it is not a shake but a strobe: the 17.6 Hz
  * term has 3.4 frames a period at 60 Hz, so the cabin stands on one side of its rest in one frame and on the other

@@ -11,7 +11,7 @@
  * under a low sun, the capsule under its canopies at the water), framed so that what the checkpoint is about
  * is in the picture (stack and plume, cabin, plasma sheath). Every picture is saved and looked at.
  *
- * Method (docs/handoff/render-core.md 4.1): an RTX 5090 with only part of the game's frame to render clocks
+ * Method: an RTX 5090 with only part of the game's frame to render clocks
  * down and every pass reads 2-5 times too long, so a ballast pass (feature lab-ballast, encoded last in the
  * frame: labs/integration/ballast.ts says why) fills the frame up to about 9 ms of GPU work; its own time is
  * excluded from every sum. Timestamp queries of single frames are disturbed by whatever else uses the GPU
@@ -23,7 +23,7 @@
  * p99s: an upper bound of the frame's p99) within 11 ms once every package is loaded. A package with no
  * line at a checkpoint (0 ms) is reported, not asserted, while it stays under UNBUDGETED_MS.
  *
- * WHOLE-FRAME ROWS (request terrain-render-10, added by the lead): three ground views of the Earth away from
+ * WHOLE-FRAME ROWS (added by the lead): three ground views of the Earth away from
  * the pad at which the terrain is over its own line under a lead waiver. With every package loaded they are
  * asserted on the FRAME TOTAL alone (under 11 ms); the packages' sums are reported. The waivers themselves
  * are held by the terrain's perf spec.
@@ -173,7 +173,7 @@ for (const { checkpoint, kind, scene, index } of ROWS) {
     test.setTimeout(40 * 60_000);
     let info!: LabInfo;
     const measureLoad = (): Promise<Row> => withGpuLock(async (): Promise<Row> => {
-      // BUDGET_LOOK=3 (capability-settings): the page with the shipped look named in its address (`corelook=3`, RENDER_API 13.1;
+      // BUDGET_LOOK=3 (capability-settings): the page with the shipped look named in its address (`corelook=3`;
       // the lead's notice of 2026-12-02: what names a look names 3). Without it the page is on the default, which is look 3. The option
       // once took 1 and 2 for an A/B of a row against the older looks; that comparison is the render core's instrument (curve-ab.spec.ts).
       const look = process.env.BUDGET_LOOK === '3' ? '&corelook=3' : '';

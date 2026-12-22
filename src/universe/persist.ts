@@ -1,5 +1,5 @@
 /**
- * THE STATE OF THE DIRECTORY AS A STORE KEEPS IT, AND BACK (docs/ARCHITECTURE.md 15.1, 15.4; review 1,
+ * THE STATE OF THE DIRECTORY AS A STORE KEEPS IT, AND BACK (review 1,
  * finding 3). Two halves that must stay each other's inverse, side by side:
  *
  *   collectState   at every batch: the document of every record that changed since the last one

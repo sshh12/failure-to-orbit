@@ -1,5 +1,5 @@
 /**
- * THE TERRAIN'S START BESIDE THE READER'S WAIT (request terrain-render-11, from the app's staged cold start, runs
+ * THE TERRAIN'S START BESIDE THE READER'S WAIT (from the app's staged cold start, runs
  * c12 and c13: the start stood 1.58 s for the boot pack - 3.52 s with the deployed one - before anything of it
  * was compiled or made). `TerrainFeatureOptions.readerReady` tells the feature when the page's reader has what it
  * answers from; the start waits for it in front of its first read through the reader, and makes everything that

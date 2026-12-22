@@ -13,7 +13,7 @@ levels 0..PINNED are the resident pyramid, the stable surface of the simulation:
 rule would change in them and writes no tile; `bake-resident` writes them as a PATCH of the stored tile in its own
 encoding (common/hpatch.py: scale and offset kept, every vertex outside the cap the same 16-bit count as before,
 only the header's range follows), proves per tile that nothing outside the cap moved, and does NOT stamp the
-manifest (the mission's state hash decides first: docs/handoff/terrain-artefacts.md, section 12);
+manifest (the mission's state hash decides first);
 `restore-resident` puts the first bake's resident tiles back. A tile whose bytes change gets its new content hash
 with `stamp` (`bake` does it itself): the re-bake is entered in the registry of the tile set
 (data/tiles/moon/regions.json, entry `global-polar-caps`: no rectangle, the hash of the re-baked tiles), from which

@@ -20,7 +20,7 @@
  * build is in use while a file data/stack/client/<hash>.use-<pid> with a live pid exists, which the stack
  * launcher writes before it serves the build and removes when it stops.
  *
- * THE BUILD'S TEXT IN COMPRESSED FORMS (request lead-18): beside every text file of the build of a kilobyte
+ * THE BUILD'S TEXT IN COMPRESSED FORMS: beside every text file of the build of a kilobyte
  * or more (the page, the program's chunks, the definitions' bundle and files, any other .js, .css, .json,
  * .svg, .wgsl, .txt) the build writes `<file>.br` (brotli, quality 11) and `<file>.gz` (gzip, level 9), each
  * only when it is smaller than the file. A static host sends them under `Content-Encoding` to a request that

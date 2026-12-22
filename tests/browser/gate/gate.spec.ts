@@ -1,5 +1,5 @@
 /**
- * The capability gate in real Chrome (ARCHITECTURE 24, frontend-ux 9.7 and 14), on the development page:
+ * The capability gate in real Chrome (frontend-ux 9.7 and 14), on the development page:
  * the block pages for a phone (device emulation), a browser without WebGPU (navigator.gpu taken away before
  * the page runs) and an adapter without a required feature (the real adapter wrapped), each with no request
  * for the main bundle or any tile in the network log; a graphics process that never answers and a program

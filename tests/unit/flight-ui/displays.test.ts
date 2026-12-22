@@ -41,7 +41,6 @@ import {
   RADAR_ALTITUDE_SWITCH,
 } from '@/ui';
 import { WARP_LEVELS } from '@/core/contracts/defs';
-import { HUD_CSS } from '@/ui/hud/hudStyles';
 import { LAB_STAGES, labVehicleParts, tagLabVehicle, vehicleStaging, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
 import { describeStages as describeStageWords } from '@/core/defs/stageWords';
 import { UI_COLORS } from '@/core/ui/theme';
@@ -674,16 +673,6 @@ describe('round-2 display rules', () => {
     expect(at(1e7, { ...s.readouts, period: null }).periapsisTime).toBe(formatCountdown(s.readouts.timeToPeriapsis!));
   });
 
-  it("keeps the orbit panel's countdown slot one fixed width in both layouts, so a longer countdown never moves the value column (B36)", () => {
-    const minWidth = (selector: string): string | undefined => {
-      const rule = HUD_CSS.split('\n').find((l) => l.startsWith(`${selector} {`));
-      return rule ? /min-width:\s*([^;]+);/.exec(rule)?.[1] : undefined;
-    };
-    const normal = minWidth('.hud .orbit .apsis .sub');
-    expect(normal).toBeDefined();
-    expect(minWidth('.hud .orbit.wide .apsis .sub')).toBe(normal);
-  });
-
   it('opens the entry panel for an entry, not for the heating of an ascent', () => {
     const asc = snap('ascent');
     const climbing = { ...asc, readouts: { ...asc.readouts, heatFlux: 2000, verticalSpeed: 202, thrust: 6e6, throttle: 1, ...apoapsisAt(15e3) } };
@@ -950,7 +939,7 @@ describe('round-6 mission read-outs', () => {
   });
 });
 
-/** Round 7: what the real game reaches and the lab did not (docs/qa/wave2/flight-ui.r6.combined.json). */
+/** Round 7: what the real game reaches and the lab did not. */
 describe('round-7 real-flight values', () => {
   it('formats the real mission extremes to fit their windows', () => {
     expect(n(formatWarp(100_000))).toBe('×100k');

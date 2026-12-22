@@ -1,5 +1,5 @@
 /**
- * RULE 10 INSIDE A PLANET's SHADOW (request core-21; round picture-stability 8, item 2): the giants' lab, Saturn, the three
+ * RULE 10 INSIDE A PLANET's SHADOW (round picture-stability 8, item 2): the giants' lab, Saturn, the three
  * views of the giants' case F5 (tests/browser/giants/acceptance.spec.ts) from inside the planet's shadow - 37 radii (fov
  * 12), 15 (30), 6 (60), the camera on the anti-sun meridian on the far side of the ring plane from the sun, so that it sees
  * the rings' unlit face (with the sun 17 degrees off the ring plane no camera farther than 3.4 radii sees the lit face

@@ -1,5 +1,5 @@
 /**
- * The island as a host uses it (docs/ARCHITECTURE.md 7.1-7.4; src/sim/island/api.ts): the codec with a
+ * The island as a host uses it (src/sim/island/api.ts): the codec with a
  * checkpoint at a staging tick, a U5 pair and an occupied capture slot; the replay of an input list; the
  * pair regime forced through the hook; operations as data; the order of a merge; the two step modes.
  */

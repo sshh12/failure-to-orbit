@@ -1,5 +1,5 @@
 /**
- * Public API of the ocean package (docs/handoff/ocean.md): the render feature, its tunables and the CPU
+ * Public API of the ocean package: the render feature, its tunables and the CPU
  * helpers the hand-off documents.
  */
 export { createOceanFeature, OCEAN_FEATURE_ID, type OceanDebug, type OceanFeature, type OceanSurfaceSample } from './oceanFeature';

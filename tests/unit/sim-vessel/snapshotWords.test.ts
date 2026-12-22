@@ -1,6 +1,6 @@
 /**
  * What the snapshot states so that the presentation reads no vehicle definition by a runtime id and takes
- * no id apart (requests presentation-sweep-2 and -3):
+ * no id apart:
  *   PartSnapshot.panel                       the petal of a jettisoned fairing, as a field
  *   StageInfo.burnLabel, thrustVac, weightFlowVac, actionChutes, chuteEnvelopes
  *   CraftSnapshot.cockpit.crew               the crew by seat

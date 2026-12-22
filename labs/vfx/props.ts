@@ -490,7 +490,7 @@ export interface LabBallast {
 /**
  * A deliberately expensive fullscreen pass, encoded in the compute hook, so that perf specs measure the vfx
  * passes with the GPU as busy as in the game's frame (an idle RTX 5090 clocks down and reads 2-5 times too
- * slow; docs/handoff/render-core.md 4.1). Followed by an empty pass that takes the tail of the burn.
+ * slow). Followed by an empty pass that takes the tail of the burn.
  */
 export function createLabBallast(initial = 0): LabBallast {
   let ctx: RenderContext;

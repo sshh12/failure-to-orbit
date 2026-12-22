@@ -1,5 +1,5 @@
 /**
- * Clocks (ARCHITECTURE 5.2): the closed form on up-time, the kinds, sticky membership, bound members and
+ * Clocks: the closed form on up-time, the kinds, sticky membership, bound members and
  * guests, the fork on leave, follow, the carry limit and the live clock with its resume window.
  */
 import { describe, expect, it } from 'vitest';

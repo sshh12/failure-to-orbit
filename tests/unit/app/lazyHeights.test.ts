@@ -1,6 +1,6 @@
 /**
- * THE MENU'S UNIVERSE ON A HEIGHT AUTHORITY THAT READS NOTHING AT ITS CREATION (request app-integration-26, item
- * 2; src/app/game.ts makes it with `preload: []` on the menu path): the empty universe is made, runs and is drawn
+ * THE MENU'S UNIVERSE ON A HEIGHT AUTHORITY THAT READS NOTHING AT ITS CREATION
+ * (src/app/game.ts makes it with `preload: []` on the menu path): the empty universe is made, runs and is drawn
  * from without one height of any body; the home bodies are held afterwards as the app holds them (a slot per
  * body, src/app/homeHeights.ts); a launch to the home pad is then seated and flies, and NO synchronous query of
  * the authority was refused on the way (`diagnostics().unloadedQueries`).

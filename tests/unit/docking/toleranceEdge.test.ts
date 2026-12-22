@@ -1,7 +1,7 @@
 /**
  * EXACTLY AT ITS CRASH TOLERANCE A PART IS NOT DESTROYED (review 1 of contact-docking, finding 8; the lead's rule: no
- * contact destroys a part while the speed at which it meets what it hits is AT or under its tolerance). THE CRASH LAW
- * (request contact-docking-15): against another vessel a part meets it at its vessel's change of velocity in an inelastic
+ * contact destroys a part while the speed at which it meets what it hits is AT or under its tolerance). THE CRASH LAW:
+ * against another vessel a part meets it at its vessel's change of velocity in an inelastic
  * meeting, |v_rel| x m_other / (m_own + m_other). The ferry onto the station's wall nose first, her docking port's tolerance
  * 2.5 m/s: she meets the station at 2.5 when the two close at 2.5 x (m_ferry + m_station) / m_station. The speed the pass
  * records is the stated closing speed with the sub-steps' forces added (1.6e-7 m/s above it), so "at" is within

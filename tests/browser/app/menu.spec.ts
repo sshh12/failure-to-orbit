@@ -5,7 +5,7 @@
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/menu.spec.ts --project=functional
  *
- * Screenshots: out/screens/app-integration-1/ (every one is looked at; docs/handoff/app-integration-1.md).
+ * Screenshots: out/screens/app-integration-1/ (every one is looked at).
  */
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { LoadingReport } from '../../../src/app/loading';
@@ -54,7 +54,7 @@ test('by keyboard from the title to the pad: craft, pad, briefing, the transit, 
   console.log(`before the launch: seated in ${before.activeVesselId}, ${before.vessels.length} vessel(s); the universe is ${empty ? 'empty' : 'the mission scenario with its craft on the home pad'}`);
 
   // Title, hub, Launch, the craft, the pad, the briefing, commit.
-  // THE TITLE'S KEY ONLY SHOWS THE HUB (request app-integration-21): what the hub's first screen asks of the app
+  // THE TITLE'S KEY ONLY SHOWS THE HUB: what the hub's first screen asks of the app
   // (the craft's analysis with its reach ladder: 238 to 269 ms in the key's own task when it was made there) is
   // made a piece a frame behind the title, so the key's task is short.
   await watchMainThread(page);
@@ -97,7 +97,7 @@ test('by keyboard from the title to the pad: craft, pad, briefing, the transit, 
   await heroSettled(page);
   await shoot(page, 'deploy-briefing');
   expect(atPad.context).toBe('menu');
-  // From here every frame's main-thread breakdown is kept: the transit may not stall (ARCHITECTURE 23), and a
+  // From here every frame's main-thread breakdown is kept: the transit may not stall, and a
   // frame that does is named below by what it was made of.
   // (Tasks of 50 ms or more whoever runs them, and the long frames with the scripts that ran in them: menuDriver.ts.)
   await watchMainThread(page);
@@ -163,8 +163,8 @@ test('by keyboard from the title to the pad: craft, pad, briefing, the transit, 
   await shoot(page, 'after-leave-hub');
 
   // The craft never left its pad: it is not one of the account's ships, as the flight menu said ("<name> goes back to
-  // the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.": src/shell/leaveOutcome.ts,
-  // request app-integration-43) - and so it is whether it was flown or not, until it has cleared its pad.
+  // the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.": src/shell/leaveOutcome.ts)
+  // - and so it is whether it was flown or not, until it has cleared its pad.
   const ships = (await page.evaluate(() => window.__test!.stores!()))!.ships;
   console.log(`My Ships: ${ships.map((s) => `${s.name} (${s.vesselId}, ${s.situation}, ${s.sessionState})`).join('; ') || 'none'}`);
   expect(ships.map((s) => s.vesselId)).not.toContain(flight.flown);
@@ -336,8 +336,8 @@ test('the menu path: the boot reports its steps, the title stands over the live 
   console.log(`menu boot: ${bootS.toFixed(1)} s to ready; steps: ${boot.steps.map((s) => `${s.id} ${((s.startMs ?? 0) / 1000).toFixed(1)}->${((s.endMs ?? 0) / 1000).toFixed(1)} s${s.total !== null ? ` ${s.done}/${s.total}` : ''}`).join('; ')}`);
   expect(boot.active, 'the boot is over').toBe(false);
   for (const s of boot.steps) expect(s.state, `boot step ${s.id}`).toBe('done');
-  // What still loads behind the title's key (the key is offered on the menu's data: request app-integration-26,
-  // item 4), and what did when it was offered; the home bodies' heights wait for nobody.
+  // What still loads behind the title's key (the key is offered on the menu's data),
+  // and what did when it was offered; the home bodies' heights wait for nobody.
   console.log(`behind the title: still arriving when Play was offered: ${boot.reveal?.busy.join(', ') || 'nothing'}; now: ${(await page.evaluate(() => window.__app!.arriving())).join(', ') || 'nothing'}`);
   let h = await hooks(page);
   expect(h.main).toBe('title');

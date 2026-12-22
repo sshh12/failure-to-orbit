@@ -1,5 +1,5 @@
 /**
- * The water's answer to a vessel entering it (request vfx-9): at a 'splash' event of the snapshot the surface
+ * The water's answer to a vessel entering it: at a 'splash' event of the snapshot the surface
  * itself moves (the cavity and its rebound at the centre, ring waves running out) and a foam patch spreads and
  * ages, in the ocean's own displacement and foam. A time sequence in the ocean lab (the capsule-sized float of the
  * `splash` preset, a 'splash' event at 7.8 m/s): reviewed screenshots `splash-impact-<t>` at +0.2, +1, +3, +6 and

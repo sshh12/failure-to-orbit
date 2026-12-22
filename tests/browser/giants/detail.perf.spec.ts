@@ -91,10 +91,10 @@ test('the frame with Jupiter\'s deck filling it, the deck without and with its d
   fs.mkdirSync(path.resolve('out/screens/planet-render/r5'), { recursive: true });
   fs.writeFileSync(path.resolve('out/screens/planet-render/r5/perf-weather.json'), JSON.stringify(rows, null, 1));
   for (const r of rows.filter((x) => x['arm'] === 'on' && String(x['scene']).includes('fills'))) {
-    // Round 4 (request planet-render-2, ruling 2 point 6): the giants' pass with Jupiter's deck filling a 1440p frame at
+    // Round 4 (ruling 2 point 6): the giants' pass with Jupiter's deck filling a 1440p frame at
     // most 0.45 ms p99 (round 2: 0.086; round 3: 0.83 to 0.89).
     expect.soft((r['giants'] as { p99: number }).p99, 'the giants\' passes p99 with the deck and its weather filling the frame (ms)').toBeLessThanOrEqual(0.45);
-    // Round 3's line (request planet-render-1): the frame's p99 not over 9.3 ms.
+    // Round 3's line: the frame's p99 not over 9.3 ms.
     expect.soft(r['frameP99'] as number, 'frame p99 with the deck and its weather filling the frame (ms)').toBeLessThanOrEqual(9.3);
   }
 });

@@ -1,7 +1,6 @@
 /**
  * Public API of src/ui (flight-ui package): HUD, navball renderer, MFD painter, shared display models and
- * formatters. See docs/handoff/flight-ui.md.
- */
+ * formatters.  */
 export { createHud, HUD_OBSTACLE_SELECTOR, HUD_TEXT_HZ, type HudFailureAction, type HudImpl, type HudKeyHelpEntry, type HudLoss, type HudOptions } from './hud/hud';
 export { createGuideCard, type GuideAutopilotView, type GuideCard, type GuideCardOptions, type GuideCardView, type GuideGoal, type GuideGoalStep } from './hud/guide';
 export { INTERACTIVE_ATTR } from './hud/dom';

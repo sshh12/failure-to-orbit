@@ -84,7 +84,7 @@ export interface Rig {
   liveTick(): Promise<number>;
   last<T extends FromShard['t']>(t: T): Extract<FromShard, { t: T }> | undefined;
   /**
-   * THE SEAT A SESSION WAS GIVEN, whichever way it came (request universe-directory-45 way (a), the universe's d793d042): a
+   * THE SEAT A SESSION WAS GIVEN, whichever way it came (the universe's d793d042): a
    * launch on a pad is BOOKED before its seat - the session is told `spawnQueued` at position 1 with 0 s while the ground
    * under the pad warms - and SEATED a pass or more later, by the directory's effect, as a `seatResult` in the session's
    * frames; a seat the shard answers in the call (an attach, a refusal, a launch on a directory that books nothing) is the

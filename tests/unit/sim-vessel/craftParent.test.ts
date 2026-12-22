@@ -1,5 +1,5 @@
 /**
- * `CraftSnapshot.parent` (request sim-core-v2-4): the snapshot states the lineage of a craft, so that no
+ * `CraftSnapshot.parent`: the snapshot states the lineage of a craft, so that no
  * consumer takes a vessel id or a craft id apart to find what a piece of debris came from.
  */
 import { beforeAll, describe, expect, it } from 'vitest';

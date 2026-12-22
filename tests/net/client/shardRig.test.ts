@@ -2,7 +2,7 @@
  * THE PRODUCT'S TWO HALVES FLOWN TOGETHER, IN PROCESS (builder 16; the lead's item 3; builder 15's miss 1): the solo flights of
  * the first acceptance row (./harness/flights.ts, the scripted mission pilot at the levers) flown by a `NetSession` against
  * THE PRODUCT'S SHARD BEHIND THE PRODUCT'S GATEWAY (./harness/shard.ts: `ShardCore` with its shared host and its own stream,
- * `Gateway` on the world's clock by request server-persistence-21, every frame through the wire's codec both ways on the
+ * `Gateway` on the world's clock, every frame through the wire's codec both ways on the
  * harness's link model) - not against the harness's own server. THE HARNESS IS RIGHT ONLY WHERE IT IS THE PRODUCT: what the
  * client meets here is what it meets in the game, and every difference from the harness's server is a finding.
  *

@@ -1,5 +1,5 @@
 /**
- * THE LAUNCH'S REHEARSAL, A SLICE A FRAME WHERE A FRAME HAS THE ROOM (request app-integration-34; src/session
+ * THE LAUNCH'S REHEARSAL, A SLICE A FRAME WHERE A FRAME HAS THE ROOM (src/session
  * `rehearse`): before the first flight of a page a scratch session launches a craft from the flight's pad on the
  * page's own height authority, fires its first stage and flies it past the clamps' release, so that the flight's
  * own launch and ignition are not the first run of their code (the ignition's frame 2.2 ms where it was 10.9 to

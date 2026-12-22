@@ -1,6 +1,6 @@
 /**
  * THE PILE: THE COST BACKSTOP OF CONTACT (the lead's order of 2026-12-03; `IslandImpl.weldTouching`, the rules'
- * `contactPairBudget`; docs/handoff/contact-docking.md section 12). What a wreck costs is its pairs in contact,
+ * `contactPairBudget`). What a wreck costs is its pairs in contact,
  * not its members: when the step that ends at a control tick solved more pairs than the budget, pieces of debris
  * that touch are welded, the pair that is slowest at its contact first, until the pairs are no more than it.
  *

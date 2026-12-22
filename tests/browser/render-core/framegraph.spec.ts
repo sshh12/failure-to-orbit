@@ -205,7 +205,7 @@ test('a half-resolution volume from preTransparent is occluded by opaque geometr
   expect(r.cloud.nearRight).toBe(2);
   // Halfway into the cloud's span (smoothstep(30, 50, 40) = 0.5): attenuated by 1 + (0.02 - 1) x 0.5 = 0.51.
   expect(Math.abs(r.spans.inside - (2 * 0.51 + (1 - 0.51) * r.spans.insideBackground))).toBeLessThan(0.05);
-  // In front of the cloud, however close to it: untouched (request atmosphere-clouds-1).
+  // In front of the cloud, however close to it: untouched.
   expect(r.spans.inFront).toBe(2);
   expect(r.spans.nearInside).toBe(2);
   await expectNoErrors(page, pageLog);

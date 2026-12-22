@@ -1,5 +1,5 @@
 /**
- * Body-relative frames (docs/ARCHITECTURE.md section 3): BCI <-> BCBF, planetocentric latitude /
+ * Body-relative frames: BCI <-> BCBF, planetocentric latitude /
  * longitude / altitude, the local ENU horizon basis, surface-relative velocity.
  *
  * Conventions: `qFixedToInertial` maps BCBF components to BCI components (v_BCI = rotate(q, v_BCBF)).

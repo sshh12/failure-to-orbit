@@ -1,5 +1,5 @@
 /**
- * What the cockpit tells the exposure meter about the entry sheath in its panes (request cockpit-19): the
+ * What the cockpit tells the exposure meter about the entry sheath in its panes: the
  * sheath's luminance through a window from the layout's table, and the share of the frame the panes cover.
  */
 import { describe, expect, it } from 'vitest';

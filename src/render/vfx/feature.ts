@@ -81,7 +81,7 @@ export interface VfxDebug {
   /** The measure's switches of B11 this page was opened with (stability.ts: `vfxoff=` with `coredebug=1`); none in the game. */
   stabilitySwitches(): string[];
   /**
-   * The spray's measuring view from the next frame on (sprayLight.ts; request vfx-14): 'none' the picture; 'whiteCard'
+   * The spray's measuring view from the next frame on (sprayLight.ts): 'none' the picture; 'whiteCard'
    * the lit white reference (a white Lambertian card square to the sun in this light), 'radiance' the crown's own
    * radiance (its opacity divided out), 'coverage' its coverage, 'ratio' the two in one frame (red the crown's
    * luminance over the card's, green its coverage, blue SPRAY_RATIO_MARK) - each opaque wherever the crown's sheet or
@@ -231,7 +231,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
   let myLights: LocalLight[] = [];
   /** The frame's lights from the effects, chosen with a memory (round picture-stability 3, B11 at night). */
   const lightChoice = new StableLightChoice();
-  /** The universe's seconds since each engine in view was cut (actuation.ts; request vfx-15 point 2). */
+  /** The universe's seconds since each engine in view was cut (actuation.ts). */
   const shutdowns = new ShutdownClock();
   /** The measure's switch (VfxDebug.setLightMemory): off = the choice as it was before round 3. */
   let lightMemory = true;
@@ -301,7 +301,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
   };
 
   /**
-   * The bright part of a plume cluster as an exposure hint. It LIGHTS THE SCENE (request vfx-17: the meter's rule 11 -
+   * The bright part of a plume cluster as an exposure hint. It LIGHTS THE SCENE (the meter's rule 11 -
    * by night a flame that lights what stands about it may clip by two stops) and TELLS ITS REGION: the flame's box as
    * the frame shows it (volumes.ts cylinderRegion of the hint's cylinder), as the entry's sheath tells its own. (The
    * steam's hint tells none: the meter measures the drawing in the region of the largest told hint that has one, and
@@ -459,7 +459,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
   const feature: VfxFeature = {
     id: options.id ?? VFX_FEATURE_ID,
     order: options.order ?? 0,
-    // Its setting 'effects' (quality.ts; RENDER_API section 20).
+    // Its setting 'effects' (quality.ts).
     quality: VFX_QUALITY,
 
     init(c) {
@@ -482,7 +482,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       // longest, then the trails (the particles, fireballs and foam live seconds).
       scene = new SceneClock(Math.max(data.padSmoke.linger, data.trail.smokeLifetime, data.trail.contrailLifetime));
       // Every pipeline the constructors above added is created from here on, off the main thread and beside
-      // the rest of the boot (not awaited); the noise volumes are generated when they exist (request vfx-12).
+      // the rest of the boot (not awaited); the noise volumes are generated when they exist.
       common.start();
     },
 
@@ -514,7 +514,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       const candidates: LightCandidate[] = [];
 
       // ---- plume clusters of every vessel with something burning - A PLUME IS DRAWN ONLY WHILE THE SIMULATION APPLIES
-      // ITS FORCE (actuation.ts, request vfx-15): nothing of a vessel on rails, whatever its module states read; a
+      // ITS FORCE (actuation.ts): nothing of a vessel on rails, whatever its module states read; a
       // residual flame aged by the universe's seconds since the cut. Everything else of an engine (its light, the
       // meter's hint, the trail it feeds, the pad's cloud, the dust it raises) follows these clusters.
       placed = [];
@@ -696,7 +696,7 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       // (The eye in a cabin: no volume on the cabin's own surfaces; volumes.ts VFX_CABIN_REACH, round picture-stability 4.)
       g[G.misc + 2] = frame.camera.kind === 'interior' ? VFX_CABIN_REACH : 0;
       g[G.misc + 3] = stabilityShaderBits(off);
-      // The spray's measuring view (0 = the picture) and its drops' asymmetry (sprayLight.ts; request vfx-14).
+      // The spray's measuring view (0 = the picture) and its drops' asymmetry (sprayLight.ts).
       g[G.spray] = SPRAY_VIEWS[sprayView];
       g[G.spray + 1] = data.splash.crown.sprayAsymmetry;
       const focusPose = focus ? frame.vesselPose(focus.id) : undefined;

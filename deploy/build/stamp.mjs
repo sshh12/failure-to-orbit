@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Writes build-info.json beside the server bundle inside the image (ARCHITECTURE 16.2):
+ * Writes build-info.json beside the server bundle inside the image:
  *   buildId = first 16 hex of SHA-256("<Node image digest>\n<bundle hash>")
  * The same function is deploy/buildInfo.ts `computeBuildId`; CI runs the same Dockerfile and records the id.
  *

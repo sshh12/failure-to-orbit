@@ -1,5 +1,5 @@
 /**
- * REVIEW 2 OF THIS PACKAGE (docs/qa/v2/server-persistence.review-2.md), the findings cured by builder 22 that a case of their
+ * REVIEW 2 OF THIS PACKAGE, the findings cured by builder 22 that a case of their
  * own holds (findings 1, 3, 4, 7 and 8 have theirs: hostileSweep, address, resumeTakeover, tests/unit/net/resyncCharged).
  *
  * FINDING 5, THE OPERATOR IS BLIND AND "HEALTHY" MEANS ONLY "NOT EXITED":

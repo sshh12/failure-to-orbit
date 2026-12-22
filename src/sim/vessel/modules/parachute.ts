@@ -61,7 +61,7 @@ export function updateParachutes(vessel: Vessel, st: Structure, altitude: number
     s.envelope = chuteEnvelope(c.def, altitude, mach, speed, q);
     if (s.state !== 'reefed' && s.state !== 'full') continue;
     const partId = eventPartId(vessel, vessel.parts[c.part]!);
-    // Predict mode: a canopy outside its envelope is held as it is; its failure is the server's event (ARCHITECTURE 6.4).
+    // Predict mode: a canopy outside its envelope is held as it is; its failure is the server's event.
     if (s.envelope === 'unsafe' && !predict) {
       s.state = 'failed';
       s.inflation = 0;

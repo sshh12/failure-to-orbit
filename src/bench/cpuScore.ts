@@ -1,5 +1,5 @@
 /**
- * The CPU score sent in hello (ARCHITECTURE 24, frontend-ux 3.6 and 9.3; `UniverseRules.planning.weakClientCpuScore`):
+ * The CPU score sent in hello (frontend-ux 3.6 and 9.3; `UniverseRules.planning.weakClientCpuScore`):
  *
  *   cpuScore = 100 x sqrt( (frameRef / frame) x (simRef / sim) )
  *

@@ -1,5 +1,5 @@
 /**
- * Universal-variable Kepler propagation (docs/research/sim-design.md 3.1).
+ * Universal-variable Kepler propagation.
  *
  * An Orbit is an epoch state {r0, v0, t0} about one body plus derived constants. `propagate` ALWAYS
  * evaluates from the epoch state (never incrementally), so rails warp accumulates no drift; elliptic

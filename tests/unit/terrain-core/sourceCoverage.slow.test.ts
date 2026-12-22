@@ -1,5 +1,5 @@
 /**
- * The height layer's optional `sourceCoverage` (docs/requests/terrain-core-1.md): where a sparse level holds
+ * The height layer's optional `sourceCoverage`: where a sparse level holds
  * data genuinely finer than its parent. The bakes extend `coverage` beyond it with parent-identical data; the
  * effective level E keys on `sourceCoverage` (rising over SOURCE_BLEND_TILES inside its boundary), the data
  * blend D keeps using `coverage`. Checked on the synthetic sparse set with source rectangles added: region A has

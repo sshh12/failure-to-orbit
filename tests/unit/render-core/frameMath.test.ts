@@ -409,7 +409,7 @@ describe('shader library and utilities', () => {
     }
     expect(floats).toBe(FRAME_UNIFORM_FLOATS);
     expect(OFFSET.bodies).toBe(168);
-    // 2768 bytes until the LightUniform gained its shape vector (requests vfx-5, vehicle-pad-2); 3024 until the
+    // 2768 bytes until the LightUniform gained its shape vector; 3024 until the
     // lens shift (sub-wave 3.2).
     expect(FRAME_UNIFORM_FLOATS * 4).toBe(3040);
     expect(OFFSET.lensShift).toBe(OFFSET.jitter + 4);

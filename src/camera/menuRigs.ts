@@ -1,5 +1,5 @@
 /**
- * The menu's camera paths (ARCHITECTURE 20, 23; frontend-ux 3.2, 5.11), as pure functions of the body's pose and
+ * The menu's camera paths (frontend-ux 3.2, 5.11), as pure functions of the body's pose and
  * the site, so that they run alike in the app, a lab and a unit test.
  *
  *   menuEye       a spectator eye above the dawn terminator of a body: fixed against the body-sun line (not on a
@@ -153,7 +153,7 @@ export interface TransitPlan {
   startFixed: Vec3;
   /** Final camera offset from the pad, in the pad's east/north/up, m (the chase rig's starting pose). */
   endOffsetEnu: Vec3;
-  /** Altitude of the holding drift above the pad, m (ARCHITECTURE 23: 3 km). */
+  /** Altitude of the holding drift above the pad, m (3 km). */
   holdAltitude: number;
   /** Exposure at the start (the eye's) and at the pad, EV100. */
   startEv: number;
@@ -228,7 +228,7 @@ export interface TransitSample {
   altitude: number;
 }
 
-/** An exposure a camera asks for (`CameraState.exposureHint`, RENDER_API 19.4): the EV100 to head for and how fast, EV per second. */
+/** An exposure a camera asks for (`CameraState.exposureHint`): the EV100 to head for and how fast, EV per second. */
 export interface ExposureAsk {
   targetEv100: number;
   rateEvPerS: number;
@@ -236,7 +236,7 @@ export interface ExposureAsk {
 
 /**
  * What the menu's camera asks of the exposure, CHOSEN BY LOOKING (tests/browser/menu/explore.spec.ts saves the
- * rows these were picked from; docs/handoff/shell-menu.md section 8). The meter exposes a frame for its bulk, and
+ * rows these were picked from). The meter exposes a frame for its bulk, and
  * the bulk of a menu's backdrop is not its subject: over the night side from the menu orbit it opens up until the
  * sunrise line is a flat white band (EV 0.7), over a dark sea it sits on its floor (EV -6) and a floodlit pad a
  * kilometre away is a white blob.
