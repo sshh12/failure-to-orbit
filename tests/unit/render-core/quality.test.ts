@@ -19,16 +19,16 @@ describe('quality declarations', () => {
     for (const d of ALL) q.register(d);
     expect(q.params('shadows')).toEqual({ mapSize: 2048 });
     expect(q.params('ambientOcclusion')).toEqual({ slices: 2, steps: 6 });
-    expect(q.params('clouds')).toEqual({ steps: 128 });
+    expect(q.params('clouds')).toEqual({ steps: 96 });
     expect(q.params('atmosphere')).toEqual({ steps: 24 });
     expect(q.params('terrain')).toEqual({ pxPerQuad: 8 });
     expect(q.params('effects')).toEqual({ particles: 1, march: 1 });
-    expect(legacyQualityView(q, 0.5, 1, { renderScaleMin: 0.5, renderScaleMax: 1, terrainPxPerQuad: 8, shadowResolution: 2048, cloudSteps: 128, atmosphereSteps: 24 })).toEqual({
+    expect(legacyQualityView(q, 0.5, 1, { renderScaleMin: 0.5, renderScaleMax: 1, terrainPxPerQuad: 8, shadowResolution: 2048, cloudSteps: 96, atmosphereSteps: 24 })).toEqual({
       renderScaleMin: 0.5,
       renderScaleMax: 1,
       terrainPxPerQuad: 8,
       shadowResolution: 2048,
-      cloudSteps: 128,
+      cloudSteps: 96,
       atmosphereSteps: 24,
     });
   });
@@ -56,7 +56,7 @@ describe('quality declarations', () => {
   it('a feature added through a wrapper that drops its declaration still finds its parameters', () => {
     const q = new QualityState(CORE_QUALITY);
     expect(() => q.params('clouds')).toThrow(/no feature declares/);
-    expect(q.params('clouds', ATMOSPHERE_QUALITY)).toEqual({ steps: 128 });
+    expect(q.params('clouds', ATMOSPHERE_QUALITY)).toEqual({ steps: 96 });
     expect(q.settings().some((s) => s.setting.id === 'clouds')).toBe(true);
   });
   it('a level a setting does not declare takes the next one above', () => {
@@ -76,7 +76,7 @@ describe('a profile', () => {
     const low = q.set(profile({ shadows: 'low', clouds: 'low', terrain: 'medium', ambientOcclusion: 'high' }));
     expect(low.rebuild).toEqual(['shadows']);
     expect(low.live.sort()).toEqual(['clouds', 'terrain']);
-    expect(q.params('clouds')).toEqual({ steps: 64 });
+    expect(q.params('clouds')).toEqual({ steps: 48 });
     expect(q.level('atmosphere')).toBe('ultra');
     await q.rebuild(low.rebuild);
     expect(rebuilt).toEqual([1024]);

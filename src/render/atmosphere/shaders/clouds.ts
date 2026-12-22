@@ -918,12 +918,12 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       let t = ray.t0 + s;
       // Past the budget the steps lengthen, a tenth more with each: the ray still reaches its end.
       let m = select(3.0, 1.0, low) * (1.0 + 0.1 * max(steps - budget, 0.0));
-      // (From far away a pixel is wider than the whole layer is deep: a step a third of its footprint is
-      // all the depth it can show.)
+      // (From far away a pixel is wider than the whole layer is deep: a step of most of its footprint is all
+      // the depth it can show.)
       // (And where a pixel is several hundred metres wide the cloud is a layer of fractions, integrated over
       // the altitudes of each step: steps up to twice as long carry it as well.)
       let wideStep = 1.0 + smoothstep(300.0, 1000.0, t * pixelAngle);
-      var dt = clamp(t * atmo.cloudMarch.x * m, atmo.cloudMarch.y, max(atmo.cloudMarch.z * wideStep, 0.7 * t * pixelAngle) * m);
+      var dt = clamp(t * atmo.cloudMarch.x * m, atmo.cloudMarch.y, max(atmo.cloudMarch.z * wideStep, 0.8 * t * pixelAngle) * m);
       // (A steep ray does not step over a flat cloud: at most some sixty metres of altitude at a time, or half
       // of what the pixel covers.)
       let hA = atmoRayAltitude(ray, s);
@@ -1320,6 +1320,7 @@ fn cloudHistory(uv: vec2f) -> vec4f {
         hist = mix(mean + off / k, hist, known);
         kept *= mix(1.0 / k, 1.0, known);
       }
+      // (A pixel shows what its marches found once it has some: a lone one is a dot.)
       let mine = mix(wide, near / max(nearW, 1e-6), saturate(kept));
       color = mix(hist, mine, weight / (kept + weight));
       count = min(kept + weight, atmo.misc.z);

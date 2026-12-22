@@ -140,12 +140,14 @@ const SHADOW_OFF_ELEVATION = -2 * DEG;
 const SHADOW_MAX_HALF_EXTENT = 2.5e6;
 /** Targets of the shadow pass: the map the render core reads, and the moments of the extinction for this package's lookups. */
 const SHADOW_TARGETS: GPUColorTargetState[] = [{ format: 'rgba32float' }, { format: 'rgba16float' }];
-/** Marches of a pixel that its radiance averages while nothing moves: the game, and a deterministic still. */
 /**
  * Levels of the moment map: the air and the far side of a cloud read it blurred (a shadow hundreds of
  * metres from the cloud that casts it has a penumbra, and 24 samples of a sight line cannot carry edges).
  */
 const MOMENT_MIPS = 4;
+/** Step budget for which the definition's step rule is written. */
+const FULL_STEPS = 96;
+/** Most marches of a pixel that its radiance averages: in the game, and in a deterministic still. */
 const HISTORY_MARCHES = 8;
 const HISTORY_MARCHES_STILL = 32;
 /** Change of the sun's direction over four frames (rad) from which a cloud pixel keeps no history at all. */
@@ -472,6 +474,7 @@ export class CloudSystem {
   get depthView(): GPUTextureView {
     return this.depth.view;
   }
+  /** Motion of the clouds over the screen ('clouds.motion'). */
   get motionView(): GPUTextureView {
     return this.motion.view;
   }
@@ -961,7 +964,9 @@ export class CloudSystem {
     u.set('cloudLight', params.diffuseScatter, 0.75 * (1 - params.diffusionG), params.topReliefM, frame.qualityScale);
     u.set('cloudPhase', params.phaseG1, params.phaseG2, params.phaseMix, params.sunReachM);
     const halfH = Math.ceil(frame.renderSize[1] / 2);
-    u.set('cloudMarch', params.stepFactor, params.stepMinM, params.stepMaxM, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
+    // A lower quality takes longer steps, so that a ray gets as far with its budget.
+    const coarse = Math.max(1, FULL_STEPS / this.stepBudget(frame));
+    u.set('cloudMarch', params.stepFactor * coarse, params.stepMinM * coarse, params.stepMaxM * coarse, (2 * Math.tan(frame.camera.fovY / 2)) / halfH);
 
     // Motion of a body-fixed point since the previous frame: prev = p + (Rp R^T - I) p + (cp - Rp R^T c).
     const dm = mat3.fromQuat(quat.mul(pose.prevQFixedToRoot, quat.conj(pose.qFixedToRoot)));
