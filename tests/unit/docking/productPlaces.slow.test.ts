@@ -17,6 +17,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
 import { createRealTerrain, loadLibrary, makeSim, settleTerrain } from '../session/fixtures';
+import { hasTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -90,7 +91,7 @@ const CLASSES: readonly (readonly [string, string])[] = [
   ['light', 'fleet-azimuth-pathfinder'],
 ];
 
-describe("the product's own places stand at rest under the crash law", () => {
+describe.skipIf(!hasTiles('earth', 'moon'))("the product's own places stand at rest under the crash law", () => {
   for (const site of ['ka-lae', 'madrakah']) {
     for (const [cls, from] of CLASSES) {
       it(`a ${cls} pad at ${site}: the vehicle of ${from} on it, ten seconds`, async () => {

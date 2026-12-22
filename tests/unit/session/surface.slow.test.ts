@@ -13,6 +13,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { createMissionPilot, runHeadless } from '@/pilot';
 import { openSession, type DiagnosedSession } from '../../../tools/sim/realWorld';
 import { active, controls, createRealTerrain, loadLibrary, makeSim, settleTerrain, stepUntil } from './fixtures';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -34,7 +35,7 @@ const legsOf = (s: SimSnapshot) => {
   return m;
 };
 
-describe('landed on real lunar terrain', () => {
+describe.skipIf(!hasAllTiles())('landed on real lunar terrain', () => {
   let terrain: TerrainProvider;
   let sim: DiagnosedSession;
   beforeAll(async () => {
@@ -120,7 +121,7 @@ describe('landed on real lunar terrain', () => {
   });
 });
 
-describe('splashdown and flotation', () => {
+describe.skipIf(!hasAllTiles())('splashdown and flotation', () => {
   it('the capsule comes down under its mains, cuts them in the water and rides the swell upright', async () => {
     const terrain = await createRealTerrain(defs);
     const sim = openSession(defs, 'qa-drogues', { terrain });

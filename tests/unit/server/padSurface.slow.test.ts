@@ -31,13 +31,14 @@ import { PAD_WARM_SLICE } from '../../../server/shard/core';
 import { shardTerrainOptions } from '../../../server/shard/ground';
 import { loadLibrary, repoRoot } from '../../../tools/sim/realWorld';
 import { makeRig } from './rig';
+import { hasTiles } from '../sim-island/lazyGround';
 
 /** The vehicle the stack's suites fly (tests/net/server/script.ts: fleet-azimuth-pathfinder) and a pad of its site nobody stood on. */
 const VEHICLE = 'azimuth-pathfinder';
 const SITE = 'ka-lae';
 const PAD = 'lc-4';
 
-describe('the collision surface under a pad is built in slices before a craft is built on it', () => {
+describe.skipIf(!hasTiles('earth', 'moon'))('the collision surface under a pad is built in slices before a craft is built on it', () => {
   it('one pilot spawns on a cold pad on the baked tiles - A PAD\'s RESERVATION IS AN INTERVAL OF ITS OWN, BOOKED BEFORE THE SEAT (request universe-directory-45 way (a)): the spawn is answered queued at once (position 1, 0 s); the surface under the pad, cold at the booking, is warmed A SLICE A PASS by the host\'s `warmPad`; THE SEAT IS ANSWERED AND THE CRAFT BUILT IN THE PASS OF THE LAST SLICE, its own warm-up finding the surface warm; no pass evaluates more than a slice and the craft\'s own few', async () => {
     const defs = await loadLibrary();
     const real = await createTerrainProvider(defs, createFsTileSource(path.join(repoRoot, 'data', 'tiles')), shardTerrainOptions(256 * 1024 * 1024));

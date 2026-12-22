@@ -14,6 +14,7 @@ import { createMissionPilot, replayHeadless, runHeadless, type RunResult } from 
 import { openSession, type DiagnosedSession } from '../../../tools/sim/realWorld';
 import { createRealTerrain, delayedSource } from '../../../tools/sim/realWorld';
 import { active, controls, loadLibrary, stepUntil } from './fixtures';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -53,7 +54,7 @@ const landedForTenSeconds = (): ((s: SimSnapshot) => boolean) => {
   };
 };
 
-describe('terrain protocol', () => {
+describe.skipIf(!hasAllTiles())('terrain protocol', () => {
   it('powered descent to the lunar surface: the same state with prompt and with late tile I/O', async () => {
     const prompt = await flyLeg('qa-powered-descent', landedForTenSeconds());
     const late = await flyLeg('qa-powered-descent', landedForTenSeconds(), { delayed: true });
@@ -131,7 +132,7 @@ describe('terrain protocol', () => {
   }, 120_000);
 });
 
-describe('replay', () => {
+describe.skipIf(!hasAllTiles())('replay', () => {
   it('the recorded input log of a flown leg reproduces the state hash on a fresh Sim', async () => {
     const terrain = await createRealTerrain(defs);
     const sim = openSession(defs, 'qa-entry', { terrain });

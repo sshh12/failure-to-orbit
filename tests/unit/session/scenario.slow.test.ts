@@ -15,6 +15,7 @@ import { createBodySystem } from '@/sim/bodies';
 import { checkStartConstraints, type StartConstraintOptions, type StartLaunchKind } from '@/sim/nav';
 import { repoRoot } from '../../../tools/sim/realWorld';
 import { active, createRealTerrain, loadLibrary, makeSim, orbitScenario, settleTerrain } from './fixtures';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 interface StartTimeFile {
   startUt: number;
@@ -42,7 +43,7 @@ beforeAll(async () => {
   st = JSON.parse(await fs.readFile(path.join(repoRoot, 'tools', 'sim', 'start-time.json'), 'utf8')) as StartTimeFile;
 });
 
-describe('lunar-direct', () => {
+describe.skipIf(!hasAllTiles())('lunar-direct', () => {
   it('starts at the time of tools/sim/start-time.json, which records the site and target of the definitions', () => {
     const sc = defs.scenarios['lunar-direct']!;
     expect(sc.start.kind).toBe('pad');
@@ -151,7 +152,7 @@ describe('lunar-direct', () => {
   });
 });
 
-describe('QA scenarios', () => {
+describe.skipIf(!hasAllTiles())('QA scenarios', () => {
   const ids = ['qa-leo', 'qa-translunar', 'qa-lunar-orbit', 'qa-powered-descent', 'qa-lunar-surface', 'qa-trans-earth', 'qa-entry', 'qa-drogues'];
 
   it('exist, carry no mission milestones and are not pad starts', () => {

@@ -26,6 +26,7 @@ import { decodeFrame, encodeFrame, HandleTableIn } from '@/net';
 import { repoRoot } from '../../../tools/sim/realWorld';
 import type { FromShard } from '../../../server/link/messages';
 import { ShardHost } from '../../../server/shard/host';
+import { hasTiles } from '../sim-island/lazyGround';
 
 const PROTO = Object.getOwnPropertyNames(Object.prototype);
 const LONG = 'x'.repeat(65536);
@@ -41,7 +42,7 @@ const set = (m: ClientMessage, at: Path, value: unknown): ClientMessage => {
   return out as unknown as ClientMessage;
 };
 
-describe('the hostile sweep against the product\'s isolate', () => {
+describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the product\'s isolate', () => {
   it('EVERY MESSAGE KIND THE SHARD CARRIES, EVERY FIELD WITH EACH HOSTILE VALUE: the isolate never says fatal and answers after every one; what names what is not is refused with a reason', async () => {
     const said: FromShard[] = [];
     const handles = new HandleTableIn();

@@ -15,6 +15,7 @@ import type { LocalSession } from '@/core/contracts/session';
 import { awaitSessionTerrain } from '@/pilot';
 import { createLocalSession, createSession, rehearse, type Rehearsal } from '@/session';
 import { controls, createRealTerrain, flatTerrain, loadLibrary } from './fixtures';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 const SCENARIO = 'lunar-direct';
 let defs: DefLibrary;
@@ -123,7 +124,7 @@ describe('the rehearsal of a launch, in slices counted in work', () => {
   });
 });
 
-describe('FOR A PAGE: the scratch craft launched by the session\'s own sliced launch, on real ground (no slice of a rehearsal larger than a slice of a launch)', () => {
+describe.skipIf(!hasAllTiles())('FOR A PAGE: the scratch craft launched by the session\'s own sliced launch, on real ground (no slice of a rehearsal larger than a slice of a launch)', () => {
   const UNIVERSE = 'local-universe';
   const SLICE = 1024;
   const request = (name: string) => {

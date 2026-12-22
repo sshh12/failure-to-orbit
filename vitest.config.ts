@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
@@ -19,6 +20,10 @@ const tier = (name: string, include: string[], exclude: string[] = []) => ({ ext
 
 const suite = process.env.MISSION ? 'mission' : process.env.NET ? 'net' : 'unit';
 const TIMEOUT = { mission: 900_000, net: 600_000, unit: 30_000 }[suite];
+
+if (!existsSync(path.join(repoRoot, 'data/tiles/earth/manifest.json'))) {
+  console.log('data/tiles is absent: the tests that fly over the baked planets skip themselves.');
+}
 
 export default defineConfig({
   resolve: { alias: { '@': path.join(repoRoot, 'src') } },

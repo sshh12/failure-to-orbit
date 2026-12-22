@@ -16,6 +16,7 @@ import { menuScenario } from '@/app/settings';
 import { createSession } from '@/session';
 import type { TerrainAuthority } from '@/terrain';
 import { createRealTerrain, loadLibrary } from '../../../tools/sim/realWorld';
+import { hasTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
 let terrain: TerrainAuthority;
@@ -24,7 +25,7 @@ beforeAll(async () => {
   terrain = await createRealTerrain(defs, { preload: [] });
 });
 
-describe('the menu on lazy heights', () => {
+describe.skipIf(!hasTiles('earth', 'moon'))('the menu on lazy heights', () => {
   it('names the home bodies as the height authority does: the sites\' planet and its moons with terrain, a site\'s own body first', () => {
     const home = homeTerrainBodies(defs);
     expect(home[0]).toBe(Object.values(defs.sites)[0]!.bodyId);

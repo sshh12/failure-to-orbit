@@ -14,8 +14,9 @@ import { createLocalSession, type LocalUniverseSession } from '@/session';
 import { scenarioOf } from '@/sim/island/start';
 import { controls } from './fixtures';
 import { flyOn } from './helpers';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
-describe('the golden flight\'s lander, at rest on the Moon', () => {
+describe.skipIf(!hasAllTiles())('the golden flight\'s lander, at rest on the Moon', () => {
   it('its launch pad reads free, and a launch to that pad leaves the ship where it is', async () => {
     let onPad: string | null = null;
     const flight = await flyOn(createLocalSession, 'lunar-direct', 'LUNAR_TOUCHDOWN', (s) => {

@@ -20,6 +20,7 @@ import { createLocalSession, type LocalUniverseSession } from '@/session';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { active, controls, createRealTerrain, loadLibrary } from './fixtures';
 import { bits, inconsistencies, stateBits } from './helpers';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -53,7 +54,7 @@ async function universe(options: { launchSliceVertices?: number; vehicleFacts?: 
   return sim;
 }
 
-describe('a launch in slices (one slice per advance) and a launch in one turn', () => {
+describe.skipIf(!hasAllTiles())('a launch in slices (one slice per advance) and a launch in one turn', () => {
   it('seat the same craft at the same tick, to the bit: the island hash, the session hash and the craft, at the seat and after ten seconds of the same flight; the launch in one turn takes no slice, the other more than a hundred', async () => {
     const whole = await universe();
     const t0 = performance.now();

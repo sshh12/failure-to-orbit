@@ -18,6 +18,7 @@ import { createLocalSession, type LocalUniverseSession } from '@/session';
 import { active, controls, createRealTerrain, flatTerrain, loadLibrary } from './fixtures';
 import { bits, inconsistencies } from './helpers';
 import { MILESTONE_FILE, type MilestoneFile } from './recordMilestones';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 const EMPTY = 'local-universe';
 const MISSION = 'lunar-direct';
@@ -81,7 +82,7 @@ function expectMission(f: SpawnedFlight): void {
   expect(inconsistencies(f.sim)).toEqual([]);
 }
 
-describe('the lunar-direct mission flown on a craft spawned with it into the universe with nobody in it (real tiles)', () => {
+describe.skipIf(!hasAllTiles())('the lunar-direct mission flown on a craft spawned with it into the universe with nobody in it (real tiles)', () => {
   it('spawned at the universe\'s instant: all 17 milestones, cheatCounter 0, no failure, no incomplete terrain query; every milestone at the instant of the recorded golden flight', async () => {
     const f = await flySpawned(0);
     expectMission(f);

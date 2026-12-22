@@ -9,6 +9,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { createMissionPilot, runHeadless } from '@/pilot';
 import { openSession, type DiagnosedSession } from '../../../tools/sim/realWorld';
 import { active, createRealTerrain, loadLibrary, settleTerrain } from './fixtures';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -61,7 +62,7 @@ async function flyFrames(scenario: string, opts: { stopTick?: number; awaitTerra
   return { sim, hashAtStop, ticks, frames, done: pilot.done };
 }
 
-describe('the pilot through Sim.advance', () => {
+describe.skipIf(!hasAllTiles())('the pilot through Sim.advance', () => {
   it('under drogues to the water: the same state as the headless loop after the same control ticks', async () => {
     const TICKS = 9000;
     const headless = openSession(defs, 'qa-drogues', { terrain: await createRealTerrain(defs) });

@@ -10,8 +10,9 @@ import { describe, expect, it } from 'vitest';
 import { createLocalSession, createSession, LocalUniverseSession } from '@/session';
 import { replayJournal } from '@/universe/host';
 import { flyOn } from './helpers';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
-describe('the session over the in-process universe', () => {
+describe.skipIf(!hasAllTiles())('the session over the in-process universe', () => {
   it('the ascent to the first stage separation: the control ticks, steps, vessels, milestones and session hash the single-clock host had at the switch; one pilot on the live clock, every vessel a row', async () => {
     const local = await flyOn(createSession, 'lunar-direct', 'STAGE_SEP_1');
     expect(local.sim).toBeInstanceOf(LocalUniverseSession);

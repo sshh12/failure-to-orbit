@@ -14,12 +14,13 @@ import { debrisDifferences, fatesOf, guardObserver, readGuard, sampleDifferences
 import { repoRoot } from '../../../tools/sim/realWorld';
 import { flyOn, type Flown } from './helpers';
 import { MILESTONE_FILE, recorded, type MilestoneFile } from './recordMilestones';
+import { hasAllTiles } from '../sim-island/lazyGround';
 
 let flight: Flown;
 let samples: GuardSample[];
 let wallSeconds: number;
 
-describe('the lunar-direct mission on createLocalSession against the trajectory guard', () => {
+describe.skipIf(!hasAllTiles())('the lunar-direct mission on createLocalSession against the trajectory guard', () => {
   beforeAll(async () => {
     const observer = guardObserver(readGuard().samples.map((s) => s.controlTick));
     const t0 = performance.now();

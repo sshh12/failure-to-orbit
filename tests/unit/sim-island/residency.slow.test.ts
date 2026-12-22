@@ -22,6 +22,7 @@ import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import { assembleVessel, seededCraftIds } from '@/sim/vessel';
 import { createRealTerrain } from '../session/fixtures';
 import { loadLibrary, TICK0, VEHICLE } from './helpers';
+import { hasAllTiles } from './lazyGround';
 
 const DEG = Math.PI / 180;
 
@@ -84,7 +85,7 @@ describe('the terrain cache decides nothing', () => {
     return { hashes, events, island, requests, incomplete };
   }
 
-  it('a descent from 3 km to the ground: the same hash at every control tick with every tile resident and with the pinned pyramid alone', async () => {
+  it.skipIf(!hasAllTiles())('a descent from 3 km to the ground: the same hash at every control tick with every tile resident and with the pinned pyramid alone', async () => {
     const fall = (up: Vec3, _east: Vec3, ground: Vec3): Vec3 => v3.add(ground, v3.scale(up, -30));
     const all = await fly(true, 3000, fall, 9000);
     const pinned = await fly(false, 3000, fall, 9000);
@@ -100,7 +101,7 @@ describe('the terrain cache decides nothing', () => {
     expect(first, `first control tick at which the two differ: ${first}`).toBe(-1);
   }, 300_000);
 
-  it('a pass at orbital speed 2.3 km over the stable surface (inside the terrain proximity of the integration rule): the same hash at every control tick', async () => {
+  it.skipIf(!hasAllTiles())('a pass at orbital speed 2.3 km over the stable surface (inside the terrain proximity of the integration rule): the same hash at every control tick', async () => {
     const info = createBodySystem(defs).body('moon');
     const pass = (_up: Vec3, east: Vec3): Vec3 => v3.scale(east, Math.sqrt(info.mu / (info.radius + 2300)));
     const all = await fly(true, 2300, pass, 2400);
