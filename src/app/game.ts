@@ -52,6 +52,7 @@ import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
+import type { TileSource } from '@/core/contracts/terrain';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
@@ -473,7 +474,12 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // half a second of the key: nine consecutive frames of 33 to 117 ms, run m4). The same bits either way; a load
   // resolves that much later. On the direct path the bodies load behind the loading screen, where the turn costs
   // nothing that shows, and a flight's discs arrive between its frames.
-  const terrainMade = createTerrainProvider(defs, deps.delivery.source, { ...(deps.menu ? { preload: [] } : {}), yieldTurn: turn }).catch((e: unknown) => {
+  // Nobody flies before the ground his craft stands on is in: what the authority reads goes out first. (Not the other
+  // home bodies': no flight at hand waits for them.)
+  const { source } = deps.delivery;
+  const later = new Set(homeBodies.slice(1).map((id) => defs.bodies[id]!.terrain!.tileset));
+  const flownFrom: TileSource = { ...source, tile: (set, layer, key) => source.tile(set, layer, key, !later.has(set)) };
+  const terrainMade = createTerrainProvider(defs, flownFrom, { ...(deps.menu ? { preload: [] } : {}), yieldTurn: turn }).catch((e: unknown) => {
     // A page that reads plain files because its endpoint document names no pack list says so in the same word.
     const why = deps.delivery.kind === 'fetch' && deps.delivery.endpoints ? ` (this page reads plain tile files: ${deps.delivery.reason})` : '';
     throw new Error(`${e instanceof Error ? e.message : String(e)}${why}`);

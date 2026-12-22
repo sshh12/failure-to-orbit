@@ -9,10 +9,12 @@
  * - Index objects are read lazily, in blocks of INDEX_BLOCK: the header's first, then those of a section (at most
  *   4096 records of one level and face) when a tile of it is first asked for. The coarse levels' sections are a few
  *   bytes each and lie side by side, so one block holds what would be dozens of requests.
- * - What is wanted waits until a request may leave (at most `maxConcurrent` are out), the first asked first, and takes
- *   its neighbours in the pack with it: ranges closer than `coalesceGapBytes` are merged into one of at most
- *   `maxRangeBytes`. The slower the link answers, the more is merged. In slice mode a range maps to the slices it
- *   touches, and fetched slices are kept in memory (`sliceCacheBytes`) for the neighbours that follow.
+ * - What is wanted waits until a request may leave (at most `maxConcurrent` are out), what a player waits for (`first`)
+ *   before the rest and else the oldest first, and takes its neighbours in the pack with it: ranges closer than
+ *   `coalesceGapBytes` are merged into one of at most `maxRangeBytes`. The slower the link answers, the more is merged.
+ *   A long file goes in pieces, each behind what waits already: nothing waits for the whole of it. In slice mode a
+ *   range maps to the slices it touches, and fetched slices are kept in memory (`sliceCacheBytes`) for the neighbours
+ *   that follow.
  * - Failover, per request: the next mirror is tried on 429, any 5xx, a timeout or network error, a 404 for an
  *   object the index promises, any other 4xx, and a body whose length is not the one the index implies; a
  *   403 (an expired signature) first refreshes the pack list ONCE and retries the same mirror, then moves on.
@@ -58,6 +60,14 @@ export const PENALTY_READS = 64;
 const INDEX_BLOCK = 64 * 1024;
 /** Index blocks kept for the sections beside the ones read. */
 const INDEX_BLOCKS_KEPT = 32;
+/** With so many bytes on their way the link is what is short; with fewer, the connections are. */
+const FULL_LINK_BYTES = 8 * 1024 * 1024;
+/** A read that waits for its answer and not for its bytes: a mask, a block of an index. */
+const SMALL_READ_BYTES = 64 * 1024;
+/** For what is `first`, while the link has room, a gap of so many `coalesceGapBytes` costs less than a request of its own. */
+const FIRST_GAPS = 2;
+/** A file longer than this is read in pieces of it. */
+const FILE_PIECE_BYTES = 4 * 1024 * 1024;
 /** The largest read the memory of recent reads keeps (tiles and index sections; not a sky face or a global map). */
 export const MEMORY_ENTRY_MAX_BYTES = 1024 * 1024;
 
@@ -155,6 +165,7 @@ interface SetState {
 }
 
 interface Want {
+  key: string;
   hash: string;
   offset: number;
   length: number;
@@ -451,18 +462,35 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   /** What is wanted and has not left, in the order it was asked for. */
   let pending: Want[] = [];
   let scheduled = false;
-  /** Merged ranges on their way. */
+  /** Merged ranges on their way, and their bytes. */
   let sending = 0;
+  let bytesOnWay = 0;
   const inFlight = new Map<string, Promise<Uint8Array>>();
+  const rangeKey = (hash: string, offset: number, length: number): string => `${hash}.${offset}.${length}`;
+  /** The reads of `inFlight` that somebody asked for as `first`. */
+  const urgent = new Set<string>();
+  const hurry = (key: string): void => {
+    if (inFlight.has(key)) urgent.add(key);
+  };
 
-  /** The oldest want and every other one whose range joins it, in the order of their offsets; taken out of `pending`. */
-  const takeRun = (): Want[] => {
-    const first = pending[0]!;
-    const near = pending.filter((w) => w.hash === first.hash).sort((x, y) => x.offset - y.offset || x.length - y.length);
-    let lo = near.indexOf(first);
+  /**
+   * The want whose turn it is; undefined while none may leave. On a full link every byte delays the others: small reads,
+   * which wait for the answer and not for the bytes, go beside the large ones, and what nobody asked for as `first`
+   * waits for what somebody did.
+   */
+  const nextWant = (full: boolean): Want | undefined => {
+    const first = pending.filter((w) => urgent.has(w.key));
+    if (first.length > 0) return (full ? first.find((w) => w.length <= SMALL_READ_BYTES) : undefined) ?? first[0];
+    return full && urgent.size > 0 ? undefined : pending[0];
+  };
+
+  /** `next` and every other want whose range joins it, in the order of their offsets; taken out of `pending`. */
+  const takeRun = (next: Want, gap: number): Want[] => {
+    const near = pending.filter((w) => w.hash === next.hash).sort((x, y) => x.offset - y.offset || x.length - y.length);
+    let lo = near.indexOf(next);
     let hi = lo + 1;
-    let start = first.offset;
-    let end = first.offset + first.length;
+    let start = next.offset;
+    let end = next.offset + next.length;
     const joins = (w: Want | undefined): boolean => w !== undefined && w.offset <= end + gap && w.offset + w.length >= start - gap && Math.max(end, w.offset + w.length) - Math.min(start, w.offset) <= maxRange;
     for (;;) {
       const w = joins(near[hi]) ? near[hi++]! : joins(near[lo - 1]) ? near[--lo]! : null;
@@ -478,11 +506,15 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
 
   const flush = (): void => {
     scheduled = false;
-    while (pending.length > 0 && sending < maxConcurrent) {
-      const run = takeRun();
+    while (sending < maxConcurrent) {
+      const full = bytesOnWay >= FULL_LINK_BYTES;
+      const next = nextWant(full);
+      if (!next) break;
+      const run = takeRun(next, urgent.has(next.key) && !full ? gap * FIRST_GAPS : gap);
       const start = run[0]!.offset;
       const end = run.reduce((m, w) => Math.max(m, w.offset + w.length), 0);
       sending++;
+      bytesOnWay += end - start;
       fetchRange(run[0]!.hash, start, end)
         .then(
           (bytes) => {
@@ -494,6 +526,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         )
         .finally(() => {
           sending--;
+          bytesOnWay -= end - start;
           if (pending.length > 0) schedule();
         });
     }
@@ -508,15 +541,18 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   };
 
   /** Bytes [offset, offset + length) of an immutable object: cache, then the network (batched). */
-  const readBytes = (hash: string, offset: number, length: number): Promise<Uint8Array> => {
-    const key = `${hash}.${offset}.${length}`;
+  const readBytes = (hash: string, offset: number, length: number, first = false): Promise<Uint8Array> => {
+    const key = rangeKey(hash, offset, length);
     const held = recall(key);
     if (held) {
       stats.fromMemory++;
       return Promise.resolve(held);
     }
     const existing = inFlight.get(key);
-    if (existing) return existing;
+    if (existing) {
+      if (first) hurry(key);
+      return existing;
+    }
     const p = (async () => {
       await cacheReady;
       const c = cache;
@@ -534,7 +570,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       stats.fromNetwork++;
       stats.bytesNeeded += length;
       const bytes = await new Promise<Uint8Array>((resolve, reject) => {
-        pending.push({ hash, offset, length, resolve, reject });
+        pending.push({ key, hash, offset, length, resolve, reject });
         schedule();
       });
       remember(key, bytes);
@@ -545,31 +581,38 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       return bytes;
     })();
     inFlight.set(key, p);
-    p.then(
-      () => inFlight.delete(key),
-      () => inFlight.delete(key),
-    );
+    if (first) hurry(key);
+    const done = (): void => {
+      inFlight.delete(key);
+      urgent.delete(key);
+    };
+    p.then(done, done);
     return p;
   };
 
+  const blockRange = (hash: string, block: number): [offset: number, length: number] => [block * INDEX_BLOCK, Math.min(INDEX_BLOCK, sizeOf(hash) - block * INDEX_BLOCK)];
   /** The index blocks read last, or on their way. */
   const indexBlocks = new Map<string, Promise<Uint8Array>>();
-  const indexBlock = (hash: string, block: number): Promise<Uint8Array> => {
-    const key = `${hash}.${block}`;
+  const indexBlock = (hash: string, block: number, first: boolean): Promise<Uint8Array> => {
+    const range = blockRange(hash, block);
+    const key = rangeKey(hash, ...range);
     const held = indexBlocks.get(key);
-    if (held) return held;
-    const read = readBytes(hash, block * INDEX_BLOCK, Math.min(INDEX_BLOCK, sizeOf(hash) - block * INDEX_BLOCK));
+    if (held) {
+      if (first) hurry(key);
+      return held;
+    }
+    const read = readBytes(hash, ...range, first);
     indexBlocks.set(key, read);
     read.catch(() => indexBlocks.delete(key));
     if (indexBlocks.size > INDEX_BLOCKS_KEPT) indexBlocks.delete(indexBlocks.keys().next().value!);
     return read;
   };
   /** Bytes of an index object, read in whole blocks. */
-  const readIndex = async (hash: string, offset: number, length: number): Promise<Uint8Array> => {
-    const first = Math.floor(offset / INDEX_BLOCK);
+  const readIndex = async (hash: string, offset: number, length: number, first = false): Promise<Uint8Array> => {
+    const from = Math.floor(offset / INDEX_BLOCK);
     const last = Math.floor((offset + length - 1) / INDEX_BLOCK);
-    const blocks = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => indexBlock(hash, first + i)));
-    const at = offset - first * INDEX_BLOCK;
+    const blocks = await Promise.all(Array.from({ length: last - from + 1 }, (_, i) => indexBlock(hash, from + i, first)));
+    const at = offset - from * INDEX_BLOCK;
     if (blocks.length === 1) return blocks[0]!.subarray(at, at + length);
     const out = new Uint8Array(length);
     let done = -at;
@@ -615,13 +658,15 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     return p;
   };
 
-  const section = (st: SetState, i: number): Promise<DataView> => {
+  const section = (st: SetState, i: number, first: boolean): Promise<DataView> => {
+    const s = st.header.sections[i]!;
     let p = st.sectionData.get(i);
     if (!p) {
-      const s = st.header.sections[i]!;
-      p = readIndex(st.indexHash, s.offset, s.bytes).then((b) => new DataView(b.buffer, b.byteOffset, b.byteLength));
+      p = readIndex(st.indexHash, s.offset, s.bytes, first).then((b) => new DataView(b.buffer, b.byteOffset, b.byteLength));
       p.catch(() => st.sectionData.delete(i));
       st.sectionData.set(i, p);
+    } else if (first) {
+      for (let block = Math.floor(s.offset / INDEX_BLOCK); block * INDEX_BLOCK < s.offset + s.bytes; block++) hurry(rangeKey(st.indexHash, ...blockRange(st.indexHash, block)));
     }
     return p;
   };
@@ -633,7 +678,12 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     const st = await loadSet(set);
     const e = st.header.files[rel];
     if (!e) throw new Error(`pack source: set "${set}" has no file ${rel}`);
-    return readBytes(st.header.packs[e[0]]!.hash, e[1], e[2]);
+    const [pack, offset, length] = e;
+    const { hash } = st.header.packs[pack]!;
+    if (length <= FILE_PIECE_BYTES) return readBytes(hash, offset, length);
+    const whole = new Uint8Array(length);
+    for (let at = 0; at < length; at += FILE_PIECE_BYTES) whole.set(await readBytes(hash, offset + at, Math.min(FILE_PIECE_BYTES, length - at)), at);
+    return whole;
   };
 
   /** The manifests read, with the index object of the set each belongs to. */
@@ -655,7 +705,7 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
 
   return {
     manifest,
-    async tile(set: string, layer: string, key: TileKey): Promise<Uint8Array | null> {
+    async tile(set: string, layer: string, key: TileKey, first = false): Promise<Uint8Array | null> {
       const m = await manifest(set);
       const lm = m.layers[layer];
       if (!lm || !layerHasTile(lm, key)) return null;
@@ -675,12 +725,12 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         return ord >= s.first && ord < s.first + s.count;
       });
       if (ord < 0 || si === undefined) throw new Error(`pack source: ${set}/${layer} ${key.face}/${key.level}/${key.x}/${key.y} is promised by the manifest but not in the index`);
-      const view = await section(st, si);
+      const view = await section(st, si, first);
       const kind = st.header.kinds[k]!;
       const rec = decodeRecord(view, (ord - st.header.sections[si]!.first) * recordBytes(kind.layers.length), kind.layers.length);
       const r = layerRange(rec, li);
       if (!r) throw new Error(`pack source: ${set}/${layer} ${key.face}/${key.level}/${key.x}/${key.y} is promised by the manifest but absent from its group`);
-      return readBytes(st.header.packs[rec.pack]!.hash, r.offset, r.length);
+      return readBytes(st.header.packs[rec.pack]!.hash, r.offset, r.length, first);
     },
     file: readFile,
     async fileRange(set, relPath, from, length) {

@@ -188,8 +188,12 @@ export function deepestAvailable(layer: TileLayerManifest, key: TileKey): TileKe
  */
 export interface TileSource {
   manifest(tileset: string): Promise<TileManifest>;
-  /** Resolves null when the manifest says the tile does not exist; rejects on I/O errors for tiles that should. */
-  tile(tileset: string, layer: string, key: TileKey): Promise<Uint8Array | null>;
+  /**
+   * Resolves null when the manifest says the tile does not exist; rejects on I/O errors for tiles that should.
+   * `first`: a player can do nothing until it is here. A source that lets only a few reads out at a time sends it
+   * before all others that wait.
+   */
+  tile(tileset: string, layer: string, key: TileKey, first?: boolean): Promise<Uint8Array | null>;
   /** Raw bytes of a global map or other file under the tile set root. */
   file(tileset: string, relPath: string): Promise<Uint8Array>;
 }

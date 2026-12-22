@@ -155,8 +155,9 @@ same packs by range request, so there is no volume to fill and both always stand
 A page reads through one worker (`packReaderWorker`), which every other thread asks. A bucket takes some 0.3 s to answer a
 range whatever its size, and a browser opens six connections to it. So six requests are out at a time, what waits is merged
 with its neighbours in the pack, and ranges are read past the browser's HTTP cache, which would answer those of one pack
-one after another. What it has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads
-only what is new.
+one after another. What a pilot waits for leaves first (`TileSource.tile`, `first`): the ground his craft is simulated on.
+A long file goes in pieces, so nothing waits for the whole of it. What it has read it keeps in the origin-private file system
+(`opfsCache.ts`), so a return visit downloads only what is new.
 
 ## 11. Tests
 

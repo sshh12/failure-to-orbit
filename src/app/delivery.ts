@@ -352,7 +352,7 @@ function counted(source: TileSource, heights: DeliveryReport['heights']): TileSo
   };
   return {
     manifest: (tileset: string): Promise<TileManifest> => source.manifest(tileset),
-    tile: (tileset: string, layer: string, key: TileKey) => count(source.tile(tileset, layer, key)),
+    tile: (tileset: string, layer: string, key: TileKey, first?: boolean) => count(source.tile(tileset, layer, key, first)),
     file: (tileset: string, relPath: string) => count(source.file(tileset, relPath)),
   };
 }
@@ -426,7 +426,7 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
       : Promise.resolve());
   const gated: TileSource & Pick<PackTileSource, 'sets'> = {
     manifest: (tileset) => begin().then(() => packs.manifest(tileset)),
-    tile: (tileset, layer, key) => begin().then(() => packs.tile(tileset, layer, key)),
+    tile: (tileset, layer, key, first) => begin().then(() => packs.tile(tileset, layer, key, first)),
     file: (tileset, relPath) => begin().then(() => packs.file(tileset, relPath)),
     sets: () => packs.sets(),
   };
