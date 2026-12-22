@@ -97,7 +97,7 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 | Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
 | Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of stored format, wipe too |
 | Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal` |
-| State | `/readyz`; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
+| State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
 | Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
 | Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
