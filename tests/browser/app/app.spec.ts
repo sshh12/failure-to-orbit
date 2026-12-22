@@ -394,7 +394,7 @@ test('boots on the pad with every feature, the real sim and no error', async ({ 
   }));
   console.log(`features: ${info.features.map((f) => `${f.id}(${f.pkg})`).join(' ')}; hook order ${info.order.join(' ')}`);
   expect(info.page).toEqual({ kind: 'app', name: 'main', scenarioId: 'lunar-direct' });
-  expect(info.features.map((f) => f.pkg).sort()).toEqual(['atmosphere', 'cockpit', 'map', 'ocean', 'sky', 'terrain', 'vehicle', 'vehicle', 'vfx']);
+  expect(info.features.map((f) => f.pkg).sort()).toEqual(['atmosphere', 'cockpit', 'giants', 'map', 'ocean', 'sky', 'terrain', 'vehicle', 'vehicle', 'vfx']);
   expect(info.state.scenario).toEqual({ id: 'lunar-direct', startKind: 'pad', stagesAlreadyFired: 0 });
   expect(info.state.cheatCounter).toBe(0);
   const v = info.state.vessels.find((x) => x.id === info.state.activeVesselId)!;
@@ -497,9 +497,8 @@ test('a short real flight: ignite, lift off and climb a few kilometres, in every
   await waitIdle(page, 4, BOOT_MS);
   const pad = await brief(page);
 
-  // Full throttle, SAS on (stability), Space: the engines light and the clamps let go.
+  // Full throttle, SAS on as she finds it, Space: the engines light and the clamps let go.
   await press(page, 'KeyZ');
-  await press(page, 'KeyT');
   await until(page, 'b.throttle === 1 && b.sasEnabled', 5_000);
   // Picture stops (what the browser mission takes its pictures at): the game holds the simulation in the frame
   // a named moment is reached and runs on when told.
@@ -885,7 +884,7 @@ test('keyboard capture and fullscreen are opt-in: off by default, on and off wit
   await page.evaluate(() => window.__test!.waitFrames(20));
   expect(await captured()).toEqual({ locked: false, fullscreen: false });
   const b = await brief(page);
-  expect(b.sasEnabled).toBe(true);
+  expect(b.sasEnabled).toBe(false);
   expect(b.throttle).toBe(1);
   await press(page, 'KeyX');
   // The HUD's control: fullscreen and the keyboard lock on a click...
@@ -906,7 +905,7 @@ test('keyboard capture and fullscreen are opt-in: off by default, on and off wit
   expect(await visible('.hud .kbcap')).toBe(true);
   expect(await page.getAttribute('.hud .kbcap', 'aria-checked')).toBe('false');
   await press(page, 'KeyT');
-  expect((await brief(page)).sasEnabled).toBe(false);
+  expect((await brief(page)).sasEnabled).toBe(true);
   await expectNoErrors(page, pageLog);
 
   // ?capture=1: the first key press asks; the footage switches hide the capture control and the pilot's label.
