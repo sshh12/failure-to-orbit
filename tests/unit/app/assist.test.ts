@@ -82,8 +82,18 @@ describe('hand-over on the pad', () => {
       expect(page.snapshot.readouts.sasEnabled).toBe(false);
       page.run(1);
       expect(page.snapshot.readouts).toMatchObject({ sasEnabled: true, sasMode: 'stability' });
+      expect(page.assist.card).toMatchObject({ title: 'Open the throttle' });
     });
   }
+
+  it('the stick is gentle for whoever follows the guide, and is left alone for whoever put it away', async () => {
+    const guided = await Page.open('fleet-azimuth-pathfinder');
+    guided.run(1);
+    expect(guided.snapshot.readouts.fineControl).toBe(true);
+    const alone = await Page.open('fleet-azimuth-pathfinder', memory({ [GUIDE_PREFS_KEY]: 'hidden' }));
+    alone.run(1);
+    expect(alone.snapshot.readouts).toMatchObject({ sasEnabled: true, fineControl: false });
+  });
 
   it('a player who switches it off has it off', async () => {
     const page = await Page.open('fleet-azimuth-pathfinder');
@@ -149,7 +159,7 @@ describe('the guide card', () => {
     page.liftOff(40);
     for (let i = 0; i < 60 * 30 && !page.assist.card?.again; i++) page.frame([], { yaw: 1 });
     expect(page.snapshot.mission.failed).toBe(false);
-    expect(page.assist.card).toMatchObject({ tone: 'warn', again: true, text: expect.stringContaining('Broke up: aerodynamic load') });
+    expect(page.assist.card).toMatchObject({ tone: 'warn', again: true, text: expect.stringMatching(/^Broke up: aerodynamic load.*cannot reach orbit\.$/), key: null });
     expect(page.assist.autopilot).toBeNull();
   });
 

@@ -63,10 +63,106 @@ const APOAPSIS_BAND = 15000;
  * Thrust elevation of an upper stage on its way to a circular orbit at `target`: `ascentSinPitch`, aimed lower by
  * as much as the apoapsis has passed the target, so that a stage with much thrust spends it along the horizon.
  */
-export function insertionPitch(s: { mu: number; r: number; altitude: number; apoapsis: number; verticalSpeed: number; horizontalSpeed: number; thrustAccel: number; target: number; /** Seconds in which the vertical speed is brought to the climb's (default 12; a hand on the keys needs a calmer law). */ tauV?: number }): number {
+export function insertionPitch(s: { mu: number; r: number; altitude: number; apoapsis: number; verticalSpeed: number; horizontalSpeed: number; thrustAccel: number; target: number }): number {
   const over = Math.max(0, s.apoapsis - (s.target + APOAPSIS_BAND));
   const hTarget = s.target - Math.min(over, 0.5 * s.target);
-  return Math.asin(ascentSinPitch({ mu: s.mu, r: s.r, h: s.altitude, hTarget, vr: s.verticalSpeed, vh: s.horizontalSpeed, thrustAccel: s.thrustAccel, tauH: 90, tauV: s.tauV ?? 12, vrMin: -60, vrMax: 450, sinMin: -0.3, sinMax: 0.92 }));
+  return Math.asin(ascentSinPitch({ mu: s.mu, r: s.r, h: s.altitude, hTarget, vr: s.verticalSpeed, vh: s.horizontalSpeed, thrustAccel: s.thrustAccel, tauH: 90, tauV: 12, vrMin: -60, vrMax: 450, sinMin: -0.3, sinMax: 0.92 }));
+}
+
+/** A burn that is still to come, at full throttle: the acceleration it starts with, m/s^2, its exhaust speed, m/s, and the time its propellant lasts, s. */
+export interface Burn {
+  accel: number;
+  exhaust: number;
+  time: number;
+}
+
+/** A climb under way: where it is, the altitude it is aimed at, and the burns it has left. */
+export interface Climb {
+  mu: number;
+  /** Distance from the middle of the body, m. */
+  r: number;
+  altitude: number;
+  verticalSpeed: number;
+  horizontalSpeed: number;
+  target: number;
+  burns: readonly Burn[];
+}
+
+/** The step of the plan, the pause between two burns, and the time left under which only the climb rate is still steered, s. */
+const PLAN_STEP = 2;
+const PLAN_PAUSE = 6;
+const PLAN_END = 60;
+
+/**
+ * Thrust elevation of a climb to a circular orbit at `target` that needs few corrections: planned over all the burns that
+ * are left, its sine falls evenly from here on, so that the height, the end of the climb and orbital speed arrive together.
+ * `insertionPitch` corrects at once, which an autopilot can follow and a hand on the keys cannot.
+ */
+export function steadyPitch(s: Climb): number {
+  const r = s.r + 0.5 * (s.target - s.altitude);
+  const circular = Math.sqrt(s.mu / r);
+  let start = 0.3;
+  let slope = 0;
+  // (The gain in sideways speed depends on the elevation that is looked for: a few rounds settle both.)
+  for (let round = 0; round < 4; round++) {
+    let t = 0;
+    let along = s.horizontalSpeed;
+    // Of the thrust, of the thrust times the time, and of the weight: the speed each gives, and the height.
+    let [v1, vt, vw, h1, ht, hw] = [0, 0, 0, 0, 0, 0];
+    const step = (accel: number): void => {
+      const sin = clamp(start + slope * t, -1, 1);
+      v1 += accel * PLAN_STEP;
+      vt += accel * t * PLAN_STEP;
+      vw += (s.mu / (r * r) - (along * along) / r) * PLAN_STEP;
+      h1 += v1 * PLAN_STEP;
+      ht += vt * PLAN_STEP;
+      hw += vw * PLAN_STEP;
+      along += accel * Math.sqrt(1 - sin * sin) * PLAN_STEP;
+      t += PLAN_STEP;
+    };
+    s.burns.forEach((b, i) => {
+      if (i > 0) for (let p = 0; p < PLAN_PAUSE && along < circular; p += PLAN_STEP) step(0);
+      for (let p = 0; p < b.time && along < circular; p += PLAN_STEP) step(b.accel / (1 - Math.min(0.95, (b.accel * p) / b.exhaust)));
+    });
+    if (v1 <= 0) return 0;
+    const speed = vw - s.verticalSpeed;
+    const height = s.target - s.altitude - s.verticalSpeed * t + hw;
+    const det = v1 * ht - vt * h1;
+    if (t < PLAN_END || Math.abs(det) < 1e-6) [start, slope] = [speed / v1, 0];
+    else [start, slope] = [(speed * ht - vt * height) / det, (v1 * height - speed * h1) / det];
+  }
+  return Math.asin(clamp(start, -0.3, 0.9));
+}
+
+/** Seconds until the first burn begins, and between two looks at the plan. */
+const REACH_START = 10;
+const REACH_LOOK = 20;
+
+/** Whether the burns that are left end in an orbit: the climb flown ahead by `steadyPitch`, without ever sinking below `floor`, m. */
+export function reachesOrbit(s: Climb & { floor: number }): boolean {
+  const { mu } = s;
+  let [altitude, up, along] = [s.altitude, s.verticalSpeed, s.horizontalSpeed];
+  let sin = 0;
+  const step = (accel: number): boolean => {
+    const r = s.r + altitude - s.altitude;
+    up += (accel * sin - mu / (r * r) + (along * along) / r) * PLAN_STEP;
+    along += accel * Math.sqrt(1 - sin * sin) * PLAN_STEP;
+    altitude += up * PLAN_STEP;
+    return along * along >= mu / r && altitude > s.floor;
+  };
+  for (let i = 0; i < s.burns.length; i++) {
+    const { accel, exhaust, time } = s.burns[i]!;
+    for (let t = 0; t < (i === 0 ? REACH_START : PLAN_PAUSE); t += PLAN_STEP) step(0);
+    for (let t = 0; t < time; t += PLAN_STEP) {
+      if (altitude < s.floor) return false;
+      if (t % REACH_LOOK === 0) {
+        const now = accel / (1 - Math.min(0.95, (accel * t) / exhaust));
+        sin = Math.sin(steadyPitch({ mu, r: s.r + altitude - s.altitude, altitude, verticalSpeed: up, horizontalSpeed: along, target: s.target, burns: [{ accel: now, exhaust, time: time - t }, ...s.burns.slice(i + 1)] }));
+      }
+      if (step(accel / (1 - Math.min(0.95, (accel * t) / exhaust)))) return true;
+    }
+  }
+  return false;
 }
 
 /** Speed missing at the apoapsis for a circular orbit there, m/s (vis-viva); `radius` is the body's under the read-outs' altitudes. */
