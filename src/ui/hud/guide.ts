@@ -77,7 +77,7 @@ export function createGuideCard(o: GuideCardOptions): GuideCard {
   const keysShow = hiddenFlag(keys);
   const goalsShow = hiddenFlag(goals);
   const close = hudButton(['Hide', ...(o.guideKey ? [cap(o.guideKey)] : [])], 'gclose', 'Hide the guide; the same key brings it back', () => o.onDismiss());
-  const card = el('div', 'panel gcard', [el('div', 'ghead', [el('span', 'gname', [heading.node]), close]), dots, el('div', 'gtitle', [title.node]), el('div', 'gtext', [text.node]), keys, again, progress.root, goals], { role: 'status', 'aria-live': 'polite' });
+  const card = el('div', 'panel gcard', [el('div', 'ghead', [el('span', 'gname', [heading.node]), close]), dots, el('div', 'gtitle', [title.node]), el('div', 'gtext', [text.node]), keys, again, progress.root, goals], { 'data-testid': 'guide', role: 'status', 'aria-live': 'polite' });
   const cardShow = hiddenFlag(card);
   const tone = new AttrSlot(card, 'data-tone');
 
