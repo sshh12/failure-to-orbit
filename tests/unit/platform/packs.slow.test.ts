@@ -532,6 +532,33 @@ describe('failover', () => {
 });
 
 describe('a refreshed pack list', () => {
+  it('that cannot be read stays the one in force, and is asked for again soon, not by every read and not never', async () => {
+    const svc = listService(['mirror'], 'slices');
+    let now = 0;
+    let away = false;
+    let lists = 0;
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (!String(input).endsWith('/packs.json')) return fetch(input, init);
+      lists++;
+      return away ? new Response('{}', { status: 503 }) : new Response(JSON.stringify({ ...(await svc.get()), refreshAfterS: 86_400 }), { status: 200 });
+    }) as typeof fetch;
+    const src = createPackTileSource({ packListUrl: `${standIn.url}/packs.json`, fetch: f, now: () => now });
+    let n = 0;
+    /** The next tiles, read after so many seconds; how often the list was asked for by then. */
+    const read = async (afterS: number): Promise<number> => {
+      now += afterS * 1000;
+      for (let k = 0; k < 2; k++, n++) expect(await src.tile('fixture-moon', 'height', { face: Math.floor(n / 4) as FaceId, level: 1, x: n % 2, y: Math.floor((n % 4) / 2) })).not.toBeNull();
+      return lists;
+    };
+    expect(await read(0)).toBe(1);
+    away = true;
+    expect(await read(86_401)).toBe(2);
+    away = false;
+    expect(await read(300)).toBe(3);
+    expect(await read(300)).toBe(3);
+    expect(await read(86_401)).toBe(4);
+  });
+
   it('naming another index object for a set (a release) makes the source read the set again from it', async () => {
     const alt = fs.mkdtempSync(path.join(os.tmpdir(), 'fto-packs-rel-'));
     try {

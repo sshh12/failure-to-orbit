@@ -57,6 +57,8 @@ import { validateTileManifest } from './tileSource';
 export const PENALTY_READS = 64;
 /** The most reads between two askings for a newer list that did not help: addresses may have expired while the network was away. */
 const RENEWAL_READS_MOST = 1024;
+/** How soon a list that is due and could not be read is asked for again, ms. */
+const LIST_RETRY_MS = 60_000;
 /** Index objects are read in blocks of this size (the header usually fits the first). */
 const INDEX_BLOCK = 64 * 1024;
 /** Index blocks kept for the sections beside the ones read. */
@@ -237,7 +239,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   );
   let list: Promise<ListState> | null = null;
   let listGeneration = 0;
-  let listLoadedAt: number | null = null;
+  /** When the list is read again (only with an injected clock). */
+  let listDueAt = Infinity;
   const objectBytes = new Map<string, number>();
   const sets = new Map<string, Promise<SetState>>();
   /** The index object each loaded set was read from (a refreshed list naming another one drops the set). */
@@ -249,7 +252,9 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   const bootBuiltFrom = new Map<string, string>();
 
   // ----------------------------------------------------------------------------------------- pack list
+  /** The list, read anew. One that cannot be read leaves the one in force: what it names does not change. */
   const loadList = (): Promise<ListState> => {
+    const before = list;
     const p = (async (): Promise<ListState> => {
       stats.packListLoads++;
       addTo(stats.requests, 'packList', 1);
@@ -270,26 +275,22 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
           sets.delete(name);
         }
       }
-      listLoadedAt = o.now ? o.now() : null;
+      if (o.now) listDueAt = o.now() + doc.refreshAfterS * 1000;
       return { doc, base: r.url || o.packListUrl, gen: ++listGeneration };
-    })();
-    // (A list that could not be read again leaves the one in force: what it names does not change.)
-    const before = list;
-    p.catch(() => {
-      if (list === p) list = before;
+    })().catch((e: unknown) => {
+      if (before) return before;
+      list = null;
+      throw e;
     });
     list = p;
     return p;
   };
   /** The list in force; fetched again once it is older than its `refreshAfterS` (only with an injected clock). */
   const getList = async (): Promise<ListState> => {
-    const p = list ?? loadList();
-    const cur = await p;
-    if (o.now && listLoadedAt !== null && list === p && o.now() - listLoadedAt > cur.doc.refreshAfterS * 1000) {
-      listLoadedAt = null; // one refresh, however many readers notice at once
-      return loadList();
-    }
-    return cur;
+    const cur = await (list ?? loadList());
+    if (!o.now || o.now() <= listDueAt) return cur;
+    listDueAt = o.now() + LIST_RETRY_MS; // one refresh, however many readers notice at once
+    return loadList();
   };
   /** What the boot pack holds of `set` under `key`, when it is of the bake in force. */
   const fromBoot = async (held: Map<string, Uint8Array>, set: string, key: string): Promise<Uint8Array | null> => {
@@ -312,20 +313,17 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
    * read fails, and a server that is asked for its list by each of them refuses the page in the end.
    */
   const newerList = async (mirror: string, gen: number, read: number): Promise<ListState | null> => {
-    try {
-      for (let p = list; p !== null; p = list) {
-        const cur = await p;
-        if (cur.gen > gen) return cur;
-        if (list === p) break;
-      }
-      const last = renewedFor.get(mirror);
-      if (last && read < last.next) return null;
-      const pause = last ? Math.min(RENEWAL_READS_MOST, last.pause * 2) : PENALTY_READS;
-      renewedFor.set(mirror, { next: read + pause, pause });
-      return await loadList();
-    } catch {
-      return null;
+    for (let p = list; p !== null; p = list) {
+      const cur = await p;
+      if (cur.gen > gen) return cur;
+      if (list === p) break;
     }
+    const last = renewedFor.get(mirror);
+    if (last && read < last.next) return null;
+    const pause = last ? Math.min(RENEWAL_READS_MOST, last.pause * 2) : PENALTY_READS;
+    renewedFor.set(mirror, { next: read + pause, pause });
+    const next = await loadList();
+    return next.gen > gen ? next : null;
   };
 
   const mirrorUrl = (m: PackListMirror, base: string, hash: string, slice: number | null): string => {
