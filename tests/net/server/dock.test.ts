@@ -17,9 +17,15 @@ import { createRealTerrain, loadLibrary } from '../../../tools/sim/realWorld';
 import type { BotPilot } from '../client/harness/world';
 import { fliesIn, KESTREL, own, PELICAN, STILL, waits, type ShipKind } from '../../unit/client/meetScene';
 import { ops, seed } from './script';
-import { control, endpoints, servedCommit, until } from './stack';
+import { control, endpoints, servedCommit, until as reached } from './stack';
 
 const FRAME_MS = 16;
+
+/** `until` of ./stack.ts; a wait that ends in vain says what each player sees. */
+const until = (what: string, test: () => boolean | Promise<boolean>, timeoutMs: number, everyMs?: number): Promise<number> =>
+  reached(what, test, timeoutMs, everyMs).catch((e: Error) => {
+    throw new Error([e.message, ...[ann, bob].filter(Boolean).map((p) => p.seen())].join('\n'));
+  });
 
 class Player {
   readonly session: NetSession;
@@ -78,6 +84,20 @@ class Player {
     } catch (e) {
       this.errors.push(e);
     }
+  }
+
+  /** What the player has before the eyes, for a test that failed. */
+  seen(): string {
+    const s = this.session.replica.island ? this.session.peek() : null;
+    return `${this.callsign}: ${JSON.stringify({
+      link: this.session.stores.link.get().state,
+      terrainPending: this.session.terrainPending(),
+      ut: s?.simUt,
+      ships: s?.vessels.map((v) => ({ id: v.id, own: v.id === s.activeVesselId, helm: v.helm.callsign, links: v.links.length })),
+      docking: s?.readouts.docking,
+      events: this.events.slice(-6),
+      errors: [...new Set(this.errors.map((e) => (e instanceof Error ? e.stack ?? e.message : String(e)).slice(0, 700)))].slice(0, 3),
+    })}`;
   }
 
   leave(): void {
