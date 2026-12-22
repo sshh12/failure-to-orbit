@@ -191,7 +191,7 @@ export class DeviceIdentity {
     return { ok: true };
   }
 
-  /** Bind THIS browser to the account of a recovery code. `recoveryCode` is the account's from now on; null: it could not be had, and the typed one goes on working. */
+  /** Bind THIS browser to the account of a recovery code. `recoveryCode` is the account's from now on; null: it did not arrive, and the typed one may have ended all the same. */
   async recover(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string | null } | Refused> {
     const a = await this.o.api.recover(code.trim(), await this.deviceKey());
     if (!a.ok) return a;
