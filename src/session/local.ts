@@ -837,7 +837,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     }
     let next: Vessel | null = null;
     for (const v of this.roster) {
-      if (this.gone.has(v)) continue;
+      // (A piece that went in the same step has nothing that could be followed.)
+      if (this.gone.has(v) || !this.view.entry(v)) continue;
       if (!next) next = v;
       else if (this.controllable(v) !== this.controllable(next)) next = this.controllable(v) ? v : next;
       else if (v.mp.mass > next.mp.mass) next = v;

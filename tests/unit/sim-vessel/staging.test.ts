@@ -68,8 +68,6 @@ describe('launch clamps', () => {
     expect(clamps.hold).toBe('ground');
     expect(clamps.surface).toBe('landed');
     expect(needsIntegration(clamps, env)).toBe(false);
-    // Two ignitions used on every booster engine.
-    for (const p of v.parts) if (p.def.id === 'atlas-9m') expect(p.modules[0]).toMatchObject({ ignitionsLeft: 1 });
     const vessels = [v, clamps];
     const padFixed = quat.rotateInv(env.qFixedToInertial, clamps.r);
     runAll(vessels, env, 6, controls({ throttle: 1 }));

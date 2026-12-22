@@ -101,7 +101,8 @@ export function makeCommands(w: CommandHost): Omit<PlayerCommands, 'cycleActiveV
       // 'target' shows the velocity relative to the selected vessel or port.
       if (mode === 'target' && w.view.target() === null) return refuse('No vessel or port target');
       if (mode !== 'surface' && mode !== 'orbit' && mode !== 'target') return refuse('Unknown navball mode');
-      w.plan.navballMode = mode;
+      const why = w.plan.chooseNavball(mode);
+      if (why !== null) return refuse(why);
       // (With nobody in the universe the mode is the plan's alone: there is no seat whose reference could follow it.)
       if (!w.view.empty) w.seat.sendReference();
       w.touch();

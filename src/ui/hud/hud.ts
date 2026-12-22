@@ -736,7 +736,7 @@ export function createHud(opts: HudOptions): HudImpl {
     'div',
     'panel speed',
     [el('span', 'spd', [el('span', 'mode', [speedMode.node]), el('b', 'sv', [speedValue.node])]), el('span', 'hd', [el('span', 'lbl', ['Hdg']), el('b', '', [hdg.node])], { title: 'Heading of the nose' })],
-    { [INTERACTIVE_ATTR]: '', title: 'Speed in the navball frame. Click: surface / orbit navball (Tab)' },
+    { [INTERACTIVE_ATTR]: '', title: 'Speed in the navball frame. Click: surface, orbit or target navball (Tab)' },
   );
   speedPanel.addEventListener('click', () => dispatch('toggleNavballMode'));
   const ballCanvas = el('canvas', 'ballgl');
@@ -1450,7 +1450,7 @@ export function createHud(opts: HudOptions): HudImpl {
 
     // SAS caption, speed, navball readouts, gauges.
     sasCaption.set(r.sasEnabled ? `Hold · ${SAS_NAMES[r.sasMode]}` : 'SAS off');
-    speedMode.set(f.speedMode === 'surface' ? 'Surface' : 'Orbit');
+    speedMode.set({ surface: 'Surface', orbit: 'Orbit', target: 'Target' }[f.speedMode]);
     speedValue.set(f.speed);
     hdg.set(f.heading);
     pitchText.set(f.pitch);

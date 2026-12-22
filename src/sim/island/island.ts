@@ -1670,6 +1670,8 @@ export class IslandImpl implements Island {
     const mode = v.sas.mode;
     if (mode === 'stability') return null;
     if (mode === 'maneuver' || mode === 'target' || mode === 'antiTarget' || mode === 'portAlign') return seat.sasHold;
+    // (Along and against the drift to a target: only the pilot's view knows which, and sends the direction.)
+    if ((mode === 'prograde' || mode === 'retrograde') && seat.sasHold !== null) return seat.sasHold;
     const base = this.frames.base(this.bodyId);
     const qf = this.frames.orientAt(this.bodyId, ut);
     const r = this.posOf(rec, ut);

@@ -298,15 +298,6 @@
       ]
     }
   ],
-  "abort": [
-    {
-      "kind": "shutdownEngines",
-      "parts": [
-        "ntr-1",
-        "ntr-2",
-        "ntr-3"
-      ]
-    }
-  ],
+  "abort": [],
   "actionGroups": {}
 }

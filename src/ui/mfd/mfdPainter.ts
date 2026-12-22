@@ -165,7 +165,7 @@ export function buildMfdPage(page: MfdPage, s: SimSnapshot, defs: DefLibrary): M
         rows: [
           { label: radar ? 'Radar alt' : 'Altitude', value: f.altitude, tone: 'accent' },
           { label: 'Vertical', value: f.verticalSpeed, icon: f.verticalTrend, tone: r.verticalSpeed < -50 && radar ? 'caution' : 'normal' },
-          { label: f.speedMode === 'surface' ? 'Surface spd' : 'Orbital spd', value: f.speed },
+          { label: { surface: 'Surface spd', orbit: 'Orbital spd', target: 'Target spd' }[f.speedMode], value: f.speed },
           { label: 'Horizontal', value: f.horizontalSpeed },
           { label: 'Pitch', value: f.pitch },
           { label: 'Heading', value: f.heading },
@@ -841,10 +841,10 @@ function paintFlight(ctx: Ctx, f: Frame, s: SimSnapshot, model: MfdPageModel): v
   const tapeW = w * 0.13;
   const tapeH = rr * 1.7;
   const tapeY = cy - rr * 0.95;
-  const speed = fl.speedMode === 'surface' ? r.speedSurface : r.speedOrbital;
+  const speed = fl.speedMode === 'surface' ? r.speedSurface : fl.speedMode === 'target' ? (r.target?.relSpeed ?? 0) : r.speedOrbital;
   const leftX = f.pad + w * 0.02;
   // A speed cannot be negative: the speed tape's scale ends at zero.
-  drawTape(ctx, f, leftX, tapeY, tapeW, tapeH, speed, formatNumber(speed, 1), fl.speedMode === 'surface' ? 'SRF SPD m/s' : 'ORB SPD m/s', 'right', (v) => formatNumber(v, 0), 60, 0);
+  drawTape(ctx, f, leftX, tapeY, tapeW, tapeH, speed, formatNumber(speed, 1), { surface: 'SRF SPD m/s', orbit: 'ORB SPD m/s', target: 'TGT SPD m/s' }[fl.speedMode], 'right', (v) => formatNumber(v, 0), 60, 0);
   const radar = fl.altitudeSource === 'radar';
   const alt = altitudeValue(s, fl.altitudeSource);
   const altFmt = (v: number): string => (Math.abs(alt) >= 2e4 ? `${formatNumber(v / 1000, 0)}` : formatNumber(v, 0));

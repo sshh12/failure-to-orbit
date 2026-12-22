@@ -1,0 +1,188 @@
+/**
+ * No order on the screen and no single key ruins a climb: what the card says is done with the keys it shows, by a hand that
+ * is slow, late or presses twice, from the state in which it is said; and the keys that would end a flight ask first.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { GUIDE_PREFS_KEY } from '@/app/assist';
+import { HANDS } from '../pilot/novice';
+import { crewed, defs, expectDown, inOrbit, launched, over, pad, vehicles } from './flights';
+import { memory, Page } from './page';
+
+describe('a single key', () => {
+  const stage = (p: Page): number => p.snapshot.staging.nextStage;
+
+  it('an abort in the climb acts at once', async () => {
+    const page = await pad('solstice-kestrel');
+    page.liftOff(12);
+    page.frame(['abort']);
+    page.run(0.5);
+    expect(page.ship!.parts.some((p) => p.modules.some((m) => m.type === 'les' && m.fired))).toBe(true);
+    expect(page.assist.card).toMatchObject({ tone: 'wait', title: 'Getting the crew away', key: null });
+  });
+
+  it('an abort in orbit is asked about first, whether the guide is there or not', async () => {
+    for (const storage of [memory(), memory({ [GUIDE_PREFS_KEY]: 'hidden' })]) {
+      const page = await Page.open(defs, 'fleet-kestrel-entry', { storage });
+      page.run(1);
+      const left = page.snapshot.readouts.deltaVTotal;
+      page.frame(['abort']);
+      page.run(1);
+      expect(page.snapshot.readouts.deltaVTotal).toBeCloseTo(left, 0);
+      expect(page.notes.at(-1)).toMatch(/leaves you only the capsule.*Press Backspace once more/);
+      page.frame(['abort']);
+      page.run(1);
+      expect(page.snapshot.readouts.deltaVTotal).toBe(0);
+    }
+  });
+
+  it('an abort in orbit of a ship without a capsule is told as what it is: the stage in use goes out, and the engine above it is still good', async () => {
+    const page = await launched('solstice-pelican');
+    const left = page.snapshot.readouts.deltaVTotal;
+    page.frame(['abort']);
+    page.run(1);
+    expect(page.notes.at(-1)).toMatch(/engines of this stage off for good.*once more/);
+    page.frame(['abort']);
+    page.run(1);
+    const now = page.snapshot.readouts.deltaVTotal;
+    expect(now).toBeLessThan(left - 100);
+    expect(now).toBeGreaterThan(left / 2);
+  }, 60_000);
+
+  it('an abort takes nothing from a cruiser in orbit, which has nothing to abort', async () => {
+    const page = await Page.open(defs, 'fleet-albatross-departure');
+    page.run(1);
+    page.frame(['abort']);
+    page.run(1);
+    expect(page.notes.some((n) => /once more/.test(n))).toBe(false);
+    page.frame(['throttleFull']);
+    page.run(20);
+    expect(page.snapshot.readouts.gLoad).toBeGreaterThan(0.05);
+  });
+
+  it('the parachutes stay where they are while there is no air to open them in', async () => {
+    const page = await Page.open(defs, 'fleet-kestrel-entry');
+    page.run(1);
+    while (!page.snapshot.staging.stages[stage(page)]!.actionKinds.includes('deployParachute')) {
+      page.frame(['stage']);
+      page.run(1.5);
+    }
+    const drogues = stage(page);
+    page.frame(['stage']);
+    page.run(1);
+    expect(stage(page)).toBe(drogues);
+    expect(page.notes.at(-1)).toMatch(/no air/);
+  });
+
+  it('the engines keep running a moment after lift-off, where the ship would fall back before a hand could light them again', async () => {
+    const page = await Page.open(defs, 'fleet-solstice-pelican');
+    page.liftOff(6);
+    page.frame(['throttleCut']);
+    page.run(1);
+    expect(page.snapshot.readouts.throttle).toBe(1);
+    expect(page.notes.at(-1)).toMatch(/fall back/);
+    page.frame(['throttleCut']);
+    page.run(1);
+    expect(page.snapshot.readouts.throttle).toBe(0);
+  });
+
+  it('a hold that would turn the nose out of the airflow is asked about while the air is thick', async () => {
+    const page = await pad('meridian-egret');
+    page.follow(40);
+    for (const mode of ['retrograde', 'normal', 'radialOut'] as const) {
+      page.frame([`sas:${mode}`]);
+      page.run(4.5);
+      expect(page.notes.at(-1)).toMatch(/would break/);
+      expect(Math.abs(page.snapshot.readouts.angleOfAttack)).toBeLessThan(0.1);
+    }
+    page.follow(900, { stop: (p) => over(p) || inOrbit(p) });
+    expect(page.assist.card?.title).toBe('You are in orbit');
+    page.frame(['sas:retrograde']);
+    page.run(1);
+    expect(page.snapshot.readouts.sasMode).toBe('retrograde');
+  }, 60_000);
+
+  it('a hold that would swing the nose off the way to orbit is asked about, and the card stops it where it is meant', async () => {
+    for (const mode of ['radialIn', 'normal'] as const) {
+      const page = await pad('solstice-pelican');
+      page.follow(150);
+      const before = page.snapshot.readouts.sasMode;
+      page.frame([`sas:${mode}`]);
+      page.run(1);
+      expect(page.snapshot.readouts.sasMode).toBe(before);
+      expect(page.notes.at(-1)).toMatch(/way to orbit/);
+      page.frame([`sas:${mode}`]);
+      page.run(1);
+      expect(page.snapshot.readouts.sasMode).toBe(mode);
+      expect(page.assist.card).toMatchObject({ tone: 'warn', title: 'The nose turns away' });
+      page.follow(1500, { hand: HANDS.late, stop: (p) => over(p) || inOrbit(p) });
+      expect(page.assist.card?.title).toBe('You are in orbit');
+      expect(page.damage).toEqual([]);
+    }
+  }, 180_000);
+
+  it('the navball key leaves the nose in the airflow while the air is thick', async () => {
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    page.liftOff(40);
+    page.frame(['sas:prograde']);
+    page.run(10);
+    page.frame(['toggleNavballMode']);
+    page.run(10);
+    expect(page.snapshot.navball.mode).toBe('surface');
+    expect(page.notes.at(-1)).toMatch(/airflow/);
+    expect(page.damage).toEqual([]);
+    expect(Math.abs(page.snapshot.readouts.angleOfAttack)).toBeLessThan(0.02);
+  });
+});
+
+it('the flight goes on when nothing of the ship is left', async () => {
+  const page = await pad('solstice-pelican');
+  page.follow(15);
+  page.session.commands.setSasMode('retrograde');
+  page.run(120);
+  expect(page.loss.loss).not.toBeNull();
+}, 60_000);
+
+describe('the card after an abort', () => {
+  beforeAll(() => expect(crewed.length).toBeGreaterThan(0));
+  for (const vehicle of crewed)
+    for (const [at, hand] of [[0.5, 'slow'], [12, 'late'], [60, 'slow'], [150, 'rough']] as const)
+      it(`${vehicle}, ${at} s after hand-over: it brings the crew down under the parachutes with a ${hand} hand`, async () => {
+        const page = await pad(vehicle);
+        page.follow(at);
+        page.frame(['abort']);
+        const from = page.story.length;
+        page.follow(1500, { hand: HANDS[hand], stop: over });
+        expectDown(page);
+        expect(page.story.slice(from).map((x) => x.card.title)).toEqual(expect.arrayContaining(['Open the small parachutes', 'Open the big parachutes']));
+      }, 180_000);
+
+  it('a ship whose engines were switched off with fuel aboard is not told that its tank is empty', async () => {
+    const page = await pad('solstice-pelican');
+    page.follow(60);
+    page.frame(['abort']);
+    page.run(4);
+    expect(page.assist.card).toMatchObject({ title: 'The engines are off for good', again: true });
+  }, 60_000);
+});
+
+describe('the card on the way up', () => {
+  for (const { id } of vehicles)
+    it(`${id} reaches orbit whole when every key is pressed twice`, async () => {
+      const page = await launched(id, { twice: true });
+      expect(page.snapshot.readouts.periapsisAltitude).toBeGreaterThan(150_000);
+    }, 180_000);
+
+  it('engines that were cut time and again come back, and no full tank is called empty', async () => {
+    const page = await pad('azimuth-pathfinder');
+    page.follow(60);
+    for (let i = 0; i < 4; i++) {
+      page.frame(['throttleCut']);
+      page.run(2);
+      page.frame(['throttleFull']);
+      page.run(4);
+    }
+    expect(page.assist.card?.title).not.toMatch(/empty/i);
+    page.follow(1500, { stop: (p) => over(p) || inOrbit(p) });
+    expect(page.assist.card?.title).toBe('You are in orbit');
+  }, 120_000);
+});

@@ -16,6 +16,9 @@ import type { ChainApproach } from '../orbit/chainApproach';
 import { dockFace, findPartByKey } from '../vessel';
 import { comOf, type ViewVessel } from './snapshot';
 
+/** A drift slower than this, m/s, has no direction that is worth a turn. */
+const DRIFT_LEAST = 0.1;
+
 /** A selected vessel or port (a body target is the planner's `targetBodyId`). */
 export interface TargetCraft {
   /** The target vessel's id as the snapshot states it. */
@@ -94,19 +97,21 @@ export function craftTargetVectors(system: BodySystem, a: ViewVessel, t: ViewVes
 }
 
 /**
- * The direction (ROOT axes, unit) the vessel's nose is to hold in a SAS target mode: toward the target, away
- * from it, or, for 'portAlign', the nose direction at which the own control port's axis is anti-parallel to
- * the targeted port's (the smallest turn that brings it there, applied to the nose as it points now). Null
- * when the mode has nothing to hold (no port on one side, the target at the same point).
+ * The direction (ROOT axes, unit) the vessel's nose is to hold against a target: toward it, away from it, along
+ * or against the drift relative to it (prograde and retrograde; where the drift is too slow to have a direction,
+ * as the nose points now), or, for 'portAlign', the nose direction at which the own control port's axis is
+ * anti-parallel to the targeted port's (the smallest turn that brings it there, applied to the nose as it points
+ * now). Null when the mode has nothing to hold (no port on one side, the target at the same point).
  */
 export function craftTargetHold(system: BodySystem, mode: SasMode, a: ViewVessel, t: ViewVessel, craft: TargetCraft, ut: number): Vec3 | null {
   const g = targetGeometry(a, t, craft);
+  const nose = quat.rotate(a.vessel.q, { x: 0, y: 1, z: 0 });
   if (mode === 'portAlign') {
     if (!g.ownAxis || !g.targetAxis) return null;
-    const nose = quat.rotate(a.vessel.q, { x: 0, y: 1, z: 0 });
     return v3.normalize(quat.rotate(quat.fromTo(g.ownAxis, v3.neg(g.targetAxis)), nose));
   }
-  const dir = navballTargetVectors(system, g.own, g.target, ut).targetDir;
+  const { targetDir: dir, relativeVelocity: drift } = navballTargetVectors(system, g.own, g.target, ut);
+  if (mode === 'prograde' || mode === 'retrograde') return v3.len(drift) < DRIFT_LEAST ? nose : v3.scale(v3.normalize(drift), mode === 'prograde' ? 1 : -1);
   if (!dir) return null;
   return mode === 'target' ? dir : mode === 'antiTarget' ? v3.neg(dir) : null;
 }

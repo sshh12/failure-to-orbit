@@ -10,7 +10,7 @@ import { NEUTRAL_CONTROLS, SAS_TARGET_MODES, type ControlInputs, type SasMode } 
 import { TICKS_PER_SECOND, type TargetRef } from '@/core/contracts/net';
 import { PHYSICS_DT } from '@/core/contracts/defs';
 import { quat, type Quat } from '@/core/math/quat';
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { dirFromLatLon } from '../frames/bodyFrames';
 import type { InputReceipt, Island, IslandInput } from '../island';
 import type { BodyFrames } from '../island/frames';
@@ -135,7 +135,21 @@ export class PilotSeat {
     if (p.throttle !== n.throttle || p.pitch !== n.pitch || p.yaw !== n.yaw || p.roll !== n.roll || p.translate.x !== n.translate.x || p.translate.y !== n.translate.y || p.translate.z !== n.translate.z) h.touch();
   }
 
-  /** The hold direction of the 'maneuver' and of the target SAS modes reaches the island with the pilot's controls. */
+  /** The way along or against the drift to a target that is held, and the mode that holds it. */
+  private drift: { mode: SasMode; way: Vec3 } | null = null;
+
+  /**
+   * Prograde and retrograde while the ball shows the target: along and against the drift. A burn that has stopped the drift
+   * and goes on turns it round; the hold does not follow that until the lever is closed, or the ship would turn round with
+   * its engines running.
+   */
+  private driftHold(mode: SasMode): Vec3 | null {
+    const way = this.h.plan.navballMode === 'target' && (mode === 'prograde' || mode === 'retrograde') ? this.h.view.targetHold(mode) : null;
+    if (way === null || this.drift?.mode !== mode || v3.dot(way, this.drift.way) > 0 || this.craft.throttle === 0) this.drift = way && { mode, way };
+    return this.drift?.way ?? null;
+  }
+
+  /** The hold direction of the 'maneuver' mode and of the holds that refer to a target reaches the island with the pilot's controls. */
   private sendHold(): void {
     const h = this.h;
     const seat = h.view.present ? h.island.seatOf(this.accountId) : null;
@@ -143,7 +157,7 @@ export class PilotSeat {
     // helm alone steers, request contact-docking-16 - so nothing is resent for it; request contact-docking-6.)
     if (!seat || seat.vesselId !== this.craft.id || h.island.member(this.craft.id)?.pilot !== this.accountId) return;
     const mode = this.craft.sas.mode;
-    const hold = mode === 'maneuver' ? h.plan.maneuverHold() : (SAS_TARGET_MODES as readonly SasMode[]).includes(mode) ? h.view.targetHold(mode) : null;
+    const hold = mode === 'maneuver' ? h.plan.maneuverHold() : (SAS_TARGET_MODES as readonly SasMode[]).includes(mode) ? h.view.targetHold(mode) : this.driftHold(mode);
     if (hold !== null || seat.sasHold !== null) this.input({ kind: 'controls', vesselId: this.craft.id, controls: seat.controls, sasHold: hold });
   }
 
@@ -273,7 +287,8 @@ export class PilotSeat {
     if (this.gone()) return false;
     const a = h.view.focus();
     const alt = h.frames.altitudeAt(a.bodyId, comOf(a).r, h.island.ut);
-    h.plan.followAltitude(alt, h.frames.base(a.bodyId).def.navballSwitchAltitude);
+    const { def } = h.frames.base(a.bodyId);
+    h.plan.followAltitude(alt, def.navballSwitchAltitude, def.atmosphere !== null);
     this.sendReference();
     // A targeted vessel that is gone is no target.
     if (h.plan.targetCraft && h.view.target() === null) this.setTarget(null);

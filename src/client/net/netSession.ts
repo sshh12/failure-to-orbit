@@ -2796,7 +2796,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         if (!this.replica.island) return refused('No vessel');
         if (mode === 'target' && this.view.target() === null) return refused('No vessel or port target');
         if (mode !== 'surface' && mode !== 'orbit' && mode !== 'target') return refused('Unknown navball mode');
-        this.plan.navballMode = mode;
+        const why = this.plan.chooseNavball(mode);
+        if (why !== null) return refused(why);
         this.seat.sendReference();
         this.touch();
         return { ok: true };

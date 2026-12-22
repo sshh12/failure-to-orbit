@@ -2,7 +2,7 @@
  * Display models built from a SimSnapshot: the exact strings the HUD panels and the MFD pages show. Both
  * render from these functions, so a number can never read differently on the two.
  */
-import type { SasMode } from '@/core/contracts/controls';
+import type { NavballMode, SasMode } from '@/core/contracts/controls';
 import type { DefLibrary, MilestoneRuleDef, ParachuteEnvelope } from '@/core/contracts/defs';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { activeVesselOf, craftIdOf, craftOf, craftsOf, followedVesselOf, targetBodyOf, targetNameOf } from '@/core/access/snapshotAccess';
@@ -160,8 +160,8 @@ export interface FlightView {
   horizontalSpeed: string;
   /** Horizontal speed over the ground whatever the mode (the landing page). */
   horizontalSpeedSurface: string;
-  /** Speed of the navball mode: surface speed or orbital speed. */
-  speedMode: 'surface' | 'orbit';
+  /** Speed of the navball mode: over the ground, along the orbit, or against the target. */
+  speedMode: NavballMode;
   speed: string;
   pitch: string;
   /** Compass heading of the nose, "087°". */
@@ -181,7 +181,7 @@ export const orbitalHorizontalSpeed = (speedOrbital: number, verticalSpeed: numb
 export function describeFlight(s: SimSnapshot, mode: AltitudeMode = 'auto', defs?: DefLibrary): FlightView {
   const r = s.readouts;
   const src = altitudeSource(s, mode);
-  const speedMode = s.navball.mode === 'surface' ? 'surface' : 'orbit';
+  const speedMode = s.navball.mode;
   return {
     altitudeSource: src,
     altitude: formatAltitude(altitudeValue(s, src, defs)),
@@ -190,7 +190,7 @@ export function describeFlight(s: SimSnapshot, mode: AltitudeMode = 'auto', defs
     horizontalSpeed: formatSpeed(speedMode === 'surface' ? r.horizontalSpeed : orbitalHorizontalSpeed(r.speedOrbital, r.verticalSpeed)),
     horizontalSpeedSurface: formatSpeed(r.horizontalSpeed),
     speedMode,
-    speed: formatSpeedReadout(speedMode === 'surface' ? r.speedSurface : r.speedOrbital),
+    speed: formatSpeedReadout(speedMode === 'surface' ? r.speedSurface : speedMode === 'target' ? (r.target?.relSpeed ?? 0) : r.speedOrbital),
     pitch: formatDeg(s.navball.pitchDeg),
     heading: formatBearing(s.navball.headingDeg),
     roll: formatDeg(s.navball.rollDeg),

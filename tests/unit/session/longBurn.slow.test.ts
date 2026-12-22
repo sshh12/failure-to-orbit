@@ -33,7 +33,7 @@ describe('a 35-minute burn of the Albatross under the manoeuvre hold', () => {
     const parts = active(s).parts.length;
     const t0 = s.simUt;
     const node = sim.commands.addNode(t0 + lead);
-    expect(sim.commands.setNode(node, { dv: { prograde: 9000, normal: 0, radial: 0 } }).ok).toBe(true);
+    expect(sim.commands.setNode(node, { dv: { prograde: 12_000, normal: 0, radial: 0 } }).ok).toBe(true);
     expect(sim.commands.setSasEnabled(true).ok).toBe(true);
     expect(sim.commands.setSasMode('maneuver').ok).toBe(true);
     sim.setControls(controls({ throttle: 1 }));
