@@ -37,7 +37,7 @@
  * they are saved in the LABELS block and left out of the hash. So a name, a camera, a cockpit, a plume or a
  * sound can change in a definition file, and a craft can be renamed, without moving a state hash.
  */
-import { SAS_MODES } from '@/core/contracts/controls';
+import { SAS_MODES, SAS_TARGET_MODES } from '@/core/contracts/controls';
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import { partSimProjection, vehicleSimProjection } from '@/core/defs/simProjection';
@@ -1229,7 +1229,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
   const s = v.sas;
   s.enabled = vr.bool();
   const mode = str(strings, vr.uint());
-  if (!(SAS_MODES as readonly string[]).includes(mode)) throw new VesselDecodeError('format', `unknown SAS mode "${mode}"`);
+  if (!([...SAS_MODES, ...SAS_TARGET_MODES] as readonly string[]).includes(mode)) throw new VesselDecodeError('format', `unknown SAS mode "${mode}"`);
   s.mode = mode as typeof s.mode;
   s.holdDir = vr.bool() ? vecIn(vr) : null;
   s.target = quatIn(vr);

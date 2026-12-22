@@ -231,6 +231,7 @@ export const RULE_SWITCHES = {
   'F11.unlinkName': ['26', 'F11: an unlink of a name that is no account makes an account record of it, stored and kept (timeRules.unlink)'],
   'F11.cooldowns': ['26', 'F11: a cooldown is kept for ever after its time: an account keeps a key per clock and pilot it ever met (timeRules.dropLapsedCooldowns)'],
   'F11.heard': ['15.4', 'F11: what a holder told of an island is kept after the island is gone (islands.dissolveIsland)'],
+  'queue.visibleStep': ['queue', 'F8: a waiting request is told its place at every change of it: one message per freed pad or cancel for every request behind (pads.tellQueue)'],
   'hold.aboard': ['U4/U8', 'F7: the ship of a pilot at hold is reserved, claimed and docked by another island like any parked ship: she sits in a tombstone, and leaving hold leaves her on no clock (claims.requestReservation)'],
   'screen.kept': ['F11', 'the rows a screening sorted out of the shell are not kept with the trajectory: every screening asks every row again (screening.shellCandidates)'],
   'screen.paths': ['F11', 'a row whose conic is nowhere within reach of the mover\'s is given a chain and searched all the same (screening.pathsApart)'],

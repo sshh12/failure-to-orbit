@@ -22,6 +22,10 @@ describe('the time-request window on the stack (request server-persistence-27)',
     const health = (await (await fetch(`${endpoints().api[0]}/healthz`)).json()) as { buildId: string };
     await until('the game process active', async () => (await ops()).state === 'active', 60_000, 200);
     const client = await WireClient.create('LADDER', health.buildId, hashLibrary(defs));
+    // (Connected and welcomed before anything is asked: until builder 23 the case sent its spawn into a session that never
+    // connected, and waited 20 s for an answer nobody could give - its red on 46aac77a was that, not the server.)
+    client.connect();
+    await client.untilOnline(20_000);
     try {
       const seat = await client.spawn({ vehicleId: scenario.vehicle, site: scenario.site, pad: scenario.pad!, slot: { kind: 'live' }, name: 'Ladder' });
       expect(seat.ok, JSON.stringify(seat)).toBe(true);

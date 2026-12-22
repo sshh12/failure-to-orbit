@@ -35,20 +35,45 @@ export function formatNumber(x: number, decimals = 0): string {
  * forms. `altitude` (the current altitude) keeps metres up to 50 km for ascent and landing; no planned orbit
  * or hover is near 50 km (LEO about 185 km, the lunar parking orbit 100 km, the descent orbit 15 x 110 km is
  * crossed in passing), and above it km keep one decimal, so nothing changes form around 100 km either.
- * `apsis` (apoapsis / periapsis) never uses metres and keeps one decimal in km up to 10,000 km, so Ap and Pe
- * shown side by side share unit and precision and nothing changes form around the 100 km circular orbit.
+ * `apsis` (apoapsis / periapsis) never uses metres from 1 km and keeps one decimal in km below 1,000 km, so Ap and
+ * Pe shown side by side share unit and precision and nothing changes form around the 100 km circular orbit; FROM
+ * 1,000 KM IT HAS FOUR SIGNIFICANT FIGURES ("6 361 km", "35.79 Mm", "424.4 Mm", "4 495 Mm", "12.34 Gm"): the HUD's
+ * plates reserve the width of its longest form (THE PLATES' LAW, src/ui/hud/hudStyles.ts), and the fifth figure of a
+ * periapsis 6,361 km under the ground or an apoapsis 400,000 km out is noise. (It read "−6 361.2 km" and ran out of
+ * the ORBIT panel: mission-pictures review 2, fault 7.)
  */
 export function formatLength(m: number, style: 'distance' | 'altitude' | 'apsis' = 'distance'): string {
   if (!Number.isFinite(m)) return '—';
   const a = Math.abs(m);
   const meterLimit = style === 'altitude' ? 5e4 : style === 'apsis' ? 1e3 : 1e4;
   if (a < meterLimit) return `${formatNumber(m, a < 100 ? 1 : 0)}${NBSP}m`;
+  // (999.95 km and on: what one decimal would round to "1 000.0 km".)
+  if (style === 'apsis' && a >= 999_950) return fourFigures(m);
   if (a < 1e5 && style === 'distance') return `${formatNumber(m / 1e3, 2)}${NBSP}km`;
   // A ground distance of a thousand kilometres and more is read to the kilometre (a tenth would be noise).
   if (a < 1e6 || (a < 1e7 && style !== 'distance')) return `${formatNumber(m / 1e3, 1)}${NBSP}km`;
   if (a < 1e7) return `${formatNumber(m / 1e3, 0)}${NBSP}km`;
   if (a < 1e10) return `${formatNumber(m / 1e6, a < 1e8 ? 2 : 1)}${NBSP}Mm`;
   return `${formatNumber(m / 1e9, 3)}${NBSP}Gm`;
+}
+
+/**
+ * A length of 1,000 km or more to four significant figures: whole km below 10,000 km, then Mm and Gm with the
+ * decimals that leave four figures ("6 361 km", "35.79 Mm", "424.4 Mm", "4 495 Mm", "12.34 Gm", "1 234 Gm"); from
+ * 10,000 Gm on (beyond the planets) whole Gm.
+ */
+function fourFigures(m: number): string {
+  const a = Math.abs(m);
+  // Each unit while its rounded value has at most four integer digits (9 999.6 km is "10.00 Mm", not "10 000 km").
+  if (Math.round(a / 1e3) < 1e4) return `${formatNumber(m / 1e3, 0)}${NBSP}km`;
+  const inMm = Math.round(a / 1e6) < 1e4;
+  const unit = inMm ? 'Mm' : 'Gm';
+  const scale = inMm ? 1e6 : 1e9;
+  const v = a / scale;
+  // The decimals that leave four figures, judged on the value as it will be rounded (99.996 Mm reads "100.0 Mm").
+  let decimals = v < 100 ? 2 : v < 1000 ? 1 : 0;
+  if (decimals > 0 && Number(v.toFixed(decimals)) >= 10 ** (4 - decimals)) decimals--;
+  return `${formatNumber(m / scale, decimals)}${NBSP}${unit}`;
 }
 
 export const formatAltitude = (m: number): string => formatLength(m, 'altitude');
@@ -59,8 +84,13 @@ export const formatApsis = (m: number): string => formatLength(m, 'apsis');
 /** Speed in m/s with 0.1 m/s precision. */
 export const formatSpeed = (mps: number): string => `${formatNumber(mps, Math.abs(mps) < 1e5 ? 1 : 0)}${NBSP}m/s`;
 
-/** The navball's big speed readout: 0.1 m/s below 10 km/s, whole metres per second above ("10 836 m/s"). */
-export const formatSpeedReadout = (mps: number): string => `${formatNumber(mps, Math.abs(mps) < 1e4 ? 1 : 0)}${NBSP}m/s`;
+/**
+ * The navball's big speed readout: 0.1 m/s below 10 km/s, whole metres per second above ("10 836 m/s"), and from
+ * 100 km/s (a pass close to the Sun) in km/s with one decimal ("612.3 km/s"): the speed window's width holds five
+ * digits (the plates' law).
+ */
+export const formatSpeedReadout = (mps: number): string =>
+  Math.abs(mps) >= 99_999.5 ? `${formatNumber(mps / 1e3, 1)}${NBSP}km/s` : `${formatNumber(mps, Math.abs(mps) < 1e4 ? 1 : 0)}${NBSP}m/s`;
 
 /** Below this magnitude (m/s) vertical speed reads as level. */
 const LEVEL_SPEED = 0.05;
@@ -105,16 +135,30 @@ export function formatDuration(seconds: number): string {
 /** Countdown "T− 12:34" (time until) or "T+ 12:34" (time since, negative input). */
 /**
  * Countdown "T− 9:53" / "T+ 0:12"; a day or more away it is read to the hour, "T− 10d 8h" (minutes are noise at
- * that range, and the string keeps to the width of the panels' time column).
+ * that range, and the string keeps to the width of the panels' time column); from 100 days to the day, "T− 123d";
+ * from 1,000 days in years, "T− 2.7 y" (one decimal below 100 years, then whole: "T− 123 y"). The longest form is
+ * "T− 23:59:59" (the plates' law).
  */
 export function formatCountdown(secondsUntil: number): string {
   if (!Number.isFinite(secondsUntil)) return '—';
   const a = Math.abs(secondsUntil);
-  const body = a >= 86400 ? `${Math.floor(a / 86400)}d${NBSP}${Math.floor((a % 86400) / 3600)}h` : formatDuration(a);
+  const days = Math.floor(a / 86400);
+  const years = a / (365.25 * 86400);
+  const body =
+    days >= 1000
+      ? `${formatNumber(years, years < 99.95 ? 1 : 0)}${NBSP}y`
+      : days >= 100
+        ? `${days}d`
+        : days >= 1
+          ? `${days}d${NBSP}${Math.floor((a % 86400) / 3600)}h`
+          : formatDuration(a);
   return secondsUntil >= 0 ? `T${MINUS}${NBSP}${body}` : `T+${NBSP}${body}`;
 }
 
-/** Mission elapsed time, always with hours: "T+ 00:12:34" / "T+ 1d 02:03:04". */
+/**
+ * Mission elapsed time, always with hours: "T+ 00:12:34" / "T+ 1d 02:03:04"; from 100 days to the minute, "T+ 123d
+ * 04:05" (the clock's row holds "T+ 99d 23:59:59" beside the warp's "×100k": the plates' law).
+ */
 export function formatMet(seconds: number): string {
   let s = Math.max(0, Math.floor(seconds));
   const d = Math.floor(s / 86400);
@@ -124,7 +168,15 @@ export function formatMet(seconds: number): string {
   const m = Math.floor(s / 60);
   s -= m * 60;
   const two = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
-  return `T+${NBSP}${d > 0 ? `${d}d${NBSP}` : ''}${two(h)}:${two(m)}:${two(s)}`;
+  return `T+${NBSP}${d > 0 ? `${d}d${NBSP}` : ''}${two(h)}:${two(m)}${d >= 100 ? '' : `:${two(s)}`}`;
+}
+
+/**
+ * A count to an event, clock-style with hours: "T− 00:02:16" (the mission clock before lift-off counts to the launch
+ * window); from a day on "T− 1d 02:03:04", and from 100 days to the minute.
+ */
+export function formatCountTo(secondsUntil: number): string {
+  return `T${MINUS}${formatMet(Math.max(0, secondsUntil)).slice(2)}`;
 }
 
 /** J2000.0 epoch (2000-01-01T12:00:00, treated as UTC), ms since the Unix epoch. */
@@ -162,7 +214,8 @@ export function formatHeatFlux(wpm2: number): string {
   return `${formatNumber(wpm2 / 1e6, 2)}${NBSP}MW/m²`;
 }
 
-export const formatG = (g: number): string => `${formatNumber(g, 2)}${NBSP}g`;
+/** g load: two decimals below 10 g, one below 100 g ("12.3 g"), whole above (an impact's spike): four figures at most. */
+export const formatG = (g: number): string => `${formatNumber(g, Math.abs(g) < 9.995 ? 2 : Math.abs(g) < 99.95 ? 1 : 0)}${NBSP}g`;
 /** Mach number: two decimals below Mach 10, one above (an entry at M 24.5 needs no hundredths). */
 export const formatMach = (mach: number): string => `M${NBSP}${formatNumber(mach, Math.abs(mach) < 10 ? 2 : 1)}`;
 export const formatTwr = (twr: number): string => formatNumber(twr, 2);

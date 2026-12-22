@@ -15,7 +15,7 @@ import { RENDER_FORMATS, type FrameContext, type RenderContext, type RenderFeatu
 import { STAR_RECORD_FLOATS, type SkyManifest } from '@/core/contracts/sky';
 import { mat4, quat, v3, type Mat4, type Vec3, type Vec3Tuple } from '@/core/math';
 import { MAX_BODIES, coreOf, createSceneBindings, discVisibleFraction, lensShiftOf, type SceneBindings, type Tracked } from '@/render/core';
-import { BLADES, BLADE_COUNT, GHOSTS, GHOST_CLIP_RADIUS, SPIKE_COUNT, STARBURST, STREAKS, STREAK_COUNT, bladeAngle, coneNdcBounds, flareNormalisation, ghostFrame, ghostLateral, ghostSupport, hoodTransmission, ndcDirection, spikeAmplitude, type FlareView } from './flare';
+import { BLADES, BLADE_COUNT, GHOSTS, GHOST_CLIP_RADIUS, SPIKE_COUNT, STARBURST, STREAKS, STREAK_COUNT, bladeAngle, coneNdcBounds, createFlareNormaliser, ghostFrame, ghostLateral, ghostSupport, hoodTransmission, ndcDirection, spikeAmplitude, type FlareNormalisation, type FlareView } from './flare';
 import {
   farBodyDiscIntegral,
   farBodyLuneSum,
@@ -214,6 +214,17 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
   let visPipeline: Tracked<GPUComputePipeline>;
   let flareThisFrame = false;
   let flareHood = 0;
+  /**
+   * The flare's normalisation, made across frames and never whole in one (request app-integration-20), and the
+   * main-thread time a frame gives to it: while there is none yet (the flare cannot be drawn: the first frames
+   * of a page) and while a finished one is shown and its successor is made. A slice ends on a whole ring of an
+   * integral, at most 6,000 evaluations more than it was asked for.
+   */
+  const flareNormaliser = createFlareNormaliser();
+  let flareNorm: FlareNormalisation | null = null;
+  const FLARE_NORM_FIRST_MS = 4;
+  const FLARE_NORM_REFRESH_MS = 1;
+  const FLARE_NORM_SLICE = 2000;
 
   let probe: EnvironmentProbe;
   let probeThisFrame = false;
@@ -471,7 +482,21 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
   const prepareFlare = (frame: FrameContext, tanX: number, tanY: number): void => {
     flareThisFrame = false;
     flareHood = 0;
-    if (!parts.flare || frame.camera.kind === 'interior' || frame.sun.illuminance <= 0) return;
+    if (!parts.flare) return;
+    // The normalisation of the profiles (numeric integrals that depend on the star's size: a third of a second
+    // of one core) is worked on IN EVERY FRAME THAT HAS A STAR, lit by it or in a shadow, the flare drawn or not,
+    // a few slices at a time: it is there before the star is in the picture, no frame ever makes it whole, and
+    // one that was begun always ends (flare.ts FlareNormaliser).
+    if (defs.bodies[frame.sun.bodyId]?.emission && frame.sun.angularRadius > 0) {
+      const normStart = performance.now();
+      const normBudget = flareNorm === null ? FLARE_NORM_FIRST_MS : FLARE_NORM_REFRESH_MS;
+      flareNorm = flareNormaliser.update(frame.sun.angularRadius, (job) => {
+        let done = job.step(FLARE_NORM_SLICE);
+        while (done === null && performance.now() - normStart < normBudget) done = job.step(FLARE_NORM_SLICE);
+        return done;
+      });
+    }
+    if (frame.camera.kind === 'interior' || frame.sun.illuminance <= 0) return;
     const [cx, cy, cw] = clipOfDirection(mat4.mul(frame.projUnjittered, frame.view), frame.sun.dirRoot);
     if (cw <= 0) return;
     const sx = cx / cw;
@@ -479,9 +504,10 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
     // A sun outside the frame still lights the lens through the hood (flare.ts hoodTransmission); NDC x tan = image-plane tangent.
     const hood = hoodTransmission(Math.max(0, (Math.abs(sx) - 1) * tanX), Math.max(0, (Math.abs(sy) - 1) * tanY));
     if (hood <= 0) return;
+    // The first normalisation is still being made (the first frames of a page): no flare yet, and the feature is not idle.
+    const norm = flareNorm;
+    if (norm === null) return;
     flareHood = hood;
-    // Profiles normalised over the sphere outside the disc (numeric integrals; depend on the sun's size).
-    const flareNorm = flareNormalisation(frame.sun.angularRadius);
     const view: FlareView = {
       right: { x: frame.view[0]!, y: frame.view[4]!, z: frame.view[8]! },
       up: { x: frame.view[1]!, y: frame.view[5]!, z: frame.view[9]! },
@@ -503,10 +529,10 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
     const shift = lensShiftOf(frame.camera);
     const gf = ghostFrame(view, [sx, sy], rs);
     const lateral = ghostLateral(gf.offAxis);
-    const halo = STARBURST.haloEnergy * flareNorm.halo;
+    const halo = STARBURST.haloEnergy * norm.halo;
     f.set([hood, STARBURST.haloAngle, gf.axis[0], gf.axis[1]], 4);
     f.set([STARBURST.haloTint[0] * halo, STARBURST.haloTint[1] * halo, STARBURST.haloTint[2] * halo, 0], 8);
-    f.set([STARBURST.rayKnee, STARBURST.rayEnergy * flareNorm.rays, STARBURST.rayDiscSigma * rs, STARBURST.streakEnergy * flareNorm.streaks], 12);
+    f.set([STARBURST.rayKnee, STARBURST.rayEnergy * norm.rays, STARBURST.rayDiscSigma * rs, STARBURST.streakEnergy * norm.streaks], 12);
     f.set([STARBURST.fringeDepth, (2 * Math.PI) / STARBURST.fringePeriod, STARBURST.streakFan, 1 / STARBURST.fringeReach], 16);
     // Azimuth basis about the sun (flare.ts tangentBasis): the camera's up projected perpendicular to the sun, and sun x up.
     const sd = frame.sun.dirRoot;
@@ -535,7 +561,7 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
       f.set(
         [
           ...[gx, gy, g.radius, g.flip],
-          ...[g.tint[0], g.tint[1], g.tint[2], g.energy * flareNorm.ghosts[i]!],
+          ...[g.tint[0], g.tint[1], g.tint[2], g.energy * norm.ghosts[i]!],
           ...[blur, g.round, g.rim, (g.gradient * lateral) / g.radius],
           ...[g.chroma * lateral, g.vignette * gf.offAxis * g.radius, GHOST_CLIP_RADIUS * g.radius + 2 * blur, support],
           ...[g.aspect, g.hollow, g.bite * g.radius, g.biteShift * g.radius],
@@ -777,7 +803,8 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
       }
     },
 
-    isIdle: () => pendingLoads === 0 && (!parts.probe || probe.isIdle()),
+    // (Not idle while a normalisation of the flare is being made: a picture taken then would have no flare, or the one of before.)
+    isIdle: () => pendingLoads === 0 && (!parts.probe || probe.isIdle()) && !(parts.flare && flareNormaliser.busy),
 
     dispose() {
       milkyWayTex?.destroy();

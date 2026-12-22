@@ -154,10 +154,10 @@ function restingRows(u: UniverseCore): VesselRec[] {
 }
 
 /** How long the pad's keep-out stays closed by what rests in it, ticks: until the range recovers the last of it (`restRecoveryTime` from when it came to rest), and a safing at least while anything is there; 0 when it is clear. */
-function keepOutWait(u: UniverseCore, pad: PadRec, tick: number): number {
+function keepOutWait(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u)): number {
   const after = ticksOf(u.rules.pads.restRecoveryTime);
   let wait = 0;
-  for (const rec of restingRows(u)) {
+  for (const rec of resting) {
     if (rec.headTick > tick || !insideKeepOut(u, pad, rec)) continue;
     const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
     const rested = island ? (rec.restSinceTick === null ? 0 : island.tick - rec.restSinceTick) : tick - rec.headTick;
@@ -209,12 +209,12 @@ export function earliestCohortSlot(u: UniverseCore, siteId: string, facts: Vehic
  *   past it: THE END OF ITS BOOKED INTERVAL (never sooner than a safing from now), with the delay that adds
  *     over the plain plan: 'stayExtended' once its stay was extended, else 'padOccupied'.
  */
-export function padPlan(u: UniverseCore, pad: PadRec, now: number): { tick: number; delay: LaunchDelay | null } {
+export function padPlan(u: UniverseCore, pad: PadRec, now: number, resting?: readonly VesselRec[]): { tick: number; delay: LaunchDelay | null } {
   const cycle = cycleTicks(u);
   const current = pad.timetable.at(now);
   if (!current) {
     // Nothing is booked, but something rests inside the keep-out (lead decision F15): the pad is free when the range has recovered it.
-    const wait = keepOutWait(u, pad, now);
+    const wait = keepOutWait(u, pad, now, resting);
     return { tick: pad.timetable.firstFree(now + wait, cycle), delay: wait > 0 ? { kind: 'padOccupied', seconds: wait / TPS } : null };
   }
   // A FINISHED interval is read by its end (review 1, finding 8): the ticks a rolled-back cohort seat used lie
@@ -300,21 +300,54 @@ export function queuePlan(u: UniverseCore, siteId: string, clockId: string): Map
   const position = new Map<QueueEntry, number>();
   for (const c of CLASS_ORDER) left.filter((q) => q.padClass === c).forEach((q, i) => position.set(q, i + 1));
   // (What delays a pad delays every request planned behind the vehicle that stands on it.)
+  // (What rests inside the keep-outs is read once for the plan, not once a pad: `padPlan` with `resting`.)
+  const resting = restingRows(u);
   const pads = [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn).map((p) => {
-    const plan = padPlan(u, p, now);
+    const plan = padPlan(u, p, now, resting);
     return { pad: p, free: plan.tick, delay: plan.delay, current: p.timetable.at(now) };
   });
-  for (let guard = 0; left.length > 0 && guard < 100_000; guard++) {
+  // THE QUEUE's COST IS LINEAR IN ITS LENGTH (review 3, finding 8; request -55, F8): the waiting requests of each class are a
+  // list in the order they came, read from a mark that only moves forward; a pad takes the first of the largest class it serves
+  // that fits it. (The plan scanned the whole queue, and spliced it, for every request it placed: a spawn with 1,600 waiting took
+  // 636 ms of the directory's one thread, a freed pad 232 ms.)
+  const byRank = new Map<number, QueueEntry[]>();
+  for (const q of left) {
+    const r = rank(q.padClass);
+    const list = byRank.get(r);
+    if (list) list.push(q);
+    else byRank.set(r, [q]);
+  }
+  const reversed = ruleOff('queue.order');
+  if (reversed) for (const list of byRank.values()) list.reverse();
+  const mark = new Map<number, number>();
+  const placed = new Set<QueueEntry>();
+  let remaining = left.length;
+  for (let guard = 0; remaining > 0 && guard < 100_000; guard++) {
     // The pad that frees next (earliest tick, then the smallest class, then by id).
     pads.sort((a, b) => a.free - b.free || rank(a.pad.class) - rank(b.pad.class) || (a.pad.padId < b.pad.padId ? -1 : 1));
     let served = false;
     for (const slot of pads) {
       // Its own class first, then smaller ones: the first waiting request, of the largest class it may serve, that fits.
       let pick: QueueEntry | null = null;
-      for (const r of classesServed(slot.pad.class)) pick ??= firstWaiting(left, (q) => rank(q.padClass) === r && fits(slot.pad, q.facts));
+      for (const r of classesServed(slot.pad.class)) {
+        const list = byRank.get(r);
+        if (!list) continue;
+        let i = mark.get(r) ?? 0;
+        while (i < list.length && placed.has(list[i]!)) i++;
+        mark.set(r, i);
+        for (let k = i; k < list.length; k++) {
+          const q = list[k]!;
+          if (!placed.has(q) && fits(slot.pad, q.facts)) {
+            pick = q;
+            break;
+          }
+        }
+        if (pick) break;
+      }
       if (!pick) continue;
       out.set(pick, { position: position.get(pick) ?? 1, tick: ruleOff('queue.estimate') ? now : slot.free, delay: slot.delay });
-      left.splice(left.indexOf(pick), 1);
+      placed.add(pick);
+      remaining--;
       slot.free = slot.pad.timetable.firstFree(slot.free + cycle, cycle, slot.current);
       served = true;
       break;
@@ -327,6 +360,16 @@ export function queuePlan(u: UniverseCore, siteId: string, clockId: string): Map
 /** One tick of wall time, ms: two estimates of one plan tick, made at two moments, differ by less. */
 const TICK_MS = 1000 / TPS;
 
+/** A plan of a queue (`queuePlan`). */
+type QueuePlan = Map<QueueEntry, { position: number; tick: number; delay: LaunchDelay | null }>;
+
+/** A place in the queue as a waiting pilot reads it: exact up to 10, then its first two figures (11, 12, ..., 99, 100, 110, ..., 1,600). */
+function shownPlace(position: number): number {
+  if (position <= 10) return position;
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(position)) - 1);
+  return Math.floor(position / unit) * unit;
+}
+
 /**
  * Tell each waiting session its place and estimate when either changed. `all`: tell everybody (a resume).
  * `why`: what changed the plan, when the caller knows it and the plan itself does not say (a withdrawn pad).
@@ -338,11 +381,11 @@ const TICK_MS = 1000 / TPS;
  * the reason changed, AND WHEN THE TIME IT WAS LAST TOLD HAS COME while the plan is later: no quote is passed
  * in silence (the queue's timer fires at that time: `armQueueTimer`).
  */
-export function tellQueue(u: UniverseCore, siteId: string, clockId: string, all = false, why: LaunchDelay['kind'] | null = null): void {
+export function tellQueue(u: UniverseCore, siteId: string, clockId: string, all = false, why: LaunchDelay['kind'] | null = null, made: QueuePlan | null = null): void {
   const clock = u.clockOf(clockId);
   if (!clock) return;
   const now = u.tickOf(clock);
-  const plan = queuePlan(u, siteId, clockId);
+  const plan = made ?? queuePlan(u, siteId, clockId);
   const quoted = quoteNow(u);
   for (const [entry, at] of plan) {
     // (Nobody is there to be told: the place stands, and is stated again when the session is back, `padSocketBack`.)
@@ -358,7 +401,11 @@ export function tellQueue(u: UniverseCore, siteId: string, clockId: string, all 
     if (ruleOff('queue.reason')) reason = null;
     const kind = reason?.kind ?? null;
     // (A reason that lapses while the estimate stands needs no message; a new one is stated.)
-    if (!all && entry.toldPosition === at.position && !moved && !passed && (kind === null || kind === entry.toldReason)) continue;
+    // A PLACE IS TOLD WHEN IT MOVES BY A VISIBLE STEP (review 3, finding 8; request -55, F8): exactly up to 10, then when its
+    // first two figures change - not one message per freed pad for every request behind (1,595 for one pad of 1,600). Switch
+    // `queue.visibleStep`.
+    const samePlace = ruleOff('queue.visibleStep') ? entry.toldPosition === at.position : shownPlace(entry.toldPosition) === shownPlace(at.position);
+    if (!all && samePlace && !moved && !passed && (kind === null || kind === entry.toldReason)) continue;
     entry.toldPosition = at.position;
     entry.toldReadyUpMs = readyMs;
     entry.toldReason = kind;
@@ -433,12 +480,14 @@ export function serveQueue(u: UniverseCore, siteId: string, clockId: string): vo
     }
     if (!seated) break;
   }
-  tellQueue(u, siteId, clockId);
-  armQueueTimer(u, siteId, clockId);
+  // (One plan for the call: what is told and the timer are made of it.)
+  const plan = queuePlan(u, siteId, clockId);
+  tellQueue(u, siteId, clockId, false, null, plan);
+  armQueueTimer(u, siteId, clockId, plan);
 }
 
 /** One timer per waiting queue: the tick at which its first request is planned to be seated. */
-function armQueueTimer(u: UniverseCore, siteId: string, clockId: string): void {
+function armQueueTimer(u: UniverseCore, siteId: string, clockId: string, made: QueuePlan | null = null): void {
   const key = `queue:${siteId}:${clockId}`;
   u.disarm(key);
   const clock = u.clockOf(clockId);
@@ -448,7 +497,7 @@ function armQueueTimer(u: UniverseCore, siteId: string, clockId: string): void {
   // pad planned for an absent request takes the next one that is there.)
   if (!waiting(u, siteId, clockId).some((q) => !absent(u, q))) return;
   let first: number | null = null;
-  for (const at of queuePlan(u, siteId, clockId).values()) if (first === null || at.tick < first) first = at.tick;
+  for (const at of (made ?? queuePlan(u, siteId, clockId)).values()) if (first === null || at.tick < first) first = at.tick;
   if (first === null) return;
   // A pad that frees by an event serves the queue itself; one that frees by the passing of ticks (a finished
   // interval ahead of the clock) is served by this timer AT the tick the plan names. When the plan says a pad
@@ -634,9 +683,11 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   if (ruleOff('queue.waits')) return refuse('Every pad of the class is taken');
   const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
   u.queue.push(entry);
-  tellQueue(u, request.site, clock.id);
-  armQueueTimer(u, request.site, clock.id);
-  const at = queuePlan(u, request.site, clock.id).get(entry);
+  // (One plan for the call: what is told, the timer and the answer are made of it.)
+  const plan = queuePlan(u, request.site, clock.id);
+  tellQueue(u, request.site, clock.id, false, null, plan);
+  armQueueTimer(u, request.site, clock.id, plan);
+  const at = plan.get(entry);
   return { state: 'queued', position: at?.position ?? entry.toldPosition, etaSeconds: at ? Math.max(0, (at.tick - tick) / TPS) : 0, padClass, reason: ruleOff('queue.reason') ? null : (at?.delay ?? null) };
 }
 

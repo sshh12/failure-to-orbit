@@ -90,10 +90,10 @@ describe('formatters', () => {
     expect(n(formatLength(12_345, 'altitude'))).toBe('12 345 m');
     expect(n(formatLength(2_298_300))).toBe('2 298 km');
     expect(n(formatLength(998_765))).toBe('998.8 km');
-    expect(n(formatLength(2_298_300, 'apsis'))).toBe('2 298.3 km');
+    expect(n(formatLength(2_298_300, 'apsis'))).toBe('2 298 km');
     expect(n(formatLength(384_400_000))).toBe('384.4 Mm');
     expect(n(formatLength(-6_360_200))).toBe('−6 360 km');
-    expect(n(formatLength(-6_360_200, 'apsis'))).toBe('−6 360.2 km');
+    expect(n(formatLength(-6_360_200, 'apsis'))).toBe('−6 360 km');
     // An apoapsis a few metres up (a hover, a lift-off) reads in metres, not "0.0 km".
     expect(n(formatLength(16, 'apsis'))).toBe('16.0 m');
     expect(n(formatLength(15_500, 'apsis'))).toBe('15.5 km');
@@ -122,7 +122,7 @@ describe('formatters', () => {
     expect(n(formatApsis(15_200))).toBe('15.2 km');
     // Below 1 km (a hop, a hover, a lift-off) the apsis reads in metres.
     expect(n(formatApsis(360))).toBe('360 m');
-    expect(n(formatApsis(-1_736_400))).toBe('−1 736.4 km');
+    expect(n(formatApsis(-1_736_400))).toBe('−1 736 km');
     expect(n(formatApsis(384_400_000))).toBe('384.4 Mm');
     // The current altitude keeps metres up to 50 km (ascent, landing), and reads the 100 km orbit in km.
     expect(n(formatLength(49_960, 'altitude'))).toBe('49 960 m');

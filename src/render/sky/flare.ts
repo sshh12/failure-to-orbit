@@ -380,66 +380,99 @@ export const ghostSupport = (g: GhostDef, sunRadius: number): number => ((g.radi
 
 // ------------------------------------------------------------------------------------------- normalisation
 
-/** Integral over the sphere outside the solar disc of an axially symmetric profile (sr). */
-function ringIntegral(f: (theta: number) => number, sunRadius: number): number {
+/**
+ * An integral as a sum of `n` terms taken IN ORDER, each with the number of profile evaluations it costs: the
+ * whole of it is `seriesSum`, and a `FlareNormalisationJob` takes the same terms in the same order a few at a
+ * time, so that a normalisation made in slices is the one made at once, to the bit.
+ */
+interface Series {
+  n: number;
+  /** Term `i`, and the profile evaluations it took. */
+  term(i: number): { value: number; evaluations: number };
+}
+
+function seriesSum(series: Series): number {
   let s = 0;
-  const n = 6000;
-  const la = Math.log(sunRadius);
-  const lb = Math.log(Math.PI);
-  for (let i = 0; i < n; i++) {
-    // Logarithmic steps in theta: fine near the disc, where the narrow profiles are.
-    const th = Math.exp(la + ((i + 0.5) * (lb - la)) / n);
-    s += f(th) * 2 * Math.PI * Math.sin(th) * ((th * (lb - la)) / n);
-  }
+  for (let i = 0; i < series.n; i++) s += series.term(i).value;
   return s;
 }
 
+/** The integral over the sphere outside the solar disc of an axially symmetric profile (sr), as a series. */
+function ringSeries(f: (theta: number) => number, sunRadius: number): Series {
+  const n = 6000;
+  const la = Math.log(sunRadius);
+  const lb = Math.log(Math.PI);
+  const out = { value: 0, evaluations: 1 };
+  return {
+    n,
+    term: (i) => {
+      // Logarithmic steps in theta: fine near the disc, where the narrow profiles are.
+      const th = Math.exp(la + ((i + 0.5) * (lb - la)) / n);
+      out.value = f(th) * 2 * Math.PI * Math.sin(th) * ((th * (lb - la)) / n);
+      return out;
+    },
+  };
+}
+
 /**
- * Integral over the sphere outside the disc (sr) of a profile of (theta, phi) made of radial lines no narrower
- * than `minSigma` (rad): rings in logarithmic steps out to RAY_REACH, each sampled at half that width.
+ * The integral over the sphere outside the disc (sr) of a profile of (theta, phi) made of radial lines no
+ * narrower than `minSigma` (rad), as a series: rings in logarithmic steps out to RAY_REACH, each sampled at half
+ * that width (a term is a ring).
  */
-function lineSetIntegral(profile: (theta: number, phi: number) => number, sunRadius: number, minSigma: (theta: number) => number): number {
-  let s = 0;
+function lineSetSeries(profile: (theta: number, phi: number) => number, sunRadius: number, minSigma: (theta: number) => number): Series {
   const nt = 700;
   const la = Math.log(sunRadius);
   const lb = Math.log(RAY_REACH);
-  for (let i = 0; i < nt; i++) {
-    const th = Math.exp(la + ((i + 0.5) * (lb - la)) / nt);
-    const np = Math.min(6000, Math.max(SPIKE_COUNT * 24, Math.ceil((4 * Math.PI * th) / minSigma(th))));
-    let ring = 0;
-    for (let j = 0; j < np; j++) ring += profile(th, -Math.PI + ((j + 0.5) * 2 * Math.PI) / np);
-    s += ((ring * 2 * Math.PI) / np) * Math.sin(th) * ((th * (lb - la)) / nt);
-  }
-  return s;
+  const out = { value: 0, evaluations: 0 };
+  return {
+    n: nt,
+    term: (i) => {
+      const th = Math.exp(la + ((i + 0.5) * (lb - la)) / nt);
+      const np = Math.min(6000, Math.max(SPIKE_COUNT * 24, Math.ceil((4 * Math.PI * th) / minSigma(th))));
+      let ring = 0;
+      for (let j = 0; j < np; j++) ring += profile(th, -Math.PI + ((j + 0.5) * 2 * Math.PI) / np);
+      out.value = ((ring * 2 * Math.PI) / np) * Math.sin(th) * ((th * (lb - la)) / nt);
+      out.evaluations = np;
+      return out;
+    },
+  };
 }
 
 const lineSigma = (sunRadius: number, fan: number) => (theta: number): number => Math.sqrt((STARBURST.rayDiscSigma * sunRadius) ** 2 + (fan * theta) ** 2);
 
+const raySeries = (lambda: number, sunRadius: number): Series => lineSetSeries((th, phi) => rayProfile(th, phi, sunRadius, lambda), sunRadius, lineSigma(sunRadius, Math.min(...BLADES.map((b) => b.fan))));
+const streakSeries = (lambda: number, sunRadius: number): Series => lineSetSeries((th, phi) => streakProfile(th, phi, sunRadius, lambda), sunRadius, lineSigma(sunRadius, STARBURST.streakFan));
+
 /** Integral of the ray set of one channel over the sphere outside the disc (sr). */
-export const rayIntegral = (lambda: number, sunRadius: number): number =>
-  lineSetIntegral((th, phi) => rayProfile(th, phi, sunRadius, lambda), sunRadius, lineSigma(sunRadius, Math.min(...BLADES.map((b) => b.fan))));
+export const rayIntegral = (lambda: number, sunRadius: number): number => seriesSum(raySeries(lambda, sunRadius));
 
 /** Integral of the streak table of one channel over the sphere outside the disc (sr). */
-export const streakIntegral = (lambda: number, sunRadius: number): number => lineSetIntegral((th, phi) => streakProfile(th, phi, sunRadius, lambda), sunRadius, lineSigma(sunRadius, STARBURST.streakFan));
+export const streakIntegral = (lambda: number, sunRadius: number): number => seriesSum(streakSeries(lambda, sunRadius));
 
-/** Integral of a ghost's green image over the sphere (sr), unclipped and without the lateral terms (the sun on the axis). */
-export function ghostIntegral(g: GhostDef, sunRadius: number): number {
+/** The integral of a ghost's green image over the sphere (sr), as a series (a term is a ring about the ghost's centre). */
+function ghostSeries(g: GhostDef, sunRadius: number): Series {
   const f: GhostFrame = { axis: [0, 1], offAxis: 0, sunRadius };
   const support = ghostSupport(g, sunRadius);
-  let s = 0;
   const nr = 400;
   const np = 420;
-  for (let i = 0; i < nr; i++) {
-    const th = ((i + 0.5) * support) / nr;
-    let ring = 0;
-    for (let j = 0; j < np; j++) {
-      const phi = ((j + 0.5) * 2 * Math.PI) / np;
-      ring += ghostShape(g, f, th * Math.sin(phi), th * Math.cos(phi));
-    }
-    s += ((ring * 2 * Math.PI) / np) * Math.sin(th) * (support / nr);
-  }
-  return s;
+  const out = { value: 0, evaluations: np };
+  return {
+    n: nr,
+    term: (i) => {
+      const th = ((i + 0.5) * support) / nr;
+      let ring = 0;
+      for (let j = 0; j < np; j++) {
+        const phi = ((j + 0.5) * 2 * Math.PI) / np;
+        ring += ghostShape(g, f, th * Math.sin(phi), th * Math.cos(phi));
+      }
+      out.value = ((ring * 2 * Math.PI) / np) * Math.sin(th) * (support / nr);
+      return out;
+    },
+  };
 }
+
+/** Integral of a ghost's green image over the sphere (sr), unclipped and without the lateral terms (the sun on the axis). */
+export const ghostIntegral = (g: GhostDef, sunRadius: number): number => seriesSum(ghostSeries(g, sunRadius));
 
 export interface FlareNormalisation {
   /** 1 / integral (1/sr) of the halo, the rays and the streaks (green channel), each ghost (green channel). */
@@ -453,17 +486,115 @@ export interface FlareNormalisation {
 
 let normCache: FlareNormalisation | null = null;
 
-/** Normalisation of the flare profiles for a solar disc of angular radius `sunRadius` (recomputed when it changes by 0.1 %). */
+/** The share of the solar radius by which it may differ from the one a normalisation was made for before another is made. */
+export const FLARE_NORMALISATION_STEP = 1e-3;
+
+/** True when a normalisation made for `madeFor` still serves a disc of angular radius `sunRadius`. */
+const normalisationServes = (madeFor: number, sunRadius: number): boolean => Math.abs(sunRadius - madeFor) < FLARE_NORMALISATION_STEP * sunRadius;
+
+/**
+ * Normalisation of the flare profiles for a solar disc of angular radius `sunRadius` (recomputed when it changes
+ * by 0.1 %), MADE AT ONCE: 2.7 million profile evaluations, a third of a second of one core. The CPU
+ * references and the tests call it; A FRAME NEVER DOES (`FlareNormaliser`).
+ */
 export function flareNormalisation(sunRadius: number): FlareNormalisation {
-  if (normCache && Math.abs(sunRadius - normCache.sunRadius) < 1e-3 * sunRadius) return normCache;
+  if (normCache && normalisationServes(normCache.sunRadius, sunRadius)) return normCache;
   normCache = {
-    halo: 1 / ringIntegral(glareHalo, sunRadius),
+    halo: 1 / seriesSum(ringSeries(glareHalo, sunRadius)),
     rays: 1 / rayIntegral(1, sunRadius),
     streaks: 1 / streakIntegral(1, sunRadius),
     ghosts: GHOSTS.map((g) => 1 / ghostIntegral(g, sunRadius)),
     sunRadius,
   };
   return normCache;
+}
+
+/**
+ * THE SAME NORMALISATION MADE IN SLICES: `step(evaluations)` takes terms of the integrals, in their order, until
+ * it has made at least that many profile evaluations (it ends on a whole term: a ring of at most 6,000), and
+ * returns the normalisation once the last term is in, null before. The result is `flareNormalisation(sunRadius)`
+ * to the bit, however the slices are cut.
+ */
+export interface FlareNormalisationJob {
+  readonly sunRadius: number;
+  /** Profile evaluations made so far. */
+  readonly evaluations: number;
+  step(evaluations: number): FlareNormalisation | null;
+}
+
+export function startFlareNormalisation(sunRadius: number): FlareNormalisationJob {
+  // The integrals in the order `flareNormalisation` takes them: the halo, the rays, the streaks, each ghost.
+  const series: Series[] = [ringSeries(glareHalo, sunRadius), raySeries(1, sunRadius), streakSeries(1, sunRadius), ...GHOSTS.map((g) => ghostSeries(g, sunRadius))];
+  const sums: number[] = [];
+  let at = 0;
+  let i = 0;
+  let sum = 0;
+  let made = 0;
+  let result: FlareNormalisation | null = null;
+  return {
+    sunRadius,
+    get evaluations() {
+      return made;
+    },
+    step(evaluations) {
+      let left = evaluations;
+      while (result === null && left > 0) {
+        const s = series[at]!;
+        if (i < s.n) {
+          const t = s.term(i++);
+          sum += t.value;
+          made += t.evaluations;
+          left -= t.evaluations;
+        }
+        if (i >= s.n) {
+          sums.push(sum);
+          sum = 0;
+          i = 0;
+          at++;
+          if (at >= series.length) result = { halo: 1 / sums[0]!, rays: 1 / sums[1]!, streaks: 1 / sums[2]!, ghosts: sums.slice(3).map((v) => 1 / v), sunRadius };
+        }
+      }
+      return result;
+    },
+  };
+}
+
+/**
+ * THE NORMALISATION A FRAME USES, never made inside one frame (request app-integration-20: the browser mission's
+ * one long stall, 617 ms in the sky's `prepare` at the Moon's arrival, was `flareNormalisation` made whole in the
+ * frame in which the star's angular radius had moved by 0.1 % since the last one).
+ *
+ * `update(sunRadius, spend)` is called once a frame, whether the flare is drawn in it or not: it works on the
+ * normalisation for the radius of the frame in which the work began, `spend(job)` deciding how much of it this
+ * frame makes (the feature: slices until a time budget is spent), and returns the normalisation TO DRAW WITH: the
+ * last finished one (made for a radius the star has since moved from by a little more than 0.1 % at most, and
+ * replaced when its successor is whole), or null until the first one is whole. `busy` while one is being made.
+ */
+export interface FlareNormaliser {
+  readonly busy: boolean;
+  update(sunRadius: number, spend: (job: FlareNormalisationJob) => FlareNormalisation | null): FlareNormalisation | null;
+}
+
+export function createFlareNormaliser(): FlareNormaliser {
+  let current: FlareNormalisation | null = null;
+  let job: FlareNormalisationJob | null = null;
+  return {
+    get busy() {
+      return job !== null;
+    },
+    update(sunRadius, spend) {
+      if (!(sunRadius > 0)) return current;
+      if (job === null && (current === null || !normalisationServes(current.sunRadius, sunRadius))) job = startFlareNormalisation(sunRadius);
+      if (job !== null) {
+        const done = spend(job);
+        if (done !== null) {
+          current = done;
+          job = null;
+        }
+      }
+      return current;
+    },
+  };
 }
 
 // ------------------------------------------------------------------------------------------------- CPU model
