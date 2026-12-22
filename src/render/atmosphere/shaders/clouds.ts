@@ -842,11 +842,10 @@ fn cloudMeanDepth(x: f32) -> f32 {
 
 /// Transmittance at which a cloud counts as opaque and its ray ends.
 const CLOUD_OPAQUE = 0.015;
-/// Stretches of cloud of a ray that are lit apart: the last one only where the cloud begins within 3 CLOUD_NEAR
-/// (further away what lies behind two clouds is too small to be worth its light).
+/// Stretches of cloud of a ray that are lit apart: the last one only of a near cloud.
 const CLOUD_LIGHTS = 3;
-/// How far the cloud around the eye reaches, m: it fills the picture, and its wisps cover many pixels each.
-const CLOUD_NEAR = 1000.0;
+/// A cloud nearer than this, m, is large in the picture: half steps, and one lit stretch more.
+const CLOUD_NEAR = 3000.0;
 
 struct CloudRay {
   color: vec4f,   // rgb = pre-exposed premultiplied radiance, a = transmittance
@@ -929,17 +928,15 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       // (And where a pixel is several hundred metres wide the cloud is a layer of fractions, integrated over
       // the altitudes of each step: steps up to twice as long carry it as well.)
       let wideStep = 1.0 + smoothstep(300.0, 1000.0, t * pixelAngle);
-      // (Around the eye the minimum step is shorter: a wisp of twenty metres is thick enough to hide what is
-      // behind it, and a ray that steps over it is a hole in the cloud.)
-      let shortest = atmo.cloudMarch.y * mix(0.3, 1.0, saturate(t / CLOUD_NEAR));
-      var dt = atmo.cloudLow3.z * clamp(t * atmo.cloudMarch.x * m, shortest, max(atmo.cloudMarch.z * wideStep, select(0.8, 1.2, exact) * t * pixelAngle) * m);
+      // (Around the eye the steps are short whatever the quality level: a wisp of twenty metres is thick
+      // enough to hide what is behind it, and a ray that steps over it is a hole in the cloud.)
+      let away = saturate(t / 1000.0);
+      var dt = mix(1.0, atmo.cloudLow3.z, away) * clamp(t * atmo.cloudMarch.x * m, atmo.cloudMarch.y * mix(0.3, 1.0, away), max(atmo.cloudMarch.z * wideStep, select(0.8, 1.2, exact) * t * pixelAngle) * m);
       // (A steep ray does not step over a flat cloud: at most some sixty metres of altitude at a time, or
       // three fifths of what the pixel covers.)
       let hA = atmoRayAltitude(ray, s);
       dt = min(dt, atmo.cloudLow3.z * max(60.0, 0.6 * t * pixelAngle) * m * dt / max(abs(atmoRayAltitude(ray, s + dt) - hA), 1.0));
-      // (The surface of a cloud is what is seen of it: half steps until most of the light is stopped, and all
-      // the way through wisps around the eye.)
-      if (inCloud && halfSteps && (st.T > 0.3 || t < CLOUD_NEAR)) { dt *= 0.5; }
+      if (inCloud && halfSteps && t < CLOUD_NEAR) { dt *= 0.5; }
       dt = min(dt, max(sEnd - s, 1.0));
       // In clear air the sample sits at the pixel's own phase of the step; inside a cloud the steps are
       // counted from its surface and sampled at their middle: the same picture from every march.
@@ -1056,7 +1053,7 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       let apart = sIn - sLast > 1.0;
       sLast = s;
       if (lit[at].w > 0.0 && (apart || (lit[at].w > 0.3 && den.layer < 0.9))) {
-        if (at < select(CLOUD_LIGHTS - 2, CLOUD_LIGHTS - 1, tFront < 3.0 * CLOUD_NEAR)) { at += 1; } else if (apart && lit[at].posW < st.T) { lit[at] = CloudLit(lit[at].w, 0.0, 0.0, vec4f(0.0), 0.0); }
+        if (at < select(CLOUD_LIGHTS - 2, CLOUD_LIGHTS - 1, tFront < CLOUD_NEAR)) { at += 1; } else if (apart && lit[at].posW < st.T) { lit[at] = CloudLit(lit[at].w, 0.0, 0.0, vec4f(0.0), 0.0); }
       }
       lit[at].w += w;
       if (!(apart && lit[at].posW > 0.0)) {
