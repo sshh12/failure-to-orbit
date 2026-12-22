@@ -37,7 +37,7 @@ function rig(over: Partial<PublisherSettings> = {}, sessions: string[] = []) {
     now: () => now,
     source: () => (open ? source : null),
     state: () => (open ? 'open' : 'maintenance'),
-    lobby: () => ({ id: 'lobby', name: 'Public', region: 'local', kind: 'public', build: 'b1', defsHash: 'h1', softCap: 20, timeModelSummary: 'one clock' }),
+    lobby: () => ({ id: 'lobby', name: 'Public', region: 'local', kind: 'public', build: 'b1', defsHash: 'h1', tiles: { earth: 'e1' }, softCap: 20, timeModelSummary: 'one clock' }),
     liveSession: (token) => sessions.includes(token),
     encodeCensus: (d) => encodeDocument(d),
     sent: (bytes) => {
@@ -106,7 +106,7 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
     await r.get('/live.json');
     expect(r.asked.live).toBe(2);
     const status = r.json<StatusDocument>(await r.get('/status.json', { acceptsGzip: false }));
-    expect(status).toEqual({ pollAfterS: 4, state: 'open', build: 'b1', defsHash: 'h1', rulesId: 'default', rulesVersion: 1, liveTick: 1000, online: 3, softCap: 20 });
+    expect(status).toEqual({ pollAfterS: 4, state: 'open', build: 'b1', defsHash: 'h1', rulesId: 'default', rulesVersion: 1, liveTick: 1000, tiles: { earth: 'e1' }, online: 3, softCap: 20 });
     const snap = (await r.get('/census/earth', { acceptsGzip: false }))!;
     expect(snap.headers['Content-Type']).toBe('application/octet-stream');
     expect(decodeDocument(snap.body)).toMatchObject({ ok: true, document: { type: 'censusSnapshot', soi: 'earth', seq: 4, pollAfterS: 4 } });

@@ -47,7 +47,7 @@ describe('the hostile sweep against the product\'s isolate', () => {
     const handles = new HandleTableIn();
     const waiters: { want: (m: FromShard) => boolean; resolve: (m: FromShard | null) => void }[] = [];
     const host = new ShardHost({
-      init: { name: 'game', defsDir: path.join(repoRoot, 'data', 'defs'), tilesDir: path.join(repoRoot, 'data', 'tiles'), tileStoreBytes: 256 * 1024 * 1024, rules: 'default', rulesFile: null, epochTick: 112_588_900_000, cadence: { ...DEFAULT_CHECKPOINT_CADENCE }, idleHeartbeatS: 30, idleReleaseS: 600, readyAheadS: 60, trailingBatchTicks: 30, shipsEveryS: 10, padGroundMarginM: 600, compactOutcomes: false, withholdPoses: false },
+      init: { name: 'game', defsDir: path.join(repoRoot, 'data', 'defs'), tiles: { kind: 'dir', root: path.join(repoRoot, 'data', 'tiles') }, tileStoreBytes: 256 * 1024 * 1024, rules: 'default', rulesFile: null, epochTick: 112_588_900_000, cadence: { ...DEFAULT_CHECKPOINT_CADENCE }, idleHeartbeatS: 30, idleReleaseS: 600, readyAheadS: 60, trailingBatchTicks: 30, shipsEveryS: 10, padGroundMarginM: 600, compactOutcomes: false, withholdPoses: false },
       flushMs: 8,
       heapLimitMb: 1024,
       onMessage: (m) => {

@@ -2693,6 +2693,8 @@ export interface StatusDocument {
   rulesId: string;
   rulesVersion: number;
   liveTick: number;
+  /** THE GROUND the server's height authority stands on: tile set -> `TileManifest.contentHash`. A client that reads other tiles collides with other ground. */
+  tiles: Record<string, string>;
   /** Pilots connected, and the admission cap. */
   online: number;
   softCap: number;

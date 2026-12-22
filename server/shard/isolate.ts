@@ -3,8 +3,9 @@
  * authority, one `ShardCore`, and the loop that asks it for a pass and SLEEPS to the next boundary (never
  * spinning; an idle universe sleeps to its earliest timer and is woken by what arrives).
  *
- * The terrain authority reads the plain-file tile tree (`TILES_DIR`), which is what the host stack has. The
- * shard-wide store in shared memory over the pack source (10.5) is not built yet: docs/handoff/server-persistence.md.
+ * It loads its library and the ground of the launch bodies BEFORE THE LEASE IS TAKEN and says `prepared`: a deployment
+ * whose definitions or tiles cannot be read is found out while the process it would replace still flies everybody, and
+ * the takeover itself is a restore from memory.
  */
 import { parentPort, workerData, type MessagePort } from 'node:worker_threads';
 import path from 'node:path';
@@ -12,20 +13,22 @@ import type { UniverseRules } from '@/core/contracts/net';
 import type { CheckpointCadence } from '@/core/contracts/universe';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { completeRules, loadDefs, validateRules } from '@/core/defs/loader';
+import { createBodySystem } from '@/sim/bodies/bodySystem';
+import { BodyFrames } from '@/sim/island/frames';
 import { createTerrainProvider } from '@/terrain';
-import { createFsTileSource } from '@/terrain/fsTileSource';
 import fs from 'node:fs';
 import type { FromShard, ToShard } from '../link/messages';
 import { portLink } from '../link/port';
 import { ShardCore, type ShardSettings } from './core';
-import { shardTerrainOptions } from './ground';
+import { homeGround, shardTerrainOptions } from './ground';
 import { IslandThread, type SplitMemory } from './split';
+import { shardTiles, type TileSupply } from './tiles';
 
 export interface IsolateInit {
   kind: string;
   name: string;
   defsDir: string;
-  tilesDir: string;
+  tiles: TileSupply;
   tileStoreBytes: number;
   rules: string;
   rulesFile: string | null;
@@ -40,6 +43,11 @@ export interface IsolateInit {
   compactOutcomes: boolean;
   withholdPoses: boolean;
 }
+
+/** The slot a launch body is held under from the preparation until the shard's own hold of it stands. */
+const preparedSlot = (bodyId: string): string => `shard/prepared:${bodyId}`;
+/** How often a shard whose pass waits for tiles says that it waits, ms (the process ends one that says nothing: `ISOLATE_SILENCE_MS`). */
+const WAITING_EVERY_MS = 1000;
 
 /** The lobby's rule set by a shard's start settings: a set of the library by name, or a rehearsal's document outside the library (`rulesFile`), completed against the defaults like the library's own. */
 export function lobbyRules(init: Pick<IsolateInit, 'rules' | 'rulesFile'>, log: (event: string, fields?: Record<string, unknown>) => void): { rulesName: string; rulesDoc: UniverseRules | null } {
@@ -75,7 +83,7 @@ export interface IslandIsolateInit extends IsolateInit {
 export async function runIslandIsolate(): Promise<void> {
   const init = workerData as IslandIsolateInit;
   const defs = await loadDefs(fsDefSource(path.resolve(init.defsDir)));
-  const terrain = await createTerrainProvider(defs, createFsTileSource(path.resolve(init.tilesDir)), shardTerrainOptions(init.tileStoreBytes));
+  const terrain = await createTerrainProvider(defs, shardTiles(init.tiles, () => undefined).source, shardTerrainOptions(init.tileStoreBytes));
   new IslandThread({ defs, terrain, settings: shardSettings(init, init.lobby), port: init.port, memory: init.memory, now: () => performance.now() });
 }
 
@@ -88,14 +96,30 @@ export async function runIsolate(): Promise<void> {
   try {
     const defs = await loadDefs(fsDefSource(path.resolve(init.defsDir)));
     const rules = lobbyRules(init, log);
-    const terrain = await createTerrainProvider(defs, createFsTileSource(path.resolve(init.tilesDir)), shardTerrainOptions(init.tileStoreBytes));
+    const tiles = shardTiles(init.tiles, log);
+    const terrain = await createTerrainProvider(defs, tiles.source, shardTerrainOptions(init.tileStoreBytes));
+    const t0 = performance.now();
+    const launch = homeGround(new BodyFrames(createBodySystem(defs), terrain)).launch;
+    for (const id of launch) {
+      const r = await terrain.loadBody(id, preparedSlot(id));
+      if (!r.ok) throw new Error(`shard: the ground of the launch body "${id}" does not fit the tile store (TILE_STORE_MB)`);
+    }
+    link.send([{ t: 'prepared', ms: performance.now() - t0 }]);
+    setInterval(() => {
+      const forMs = tiles.waitingMs();
+      if (forMs !== null && forMs >= WAITING_EVERY_MS) link.send([{ t: 'waiting', forMs }]);
+    }, WAITING_EVERY_MS).unref();
     const core = new ShardCore({
       defs,
       terrain,
       settings: shardSettings(init, rules),
       now: () => performance.now(),
       wall: () => Date.now(),
-      send: (messages) => link.send(messages),
+      send: (messages) => {
+        link.send(messages);
+        // (The shard holds the launch bodies itself now: this hold would keep their pinned pads past a rest.)
+        if (messages.some((m) => m.t === 'ready')) for (const id of launch) terrain.release(preparedSlot(id));
+      },
       log,
     });
     let wake: (() => void) | null = null;

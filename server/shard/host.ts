@@ -17,9 +17,13 @@ import { portLink, type LinkEnd } from '../link/port';
 import { ISLAND_KIND, ISOLATE_KIND } from './entry';
 import { lobbyRules, type IslandIsolateInit, type IsolateInit } from './isolate';
 import { DirectoryThread, splitMemory, type SplitMemory } from './split';
+import { supplyOf, type TileOrigin } from './tiles';
+
+/** What an isolate is started with, its tiles by where this process has them from (`./tiles.ts`). */
+export type ShardInit = Omit<IsolateInit, 'kind' | 'tiles'> & { tiles: TileOrigin };
 
 export interface ShardHostOptions {
-  init: Omit<IsolateInit, 'kind'>;
+  init: ShardInit;
   flushMs: number;
   /** The isolate's old-generation heap limit, MB (a worker isolate's budget is 200 MB plus what it holds of islands; 16.2). */
   heapLimitMb: number;
@@ -61,8 +65,10 @@ export class ShardHost {
     const self = fileURLToPath(import.meta.url);
     const bundled = !self.endsWith('.ts');
     const file = bundled ? self : path.join(path.dirname(self), 'entry.ts');
+    const { tiles, transfer } = supplyOf(this.opts.init.tiles);
     const worker = new Worker(file, {
-      workerData: { ...this.opts.init, kind: ISOLATE_KIND } satisfies IsolateInit,
+      workerData: { ...this.opts.init, tiles, kind: ISOLATE_KIND } satisfies IsolateInit,
+      transferList: transfer,
       execArgv: bundled ? [] : ['--import', 'tsx'],
       resourceLimits: { maxOldGenerationSizeMb: this.opts.heapLimitMb },
     });
@@ -129,7 +135,7 @@ const ALONE_PASS_MS = (CONTROL_TICK_STEPS * 1000) / TICKS_PER_SECOND;
 const ALONE_PASSES_TO_A_WHOLE_STORE = 30;
 
 export interface SplitShardHostOptions {
-  init: Omit<IsolateInit, 'kind'>;
+  init: ShardInit;
   /** The worker isolate's old-generation heap limit, MB. */
   heapLimitMb: number;
   onMessage: (message: FromShard) => void;
@@ -196,9 +202,10 @@ export class SplitShardHost implements ShardLike {
     const bundled = !self.endsWith('.ts');
     const file = bundled ? self : path.join(path.dirname(self), 'entry.ts');
     const { port1, port2 } = new MessageChannel();
+    const { tiles, transfer } = supplyOf(this.opts.init.tiles);
     const worker = new Worker(file, {
-      workerData: { ...this.opts.init, kind: ISLAND_KIND, port: port2, memory: this.memory!, lobby: this.lobby! } satisfies IslandIsolateInit,
-      transferList: [port2],
+      workerData: { ...this.opts.init, tiles, kind: ISLAND_KIND, port: port2, memory: this.memory!, lobby: this.lobby! } satisfies IslandIsolateInit,
+      transferList: [port2, ...transfer],
       execArgv: bundled ? [] : ['--import', 'tsx'],
       resourceLimits: { maxOldGenerationSizeMb: this.opts.heapLimitMb },
     });
@@ -238,6 +245,7 @@ export class SplitShardHost implements ShardLike {
     const lobby = this.lobby;
     const memory = (this.memory = splitMemory());
     const { worker, port } = this.isolate();
+    const t0 = performance.now();
     void (async () => {
       const defs = await loadDefs(fsDefSource(path.resolve(init.defsDir)));
       if (this.worker !== worker) return;
@@ -262,6 +270,8 @@ export class SplitShardHost implements ShardLike {
       this.thread = thread;
       thread.onWake = () => this.wake?.();
       thread.receive(this.early.splice(0));
+      await thread.ready;
+      this.opts.onMessage({ t: 'prepared', ms: performance.now() - t0 });
       await this.loop(thread);
     })().catch((e) => this.fatal(e));
   }

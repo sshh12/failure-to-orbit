@@ -100,7 +100,7 @@ export interface PackReaderClient extends PackTileSource {
   fail(reason: string): void;
 }
 
-const EMPTY_STATS: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0 };
+const EMPTY_STATS: PackSourceStats = { requests: {}, bytesReceived: {}, failures: {}, bytesNeeded: 0, fromBoot: 0, fromCache: 0, fromNetwork: 0, fromMemory: 0, memoryBytes: 0, packListLoads: 0, cacheErrors: 0, bootSetsRefused: [] };
 
 /** A copy with a buffer of its own, fit to be transferred. */
 const own = (b: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(b) as Uint8Array<ArrayBuffer>;

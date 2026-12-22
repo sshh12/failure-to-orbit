@@ -54,7 +54,7 @@ describe('review 2, finding 5: the operator is never blind, health tells the tru
 
   it('(b) HEALTHY AND READY, STATE BY STATE: ready only while active; unhealthy when closed or stopped; standby healthy (a rollout\'s new process waits there for the lease); recovering healthy and not ready, saying for how long; the entry\'s /healthz and /readyz answer from them, naming each role\'s state', () => {
     const table: Record<GameState, [ok: boolean, ready: boolean]> = {
-      standby: [true, false],
+      preparing: [false, false], standby: [true, false],
       starting: [true, false],
       active: [true, true],
       recovering: [true, false],

@@ -68,6 +68,8 @@ export interface LobbyIdentity {
   kind: LobbySummary['kind'];
   build: string;
   defsHash: string;
+  /** The ground in force: tile set -> contentHash. */
+  tiles: Record<string, string>;
   /** The admission cap; null: lifted (a rehearsal with the operator switch on). */
   softCap: number | null;
   timeModelSummary: string;
@@ -252,7 +254,7 @@ export class Publisher {
       // (A process that cannot ask its directory still says what it is: a client reads `maintenance` and waits.)
       const id = d.lobby();
       const facts = source ? (this.lastFacts = (await source.status()).lobby) : this.lastFacts;
-      const doc: StatusDocument = { pollAfterS, state: d.state(), build: id.build, defsHash: id.defsHash, rulesId: facts?.rulesId ?? '', rulesVersion: facts?.rulesVersion ?? 0, liveTick: facts?.liveTick ?? 0, online: facts?.online ?? 0, softCap: id.softCap ?? Number.MAX_SAFE_INTEGER };
+      const doc: StatusDocument = { pollAfterS, state: d.state(), build: id.build, defsHash: id.defsHash, rulesId: facts?.rulesId ?? '', rulesVersion: facts?.rulesVersion ?? 0, liveTick: facts?.liveTick ?? 0, tiles: id.tiles, online: facts?.online ?? 0, softCap: id.softCap ?? Number.MAX_SAFE_INTEGER };
       return json(doc);
     }
     if (!source) return null;

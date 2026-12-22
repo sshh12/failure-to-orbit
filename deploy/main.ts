@@ -48,9 +48,10 @@ function packListService(): PackListService | null {
   const dir = env.PACK_SETS_DIR;
   const file = env.PACK_SETS_FILE ?? (dir ? null : PACK_SETS_FILE);
   if (!bucket && !mirror) return null;
-  const sets = dir ? () => packSetsFromDir(dir) : () => readPackSetsFile(path.resolve(file!));
+  // Read once: the server stands on these tiles until it ends, so its clients are handed the same ones until then.
+  const doc = dir ? packSetsFromDir(dir) : readPackSetsFile(path.resolve(file!));
   const order = (env.PACK_MIRROR_ORDER ?? 'bucket,mirror').split(',').map((s) => s.trim()) as ('bucket' | 'mirror')[];
-  return createPackListService({ bucket, mirror, order, sets, now: () => Date.now() });
+  return createPackListService({ bucket, mirror, order, sets: () => doc, now: () => Date.now() });
 }
 
 async function main(): Promise<void> {

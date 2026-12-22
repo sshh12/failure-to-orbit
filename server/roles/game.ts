@@ -3,10 +3,11 @@
  * the gateway, the directory role (the lease, the single batch writer, the read of a restart) and the API's
  * first routes; its shard is a worker isolate started when the process holds the lease.
  *
- *   start     the start check (15.2); then STANDBY: healthy, the gateway refuses with `standby`, nothing is
- *             read or written. It asks for the lease every second.
- *   lease     the advisory lock taken: migrations, the token, the store read, the isolate started with what
- *             the store held (the restore), and ACTIVE when the isolate says `ready`.
+ *   start     the start check (15.2), and the isolate started: PREPARING until it has the definitions and the ground of
+ *             the launch bodies; then STANDBY: healthy, the gateway refuses with `standby`, nothing is read or
+ *             written. It asks for the lease every second.
+ *   lease     the advisory lock taken: migrations, the token, the store read, the isolate told what the store held
+ *             (the restore), and ACTIVE when it says `ready`.
  *   drain     (SIGTERM through the program entry, or the stack's stop message) the gateway refuses new sockets,
  *             the shard freezes every clock at a tick boundary and checkpoints every island, the last batch is
  *             made durable, the sessions are told and closed, the lease is released. The freeze is logged.
@@ -28,6 +29,7 @@ import type { Duplex } from 'node:stream';
 import type pg from 'pg';
 import { WebSocketServer } from 'ws';
 import { DEFAULT_UNIVERSE_RULES, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
+import type { PackList } from '@/core/contracts/terrain';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import { encodeDocument, WS_SERVER_OPTIONS } from '@/net';
 import { requestAddress } from '../address';
@@ -46,7 +48,8 @@ import { Accounts } from '../gate/identity';
 import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
 import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
 import { Publisher, type DocumentSource } from '../pub/publisher';
-import { ShardHost, SplitShardHost, type ShardLike } from '../shard/host';
+import { ShardHost, SplitShardHost, type ShardInit, type ShardLike } from '../shard/host';
+import { tilesInForce, type TileOrigin } from '../shard/tiles';
 import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
 
 interface LoggerLike {
@@ -63,7 +66,7 @@ export interface RoleContextLike {
   egress: { record(route: string, bytes: number, address?: string): void };
   build: { buildId: string; commit: string | null };
   /** The entry's shared services: the pack list (10.4), where the process was configured with a bucket or a mirror. */
-  services?: { packList: { get(): Promise<unknown> } | null };
+  services?: { packList: { get(): Promise<PackList> } | null };
   http: {
     add(handler: (req: http.IncomingMessage, res: http.ServerResponse) => boolean | Promise<boolean>, options?: { metered?: (path: string) => boolean }): void;
     /** One handler for upgrade requests (a WebSocket) on a path of the process's one port. */
@@ -104,14 +107,12 @@ const gameRole = {
   kind: 'service' as const,
   async start(ctx: RoleContextLike): Promise<RoleHandleLike> {
     const settings = settingsFromEnv(ctx.env);
-    // THE ADDRESS EVERY LIMIT IS COUNTED ON (server/address.ts `requestAddress`, the one derivation; review 1's finding 4,
-    // review 2's 3 and 13): the socket's peer, and the last hop of `X-Forwarded-For` only when that peer is a proxy this
-    // deployment trusts (`TRUSTED_PROXIES`: none by default, needed in production, `edge` where the platform's edge is the only peer).
+    // The address every limit is counted on (server/address.ts).
     const addressOf = (req: http.IncomingMessage): string => requestAddress(req, settings.trustedProxies);
     const instance = randomBytes(4).toString('hex');
     const log = ctx.log;
     const startedAt = Date.now();
-    let state: State = 'standby';
+    let state: State = 'preparing';
     /** When the role entered its state (`performance.now()`): health says how long it has stood there. */
     let stateAt = performance.now();
     /** Every change of `state` goes through here (`state = to('active')`), so that `stateAt` is its own. */
@@ -403,12 +404,19 @@ const gameRole = {
     };
     const accounts = new Accounts(db, write, { createPerAddressHour: settings.accountsPerAddressHour, recoverPerAddressHour: settings.recoverPerAddressHour, renameDays: settings.renameDays, slowHashesAtOnce: settings.slowHashesAtOnce, slowHashesWaiting: settings.slowHashesWaiting, authQueueMax: settings.authQueueMax });
 
+    // THE GROUND: the packs this process hands its clients, or a directory of the same bake (server/shard/tiles.ts).
+    const packs = ctx.services?.packList ?? null;
+    if (settings.tilesDir === null && packs === null) throw new Error('the game role has no tiles: configure the pack list (PACKS_* or MIRROR_BASE, with PACK_SETS_FILE or PACK_SETS_DIR) or name a directory of tiles (TILES_DIR)');
+    const handedOut = packs ? () => packs.get() : null;
+    const tileOrigin: TileOrigin = settings.tilesDir !== null ? { kind: 'dir', root: settings.tilesDir } : { kind: 'packs', list: handedOut!, cacheDir: settings.tileCacheDir, cacheBytes: settings.tileCacheBytes };
+    const tiles = await tilesInForce(tileOrigin, handedOut);
+
     // THE SHARD, IN THE SHAPE THE DEPLOYMENT STATES (`ISLAND_WORKERS`; server/shard/host.ts): one isolate with the
     // universe in it, or THE UNIVERSE ON THIS THREAD and its islands in a worker (the directory seam's stage 5).
     // Either is told and says the same words (`ToShard`, `FromShard`), so nothing below knows which it is.
-    const shardInit = { name: ctx.name, defsDir: settings.defsDir, tilesDir: settings.tilesDir, tileStoreBytes: settings.tileStoreBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
+    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
     const shardExit = (code: number): void => {
-      if (state === 'active' || state === 'starting') die('the shard isolate ended', { code });
+      if (state !== 'draining' && state !== 'closed') die('the shard isolate ended', { code });
     };
     const heapLimitMb = Number(ctx.env.ISOLATE_HEAP_MB ?? 1024);
     // A WORKER THAT ENDS WHILE THE UNIVERSE STANDS ON THIS THREAD IS REPLACED (15.4: "a worker dies, the directory
@@ -501,6 +509,17 @@ const gameRole = {
           });
           state = to('active');
           log.info('active', { restored: m.restored, restoreMs: Math.round(m.restoreMs), outageMs: m.outageMs, islands: m.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })), restoredInexact: m.restoredInexact, sinceStartMs: Date.now() - startedAt, token: lease.stats.token });
+          return;
+        case 'prepared':
+          if (state !== 'preparing') return;
+          state = to('standby');
+          log.info('prepared', { groundMs: Math.round(m.ms), sinceStartMs: Date.now() - startedAt, tiles: tileOrigin.kind });
+          void acquire();
+          return;
+        case 'waiting':
+          // (Alive, and its pass stands for ground on its way: not the silence `watchIsolate` ends a process for.)
+          metricsAt = performance.now();
+          log.warn('shard-waits-for-tiles', { forMs: Math.round(m.forMs) });
           return;
         case 'closed':
           // THE DECODE SWEEP REFUSED STORED ROWS (7.2, 15.4): THE LOBBY STAYS CLOSED. The process keeps the lease (no
@@ -605,7 +624,7 @@ const gameRole = {
       now: () => Date.now(),
       source: () => (state === 'active' || state === 'recovering' ? documents : null),
       state: publicState,
-      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash: codec.defsHash, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
+      lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash: codec.defsHash, tiles, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
       liveSession,
       encodeCensus: (document) => encodeDocument(document),
       sent: (bytes, address, anonymous) => sentOn(anonymous ? 'documents' : 'documents.session', bytes, address),
@@ -712,7 +731,6 @@ const gameRole = {
           log.error('lobby-closed', { why: 'a journal tail of another build', reason: tailRefused.reason, islands: foreign.slice(0, 50) });
           return;
         }
-        shard.start();
         shard.send({ t: 'start', stored, buildChanged, inputs }, true);
         // The watch on durability (review 1, finding 1): often enough that the freeze follows the bound by a control tick or two.
         stallTimer = setInterval(() => {
@@ -1043,8 +1061,8 @@ const gameRole = {
     }, settings.refusalLogS * 1000);
     abuseTimer.unref();
 
-    void acquire();
-    log.info('game-standby', { instance, gatePort: settings.gatePort, schema: settings.schema, rules: settings.rulesFile ?? settings.rules });
+    shard.start();
+    log.info('game-preparing', { instance, gatePort: settings.gatePort, schema: settings.schema, rules: settings.rulesFile ?? settings.rules });
 
     return {
       // HEALTHY AND READY, EACH TRUE OF EVERY STATE (review 2's finding 5 (b); server/health.ts says what each state

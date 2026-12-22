@@ -10,7 +10,9 @@
  *
  * And the state with how long it has stood in it, in both bodies. Per state of the game role:
  *
- *   standby     healthy, not ready (waits for the lease; the gateway refuses with `standby`)
+ *   preparing   UNHEALTHY YET: the definitions and the ground of the launch bodies are being read. A rollout keeps the old
+ *               process until the new one is healthy, so one that cannot read them never takes a universe over
+ *   standby     healthy, not ready (prepared, waits for the lease; the gateway refuses with `standby`)
  *   starting    healthy, not ready (the lease is held, the store read, the isolate restoring)
  *   active      healthy, READY
  *   recovering  healthy, not ready: every clock stands for the database. NOT unhealthy - the platform restarting the
@@ -22,7 +24,7 @@
  */
 
 /** The game role's states (server/roles/game.ts). */
-export type GameState = 'standby' | 'starting' | 'active' | 'recovering' | 'draining' | 'stopped' | 'closed';
+export type GameState = 'preparing' | 'standby' | 'starting' | 'active' | 'recovering' | 'draining' | 'stopped' | 'closed';
 
 /** A role's answer: what the program entry's `/healthz` and `/readyz` read (deploy/roles/types.ts `RoleHealth`). */
 export interface HealthAnswer {
@@ -34,7 +36,7 @@ export interface HealthAnswer {
   detail?: Record<string, unknown>;
 }
 
-const HEALTHY: Record<GameState, boolean> = { standby: true, starting: true, active: true, recovering: true, draining: true, closed: false, stopped: false };
+const HEALTHY: Record<GameState, boolean> = { preparing: false, standby: true, starting: true, active: true, recovering: true, draining: true, closed: false, stopped: false };
 
 /** The game role's answer in `state`, entered at `sinceMs` (both on one clock with `nowMs`). */
 export function gameHealth(state: GameState, sinceMs: number, nowMs: number, detail: Record<string, unknown> = {}): HealthAnswer {

@@ -23,7 +23,7 @@ export function localPackList(packsDir: string): PackList {
     signedDay: null,
     refreshAfterS: 86400,
     mirrors: [{ id: 'local', mode: 'ranges', base: `${LOCAL_PACK_BASE}/p/` }],
-    sets: Object.fromEntries(sets.map((s) => [s.set, { index: s.index, indexBytes: s.indexBytes }])),
+    sets: Object.fromEntries(sets.map((s) => [s.set, { index: s.index, indexBytes: s.indexBytes, contentHash: s.contentHash }])),
   };
 }
 

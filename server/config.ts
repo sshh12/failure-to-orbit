@@ -3,6 +3,8 @@
  * stage is a variable). A setting that has no safe default is asked for by name: a role that would have to
  * guess refuses to start.
  */
+import os from 'node:os';
+import path from 'node:path';
 import { DEFAULT_CHECKPOINT_CADENCE, type CheckpointCadence } from '@/core/contracts/universe';
 import { trustedProxiesFor, type TrustedProxy } from './address';
 
@@ -18,7 +20,11 @@ export interface ServerSettings {
   /** The lobby's epoch: the live tick at first start (5.2). Read only when the store is empty. */
   epochTick: number;
   defsDir: string;
-  tilesDir: string;
+  /** A tree of plain tile files to stand on (development); null: the packs the clients read (server/shard/tiles.ts). */
+  tilesDir: string | null;
+  /** Where the bytes read from the packs are kept on disk, and at most how many. */
+  tileCacheDir: string;
+  tileCacheBytes: number;
   /** The decoded-tile store's cap, bytes (10.5: 256 MB at stage 0). */
   tileStoreBytes: number;
   /**
@@ -242,7 +248,9 @@ export function settingsFromEnv(env: Env): ServerSettings {
     rulesFile: env.RULES_FILE ?? null,
     epochTick: epoch,
     defsDir: env.DEFS_DIR ?? 'data/defs',
-    tilesDir: env.TILES_DIR ?? 'data/tiles',
+    tilesDir: env.TILES_DIR || null,
+    tileCacheDir: env.TILE_CACHE_DIR ?? path.join(os.tmpdir(), 'fto-tiles'),
+    tileCacheBytes: numberOf(env, 'TILE_CACHE_MB', 1024) * 1024 * 1024,
     tileStoreBytes: numberOf(env, 'TILE_STORE_MB', 256) * 1024 * 1024,
     gatePort: env.GATE_PORT === undefined || env.GATE_PORT === '' ? null : numberOf(env, 'GATE_PORT', 0),
     host: env.HOST ?? '0.0.0.0',

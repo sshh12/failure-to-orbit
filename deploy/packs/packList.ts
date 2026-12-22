@@ -123,7 +123,7 @@ export function createPackListService(o: PackListOptions): PackListService {
           signedDay: o.bucket ? day : null,
           refreshAfterS: o.refreshAfterS ?? 86400,
           mirrors,
-          sets: Object.fromEntries(Object.entries(sets.sets).map(([k, v]) => [k, { index: v.index, indexBytes: v.indexBytes }])),
+          sets: Object.fromEntries(Object.entries(sets.sets).map(([k, v]) => [k, { index: v.index, indexBytes: v.indexBytes, contentHash: v.contentHash }])),
         };
       })();
       list.catch(() => {

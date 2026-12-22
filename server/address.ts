@@ -1,14 +1,10 @@
 /**
- * WHOSE ADDRESS A LIMIT IS COUNTED ON (docs/ARCHITECTURE.md 26; review 1 of this package, finding 4). Every
- * per-address limit of the door (accounts an hour, recovery codes an hour, the publisher's and the API's byte
- * windows) is as good as the address it is counted on. A forwarding header is the sender's own text unless the
- * peer that hands the request over is a proxy this deployment names: so THE HEADER IS BELIEVED ONLY WHEN THE
- * SOCKET'S PEER IS A CONFIGURED TRUSTED PROXY (`TRUSTED_PROXIES`: addresses and CIDR blocks, comma-separated;
- * DEFAULT: NONE, the socket's own address). And an IPv6 subscriber is a /64, not one address of it.
- *
- * What Railway's edge sends, and from which addresses, is NOT VERIFIED here (the review could not either): it is
- * deploy-loadtest's to establish with one request against the deployed stage, and the setting is then a
- * variable of the deployment. Until it is set the limits count the edge's own address: too strict, never open.
+ * WHOSE ADDRESS A LIMIT IS COUNTED ON. Every per-address limit of the door (accounts an hour, recovery codes an hour,
+ * the publisher's and the API's byte windows) is as good as the address it is counted on. A forwarding header is the
+ * sender's own text unless the peer that hands the request over is a proxy this deployment names, so it is believed only
+ * when the socket's peer is a configured trusted proxy (`TRUSTED_PROXIES`: addresses and CIDR blocks, comma-separated;
+ * default none, the socket's own address), or on a platform whose edge is the only peer (`edge`). An IPv6 subscriber is
+ * a /64, not one address of it.
  */
 import net from 'node:net';
 
@@ -54,10 +50,9 @@ function bytesOf(address: string): Uint8Array | null {
 const isMapped = (b: Uint8Array): boolean => b.subarray(0, 10).every((x) => x === 0) && b[10] === 0xff && b[11] === 0xff;
 
 /**
- * THE PLATFORM's EDGE IS THE ONLY PEER (`TRUSTED_PROXIES=edge`; review 2's finding 3): on a hosting where nothing but the
- * platform's own edge can open a socket to the process (the runbook's: Railway's edge in front of every service, no port of
- * the process on any other network), every peer is that edge, and the hop it appends to `X-Forwarded-For` is the client.
- * The block of every address.
+ * THE PLATFORM'S EDGE IS THE ONLY PEER (`TRUSTED_PROXIES=edge`, Railway): nothing but the edge can open a socket to the
+ * process, and the edge writes `X-Real-IP` itself, over whatever a client sent under that name. `X-Forwarded-For` is not
+ * read there: behind the CDN its last hop is the platform's own.
  */
 export const EDGE_ONLY = 'edge';
 
@@ -108,14 +103,9 @@ export function clientAddress(peer: string | undefined, forwarded: string | stri
   return named !== undefined && bytesOf(named) !== null ? addressKey(named) : addressKey(own);
 }
 
-/**
- * THE ONE DERIVATION OF A CLIENT's ADDRESS FROM A REQUEST (review 2's findings 3 and 13: the game role read `X-Real-IP`
- * from a named proxy, the shell's roles the FIRST `X-Forwarded-For` entry from anyone): the socket's peer, unless the peer
- * is a trusted proxy - then THE LAST HOP OF `X-Forwarded-For`, the one that proxy appended itself (a client's own entries
- * stand before it and are never read).
- */
+/** The one derivation of a client's address from a request (the game role's and the shell's). */
 export function requestAddress(req: { socket: { remoteAddress?: string | undefined }; headers: Record<string, string | string[] | undefined> }, trusted: readonly TrustedProxy[]): string {
-  return clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for'], trusted);
+  return clientAddress(req.socket.remoteAddress, req.headers[trusted[0]?.text === EDGE_ONLY ? 'x-real-ip' : 'x-forwarded-for'], trusted);
 }
 
 /**
