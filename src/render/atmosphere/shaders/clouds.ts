@@ -1218,7 +1218,14 @@ fn cloudHistory(uv: vec2f) -> vec4f {
           + textureSampleLevel(historyTex, linearClamp, m, 0.0) * k[2]
           + textureSampleLevel(historyTex, linearClamp, vec2f(b.x, m.y), 0.0) * k[3]
           + textureSampleLevel(historyTex, linearClamp, vec2f(m.x, b.y), 0.0) * k[4];
-  let c = max(sum / (k[0] + k[1] + k[2] + k[3] + k[4]), vec4f(0.0));
+  // (Inside the range of the four texels around: the filter's dips beside a bright edge would add up to a dark line.)
+  let i = vec2i(c1);
+  let last = vec2i(size) - 1;
+  let q0 = textureLoad(historyTex, clamp(i, vec2i(0), last), 0);
+  let q1 = textureLoad(historyTex, clamp(i + vec2i(1, 0), vec2i(0), last), 0);
+  let q2 = textureLoad(historyTex, clamp(i + vec2i(0, 1), vec2i(0), last), 0);
+  let q3 = textureLoad(historyTex, clamp(i + vec2i(1, 1), vec2i(0), last), 0);
+  let c = clamp(sum / (k[0] + k[1] + k[2] + k[3] + k[4]), min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
   return vec4f(c.rgb * atmo.misc.x, min(c.a, 1.0));
 }
 
