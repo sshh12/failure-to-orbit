@@ -134,7 +134,7 @@ describe('the settings', () => {
     const s = settingsFromEnv(env);
     expect(s.admissionCap).toBe(20);
     expect(s.pub).toMatchObject({ pollS: 4, pollMaxS: 30, requestBudget: 50, refuseFactor: 4, bytesPerDay: 2e9 });
-    expect(s.api.bytesPerDay).toBe(1e9);
+    expect(s.api.bytesPerDay).toBe(0.5e9);
     expect(s.prices).toEqual({ vcpuMonth: 20, gbMonth: 10, egressGb: 0.05, monthHours: 730 });
     expect(s.operatorSwitch).toBe(false);
     expect(() => settingsFromEnv({ ...env, ADMISSION_CAP: 'off' })).toThrow(/OPERATOR_SWITCH=on/);

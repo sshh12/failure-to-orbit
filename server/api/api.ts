@@ -4,21 +4,20 @@
  * anywhere: an account is a callsign and a device key, and what proves an account outside a session is its
  * device key's signature over a sentence that names the act (`renew:`, `rename:`, `delete:`).
  *
- * THE ANONYMOUS API ROUTES HAVE A DAILY BYTE BUDGET AND A PER-ADDRESS WINDOW (16.2: 1 GB a day at stage 0); a
- * request with the token of a live session is served outside both. Account creation and recovery attempts are
- * limited per address and hour besides (`Accounts`). The module speaks in plain values, like the publisher.
+ * EVERY ANSWER'S BYTES ARE COUNTED AGAINST A DAY'S (../pub/budget.ts `RouteBytes`): of strangers with a share per
+ * address, of signed-in pilots with a share per account; the two large answers (the pack list, a long plan) are sent
+ * packed. Account creation and recovery attempts are limited per address and hour besides (`Accounts`). The module
+ * speaks in plain values, like the publisher.
  */
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import type { LobbySummary } from '@/core/contracts/net';
 import type { Accounts } from '../gate/identity';
-import { AddressWindow, DayBudget, TokenRate } from '../pub/budget';
+import { RequestRate, RouteBytes, type DayBudget, type RouteByteSettings } from '../pub/budget';
 import { PREFLIGHT } from '../pub/publisher';
 
-export interface ApiSettings {
-  bytesPerDay: number;
-  perAddressBytes: number;
-  perAddressWindowS: number;
-  /** Requests a second ONE live session's token is served after a burst of `tokenBurst` (2 and 10); beyond, 429 (review 1, finding 9). */
+export interface ApiSettings extends RouteByteSettings {
+  /** Requests a second one signed-in account is served after a burst of `tokenBurst`; beyond, 429. */
   tokenRequestsPerS: number;
   tokenBurst: number;
 }
@@ -32,7 +31,7 @@ export interface ApiDeps {
   /** The lobby list; null while the directory cannot be asked. */
   lobbies: () => Promise<LobbySummary[] | null>;
   liveSession: (token: string) => boolean;
-  /** Bytes that left: to an anonymous request (the egress route `api`) or to a live session's (`api.session`). */
+  /** Bytes that left: out of the anonymous day (the egress route `api`) or out of the pilots' (`api.session`). */
   sent: (bytes: number, address: string, anonymous: boolean) => void;
   /**
    * THE PACK LIST (10.4; `PackList` of src/terrain/packIndex.ts: what a client's terrain pack source reads from
@@ -50,7 +49,7 @@ export interface ApiDeps {
    * without one answers 404 (a client moves to its next candidate, or plans in its own worker).
    */
   plan?: (body: string, scope: string) => { status: number; body: string } | Promise<{ status: number; body: string }>;
-  /** The account of a live session's token (null: none): the planning route's scope. */
+  /** The account of a live session's token (null: none): what its bytes are counted by, and the planning route's scope. */
   accountOf?: (token: string) => string | null;
 }
 
@@ -61,7 +60,7 @@ export interface ApiRequest {
   body: unknown;
   authorization: string | null;
   address: string;
-  /** The reader takes gzip (`/packs.json` is sent packed to one that does). */
+  /** What the reader says it takes. (Not asked: a large answer is sent packed to everybody, as every reader of ours unpacks it.) */
   acceptsGzip?: boolean;
 }
 
@@ -72,32 +71,45 @@ export interface ApiResponse {
 }
 
 const ROUTES: Record<string, 'GET' | 'POST'> = { '/api/account': 'POST', '/api/recover': 'POST', '/api/recovery/renew': 'POST', '/api/account/rename': 'POST', '/api/account/delete': 'POST', '/api/lobbies': 'GET', '/api/challenge': 'GET', '/packs.json': 'GET', '/api/plan': 'POST' };
+const packed = promisify(gzip);
+/** From here an answer of the planning endpoint is sent packed, bytes. */
+const PACK_FROM = 1024;
 const bytesOf = (base64: unknown): Uint8Array | null => (typeof base64 === 'string' && /^[A-Za-z0-9+/_-]+=*$/.test(base64) ? new Uint8Array(Buffer.from(base64, 'base64')) : null);
 
 export class Api {
-  readonly day: DayBudget;
-  readonly addresses: AddressWindow;
+  readonly bytes: RouteBytes;
   readonly stats = { requests: 0, served: 0, servedSession: 0, refusedBytes: 0, refusedAddress: 0, refusedToken: 0, bytes: 0, packLists: 0, packListFailed: 0, plans: 0 };
-  readonly tokens: TokenRate;
-  /** The pack list as last sent: its text, and its bytes plain and packed. */
-  private packs: { json: string; raw: Buffer; gz: Buffer } | null = null;
+  private readonly accountRate: RequestRate;
+  /** The pack list as last sent: its text, and that text packed. */
+  private packs: { json: string; gz: Promise<Buffer> } | null = null;
 
   constructor(private readonly deps: ApiDeps) {
-    this.day = new DayBudget(deps.settings.bytesPerDay, deps.now);
-    this.addresses = new AddressWindow(deps.settings.perAddressBytes, deps.settings.perAddressWindowS, deps.now);
-    this.tokens = new TokenRate(deps.settings.tokenRequestsPerS, deps.settings.tokenBurst, deps.now);
+    this.bytes = new RouteBytes(deps.settings, deps.now);
+    this.accountRate = new RequestRate(deps.settings.tokenRequestsPerS, deps.settings.tokenBurst, deps.now);
   }
 
-  private answer(status: number, value: unknown, address: string, anonymous: boolean, retryAfterS?: number): ApiResponse {
+  /** The anonymous day. */
+  get day(): DayBudget {
+    return this.bytes.day;
+  }
+
+  /** Bytes that leave, on the account of `payer` (null: the address and the anonymous day). */
+  private count(payer: string | null, address: string, bytes: number): void {
+    this.stats.bytes += bytes;
+    this.bytes.add(payer, address, bytes);
+    this.deps.sent(bytes, address, payer === null);
+  }
+
+  private answer(status: number, value: unknown, address: string, payer: string | null, retryAfterS?: number): ApiResponse {
     const body = Buffer.from(JSON.stringify(value));
     const headers: Record<string, string> = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', 'Content-Length': String(body.length) };
     if (retryAfterS !== undefined) headers['Retry-After'] = String(retryAfterS);
-    this.stats.bytes += body.length;
-    if (anonymous && status !== 429) {
-      this.day.add(body.length);
-      this.addresses.add(address, body.length);
+    // (A refusal at a limit is metered and spends nothing: it would close for good what it says is closed for now.)
+    if (status !== 429) this.count(payer, address, body.length);
+    else {
+      this.stats.bytes += body.length;
+      this.deps.sent(body.length, address, false);
     }
-    this.deps.sent(body.length, address, anonymous);
     return { status, headers, body };
   }
 
@@ -109,32 +121,27 @@ export class Api {
     const d = this.deps;
     this.stats.requests++;
     const token = req.authorization !== null && /^Bearer \S+$/.test(req.authorization) ? req.authorization.slice(7) : null;
-    const session = token !== null && d.liveSession(token);
-    const anonymous = !session;
+    const account = token !== null && d.liveSession(token) ? (d.accountOf?.(token) ?? null) : null;
+    const payer = this.bytes.payer(account);
     const refuse = (r: { status: number; reason: string; retryAfterS?: number }): ApiResponse =>
-      r.status === 429 ? this.answer(429, { error: r.reason, retryAfterS: r.retryAfterS ?? 60 }, req.address, anonymous, r.retryAfterS ?? 60) : this.answer(r.status, { error: r.reason }, req.address, anonymous);
-    if (req.method !== method) return refuse({ status: 405, reason: `${req.path} takes ${method}` });
-    // (A live session's token is outside the anonymous budgets, not outside every budget: its own rate.)
-    if (session && !this.tokens.take(token!)) {
+      r.status === 429 ? this.answer(429, { error: r.reason, retryAfterS: r.retryAfterS ?? 60 }, req.address, payer, r.retryAfterS ?? 60) : this.answer(r.status, { error: r.reason }, req.address, payer);
+    if (account !== null && !this.accountRate.take(account)) {
       this.stats.refusedToken++;
-      return refuse({ status: 429, reason: 'Too many requests with this session', retryAfterS: 1 });
+      return refuse({ status: 429, reason: 'Too many requests at once: try again in a second', retryAfterS: 1 });
     }
-    if (anonymous) {
-      if (!this.day.open) {
-        this.stats.refusedBytes++;
-        this.day.refuse();
-        return refuse({ status: 429, reason: 'The anonymous API routes of today are spent', retryAfterS: Math.min(this.day.secondsToReset(), 3600) });
-      }
-      if (!this.addresses.open(req.address)) {
-        this.stats.refusedAddress++;
-        this.addresses.refuse();
-        return refuse({ status: 429, reason: 'Too many requests from this address', retryAfterS: 60 });
+    if (req.method !== method) return refuse({ status: 405, reason: `${req.path} takes ${method}` });
+    if (payer === null) {
+      const no = this.bytes.refusal(req.address, req.path !== '/packs.json' && req.path !== '/api/plan');
+      if (no) {
+        if (no.of === 'day') this.stats.refusedBytes++;
+        else this.stats.refusedAddress++;
+        return refuse({ status: 429, ...no });
       }
     }
     const served = (status: number, value: unknown): ApiResponse => {
       this.stats.served++;
-      if (session) this.stats.servedSession++;
-      return this.answer(status, value, req.address, anonymous);
+      if (payer !== null) this.stats.servedSession++;
+      return this.answer(status, value, req.address, payer);
     };
     if (req.path === '/api/lobbies') {
       const lobbies = await d.lobbies();
@@ -142,7 +149,7 @@ export class Api {
     }
     if (req.path === '/packs.json') {
       // THE PACK LIST: answered in standby too (a page reads it before it has a session, and it is the same for
-      // every process of the build); packed for a reader that takes gzip; `no-cache` (the list of a UTC day is one
+      // every process of the build); always packed; `no-cache` (the list of a UTC day is one
       // document, and a reader asks again rather than keep one whose URLs have lapsed).
       if (!d.packList) return refuse({ status: 404, reason: 'This server has no pack list' });
       let list: unknown;
@@ -153,38 +160,32 @@ export class Api {
         return refuse({ status: 503, reason: `The pack list could not be made: ${(e as Error).message}` });
       }
       const text = JSON.stringify(list);
-      if (this.packs?.json !== text) this.packs = { json: text, raw: Buffer.from(text), gz: gzipSync(text) };
-      const body = req.acceptsGzip ? this.packs.gz : this.packs.raw;
+      if (this.packs?.json !== text) this.packs = { json: text, gz: packed(text) };
+      const body = await this.packs.gz;
       this.stats.served++;
-      if (session) this.stats.servedSession++;
+      if (payer !== null) this.stats.servedSession++;
       this.stats.packLists++;
-      this.stats.bytes += body.length;
-      if (anonymous) {
-        this.day.add(body.length);
-        this.addresses.add(req.address, body.length);
-      }
-      d.sent(body.length, req.address, anonymous);
+      this.count(payer, req.address, body.length);
       return {
         status: 200,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(body.length), ...(req.acceptsGzip ? { 'Content-Encoding': 'gzip' } : {}), Vary: 'Accept-Encoding', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', 'Cache-Control': 'no-cache', 'Cross-Origin-Resource-Policy': 'cross-origin' },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(body.length), 'Content-Encoding': 'gzip', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', 'Cache-Control': 'no-cache', 'Cross-Origin-Resource-Policy': 'cross-origin' },
         body,
       };
     }
     if (req.path === '/api/plan') {
-      // THE PLANNING ENDPOINT: for a pilot whose session stands (its token's own rate bounds what one client can
-      // ask this process to compute); the answer is the handler's, to the byte, and never another account's.
+      // THE PLANNING ENDPOINT: for a pilot whose session stands (her account's own rate bounds what she can ask this
+      // process to compute); the answer is the handler's, to the byte, and never another account's.
       if (!d.plan) return refuse({ status: 404, reason: 'This server has no planning endpoint' });
-      const account = session && d.accountOf ? d.accountOf(token!) : null;
       if (account === null) return refuse({ status: 401, reason: 'Planning is for a session that is online: send its token as a bearer' });
       if (typeof req.body !== 'object' || req.body === null) return refuse({ status: 400, reason: 'The request is not JSON' });
       const answer = await d.plan(JSON.stringify(req.body), account);
-      const body = Buffer.from(answer.body);
+      const large = answer.body.length >= PACK_FROM;
+      const body = large ? await packed(answer.body) : Buffer.from(answer.body);
       this.stats.plans++;
       this.stats.served++;
-      this.stats.servedSession++;
-      this.stats.bytes += body.length;
-      d.sent(body.length, req.address, false);
-      return { status: answer.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', 'Content-Length': String(body.length) }, body };
+      if (payer !== null) this.stats.servedSession++;
+      this.count(payer, req.address, body.length);
+      return { status: answer.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', ...(large ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': String(body.length) }, body };
     }
     if (!d.open()) return refuse({ status: 503, reason: 'standby' });
     // A nonce for one proof (renew, rename, delete): this server's, spent when it is presented, good for two minutes.

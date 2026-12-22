@@ -18,6 +18,7 @@ describe('the notice in flight', () => {
   });
 
   it('gives the server’s reason for a refusal', () => {
+    expect(linkNotice({ state: 'queued', graceRemaining: null, reason: '8 pilots are in the game from your network address.' })).toBe('8 PILOTS ARE IN THE GAME FROM YOUR NETWORK ADDRESS.');
     expect(linkNotice({ state: 'incompatible', graceRemaining: null, reason: 'Another version.' })).toBe('ANOTHER VERSION.');
   });
 });

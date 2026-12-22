@@ -27,6 +27,20 @@ export interface AdmissionSettings {
   fallbackPlaceS: number;
   /** The longest queue kept (an account beyond it is refused with the queue's length as its position and is not remembered). */
   maxWaiting: number;
+  /** Pilots who may be in at once from one client address (a household, a LAN party): one machine cannot fill the lobby. */
+  perAddress: number;
+  /** What those who are in may be sent over their sockets (absent: no daily limit, a test's gateway). */
+  sockets?: SocketBytes;
+}
+
+/**
+ * THE SOCKETS' BYTES OF A UTC DAY, of one account and of all together. PAST EITHER A PILOT IS SLOWED, NOT TURNED AWAY: at
+ * `slowBytesPerS` a ship still flies among others, so whoever spends the day shuts the game for nobody.
+ */
+export interface SocketBytes {
+  bytesPerDay: number;
+  perAccountBytesPerDay: number;
+  slowBytesPerS: number;
 }
 
 export type AdmissionAnswer = { admit: true } | { admit: false; position: number; etaSeconds: number; retryAfterMs: number };
@@ -45,7 +59,7 @@ export class AdmissionQueue {
   private readonly freedAt: number[] = [];
   readonly counts = { admitted: 0, admittedFromQueue: 0, refused: 0, lapsed: 0, heldForTheQueue: 0 };
 
-  constructor(private readonly settings: AdmissionSettings) {}
+  constructor(readonly settings: AdmissionSettings) {}
 
   private get lapseMs(): number {
     return 3 * this.settings.retryMs;

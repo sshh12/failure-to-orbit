@@ -150,6 +150,43 @@ test('a program that arrives and throws as it starts ends on the load-failure pa
   await context.close();
 });
 
+test("a page whose files the server's daily limits hold back says which limit and when it ends, before the program and after it", async ({ browser }) => {
+  const why = 'Your network address has been sent all it may be in a day. This opens again at 00:00 UTC, in 5 h.';
+  for (const [file, box] of [['main', '#fto-gate'], ['boot', '#fatal-message']] as const) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await context.route(`**/src/app/${file}.ts*`, (route) => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '3600' }, body: JSON.stringify({ error: why, retryAfterS: 3600 }) }));
+    const page = await context.newPage();
+    await page.goto(appUrl('/'));
+    await expect(page.locator(box), file).toContainText(why, { timeout: 30_000 });
+    await saveScreenshot(page, 'capability-settings', `gate-turnedAway-${file}`);
+    await context.close();
+  }
+});
+
+test('a fault in play is said in its own words, whatever a limit has refused beside it', async ({ browser }) => {
+  const why = 'The game has sent out all it may in a day. This opens again at 00:00 UTC, in 5 h.';
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await context.route('**/packs.json', (route) => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '3600' }, body: JSON.stringify({ error: why, retryAfterS: 3600 }) }));
+  const page = await context.newPage();
+  await page.goto(appUrl('/?governor=off&mute=1&capturepill=0'));
+  await page.waitForFunction(() => window.__test !== undefined, undefined, { timeout: 60_000 });
+  await page.evaluate(async () => {
+    await window.__test!.ready;
+    // (The browser's list of requests holds 250; the development page asks for more.)
+    performance.clearResourceTimings();
+    await (await fetch('/packs.json')).text();
+    const listed = (): boolean => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/packs.json') && (e as PerformanceResourceTiming).responseStatus === 429);
+    while (!listed()) await new Promise((resolve) => setTimeout(resolve, 50));
+    GPUQueue.prototype.submit = () => {
+      throw new Error('the graphics device is gone');
+    };
+  });
+  await expect(page.locator('#fatal-message')).toContainText('the graphics device is gone', { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#fatal-message')).toContainText('the graphics device is gone');
+  await context.close();
+});
+
 test('where no script runs the boot screen says what the game needs after 12 s', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   // The boot module never arrives: nothing takes the boot screen away.

@@ -601,6 +601,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       LOBBY_EPOCH_TICK: process.env.STACK_EPOCH_TICK ?? LOCAL_EPOCH_TICK,
       OPS_TOKEN: token,
       OPERATOR_SWITCH: 'on',
+      // (Every pilot of the stack comes from this machine's one address.)
+      SESSIONS_PER_ADDRESS: '1000',
       ...(process.env.STACK_RULES_FILE ? { RULES_FILE: path.resolve(REPO, process.env.STACK_RULES_FILE) } : {}),
       // (The definitions are the commit's too; with the escape the role reads the working tree's, its default.)
       ...(served.mode === 'head' ? { DEFS_DIR: path.join(served.root, 'data', 'defs') } : {}),
@@ -615,6 +617,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       if (spec.roles.split(',').includes('game')) Object.assign(env, gameEnv);
       if (spec.name === 'shell' && clientDir) env.STATIC_DIR = clientDir;
       if (spec.name === 'shell') env.SHELL_SOURCE_MAPS = '1'; // the local stack only: production never sets it
+      // (Every browser of the stack comes from this machine's one address.)
+      if (spec.name === 'shell') Object.assign(env, { EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY: '1e12', EGRESS_MIRROR_PER_ADDRESS_BYTES_PER_DAY: '1e12', EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY: '1e12' });
       const out = fs.openSync(path.join(logsDir, `${spec.name}.log`), 'a');
       const child = spawn(process.execPath, [bundle], { cwd: REPO, env, stdio: ['ignore', out, out], windowsHide: true });
       fs.closeSync(out);

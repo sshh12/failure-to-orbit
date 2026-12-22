@@ -237,8 +237,8 @@ export interface GameDeps {
   reportError: (message: string) => void;
   /** Called once per presented frame after the GPU work is submitted. */
   onFrameDone: () => void;
-  /** A frame threw: the loop has stopped; show the message. */
-  onFatal: (message: string) => void;
+  /** A frame threw, or a start behind the first frame failed (`starting`): the loop has stopped; show the message. */
+  onFatal: (message: string, starting: boolean) => void;
   /**
    * THE MENU PATH: the shell over the live scene has the page from the title on, and a flight
    * begins where its transit hands over (menu.ts). The page's own universe is then its scene, and Practice.
@@ -1576,11 +1576,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const busyFeatures = (): string[] => features.list.filter((f) => starts.started(f.id) && f.isIdle !== undefined && !f.isIdle()).map((f) => f.id);
 
   /** The game draws no more: the loop stops, the page shows the word, and the session is let go (its terrain holds are given back). */
-  const fail = (message: string): void => {
+  const fail = (message: string, starting = false): void => {
     if (!running) return;
     running = false;
     reportError(message);
-    deps.onFatal(message);
+    deps.onFatal(message, starting);
     link?.dispose();
     home.dispose();
   };
@@ -1631,7 +1631,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
           bootTimeline.behind = { from, to: performance.now() };
           askHeroAhead();
         },
-        (e: unknown) => fail(`start: ${e instanceof Error ? e.message : String(e)}`),
+        (e: unknown) => fail(`start: ${e instanceof Error ? e.message : String(e)}`, true),
       );
   };
 

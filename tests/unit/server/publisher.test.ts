@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { CensusDocument, LiveDocument, StatusDocument } from '@/core/contracts/net';
 import { decodeDocument, encodeDocument } from '@/net';
 import type { LobbyFacts } from '../../../server/link/messages';
-import { AddressCount, AddressRate, AddressWindow, DayBudget } from '../../../server/pub/budget';
+import { AddressCount, AddressRate, DayBudget, DayShare } from '../../../server/pub/budget';
 import { Publisher, PUBLISHER_DEFAULTS, type DocumentSource, type PublisherSettings, type PubRequest, type PubResponse } from '../../../server/pub/publisher';
 
 const T0 = Date.UTC(2026, 11, 3, 10, 0, 0);
@@ -157,7 +157,7 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
   });
 
   it('beyond four times the request budget in a second an anonymous request is answered 429 with Retry-After; a live session is served', async () => {
-    const r = rig({}, ['tok-1']);
+    const r = rig({}, ['acc-1.tok']);
     let ok = 0;
     let busy = 0;
     let retry = '';
@@ -168,13 +168,13 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
         busy++;
         retry = res.headers['Retry-After']!;
         expect(res.status).toBe(429);
-        expect(JSON.parse(Buffer.from(res.body).toString('utf8'))).toEqual({ error: 'The lobby is busy', retryAfterS: Number(retry) });
+        expect(JSON.parse(Buffer.from(res.body).toString('utf8'))).toEqual({ error: `The lobby is busy: trying again in ${retry} seconds`, retryAfterS: Number(retry) });
       }
     }
     expect(ok).toBe(200);
     expect(busy).toBe(100);
     expect(Number(retry)).toBeGreaterThanOrEqual(4);
-    const flying = (await r.get('/census/earth', { authorization: 'Bearer tok-1' }))!;
+    const flying = (await r.get('/census/earth', { authorization: 'Bearer acc-1.tok' }))!;
     expect(flying.status).toBe(200);
     expect((await r.get('/census/earth', { authorization: 'Bearer tok-unknown' }))!.status).toBe(429);
     expect(r.pub.stats).toMatchObject({ refusedRate: 101, servedSession: 1 });
@@ -183,7 +183,7 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
   });
 
   it('THE DAY\'S BYTE BUDGET: pollAfterS at its maximum from half of it, 429 once it is spent, a live session still served, open again at 00:00 UTC', async () => {
-    const r = rig({ bytesPerDay: 40_000 }, ['tok-1']);
+    const r = rig({ bytesPerDay: 40_000 }, ['acc-1.tok']);
     const one = (await r.get('/live.json'))!.body.length;
     let n = 1;
     while (!r.pub.day.half) {
@@ -202,9 +202,13 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
     const spent = (await r.get('/live.json'))!;
     expect(spent.status).toBe(429);
     expect(Number(spent.headers['Retry-After'])).toBe(3600);
+    expect(r.json<{ error: string }>(spent).error).toMatch(/^The game has sent out all it may in a day\. This opens again at 00:00 UTC, in 14 h\.$/);
+    // A TENTH MORE IS KEPT FOR THE STATUS DOCUMENT: a page cannot start without it.
+    expect((await r.get('/status.json'))!.status).toBe(200);
+    while (r.pub.day.openToSmall) await r.get('/status.json', { address: `10.3.2.${n++ % 250}` });
     expect((await r.get('/status.json'))!.status).toBe(429);
     const used = r.pub.day.used;
-    const flying = (await r.get('/live.json', { authorization: 'Bearer tok-1' }))!;
+    const flying = (await r.get('/live.json', { authorization: 'Bearer acc-1.tok' }))!;
     expect(flying.status).toBe(200);
     expect(r.json<LiveDocument>(flying).pollAfterS).toBe(30);
     // (A session's bytes are outside the anonymous budget.)
@@ -219,25 +223,59 @@ describe('the publisher: the documents, the request budget, the byte budget', ()
     expect(r.pub.day.spentInWeek()).toBe(1);
   });
 
-  it('one address past its window is refused and the others are served', async () => {
-    const r = rig({ perAddressBytes: 3000, perAddressWindowS: 600 });
+  it('ONE ADDRESS CANNOT SPEND THE DAY: with the shipped limits it is stopped at a tenth of it, and the others are served', async () => {
+    const r = rig();
+    r.pub.bytes.addresses.add('10.9.9.9', PUBLISHER_DEFAULTS.bytesPerDay / 10);
+    const refused = (await r.get('/live.json', { address: '10.9.9.9' }))!;
+    expect(refused.status).toBe(429);
+    expect(r.json<{ error: string }>(refused).error).toMatch(/^Your network address .* at 00:00 UTC, in 14 h\.$/);
+    expect((await r.get('/live.json', { address: '10.9.9.10' }))!.status).toBe(200);
+    r.advance(14 * 3_600_000);
+    expect((await r.get('/live.json', { address: '10.9.9.9' }))!.status).toBe(200);
+  });
+
+  it('A SIGNED-IN SCRIPT IS COUNTED BY ACCOUNT: at the permitted rate it is stopped at its account\'s share, then at its address\'s; a new session does not reset it', async () => {
+    const tokens = Array.from({ length: 200 }, (_, i) => `acc-1.t${i}`);
+    const r = rig({ perAccountBytesPerDay: 20_000, perAddressBytesPerDay: 10_000 }, [...tokens, 'acc-2.t']);
     let status = 200;
-    let asked = 0;
-    while (status === 200 && asked < 50) {
-      r.advance(1100);
-      status = (await r.get('/live.json', { address: '10.9.9.9' }))!.status;
-      asked++;
+    let k = 0;
+    while (status === 200 && k < 1000) {
+      r.advance(250);
+      status = (await r.get('/live.json', { authorization: `Bearer ${tokens[k % 200]}` }))!.status;
+      k++;
     }
     expect(status).toBe(429);
-    expect(asked).toBeLessThan(10);
-    expect((await r.get('/live.json', { address: '10.9.9.10' }))!.status).toBe(200);
-    r.advance(601_000);
-    expect((await r.get('/live.json', { address: '10.9.9.9' }))!.status).toBe(200);
+    expect(r.sent()).toBeLessThan(32_000);
+    expect((await r.get('/live.json', { authorization: 'Bearer acc-2.t' }))!.status).toBe(200);
+  });
+
+  it('A FLOOD FROM ONE ADDRESS IS ITS OWN AFFAIR: two thousand requests a second are refused to it, and every other page is answered its status and its documents', async () => {
+    const r = rig();
+    let page = 0;
+    const answered = { status: 0, live: 0 };
+    let flooded = 0;
+    for (let s = 0; s < 20; s++) {
+      for (let i = 0; i < 2000; i++) {
+        if ((await r.get('/status.json', { address: '10.6.6.6' }))!.status === 200) flooded++;
+        if (i % 200 === 100) {
+          const address = `10.7.0.${page++ % 250}`;
+          if ((await r.get('/status.json', { address }))!.status === 200) answered.status++;
+          if ((await r.get('/live.json', { address }))!.status === 200) answered.live++;
+        }
+      }
+      r.advance(1000);
+    }
+    expect(answered).toEqual({ status: 200, live: 200 });
+    expect(flooded).toBeLessThanOrEqual(PUBLISHER_DEFAULTS.addressBurst + 20 * PUBLISHER_DEFAULTS.addressRequestsPerS);
+    // And from many addresses at once: the status document, built once a second, is answered whatever the rest is refused.
+    for (let i = 0; i < 400; i++) await r.get('/live.json', { address: `10.8.${i >> 8}.${i & 255}` });
+    expect((await r.get('/live.json', { address: '10.9.0.1' }))!.status).toBe(429);
+    expect((await r.get('/status.json', { address: '10.9.0.1' }))!.status).toBe(200);
   });
 });
 
 describe('the budgets', () => {
-  it('a day budget restores what a start read back, an address window slides, an address count names the wait', () => {
+  it('a day budget restores what a start read back, a share of the day is per key and starts again at 00:00 UTC, an address count names the wait', () => {
     let now = T0;
     const day = new DayBudget(1000, () => now);
     day.restore(600);
@@ -249,16 +287,17 @@ describe('the budgets', () => {
     day.add(200);
     expect(day.open).toBe(false);
     expect(day.secondsToReset()).toBe(14 * 3600);
-    const w = new AddressWindow(100, 120, () => now, 2);
-    w.add('a', 60);
-    now += 61_000;
-    w.add('a', 60);
-    expect(w.open('a')).toBe(false);
-    now += 61_000;
-    expect(w.use('a')).toBe(60);
-    w.add('b', 1);
-    w.add('c', 1);
-    expect(w.addresses).toBe(2);
+    const share = new DayShare(100, () => now, 2);
+    share.add('a', 60);
+    share.add('a', 60);
+    expect([share.open('a'), share.open('b')]).toEqual([false, true]);
+    share.add('a', -40);
+    expect(share.use('a')).toBe(80);
+    share.add('b', 1);
+    share.add('c', 1);
+    expect(share.keys).toBe(2);
+    now += 14 * 3_600_000;
+    expect(share.use('c')).toBe(0);
     const c = new AddressCount(2, 3_600_000);
     expect(c.take('a', now)).toBeNull();
     expect(c.take('a', now + 1000)).toBeNull();

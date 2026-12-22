@@ -120,6 +120,11 @@ export function startFailedCopy(message: string): Copy {
   };
 }
 
+/** The server's limits turned this computer away: its own sentence says why and until when. */
+export function refusedCopy(words: string): Copy {
+  return { headline: 'The game could not be loaded', body: words, steps: ['Reload the page then. Your ships are kept.'] };
+}
+
 /** The style of the gate's pages (one element, `#fto-gate-style`; a Content-Security-Policy must allow it: tools/server/gatePlugin.ts lists its hash). */
 export const GATE_CSS = `
 #fto-gate{position:fixed;inset:0;z-index:1000;overflow:auto;background:radial-gradient(120% 90% at 50% 30%,#0c1522 0%,#070b12 55%,#04060a 100%);color:#eef4fb;font:15px/1.5 Bahnschrift,'DIN Alternate','Segoe UI',system-ui,sans-serif}
@@ -316,6 +321,11 @@ export function showLoadFailed(report: GateReport, message: string, urls: BlockP
 /** Replace the boot screen with "the game could not be loaded" for a program that arrived and threw as it started. */
 export function showStartFailed(report: GateReport, message: string, urls: BlockPageUrls): HTMLElement {
   return showPage('loadFailed', startFailedCopy(message), report, urls, false);
+}
+
+/** Replace the boot screen with "the game could not be loaded" for a page whose files the server's limits held back. */
+export function showRefused(report: GateReport, words: string, urls: BlockPageUrls): HTMLElement {
+  return showPage('loadFailed', refusedCopy(words), report, urls, false);
 }
 
 /** The non-blocking findings over the game (a small window, no audio, an untested browser), dismissible. */

@@ -52,6 +52,23 @@ export class EndpointError extends Error {
   }
 }
 
+/** A limit of the server turned the request away (429): the message is its own sentence, for the player. */
+export class TurnedAway extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterS: number,
+  ) {
+    super(message);
+    this.name = 'TurnedAway';
+  }
+
+  /** The answer as that error; null when it is none, or does not say why. */
+  static by = async (res: HttpResponse): Promise<TurnedAway | null> => {
+    const said = res.status === 429 ? ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error : null;
+    return typeof said === 'string' ? new TurnedAway(said, retryAfterSeconds(res) ?? 0) : null;
+  };
+}
+
 /** The document as its JSON reads; throws `EndpointError` with what is wrong. */
 export function parseEndpointDocument(json: unknown): EndpointDocument {
   const bad = (what: string): never => {
@@ -109,7 +126,7 @@ export class Endpoints {
     this.reads++;
     try {
       const res = await this.fetch(this.url, { headers: { 'cache-control': 'no-cache' } });
-      if (res.status !== 200) throw new EndpointError(`the endpoint document answered ${res.status}`);
+      if (res.status !== 200) throw (await TurnedAway.by(res)) ?? new EndpointError(`the endpoint document answered ${res.status}`);
       this.doc = parseEndpointDocument(await res.json());
     } catch (e) {
       this.failedReads++;

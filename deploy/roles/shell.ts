@@ -13,10 +13,12 @@
  *   /_whoami                the address headers the origin received (the CDN measurement)
  *
  * Egress budgets per UTC day (settings), each a hard stop (a response's length is reserved
- * at admission, deploy/roles/egress.ts): the client build's files 10 GB (then 503 with Retry-After; the page
- * keeps answering); the boot pack 1 GB and 16 responses at once, 2 per address (then a 302 to the presigned copy
- * in the bucket); the mirror 8 GB (then 429). The page, the endpoint document, version.json and /_whoami count
- * against the public budget of the program entry (deploy/main.ts). Every hashed route (/p/, /boot/, hashed assets) answers
+ * at admission, deploy/roles/egress.ts), each with a share per client address: the client build's files and the
+ * mirror (then 429; the page keeps answering, and a file the browser holds is confirmed with a 304 that costs
+ * nothing); the boot pack, and 16 responses of it at once, 2 per address (then a 302 to the presigned copy in the
+ * bucket). The page, the endpoint document, version.json and /_whoami count
+ * against the public budget of the program entry (deploy/main.ts). A file's ETag is its content's, so a deploy
+ * sends again only what it changed. Every hashed route (/p/, /boot/, hashed assets) answers
  * 404 with no body to a request with a query string; a source map (*.map) is 404 unless SHELL_SOURCE_MAPS=1
  * (set by the local stack only: the maps hold the private sources).
  *
@@ -34,7 +36,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { getBytes, packKey, presignGet, s3For, bucketFromEnv, type BucketConfig } from '../packs/bucket';
 import { bootOfOtherTiles, packSetsFromEnv } from '../packs/packList';
-import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, SHARED_BYTES, splitUrl } from './http';
+import { addressHeaders, clientAddress, empty, IMMUTABLE, ISOLATION, json, limited, SHARED_BYTES, splitUrl } from './http';
 import { createMirrorHandler, mirrorOptionsFromEnv } from './packs';
 import type { RoleContext, RoleHandle, RoleModule } from './types';
 
@@ -228,7 +230,23 @@ const shellRole: RoleModule = {
       }
     };
 
-    const sendStatic = (req: http.IncomingMessage, res: http.ServerResponse, rel: string, cache: string, route: 'client' | null): boolean => {
+    /** The hash of each file that was asked for, by its path (the build does not change under a running shell). */
+    const hashes = new Map<string, Promise<string>>();
+    const hashOf = (file: string): Promise<string> => {
+      const known = hashes.get(file);
+      if (known) return known;
+      const hash = (async () => {
+        const h = createHash('sha256');
+        for await (const chunk of fs.createReadStream(file)) h.update(chunk as Uint8Array);
+        return h.digest('hex').slice(0, 32);
+      })();
+      hashes.set(file, hash);
+      // (A read that failed, for want of a file handle say, is no answer to keep.)
+      hash.catch(() => hashes.delete(file));
+      return hash;
+    };
+
+    const sendStatic = async (req: http.IncomingMessage, res: http.ServerResponse, rel: string, cache: string, route: 'client' | null): Promise<boolean> => {
       if (!staticDir) return false;
       const file = path.normalize(path.join(staticDir, rel));
       if (!file.startsWith(staticDir + path.sep) && file !== staticDir) return empty(res, 404, ISOLATION);
@@ -237,7 +255,7 @@ const shellRole: RoleModule = {
       const form = formToSend(file, req.headers['accept-encoding']);
       if (!form) return false;
       const st = form.stats;
-      const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}${form.coding ? `-${form.coding}` : ''}"`;
+      const etag = `"${await hashOf(form.file)}${form.coding ? `-${form.coding}` : ''}"`;
       const headers: Record<string, string> = { ...ISOLATION, 'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache, ETag: etag };
       if (form.varies) headers['Vary'] = 'Accept-Encoding';
       if (form.coding) headers['Content-Encoding'] = form.coding;
@@ -253,7 +271,7 @@ const shellRole: RoleModule = {
       // The file's length is reserved before a byte is sent: the client budget is a hard stop. (The page,
       // route null, is admitted by the program entry.)
       const admission = route === null ? null : ctx.egress.admit(route, st.size, clientAddress(req));
-      if (route !== null && !admission) return empty(res, 503, { ...ISOLATION, 'Retry-After': String(ctx.egress.secondsToReset()) });
+      if (route !== null && !admission) return limited(res, ctx.egress, ISOLATION);
       res.writeHead(200, headers);
       let sent = 0;
       const stream = fs.createReadStream(form.file);

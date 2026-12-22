@@ -8,47 +8,17 @@
  *     `lost` with `over: true` for it, and the token is tab B's.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ClockState, ServerMessage } from '@/core/contracts/net';
+import type { ClientMessage, ClockState } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame, HandleTableIn, ManualScheduler } from '@/net';
+import { ManualScheduler } from '@/net';
 import { Gateway } from '../../../server/gate/gateway';
 import type { Accounts } from '../../../server/gate/identity';
 import type { FromShard, ToShard } from '../../../server/link/messages';
+import { fakeSocket } from './fakeSocket';
 
 const LIVE: ClockState = { id: 'live', kind: 'live', tick0: 0, anchorUpMs: 0, rate: 1, untilTick: null, limitedBy: null, members: [], proposals: [], pending: null };
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const SEAT = { vesselId: null, queued: null, clockId: null, relevantSeq: null, lastInputSeq: 0 };
-
-function fakeSocket() {
-  const handlers: Record<string, (...a: unknown[]) => void> = {};
-  const handles = new HandleTableIn();
-  const s = {
-    readyState: 1,
-    bufferedAmount: 0,
-    binaryType: 'nodebuffer',
-    sent: [] as ServerMessage[],
-    closed: null as { code?: number; reason?: string } | null,
-    say: (...m: ClientMessage[]): void => handlers.message!(Buffer.from(encodeFrame(m)), true),
-    send: (data: Uint8Array): void => {
-      const d = decodeFrame(new Uint8Array(data), { source: 'server', handles });
-      if (d.ok) s.sent.push(...(d.messages as ServerMessage[]));
-    },
-    close: (code?: number, reason?: string): void => {
-      s.closed = { code, reason };
-      s.readyState = 3;
-      handlers.close?.(code ?? 1000, Buffer.from(reason ?? ''));
-    },
-    terminate: (): void => {
-      s.closed = { code: -1, reason: 'terminated' };
-      s.readyState = 3;
-      handlers.close?.(1006, Buffer.alloc(0));
-    },
-    on: (event: string, fn: (...a: never[]) => void): void => {
-      handlers[event] = fn as (...a: unknown[]) => void;
-    },
-  };
-  return s;
-}
 
 describe('a resume and the session that stands', () => {
   const account = '0b1e7c1e-0000-4000-8000-00000000000a';

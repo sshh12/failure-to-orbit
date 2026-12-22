@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { AdmissionQueue } from '../../../server/gate/admission';
 
-const SETTINGS = { retryMs: 5000, fallbackPlaceS: 300, maxWaiting: 4 };
+const SETTINGS = { retryMs: 5000, fallbackPlaceS: 300, maxWaiting: 4, perAddress: 8 };
 
 describe('the admission queue', () => {
   it('under the cap everybody is let in; at the cap an account is refused with its place, the estimate and when to ask again, and keeps its place while it asks', () => {

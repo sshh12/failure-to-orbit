@@ -1,30 +1,29 @@
 /**
  * The egress meter: bytes sent to the internet, counted in process per route, with a
- * daily budget per route reset at 00:00 UTC, and per-client-address windows. One instance per process,
+ * daily budget per route and a share of it per client address, both reset at 00:00 UTC. One instance per process,
  * created by the program entry and handed to every role, so the budgets of one process are counted in one place.
  *
  * Every number is a setting. The meter admits a response before its first byte (`admit`: its length is
- * reserved against the route's daily budget and the address's window, and a stream slot is taken), so the
+ * reserved against the route's daily budget and the address's share, and a stream slot is taken), so the
  * budgets are a hard stop however many responses run at once; `settle` gives back what an aborted response did
  * not send. It reports a snapshot for /ops and the capacity report. Time is injected (tests move the clock).
  * Counted: body bytes. Not counted: response headers (a few hundred bytes a response).
  */
 
-export interface AddressLimit {
-  bytes: number;
-  windowS: number;
-}
+import { DayShare, LATE_SHARE, spentWords } from '../../server/pub/budget';
 
 export interface EgressOptions {
   /** Route -> daily byte budget. A route without one is metered but never refused. */
   budgets: Record<string, number>;
-  /** Route -> per-address limit (origin bytes per client address in a sliding window). */
-  perAddress?: Record<string, AddressLimit>;
+  /** Route -> the most of its day that one client address is sent, bytes. */
+  perAddress?: Record<string, number>;
+  /** The routes of small answers, of which an address gets less once half of the day is spent (`LATE_SHARE`). */
+  small?: readonly string[];
   now?: () => number;
-  /** Most addresses tracked per route (the oldest are dropped first). */
-  maxAddresses?: number;
   /** Route -> concurrent responses allowed in the process and per client address. */
   streams?: Record<string, { total: number; perAddress: number }>;
+  /** Told once a day for each route and limit that refuses: the operator's only sign that players are turned away. */
+  refusing?: (route: string, limit: AdmissionRefusal, opensInS: number) => void;
 }
 
 export type AdmissionRefusal = 'budget' | 'address' | 'streams';
@@ -49,19 +48,19 @@ export interface EgressSnapshot {
   resetInS: number;
 }
 
-const MINUTE = 60_000;
-
 export class EgressMeter {
   private day = '';
   private readonly used = new Map<string, number>();
   private readonly refused = new Map<string, number>();
   private readonly requests = new Map<string, number>();
-  /** route -> address -> per-minute buckets (minute index -> bytes). */
-  private readonly addresses = new Map<string, Map<string, Map<number, number>>>();
+  private readonly shares: Record<string, DayShare>;
+  /** The refusals of today that were told (`EgressOptions.refusing`). */
+  private readonly told = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly o: EgressOptions) {
     this.now = o.now ?? (() => Date.now());
+    this.shares = Object.fromEntries(Object.entries(o.perAddress ?? {}).map(([route, bytes]) => [route, new DayShare(bytes, this.now)]));
   }
 
   private roll(): void {
@@ -71,6 +70,7 @@ export class EgressMeter {
       this.used.clear();
       this.refused.clear();
       this.requests.clear();
+      this.told.clear();
     }
   }
 
@@ -88,27 +88,6 @@ export class EgressMeter {
     return b === undefined || (this.used.get(route) ?? 0) < b;
   }
 
-  /** Bytes the address has drawn on the route inside its window. */
-  addressUse(route: string, address: string): number {
-    const lim = this.o.perAddress?.[route];
-    const m = this.addresses.get(route)?.get(address);
-    if (!lim || !m) return 0;
-    const nowMin = Math.floor(this.now() / MINUTE);
-    const first = nowMin - Math.ceil(lim.windowS / 60) + 1;
-    let n = 0;
-    for (const [minute, bytes] of m) {
-      if (minute >= first) n += bytes;
-      else m.delete(minute);
-    }
-    return n;
-  }
-
-  /** Is the address still under its limit on this route? */
-  addressOpen(route: string, address: string): boolean {
-    const lim = this.o.perAddress?.[route];
-    return !lim || this.addressUse(route, address) < lim.bytes;
-  }
-
   /** A request was refused (budget or address limit). */
   refuse(route: string): void {
     this.roll();
@@ -120,22 +99,12 @@ export class EgressMeter {
   record(route: string, bytes: number, address?: string): void {
     this.roll();
     this.used.set(route, (this.used.get(route) ?? 0) + bytes);
-    if (address !== undefined && this.o.perAddress?.[route]) {
-      let byAddr = this.addresses.get(route);
-      if (!byAddr) this.addresses.set(route, (byAddr = new Map()));
-      let m = byAddr.get(address);
-      if (!m) {
-        if (byAddr.size >= (this.o.maxAddresses ?? 10_000)) byAddr.delete(byAddr.keys().next().value!);
-        byAddr.set(address, (m = new Map()));
-      }
-      const minute = Math.floor(this.now() / MINUTE);
-      m.set(minute, (m.get(minute) ?? 0) + bytes);
-    }
+    if (address !== undefined) this.shares[route]?.add(address, bytes);
   }
 
   /**
    * Admission with a hard stop: the response's length is reserved against the route's daily budget, the
-   * address's window and the concurrent-stream caps BEFORE a byte is sent, so concurrent admissions can never
+   * address's share of it and the concurrent-stream caps BEFORE a byte is sent, so concurrent admissions can never
    * pass the budget (bytes reserved count as used). Returns null and counts a refusal when it does not fit,
    * with the reason. `settle(sent)` gives back what was not sent (an aborted stream) and frees the stream slot;
    * it must be called exactly once.
@@ -143,16 +112,23 @@ export class EgressMeter {
   admit(route: string, bytes: number, address?: string): Admission | null {
     this.roll();
     const b = this.o.budgets[route];
-    const lim = this.o.perAddress?.[route];
+    const share = this.shares[route];
     const caps = this.o.streams?.[route];
+    const used = this.used.get(route) ?? 0;
+    const late = b !== undefined && used >= b / 2 && this.o.small?.includes(route) === true;
     let reason: AdmissionRefusal | null = null;
-    if (b !== undefined && (this.used.get(route) ?? 0) + bytes > b) reason = 'budget';
-    else if (lim && address !== undefined && this.addressUse(route, address) + bytes > lim.bytes) reason = 'address';
+    if (b !== undefined && used + bytes > b) reason = 'budget';
+    else if (share && address !== undefined && share.use(address) + bytes > share.bytes * (late ? LATE_SHARE : 1)) reason = 'address';
     else if (caps && (this.streams.get(route) ?? 0) >= caps.total) reason = 'streams';
     else if (caps && address !== undefined && (this.addressStreams.get(`${route}\n${address}`) ?? 0) >= caps.perAddress) reason = 'streams';
     if (reason) {
       this.refuse(route);
       this.lastRefusal = reason;
+      const once = `${route} ${reason}`;
+      if (!this.told.has(once)) {
+        this.told.add(once);
+        this.o.refusing?.(route, reason, this.refusal().retryAfterS);
+      }
       return null;
     }
     this.request(route);
@@ -161,7 +137,6 @@ export class EgressMeter {
     this.streams.set(route, (this.streams.get(route) ?? 0) + 1);
     if (address !== undefined) this.addressStreams.set(key, (this.addressStreams.get(key) ?? 0) + 1);
     const day = this.day;
-    const minute = Math.floor(this.now() / MINUTE);
     let settled = false;
     return {
       bytes,
@@ -182,16 +157,24 @@ export class EgressMeter {
         const unsent = bytes - sent;
         if (unsent === 0) return;
         this.roll();
-        // Give back what was not sent, on the same day and in the same minute bucket it was reserved in.
-        if (this.day === day) this.used.set(route, Math.max(0, (this.used.get(route) ?? 0) - unsent));
-        const m = address !== undefined ? this.addresses.get(route)?.get(address) : undefined;
-        if (m && m.has(minute)) m.set(minute, Math.max(0, m.get(minute)! - unsent));
+        // Give back what was not sent, on the day it was reserved in.
+        if (this.day !== day) return;
+        this.used.set(route, Math.max(0, (this.used.get(route) ?? 0) - unsent));
+        if (address !== undefined) share?.add(address, -unsent);
       },
     };
   }
 
   /** Why the last `admit` refused. */
   lastRefusal: AdmissionRefusal | null = null;
+
+  /** What the last refused client is told: what happened and when it ends, and the seconds until then. */
+  refusal(): { text: string; retryAfterS: number } {
+    if (this.lastRefusal === 'streams') return { text: 'Too many downloads at once. Try again in a few seconds.', retryAfterS: 5 };
+    const retryAfterS = this.secondsToReset();
+    return { text: spentWords(this.lastRefusal === 'address' ? 'address' : 'day', retryAfterS), retryAfterS };
+  }
+
   private readonly streams = new Map<string, number>();
   private readonly addressStreams = new Map<string, number>();
 
@@ -218,10 +201,15 @@ export class EgressMeter {
 }
 
 /**
- * The daily budgets, each a variable: shell's client build 10 GB, boot pack 1 GB, mirror 8 GB (300 MB per address
- * in 10 minutes); `public`, every other public response of any role (the pack list, /healthz, the endpoint
- * document: metered by the program entry), 2 GB; and the concurrent responses of the mirror and the boot pack,
- * per process and per address.
+ * The daily budgets, each a variable: the client build's files, the boot pack, the packs mirror and `public`, every
+ * other public response of any role (the page, the endpoint document, /healthz: metered by the program entry); the
+ * share of them that one address may take; and the concurrent responses of the mirror and the boot pack.
+ *
+ * WHAT ONE ADDRESS MAY TAKE never stops a player: a build is 175 MB, of which a first visit fetches some 130, and a
+ * visit after a deploy fetches at least the program (7.5 MB, named by its content). Eight players behind one address,
+ * each with a whole build and four such returns in a day, take 8 x (175 + 4 x 7.5) MB = 1.64 GB; one player whose
+ * browser keeps nothing takes 5 x 175 MB = 0.88 GB in five visits. The page itself is some 25 kB a visit: 1 MB for forty
+ * visits, against the 10 MB that are left of an address's share when half of the day is spent.
  */
 export function shellBudgetsFromEnv(env: Record<string, string | undefined>): EgressOptions {
   const num = (name: string, def: number): number => {
@@ -235,10 +223,16 @@ export function shellBudgetsFromEnv(env: Record<string, string | undefined>): Eg
     budgets: {
       client: num('EGRESS_CLIENT_BYTES_PER_DAY', 10e9),
       boot: num('EGRESS_BOOT_BYTES_PER_DAY', 1e9),
-      mirror: num('EGRESS_MIRROR_BYTES_PER_DAY', 8e9),
+      mirror: num('EGRESS_MIRROR_BYTES_PER_DAY', 4e9),
       public: num('EGRESS_PUBLIC_BYTES_PER_DAY', 2e9),
     },
-    perAddress: { mirror: { bytes: num('MIRROR_PER_ADDRESS_BYTES', 300e6), windowS: num('MIRROR_PER_ADDRESS_WINDOW_S', 600) } },
+    // (The boot pack has none: past its day it is a redirect to the bucket's copy, and nobody is turned away.)
+    perAddress: {
+      client: num('EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY', 2e9),
+      mirror: num('EGRESS_MIRROR_PER_ADDRESS_BYTES_PER_DAY', 1.5e9),
+      public: num('EGRESS_PUBLIC_PER_ADDRESS_BYTES_PER_DAY', 50e6),
+    },
+    small: ['public'],
     // A client keeps at most 24 requests in flight (src/terrain/packSource.ts), so 32 per address never
     // refuses one well-behaved client; the boot pack is fetched once per start.
     streams: {
@@ -247,3 +241,6 @@ export function shellBudgetsFromEnv(env: Record<string, string | undefined>): Eg
     },
   };
 }
+
+/** The variable that sets the limit which refused: what the operator raises. */
+export const variableOf = (route: string, limit: AdmissionRefusal): string => (limit === 'streams' ? `${route.toUpperCase()}_MAX_STREAMS` : `EGRESS_${route.toUpperCase()}_${limit === 'address' ? 'PER_ADDRESS_' : ''}BYTES_PER_DAY`);

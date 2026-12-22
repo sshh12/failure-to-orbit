@@ -12,6 +12,7 @@
  * renderer, the simulation or the shell statically (tests/unit/app/entry.test.ts holds the list).
  */
 import { installTestApi } from '@/core/testing/testApi';
+import { refusalWords } from '@/gate/refusal';
 import { createBootProgress } from './bootProgress';
 import { definitionsAhead } from './defsAhead';
 import { deliveryAhead, servedByDevServer } from './deliveryAhead';
@@ -33,13 +34,17 @@ const loading: LoadingScreen = bootProgress ?? createLoadingScreen(document.body
 window.__boot = () => loading.report();
 document.documentElement.dataset['path'] = direct ? 'direct' : 'menu';
 
-function showFatal(message: string): void {
+function showFatal(message: string, starting: boolean): void {
   loading.abort();
   document.getElementById('boot-splash')?.remove();
   const box = document.getElementById('fatal');
   const text = document.getElementById('fatal-message');
   if (text) text.textContent = message;
   box?.classList.add('visible');
+  // (A start that fails at a file which the server's limits held back: their sentence is the player's. A fault in play keeps its own.)
+  if (starting) void refusalWords().then((words) => {
+    if (text && words !== null) text.textContent = words;
+  });
 }
 
 // WHAT THE ENTRY ASKS FOR BESIDE THE PROGRAM'S DOWNLOAD (the cold start's first seconds: nothing waits for the
@@ -69,7 +74,7 @@ import('./boot')
     (err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);
       testApi.reportError(message);
-      showFatal(message);
+      showFatal(message, true);
       testApi.markReady(false);
     },
   );

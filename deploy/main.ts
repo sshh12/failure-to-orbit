@@ -11,7 +11,8 @@
  * credential and a pack-sets source are configured, the pack-list service. /healthz answers 200 only when
  * every role of the process is healthy, /readyz only when every role serves now; both name each role's state
  * and how long it has stood in it (deploy/fault.ts). Every response that no role meters on a route of its own counts
- * against the `public` egress budget (2 GB a day; then 429 until 00:00 UTC).
+ * against the `public` egress budget (then 429 until 00:00 UTC). The first refusal of a day at each limit is a line in
+ * the log (`egress-refused`).
  *
  * Stopping: SIGTERM (Railway) drains every role until RAILWAY_DEPLOYMENT_DRAINING_SECONDS from the signal,
  * then exits. Windows cannot deliver SIGTERM to another process, so the local stack sends
@@ -25,7 +26,7 @@ import { readBuildIdentity } from './buildInfo';
 import { healthDocument, installFaultHandlers, type FaultDoor } from './fault';
 import { bucketFromEnv } from './packs/bucket';
 import { createPackListService, mirrorFromEnv, packSetsFromEnv, type PackListService } from './packs/packList';
-import { EgressMeter, shellBudgetsFromEnv } from './roles/egress';
+import { EgressMeter, shellBudgetsFromEnv, variableOf } from './roles/egress';
 import { admitPublic, json } from './roles/http';
 import { createLogger } from './roles/log';
 import { parseRoles, ROLE_MANIFEST } from './roles/manifest';
@@ -53,7 +54,11 @@ function packListService(): PackListService | null {
 
 async function main(): Promise<void> {
   log.info('start', { node: process.version, pid: process.pid, buildId: build.buildId, commit: build.commit, roles: roles.map((r) => r.name) });
-  const egress = new EgressMeter(shellBudgetsFromEnv(env));
+  const egress = new EgressMeter({
+    ...shellBudgetsFromEnv(env),
+    // (The boot pack then comes from the bucket: nobody is turned away.)
+    refusing: (route, limit, opensInS) => void (route !== 'boot' && log.warn('egress-refused', { route, limit, variable: variableOf(route, limit), opensInS })),
+  });
   const handlers: RouteHandler[] = [];
   const upgrades = new UpgradeTable();
   const meteredBy: ((path: string) => boolean)[] = [];

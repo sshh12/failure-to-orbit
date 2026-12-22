@@ -14,9 +14,10 @@ import { randomBytes } from 'node:crypto';
 import type { ClientMessage, ServerMessage, UniverseRules } from '@/core/contracts/net';
 import { AccountLimits, BudgetAccount, decodeFrame, encodeFrame, HandleTableIn, MAX_CLIENT_FRAME_MESSAGES, nodeWsTransport, RealScheduler, ServerDriver, type IdentityProof, type Scheduler, type ServerHost, type Transport, type WsSocketLike } from '@/net';
 import type { FromShard, ToShard } from '../link/messages';
-import { AddressCount } from '../pub/budget';
+import { AddressCount, DayBudget, DayShare, slowedWords } from '../pub/budget';
 import type { AdmissionQueue } from './admission';
 import type { Accounts } from './identity';
+import { sessionToken } from './sessionToken';
 
 export interface GatewayOptions {
   rules: UniverseRules;
@@ -97,6 +98,8 @@ interface Conn {
   /** The shard was told of it (`open`), and not yet that it is lost. */
   open: boolean;
   over: boolean;
+  /** Its pilot was told that the day's bytes are spent and that she is slowed. */
+  slowed: boolean;
   forward: ClientMessage[];
 }
 
@@ -111,7 +114,7 @@ export interface GatewayStats {
   bytesOut: number;
   /** New sessions refused `full` at the admission cap. */
   refusedFull: number;
-  /** Sockets that have no welcome yet, now; and sockets refused before their upgrade because that many stood already (in all, from their address). */
+  /** Sockets that have no welcome yet, now; and sockets refused because as many stood already (in all before their upgrade; from their address before it, or at the sessions one address may have). */
   beforeWelcome: number;
   refusedSockets: number;
   refusedSocketsOfAddress: number;
@@ -123,6 +126,7 @@ export interface GatewayStats {
 
 /** When a handshake whose query of the keys was refused or failed is told to try again, ms. */
 const AUTH_BUSY_RETRY_MS = 2000;
+const BUSY = 'The server is busy: trying again in a moment.';
 
 export class Gateway implements ServerHost {
   private readonly scheduler: Scheduler;
@@ -148,12 +152,19 @@ export class Gateway implements ServerHost {
    * on where the account stood.
    */
   private readonly buckets = new Map<string, BudgetAccount>();
+  /** The sockets' bytes of the UTC day, and each account's share of them (`SocketBytes`). */
+  private readonly day: DayBudget;
+  private readonly accountDay: DayShare;
+  /** The daily limits that slowed somebody today, told once each: the operator's sign. */
+  private readonly toldSlow = new Set<string>();
   /** The bytes by class of the sessions that are closed (`bytesByClass`). */
   private readonly closedClassBytes: [number, number, number, number] = [0, 0, 0, 0];
 
   constructor(private readonly opts: GatewayOptions) {
     this.scheduler = opts.scheduler ?? new RealScheduler();
     this.wallMs = opts.wallMs ?? (() => Date.now());
+    this.day = new DayBudget(opts.admission?.settings.sockets?.bytesPerDay ?? Infinity, this.wallMs);
+    this.accountDay = new DayShare(opts.admission?.settings.sockets?.perAccountBytesPerDay ?? Infinity, this.wallMs);
     this.authAttempts = opts.authPerAddressMinute !== undefined ? new AddressCount(opts.authPerAddressMinute, 60_000) : null;
   }
 
@@ -251,9 +262,11 @@ export class Gateway implements ServerHost {
         stats.bytesOut += frame.length;
         opts.sent(frame.length, address);
         inner.send(frame);
+        this.count(conn, frame.length);
       },
       close: (code, reason) => inner.close(code, reason),
     };
+    let conn: Conn | null = null;
     const standby = opts.standby();
     if (standby) stats.refusedStandby++;
     const driver = new ServerDriver({
@@ -264,7 +277,8 @@ export class Gateway implements ServerHost {
       host: this,
       config: { build: opts.build, defsHash: opts.defsHash, serverId: opts.serverId, rules: opts.rules, nonce: () => new Uint8Array(randomBytes(16)), standby, withholdPoses: opts.withholdPoses === true },
     });
-    this.conns.set(driver, { driver, address, n: null, accountId: null, callsign: '', token: '', claimed: null, pending: null, waiting: true, open: false, over: false, forward: [] });
+    conn = { driver, address, n: null, accountId: null, callsign: '', token: '', claimed: null, pending: null, waiting: true, open: false, over: false, slowed: false, forward: [] };
+    this.conns.set(driver, conn);
     stats.beforeWelcome++;
     this.waitingBy.set(address, (this.waitingBy.get(address) ?? 0) + 1);
     stats.accepted++;
@@ -299,6 +313,29 @@ export class Gateway implements ServerHost {
     let b = this.buckets.get(accountId);
     if (!b) this.buckets.set(accountId, (b = new BudgetAccount()));
     return b;
+  }
+
+  /** Bytes sent to a socket count against the day and its account's share of it; past either the account is slowed until 00:00 UTC, and told so. */
+  private count(conn: Conn | null, bytes: number): void {
+    this.day.add(bytes);
+    const settings = this.opts.admission?.settings.sockets;
+    const account = conn?.accountId;
+    if (!settings || !conn || !account) return;
+    this.accountDay.add(account, bytes);
+    const of = !this.day.open ? 'day' : !this.accountDay.open(account) ? 'account' : null;
+    const bucket = this.buckets.get(account);
+    if (bucket) bucket.slow = of === null ? null : settings.slowBytesPerS;
+    if (of === null) conn.slowed = false;
+    if (of === null || conn.slowed || !conn.open) return;
+    conn.slowed = true;
+    const endsS = this.day.secondsToReset();
+    // (Behind the frame that is being sent.)
+    this.scheduler.setTimer(0, () => conn.driver.push({ type: 'notice', kind: 'info', text: slowedWords(of, endsS), untilUpMs: null }));
+    const limit = of === 'day' ? 'SOCKET_BYTES_PER_DAY' : 'SOCKET_PER_ACCOUNT_BYTES_PER_DAY';
+    const once = `${limit} ${new Date(this.wallMs()).toISOString().slice(0, 10)}`;
+    if (this.toldSlow.has(once)) return;
+    this.toldSlow.add(once);
+    this.opts.log('sockets-slowed', { limit, opensInS: endsS });
   }
 
   /** How many accounts' buckets are kept (the metrics). */
@@ -346,7 +383,7 @@ export class Gateway implements ServerHost {
    * a query the store refuses for its queue's bound (`DbBusy`) or that fails (a statement timeout) is `busy` too, never "the
    * key is not known" - the client tries again after `retryAfterMs`.
    */
-  private identify(req: IdentityProof, driver: ServerDriver, then: (conn: Conn, account: { accountId: string; callsign: string }) => void, refuse: () => void, busy: (retryAfterMs: number) => void): void {
+  private identify(req: IdentityProof, driver: ServerDriver, then: (conn: Conn, account: { accountId: string; callsign: string }) => void, refuse: () => void, busy: (retryAfterMs: number, text?: string) => void): void {
     const conn = this.conns.get(driver);
     if (!conn) return;
     const wait = this.authAttempts?.take(conn.address, this.wallMs()) ?? null;
@@ -361,6 +398,12 @@ export class Gateway implements ServerHost {
         if (!account) {
           this.stats.authFailed++;
           refuse();
+          return;
+        }
+        // (A session taken up again is sent its island whole.)
+        const owes = this.buckets.get(account.accountId)?.enterWaitMs(this.wallMs(), this.opts.rules.limits.downstreamBytesPerSecond) ?? 0;
+        if (owes > 0) {
+          busy(owes, `You have been sent more than one pilot may be for now. The game tries again in ${Math.ceil(owes / 1000)} s.`);
           return;
         }
         then(conn, account);
@@ -404,6 +447,20 @@ export class Gateway implements ServerHost {
     old.driver.enter((s) => s.takeOver());
   }
 
+  /**
+   * The refusal of an address from which as many OTHER accounts are in as may be at once; null while there is room. Asked
+   * of a resume too: it passes the admission queue, and sessions dropped and taken up again would pile up past the number.
+   */
+  private addressFull(conn: Conn, accountId: string): { ok: false; reason: 'full'; text: string; retryAfterMs: number } | null {
+    const queue = this.opts.admission;
+    if (!queue) return null;
+    const others = new Set<string>();
+    for (const c of this.conns.values()) if (c.open && c.address === conn.address && c.accountId !== null && c.accountId !== accountId) others.add(c.accountId);
+    if (others.size < queue.settings.perAddress) return null;
+    this.stats.refusedSocketsOfAddress++;
+    return { ok: false, reason: 'full', text: `${others.size} pilots are in the game from your network address, as many as may be at once. You get a place as soon as one of them leaves; the game keeps trying.`, retryAfterMs: queue.settings.retryMs };
+  }
+
   // ------------------------------------------------------------------------------ the session layer's host
 
   verifyAuth(req: IdentityProof, driver: ServerDriver): void {
@@ -411,6 +468,8 @@ export class Gateway implements ServerHost {
       req,
       driver,
       (conn, account) => {
+        const crowded = this.addressFull(conn, account.accountId);
+        if (crowded) return driver.authResult({ ...crowded, queue: null });
         // THE ADMISSION CAP: a new session of an account that is not in is refused once the lobby is full (no
         // admission queue is kept yet: the client is told when to ask again, and watches from the public documents).
         const cap = this.opts.admissionCap?.() ?? null;
@@ -431,10 +490,10 @@ export class Gateway implements ServerHost {
             return;
           }
         }
-        this.open(conn, account, randomBytes(18).toString('base64url'), 'auth');
+        this.open(conn, account, sessionToken(account.accountId), 'auth');
       },
       () => driver.authResult({ ok: false, reason: 'auth', text: 'This device key is not known.' }),
-      (retryAfterMs) => driver.authResult({ ok: false, reason: 'rateLimited', text: 'The server is busy: trying again in a moment.', retryAfterMs, queue: null }),
+      (retryAfterMs, text = BUSY) => driver.authResult({ ok: false, reason: 'rateLimited', text, retryAfterMs, queue: null }),
     );
   }
 
@@ -459,9 +518,13 @@ export class Gateway implements ServerHost {
     this.identify(
       req,
       driver,
-      (conn, account) => this.open(conn, account, req.session, 'resume'),
+      (conn, account) => {
+        const crowded = this.addressFull(conn, account.accountId);
+        if (crowded) driver.resumeResult(crowded);
+        else this.open(conn, account, req.session, 'resume');
+      },
       () => driver.resumeResult({ ok: false, reason: 'auth', text: 'This device key is not known.' }),
-      (retryAfterMs) => driver.resumeResult({ ok: false, reason: 'rateLimited', text: 'The server is busy: trying again in a moment.', retryAfterMs }),
+      (retryAfterMs, text = BUSY) => driver.resumeResult({ ok: false, reason: 'rateLimited', text, retryAfterMs }),
     );
   }
 

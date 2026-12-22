@@ -432,6 +432,10 @@ export function liveClosedReason(ctx: ScreenCtx): string | null {
       return 'The universe is down for maintenance. Your ships are saved.';
     case 'incompatible':
       return link.reason !== null ? clipText(link.reason, 160) : 'A new version is ready. Reload the page to join.';
+    case 'queued':
+      // (Refused without a place in the line: it is not the lobby that is full, and the server says what is.)
+      if (link.queuePosition === null && link.reason !== null) return clipText(link.reason, 200);
+      break;
     default:
       break;
   }
@@ -1136,10 +1140,11 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
     return { main: el('div', 'sh-rail-body', titles('Briefing', 'Choose a craft and a pad first.')), chrome: 'frame', bar: 'steps', prompts: () => [{ action: 'menu:back', text: 'Back' }], hero: () => ({ subject: 'earth' }) };
   }
   const rules = rulesOf(ctx);
-  if (!sel.craftName) sel.craftName = vehicle.name.split(/[\s/]+/)[0] ?? vehicle.name;
+  const itsName = vehicle.name.split(/[\s/]+/)[0]!;
+  if (!sel.craftName) sel.craftName = itsName;
   const friend = (): RosterEntry | null => (sel.friend === null ? null : findFriend(ctx.session.stores.roster.get(), sel.friend));
   const slotNow = (): SpawnSlot => (sel.friend === null || ctx.practice ? sel.slot : friendSlot(friend()));
-  const request = (): SpawnRequest => ({ vehicleId: vehicle.id, site: site.id, pad: pad.id, slot: slotNow(), name: sel.craftName.trim().slice(0, NAME_MAX) || vehicle.name });
+  const request = (): SpawnRequest => ({ vehicleId: vehicle.id, site: site.id, pad: pad.id, slot: slotNow(), name: sel.craftName.trim().slice(0, NAME_MAX).trim() || itsName });
   const name = el('input', 'sh-field');
   name.value = sel.craftName;
   name.maxLength = NAME_MAX;

@@ -150,7 +150,9 @@
  * A state-form outcome is reliable already (`offerStateOutcome`) and is neither.
  *
  * THE ACCOUNT'S PART (`BudgetAccount`, `adopt`): the bucket, the burst intervals and the draws on the structure
- * reserve belong to the account and outlive the socket.
+ * reserve belong to the account and outlive the socket. An account that has had its day's bytes is SLOWED
+ * (`BudgetAccount.slow`): that sustained rate, no burst and no structure reserve, every enter paid in full, and none made
+ * for it before it has paid for the last (`enterWaitMs`).
  *
  * Records with a supersede key (keys, deltas, the near-tier message, the view models) replace a waiting
  * record of the same key IN PLACE; a key of an island removes the waiting deltas it obsoletes. Records
@@ -400,6 +402,19 @@ export class BudgetAccount {
   structureDraws: [number, number][] = [];
   /** THE STRUCTURAL LOAN outstanding, bytes: what inelastic records left on beyond the bucket, the burst and the structure reserve, and the frames have not yet repaid. */
   debt = 0;
+  /** The sustained rate of an account that has had its day's bytes, bytes a second; null: the rules' rate, burst and reserve. */
+  slow: number | null = null;
+
+  /**
+   * How long a slowed account waits before another island is made for it, ms (0: it does not). An enter that was made leaves
+   * with the next operation of its island whatever is owed, so a script that asks on would never be slowed. `bucket`: a second
+   * of the rules' rate, which the frames alone may owe; `waiting`: bytes made and not sent yet.
+   */
+  enterWaitMs(nowMs: number, bucket: number, waiting = 0): number {
+    if (this.slow === null || this.tokens === null) return 0;
+    const refilled = this.last === null ? 0 : (Math.max(0, nowMs - this.last) / 1000) * this.slow;
+    return Math.max(0, ((waiting + this.debt - this.tokens - refilled - 1.5 * bucket) / this.slow) * 1000);
+  }
 }
 
 export class DownstreamBudget {
@@ -490,6 +505,11 @@ export class DownstreamBudget {
     return this.acct.debt;
   }
 
+  /** `BudgetAccount.enterWaitMs` of the account this socket spends from, with what waits here of its island. */
+  enterWaitMs(nowMs: number): number {
+    return this.acct.enterWaitMs(nowMs, this.bucket, this.waitingBytes(1));
+  }
+
   /** Whether the loan holds `cost` more bytes: for a record of the own craft (and what must precede it) up to the cap, for any other up to the cap less the own craft's second. */
   private lends(cost: number, own: boolean): boolean {
     return this.acct.debt + cost <= this.loanCap - (own ? 0 : this.loanOwn);
@@ -500,6 +520,11 @@ export class DownstreamBudget {
     if (w.capHeld) return;
     w.capHeld = true;
     this.stats.capHeld++;
+  }
+
+  /** The sustained rate now: the rules', or a slowed account's. */
+  private get rate(): number {
+    return Math.min(this.bytesPerSecond, this.acct.slow ?? Infinity);
   }
 
   // The account's part, read and written where it stands (this budget's own account until `adopt`).
@@ -553,7 +578,7 @@ export class DownstreamBudget {
     } else {
       if (account.last !== null && nowMs > account.last) {
         // (The time nobody was connected refills at the sustained rate; what it leaves above zero repays the loan first, as in `take`.)
-        let tokens = account.tokens + ((nowMs - account.last) / 1000) * this.bytesPerSecond;
+        let tokens = account.tokens + ((nowMs - account.last) / 1000) * Math.min(this.bytesPerSecond, account.slow ?? Infinity);
         if (account.debt > 0 && tokens > 0) {
           const pay = Math.min(account.debt, tokens);
           tokens -= pay;
@@ -594,7 +619,7 @@ export class DownstreamBudget {
         }
       }
     }
-    const w: Waiting = { record, key, cls, since: nowMs, cost: info.islandEnter && !info.enterCharged ? Math.max(0, record.length - this.enterFree) : record.length, contact: info.contact ?? false, outcome: false, frameOf: info.frame && info.island !== undefined ? info.island : null, reserve: false, rank: info.rank ?? 0, round: 0, state: false, member: null, opIsland: info.op ? info.island ?? null : null, opTick: info.op ? info.tick ?? null : null, own: cls === 1 && info.op !== null && info.op !== undefined && info.own === true, names: null, seq: ++this.offers, capHeld: false, carried: cls === 1 && info.op !== null && info.op !== undefined && info.op.outcomeOf === null && info.carried === true, asRecord: false };
+    const w: Waiting = { record, key, cls, since: nowMs, cost: info.islandEnter && !info.enterCharged && this.acct.slow === null ? Math.max(0, record.length - this.enterFree) : record.length, contact: info.contact ?? false, outcome: false, frameOf: info.frame && info.island !== undefined ? info.island : null, reserve: false, rank: info.rank ?? 0, round: 0, state: false, member: null, opIsland: info.op ? info.island ?? null : null, opTick: info.op ? info.tick ?? null : null, own: cls === 1 && info.op !== null && info.op !== undefined && info.own === true, names: null, seq: ++this.offers, capHeld: false, carried: cls === 1 && info.op !== null && info.op !== undefined && info.op.outcomeOf === null && info.carried === true, asRecord: false };
     // AN ISLAND SENT WHOLE AT A TICK MAKES ITS OLDER OUTCOMES DEAD WEIGHT (the lead's word of 2026-12-03, from the
     // client's line: nine islands were sent again in a run, and each whole member that still waited from before
     // was paid for nothing and arrived after the island it no longer belonged to): the outcomes of that island
@@ -769,7 +794,7 @@ export class DownstreamBudget {
    * while its allowance lasts).
    */
   private stateRoom(nowMs: number): number {
-    const rate = this.burstLeft(nowMs) > 0 ? this.burstBytesPerSecond : this.bytesPerSecond;
+    const rate = this.burstLeft(nowMs) > 0 ? this.burstBytesPerSecond : this.rate;
     const payable = Math.max(0, this.tokens + this.bucket) + Math.max(0, this.structureLeft(nowMs)) + Math.max(0, this.loanCap - this.loanOwn - this.acct.debt);
     return payable + this.outcomeWait * rate;
   }
@@ -1078,6 +1103,7 @@ export class DownstreamBudget {
 
   /** Burst seconds left in the window. */
   burstLeft(nowMs: number): number {
+    if (this.acct.slow !== null) return 0;
     const from = nowMs - this.burstWindowMs;
     this.bursts = this.bursts.filter(([, e]) => e > from);
     let used = 0;
@@ -1087,6 +1113,7 @@ export class DownstreamBudget {
 
   /** Bytes of the structure reserve left in the window. */
   structureLeft(nowMs: number): number {
+    if (this.acct.slow !== null) return 0;
     const from = nowMs - this.burstWindowMs;
     this.structureDraws = this.structureDraws.filter(([at]) => at > from);
     let drawn = 0;
@@ -1094,11 +1121,15 @@ export class DownstreamBudget {
     return this.structureReserve - drawn;
   }
 
-  /** Everything waiting, at once (the socket is about to close: its last words go out), operations before the outcomes after them. */
+  /**
+   * Everything waiting, at once (the socket is about to close: its last words go out), operations before the outcomes after
+   * them. OF A SLOWED ACCOUNT THE CONTROL RECORDS ALONE: a script that fills its queue and takes its own session over would
+   * have all that it is not to be sent.
+   */
   takeAll(): Released[] {
     const out: Released[] = [];
     for (const q of this.lanes) {
-      for (const w of q) out.push({ record: w.record, key: w.outcome ? null : w.key });
+      if (this.acct.slow === null || q === this.control) for (const w of q) out.push({ record: w.record, key: w.outcome ? null : w.key });
       q.length = 0;
     }
     return out;
@@ -1127,7 +1158,7 @@ export class DownstreamBudget {
    */
   private spareOfNear(nowMs: number): number {
     if (nowMs - this.nearShortAt < 1000) return -Infinity;
-    const rate = this.bursting ? this.burstBytesPerSecond : this.bytesPerSecond;
+    const rate = this.bursting ? this.burstBytesPerSecond : this.rate;
     let reserved = 0;
     for (const [key, stream] of this.nearStreams) {
       if (nowMs - stream.at >= 1000) {
@@ -1182,7 +1213,7 @@ export class DownstreamBudget {
         this.stats.burstSeconds += dt;
       }
       this.bursting = burst;
-      let tokens = this.tokens + dt * (burst ? this.burstBytesPerSecond : this.bytesPerSecond);
+      let tokens = this.tokens + dt * (burst ? this.burstBytesPerSecond : this.rate);
       // THE FRAMES REPAY THE LOAN: while one is open the bucket keeps nothing above zero. What the refill leaves
       // after the floors drew on the bucket goes to the loan, so nothing above the floors (level 7) is paid
       // until the balance is back.
@@ -1194,9 +1225,9 @@ export class DownstreamBudget {
       this.tokens = Math.min(this.bucket, tokens);
       // The floors are shares of the SUSTAINED rate, taken from the same bucket, never extra bytes. An outcome
       // larger than the bucket gathers its own size.
-      this.censusCredit = Math.min(this.bucket, this.censusCredit + dt * this.bytesPerSecond * this.floorShare);
+      this.censusCredit = Math.min(this.bucket, this.censusCredit + dt * this.rate * this.floorShare);
       const head = this.outcomes[0];
-      this.outcomeCredit = Math.min(Math.max(this.bucket, head ? head.cost : 0), this.outcomeCredit + dt * this.bytesPerSecond * this.outcomeShare);
+      this.outcomeCredit = Math.min(Math.max(this.bucket, head ? head.cost : 0), this.outcomeCredit + dt * this.rate * this.outcomeShare);
     }
     this.last = nowMs;
     const out: Released[] = [];
