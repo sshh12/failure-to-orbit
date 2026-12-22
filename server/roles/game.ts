@@ -35,7 +35,7 @@ import { Api } from '../api/api';
 import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
-import { Db } from '../db/pool';
+import { databaseTrouble, Db } from '../db/pool';
 import { lobbyVersion, openSchema, startCheck } from '../db/schema';
 import { LeaseLost, PgStore } from '../db/store';
 import { AdmissionQueue } from '../gate/admission';
@@ -197,6 +197,8 @@ const gameRole = {
         if (purpose !== 'lease') return;
         // The lease session is gone and the advisory lock with it (a Postgres restart, 15.4).
         if (state === 'active' || (state === 'recovering' && recovery?.stall)) recover('the lease session is gone');
+        // (Gone again while the recovery is under way: the attempt finds the lease not held, and the next one asks for it.)
+        else if (state === 'recovering') lease.sessionLost();
         else if (state === 'starting') die('the lease session was lost during the start');
       },
     });
@@ -212,8 +214,11 @@ const gameRole = {
      * written exactly once (`PgStore.recover` passes over a transaction the database carried out and could not
      * answer), and the clocks run again from the tick they froze at. Nothing is rolled back.
      */
-    let recovery: { why: string; t0: number; wallAt: number; attempts: number; writeFailures: number; expect: bigint | null; kept: number; stall: boolean } | null = null;
+    let recovery: { why: string; t0: number; wallAt: number; attempts: number; writeFailures: number; expect: bigint | null; kept: number; stall: boolean; error: string | null } | null = null;
     let lastRecovery: Record<string, unknown> | null = null;
+    /** What the writer's last failed transaction said, and whether waiting can mend it (server/db/pool.ts `databaseTrouble`). */
+    let lastFault: string | null = null;
+    let faultMends = false;
     let recoveries = 0;
     let stalls = 0;
     let recoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -224,6 +229,7 @@ const gameRole = {
         // rest is the lost database's path: the batches kept, the lease taken again, each written once.
         const r = recovery;
         r.stall = false;
+        r.error = lastFault;
         r.why = `${r.why}; then ${why}`;
         r.expect = lease.sessionLost();
         store.pause();
@@ -237,7 +243,7 @@ const gameRole = {
       const expect = lease.sessionLost();
       store.pause();
       db.connectTimeoutMs = 1000;
-      recovery = { why, t0: performance.now(), wallAt: Date.now(), attempts: 0, writeFailures: 0, expect, kept: store.stats.waiting, stall: false };
+      recovery = { why, t0: performance.now(), wallAt: Date.now(), attempts: 0, writeFailures: 0, expect, kept: store.stats.waiting, stall: false, error: lastFault };
       shard.send({ t: 'freeze', reason: 'recovering' }, true);
       gateway?.notice({ type: 'notice', kind: 'recovering', text: 'The server lost its database for a moment: every flight is held where it is and goes on from there.', untilUpMs: null });
       log.warn('recovering', { why, token: expect?.toString() ?? null, batchesKept: recovery.kept });
@@ -259,7 +265,7 @@ const gameRole = {
         if (age === null || age <= settings.durableBoundMs) return;
         state = to('recovering');
         stalls++;
-        recovery = { why: 'a batch was not durable within the bound', t0: performance.now(), wallAt: Date.now(), attempts: 0, writeFailures: 0, expect: null, kept: store.stats.waiting, stall: true };
+        recovery = { why: 'a batch was not durable within the bound', t0: performance.now(), wallAt: Date.now(), attempts: 0, writeFailures: 0, expect: null, kept: store.stats.waiting, stall: true, error: null };
         frozen = null;
         shard.send({ t: 'freeze', reason: 'recovering' }, true);
         gateway?.notice({ type: 'notice', kind: 'recovering', text: 'The server is waiting for its database: every flight is held where it is and goes on from there.', untilUpMs: null });
@@ -323,17 +329,23 @@ const gameRole = {
         const kept = store.stats.waiting;
         store.resume();
         await store.flushNow();
+        if (!lease.held) {
+          store.pause();
+          throw new Error('the lease session was lost again');
+        }
         if (store.stats.paused) {
-          // (The database answers and holds this process's token, and the batches still cannot be written: not an
-          // outage. Three such attempts end the process: it recovers from the store, as after any fault.)
-          if (++r.writeFailures >= 3) return die('the kept batches could not be written with the lease held again');
-          throw new Error('the kept batches could not be written');
+          // The database answers and holds this process's token, and the batches still cannot be written. A full disk is
+          // waited for as an outage is: a restart would only lose the flights since the last batch and fail the same way.
+          // Anything else is no outage: three such attempts end the process, and it recovers from the store.
+          if (!faultMends && ++r.writeFailures >= 3) return die('the kept batches could not be written with the lease held again', { error: lastFault });
+          throw new Error(lastFault ?? 'the kept batches could not be written');
         }
         if (state !== 'recovering') return;
         shard.send({ t: 'thaw' }, true);
         setUp(upNow(), true);
         state = to('active');
         db.connectTimeoutMs = 5000;
+        lastFault = null;
         recoveries++;
         lastRecovery = { why: r.why, at: new Date(r.wallAt).toISOString(), freezeMs: performance.now() - r.t0, attempts: r.attempts, token: got.token.toString(), previous: got.previous?.toString() ?? null, batchesKeptAtTheLoss: r.kept, batchesWrittenAfter: kept, batchesTheDatabaseAlreadyHeld: already, durableSeq: store.durableSeq, frozenLiveTick: frozen?.liveTick ?? null, frozenIslands: frozen?.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })) ?? [] };
         recovery = null;
@@ -344,6 +356,7 @@ const gameRole = {
       } catch (e) {
         if (state !== 'recovering') return;
         if (e instanceof LeaseLost) return die('the lease moved under the writer during the recovery', { error: e.message });
+        r.error = (e as Error).message;
         if (r.attempts === 1 || r.attempts % 10 === 0) log.warn('recover-retry', { attempts: r.attempts, error: (e as Error).message });
         // (At most half a second between two attempts, and an attempt gives up after one: the freeze outlasts the database's restart by under two seconds.)
         recoverTimer = setTimeout(() => void recoverAttempt(), Math.min(500, 100 * 2 ** Math.min(r.attempts - 1, 3)));
@@ -372,6 +385,8 @@ const gameRole = {
           return;
         }
         log.warn('writer-fault', { error: e.message, state });
+        lastFault = e.message;
+        faultMends = databaseTrouble(e);
         if (state === 'active' || (state === 'recovering' && recovery?.stall)) recover('a batch could not be written');
         else if (state !== 'recovering') die('the batch writer failed', { error: e.message });
       },
@@ -769,7 +784,7 @@ const gameRole = {
         if (p === '/ops') {
           // THE OPERATOR'S PAGE AS TEXT: what an alert would have said, beside its threshold (27).
           const view = await operatorView();
-          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace }));
+          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace, held: recovery ? { why: recovery.why, attempts: recovery.attempts, error: recovery.error, forS: (performance.now() - recovery.t0) / 1000 } : null, setAside: { now: asideRows, kept: await store.keptAside() } }));
           res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(b.length), 'Cache-Control': 'no-store' });
           res.end(b);
           return true;
@@ -856,7 +871,7 @@ const gameRole = {
             foreignTails,
             storedUnder,
             lastDrain,
-            recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, forMs: performance.now() - recovery.t0 } : null },
+            recovery: { count: recoveries, stalls, boundMs: settings.durableBoundMs, last: lastRecovery, now: recovery ? { why: recovery.why, stall: recovery.stall, attempts: recovery.attempts, error: recovery.error, forMs: performance.now() - recovery.t0 } : null },
             // (`lag*`: hand-over to durable of each transaction's oldest batch, over the last 512: what a kill can roll back, less a control tick.)
             store: { ...store.stats, oldestUnwrittenMs: store.oldestUnwrittenMs(), commitMs: undefined, lagMs: undefined, durableSeq: store.durableSeq, commitP50: commit[Math.floor(commit.length / 2)] ?? null, commitP99: commit[Math.min(commit.length - 1, Math.floor(commit.length * 0.99))] ?? null, lagP50: lag[Math.floor(lag.length / 2)] ?? null, lagP99: lag[Math.min(lag.length - 1, Math.floor(lag.length * 0.99))] ?? null, lagMaxOfLast: lag[lag.length - 1] ?? null, lagSamples: lag.length, lagRecent: store.stats.lagMs.slice(-16).map((x) => Math.round(x)), commitRecent: store.stats.commitMs.slice(-16).map((x) => Math.round(x * 10) / 10), reserve: store.reserve.parts() },
             gateway: gateway ? { ...gateway.stats, inputs: gateway.inputs, bytesByClass: gateway.bytesByClass, bucketsKept: gateway.bucketsKept, limitsKept: gateway.limitsKept, sessions: gateway.sessionLines() } : null,

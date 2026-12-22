@@ -6,11 +6,14 @@
  *
  * Nothing here is handed a gateway address: a client finds the roles through the endpoint document.
  */
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import pg from 'pg';
 import { Db } from '../../../server/db/pool';
 import { Lease } from '../../../server/db/lease';
 import { openSchema, startCheck } from '../../../server/db/schema';
+import { repoRoot } from '../../../tools/sim/realWorld';
 
 export interface StackState {
   name: string;
@@ -109,6 +112,34 @@ export async function scratchLobby(tag: string): Promise<{ db: Db; lease: Lease;
       } finally {
         await c.end();
       }
+    },
+  };
+}
+
+/** A game process of this tree on a lobby of the stack's database, beside the stack's own: for what is asked of one process and its database. */
+export async function gameProcess(schema: string, env: Record<string, string> = {}): Promise<{ status(path: '/healthz' | '/readyz'): Promise<number>; ops(): Promise<string>; log(): string; exit(): number | null; end(): Promise<void> }> {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => probe.once('listening', r));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((r) => probe.close(r));
+  const token = 'a-token-of-the-test-0123';
+  const child = spawn(process.execPath, ['--import', 'tsx', 'deploy/main.ts'], {
+    cwd: repoRoot,
+    env: { ...process.env, ROLES: 'game', PORT: String(port), HOST: '127.0.0.1', DATABASE_URL: stackState().postgres.url, LOBBY_SCHEMA: schema, LOBBY_EPOCH_TICK: '112588900000', TILES_DIR: 'data/tiles', OPS_TOKEN: token, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const ended = new Promise((r) => child.once('exit', r));
+  let log = '';
+  for (const s of [child.stdout, child.stderr]) s.on('data', (d: Buffer) => (log += d.toString()));
+  const url = `http://127.0.0.1:${port}`;
+  return {
+    status: (path) => fetch(`${url}${path}`).then((r) => r.status, () => 0),
+    ops: async () => (await fetch(`${url}/ops`, { headers: { 'x-ops-token': token } })).text(),
+    log: () => log,
+    exit: () => child.exitCode,
+    end: async () => {
+      child.kill();
+      await ended;
     },
   };
 }

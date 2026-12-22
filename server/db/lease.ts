@@ -14,6 +14,7 @@
  * freezes its clocks, and `acquire` is asked again with the token it held (`expect`): it takes the lease only
  * when the row still holds that token, which is the check that no other holder wrote in between (15.4).
  */
+import type pg from 'pg';
 import type { Db } from './pool';
 
 /** The first key of the advisory lock (the second is the hash of the schema and the lease's name). */
@@ -33,6 +34,8 @@ export type AcquireResult = { held: true; token: bigint; previous: bigint | null
 export class Lease {
   token: bigint | null = null;
   private renewals = 0;
+  /** The session that has the advisory lock. One opened in its place has nothing, whatever the token says. */
+  private session: pg.Client | null = null;
 
   constructor(private readonly opts: LeaseOptions) {}
 
@@ -48,8 +51,13 @@ export class Lease {
   async tryLock(): Promise<boolean> {
     return this.opts.db.use('lease', async (c) => {
       const r = await c.query<{ ok: boolean }>('select pg_try_advisory_lock($1, hashtext($2)) as ok', [LOCK_CLASS, this.lockName]);
+      this.session = r.rows[0]!.ok ? c : null;
       return r.rows[0]!.ok;
     });
+  }
+
+  private withLock(c: pg.Client): void {
+    if (c !== this.session) throw new Error('the lease session was lost and the advisory lock with it');
   }
 
   /**
@@ -59,11 +67,13 @@ export class Lease {
    */
   async takeToken(expect: bigint | null = null): Promise<AcquireResult> {
     return this.opts.db.use('lease', async (c) => {
+      this.withLock(c);
       await c.query('begin');
       try {
-        const cur = await c.query<{ token: string }>('select token from lease where name = $1 for update', [this.opts.name]);
+        const cur = await c.query<{ token: string; holder: string }>('select token, holder from lease where name = $1 for update', [this.opts.name]);
         const previous = cur.rows[0] ? BigInt(cur.rows[0].token) : null;
-        if (expect !== null && previous !== expect) {
+        // (The row may name this very process under the next token: the answer to its last call was lost with the connection.)
+        if (expect !== null && previous !== expect && cur.rows[0]?.holder !== this.opts.holder) {
           await c.query('rollback');
           return { held: false, reason: 'superseded' } as const;
         }
@@ -88,6 +98,7 @@ export class Lease {
     const token = this.token;
     if (token === null) return false;
     const ok = await this.opts.db.use('lease', async (c) => {
+      this.withLock(c);
       const r = await c.query('update lease set renewed_at = now() where name = $1 and token = $2', [this.opts.name, token.toString()]);
       return r.rowCount === 1;
     });

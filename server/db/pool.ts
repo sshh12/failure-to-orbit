@@ -38,6 +38,16 @@ export class DbBusy extends Error {
   }
 }
 
+/**
+ * Whether an error is the database's own trouble (it is away, going down, out of disk, memory or connections, or its disk
+ * fails) and not a statement it will never carry out: waiting mends the one and nothing else mends the other.
+ */
+export function databaseTrouble(e: Error): boolean {
+  const code = (e as { code?: string }).code ?? '';
+  // (SQLSTATE classes: connection, resources, operator intervention, system; 25006 is a database turned read-only.)
+  return /^(08|53|57|58)\w{3}$|^25006$/.test(code) || /^E[A-Z]+$/.test(code) || e.message.startsWith('Connection terminated');
+}
+
 interface Held {
   client: pg.Client;
   tail: Promise<unknown>;

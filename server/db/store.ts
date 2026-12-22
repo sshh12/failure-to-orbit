@@ -341,9 +341,9 @@ export class PgStore implements UniverseStorage {
     this.aside.push(row);
   }
 
-  /** How many rows the store keeps set aside, this start's and earlier ones'. */
-  async keptAside(): Promise<number> {
-    return this.opts.db.use('reader', async (c) => Number((await c.query<{ n: string }>('select count(*) as n from set_aside')).rows[0]!.n)).catch(() => this.aside.length);
+  /** How many rows the store keeps set aside, this start's and earlier ones'; null when the database does not say. */
+  async keptAside(): Promise<number | null> {
+    return this.opts.db.use('reader', async (c) => Number((await c.query<{ n: string }>('select count(*) as n from set_aside')).rows[0]!.n)).catch(() => null);
   }
 
   /**

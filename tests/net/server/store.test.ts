@@ -175,11 +175,27 @@ describe('the store over Postgres: what the contract does not ask', () => {
       store2.write({ seq: 2, upMs: 5, wallMs: 1005, writes: [doc(200)] });
       await store2.flushNow();
       expect((await store2.read())!.rows.get('meta')!.get('sweep')).toEqual({ lastSweepWallMs: 200 });
-      // A process that held token 1 and lost its session may not take the lease back as if nothing had happened.
+      // A process that held token 1 and lost its session may not take the lease back as if nothing had happened: not while
+      // the other has the lock, and not after.
+      await expect(lobby.lease.takeToken(1n)).rejects.toThrow(/lease session was lost/);
+      await db2.close();
+      expect(await lobby.lease.tryLock()).toBe(true);
       expect(await lobby.lease.takeToken(1n)).toEqual({ held: false, reason: 'superseded' });
     } finally {
       await db2.close();
     }
+  });
+
+  it('a directory whose lease session dies the moment after it took the lock is no directory: the token is not to be had without the lock, and both are when it asks again', async () => {
+    const { lobby } = await makeStore('locked');
+    expect(await lobby.lease.tryLock()).toBe(true);
+    const pid = await lobby.db.use('lease', async (c) => (await c.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid);
+    await lobby.db.use('spare', (c) => c.query('select pg_terminate_backend($1)', [pid]));
+    for (let k = 0; k < 100 && lobby.db.has('lease'); k++) await sleep(20);
+    await expect(lobby.lease.takeToken(1n)).rejects.toThrow(/lease session was lost/);
+    await expect(lobby.lease.renew()).rejects.toThrow(/lease session was lost/);
+    expect(await lobby.lease.tryLock()).toBe(true);
+    expect(await lobby.lease.takeToken(1n)).toMatchObject({ held: true, token: 2n });
   });
 
   it('a transaction that fails writes nothing and its batches are written once when the store is resumed', async () => {

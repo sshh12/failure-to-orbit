@@ -112,12 +112,18 @@ describe('the cost numbers', () => {
     // A lifted cap has no share to show.
     expect(triggersOf({ mainThreadUtilisation: null, shardBusy: null, online: 3, admissionCap: null, refusedFull: 0, publisherStretchedS: 700, publisherReaders: 900, passive: null, objectCap: null, pressureStart: null, databaseBytes: 5e9, cost, budgets: [] }).filter((x) => x.met).map((x) => x.name)).toEqual(['publisher_stretched_s', 'database_bytes']);
 
-    const text = opsText({ role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null });
+    const text = opsText({ role: 'game', build: 'b1', state: 'active', at: '2026-12-03T10:00:00.000Z', memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, held: null, setAside: { now: [], kept: 0 } });
+    expect(text).not.toMatch(/HELD|SET ASIDE/);
     for (const line of CANNOT_SEE) expect(text).toContain(line);
     expect(text).toContain('NOT a billed number');
     expect(text).toContain('MET shard_busy');
     expect(text).toContain('NO WORKSPACE READING HAS BEEN POSTED');
     expect(CANNOT_SEE.join(' ')).toMatch(/Postgres.*shell.*dump.*volume.*buckets.*other project/);
+
+    // What the operator must act on stands above the numbers: flights held for the database and why, ships the last start could not read.
+    const trouble = opsText({ role: 'game', build: 'b1', state: 'recovering', at: '2026-12-03T10:00:00.000Z', memorySource: 'rss', cost, triggers: t, budgets, cannotSee: CANNOT_SEE, workspace: null, held: { why: 'a batch could not be written', attempts: 40, error: 'could not extend file: No space left on device', forS: 21.4 }, setAside: { now: [{ table: 'vessel_dyn', key: 'v-7', error: 'cut short', vessels: ['v-7'] }], kept: 3 } });
+    expect(trouble).toContain('HELD FOR THE DATABASE for 21 s: a batch could not be written (attempt 40)\n  the database says: could not extend file: No space left on device');
+    expect(trouble).toContain('ROWS SET ASIDE: 3 kept, 1 at this start\n  vessel_dyn v-7, ships v-7: cut short');
 
     const prom = metricsText([
       { name: 'fto_online', help: 'Sessions.', type: 'gauge', samples: [{ value: 3 }] },
