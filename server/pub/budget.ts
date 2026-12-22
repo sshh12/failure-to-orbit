@@ -11,10 +11,19 @@
  * the route's name (`documents`, `api`), so the per-route egress of section 27 is in one place.
  */
 
+const midnight = (seconds: number): string => {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return `00:00 UTC, in ${minutes >= 60 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}`;
+};
+
 /** A day's limit in the player's words: whose it is (everybody's, or her address's share of it) and when it ends. */
 export function spentWords(of: 'day' | 'address', seconds: number): string {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  return `${of === 'day' ? 'The game has sent out all it may in a day' : 'Your network address has been sent all it may be in a day'}. This opens again at 00:00 UTC, in ${minutes >= 60 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}.`;
+  return `${of === 'day' ? 'The game has sent out all it may in a day' : 'Your network address has been sent all it may be in a day'}. This opens again at ${midnight(seconds)}.`;
+}
+
+/** The same for a pilot in the game, who is slowed and not turned away. */
+export function slowedWords(of: 'day' | 'account', seconds: number): string {
+  return `${of === 'day' ? 'The game has sent its pilots as much as it may in a day at full rate' : 'You have been sent as much as one pilot may be in a day at full rate'}. You can fly on, but the ships around you are updated less often until ${midnight(seconds)}.`;
 }
 
 /** Bytes per UTC day against a budget. */
@@ -96,6 +105,14 @@ export class DayBudget {
   }
 }
 
+/**
+ * WHAT ONE ADDRESS MAY TAKE OF A DAY'S SMALL ANSWERS ONCE HALF OF THE DAY IS SPENT, a part of its share: the second half is
+ * kept for addresses that have had little, or as many scripts as there are shares in a day would close the route, and
+ * with it the start of the game, for everybody. (Not for the build's files and the packs, of which one household needs
+ * its whole share.)
+ */
+export const LATE_SHARE = 1 / 5;
+
 /** Bytes per key (a client address, an account) and UTC day: the most that one of them may take of what everybody shares. */
 export class DayShare {
   private day = 0;
@@ -105,14 +122,6 @@ export class DayShare {
     readonly bytes: number,
     private readonly now: () => number,
     private readonly maxKeys = 10_000,
-/**
- * WHAT ONE ADDRESS MAY TAKE OF A DAY'S SMALL ANSWERS ONCE HALF OF THE DAY IS SPENT, a part of its share: the second half is
- * kept for addresses that have had little, or as many scripts as there are shares in a day would close the route, and
- * with it the start of the game, for everybody. (Not for the build's files and the packs, of which one household needs
- * its whole share.)
- */
-export const LATE_SHARE = 1 / 5;
-
   ) {}
 
   private roll(): void {

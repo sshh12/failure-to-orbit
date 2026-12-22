@@ -95,7 +95,7 @@ export function opsText(o: { role: string; build: string; state: string; at: str
     '',
     'THE EGRESS BUDGETS (per UTC day)',
     ...o.budgets.map((b) => `  ${b.route.padEnd(10)} ${num(b.usedBytes)} of ${num(b.budgetBytes)} bytes  refused today ${b.refused}  spent on ${b.spentDaysInWeek} of the last 7 days`),
-    '  sockets    no daily budget: bounded by the admission cap times the per-client budget',
+    '  sockets    past SOCKET_BYTES_PER_DAY, or an account past its share, pilots are slowed and not refused (`sockets-slowed` in the log)',
     '',
     'THE TRIGGERS THE GAME CAN MEASURE (value / threshold)',
     ...o.triggers.map((t) => `  ${t.met ? 'MET ' : '    '}${t.name.padEnd(28)} ${num(t.value)} / ${num(t.threshold)} ${t.unit}\n        ${t.what}`),

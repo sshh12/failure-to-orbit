@@ -275,7 +275,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
     trustedProxies: trustedProxiesFor(env.TRUSTED_PROXIES, env.ENVIRONMENT ?? env.RAILWAY_ENVIRONMENT_NAME ?? ''),
     renameDays: numberOf(env, 'RENAME_DAYS', 30),
     admissionCap: admissionCapOf(env),
-    admissionQueue: { retryMs: numberOf(env, 'ADMISSION_RETRY_MS', 5000), fallbackPlaceS: numberOf(env, 'ADMISSION_PLACE_S', 300), maxWaiting: numberOf(env, 'ADMISSION_QUEUE_MAX', 500), perAddress: numberOf(env, 'SESSIONS_PER_ADDRESS', 8) },
+    admissionQueue: { retryMs: numberOf(env, 'ADMISSION_RETRY_MS', 5000), fallbackPlaceS: numberOf(env, 'ADMISSION_PLACE_S', 300), maxWaiting: numberOf(env, 'ADMISSION_QUEUE_MAX', 500), perAddress: numberOf(env, 'SESSIONS_PER_ADDRESS', 8), sockets: { bytesPerDay: numberOf(env, 'SOCKET_BYTES_PER_DAY', 3e9), perAccountBytesPerDay: numberOf(env, 'SOCKET_PER_ACCOUNT_BYTES_PER_DAY', 0.5e9), slowBytesPerS: numberOf(env, 'SOCKET_SLOW_BYTES_PER_S', 8000) } },
     isolateSilenceMs: numberOf(env, 'ISOLATE_SILENCE_MS', 5000),
     drainMaxS: numberOf(env, 'DRAIN_MAX_S', 40),
     refusalLogS: numberOf(env, 'REFUSAL_LOG_S', 60),

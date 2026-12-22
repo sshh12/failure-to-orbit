@@ -92,7 +92,7 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 |---|---|
 | Update | Commit, then `provision.mjs deploy game`, `deploy shell`; then `smoke.ts`. Pilots reconnect to the new process |
 | Roll back | `provision.mjs deploy <service> <older commit>`; deploy `game` and `shell` from the same one. Across a change of stored format, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal`. On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal`. On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
 | State | `/readyz`; `curl -H "x-ops-token: <token>" https://<game>/ops`: load, budgets, thresholds, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report` |
 | Wipe the universe | `railway down --service game`; `provision.mjs ops wipe lobby`; read the log; `ops-delete`; `deploy game` |
@@ -127,8 +127,9 @@ tell the player instead.
 | `TILE_CACHE_MB`, `TILE_STORE_MB` | game | Pack bytes on disk (1024) and decoded tiles in memory (256) |
 | `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |
 | `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…`, `EGRESS_BOOT_…` | shell | Daily limits of the build, the packs mirror, the page itself and the boot pack: 10, 4, 2 and 1 GB, then refusal (the boot pack comes from the bucket) |
-| `EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…` | shell | What one address may take of them: 2, 1.5 and 0.1 GB |
-| `PUB_BYTES_PER_DAY`, `API_BYTES_PER_DAY` | game | Daily limits of the public documents and the API: 2 and 0.5 GB. `PUB_SESSION_…`, `API_SESSION_…`: the same for all pilots in the game together, 1 and 0.5 GB. `…_PER_ADDRESS_BYTES_PER_DAY` and `…_PER_ACCOUNT_BYTES_PER_DAY`: one's share |
+| `EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…` | shell | What one address may take of them: 2, 1.5 and 0.05 GB |
+| `PUB_BYTES_PER_DAY`, `API_BYTES_PER_DAY` | game | Daily limits of the public documents and the API: 2 and 0.5 GB. `PUB_SESSION_…`, `API_SESSION_…`: the same for all pilots in the game together, 1 and 0.5 GB. `…_PER_ADDRESS_BYTES_PER_DAY` and `…_PER_ACCOUNT_BYTES_PER_DAY`: one's share. Of the page, the documents and the API an address gets a fifth of its share once half of the day is spent, so it takes more than a hundred addresses to close them |
+| `SOCKET_BYTES_PER_DAY`, `SOCKET_PER_ACCOUNT_BYTES_PER_DAY`, `SOCKET_SLOW_BYTES_PER_S` | game | What all pilots together and one account are sent in flight in a day at full rate: 3 and 0.5 GB. Past either a pilot is slowed to about 8 kB/s, never turned away |
 
 ## 7. Capacity and cost
 
@@ -150,10 +151,14 @@ Measured on a development PC with real clients at full throttle; Railway's proce
   10 GB a day is at least 57 first visits. Past it a new visitor gets no game until 00:00 UTC, and is told so. A later visit
   fetches only the files a deploy changed: at least the program, 7.5 MB.
 - One address may take 2 GB of it: eight players behind one router, each with a whole build and four returns after deploys, take
-  8 x (175 + 4 x 7.5) MB = 1.64 GB.
+  8 x (175 + 4 x 7.5) MB = 1.64 GB. So five addresses that download for its own sake can close the build to new visitors for the
+  day; who has it in her browser plays on.
 - What $50 a month allows: five players take $18, the other $32 buy 640 GB, 21 GB a day. The daily limits add up to that:
   `shell` 10 + 4 + 2 + 1, `game` 2 + 0.5 for visitors and 1 + 0.5 for pilots. Spent in full every day they cost $31.50. Raising
   `EGRESS_CLIENT_BYTES_PER_DAY` by 10 GB (57 more first visits a day) can cost $15 a month more.
+- The sockets are in the $18: five players round the clock are sent 2.4 GB a day. Their limit slows and does not stop, or whoever
+  spends it would shut the game. A slowed script that provokes all it can was sent 11 kB/s: bots that hold all twenty places day
+  and night cost 3 GB + 20 x 11 kB/s = 22 GB a day, $33 a month and $29 past the $50; one address (eight places) 10 GB, $15.
 - The owner's ceilings: about $30 a month idle, $50 with five players. Ask before going past them or leaving Hobby.
 
 ## 8. Licences and credits

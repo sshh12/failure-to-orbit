@@ -628,7 +628,7 @@ export class ServerSession {
         // Answered by the `islandEnter` of the session's next frame: as dear as an attach, and counted with it. THE ENTER
         // THAT ANSWERS IT IS PAID IN FULL from the session's budget (review 2's finding 8: the enter's free allowance made
         // a client that asks again twice a second 15.6 kB/s of an island of one craft that the budget never charged).
-        if (!this.account.windows.seat.admit(this.now)) return this.noteDrop('seat', 1, []);
+        if (!this.admitsEnter([])) return;
         this.resyncs[m.reason]++;
         this.resyncAnswerDue = true;
         this.out({ kind: 'forward', message: m });
@@ -653,6 +653,10 @@ export class ServerSession {
       }
       case 'spawn':
       case 'attach':
+        if (!this.admitsEnter([m.reqId])) return;
+        if (this.repeat(m.reqId)) return;
+        this.out({ kind: 'forward', message: m });
+        return;
       case 'detach':
         if (!this.account.windows.seat.admit(this.now)) return this.noteDrop('seat', 1, [m.reqId]);
         if (this.repeat(m.reqId)) return;
@@ -682,13 +686,21 @@ export class ServerSession {
     }
   }
 
-  /** Count a drop; its one `rateLimited` answer goes when the window that caused it ends. */
-  private noteDrop(what: RateLimitedMessage['what'], n: number, ids: number[]): void {
+  /** Whether a request may go on that is answered with an island sent whole: within the seat window, and by a slowed account once it has paid for the last one. */
+  private admitsEnter(ids: number[]): boolean {
+    const wait = this.budget.enterWaitMs(this.now);
+    if (wait === 0 && this.account.windows.seat.admit(this.now)) return true;
+    this.noteDrop('seat', 1, ids, this.now + wait);
+    return false;
+  }
+
+  /** Count a drop; its one `rateLimited` answer goes when the window that caused it ends, or at `until` if that is later. */
+  private noteDrop(what: RateLimitedMessage['what'], n: number, ids: number[], until = 0): void {
     this.dropped[what] += n;
     let d = this.drops.get(what);
     if (!d) {
       const w = what === 'seat' ? this.account.windows.seat : what === 'input' ? this.account.windows.input : this.account.windows[what];
-      d = { count: 0, ids: [], until: w.nextFreeAt(this.now) };
+      d = { count: 0, ids: [], until: Math.max(until, w.nextFreeAt(this.now)) };
       this.drops.set(what, d);
     }
     d.count += n;
