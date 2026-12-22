@@ -7,8 +7,7 @@
  *
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/audio/entryProfile.ts [--perigee 45]
  *
- * Writes labs/audio/entryProfile.json (read by the lab's `missionEntry` script, the offline acceptance spec
- * tests/browser/audio/audio-offline.spec.ts and tests/unit/audio/entryProfile.test.ts). Re-run it when the
+ * Writes tests/support/audio/entryProfile.json (read by tests/unit/audio/entryProfile.test.ts). Re-run it when the
  * entry physics change (drag, heating, the pilot's entry phases).
  */
 import fs from 'node:fs';

@@ -38,7 +38,7 @@ import { createFakeSim, type FakeScene } from '@/core/fakes/fakeSim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 beforeAll(async () => {

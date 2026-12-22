@@ -81,9 +81,8 @@ export class TextureManager {
         },
         // A BAND OF ROWS: the same call the store has always made for the whole image, with an origin in the
         // source and in the texture. What a texture holds at rest must be what it always held, to the byte of
-        // every mip level, and it is: a band, written so, is the whole copy's bytes (the proof's first test, on
-        // files of every kind), and all seventy library textures at rest are the old way's at every level
-        // (its second; labs/vehicle/textureProof.ts, tests/browser/cold-start/textureProof.spec.ts).
+        // every mip level, and it is: a band, written so, is the whole copy's bytes, for
+        // files of every kind, and all seventy library textures at rest are the old way's at every level.
         write: (t, image, width, row, rows) => {
           device.queue.copyExternalImageToTexture({ source: image, origin: [0, row] }, { texture: t.texture, origin: [0, row], premultipliedAlpha: false }, [width, rows]);
         },
@@ -213,7 +212,7 @@ export class TextureManager {
         format: srgb ? 'rgba8unorm-srgb' : 'rgba8unorm',
         size: [width, height],
         mipLevelCount: mipCount(width, height),
-        // (COPY_SRC: a test reads every level back, labs/vehicle/textureProof.ts.)
+        // (COPY_SRC: a check can read every level back.)
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
       },
       this.reportError,

@@ -19,7 +19,7 @@ import { createFakeSim } from '@/core/fakes/fakeSim';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CHASE_ENTRY_ANGLE, CHASE_FREE_MARGIN, CHASE_PLUME_DIAMETERS, chaseExtent, chaseFit, chaseFreeRect, craftBoxOf, createChaseRig, vesselComRoot, type ChaseFreeArea } from '@/camera';
-import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../labs/flight-ui/labVehicle';
+import { labVehicleParts, tagLabVehicle, withLabVehicle } from '../../../tests/support/labVehicle';
 
 let defs: DefLibrary;
 let pad: SimSnapshot;

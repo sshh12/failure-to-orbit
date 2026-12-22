@@ -797,8 +797,7 @@ export class CloudSystem {
     });
     // The image goes to the staging texture in BANDS OF ROWS, a task each: the full map (8192 x 4096) in one copy
     // was a task of 66 ms on the page's main thread when it arrived. A band written with an origin in the source
-    // and in the texture is, to the byte, the whole copy's rows (the same call as the mesh store's, whose proof
-    // shows it: tests/browser/cold-start/textureProof.spec.ts).
+    // and in the texture is, to the byte, the whole copy's rows (the same call as the mesh store's).
     const bandRows = Math.max(1, Math.floor(COVERAGE_BAND_TEXELS / bitmap.width));
     for (let row = 0; row < bitmap.height; row += bandRows) {
       const rows = Math.min(bandRows, bitmap.height - row);

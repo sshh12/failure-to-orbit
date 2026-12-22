@@ -433,7 +433,7 @@ const AMBIENT_INPUT = /* wgsl */ `
     // is far from it) stands for the light of the lit ground around a surface, and that ground is lit only
     // where the sun is over the LOCAL horizon. Without this the whole night side of the Moon took the fill
     // of the ground under a vessel over the day side (from 20,000 km at a fixed exposure the night side
-    // stood at display level 37 beside the day side's 144: tests/browser/integration/shadows.spec.ts).
+    // stood at display level 37 beside the day side's 144).
     var envShare = skyShare;
     if (s.materialId == MATERIAL_REGOLITH) { envShare *= smoothstep(-0.02, 0.08, muS); }
     amb.envIrradiance = envIrradiance(s.n) * envShare + cloudBase * (0.5 + 0.5 * dot(s.n, s.up));
@@ -770,7 +770,7 @@ export class DeferredLighting {
   }
 
   /**
-   * For measurements of the stage's creation (labs/render-core/start): its module's source in a form, before
+   * For measurements of the stage's creation: its module's source in a form, before
    * the library expands its `#include`s, and the descriptor its pipeline is created with from a module.
    */
   probe(form: LightingForm = this.form): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor } {

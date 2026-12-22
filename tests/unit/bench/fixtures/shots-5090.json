@@ -1,5 +1,5 @@
 {
- "$comment": "Recorded by tests/browser/bench/calibration.perf.spec.ts on the reference GPU (RTX 5090, 2560 x 1440), 2026-11-24",
+ "$comment": "Recorded on the reference GPU (RTX 5090, 2560 x 1440), 2026-11-24",
  "displayPx": [
   2560,
   1440

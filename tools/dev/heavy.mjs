@@ -3,7 +3,7 @@
  * A gate for heavy commands on one machine: only a few run at once, and none starts while memory is short.
  *
  *   node tools/dev/heavy.mjs --class=cpu  -- npx vitest run tests/unit/client
- *   node tools/dev/heavy.mjs --class=gpu  -- npx playwright test tests/browser/ocean --project=functional
+ *   node tools/dev/heavy.mjs --class=gpu  -- npx playwright test tests/browser/menu --project=functional
  *   node tools/dev/heavy.mjs --status
  *
  * Classes and their slots:

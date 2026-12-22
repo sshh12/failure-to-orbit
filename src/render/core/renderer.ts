@@ -75,7 +75,7 @@ export interface RendererOptions {
    */
   pipelineWarm?: boolean;
   /**
-   * TEST ONLY (tests/browser/integration/origin.spec.ts, the lab's `&norebase=core`): do NOT read the previous
+   * TEST ONLY (`&norebase=core`): do NOT read the previous
    * frame's snapshot and camera in the new frame when the origin of ROOT positions is replaced.
    * The origin test shows with it that it sees a missing rebase. Default false; nothing else sets it.
    */
@@ -455,7 +455,7 @@ export interface CoreRenderer extends Renderer {
   /** The form of the deferred lighting's shader in use (RendererOptions.lightingForm). */
   readonly lightingForm: LightingForm;
   /**
-   * For measurements of the lighting's creation (labs/render-core/start): the source of its module in a form
+   * For measurements of the lighting's creation: the source of its module in a form
    * (default: the one in use), before the library expands its `#include`s, and the descriptor its pipeline is
    * created with from a module. A debug read-out.
    */

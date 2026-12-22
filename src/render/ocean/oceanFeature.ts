@@ -56,7 +56,7 @@ export const OCEAN_FEATURE_ID = 'ocean';
 export const OCEAN_DEBUG_VIEWS = { none: 0, skyReflection: 1, body: 2, sunSpecular: 3, foam: 4, normal: 5, roughness: 6, foamMap: 7, refraction: 8, surf: 9, whiteCard: 10, foamRadiance: 11, surfAge: 12, impact: 13, wall: 14 } as const;
 /**
  * Profiling of the near pass (debug.setProfileSkip): each bit switches one term of the forward water pass off, so
- * a perf run can measure what the term costs (tests/browser/ocean/ocean.perf.spec.ts, "profile"). 0 = the pass
+ * a perf run can measure what the term costs. 0 = the pass
  * as shipped; the picture with a bit set is wrong by that term.
  */
 export const OCEAN_PROFILE_SKIP = {
@@ -139,7 +139,7 @@ export interface OceanDebug {
   setReactiveScale(scale: number): void;
   /**
    * Switch terms of the near pass off (a sum of OCEAN_PROFILE_SKIP values; 0 = the pass as shipped). For perf runs, and
-   * for finding which term of the foam draws what (the foam's terms: tests/browser/ocean/splashdown.spec.ts, terms).
+   * for finding which term of the foam draws what.
    */
   setProfileSkip(mask: number): void;
   /** Threshold of the whitecaps' breaking criterion (sigmas) instead of the data's foamSigma; null = the data. For the calibration sweep of foam.spec. */
@@ -148,8 +148,7 @@ export interface OceanDebug {
   setDirectSpecular(on: boolean): void;
   /**
    * false re-registers brdf_water with the sky reflection as it was before visual round 3 (the published sky tables
-   * mirrored as they are, whatever cloud stands over the water); true restores the shipped shading. For the A/B of
-   * tests/browser/ocean/overcast.spec.ts.
+   * mirrored as they are, whatever cloud stands over the water); true restores the shipped shading.
    */
   setCloudMirror(on: boolean): void;
   /**
@@ -164,12 +163,12 @@ export interface OceanDebug {
    * baked field keeps it; the picture towards fadeStart and on the far sheet is another while it is off.
    */
   setFieldMeander(on: boolean): void;
-  /** false: resetTemporal does nothing (the histories are kept through a frame-exact capture). For the A/B of tests/browser/ocean/exact.spec.ts. */
+  /** false: resetTemporal does nothing (the histories are kept through a frame-exact capture). */
   setTemporalReset(on: boolean): void;
   /**
    * The near sea's surface pipeline as its build makes it: its label, its source before the library's expansion,
    * and its descriptor around a module. For a measurement of its creation from a source the device has not seen
-   * (labs/render-core/start: `ocean.surface` alone and beside the core's lighting), as `CoreRenderer.lightingProbe`.
+   * (`ocean.surface` alone and beside the core's lighting), as `CoreRenderer.lightingProbe`.
    */
   surfaceProbe(): { label: string; wgsl: string; descriptor: (module: GPUShaderModule) => GPURenderPipelineDescriptor };
 
@@ -378,7 +377,7 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
    * worker: tablesWorker.ts) - is begun
    *   - when the host asks (`beginNearSea()`; before `init` it is remembered and begun at the end of `init`),
    *   - and otherwise in a task after the first frame this feature prepares, outside any frame.
-   * Never inside a frame, and so never at the first sight of the low sea (tests/browser/ocean/ahead.perf.spec.ts).
+   * Never inside a frame, and so never at the first sight of the low sea.
    * Until it is in, a frame draws the far form of the sea (the near field published inactive) and the feature is
    * busy, as it was while its pipelines were being created: no picture is taken of a half-made sea.
    */

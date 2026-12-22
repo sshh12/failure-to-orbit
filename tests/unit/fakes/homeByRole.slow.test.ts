@@ -26,7 +26,7 @@ import { createFakeSim } from '@/core/fakes/fakeSim';
 import { v3 } from '@/core/math/vec3';
 import { frameBodyIds } from '@/render/core/frame/bodies';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';
-import { withOverrides } from '../../../labs/sky/world';
+import { withOverrides } from '../../support/skyWorld';
 import { v1LibrarySource } from '../../../tools/bodies/lib/v1Library';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 import { flatTerrain, makeSim } from '../session/fixtures';
@@ -111,7 +111,7 @@ describe('home by role: the guard', () => {
     }
   });
 
-  it("a lab's world that pins the star moves it about the home body, at its distance from it (labs/sky/world.ts)", () => {
+  it("a lab's world that pins the star moves it about the home body, at its distance from it (tests/support/skyWorld.ts)", () => {
     for (const { name, defs } of libraries) {
       const home = homeBodyId(defs);
       const dir = v3.normalize({ x: 0.3, y: -0.5, z: 0.8 });

@@ -1,5 +1,5 @@
 /**
- * The sound model over the mission's entry (labs/audio/entry.ts: the real Sim's capsule on the nominal lunar
+ * The sound model over the mission's entry (tests/support/audio/entry.ts: the real Sim's capsule on the nominal lunar
  * return, entry interface to splashdown, recorded by tools/audio/entryProfile.ts). The mission video had the
  * game fall silent right after the plasma phase, while the capsule was still hypersonic and decelerating at
  * several g: for a chase camera the boundary-layer noise had no path (outside the Mach cone, thin air, no
@@ -12,8 +12,8 @@ import { SoundModel, type ModelOutput } from '@/audio/model';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
-import { ENTRY_PROFILE, entryStateAt, missionEntryScript, type EntryState } from '../../../labs/audio/entry';
-import { baseSnapshot, externalAt, frames, SEA_LEVEL } from '../../../labs/audio/scenes';
+import { ENTRY_PROFILE, entryStateAt, missionEntryScript, type EntryState } from '../../../tests/support/audio/entry';
+import { baseSnapshot, externalAt, frames, SEA_LEVEL } from '../../../tests/support/audio/scenes';
 
 let lib: DefLibrary;
 let cfg: AudioConfig;

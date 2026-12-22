@@ -252,7 +252,7 @@ fn jetSample(inst: PlumeInstance, pos: vec3f, dir: vec3f, re: f32, shape: vec4f,
       let colour = mix(inst.afterColor.rgb * cool, vec3f(1.9, 1.7, 1.25) * luminance(inst.afterColor.rgb), heart);
       // (The flame is brightest in its first third and falls by most of a stop towards its tip: the far flame is
       // yellow-orange with its eddies showing, not one white stick from the nozzles to the ground. Not by
-      // more: thirty metres down it is still eight times a sunlit white surface, tests/browser/vfx/liftoff.)
+      // more: thirty metres down it is still eight times a sunlit white surface.)
       o.e += colour * (1.3 * k * ox * body * tip * begin * sqrt(g.dil) * tex * mix(1.0, 0.6, smoothstep(0.35, 0.95, s)));
     }
   }

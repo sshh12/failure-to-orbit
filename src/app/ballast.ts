@@ -2,9 +2,7 @@
  * THE GPU BALLAST FLAG (`&ballast=<iterations>`, settings.ts): a slower graphics card, simulated. A march of
  * `iterations` steps over every pixel of the INTERNAL resolution in a pass of its own, in `preTransparent`, into
  * a target of its own: its cost follows the pixel count as the frame's own screen-space work does, so the
- * calibration counts it as fixed cost and must choose a lower profile that still holds the frame rate (the
- * acceptance of app-integration-1; the bench lab's `&ballast=` is the same pass, labs/bench/slowGpu.ts, and the
- * pass has the same name here so that the quality table's attribution treats the two alike).
+ * calibration counts it as fixed cost and must choose a lower profile that still holds the frame rate.
  *
  * It draws nothing a player sees and exists only on a page that asks for it; `window.__ballast` sets the
  * iterations while the page runs (a spec sizes the load on the machine it runs on).

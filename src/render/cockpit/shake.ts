@@ -4,7 +4,7 @@
  * crew's head. Sampled at the frame rate, a component near half of it is not a shake but a strobe: the 17.6 Hz
  * term has 3.4 frames a period at 60 Hz, so the cabin stands on one side of its rest in one frame and on the other
  * in the next, and every edge of the cabin is lit in single frames (at the entry's peak heating 18,234 blink
- * pixels a frame: tests/browser/render-core/pictureStability.spec.ts, c-cockpit-entry). The motion itself was
+ * pixels a frame). The motion itself was
  * never the resolve's problem: the cabin's previous transform carries the previous frame's offset, so its
  * velocity vectors hold the shake and the history follows it (feature.ts `prevOrigin`); what blinks is the
  * picture's own turnarounds.
