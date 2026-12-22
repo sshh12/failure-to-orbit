@@ -439,6 +439,7 @@ export class TileStreamer {
     this.bakeSum += msg.bakeMs;
     this.imageSum += msg.imageMs;
     this.s.jobs++;
+    job.node.failures = 0;
     job.node.state = TILE_UPLOADING;
     this.arrived.push({ result: msg, node: job.node, body: job.body, at: performance.now() + this.delayMs, stalled: 0 });
     // The next job goes out at once: the bake rate must not depend on the frame rate (at start-up the first

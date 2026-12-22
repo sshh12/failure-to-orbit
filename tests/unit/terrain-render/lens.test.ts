@@ -415,6 +415,34 @@ describe('tiles that cannot be read for a while', () => {
       expect(o.asked).toBeLessThan(400);
     }
   });
+
+  it('a tile that came in is asked for again as soon in the next outage as in the first, and that one is reported too', async () => {
+    const s = await streamerOf(8);
+    const [a, b, c] = s.tree.childrenOf(s.tree.roots[0]!);
+    let f = 1000;
+    /** Three minutes of a view of these tiles; the frames in which a read failed. */
+    const view = (tiles: TileNode[], away: boolean): number[] => {
+      const failed: number[] = [];
+      for (const end = f + 60 * 180; f < end; ) {
+        s.use(++f, [...s.tree.roots, ...tiles]);
+        s.streamer.update(f);
+        if (!away) s.answer();
+        else for (const w of AnsweringWorker.made) for (const j of w.jobs.splice(0)) w.onmessage!({ data: { type: 'error', id: j.id, message: 'failed on every mirror' } }), failed.push(f);
+      }
+      return failed;
+    };
+    // (The pool holds the roots and two more: `a` gives way to the other two and has to be read again.)
+    view([b!, c!], false);
+    const first = view([a!, b!], true);
+    view([a!, b!], false);
+    expect(a!.state).toBe(TILE_READY);
+    view([b!, c!], false);
+    expect(a!.state).not.toBe(TILE_READY);
+    const second = view([a!, b!], true);
+    expect(second[1]! - second[0]!).toBe(first[1]! - first[0]!);
+    expect(s.gpu.reported).toHaveLength(2);
+    s.streamer.dispose();
+  });
 });
 
 describe('a layer written in a pass is not given up in that pass', () => {
