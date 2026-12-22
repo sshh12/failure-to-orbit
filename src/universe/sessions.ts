@@ -32,7 +32,7 @@ import { chainHorizon } from '@/sim/orbit/conjunction';
 import { secondsText } from './behind';
 import { commit, dropCopies, islandParty, releaseCopy } from './claims';
 import { reanchor, scheduleTick } from './clock';
-import { dropClockIfEmpty, forkVessel, mayLeave, newPrivateClock, planClock, rebind, settle, touchClock } from './clockPlan';
+import { companyChanged, dropClockIfEmpty, forkVessel, mayLeave, newPrivateClock, planClock, rebind, settle, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
 import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
@@ -386,8 +386,7 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
   const others = u.pilotsAboard(rec.id).filter((p) => p.accountId !== accountId);
   release();
   if (others.length > 0) {
-    rebind(u, clock);
-    planClock(u, clock);
+    companyChanged(u, others);
     return { ok: true };
   }
   if (rec.status === 'cruising') {

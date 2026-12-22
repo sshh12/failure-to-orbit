@@ -500,7 +500,10 @@ function resolveProposal(u: UniverseCore, clockId: string, proposalId: string, e
     finishAdvance(u, clock, proposal, passed);
     return;
   }
-  if (passed) {
+  // (Guests were not asked: they stay at the time they are in, as when the host of a clock warps.)
+  const kept = passed ? shedGuests(u, clock, proposal.fromAccountId, u.tickOf(clock), clock.rate) : null;
+  if (kept) u.effect({ kind: 'notice', accountIds: bound.map((m) => m.accountId).sort(), notice: 'info', text: kept.reason!, vesselIds: [], untilUpMs: null });
+  if (passed && !kept) {
     setAccepted(u, clock, proposal.fromAccountId, proposal.accepted);
     if (proposal.kind === 'rate' && proposal.rate !== null) {
       for (const m of bound) m.requestedRate = proposal.rate;
@@ -1144,6 +1147,9 @@ function finishAdvance(u: UniverseCore, group: ClockRec, proposal: ProposalRec, 
     const refusal = jumpRefusal(u, rec, [...members, ...proposal.accepted], groupTick, toTick);
     if (refusal && !/carry limit/.test(refusal.reason ?? '')) return fail(refusal.reason ?? 'The way is not clean');
   }
+  // (Guests were not asked: they stay at the time they are in.)
+  const kept = shedGuests(u, group, group.hostAccountId ?? '', groupTick, group.rate);
+  if (kept) return fail(kept.reason!);
   group.acceptedBy.clear();
   for (const accountId of proposal.accepted) group.acceptedBy.add(accountId);
   for (const m of group.members.values()) m.accepted = proposal.accepted.has(m.accountId);

@@ -26,7 +26,7 @@ import { isLost, removeVessel } from './expiry';
 import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';
-import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type VesselRec } from './records';
+import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
 import { carryLimit, partyOf } from './solid';
 import { checkMeet } from './timeRules';
@@ -808,6 +808,7 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
     return;
   }
   const members = [...clock.members.values()];
+  const ran = requested(clock);
   let bound = 0;
   for (const m of members) {
     const a = u.accountRec(m.accountId);
@@ -820,9 +821,30 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
       for (const m of members) if (m.bound) m.requestedRate = Math.min(m.requestedRate, clock.requestedRate);
     }
   } else {
+    // (It goes on as it ran: the rate last agreed on may be one that a member took back.)
+    if (clock.kind === 'shared') clock.requestedRate = ran;
     clock.kind = 'private';
     for (const m of members) m.bound = false;
     if (clock.hostAccountId === null || !clock.members.has(clock.hostAccountId)) clock.hostAccountId = members.map((m) => m.accountId).sort()[0] ?? null;
+  }
+}
+
+/**
+ * WHO SITS WITH WHOM CHANGED (a dock, an undock, a piece that broke off with its pilot, one of two who left): the members of their
+ * clocks are bound and free as they sit now, at once, and a question that was put to the company of before is withdrawn.
+ */
+export function companyChanged(u: UniverseCore, pilots: readonly PilotRec[]): void {
+  for (const id of new Set(pilots.map((p) => p.clockId))) {
+    const clock = id !== null ? u.clockOf(id) : null;
+    if (!clock || clock.kind === 'live' || clock.kind === 'cohort') continue;
+    rebind(u, clock);
+    for (const p of clock.proposals.filter((x) => x.forVesselId === null)) {
+      clock.proposals = clock.proposals.filter((x) => x !== p);
+      u.disarm(`proposal:${p.id}`);
+      for (const accountId of [...clock.members.keys()].sort()) u.effect({ kind: 'prompt', accountId, proposalId: p.id, clockId: clock.id });
+    }
+    planClock(u, clock);
+    u.effect({ kind: 'clock', clockId: clock.id });
   }
 }
 

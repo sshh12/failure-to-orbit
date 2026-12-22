@@ -18,7 +18,7 @@ import { admit, beginReservation, commit, releaseCopy, requestReservation, type 
 import { atHorizon, fateBegan } from './fates';
 import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
-import { cohortClock, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
+import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
@@ -368,7 +368,11 @@ export class Universe extends UniverseCore {
       if (!this.holds(islandId, epoch, 'welded') || this.vessels.get(vesselId)?.islandId !== islandId) return null;
       return this.weld(vesselId, intoVesselId, tick);
     },
-    seatFollows: (islandId, accountId, vesselId, epoch) => this.holds(islandId, epoch, 'seatFollows') && this.done(seatFollows(this, islandId, accountId, vesselId)),
+    seatFollows: (islandId, accountId, vesselId, epoch) => {
+      const follows = this.holds(islandId, epoch, 'seatFollows') && seatFollows(this, islandId, accountId, vesselId);
+      if (follows) companyChanged(this, [this.pilots.get(accountId)!]);
+      return this.done(follows);
+    },
     fallBehind: (islandId, rate, why, epoch) => (this.holds(islandId, epoch, 'fallBehind') ? this.fallBehind(islandId, rate, why) : null),
     holdsAgain: (islandId, epoch) => void (this.holds(islandId, epoch, 'holdsAgain') && this.holdsAgain(islandId)),
   };
@@ -499,11 +503,15 @@ export class Universe extends UniverseCore {
   }
 
   dock(baseId: string, otherId: string, tick: number | null = null): VesselRec | null {
-    return this.done(dock(this, baseId, otherId, tick));
+    const pair = dock(this, baseId, otherId, tick);
+    if (pair) companyChanged(this, this.pilotsAboard(pair.id));
+    return this.done(pair);
   }
 
   undock(assemblyVesselId: string, pieces: readonly Piece[], seatCraft?: (accountId: string) => string | null, tick: number | null = null, ended?: ReadonlyMap<string, ShipEnd>): VesselRec[] {
-    return this.done(undock(this, assemblyVesselId, pieces, seatCraft, tick, ended));
+    const parted = undock(this, assemblyVesselId, pieces, seatCraft, tick, ended);
+    companyChanged(this, parted.flatMap((rec) => this.pilotsAboard(rec.id)));
+    return this.done(parted);
   }
 
   weld(vesselId: string, intoVesselId: string, tick: number | null = null): VesselRec | null {
