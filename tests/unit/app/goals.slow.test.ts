@@ -73,6 +73,55 @@ describe('in orbit', () => {
       expect(lowest).toBeGreaterThan(150_000);
     }, 240_000);
 
+  it('a crew is sent to the moon only in a ship that can stop there and come back', async () => {
+    expect(steps(await launched('solstice-kestrel'), 'moon')).toMatch(/Launch a ship that carries more/);
+    expect(steps(await launched('meridian-lunar'), 'moon')).toMatch(/Open the map/);
+  }, 240_000);
+
+  /** The ship on its way in to a world: on a path of eccentricity `e` whose lowest point is `low` metres up, at `angle` before it. */
+  async function comingIn(vehicle: string, body: string, e: number, low: number, angle: number): Promise<Page> {
+    const page = await launched(vehicle);
+    const { mu, radius } = defs.bodies[body]!;
+    const p = (radius + low) * (1 + e);
+    const [cos, sin] = [Math.cos(angle), -Math.sin(angle)];
+    const speed = Math.sqrt(mu / p);
+    page.session.debug.setVesselState(page.ship!.id, body, v3.scale(v3.new(cos, sin, 0), p / (1 + e * cos)), v3.new(-sin * speed, (e + cos) * speed, 0));
+    page.run(1);
+    return page;
+  }
+  const has = (p: Page, id: string): boolean => p.assist.card?.goals.some((g) => g.id === id) ?? false;
+  const steps = (p: Page, id: string): string => p.assist.card!.goals.find((g) => g.id === id)!.steps.map((x) => x.text).join(' ');
+  /** The goal until its card is gone or `enough`: again and again, for its steps come one by one. */
+  function carryOut(page: Page, id: string, enough: (p: Page) => boolean = () => false): void {
+    for (let i = 0; i < 2000 && has(page, id) && !enough(page); i++) {
+      page.pursue(id, 600, { stop: (p) => !has(p, id) || enough(p) });
+      page.run(0.3);
+    }
+  }
+
+  for (const vehicle of ['meridian-lunar', 'meridian-egret', 'solstice-pelican'])
+    it(`"Stop at the moon" brings ${vehicle} from its path past the moon into an orbit there`, async () => {
+      const page = await comingIn(vehicle, 'moon', 1.5, 100_000, 1.8);
+      carryOut(page, 'stay');
+      const { eccentricity, periapsisAltitude, throttle } = page.snapshot.readouts;
+      expect(eccentricity).toBeLessThan(0.6);
+      expect(periapsisAltitude).toBeGreaterThan(20_000);
+      expect(throttle).toBe(0);
+      expect(page.damage).toEqual([]);
+    }, 240_000);
+
+  it('a crew that comes back from the moon is led down alive, and told when its path is too steep', async () => {
+    const steep = await comingIn('meridian-lunar', 'earth', 0.97, 0, 1.2);
+    expect(steps(steep, 'home')).toMatch(/too steeply/);
+    steep.follow(1500, { stop: over });
+    expect(steep.loss.loss?.advice).toMatch(/far out on too low a path/);
+    const good = await comingIn('meridian-lunar', 'earth', 0.97, 60_000, 2.5);
+    expect(steps(good, 'home')).not.toMatch(/too steeply|Plan/);
+    carryOut(good, 'home');
+    good.follow(12_000, { stop: over });
+    expectDown(good);
+  }, 240_000);
+
   it('a planned burn ends when it is flown: the ship does not turn round, and the card asks for the cut', async () => {
     const page = await launched('solstice-pelican');
     page.run(10);

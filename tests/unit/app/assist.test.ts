@@ -4,7 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
-import { nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
+import { captureDeltaV, nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
@@ -189,8 +189,20 @@ describe('in orbit', () => {
     const page = await Page.open(defs, 'fleet-kestrel-entry');
     const goals = nextGoals(defs, page.snapshot, key);
     expect(goals.map((g) => g.id)).toEqual(['home', 'meet', 'moon']);
-    expect(goals[0]!.steps.flatMap((s) => s.keys)).toEqual(expect.arrayContaining(['sas:retrograde', 'throttleFull']));
+    expect(goals[0]!.steps.flatMap((s) => s.keys)).toContain('sas:retrograde');
     expect(goals[1]!.steps.at(-1)!.text).toMatch(/dock/);
+  });
+
+  it('the way home shows the key of the engine when the nose is where the burn is to go, and not before', async () => {
+    const page = await Page.open(defs, 'fleet-kestrel-entry');
+    page.frame(['sas:prograde']);
+    page.run(60);
+    const keys = (): readonly string[] => nextGoals(defs, page.snapshot, key)[0]!.steps.flatMap((s) => s.keys);
+    page.frame(['sas:retrograde']);
+    page.run(0.5);
+    expect(keys()).not.toContain('throttleFull');
+    page.run(60);
+    expect(keys()).toContain('throttleFull');
   });
 
   it('the way home names the key of the thrusters only while they are off', async () => {
@@ -215,5 +227,6 @@ describe('in orbit', () => {
 
   it('the trip to the moon costs what everybody knows it costs', () => {
     expect(transferDeltaV(3.986e14, 6.571e6, 3.844e8)).toBeCloseTo(3130, -2);
+    expect(captureDeltaV(3.986e14, 6.571e6, 3.844e8, { mu: 4.903e12, radius: 1.7374e6 })).toBeCloseTo(820, -2);
   });
 });

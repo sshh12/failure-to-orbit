@@ -4,12 +4,13 @@
  * does what the step says. Where the ship cannot do it the card says so and names one of the library that can.
  */
 import type { ButtonAction } from '@/core/contracts/controls';
-import type { DefLibrary, VehicleDef } from '@/core/contracts/defs';
+import type { BodyDef, DefLibrary, VehicleDef } from '@/core/contracts/defs';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { quat } from '@/core/math/quat';
 import { clamp, DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { engineReady } from '@/pilot/generic/common';
+import { ENTRY_SHARE } from '@/pilot/launchGuide';
 import type { GuideGoal, GuideGoalStep } from '@/ui';
 
 type ModuleType = DefLibrary['parts'][string]['modules'][number]['type'];
@@ -24,9 +25,16 @@ export function secondShip(defs: DefLibrary): { id: string; title: string } | nu
   return null;
 }
 
-/** Speed to gain in a low orbit of radius `r` to reach the distance `far`, m/s. */
-export function transferDeltaV(mu: number, r: number, far: number): number {
-  return Math.sqrt(mu * (2 / r - 2 / (r + far))) - Math.sqrt(mu / r);
+/** Speed to gain at `r` for a path that reaches out to `far`, m/s, from the one the ship has there (default: a round orbit's). */
+export function transferDeltaV(mu: number, r: number, far: number, speed = Math.sqrt(mu / r)): number {
+  return Math.max(0, Math.sqrt(mu * (2 / r - 2 / (r + far))) - speed);
+}
+
+/** Speed to lose at the end of that way to stop in a low ring round the moon there, m/s; to leave it again takes as much. */
+export function captureDeltaV(mu: number, r: number, far: number, moon: { mu: number; radius: number }): number {
+  const past = Math.sqrt(mu / far) - Math.sqrt(mu * (2 / far - 2 / (r + far)));
+  const ring = 1.05 * moon.radius;
+  return Math.sqrt(past * past + (2 * moon.mu) / ring) - Math.sqrt(moon.mu / ring);
 }
 
 /** Speed to lose at the top of an orbit to bring its lowest point down to radius `low`, m/s. */
@@ -57,10 +65,32 @@ const HAND = 1.5;
 const PATIENCE = 60;
 /** The lever of "a little". */
 const LITTLE = 0.15;
+/** An engine at full power that ends a burn within this many times what a late hand adds is opened only a little. */
+const STRONG = 8;
+/** A throttle that is opened and cut at once adds this many times less than one that waits for its order. */
+const SHORT_TAP = 5;
 /** Thrusters that push a ship less than this, m/s^2, lose against the pull between two orbits a few km apart. */
 const LEAST_PUSH = 0.035;
 /** An engine that pushes the ship harder than this, m/s^2, is no use for a meeting. */
 const TOO_STRONG = 10;
+
+/** A nose this close to where it is to point is there, rad. */
+const AIMED = 10 * DEG;
+/** A path that passes a world lower than this, m, may end on its mountains. */
+const LOW_PASS = 30_000;
+/** A ring farther out than this share of the reach of a world's pull does not hold. */
+const FAR_PASS = 0.3;
+/** A path into the air from far out that goes down to under this share of its height is too steep for a crew. */
+const STEEP_SHARE = 0.34;
+/** Down to this share the air takes the speed off gently, and all of it at once. */
+const GENTLE_SHARE = 0.43;
+/** An orbit rounder than this is a ring. */
+const RING = 0.25;
+/** The ship is made ready for a burn or for the air this long before, s. */
+const READY = 300;
+/** Real seconds before an event under which time runs too fast for a hand, and over which it may run faster. */
+const RUSH = 10;
+const DULL = 120;
 
 /** An action of the steps: a key that is pressed, the key that opens the throttle bit by bit, or the one that pushes forward with the thrusters. */
 export type GoalAction = ButtonAction | 'throttleUp' | 'push';
@@ -68,13 +98,13 @@ type Step = (text: string, ...actions: GoalAction[]) => GuideGoalStep;
 
 /**
  * How the ship moves by small steps. `push`: of its thrusters along the nose, m/s^2, and `dry` where those have nothing left.
- * `late`: the speed its engine still adds, opened a little, after the moment it should have been cut, m/s: the hand is late,
+ * `late`: the speed its engine still adds, opened that far, after the moment it should have been cut, m/s: the hand is late,
  * and the engine runs down (infinite without one).
  */
-function handling(defs: DefLibrary, v: VesselSnapshot): { push: number; dry: boolean; late: number } {
+function handling(defs: DefLibrary, v: VesselSnapshot): { push: number; dry: boolean; late: (lever: number) => number } {
   let push = 0;
   let dry = false;
-  let late = 0;
+  const engines: { thrust: number; least: number; for: number }[] = [];
   for (const p of v.parts) {
     defs.parts[p.def]!.modules.forEach((m, i) => {
       const state = p.modules[i];
@@ -84,10 +114,10 @@ function handling(defs: DefLibrary, v: VesselSnapshot): { push: number; dry: boo
         if (fed) push += forward;
         else dry ||= forward > 0;
       }
-      if (m.type === 'engine' && state?.type === 'engine' && state.active && !state.flameout) late += m.thrustVac * (m.throttleable ? m.minThrottle + (1 - m.minThrottle) * LITTLE : 1) * (HAND + m.spoolDown);
+      if (m.type === 'engine' && state?.type === 'engine' && state.active && !state.flameout) engines.push({ thrust: m.thrustVac, least: m.throttleable ? m.minThrottle : 1, for: HAND + m.spoolDown });
     });
   }
-  return { push: push / v.mass, dry, late: late > 0 ? late / v.mass : Infinity };
+  return { push: push / v.mass, dry, late: (lever) => (engines.length > 0 ? engines.reduce((sum, e) => sum + e.thrust * (e.least + (1 - e.least) * lever) * e.for, 0) / v.mass : Infinity) };
 }
 
 /** The way to a ship that is far off: into its plane, then along its orbit until the paths meet. `push`: of the own thrusters, m/s^2. */
@@ -161,6 +191,32 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const { push, dry, late } = handling(defs, v);
   const thrusters = r.rcsEnabled ? [] : [step('Switch the thrusters on: they turn the ship.', 'toggleRcs')];
 
+  const orbitBall = s.navball.mode === 'target' ? [step('Press until the navball says Orbit.', 'toggleNavballMode')] : [];
+  // (A burn is ordered when the nose is there: before, it is a burn to somewhere else.)
+  const aimed = (mode: 'maneuver' | 'retrograde'): boolean => r.sasEnabled && r.sasMode === mode && (s.navball.markers[mode]?.y ?? -1) > Math.cos(AIMED);
+  const later = step('Then this card says when to burn.');
+  const brakes = (text: string, action: GoalAction): GuideGoalStep => (aimed('retrograde') ? step(text, action) : later);
+  /** Time runs faster and slower again until `wait` seconds are over; null when they are. */
+  const ride = (wait: number): GuideGoalStep[] | null => {
+    const { factor, index, maxIndex } = s.warp;
+    if (wait <= 0) return index > 0 ? [step('Slow time down to normal.', 'warpStop')] : null;
+    if (index > 0 && wait / factor < RUSH) return [wait < DULL ? step('Slow time down to normal.', 'warpStop') : step('Slow time down a little.', 'warpDown')];
+    return [wait / factor > DULL && index < maxIndex ? step('Speed time up.', 'warpUp') : step('Wait until this line changes.')];
+  };
+  /** The part of the path that passes a world, and how low, m; null when it does not get there. */
+  const passes = (id: string): { from: number; low: number } | null => {
+    const patch = s.patches.current.find((x) => x.bodyId === id);
+    return patch ? { from: patch.tStart, low: patch.conic.p / (1 + patch.conic.e) - defs.bodies[id]!.radius } : null;
+  };
+
+  const left = r.deltaVTotal;
+  /** What is wrong with a path that passes a world this low, m, in words; null when it is good to stop from. */
+  const astray = (low: number, world: BodyDef): string | null => {
+    const reach = s.bodies.find((b) => b.id === world.id)?.soiRadius ?? Infinity;
+    const what = low < LOW_PASS ? `ends on the ground of ${world.name}` : low > FAR_PASS * reach ? `passes ${world.name} too far out` : null;
+    return what && `Your path ${what}. Plan a small burn on the map, an hour ahead, and pull its handles until the lowest point there (Pe) is about 100 km up.`;
+  };
+
   const canopies = ahead.some((x) => x.actionKinds.includes('deployParachute'));
   const base = Object.values(defs.sites)[0]?.bodyId;
   const away = base !== undefined && base !== v.bodyId ? defs.bodies[base] : undefined;
@@ -169,24 +225,64 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const top = Number.isFinite(r.apoapsisAltitudeAsl) ? ground + r.apoapsisAltitudeAsl : radius;
   const short = body.atmosphere !== null && r.deltaVTotal < descentDeltaV(body.mu, top, ground + r.periapsisAltitudeAsl, ground + body.atmosphere.simTop / 2);
   const fresh = engineReady(v) || !ahead.some((x) => x.thrustVac > 0 && x.deltaVVac > 0) ? [] : [step('The tank in use is empty: fire the next stage.', 'stage')];
+  const countdown = r.nodeBurn?.timeToBurnStart ?? 0;
+  const missing = r.nodeBurn?.dvRemainingMag ?? 0;
+  const reads = (lever: number): string => `Cut when Δv remaining reads ${lever < 1 ? Math.max(1, Math.round(late(lever))) : 5 * Math.max(1, Math.round(late(lever) / 5))} m/s.`;
+  /** The burn itself, with what is fine enough for it: an engine that adds too much ends it on another path. */
+  const fires = (): GuideGoalStep[] => {
+    if (missing > 2 * late(1)) return [step(`Full power now. ${reads(1)}`, 'throttleFull', 'throttleCut')];
+    if (missing < 2 * PATIENCE * push) return [...thrusters, step('Hold the key until this line is gone: the thrusters do the rest of the burn.', 'push')];
+    return [step(missing > late(LITTLE) ? `Open the throttle a little now. ${reads(LITTLE)}` : 'Open the throttle a little now, and cut it again at once.', 'throttleUp', 'throttleCut')];
+  };
+  const wanted = Math.hypot(...Object.values(s.nodes[0]?.dv ?? {}));
+  /** What the engine is too strong for and the thrusters are too weak for is left to a small burn on the way. */
+  const enough = countdown <= 0 && (missing < Math.min(1, wanted / 8) || (missing < Math.min(late(LITTLE) / SHORT_TAP, wanted / 2) && missing > 2 * PATIENCE * push));
+  /** A burn that is planned on the map: each order when its time has come, for a burn too early is a burn to somewhere else. */
+  const planned = [
+    ...fresh,
+    ...(r.throttle > 0
+      ? [step(late(r.throttle) < missing ? reads(r.throttle) : 'Cut the engines.', 'throttleCut')]
+      : enough
+        ? [step('That is close enough. Take the planned burn off the map.', 'toggleMap')]
+        : !aimed('maneuver')
+          ? [...thrusters, step('Point at the planned burn, and wait until the nose is there.', 'sas:maneuver'), later]
+          : countdown > 0
+            ? (ride(countdown - READY / 5) ?? [step('Wait: the burn starts when the countdown ends.')])
+            : fires()),
+  ];
   const backwards = [
     ...fresh,
     ...thrusters,
     // (With the ball on a target the hold goes by the drift to it.)
-    ...(s.navball.mode === 'target' ? [step('Press until the navball says Orbit.', 'toggleNavballMode')] : []),
+    ...orbitBall,
     step('Point backwards along your path, and wait until the nose is there.', 'sas:retrograde'),
   ];
+  const back = away ? passes(away.id) : null;
+  const air = body.atmosphere?.simTop ?? 0;
+  const gentle = (b: BodyDef): string => `${Math.round((GENTLE_SHARE * (b.atmosphere?.simTop ?? 0)) / 10_000) * 10} km`;
+  /** From far out the path home already goes through the air. */
+  const falls = !away && r.periapsisAltitude < ENTRY_SHARE * air;
   const home: GuideGoalStep[] = !canopies
     ? [step(`This ship has no parachutes: it stays up here.${other ? ` ${other} brings its crew home.` : ''}`)]
     : away
-      ? [step(`First back to ${away.name}: plan a burn on the map that brings the path down to 50 km above it, no lower.`, 'toggleMap'), step('There this card leads you down.')]
-      : short
-        ? push === 0
-          ? [step('Nothing is left to slow this ship down with: it stays up here.')]
-          : [...backwards, step('This ship has no engine left, but its thrusters will do. Wait for the highest point of the path (Ap on the map).'), step('There hold the key for some minutes, until this card leads you down.', 'push')]
-        : [...backwards, top > 2 * ground
-            ? step('Open the throttle a little, until this card tells you to cut the engines: this far out a short burst does it.', 'throttleUp')
-            : step('Full power, until this card tells you to cut the engines.', 'throttleFull'), step('From there this card leads you down, one step at a time.')];
+      ? s.nodes.length > 0
+        ? planned
+        : back !== null && back.low < (away.atmosphere?.simTop ?? 0)
+          ? [step(`You are on your way to ${away.name}.`), ...(ride(back.from - s.simUt) ?? [])]
+          : [step(`First back to ${away.name}: plan a burn on the map that brings the path down to ${gentle(away)} above it, no lower.`, 'toggleMap'), step('There this card leads you down.')]
+      : falls
+        ? s.nodes.length > 0
+          ? planned
+          : r.periapsisAltitude < STEEP_SHARE * air && top > 2 * ground && left > 0
+            ? [step(`You come in too steeply: the fall would be too hard for the crew. Plan a small burn on the map that lifts the lowest point of the path to ${gentle(body)}.`, 'toggleMap')]
+            : [step('Your path goes through the air, and the air slows you down.'), ...(ride((r.timeToPeriapsis ?? 0) - 3 * READY) ?? [step('Nearly there: this card leads you down.')])]
+        : short
+          ? push === 0
+            ? [step('Nothing is left to slow this ship down with: it stays up here.')]
+            : [...backwards, step('This ship has no engine left, but its thrusters will do. Wait for the highest point of the path (Ap on the map).'), step('There hold the key for some minutes, until this card leads you down.', 'push')]
+          : [...backwards, top > 2 * ground
+              ? brakes('Open the throttle a little, until this card tells you to cut the engines: this far out a short burst does it.', 'throttleUp')
+              : brakes('Full power, until this card tells you to cut the engines.', 'throttleFull'), step('From there this card leads you down, one step at a time.')];
 
   const t = r.target;
   const meet: GuideGoalStep[] = [];
@@ -214,7 +310,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
       const onCourse = speed <= STOPPED || (!stopping && t.rangeRate < 0 && aside < Math.max(ASTRAY * speed, 2 * STOPPED) && t.range > brakeAt && speed < closing + 2 && r.throttle === 0);
       if (!onCourse) {
         // (The engine is cut early by what it adds after the cut, and takes no drift that is smaller than its own least step.)
-        const cut = Math.max(1, Math.round(late));
+        const cut = Math.max(1, Math.round(late(LITTLE)));
         meet.push(...thrusters, step('Point against the drift, and wait until the nose is there.', 'sas:retrograde'), ...(speed > Math.max(2 * cut, PATIENCE * push) || r.throttle > 0 ? [step(`Open the throttle a little, and cut when the speed under the ball reads ${cut} m/s.`, 'throttleUp', 'throttleCut')] : []), step('Hold the key until it reads near zero: the thrusters push gently.', 'push'));
       } else if (speed > 0.7 * closing) meet.push(step('You are closing in. Hands off until this line changes.'));
       else meet.push(...thrusters, step('Point at the other ship, and wait until the nose is there.', 'sas:target'), step(`Hold the key until the speed reads ${closing} m/s: the thrusters push you there.`, 'push'));
@@ -229,29 +325,53 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
     { id: 'meet', title: 'Meet another pilot', steps: meet },
   ];
 
+  const kms = (x: number): string => `${(x / 1000).toFixed(1)} km/s`;
+  if (away && (r.eccentricity >= 1 || (r.throttle > 0 && r.sasMode === 'retrograde'))) {
+    const lowest = ground + r.periapsisAltitudeAsl;
+    const brake = Math.max(0, Math.sqrt((body.mu * (1 + r.eccentricity)) / lowest) - Math.sqrt((body.mu * (1 + RING)) / lowest));
+    const engines = stages.slice(Math.max(0, nextStage - 1)).find((x) => x.thrustVac > 0);
+    const early = brake / 2 / ((engines?.thrustVac ?? 0) / r.mass);
+    const until = (r.timeToPeriapsis ?? 0) - early;
+    const stay: GuideGoalStep[] =
+      // (The order comes early by what a strong engine still does after it. A burn that began late brings the path down onto the ground.)
+      r.eccentricity < RING || (r.throttle > 0 && fresh.length === 0 && (brake < late(r.throttle) || (r.eccentricity < 1 && r.periapsisAltitudeAsl < LOW_PASS)))
+        ? [step('Cut the engines.', 'throttleCut')]
+        : left < brake
+          ? [step(`To stop here takes ${kms(brake)}, and this ship has ${kms(left)} left: it flies past.`)]
+          : s.nodes.length > 0
+            ? planned
+            : r.verticalSpeed < 0 && r.throttle === 0 && astray(r.periapsisAltitudeAsl, body)
+              ? [step(astray(r.periapsisAltitudeAsl, body)!, 'toggleMap')]
+              : r.throttle > 0
+                ? [...fresh, step('Brake until this card tells you to cut the engines.')]
+                : r.verticalSpeed < 0 && until > READY
+                  ? [...(ride(until - READY) ?? []), step('At the lowest point of your path you brake, and this card says how.')]
+                  : [...(ride(0) ?? []), ...backwards, r.verticalSpeed < 0 && until > 0 ? step('Wait: at the lowest point of the path the burn starts.') : brake > STRONG * late(1) ? brakes('Full power, until this card tells you to cut the engines.', 'throttleFull') : brakes('Open the throttle a little, until this card tells you to cut the engines.', 'throttleUp')];
+    goals.unshift({ id: 'stay', title: `Stop at ${body.name}`, steps: stay });
+  }
+
   const moon = Object.values(defs.bodies)
     .filter((b) => b.parent === v.bodyId)
     .sort((a, b) => b.mu - a.mu)[0];
   const at = moon ? s.bodies.find((b) => b.id === moon.id) : undefined;
   const here = s.bodies.find((b) => b.id === v.bodyId);
   if (moon && at && here) {
-    const need = transferDeltaV(defs.bodies[v.bodyId]!.mu, v3.len(v.r), v3.dist(at.rRoot, here.rRoot));
-    const left = s.readouts.deltaVTotal;
-    const speeds = `The trip needs ${(need / 1000).toFixed(1)} km/s; this ship has ${(left / 1000).toFixed(1)} km/s left.`;
-    goals.push({
-      id: 'moon',
-      title: `Reach another world: ${moon.name}`,
-      steps:
-        left < need
-          ? [step(`${speeds} Launch a ship that carries more.`)]
-          : [
-              ...(s.nodes.length === 0
-                ? [step(speeds), step('Open the map, click your orbit to plan a burn there, and pull the prograde handle until the path reaches it.', 'toggleMap')]
-                : [...fresh, ...thrusters, step('Point at the planned burn, and wait until the nose is there.', 'sas:maneuver'), step('When the countdown ends: full power. Cut when Δv remaining reads near zero.', 'throttleFull', 'throttleCut')]),
-              step('Then speed time up on the way.', 'warpUp'),
-              step(`Near ${moon.name}, at the lowest point of the path, point backwards and burn until your path is a ring round it.`, 'sas:retrograde', 'throttleFull', 'throttleCut'),
-            ],
-    });
+    const far = v3.dist(at.rRoot, here.rRoot);
+    // (Whoever is to come home again also has to leave from there.)
+    const need = transferDeltaV(body.mu, radius, far, v3.len(v.v)) + (canopies ? 2 : 1) * captureDeltaV(body.mu, radius, far, moon);
+    const speeds = `The trip ${canopies ? 'there and back' : 'there'} needs ${kms(need)}; this ship has ${kms(left)} left.`;
+    const pass = passes(moon.id);
+    const there: GuideGoalStep[] =
+      s.nodes.length > 0 && (pass !== null || left >= need)
+        ? planned
+        : pass !== null
+          ? astray(pass.low, moon)
+            ? [step(astray(pass.low, moon)!, 'toggleMap')]
+            : [step(`You are on your way to ${moon.name}.`), ...(ride(pass.from - s.simUt) ?? [])]
+          : left < need
+            ? [step(`${speeds} Launch a ship that carries more.`)]
+            : [step(speeds), step('Open the map, click your orbit to plan a burn there, and pull the prograde handle until the path reaches it.', 'toggleMap'), step('Then this card leads you there.')];
+    goals.push({ id: 'moon', title: `Reach another world: ${moon.name}`, steps: there });
   }
   return goals;
 }

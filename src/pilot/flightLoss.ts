@@ -23,6 +23,8 @@ const TUMBLE = 0.7;
 const STEEP_FALL = 10;
 /** A joint that gives way less than this far above where the ship stands, m, is a landing gone wrong, not a break-up in flight. */
 const NEAR_GROUND = 30;
+/** A path that reaches this high, m, comes in from far out. */
+const FAR_OUT = 10_000_000;
 /** The last read-outs of a ship are kept over this much time, s: the load that broke it is the peak just before. */
 const LOAD_MEMORY = 0.5;
 /** Reasons of `vesselRemoved` that are a loss (the others tidy up, or send the ship home). */
@@ -42,6 +44,7 @@ const NEXT_TIME = {
   turnedOver: 'It had turned over. Low down, tilt it only a little, in short taps, and keep the nose on the prograde marker.',
   gLoad: 'Ease the throttle when the g-load climbs.',
   steep: 'It fell too steeply. Once the escape tower is gone, go on to orbit: the way down from there is gentle.',
+  steepFromFar: 'It came back from far out on too low a path. Next time lift the lowest point of the path with a small burn, long before the air.',
   tooFast: 'It went too fast too low. Climb more steeply until the air is thin.',
   heat: 'Come in from orbit with the capsule alone, and with its heat shield first.',
   noShield: 'This ship has no heat shield. Keep its orbit above 150 km.',
@@ -70,6 +73,7 @@ export class FlightLossWatch {
   private first: FlightLoss | null = null;
   private ended = false;
   private last: Flown | null = null;
+  private fromFar = false;
   private peakLoad = { air: 0, g: 0, ut: -Infinity };
   private met: { speed: number; what: 'ground' | 'water' | 'launch pad' } | null = null;
   /** The ships around, as they were last seen whole, and the callsign of another pilot who owns one: what is hit may be gone in the snapshot that tells it. */
@@ -156,6 +160,7 @@ export class FlightLossWatch {
     this.shipId = id;
     this.first = this.last = this.met = null;
     this.standing = 0;
+    this.fromFar = false;
     this.built = { shield: false, canopies: false };
     this.others.clear();
     this.ended = false;
@@ -174,6 +179,7 @@ export class FlightLossWatch {
         else if (m.type === 'parachute') this.built.canopies = true;
       }
     const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
+    if (r.dynamicPressure < 1) this.fromFar = r.apoapsisAltitudeAsl > FAR_OUT;
     this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: v !== undefined && enginesThrust(v) > 0, climbs: r.verticalSpeed > 0 };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
     else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
@@ -217,7 +223,7 @@ export class FlightLossWatch {
         this.ended = true;
         this.note(
           /G-LOC|decelerat/i.test(e.cause)
-            ? { cause: `Crew lost: ${Math.round(Math.max(this.peakLoad.g, at?.gLoad ?? 0))} g for too long${where}`, advice: this.last?.underPower ? NEXT_TIME.gLoad : NEXT_TIME.steep }
+            ? { cause: `Crew lost: ${Math.round(Math.max(this.peakLoad.g, at?.gLoad ?? 0))} g for too long${where}`, advice: this.last?.underPower ? NEXT_TIME.gLoad : this.steep() }
             : { cause: `Crew lost: ${e.cause.toLowerCase()}${where}`, advice: null },
           s,
         );
@@ -245,9 +251,13 @@ export class FlightLossWatch {
     const air = Math.max(this.peakLoad.air, this.last?.airLoad ?? 0);
     const g = Math.max(this.peakLoad.g, this.last?.gLoad ?? 0);
     // (A capsule comes in tail first as it should: what breaks it is the fall, not the air from the side.)
-    if (this.last?.tailFirst && !this.last.tumbles && !this.last.underPower && this.built.shield && g > STEEP_FALL) return { cause: `Broke up: ${Math.round(g)} g${where}`, advice: NEXT_TIME.steep };
+    if (this.last?.tailFirst && !this.last.tumbles && !this.last.underPower && this.built.shield && g > STEEP_FALL) return { cause: `Broke up: ${Math.round(g)} g${where}`, advice: this.steep() };
     if (air >= AIR_LOAD) return { cause: `Broke up: aerodynamic load${where}`, advice: !this.last?.tailFirst ? NEXT_TIME.airLoad : this.last.underPower ? NEXT_TIME.turnedOver : NEXT_TIME.tailFirst };
     return { cause: `Broke up: ${Math.round(g)} g${where}`, advice: this.last?.tumbles ? NEXT_TIME.turnedOver : NEXT_TIME.gLoad };
+  }
+
+  private steep(): string {
+    return this.fromFar ? NEXT_TIME.steepFromFar : NEXT_TIME.steep;
   }
 
   private hitGround(): FlightLoss {

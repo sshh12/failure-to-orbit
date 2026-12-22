@@ -173,7 +173,7 @@ const DRY = 0.02;
  * A path whose lowest point is under this share of the air's height ends on the ground; under the second it soon will, and
  * from the third on it holds for days.
  */
-const ENTRY_SHARE = 0.57;
+export const ENTRY_SHARE = 0.57;
 const GRAZE_SHARE = 0.75;
 const CLEAR_SHARE = 0.85;
 /** The order to cut comes this long before the path is as low as it is to be, s: a hand is slow, and a strong engine is not. */
