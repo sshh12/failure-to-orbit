@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startBucketStandIn, type StandIn } from '../../../deploy/local/bucketStandIn';
 import { EgressMeter } from '../../../deploy/roles/egress';
 import { createLogger } from '../../../deploy/roles/log';
@@ -73,8 +73,13 @@ describe('the shell sends text compressed', () => {
     };
     const h = await shellRole.start(ctx);
     const server = http.createServer(async (req, res) => {
-      for (const fn of handlers) if (await fn(req, res)) return;
-      res.writeHead(404).end();
+      try {
+        for (const fn of handlers) if (await fn(req, res)) return;
+        res.writeHead(404).end();
+      } catch {
+        // (As the program entry answers a handler that threw.)
+        res.writeHead(500).end();
+      }
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     for (let i = 0; i < 100 && !h.health().ok; i++) await new Promise((r) => setTimeout(r, 50));
@@ -200,6 +205,21 @@ describe('the shell sends text compressed', () => {
     expect((await asked(build('build-2', picture, new Date(Date.UTC(2026, 11, 22, 11))), first.etag)).status).toBe(304);
     const repainted = Buffer.from(picture.map((b) => b ^ 1));
     expect((await asked(build('build-3', repainted, new Date(Date.UTC(2026, 11, 22, 10))), first.etag)).status).toBe(200);
+  });
+
+  it('A FILE THAT COULD NOT BE READ ONCE is read again for the next request, not refused for as long as the shell runs', async () => {
+    fs.writeFileSync(path.join(tmp, 'client', 'assets', 'late-AbCdEf12.png'), picture);
+    const read = vi.spyOn(fs, 'createReadStream').mockImplementationOnce(() => {
+      throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    });
+    try {
+      expect((await get(base, '/assets/late-AbCdEf12.png')).status).toBe(500);
+      const next = await get(base, '/assets/late-AbCdEf12.png');
+      expect(next.status).toBe(200);
+      expect(next.body.equals(picture)).toBe(true);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('a compressed form is not an address of its own', async () => {

@@ -241,6 +241,8 @@ const shellRole: RoleModule = {
         return h.digest('hex').slice(0, 32);
       })();
       hashes.set(file, hash);
+      // (A read that failed, for want of a file handle say, is no answer to keep.)
+      hash.catch(() => hashes.delete(file));
       return hash;
     };
 
