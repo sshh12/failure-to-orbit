@@ -4,8 +4,7 @@
  *   wipe      drops the lobby: every account, ship and clock. The next start of the game makes an empty one. Asks for the
  *             schema's name in WIPE, so that a variable left behind wipes nothing else.
  *   restore   puts a copy of the dumps bucket back (RESTORE_KEY, else the newest), whole or not at all, into a database
- *             that holds no lobby: wipe first. Flights that were in progress when the copy was made come back as their
- *             vessels' last rows.
+ *             that holds no lobby: wipe first. Flights that were in progress when the copy was made go on from there.
  *
  * Both take the directory's own lock first and refuse while a game process holds it.
  */
@@ -71,6 +70,8 @@ export function restoreLobby(env: Env, log: Log, bucket: BucketConfig): Promise<
     try {
       const got = await client.send(new GetObjectCommand({ Bucket: bucket.bucket, Key: key }));
       await pipeline(got.Body as Readable, fs.createWriteStream(file));
+      // (A copy of one schema holds no extension: in a new database the type of the callsigns must be there before it.)
+      await db.use('writer', (c) => c.query('create extension if not exists citext'));
       const bin = path.join(path.dirname(env.PG_DUMP ?? ''), 'pg_restore');
       const r = spawnSync(bin, dumpPlan(schema).pgRestoreArgs(file, env.DATABASE_URL!), { encoding: 'utf8' });
       if (r.status !== 0) {

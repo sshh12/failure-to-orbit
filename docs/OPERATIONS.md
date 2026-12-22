@@ -99,8 +99,8 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 | Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
 | New key for `dumps` | `node deploy/railway/rotate-dumps.mjs` (also renews the Modal secret) |
 
-**Back up.** The hourly dump is skipped when nothing changed. Kept: 24 hourly, 14 daily, 8 weekly. A dump holds accounts and
-ships without the journal, so flights in progress come back as their last stored state.
+**Back up.** The hourly dump is skipped when nothing changed. Kept: 24 hourly, 14 daily, 8 weekly. A dump is the whole
+universe: after a restore the flights that were in progress go on from the moment of the copy.
 
 **Restore.** `railway down --service game`; `ops wipe lobby`; `ops restore` for the newest copy, or `ops restore <key>`; read the
 log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds the universe. Try it once before it is needed.

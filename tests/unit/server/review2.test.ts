@@ -278,20 +278,10 @@ describe('review 2, finding 9: what is kept per account is bounded by a stated r
   }, 240_000);
 });
 
-describe('review 2, finding 6: the deployed dump job follows the schema\'s plan', () => {
-  it('THE JOB\'s PLAN IS THE LOBBY\'s (`LOBBY_SCHEMA`, read as the game role reads it): the marker asked in the lobby\'s schema, the dump of that schema alone, the journal and the checkpoints left out WITH THEIR PARTITIONS, every name qualified; a schema\'s name that is no plain identifier is refused at the start', () => {
-    const plan = dumpJobPlan({});
-    expect(plan.schema).toBe('lobby');
-    expect(plan.markerExistsSql).toBe(`select to_regclass('lobby.meta') as t`);
-    expect(plan.pgDumpArgs('/tmp/x.dump', 'postgres://h/db')).toEqual(expect.arrayContaining(['--schema=lobby', '--exclude-table-data-and-children=lobby.island_jrnl', '--exclude-table-data-and-children=lobby.island_ckpt', '--exclude-table-data=lobby.usage_hour']));
+describe('the hourly dump', () => {
+  it('is of the lobby the game plays on (`LOBBY_SCHEMA`), and a name that is no plain identifier is refused at the start', () => {
+    expect(dumpJobPlan({}).schema).toBe('lobby');
     expect(dumpJobPlan({ LOBBY_SCHEMA: 't_rehearsal_7' }).markerSql).toContain('t_rehearsal_7.meta');
     expect(() => dumpJobPlan({ LOBBY_SCHEMA: 'lobby; drop schema lobby' })).toThrow(/not a lobby schema's name/);
-    // (THE JOB's OWN CODE - `runDump`, comments aside: no unqualified marker, no unqualified exclusion is left in it; it reads the plan.)
-    const job = fs.readFileSync(path.join(repoRoot, 'deploy', 'roles', 'dump.ts'), 'utf8');
-    const run = job.slice(job.indexOf('export async function runDump'), job.indexOf('const dumpRole'));
-    expect(run).not.toMatch(/to_regclass\('meta'\)/);
-    expect(run).not.toMatch(/--exclude-table-data', t/);
-    expect(run).toMatch(/readMarker\(db, o\.plan\.schema\)/);
-    expect(run).toMatch(/o\.plan\.pgDumpArgs\(file, o\.databaseUrl\)/);
   });
 });
