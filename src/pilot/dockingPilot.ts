@@ -81,7 +81,7 @@ export interface DockingPilotOptions {
   propellantBudget?: number;
 }
 
-/** What a docking flight did, counted from the events the snapshots showed. */
+/** What a docking flight did, counted from what the own port went through. */
 export interface DockingReport {
   undocks: number;
   captures: number;
@@ -190,6 +190,8 @@ class Pilot extends PilotCore implements DockingPilot {
   /** The gate: open (the craft closes) or shut (it waits), and how long it has been shut at this approach, s. */
   private gateOpen = false;
   private gateShut = 0;
+  /** The own port's state at the last look (`count`). */
+  private portWas: DockingPortState['state'] | null = null;
 
   constructor(
     defs: DefLibrary,
@@ -339,12 +341,14 @@ class Pilot extends PilotCore implements DockingPilot {
   }
 
   private count(): void {
-    // (By the own port's key: the vessel's id is another before and after a dock.)
-    const own = this.o.ownPort;
-    for (const e of this.s.events) {
-      if (e.type === 'undocked' && (e.partId === own || e.otherPartId === own)) this.report.undocks++;
-      else if (e.type === 'dockCapture' && e.partId === own) this.report.captures++;
-      else if (e.type === 'docked' && (e.partId === own || e.otherPartId === own)) this.report.docks++;
+    // BY THE PORT'S STATE, NOT BY THE EVENTS: a pilot looks at control ticks, and an event that came between two of
+    // them went to the frame's snapshot, which takes it out of the queue. The state is there at every look.
+    const now = this.portState(this.ownPart())?.state ?? null;
+    if (now !== null && now !== this.portWas) {
+      if (this.portWas === 'hard') this.report.undocks++;
+      if (now === 'soft' || (now === 'hard' && this.portWas !== 'soft')) this.report.captures++;
+      if (now === 'hard') this.report.docks++;
+      this.portWas = now;
     }
     // THE FERRY'S OWN TANKS ON BOTH SIDES OF AN UNDOCK (review 2's finding 6: the vessel's fraction was the assembly's
     // before the undock and the ferry's after it - a full station made a ferry at 60 % "spend" 20.9 % in 0.1 s).
@@ -465,6 +469,7 @@ class Pilot extends PilotCore implements DockingPilot {
       this.fail(`part "${part.def}" has no node for its docking port`);
       return;
     }
+    this.portWas = port.state;
     this.axis = face.n;
     if (this.axis.y < Math.cos(20 * DEG)) {
       this.fail('this pilot docks with a port on the nose (the port\'s axis within 20 degrees of the craft\'s +Y)');
@@ -629,6 +634,8 @@ class Pilot extends PilotCore implements DockingPilot {
       if (this.stay === null) this.done = true;
       return;
     }
+    // (The latches let go and the event that says why was not seen.)
+    if (this.portState(this.ownPart())?.state !== 'soft') return this.missed('the latches let go');
     if (this.rd.target?.ref.kind === 'port') this.ensureSas('portAlign');
   }
 

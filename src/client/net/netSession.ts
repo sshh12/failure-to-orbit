@@ -2011,6 +2011,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       for (const [key, times] of this.predicted) {
         while (times.length > 0 && now - times[0]! > horizon) {
           times.shift();
+          // (A thruster's puff states nothing: near a contact the picture holds a craft to a tolerance, and its SAS may
+          // pulse once more or less than the server's.)
+          if (key.startsWith('rcsPulse|')) continue;
           this.reversals++;
           if (this.reversalKeys.length < 64) this.reversalKeys.push(key);
         }
