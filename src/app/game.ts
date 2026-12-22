@@ -597,6 +597,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       lobby: link ?? noUniverse(),
       practice: pendingSession,
       identity: link?.identity ?? null,
+      ...(link ? { friends: { join: settings.join, link: (name) => joinLink(location, name), copy: (text) => navigator.clipboard.writeText(text) } } : {}),
       takeBack: () => link?.takeBack(),
       takeSeat(vesselId, name) {
         // (Every craft of the shared universe may come into view, those on the ground too: the home bodies' heights are due.)

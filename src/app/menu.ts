@@ -60,7 +60,7 @@ import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel, MENU_BIND
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
 import { writeScrimRects, type CoreRenderer } from '@/render/core';
 import { presentationVessel } from '@/session';
-import { createShell, offeredVehicles, recommendedPad, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type Shell, type ShellSession } from '@/shell';
+import { createShell, offeredVehicles, recommendedPad, sitesIn, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type ShellDeps, type Shell, type ShellSession } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
@@ -147,6 +147,8 @@ export interface MenuDeps {
   practice: ShellSession;
   /** Who the player is in the shared universe; null on a page without one. */
   identity: IdentityHost | null;
+  /** The friend's link the page was opened with, and the player's own to send. Absent on a page without a shared universe. */
+  friends?: ShellDeps['friends'];
   /** Take the account back from the tab or device that flies it. */
   takeBack(): void;
   /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
@@ -921,6 +923,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       flightHelp: keyHelpEntries(DEFAULT_BINDINGS, { flightMenu: true, actions: DEFERRED_ACTIONS }).map((e) => ({ group: e.group, keys: e.keys, text: e.text })),
     },
     lobby: deps.lobby,
+    ...(deps.friends ? { friends: deps.friends } : {}),
     practice,
     publishScrim: (rects) => publishScrim(rects),
     boot: deps.boot,
@@ -1255,7 +1258,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       // (The pads' states are stated against the lobby's live tick, else the snapshot's: as the shell reads them.)
       const liveTick = stores.presence.get().lobbies[0]?.liveTick ?? snap?.time.liveTick ?? 0;
       const fit = { massWet: caps.massWet, diameter: caps.diameter, rules, tolerance: { massShare: LIMIT_TOLERANCE, diameter: DIAMETER_TOLERANCE } };
-      const pad = recommendedPad(defs, stores.pads.get(), caps.padClass, liveTick, fit);
+      const pad = recommendedPad(sitesIn(defs), stores.pads.get(), caps.padClass, liveTick, fit);
       return pad ? { vehicleId: vehicle.id, site: pad.site, pad: pad.pad } : null;
     },
     turntablePads: () => turntablePads(),

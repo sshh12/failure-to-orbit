@@ -90,6 +90,22 @@ export function padRows(sites: readonly LaunchSiteDef[], states: readonly PadSta
   return rows;
 }
 
+/**
+ * The pad a craft of class `cls` (and `fit`) is offered among `sites`, in their order: a free pad of the craft's own
+ * size (a larger pad's slot is another size's too), else any free pad that takes it, else the first that takes it; null
+ * when none does. "Choose a pad" opens on it, and the host asks ahead for its data.
+ */
+export function recommendedPad(sites: readonly LaunchSiteDef[], states: readonly PadState[], cls: PadClass, liveTick: number, fit?: VehicleFit): { site: string; pad: string; free: boolean } | null {
+  let best: { site: string; pad: string; free: boolean; rank: number } | null = null;
+  for (const r of padRows(sites, states, cls, liveTick, fit)) {
+    if (!r.usable) continue;
+    const free = r.state?.state === 'free';
+    const rank = free && r.class === cls ? 0 : free ? 1 : 2;
+    if (!best || rank < best.rank) best = { site: r.siteId, pad: r.padId, free, rank };
+  }
+  return best && { site: best.site, pad: best.pad, free: best.free };
+}
+
 /** The outlook of one vehicle class over the pads of `sites`. */
 export function classOutlook(sites: readonly LaunchSiteDef[], states: readonly PadState[], vehicleClass: PadClass, liveTick: number, rules: UniverseRules, fit?: VehicleFit): ClassOutlook {
   const rows = padRows(sites, states, vehicleClass, liveTick, fit).filter((r) => r.usable);

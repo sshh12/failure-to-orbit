@@ -9,7 +9,7 @@
  * text field in use. No screen holds a number that is a rule, a pad count or a rate: they are read here.
  */
 import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
-import type { LobbySummary, PadClass, PadState, UniverseRules } from '@/core/contracts/net';
+import type { LobbySummary, PadClass, PadState, RosterEntry, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { presentableVehicleIds } from '@/core/access/presentable';
@@ -18,7 +18,8 @@ import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl,
 import { leaveOutcome, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
 import { delayWords } from './notices';
-import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, type PadRow, type VehicleFit } from './pads';
+import { findFriend, friendPad, friendSlot, friendWhen, friendWords, sitesIn } from './friend';
+import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, recommendedPad, type PadRow, type VehicleFit } from './pads';
 import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
@@ -93,6 +94,8 @@ export interface Selection {
   siteId: string | null;
   padId: string | null;
   slot: SpawnSlot;
+  /** The friend this launch is to bring the player next to (their callsign): the pad and the time are theirs. */
+  friend: string | null;
   craftName: string;
   startView: 'chase' | 'cockpit';
   /** The ship My Ships has selected. */
@@ -253,8 +256,6 @@ function card(ctx: ScreenCtx, id: string, picture: string | null, kicker: string
   return { root: c, kicker: k, text: t };
 }
 
-/** The launch sites in the order the menu lists them (by name). */
-const sitesIn = (defs: DefLibrary): LaunchSiteDef[] => Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
 const sitesOf = (ctx: ScreenCtx): LaunchSiteDef[] => sitesIn(ctx.deps.defs);
 const vehiclesIn = (defs: DefLibrary): VehicleDef[] => Object.values(defs.vehicles).sort((a, b) => a.name.localeCompare(b.name));
 const vehiclesOf = (ctx: ScreenCtx): VehicleDef[] => vehiclesIn(ctx.deps.defs);
@@ -274,25 +275,6 @@ export function offeredVehicles(defs: DefLibrary): VehicleDef[] {
 }
 
 /**
- * THE PAD "CHOOSE A PAD" RECOMMENDS for a craft of class `cls` (and `fit`): a free pad of the craft's own size (a
- * larger pad's slot is another size's too), else any free pad that takes it, else the first that takes it, over
- * the sites in the menu's order; null when no pad takes it. The screen opens on its site with it in focus.
- * (Exported for the host, which asks ahead for the data of what the menu will open on.)
- */
-export function recommendedPad(defs: DefLibrary, states: readonly PadState[], cls: PadClass, liveTick: number, fit?: VehicleFit): { site: string; pad: string } | null {
-  let best: { site: string; pad: string; rank: number } | null = null;
-  for (const site of sitesIn(defs)) {
-    for (const r of padRows([site], states, cls, liveTick, fit)) {
-      if (!r.usable) continue;
-      const free = r.state?.state === 'free';
-      const rank = free && r.class === cls ? 0 : free ? 1 : 2;
-      if (!best || rank < best.rank) best = { site: site.id, pad: r.padId, rank };
-    }
-  }
-  return best ? { site: best.site, pad: best.pad } : null;
-}
-
-/**
  * The launch that flies a lost ship again: the same vehicle and name, from the pad it left when that is free, else from
  * another free one. Null when no pad takes it.
  */
@@ -301,8 +283,8 @@ export function launchAgain(defs: DefLibrary, lost: { vehicleId: string; name: s
   const liveTick = presence.get().lobbies[0]?.liveTick ?? 0;
   const from = lost.site !== undefined ? defs.sites[lost.site] : undefined;
   const same = from && lost.pad !== undefined ? padAgain(from, lost.pad, pads.get(), cls, liveTick, fit, link.get().state === 'local') : null;
-  const to = from && same !== null ? { site: from.id, pad: same } : recommendedPad(defs, pads.get(), cls, liveTick, fit);
-  return to ? { vehicleId: lost.vehicleId, name: lost.name, ...to, slot: { kind: 'live' } } : null;
+  const to = from && same !== null ? { site: from.id, pad: same } : recommendedPad(sitesIn(defs), pads.get(), cls, liveTick, fit);
+  return to ? { vehicleId: lost.vehicleId, name: lost.name, site: to.site, pad: to.pad, slot: { kind: 'live' } } : null;
 }
 const rulesOf = (ctx: ScreenCtx): UniverseRules => ctx.session.stores.rules.get();
 /** The live tick the pad states are stated against: the lobby's (its pads' clock), else the snapshot's (a session without a lobby list). */
@@ -470,6 +452,22 @@ function lobbyLine(ctx: ScreenCtx, l: LobbySummary): string {
   return `${num(ctx, l.flying)} flying · ships kept ${isNever(rules.expiry.craftRetention) ? 'for ever' : spanOf(ctx, rules.expiry.craftRetention)}`;
 }
 
+/** The link that brings a friend next to this pilot, on the clipboard; shown where the browser does not copy it. */
+function inviteFriends(ctx: ScreenCtx): void {
+  const { friends, identity } = ctx.deps;
+  const callsign = identity?.callsign() ?? null;
+  if (!friends) return;
+  if (callsign === null) {
+    ctx.note('Choose a callsign first: press Launch');
+    return;
+  }
+  const link = friends.link(callsign);
+  friends.copy(link).then(
+    () => ctx.note('Link copied. Whoever opens it launches next to you.'),
+    () => ctx.modal({ name: 'inviteLink', title: 'Invite friends', body: ['Send this link to your friends. Whoever opens it launches next to you.'], field: { label: 'Your link', value: link, maxLength: 400 }, primary: { text: 'Done', run: () => null } }),
+  );
+}
+
 export function playScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
   const offered = new Set(presentableVehicleIds(deps.defs));
@@ -481,7 +479,9 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
   const back = mine ? card(ctx, 'return', 'hub-resume', 'You are still aboard', `Return to ${clipText(mine.name, NAME_MAX)}`, `${mine.situation}. ${/^(landed|splashed|prelaunch)/i.test(mine.situation) ? 'It waits for you.' : 'It flies on without you.'}`, () => ctx.resume(mine.vesselId, mine.name), 'sh-lead') : null;
   const idle = idleShips();
   const lobbies = deps.lobby.stores.presence.get().lobbies;
-  const launch = card(ctx, 'launch', 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ctx.startLive(), back ? 'sh-small' : 'sh-lead', closed);
+  const callsign = deps.friends?.join ?? null;
+  const friend = callsign !== null ? card(ctx, 'join-friend', 'hub-launch', '', `Fly with ${callsign}`, '', () => ((ctx.sel.friend = callsign), ctx.startLive()), back ? 'sh-small' : 'sh-lead', closed) : null;
+  const launch = card(ctx, 'launch', friend ? null : 'hub-launch', 'Live universe', 'Launch', 'Pick a craft and a pad. Fly.', () => ((ctx.sel.friend = null), ctx.startLive()), back || friend ? 'sh-small' : 'sh-lead', closed);
   const resumeText = idle[0] ? null : 'No ship yet. A ship you fly is kept here.';
   const resume = card(ctx, 'resume', 'hub-resume', '', 'Resume', '', () => ctx.send({ type: 'tab', tab: 'ships' }), 'sh-small', closed !== null && idle.length > 0 ? 'Your ships wait until the universe is back.' : resumeText);
   const practice = card(ctx, 'practice', 'hub-practice', 'Offline', 'Practice', 'Your own pads, no network. Nothing is kept.', () => ctx.startPractice(), 'sh-small', deps.practice ? null : 'This page offers no Practice.');
@@ -491,13 +491,20 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     list.append(r.row);
     return { id: l.id, parts: r };
   });
-  const body = scrollBox('play', back?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list) : el('p', 'sh-note', 'No universe is listed yet.'));
+  const body = scrollBox('play', back?.root ?? null, friend?.root ?? null, launch.root, el('div', 'sh-cards-2 sh-cards-play', resume.root, practice.root), lobbies.length > 0 ? el('div', 'sh-group', el('div', 'sh-label', 'Universe'), list, deps.friends && deps.identity ? el('div', 'sh-btns', button('invite-friends', 'Invite friends', () => inviteFriends(ctx))) : null) : el('p', 'sh-note', 'No universe is listed yet.'));
   const main = el('div', 'sh-rail-body', titles('Play'), body);
   const live = (): void => {
     const now = idleShips();
     setText(resume.kicker, now.length === 1 ? '1 ship waiting' : `${num(ctx, now.length)} ships waiting`);
     if (now[0] && resume.root.getAttribute('aria-disabled') !== 'true') resume.text.replaceChildren(playerText(now[0].name, NAME_MAX), ` · ${now[0].situation}`);
     const up = ctx.linkUp();
+    if (friend && callsign !== null) {
+      // (Who is online is told to a pilot with a callsign only.)
+      const known = deps.identity?.callsign() != null;
+      const words = known ? friendWords(callsign, findFriend(deps.lobby.stores.roster.get(), callsign), deps.defs) : { where: `${callsign} invited you`, what: 'Choose a callsign and a craft: you launch next to them.' };
+      setText(friend.kicker, words.where);
+      if (friend.root.getAttribute('aria-disabled') !== 'true') setText(friend.text, words.what);
+    }
     for (const { id, parts } of lobbyRows) {
       const l = deps.lobby.stores.presence.get().lobbies.find((x) => x.id === id);
       if (!l) continue;
@@ -514,7 +521,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     bar: 'tabs',
     prompts: () => [{ action: 'menu:activate', text: 'Select' }, { action: 'menu:back', text: 'Back' }],
     // With the live flow closed the focus starts where the player can go: Practice.
-    focus: closed !== null && deps.practice ? 'practice' : mine ? 'return' : 'launch',
+    focus: closed !== null && deps.practice ? 'practice' : mine ? 'return' : friend ? 'join-friend' : 'launch',
     hero: () => ({ subject: 'earth' }),
     key: () => `${liveClosedReason(ctx) ?? ''}|${aboard()?.vesselId ?? ''}|${idleShips().length > 0}|${deps.lobby.stores.presence.get().lobbies.map((l) => l.id).join(',')}`,
     live,
@@ -647,9 +654,22 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     ctx.sel.exploded = false;
     ctx.rebuild();
   };
+  const friend = inDeploy && !ctx.practice ? ctx.sel.friend : null;
+  /** A launch to a friend: the pad is chosen for the player, next to them; false when no pad takes the craft. */
+  const withFriend = (v: VehicleDef): boolean => {
+    if (friend === null) return false;
+    const { cls, fit } = classOfVehicle(ctx, v);
+    const { stores } = ctx.session;
+    const to = friendPad(deps.defs, findFriend(stores.roster.get(), friend), stores.pads.get(), cls, liveTickOf(ctx), fit);
+    if (!to) return false;
+    ctx.sel.siteId = to.site;
+    ctx.sel.padId = to.pad;
+    ctx.spawn.acknowledge();
+    return true;
+  };
   const goOn = (v: VehicleDef): void => {
     ctx.sel.vehicleId = v.id;
-    if (inDeploy) ctx.send({ type: 'step', step: 'pad' });
+    if (inDeploy) ctx.send({ type: 'step', step: withFriend(v) ? 'briefing' : 'pad' });
     else if (liveOpen) ctx.startLive();
     else ctx.startPractice();
   };
@@ -678,7 +698,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
     building > 0 ? el('p', 'sh-note', el('b', '', `${num(ctx, building)} more craft`), building === 1 ? ' is being built.' : ' are being built.') : null,
     detail,
   );
-  const main = el('div', 'sh-rail-body', titles(inDeploy ? 'Choose a craft' : 'Hangar', inDeploy && ctx.practice ? 'Practice · offline' : null), body);
+  const main = el('div', 'sh-rail-body', titles(inDeploy ? 'Choose a craft' : 'Hangar', inDeploy && ctx.practice ? 'Practice · offline' : friend !== null ? `To fly with ${friend}` : null), body);
   const chosen = (): VehicleDef | undefined => vehicles.find((x) => x.id === ctx.sel.vehicleId);
   const toggle = (): void => {
     ctx.sel.exploded = !ctx.sel.exploded;
@@ -695,7 +715,7 @@ export function vehicleScreen(ctx: ScreenCtx, inDeploy: boolean): ScreenView {
   };
   paintToggle();
   strip?.offer(drawn());
-  const go = v0 ? primary('vehicle-go', inDeploy ? 'Choose a pad' : liveOpen ? 'Launch this craft' : 'Practise with this craft', vehicleTitle(ctx, v0), () => goOn(chosen() ?? v0), deps.keys.label('Enter'), canGo ? null : (liveClosedReason(ctx) ?? '')) : null;
+  const go = v0 ? primary('vehicle-go', inDeploy ? (friend !== null ? 'To the briefing' : 'Choose a pad') : liveOpen ? 'Launch this craft' : 'Practise with this craft', vehicleTitle(ctx, v0), () => goOn(chosen() ?? v0), deps.keys.label('Enter'), canGo ? null : (liveClosedReason(ctx) ?? '')) : null;
   const turn = (t: number, z: number): (() => boolean) => () => (chosen() && drawn() ? (deps.intent({ kind: 'turntable', turn: t, zoom: z }), true) : false);
   return {
     main,
@@ -905,7 +925,7 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
   const states = (): ReturnType<typeof ctx.session.stores.pads.get> => ctx.session.stores.pads.get();
   const rowsOf = (site: LaunchSiteDef): PadRow[] => padRows([site], states(), cls, liveTickOf(ctx), fit);
   // The recommended pad (`recommendedPad`). The screen opens on its site with it in focus.
-  const best = recommendedPad(deps.defs, states(), cls, liveTickOf(ctx), fit);
+  const best = recommendedPad(sites, states(), cls, liveTickOf(ctx), fit);
   if (!ctx.sel.siteId || !sites.some((s) => s.id === ctx.sel.siteId)) ctx.sel.siteId = best?.site ?? sites[0]?.id ?? null;
   const site = sites.find((s) => s.id === ctx.sel.siteId) ?? null;
   const outlookNow = () => classOutlook(sites, states(), cls, liveTickOf(ctx), rules, fit);
@@ -1101,7 +1121,9 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   }
   const rules = rulesOf(ctx);
   if (!sel.craftName) sel.craftName = vehicle.name.split(/[\s/]+/)[0] ?? vehicle.name;
-  const request = (): SpawnRequest => ({ vehicleId: vehicle.id, site: site.id, pad: pad.id, slot: sel.slot, name: sel.craftName.trim().slice(0, NAME_MAX) || vehicle.name });
+  const friend = (): RosterEntry | null => (sel.friend === null ? null : findFriend(ctx.session.stores.roster.get(), sel.friend));
+  const slotNow = (): SpawnSlot => (sel.friend === null || ctx.practice ? sel.slot : friendSlot(friend()));
+  const request = (): SpawnRequest => ({ vehicleId: vehicle.id, site: site.id, pad: pad.id, slot: slotNow(), name: sel.craftName.trim().slice(0, NAME_MAX) || vehicle.name });
   const name = el('input', 'sh-field');
   name.value = sel.craftName;
   name.maxLength = NAME_MAX;
@@ -1184,8 +1206,8 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   if (queue) foot.append(queue.root);
   else foot.append(launch.root);
   const live = (): void => {
-    const slot = sel.slot;
-    setText(when, slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
+    const slot = slotNow();
+    setText(when, sel.friend !== null && !ctx.practice ? friendWhen(sel.friend, friend()) : slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
     const own = ownOnPad();
     onPadGroup.hidden = own === null;
     setText(onPadLine, own !== null ? launchOverOwnCraft(clipText(own, 24)) : '');

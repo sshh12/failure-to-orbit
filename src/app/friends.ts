@@ -10,6 +10,7 @@ import { QUICK_PHRASES, TICKS_PER_SECOND, type FeedEvent, type RosterEntry, type
 import type { ClientStores, UniverseCommands } from '@/core/contracts/session';
 import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { v3 } from '@/core/math/vec3';
+import { placeText } from '@/core/pilots';
 import { spanText, whenText } from '@/core/spans';
 import type { Binding, FlightInputFrame } from '@/input';
 import { formatDeg, formatDistance, formatDuration, formatSpeed, type FriendsView, type PilotRowView, type TargetView } from '@/ui';
@@ -77,28 +78,6 @@ const OFFLINE = 'Practice is offline: nobody else is here. Choose Launch in the 
 const EMPTY: FriendsView = { time: null, online: null, list: null, prompt: null, phrases: null, feed: [], target: null };
 
 const PHRASES = Object.entries(QUICK_PHRASES);
-
-/** "in orbit around Earth", "on the pad at Cape Meridian": where a pilot is, in words. */
-export function placeText(e: Pick<RosterEntry, 'place' | 'bodyId' | 'siteId'>, defs: DefLibrary): string {
-  const body = e.bodyId === null ? 'space' : (defs.bodies[e.bodyId]?.name ?? e.bodyId);
-  const site = e.siteId === null ? null : (defs.sites[e.siteId]?.name ?? null);
-  switch (e.place) {
-    case 'menu':
-      return 'in the menu';
-    case 'pad':
-      return site ? `on the pad at ${site}` : `on the pad on ${body}`;
-    case 'landed':
-      return site ? `landed on ${body}, nearest to ${site}` : `landed on ${body}`;
-    case 'atmosphere':
-      return `in the atmosphere of ${body}`;
-    case 'suborbital':
-      return `on a suborbital path above ${body}`;
-    case 'orbit':
-      return `in orbit around ${body}`;
-    case 'escape':
-      return `leaving ${body}`;
-  }
-}
 
 const names = (all: readonly string[]): string => (all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`);
 

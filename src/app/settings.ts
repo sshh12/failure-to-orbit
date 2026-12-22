@@ -61,6 +61,7 @@
  */
 import { isPresentableVehicle } from '@/core/access/presentable';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
+import { joinOf } from './joinLink';
 
 export interface AppSettings {
   scenarioId: string | null;
@@ -111,6 +112,8 @@ export interface AppSettings {
    * 22.68): Play is held by the ground and the opening move, never by the sea.
    */
   nearSea: 'starts' | 'first';
+  /** The friend whose link opened the page (`?join=`), a callsign; null without one. */
+  join: string | null;
   /**
    * THE GPU BALLAST FLAG (`&ballast=<iterations>`): a slower graphics card, simulated - a march of that many
    * steps over every internal pixel in a pass of its own (ballast.ts). With it the calibration must choose a
@@ -168,6 +171,7 @@ export function readSettings(query: URLSearchParams): AppSettings {
     endpoints: query.has('endpoints') ? query.get('endpoints') === '1' : null,
     bootPack: query.get('bootpack') !== '0',
     packCache: query.get('packcache') === '1',
+    join: joinOf(query),
     nearSea: query.get('nearsea') === 'starts' ? 'starts' : 'first',
   };
 }
