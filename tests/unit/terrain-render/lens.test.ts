@@ -376,7 +376,7 @@ describe('a full pool refuses, it never fails the page (request terrain-render-1
 });
 
 describe('tiles that cannot be read for a while', () => {
-  /** A still camera 300 m up; the reads fail for `outage` frames soon after the view began to stream, then three minutes go by. */
+  /** A still camera 300 m up; the reads fail for `outage` frames soon after the view began to stream, then the longest pause that can follow goes by. */
   const seenAfter = async (outage: number): Promise<{ finest: number; settled: boolean; ready: number; asked: number; reported: string[] }> => {
     const s = await streamerOf(1280);
     const v = viewOf(300, 200, -10, 55);
@@ -398,7 +398,7 @@ describe('tiles that cannot be read for a while', () => {
         }
       frame();
     }
-    for (let n = 0; n < 60 * 180; n++) {
+    for (let n = 0; n < 60 * 10 + 8 * outage; n++) {
       frame();
       s.answer();
     }

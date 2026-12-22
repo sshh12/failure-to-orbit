@@ -620,7 +620,8 @@ describe('robustness', () => {
     expect(c.hash).not.toBe(a.hash);
   }, 180000);
 
-  it('timing: one step of the full stack takes less than 80 microseconds', () => {
+  // (A shared CI machine is several times slower from one run to the next: a time says nothing there.)
+  it.skipIf(process.env.CI)('timing: one step of the full stack takes less than 80 microseconds', () => {
     const env = makeEnv({ densityTable: STANDARD_DENSITY, heating: defs.bodies['earth']!.atmosphere!.heating });
     const v = assembleInternal(defs, VEHICLE, { stagesAlreadyFired: 1 });
     // Ascent near max-q: all nine engines burning, SAS holding, aerodynamics and heating active.
