@@ -32,7 +32,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientDriver, ClientSession, deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, RateWindow, type LeadParams, type Scheduler, type Transport } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
-import { BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
+import { BodyFrames, COMMAND_AUTHORITY, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { PATCH_REFRESH_STEPS, Planning } from '@/sim/view/planning';
 import { Presenter, type HostBlocks, type PresentedHost } from '@/sim/view/presenter';
@@ -226,6 +226,9 @@ export type SeatState =
   | { kind: 'gone'; vesselId: string }
   | { kind: 'detached' }
   | { kind: 'ended' };
+
+/** No frame of the island for this long, ms: it is not sent any more. */
+const WATCH_SILENCE_MS = 2000;
 
 /** Events a predicting replica may show before the server's (none is a threshold outcome). */
 const PREDICTABLE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['stageFired', 'engineIgnition', 'engineShutdown', 'clampsReleased', 'decoupled', 'fairingJettisoned', 'lesFired', 'legsToggled', 'chuteDeployed', 'chuteInflated', 'chuteCut', 'rcsPulse', 'soiChange']);
@@ -462,6 +465,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   private activeRevision = 0;
   /** The pilot's own craft is gone from her island (`syncRoster`): the view lost it, and the island's stream has ended or ends within a control tick. False again when she sits in a vessel. */
   private ownGone = false;
+  /** When the last frame of the island arrived. */
+  private frameAtMs = -Infinity;
   /** Why the server removed the craft the pilot last sat in; null while it has not said so. */
   private ownEnd: Extract<SimEvent, { type: 'vesselRemoved' }>['reason'] | null = null;
   /** Times the replica could not be reconciled from what arrived AFTER the pilot's craft was gone (nothing is asked there: `askResync`). */
@@ -1757,11 +1762,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    */
   private askResync(why: string = this.replica.needsResync ?? ''): void {
     this.replica.needsResync = null;
-    // A PILOT WHOSE CRAFT IS GONE IS IN NO ISLAND: there is none to ask for (the server drops a `resync` of a session
-    // that is no longer in the island it names), and what the replica still holds of the wreck is the session's own
-    // prediction. What did not fit it is counted (`NetStats.unfitAfterGone`: the tail the stream hands after the
-    // craft's end is the stream's to keep whole).
-    if (this.ownGone) {
+    // (With the pilot's ship gone and its island closed there is none to ask for: what the replica still holds of the wreck
+    // is the session's own prediction. What did not fit it is counted, `NetStats.unfitAfterGone`.)
+    if (this.ownGone && !this.watches()) {
       this.unfitAfterGone++;
       return;
     }
@@ -1777,6 +1780,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       return;
     }
     this.sendResync(reason, why, 1);
+  }
+
+  /** With the pilot's ship gone: the server still sends its island, for as long as somebody else flies in it. */
+  private watches(): boolean {
+    return this.scheduler.now() - this.frameAtMs < WATCH_SILENCE_MS;
   }
 
   /**
@@ -1812,7 +1820,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
    * sends the island anyway when the server kept the session: its enter answers it first).
    */
   private resyncDue(): void {
-    if (this.ownGone || this.client.phase !== 'online' || this.replica.islandNumber === null) return;
+    if ((this.ownGone && !this.watches()) || this.client.phase !== 'online' || this.replica.islandNumber === null) return;
     const s = this.resyncStanding;
     if (s !== null) {
       if (this.scheduler.now() < s.deadlineMs) return;
@@ -2015,6 +2023,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       for (const [key, times] of this.predicted) {
         while (times.length > 0 && now - times[0]! > horizon) {
           times.shift();
+          // (A thruster's puff states nothing: near a contact the picture holds a craft to a tolerance, and its SAS may
+          // pulse once more or less than the server's.)
+          if (key.startsWith('rcsPulse|')) continue;
           this.reversals++;
           if (this.reversalKeys.length < 64) this.reversalKeys.push(key);
         }
@@ -2326,6 +2337,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         return;
       case 'islandKey':
         this.replica.key(m);
+        this.frameAtMs = this.scheduler.now();
         this.towardsSeat(m.tick);
         return;
       case 'islandDelta': {
@@ -2343,6 +2355,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         // (A frame of the server of this tick: every operation of the ticks up to it stood before it in the stream. Nothing of a
         // carried input's route is read from it: the `input` operation states it, protocol 11.)
         if (m.island === this.replica.islandNumber) this.replica.frame(m.tick);
+        this.frameAtMs = this.scheduler.now();
         this.towardsSeat(m.tick);
         return;
       }
@@ -2696,6 +2709,15 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     if (this.railsAsked && over(this.railsAsked)) this.railsAsked = null;
   }
 
+  /** Why a command of what moves the whole ship is not this pilot's to give now: another pilot has the helm. Null: it is. */
+  private helmRefuses(kind: WireCommand['kind']): string | null {
+    if ((COMMAND_AUTHORITY as Partial<Record<WireCommand['kind'], 'craft' | 'helm'>>)[kind] !== 'helm') return null;
+    const island = this.replica.island;
+    const seat = island?.seatOf(this.accountId) ?? null;
+    const pilot = seat !== null ? (island!.member(seat.vesselId)?.pilot ?? null) : null;
+    return pilot === null || pilot === this.accountId ? null : `${this.callsignOf(pilot) ?? 'Another pilot'} has the helm`;
+  }
+
   private makeCommands(): PlayerCommands {
     const vessel = (): string | null => (this.view.present ? this.activeId : null);
     const seatCommand = (wire: WireCommand, structural = false): CommandResult => {
@@ -2703,6 +2725,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       const id = vessel();
       if (id === null || !this.replica.island) return refused('No vessel');
       if (this.cruising()) return refused(CRUISING);
+      const helm = this.helmRefuses(wire.kind);
+      if (helm !== null) return refused(helm);
       return this.sendCommand(wire, { kind: 'command', vesselId: id, command: wire as Extract<OwnInput, { kind: 'command' }>['command'] }, structural);
     };
     return {

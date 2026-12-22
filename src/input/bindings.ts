@@ -31,7 +31,7 @@ export type ModifierKey = 'Shift' | 'Control' | 'Alt' | 'Meta';
  * the key help, the chase camera back to its default framing (`ChaseRig.resetView()`), and the cockpit eye to the
  * next couch (`CockpitRig.cycleSeat()`), the launch guide's card and the autopilot to orbit (src/app/assist.ts).
  */
-export type UiAction = 'ui:keyHelp' | 'ui:resetCamera' | 'ui:nextSeat' | 'ui:guide' | 'ui:autopilot';
+export type UiAction = 'ui:keyHelp' | 'ui:resetCamera' | 'ui:nextSeat' | 'ui:guide' | 'ui:autopilot' | 'ui:dock';
 
 interface BindingBase {
   /** KeyboardEvent.code of the key. */
@@ -239,6 +239,8 @@ export const DEFAULT_BINDINGS: readonly Binding[] = Object.freeze([
   button('Digit9', 'mfdCycle:0'),
   button('Digit0', 'mfdCycle:1'),
   button('Minus', 'mfdCycle:2'),
+  // (Every letter is taken.)
+  button('Equal', 'ui:dock'),
   // Presentation.
   button('Backquote', 'ui:keyHelp'),
   button('F1', 'ui:guide'),
@@ -393,6 +395,7 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   'ui:keyHelp': { group: 'Views', text: 'Key help' },
   'ui:guide': { group: 'Views', text: 'Launch guide' },
   'ui:autopilot': { group: 'Systems', text: 'Autopilot to orbit' },
+  'ui:dock': { group: 'Systems', text: 'Dock / undock' },
   'ui:resetCamera': { group: 'Views', text: 'Reset camera' },
   'ui:nextSeat': { group: 'Views', text: 'Next couch (cockpit view)' },
 };

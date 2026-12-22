@@ -22,7 +22,7 @@ import { cohortClock, localState, planClock, settleCarry, touchClock } from './c
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
-import { bornInIsland, dock, undock, weld, type BornVessel, type Piece } from './lineage';
+import { bornInIsland, dock, seatFollows, undock, weld, type BornVessel, type Piece } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { awaitsPilots, connect, endSeat, holdForPilots, pilotHoldsBehind, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
@@ -97,6 +97,8 @@ export interface HolderCalls {
    * that holds its parts. The staying row, or null when the two are not both vessels of the island.
    */
   welded(islandId: string, vesselId: string, intoVesselId: string, tick: number, epoch: number): VesselRec | null;
+  /** The island seats `accountId` in its vessel `vesselId` now, a piece that broke off the one the pilot sat in (./lineage.ts, `seatFollows`). */
+  seatFollows(islandId: string, accountId: string, vesselId: string, epoch: number): boolean;
   fallBehind(islandId: string, rate: number, why: BehindCause, epoch: number): ClockRec | null;
   holdsAgain(islandId: string, epoch: number): void;
 }
@@ -363,6 +365,7 @@ export class Universe extends UniverseCore {
       if (!this.holds(islandId, epoch, 'welded') || this.vessels.get(vesselId)?.islandId !== islandId) return null;
       return this.weld(vesselId, intoVesselId, tick);
     },
+    seatFollows: (islandId, accountId, vesselId, epoch) => this.holds(islandId, epoch, 'seatFollows') && this.done(seatFollows(this, islandId, accountId, vesselId)),
     fallBehind: (islandId, rate, why, epoch) => (this.holds(islandId, epoch, 'fallBehind') ? this.fallBehind(islandId, rate, why) : null),
     holdsAgain: (islandId, epoch) => void (this.holds(islandId, epoch, 'holdsAgain') && this.holdsAgain(islandId)),
   };

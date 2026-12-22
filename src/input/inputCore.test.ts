@@ -141,10 +141,11 @@ describe('chords of the browser (Control and Meta)', () => {
     }
     // Without the modifier the same keys are the game's.
     const c = createInputCore(DEFAULT_BINDINGS);
-    expect(c.keyDown('KeyO', false, NO_MODS)).toBe(true);
+    expect(c.keyDown('Equal', false, NO_MODS)).toBe(true);
     expect(c.keyDown('KeyR', false, { ...NO_MODS, shift: true, alt: true })).toBe(true);
-    expect([...c.sample().pressed].sort()).toEqual(['toggleRcs', 'toggleRoster']);
-    expect(c.keyUp('KeyO')).toBe(true);
+    const f = c.sample();
+    expect([[...f.pressed], [...f.ui]]).toEqual([['toggleRcs'], ['ui:dock']]);
+    expect(c.keyUp('Equal')).toBe(true);
   });
 
   it('a press stays what it was until the key is released: the game\'s when Control comes later, the browser\'s when Control goes first', () => {

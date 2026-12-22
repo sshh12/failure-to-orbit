@@ -198,6 +198,7 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
   it('binds what the page itself does (key help, camera, couch, guide, autopilot) clear of the keys that fly the ship', () => {
     const ui = DEFAULT_BINDINGS.filter((b) => b.kind === 'button' && b.action.startsWith('ui:'));
     expect(ui.map((b) => [b.code, b.kind === 'button' ? b.action : ''])).toEqual([
+      ['Equal', 'ui:dock'],
       ['Backquote', 'ui:keyHelp'],
       ['F1', 'ui:guide'],
       ['F4', 'ui:autopilot'],

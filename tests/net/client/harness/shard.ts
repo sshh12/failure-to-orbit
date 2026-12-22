@@ -31,7 +31,8 @@ import { applyBatch, emptyStored } from '@/universe/stored';
 import type { Universe } from '@/universe/universe';
 import { Gateway } from '../../../../server/gate/gateway';
 import type { Accounts } from '../../../../server/gate/identity';
-import type { FromShard, ToShard } from '../../../../server/link/messages';
+import type { SessionInput } from '../../../../server/db/store';
+import type { FromShard, Seed, SeedAnswer, ToShard } from '../../../../server/link/messages';
 import { pack, unpack } from '../../../../server/pack';
 import { ShardCore, type ShardSettings } from '../../../../server/shard/core';
 import { flatTerrain } from '../../../unit/session/fixtures';
@@ -96,7 +97,7 @@ export class ShardRig implements WorldServer {
   /** The rig's shard lands its islands on the canonical cut (its host is shared), and the sessions it serves land by it. */
   readonly cut = true;
   readonly contact = contactSettings();
-  readonly core: ShardCore;
+  core: ShardCore;
   gateway: Gateway | null = null;
   /** What the shard said in its `ready` (the rules and the definitions' hash the gateway states), and every `fatal`. */
   defsHash = '';
@@ -105,10 +106,24 @@ export class ShardRig implements WorldServer {
   readonly said = new Map<string, number>();
   private record: IslandRecord | null = null;
   private readonly store = emptyStored();
+  private readonly inputs = new Map<string, SessionInput>();
+  private readonly open = new Set<LoopbackSocket>();
   private sockets = 0;
+  private asked = 0;
+  private wallSkewMs = 0;
   timeRequests = 0;
 
   constructor(private readonly context: WorldServerContext) {
+    this.core = this.makeCore();
+    this.tell({ t: 'start', stored: null, buildChanged: false, inputs: [] });
+  }
+
+  private wall(): number {
+    return WALL0 + this.wallSkewMs + this.context.scheduler.now();
+  }
+
+  private makeCore(): ShardCore {
+    const { context } = this;
     const settings: ShardSettings = {
       rulesName: 'local',
       rulesDoc: context.rules,
@@ -123,12 +138,49 @@ export class ShardRig implements WorldServer {
       ...(this.contact.compact ? { compactOutcomes: true } : {}),
       ...(this.contact.withhold ? { withholdPoses: true } : {}),
     };
-    const scheduler = context.scheduler;
-    this.core = new ShardCore({ defs: context.defs, terrain: flatTerrain(context.defs), settings, now: () => scheduler.now(), wall: () => WALL0 + scheduler.now(), log: () => undefined, send: (batch) => this.fromShard(batch) });
-    this.tell({ t: 'start', stored: null, buildChanged: false, inputs: [] });
+    const core: ShardCore = new ShardCore({
+      defs: context.defs,
+      terrain: flatTerrain(context.defs),
+      settings,
+      now: () => context.scheduler.now(),
+      wall: () => this.wall(),
+      log: () => undefined,
+      // (A process that is gone says nothing more.)
+      send: (batch) => {
+        if (this.core === undefined || this.core === core) this.fromShard(batch);
+      },
+    });
+    return core;
   }
 
-  /** The shard's first pass: its `ready`, and the gateway built on it. Called once before a bot is added. */
+  /** THE PROCESS IS KILLED AND STARTED AGAIN `outageS` of wall time later, from what its store holds: every socket is lost, nothing is said. */
+  async restart(outageS: number): Promise<void> {
+    this.gateway = null;
+    for (const s of this.open) s.terminate();
+    this.open.clear();
+    this.wallSkewMs += outageS * 1000;
+    this.handles = new HandleTableIn();
+    this.core = this.makeCore();
+    this.tell({ t: 'start', stored: this.store, buildChanged: false, inputs: [...this.inputs.values()] });
+    await this.start();
+  }
+
+  /** The operator's seeding step: craft placed on an orbit at the live tick (server/shard/seed.ts). */
+  async seed(...seeds: Seed[]): Promise<SeedAnswer> {
+    const id = ++this.asked;
+    let answer: SeedAnswer | undefined;
+    this.onAnswer = (m) => {
+      if (m.id === id) answer = m.data as SeedAnswer;
+    };
+    this.tell({ t: 'seed', id, seeds });
+    await this.core.pass();
+    if (!answer) throw new Error('the shard did not answer the seeding step in its pass');
+    return answer;
+  }
+
+  private onAnswer: (m: Extract<FromShard, { t: 'answer' }>) => void = () => undefined;
+
+  /** The shard's first pass: its `ready`, and the gateway built on it. Called before a bot is added. */
   async start(): Promise<void> {
     await this.core.pass();
     if (this.fatal.length > 0) throw new Error(`the shard failed: ${this.fatal.join('; ')}`);
@@ -155,6 +207,7 @@ export class ShardRig implements WorldServer {
       switch (m.t) {
         case 'batch':
           applyBatch(this.store, m.batch);
+          for (const i of m.inputs ?? []) this.inputs.set(i.accountId, i);
           this.tell({ t: 'durable', seq: m.batch.seq });
           break;
         case 'ready':
@@ -173,7 +226,7 @@ export class ShardRig implements WorldServer {
             log: () => undefined,
             withholdPoses: this.contact.withhold,
             scheduler: this.context.scheduler,
-            wallMs: () => WALL0 + this.context.scheduler.now(),
+            wallMs: () => this.wall(),
           });
           break;
         case 'fatal':
@@ -183,8 +236,10 @@ export class ShardRig implements WorldServer {
           this.noteTake(m.session, m.frame);
           this.gateway?.fromShard(m);
           break;
-        case 'metrics':
         case 'answer':
+          this.onAnswer(m);
+          break;
+        case 'metrics':
         case 'frozen':
         case 'setAside':
           break;
@@ -208,7 +263,7 @@ export class ShardRig implements WorldServer {
    * takes the frame rule of protocol 10 would have read wrong: no receiver reads the frame for the route now.)
    */
   readonly takes = { withInput: 0, whole: 0, posed: 0, unframed: [] as string[], inputs: 0, queued: 0, queuedPassed: 0, passed: [] as string[], routes: { inCall: 0, queued: 0 }, routesWrong: 0, routesUnseen: 0, wrong: [] as string[] };
-  private readonly handles = new HandleTableIn();
+  private handles = new HandleTableIn();
 
   private noteTake(session: number, frame: Uint8Array): void {
     const decoded = decodeFrame(frame, { source: 'server', handles: this.handles });
@@ -277,7 +332,9 @@ export class ShardRig implements WorldServer {
 
   accept(transport: Transport): void {
     if (!this.gateway) throw new Error('the rig takes no socket before its start (`ShardRig.start`)');
-    this.gateway.accept(new LoopbackSocket(transport), `10.0.${(++this.sockets >> 8) & 255}.${this.sockets & 255}`);
+    const socket = new LoopbackSocket(transport);
+    this.open.add(socket);
+    this.gateway.accept(socket, `10.0.${(++this.sockets >> 8) & 255}.${this.sockets & 255}`);
   }
 
   /** One slice of the shard's work at the world's time: what the gateway's sessions said goes to the shard, then one pass. */

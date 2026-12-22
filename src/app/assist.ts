@@ -71,12 +71,15 @@ export function keyOf(bindings: readonly Binding[], action: ButtonAction | UiAct
   return b ? keyLabel(b.code) : null;
 }
 
+/** The key that pushes a lever one way (null: unbound). */
+export function axisKeyOf(bindings: readonly Binding[], action: AxisBinding['action'], sign: 1 | -1): string | null {
+  const b = bindings.find((x) => x.kind === 'axis' && x.action === action && Math.sign(x.value) === sign && !x.requiresKeyboardLock);
+  return b ? keyLabel(b.code) : null;
+}
+
 /** The player's own keys for an act of the guide. */
 export function keysOfAct(bindings: readonly Binding[], act: GuideAct): GuideCardView['key'] {
-  const axis = (action: AxisBinding['action'], sign: number): string | null => {
-    const b = bindings.find((x) => x.kind === 'axis' && x.action === action && Math.sign(x.value) === sign && !x.requiresKeyboardLock);
-    return b ? keyLabel(b.code) : null;
-  };
+  const axis = (action: AxisBinding['action'], sign: 1 | -1): string | null => axisKeyOf(bindings, action, sign);
   const one = (verb: 'Press' | 'Hold' | 'Tap', label: string | null): GuideCardView['key'] => (label === null ? null : { verb, caps: [label] });
   switch (act.kind) {
     case 'throttle':

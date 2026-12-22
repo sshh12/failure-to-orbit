@@ -168,6 +168,27 @@ export function dock(u: UniverseCore, baseId: string, otherId: string, at: numbe
 }
 
 /**
+ * A SEAT WENT WITH A PIECE THAT BROKE OFF. A seat goes with the command part of its craft, so when a joint of the ship
+ * breaks its island may seat a pilot in the piece. The directory follows, or it would go on taking the pilot for aboard
+ * the other one: the next attach, hand-over or restart would put the pilot there. False: nothing to follow.
+ */
+export function seatFollows(u: UniverseCore, islandId: string, accountId: string, vesselId: string): boolean {
+  const p = u.pilots.get(accountId);
+  const from = p && p.vesselId !== null ? u.vessels.get(p.vesselId) : undefined;
+  const to = u.vessels.get(vesselId);
+  if (!p || !from || !to || from === to || from.islandId !== islandId || to.islandId !== islandId || to.status === 'tombstone') return false;
+  p.vesselId = to.id;
+  if (!p.holding) to.status = 'attended';
+  if (from.status === 'attended' && u.pilotsAboard(from.id).length === 0) from.status = 'unattended';
+  const m = p.clockId !== null ? u.clockOf(p.clockId)?.members.get(accountId) : undefined;
+  if (m) m.vesselId = to.id;
+  u.effect({ kind: 'seat', accountId, vesselId: to.id, clockId: p.clockId });
+  u.writeRow(from);
+  u.writeRow(to);
+  return true;
+}
+
+/**
  * A PIECE OF DEBRIS WAS WELDED INTO ANOTHER VESSEL OF ITS ISLAND (fragment merging: the island welds debris when
  * a step has more pairs in contact than the rules allow, or when it holds more vessels than its budget).
  * The row of the piece is a tombstone that names the vessel that holds its parts now:
