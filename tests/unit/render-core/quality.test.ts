@@ -76,7 +76,7 @@ describe('a profile', () => {
     const low = q.set(profile({ shadows: 'low', clouds: 'low', terrain: 'medium', ambientOcclusion: 'high' }));
     expect(low.rebuild).toEqual(['shadows']);
     expect(low.live.sort()).toEqual(['clouds', 'terrain']);
-    expect(q.params('clouds')).toEqual({ steps: 48 });
+    expect(q.params('clouds')).toEqual({ steps: 40 });
     expect(q.level('atmosphere')).toBe('ultra');
     await q.rebuild(low.rebuild);
     expect(rebuilt).toEqual([1024]);
