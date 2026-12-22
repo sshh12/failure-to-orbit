@@ -1,21 +1,24 @@
 {
  "v": 1,
- "hash": "5b7c3d4fe9256522a06c637853572595",
- "bytes": 19969602,
+ "hash": "d5568d26a82417ffeb20846be8e907ec",
+ "bytes": 8171669,
  "budgetBytes": 25000000,
  "clientBuild": {
-  "hash": "7bc21a26da2aba3d",
-  "firstPaintBytes": 2221065,
+  "hash": "f8d8f5d69fea0973",
+  "firstPaintBytes": 4651894,
   "files": [
-   "assets/main-ByWn3yR-.js",
+   "assets/boot-C1lbVrZA.js",
+   "assets/main-83vyHn8Y.js",
+   "assets/packReaderWorker-C2efrZRW.js",
+   "assets/tileWorker-CoMHaQU8.js",
    "index.html"
   ]
  },
- "defsBytes": 229510,
+ "defsBytes": 775063,
  "included": [
   {
    "item": "earth/manifest.json",
-   "bytes": 15109,
+   "bytes": 22312,
    "entries": 1
   },
   {
@@ -39,58 +42,8 @@
    "entries": 1
   },
   {
-   "item": "earth/albedo levels 0-2",
-   "bytes": 3759662,
-   "entries": 126
-  },
-  {
-   "item": "earth/watermask levels 0-2",
-   "bytes": 752384,
-   "entries": 126
-  },
-  {
-   "item": "earth/landcover levels 0-2",
-   "bytes": 391706,
-   "entries": 126
-  },
-  {
-   "item": "earth/night levels 0-2",
-   "bytes": 525200,
-   "entries": 126
-  },
-  {
-   "item": "earth/height levels 0-1",
-   "bytes": 3069479,
-   "entries": 30
-  },
-  {
-   "item": "sky/milkyway-px.rgb9e5 from byte 22020096",
-   "bytes": 349524,
-   "entries": 1
-  },
-  {
-   "item": "sky/milkyway-nx.rgb9e5 from byte 22020096",
-   "bytes": 349524,
-   "entries": 1
-  },
-  {
-   "item": "sky/milkyway-py.rgb9e5 from byte 22020096",
-   "bytes": 349524,
-   "entries": 1
-  },
-  {
-   "item": "sky/milkyway-ny.rgb9e5 from byte 22020096",
-   "bytes": 349524,
-   "entries": 1
-  },
-  {
-   "item": "sky/milkyway-pz.rgb9e5 from byte 22020096",
-   "bytes": 349524,
-   "entries": 1
-  },
-  {
-   "item": "sky/milkyway-nz.rgb9e5 from byte 22020096",
-   "bytes": 349524,
+   "item": "earth/globals/cloudCoverage-2048.png",
+   "bytes": 2919507,
    "entries": 1
   },
   {
@@ -99,81 +52,116 @@
    "entries": 1
   },
   {
-   "item": "moon/globals/albedo-lowres.png",
-   "bytes": 382285,
-   "entries": 1
-  },
-  {
-   "item": "moon/albedo levels 0-2",
-   "bytes": 1315760,
-   "entries": 126
-  },
-  {
-   "item": "moon/height levels 0-1",
-   "bytes": 3276583,
+   "item": "earth/height levels 0-1",
+   "bytes": 3069482,
    "entries": 30
   },
   {
-   "item": "earth/watermask levels 3-3",
-   "bytes": 1413701,
-   "entries": 384
+   "item": "earth/albedo levels 0-1",
+   "bytes": 969644,
+   "entries": 30
   },
   {
-   "item": "earth/landcover levels 3-3",
-   "bytes": 1003760,
-   "entries": 384
+   "item": "earth/watermask levels 0-1",
+   "bytes": 241975,
+   "entries": 30
   },
   {
-   "item": "earth/night levels 3-3",
-   "bytes": 1128468,
-   "entries": 384
+   "item": "earth/landcover levels 0-1",
+   "bytes": 106888,
+   "entries": 30
+  },
+  {
+   "item": "earth/night levels 0-1",
+   "bytes": 150864,
+   "entries": 30
   }
  ],
  "deferred": [
   {
-   "item": "earth/height levels 2-2",
-   "bytes": 9376455,
-   "reason": "does not fit: 9.38 MB against 6.22 MB left of the 25 MB boot budget"
+   "item": "earth/albedo levels 2-2",
+   "bytes": 2790134,
+   "reason": "after the first frame: the terrain's streamer, for the tiles under the camera only (a tenth of the level from 800 km); drawn when level 2's heights (9.38 MB whole) have come the same way"
   },
   {
-   "item": "earth/albedo levels 3-3",
-   "bytes": 10560232,
-   "reason": "does not fit: 10.56 MB against 6.22 MB left of the 25 MB boot budget"
+   "item": "earth/watermask levels 2-2",
+   "bytes": 510288,
+   "reason": "after the first frame: as the albedo of level 2"
   },
   {
-   "item": "moon/height levels 2-2",
-   "bytes": 9891327,
-   "reason": "does not fit: 9.89 MB against 2.56 MB left of the 25 MB boot budget"
+   "item": "earth/landcover levels 2-2",
+   "bytes": 284814,
+   "reason": "after the first frame: as the albedo of level 2"
   },
   {
-   "item": "moon/albedo levels 3-3",
-   "bytes": 3373080,
-   "reason": "does not fit: 3.37 MB against 2.56 MB left of the 25 MB boot budget"
+   "item": "earth/night levels 2-2",
+   "bytes": 374336,
+   "reason": "after the first frame: as the albedo of level 2"
   },
   {
-   "item": "earth/height levels 3-3",
-   "bytes": 35456520,
-   "reason": "does not fit: 35.46 MB against 2.56 MB left of the 25 MB boot budget"
+   "item": "sky/milkyway-px.rgb9e5 from byte 22020096",
+   "bytes": 349524,
+   "reason": "after the first frame: the sky's loader in stages (src/render/sky/skyLoader.ts, request sky-lighting-12), one range a face; the title's exposure shows no star, and the app holds the sky back until the key is offered. Mips 3-11 (256^2 and below) of a 2048^2 rgb9e5 face"
   },
   {
-   "item": "moon/height levels 3-3",
-   "bytes": 37196394,
-   "reason": "does not fit: 37.20 MB against 2.56 MB left of the 25 MB boot budget"
+   "item": "sky/milkyway-nx.rgb9e5 from byte 22020096",
+   "bytes": 349524,
+   "reason": "after the first frame: as the first face"
   },
   {
-   "item": "earth/globals/cloudCoverage.png low mips",
-   "bytes": null,
-   "reason": "no low-resolution cloud map is baked (the 8192 x 4096 PNG is 38 MB); a reduced copy is a bake product, not copied tile bytes: a request to the bake owner"
+   "item": "sky/milkyway-py.rgb9e5 from byte 22020096",
+   "bytes": 349524,
+   "reason": "after the first frame: as the first face"
   },
   {
-   "item": "menu assets",
-   "bytes": null,
-   "reason": "the menu does not exist yet (capability-settings and app-integration-1, wave 4)"
+   "item": "sky/milkyway-ny.rgb9e5 from byte 22020096",
+   "bytes": 349524,
+   "reason": "after the first frame: as the first face"
+  },
+  {
+   "item": "sky/milkyway-pz.rgb9e5 from byte 22020096",
+   "bytes": 349524,
+   "reason": "after the first frame: as the first face"
+  },
+  {
+   "item": "sky/milkyway-nz.rgb9e5 from byte 22020096",
+   "bytes": 349524,
+   "reason": "after the first frame: as the first face"
+  },
+  {
+   "item": "moon/globals/albedo-lowres.png",
+   "bytes": 382285,
+   "reason": "after the first frame: the probe, when the Moon lights anything; the menu's view does not show the Moon at a size where its level 0 is seen to arrive"
+  },
+  {
+   "item": "moon/albedo levels 0-2",
+   "bytes": 1315760,
+   "reason": "after the first frame: the terrain's streamer, behind the Earth's tiles in view"
+  },
+  {
+   "item": "moon/height levels 0-1",
+   "bytes": 3276754,
+   "reason": "after the first frame: the terrain's streamer, behind the Earth's tiles in view"
+  },
+  {
+   "item": "earth/watermask levels 3-3",
+   "bytes": 1413529,
+   "reason": "after the first frame: the terrain's streamer; of no use before level 3's albedo and heights (46 MB)"
+  },
+  {
+   "item": "earth/landcover levels 3-3",
+   "bytes": 1003750,
+   "reason": "after the first frame: as the water mask of level 3"
+  },
+  {
+   "item": "earth/night levels 3-3",
+   "bytes": 1128468,
+   "reason": "after the first frame: as the water mask of level 3"
   }
  ],
  "builtFrom": {
-  "earth": "ab20fdfc579d4015",
-  "moon": "597c5d666b132450",
+  "earth": "2344143b520fd3c4",
+  "moon": "76a83c421fcae8c9",
   "sky": null
  }
 }
