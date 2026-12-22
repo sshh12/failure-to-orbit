@@ -963,6 +963,9 @@ export class ShardCore {
       case 'target':
         this.dir.setTarget(s.accountId, m.ref === null ? null : m.ref.kind === 'vessel' ? m.ref.id : m.ref.kind === 'port' ? m.ref.vesselId : null);
         return;
+      case 'quick':
+        this.dir.quick(s.n, m.phrase, m.toAccountId);
+        return;
       case 'subscribe':
         this.dir.subscribe(s.n, m.change);
         s.secondAt = -Infinity;
@@ -985,7 +988,7 @@ export class ShardCore {
         return;
       }
       default:
-        // `plan` and `quick` are not carried by this server yet; pings and the time sync never leave the gateway.
+        // `plan` is not carried by this server yet; pings and the time sync never leave the gateway.
         return;
     }
   }

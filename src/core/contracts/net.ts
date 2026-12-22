@@ -132,7 +132,10 @@ export interface UniverseRules {
     /** 5.2: cooldown before an account may join an attended clock again without a link, and the longer one for a clock whose host forked away from it. Defaults 60 s, 30 min. */
     joinCooldown: number;
     joinCooldownAfterFork: number;
-    /** 5.2 / 15.4: how long the live clock is held after a restart on the same build, and when the build changed. Defaults 30 s, 90 s. */
+    /**
+     * How long the live clock is held at most after a restart for pilots whose flights were under way (not at all when
+     * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 20 s.
+     */
     resumeWindow: number;
     resumeWindowBuildChange: number;
     /** 5.9: width of a cohort bucket (the lead step of cohort clocks) and how far ahead cohort slots are offered. Defaults 5 min, 14 days. */
@@ -740,8 +743,8 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     forecastMaxPatches: 16,
     joinCooldown: 60,
     joinCooldownAfterFork: 30 * 60,
-    resumeWindow: 30,
-    resumeWindowBuildChange: 90,
+    resumeWindow: 10,
+    resumeWindowBuildChange: 20,
     cohortBucket: 5 * 60,
     cohortHorizon: 14 * DAY,
     cohortOfferWait: 60,
@@ -1942,7 +1945,33 @@ export interface PlanMessage {
   data: Uint8Array;
 }
 
-/** Client -> server: a quick-comms phrase (decision 51), to one pilot or to the near tier (null). */
+/**
+ * What pilots can say to each other, by the id on the wire. A fixed list: strangers share the universe and nobody
+ * moderates it, so there is no free text.
+ */
+export const QUICK_PHRASES: Readonly<Record<string, string>> = {
+  hello: 'Hello!',
+  ready: 'Ready.',
+  go: 'Go!',
+  launching: 'Launching.',
+  wait: 'Wait for me.',
+  coming: 'On my way.',
+  follow: 'Follow me.',
+  dock: "Let's dock.",
+  hold: 'Hold still, I am docking.',
+  help: 'I need help.',
+  yes: 'Yes.',
+  no: 'No.',
+  thanks: 'Thanks!',
+  sorry: 'Sorry!',
+  nice: 'Nice flying!',
+  bye: 'Goodbye!',
+};
+
+/**
+ * Client -> server: a phrase of `QUICK_PHRASES` to one pilot, or to everybody online (null). It arrives, at the sender
+ * too, as a `feed` line of kind 'quick' with the sender's callsign.
+ */
 export interface QuickMessage {
   type: 'quick';
   phrase: string;

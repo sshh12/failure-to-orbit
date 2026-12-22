@@ -25,7 +25,7 @@ import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } 
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, undock, weld, type BornVessel, type Piece } from './lineage';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
-import { connect, endSeat, holdForPilots, pilotHoldsBehind, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
+import { awaitsPilots, connect, endSeat, holdForPilots, pilotHoldsBehind, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { ruleOff } from './ruleSwitch';
 import { timeRequest } from './timeRules';
 
@@ -137,8 +137,12 @@ export class Universe extends UniverseCore {
    * answer: the plan is in the effects and in the batch of the change that made it necessary.
    */
   protected override settled(): void {
+    if (this.awaiting && !awaitsPilots(this)) this.resumed();
     settleCarry(this);
   }
+
+  /** From a restart on, while the live clock stands for pilots who have not come back (`restarted`). */
+  private awaiting = false;
 
   /** The answer of a call, handed back when what the call changed is settled. */
   private done<T>(answer: T): T {
@@ -148,11 +152,7 @@ export class Universe extends UniverseCore {
 
   // ------------------------------------------------------------------------------------- the live clock
 
-  /**
-   * The universe comes up again after a restart: the live clock stands where its persisted mapping says and
-   * is HELD for the resume window (5.2: 30 s on the same build, 90 s when the build changed), so the pad
-   * crowd is still one group and nobody's burn runs without them. Cohort clocks follow.
-   */
+  /** The live clock stands where its persisted mapping says for at most the resume window; cohort clocks follow. */
   resume(liveTick: number, buildChanged: boolean): void {
     const hold = ruleOff('clock.resume') ? 0 : (buildChanged ? this.rules.time.resumeWindowBuildChange : this.rules.time.resumeWindow) * 1000;
     reanchor(this.live, this.up, liveTick, 0, null, null);
@@ -168,8 +168,9 @@ export class Universe extends UniverseCore {
    *   1. THE OUTAGE: the wall time from the store's last batch to now. Every expiry date moves by it (U19:
    *      nothing expires because the universe was down). Up-time did not run: no hold, grace, stay or cap that
    *      counts on it moved or passed.
-   *   2. THE RESUME WINDOW: the live clock stands at the tick its stored mapping gives and is held (30 s; 90 s
-   *      when the build changed), the cohorts with it.
+   *   2. THE RESUME WINDOW: the live clock stands at the tick its stored mapping gives, the cohorts with it, WHILE
+   *      a flight of 3 on it waits for a pilot and no longer than the window. It runs at once when nobody is
+   *      awaited: a pilot who only wants to launch does not wait for those who are away.
    *   3. FLIGHTS IN PROGRESS ARE HELD FOR THEIR PILOTS (15.4; `sessions.holdForPilots`): an island that is not
    *      quiescent and has a pilot aboard does not move until every pilot attached before the outage has
    *      resumed or its reconnect grace has ended, then steps at 1x from the recovered tick; when the resume
@@ -195,14 +196,18 @@ export class Universe extends UniverseCore {
     this.resume(scheduleTick(this.live, this.up), buildChanged);
     holdForPilots(this);
     for (const accountId of [...this.pilots.keys()].sort()) socketLost(this, accountId, true);
+    this.awaiting = true;
     return this.done(down);
   }
 
   /**
-   * The resume window has passed (the timer `liveResume`): the live clock and the cohorts run again from where
-   * they stood. An island that is still held for its pilots stays where it is, behind, on a clock of its own.
+   * The resume window is over (the timer `liveResume`, or nobody is awaited any more): the live clock and the cohorts
+   * run again from where they stood. An island that is still held for its pilots stays where it is, behind, on a
+   * clock of its own.
    */
   resumed(): void {
+    this.awaiting = false;
+    this.disarm('liveResume');
     reanchor(this.live, this.up, scheduleTick(this.live, this.up), 1, null, null);
     this.liveHeldUntilUpMs = null;
     this.touch('meta', 'live');

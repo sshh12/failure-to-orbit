@@ -150,7 +150,7 @@ describe('a spawn is a pad and a tick', () => {
     expect(pick(rg.effects(), 'padReleased')[0]).toMatchObject({ reason: 'rolledBack' });
     // The up-time cap: while the pad's clock stands (the live clock held in a resume window) the stay of ticks
     // never ends; `maxStayUpTime` of up-time does, and it can only roll back.
-    const held = await rig(rulesWith({ pads: { maxStayUpTime: 30 } }));
+    const held = await rig(rulesWith({ pads: { maxStayUpTime: 30 }, time: { resumeWindowBuildChange: 90 } }));
     const there = siteOf(held);
     const seated = launch(held, 'bea', there.siteId, there.byClass.light[0]!);
     if (seated.state !== 'seated') throw new Error('not seated');

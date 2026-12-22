@@ -116,6 +116,8 @@ const outage = (ms: number): Operation => (f, say) => {
     u.noteOutage(from, from + ms);
     u.resume(scheduleTick(u.live, u.up), false);
     for (const accountId of [...u.pilots.keys()].sort()) u.socketLost(accountId);
+    // (No flight of the scenario is under way at an outage: nobody is awaited and the live clock runs on.)
+    u.resumed();
     f.notes.push(`told ${ms}`);
     say(`down for ${ms} ms`);
   }
@@ -343,7 +345,7 @@ describe('a host of real islands restored from its store', () => {
       expect(count(/^opened .* split/), what).toBeGreaterThan(0);
       expect(count(/"kind":"removed","vesselId":"[^"]*","reason":"expired"/), what).toBeGreaterThan(3);
       expect(count(/^commit .* -> ok/), what).toBeGreaterThan(0);
-      for (const flag of ['burn', 'merge', 'copy', 'queued', 'held', 'lost']) expect(during.get(flag) ?? 0, `${what}: batches written during "${flag}"`).toBeGreaterThan(0);
+      for (const flag of ['burn', 'merge', 'copy', 'queued', 'lost']) expect(during.get(flag) ?? 0, `${what}: batches written during "${flag}"`).toBeGreaterThan(0);
       // THE KILLS: spread over the flight, in the middle of each of those, after operations (an input's
       // acknowledgement among them), and THE BATCH BEFORE EACH OUTAGE (the universe restored there is told of the
       // restart by `Universe.restarted`, the one that never stopped by the three calls that make one). A kill in
