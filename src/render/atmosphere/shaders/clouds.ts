@@ -55,7 +55,16 @@ struct CloudDensity {
   below: f32,      // the same below the point
   layer: f32,      // share of the cloud here that is not resolved into shapes (a fraction of the footprint: no surface, no slope)
   flat: f32,       // 0 = a shape with sides, 1 = a level layer (a deck, the upper body, an unresolved field)
+  gap: f32,        // where there is no cloud: how far (m) a ray can go on without meeting one
 }
+
+/// Distance the shape noise needs to rise by one, as a share of its tile: a point whose noise is x under the
+/// threshold is at least x times this from the next cloud. (The noise as it is, in any direction: two in a
+/// hundred lines cross their threshold sooner.)
+const CLOUD_NOISE_RUN = 0.12;
+
+/// How far a column speaks for the ones beside it, as a share of the tile of the mesoscale noise.
+const CLOUD_COLUMN_RUN = 0.033;
 
 /// Share of the shape noise kept at mip level 'lod': 1 while the mip chain still holds a pattern, 0 from
 /// the level at which its remaining texels would only show the period of the tile.
@@ -281,6 +290,25 @@ fn cloudColumnMix(a: CloudColumn, b: CloudColumn, t: f32) -> CloudColumn {
   return c;
 }
 
+/// The lowest altitude (m) at which the upper body of a column can hold cloud (its base hangs lower under the
+/// thick parts of a shape).
+fn cloudUpperFloor(col: CloudColumn) -> f32 { return col.upBase - 200.0 - 0.33 * (col.upTop - col.upBase); }
+
+/// The highest altitude (m) at which the low layer of a column can hold cloud: where the threshold passes the
+/// highest value of the noise. Little cover makes low clouds: half of its layer's depth and more stays empty.
+fn cloudLowCeiling(col: CloudColumn, footprint: f32) -> f32 {
+  let zb = atmo.cloudShell.z;
+  let lodB = log2(max(footprint * atmo.noiseBase.w * 180.0, 1.0));
+  let keep = 1.0 - mix(1.0, cloudNoiseFade(lodB), cloudNoiseKeep(lodB));
+  let k = 0.5 * atmo.cloudLow2.z;
+  let rise = max(1.0, col.cLow) * 1.04;
+  let q = (col.cLow + k + 0.5 * sqrt(max(1.0 - keep * keep, 0.0))) / (rise * max(keep, 1e-3));
+  if (q >= 1.0) { return col.lowTop; }
+  let g0 = mix(0.12, 0.72, smoothstep(0.72, 1.0, col.cLow));
+  // (The inverse of the smoothstep of the dome.)
+  return zb + (col.lowTop - zb) * mix(g0, 1.0, 0.5 - sin(asin(1.0 - 2.0 * q) / 3.0));
+}
+
 /// Density at altitude h of a column. 'q' = the point in the noise frame, 'footprint' = size of what the
 /// sample stands for (m). 'detail': 0 = shapes only, 1 = with the small-scale erosion (faded out beyond the
 /// detail fade footprint), 2 = also its finer octave for clouds close to the eye.
@@ -292,11 +320,21 @@ fn cloudDensityAt(col: CloudColumn, h: f32, q: vec3f, footprint: f32, detail: i3
   out.below = 0.0;
   out.layer = 0.0;
   out.flat = 0.0;
+  out.gap = 0.0;
   let zb = atmo.cloudShell.z;
   if (h <= zb || h >= atmo.cloudShell.w) { return out; }
+  let upFloor = cloudUpperFloor(col);
   let inLow = h < col.lowTop && col.cLow > 0.004;
-  let inUp = col.amtUp > 0.0 && h > col.upBase - 200.0 - 0.33 * (col.upTop - col.upBase) && h < col.upTop;
-  if (!(inLow || inUp)) { return out; }
+  let inUp = col.amtUp > 0.0 && h > upFloor && h < col.upTop;
+  // (Outside a layer: the height to it. Its own surface rises and falls along the ray, by less than half.)
+  var gapLow = 1.0e6;
+  var gapUp = 1.0e6;
+  if (col.cLow > 0.004 && !inLow) { gapLow = 0.5 * (h - col.lowTop); }
+  if (col.amtUp > 0.0 && !inUp) { gapUp = 0.5 * max(upFloor - h, h - col.upTop); }
+  if (!(inLow || inUp)) {
+    out.gap = min(gapLow, gapUp);
+    return out;
+  }
 
   let pb = (atmo.noiseBase.xyz + q + atmo.cloudWind.xyz * (h - zb)) * atmo.noiseBase.w;
   // The level of the pixel footprint, half a level up: the smallest features kept are a pixel and a half
@@ -318,7 +356,8 @@ fn cloudDensityAt(col: CloudColumn, h: f32, q: vec3f, footprint: f32, detail: i3
     // (over most of the depth for scattered cumulus, over the top quarter for a deck).
     let deck = smoothstep(0.72, 1.0, col.cLow);
     let g0 = mix(0.12, 0.72, deck);
-    let g = saturate((h - zb) / 60.0) * (1.0 - smoothstep(g0, 1.0, hl));
+    let dome = 1.0 - smoothstep(g0, 1.0, hl);
+    let g = saturate((h - zb) / 60.0) * dome;
     // Detail erosion carves billows and holes into resolved shapes: it lowers the excess over the threshold
     // by up to k, most where the detail noise is high. (It removes half its strength on average: the
     // threshold is lowered by as much, so that the covered share stays the one the map gives.)
@@ -334,6 +373,8 @@ fn cloudDensityAt(col: CloudColumn, h: f32, q: vec3f, footprint: f32, detail: i3
     // shapes are not resolved the covered share is that of the whole column (maximum overlap).
     let spread = sqrt(max(1.0 - (1.0 - fade) * (1.0 - fade), 0.0));
     fracLow = saturate((e0 - rise * (1.0 - mix(g, 1.0, fade))) / (spread + 1e-3) + 0.5);
+    // (Without the ramp of the base: a ray that comes up through it meets the whole of the noise above.)
+    gapLow = max(rise * (1.0 - mix(dome, 1.0, fade)) - e0 - 0.5 * spread, 0.0) * CLOUD_NOISE_RUN / atmo.noiseBase.w;
     if (fracLow > 0.0) {
       var x = e0 - rise * (1.0 - g);
       let soft = atmo.cloudLow.z;
@@ -400,6 +441,7 @@ fn cloudDensityAt(col: CloudColumn, h: f32, q: vec3f, footprint: f32, detail: i3
     let eU = n2 - (1.0 - coverU);
     let spread2 = sqrt(max(1.0 - (1.0 - fade2) * (1.0 - fade2), 0.0));
     fracUp = saturate((eU - 1.35 * (1.0 - mix(gU, step(col.upBase, h), fade2))) / (spread2 + 1e-3) + 0.5);
+    gapUp = max(1.35 * (1.0 - mix(gT, 1.0, fade2)) - eU - 0.5 * spread2, 0.0) * CLOUD_NOISE_RUN / (0.37 * atmo.noiseBase.w);
     if (fracUp > 0.0) {
       var x = eU - 1.35 * (1.0 - gU);
       // Its own, coarser erosion: the fine Worley octaves of the shape lookup (fibres and lumps of a few
@@ -423,6 +465,7 @@ fn cloudDensityAt(col: CloudColumn, h: f32, q: vec3f, footprint: f32, detail: i3
   let sl = sigmaLow * step(1e-6, fracLow);
   let su = sigmaUp * step(1e-6, fracUp);
   out.sigma = sl + su;
+  out.gap = min(gapLow, gapUp);
   if (out.sigma > 0.0) {
     out.frac = (sl * fracLow + su * fracUp) / out.sigma * col.share;
     out.layer = (sl * layerLow + su * layerUp) / out.sigma;
@@ -478,12 +521,11 @@ fn cloudSpans(ray: AtmoRay) -> CloudSpans {
   return s;
 }
 
-/// Cloudy part of a footprint under maximum overlap: 'cover' = largest fraction met so far, 'T' and 'L' =
-/// mean transmittance and radiance of that part.
+/// Cloudy part of a footprint under maximum overlap: 'cover' = largest fraction met so far, 'T' =
+/// mean transmittance of that part.
 struct CloudStack {
   cover: f32,
   T: f32,
-  L: vec3f,
 }
 
 /// Irradiance (rgb, lux) on a level surface of the cloud body 'bi' (local vertical 'up') from what lights
@@ -508,17 +550,14 @@ fn cloudNightIrradiance(bi: u32, up: vec3f) -> vec3f {
   return e;
 }
 
-/// One march step through a layer of fraction 'frac' whose cloudy part has step transmittance 'seg' and
-/// source 'J' (radiance per unit of opacity).
-fn cloudStackStep(st: ptr<function, CloudStack>, frac: f32, seg: f32, J: vec3f) {
+/// One march step through a layer of fraction 'frac' whose cloudy part has step transmittance 'seg'.
+fn cloudStackStep(st: ptr<function, CloudStack>, frac: f32, seg: f32) {
   if (frac > (*st).cover) {
     // More of the footprint becomes cloud: the newcomers arrive untouched.
     (*st).T = ((*st).cover * (*st).T + (frac - (*st).cover)) / frac;
-    (*st).L *= (*st).cover / frac;
     (*st).cover = frac;
   }
   let share = frac / max((*st).cover, 1e-6);
-  (*st).L += J * ((*st).T * (1.0 - seg) * share);
   (*st).T *= 1.0 - share * (1.0 - seg);
 }
 `;
@@ -603,18 +642,229 @@ fn cloudPhase(c: f32, scale: f32) -> f32 {
   return mix(cloudHg(c, atmo.cloudPhase.y * scale), cloudHg(c, atmo.cloudPhase.x * scale), atmo.cloudPhase.z);
 }
 
-/// Number of steps that the rule  dt = clamp(m x factor x t, min, m x max)  takes from distance a to
-/// distance b from the eye (m >= 1 = how much the rule is coarsened).
-fn cloudStepCount(a: f32, b: f32, m: f32) -> f32 {
-  if (b <= a) { return 0.0; }
-  let tMin = atmo.cloudMarch.y / (m * atmo.cloudMarch.x);
-  let tMax = atmo.cloudMarch.z / atmo.cloudMarch.x;
-  var n = max(min(tMin, b) - a, 0.0) / atmo.cloudMarch.y;
-  let ga = max(a, tMin);
-  let gb = min(b, tMax);
-  if (gb > ga) { n += log(gb / ga) / (m * atmo.cloudMarch.x); }
-  return n + max(b - max(a, tMax), 0.0) / (m * atmo.cloudMarch.z);
+/// The share of a stretch of ray, from altitude ha to altitude hb, that lies between altitudes z0 and z1
+/// (x = where it begins, y = where it ends; y <= x: none of it).
+fn cloudBand(ha: f32, hb: f32, z0: f32, z1: f32) -> vec2f {
+  if (max(ha, hb) <= z0 || min(ha, hb) >= z1) { return vec2f(1.0, 0.0); }
+  if (abs(hb - ha) < 1.0) { return vec2f(0.0, 1.0); }
+  let u = vec2f(z0 - ha, z1 - ha) / (hb - ha);
+  return saturate(vec2f(min(u.x, u.y), max(u.x, u.y)));
 }
+
+/// A stretch of cloud along the ray that is lit as one.
+struct CloudLit {
+  w: f32,       // opacity that it adds to the pixel
+  posW: f32,    // weight behind the sums below (all of w, but for what is lit with a stretch it does not touch)
+  s: f32,       // sums, weighted by it: the distance,
+  look: vec4f,  // and layer, flat, above, below of CloudDensity
+  x: f32,       // optical depth along the ray
+}
+
+/// Radiance per unit of opacity of the cloud around distance s of the ray (from where it enters the
+/// atmosphere), 'x' = optical depth of the stretch of cloud it stands for, 'look' = layer, flat, above, below
+/// of CloudDensity there, 'phase' = the three octaves of the phase function.
+fn cloudLight(bi: u32, ray: AtmoRay, d: vec3f, s: f32, x: f32, look: vec4f, phase: vec3f, pixelAngle: f32) -> vec3f {
+  let rb = frame.bodies[bi].center.w;
+  let rt = frame.bodies[bi].prevCenter.w;
+  let sunDir = frame.bodies[bi].sunDir.xyz;
+  let sunNoise = cloudNoiseVec(bi, sunDir);
+  let cosTheta = dot(d, sunDir);
+  let layerIndex = i32(frame.bodies[bi].fixedX.w);
+  let gain = atmo.cloudDeep.w;
+  let kd = atmo.cloudLight.y;
+  let layer = look.x;
+  let flat = look.y;
+  let above = look.z;
+  let below = look.w;
+  let seg = exp(-x);
+  let hl = atmoRayAltitude(ray, s);
+  let posL = d * (ray.t0 + s);
+  let ql = cloudNoiseVec(bi, posL);
+  let footprint = (ray.t0 + s) * pixelAngle;
+  let col = cloudColumnAt(bi, posL, ql, footprint, hl);
+  let up = normalize(posL - frame.bodies[bi].center.xyz);
+  let r = rb + hl;
+  let muS = dot(up, sunDir);
+  var J = vec3f(0.0);
+    let vis = atmoSunVisibility(posL, sunDir, bi).x;
+    if (vis > 0.0) {
+      // Optical depth towards the sun: six cone samples, then the far term. The column at the far part
+      // of the cone is read once and the columns in between are taken as the mix of the two: the cloud
+      // tops around are not those of the sample's column (a taller cell towards the sun shades a lower one).
+      let reach = max(atmo.cloudPhase.w, footprint * 3.0);
+      let cFar = 0.6 * reach;
+      let qFar = 2.0 * r * muS * cFar + cFar * cFar;
+      let colSun = cloudColumnAt(bi, posL + sunDir * cFar, ql + sunNoise * cFar, max(footprint, 0.1 * reach), min(hl, hl + qFar / (sqrt(max(r * r + qFar, 1.0)) + r)));
+      var tau = 0.0;
+      var cPrev = 0.0;
+      // (A layer - a deck or a field too far away for its shapes - has no billows for the near samples to
+      // see: three samples over the same reach.)
+      let coneStride = select(1, 2, layer > 0.98);
+      for (var j = coneStride - 1; j < 6; j += coneStride) {
+        let cNext = reach * CLOUD_CONE[j];
+        let cm = 0.5 * (cPrev + cNext);
+        let qq = 2.0 * r * muS * cm + cm * cm;
+        let hj = hl + qq / (sqrt(max(r * r + qq, 1.0)) + r);
+        let ds = cNext - cPrev;
+        // (The near samples see the billows the eye sees: what shades one side of a bump and not the other.)
+        let dj = cloudDensityAt(cloudColumnMix(col, colSun, saturate(cm / cFar)), hj, ql + sunNoise * cm, max(footprint, 0.3 * ds), select(0, 1, j < 3));
+        // (Through a field that covers a fraction of the footprint the beam passes between the clouds:
+        // the segment's mean transmittance, not that of the mean density.)
+        tau += -log(max(1.0 - dj.frac * (1.0 - exp(-dj.sigma * ds)), 1e-6));
+        cPrev = cNext;
+      }
+      // And away from the sun, three samples: how much cloud lies behind the point (below it under a high
+      // sun, beside it under a low one).
+      var tauAway = 0.0;
+      var aPrev = 0.0;
+      var awayCount = 3;
+      if (layer > 0.98) { awayCount = 0; }
+      for (var j = 0; j < awayCount; j++) {
+        let aNext = reach * CLOUD_AWAY[j];
+        let am = 0.5 * (aPrev + aNext);
+        let qq = am * am - 2.0 * r * muS * am;
+        let hj = hl + qq / (sqrt(max(r * r + qq, 1.0)) + r);
+        let dj = cloudDensityAt(col, hj, ql - sunNoise * am, max(footprint, 0.3 * (aNext - aPrev)), 0);
+        tauAway += -log(max(1.0 - dj.frac * (1.0 - exp(-dj.sigma * (aNext - aPrev))), 1e-6));
+        aPrev = aNext;
+      }
+      // Beyond the reach: radius of the end point from the same stable form.
+      let qe = 2.0 * r * muS * reach + reach * reach;
+      let endR = r + qe / (sqrt(max(r * r + qe, 1.0)) + r);
+      let endPos = posL + sunDir * reach;
+      // (Read blurred, more so where a texel of the map is drawn out along the ground: the shadow of one
+      // cloud on another is a gradient, not the map's lattice.)
+      // (And another level under a low sun, where the map itself is marched that much wider.)
+      tau += atmoCloudTauAt(endPos, bi, normalize(endPos - frame.bodies[bi].center.xyz), endR, muS, 1.0 + 0.5 * clamp(atmo.shadowFilter.w - 1.0, 0.0, 3.0) + (1.0 - smoothstep(0.2, 0.45, atmo.shadowV.w)));
+      let e = frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, r, muS) * vis;
+      // The slope of the cloud at the sample: the gradient of the density from three more samples
+      // (along the sun and two directions across it). It gives the cosine at which the sunlight meets
+      // the cloud's surface there (cosS: the flux on a top under a low sun is small, on a flank that
+      // faces it full) and the cosine at which the eye looks at it (cosV). Where the cloud is not
+      // resolved into shapes it is a level layer: the vertical stands in for the normal.
+      let mu0 = saturate(muS);
+      let muV = saturate(-dot(d, up));
+      // (A level layer is not quite level: its tops rise and fall from one column to the next. The slope
+      // of the cloud mass towards the sun tilts the normal: the relief of a deck or of an unresolved field
+      // seen from orbit.)
+      let massHere = saturate(col.cLow) * (col.lowTop - atmo.cloudShell.z) + col.amtUp * (col.upTop - col.lowTop);
+      let massSun = saturate(colSun.cLow) * (colSun.lowTop - atmo.cloudShell.z) + colSun.amtUp * (colSun.upTop - colSun.lowTop);
+      // (Only where the slope is of the clouds' own relief: from far away the two columns are tens of
+      // kilometres apart, and their difference is the edge of a weather system, which it would emboss
+      // with a bright rim and a dark line.)
+      let slope = clamp((massSun - massHere) / cFar, -1.5, 1.5) * (1.0 - smoothstep(1500.0, 5000.0, footprint));
+      var cosS = saturate((mu0 - slope * sqrt(max(1.0 - mu0 * mu0, 0.0))) / sqrt(1.0 + slope * slope));
+      var cosV = muV;
+      var facing = 1.0;   // how well the slope is known (0 inside a uniform core)
+      if (layer < 0.98) {
+        let dq = max(1.5 * footprint, 90.0);
+        var across = cross(sunDir, up);
+        if (dot(across, across) < 1e-6) { across = cross(sunDir, vec3f(0.0, 0.0, 1.0)); }
+        across = normalize(across);
+        let third = cross(sunDir, across);
+        // (Of the shapes with their erosion, over about a hundred metres: the slope of a billow - the heads
+        // of a cumulus have a lit and a shaded side each - not of every wisp on it. The wisps are shaded by
+        // the cone samples.)
+        let fq = max(footprint, 0.5 * dq);
+        // (With the quality scale lowered by the governor: of the shapes without it, four lookups cheaper.)
+        let dn = select(1, 0, atmo.cloudLight.w < 0.85);
+        let d0 = cloudDensityAt(col, hl, ql, fq, dn);
+        let hSun = hl + muS * dq;
+        let dS = cloudDensityAt(col, hSun, ql + sunNoise * dq, fq, dn);
+        let dA = cloudDensityAt(col, hl + dot(across, up) * dq, ql + cloudNoiseVec(bi, across) * dq, fq, dn);
+        let dT = cloudDensityAt(col, hl + dot(third, up) * dq, ql + cloudNoiseVec(bi, third) * dq, fq, dn);
+        let s0 = d0.sigma * d0.frac;
+        let grad = vec3f(dS.sigma * dS.frac - s0, dA.sigma * dA.frac - s0, dT.sigma * dT.frac - s0);
+        let gl = length(grad);
+        facing = 0.6 * saturate(gl / (0.25 * s0 + 1e-7)) * (1.0 - layer);
+        // (Outward normal = against the gradient; its components are along the sun, across, third.)
+        let nSun = -grad.x / max(gl, 1e-9);
+        let nView = -(grad.x * dot(sunDir, -d) + grad.y * dot(across, -d) + grad.z * dot(third, -d)) / max(gl, 1e-9);
+        // (Wrapped: light diffuses round a billow; its terminator is a gradient, not an edge.)
+        cosS = mix(cosS, saturate((nSun + 0.5) / 1.5), facing);
+        cosV = mix(muV, saturate(nView), facing);
+      }
+      // The beam at the sample. On a surface that faces both the sun and the eye the lit skin is far
+      // thinner than a step when the sun meets it at a low angle (its depth is cosS mean free paths):
+      // there the mean of the beam over the step's opacity is taken in closed form (the single-scattering
+      // integral of a slab, 1 / (1 + r) for a deep step, r = optical depth towards the sun gained per
+      // unit towards the eye), times what the relief and other clouds add to the surface's own depth.
+      let slab = step(1e-3, cosS) * step(1e-3, cosV) * max(layer, facing);
+      let rs = clamp(cosV / max(cosS, 1e-3), 0.0, 200.0);
+      let own = x * cloudMeanDepth(x) * rs;
+      let extra = max(tau - 1.3 * own - 0.5, 0.0);
+      var lowOrders = 0.0;
+      var bk = 1.0;
+      for (var j = 0; j < 3; j++) {
+        let rj = rs * bk;
+        let closed = (1.0 - exp(-(1.0 + rj) * x)) / ((1.0 + rj) * max(1.0 - seg, 1e-4)) * exp(-extra * bk);
+        lowOrders += phase[j] * mix(exp(-tau * bk), closed, slab);
+        bk *= gain;
+      }
+      // High orders: the two-stream field (see the header). The flux that feeds it is the sun's times the
+      // cosine at the surface near the sample; deep inside, or where the surface faces away, it is the
+      // flux on the boundary at large: the sun's zenith cosine for a level layer, about a quarter for a
+      // body with sides (what a sphere intercepts, over its whole surface). Optical depths count across
+      // a layer, along the beam through a body.
+      // (A layer seen from so far that a pixel holds whole fields of cloud is not level inside the pixel:
+      // its relief stands into a grazing sun and takes light that a level surface would not. Across the
+      // terminator of a planet the tops of whole systems glow in the reddened light, not their thin edges alone.)
+      let rough = 0.12 * sqrt(max(1.0 - mu0 * mu0, 0.0)) * smoothstep(1500.0, 6000.0, footprint);
+      let around = mix(0.3, mu0 + rough, flat);
+      // (How deep the sample lies under the lit surface is counted along the surface's normal: under a
+      // low sun the beam reaches a point one mean free path below a deck's top through six of them, and
+      // that point is still the lit surface, with its slope: the relief of a deck under a low sun.)
+      let deep = saturate((tau * max(cosS, 0.15) - 1.0) / 6.0);
+      // (A surface that faces away from the sun still glows with the diffuse field inside the cloud, which
+      // the lit surfaces around it feed: a floor under the flux of the surface's own slope. The shaded
+      // side of a billow is dimmer than its lit side, not dark.)
+      let muE = mix(max((cosS + rough * flat) * atmoCloudPass(extra).y, 0.45 * around), around, deep * (1.0 - layer));
+      let across2 = mix(max(cosS, 0.3), mix(1.0, mu0, flat), deep);
+      let tauNear = tau * across2;
+      let tauFar = mix(tauAway * across2, below, layer);
+      let tt = kd * (tauNear + tauFar);
+      // The two streams of the diffuse field at the sample: the one that travels on from the lit boundary
+      // (what an eye sees that looks towards that boundary: up at the base of a deck, into the sun through
+      // a cumulus) and the one that comes back (what an eye sees that looks along the light: down on a
+      // top). At the lit boundary both are the reflectance; inside, the returning one is the weaker by
+      // the transmitted flux, which is why the inside of a cloud is lighter overhead.
+      let onward = (1.0 + kd * tauFar) * tt / ((1.0 + tt) * (1.0 + tt));
+      let back = kd * tauFar / (1.0 + tt);
+      let litDir = mix(sunDir, up, flat);
+      let stream = mix(back, onward, 0.5 + 0.5 * dot(d, litDir) / max(length(litDir), 1e-3));
+      let highOrders = atmo.cloudLight.x * muE * stream / PI;
+      J = e * (lowOrders + highOrders);
+    }
+    // Ambient: sky from above, the sunlit ground from below (what the clouds of the column leave of
+    // it), each through the cloud in between.
+    // (The sky as a surface in shade sees it: the half away from the sun, where the table has it. At
+    // sunset that is the blue of the zenith and the far horizon, not the glow around the sun.)
+    // (Deep in the night the table holds nothing, and what lights the clouds is the airglow overhead and
+    // the moon.)
+    let skyUv = skyIrradianceUvFromRMuS(r, muS, rb, rt);
+    let glowE = cloudNightIrradiance(bi, up);
+    let skyAll = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex, 0.0).rgb + glowE;
+    let sky = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex + atmo.layers.z, 0.0).rgb + glowE;
+    let groundE = (skyAll + frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, rb, muS) * (max(muS, 0.0) * vis * (1.0 - 0.7 * saturate(col.cLow)))) * atmo.cloudDeep.y;
+    let both = 1.0 + kd * (above + below);
+    // (A cloud has sides: under a low sun those that face it see the bright band of the horizon, which the
+    // irradiance on a level surface counts at a grazing cosine. The sides an eye sees that looks towards
+    // the sun face the other way: they see the dark half of the sky.)
+    let band = 0.6 * (1.0 - saturate(muS)) * saturate(0.5 - 0.5 * cosTheta);
+    J += (sky * ((1.0 + band) * (1.0 + kd * below) / both) + groundE * ((1.0 + kd * above) / both)) * (atmo.cloudDeep.z / PI);
+  return J;
+}
+
+/// Where in a stretch of optical depth x its opacity sits: the weighted mean depth, as a share of the stretch
+/// (one mean free path into a dense cloud, the middle of a thin one).
+fn cloudMeanDepth(x: f32) -> f32 {
+  if (x <= 0.05) { return 0.5 - x / 12.0; }
+  let seg = exp(-x);
+  return 1.0 / x - seg / (1.0 - seg);
+}
+
+/// Stretches of cloud of a ray that are lit apart.
+const CLOUD_LIGHTS = 3;
 
 struct CloudRay {
   color: vec4f,   // rgb = pre-exposed premultiplied radiance, a = transmittance
@@ -633,7 +883,6 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   let ray = atmoRay(bi, d);
   if (ray.len <= 0.0) { return o; }
   let rb = frame.bodies[bi].center.w;
-  let rt = frame.bodies[bi].prevCenter.w;
   let sMax = min(ray.len, tScene - ray.t0);
   var spans = cloudSpans(ray);
   var total = 0.0;
@@ -645,27 +894,13 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
 
   // Steps grow with the distance from the eye (never under the minimum step, capped far away): fine where a
   // cloud fills the view, coarse where it is a few pixels; three times longer in the shell above the low
-  // layer, whose shapes are larger. Where that rule would need more steps than the budget (long rays:
-  // towards the horizon, inside a deck), the whole rule is coarsened by the factor that makes it fit. A
-  // third of the budget is kept for the half steps inside cloud.
+  // layer, whose shapes are larger. A ray keeps to that rule until its budget is spent: the clouds it meets
+  // first are sampled as finely as they need, whatever lies between them and the horizon.
   let budget = max(atmo.steps.w, 12.0);
-  var coarsen = 1.0;
-  for (var i = 0; i < 3; i++) {
-    var need = 0.0;
-    for (var k = 0; k < 4; k++) {
-      let a = ray.t0 + spans.span[k].x;
-      let b = ray.t0 + spans.span[k].y;
-      if (spans.kind[k] == 1) { need += cloudStepCount(a, b, coarsen); } else if (spans.kind[k] == 2) { need += cloudStepCount(a, b, 3.0 * coarsen); }
-    }
-    coarsen = max(1.0, coarsen * need / (budget * 0.67));
-  }
   let sunDir = frame.bodies[bi].sunDir.xyz;
-  let sunNoise = cloudNoiseVec(bi, sunDir);
   let cosTheta = dot(d, sunDir);
-  let layerIndex = i32(frame.bodies[bi].fixedX.w);
   let gain = atmo.cloudDeep.w;
   let phase = vec3f(cloudPhase(cosTheta, 1.0), cloudPhase(cosTheta, gain) * gain, cloudPhase(cosTheta, gain * gain) * gain * gain);
-  let kd = atmo.cloudLight.y;
   // (The quality scale lowers the step budget, and the ray count of the full-resolution path; below 0.85 the
   // eye's samples leave out the finest erosion octave, which has no mean, and the light's normal the
   // erosion. Thresholds and lighting are the same at every quality scale.)
@@ -674,7 +909,6 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   var st: CloudStack;
   st.cover = 0.0;
   st.T = 1.0;
-  st.L = vec3f(0.0);
   var wSum = 0.0;
   var relSum = 0.0;    // opacity-weighted sums of the distance behind the first cloud, of its square, of the step length
   var rel2Sum = 0.0;
@@ -682,8 +916,9 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   var tFront = 3.0e38;
   var tBack = 0.0;
   var steps = 0.0;
-  var haveLight = false;
-  var lastLight = vec3f(0.0);
+  var lit: array<CloudLit, CLOUD_LIGHTS>;
+  var at = 0;
+  var sLast = -1.0e30;   // end of the last step through cloud
   var inCloud = false;   // the march is inside a cloud: stratified steps from its surface
   var halfSteps = false; // ... a cloud with a surface (resolved shapes): half steps
   var misses = 0;        // samples in a row that found nothing while inside
@@ -692,6 +927,7 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   for (var k = 0; k < 4; k++) {
     var s = spans.span[k].x;
     let sEnd = spans.span[k].y;
+    if (sEnd <= s) { continue; }
     let low = spans.kind[k] == 1;
     // (A span that begins where the one before it ended goes on in the same cloud: no seam at the altitude
     // where the two shells meet.)
@@ -702,21 +938,23 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
     }
     sPrevEnd = sEnd;
     while (s < sEnd && steps < 2.0 * budget + 24.0 && (st.T >= 0.004 || st.cover < 0.98)) {
-      var m = coarsen;
-      if (!low) { m *= 3.0; }
-      // Past the budget the steps lengthen, a quarter more with each: the ray still reaches its end.
-      m *= 1.0 + 0.25 * max(steps - budget, 0.0);
+      let t = ray.t0 + s;
+      // Past the budget the steps lengthen, a tenth more with each: the ray still reaches its end.
+      let m = select(3.0, 1.0, low) * (1.0 + 0.1 * max(steps - budget, 0.0));
       // (From far away a pixel is wider than the whole layer is deep: a step a third of its footprint is
       // all the depth it can show.)
       // (And where a pixel is several hundred metres wide the cloud is a layer of fractions, integrated over
       // the altitudes of each step: steps up to twice as long carry it as well.)
-      let wideStep = 1.0 + smoothstep(300.0, 1000.0, (ray.t0 + s) * pixelAngle);
-      var dt = clamp((ray.t0 + s) * atmo.cloudMarch.x * m, atmo.cloudMarch.y, max(atmo.cloudMarch.z * wideStep, 0.3 * (ray.t0 + s) * pixelAngle) * m);
+      let wideStep = 1.0 + smoothstep(300.0, 1000.0, t * pixelAngle);
+      var dt = clamp(t * atmo.cloudMarch.x * m, atmo.cloudMarch.y, max(atmo.cloudMarch.z * wideStep, 0.7 * t * pixelAngle) * m);
+      // (A steep ray does not step over a flat cloud: at most some sixty metres of altitude at a time, or half
+      // of what the pixel covers.)
+      let hA = atmoRayAltitude(ray, s);
+      dt = min(dt, max(60.0, 0.3 * t * pixelAngle) * m * dt / max(abs(atmoRayAltitude(ray, s + dt) - hA), 1.0));
       if (inCloud && halfSteps) { dt *= 0.5; }
       dt = min(dt, max(sEnd - s, 1.0));
-      // In clear air the sample sits at the pixel's own phase of the step (a thin cloud is met by some
-      // marches of the pixel and missed by others, in proportion to its depth); inside a cloud the steps
-      // are counted from its surface and sampled at their middle: the same picture from every march.
+      // In clear air the sample sits at the pixel's own phase of the step; inside a cloud the steps are
+      // counted from its surface and sampled at their middle: the same picture from every march.
       var ph = xi;
       if (inCloud) { ph = 0.5; }
       var ss = s + dt * ph;
@@ -725,7 +963,6 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       let pos = d * (ray.t0 + ss);
       let q = cloudNoiseVec(bi, pos);
       let hS = atmoRayAltitude(ray, ss);
-      let hA = atmoRayAltitude(ray, s);
       let hB = atmoRayAltitude(ray, s + dt);
       let col = cloudColumnAt(bi, pos, q, footprint, min(hA, hB));
       var den = cloudDensityAt(col, hS, q, footprint, detailEye);
@@ -785,17 +1022,18 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       }
       if (den.sigma <= 0.0) {
         sClear = ss;
+        let ahead = select(max(dt, min(den.gap, CLOUD_COLUMN_RUN * select(3.0, 1.0, low) / atmo.noiseMeso.w)), dt, longStep);
         if (inCloud) {
           misses += 1;
-          if (misses >= 2) { inCloud = false; }
+          if (misses >= 2 || ahead > dt) { inCloud = false; }
         }
-        s += dt;
+        s += ahead;
         continue;
       }
       misses = 0;
       if (!inCloud) {
         // Cloud after clear air: its surface is found between the last clear position and this sample by
-        // bisection (to a sixteenth of the step), and the march goes on from there. What the cloud returns
+        // bisection (to a fifth of the step), and the march goes on from there. What the cloud returns
         // comes from its first mean free paths: steps that start on the surface split that layer the same
         // way for every ray.
         // (A field that is only a fraction of the footprint has an upper and a lower edge, which are found
@@ -805,12 +1043,12 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
         if (!longStep) {
           var lo = sClear;
           var hi = ss;
-          for (var i = 0; i < 4; i++) {
+          for (var i = 0; i < 7 && hi - lo > 0.2 * dt; i++) {
             let sm = 0.5 * (lo + hi);
             let dm = cloudDensityAt(col, atmoRayAltitude(ray, sm), cloudNoiseVec(bi, d * (ray.t0 + sm)), footprint, 1);
             if (dm.sigma > 0.0) { hi = sm; } else { lo = sm; }
           }
-          s = max(hi - 0.02 * dt, sClear);
+          s = max(hi - 0.05 * dt, sClear);
           if (steps < budget) { continue; }
         }
       }
@@ -819,197 +1057,25 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
       // Light the step where its opacity sits: the opacity-weighted mean depth behind the step's start (one
       // mean free path into a dense cloud, the middle of a thin one).
       let x = den.sigma * dt;
-      let seg = exp(-x);
-      var meanDepth = 0.5 - x / 12.0;
-      if (x > 0.05) { meanDepth = 1.0 / x - seg / (1.0 - seg); }
-      var sl = sIn + dt * meanDepth;
+      var sl = sIn + dt * cloudMeanDepth(x);
       if (longStep) { sl = sLit; }
-      let hl = atmoRayAltitude(ray, sl);
-      let posL = d * (ray.t0 + sl);
-      let ql = cloudNoiseVec(bi, posL);
-      let up = normalize(posL - frame.bodies[bi].center.xyz);
-      let r = rb + hl;
-      let muS = dot(up, sunDir);
-      var J = vec3f(0.0);
-      // A step that adds next to nothing to the pixel (deep inside a cloud already entered) takes the light
-      // of the step before it.
-      let share = st.T * (1.0 - seg) * den.frac;
-      if (haveLight && share < 0.004) {
-        J = lastLight;
-      } else {
-        let vis = atmoSunVisibility(posL, sunDir, bi).x;
-        if (vis > 0.0) {
-          // Optical depth towards the sun: six cone samples, then the far term. The column at the far part
-          // of the cone is read once and the columns in between are taken as the mix of the two: the cloud
-          // tops around are not those of the sample's column (a taller cell towards the sun shades a lower one).
-          let reach = max(atmo.cloudPhase.w, footprint * 3.0);
-          let cFar = 0.6 * reach;
-          let qFar = 2.0 * r * muS * cFar + cFar * cFar;
-          let colSun = cloudColumnAt(bi, posL + sunDir * cFar, ql + sunNoise * cFar, max(footprint, 0.1 * reach), min(hl, hl + qFar / (sqrt(max(r * r + qFar, 1.0)) + r)));
-          var tau = 0.0;
-          var cPrev = 0.0;
-          // (A layer - a deck or a field too far away for its shapes - has no billows for the near samples to
-          // see: three samples over the same reach.)
-          let coneStride = select(1, 2, den.layer > 0.98);
-          for (var j = coneStride - 1; j < 6; j += coneStride) {
-            let cNext = reach * CLOUD_CONE[j];
-            let cm = 0.5 * (cPrev + cNext);
-            let qq = 2.0 * r * muS * cm + cm * cm;
-            let hj = hl + qq / (sqrt(max(r * r + qq, 1.0)) + r);
-            let ds = cNext - cPrev;
-            // (The near samples see the billows the eye sees: what shades one side of a bump and not the other.)
-            let dj = cloudDensityAt(cloudColumnMix(col, colSun, saturate(cm / cFar)), hj, ql + sunNoise * cm, max(footprint, 0.3 * ds), select(0, 1, j < 3));
-            // (Through a field that covers a fraction of the footprint the beam passes between the clouds:
-            // the segment's mean transmittance, not that of the mean density.)
-            tau += -log(max(1.0 - dj.frac * (1.0 - exp(-dj.sigma * ds)), 1e-6));
-            cPrev = cNext;
-          }
-          // And away from the sun, three samples: how much cloud lies behind the point (below it under a high
-          // sun, beside it under a low one).
-          var tauAway = 0.0;
-          var aPrev = 0.0;
-          var awayCount = 3;
-          if (den.layer > 0.98) { awayCount = 0; }
-          for (var j = 0; j < awayCount; j++) {
-            let aNext = reach * CLOUD_AWAY[j];
-            let am = 0.5 * (aPrev + aNext);
-            let qq = am * am - 2.0 * r * muS * am;
-            let hj = hl + qq / (sqrt(max(r * r + qq, 1.0)) + r);
-            let dj = cloudDensityAt(col, hj, ql - sunNoise * am, max(footprint, 0.3 * (aNext - aPrev)), 0);
-            tauAway += -log(max(1.0 - dj.frac * (1.0 - exp(-dj.sigma * (aNext - aPrev))), 1e-6));
-            aPrev = aNext;
-          }
-          // Beyond the reach: radius of the end point from the same stable form.
-          let qe = 2.0 * r * muS * reach + reach * reach;
-          let endR = r + qe / (sqrt(max(r * r + qe, 1.0)) + r);
-          let endPos = posL + sunDir * reach;
-          // (Read blurred, more so where a texel of the map is drawn out along the ground: the shadow of one
-          // cloud on another is a gradient, not the map's lattice.)
-          // (And another level under a low sun, where the map itself is marched that much wider.)
-          tau += atmoCloudTauAt(endPos, bi, normalize(endPos - frame.bodies[bi].center.xyz), endR, muS, 1.0 + 0.5 * clamp(atmo.shadowFilter.w - 1.0, 0.0, 3.0) + (1.0 - smoothstep(0.2, 0.45, atmo.shadowV.w)));
-          let e = frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, r, muS) * vis;
-          // The slope of the cloud at the sample: the gradient of the density from three more samples
-          // (along the sun and two directions across it). It gives the cosine at which the sunlight meets
-          // the cloud's surface there (cosS: the flux on a top under a low sun is small, on a flank that
-          // faces it full) and the cosine at which the eye looks at it (cosV). Where the cloud is not
-          // resolved into shapes it is a level layer: the vertical stands in for the normal.
-          let mu0 = saturate(muS);
-          let muV = saturate(-dot(d, up));
-          // (A level layer is not quite level: its tops rise and fall from one column to the next. The slope
-          // of the cloud mass towards the sun tilts the normal: the relief of a deck or of an unresolved field
-          // seen from orbit.)
-          let massHere = saturate(col.cLow) * (col.lowTop - atmo.cloudShell.z) + col.amtUp * (col.upTop - col.lowTop);
-          let massSun = saturate(colSun.cLow) * (colSun.lowTop - atmo.cloudShell.z) + colSun.amtUp * (colSun.upTop - colSun.lowTop);
-          // (Only where the slope is of the clouds' own relief: from far away the two columns are tens of
-          // kilometres apart, and their difference is the edge of a weather system, which it would emboss
-          // with a bright rim and a dark line.)
-          let slope = clamp((massSun - massHere) / cFar, -1.5, 1.5) * (1.0 - smoothstep(1500.0, 5000.0, footprint));
-          var cosS = saturate((mu0 - slope * sqrt(max(1.0 - mu0 * mu0, 0.0))) / sqrt(1.0 + slope * slope));
-          var cosV = muV;
-          var facing = 1.0;   // how well the slope is known (0 inside a uniform core)
-          if (den.layer < 0.98) {
-            let dq = max(1.5 * footprint, 90.0);
-            var across = cross(sunDir, up);
-            if (dot(across, across) < 1e-6) { across = cross(sunDir, vec3f(0.0, 0.0, 1.0)); }
-            across = normalize(across);
-            let third = cross(sunDir, across);
-            // (Of the shapes with their erosion, over about a hundred metres: the slope of a billow - the heads
-            // of a cumulus have a lit and a shaded side each - not of every wisp on it. The wisps are shaded by
-            // the cone samples.)
-            let fq = max(footprint, 0.5 * dq);
-            // (With the quality scale lowered by the governor: of the shapes without it, four lookups cheaper.)
-            let dn = select(1, 0, atmo.cloudLight.w < 0.85);
-            let d0 = cloudDensityAt(col, hl, ql, fq, dn);
-            let hSun = hl + muS * dq;
-            let dS = cloudDensityAt(col, hSun, ql + sunNoise * dq, fq, dn);
-            let dA = cloudDensityAt(col, hl + dot(across, up) * dq, ql + cloudNoiseVec(bi, across) * dq, fq, dn);
-            let dT = cloudDensityAt(col, hl + dot(third, up) * dq, ql + cloudNoiseVec(bi, third) * dq, fq, dn);
-            let s0 = d0.sigma * d0.frac;
-            let grad = vec3f(dS.sigma * dS.frac - s0, dA.sigma * dA.frac - s0, dT.sigma * dT.frac - s0);
-            let gl = length(grad);
-            facing = 0.6 * saturate(gl / (0.25 * max(s0, den.sigma) + 1e-7)) * (1.0 - den.layer);
-            // (Outward normal = against the gradient; its components are along the sun, across, third.)
-            let nSun = -grad.x / max(gl, 1e-9);
-            let nView = -(grad.x * dot(sunDir, -d) + grad.y * dot(across, -d) + grad.z * dot(third, -d)) / max(gl, 1e-9);
-            // (Wrapped: light diffuses round a billow; its terminator is a gradient, not an edge.)
-            cosS = mix(cosS, saturate((nSun + 0.5) / 1.5), facing);
-            cosV = mix(muV, saturate(nView), facing);
-          }
-          // The beam at the sample. On a surface that faces both the sun and the eye the lit skin is far
-          // thinner than a step when the sun meets it at a low angle (its depth is cosS mean free paths):
-          // there the mean of the beam over the step's opacity is taken in closed form (the single-scattering
-          // integral of a slab, 1 / (1 + r) for a deep step, r = optical depth towards the sun gained per
-          // unit towards the eye), times what the relief and other clouds add to the surface's own depth.
-          let slab = step(1e-3, cosS) * step(1e-3, cosV) * max(den.layer, facing);
-          let rs = clamp(cosV / max(cosS, 1e-3), 0.0, 200.0);
-          let own = x * meanDepth * rs;
-          let extra = max(tau - 1.3 * own - 0.5, 0.0);
-          var lowOrders = 0.0;
-          var bk = 1.0;
-          for (var j = 0; j < 3; j++) {
-            let rj = rs * bk;
-            let closed = (1.0 - exp(-(1.0 + rj) * x)) / ((1.0 + rj) * max(1.0 - seg, 1e-4)) * exp(-extra * bk);
-            lowOrders += phase[j] * mix(exp(-tau * bk), closed, slab);
-            bk *= gain;
-          }
-          // High orders: the two-stream field (see the header). The flux that feeds it is the sun's times the
-          // cosine at the surface near the sample; deep inside, or where the surface faces away, it is the
-          // flux on the boundary at large: the sun's zenith cosine for a level layer, about a quarter for a
-          // body with sides (what a sphere intercepts, over its whole surface). Optical depths count across
-          // a layer, along the beam through a body.
-          // (A layer seen from so far that a pixel holds whole fields of cloud is not level inside the pixel:
-          // its relief stands into a grazing sun and takes light that a level surface would not. Across the
-          // terminator of a planet the tops of whole systems glow in the reddened light, not their thin edges alone.)
-          let rough = 0.12 * sqrt(max(1.0 - mu0 * mu0, 0.0)) * smoothstep(1500.0, 6000.0, footprint);
-          let around = mix(0.3, mu0 + rough, den.flat);
-          // (How deep the sample lies under the lit surface is counted along the surface's normal: under a
-          // low sun the beam reaches a point one mean free path below a deck's top through six of them, and
-          // that point is still the lit surface, with its slope: the relief of a deck under a low sun.)
-          let deep = saturate((tau * max(cosS, 0.15) - 1.0) / 6.0);
-          // (A surface that faces away from the sun still glows with the diffuse field inside the cloud, which
-          // the lit surfaces around it feed: a floor under the flux of the surface's own slope. The shaded
-          // side of a billow is dimmer than its lit side, not dark.)
-          let muE = mix(max((cosS + rough * den.flat) * atmoCloudPass(extra).y, 0.45 * around), around, deep * (1.0 - den.layer));
-          let across2 = mix(max(cosS, 0.3), mix(1.0, mu0, den.flat), deep);
-          let tauNear = tau * across2;
-          let tauFar = mix(tauAway * across2, den.below, den.layer);
-          let tt = kd * (tauNear + tauFar);
-          // The two streams of the diffuse field at the sample: the one that travels on from the lit boundary
-          // (what an eye sees that looks towards that boundary: up at the base of a deck, into the sun through
-          // a cumulus) and the one that comes back (what an eye sees that looks along the light: down on a
-          // top). At the lit boundary both are the reflectance; inside, the returning one is the weaker by
-          // the transmitted flux, which is why the inside of a cloud is lighter overhead.
-          let onward = (1.0 + kd * tauFar) * tt / ((1.0 + tt) * (1.0 + tt));
-          let back = kd * tauFar / (1.0 + tt);
-          let litDir = mix(sunDir, up, den.flat);
-          let stream = mix(back, onward, 0.5 + 0.5 * dot(d, litDir) / max(length(litDir), 1e-3));
-          let highOrders = atmo.cloudLight.x * muE * stream / PI;
-          J = e * (lowOrders + highOrders);
-        }
-        // Ambient: sky from above, the sunlit ground from below (what the clouds of the column leave of
-        // it), each through the cloud in between.
-        // (The sky as a surface in shade sees it: the half away from the sun, where the table has it. At
-        // sunset that is the blue of the zenith and the far horizon, not the glow around the sun.)
-        // (Deep in the night the table holds nothing, and what lights the clouds is the airglow overhead and
-        // the moon.)
-        let skyUv = skyIrradianceUvFromRMuS(r, muS, rb, rt);
-        let glowE = cloudNightIrradiance(bi, up);
-        let skyAll = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex, 0.0).rgb + glowE;
-        let sky = textureSampleLevel(irradianceLut, linearClamp, skyUv, layerIndex + atmo.layers.z, 0.0).rgb + glowE;
-        let groundE = (skyAll + frame.sunIlluminance.rgb * atmosphereSunTransmittance(transLut, bi, rb, muS) * (max(muS, 0.0) * vis * (1.0 - 0.7 * saturate(col.cLow)))) * atmo.cloudDeep.y;
-        let both = 1.0 + kd * (den.above + den.below);
-        // (A cloud has sides: under a low sun those that face it see the bright band of the horizon, which the
-        // irradiance on a level surface counts at a grazing cosine. The sides an eye sees that looks towards
-        // the sun face the other way: they see the dark half of the sky.)
-        let band = 0.6 * (1.0 - saturate(muS)) * saturate(0.5 - 0.5 * cosTheta);
-        J += (sky * ((1.0 + band) * (1.0 + kd * den.below) / both) + groundE * ((1.0 + kd * den.above) / both)) * (atmo.cloudDeep.z / PI);
-        lastLight = J;
-        haveLight = true;
-      }
-
       let before = st.cover * (1.0 - st.T);
-      cloudStackStep(&st, den.frac, seg, J);
+      cloudStackStep(&st, den.frac, exp(-x));
       let w = st.cover * (1.0 - st.T) - before;
+      // The stretch goes on unless it holds enough already or clear air lies in between. (The last one takes
+      // what is left, lit with the first cloud in it that outweighs all that can still come.)
+      let apart = sIn - sLast > 1.0;
+      sLast = s;
+      if (lit[at].w > 0.0 && (apart || lit[at].w > 0.3)) {
+        if (at < CLOUD_LIGHTS - 1) { at += 1; } else if (apart && lit[at].posW < st.T) { lit[at] = CloudLit(lit[at].w, 0.0, 0.0, vec4f(0.0), 0.0); }
+      }
+      lit[at].w += w;
+      if (!(apart && lit[at].posW > 0.0)) {
+        lit[at].posW += w;
+        lit[at].s += w * sl;
+        lit[at].look += w * vec4f(den.layer, den.flat, den.above, den.below);
+        lit[at].x += x;
+      }
       tFront = min(tFront, ray.t0 + sIn);
       tBack = ray.t0 + s;
       let rel = max(ray.t0 + sl - tFront, 0.0);
@@ -1022,7 +1088,13 @@ fn cloudMarchRay(bi: u32, d: vec3f, tScene: f32, xi: f32, pixelAngle: f32, exact
   if (wSum <= 1e-5) { return o; }
   var T = 1.0 - st.cover * (1.0 - st.T);
   if (T < 0.004) { T = 0.0; }
-  o.color = vec4f(st.L * (st.cover * frame.exposure.x), T);
+  // (The light after the march: neighbouring rays do it together, whatever the step at which each met its cloud.)
+  var radiance = vec3f(0.0);
+  for (var i = 0; i <= at; i++) {
+    let l = lit[i];
+    radiance += l.w * cloudLight(bi, ray, d, l.s / l.posW, l.x, l.look / l.posW, phase, pixelAngle);
+  }
+  o.color = vec4f(radiance * frame.exposure.x, T);
   // Where the cloud is, for whatever is drawn in front of it or behind it: the span that holds most of its
   // opacity (the mean distance of the opacity, two standard deviations and half a step either way), inside
   // the span from the first trace of cloud to the last. A wisp far in front of a cloud bank does not put
@@ -1075,11 +1147,14 @@ ${
   let rayDir = cloudViewRay((vec2f(hp) + 0.5 + atmo.cloudJitter.xy) * atmo.halfSize.zw);
   let sceneZ = viewZFromDepth(textureLoad(depthHalfTex, hp, 0).r);
   let len = length(rayDir);
-  // Step phase: a blue-noise value of the pixel, advanced by the golden ratio with every march of the pixel.
-  let xi = fract(blueNoise(vec2u(hp)).y + atmo.cloudJitter.z);
+  // Step phase: blue noise over the marched pixels, advanced by the golden ratio with every march of a pixel. (The
+  // tile stays where it is: moved from frame to frame, it would make a pixel's phases random numbers.)
+  let xi = fract(textureLoad(blueNoiseTex, vec2i(in.position.xy) % 64, 0).y + atmo.cloudJitter.z + 0.25 * f32(atmo.layers.w));
   let ray = cloudMarchRay(bi, rayDir / len, sceneZ * len, xi, atmo.cloudMarch.w, false);
   o.color = vec4f(writeHdr(ray.color.rgb), ray.color.a);
-  if (ray.geom.b < 1.0e37) { o.depth = vec4f(ray.geom, 0.0); }`
+  // (Without a cloud: how far the ray looked.)
+  o.depth = vec4f(ray.geom, 0.0);
+  if (ray.geom.b > 1.0e37) { o.depth.r = min(sceneZ * len, 3.0e38); }`
 }
   return o;
 }
@@ -1087,20 +1162,25 @@ ${
 }
 
 /**
- * Temporal checkerboard resolve to the half-resolution cloud buffers. Bindings (group 1): 0 = AtmoU,
- * 1 = fresh radiance (quarter area), 2 = fresh cloud geometry, 3 = history radiance, 4 = history geometry.
+ * Temporal resolve to the half-resolution cloud buffers. Bindings (group 1): 0 = AtmoU, 1 = fresh radiance
+ * (quarter area), 2 = fresh cloud geometry, 3 = history radiance, 4 = history geometry, 5 = 'scene.depthHalf'.
  * Targets: 0 = 'clouds.screen' (rgba16float), 1 = 'clouds.depth' (rg32float: where the cloud begins and
  * ends), 2 = cloud geometry (rgba32float: begin, end, mean distance; a = number of marches of the pixel
- * that its radiance averages), which the atmosphere march and the next frame's resolve read, 3 = the
- * radiance again, into the history target of the next frame (the geometry and history targets alternate
- * between two textures each; nothing is copied after the pass).
+ * that its radiance averages; without a cloud, mean = 3.0e38 and begin = the distance of the scene there),
+ * which the atmosphere march and the next frame's resolve read, 3 = the radiance again, into the history
+ * target of the next frame (the geometry and history targets alternate between two textures each; nothing
+ * is copied after the pass), 4 = 'clouds.motion' (rgba16float).
  *
  * A pixel is marched every fourth frame, each time through another point of its area and at another step
- * phase. While it stands still its radiance is the running mean of its marches (weight 1 / n, n up to
- * `atmo.misc.z`): the four pixels of a block, marched in different frames, converge on the same picture.
- * A pixel that moves follows its newest march, one that jumped (a cut) starts again, and when the light
- * changes (the sun moves under time warp, an eclipse begins) `atmo.misc.w` bounds the weight from below so
- * that the history follows within a few marches.
+ * phase. Its radiance is the running mean of its marches (weight 1 / n, n up to `atmo.misc.z`), looked up
+ * where the cloud stood in the previous frame: a cloud that moves over the screen keeps its marches. What
+ * ends a history is that it is of something else, not that it moved:
+ *   parallax   the cloud it holds lies at another distance, and would have come to another pixel by now;
+ *   cover      the ray of then was cut short (a craft, a ridge) in front of what this one sees, or the
+ *              cloud of then lies behind what now stands in this pixel;
+ *   colour     it lies outside the spread of this frame's samples around the pixel (variance clip);
+ *   light      the sun moved (time warp) or an eclipse began: `atmo.misc.w` bounds the weight from below.
+ * A pixel without a history shows the mean of the samples around it until it has marches of its own.
  */
 export const CLOUD_RESOLVE_FS_WGSL = /* wgsl */ `
 ${ATMO_UNIFORM_WGSL}
@@ -1109,16 +1189,58 @@ ${ATMO_UNIFORM_WGSL}
 @group(1) @binding(2) var freshGeomTex: texture_2d<f32>;
 @group(1) @binding(3) var historyTex: texture_2d<f32>;
 @group(1) @binding(4) var historyGeomTex: texture_2d<f32>;
+@group(1) @binding(5) var depthHalfTex: texture_2d<f32>;
+
+const CLOUD_NO_MOTION = 1000.0;
 
 struct ResolveOut {
   @location(0) color: vec4f,
   @location(1) depth: vec4f,
   @location(2) geom: vec4f,
   @location(3) history: vec4f,
+  @location(4) motion: vec4f,
 }
 
 const CLOUD_OFFSETS = array<vec2i, 4>(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0), vec2i(0, 1));
-const NO_CLOUD = vec3f(3.0e38, 3.0e38, 3.0e38);
+
+/// Where a point fixed to the clouds, relative to the eye, stood relative to the previous eye.
+fn cloudPrevious(p: vec3f) -> vec3f {
+  return p + vec3f(dot(atmo.reproj0.xyz, p), dot(atmo.reproj1.xyz, p), dot(atmo.reproj2.xyz, p)) + atmo.reprojT.xyz;
+}
+/// ... and on the previous frame's screen (uv; behind the eye: outside of it).
+fn cloudPreviousUv(prev: vec3f) -> vec2f {
+  let clip = frame.prevViewProj * vec4f(prev, 1.0);
+  if (clip.w <= 0.0) { return vec2f(-1.0); }
+  return vec2f(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+}
+
+/// Slope of the cubic at its neighbours. (-0.5 is the Catmull-Rom filter. Four lookups lie between two marches of a
+/// pixel, and what that one takes from the detail each time adds up to a smear along the motion.)
+const CLOUD_CUBIC = -0.6;
+
+/// The history through a sharp cubic filter (five bilinear taps).
+fn cloudHistory(uv: vec2f) -> vec4f {
+  let size = atmo.halfSize.xy;
+  let pos = uv * size;
+  let c1 = floor(pos - 0.5) + 0.5;
+  let f = pos - c1;
+  let w0 = CLOUD_CUBIC * f * (1.0 - f) * (1.0 - f);
+  let w1 = 1.0 + f * f * ((CLOUD_CUBIC + 2.0) * f - (CLOUD_CUBIC + 3.0));
+  let w3 = CLOUD_CUBIC * f * f * (1.0 - f);
+  let w2 = 1.0 - w0 - w1 - w3;
+  let w12 = w1 + w2;
+  let a = (c1 - 1.0) / size;
+  let m = (c1 + w2 / w12) / size;
+  let b = (c1 + 2.0) / size;
+  let k = array<f32, 5>(w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y, w12.x * w3.y);
+  let sum = textureSampleLevel(historyTex, linearClamp, vec2f(m.x, a.y), 0.0) * k[0]
+          + textureSampleLevel(historyTex, linearClamp, vec2f(a.x, m.y), 0.0) * k[1]
+          + textureSampleLevel(historyTex, linearClamp, m, 0.0) * k[2]
+          + textureSampleLevel(historyTex, linearClamp, vec2f(b.x, m.y), 0.0) * k[3]
+          + textureSampleLevel(historyTex, linearClamp, vec2f(m.x, b.y), 0.0) * k[4];
+  let c = max(sum / (k[0] + k[1] + k[2] + k[3] + k[4]), vec4f(0.0));
+  return vec4f(c.rgb * atmo.misc.x, min(c.a, 1.0));
+}
 
 @fragment fn fs(in: FullscreenOut) -> ResolveOut {
   let hp = vec2i(in.position.xy);
@@ -1126,111 +1248,114 @@ const NO_CLOUD = vec3f(3.0e38, 3.0e38, 3.0e38);
   let qsize = vec2i(textureDimensions(freshTex));
   let qp = min(hp >> vec2u(1u), qsize - 1);
   let isFresh = (hp.x & 1) == off.x && (hp.y & 1) == off.y;
+  let uv = (vec2f(hp) + 0.5) * atmo.halfSize.zw;
+  let ray = ndcRay(vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
+  let len = length(ray);
+  let d = ray / len;
+  let tScene = viewZFromDepth(textureLoad(depthHalfTex, hp, 0).r) * len;
 
-  // The fresh samples around this pixel: bilinear estimate, colour box, cloud geometry.
-  let st = (vec2f(hp) - vec2f(off)) * 0.5;
-  let base = vec2i(floor(st));
-  let fr = st - floor(st);
+  // This frame's samples around the pixel (two pixels apart), each as this pixel would see it: a cloud
+  // behind what stands here is hidden, and a ray cut short by something nearer tells nothing.
   var est = vec4f(0.0);
-  var estGeom = vec3f(0.0);
-  var estGeomW = 0.0;
-  for (var k = 0; k < 4; k++) {
-    let o = vec2i(k & 1, k >> 1);
-    let ip = clamp(base + o, vec2i(0), qsize - 1);
-    let w = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
-    est += textureLoad(freshTex, ip, 0) * w;
-    let g = textureLoad(freshGeomTex, ip, 0).rgb;
-    if (g.b < 1.0e37) { estGeom += g * w; estGeomW += w; }
-  }
-  var lo = vec4f(3.0e38);
-  var hi = vec4f(-3.0e38);
-  var nearGeom = NO_CLOUD;
+  var estW = 0.0;
+  var m1 = vec4f(0.0);
+  var m2 = vec4f(0.0);
+  var n = 0.0;
+  var geom = vec3f(0.0);   // of the cloud in them: the mean, weighted by opacity
+  var geomW = 0.0;
+  var most = 0.0;          // largest opacity
+  var tMove = 2.0e7;       // the nearest of it, whose motion the pixel follows (none: the direction alone)
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
-      let ip = clamp(qp + vec2i(x, y), vec2i(0), qsize - 1);
-      let c = textureLoad(freshTex, ip, 0);
-      lo = min(lo, c);
-      hi = max(hi, c);
+      let ip = qp + vec2i(x, y);
+      if (any(ip < vec2i(0)) || any(ip >= qsize)) { continue; }
+      var c = textureLoad(freshTex, ip, 0);
       let g = textureLoad(freshGeomTex, ip, 0).rgb;
-      if (g.b < nearGeom.b) { nearGeom = g; }
-    }
-  }
-  var geomNow = nearGeom;
-  if (estGeomW > 0.0) { geomNow = estGeom / estGeomW; }
-
-  let fresh = textureLoad(freshTex, qp, 0);
-  var color = est;
-  var geom = geomNow;
-  var count = 0.0;
-  if (isFresh) {
-    color = fresh;
-    geom = textureLoad(freshGeomTex, qp, 0).rgb;
-    count = 1.0;
-  }
-  var hg = NO_CLOUD;   // the geometry this pixel had in the previous frame
-  if (atmo.misc.y > 0.5) {
-    // Reproject by the distance of the cloud (a point fixed to the body): prev = p + M p + t, relative to
-    // the previous eye. Where there is no cloud the direction alone is reprojected (a far point). The cloud
-    // buffers live on the unjittered pixel lattice, so the previous position is a history texel position.
-    let ndc = vec2f((f32(hp.x) + 0.5) * atmo.halfSize.z * 2.0 - 1.0, 1.0 - (f32(hp.y) + 0.5) * atmo.halfSize.w * 2.0);
-    let ray = ndcRay(ndc);
-    let p = normalize(ray) * min(geomNow.b, 2.0e7);
-    let prev = p + vec3f(dot(atmo.reproj0.xyz, p), dot(atmo.reproj1.xyz, p), dot(atmo.reproj2.xyz, p)) + atmo.reprojT.xyz;
-    let clip = frame.prevViewProj * vec4f(prev, 1.0);
-    let uvPrev = vec2f(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
-    // (The border texels have a history like every other: the lookup is clamped to the texel centres.)
-    if (clip.w > 0.0 && all(uvPrev > vec2f(0.0)) && all(uvPrev < vec2f(1.0))) {
-      var hist = textureSampleLevel(historyTex, linearClamp, uvPrev, 0.0);
-      hist = vec4f(hist.rgb * atmo.misc.x, hist.a);
-      // Neighbourhood clamp against the fresh samples: what rejects stale history when the view moves.
-      // The fresh samples are sparse (one per 2 x 2 block), so the clamp also cuts real detail between them:
-      // it is applied in proportion to the motion of the pixel since the last frame and not at all to a
-      // pixel that has not moved, whose history is its own march of a few frames ago.
-      let motion = length((uvPrev - (vec2f(hp) + 0.5) * atmo.halfSize.zw) * atmo.halfSize.xy);
-      // (A pixel that stands still is still held to its neighbourhood, with a slack of half its range: a
-      // cloud that has left a part of the picture where there is none now does not stay behind as a trail.)
-      let slack = (hi - lo) * mix(0.5, 0.08, saturate(motion * 4.0 - 0.1)) + vec4f(1e-4);
-      let clamped = clamp(hist, lo - slack, hi + slack);
-      let h4 = textureLoad(historyGeomTex, clamp(vec2i(uvPrev * atmo.halfSize.xy), vec2i(0), vec2i(atmo.halfSize.xy) - 1), 0);
-      hg = h4.rgb;
-      // How many marches the history stands for: all of them while the pixel is still, fewer the faster it
-      // moves, none after a jump; never more than the light allows.
-      let cut = saturate((motion - 8.0) / 8.0);
-      // (A pixel that moves keeps one march's worth of its reprojected history: it follows its newest march
-      // half way, which is what bounds the noise of a single march.)
-      let kept = min(max(h4.a * (1.0 - saturate(motion * 2.0)), min(h4.a, 1.0)) * (1.0 - cut), 1.0 / max(atmo.misc.w, 1e-3) - 1.0);
-      if (isFresh) {
-        color = mix(clamped, fresh, max(1.0 / (kept + 1.0), cut));
-        count = min(kept + 1.0, atmo.misc.z);
-      } else {
-        color = mix(clamped, est, max(cut, select(0.0, 1.0, h4.a < 0.5)));
-        count = min(h4.a, 1.0 / max(atmo.misc.w, 1e-3) - 1.0) * (1.0 - cut);
-        // The geometry too is the pixel's own, of its march up to three frames ago, while it has not moved:
-        // the distance of a cloud decides how much air is drawn in front of it, and a distance borrowed
-        // from a neighbouring ray (which may have hit a cloud a hundred kilometres nearer) shows as blocks
-        // and bars wherever cloud layers are seen edge-on. With motion the estimate from this frame's
-        // samples takes over.
-        let still = motion < 0.15;
-        if (still && h4.a >= 0.5) {
-          geom = hg;
-        } else if (geomNow.b > 1.0e37 && hg.b < 1.0e37 && clamped.a < 0.999) {
-          geom = hg;
-        }
+      if (g.b > 1.0e37) {
+        if (g.r < 0.5 * tScene) { continue; }
+      } else if (g.r > tScene) {
+        c = vec4f(0.0, 0.0, 0.0, 1.0);
+      }
+      let at = vec2f(ip * 2 + off - hp) + atmo.cloudJitter.xy;
+      let w = exp(-0.5 * dot(at, at));
+      est += c * w;
+      estW += w;
+      m1 += c;
+      m2 += c * c;
+      n += 1.0;
+      if (c.a < 0.999) {
+        let wc = (w + 1e-3) * (1.0 - c.a);
+        geom += g * wc;
+        geomW += wc;
+        if (c.a < 0.9) { tMove = min(tMove, g.b); }
+        most = max(most, 1.0 - c.a);
       }
     }
   }
-  // An edge that the sub-pixel positions of the rays straddle: the newest march of the pixel found no cloud
-  // while its averaged radiance still holds some. The cloud is then where this pixel last had it, or where
-  // its neighbours have it (without a distance it would be drawn behind all the air of the path).
-  if (geom.b > 1.0e37 && color.a < 0.999) {
-    if (hg.b < 1.0e37) { geom = hg; } else if (geomNow.b < 1.0e37) { geom = geomNow; }
-  }
+  var color = vec4f(0.0, 0.0, 0.0, 1.0);
+  if (estW > 0.0) { color = est / estW; }
+  if (geomW > 0.0) { geom /= geomW; }
+  var count = 0.0;
   var o: ResolveOut;
+  o.motion = vec4f(0.0, 0.0, CLOUD_NO_MOTION, 0.0);
+  if (isFresh) {
+    let own = textureLoad(freshGeomTex, qp, 0).rgb;
+    if (own.b < 1.0e37) { geom = own; geomW = 1.0; }
+  }
+
+  if (atmo.misc.y > 0.5) {
+    let prev = cloudPrevious(d * tMove);
+    let uvPrev = cloudPreviousUv(prev);
+    let hg = textureLoad(historyGeomTex, clamp(vec2i(uvPrev * atmo.halfSize.xy), vec2i(0), vec2i(atmo.halfSize.xy) - 1), 0);
+    var kept = min(hg.a, 1.0 / max(atmo.misc.w, 1e-3) - 1.0);
+    if (hg.b < 1.0e37) {
+      // How far apart (pixels) the cloud of the history and the one here have moved since.
+      kept *= 1.0 - smoothstep(0.5, 2.0, length((cloudPreviousUv(cloudPrevious(d * hg.b)) - uvPrev) * atmo.halfSize.xy));
+      if (hg.r > tScene) { kept = 0.0; }
+    } else if (hg.r < 0.5 * tScene) {
+      kept = 0.0;
+    }
+    // (The pixels beside a cloud too: its outline moves with it. Not a veil: what is seen through that weighs more.)
+    if (most > 0.3) { o.motion = vec4f(uv - uvPrev, log2(tMove), 0.0); }
+    if (all(uvPrev > vec2f(0.0)) && all(uvPrev < vec2f(1.0))) {
+      var hist = cloudHistory(uvPrev);
+      if (n > 1.0) {
+        // (Wide while only the view turns: what the samples, one pixel in four, do not show is detail. The more
+        // the eye's own motion shifts the clouds against what lies behind them, the less a history is trusted.)
+        let shift = length((cloudPreviousUv(cloudPrevious(d * 2.0e7)) - uvPrev) * atmo.halfSize.xy);
+        let mean = m1 / n;
+        let sigma = sqrt(max(m2 / n - mean * mean, vec4f(0.0)));
+        let off = hist - mean;
+        let unit = abs(off) / (mix(1.25, 8.0, exp2(-8.0 * shift)) * sigma + vec4f(2e-3));
+        let k = max(max(unit.x, unit.y), max(unit.z, unit.w));
+        if (k > 1.0) {
+          hist = mean + off / k;
+          kept /= k;
+        }
+      }
+      if (isFresh) {
+        let own = mix(color, textureLoad(freshTex, qp, 0), saturate(0.5 * kept));
+        color = mix(hist, own, 1.0 / (kept + 1.0));
+        count = min(kept + 1.0, atmo.misc.z);
+      } else {
+        color = mix(color, hist, saturate(kept));
+        count = kept;
+      }
+      // The distances are averaged the same way (weighted by opacity as well), brought to the new eye.
+      if (hg.b < 1.0e37 && kept > 0.0) {
+        let held = hg.rgb + vec3f(tMove - length(prev));
+        let wh = kept * (1.0 - hist.a) + 1e-4;
+        let wn = select(0.0, 1.0 - textureLoad(freshTex, qp, 0).a, isFresh) * geomW;
+        geom = mix(held, geom, saturate(wn / (wh + wn)));
+        geomW = 1.0;
+      }
+    }
+  }
   o.color = vec4f(writeHdr(color.rgb), saturate(color.a));
-  if (o.color.a > 0.9995 || geom.b > 1.0e37) {
+  if (o.color.a > 0.9995 || geomW <= 0.0) {
     // No cloud: no radiance either (the two buffers never disagree about whether there is one).
     o.color = vec4f(0.0, 0.0, 0.0, 1.0);
-    o.geom = vec4f(NO_CLOUD, count);
+    o.geom = vec4f(min(tScene, 3.0e38), 3.0e38, 3.0e38, count);
     o.depth = vec4f(3.0e38, 3.0e38, 0.0, 0.0);
   } else {
     o.geom = vec4f(geom, count);

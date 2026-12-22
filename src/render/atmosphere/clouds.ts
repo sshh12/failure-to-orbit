@@ -232,6 +232,7 @@ export class CloudSystem {
   private readonly quarterGeom: ManagedTarget;
   private readonly screen: ManagedTarget;
   private readonly depth: ManagedTarget;
+  private readonly motion: ManagedTarget;
   /** Radiance history and cloud geometry: two targets each, written and read in alternate frames (`cur`). */
   private readonly histories: [ManagedTarget, ManagedTarget];
   private readonly geoms: [ManagedTarget, ManagedTarget];
@@ -346,6 +347,7 @@ export class CloudSystem {
     this.quarterGeom = this.core.createTarget(`${id}.cloud.freshGeom`, 'rgba32float', 0.25);
     this.screen = this.core.createTarget(`${id}.cloud.screen`, 'rgba16float', 0.5, RT | GPUTextureUsage.COPY_SRC);
     this.depth = this.core.createTarget(`${id}.cloud.depth`, 'rg32float', 0.5);
+    this.motion = this.core.createTarget(`${id}.cloud.motion`, 'rgba16float', 0.5);
     this.geoms = [0, 1].map((i) => this.core.createTarget(`${id}.cloud.geom${i}`, 'rgba32float', 0.5, RT | GPUTextureUsage.COPY_SRC)) as [ManagedTarget, ManagedTarget];
     this.histories = [0, 1].map((i) => this.core.createTarget(`${id}.cloud.history${i}`, 'rgba16float', 0.5)) as [ManagedTarget, ManagedTarget];
     const tile = (label: string, format: GPUTextureFormat): GPUTexture => this.core.createTextureChecked({ label, format, size: [FINE_TILE_SIZE, FINE_TILE_SIZE], usage: RT | GPUTextureUsage.COPY_SRC });
@@ -370,7 +372,7 @@ export class CloudSystem {
     });
     this.resolveLayout = device.createBindGroupLayout({
       label: `${id}.cloudResolve`,
-      entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), tex(3), tex(4, 'unfilterable-float')],
+      entries: [uniform, tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), tex(3), tex(4, 'unfilterable-float'), tex(5, 'unfilterable-float')],
     });
     this.shadowLayout = device.createBindGroupLayout({
       label: `${id}.cloudShadow`,
@@ -388,7 +390,7 @@ export class CloudSystem {
       label: `${id}.cloudResolve`,
       fragment: CLOUD_RESOLVE_FS_WGSL,
       layouts: [this.resolveLayout],
-      targets: [{ format: 'rgba16float' }, { format: 'rg32float' }, { format: 'rgba32float' }, { format: 'rgba16float' }],
+      targets: [{ format: 'rgba16float' }, { format: 'rg32float' }, { format: 'rgba32float' }, { format: 'rgba16float' }, { format: 'rgba16float' }],
     });
     this.shadowPipeline = fullscreenPipeline({ label: `${id}.cloudShadow`, fragment: cloudShadowFsWgsl(false), layouts: [this.shadowLayout], targets: SHADOW_TARGETS });
     this.shadowInPlacePipeline = fullscreenPipeline({ label: `${id}.cloudShadowInPlace`, fragment: cloudShadowFsWgsl(true), layouts: [this.shadowInPlaceLayout], targets: SHADOW_TARGETS });
@@ -458,7 +460,7 @@ export class CloudSystem {
 
   /** Changes whenever a view handed out by this object was replaced (target sizes, coverage, noise). */
   get version(): number {
-    return this.resourceVersion + this.screen.version + this.depth.version + this.geoms[0].version + this.geoms[1].version;
+    return this.resourceVersion + this.screen.version + this.depth.version + this.motion.version + this.geoms[0].version + this.geoms[1].version;
   }
   /** Which of the two geometry targets this frame writes: `geomView` alternates between two views with it. */
   get parity(): number {
@@ -469,6 +471,9 @@ export class CloudSystem {
   }
   get depthView(): GPUTextureView {
     return this.depth.view;
+  }
+  get motionView(): GPUTextureView {
+    return this.motion.view;
   }
   /** Half-resolution cloud geometry along each ray (begin, end, mean distance; 3.0e38 = none), for the atmosphere march. */
   get geomView(): GPUTextureView {
@@ -1226,7 +1231,14 @@ export class CloudSystem {
       this.device.createBindGroup({
         label: `${this.id}.cloudResolve${i}`,
         layout: this.resolveLayout,
-        entries: [u, { binding: 1, resource: this.quarterColor.view }, { binding: 2, resource: this.quarterGeom.view }, { binding: 3, resource: this.histories[1 - i]!.view }, { binding: 4, resource: this.geoms[1 - i]!.view }],
+        entries: [
+          u,
+          { binding: 1, resource: this.quarterColor.view },
+          { binding: 2, resource: this.quarterGeom.view },
+          { binding: 3, resource: this.histories[1 - i]!.view },
+          { binding: 4, resource: this.geoms[1 - i]!.view },
+          { binding: 5, resource: this.ctx.resources.get('scene.depthHalf') },
+        ],
       }),
     );
     const shadowInputs: GPUBindGroupEntry[] = [u, { binding: 1, resource: this.coverageNow }, { binding: 2, resource: this.baseNoise }, { binding: 3, resource: this.detailNoise }, { binding: 9, resource: this.coverageWideNow }];
@@ -1332,6 +1344,7 @@ export class CloudSystem {
           { view: this.depth.view, clearValue: none, loadOp: 'clear', storeOp: 'store' },
           { view: this.geoms[this.cur]!.view, clearValue: none, loadOp: 'clear', storeOp: 'store' },
           { view: this.histories[this.cur]!.view, clearValue: neutral, loadOp: 'clear', storeOp: 'store' },
+          { view: this.motion.view, clearValue: { r: 0, g: 0, b: 1000, a: 0 }, loadOp: 'clear', storeOp: 'store' },
         ],
         timestampWrites: this.ctx.perf.gpuPass(`${this.id}.cloudResolve`) as GPURenderPassTimestampWrites | undefined,
       });
@@ -1424,7 +1437,7 @@ export class CloudSystem {
   }
 
   dispose(): void {
-    for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, ...this.geoms, ...this.histories]) t.destroy();
+    for (const t of [this.quarterColor, this.quarterGeom, this.screen, this.depth, this.motion, ...this.geoms, ...this.histories]) t.destroy();
     this.fineColor.destroy();
     this.fineGeom.destroy();
     this.shadowTex.destroy();

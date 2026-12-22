@@ -165,6 +165,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
   // Neutral stand-ins for the cloud inputs of the atmosphere passes.
   let neutralCloudScreen: GPUTextureView;
   let neutralCloudDepth: GPUTextureView;
+  let neutralCloudMotion: GPUTextureView;
   let neutralCloudGeom: GPUTextureView;
   let neutralShadow: GPUTextureView;
   let neutralCoverage: GPUTextureView;
@@ -204,6 +205,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
     r.publish('atmosphere.shellScatter', scatterOn && scatterTarget ? scatterTarget.view : neutralScatter);
     r.publish('clouds.screen', cloudsOn ? clouds!.screenView : neutralCloudScreen);
     r.publish('clouds.depth', cloudsOn ? clouds!.depthView : neutralCloudDepth);
+    r.publish('clouds.motion', cloudsOn ? clouds!.motionView : neutralCloudMotion);
     if (clouds) {
       r.publish('clouds.shadowMap', clouds.shadowView);
       r.publish('clouds.coverageMap', clouds.coverageCoreView);
@@ -305,6 +307,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
       };
       neutralCloudScreen = solid(`${id}.neutral.cloudScreen`, 'rgba16float', new Uint16Array([0, 0, 0, 0x3c00]));
       neutralCloudDepth = solid(`${id}.neutral.cloudDepth`, 'rg32float', new Float32Array([3.0e38, 3.0e38]));
+      neutralCloudMotion = solid(`${id}.neutral.cloudMotion`, 'rgba16float', new Uint16Array([0, 0, 0x63d0, 0]));
       neutralCloudGeom = solid(`${id}.neutral.cloudGeom`, 'rgba32float', new Float32Array([3.0e38, 3.0e38, 3.0e38, 0]));
       neutralShadow = solid(`${id}.neutral.shadow`, 'rgba16float', new Uint16Array([0, 0, 0, 0]));
       neutralCoverage = solid(`${id}.neutral.coverage`, 'r8unorm', new Uint8Array([0, 0, 0, 0]));

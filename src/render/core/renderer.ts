@@ -1629,6 +1629,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       cabinExposureRatio: historyCabinExposure > 0 ? cabinExposure / historyCabinExposure : historyExposure > 0 ? exposure / historyExposure : 1,
       material: T.views.material,
       reactive: resources.get('post.reactive'),
+      cloudMotion: resources.get('clouds.motion'),
       bloomHistory: stages.bloomHistory,
       bloomClip: stages.bloomClip,
     });

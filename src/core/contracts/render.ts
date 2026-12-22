@@ -324,6 +324,12 @@ export interface SharedResourceMap {
    * "a cloud covers this pixel".
    */
   'clouds.depth': GPUTextureView;
+  /**
+   * Half-resolution rgba16float: rg = the motion of the cloud at the pixel over the screen since the previous
+   * frame (uv, as in the G-buffer's velocity), b = log2 of its distance from the eye (m). b = 1000 where there
+   * is none, which is also the default. The temporal resolve follows it where the cloud is in front.
+   */
+  'clouds.motion': GPUTextureView;
   /** 64^2 x 6 rgba16float prefiltered environment cube at the active vessel (luminance, cd/m^2). */
   'env.probeCube': GPUTextureView;
   /** 9 x vec4 SH coefficients of the environment (illuminance), uniform buffer. */
@@ -768,7 +774,7 @@ export interface RenderFeature {
   /**
    * Atmosphere/cloud march and composite over the lit scene; the feature creates its own passes on
    * `encoder` (half-resolution march targets, then a blend into `hdrTarget`). May sample 'scene.depth' and
-   * 'scene.depthHalf'. Publishes 'atmosphere.aerialPerspective', 'clouds.screen' and 'clouds.depth'.
+   * 'scene.depthHalf'. Publishes 'atmosphere.aerialPerspective', 'clouds.screen', 'clouds.depth' and 'clouds.motion'.
    */
   compositeAtmosphere?(frame: FrameContext, encoder: GPUCommandEncoder, hdrTarget: GPUTextureView): void;
   /**

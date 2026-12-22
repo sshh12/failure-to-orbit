@@ -65,6 +65,8 @@ export interface PostInputs {
   material: GPUTextureView;
   /** 'post.reactive' (r8unorm): the history weight of a pixel is multiplied by 1 - value. */
   reactive: GPUTextureView;
+  /** 'clouds.motion'. */
+  cloudMotion: GPUTextureView;
   /** The bloom's history (BLOOM_HISTORY_WEIGHT; absent: on); false: this frame's bloom alone (a measurement page's switch). */
   bloomHistory?: boolean;
   /** The bloom's clip in exposed units (BLOOM_CLIP; absent: on); false: what enters the bloom is clipped at HDR_MAX only, as until round picture-stability 2 (a measurement page's switch). */
@@ -153,6 +155,7 @@ struct TaaUniforms { v: vec4f }   // x = 1 when the history is invalid, y = hist
 @group(1) @binding(2) var velocityTex: texture_2d<f32>;
 @group(1) @binding(3) var depthTex: texture_depth_2d;
 @group(1) @binding(4) var historyTex: texture_2d<f32>;
+@group(1) @binding(7) var cloudMotionTex: texture_2d<f32>;
 @group(1) @binding(6) var materialTex: texture_2d<f32>;   // the G-buffer's RT2 (b = material id / 255): the cabin's pixels
 
 fn toYcocg(c: vec3f) -> vec3f { return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
@@ -246,6 +249,9 @@ fn historyCatmullRom(uv: vec2f) -> vec3f {
     let prev = frame.prevViewProj * vec4f(dir, 0.0);
     velocity = select(vec2f(0.0), (ndc - prev.xy / prev.w) * vec2f(0.5, -0.5), prev.w > 1e-6);
   }
+  // A cloud in front of that has neither the motion of what is behind it nor the sky's: near ones pass by.
+  let cloud = textureLoad(cloudMotionTex, vec2i(in.uv * vec2f(textureDimensions(cloudMotionTex))), 0);
+  if (cloud.b < log2(viewZFromDepth(closest))) { velocity = cloud.rg; }
   let prevUv = in.uv - velocity;
   let speedPx = length(velocity * frame.displaySize.xy);
 
@@ -409,7 +415,7 @@ export class PostProcess {
     this.bloomFormat = rg11b10 ? 'rg11b10ufloat' : 'rgba16float';
     const tex = (binding: number, sampleType: GPUTextureSampleType = 'float'): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType } });
     const ubo = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } });
-    this.taaLayout = device.createBindGroupLayout({ label: 'core.taa', entries: [ubo(0), tex(1), tex(2), tex(3, 'depth'), tex(4), tex(5), tex(6)] });
+    this.taaLayout = device.createBindGroupLayout({ label: 'core.taa', entries: [ubo(0), tex(1), tex(2), tex(3, 'depth'), tex(4), tex(5), tex(6), tex(7)] });
     this.downLayout = device.createBindGroupLayout({ label: 'core.bloomDown', entries: [tex(0)] });
     this.upLayout = device.createBindGroupLayout({ label: 'core.bloomUp', entries: [tex(0), tex(1), ubo(2)] });
     this.taaPipeline = core.fullscreenPipeline({ label: 'core.taa', fragment: TAA_FS, layouts: [this.taaLayout], targets: [{ format: 'rgba16float' }] });
@@ -478,7 +484,7 @@ export class PostProcess {
     const cur = 1 - prev;
     this.current = cur;
     const t = this.taaInputs;
-    if (!t || t.hdr !== inputs.hdr || t.velocity !== inputs.velocity || t.depth !== inputs.depth || t.reactive !== inputs.reactive || t.material !== inputs.material) {
+    if (!t || t.hdr !== inputs.hdr || t.velocity !== inputs.velocity || t.depth !== inputs.depth || t.reactive !== inputs.reactive || t.cloudMotion !== inputs.cloudMotion || t.material !== inputs.material) {
       this.taaInputs = inputs;
       this.taaGroups = [null, null];
       this.bloomTemporalGroups = [null, null];
@@ -495,6 +501,7 @@ export class PostProcess {
         { binding: 4, resource: this.historyViews[prev]! },
         { binding: 5, resource: inputs.reactive },
         { binding: 6, resource: inputs.material },
+        { binding: 7, resource: inputs.cloudMotion },
       ],
     });
     device.queue.writeBuffer(this.taaUniform, 0, new Float32Array([inputs.reset ? 1 : 0, TAA_HISTORY_WEIGHT * inputs.historyScale, inputs.exposureRatio, inputs.cabinExposureRatio]));
