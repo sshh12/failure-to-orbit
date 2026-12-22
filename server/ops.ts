@@ -100,10 +100,10 @@ export function opsText(o: { role: string; build: string; state: string; at: str
     'THE TRIGGERS THE GAME CAN MEASURE (value / threshold)',
     ...o.triggers.map((t) => `  ${t.met ? 'MET ' : '    '}${t.name.padEnd(28)} ${num(t.value)} / ${num(t.threshold)} ${t.unit}\n        ${t.what}`),
     '',
-    'WHAT THIS PAGE CANNOT SEE (it comes from Railway: deploy/stage.mjs status)',
+    'WHAT THIS PAGE CANNOT SEE (it comes from Railway: node deploy/railway/usage.mjs)',
     ...o.cannotSee.map((s) => `  - ${s}`),
     '',
-    o.workspace ? `THE WORKSPACE READING POSTED ${o.workspace.at}\n${JSON.stringify(o.workspace.reading, null, 1)}` : 'NO WORKSPACE READING HAS BEEN POSTED (deploy/stage.mjs status --push) since this process started',
+    o.workspace ? `THE WORKSPACE READING POSTED ${o.workspace.at}\n${JSON.stringify(o.workspace.reading, null, 1)}` : 'NO WORKSPACE READING HAS BEEN POSTED (POST /ops/workspace) since this process started',
   ];
   return `${lines.join('\n')}\n`;
 }

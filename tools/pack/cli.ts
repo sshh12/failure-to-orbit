@@ -29,7 +29,7 @@
  *   npx tsx tools/pack/cli.ts cors --origins=https://a,https://b    let the pages of these origins read the bucket
  *       (`node deploy/railway/provision.mjs cors` calls it with the shell's domains)
  *   npx tsx tools/pack/cli.ts pull [--from=https://<shell domain>] [--sets=earth,moon]    the packs and the boot pack a
- *       deployment hands its players into data/packs (all of them: about 10 GB), what the local stack runs on; needs
+ *       deployment hands its players into data/packs (all of them: about 17 GB), what the local stack runs on; needs
  *       no credential, resumes, replaces nothing
  *
  * Disk: a pack is not written when it would leave less than 25 GB free (PACKAGE_RULES 13d); data/packs is

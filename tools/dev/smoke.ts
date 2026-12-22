@@ -17,7 +17,9 @@ import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type ClockState, type LiveDoc
 import type { SeatResult } from '@/core/contracts/session';
 import type { PackList } from '@/core/contracts/terrain';
 import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints';
+import { otherGround } from '@/client/ground';
 import { ClientDriver, ClientSession, clockTickAt, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
+import { createPackTileSource } from '@/terrain/packSource';
 
 const VEHICLE = 'azimuth-pathfinder';
 const THRUST_S = 8;
@@ -94,7 +96,8 @@ async function checkPacks(e: EndpointDocument, status: StatusDocument, origin: s
   if (res.status === 404 && origin === null) return passed('no pack list', `the server stands on tiles of its own (${Object.keys(status.tiles).join(', ')})`);
   need(res.status === 200, `/packs.json answered ${res.status}`);
   const list = (await res.json()) as PackList;
-  for (const [set, hash] of Object.entries(status.tiles)) need(list.sets[set]?.contentHash === hash, `the ground is not one: ${set} is ${hash} on the server and ${list.sets[set]?.contentHash ?? 'absent'} in the packs it hands out`);
+  const other = await otherGround(status.tiles, Object.keys(status.tiles), createPackTileSource({ packListUrl: `${e.api[0]}/packs.json` }));
+  need(other.length === 0, `the ground is not one: ${other.join(', ')} in the packs is of another bake than the server stands on`);
   const { index } = list.sets['moon'] ?? Object.values(list.sets)[0]!;
   const heads: string[] = [];
   for (const m of list.mirrors) {
