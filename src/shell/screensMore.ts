@@ -27,10 +27,12 @@ function where(s: ShipRecord, ctx: ScreenCtx): string {
 function resumeBlock(s: ShipRecord, shown: boolean, linkUp: boolean): string | null {
   if (!linkUp) return 'The universe cannot be reached now.';
   if (s.sessionState === 'flownElsewhere') return 'It is flown from another tab or device of yours.';
-  if (s.sessionState === 'flownByOther') return `It is docked and ${s.flownBy !== null ? isolate(s.flownBy) : 'another pilot'} has the helm.`;
   if (!shown) return 'Its craft cannot be drawn yet: its models are still being built.';
   return null;
 }
+
+/** Docked to a ship that another pilot flies: the owner may come aboard all the same, and take the own craft away. */
+const helmNote = (s: ShipRecord): string | null => (s.sessionState === 'flownByOther' ? `It is docked and ${s.flownBy !== null ? isolate(s.flownBy) : 'another pilot'} has the helm. Come aboard and undock to fly it yourself.` : null);
 
 export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const { deps } = ctx;
@@ -201,8 +203,9 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     why.replaceChildren(playerText(/[.!?]$/.test(reason) ? reason : `${reason}.`, 160), s.expiry.protectedBy !== null ? ` Kept by ${isolate(s.expiry.protectedBy)}'s visits too.` : '', ` ${retentionSentence(rules, deps.format)}`);
     const vehicle = deps.defs.vehicles[s.vehicleId];
     setText(facts, `${vehicle ? `${vehicleTitle(ctx, vehicle)} · ` : ''}${s.crew > 0 ? `${deps.format.number(s.crew)} crew · ` : ''}Δv left ${withUnit(deps.format.deltaV(s.deltaVRemaining))}${s.nodesSaved > 0 ? ` · ${deps.format.number(s.nodesSaved)} planned burns saved` : ''}`);
-    setText(block, b ?? '');
-    block.hidden = b === null;
+    const note = b ?? helmNote(s);
+    setText(block, note ?? '');
+    block.hidden = note === null;
     go.root.setAttribute('aria-disabled', String(b !== null));
     // The ship's name under the button is a player's string: an isolated run, as everywhere (found by hostile.spec.ts).
     const at = ` · ${where(s, ctx)}`;
