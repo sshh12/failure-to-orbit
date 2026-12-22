@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import pg from 'pg';
 import { Db } from '../../../server/db/pool';
 import { Lease } from '../../../server/db/lease';
-import { migrate, startCheck } from '../../../server/db/schema';
+import { openSchema, startCheck } from '../../../server/db/schema';
 
 export interface StackState {
   name: string;
@@ -91,7 +91,7 @@ export async function scratchLobby(tag: string): Promise<{ db: Db; lease: Lease;
   });
   if (!(await lease.tryLock())) throw new Error(`scratch lobby ${schema}: the advisory lock of a new schema is held`);
   await db.use('lease', async (c) => {
-    await migrate(c, schema);
+    await openSchema(c, schema);
   });
   const got = await lease.takeToken();
   if (!got.held) throw new Error(`scratch lobby ${schema}: the token was not taken`);

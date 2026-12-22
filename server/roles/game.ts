@@ -34,7 +34,7 @@ import { PlanThread } from '../api/planThread';
 import { settingsFromEnv, type Env } from '../config';
 import { Lease } from '../db/lease';
 import { Db } from '../db/pool';
-import { migrate, startCheck } from '../db/schema';
+import { openSchema, startCheck } from '../db/schema';
 import { foreignTailReason, LeaseLost, PgStore } from '../db/store';
 import { AdmissionQueue } from '../gate/admission';
 import { Gateway } from '../gate/gateway';
@@ -614,7 +614,7 @@ const gameRole = {
         }
         state = to('starting');
         const t0 = performance.now();
-        const schema = await db.use('lease', (c) => migrate(c, settings.schema));
+        const schema = await db.use('lease', (c) => openSchema(c, settings.schema));
         const before = await db.use('lease', async (c) => (await c.query<{ holder: string }>('select holder from lease where name = $1', ['directory'])).rows[0]?.holder ?? null);
         const got = await lease.takeToken();
         if (!got.held) throw new Error(`the lease's token could not be taken (${got.reason})`);
@@ -636,7 +636,7 @@ const gameRole = {
         // WHAT THE STORE WAS WRITTEN UNDER, AND WHOSE ITS TAIL IS (review 2's finding 12; request server-persistence-23 part 1).
         storedUnder = stored ? await store.writtenUnder() : null;
         const foreign = stored ? await store.foreignTails(ctx.build.buildId) : [];
-        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, migrated: schema.applied, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreign.length, readMs: Math.round(performance.now() - t0) });
+        log.info('lease-held', { token: got.token.toString(), previous: got.previous?.toString() ?? null, schemaVersion: schema.version, lobbyCreated: schema.created, storeSeq: stored?.seq ?? 0, vessels: stored?.vessels.size ?? 0, islands: stored?.islands.size ?? 0, buildChanged, writtenUnder: storedUnder, foreignTails: foreign.length, readMs: Math.round(performance.now() - t0) });
         renewTimer = setInterval(() => {
           lease.renew().catch((e: unknown) => log.warn('lease-renew-failed', { error: (e as Error).message }));
         }, settings.leaseRenewMs);

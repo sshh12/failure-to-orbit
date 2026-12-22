@@ -25,7 +25,6 @@ import { dumpJobPlan } from '../../../deploy/roles/dump';
 import { healthDocument, installFaultHandlers } from '../../../deploy/fault';
 import { settingsFromEnv } from '../../../server/config';
 import { DbBusy } from '../../../server/db/pool';
-import { MIGRATIONS, SCHEMA_VERSION } from '../../../server/db/schema';
 import { Gateway } from '../../../server/gate/gateway';
 import type { Accounts } from '../../../server/gate/identity';
 import { gameHealth, type GameState } from '../../../server/health';
@@ -293,14 +292,6 @@ describe('review 2, finding 2: the runbook sets every variable the process refus
     expect(s).toMatchObject({ epochTick: Number(runbook.LOBBY_EPOCH_TICK), opsToken: TOKEN, defsDir: '/app/defs', tilesDir: '/app/tiles' });
     expect(s.trustedProxies).toHaveLength(1);
     expect(() => settingsFromEnv({ ...runbook.gameVariables({ shellDomain: 'shell.example', opsToken: null, packs: null }), DATABASE_URL: 'postgres://x', RAILWAY_ENVIRONMENT_NAME: 'production' })).toThrow(/OPS_TOKEN is needed/);
-  });
-});
-
-describe('review 2, finding 12: the schema that carries the journal\'s build', () => {
-  it('THE SCHEMA\'s VERSION IS ITS NEWEST MIGRATION\'s (63d9e61b added migration 4, the journal chunk\'s `build`, and left SCHEMA_VERSION at 3: `migrate` then refused the schema it had just made - every game start and every store case on the stack), and the migrations are numbered 1, 2, 3, ... without a gap', () => {
-    expect(MIGRATIONS.map((m) => m.version)).toEqual(MIGRATIONS.map((_, i) => i + 1));
-    expect(SCHEMA_VERSION).toBe(MIGRATIONS.at(-1)!.version);
-    expect(MIGRATIONS.at(-1)!.statements.join(' ')).toMatch(/alter table island_jrnl add column build text/);
   });
 });
 

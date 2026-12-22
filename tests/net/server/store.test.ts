@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DirectoryWrite } from '@/core/contracts/universe';
 import { Lease } from '../../../server/db/lease';
 import { Db } from '../../../server/db/pool';
+import { openSchema, SCHEMA_VERSION } from '../../../server/db/schema';
 import { foreignTailReason, LeaseLost, periodOf, PgStore } from '../../../server/db/store';
 import { storageContract } from '../../universe/storage-contract';
 import { scratchLobby, sleep, stackState } from './stack';
@@ -398,6 +399,17 @@ describe('the store over Postgres: what the contract does not ask', () => {
     } finally {
       await db.close();
     }
+  });
+
+  it('a lobby is opened again as it is; one of another schema version is refused, and its accounts are still there', async () => {
+    const { lobby } = await makeStore('schema');
+    await lobby.db.use('writer', async (c) => {
+      expect(await openSchema(c, lobby.schema)).toEqual({ schema: lobby.schema, version: SCHEMA_VERSION, created: false });
+      await c.query(`insert into account (id, callsign) values (gen_random_uuid(), 'Ann')`);
+      await c.query('update schema_version set version = $1', [SCHEMA_VERSION - 1]);
+      await expect(openSchema(c, lobby.schema)).rejects.toThrow(new RegExp(`is of schema version ${SCHEMA_VERSION - 1} and this build reads version ${SCHEMA_VERSION} only: wipe it`));
+      expect((await c.query('select callsign from account')).rows).toEqual([{ callsign: 'Ann' }]);
+    });
   });
 
   it('the start check: this cluster is UTF8 with the built-in locale provider, and a database of another encoding is refused', async () => {
