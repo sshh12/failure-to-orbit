@@ -61,6 +61,14 @@ describe('why the ship was lost', () => {
     }
   });
 
+  it('a rocket that was turned over under full power is told so, not to keep its engines running or to ease them', async () => {
+    for (const [vehicle, height] of [['azimuth-pathfinder', 400], ['solstice-kestrel', 200]] as const) {
+      const { loss } = await flight(`fleet-${vehicle}`, 400, (s, t) => ({ stage: t === 1, pitch: s.readouts.altitudeAsl > height ? 1 : 0 }));
+      expect(loss!.cause, vehicle).toMatch(/^Broke up: /);
+      expect(loss!.advice, vehicle).toMatch(/turned over/);
+    }
+  });
+
   it('a capsule that comes down without its parachutes came down too fast', async () => {
     const { loss } = await flight('qa-drogues', 900, () => ({ throttle: 0 }));
     expect(loss?.cause).toMatch(/^(Came down too fast:|Hit the water at) \d+ m\/s$/);

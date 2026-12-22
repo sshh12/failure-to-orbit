@@ -5,6 +5,7 @@
  * and the fall is only how it ended. The numbers are those of the last snapshot in which the ship was still whole.
  */
 import type { SimEvent, SimSnapshot } from '@/core/contracts/sim';
+import { v3 } from '@/core/math/vec3';
 
 export interface FlightLoss {
   /** "Broke up: aerodynamic load at 12 km, 640 m/s". */
@@ -15,6 +16,8 @@ export interface FlightLoss {
 
 /** An air load (dynamic pressure x angle of attack, Pa rad) from which a break-up is the air's doing. */
 const AIR_LOAD = 1000;
+/** A ship that turns faster than this, rad/s, tumbles: the load that breaks it is the tumble's. */
+const TUMBLE = 0.7;
 /** A joint that gives way less than this far above where the ship stands, m, is a landing gone wrong, not a break-up in flight. */
 const NEAR_GROUND = 30;
 /** The last read-outs of a ship are kept over this much time, s: the load that broke it is the peak just before. */
@@ -28,6 +31,7 @@ const DAMAGE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['collis
 const NEXT_TIME = {
   airLoad: 'Low down, keep the nose within a few degrees of the prograde marker.',
   tailFirst: 'It fell tail first. Keep the engines running until you are high up.',
+  turnedOver: 'It had turned over. Low down, tilt it only a little, in short taps, and keep the nose on the prograde marker.',
   gLoad: 'Ease the throttle when the g-load climbs.',
   heat: 'Come in with the heat shield first, and less steeply.',
   ground: 'Going up, keep the engines running; coming down, open the parachutes in good time.',
@@ -40,6 +44,8 @@ interface Flown {
   gLoad: number;
   airLoad: number;
   tailFirst: boolean;
+  tumbles: boolean;
+  underPower: boolean;
 }
 
 const distance = (m: number): string => (Math.abs(m) >= 10_000 ? `${Math.round(m / 1000)} km` : Math.abs(m) >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
@@ -111,9 +117,10 @@ export class FlightLossWatch {
 
   private remember(s: SimSnapshot): void {
     const r = s.readouts;
-    if (s.vessels.find((v) => v.id === this.shipId)?.situation === 'prelaunch') this.standing = r.altitudeRadar;
+    const v = s.vessels.find((x) => x.id === this.shipId);
+    if (v?.situation === 'prelaunch') this.standing = r.altitudeRadar;
     const airLoad = r.dynamicPressure * Math.abs(r.angleOfAttack);
-    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2 };
+    this.last = { altitude: r.altitudeAsl, height: r.altitudeRadar, speed: r.speedSurface, gLoad: r.gLoad, airLoad, tailFirst: Math.abs(r.angleOfAttack) > Math.PI / 2, tumbles: v !== undefined && v3.len(v.w) > TUMBLE, underPower: r.thrust > 0 };
     if (s.simUt - this.peakLoad.ut > LOAD_MEMORY) this.peakLoad = { air: airLoad, g: r.gLoad, ut: s.simUt };
     else this.peakLoad = { air: Math.max(this.peakLoad.air, airLoad), g: Math.max(this.peakLoad.g, r.gLoad), ut: this.peakLoad.ut };
   }
@@ -178,8 +185,8 @@ export class FlightLossWatch {
 
   private brokeUp(where: string): FlightLoss {
     const air = Math.max(this.peakLoad.air, this.last?.airLoad ?? 0);
-    if (air >= AIR_LOAD) return { cause: `Broke up: aerodynamic load${where}`, advice: this.last?.tailFirst ? NEXT_TIME.tailFirst : NEXT_TIME.airLoad };
-    return { cause: `Broke up: ${Math.round(Math.max(this.peakLoad.g, this.last?.gLoad ?? 0))} g${where}`, advice: NEXT_TIME.gLoad };
+    if (air >= AIR_LOAD) return { cause: `Broke up: aerodynamic load${where}`, advice: !this.last?.tailFirst ? NEXT_TIME.airLoad : this.last.underPower ? NEXT_TIME.turnedOver : NEXT_TIME.tailFirst };
+    return { cause: `Broke up: ${Math.round(Math.max(this.peakLoad.g, this.last?.gLoad ?? 0))} g${where}`, advice: this.last?.tumbles ? NEXT_TIME.turnedOver : NEXT_TIME.gLoad };
   }
 
   private hitGround(): FlightLoss {
