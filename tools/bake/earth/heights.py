@@ -9,8 +9,7 @@ that would round to 0 are stored as +/- one quantum with their own sign (keep_si
 stored vertex is unambiguous for physics (water = below sea level, ARCHITECTURE row 12) and for the water mask.
 Every regional level also has its closed sea-level pockets below the grid's resolution filled (fill_pits).
 The finest regional level is despiked before the coarser ones are derived from it (despike): the survey
-source has isolated corrupt samples on the shore, hundreds of metres above ground that is a few metres high
-(docs/requests/terrain-render-2.md).
+source has isolated corrupt samples on the shore, hundreds of metres above ground that is a few metres high.
 """
 from __future__ import annotations
 
@@ -676,7 +675,7 @@ def layer_manifest(regions: list[dict]) -> dict:
     # tiles where a regional level holds data genuinely finer than its parent: tiles that touch the area where
     # the regional source has non-zero weight AND hold land (3DEP, SRTM). Sea-only tiles hold the ETOPO 15" sea
     # floor (~900 m shortest wavelength) and stay in `coverage` only, and so does every tile of a level whose
-    # parent's vertex spacing is already finer than the land source (ARCHITECTURE 10.2: the parent's procedural
+    # parent's vertex spacing is already finer than the land source (the parent's procedural
     # detail continues there; a 30 m source adds nothing at a level whose parent samples every 19 m).
     return {"encoding": "frt1-height", "ext": "hgt", "globalMaxLevel": paths.GLOBAL_MAX_LEVEL,
             "coverage": coverage, "sourceCoverage": source_coverage, "heightScales": scales, "sources": sources}

@@ -1,8 +1,8 @@
 /**
  * A small RFC 6455 WebSocket server for the transport tests (node:http + node:crypto): the upgrade handshake,
  * masked client frames (binary, text, ping, close; fragments joined), unmasked server frames. It exists so the
- * browser-side transport can be tested against a real socket in Node and in Chrome without the `ws` package
- * (request wire-protocol-1). Not a production server: one message at a time per connection, no extensions.
+ * browser-side transport can be tested against a real socket in Node and in Chrome without the `ws` package.
+ * Not a production server: one message at a time per connection, no extensions.
  */
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';

@@ -71,6 +71,6 @@ test('render the cards', async ({ page, pageLog }) => {
   // Launch, Practice, Resume (the site cards are their maps, not pictures).
   expect(cards.map((c) => c.id)).toEqual(['hub-launch', 'hub-practice', 'hub-resume']);
   // Checked last, so the pictures and their record are written first: at a night pad the render core still warns
-  // once about an empty draw of its spot shadow pass (request shell-menu-5, not this package's), which fails here.
+  // once about an empty draw of its spot shadow pass (not this package's), which fails here.
   await expectNoErrors(page, pageLog);
 });

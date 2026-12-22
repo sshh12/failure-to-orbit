@@ -1,5 +1,5 @@
 /**
- * Pads and time (docs/ARCHITECTURE.md 5.9, 9.3, 9.4): one timetable of tick intervals per pad, live, cohort
+ * Pads and time: one timetable of tick intervals per pad, live, cohort
  * and window slots, THE VISIBLE LAUNCH QUEUE, the hold of an unflown seat, the stay cap, clearance and
  * safing, range safety and keep-out recovery. Every number is a `UniverseRules.pads` field; the pads and
  * their count are the site files'. No count and no rate is stated here.
@@ -25,7 +25,7 @@
  * queue's timer fires when the time last told to an entry has come, and an entry whose plan is later than what
  * it was told is told again there, with the reason (`tellQueue`).
  *
- * THE HOLD (session.ts, request shell-menu-6). A seated craft its session has NOT flown to is held for
+ * THE HOLD (session.ts). A seated craft its session has NOT flown to is held for
  * `pads.reservationHold` of up-time from the seat; then it is rolled back to the hangar (no debris), the
  * pad is freed and the session is told (`padReleased`, 'rolledBack'). `maxStay` starts when the session
  * flies to the craft: 300 s of the pad's clock, one `stayExtension` while engines run, an up-time cap that
@@ -508,7 +508,7 @@ function armQueueTimer(u: UniverseCore, siteId: string, clockId: string, made: Q
 
 /**
  * Seat a launch on a pad: its craft, the pad's interval, the seat. `booked`: the interval booked for it while the pad's
- * ground was made ready (phase 'warming', request universe-directory-45): it becomes the seat's interval, named by the
+ * ground was made ready (phase 'warming'): it becomes the seat's interval, named by the
  * vessel from here (its document under its first tick goes), its hold counted from the seat; else one is booked now.
  */
 function seatOnPad(u: UniverseCore, pilot: PilotRec, pad: PadRec, clock: ClockRec, tick: number, request: SpawnRequest, facts: VehicleFacts, booked: PadInterval | null = null): VesselRec {
@@ -545,7 +545,7 @@ function seatOnPad(u: UniverseCore, pilot: PilotRec, pad: PadRec, clock: ClockRe
 }
 
 /**
- * A LAUNCH WAITS FOR ITS PAD's GROUND (request universe-directory-45, way (a), the lead's approval of 2026-12-15; switch
+ * A LAUNCH WAITS FOR ITS PAD's GROUND (the lead's approval of 2026-12-15; switch
  * `pad.warm`): on a directory whose host warms a pad's ground (`UniverseDeps.warmsPads`: the server's shard) a launch that
  * gets a free pad does not take its seat in the same call. THE PAD IS BOOKED FOR IT - an interval of its own in the pad's
  * timetable, phase 'warming', no vessel, the account's (`bookWarming`) - and the request stays FIRST IN THE QUEUE, served
@@ -577,7 +577,7 @@ function bookWarming(u: UniverseCore, entry: QueueEntry, pad: PadRec, clock: Clo
 }
 
 /**
- * THE HOST's WORD: THE GROUND UNDER `padKey` IS WARM (`Universe.padWarm`, request universe-directory-45). Every booking of
+ * THE HOST's WORD: THE GROUND UNDER `padKey` IS WARM (`Universe.padWarm`). Every booking of
  * the pad whose ground was being made ready is seated now (`seatOnPad` on the booked interval) and its session answered.
  * True when one was; false when the pad has none (a cancel came first: nothing to do).
  */
@@ -667,7 +667,7 @@ export function spawn(u: UniverseCore, accountId: string, reqId: number, request
   const tick = u.tickOf(clock);
   const pad = freePad(u, request, facts, tick);
   if (pad && warmFirst(u)) {
-    // THE PAD IS BOOKED AND ITS GROUND MADE READY FIRST (request universe-directory-45, way (a)): the request is first in
+    // THE PAD IS BOOKED AND ITS GROUND MADE READY FIRST: the request is first in
     // the queue, served by that pad, and is seated at the host's word (`padWarm`).
     const entry: QueueEntry = { accountId, reqId, request, facts, padClass, clockId: clock.id, seq: u.nextNumber(), toldPosition: 0, toldReadyUpMs: 0, toldReason: null };
     u.queue.push(entry);
@@ -854,7 +854,7 @@ export function armInterval(u: UniverseCore, pad: PadRec, interval: PadInterval)
   const p = u.rules.pads;
   const clock = u.clockOf(interval.clockId);
   if (interval.phase === 'warming') {
-    // THE HOST IS TOLD TO WARM THE PAD's GROUND (request universe-directory-45): here, at the booking, and wherever the
+    // THE HOST IS TOLD TO WARM THE PAD's GROUND: here, at the booking, and wherever the
     // interval's timers are armed again (a rules change; `tellWarming` after a restore). The hold bounds the wait for its word.
     tellWarm(u, pad);
     u.arm(timerKey('padHold', pad, interval), interval.seatedUpMs + p.reservationHold * 1000, PAD_HOLD, pad.key, intervalName(interval));
@@ -897,7 +897,7 @@ const PAD_HOLD = timerKind('padHold', intervalTimer((u, pad, interval) => {
   else if (interval.phase === 'warming') seatWarmed(u, pad, interval);
 }));
 
-/** Tell the host to warm the ground under `pad` (the effect `padWarm`; request universe-directory-45). */
+/** Tell the host to warm the ground under `pad` (the effect `padWarm`). */
 function tellWarm(u: UniverseCore, pad: PadRec): void {
   u.effect({ kind: 'padWarm', siteId: pad.siteId, padId: pad.padId, bodyId: pad.bodyId, latitude: pad.latitude, longitude: pad.longitude, altitude: pad.altitude });
 }
@@ -998,7 +998,7 @@ function stayDue(u: UniverseCore, pad: PadRec, interval: PadInterval): void {
 }
 
 /**
- * THE CONDITION OF A CLEARED PAD (9.4, "state"; request universe-directory-12): the vehicle is above
+ * THE CONDITION OF A CLEARED PAD (9.4, "state"): the vehicle is above
  * `clearAltitude` OVER ITS PAD and more than `clearDistance` FROM IT (the straight line from the pad's point to
  * the vehicle: a vehicle that climbs straight up has left its pad too). Both, each by itself: the rules may
  * state a distance larger than the altitude. Whoever holds the vehicle measures the two (`UniverseHost.range`)
@@ -1159,7 +1159,7 @@ export function padSocketBack(u: UniverseCore, accountId: string): void {
 
 /**
  * The launched craft at the top of the lineage of everything a row is made of: a launched craft is its own (its
- * vessel id is its craft id, ARCHITECTURE 3); a piece it shed is named after it (`<launched craft>~<root part>`,
+ * vessel id is its craft id); a piece it shed is named after it (`<launched craft>~<root part>`,
  * its craft `<launched craft>.<root part>`); an assembly has those of its craft. A vehicle is seated once, and
  * the interval of its launch is named by this id (`intervalName`).
  */

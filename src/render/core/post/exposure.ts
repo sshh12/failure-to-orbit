@@ -1,5 +1,5 @@
 /**
- * Auto-exposure metering rules (ARCHITECTURE 10.4), CPU side. Pure functions: unit-tested in vitest.
+ * Auto-exposure metering rules, CPU side. Pure functions: unit-tested in vitest.
  *
  * The GPU builds two 256-bin log-luminance histograms of ABSOLUTE luminance (cd/m^2) over geometry pixels
  * only (depth != 0) above an absolute floor: every such pixel, and those within INTERIOR_RANGE of the eye
@@ -34,7 +34,7 @@ export const EV_MAX = 16.5;
 /**
  * Dark-adapted floor: the exposure of a frame with nothing lit in it and no emitter metered. At EV -6 the
  * Milky Way (5e-4 to 1e-3 cd/m^2) lies 1.7 to 2.7 stops under mid-grey, as in night photographs from orbit
- * (request sky-lighting-3; it was -3, which left the night sky a black frame with a few dozen dots).
+ * (it was -3, which left the night sky a black frame with a few dozen dots).
  */
 export const EV_DARK_FLOOR = -6;
 /**
@@ -63,7 +63,7 @@ export const ADAPT_DARK = 0.12;
  * and the airglow gone under them - and the flame-lit apron of a night lift-off took the target to EV 15 (a black
  * frame). Emitters and what they light are judged by the rules they had: the prior's emitter term, rules 3, 4 and 7.
  * A lit area DIMMER than the prior asks for keeps its ramp from LIT_PRIOR_ONLY to LIT_FULL, linear in the share
- * (request vfx-3: a few sparse pixels dimmer than the prior may not open the exposure; a sunlit crescent of under
+ * (a few sparse pixels dimmer than the prior may not open the exposure; a sunlit crescent of under
  * a per cent stays within half a stop of sunny 16): the prior shows it darker than mid-grey, nothing of it clips
  * or washes the frame, and the ramp is smooth (no phase of the jitter flips it). THE LOG WEIGHT IS ON THE BRIGHT
  * SIDE ONLY (round 2's deviation, kept: the dim side's linear ramp is request vfx-3's and the crescent's unit case).
@@ -127,8 +127,8 @@ export const HIGHLIGHT_CAP = 4;
  * While the sun lights the scene, the metered pixels and the emitters may raise the target to at most this
  * many EV above sunny 16: sunlit white (albedo 0.9) sits at 0.9 of white there, and half a stop covers snow,
  * cloud tops and a white hull. Whatever is brighter than that by day (a flame, the ground it lights)
- * clips and blooms, as in every daylight launch photograph, instead of turning noon into dusk (request
- * vfx-4). A frame full of sunlit cloud or snow is therefore shown at half to two thirds of white, not at
+ * clips and blooms, as in every daylight launch photograph, instead of turning noon into dusk.
+ * A frame full of sunlit cloud or snow is therefore shown at half to two thirds of white, not at
  * the mid-grey a mean alone would give it. The bound comes in between SUNLIT_VISIBILITY_MIN and
  * SUNLIT_VISIBILITY_FULL of the solar disc: under a sliver of sun, in an eclipse and at night the
  * protection is whole.
@@ -137,7 +137,7 @@ export const SUNLIT_HIGHLIGHT_MAX_EV = 0.5;
 export const SUNLIT_VISIBILITY_MIN = 0.05;
 export const SUNLIT_VISIBILITY_FULL = 0.3;
 /**
- * The same bound from BELOW (request vfx-7): while the sun lights the scene, a daylight exterior frame is
+ * The same bound from BELOW: while the sun lights the scene, a daylight exterior frame is
  * exposed at no less than sunny 16 minus this many EV, whatever the opaque scene holds. When the lit pad
  * leaves the frame of a lift-off and the camera looks at the vehicle over dark ground, a meter alone opens up
  * by more than a stop and the sky pumps; a photographer's daylight exposure stays where it is. Dark things
@@ -157,7 +157,7 @@ export const SUNLIT_VISIBILITY_FULL = 0.3;
  */
 export const SUNLIT_SHADOW_MIN_EV = 0.5;
 /**
- * What is brighter than anything the sun can light (request vfx-8): ground under a flame, a glint, a flame's
+ * What is brighter than anything the sun can light: ground under a flame, a glint, a flame's
  * own hint. A daylight exposure is set for what the sun lights, and those clip as the flame does. Pixels and
  * emitters above SUNLIT_OVER_WHITE times the luminance of a white Lambert surface square to the sun (sunlit
  * white with its share of sky light stays under it) may raise the exterior target by at most
@@ -177,7 +177,7 @@ export const SUNLIT_EVIDENCE_FULL = 0.002;
 export const SUNLIT_ELEVATION_MIN = 0.1736;
 export const SUNLIT_ELEVATION_FULL = 0.4226;
 /**
- * Interior metering (requests cockpit-5 and -6). A dim cabin IN THE DARK is displayed dim: the target is
+ * Interior metering. A dim cabin IN THE DARK is displayed dim: the target is
  * this many EV darker than the log-average alone asks for when the near log-mean is at or below
  * INTERIOR_NIGHT_LOW cd/m^2, not at all from INTERIOR_NIGHT_HIGH up, and in proportion to the part of the
  * solar disc that is hidden at the camera (the Earth's shadow, the pad at night). A cabin that is as dim
@@ -194,7 +194,7 @@ export const INTERIOR_NIGHT_HIGH = 64;
 export const INTERIOR_HIGHLIGHT_CAP = 48;
 export const INTERIOR_HIGHLIGHT_MAX_EV = 1.25;
 /**
- * Bright areas in an interior view (request cockpit-12). Lit pixels more than INTERIOR_BRIGHT_RATIO times
+ * Bright areas in an interior view. Lit pixels more than INTERIOR_BRIGHT_RATIO times
  * the cabin's log-mean, near (a sun patch on the console) or beyond INTERIOR_RANGE (the Earth in a window),
  * are counted; as their share of the frame grows from INTERIOR_BRIGHT_FROM to INTERIOR_BRIGHT_FULL the
  * highlight cap tightens from INTERIOR_HIGHLIGHT_CAP to INTERIOR_BRIGHT_CAP times mid-grey (log-linearly),
@@ -211,7 +211,7 @@ export const INTERIOR_BRIGHT_MAX_EV = 3;
 /** Highlights still this far (EV) over the cap after the largest stop-down get none of it (smoothly from 0). */
 export const INTERIOR_BRIGHT_HOPELESS_EV = 3;
 /**
- * What fills the frame through the windows (request cockpit-7). The lit geometry BEYOND INTERIOR_RANGE (the
+ * What fills the frame through the windows. The lit geometry BEYOND INTERIOR_RANGE (the
  * Earth, the Moon, the pad: `histogram` minus `histogramNear`) is metered as an exterior camera would meter
  * it, and stops the interior exposure down towards that value by a weight that goes from 0 at
  * INTERIOR_WINDOW_FROM to 1 at INTERIOR_WINDOW_FULL of the frame. It never opens the exposure (a night
@@ -221,7 +221,7 @@ export const INTERIOR_BRIGHT_HOPELESS_EV = 3;
 export const INTERIOR_WINDOW_FROM = 0.1;
 export const INTERIOR_WINDOW_FULL = 0.4;
 /**
- * The world in the windows of the seat's view (request cockpit-16). From the seat the windows are 2-8 % of
+ * The world in the windows of the seat's view. From the seat the windows are 2-8 % of
  * the frame and the sunlit Earth, the lunar ground or the pad in them stand nine to ten stops over a cabin
  * keyed to mid-grey: no single exposure and no tone curve shows both, and a photograph taken in a cabin does
  * two things about it. It keys the cabin low (Apollo 7 and LM interiors: the cabin two to two and a half
@@ -292,7 +292,7 @@ export function cabinTenthLift(over: number): number {
   return ((over + k) * (over + k)) / (4 * k);
 }
 /**
- * The sun in the frame, seen from space (request sky-lighting-10). The histogram holds lit geometry only, so a
+ * The sun in the frame, seen from space. The histogram holds lit geometry only, so a
  * frame that is mostly night side with the sun and its lit limb arc over the sky pixels was exposed for the
  * night side, the arc burned white and the sun's glare flooded the frame. A camera exposes such a frame for
  * the light it looks into: the target is at least sunny 16 of the sun's illuminance at the camera after the
@@ -300,9 +300,9 @@ export function cabinTenthLift(over: number): number {
  */
 export const SUN_IN_FRAME_MARGIN_EV = 1;
 /**
- * The sun as a camera INSIDE an atmosphere has it (request atmosphere-clouds-10). The photometric prior and
+ * The sun as a camera INSIDE an atmosphere has it. The photometric prior and
  * the bounds under the sun are sunny 16 of the sun's illuminance at the camera. Above every atmosphere that
- * is the illuminance after the air on the way (request sky-lighting-10). Inside one it was the illuminance
+ * is the illuminance after the air on the way. Inside one it was the illuminance
  * outside the air, which is right for a high sun and four to six stops too much at sunrise: a frame of dawn
  * sky, with no lit geometry to correct it, was exposed for full sunlight. Now the air counts there too, but
  * only what it takes beyond a clear air mass under a high sun: the transmittance towards the sun from the
@@ -322,7 +322,7 @@ export function sunThroughAir(illuminance: number, transmittance: number, aboveT
 export const ADAPT_UP = 2.5;
 export const ADAPT_DOWN = 0.8;
 /**
- * A cut between views (request cockpit-14). When `CameraState.kind` changes (chase to cockpit, flight to map)
+ * A cut between views. When `CameraState.kind` changes (chase to cockpit, flight to map)
  * the exposure is the new shot's, not an eye's that adapts: for CUT_ADAPT_SECONDS after the change it follows
  * the metered target with the time constant CUT_ADAPT_TAU, in both directions and through the dark range (the
  * histogram of the new view arrives a few frames after the cut, and the view manager's blend carries the eye
@@ -394,7 +394,7 @@ export const exposureCompensationCurve = (evMean: number): number => Math.max(-1
 /**
  * A bright emitter drawn over SKY pixels (depth 0), which the histogram never sees: an engine plume, a reentry
  * trail or a fireball against space or the night sky. Features report it per frame through
- * `coreOf(ctx).addEmissiveHint` (docs/requests/vfx-1.md).
+ * `coreOf(ctx).addEmissiveHint`.
  */
 export interface EmissiveHint {
   /** Representative luminance of its visible part, cd/m^2. */
@@ -402,7 +402,7 @@ export interface EmissiveHint {
   /** Fraction of the frame it covers over pixels with no geometry behind it, 0..1. */
   coverage: number;
   /**
-   * The hint is for an INTERIOR view (request cockpit-19): an emitter seen through the cabin's windows (an
+   * The hint is for an INTERIOR view: an emitter seen through the cabin's windows (an
    * entry sheath, a plume passing the panes). `luminance` is what the panes show of it, `coverage` the share
    * of the frame those panes cover. It counts as part of the outside seen through the windows (the far
    * level, the cabin's key, the far gain), and exterior and map views ignore it. Without the flag a hint is
@@ -423,7 +423,7 @@ export interface EmissiveHint {
   lights?: boolean;
 }
 /**
- * A SUNLIT TRANSPARENT (request core-17, round picture-stability 6): a surface the sun lights that is drawn in the
+ * A SUNLIT TRANSPARENT (round picture-stability 6): a surface the sun lights that is drawn in the
  * transparent pass, after the histogram (a ring system, a sunlit veil), and that the meter must count as the lit geometry
  * it is - not as an emitter. Features report it per frame through `coreOf(ctx).addLitHint`. The meter adds its pixels to
  * the histogram of lit geometry at their luminance (in an interior view to what lies beyond the cabin: the near histogram
@@ -438,7 +438,7 @@ export interface LitHint {
   /** Fraction of the frame it covers, 0..1. */
   coverage: number;
   /**
-   * The told surface is OPAQUE GEOMETRY the histogram already holds (request core-23, round picture-stability 9: a giant's
+   * The told surface is OPAQUE GEOMETRY the histogram already holds (round picture-stability 9: a giant's
    * cloud deck, its lit disc): it is told for rule 10 alone - the evidence of a told surface in the beam and its seat -
    * and adds no pixel to the histogram and no sunlit share (the lighting has counted both).
    */
@@ -675,7 +675,7 @@ export interface MeterInput {
   exposureCompensation: number;
   minEv100: number | null;
   /**
-   * TWO EXPOSURES IN AN INTERIOR VIEW (request core-22, round picture-stability 9; `meterTwoExposures`): the number of
+   * TWO EXPOSURES IN AN INTERIOR VIEW (round picture-stability 9; `meterTwoExposures`): the number of
    * sampled pixels that are the CABIN's (G-buffer MATERIAL_ID.interior; every one, those under the luminance floor too),
    * with `histogramNear` the cabin's histogram at the cabin's true luminance (the meter's pass divides a cabin sample by
    * the cabin's exposure) and `histogram` every lit sample. Present in an interior view: the outside and the cabin are
@@ -685,17 +685,17 @@ export interface MeterInput {
   cabinSamples?: number;
   /** Emitters this frame: over sky pixels for exterior and map views; those marked `inside` for an interior view. */
   emissive?: readonly EmissiveHint[];
-  /** Sunlit transparents this frame (request core-17; `LitHint`, `withLitHints`): counted as lit geometry. Absent: none. */
+  /** Sunlit transparents this frame (`LitHint`, `withLitHints`): counted as lit geometry. Absent: none. */
   lit?: readonly LitHint[];
   /**
    * Illuminance (lux) of the sun at the camera AFTER the air it crosses, when its disc is in the frame and the
-   * camera is above every atmosphere (request sky-lighting-10); absent otherwise. See SUN_IN_FRAME_MARGIN_EV.
+   * camera is above every atmosphere; absent otherwise. See SUN_IN_FRAME_MARGIN_EV.
    */
   sunInFrame?: number;
   /**
    * Sine of the sun's elevation above the horizon of the point under the camera on the nearest body (the dot
    * product of the local vertical there and the direction to the sun). Gates the bound from below under the
-   * sun (SUNLIT_SHADOW_MIN_EV, request vfx-7); absent: no such bound.
+   * sun (SUNLIT_SHADOW_MIN_EV); absent: no such bound.
    */
   sunElevationSin?: number;
 }
@@ -717,7 +717,7 @@ export interface MeterResult {
   /** Weight of the bound from below under the sun (SUNLIT_SHADOW_MIN_EV), 0..1; 0 in interior views. */
   sunlitFloor: number;
   /**
-   * Interior views (request cockpit-16): the 90th percentile luminance of what the view shows beyond the
+   * Interior views: the 90th percentile luminance of what the view shows beyond the
    * cabin (lit geometry beyond INTERIOR_RANGE and the sky), cd/m^2 (0 = none), and the weight, 0..1, with
    * which that counts as a bright outside seen through the windows (its share of the frame and how far it
    * stands over the cabin): the cabin's key and `interiorFarGain` follow it. Both 0 in exterior and map views.
@@ -731,7 +731,7 @@ export interface MeterResult {
   incident: number;
   incidentEv: number;
   /**
-   * TWO EXPOSURES (MeterInput.cabinSamples, request core-22): the result itself is the OUTSIDE's (the frame's exposure),
+   * TWO EXPOSURES (MeterInput.cabinSamples): the result itself is the OUTSIDE's (the frame's exposure),
    * `cabin` the cabin's own metering (its target the cabin's exposure), `outsideShare` the outside's share of the sampled
    * pixels. Absent with one exposure.
    */
@@ -740,7 +740,7 @@ export interface MeterResult {
 }
 
 /**
- * THE OUTSIDE OF AN INTERIOR VIEW WITH TWO EXPOSURES (request core-22, round picture-stability 9; the lead's law of
+ * THE OUTSIDE OF AN INTERIOR VIEW WITH TWO EXPOSURES (round picture-stability 9; the lead's law of
  * 2026-12-15: in the cockpit the eye sees both - the world through the windows exposed as the chase view of the same
  * moment exposes it, the cabin as rule 9 exposes it, meeting at the window's frame). The exterior meter's input of what
  * is not the cabin: every lit sample less the cabin's (`histogram` - `histogramNear`), the sky as it is, every share
@@ -775,7 +775,7 @@ export function outsideHints(emissive: readonly EmissiveHint[] | undefined, scal
 }
 
 /**
- * THE CABIN OF AN INTERIOR VIEW WITH TWO EXPOSURES (request core-22): the interior rules - the log-average key, the night
+ * THE CABIN OF AN INTERIOR VIEW WITH TWO EXPOSURES: the interior rules - the log-average key, the night
  * key, the highlight term, the bright areas (their shares against the frame's samples, as with one exposure), rule 9 -
  * over the cabin's samples alone, at their true luminance. Nothing of the outside: no far histogram, no sky, no hint, so
  * the terms the outside drove through the one exposure (cockpit-7's window stop-down, cockpit-16's key and the far gain)
@@ -788,7 +788,7 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
 
 /** The sky counts in an exterior view from the end of nautical twilight (the sun 12 degrees under the horizon) and fully from the end of civil twilight (6 degrees). */
 /**
- * The meter's rules of look 2 (the switch RendererOptions.look; requests ocean-13 and ocean-10), for exterior
+ * The meter's rules of look 2 (the switch RendererOptions.look), for exterior
  * and map views. With look 1 none of them is evaluated; the cabin's metering has none.
  *
  * 1. THE SKY'S BULK IS HELD, BY ONE STOP AT MOST (lead decision of 2026-11-30; until then the
@@ -869,8 +869,8 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
  *    hull, the night), the target is at least the emitter's own exposure - the one that puts its luminance at
  *    the highlight cap (HIGHLIGHT_CAP x mid-grey), as the prior's emitter term does - less
  *    METER2_EMITTER_OWN_STOPS, by the share of the frame it covers: none under METER2_EMITTER_SCENE_FROM (where
- *    rule 4 begins to call it the scene; a daylight flame of a few per cent of the frame still clips, requests
- *    vfx-4, vfx-8), whole from METER2_EMITTER_OWN_FULL. Between the two, rule 4 lets the bounds under the sun go
+ *    rule 4 begins to call it the scene; a daylight flame of a few per cent of the frame still clips),
+ * whole from METER2_EMITTER_OWN_FULL. Between the two, rule 4 lets the bounds under the sun go
  *    by half while they still pulled the target half way down to that sun's sunny 16: the trailer's sunrise
  *    entry (c22) fell by about seven stops while the sheath covered a tenth of the frame and more, and the sheath
  *    was a white fireball from 16 to 120 m. It is a floor: it only stops down, and the top of the scale
@@ -897,7 +897,7 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
  *        city lights from orbit (0.82 % of the frame) took leo-night from EV -5.06 to 0.75 and the reference's
  *        stars, Milky Way and airglow under black; a night lift-off's flame-lit apron took the target to EV 15.
  *        THE LOG WEIGHT IS ON THE BRIGHT SIDE ONLY (round 2's deviation from the decision's words, kept and said
- *        here): a lit area dimmer than the prior keeps its linear ramp from 0.5 % (request vfx-3; the crescent's
+ *        here): a lit area dimmer than the prior keeps its linear ramp from 0.5 % (the crescent's
  *        unit case: a dim sparse area must not open the exposure, it is shown dark, never washed).
  *    (c) THE METER'S SUN IS THE PICTURE'S DISC SHARE WHERE THE DISC IS IN THE FRAME (round 2's second deviation,
  *        kept and said here; renderer.ts `meterSunVisibility`, exposureMeter.ts `discVisibility`, summed over the
@@ -925,14 +925,14 @@ export function cabinMeterInput(m: MeterInput): MeterInput {
  *    (luminance at SUNLIT_SURFACE of a white card in it and more, over SUNLIT_EVIDENCE_FROM to _FULL of the frame) hold
  *    the exterior target no darker than sunny 16 of the unoccluded sun + INCIDENT_MARGIN_EV - also from inside a planet's
  *    shadow, where the bound at the camera has no weight (the rings alone: EV 9.54 -> 8.63, as with the camera in the sun).
- *    THE UNOCCLUDED SUN IS THE SUN AT THE SURFACE, NOT THE LIGHT AT THE CAMERA (request core-21, round picture-stability 8;
+ *    THE UNOCCLUDED SUN IS THE SUN AT THE SURFACE, NOT THE LIGHT AT THE CAMERA (round picture-stability 8;
  *    `MeterInput.sunUnoccluded`): the star's illuminance at the camera's distance with no body and no air in the way - for
  *    the rings within 0.3 % of the sun at the rings from 37 radii (0.5 % from Iapetus's orbit); for a told surface inside an air it
  *    would stand too high, which makes the bound weaker, never wrong. Round 6 took `sunIlluminance`, which the renderer
  *    gives after the solid body: 0 lux in a planet's shadow, so every told surface was "in the beam" of no sun and the
  *    bound was sunny 16 of nothing - the rule itself sent the target to EV_MIN and the rings burned white with the stars
  *    up. No sun at all (0 lux): no rule. Not at twilight where the sky counts, not where one emitter fills the frame (rule
- *    4), never in a cabin; without a told surface nothing changes. SINCE ROUND picture-stability 9 (request core-23, the
+ *    4), never in a cabin; without a told surface nothing changes. SINCE ROUND picture-stability 9 (the
  *    lead's ruling): THE SEAT IS TOLD_SEAT_EV (a white card at 0.59 pre-exposed, sunny 16 + 0.767), and it SETS the target by
  *    the rule's weight from either side (until then a bound at + INCIDENT_MARGIN_EV that only brightened: a giant's disc
  *    stood at the cap under the sun or the general bound, its zones in the shoulder); a giant's deck tells its lit disc
@@ -1016,7 +1016,7 @@ export const METER2_EV_MAX = 21;
  */
 export const INCIDENT_MARGIN_EV = 0.1;
 /**
- * RULE 10's SEAT (request core-23, the lead's ruling of 2026-12-15 on the giants' round 5 sheet: its third column, "two
+ * RULE 10's SEAT (the lead's ruling of 2026-12-15 on the giants' round 5 sheet: its third column, "two
  * thirds of a stop less light"): a told sunlit surface's incident reading puts a white card under that sun at
  * 2^-0.767 = 0.59 pre-exposed - sunny 16 + 0.767 (Jupiter 11.06, Saturn 9.31 on the sheet's pages) - not at the general
  * bound's 0.93: a photographer exposes a sunlit world for its brightest ground under white; what is whiter than the knee
@@ -1065,7 +1065,7 @@ export const SKY_SUN_NONE = 0.05;
 
 /**
  * Weight, 0..1, with which the sky's pixels (`histogramSky`) count as lit pixels of an exterior or map view
- * and the rules under the sun let go (request atmosphere-clouds-11): the camera's depth in an atmosphere
+ * and the rules under the sun let go: the camera's depth in an atmosphere
  * (`skyInAir`) x how little of the star's light still arrives directly (`sunDirectShare`: the sun on the
  * horizon behind forty air masses, its disc under it, a mountain or the Moon in front of it) x twilight
  * (the sun less than 6 degrees under the horizon; nothing from 12 degrees: the night sky, its stars and the
@@ -1107,15 +1107,15 @@ const smooth = (a: number, b: number, x: number): number => {
  * rendered grey) and protect highlights. An interior view meters the geometry within INTERIOR_RANGE by its
  * LOG-AVERAGE over everything above the luminance floor: a sun patch that comes through a window is several
  * hundred times brighter than the cabin it falls into, and an arithmetic mean would expose for the patch
- * and leave the cabin black (docs/requests/cockpit-3.md). On top of the log-average (docs/requests/
+ * and leave the cabin black. On top of the log-average (docs/requests/
  * cockpit-5.md, cockpit-6.md): a dim cabin out of the sun gets a darker key (night is displayed as night), and the cabin's highlights
  * count with a cap twelve times looser than outside and a bound on how far they may stop the camera down,
  * so that the cabin is exposed between its shade and its sun patch, as a photograph taken inside is. The
  * windows are farther than the range and blow out, until what is seen through them fills a tenth of the
  * frame and more: then the exposure is stopped down towards what an exterior camera would choose for it
- * (INTERIOR_WINDOW_FROM / _FULL, docs/requests/cockpit-7.md), and the window frame goes to a silhouette.
+ * (INTERIOR_WINDOW_FROM / _FULL), and the window frame goes to a silhouette.
  *
- * The histogram is taken BEFORE the transparent pass (request vfx-4): it holds what is lit (terrain, water,
+ * The histogram is taken BEFORE the transparent pass: it holds what is lit (terrain, water,
  * clouds, hulls, and whatever a plume lights), not what emits in front of it. A flame, a splash crown or a
  * fireball drawn over geometry reaches the meter the same way as one over the sky: through a hint.
  *
@@ -1127,11 +1127,11 @@ const smooth = (a: number, b: number, x: number): number => {
  * exposure, saturates and blooms over the whole frame.
  *
  * Under the sun the exterior target is bounded on both sides of sunny 16: from above by
- * SUNLIT_HIGHLIGHT_MAX_EV (request vfx-4), from below by SUNLIT_SHADOW_MIN_EV while sunlit surfaces are in
- * the frame and the sun stands well above the horizon (request vfx-7); and what is brighter than the sun can
- * light anything (flame-lit ground, glints, emitters) moves it by SUNLIT_SPOT_MAX_EV at most (request vfx-8).
+ * SUNLIT_HIGHLIGHT_MAX_EV, from below by SUNLIT_SHADOW_MIN_EV while sunlit surfaces are in
+ * the frame and the sun stands well above the horizon; and what is brighter than the sun can
+ * light anything (flame-lit ground, glints, emitters) moves it by SUNLIT_SPOT_MAX_EV at most.
  *
- * Twilight (request atmosphere-clouds-11): where the direct sun is nearly gone inside an atmosphere, an
+ * Twilight: where the direct sun is nearly gone inside an atmosphere, an
  * exterior or map view is metered twice, as above and with the sky's pixels counted and the rules under the
  * sun let go, and the two targets are mixed by `twilightSkyWeight`.
  */
@@ -1144,7 +1144,7 @@ export function meterExposure(input: MeterInput): MeterResult {
     const outsideShare = sampled > 0 ? Math.max(0, sampled - Math.min(sampled, Math.max(0, input.cabinSamples))) / sampled : 0;
     return { ...outside, cabin: meterExposure(cabinMeterInput(input)), outsideShare };
   }
-  // (Sunlit transparents are lit geometry to every rule: request core-17. Rule 11: an emitter that lights the scene is
+  // (Sunlit transparents are lit geometry to every rule. Rule 11: an emitter that lights the scene is
   // metered two stops dimmer by night. Without them the input is the input.)
   const m = withEmitterLights(withLitHints(input));
   const weight = m.kind === 'interior' ? 0 : twilightSkyWeight(m);
@@ -1200,7 +1200,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
       SEEN[i] = FAR[i]! + (m.histogramSky ? m.histogramSky[i]! : 0);
       total += SEEN[i]!;
     }
-    // Emitters the panes show (request cockpit-19) are part of what is seen beyond the cabin: the histogram
+    // Emitters the panes show are part of what is seen beyond the cabin: the histogram
     // is taken before the transparent pass and does not hold them.
     for (const e of m.emissive ?? []) {
       if (!e.inside || !(e.luminance >= LUMINANCE_FLOOR) || !(e.coverage > 0)) continue;
@@ -1242,7 +1242,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
       largestLuminance = drawn.level;
     }
   }
-  // Twilight (request atmosphere-clouds-11). Inside an atmosphere, once the direct sun is nearly gone (on
+  // Twilight. Inside an atmosphere, once the direct sun is nearly gone (on
   // the horizon, under it, behind a mountain), what lights the frame is the sky, and the sky is an order of
   // magnitude brighter than the ground it lights: metered on the ground alone the frame goes to mid-grey
   // ground under a white sky, and the rules under the sun, which hold the picture while the sun is up, die
@@ -1309,7 +1309,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
   const evSunlitMax = evSun + SUNLIT_HIGHLIGHT_MAX_EV;
   const underTheSun = (evHighlight: number, weight = sunlit): number => (weight > 0 && evHighlight > evSunlitMax ? evHighlight + (evSunlitMax - evHighlight) * weight : evHighlight);
   let evPrior = somethingLit >= 1 ? Math.max(EV_DARK_FLOOR, evSun) : EV_DARK_FLOOR + (Math.max(EV_DARK_FLOOR, evSun) - EV_DARK_FLOOR) * somethingLit;
-  // Under the sun, what is brighter than anything it lights raises the target by a quarter stop at most (request vfx-8).
+  // Under the sun, what is brighter than anything it lights raises the target by a quarter stop at most.
   const overWhite = (SUNLIT_OVER_WHITE * m.sunIlluminance * m.sunVisibility) / Math.PI;
   const spot = (evWith: number, evWithout: number): number => (sunlit > 0 && evWith > evWithout + SUNLIT_SPOT_MAX_EV ? evWith + (evWithout + SUNLIT_SPOT_MAX_EV - evWith) * sunlit : evWith);
   if (emitterCoverage > 0) {
@@ -1331,12 +1331,12 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
       const evBase = evHistogram + keyEv;
       const evHigh = Math.log2(stats.p99 / (INTERIOR_HIGHLIGHT_CAP * MID_GREY * EXPOSURE_K));
       evHistogram = Math.min(Math.max(evBase, evHigh), evBase + INTERIOR_HIGHLIGHT_MAX_EV);
-      // A bright world in the windows keys the cabin low, as a photograph taken in it is (request cockpit-16).
+      // A bright world in the windows keys the cabin low, as a photograph taken in it is.
       if (seen && seen.logMean > 0) {
         farWeight = smooth(INTERIOR_OUTSIDE_FROM, INTERIOR_OUTSIDE_FULL, seen.litFraction) * smooth(INTERIOR_OUTSIDE_OVER_FROM, INTERIOR_OUTSIDE_OVER_FULL, Math.log2(seen.logMean / stats.logMean));
         evHistogram = Math.max(evHistogram, evBase + INTERIOR_OUTSIDE_KEY_EV * farWeight);
       }
-      // Bright areas, near and far (request cockpit-12): their share of the frame tightens the cap and
+      // Bright areas, near and far: their share of the frame tightens the cap and
       // loosens the bound, and the 99th percentile of every lit pixel takes part. Only where that brings them
       // into the shoulder: highlights that would still stand more than INTERIOR_BRIGHT_HOPELESS_EV over the
       // cap blow out either way (direct sun on white paint, a window 1,000 times the cabin), and stopping down
@@ -1363,7 +1363,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
       // hundred times sunlit white move the arithmetic mean by stops. And under the sun the highlight term
       // alone (a few per cent of the frame near white: a white launch mount, the apron round a flame, a hull)
       // may raise the target by SUNLIT_SPOT_MAX_EV over what the frame's mean and the prior ask for; only a
-      // frame that is bright as a whole (cloud tops, snow) takes the whole half stop (request vfx-8).
+      // frame that is bright as a whole (cloud tops, snow) takes the whole half stop.
       let evMeanTerm = evHistogram;
       let evHighlight = Math.log2(stats.p99 / (HIGHLIGHT_CAP * MID_GREY * EXPOSURE_K));
       if (bulk && bulk.mean > 0) {
@@ -1409,7 +1409,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
   }
   let ev = evPrior + (evHistogram - evPrior) * w;
 
-  // Bounded from below as well while the sun lights what is in the frame (request vfx-7).
+  // Bounded from below as well while the sun lights what is in the frame.
   let sunlitFloor = 0;
   if (sunlit > 0 && m.sunElevationSin !== undefined) {
     const high = smooth(SUNLIT_ELEVATION_MIN, SUNLIT_ELEVATION_FULL, m.sunElevationSin);
@@ -1469,12 +1469,12 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
     }
   }
 
-  // Rule 10 (request core-17, the lead's decision of 2026-12-15): a told sunlit surface brings the incident-light bound of
+  // Rule 10 (the lead's decision of 2026-12-15): a told sunlit surface brings the incident-light bound of
   // the sun that lights it - the unoccluded sun at the surface (`sunUnoccluded`: request core-21, round 8) - whatever light
   // stands at the camera (from inside a planet's shadow its lit rings are held as they are with the camera in the sun).
   // Where no sun lights it (0 lux) there is no bound: until round 8 the renderer's sun after the solid body, 0 lux in a
   // planet's shadow, put every told surface "in the beam" of no sun and the bound at sunny 16 of nothing (EV_MIN).
-  // SINCE ROUND picture-stability 9 (request core-23, the lead's ruling): THE TOLD SURFACE's INCIDENT READING SEATS A WHITE CARD
+  // SINCE ROUND picture-stability 9 (the lead's ruling): THE TOLD SURFACE's INCIDENT READING SEATS A WHITE CARD
   // AT 2^-TOLD_SEAT_EV (0.59) PRE-EXPOSED - the sheet's third column - and it SETS the exposure by its weight, from either
   // side, as an incident-light meter sets it: a told sunlit world (a giant's deck, its rings) is exposed for the light that
   // falls on it, its brightest ground under the display curve's knee, whatever the reflected-light rules had asked.
@@ -1493,7 +1493,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
     }
   }
 
-  // What fills the frame through the windows stops the cabin's exposure down (request cockpit-7).
+  // What fills the frame through the windows stops the cabin's exposure down.
   let outsideFraction = 0;
   let evOutside = ev;
   let outsideWeight = 0;
@@ -1516,7 +1516,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
     if (tenth > 0) ev += cabinTenthLift(Math.log2(tenth / (EXPOSURE_K * INTERIOR_TENTH_MAX)) - ev);
   }
 
-  // The sun in the frame from space (request sky-lighting-10).
+  // The sun in the frame from space.
   if (m.kind === 'external' && m.sunInFrame !== undefined && m.sunInFrame > 0) ev = Math.max(ev, sunny16Ev(m.sunInFrame) - SUN_IN_FRAME_MARGIN_EV);
 
   // Look 2: a large emitter is never exposed more openly than its own light allows (METER2, rule 7).
@@ -1544,7 +1544,7 @@ function meterFrame(m: MeterInput, withSky: boolean): MeterResult {
 }
 
 /**
- * The gain on what an interior view sees beyond INTERIOR_RANGE (request cockpit-16; `MeterResult.farLevel`
+ * The gain on what an interior view sees beyond INTERIOR_RANGE (`MeterResult.farLevel`
  * and `farWeight`, the exposure the frame is rendered with): at full weight the brightest tenth of the
  * outside is displayed INTERIOR_FAR_STOPS over mid-grey. Never above 1: a dim outside is left as the cabin's
  * exposure shows it.
@@ -1571,7 +1571,7 @@ export function adaptEv100(current: number, target: number, dt: number): number 
 }
 
 /**
- * The exposure hint of a camera rig (CameraState.exposureHint; ARCHITECTURE 18.8), or null when the scene is
+ * The exposure hint of a camera rig (CameraState.exposureHint), or null when the scene is
  * metered: absent, null, a target that is not a finite number, or a rate that is negative or not a number
  * (a rate of 0 holds the exposure where it is; an infinite one is a cut to the target).
  */

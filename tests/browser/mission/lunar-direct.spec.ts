@@ -1,8 +1,8 @@
 /**
- * The browser mission (docs/ARCHITECTURE.md 18.2): the real app in real Chrome on the discrete GPU, the scripted
+ * The browser mission: the real app in real Chrome on the discrete GPU, the scripted
  * test pilot inside the page (`/?scenario=lunar-direct&pilot=1`), flying lunar-direct from the pad to splashdown
  * in real time through `Sim.advance(realDt, onControlTick)`: the same controls a player uses (`sim.setControls`,
- * `sim.commands`), no state write, no debug call, no teleport. About 45 minutes (docs/handoff/sim-world-pilot.md).
+ * `sim.commands`), no state write, no debug call, no teleport. About 45 minutes.
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test --project=mission
  *
@@ -24,14 +24,14 @@
  *    the median within 1 % of the nominal period, dropped frames (an interval over 1.5 periods) at most 0.5 % of
  *    the phase's frames, no frame of 33 ms or more. The nominal period is that of the harness clock, measured
  *    before and after the flight (tests/browser/harness.ts), and the line is judged only when that clock is the
- *    nominal 60 Hz: with the monitor asleep Chrome paces frames at 57.5 Hz and the line cannot be judged
- *    (request app-integration-8); the spec then fails saying so;
+ *    nominal 60 Hz: with the monitor asleep Chrome paces frames at 57.5 Hz and the line cannot be judged;
+ * the spec then fails saying so;
  *  - a screenshot at every milestone in the chase view (and the cockpit at the parking orbit and on the lunar
  *    surface, ARCHITECTURE 17.1 / 18.3), each with an image-statistics assertion and the HDR target free of NaN.
- *    A picture in a view just switched to waits for the exposure to reach its target (request cockpit-15, read
+ *    A picture in a view just switched to waits for the exposure to reach its target (read
  *    from the exposure, not a time); a chase picture is taken in the
  *    rig's default framing (nobody turns the camera in this spec), which keeps the Earth or the Moon in the
- *    frame (request app-integration-10): both are asserted.
+ *    frame: both are asserted.
  *    Every picture is taken at a PICTURE STOP (src/app/pictureStops.ts): the spec hands the game the moments it
  *    wants (each milestone, and the ones a critic needs to judge the effects: the stages just apart, the last
  *    30 m of the lunar descent and the contact, the entry just past its peak heating from outside and from the
@@ -116,7 +116,7 @@ interface StopSpec {
 /**
  * The moments besides the milestones themselves. Triggers are the simulation's own events and read-outs
  * (pictureStops.ts); `after` keeps a trigger from an earlier part of the flight (the ascent pulls 3 g as well).
- * Heat flux in W/m^2: the entry peaks at about 3.2 MW/m^2 (docs/handoff/sim-vessel.md).
+ * Heat flux in W/m^2: the entry peaks at about 3.2 MW/m^2.
  */
 const EXTRA_STOPS: StopSpec[] = [
   // Staging: the stages half a second and two seconds apart.
@@ -313,7 +313,7 @@ async function setViewAndWait(page: Page, mode: string): Promise<void> {
 }
 
 /**
- * Wait until the exposure has reached the meter's target (request cockpit-15): a picture taken while it still
+ * Wait until the exposure has reached the meter's target: a picture taken while it still
  * adapts from the previous view's value shows a black cabin or a burnt-out sky. A change of camera kind is a cut
  * for the core, so this returns within a few frames; it reads the exposure, it does not wait for a time.
  */

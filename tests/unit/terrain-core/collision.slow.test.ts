@@ -87,7 +87,7 @@ describe('collision surface', () => {
     console.log(`[collision] fresh query: max ${maxEvals} vertex evaluations, median ${(times[250]! * 1000).toFixed(1)} us, p99 ${(p99 * 1000).toFixed(1)} us, max ${(max * 1000).toFixed(1)} us`);
     expect(maxEvals).toBeLessThanOrEqual(4);
     // Timing budget (0.2 ms per query): asserted on a quiet machine (TERRAIN_PERF=1); wave-1 runs share the
-    // CPU with the data bakes, where scheduling preemption dominates the tail (PACKAGE_RULES 16).
+    // CPU with the data bakes, where scheduling preemption dominates the tail.
     if (process.env['TERRAIN_PERF'] === '1') expect(max).toBeLessThan(0.2);
     // A repeated query evaluates nothing.
     const d = offset(centre, 10, 10, MOON_R);

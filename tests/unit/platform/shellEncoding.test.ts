@@ -1,5 +1,5 @@
 /**
- * The shell role sends the client build's text compressed (request lead-18; deploy/roles/shell.ts): the form a
+ * The shell role sends the client build's text compressed (deploy/roles/shell.ts): the form a
  * request accepts and the build wrote beside the file, with the headers a cache needs, the budget counting the
  * bytes that are sent; what has no form, and a request that accepts none, as before. In process, against the
  * bucket stand-in (the shell needs its boot pack to start).

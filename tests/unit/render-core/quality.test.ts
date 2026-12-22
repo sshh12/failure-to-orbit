@@ -1,7 +1,7 @@
 /**
  * The render core's quality registry (src/render/core/quality.ts): declarations, levels, what a profile
  * changes, the pixel cap and the governor's budget, and that Ultra is the renderer of before the settings
- * (every Ultra parameter equals the value the code used before; RENDER_API section 20).
+ * (every Ultra parameter equals the value the code used before).
  */
 import { describe, expect, it } from 'vitest';
 import type { FeatureQualityDecl, QualityProfile } from '@/core/contracts/render';

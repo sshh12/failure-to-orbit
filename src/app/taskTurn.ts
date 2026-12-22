@@ -1,6 +1,6 @@
 /**
  * A TURN OF THE PAGE'S EVENT LOOP, for work that is done in slices and must let the page's frames through
- * between two of them: the height authority's intake (request terrain-core-5: `TerrainProviderOptions.yieldTurn`;
+ * between two of them: the height authority's intake (`TerrainProviderOptions.yieldTurn`;
  * the authority owns no clock and takes its tiles up in slices only when its host gives it a turn), and the
  * boot's own steps (two features' starts do not begin in one task).
  *

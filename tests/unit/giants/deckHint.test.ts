@@ -1,5 +1,5 @@
 /**
- * THE DECK's HINT TO THE METER (request core-23; src/render/giants/deckHint.ts, by the lead's leave): the lit disc's share
+ * THE DECK's HINT TO THE METER (src/render/giants/deckHint.ts, by the lead's leave): the lit disc's share
  * of the frame and the mean luminance of its lit pixels, a Lambert sphere whose geometric albedo is the body's mean colour.
  */
 import { describe, expect, it } from 'vitest';

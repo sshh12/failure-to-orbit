@@ -1,5 +1,5 @@
 /**
- * Frame-exact capture with every package present (request lead-3): the two pages of the lead's proof
+ * Frame-exact capture with every package present: the two pages of the lead's proof
  * (tests/browser/shell/baseline-tooling.spec.ts), captured twice on one page after different histories and
  * once more on a fresh load. Per capture: how many times the exposure had to be metered (a restart of the
  * temporal sequences that sets a feature to work costs a round of 64 frames), who was busy, and where two
@@ -20,8 +20,8 @@ test.describe.configure({ timeout: 900_000 });
 const FRAMES = 64;
 /**
  * The pages, and whether two captures of one must be the same picture. The low-orbit page is since
- * 2026-11-12 (request core-4, done by atmosphere-clouds; the lab forwards `resetTemporal`, request
- * atmosphere-clouds-12): before, its captures differed along the edges of the clouds in 15 to 19 % of the
+ * 2026-11-12 (done by atmosphere-clouds; the lab forwards `resetTemporal`):
+ * before, its captures differed along the edges of the clouds in 15 to 19 % of the
  * pixels. In the first run with it (22:13) the FIRST capture of the first page differed from the two later
  * ones, which agreed, in 261 single pixels on the vessel's bright metal and in its glare, by up to 7 levels.
  * In the next run (22:44) this page was identical three times, and so were five fresh pages without one

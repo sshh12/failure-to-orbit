@@ -1,5 +1,5 @@
 /**
- * Events on a conic (docs/research/sim-design.md 3.3): analytic radius crossings (SOI exit, atmosphere
+ * Events on a conic: analytic radius crossings (SOI exit, atmosphere
  * entry, altitude shells), terrain impact (max-elevation shell entry, then a march against a caller-supplied
  * coarse height function), child-SOI entry (guaranteed-safe sampling + Brent + grazing-minimum check) and
  * closest approach to a body.
@@ -284,7 +284,7 @@ export function findImpact(system: BodySystem, o: Orbit, tFrom: number, tTo: num
     propagateInto(o, t, r, v);
     return { t, r, v, height };
   };
-  // A body without a solid surface ends a trajectory at its floor (ARCHITECTURE 8.3); a spheroid without
+  // A body without a solid surface ends a trajectory at its floor; a spheroid without
   // terrain data is its reference surface. Both are height functions of the direction for the march below.
   const floor = floorAltitude(def) ?? 0;
   if ((!heightFn || !def.terrain) && (def.shape !== undefined || body.surface === 'none')) {
@@ -378,7 +378,7 @@ const periapsisSpeed = (mu: number, p: number, e: number): number => Math.sqrt(m
  * The smallest step of the SOI-entry sampler for a child: min(SOI_MIN_STEP, Rsoi / (4 V)) with V the largest
  * speed of the vessel relative to the child while the vessel is within reach of the child's orbit (vis-viva at
  * the innermost radius of that band, plus the child's speed bound), so that even the smallest spheres
- * (Phobos 16.6 km at 2 km/s relative, crossed in 8 s) cannot be stepped over (ARCHITECTURE 8.4).
+ * (Phobos 16.6 km at 2 km/s relative, crossed in 8 s) cannot be stepped over.
  */
 export function soiStepFloor(o: Orbit, rsoi: number, childBounds: { rMin: number; vMax: number }): number {
   const c = o.conic;
@@ -484,7 +484,7 @@ export const CLOSEST_APPROACH_MAX_SAMPLES = 20000;
 
 /**
  * Local minima of the distance to body `targetId` (which must orbit the orbit's body) over the patch window
- * [tFrom, tTo] (ARCHITECTURE 8.4: an adaptive scan over the horizon), refined by golden section to 1 s; the
+ * [tFrom, tTo] (an adaptive scan over the horizon), refined by golden section to 1 s; the
  * first `maxCount` in time order. The scan takes `samples` points per the shorter of the two periods (the
  * vessel's and the target's mean period), at least `samples` over the window: so a window of up to one
  * period is sampled exactly as v1 did (64 points over it), and a long heliocentric window against a fast

@@ -6,7 +6,7 @@
  *    resolution in the transparent pass (a surface with a thickness, integrated in closed form along the view
  *    ray); the fine spray it leaves in the air is a volume in the half-resolution pass. The droplets that leave
  *    its rim are particles (director.ts). All of it is TRANSLUCENT WATER LIT BY THE SKY AND THE SUN, NEVER
- *    BRIGHTER THAN A WHITE CARD IN THE SAME LIGHT (sprayLight.ts; request vfx-14).
+ *    BRIGHTER THAN A WHITE CARD IN THE SAME LIGHT (sprayLight.ts).
  *  - The foam: a patch of white water at the entry point that spreads as a ring and breaks up over half a
  *    minute. A decal on the water surface in the transparent pass: on whatever water the scene holds there
  *    (the far sheet of the G-buffer or the forward-drawn sea in front of the opaque scene), so it rides the
@@ -364,7 +364,7 @@ fn sheetGeom(C: Crown, p: vec3f, lod: f32) -> SheetGeom {
         // The sheet is a wall of water with lumps, drawn out along its flight: thicker at its root, thin between
         // the lumps and towards the rim, torn from the rim downwards into ligaments (holes where the noise is low,
         // more with time). Its edges are as soft as its thinning: the tears and the rim fade over a fifth of the
-        // noise's range and half the rim's height (request vfx-14: never a solid fill with a hard outline).
+        // noise's range and half the rim's height (never a solid fill with a hard outline).
         let lump = vfxNoiseLod(vec3f(ang * 3.1, p.y / foot * 1.3 - age * 0.3 + seed * 5.1), lod * 1.5);
         let fine = vfxNoiseLod(vec3f(ang * 8.0, p.y / foot * 1.4 - age * 0.7 + seed * 1.3), lod * 4.0);
         let grain = vfxNoiseLod(vec3f(ang * 21.0, p.y / foot * 2.6 - age * 1.3 + seed * 2.9), lod * 10.0);

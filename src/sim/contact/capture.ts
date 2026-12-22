@@ -1,6 +1,6 @@
 /**
- * Docking ports as geometry and as an island item (ARCHITECTURE 7.5; docs/research/v2/fleet-docking.md 3.2,
- * 3.3): the frame of a port, the capture envelope measured between two port frames, and the form in which the
+ * Docking ports as geometry and as an island item:
+ * the frame of a port, the capture envelope measured between two port frames, and the form in which the
  * island keeps what stands between two ports (`CaptureConstraint.state`).
  *
  * THE PORT FRAME of a `dockingPort` module: the point of its attach node (the mating face), the node's

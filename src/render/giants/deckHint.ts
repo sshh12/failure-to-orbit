@@ -1,8 +1,8 @@
 /**
- * THE DECK's HINT TO THE METER (request core-23, the lead's ruling of 2026-12-15; written by the core's builder of round
+ * THE DECK's HINT TO THE METER (the lead's ruling of 2026-12-15; written by the core's builder of round
  * picture-stability 9 by the lead's leave). A giant's whole lit disc is cloud top, a world whose every pixel is its
  * brightest ground: it tells the meter its sunlit surface as the rings do (`addLitHint`), so that rule 10 of the meter
- * seats it - its incident reading, a white card at 0.59 pre-exposed (RENDER_API 13.1, rule 10) - and not the general
+ * seats it - its incident reading, a white card at 0.59 pre-exposed - and not the general
  * incident bound at the camera. The deck is opaque geometry the meter's histogram already holds: the hint is told as such
  * (`geometry`) and adds no pixel. What it tells is THE LIT DISC: its share of the frame and the mean luminance of its lit
  * pixels, of a Lambert sphere of the equatorial radius whose geometric albedo is the body's `meanColor` (the deck's mean

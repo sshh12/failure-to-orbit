@@ -1,5 +1,5 @@
 /**
- * A CRAFT WHOSE LEGS GIVE WAY MEETS THE GROUND (request contact-docking-7; contact-docking builder 14). Until the cure a
+ * A CRAFT WHOSE LEGS GIVE WAY MEETS THE GROUND (contact-docking builder 14). Until the cure a
  * collapsed leg carried nothing and nothing else of the lander was a contact until its descent stage met the ground: it
  * fell on under gravity alone, its gear up to 1.05 m in the ground, until that stage's impact destroyed it; and the gear,
  * flung off as a piece of its own, fell 2.4 to 3.3 m in before its hinges met the ground. Now what is left of a collapsed

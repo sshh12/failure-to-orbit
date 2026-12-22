@@ -1,6 +1,6 @@
 /**
  * The engines a part carries and the key a part's presentation state is filed under, both from the snapshot
- * alone (ARCHITECTURE 18.7; presentation-sweep): no vehicle definition is indexed by a runtime id and no id is
+ * alone (presentation-sweep): no vehicle definition is indexed by a runtime id and no id is
  * taken apart.
  *
  *  - `engineMounts` gives, for every vehicle of the library as the simulation assembles it, exactly the
@@ -66,7 +66,7 @@ describe('engine mounts from the part list', () => {
       expect([...got.entries()].sort(), vehicle.id).toEqual([...expected.entries()].sort());
     }
     // Engines on node mounts and motor packs without nodes: both kinds are in the comparison above, in the stack
-    // that has both (not every vehicle of the fleet has a motor pack: request fleet-data-2).
+    // that has both (not every vehicle of the fleet has a motor pack).
     const engines = defs.vehicles['meridian-lunar']!.parts.filter((p) => isEngine(p.def));
     expect(engines.some((p) => defs.parts[p.def]!.attachNodes.length > 0)).toBe(true);
     expect(engines.some((p) => defs.parts[p.def]!.attachNodes.length === 0)).toBe(true);

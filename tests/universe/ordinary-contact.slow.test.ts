@@ -1,5 +1,5 @@
 /**
- * REQUEST -44 ITEM 2's LINES AS THE LEAD RESTATED THEM (request lead-26, his first answer, 5; the weights of 2026-12-15,
+ * REQUEST -44 ITEM 2's LINES AS THE LEAD RESTATED THEM (his first answer, 5; the weights of 2026-12-15,
  * f82c6ce7), FLOWN ON A HOST OF A SHARED UNIVERSE in passes of a control tick of up-time (the shard's: it sleeps to the next
  * control-tick boundary between passes), the rules in force, and the allowance at a quarter of it (208, the room of four):
  *

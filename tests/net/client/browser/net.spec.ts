@@ -5,7 +5,7 @@
  *
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test -c tests/net/client/browser/playwright.config.ts
  *
- * The pages are a snapshot of HEAD (PACKAGE_RULES 14a): commit before a run. The page draws with canvas 2D and
+ * The pages are a snapshot of HEAD: commit before a run. The page draws with canvas 2D and
  * uses no WebGPU, so no adapter is asserted; the run goes through the GPU gate as every Chrome run does.
  * Pictures go to out/screens/netcode-client/ and are LOOKED AT before a word about them is written.
  */

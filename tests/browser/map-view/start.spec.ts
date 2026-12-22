@@ -1,5 +1,5 @@
 /**
- * map-view, THE START (request map-view-8: the overlay's four pipelines were made synchronously in the map's
+ * map-view, THE START (the overlay's four pipelines were made synchronously in the map's
  * start, and the display was late by 183 and 67 ms behind it with no long task). On the map lab:
  *
  *  1. THE START CREATES NO PIPELINE SYNCHRONOUSLY: inside the feature's start (`lab.start:map`) the device is

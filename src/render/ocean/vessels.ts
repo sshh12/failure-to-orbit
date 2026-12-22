@@ -268,7 +268,7 @@ export class OceanVessels {
         const speed = e.speed;
         // What the shaders need of an impact, in one number: the hull's radius at the waterline R0 to the centimetre
         // (round terrain-sea 5; was the sphere about the vessel's origin), and above it (in the third and fourth decimal)
-        // the strength of the impact, entry speed / 6 m/s up to 1 (request vfx-9).
+        // the strength of the impact, entry speed / 6 m/s up to 1.
         const hull = hullRadius(v, this.ctx.defs.parts);
         const r0 = Math.round(waterlineRadius(v, this.ctx.defs.parts, v3.normalize(rel)) * 100) / 100;
         // (An impact the shaders cannot draw is none: a number that is not finite here would be in every pixel's sum.)
@@ -347,7 +347,7 @@ export class OceanVessels {
 
     // Wake texture centred on the first vessel at the water that the chart holds (snapped to whole texels,
     // planet-fixed). A vessel at the water beyond the chart's hemisphere - a craft on the first site's pad while the
-    // camera is at the second, on the other side of the planet - has no place on it (request ocean-23: its missing
+    // camera is at the second, on the other side of the planet - has no place on it (its missing
     // coordinates threw here, every frame, and a page that switches a throwing feature off kept the near field it
     // had last published: the terrain left out its sea sheet and the dry seabed stood where the water was).
     let lead: (typeof list)[number] | undefined;

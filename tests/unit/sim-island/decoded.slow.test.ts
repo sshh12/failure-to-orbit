@@ -1,5 +1,5 @@
 /**
- * AN ISLAND DECODED FROM ITS CODEC IS THE ISLAND THAT WAS NEVER ENCODED (request island-core-11; hand-off 1.5,
+ * AN ISLAND DECODED FROM ITS CODEC IS THE ISLAND THAT WAS NEVER ENCODED (hand-off 1.5,
  * invariant 1, and 1.6). Not only the same hash: THE SAME ANSWER TO EVERY NEXT CALL, and so the same state for
  * as long as the two are given the same calls. A host restores an island from a checkpoint and replays its
  * journal; a replica is an island decoded at an `islandEnter`; both rest on it.
@@ -27,7 +27,7 @@
  *  - THE ASSERTION MODE (`auditArmedTier`) is on in all of them, on both islands: every answer of the Armed
  *    tier's schedule is compared with the rule evaluated on every pair at every test tick, from what `encode`
  *    writes. The schedule is derived and differs between the two islands; what it answers may not.
- *  - THE STATE COPY ON A RING (request island-core-12; `rollbacks`): over the same sequences an island that
+ *  - THE STATE COPY ON A RING (`rollbacks`): over the same sequences an island that
  *    keeps `saveState` states of itself is rolled back after every call (`restoreState`, in place or through
  *    the bytes of the state's shape) and given the calls since again beside the island decoded from its bytes
  *    of that point: one answer to every call.
@@ -705,7 +705,7 @@ const FAR_CALLS: readonly Op['k'][] = ['outside', 'guest', 'join', 'park'];
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
- * THE STATE COPY OVER THE SAME SEQUENCES (request island-core-12; `Island.saveState` / `restoreState`): a second
+ * THE STATE COPY OVER THE SAME SEQUENCES (`Island.saveState` / `restoreState`): a second
  * island is given every call beside the one that was never encoded and keeps a state of itself before every
  * call, in a ring of states that are written again (`StateRing`: with the island's bytes of each shape a
  * state names). After every call it is ROLLED BACK up to eleven calls (as far as the far set did not change:

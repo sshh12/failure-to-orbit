@@ -1,5 +1,5 @@
 /**
- * Separation clearance (ARCHITECTURE section 1, row 27): vessels do not collide in this simulation, so
+ * Separation clearance (row 27): vessels do not collide in this simulation, so
  * clean separation is a property of the data - impulses, retro and ullage motors, the evasion burn, the
  * fire-in-the-hole sequence. After each of the ten stage events, flown at the stage's nominal conditions
  * (residual rates up to 1 deg/s, the continuing vessel accelerating), the clearance between every pair of

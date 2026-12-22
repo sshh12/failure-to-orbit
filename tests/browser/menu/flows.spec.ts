@@ -1,5 +1,5 @@
 /**
- * The flows the review of 2026-11-24 found broken (docs/qa/v2/shell-menu.review-1.md, Part B), each as the
+ * The flows the review of 2026-11-24 found broken (Part B), each as the
  * browser test that would have caught it, over stores that TICK:
  *   blocker 2  Abandon asks first and states the rule's effect; Rename has a real field; failures are shown;
  *   blocker 3  a waiting launch request follows the player as a chip, its seat leads to the pad through the

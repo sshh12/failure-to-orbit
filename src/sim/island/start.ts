@@ -1,7 +1,7 @@
 /**
  * The start state of a scenario: the scenario's vehicle assembled and placed (on a pad, on an orbit, at a
- * state, or set down on a surface). Spawn poses on pads take this over in `src/universe` (MIGRATION_V2
- * section 5); the placing itself is v1's, unchanged. (It stood in src/sim/world until session-switch: it reads
+ * state, or set down on a surface). Spawn poses on pads take this over in `src/universe`;
+ * the placing itself is v1's, unchanged. (It stood in src/sim/world until session-switch: it reads
  * the island's environment and terrain policy, and a session of src/session places its craft with it.)
  */
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
@@ -141,7 +141,7 @@ export function scenarioOf(defs: DefLibrary, scenarioId: string): { scenario: Sc
 }
 
 /**
- * The terrain a start needs, requested and awaited (ARCHITECTURE 7.6, the await protocol): the pad's disc, or
+ * The terrain a start needs, requested and awaited (the await protocol): the pad's disc, or
  * the disc under a vessel that starts on the ground or low. Resolves when every request so far is in; rejects
  * when the terrain authority refuses one of them for its byte budget (the session cannot start: its `ready`
  * says why).

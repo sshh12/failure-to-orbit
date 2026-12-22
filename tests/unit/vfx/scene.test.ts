@@ -1,5 +1,5 @@
 /**
- * The scene the effects belong to (request app-integration-31): what the old scene emitted is gone when the
+ * The scene the effects belong to: what the old scene emitted is gone when the
  * page draws another one, and what lives in the effect domain goes on ageing while no vessel is in focus.
  *
  *  - `SceneClock`: a snapshot continues the scene of the frame before by its clock and its scenario;

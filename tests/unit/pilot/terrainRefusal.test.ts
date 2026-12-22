@@ -1,5 +1,5 @@
 /**
- * A terrain load that is REFUSED must not hang a headless run (request universe-directory-3; the terrain
+ * A terrain load that is REFUSED must not hang a headless run (the terrain
  * protocol of src/core/contracts/session.ts; review 2 of solar-system-sim, finding N1).
  *
  * The terrain authority may refuse a load for its byte budget. The session then holds its clock, and what

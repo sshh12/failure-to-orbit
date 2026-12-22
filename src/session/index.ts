@@ -1,9 +1,9 @@
 /**
- * The in-process session (docs/ARCHITECTURE.md 7.1, "Session", and 17.1; src/core/contracts/session.ts).
+ * The in-process session ("Session", and 17.1; src/core/contracts/session.ts).
  *
  * `createSession(defs, scenarioId, { terrain })` is what the app loop, the pilots, the tools and the tests
  * hold: a `LocalSession` over the in-process universe of src/universe (a directory, its host of real
- * islands, `rules/local.json`), since session-switch (MIGRATION_V2 step 4.3). It speaks the v2 snapshot: the
+ * islands, `rules/local.json`), since session-switch. It speaks the v2 snapshot: the
  * render root at the active vessel's SOI body with a rebase when it changes, a private clock, craft blocks.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -21,7 +21,7 @@ export interface SessionOptions {
   /** Where craft ids come from. Default: the local universe's seeded counter, so a session is reproducible. */
   ids?: CraftIdSource;
   /**
-   * The render root of the snapshots (ARCHITECTURE section 3). 'soiBody' (the default): the origin of every
+   * The render root of the snapshots. 'soiBody' (the default): the origin of every
    * `...Root` field is the centre of the active vessel's SOI body. 'rootBody': the origin is the library's root
    * body and is never replaced, for a tool that wants every ROOT position of a whole flight about one body.
    */

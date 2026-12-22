@@ -44,15 +44,15 @@ const SETS: Record<SceneBindingSet, { prelude?: string; slots: Slot[] }> = {
       { key: 'atmosphere.aerialPerspective', decl: 'var aerialPerspectiveTex: texture_3d<f32>;', layout: tex('float', '3d') },
       { key: 'clouds.screen', decl: 'var cloudsScreenTex: texture_2d<f32>;', layout: tex('float') },
       { key: 'clouds.depth', decl: 'var cloudsDepthTex: texture_2d<f32>;', layout: tex('float') },
-      // Last, so that nothing a feature binds after this set moves (request atmosphere-clouds-4).
+      // Last, so that nothing a feature binds after this set moves.
       { key: 'atmosphere.aerialTransmittance', decl: 'var aerialTransmittanceTex: texture_3d<f32>;', layout: tex('float', '3d') },
-      // The shell's in-scatter for a transparent behind a body's limb (request atmosphere-clouds-16, core-19), after the
+      // The shell's in-scatter for a transparent behind a body's limb, after the
       // others for the same reason; read it at the pixel with `shellScatterAt` of the chunk "transparency".
       { key: 'atmosphere.shellScatter', decl: 'var shellScatterTex: texture_2d<f32>;', layout: tex('float') },
     ],
   },
   sceneDepth: { slots: [{ key: 'scene.depth', decl: 'var sceneDepthTex: texture_depth_2d;', layout: tex('depth') }] },
-  // The frame bodies' rings' optical depth by radius, for the chunk 'rings' (ringSunTransmittance; request core-15).
+  // The frame bodies' rings' optical depth by radius, for the chunk 'rings' (ringSunTransmittance).
   rings: { slots: [{ key: 'rings.opticalDepth', decl: 'var ringDepthTex: texture_2d_array<f32>;', layout: tex('float', '2d-array') }] },
   sceneDepthOpaque: { slots: [{ key: 'scene.depthOpaque', decl: 'var sceneDepthOpaqueTex: texture_depth_2d;', layout: tex('depth') }] },
   sceneDepthHalf: { slots: [{ key: 'scene.depthHalf', decl: 'var sceneDepthHalfTex: texture_2d<f32>;', layout: tex('unfilterable-float') }] },
@@ -88,7 +88,7 @@ const SETS: Record<SceneBindingSet, { prelude?: string; slots: Slot[] }> = {
 struct OceanWetness { count: vec4u, vessels: array<OceanVesselWater, ${OCEAN_WETNESS_SLOTS}> }`,
     slots: [{ key: 'ocean.wetness', decl: 'var<uniform> oceanWetness: OceanWetness;', layout: { buffer: { type: 'uniform' } }, buffer: true }],
   },
-  // The reentry sheath seen through a cabin window (request cockpit-13; the 'vfx.plasmaWindow' comment in the contract).
+  // The reentry sheath seen through a cabin window (the 'vfx.plasmaWindow' comment in the contract).
   plasmaWindow: {
     slots: [{ key: 'vfx.plasmaWindow', decl: 'var<uniform> plasmaWindow: vec4f;', layout: { buffer: { type: 'uniform' } }, buffer: true }],
   },

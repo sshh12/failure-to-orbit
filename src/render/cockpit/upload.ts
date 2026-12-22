@@ -1,5 +1,5 @@
 /**
- * THE CABIN'S UPLOAD UNDER A BUDGET A STEP (request cockpit-24). A cabin reaches the GPU a step a frame (the
+ * THE CABIN'S UPLOAD UNDER A BUDGET A STEP. A cabin reaches the GPU a step a frame (the
  * feature calls the upload's `next()` once a frame); no step hands the GPU process more than
  * `UPLOAD_STEP_BYTES`: the vertex and index buffers and the occlusion bake's BVHs are written in slices, the label
  * atlas (painted in the cabin's worker) is copied in bands of `ATLAS_BAND_ROWS` rows, its mips after the last band.

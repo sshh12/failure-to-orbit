@@ -1,5 +1,5 @@
 /**
- * THE GATE'S BLOCK PAGES STILL DO NOT REQUEST THE PROGRAM (app-integration-1's acceptance; ARCHITECTURE 24), on
+ * THE GATE'S BLOCK PAGES STILL DO NOT REQUEST THE PROGRAM (app-integration-1's acceptance), on
  * the page as this package made it: the entry is a 14 kB chunk that asks for the program with `import()`, and a
  * page that passes asks for the endpoint document, the definitions and the boot pack. A visitor the gate turns
  * away must have asked for none of them: not the entry, not the program, not a definition, not a tile.

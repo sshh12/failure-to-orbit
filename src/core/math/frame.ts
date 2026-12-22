@@ -1,5 +1,5 @@
 /**
- * Render-root rebase helpers (docs/ARCHITECTURE.md section 3).
+ * Render-root rebase helpers.
  *
  * Positions handed to presentation are relative to the render root: axes parallel to ICRF, origin near the
  * viewer (`SimSnapshot.frame`). The origin is replaced now and then (a focus change, a sphere-of-influence

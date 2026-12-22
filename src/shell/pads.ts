@@ -1,5 +1,5 @@
 /**
- * Pads, classes and waits for the spawn flow (ARCHITECTURE 5.9, 9.3, 9.4; user decision of 2026-11-13).
+ * Pads, classes and waits for the spawn flow (user decision of 2026-11-13).
  *
  * Every count comes from the site files (`padsOf`) and every state from the lobby's pad states
  * (`ClientStores.pads`); every rate and threshold from the rules document in force. Nothing here states a pad
@@ -46,7 +46,7 @@ export interface ClassOutlook {
   cohortTick: number | null;
   /** True when the menu offers the cohort slot (the live wait exceeds `rules.time.cohortOfferWait`). */
   offerCohort: boolean;
-  /** True when neither a live nor a cohort slot is free inside the horizon (ARCHITECTURE 5.9: say so plainly). */
+  /** True when neither a live nor a cohort slot is free inside the horizon (say so plainly). */
   horizonFull: boolean;
 }
 
@@ -129,8 +129,8 @@ export const classOutlooks = (sites: readonly LaunchSiteDef[], states: readonly 
   PAD_CLASSES.map((c) => classOutlook(sites, states, c, liveTick, rules));
 
 /**
- * Launch slots per wall hour that `padCount` pads give with a mean pad cycle of `cycleSeconds` (ARCHITECTURE
- * 5.9: pads x 3600 / cycle). The cycle is a rules figure (request shell-menu-1); with none the rate is unknown
+ * Launch slots per wall hour that `padCount` pads give with a mean pad cycle of `cycleSeconds`
+ * (pads x 3600 / cycle). The cycle is a rules figure; with none the rate is unknown
  * and the screen does not state one.
  */
 export function launchesPerHour(padCount: number, cycleSeconds: number | null): number | null {

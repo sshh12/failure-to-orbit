@@ -1,5 +1,5 @@
 /**
- * NOTHING TUNNELS (ARCHITECTURE 7.4; the acceptance line of contact-docking): a ferry closing on a station at
+ * NOTHING TUNNELS (the acceptance line of contact-docking): a ferry closing on a station at
  * 0.1, 10, 30, 300, 7,800 and 15,600 m/s, at 64 phases of the step (where in a tick its nose reaches the wall)
  * and 16 lateral offsets along the station: the two never pass through each other, and the regime and what
  * is destroyed are the rule tables'. 6,144 flights. AND WHAT A `collision` EVENT NAMES DESTROYED IS ON NO MEMBER

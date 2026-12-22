@@ -9,7 +9,7 @@ import type { SimSnapshot } from './sim';
 export type AudioBusName = 'engines' | 'aero' | 'reentry' | 'events' | 'cabin' | 'ui' | 'master';
 
 /**
- * v2 buses: menu and flight music, and quick-comms (ARCHITECTURE 22).
+ * v2 buses: menu and flight music, and quick-comms.
  *
  * Not yet members of `AudioBusName`: `AudioProbe.buses` has one entry per bus and the engine builds it
  * (src/audio), so the lead joins this type to `AudioBusName` in the lead step before wave 4.1, when

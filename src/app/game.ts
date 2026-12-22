@@ -95,7 +95,7 @@ import { createStatusLine } from './statusLine';
 import { taskTurn } from './taskTurn';
 import { createFrameTimings, type FrameTimings } from './timing';
 
-/** Longest frame step handed to the simulation and the presentation, s (ARCHITECTURE 5). */
+/** Longest frame step handed to the simulation and the presentation, s. */
 export const MAX_FRAME_SECONDS = 0.1;
 /** Vertices of the collision surface under a pad that one frame prepares for a launch (the session's own figure: about 3 ms of a desktop core). */
 const LAUNCH_SLICE_VERTICES = 1024;
@@ -103,14 +103,14 @@ const LAUNCH_SLICE_VERTICES = 1024;
  * Milliseconds a frame for writing textures that have arrived (the mesh store writes them in pieces of this
  * budget). WHERE FRAMES ARE WATCHED - the title, the hub and its screens, a turntable, a transit's camera
  * flight, a flight - the mesh store's own 2 ms; ONLY WHILE A TRANSIT HOLDS above its pad (the picture waits for
- * the craft anyway) more (request app-integration-32, item 5: "while a transit holds or a loading screen is
+ * the craft anyway) more ("while a transit holds or a loading screen is
  * up"). Builder 3 had the larger budget for the whole menu: on the turntable the craft's full maps then went
  * in at 4 to 8.6 megapixels in single frames, 24 display intervals of 33 ms or more with frame functions of 10
  * to 43 ms (the legs of run l1, the dev server, 2560 x 1440).
  */
 const WATCHED_TEXTURE_UPLOAD_MS = 2;
 const HELD_TRANSIT_TEXTURE_UPLOAD_MS = 8;
-/** Seconds the menu stage's cross-fade takes (request app-integration-41: "about a third of a second"). */
+/** Seconds the menu stage's cross-fade takes ("about a third of a second"). */
 const STAGE_FADE_S = 0.33;
 /** Microtask hops after a frame function before its task is taken for over: a chain of promise continuations that deep is measured whole. */
 const AFTER_FRAME_HOPS = 24;
@@ -180,7 +180,7 @@ const LONG_INTERVALS = 512;
 
 /**
  * A FRAME THAT CAME LATE, WITH WHAT THE PAGE KNOWS OF THE WAIT ("the page never stalls": no display interval of
- * 33 ms or more; requests app-integration-33 and terrain-core-5). Noted by the frame loop at the beginning of the
+ * 33 ms or more). Noted by the frame loop at the beginning of the
  * late frame, from counters it reads every frame: `...Before` is the value at the end of the frame before, the
  * other the value now, so their difference is what happened in the interval.
  */
@@ -207,8 +207,8 @@ export interface LongInterval {
   /** The slice of the launch's rehearsal taken after the frame before this one, if one was: its phase and its time, ms (launchRehearsal.ts). */
   rehearsal?: { phase: string; sliceMs: number };
   /**
-   * What the mesh store handed to the GPU in the frames of the interval, by texture and by feature (request
-   * fleet-pads-2; `MeshSystem.textureWrites`, RENDER_API 10.1): each frame's bytes against its budget.
+   * What the mesh store handed to the GPU in the frames of the interval, by texture and by feature
+   * (`MeshSystem.textureWrites`): each frame's bytes against its budget.
    */
   uploads: TextureUploadFrame[];
 }
@@ -237,7 +237,7 @@ export interface GameDeps {
   /** A frame threw: the loop has stopped; show the message. */
   onFatal: (message: string) => void;
   /**
-   * THE MENU PATH (ARCHITECTURE 23): the shell over the live scene has the page from the title on, and a flight
+   * THE MENU PATH: the shell over the live scene has the page from the title on, and a flight
    * begins where its transit hands over (menu.ts). The page's own universe is then its scene, and Practice.
    * Absent: THE DIRECT PATH, as before the menu existed (`?scenario=`, `&pilot=1`): the scenario is flown at once
    * behind the loading screen.
@@ -327,13 +327,13 @@ export interface Game {
   /** The page's own work before the first frame, by step and by feature (the cold start's record). */
   bootTimeline(): BootTimeline;
   /**
-   * The camera at a frozen start (`?deterministic=1&paused=1`, request lead-6): whether the page is frozen
+   * The camera at a frozen start (`?deterministic=1&paused=1`): whether the page is frozen
    * that way now, whether the camera stood still at the end of the last frame, and the rig steps the last frame
    * took to get it there (1 = it was at rest). Not frozen: always at rest (the camera follows the flight).
    */
   cameraRest(): { frozen: boolean; atRest: boolean; steps: number };
   /**
-   * Frame-exact capture (TestApi.renderExact, RENDER_API section 13): the render core restarts its temporal
+   * Frame-exact capture (TestApi.renderExact): the render core restarts its temporal
    * sequences, renders exactly `frames` of this game's frames at the fixed 1/60 s step and holds the last one.
    * Needs deterministic mode (`setDeterministic(true)`) and a paused simulation.
    */
@@ -351,8 +351,8 @@ export interface Game {
 }
 
 /**
- * Make the game. WHERE A SESSION IS LET GO, IT IS DISPOSED (`FlightSession.dispose`; docs/handoff/session-switch.md
- * 11.4): here when the game cannot be made after its session exists (the renderer's creation fails, the start's
+ * Make the game. WHERE A SESSION IS LET GO, IT IS DISPOSED (`FlightSession.dispose`):
+ * here when the game cannot be made after its session exists (the renderer's creation fails, the start's
  * ground is refused); in the frame loop when a frame throws; in `Game.stop()`, which the page calls when it goes.
  */
 export async function createGame(deps: GameDeps): Promise<Game> {
@@ -370,7 +370,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
   // ---------------------------------------------------------------------------------------------- input
   // Windowed and uncaptured unless asked for (`?capture=1`): every binding works without the keyboard lock (they
-  // avoid Ctrl / Alt / Meta); the HUD's capture switch turns fullscreen + lock on and off (request flight-ui-7).
+  // avoid Ctrl / Alt / Meta); the HUD's capture switch turns fullscreen + lock on and off.
   // On the menu path the page opens a flight menu (Esc, P: the shell's), so the table's `flightMenu` keys are
   // served; created BEFORE the shell so that its key listener runs first (the Esc that closes the flight menu is
   // still the menu's when the shell sees it).
@@ -433,7 +433,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   if (deps.menu) bootStep('the shell (the title is on the page)', gameFrom);
   /** The graphics profile and the Settings screen's model (menu path; graphics.ts). */
   let graphics: AppGraphics | null = null;
-  // THE BOOT PACK (request app-integration-26, item 1): asked for by the boot as soon as the page knows where its
+  // THE BOOT PACK: asked for by the boot as soon as the page knows where its
   // data comes from (boot.ts: beside the definitions; `begin()` here is that same request), and with the page's
   // one reader BEFORE the terrain feature reads anything: the feature's start waits for it at its first step
   // (features.ts `readerReady`), and ONLY the terrain's - every other start runs beside the pack's download
@@ -447,11 +447,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // --------------------------------------------------------------------------------------- height authority
   // THE DIRECT PATH: started here and awaited below the renderer; its pinned pyramids (levels 0 to the resident
   // level of the launch system's bodies: the largest read of the boot) cross the network while the render core
-  // is made. THE MENU PATH READS NOTHING AT THE AUTHORITY'S CREATION (request app-integration-26, item 2:
-  // `preload: []`; those pyramids were 99.66 MB before the session and the features could be made): the session
+  // is made. THE MENU PATH READS NOTHING AT THE AUTHORITY'S CREATION
+  // (`preload: []`; those pyramids were 99.66 MB before the session and the features could be made): the session
   // and the features are made at once, and the home bodies are asked for beside the features' starts and held
   // for the page's life (homeHeights.ts). THE FIRST FRAME OF THE SCENE WAITS FOR NO HEIGHT: the terrain feature
-  // draws a body the authority does not hold from its tiles (request app-integration-30, terrain-render's
+  // draws a body the authority does not hold from its tiles (terrain-render's
   // 62082888: before it the page stopped in its first frame with the authority's own word, the cold-start
   // builder's run s1). The sites' body is waited for only by what stands on it at the natural height of the
   // ground (a turntable on a pad that states no elevation: menu.ts `displayCraft`), a launch (the session's own
@@ -464,7 +464,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const h = deps.delivery.heights;
     return { detail: `ground heights read (${(h.bytes / 1e6).toFixed(1)} MB)`, done: h.answered, total: h.asked };
   });
-  // THE AUTHORITY IS GIVEN THE PAGE'S TURN (request terrain-core-5, the cure of app-integration-33): what its source
+  // THE AUTHORITY IS GIVEN THE PAGE'S TURN (the cure of app-integration-33): what its source
   // answers is then taken up in slices of two height tiles with a turn of the event loop between two - a frame
   // that is due is drawn between them - instead of where each answer arrives (the home bodies' 1,530 tiles within
   // half a second of the key: nine consecutive frames of 33 to 117 ms, run m4). The same bits either way; a load
@@ -541,8 +541,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   terrainOrNull = terrain;
   bootStep(deps.menu ? 'the height authority (it reads nothing at its creation)' : 'the height authority (the launch systems\' pyramids)', gameFrom);
   const sessionFrom = performance.now();
-  // On the menu path a launch is answered IN SLICES, one per `advance` (docs/handoff/session-switch.md, round 3;
-  // request app-integration-17): in one piece it held the launch key's task for 527 ms. The frame loop advances
+  // On the menu path a launch is answered IN SLICES, one per `advance` (round 3):
+  // in one piece it held the launch key's task for 527 ms. The frame loop advances
   // the session in every frame from the title on, so a pending launch is always carried forward.
   // The vehicle's analysis is the menu's own where its cards have made it (the session then makes none at the launch).
   // (The menu's scene stands at the shared universe's hour where the server has said it: the same sun as on the pads there.)
@@ -639,7 +639,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         features.site.askTextures(request.site, request.pad);
         features.vessels.askTextures(request.vehicleId);
       },
-      // What the stage's data has come to, after a frame (menu.ts `heroShown`, request app-integration-41): the
+      // What the stage's data has come to, after a frame (menu.ts `heroShown`): the
       // vessels not drawn yet and their parts on the way, the pads' structures being built, the height reads.
       stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen }),
       // The ground of the camera's view (the turntable's arrival under cover): the rule the title's key is offered
@@ -769,10 +769,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const status = createStatusLine(uiRoot, { pilotLabel: settings.pilotLabel });
 
   // ------------------------------------------------------------------------------------ cameras and views
-  // The chase rig's defaults frame the nearest body and follow the size of what is left of the vehicle
-  // (request app-integration-10); `resetView()` returns to them after the player has turned the camera. It frames
+  // The chase rig's defaults frame the nearest body and follow the size of what is left of the vehicle;
+  // `resetView()` returns to them after the player has turned the camera. It frames
   // its subject - under canopies the capsule and the canopies - in THE HUD'S FREE AREA, the rectangle its panels
-  // leave clear (request app-integration-44; src/camera chaseSubject.ts `chaseFreeFrame`, src/ui `HudImpl.freeArea`:
+  // leave clear (src/camera chaseSubject.ts `chaseFreeFrame`, src/ui `HudImpl.freeArea`:
   // null while the HUD is hidden, the whole picture then).
   const chase = createChaseRig({ defs, terrain, freeArea: () => hud.freeArea() });
   // The cockpit rig sits in the cockpit layout's default seat; the `ui:nextSeat` key steps through the couches.
@@ -783,7 +783,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
   // ------------------------------------------------------------------------------------- render features
   const features = createGameFeatures({ ctx, gpu, defs, terrain, navball, mfdPainter, uiRoot, tileSource: deps.delivery.spec, readerReady: bootPackIn });
-  // THE FEATURE OBJECTS FOR MEASUREMENTS (request app-integration-39): only with `coredebug=1` in the page's address,
+  // THE FEATURE OBJECTS FOR MEASUREMENTS: only with `coredebug=1` in the page's address,
   // as the core's own `__core`, the objects of `features.list` by id - the ones registered below, not their timing
   // wrappers - so that a measure can switch a feature's own parts (the sky's `parts`) between two captures. The game
   // never reads it; without the switch nothing is published or kept.
@@ -839,11 +839,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // ocean's). Run c12 had it created twice, one behind the other - on the core's default land chunks when the
   // ocean's start ended (2.96 s), again when that stale creation had resolved (7.06 s), the terrain having
   // registered behind its first reads (4.04 s) - and the first frame waited for it until 10.11 s. Since
-  // terrain-render's 076352b1 (request terrain-render-11) the terrain registers before its first await, and it
+  // terrain-render's 076352b1 the terrain registers before its first await, and it
   // is begun first: when the first start is over, every chunk is there. (058c4edc held the first stage's starts
   // over together for that; it is taken out again with this commit: it would hold the lighting back to the
   // terrain's end.)
-  // THE OCEAN'S NEAR SEA (request app-integration-38; the ocean's ce0be86e: its start no longer begins it, its
+  // THE OCEAN'S NEAR SEA (the ocean's ce0be86e: its start no longer begins it, its
   // own task after its first frame does; `ocean.surface` takes the browser 5 to 8 s to create). THE DIRECT PATH
   // asks for it here, before the start: it is begun at the end of the ocean's `init` and its plain `renderer.warm()`
   // waits for it, as its pages were recorded when every start began its near sea. THE MENU PATH LEAVES IT TO THE
@@ -909,7 +909,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // Everything the core and the features of the first stage started ahead (`shaders.warm`: created on the
   // browser's worker threads, several at a time) exists before the first frame, which then compiles none of it:
   // the wait for the pipelines is here, counted on the loading screen's row, not in frames that stand still
-  // (NOTICE-core-5, request app-integration-11 part 1). ON THE MENU PATH THAT IS THE TITLE'S PICTURE'S OWN - the
+  // (NOTICE-core-5). ON THE MENU PATH THAT IS THE TITLE'S PICTURE'S OWN - the
   // core's, the terrain's, the ocean's, the sky's, the air's - and not the craft's, the pads', the effects', the
   // cabin's and the map's, whose starts and pipelines come behind the first frame (run c10 waited 3.24 s here
   // with up to 47 modules compiling at once). A pipeline that fails to build rejects here and the boot fails.
@@ -943,7 +943,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   pipelinesPhase = 'pipelines created ahead of the first frame · shader modules compiled';
   loading.refresh();
   const warmStart = performance.now();
-  // THE MENU PATH'S FIRST FRAME WAITS FOR ITS OWN PICTURE'S PIPELINES ALONE (request app-integration-38): the core's
+  // THE MENU PATH'S FIRST FRAME WAITS FOR ITS OWN PICTURE'S PIPELINES ALONE: the core's
   // and those of the packages the title draws with (startStages.ts `TITLE_PICTURE_PIPELINES`), by the labels of
   // their descriptors. The near sea's, the effects' and the cabin's go on behind it; `isIdle()` stays false while
   // anything is being created, so the title's key and every capture still wait for everything. The direct path
@@ -997,7 +997,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   /** Axes held through the test API (like held keys); undefined = the keyboard's value. */
   const testAxes: Partial<Pick<ControlInputs, 'pitch' | 'yaw' | 'roll' | 'translate'>> = {};
 
-  // The shell's rule (request shell-menu-2; src/shell/leaveOutcome.ts): no active vessel or a failed mission: no
+  // The shell's rule (src/shell/leaveOutcome.ts): no active vessel or a failed mission: no
   // guard; a stage fired: guard; otherwise only when the session's scenario starts somewhere other than a pad.
   const inFlight = (): boolean => !leaving && shouldGuardUnload(snapshot);
   const removeGuard = installUnloadGuard(inFlight);
@@ -1063,7 +1063,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   };
 
   loading.watch('sky', skyProgress);
-  // What the atmosphere feature exposes of its one-off work (request app-integration-11, part 7): the scattering
+  // What the atmosphere feature exposes of its one-off work: the scattering
   // tables and the cloud noise as one flag each, the cloud coverage maps as loaded / total. It has no count
   // inside the tables or the noise, and the ocean (the row's other feature) exposes nothing: its only one-off
   // work is its pipelines, which the row above counts.
@@ -1090,7 +1090,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // (A feature that has not started yet is not idle, and is not asked.)
     const idle = (f: { id: string; isIdle?(): boolean }): boolean => starts.started(f.id) && (f.isIdle === undefined || f.isIdle());
     const out: string[] = [];
-    // THE MENU PATH OFFERS ITS KEY WHEN THE MENU'S DATA IS IN (request app-integration-26, item 4), not when every
+    // THE MENU PATH OFFERS ITS KEY WHEN THE MENU'S DATA IS IN, not when every
     // feature is idle: the title's picture and the hub need the shaders, the star catalogue and the light probe,
     // the air, the clouds and the sea, the tiles the view from the menu's orbit wants and the sound. NOT the
     // home bodies' heights (what stands on a body waits for them itself), NOT the Milky Way's faces (134.5 MB; nothing of them shows on the sunlit planet), not the
@@ -1193,7 +1193,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       // run l1): the turntable's craft and its pad are the hub's first picture below the planet, and a flight
       // shows the cabin. A part's and a structure's geometry is generated in a worker and its maps arrive reduced
       // copies first (`askTextures` asks for both); a cabin's geometry is built in a worker when a cabin of its
-      // layout is first in the scene or asked for (request app-integration-35: not before the title's first
+      // layout is first in the scene or asked for (not before the title's first
       // frame, where the worker would take a core from the terrain's tiles). Asked for only when the sites'
       // body's heights were in, as before, they arrived 5.8 s INTO a quick player's transit on a 50 Mbit/s link:
       // one step of the cabin's upload and a 2048-square map held three frames there, 33, 183 and 317 ms. A cabin
@@ -1252,7 +1252,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
   const frame = (now: number): void => {
     const realDt = deterministic ? 1 / 60 : Math.min(MAX_FRAME_SECONDS, Math.max(0, (now - last) / 1000));
-    // The display's frame interval, for the frame-interval line (ARCHITECTURE 29); not the frames the render
+    // The display's frame interval, for the frame-interval line; not the frames the render
     // core draws in one task for a frame-exact capture.
     const frameMs = now - last;
     if (!renderer.holding) {
@@ -1261,7 +1261,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     }
     last = now;
     const functionFrom = performance.now();
-    // The whole frame function is the CPU line of ARCHITECTURE 17 (window.__perf.cpu, request app-integration-1).
+    // The whole frame function is the CPU line of ARCHITECTURE 17 (window.__perf.cpu).
     ctx.perf.cpuBegin('frame');
     timings.begin();
 
@@ -1272,9 +1272,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const awake = held ? { ...sampled, pressed: new Set<ButtonAction>(), ui: new Set<never>() } : sampled;
     const f = !menu || !menu.owns ? friends.input(awake, snapshot, now / 1000) : awake;
     if (f.ui.has('ui:keyHelp')) hud.toggleKeyHelp();
-    // Home: the chase view back to its default framing (request app-integration-14).
+    // Home: the chase view back to its default framing.
     if (f.ui.has('ui:resetCamera') && views.mode === 'chase') chase.resetView();
-    // V: the next couch of the cabin, in the cockpit view (request core-6); the HUD names the seat.
+    // V: the next couch of the cabin, in the cockpit view; the HUD names the seat.
     if (f.ui.has('ui:nextSeat') && views.mode === 'cockpit') {
       const seat = cockpitRig.cycleSeat();
       const vessel = snapshot.vessels.find((v) => v.id === snapshot.activeVesselId);
@@ -1435,7 +1435,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // ground, or once a transit or a flight has the view (they need the heights and the full maps themselves).
     if (menu && !held && behindHero === null && (menu.heroArrived || menu.inTransit || !menu.owns)) releaseBehindHero(menu.heroArrived ? 'the turntable\'s craft drawn on its ground' : menu.inTransit ? 'a transit' : 'a flight');
     timings.mark('render');
-    // The shell's own frame (its screens read the stores; ARCHITECTURE 17.2), inside the CPU line.
+    // The shell's own frame (its screens read the stores), inside the CPU line.
     if (menu) menu.update(realDt, flightMenuPressed && !held);
     graphics?.frame(realDt);
     timings.mark('shell');
@@ -1590,7 +1590,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
   // ------------------------------------------------------------------------------- the launch's rehearsal
   /**
-   * THE LAUNCH'S REHEARSAL (menu path; launchRehearsal.ts; request app-integration-34): a scratch session launches
+   * THE LAUNCH'S REHEARSAL (menu path; launchRehearsal.ts): a scratch session launches
    * the craft of the definitions' first mission from its pad on the page's own height authority, fires its first
    * stage and flies it past the clamps' release, a slice a frame in frames that have the room - so that the
    * player's own launch and ignition are not the first run of their code. It begins behind the title's key when

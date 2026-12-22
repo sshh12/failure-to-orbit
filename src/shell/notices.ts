@@ -55,7 +55,7 @@ export interface RemovedWords {
   why: string;
 }
 
-/** What was removed while the owner was away: when and why (ARCHITECTURE 15.5: a removal is shown as such, with its reason). */
+/** What was removed while the owner was away: when and why (a removal is shown as such, with its reason). */
 export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, nowWallMs: number, rules: UniverseRules, fmt: Fmt): RemovedWords {
   const span = spans(fmt);
   const e = rules.expiry;

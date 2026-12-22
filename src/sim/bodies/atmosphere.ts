@@ -1,5 +1,5 @@
 /**
- * Physical atmosphere models (docs/research/sim-design.md 8.1): 'ussa76', 'table', 'exponential'.
+ * Physical atmosphere models: 'ussa76', 'table', 'exponential'.
  *
  * Every model fades density AND pressure smoothly to zero between simTop - 10 km and simTop
  * (factor 1 - smoothstep), so drag is exactly zero at the rails boundary; at and above simTop the sample

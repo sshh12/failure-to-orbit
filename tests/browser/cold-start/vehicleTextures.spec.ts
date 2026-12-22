@@ -1,5 +1,5 @@
 /**
- * cold-start, the vehicle's textures (request vehicle-pad-14), measured by themselves on the vehicle lab's pad
+ * cold-start, the vehicle's textures, measured by themselves on the vehicle lab's pad
  * scene (the craft on its pad, the launch complex round it) over an emulated 50 Mbit/s link with the HTTP
  * cache off:
  *   - WHAT IS ASKED AND IN WHICH ORDER: every map of the scene costs two requests, its reduced copy and the

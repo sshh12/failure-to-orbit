@@ -160,7 +160,7 @@ export class LabSim implements LocalSession {
 
   /**
    * ANOTHER SESSION ON THE SAME SITE, as a page gets one when it starts a new flight on the same pad or flies
-   * one scripted shot after another through one renderer (request app-integration-31): the clock is back at
+   * one scripted shot after another through one renderer: the clock is back at
    * the lab's first instant, no vessel, no script, no event waiting. The caller builds its scene again.
    */
   restart(): void {

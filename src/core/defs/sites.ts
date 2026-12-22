@@ -1,5 +1,5 @@
 /**
- * The pads of a launch site (docs/ARCHITECTURE.md 9.3; MIGRATION_V2 step 3.6).
+ * The pads of a launch site.
  *
  * A site has a list of pads (`LaunchSiteDef.pads`, `PadDef`); the first pad stands at the site's reference
  * point (`location.latDeg`, `lonDeg`, `padElevation`), every other pad at its resolved coordinates

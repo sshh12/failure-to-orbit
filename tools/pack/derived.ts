@@ -1,7 +1,7 @@
 /**
  * Files of a packed tile set that are DERIVED from the bake when the set is packed, and are not the bake's own.
  *
- * ONE KIND TODAY, THE REDUCED CLOUD COVER (requests platform-delivery-4 item 2, atmosphere-clouds-14): a tile set
+ * ONE KIND TODAY, THE REDUCED CLOUD COVER (atmosphere-clouds-14): a tile set
  * whose manifest names the global `cloudCoverage` (8192 x 4096, coverage and cloud top, 38 MB as baked) is
  * packed with a second picture of the same map, `globals/cloudCoverage-2048.png`: a quarter of the side, each
  * texel the mean of 4 x 4 texels of the baked map, the same two channels. The packed manifest names it as the

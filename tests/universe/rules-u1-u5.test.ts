@@ -1,5 +1,5 @@
 /**
- * U1 to U5 (ARCHITECTURE 5.3): forward only, the solid window, interaction, the claim in three steps, and
+ * U1 to U5: forward only, the solid window, interaction, the claim in three steps, and
  * materialising beside a vessel. One test (or more) per rule, each failing when the rule is removed.
  */
 import { describe, expect, it } from 'vitest';

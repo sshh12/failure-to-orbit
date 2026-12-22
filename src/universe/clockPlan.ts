@@ -1,5 +1,5 @@
 /**
- * What a clock may do now and where it stops (docs/ARCHITECTURE.md 5.2, U6, U7, U10, U11, U17): the plan of
+ * What a clock may do now and where it stops (U6, U7, U10, U11, U17): the plan of
  * a clock, recomputed whenever its situation or its request changes and whenever its schedule reaches the
  * tick it was planned to.
  *

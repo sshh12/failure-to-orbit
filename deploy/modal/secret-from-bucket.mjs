@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Creates (or replaces) a Modal secret in environment `fsp` from a Railway bucket credential read on stdin,
- * printing nothing secret (ARCHITECTURE 16.2, "Secrets": the dumps credential exists outside Railway only as
+ * printing nothing secret ("Secrets": the dumps credential exists outside Railway only as
  * the Modal secret `fsp-dumps`, for fsp-offsite and fsp-audit).
  *
  * The values never touch a file or a command line: they go to a Python child on its stdin, which writes the

@@ -1,5 +1,5 @@
 /**
- * Prediction at solar-system scale on the staged library (ARCHITECTURE 8.4; the audit's section 5.4):
+ * Prediction at solar-system scale on the staged library (the audit's section 5.4):
  *  - a low-Earth departure with a 3,600 m/s node: Earth's SOI exit, then a heliocentric patch;
  *  - a heliocentric trajectory built to pass 4,000 km over Mars 120 days later: a Mars patch of non-zero length
  *    WITH its periapsis marker (the zero-length-patch defect of the 60-day horizon counted from the list start);

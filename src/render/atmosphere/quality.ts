@@ -1,10 +1,10 @@
 /**
- * The atmosphere feature's quality settings (ARCHITECTURE 18.8; frontend-ux 9.4; RENDER_API section 20), both
+ * The atmosphere feature's quality settings (frontend-ux 9.4), both
  * live (read every frame):
  *  - clouds: the step budget of a cloud ray (clouds.ts `stepBudget`), before the governor's quality scale;
  *  - atmosphere: the samples of a shell that fills the view (select.ts `baseSteps`).
  * Ultra holds the values the feature used before the settings existed (96 and 24), so Ultra is the same
- * picture. Cost models measured on the reference GPU (RTX 5090, 2560 x 1440, attribution mode, every other setting at Ultra; docs/handoff/capability-settings.md section 6), in the lift-off: the cloud march barely follows the internal
+ * picture. Cost models measured on the reference GPU (RTX 5090, 2560 x 1440, attribution mode, every other setting at Ultra), in the lift-off: the cloud march barely follows the internal
  * resolution (its fresh samples are a quarter of the pixels, its shadow maps have sizes of their own).
  */
 import type { FeatureQualityDecl } from '@/core/contracts/render';

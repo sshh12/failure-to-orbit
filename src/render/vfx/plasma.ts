@@ -364,7 +364,7 @@ fn plasmaBody(I: PlasmaInst, p: vec3f) -> BodyAt {
       let na = vfxNoiseLod((qa - v * (dot(qa, v) * 0.84)) * (1.5 / Rb) + seed, lod);
       let nb = vfxNoiseLod((qb - v * (dot(qb, v) * 0.84)) * (1.5 / Rb) + seed + vec3f(0.37, 0.71, 0.13), lod);
       let stream = 1.0 - e;
-      // AN EMITTER HAS NO DARK PARTS (request vfx-16): the structure is brighter streaks in a dimmer glow. The noise's
+      // AN EMITTER HAS NO DARK PARTS: the structure is brighter streaks in a dimmer glow. The noise's
       // swing below its mean is held to a quarter of its swing above (it went down to 0.15 of the glow: holes in the
       // layer, darker than the gas round them, that read as smoke at night); the glow under the streaks is 0.8 of
       // the layer's, and the mean of the two is about the old mean.
@@ -480,7 +480,7 @@ export class PlasmaRenderer {
   private readonly group: GPUBindGroup;
   private readonly pipeline: Tracked<GPURenderPipeline>;
   private placed: PlacedPlasma[] = [];
-  /** 'vfx.plasmaWindow' (request cockpit-13): what a lee-side cabin window of the active vessel sees of the sheath. */
+  /** 'vfx.plasmaWindow': what a lee-side cabin window of the active vessel sees of the sheath. */
   private readonly windowBuffer: GPUBuffer;
   private readonly windowData = new Float32Array(PLASMA_WINDOW_BYTES / 4);
   private windowWritten = false;

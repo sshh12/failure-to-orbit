@@ -151,7 +151,7 @@ export interface HudOptions {
   /** Further buttons on the key card's head (the launch guide). */
   helpActions?: readonly HudFailureAction[];
   /**
-   * Raster the HUD's later looks ahead, once, at `mount` (request flight-ui-12; src/core/ui/warmRoots.ts and `warm` below).
+   * Raster the HUD's later looks ahead, once, at `mount` (src/core/ui/warmRoots.ts and `warm` below).
    * Default true; false leaves it out (the flight-ui lab's `&warm=0`, the A/B of its trace).
    */
   warmAhead?: boolean;
@@ -198,7 +198,7 @@ export interface HudImpl extends Hud {
   landingTargetRows(): [string, string][] | null;
   /** Current notifications (oldest first). */
   notifications(): string[];
-  /** The later looks rastered ahead at `mount` (request flight-ui-12): where that stands, for a test hook. */
+  /** The later looks rastered ahead at `mount`: where that stands, for a test hook. */
   readonly warm: Readonly<WarmState & { outside: number; outsideWhat: readonly string[] }>;
   /**
    * THE FREE AREA OF THE PICTURE (flight-view round 2; what the chase camera fits its subject in): the rectangle the
@@ -1477,7 +1477,7 @@ export function createHud(opts: HudOptions): HudImpl {
 
   // ------------------------------------------------------------------------- the later looks, rastered ahead
   /**
-   * THE HUD'S LATER LOOKS RASTERED AHEAD (request flight-ui-12, and flight-ui-11's B35: the first show of a look
+   * THE HUD'S LATER LOOKS RASTERED AHEAD (and flight-ui-11's B35: the first show of a look
    * waits for Chrome to compile its raster pipeline - 33 to 77 ms in the mission's `tli:align`, when the burn panel
    * pulsed and the maneuver hold came on). Once, at `mount` - before the flight's first frame on the direct path,
    * behind the title or the transit on the menu's, where the HUD itself is still hidden - WARM_VARIANTS copies of

@@ -1,5 +1,5 @@
 /**
- * Frame-exact captures of the atmosphere and the clouds (request core-4; RENDER_API section 13): a view
+ * Frame-exact captures of the atmosphere and the clouds: a view
  * captured with `window.__test.renderExact` is the same picture, bit for bit, on the same page after another
  * history (animated frames, another view and another sun in between) and on two fresh loads. What makes it
  * so in this package: `AtmosphereFeature.resetTemporal()` (cloud history, shadow map, light-change detection,

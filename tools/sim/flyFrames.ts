@@ -2,7 +2,7 @@
  * Fly a scenario the way the browser does: `Sim.advance(1/60, onControlTick)` once per frame with the
  * scripted pilot acting in the control ticks, a `snapshot()` per frame (which drains the event queue), on
  * the real baked terrain. Prints how many 60 Hz frames - minutes of real time - each phase of the flight
- * takes at the pilot's warp choices, which is what the browser mission run (docs/ARCHITECTURE.md 18.2)
+ * takes at the pilot's warp choices, which is what the browser mission run
  * will take on the wall clock.
  *
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/sim/flyFrames.ts [--scenario lunar-direct] [--no-await]

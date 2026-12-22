@@ -34,7 +34,7 @@ import { PROFILE_NAMES, profileOf, seeded, World, type Bot, type BotPilot, type 
 export const RUN_KINDS = ['staging', 'overheat', 'landing'] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 
-/** Events that are threshold outcomes (ARCHITECTURE 6.4): never shown before the server's. */
+/** Events that are threshold outcomes: never shown before the server's. */
 const THRESHOLD: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['partDestroyed', 'explosion', 'jointBroken', 'crewLost', 'chuteFailed', 'touchdown', 'splash', 'vesselRemoved', 'collision']);
 
 export interface RunResult {
@@ -111,7 +111,7 @@ export interface RunResult {
   grind?: Bot['grind'];
   /**
    * Members the session's budget let a state form of go and the island was told so by `Island.outcomeLost` (the
-   * harness's dropped-form path, `InProcessServer.replicaLost`, request server-persistence-16; absent in reports of
+   * harness's dropped-form path, `InProcessServer.replicaLost`; absent in reports of
    * before builder 9): each is due a whole outcome at the next control tick.
    */
   outcomesLost?: number;

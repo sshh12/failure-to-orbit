@@ -1,5 +1,5 @@
 /**
- * The UI scrim drawn inside scissors (finding 12 of the presentation sweep's review; RENDER_API 19.3): the
+ * The UI scrim drawn inside scissors (finding 12 of the presentation sweep's review): the
  * picture is, to the bit, the picture of the pass as the sweep made it.
  *
  * The tonemap pass draws the scene without the scrim over the whole frame and the scrim shader inside the

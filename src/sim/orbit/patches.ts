@@ -1,5 +1,5 @@
 /**
- * Patched-conic trajectory prediction (docs/research/sim-design.md 3.3-3.6; Patch contract in
+ * Patched-conic trajectory prediction (Patch contract in
  * src/core/contracts/sim.ts).
  *
  * predictPatches returns two lists:
@@ -44,7 +44,7 @@ import { conicStateAtTime, makeOrbit, NEAR_RADIAL_P, propagate, type Orbit } fro
 import { nodeDeltaVInertial } from './maneuver';
 import { nodesVersusPlane } from './relative';
 
-/** Patches per list (ARCHITECTURE 8.4: a Mars return alone is six to eight; a moon tour more). */
+/** Patches per list (a Mars return alone is six to eight; a moon tour more). */
 export const DEFAULT_MAX_PATCHES = 16;
 /**
  * The horizon v1 gave an open trajectory about a body without a sphere of influence (the root), s (60 days). It is
@@ -53,14 +53,14 @@ export const DEFAULT_MAX_PATCHES = 16;
  * unless a caller passes a `horizon`; a caller that wants v1's passes this.
  */
 export const DEFAULT_HORIZON = 60 * 86400;
-/** No patch is predicted further than this from its start, s (40 years; ARCHITECTURE 8.4). */
+/** No patch is predicted further than this from its start, s (40 years). */
 export const MAX_PATCH_SPAN = 40 * 365.25 * 86400;
 /**
  * Revolutions of a closed patch searched for an encounter by default: 1, v1's window. ARCHITECTURE 8.4's three
  * periods (THREE_PERIOD_ENCOUNTER_SEARCH) are passed by the planners that want them (the planning service, the
  * transfer pilot); as the default they change the World's `patches` block at recorded states (island-core's
  * snapshot reference: qa-translunar's start) and not the flight (the mission flew 36 of 36 at the golden with
- * them on), so the switch of the default is island-core's to take with a re-record (request solar-system-sim-1).
+ * them on), so the switch of the default is island-core's to take with a re-record.
  */
 export const DEFAULT_ENCOUNTER_REVOLUTIONS = 1;
 /** The encounter window of ARCHITECTURE 8.4: three revolutions of a closed patch. */
@@ -74,8 +74,8 @@ export interface PredictOptions {
   /**
    * An explicit horizon for open trajectories about a body without a sphere of influence (the root), s from the
    * start of each list, from every applied node and from every SOI change. Absent (the default): such a patch
-   * runs until it leaves the root's system at `lostDistance`, and no further than MAX_PATCH_SPAN (ARCHITECTURE
-   * 8.4). An open patch inside a sphere of influence runs to its exit (the SOI crossing time; at most
+   * runs until it leaves the root's system at `lostDistance`, and no further than MAX_PATCH_SPAN.
+   * An open patch inside a sphere of influence runs to its exit (the SOI crossing time; at most
    * MAX_PATCH_SPAN) either way.
    */
   horizon?: number;
@@ -390,7 +390,7 @@ function buildMarkers(
       ...latLonOf(system, bodyId, end.r, tEnd),
     });
   }
-  // The same points as the altimeter will read them there (request solar-system-sim-6; review 1, finding 4): beside
+  // The same points as the altimeter will read them there (review 1, finding 4): beside
   // every `altitude`, the altitude above the surface of reference under the point; beside the vacuum periapsis of
   // an entry, the same above the surface under the periapsis.
   for (const m of markers) {
@@ -403,7 +403,7 @@ function buildMarkers(
 }
 
 /**
- * A marker's altitude as the altimeter will read it there (request solar-system-sim-6; review 1, finding 4):
+ * A marker's altitude as the altimeter will read it there (review 1, finding 4):
  * above the body's surface of reference under the marker's point (the spheroid of its shape; less the sea level
  * where the body has an ocean), where `Marker.altitude` is above the reference radius. Undefined for a marker
  * that states no altitude. An impact marker's `altitude` is the height of the ground it meets above the

@@ -1,5 +1,5 @@
 /**
- * THE CABIN'S UPLOAD, STEP BY STEP (request cockpit-24: at the title's key one interval of 33 ms stood behind
+ * THE CABIN'S UPLOAD, STEP BY STEP (at the title's key one interval of 33 ms stood behind
  * `cockpit.prepare` 32 to 33 ms, a step of the cabin's upload). On the cockpit lab, whose scene has a capsule from
  * its first frame and asks for its cabin at once: every displayed frame from the start until the feature is idle,
  * what the feature said of its cabin and how long its `prepare` took (the upload's step runs inside it), and the

@@ -1,5 +1,5 @@
 /**
- * The render root of a session's snapshots (ARCHITECTURE section 3, `SimSnapshot.frame`): the origin of
+ * The render root of a session's snapshots (`SimSnapshot.frame`): the origin of
  * every `...Root` field. It is the centre of the focus vessel's SOI body when that body is a planet or a
  * moon, and the focus island's reference-orbit point where the island integrates offsets from one (the
  * star's sphere of influence), so that ROOT positions near the craft are metres, not astronomical units.

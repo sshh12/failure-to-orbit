@@ -1,6 +1,6 @@
 /**
  * Integration lab (core-support): every render package that exists in the tree, together, on the real baked
- * tiles, for the cross-feature checks no single package can run (ARCHITECTURE 10.1-10.4, 17.1).
+ * tiles, for the cross-feature checks no single package can run.
  *
  *   ?features=all | <list>      packages to load, of terrain, vehicle, cockpit, ocean, sky, atmosphere, vfx
  *                               (default all); a package that is not in the tree is simply absent
@@ -87,7 +87,7 @@ export interface IntegrationLab {
   /** 'real' when the Sim of src/sim drives the page. */
   simKind: 'fake' | 'real';
   /**
-   * The map view (&map=1, request map-view-5), mounted as the app shell mounts it: active while the camera
+   * The map view (&map=1), mounted as the app shell mounts it: active while the camera
    * kind is 'map', updated every frame with the snapshot, the camera and the canvas size in CSS px; with the
    * flight HUD (&flighthud=1) its panels are the map's obstacles. Null without &map=1.
    */
@@ -287,7 +287,7 @@ async function surfacePlace(
 }
 
 /** Stages of the vehicle already fired in each FakeSim scene (the stack that flies that part of the mission). */
-/** Azimuth and elevation (deg) of the sun over the landing target in the `lunarSurface` scene when none is pinned (request vfx-10). */
+/** Azimuth and elevation (deg) of the sun over the landing target in the `lunarSurface` scene when none is pinned. */
 const LUNAR_SURFACE_SUN: readonly [number, number] = [110, 12];
 const SCENE_STAGES: Record<FakeScene, number> = { pad: 0, ascent: 1, lowOrbit: 4, translunar: 5, lunarOrbit: 5, lunarSurface: 6, reentry: 8, chutes: 10 };
 
@@ -326,7 +326,7 @@ function guardFeature(inner: RenderFeature, onThrow: (message: string) => void, 
   if (inner.order !== undefined) feature['order'] = inner.order;
   if (inner.requires !== undefined) feature['requires'] = inner.requires;
   if (inner.quality !== undefined) feature['quality'] = inner.quality;
-  // What the core calls beside the hooks (request atmosphere-clouds-12): a feature with accumulation of its
+  // What the core calls beside the hooks: a feature with accumulation of its
   // own is restarted at a frame-exact capture through `resetTemporal`, and the core asks the object it was
   // given, which is this wrapper. Without this line no feature of any package was restarted on this page.
   // (A member the contract gains later has to be added here too: the wrapper copies named members.)
@@ -423,7 +423,7 @@ async function boot(): Promise<void> {
   // and of the terrain in a picture. No definition file changes.
   // &withart=1: only the presentable vehicles (every part has a visual definition: src/core/access/presentable.ts)
   // and the scenarios that fly them. Off by default: the page has the whole library, and the vehicle feature
-  // neither builds nor reports the vehicles it cannot show (requests fleet-data-2, capability-settings-2).
+  // neither builds nor reports the vehicles it cannot show.
   // &novisual=<part>[,<part>]: those part definitions without their visual, in memory (no definition file
   // changes): the vehicles that hold one are not presentable in this page, whatever the library has models for
   // (tests/browser/integration/presentable.spec.ts).
@@ -460,7 +460,7 @@ async function boot(): Promise<void> {
     sunOverride = sunAtSite(site, az ?? 120, el ?? 40);
   } else if (query.get('sim') !== 'real' && query.get('scene') === 'lunarSurface') {
     // The landing site lies in the dark at the FakeSim's epoch: the scene was a night picture at a night
-    // exposure, judged as a grey day (request vfx-10). By default the sun stands as on an Apollo morning,
+    // exposure, judged as a grey day. By default the sun stands as on an Apollo morning,
     // 12 degrees up in the east-south-east of the landing target; `&sun=...` and setSun() still decide.
     const landing = Object.values(defs.scenarios).find((x) => x.suggestedLanding)?.suggestedLanding;
     if (landing) sunOverride = sunAtSite({ bodyId: landing.bodyId, latDeg: landing.latDeg, lonDeg: landing.lonDeg, alt: 0 }, LUNAR_SURFACE_SUN[0], LUNAR_SURFACE_SUN[1]);
@@ -479,13 +479,13 @@ async function boot(): Promise<void> {
     // (No &vehicle=: the first vehicle of the library that can be shown, request fleet-data-3.)
     const vehicleId = query.get('vehicle') ?? firstPresentableVehicleId(defs) ?? '';
     const real = stage === 'none' ? null : await realVesselParts(defs, vehicleId, stage !== null ? Number(stage) : SCENE_STAGES[scene], problems);
-    // A landed lander stands on its legs (request vehicle-pad-5); &legs=0 keeps them stowed.
+    // A landed lander stands on its legs; &legs=0 keeps them stowed.
     const legsDeployed = scene === 'lunarSurface' && query.get('legs') !== '0';
     const place = await surfacePlace(defs, terrain, scene, real?.parts ?? null, legsDeployed);
     inner = createFakeSim(defs, {
       scene,
       legsDeployed,
-      // The vessel is called what the real simulation calls it: its vehicle's name (request map-view-7).
+      // The vessel is called what the real simulation calls it: its vehicle's name.
       ...(defs.vehicles[vehicleId] ? { vesselName: defs.vehicles[vehicleId]!.name } : {}),
       // The vessel carries the vehicle's id with its parts: the cockpit finds its layout and the vessel
       // visuals their engine children through it.
@@ -565,7 +565,7 @@ async function boot(): Promise<void> {
   const built = buildFeatures(imported.modules, { defs, sim, ctx, gpu: app.gpu, terrain, navball, mfdPainter: createMfdPainter(), query });
   problems.push(...built.problems);
   // Ballast for perf runs: with only some features present the GPU has too little to do and clocks down,
-  // which inflates every pass time (docs/handoff/render-core.md 4.1). Encoded last in the frame (ballast.ts).
+  // which inflates every pass time. Encoded last in the frame (ballast.ts).
   const firstSite = Object.values(defs.sites)[0];
   const endBallast = query.get('ballast') === '1' ? createEndBallast() : null;
   if (endBallast) await app.renderer.addFeature(endBallast.feature);
@@ -688,8 +688,8 @@ async function boot(): Promise<void> {
     return terrain.heightAt(bodyId, dir);
   };
 
-  // The flight HUD over the canvas (&flighthud=1) and the map view (&map=1), as the app shell mounts them
-  // (request map-view-5): the HUD's panels are the map's obstacles, the map is active in map view only.
+  // The flight HUD over the canvas (&flighthud=1) and the map view (&map=1), as the app shell mounts them:
+  // the HUD's panels are the map's obstacles, the map is active in map view only.
   let hudRects = (): { x: number; y: number; width: number; height: number }[] => [];
   let flightHud: ReturnType<typeof createHud> | null = null;
   let hudHost: HTMLElement | null = null;
@@ -759,7 +759,7 @@ async function boot(): Promise<void> {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
     // The cabin's layout id, as the craft states it (never a vehicle definition).
     const layoutId = v ? (cabinOf(v)?.cockpitId ?? null) : null;
-    // The seat the game's cockpit rig sits in: the cockpit layout's default couch (request cockpit-21).
+    // The seat the game's cockpit rig sits in: the cockpit layout's default couch.
     const found = v ? findCockpitSeat(defs, v) : null;
     if (!v || !found) return null;
     const { part, seat } = found;
@@ -784,7 +784,7 @@ async function boot(): Promise<void> {
   const seatView = (yawDeg: number, pitchDeg: number, eyePart: Vec3 | null): boolean => {
     const find = (snapshot: SimSnapshot): { positionRoot: Vec3; qViewToRoot: ReturnType<typeof lookRotation> } | null => {
       const v = snapshot.vessels.find((x) => x.id === snapshot.activeVesselId);
-      // The seat the game's cockpit rig sits in (the cockpit layout's default couch: request cockpit-21), found
+      // The seat the game's cockpit rig sits in (the cockpit layout's default couch), found
       // through the vessel's craft: a design the library does not know has its cabin all the same.
       const found: { part: PartSnapshot; seat: { pos: [number, number, number]; lookDir: [number, number, number]; upDir: [number, number, number] } } | null = v ? findCockpitSeat(defs, v) : null;
       if (!v || !found) return null;

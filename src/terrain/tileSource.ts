@@ -1,5 +1,5 @@
 /**
- * Tile sources (ARCHITECTURE 10.2, 10.4).
+ * Tile sources.
  *
  * `createTileSource(spec)` turns a `TileSourceSpec` (plain data: a tile worker receives it in its init
  * message) into a `TileSource`:
@@ -14,7 +14,7 @@
  *          and hands the other kinds to this function. Asking this module for `fs` is an error that says so.
  *
  * The fetch source: body-agnostic, every tile set is served at {baseUrl}/{tileset}/manifest.json and
- * {baseUrl}/{tileset}/{layer}/{face}/{level}/{x}/{y}.{ext} (ARCHITECTURE section 10.1). The manifest is
+ * {baseUrl}/{tileset}/{layer}/{face}/{level}/{x}/{y}.{ext}. The manifest is
  * fetched once per tile set and cached; tiles the manifest does not promise are never requested
  * (`layerHasTile` decides) and resolve to null; a failed request for a promised tile rejects (a 404 there is
  * a bake bug, not a normal condition).

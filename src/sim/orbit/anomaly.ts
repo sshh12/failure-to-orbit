@@ -3,8 +3,8 @@
  *
  * The time-since-periapsis relation that stays well conditioned for every eccentricity (including the
  * near-parabolic band) is `timeFromPeriapsis` in src/core/math/conic.ts: one implementation for the sim
- * (tPeriapsis, event times) and for UI consumers of Patch.conic, which call it as `timeSincePeriapsis`
- * (request sim-orbits-3). It is re-exported here so sim code keeps importing it from the orbit package.
+ * (tPeriapsis, event times) and for UI consumers of Patch.conic, which call it as `timeSincePeriapsis`.
+ * It is re-exported here so sim code keeps importing it from the orbit package.
  */
 export { atanhOverX, atanOverX, timeFromPeriapsis } from '../../core/math/conic';
 

@@ -5,7 +5,7 @@
  * and 'local' (the universe is this page's own: a `LocalSession`, on the app until the network client hands a
  * `NetSession` in, and Practice always). Launch, resume, rename and abandon need a reachable universe. A local
  * universe is NOT A FAULT: the top bar says what it is in the neutral tone, without the red dot of a link that
- * is down and without a head count (request shell-menu-10, the lead's decision of 2026-12-03: the menu took
+ * is down and without a head count (the lead's decision of 2026-12-03: the menu took
  * 'local' for down, so a ship left a minute ago in the page's own universe could not be gone back to).
  */
 import type { LinkState } from '@/core/contracts/net';

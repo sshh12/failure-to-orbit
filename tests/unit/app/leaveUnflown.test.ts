@@ -1,5 +1,5 @@
 /**
- * B33 (docs/qa/v2/trailer-platform-feedback.md; request app-integration-37) WITH THE LEAD'S WORD OF 2026-12-08: A CRAFT
+ * B33 WITH THE LEAD'S WORD OF 2026-12-08: A CRAFT
  * THAT NEVER FLEW AND IS LEFT - FROM THE TRANSIT AS FROM THE PAD - IS ROLLED BACK AND ITS PAD IS FREE AT ONCE, BY THE
  * SAME PATH THE LEAVE TAKES (src/app/seatLeaving.ts: one rule, used by the menu host's `leave` and `riseBack`).
  *

@@ -1,5 +1,5 @@
 /**
- * The data-driven key binding table (docs/ARCHITECTURE.md section 11).
+ * The data-driven key binding table.
  *
  * Keys are identified by `KeyboardEvent.code` (the physical key: `KeyW`, `ShiftLeft`, `Digit1`), never by
  * `key` or `keyCode`, so the table works on every keyboard layout and with Shift held.
@@ -225,7 +225,7 @@ export const DEFAULT_BINDINGS: readonly Binding[] = Object.freeze([
   button('BracketRight', 'nextVessel'),
   button('BracketLeft', 'prevVessel'),
   button('F2', 'toggleHud'),
-  // The flight menu over the live flight (ARCHITECTURE 19: Esc and P; P stays so that an Esc the browser took
+  // The flight menu over the live flight (Esc and P; P stays so that an Esc the browser took
   // to leave fullscreen can never trap the player). Esc waits for the menu (`ServedActions.flightMenu`): until
   // a page has one, P is the offline game's pause, as before v2, and Esc is the browser's alone.
   button('Escape', 'flightMenu', { requiresServed: true }),

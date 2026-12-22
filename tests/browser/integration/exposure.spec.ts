@@ -1,5 +1,5 @@
 /**
- * Check (f): exposure and HDR range with every render package present (ARCHITECTURE 10.4): a sunlit vehicle
+ * Check (f): exposure and HDR range with every render package present: a sunlit vehicle
  * against black space and a thin crescent Earth are exposed for the sunlit surface (within 0.5 EV of the
  * sunny-16 value, although almost nothing in the frame is lit), and the sun entering a dark-adapted frame
  * never produces a NaN or a value above HDR_MAX, in the scene target and after the resolve.
@@ -199,7 +199,7 @@ test('from the seat the Earth in the window is shown at its own exposure and the
   record('f.windowMetering', { loaded: info.loaded, seat, leaning, back });
   // From the seat the windows are a seventh of the frame (the pilot's centre couch since 01c4d2f: both forward
   // windows; from the commander's it was a twentieth): the cabin is metered and keyed low (two stops and a
-  // quarter under mid-grey at most), the rule for windows that fill the frame (request cockpit-7, from a
+  // quarter under mid-grey at most), the rule for windows that fill the frame (from a
   // tenth of it) has barely begun, and what shows through the windows has its own exposure: nine stops over
   // the cabin without it (every pixel far above white), now with its brightest tenth just under white.
   expect(seat!.outsideFraction).toBeLessThan(0.2);

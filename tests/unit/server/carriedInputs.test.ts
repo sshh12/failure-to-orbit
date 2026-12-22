@@ -1,5 +1,5 @@
 /**
- * PROTOCOL 10's CARRIER ON THE SHARD (request server-persistence-20; the universe's `MessagesOptions.carryInputs`,
+ * PROTOCOL 10's CARRIER ON THE SHARD (the universe's `MessagesOptions.carryInputs`,
  * F19's 8aa0d66a): the shard's stream states `carryInputs: true` (server/shard/core.ts `streamOf`), so every input
  * an island takes of a carried kind reaches the other sessions aboard as ONE `islandOp` whose body is
  * `{ op: 'input' }` IN PLACE OF THE ISLAND SAID AGAIN (protocol 9's stream sent an `islandEnter` for each). The session

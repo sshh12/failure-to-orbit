@@ -1,5 +1,5 @@
 /**
- * The capability gate's entry (ARCHITECTURE 24; frontend-ux 9.1, 9.7). The page starts it BEFORE the main
+ * The capability gate's entry (frontend-ux 9.1, 9.7). The page starts it BEFORE the main
  * bundle and before any tile request, through the boot module:
  *
  *   <meta name="fto-main" content="/src/app/main.ts" />

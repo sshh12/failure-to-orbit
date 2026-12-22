@@ -1,5 +1,5 @@
 /**
- * THE ENDPOINT DOCUMENT (docs/ARCHITECTURE.md 13.1): a client has no server address compiled in. It is given
+ * THE ENDPOINT DOCUMENT: a client has no server address compiled in. It is given
  * the URL of `/endpoints.json` and nothing else. The document is `{ v, build, gate[], api[], pub[], bootPack }`,
  * each list an ORDERED list of candidates. This module is the reader and the candidate logic; the app's boot,
  * the menu's poller, the bots and the test harness all find the universe through it.

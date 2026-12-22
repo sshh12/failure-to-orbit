@@ -1,5 +1,5 @@
 /**
- * THE OCCLUSION BAKE IN PARTS AGAINST THE ONE PASS (request cockpit-24: the bake's GPU time a step at a time). On
+ * THE OCCLUSION BAKE IN PARTS AGAINST THE ONE PASS (the bake's GPU time a step at a time). On
  * the cockpit lab: the whole baked stream's digest (FNV-1a of every byte), recorded under a tag (BAKE_TAG,
  * out/cockpit/bake-<tag>.json) and, with BAKE_COMPARE=<tag>, said against the record of that tag; and the bake
  * against the CPU's reference at 300 vertices with the cockpit spec's bounds (asserted).

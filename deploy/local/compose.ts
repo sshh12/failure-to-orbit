@@ -1,11 +1,11 @@
 /**
- * The Docker forms of the local stack (ARCHITECTURE 16.4): `--compose` (deploy/local/compose.yml: the roles in
+ * The Docker forms of the local stack: `--compose` (deploy/local/compose.yml: the roles in
  * the pinned image, the Postgres 18 image Railway's template is built on, MinIO as the S3 store for the dump
  * and the upload and presign scripts) and `--db=docker` (the host stack with the compose file's `postgres`
  * service in place of the embedded cluster, behind the same DATABASE_URL on the same port).
  *
  * Machine rule (2026-11-12, the lead): the Docker VM must be capped before any of this runs. The launcher
- * refuses unless %UserProfile%\.wslconfig caps the WSL 2 VM at 6 GB or less (ARCHITECTURE 16.4). It starts
+ * refuses unless %UserProfile%\.wslconfig caps the WSL 2 VM at 6 GB or less. It starts
  * the Docker daemon if it is stopped and stops what it started. The packs bucket of the compose form is the
  * stand-in as a role of the image (`packs-store`, ROLES=standin) over data/packs bind-mounted read-only: on
  * this machine no container reaches a process on the Windows host (measured on the first compose run), so the

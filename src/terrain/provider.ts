@@ -3,7 +3,7 @@
  * RockField and the TerrainBaker the renderer's workers use. Headless and deterministic; the same code runs
  * on the main thread, in workers and in Node.
  *
- * LAZY PER-BODY RESIDENCY (ARCHITECTURE 10.2, 10.5; MIGRATION_V2 4.1c; the contract's interface comment). A served
+ * LAZY PER-BODY RESIDENCY (the contract's interface comment). A served
  * body is either PRELOADED (its manifest read and its resident pyramid pinned at creation and held for the
  * provider's life: v1's behaviour) or LAZY: nothing of it is read at creation; it is loaded (manifest, resident
  * pyramid, sampled flatten discs) by the first `loadBody`, `loadDisc` or `prepareTile` that names it, and RELEASED
@@ -20,8 +20,8 @@
  *
  * Which bodies are preloaded is `TerrainProviderOptions.preload`: 'all', 'launchSystems' (the planet systems of
  * the library's launch sites: Earth and the Moon in the Sun-rooted library; every served body when the library
- * has no site), or a list of body ids. THE DEFAULT (since the activation of the Sun-rooted library, MIGRATION_V2
- * step 4.4): a provider of the WHOLE library (no `bodies` option: the game, a session, a lab) preloads the
+ * has no site), or a list of body ids. THE DEFAULT (since the activation of the Sun-rooted library):
+ * a provider of the WHOLE library (no `bodies` option: the game, a session, a lab) preloads the
  * launch systems and holds every other body lazily, so creating it costs what it cost with three bodies and
  * reads no tile of a body nobody flies to; a provider of a STATED list of bodies (`bodies`: a tile worker, a
  * bake test, a tool) preloads that list, as it always did. On a library whose terrain bodies are all in the
@@ -50,7 +50,7 @@
  * `loadBody` and `loadDisc` resolve to the contract's over-budget result, the v1 forms (`ensureLoaded`,
  * `prepareTile`) reject with the store's `TileBudgetError`.
  *
- * A LOAD THAT DOES NOT HOLD THE HOST'S THREAD (request app-integration-33; intake.ts). The authority owns no
+ * A LOAD THAT DOES NOT HOLD THE HOST'S THREAD (intake.ts). The authority owns no
  * clock and no timer: a host that draws frames GIVES it a turn of its event loop (`yieldTurn`), and then what
  * the source answers is taken up in slices of a stated size (`intakeSliceBytes`, default `INTAKE_SLICE_BYTES`:
  * two height tiles of decoded samples) with the host's turn awaited between two, so a page draws its frames
@@ -104,7 +104,7 @@ export interface TerrainProviderOptions {
   preload?: 'all' | 'launchSystems' | readonly string[];
   /**
    * The shard-wide decoded-tile store to take every tile from instead of decoding from the tile source
-   * (src/terrain/sharedStore.ts; ARCHITECTURE 10.5). Manifests still come from the tile source.
+   * (src/terrain/sharedStore.ts). Manifests still come from the tile source.
    */
   sharedStore?: SharedTileStore;
   /**
@@ -121,7 +121,7 @@ export interface TerrainProviderOptions {
    */
   intakeSliceBytes?: number;
   /**
-   * THE FIELD BY PLACE DECODED IN THE LOAD (request app-integration-33, item 2): a body's field (surfaceField.ts)
+   * THE FIELD BY PLACE DECODED IN THE LOAD: a body's field (surfaceField.ts)
    * is built when the body is loaded - at the creation for a preloaded body, at the end of `loadBody` for a lazy
    * one - in steps of about a millisecond, each in a slice of its own of the intake when the host gave a turn,
    * all at once otherwise; the first `stableSurfaceBoundAt` then finds it built. DEFAULT true. False: built by
@@ -196,7 +196,7 @@ export type TerrainAuthority = TerrainProvider &
     heightParts(bodyId: string, dir: Vec3, lambdaMin: number): HeightParts;
     /**
      * The finest wavelength the PINNED pyramid resolves everywhere on a body, m: the data wavelength of its resident
-     * level R, lambda0 2^-R (request island-core-3). A band-limited query at or above it reads levels 0..R only
+     * level R, lambda0 2^-R. A band-limited query at or above it reads levels 0..R only
      * (the data chain's weight of level R + 1 is zero there, and the amplification's data scale is capped at R),
      * so its answer does not depend on which finer tiles other requests left in the cache: the contract's
      * `stableHeightAt` is `heightAt` at no finer than this band. Throws `TerrainNotLoadedError` on a body that is

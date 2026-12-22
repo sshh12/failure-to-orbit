@@ -1,5 +1,5 @@
 /**
- * Launch-window maths (docs/research/sim-design.md 15.2) - information for the HUD, never automation.
+ * Launch-window maths - information for the HUD, never automation.
  *
  * Target plane = the orbit plane of a body that orbits the launch body (unit normal nT at the start of the
  * search: a frozen ellipse does not precess, and a precessing moon turns its plane by degrees per year at most). Pad direction rP(t) rotates with the launch body.

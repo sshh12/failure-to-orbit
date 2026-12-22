@@ -1,6 +1,6 @@
 /**
  * Menu stores: the client stores and universe commands a lobby session publishes before and around a flight
- * (ARCHITECTURE 17.1, 23, 25; frontend-ux 11), as a recorded fixture for developing and testing the menu with no
+ * (frontend-ux 11), as a recorded fixture for developing and testing the menu with no
  * network. Nothing online exists yet (universe-directory, netcode-client and server-persistence fill the same
  * stores later); every menu screen reads only `ClientStores` and calls only `UniverseCommands`, so the screens
  * built against this fixture run unchanged against the real session.
@@ -526,7 +526,7 @@ export function menuRemovedFixture(defs: DefLibrary, nowWallMs: number): Removed
 
 /**
  * What a returning owner is told the range MOVED while the account had no session (`ShipsMessage.moved`,
- * protocol 6; request universe-directory-9), as the wire states it: oldest first. Two ships of
+ * protocol 6), as the wire states it: oldest first. Two ships of
  * `menuShipsFixture`, each still there (a move removes nothing): the landed one, moved 57 m clear of a craft
  * that came down beside it, and the one in orbit, moved 212 m clear of a craft parked where it stood.
  */

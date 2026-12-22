@@ -4,7 +4,7 @@
  * a frame-exact capture. Unit-tested by tools/dev/baseline-logic.test.ts (vitest); harness.ts supplies the
  * page.
  *
- * THE FIRST-CAPTURE RULE (request core-7). The first frame-exact capture of a freshly loaded page can differ
+ * THE FIRST-CAPTURE RULE. The first frame-exact capture of a freshly loaded page can differ
  * from every later one in a few hundred pixels on the vessel (the sky's environment probe has not converged
  * when every feature reports idle; the fix is the sky package's, after the presentation sweep). Until then a
  * reference capture is three captures: a LEAD-IN, which is thrown away, and two more, which must be identical
@@ -31,7 +31,7 @@ export interface BaselineTolerance {
 export type BaselineStep = { call: string; args?: unknown[]; repeat?: number } | { waitIdle: true } | { waitFrames: number };
 
 export interface BaselineCheckpoint {
-  /** What the checkpoint shows (ARCHITECTURE 31.3, or what of the presentation it guards). */
+  /** What the checkpoint shows (or what of the presentation it guards). */
   what: string;
   /** Path and query of the page it is captured from; null = not framed (no such checkpoint is left). */
   page: string | null;
@@ -77,7 +77,7 @@ export interface BaselineCheckpoint {
     adapter: string;
     tiles: Record<string, string>;
     note: string;
-    /** Per load: pixels in which the discarded lead-in capture differed from the capture that was used (request core-7; information). */
+    /** Per load: pixels in which the discarded lead-in capture differed from the capture that was used (information). */
     leadInDifferingPixels?: number[];
   };
 }
@@ -139,7 +139,7 @@ export class NotFrameExactError extends Error {
 export interface ExactCapture {
   /** The capture: the second of the two that agreed. */
   image: Buffer;
-  /** How the discarded lead-in differed from it (request core-7; information, never a failure). */
+  /** How the discarded lead-in differed from it (information, never a failure). */
   leadIn: ExactPair;
 }
 
@@ -225,7 +225,7 @@ export function manifestProblems(m: BaselineManifest): string[] {
     else if (c.page.startsWith('/labs/')) {
       if (!hasParam(c.page, 'deterministic', '1') || !hasParam(c.page, 'paused', '1')) bad('a lab page is opened frozen: deterministic=1&paused=1 in its query');
     } else if (Array.isArray(setup)) {
-      // The app honours the labs' two parameters from its first frame (request lead-6): the scenario's first
+      // The app honours the labs' two parameters from its first frame: the scenario's first
       // instant is then the picture on every load. Freezing it afterwards, by the test hooks, still counts.
       const byQuery = hasParam(c.page, 'deterministic', '1') && hasParam(c.page, 'paused', '1');
       const bySetup = callsWith(setup, '__test.setDeterministic', true) && callsWith(setup, '__test.setPaused', true);

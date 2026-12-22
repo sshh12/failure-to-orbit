@@ -1,7 +1,6 @@
 /**
  * Types shared by the universe (src/universe), the servers, the network client and the menu: the rules
- * document, the clock and time view, census entries, targets and the view models of the shell
- * (docs/ARCHITECTURE.md sections 5, 13, 15.5, 23, 26).
+ * document, the clock and time view, census entries, targets and the view models of the shell.
  *
  * This file has two sections with different owners:
  *  1. Everything below up to the marker "WIRE MESSAGES": written by the lead (step 3.0 of MIGRATION_V2).
@@ -9,7 +8,7 @@
  *     by the `wire-protocol` package from wave 4. It does not exist yet, on purpose.
  *
  * Time. The canonical universe time is the TICK: an integer count of 1/120 s since J2000.0, carried in a
- * float64 (ARCHITECTURE section 3). `ut = tick / TICKS_PER_SECOND` is derived. Every timer in the game runs
+ * float64. `ut = tick / TICKS_PER_SECOND` is derived. Every timer in the game runs
  * on exactly one of three bases, and every duration in `UniverseRules` names its base in
  * `UNIVERSE_RULE_TIMERS`:
  *   'ticks'   universe ticks of the clock the thing is on; stops when that clock stops
@@ -40,7 +39,7 @@ export type TimerBase = 'ticks' | 'upTime' | 'wall';
 /** Pad classes; a pad hosts its class and anything smaller. */
 export type PadClass = 'light' | 'medium' | 'heavy';
 
-/** The largest vehicle a pad of one class takes (ARCHITECTURE 9.3). Both are positive finite numbers. */
+/** The largest vehicle a pad of one class takes. Both are positive finite numbers. */
 export interface PadClassLimits {
   /** Largest lift-off mass, kg. */
   maxLiftoffMass: number;
@@ -51,7 +50,7 @@ export interface PadClassLimits {
 // ------------------------------------------------------------------------------------------------- rules
 
 /**
- * The lend policy of a craft inside an assembly (ARCHITECTURE 7.5): what the helm may use of it.
+ * The lend policy of a craft inside an assembly: what the helm may use of it.
  * `helm`: who may take the helm of an assembly this craft anchors: its owner only, anyone aboard, or the
  * listed account ids.
  */
@@ -63,7 +62,7 @@ export interface LendPolicy {
 }
 
 /**
- * One versioned document of every tunable number of the shared universe: the time model (ARCHITECTURE 5),
+ * One versioned document of every tunable number of the shared universe: the time model,
  * contact and docking (7.4-7.6), pads (9.4), expiry (15.5) and the per-account bounds (26). Served to
  * clients, which render the rules screen and every countdown from it; nothing in the engine states one of
  * these numbers. Documents live in data/defs/rules/<id>.json (`default` = production, `staging` = lifetimes
@@ -84,7 +83,7 @@ export interface UniverseRules {
   /** When this version took effect, ms since the Unix epoch (shown as "rules changed on ..."); 0 = with the lobby. */
   effectiveWallMs: number;
 
-  /** Clocks, warp and everything about time (ARCHITECTURE 5.2, 5.3). */
+  /** Clocks, warp and everything about time. */
   time: {
     /** U17: no clock runs further ahead of the live clock than this. Default 250 years. */
     leadCap: number;
@@ -146,7 +145,7 @@ export interface UniverseRules {
     /** 6.2: how far a single-owner island may trail its pilot (the commit lag cap). 0 in the first release. */
     lagCap: number;
     /**
-     * 6.2 (request island-core-2): when an unattended member that is not stepped must be stepped again. It is
+     * 6.2: when an unattended member that is not stepped must be stepped again. It is
      * watched for a threshold coming near: a part's skin above `watchTemperatureFraction` of its limit, a
      * joint above `watchJointFraction` of its load limit, or the ground within `watchGroundTime` (s) at its
      * present rate of descent. Fractions in 0..1. Defaults 0.9, 0.8, 2 s.
@@ -154,38 +153,38 @@ export interface UniverseRules {
     watchTemperatureFraction: number;
     watchJointFraction: number;
     watchGroundTime: number;
-    /** 6.2 (request island-core-2): the step of the Reduced tier, s (a whole number of ticks). Default 0.5 s. */
+    /** 6.2: the step of the Reduced tier, s (a whole number of ticks). Default 0.5 s. */
     reducedStep: number;
-    /** 6.2 (request island-core-2): a member that has coasted with nothing acting on it this long goes on rails, s. Default 0.5 s. */
+    /** 6.2: a member that has coasted with nothing acting on it this long goes on rails, s. Default 0.5 s. */
     coastTimeToRails: number;
     /**
-     * 6.2 (request universe-directory-2): the commit lag of an island in the trailing lane is at most
+     * 6.2: the commit lag of an island in the trailing lane is at most
      * `tau / lagTauDivisor` (and at most `lagCap`), where `tau` is the island's smallest reach time to a solid
      * vessel of another owner; it is zero once `tau <= lagZeroTau`, s of the island's own ticks. Defaults 20, 4 s.
      */
     lagTauDivisor: number;
     lagZeroTau: number;
-    /** 6.2 (request universe-directory-2): the jitter buffer of the real-time lane, in control ticks: an input stamped this far ahead of the island's tick is accepted at its stamp. Default 2. */
+    /** 6.2: the jitter buffer of the real-time lane, in control ticks: an input stamped this far ahead of the island's tick is accepted at its stamp. Default 2. */
     jitterControlTicks: number;
     /**
-     * 6.2 (request universe-directory-2): a fate that began in the Reduced tier and that nothing paces (the
+     * 6.2: a fate that began in the Reduced tier and that nothing paces (the
      * deferred lane) is worked off in slices of this long, s of the island's own ticks. Default 60 s.
      */
     deferredSlice: number;
     /**
-     * 5.2 (request universe-directory-7): a clock at 1x that stands within this of its lead cap or of its carry
+     * 5.2: a clock at 1x that stands within this of its lead cap or of its carry
      * limit says so in `ClockState.limitedBy`, s of the clock's ticks. Default 60 s.
      */
     limitNoticeLead: number;
     /**
-     * U10 (request universe-directory-7): a clock's warp is screened for encounters over
+     * U10: a clock's warp is screened for encounters over
      * `max(screenWindowMin, rate x screenWindowPerRate)` ahead of it, and a fate's chain is computed
      * `screenWindowMin` ahead: s of the clock's ticks, and s of the clock per unit of rate. Defaults 1 day, 20 s.
      */
     screenWindowMin: number;
     screenWindowPerRate: number;
     /**
-     * 26 (request universe-directory-7): after a link or a meet request to a pilot was refused or lapsed, the
+     * 26: after a link or a meet request to a pilot was refused or lapsed, the
      * same account may ask the same pilot again after this long, s of up-time; one open request per pair
      * meanwhile. Default 300 s (U9's `advanceRetryInterval`).
      */
@@ -194,13 +193,13 @@ export interface UniverseRules {
     inviteTime: number;
     inviteRetryInterval: number;
     /**
-     * 14 (request universe-directory-7): the census entry of a vessel that is integrated (a burn, an entry)
+     * 14: the census entry of a vessel that is integrated (a burn, an entry)
      * states its new elements at most this often, s of up-time, and at the end of the change
      * (`CensusEntry.thrusting`). Default 1 s.
      */
     censusRefreshInterval: number;
     /**
-     * U6 (request lead-20, the lead's answer of 2026-12-08; protocol 11): IN A SHARED UNIVERSE A CHANGE OF A CLOCK'S RATE AT OR
+     * U6 (the lead's answer of 2026-12-08; protocol 11): IN A SHARED UNIVERSE A CHANGE OF A CLOCK'S RATE AT OR
      * BELOW `physicsWarpMax` TAKES EFFECT THIS LONG AFTER IT IS DECIDED, s of up-time: the clock's word states it as its
      * pending change (`ClockState.pending`) and the island's `rate` input is queued at the decision, stamped at the change's
      * tick and carried when it is queued, so that a replica holds the change at that tick before its session's clock passes
@@ -239,28 +238,28 @@ export interface UniverseRules {
     clearingAccelMax: number;
     clearingTimeout: number;
     /**
-     * 7.3 (request island-core-2): how often the Armed tier tests an unattended member against the armed
+     * 7.3: how often the Armed tier tests an unattended member against the armed
      * margins, s (a whole number of ticks: 12 ticks, 10 Hz). Default 0.1 s.
      */
     armedTestInterval: number;
     /**
-     * 7.3 (request island-core-2): the worst-case mutual acceleration assumed when the time for two members
+     * 7.3: the worst-case mutual acceleration assumed when the time for two members
      * to reach each other is estimated, m/s^2. Default 60.
      */
     reachAcceleration: number;
     /**
-     * 6.2 (request island-core-2): an island's reference orbit is replaced when a member is further from it
+     * 6.2: an island's reference orbit is replaced when a member is further from it
      * than this, m. Default 30 km.
      */
     referenceOffsetMax: number;
     /**
-     * How far a pilot's seat reaches (request island-core-5): the cycling commands (`nextVessel`,
+     * How far a pilot's seat reaches: the cycling commands (`nextVessel`,
      * `prevVessel`) take a commanded vessel that is within this distance of the pilot's own, m, and refuse
      * one beyond it. Default 27 km (v1's bubble).
      */
     seatReach: number;
     /**
-     * 7.3 (request universe-directory-2): the list of the passive vessels that may come within the join
+     * 7.3: the list of the passive vessels that may come within the join
      * distance of an island is made again this often, s of the island's clock. Default 10 s.
      */
     neighbourRefresh: number;
@@ -280,7 +279,7 @@ export interface UniverseRules {
     reconnectGrace: number;
   };
 
-  /** Contact, collisions and damage (ARCHITECTURE 7.4). */
+  /** Contact, collisions and damage. */
   contact: {
     /** Sub-steps per tick of the contact path (4 = 480 Hz) and sequential-impulse iterations. Defaults 4, 8. */
     subSteps: number;
@@ -309,16 +308,16 @@ export interface UniverseRules {
      */
     defaultCrashTolerance: number;
     /**
-     * THE EIGHTEEN NUMBERS BELOW (request server-persistence-13, by request lead-16: the pair pass, the damage
+     * THE EIGHTEEN NUMBERS BELOW (by request lead-16: the pair pass, the damage
      * regimes, the law of a contact's outcomes, fragment merging and the cost backstop) AND THE TWO AFTER THEM
-     * (request server-persistence-15: the tolerance of debris in a lasting contact) ARE THE AUTHORITATIVE
+     * (the tolerance of debris in a lasting contact) ARE THE AUTHORITATIVE
      * ISLAND'S: a replica solves no contact. THEY ARE STATED HERE AND NOT CARRIED BY THE `rules` MESSAGE, AND NO
      * CLIENT READS THEM (protocol 8's layout is unchanged: src/net/codec/common.ts `statedContact`; a receiver's
      * `rules.contact` holds the default document's values, whatever the server's document says). They join the
      * wire at the next protocol step, with the other rule fields that are stated here and not carried
      * (`limits.downstreamStructureBorrow`, `limits.downstreamOutcomeWait`). THREE OF THEM MATTER TO A REPLICA
-     * BEFORE THAT STEP: the outcome tolerances are the reconciliation tolerances a replica corrects by
-     * (ARCHITECTURE 13.4), and a client has them as constants of its own that equal these defaults; a rule set
+     * BEFORE THAT STEP: the outcome tolerances are the reconciliation tolerances a replica corrects by,
+     * and a client has them as constants of its own that equal these defaults; a rule set
      * that states others is not for a server with clients until the fields are on the wire.
      */
     /** THE INTEGRATOR RULE's margin: a pair takes the sub-stepped path in a tick in which its colliders come this close. Default 0.01 m. */
@@ -353,14 +352,14 @@ export interface UniverseRules {
     /** THE COST BACKSTOP OF CONTACT: the pairs of members the pair pass may solve in one step. When the step that ends at a control tick solved more, pieces of debris that touch are welded, the pair that is slowest at its contact first, until the step's pairs are no more than this (`Island.protect` has the rule). A budget of the step's cost: nothing is refused for it. Default 8. */
     contactPairBudget: number;
     /**
-     * THE HOST'S BOUND OF AN ISLAND'S WORK (request universe-directory-36, the lead's decision of 2026-12-08): on a
+     * THE HOST'S BOUND OF AN ISLAND'S WORK (the lead's decision of 2026-12-08): on a
      * host of a SHARED universe (the server's; never a single player's own machine, `LocalSession`) an island may do
      * at most this much WORK for every tick of real time it is asked to go, kept in a bucket from call to call of the
      * host's executor; more, and it is behind (U18). Its work is counted by the island itself, never by a clock, and
-     * WEIGHED IN UNITS OF COST by the six weights below (`UniverseHost`'s `workBetween`, request universe-directory-49):
+     * WEIGHED IN UNITS OF COST by the six weights below (`UniverseHost`'s `workBetween`):
      * ONE UNIT IS ONE MICROSECOND OF A STEP ON THE DEVELOPMENT CORE. A step is never cut. Default 833: a quarter of a
-     * 120 Hz tick, 2,083 us, on the server's machine class (ARCHITECTURE 1: a Railway vCPU taken as the development core
-     * derated 2.5x) - what one island may take of a pass (request lead-22, the lead's answer of 2026-12-08). WHAT IT
+     * 120 Hz tick, 2,083 us, on the server's machine class (a Railway vCPU taken as the development core
+     * derated 2.5x) - what one island may take of a pass (the lead's answer of 2026-12-08). WHAT IT
      * PROMISES: ordinary contact never behind, with some eight times the room (the dearest ordinary step of the fit,
      * four ferries docking at one station, weighs about 101); the review's pile of 200 craft behind and its pilot told,
      * every other island on its clock. THE AUTHORITATIVE HOST'S; CARRIED BY THE `rules` MESSAGE FROM PROTOCOL 11, WITH
@@ -369,11 +368,11 @@ export interface UniverseRules {
      */
     islandWorkPerTick: number;
     /**
-     * THE WORK OF A STEP, WEIGHED (request lead-22, the lead's answer of 2026-12-08: A UNIT OF WORK STANDS FOR A STATED COST;
+     * THE WORK OF A STEP, WEIGHED (the lead's answer of 2026-12-08: A UNIT OF WORK STANDS FOR A STATED COST;
      * protocol 11). THE UNIT: ONE MICROSECOND OF A STEP ON THE DEVELOPMENT CORE (the machine every measure of the universe's
      * package was taken on). A weight is what one count of an island's counters costs there. READ BY THE HOST's
      * `workBetween` (src/universe/host.ts) SINCE THE UNIVERSE's STEP OF REQUEST universe-directory-49 C.
-     * THE FIT IN FORCE (request lead-26, the lead's second answer and decision of 2026-12-15; universe F24): ONE LINEAR MODEL,
+     * THE FIT IN FORCE (the lead's second answer and decision of 2026-12-15; universe F24): ONE LINEAR MODEL,
      * NON-NEGATIVE - a step, a free step (a HELD step counted with it), a pair sub-step, a piece measure (the pile's one term) -
      * fitted by relative least squares held to the lines 0.8 and 1.5 over 17 scenes (free flight of a station and three
      * ferries; docking one to four ferries at one station; a collision of two ferries at 150 m/s, 30 s; a bump at 3 m/s; a
@@ -428,7 +427,7 @@ export interface UniverseRules {
     debrisOutcomeVelocityTolerance: number;
   };
 
-  /** Docking, assemblies and the helm (ARCHITECTURE 7.2, 7.5). Port geometry and envelopes are part data. */
+  /** Docking, assemblies and the helm. Port geometry and envelopes are part data. */
   docking: {
     /** Hard dock once offset, angle and relative speed stayed below these for `hardDockDwell`. Defaults 3 mm, 0.1 deg, 3 mm/s, 0.5 s. */
     hardDockOffset: number;
@@ -451,7 +450,7 @@ export interface UniverseRules {
     islandVesselBudget: number;
   };
 
-  /** When the simulation asks for terrain (ARCHITECTURE 7.6). */
+  /** When the simulation asks for terrain. */
   terrain: {
     /** A disc under a vessel is requested below this radar altitude, or below `requestAltitude` when slower than `requestSpeed`. Defaults 2 km, 50 km, 200 m/s. */
     requestRadarAltitude: number;
@@ -459,7 +458,7 @@ export interface UniverseRules {
     requestSpeed: number;
   };
 
-  /** Launch pads (ARCHITECTURE 9.4). */
+  /** Launch pads. */
   pads: {
     /** A pad is held for a player through briefing and transit this long. Default 90 s. */
     reservationHold: number;
@@ -475,7 +474,7 @@ export interface UniverseRules {
     /** Safing after clearance; wreckage inside the keep-out radius is removed at its end. Default 20 s. */
     safingTime: number;
     /**
-     * The mean cycle of a pad, s (request shell-menu-1; ARCHITECTURE 5.9, 9.3): dwell, lift-off, clearance
+     * The mean cycle of a pad, s: dwell, lift-off, clearance
      * and safing of one launch, as planned for. It is the planning number the menu shows launches per hour
      * with (`pads of the class and above x 3600 / meanCycle`) and the launch complex is sized with; no timer
      * of a pad is run by it. Default 150 s (24 launches per pad-hour).
@@ -497,7 +496,7 @@ export interface UniverseRules {
     rangeSafetyAltitude: number;
   };
 
-  /** Expiry and cleanup on the wall clock (ARCHITECTURE 15.5). */
+  /** Expiry and cleanup on the wall clock. */
   expiry: {
     /** An owned craft is kept this long after its owner's last session. Default 14 days. */
     craftRetention: number;
@@ -529,13 +528,13 @@ export interface UniverseRules {
     /** U19: an outage longer than this extends every expiry deadline by its length. Default 1 h. */
     outageExtensionThreshold: number;
     /**
-     * 15.5 (request universe-directory-7): a removal date that storage pressure has shortened is shown at
+     * 15.5: a removal date that storage pressure has shortened is shown at
      * least this long before the ship goes, s of wall time. Default 1 h.
      */
     pressureNotice: number;
   };
 
-  /** Bounds per account and per socket at the gateway (ARCHITECTURE 26). */
+  /** Bounds per account and per socket at the gateway. */
   limits: {
     /** Inputs and commands accepted per second per socket; the rest is dropped. Defaults 60, 20. */
     inputsPerSecond: number;
@@ -557,7 +556,7 @@ export interface UniverseRules {
      */
     accountsPerAddressPerHour: number;
     /**
-     * 26 (request universe-directory-7): the directory's CPU time one account's time requests may spend on
+     * 26: the directory's CPU time one account's time requests may spend on
      * planning (screening) inside every `timeMessageWindow`, ms. A request that would plan while the account
      * is over it is answered "busy" with the time to try again; nothing is queued. Default 100 ms (1 % of the
      * directory's thread in a window of 10 s). CPU time, not a timer.
@@ -579,7 +578,7 @@ export interface UniverseRules {
     pingsPerSecond: number;
     timeSyncsPerSecond: number;
     handshakeMessages: number;
-    /** Per-type limits: plans (ARCHITECTURE 13.3: at most 1 Hz), quick-comms, targets, seat requests (spawn, attach, detach, spawn cancel). */
+    /** Per-type limits: plans (at most 1 Hz), quick-comms, targets, seat requests (spawn, attach, detach, spawn cancel). */
     plansPerSecond: number;
     quicksPerSecond: number;
     targetsPerSecond: number;
@@ -655,7 +654,7 @@ export interface UniverseRules {
      */
     downstreamOutcomeWait: number;
     /**
-     * INTEREST MANAGEMENT (ARCHITECTURE 14, tiers B and C1; protocol 8, the lead's decision on request lead-15,
+     * INTEREST MANAGEMENT (tiers B and C1; protocol 8, the lead's decision on request lead-15,
      * item 3: the tier's numbers were arguments of whoever called `HostMessages.near`). What a session is sent
      * of the vessels outside its island: those within `nearReach` of the pilot's vessel are in the near tier
      * (default 300 km), and beyond it the ships with a pilot and the target; within `nearBand` in its `near` band, on the fine grid, `nearRate` samples a second
@@ -672,7 +671,7 @@ export interface UniverseRules {
     relevantDistance: number;
   };
 
-  /** Where planning work runs (ARCHITECTURE 6.3). */
+  /** Where planning work runs. */
   planning: {
     /** The planning worker is used while the estimate is under this; above it (or for a weak client) the API endpoint. Default 50 ms. */
     workerMaxEstimateMs: number;
@@ -828,7 +827,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     contactPairBudget: 8,
     // (Request universe-directory-36: the host's bound of an island's work; carried from protocol 11. Restated by request
     // lead-22 in units of the weights below - a quarter of a 120 Hz tick on the reference class - in the universe's step that
-    // reads them, request universe-directory-49; 69 of F17's count until that step.)
+    // reads them; 69 of F17's count until that step.)
     islandWorkPerTick: 833,
     // (Request lead-26, the lead's decision of 2026-12-15: the weights of a step's work, units of a microsecond of the
     // development core - THE MEDIANS OF THREE QUIET FITS, universe F24; their table in the field's comment above. A held
@@ -1003,7 +1002,7 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'time.watchGroundTime': 'ticks',
   'time.reducedStep': 'ticks',
   'time.coastTimeToRails': 'ticks',
-  // The scheduler's durations (request universe-directory-2): the first and the last in the island's own ticks,
+  // The scheduler's durations: the first and the last in the island's own ticks,
   // the neighbour refresh in the ticks of the island's clock.
   'time.lagZeroTau': 'ticks',
   'time.deferredSlice': 'ticks',
@@ -1035,7 +1034,7 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
 
 // ----------------------------------------------------------------------------------------------- targets
 
-/** What a pilot can target (ARCHITECTURE 19). A vessel target is stored with its craft id and follows lineage. */
+/** What a pilot can target. A vessel target is stored with its craft id and follows lineage. */
 export type TargetRef =
   | { kind: 'body'; id: BodyId }
   | { kind: 'vessel'; id: string }
@@ -1081,7 +1080,7 @@ export interface ClockMember {
   accountId: string;
   callsign: string;
   vesselId: string;
-  /** Bound members share the rate; a guest never holds anyone (ARCHITECTURE 5.1). */
+  /** Bound members share the rate; a guest never holds anyone. */
   bound: boolean;
   /** The rate this member asks for (bound members), and whether it has accepted the proposal in force. */
   requestedRate: number;
@@ -1104,7 +1103,7 @@ export interface TimeProposal {
 }
 
 /**
- * A server clock (ARCHITECTURE 5.2). Server and clients evaluate the same closed form from the same message:
+ * A server clock. Server and clients evaluate the same closed form from the same message:
  *   tick(up) = min(untilTick, tick0 + floor(rate x TICKS_PER_SECOND x (up - anchorUpMs) / 1000))
  * where `up` is directory up-time in ms, up to a pending change of rate (`pending`, protocol 11). A client never reports time.
  */
@@ -1130,8 +1129,7 @@ export interface ClockState {
    * tick, and a replica takes the word as the announcement of that input. At most one: a second decision before the
    * first takes effect replaces it (the universe's planner says what becomes of the input queued for the first). A
    * schedule whose change has taken effect is anchored again at it, `pending` null. Null: no change pending - the
-   * schedule is the closed form above alone (every clock until the universe's planner states one: request
-   * universe-directory-49).
+   * schedule is the closed form above alone (every clock until the universe's planner states one).
    */
   pending: { tick: number; upMs: number; rate: number } | null;
 }
@@ -1149,13 +1147,13 @@ export type TimeOffer =
   | { kind: 'follow'; accountId: string; label: string }
   /**
    * Rejoin the clock that was left after being behind (U18): a jump ONTO `toClockId` (the request
-   * `jumpToClock { clockId: toClockId }`), which stands at `toTick`. `toClockId` (protocol 7, request lead-14
-   * item 3): every producer states it (the universe since 810443a8, the fakes since the session's fix round).
+   * `jumpToClock { clockId: toClockId }`), which stands at `toTick`. `toClockId` (protocol 7):
+   * every producer states it (the universe since 810443a8, the fakes since the session's fix round).
    */
   | { kind: 'rejoin'; toTick: number; toClockId: string; label: string };
 
 /**
- * What the HUD's time strip shows (ARCHITECTURE 5.4): `SimSnapshot.time`. `SimSnapshot.warp` is derived
+ * What the HUD's time strip shows: `SimSnapshot.time`. `SimSnapshot.warp` is derived
  * from it. In a session with one clock and nobody else (a `LocalSession` on its own) it is trivial:
  * `relation: 'live'`, `offset: 0`, no members, proposals or offers.
  */
@@ -1178,7 +1176,7 @@ export interface TimeView {
   offers: TimeOffer[];
 }
 
-/** How a vessel exists for the viewer (ARCHITECTURE 5.1): solid, or one of the two kinds of echo. */
+/** How a vessel exists for the viewer: solid, or one of the two kinds of echo. */
 export type Presence = 'solid' | 'recordedEcho' | 'projectedEcho';
 
 // ------------------------------------------------------------------------------------------------- census
@@ -1197,7 +1195,7 @@ export type CensusKind = 'ship' | 'assembly' | 'debris' | 'wreck';
 
 /**
  * One object of the universe as every viewer receives it (the relevant set on the socket and the public
- * census of a sphere of influence; ARCHITECTURE 13.3, 14). Whether it is solid or an echo for a viewer is
+ * census of a sphere of influence). Whether it is solid or an echo for a viewer is
  * decided on the client from `head`, `horizon`, the chain, `reservedBy`, `clockId` and the viewer's own
  * clock (U2), which is why the census is one document for all viewers.
  */
@@ -1251,7 +1249,7 @@ export interface Conjunction {
 
 // ------------------------------------------------------------------------------------------- view models
 
-/** One lobby in the client's list (ARCHITECTURE 25). */
+/** One lobby in the client's list. */
 export interface LobbySummary {
   id: string;
   name: string;
@@ -1279,7 +1277,7 @@ export interface LobbySummary {
   buildCompatible: boolean;
 }
 
-/** One pad of a site as the pad-selection screen and the directory see it (ARCHITECTURE 5.9, 9.4). */
+/** One pad of a site as the pad-selection screen and the directory see it. */
 export interface PadState {
   siteId: SiteId;
   padId: string;
@@ -1297,7 +1295,7 @@ export interface PadState {
   nextCohortTick: number | null;
 }
 
-/** Why a ship is still kept and until when (ARCHITECTURE 15.5). */
+/** Why a ship is still kept and until when. */
 export interface ExpiryView {
   /** Wall time of removal, ms since the Unix epoch; null = kept indefinitely (attended, or protected). */
   atWallMs: number | null;
@@ -1309,7 +1307,7 @@ export interface ExpiryView {
 }
 
 /**
- * One of the player's ships in My Ships (ARCHITECTURE 23).
+ * One of the player's ships in My Ships.
  *
  * A CRAFT THAT WAS NEVER FLOWN IS NOT A SHIP (lead decision of 2026-12-03): a craft that was seated on a pad
  * and that its session has not flown to is a seat on a pad, held for `UniverseRules.pads.reservationHold` and
@@ -1347,13 +1345,13 @@ export interface ShipRecord {
   presence: Presence;
   /**
    * The tick at which the craft cleared its pad (where the mission time of a craft attached to in flight
-   * counts from); null for a craft that never left one. Protocol 7 (request lead-14 item 4): every producer
+   * counts from); null for a craft that never left one. Protocol 7: every producer
    * states it (the universe since 810443a8, `LocalSession` and the fakes since the session's fix round).
    */
   liftoffTick: number | null;
 }
 
-/** One craft of an assembly in the assembly panel (ARCHITECTURE 7.5, 21). */
+/** One craft of an assembly in the assembly panel. */
 export interface AssemblyCraftView {
   craftId: string;
   name: string;
@@ -1369,7 +1367,7 @@ export interface AssemblyCraftView {
   ports: { portId: string; portType: string; state: 'disabled' | 'ready' | 'occupied' | 'soft' | 'hard' | 'cooldown'; armed: boolean; peerCraftId: string | null }[];
 }
 
-/** The assembly the pilot is aboard (ARCHITECTURE 7.5). */
+/** The assembly the pilot is aboard. */
 export interface AssemblyView {
   vesselId: string;
   crafts: AssemblyCraftView[];
@@ -1405,7 +1403,7 @@ export interface RosterEntry {
   aboard: boolean;
 }
 
-/** A line of the feed ticker and the ops log (ARCHITECTURE 23). */
+/** A line of the feed ticker and the ops log. */
 export interface FeedEvent {
   id: string;
   wallMs: number;
@@ -1416,11 +1414,11 @@ export interface FeedEvent {
   /** Vessels and callsigns it names (the map can focus them). */
   vesselIds: string[];
   callsigns: string[];
-  /** True until the outcome is durable (ARCHITECTURE 15.1, decision 53 d). */
+  /** True until the outcome is durable (decision 53 d). */
   provisional: boolean;
 }
 
-/** A prompt card: something another pilot or the server asks the player (ARCHITECTURE 21). */
+/** A prompt card: something another pilot or the server asks the player. */
 export interface Prompt {
   id: string;
   kind: 'invite' | 'warpProposal' | 'advanceRequest' | 'meet' | 'link' | 'abandonChoice' | 'notice';
@@ -1462,7 +1460,7 @@ export interface LinkState {
   reason: string | null;
 }
 
-/** What the capability gate found (ARCHITECTURE 24). Only vendor, architecture, browser and the reason may leave the client. */
+/** What the capability gate found. Only vendor, architecture, browser and the reason may leave the client. */
 export interface CapabilityReport {
   pass: boolean;
   /** Machine-readable reason of a block and the sentence shown; null when it passed. */
@@ -1487,7 +1485,7 @@ export interface CapabilityReport {
 }
 
 // ===================================================================================== WIRE MESSAGES =====
-// Written and owned by the `wire-protocol` package from wave 4 (ARCHITECTURE 13.3). Nothing below this line
+// Written and owned by the `wire-protocol` package from wave 4. Nothing below this line
 // is the lead's; nothing above it is a wire encoding.
 //
 // Every message of ARCHITECTURE 13.2 and 13.3 as a TypeScript type; the byte layout is src/net (one codec,
@@ -1496,12 +1494,12 @@ export interface CapabilityReport {
 //    decoder returns grid values, so a value already on the grid travels exactly and any other value is
 //    rounded to the grid by the encoder. Fields with no grid note travel exactly (float64), and must be
 //    finite: a decoder refuses NaN and Infinity, as JSON would lose them (file header).
-//  - Ticks are integer float64 values (ARCHITECTURE 3); a decoder refuses a tick that is not an integer.
+//  - Ticks are integer float64 values; a decoder refuses a tick that is not an integer.
 //  - Integer fields named `seq`, `cmdId`, `reqId`, `island`, `slot`, `part`, `handle`, `revision`, counts
 //    and positions are non-negative safe integers.
 //  - A vessel inside an island frame is named by its SLOT, the index of its id in the island's member list
 //    (`IslandEnterMessage.members`, changed only by `IslandOpMessage`): the bytes of an island frame are the
-//    same for every subscriber (ARCHITECTURE 13.4). Strings of the per-client relevant set and near tier
+//    same for every subscriber. Strings of the per-client relevant set and near tier
 //    travel as session-local handles (`HandlesMessage`); the public census documents carry their own table.
 //  - The `type` tag of every message is its name; src/net maps it to a one-byte code.
 //
@@ -1511,7 +1509,7 @@ export interface CapabilityReport {
 
 /**
  * Version of the wire protocol. `HelloMessage.protocol` must equal the server's or the session is refused.
- * 7 (2026-12-03, server-persistence; requests server-persistence-1, -2, -3 and lead-14 items 3 and 4):
+ * 7 (2026-12-03, server-persistence):
  * `resync` (client), `inputDropped` (server), the control frame's meaning and delivery, `TimeOffer` 'rejoin'
  * `toClockId`, `ShipRecord.liftoffTick`.
  * 8 (2026-12-03, server-persistence; the lead's decision on request lead-15, item 3): the `limits` of the
@@ -1527,7 +1525,7 @@ export interface CapabilityReport {
  * the `input` body states `ahead` (how far ahead of the island it was taken: its route); the rules document carries
  * `time.rateChangeLead` and the work bound of `contact` (`islandWorkPerTick` and its six weights); `ClockState` states its
  * `pending` change of rate (the `clock` message and every message that holds a clock). Every new field at a value that
- * changes no behaviour until the universe's half reads it (request universe-directory-49). Nothing else moved.
+ * changes no behaviour until the universe's half reads it. Nothing else moved.
  * 12: the pilot list states ship, place, site and clock; `invite`; the helm request is gone.
  */
 export const WIRE_PROTOCOL_VERSION = 12;
@@ -1584,7 +1582,7 @@ export function wireLimits(rules: Pick<UniverseRules, 'limits'>): WireLimits {
 }
 
 /**
- * Ranges of the numbers clients send (the codec refuses a value outside them; ARCHITECTURE 26). Distances m,
+ * Ranges of the numbers clients send (the codec refuses a value outside them). Distances m,
  * rates kg/s, durations s. Ids are printable ASCII of at most `maxIdBytes`; names and phrases at most
  * `maxNameBytes` of UTF-8 without control characters.
  */
@@ -1693,7 +1691,7 @@ export interface HelloMessage {
   resume: { session: string; relevantSeq: number | null } | null;
 }
 
-/** Server -> client: the nonce to sign (ARCHITECTURE 25: the client signs nonce || serverId || build). */
+/** Server -> client: the nonce to sign (the client signs nonce || serverId || build). */
 export interface ChallengeMessage {
   type: 'challenge';
   nonce: Uint8Array;
@@ -1751,7 +1749,7 @@ export type SessionRefusal =
   | 'auth'
   /** The session token is unknown or its grace ended: start a new session. */
   | 'resume'
-  /** This role is in standby (a stage move, ARCHITECTURE 13.1): try the next candidate at once. */
+  /** This role is in standby (a stage move): try the next candidate at once. */
   | 'standby'
   | 'maintenance'
   /** The admission cap is reached; `queue` says where the client stands. */
@@ -1787,7 +1785,7 @@ export interface ByeMessage {
   text: string;
 }
 
-/** Client -> server: launch from a pad at a slot (ARCHITECTURE 5.9). Answered by `seatResult`, after `spawnQueued` updates when the pads of the class are full. */
+/** Client -> server: launch from a pad at a slot. Answered by `seatResult`, after `spawnQueued` updates when the pads of the class are full. */
 export interface SpawnMessage {
   type: 'spawn';
   reqId: number;
@@ -1846,7 +1844,7 @@ export interface SpawnQueuedMessage {
 }
 
 /**
- * Why a launch-queue estimate grew (request universe-directory-7; lead decision F12): a kind the menu puts
+ * Why a launch-queue estimate grew (lead decision F12): a kind the menu puts
  * into words and the seconds it adds. The server sends no sentence.
  *  'padOccupied'   the craft on the pad the request waits for is still there past its planned cycle: the
  *                  estimate now runs to the end of its booked stay (`pads.maxStay` and the safing after it);
@@ -1896,7 +1894,7 @@ export type WireCommand =
   | { kind: 'crossfeed'; portId: string; on: boolean }
   | { kind: 'rename'; craftId: string; name: string }
   | { kind: 'abandon'; craftId: string }
-  /** The velocity reference of the SAS holds (request lead-10): applied at the stamped tick as the island's `reference` input. */
+  /** The velocity reference of the SAS holds: applied at the stamped tick as the island's `reference` input. */
   | { kind: 'velocityReference'; reference: 'surface' | 'orbit' }
   | { kind: 'cycleVessel'; direction: 1 | -1 };
 
@@ -1909,7 +1907,7 @@ export interface CommandMessage {
   command: WireCommand;
 }
 
-/** A time request (ARCHITECTURE 5.3, 13.3 `Time`). */
+/** A time request (13.3 `Time`). */
 export type TimeRequest =
   /** Index into WARP_LEVELS (U6, U7). */
   | { kind: 'setRate'; warpIndex: number }
@@ -2016,7 +2014,7 @@ export interface TimeSyncReplyMessage {
 
 // ------------------------------------------------------------------------------- server -> client (13.3)
 
-/** Server -> client: session-local handles for strings (ARCHITECTURE 13.1); sent before the first message that uses them. */
+/** Server -> client: session-local handles for strings; sent before the first message that uses them. */
 export interface HandlesMessage {
   type: 'handles';
   entries: { handle: number; id: string }[];
@@ -2048,10 +2046,10 @@ export interface IslandEnterMessage {
 }
 
 /**
- * What a structural operation does (ARCHITECTURE 13.3, 13.4); parts by index in `Vessel.parts`. A `slot` (and
+ * What a structural operation does; parts by index in `Vessel.parts`. A `slot` (and
  * a rebase's `anchor`) is the SENDER's: the slot the vessel had on the island that executed the operation, at
  * the moment it did. Inside a step slots shift, so it is informational: a receiver finds its member by
- * `IslandOpMessage.vesselId`, never by a slot of the body (request island-core-7).
+ * `IslandOpMessage.vesselId`, never by a slot of the body.
  */
 export type IslandOpBody =
   /** `separateVessel` at the cut joints (the child part of each cut joint); the new vessels are appended to the members in this order. */
@@ -2120,7 +2118,7 @@ export type IslandOpBody =
    * states, a queued one given to its island's queue where the authoritative island stood (`tick - ahead`); nothing of the
    * route is inferred from the frames around it. A kind `INPUT_REPLICATION` marks authoritative-only is refused
    * (src/client/net/replica.ts).
-   * What a stream sends as this operation, and when: docs/requests/universe-directory-43.md; `ahead`, request lead-25.
+   * What a stream sends as this operation, and when: docs/requests/universe-directory-43.md; `ahead`.
    */
   | { op: 'input'; input: Uint8Array; ahead: number };
 
@@ -2205,7 +2203,7 @@ export interface IslandKeyMessage {
 }
 
 /**
- * The POSE group of a delta: residuals against the last key, in fixed units (ARCHITECTURE 13.4).
+ * The POSE group of a delta: residuals against the last key, in fixed units.
  *  - position: 1/64 mm (a 1 mm grid when `coarsePos`), against keyPos + keyVel x (tick - keyTick) / 120;
  *  - velocity: 1 um/s (16 um/s when `coarseVel`), against keyVel;
  *  - attitude: smallest three of the unit quaternion (the largest component, `attLargest`, is dropped and
@@ -2243,7 +2241,7 @@ export type PartFastEntry =
   /** Inflation 0..255 (none .. full canopy). */
   | { kind: 'chute'; part: number; state: import('./sim').ChuteState; inflation: number };
 
-/** A vessel in contact or soft capture, sent exact (float64) with its probe anchors and port states (ARCHITECTURE 13.3). */
+/** A vessel in contact or soft capture, sent exact (float64) with its probe anchors and port states. */
 export interface ContactState {
   pos: import('../math/vec3').Vec3;
   vel: import('../math/vec3').Vec3;
@@ -2251,7 +2249,7 @@ export interface ContactState {
   rate: import('../math/vec3').Vec3;
   /** Contact probes by index: touching and wet flags and the friction anchor (body-fixed frame of the body touched, m; vessel frame of the other vessel for a vessel contact). */
   probes: { probe: number; touching: boolean; wet: boolean; anchor: import('../math/vec3').Vec3 }[];
-  /** Docking ports by part index (ARCHITECTURE 7.5). */
+  /** Docking ports by part index. */
   ports: { part: number; state: DockingPortStateName; armed: boolean; progress: number }[];
 }
 
@@ -2271,7 +2269,7 @@ export interface DeltaVessel {
 /**
  * Server -> client, 10 / 30 / 60 Hz: the island at `tick` against the key at `keyTick` (never against another delta).
  *
- * A CONTROL FRAME (protocol 7, request server-persistence-2) is a delta whose ONE vessel carries the `controls`
+ * A CONTROL FRAME (protocol 7) is a delta whose ONE vessel carries the `controls`
  * group ALONE (no pose, no part state, no contact form): the control state an input of that member's helm
  * leaves on it. Its `tick` is THE TICK THE INPUT IS APPLIED AT, which may lie ahead of the island and of every
  * key and delta sent so far; a client holds the state until its replica stands at `tick` and applies it there,
@@ -2320,7 +2318,7 @@ export type InputDropReason =
   | 'refused';
 
 /**
- * Server -> client, AT ONCE (protocol 7, request server-persistence-3): input samples that were not applied
+ * Server -> client, AT ONCE (protocol 7): input samples that were not applied
  * and never will be. Before this message a sample the gateway dropped for its stamp was dropped without a
  * word, and a client flew on levers the server did not hold until its own rule took the sample for lost.
  * A sample named here steers nothing, is never acknowledged, and its number is spent (the same number sent
@@ -2336,7 +2334,7 @@ export interface InputDroppedMessage {
 }
 
 /**
- * Client -> server (protocol 7, request server-persistence-1): the replica of the pilot's island cannot be
+ * Client -> server (protocol 7): the replica of the pilot's island cannot be
  * reconciled (an operation stamped before the oldest state kept, a checksum that differs after an operation,
  * a pose beyond the island's correction bounds): send the island again. THE ANSWER IS THE `islandEnter` of the
  * session's next frame; a request for an island or an epoch the session is no longer in is dropped (the
@@ -2422,7 +2420,7 @@ export interface NearVessel {
   stage: number;
   burning: boolean;
   flameout: boolean;
-  /** The pilot's controls when the island is warm (tau <= 60 s, ARCHITECTURE 7.3); null otherwise. */
+  /** The pilot's controls when the island is warm (tau <= 60 s); null otherwise. */
   controls: WireControlState | null;
 }
 
@@ -2438,7 +2436,7 @@ export interface NearMessage {
 }
 
 /**
- * Server -> client (an addition to 13.3): requests of one kind were dropped by a rate limit (ARCHITECTURE 26).
+ * Server -> client (an addition to 13.3): requests of one kind were dropped by a rate limit.
  * One message per kind per window, whatever the number dropped: `ids` lists the request ids dropped (at most
  * 64; the client answers those still pending as refused), `dropped` counts every message dropped.
  */
@@ -2460,7 +2458,7 @@ export interface OsculatingElements {
 }
 
 /**
- * "For ever" as a census entry states it (request universe-directory-4): the largest distance from its
+ * "For ever" as a census entry states it: the largest distance from its
  * `headTick` at which a tick of an entry travels, 2^52 - 1 ticks (1.2 million years: beyond every tick a
  * clock reaches under the lead cap). `chainEndTick`, `horizonTick` and `limitTick` go as their distance from
  * the head in the codec's signed varint; a patch that ends at `chainEndTick` says so with a flag, any other
@@ -2472,7 +2470,7 @@ export interface OsculatingElements {
 export const CENSUS_FOR_EVER_TICKS = 2 ** 52 - 1;
 
 /**
- * Server -> client: the pilot's relevant set (ARCHITECTURE 14, tier C1), in full. Entries travel in the census
+ * Server -> client: the pilot's relevant set (tier C1), in full. Entries travel in the census
  * entry codec. A `CensusPatch.conic` travels as six float64 elements (p, e, inc, lan, argPe, tPeriapsis; `a`
  * when it is not p / (1 - e^2), as for (near-)radial orbits) and the body's mu: P, Q, W and the period are
  * recomputed on decode (equal to the sent ones to a few ulps), and a decoded conic re-encodes to the same
@@ -2518,7 +2516,7 @@ export interface ConjunctionsMessage {
   list: Conjunction[];
 }
 
-/** Server -> client, 1 Hz: the tick up to which the pilot's island is durable (ARCHITECTURE 15.1). */
+/** Server -> client, 1 Hz: the tick up to which the pilot's island is durable. */
 export interface DurableMessage {
   type: 'durable';
   tick: number;
@@ -2531,8 +2529,8 @@ export interface PadsMessage {
 }
 
 /**
- * A craft of the account that the universe removed while its owner had no session (request
- * universe-directory-7; ARCHITECTURE 15.5: a removal "is shown as such, with its reason"). The menu words the
+ * A craft of the account that the universe removed while its owner had no session
+ * (a removal "is shown as such, with its reason"). The menu words the
  * line from the reason and the date; the server sends no sentence.
  */
 export interface RemovedShip {
@@ -2549,8 +2547,8 @@ export interface RemovedShip {
 }
 
 /**
- * A craft of the account that the range MOVED clear of another craft while its owner had no session (request
- * universe-directory-9; ARCHITECTURE 5 U5 at the timeout: by the commit order the later arrival of a pair can
+ * A craft of the account that the range MOVED clear of another craft while its owner had no session
+ * (ARCHITECTURE 5 U5 at the timeout: by the commit order the later arrival of a pair can
  * be a ship whose owner is away). Nothing was removed: the craft is where the range put it. The menu words the
  * line from the distance and the date; the server sends no sentence.
  */
@@ -2580,7 +2578,7 @@ export interface ShipsMessage {
    */
   removed?: RemovedShip[];
   /**
-   * What the range moved since the account's last session ended (protocol 6, request universe-directory-9),
+   * What the range moved since the account's last session ended (protocol 6),
    * oldest first; empty or absent when nothing was. Stated as `removed` is: in the first `ships` of a session
    * and until that session ends. BOUNDED BY ITS SENDER (the universe keeps the newest
    * `WIRE_CONSTANTS.removedShipsMax` of an account and states none older than
@@ -2632,7 +2630,7 @@ export interface NoticeMessage {
 // --------------------------------------------------------------------------------------------- roles
 
 /**
- * Role to role (ARCHITECTURE 16.1, batched per control tick): the bytes of a whole client batch, or of an
+ * Role to role (batched per control tick): the bytes of a whole client batch, or of an
  * island's frame, forwarded unchanged to `route` (a session or an island number), so one frame between two
  * roles carries the traffic of many clients without re-encoding.
  */
@@ -2652,7 +2650,7 @@ export interface RouteMessage {
  *    session before first use (the `handles` message): an object's name arrives with its first sight;
  *  - for objects seen only in a census document, the client asks with `names` (on demand: the objects it
  *    labels, at most `limits.namesPerRequest` ids per request and `limits.nameRequestsPerSecond` requests per
- *    second, ARCHITECTURE 26), and the gateway answers with `nameInfo` from the universe; the client caches
+ *    second), and the gateway answers with `nameInfo` from the universe; the client caches
  *    the answers for the session (a rename arrives as a new `nameInfo` for that id).
  */
 /** Client -> server: the names of vessels and the callsigns of accounts the client has ids for but no strings. */
@@ -2671,7 +2669,7 @@ export interface NameInfoMessage {
 
 // ----------------------------------------------------------------------------------- public census (HTTP)
 
-/** The public census of one sphere of influence (ARCHITECTURE 13.3, 14 tier C2): identical for every viewer, served by the publisher. */
+/** The public census of one sphere of influence (14 tier C2): identical for every viewer, served by the publisher. */
 export interface CensusSnapshotDocument {
   type: 'censusSnapshot';
   soi: BodyId;
@@ -2701,7 +2699,7 @@ export interface CensusDeltaDocument {
 export type CensusDocument = CensusSnapshotDocument | CensusDeltaDocument;
 
 /**
- * `GET <pub>/live.json` (ARCHITECTURE 13.1): the menu's picture, the same for every viewer, JSON. Built by the
+ * `GET <pub>/live.json`: the menu's picture, the same for every viewer, JSON. Built by the
  * directory at most once a second and only while somebody asks, served by the publisher.
  */
 export interface LiveDocument {
@@ -2716,7 +2714,7 @@ export interface LiveDocument {
   pads: PadState[];
 }
 
-/** `GET <pub>/status.json` (ARCHITECTURE 27): what a client needs before it connects, JSON. */
+/** `GET <pub>/status.json`: what a client needs before it connects, JSON. */
 export interface StatusDocument {
   pollAfterS: number;
   /** 'open': sessions are accepted; 'maintenance': the server is in standby, starting or draining; 'recovering': it lost its database for a moment and every clock stands (15.4). */

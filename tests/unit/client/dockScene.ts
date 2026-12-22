@@ -61,7 +61,7 @@ export async function matedPair(defs: DefLibrary, target: 'buoy' | 'station', ow
     world = rig;
   } else world = await World.create({ scenario: scenario.id, defs: lib, ...(rules ? { rules } : {}) });
   const craft = await world.server.addScenarioCraft(scenario.id, 'ann', { seated: false, ...(owners ? { owners } : {}) });
-  // THE TARGET'S PORT IS ARMED IN THE START, ITS OWNER'S ACT (request netcode-client-7; contact-docking's c5b034cf, craft
+  // THE TARGET'S PORT IS ARMED IN THE START, ITS OWNER'S ACT (contact-docking's c5b034cf, craft
   // sovereignty: a pilot arms only a port of the craft her seat sits in, and the ferry's pilot sits in the ferry):
   // `armTargetPort` on the vessel as it is entered, before anything steps or is sent.
   armTargetPort({ island: { members: [{ vessel: craft.vessel }] } });

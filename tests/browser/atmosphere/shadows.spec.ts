@@ -1,5 +1,5 @@
 /**
- * Cloud shadows on what the deferred lighting shades (request atmosphere-clouds-3, resolved by core-support
+ * Cloud shadows on what the deferred lighting shades (resolved by core-support
  * commit b5dceb7): 'clouds.shadowMap' carries, per sun line, the optical depth of the whole layer AND where
  * the cloud begins, so a receiver is shaded only by the cloud between it and the sun.
  *

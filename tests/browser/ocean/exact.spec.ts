@@ -1,5 +1,5 @@
 /**
- * Frame-exact captures of the sea (request lead-7; RENDER_API section 13): a view of the near sea captured with
+ * Frame-exact captures of the sea: a view of the near sea captured with
  * `window.__test.renderExact` is the same picture, bit for bit, in three captures of one page and on three fresh
  * loads, also after the simulation has been stepped and frozen again. What makes it so in this package:
  * `OceanFeature.resetTemporal()` (the foam map's history, the FFT's previous frame, the impacts, wet lines and wake
@@ -13,11 +13,11 @@
  *  - `splashdown-stepped`: the capsule under its chutes from 20 m, stepped for 4 s to the water and frozen (a
  *    vessel at the water: the wake's and the wet line's history).
  * The two stepped views are asserted without the atmosphere package and reported with it: after a stepped simulation
- * the atmosphere's own state differs from load to load (request ocean-12). On the last load every view is captured
+ * the atmosphere's own state differs from load to load. On the last load every view is captured
  * once more after another history (frames with the camera 60 km away, then back).
  *
- * THE SKY'S PROBE AT REST FIRST (`probeAtRest`; requests core-7 and ocean-19): A STOPGAP, accepted as one by the
- * lead on 2026-12-03, THAT GOES WHEN THE SKY REPORTS BUSY WHILE ITS PROBE RAMPS (request `ocean-19`, the sky's; its
+ * THE SKY'S PROBE AT REST FIRST (`probeAtRest`): A STOPGAP, accepted as one by the
+ * lead on 2026-12-03, THAT GOES WHEN THE SKY REPORTS BUSY WHILE ITS PROBE RAMPS (the sky's; its
  * acceptance is this spec green with `OCEAN_EXACT_NO_PROBE_WAIT=1`, which is the spec as it was). The sky's
  * environment probe lights the whole scene, is built in cycles of twelve frames, is published as a ramp between its
  * two latest completed probes, is not restarted by a capture, and the sky reports idle from its first completed
@@ -59,10 +59,10 @@ const PROBE_SAME = 3;
 const PROBE_CYCLES = 40;
 
 /**
- * A STOPGAP: THIS WAIT GOES WHEN THE SKY REPORTS BUSY WHILE ITS PROBE RAMPS (request `ocean-19`, docs/requests; the
+ * A STOPGAP: THIS WAIT GOES WHEN THE SKY REPORTS BUSY WHILE ITS PROBE RAMPS (docs/requests; the
  * cure is the sky's `isIdle` or a `resetTemporal` of its own). Until then:
  *
- * Let the page render until the sky's environment probe is at rest (the header; requests core-7, ocean-19): frames
+ * Let the page render until the sky's environment probe is at rest (the header): frames
  * of the page's own, with its loop stopped, up to each completion of a probe cycle; right after a completion the
  * published irradiance is the probe completed a cycle earlier, with no ramp in it, so consecutive readings compare
  * consecutive completed probes. At rest: PROBE_SAME readings in a row the same to the bit. Returns what it took, for
@@ -125,7 +125,7 @@ interface View {
   /**
    * A stepped view is asserted WITHOUT the atmosphere package (the ocean with every other package), and the page
    * with every package is captured and reported beside it: after a stepped simulation the atmosphere's own state
-   * differs from load to load (request ocean-12), over the whole frame, the sky's rows included.
+   * differs from load to load, over the whole frame, the sky's rows included.
    */
   stepped: boolean;
   /**
@@ -150,8 +150,8 @@ const VIEWS: View[] = [
     setup: [],
     stepped: false,
     // Until the round of 2026-12-02 one load in about eight drew 1,002 pixels of the far sea under the horizon (x
-    // 585-819, y 166-217) by up to 3 levels differently, and this view carried a named floor for it. The cause
-    // (request lead-9): the terrain's selection at idle depends on which tiles are resident, one node more or less
+    // 585-819, y 166-217) by up to 3 levels differently, and this view carried a named floor for it. The cause:
+    // the terrain's selection at idle depends on which tiles are resident, one node more or less
     // is split under the sea, and the sea took its imagery tint from the seabed's fragment under each pixel. The
     // sea no longer takes that tint where the water is deeper than 150 m (waterBrdf.ts, `o.shelf`); twenty loads
     // of this page are one picture with the terrain's other state among them (states.spec.ts; hand-off 17.8), and

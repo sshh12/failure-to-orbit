@@ -4,7 +4,7 @@
  * production page of 2026-12-03 served no /tiles, the old loader took the manifest's 404 for "no clouds", and
  * the planet was drawn bare without a word.
  *
- * And it names the map's REDUCED COVER when the manifest has one (request atmosphere-clouds-14): the layer
+ * And it names the map's REDUCED COVER when the manifest has one: the layer
  * loads that first. Read from the dev server's plain files or from the page's pack reader.
  */
 import { describe, expect, it } from 'vitest';

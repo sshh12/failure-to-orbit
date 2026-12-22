@@ -1,5 +1,5 @@
 /**
- * ABOVE THE PHYSICS WARP THE SESSION GIVES NO INPUT (docs/ARCHITECTURE.md 6.1: "only an attended vessel above 4x
+ * ABOVE THE PHYSICS WARP THE SESSION GIVES NO INPUT ("only an attended vessel above 4x
  * is held by the directory; its island is materialised when the rate request drops to 4x or below, before any
  * control input is accepted"; U7). Found by the entry over the wire (tests/net/client/flights.test.ts): the
  * server answers a seat command there "Not aboard a vessel in flight" and drops a lever sample without a word,

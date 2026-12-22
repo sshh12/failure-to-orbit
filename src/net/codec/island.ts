@@ -1,5 +1,5 @@
 /**
- * The high-rate messages (ARCHITECTURE 13.3, 13.4): `input`, `islandKey`, `islandDelta`, `inputAck` and
+ * The high-rate messages: `input`, `islandKey`, `islandDelta`, `inputAck` and
  * `near`, written by hand for size and speed, plus `islandSlow`. Each is a `Codec` like the schema-built
  * ones, and the high-rate ones add `readInto(reader, frame)`, which decodes into a reusable frame object:
  * once the frame's pools have grown to the message sizes seen, decoding allocates nothing, and neither does

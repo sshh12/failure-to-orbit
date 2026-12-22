@@ -1,5 +1,5 @@
 /**
- * The game on the pad at its stated resolution (2560 x 1440 internal, ARCHITECTURE 17), requests
+ * The game on the pad at its stated resolution (2560 x 1440 internal), requests
  * app-integration-6 and -7:
  *  - the view fits into the terrain's fixed tile pools: nothing waits for a layer, the terrain comes to rest
  *    (`window.__test.isIdle()`), and the streamer's share of the main thread is what an idle streamer costs;

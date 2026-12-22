@@ -236,7 +236,7 @@ export class CabinProbe {
   }
 
   /**
-   * Restart for a frame-exact capture (RENDER_API section 13): the next render builds the inter-reflection
+   * Restart for a frame-exact capture: the next render builds the inter-reflection
    * from nothing in that one frame (PROBE_BURST rounds of all six faces and the filter; the caller has zeroed
    * the bounce coefficients), and the alternation of the halves starts over. The frames after it depend on
    * the scene and their count alone, and none of them shows a cabin whose bounce light is still building up.

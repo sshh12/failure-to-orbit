@@ -6,7 +6,7 @@
  * On bodies with an ocean, ocean-coloured texels become MATERIAL_ID.water with an encoded depth, and the
  * feature honours 'ocean.nearField' the way the real terrain does: where the eye distance is below
  * fadeStart the water sheet is not drawn and the seabed is drawn instead. By default that seabed describes
- * the same water as the sheet it replaces (request ocean-2): it lies as deep as the sheet's encoded depth at
+ * the same water as the sheet it replaces: it lies as deep as the sheet's encoded depth at
  * that pixel and carries the map colour the sheet would have written, so a forward water pass that reads
  * depth and imagery colour from the seabed sees the inputs the deferred sheet had just outside fadeStart.
  */

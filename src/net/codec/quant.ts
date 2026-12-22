@@ -1,5 +1,5 @@
 /**
- * Pose quantisation of island deltas and the near tier (ARCHITECTURE 13.4).
+ * Pose quantisation of island deltas and the near tier.
  *
  * A delta carries residuals against the LAST KEY the receiver holds, in fixed units: position 1/64 mm
  * against keyPos + keyVel x dt, velocity 1 um/s against keyVel, attitude as the smallest three components of

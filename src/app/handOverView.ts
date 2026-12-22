@@ -1,7 +1,7 @@
 /**
- * WHERE THE PLAYER SITS WHEN A LAUNCH BEGINS (B29 of docs/qa/v2/trailer-platform-feedback.md; requests
- * app-integration-37 and shell-menu-11). The briefing offers "YOU START: OUTSIDE | CABIN" and Settings keeps it; the
- * choice reaches the host with the shell's `transit` intent (`startView`, request shell-menu-11) and the hand-over at
+ * WHERE THE PLAYER SITS WHEN A LAUNCH BEGINS (B29 of docs/qa/v2/trailer-platform-feedback.md).
+ * The briefing offers "YOU START: OUTSIDE | CABIN" and Settings keeps it; the
+ * choice reaches the host with the shell's `transit` intent (`startView`) and the hand-over at
  * the transit's end takes it: the cabin when the seated craft has one, else the chase view, as a craft without a
  * cabin is seen from outside today. An intent that carries no choice (the shell before shell-menu-11 lands) is the
  * chase view, as every hand-over was until now.
@@ -20,7 +20,7 @@ import type { CameraState } from '@/core/contracts/render';
 export type StartView = 'chase' | 'cockpit';
 
 /**
- * The start view a shell's `transit` intent carries (`startView`, request shell-menu-11); 'chase' when it carries
+ * The start view a shell's `transit` intent carries (`startView`); 'chase' when it carries
  * none or a value that is neither ('outside' and 'cabin' in the shell's words are 'chase' and 'cockpit' here).
  */
 export function startViewOf(intent: object): StartView {

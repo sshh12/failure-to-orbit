@@ -1,5 +1,5 @@
 /**
- * THE KEEP-ALIVE FROM A WORKER (docs/ARCHITECTURE.md 13.6; brief `netcode-client`: "hidden-tab keep-alive
+ * THE KEEP-ALIVE FROM A WORKER (brief `netcode-client`: "hidden-tab keep-alive
  * from a worker"). A tab that is hidden gets no animation frame, and the timers of its page are throttled by
  * the browser (to once a second at once, to once a minute after some minutes). The session layer's pings,
  * its time sync and its loss timer run on the `Scheduler` it is given; on the page's own timers a hidden tab

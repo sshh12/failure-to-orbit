@@ -1,5 +1,5 @@
 /**
- * What is known about a vehicle before it flies (docs/ARCHITECTURE.md 9.2; contracts/vehicle.ts): every
+ * What is known about a vehicle before it flies (contracts/vehicle.ts): every
  * read-out the hangar shows and the generic pilots plan with, COMPUTED from the definitions, never authored.
  *
  *   analyzeVehicle(defs, vehicle): VehicleCapabilities
@@ -55,8 +55,8 @@ export interface AnalysisOptions {
   /**
    * What reaching a body costs from low orbit of the launch body, passing it ('flyby') and captured about it
    * ('orbit'), m/s; efuelled: departing from the depot's high orbit with full tanks. Without it the ladder is
-   * empty: the costs are solar-system-sim's deltaVToOrbit (src/sim/nav), which src/sim/vessel may not import
-   * (ARCHITECTURE 2); the caller passes it.
+   * empty: the costs are solar-system-sim's deltaVToOrbit (src/sim/nav), which src/sim/vessel may not import;
+   * the caller passes it.
    */
   reachCost?: (bodyId: string, refuelled: boolean) => ReachCost | null;
 }

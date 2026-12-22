@@ -1,5 +1,5 @@
 /**
- * B24 OF THE TRAILER EFFORT (docs/qa/v2/trailer-platform-feedback.md; request app-integration-37): FIRST-USE
+ * B24 OF THE TRAILER EFFORT: FIRST-USE
  * HITCHES OF 450 TO 550 ms AT THE FIRST EXTERIOR VIEW - the take `c11-onetake-pad`: a flight begun in the cabin,
  * then the chase view; deterministic, and a pre-warm (`view:chase` 4 s, then `view:cockpit`) removed it.
  *

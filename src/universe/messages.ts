@@ -1,5 +1,5 @@
 /**
- * THE TYPED MESSAGES OF THE HOST (docs/ARCHITECTURE.md 13.3, 14; src/core/contracts/net.ts, protocol 4): one
+ * THE TYPED MESSAGES OF THE HOST (src/core/contracts/net.ts, protocol 4): one
  * function per message over the state of a `UniverseHost` and its directory, in the exact types of the wire
  * contract, and `HostMessages`, which listens to a host and hands each session what it must be sent, in order.
  *
@@ -183,7 +183,7 @@ export function islandOpOf(host: UniverseHost, islandId: string, op: AppliedOp, 
 const axis = (x: number): number => Math.max(-127, Math.min(127, Math.round(x * 127)));
 
 /**
- * THE CONTROL STATE OF A HELM ON THE WIRE AND BACK is src/sim/island/wire.ts (request universe-directory-10): the
+ * THE CONTROL STATE OF A HELM ON THE WIRE AND BACK is src/sim/island/wire.ts: the
  * rule a server and a client must make alike, where src/client may import it. The four names are re-exported
  * here, where they were.
  */
@@ -192,7 +192,7 @@ export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, wireControls
 const poseOf = (m: IslandMember): PoseState => ({ pos: m.vessel.r, vel: m.vessel.v, att: m.vessel.q, rate: m.vessel.w });
 
 /**
- * THE MEMBERS A KEY STATES (request universe-directory-15): every STEPPED member, AND EVERY MEMBER WITH A PILOT AT
+ * THE MEMBERS A KEY STATES: every STEPPED member, AND EVERY MEMBER WITH A PILOT AT
  * ITS HELM, WHATEVER ITS MODE. A member on rails, at rest or Armed is a function of the tick on both sides only
  * while both sides hold it in the same mode, and a PREDICTING replica can hold its pilot's craft in another: it
  * integrates under a lever the server never took, the server holds the craft at rest on its pad, and no key and
@@ -320,7 +320,7 @@ export interface DroppedInput {
 /**
  * `inputAck`: the pilot's inputs as applied: inclusive ranges of those that WAITED FOR THEIR STAMP and were
  * applied there, one entry for each that was applied at once when it came, with the tick it was applied at. THAT
- * TICK MAY BE ITS STAMP (request universe-directory-17, item 2): an input that finds its island at its stamp is
+ * TICK MAY BE ITS STAMP: an input that finds its island at its stamp is
  * not queued, the island makes no step for it, and a replica that queued it does not hold the server's island
  * until it is told. No member of the wire: `late` says "applied at once at this tick", which is what a client
  * does with a late input.
@@ -360,7 +360,7 @@ export interface SessionFrames {
 /**
  * A CONTROL FRAME: an `islandDelta` STAMPED WITH THE TICK AN INPUT OF ANOTHER PILOT IS APPLIED AT, naming that one
  * member with the `controls` group alone: the control state the input leaves. It is made when the input is
- * journaled (request universe-directory-13; ARCHITECTURE 14, "with inputs"), so its tick may lie AHEAD of the
+ * journaled ("with inputs"), so its tick may lie AHEAD of the
  * island by the input's margin: a receiver holds it until its replica stands at that tick and applies it there
  * (`inputsOfControlState`), after the operations of that stamp. It carries no pose (an input moves nothing, and
  * the pose of a tick that has not been stepped does not exist): the gateway's own deltas carry the poses.
@@ -867,8 +867,8 @@ export function shipIdsOf(u: Universe, accountId: string): string[] {
 }
 
 /**
- * THE TWO FIGURES OF A SHIP THAT ONLY THE HOLDER OF THE VESSEL HAS, WHERE THE HOST STANDS (request
- * universe-directory-30): for each id the host holds a vessel of (a member of an island, or an object of a far
+ * THE TWO FIGURES OF A SHIP THAT ONLY THE HOLDER OF THE VESSEL HAS, WHERE THE HOST STANDS:
+ * for each id the host holds a vessel of (a member of an island, or an object of a far
  * set) its crew, off the vessel's command parts, and the delta-v it has left in the environment it is in. An id
  * the host holds no vessel of is left out. It reads the host and its port and nothing of the directory: a
  * gateway asks it in the worker for the ids `shipIdsOf` names and carries the answer to `shipsOf(u, accountId,
@@ -950,7 +950,7 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
     }
   }
   // What was removed while the owner had no session (15.5; review 1, finding 17), newest first: the gateway's session bounds and orders what travels.
-  // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2; request universe-directory-9), as the wire states it: oldest first, none older than the account retention on the wall
+  // WHAT THE RANGE MOVED while the owner had no session (U5 at the timeout; review 2, N2), as the wire states it: oldest first, none older than the account retention on the wall
   // clock (an account away that long is itself removed), at most the directory's `removedShipsMax` (it keeps no
   // more: `UniverseCore.rangeMoved`). The gateway's session does not bound this list: its sender does.
   const oldest = u.wall - u.rules.expiry.accountRetention * 1000;
@@ -1008,8 +1008,8 @@ export function islandSlowOf(islandId: string, tick: number, values: readonly Sl
 export type NearAttitude = (q: Quat) => [0 | 1 | 2 | 3, number, number, number];
 
 /**
- * What a gateway asks the near tier with: the wire's attitude grid. THE TIER'S NUMBERS ARE THE RULES' (request
- * universe-directory-21; `UniverseRules.limits` since protocol 8): `near` reads `nearReach`, `nearBand` and
+ * What a gateway asks the near tier with: the wire's attitude grid. THE TIER'S NUMBERS ARE THE RULES'
+ * (`UniverseRules.limits` since protocol 8): `near` reads `nearReach`, `nearBand` and
  * `nearWarmTau` of the rules in force. A caller that states one here asks for THAT session's tier with another
  * number (a subscription that reaches further or less far); one that states none gets the rules'.
  */
@@ -1206,7 +1206,7 @@ export function timeResultOf(u: Universe, accountId: string, reqId: number, answ
 // ------------------------------------------------------------------------------------------ the assembler
 
 /**
- * THE PLACE OF AN ENTRY IN A SESSION'S STREAM (request universe-directory-25, item 1; the lead's answer of
+ * THE PLACE OF AN ENTRY IN A SESSION'S STREAM (the lead's answer of
  * 2026-12-03: TODAY'S ORDER IS KEPT, TO THE BYTE). What a session is sent is made by TWO objects, each where its
  * records stand: `IslandStream` where the host stands and `DirectoryDocuments` where the directory stands.
  * Neither restates the order of a pass: every entry either hands out carries its place, and whoever holds both
@@ -1343,7 +1343,7 @@ class Trail<T> {
 
 /**
  * WHAT A STREAM STILL HAS NO CARRIER FOR, as `HostMessages.entersOf` names it: each costs the sessions aboard the
- * island said again. SINCE PROTOCOL 10 (request universe-directory-43; `MessagesOptions.carryInputs`) every island
+ * island said again. SINCE PROTOCOL 10 (`MessagesOptions.carryInputs`) every island
  * input is carried - the levers and the reference by the control frames, `stage` and `legs` by their events, a
  * destruct by its `destroy` operation, every other kind by the `input` operation (`carriedByInput`) - and two remain:
  *  - 'add': THE HOST'S `add` CALL, no input (formation, an admitted copy, a merge, a vessel that arrives): the wire's
@@ -1477,7 +1477,7 @@ interface DecidedFeed {
   /** What the directory decided for the session and it has not been told, each with its place in the host's sequence and the batch that holds the decision. */
   queue: Said[];
   /**
-   * PART 3 (request universe-directory-33): of the own clock's message, the live clock's and the prompts, each
+   * PART 3: of the own clock's message, the live clock's and the prompts, each
    * worded where the decision that changed it was told, with the batch that holds that decision, since the last
    * one that was told; oldest first, one a batch (`DirectoryDocuments.stand`).
    */
@@ -1504,15 +1504,15 @@ export interface MessagesOptions {
    */
   withholdDuePoses?: boolean;
   /**
-   * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (`IslandStream.followOut`;
-   * request universe-directory-29): it is handed the operation that ended her craft and what the island reports
+   * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (`IslandStream.followOut`):
+   * it is handed the operation that ended her craft and what the island reports
    * up to the control tick that follows. ON BY DEFAULT (the lead's word of 2026-12-03). It was an option that
    * was off for the receiver's sake: the predicting client read its own member after every advance and THREW
    * when its replica had applied the `destroy` of the pilot's own craft, which no stream had ever handed it
    * (tests/unit/net/wreckStream.test.ts with the rule on: `Cannot read properties of null` in `PilotSeat.
    * afterAdvance` and `NetSession.afterAdvance`). A seat whose vessel is gone reads nothing of it since
    * contact-docking's 1e4541f6, and the network session tells its view it has lost the vessel since the
-   * client's 5cd01d33 (request netcode-client-5). A gateway whose receiver cannot hold a replica without its
+   * client's 5cd01d33. A gateway whose receiver cannot hold a replica without its
    * own craft states `false`: the session is then handed nothing of its island from the pass in which the
    * craft is gone, as before.
    */
@@ -1524,7 +1524,7 @@ export interface MessagesOptions {
    * WHEN THE ISLAND TAKES IT: one queued for a later tick when it is queued, stamped at its tick; one applied in the
    * call at the island's tick - EXACTLY ONCE to each session that holds the island's bytes from before it, never to
    * the author of a command - IN PLACE OF THE ISLAND SAID AGAIN (`UNCARRIED`). `IslandStream.inputTaken` has the
-   * rule. ON BY DEFAULT SINCE F20 (requests netcode-client-12, resolved by the client's builder 15 in 9ba228f2: its
+   * rule. ON BY DEFAULT SINCE F20 (resolved by the client's builder 15 in 9ba228f2: its
    * harness flies this stream and carries nothing over it; server-persistence-20: the shard states true): false is
    * the stream of protocol 9 (the island said again for each, `UNCARRIED_BEFORE_PROTOCOL_10`), for a receiver that
    * does not read the operation - a gateway that feeds one states it.
@@ -1549,7 +1549,7 @@ export interface StreamOptions extends MessagesOptions {
 }
 
 /**
- * THE ISLAND'S STREAM, WHERE THE HOST STANDS (request universe-directory-25, item 1): listens to a host
+ * THE ISLAND'S STREAM, WHERE THE HOST STANDS: listens to a host
  * (`host.taps`) and assembles, per session, what it must be sent OF ITS ISLAND since the last `take`, in order:
  * the acknowledgements of its inputs, the island's events, `islandEnter` or the operations and the control
  * frames; and, when the gateway asks, the key, a delta, the slow part state, the near tier, the durable tick,
@@ -1767,8 +1767,8 @@ export class IslandStream implements HostListener {
   }
 
   /**
-   * A WATCHER IS TOLD OF ANOTHER PILOT'S INPUT WHEN IT IS JOURNALED (request universe-directory-13; ARCHITECTURE
-   * 14, the near tier "with inputs"): the control state each pending input of a vessel leaves, at the tick it is
+   * A WATCHER IS TOLD OF ANOTHER PILOT'S INPUT WHEN IT IS JOURNALED
+   * (the near tier "with inputs"): the control state each pending input of a vessel leaves, at the tick it is
    * applied at, is worked out from the state the island holds now and the inputs before it (`controlsAfter`, in
    * the order the island applies them: by tick, and within a tick as its one helm gave them), and every state
    * that is another than the one before it, or than what was told for that input before, goes into the control
@@ -1851,7 +1851,7 @@ export class IslandStream implements HostListener {
 
   inputApplied(accountId: string, islandId: string, seq: number, stampTick: number, appliedTick: number, fate: InputFate): void {
     const f = this.feed(accountId);
-    // WHAT WAS NEVER APPLIED IS NOT ACKNOWLEDGED (request universe-directory-17, item 1). An input the island
+    // WHAT WAS NEVER APPLIED IS NOT ACKNOWLEDGED. An input the island
     // refused is not told "applied"; one that was queued and whose vessel left before its tick has its waiting
     // acknowledgement withdrawn and is handed to the session layer (`dropped`), which tells the client in the
     // client's own numbers: `inputDropped { reason: 'refused' }` for a lever sample, a `commandResult` that is
@@ -1959,8 +1959,8 @@ export class IslandStream implements HostListener {
   }
 
   /**
-   * A REMOVAL IS TOLD TO A SESSION ONCE (13.5: "each ... event is shown once"; 17.2: an event is an edge; request
-   * universe-directory-11). Two paths tell of a vessel that went from an island: the island's own event, to every
+   * A REMOVAL IS TOLD TO A SESSION ONCE (13.5: "each ... event is shown once"; 17.2: an event is an edge).
+   * Two paths tell of a vessel that went from an island: the island's own event, to every
    * pilot aboard the island (`events`: in the island's stream, at its epoch, in order with the operations a
    * replica applies), and the fate, to every connected owner of a craft of the vessel. A session that is both was
    * told twice. THE ISLAND'S EVENT TELLS WHOEVER IS ABOARD; THE FATE TELLS THE OWNERS WHO ARE NOT: the host says
@@ -2006,8 +2006,8 @@ export class IslandStream implements HostListener {
   }
 
   /**
-   * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL (request universe-directory-29;
-   * the lead's rule of 2026-12-03). A pilot whose craft is destroyed has no vessel from that step on, so no island
+   * A SESSION FOLLOWS ITS ISLAND OUT WHEN THE ISLAND HAS ENDED ITS PILOT'S VESSEL
+   * (the lead's rule of 2026-12-03). A pilot whose craft is destroyed has no vessel from that step on, so no island
    * is hers; the feed let go of the island in that very pass and handed nothing from its cursor on: not the
    * `destroy` that ended the craft, not the outcomes and the `remove`s of the control tick that follows. Her
    * replica kept the craft and every member that was left, for good (the wire has no "island left").
@@ -2118,7 +2118,7 @@ export class IslandStream implements HostListener {
     // AN ACKNOWLEDGEMENT IS WRITTEN FIRST TOO (the lead's decision on review 1, finding 3). An `inputAck` promises
     // an applied tick: after a crash that input IS applied at that tick (the restored island replays its journal
     // row), or the acknowledgement was never sent. EACH IS KEPT WITH THE NUMBER OF THE BATCH THAT HOLDS ITS OWN
-    // JOURNAL ROW (`inputApplied`) and leaves when THAT batch is durable (request universe-directory-12 item 2),
+    // JOURNAL ROW (`inputApplied`) and leaves when THAT batch is durable,
     // as a decision of the directory does (`writtenAt`). Not when the batch just handed over is: an island under
     // thrust makes a batch at every `take`, and a store that commits a batch later than it takes it (any
     // database) would then never have made "the batch of this take" durable, and no acknowledgement would leave.
@@ -2319,8 +2319,8 @@ export class IslandStream implements HostListener {
   }
 
   /**
-   * The pilot's inputs that were answered "queued" and are never applied, since the last call (request
-   * universe-directory-17, item 1), in the HOST's numbers (`UniverseHost.input`'s `seq`, as `inputAck` out of
+   * The pilot's inputs that were answered "queued" and are never applied, since the last call,
+   * in the HOST's numbers (`UniverseHost.input`'s `seq`, as `inputAck` out of
    * `take`): whoever holds the wire session tells its client in the client's numbers. Not a message of `take`:
    * the wire's `inputDropped` names the client's sample numbers, which the universe does not know.
    */
@@ -2410,8 +2410,8 @@ export class IslandStream implements HostListener {
 }
 
 /**
- * WHAT THE DIRECTORY DECIDED FOR A SESSION, AND ITS DOCUMENTS, WHERE THE DIRECTORY STANDS (request
- * universe-directory-25, item 1): made of the `Universe` alone (it has no handle on a host). It keeps, per
+ * WHAT THE DIRECTORY DECIDED FOR A SESSION, AND ITS DOCUMENTS, WHERE THE DIRECTORY STANDS:
+ * made of the `Universe` alone (it has no handle on a host). It keeps, per
  * session, what the directory decided for it, HELD FOR ITS BATCH ("write, then tell"), and hands it out with its
  * place (`take`); the clocks and the prompts; the relevant set; the callsigns of a feed line. The effects it
  * words are told it by the stream of the host that carried them out (`effect`: `StreamOptions.told`).
@@ -2433,8 +2433,8 @@ export class DirectoryDocuments {
   }
 
   /**
-   * A MESSAGE OF PART 3 WAITS FOR THE BATCH THAT HELD ITS DECISION, NOT FOR THE NEWEST (request
-   * universe-directory-33; part 1's rule, `decided`). An effect that changes a session's clock or its prompts words
+   * A MESSAGE OF PART 3 WAITS FOR THE BATCH THAT HELD ITS DECISION, NOT FOR THE NEWEST
+   * (part 1's rule, `decided`). An effect that changes a session's clock or its prompts words
    * the message there, of the directory's records as they stand at that point of the host's sequence (everything
    * in them is in the batch `Universe.writeSeq` names then, or in one before it), and keeps it with that batch; a
    * later one of the same batch replaces it. `take` tells, of each kind, the newest whose batch is durable.
@@ -2554,7 +2554,7 @@ export class DirectoryDocuments {
 
   /**
    * The session's relevant set within `distance` of its vessel (null: the rules' `limits.relevantDistance`, the
-   * distance of a session that has subscribed to no other; request universe-directory-21): in full the first
+   * distance of a session that has subscribed to no other): in full the first
    * time and whenever `full` is asked (a resume without the client's sequence number), else the changes against
    * what it was last sent. Null when nothing changed.
    */

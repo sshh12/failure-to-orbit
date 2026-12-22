@@ -1,5 +1,5 @@
 /**
- * The local stand-in for the packs bucket and for the `packs` mirror (ARCHITECTURE 16.4): a small HTTP server
+ * The local stand-in for the packs bucket and for the `packs` mirror: a small HTTP server
  * over data/packs, so the pack path, the failover, the boot pack and the shell's load of it are exercised
  * without a bucket.
  *

@@ -1,5 +1,5 @@
 /**
- * The craft model (docs/ARCHITECTURE.md 7.2 and section 3; MIGRATION_V2 step 3.3): a vessel is a forest of
+ * The craft model (docs/ARCHITECTURE.md 7.2 and section 3): a vessel is a forest of
  * craft plus dock links. The momentum-conserving dock merge and its split, rings, per-craft stage stacks
  * and flow groups, the id rules through dock, undock and re-dock, pre-mated ports, the command part.
  */

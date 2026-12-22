@@ -1,5 +1,5 @@
 /**
- * The role manifest (ARCHITECTURE 16.1): role name -> the module that implements it. The program entry
+ * The role manifest: role name -> the module that implements it. The program entry
  * (deploy/main.ts) starts the roles ROLES names from here. One implementation and one owner per role:
  * `shell`, `packs` and `dump` live under deploy/roles (platform-delivery; the dump's schema is
  * server-persistence's), the server is `game` (server/).

@@ -128,7 +128,7 @@ export interface IslandPart {
   stream: StreamTake;
   /** Vessels of an outcome in the take that are debris or wrecks by their rows and were not said so yet. */
   debris: string[] | null;
-  /** The outcomes that ended a following since the last pass (./closing.ts): said to the session before its frame, each a record (request server-persistence-25). */
+  /** The outcomes that ended a following since the last pass (./closing.ts): said to the session before its frame, each a record. */
   closing: ClosingMark[] | null;
   /** The frame of the pass: a key with the ids of its members (and the slot of the session's own vessel when it changed), or a delta. */
   key: { message: IslandKeyMessage; ids: string[]; ownSlot: number | null; ownSlotChanged: boolean } | null;
@@ -349,13 +349,13 @@ export class DirectoryCore implements DirectoryDoor {
 
   makeUniverse(): void {
     const defs = this.deps.defs;
-    // THE SERVER's DIRECTORY IS A SHARED UNIVERSE's (request server-persistence-24 part 2, released by the universe's F23 at
+    // THE SERVER's DIRECTORY IS A SHARED UNIVERSE's (released by the universe's F23 at
     // 8b1bf1a3; its hosts are shared since a3a91553): what the rules hold only where a universe is shared is read - today
     // THE RATE CHANGE's LEAD (`time.rateChangeLead`): a change of a clock's rate at or below the physics warp is pending
     // the lead after it is decided (the clock's word states `pending`, each island's `rate` input is queued at its tick
     // and carried with `ahead`), and a decision that takes effect at once withdraws it (src/universe/clockPlan.ts
     // `planClock`). `restoreUniverse` makes the directory from the same deps.
-    // ITS HOST WARMS A PAD's GROUND BEFORE A CRAFT IS BUILT ON IT (request universe-directory-45 way (a), the universe's
+    // ITS HOST WARMS A PAD's GROUND BEFORE A CRAFT IS BUILT ON IT (the universe's
     // d793d042): a launch books its pad - an interval of its own, before the seat - and waits first in the queue until the
     // host's `warmPad` (the shard's `warmPadGround`) says the ground under it is ready; a restored directory tells its host
     // every booked pad again.

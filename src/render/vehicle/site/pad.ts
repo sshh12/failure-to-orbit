@@ -150,7 +150,7 @@ export function stairFlight(b: MeshBuilder, from: Vec3Tuple, to: Vec3Tuple, widt
 /**
  * Open bar grating in the plane y, centred at (cx, cz), `sx` by `sz`: bearing bars on edge along X (or Z),
  * cross bars, and a banding bar round the panel. LOD 0 has every bearing bar (60 mm pitch) as geometry. Beyond
- * it the bars are a cut-out texture (`grating`: open where the steel is not, request vehicle-pad-4) on a thin
+ * it the bars are a cut-out texture (`grating`: open where the steel is not) on a thin
  * plate, with the banding and the cross bars still as geometry at LOD 1; the far LOD is the plate alone. The
  * sky and the structure above show through it from below at every distance, as through the real thing.
  * `plate: false` leaves the far LOD empty and LOD 1 a bare frame (a panel too small to be seen from afar).

@@ -300,7 +300,7 @@ export const ASSETS_FILE_SET = 'assets';
  * plain files under `RenderContext.assetsUrl`.
  *
  * THE FEATURE READS THE CLIENT BUILD'S FILES (it passes no `files`), and that is the delivery a material set
- * should have (docs/handoff/cold-start.md section 5): a set is made WITH the program - `set.json` carries what
+ * should have: a set is made WITH the program - `set.json` carries what
  * the shader's uniforms read, and a set of another day draws another ground or does not load - so it must be of
  * the build, which only the build's own files are by construction. The packs' `assets` set of 2026-11-12 shows
  * it: 54 of its 143 terrain and vehicle files differ from today's and ten of today's are not in it. The pack

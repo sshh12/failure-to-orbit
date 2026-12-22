@@ -1,5 +1,5 @@
 /**
- * Objects of a clock that are in no island (ARCHITECTURE 6.2, 7.3): a vessel coasting in vacuum is on rails
+ * Objects of a clock that are in no island: a vessel coasting in vacuum is on rails
  * and costs nothing between its events (a passive vessel); a vessel held on a body rides it; debris in an
  * atmosphere is in the REDUCED tier, a point mass stepped at 2 Hz. Each object has its own sphere of
  * influence and crosses it by itself, at its own event instant. Numerics are v1's, unchanged.
@@ -322,7 +322,7 @@ export class FarSet {
 
   /**
    * A member AS IT WAS HELD BEFORE (a host that makes a far set again from what its store holds of each member,
-   * and a migration; request island-core-10): every field as given, NOTHING DECIDED by where the vessel is or by
+   * and a migration): every field as given, NOTHING DECIDED by where the vessel is or by
    * what the host protects, and the sink is told nothing. `add` decides the tier of a vessel that is handed
    * over; a member that is made again has its tier already, and `add` would decide another for a Reduced piece
    * or a waiting ship whose origin is above the top of the air while its centre of mass is below it (it entered
@@ -376,7 +376,7 @@ export class FarSet {
   }
 
   /**
-   * A member leaves `island` for the far set at the island's tick (it has parted: ARCHITECTURE 7.3): it goes on
+   * A member leaves `island` for the far set at the island's tick (it has parted): it goes on
    * from the conic it is on, is held on its body, or enters the reduced tier. `order` as for `add`. Null
    * when there is no such member, and when the far set REFUSES it: a vessel that is no debris, free in the air.
    */
@@ -405,7 +405,7 @@ export class FarSet {
   }
 
   /**
-   * Formation, the joining half (ARCHITECTURE 7.3): every object is brought to `tick`, and one about the
+   * Formation, the joining half: every object is brought to `tick`, and one about the
    * island's body inside the join distance of any member (`Island.reach`) enters the island, in the set's
    * order, each seeing the members that joined before it. Returns how many joined.
    */

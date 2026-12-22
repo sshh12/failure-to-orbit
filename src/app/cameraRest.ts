@@ -1,6 +1,6 @@
 /**
  * Running something that moves by itself to its rest: the camera rigs at a frozen start
- * (`?deterministic=1&paused=1`, request lead-6).
+ * (`?deterministic=1&paused=1`).
  *
  * With the simulation standing still a camera rig still moves for a while: the chase rig approaches its distance
  * and swings to its angles, a view switch blends, the couch's head sway settles. How far that has come when a

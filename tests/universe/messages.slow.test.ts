@@ -1,5 +1,5 @@
 /**
- * THE TYPED MESSAGES OF THE HOST (hand-off 1.F; ARCHITECTURE 13.3, 14): `src/universe/messages.ts`.
+ * THE TYPED MESSAGES OF THE HOST (hand-off 1.F): `src/universe/messages.ts`.
  *
  * The test that decides: a REPLICA that is given NOTHING but the messages `HostMessages` hands a session,
  * each batch encoded to a frame by the wire's own codec and decoded again, and its pilot's own inputs (which

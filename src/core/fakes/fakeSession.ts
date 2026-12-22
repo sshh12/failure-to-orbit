@@ -1,5 +1,5 @@
 /**
- * FakeSession: a kinematic stand-in for a session (docs/ARCHITECTURE.md 17.1), for developing and testing the
+ * FakeSession: a kinematic stand-in for a session, for developing and testing the
  * consumers of SimSnapshot (HUD, navball, map view, audio, renderer features, cameras) in lab pages and unit
  * tests. It implements `LocalSession` with plausible, internally consistent numbers, and it is NOT physics:
  * the vessel follows a circular orbit or sits on the surface, attitude follows the inputs directly, nothing
@@ -20,7 +20,7 @@
  *                     the hard dock. The ports are PARTS of the part list (the first part with an attach node
  *                     of kind 'dock', else the craft's first part and the top of its envelope), the two faces
  *                     look at each other, and the scene starts with the hold on the port engaged. The hard
- *                     dock is the simulation's merge (ARCHITECTURE 7.5, docs/handoff/sim-core-v2.md step 3):
+ *                     dock is the simulation's merge:
  *                     ONE vessel with an assembly id, the base's craft first (the station: equal mass, the
  *                     lower id) and the viewer's after it, every part of both in the base's frame, a link
  *                     between the two port parts, the base's vacant helm granted to the viewer
@@ -228,10 +228,10 @@ export interface FakeSessionOptions {
   landing?: ScenarioDef['suggestedLanding'];
   /**
    * Landing legs of the active vessel deployed from the start (default false: stowed, as at launch). A landed
-   * scene stands on them (request vehicle-pad-5); `toggleLegs` works from there as usual.
+   * scene stands on them; `toggleLegs` works from there as usual.
    */
   legsDeployed?: boolean;
-  /** Name of the active vessel in the snapshot (request map-view-7; default 'Fake vessel'). The id stays 'fake-vessel'. */
+  /** Name of the active vessel in the snapshot (default 'Fake vessel'). The id stays 'fake-vessel'. */
   vesselName?: string;
   /** Where the origin of ROOT positions is (the file header). Default 'focusBody', as a session; 'rootBody' is the fake's home body. */
   renderRoot?: 'focusBody' | 'rootBody';
@@ -882,8 +882,8 @@ export class FakeSession implements LocalSession {
 
   /**
    * The docking of the station scene: the port faces meet, hold in soft capture, and dock. Each change is an
-   * event. The hard dock merges the two vessels as the simulation's `dockMerge` does (ARCHITECTURE 7.5,
-   * docs/handoff/sim-core-v2.md step 3; `build` has the merged vessel): the two are the same craft and so equal
+   * event. The hard dock merges the two vessels as the simulation's `dockMerge` does
+   * (`build` has the merged vessel): the two are the same craft and so equal
    * in mass, which makes the lower vessel id, the station, the base. Its helm stays, and being vacant (the
    * station is parked) it is granted at once to the pilot aboard, the viewer; the stores follow.
    */
@@ -1816,7 +1816,7 @@ export class FakeSession implements LocalSession {
       }
       rigid = { ...rigid, mass: 3 * craftMass, radius: spacing + single };
     } else if (docked) {
-      // Hard dock (ARCHITECTURE 7.5; the simulation's `dockMerge`): the station is the base, so the vessel is in
+      // Hard dock (the simulation's `dockMerge`): the station is the base, so the vessel is in
       // ITS frame and has its name, its craft comes first, and the arriving craft's parts are re-expressed there
       // as their own tree: half a turn about the facing axis, the two port faces on each other. The link names
       // the base's port first. The vessel moves with the viewer's craft, which now flies it.
@@ -1970,7 +1970,7 @@ export class FakeSession implements LocalSession {
       horizontalSpeed: Math.sqrt(Math.max(0, speedSurf * speedSurf - verticalSpeed * verticalSpeed)),
       apoapsisAltitude: aps.ra - body.radius,
       periapsisAltitude: aps.rp - body.radius,
-      // the fake's bodies have no shape: the altimeter's convention is the same number (request solar-system-sim-6)
+      // the fake's bodies have no shape: the altimeter's convention is the same number
       apoapsisAltitudeAsl: aps.ra - body.radius,
       periapsisAltitudeAsl: aps.rp - body.radius,
       timeToApoapsis: conic?.period ? this.timeToNu(conic, conicTrueAnomaly(conic, st.r), Math.PI) : null,

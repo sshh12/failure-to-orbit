@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Writes a Railway bucket's S3 credential into the git-ignored .env under a prefix, reading the CLI's JSON
- * from stdin, printing nothing secret (ARCHITECTURE 16.2, "Secrets": the packs credential is kept in the
+ * from stdin, printing nothing secret ("Secrets": the packs credential is kept in the
  * development machine's .env for the upload tool, and nowhere else outside Railway).
  *
  *   railway bucket credentials --bucket packs --json | node deploy/railway/env-from-bucket.mjs PACKS

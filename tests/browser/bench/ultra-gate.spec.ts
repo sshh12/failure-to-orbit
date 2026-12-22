@@ -5,7 +5,7 @@
  * `Renderer.setQuality` with the Ultra preset of data/defs/render/quality.json (the display's own pixels,
  * every registered setting at 'ultra', the table's minima and governor rule), then `compareToBaseline`. An
  * exact checkpoint passes only at 0 differing pixels and gets up to three fresh loads, as the lead's gate
- * allows (the far sea has a rare second state on an unchanged tree: request lead-9). A page that has no
+ * allows (the far sea has a rare second state on an unchanged tree). A page that has no
  * renderer with `setQuality` (the app's two pages until app-integration-1) is compared at its default and
  * named. Nothing is ever recorded here.
  *

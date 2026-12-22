@@ -1,5 +1,5 @@
 /**
- * ROLES=game: THE COMBINED SERVER PROCESS (docs/ARCHITECTURE.md 16.1, 16.2: stages 0 and 1). On its main thread
+ * ROLES=game: THE COMBINED SERVER PROCESS (stages 0 and 1). On its main thread
  * the gateway, the directory role (the lease, the single batch writer, the read of a restart) and the API's
  * first routes; its shard is a worker isolate started when the process holds the lease.
  *

@@ -1,5 +1,5 @@
 /**
- * VESSEL AND CRAFT IDS UNIQUE BY CONSTRUCTION (request contact-docking-14; the design docs/requests/contact-docking-14.design.md
+ * VESSEL AND CRAFT IDS UNIQUE BY CONSTRUCTION (the design docs/requests/contact-docking-14.design.md
  * section 6; src/sim/vessel/ident.ts). REVIEW 3's FINDING 1 AND THE DESIGN'S WAYS AS CASES OF THE PACKAGE:
  *  - the reviewer's `p-ids` I1, I2, I3 (another wreck's cover welded into a tower and cut off, the tower's own cover in another
  *    island, destroyed, or a member), the designer's `d-names` N2 (two wrecks' covers through one tower), N3 (a counted

@@ -1,10 +1,10 @@
 /**
  * WebGPU adapter/device acquisition shared by the app and every lab page.
  *
- * Facts this encodes (docs/research/webgpu-harness.md, docs/research/v2/frontend-ux.md section 2):
+ * Facts this encodes:
  *  - The HARD failures stay errors: no WebGPU, no adapter, a fallback (software) adapter, a missing required
- *    feature or limit. Whether an integrated GPU, an older card or a laptop is enough is NOT decided here
- *    (ARCHITECTURE 24): `adapterClass` is a hint from the vendor and architecture tables, and the calibration
+ *    feature or limit. Whether an integrated GPU, an older card or a laptop is enough is NOT decided here:
+ * `adapterClass` is a hint from the vendor and architecture tables, and the calibration
  *    on the real renderer decides (src/bench). Production Chrome leaves `adapter.info.description` empty, so
  *    a name test classed every Intel adapter, Arc included, as integrated; the description is used only when
  *    the browser gives one, and never alone against the architecture.
@@ -130,7 +130,7 @@ const INTEGRATED_VENDORS: Readonly<Record<string, true>> = { apple: true, qualco
 const INTEGRATED_NAME = /\b(uhd|iris|hd graphics|radeon\(tm\) graphics|radeon graphics|radeon \d{3}m|vega \d+ graphics|swiftshader|llvmpipe|basic render)\b/i;
 const DISCRETE_NAME = /\b(arc|geforce|rtx|gtx|quadro|radeon rx|radeon pro)\b/i;
 
-/** The adapter class hint (ARCHITECTURE 24): from the vendor and the architecture, a filled description only refining it. */
+/** The adapter class hint: from the vendor and the architecture, a filled description only refining it. */
 export function classifyAdapter(report: Pick<AdapterReport, 'vendor' | 'architecture' | 'description'>): AdapterClass {
   const vendor = report.vendor.toLowerCase();
   const arch = report.architecture.toLowerCase().replace(/[^a-z0-9]/g, '');

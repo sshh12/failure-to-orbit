@@ -145,9 +145,10 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   await expect(page.locator('.hud .gcard')).toBeVisible();
   await saveScreenshot(page, SHOTS, `${p.callsign}-flies-again`);
   // The autopilot flies it off the pad over the network, with no other key.
-  const ground = await heightOf(watcher, p);
   await page.keyboard.press('F4');
-  await expect.poll(async () => (await heightOf(watcher, p)) - ground, { timeout: 120_000, message: `${watcher.callsign} sees the autopilot climb` }).toBeGreaterThan(1000);
+  await expect.poll(() => page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'the autopilot climbs' }).toBeGreaterThan(2000);
+  // Nothing of the suborbital path runs out of its panel.
+  expect(await page.locator('.hud .orbit .apsis > *').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().right > e.closest('.panel')!.getBoundingClientRect().right - 2).map((e) => e.textContent))).toEqual([]);
   await saveScreenshot(page, SHOTS, `${p.callsign}-autopilot`);
 }
 

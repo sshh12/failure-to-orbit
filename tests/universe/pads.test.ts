@@ -1,5 +1,5 @@
 /**
- * Pads and time (ARCHITECTURE 5.9, 9.3, 9.4): the timetable, class limits, the hold of an unflown seat, the
+ * Pads and time: the timetable, class limits, the hold of an unflown seat, the
  * stay cap, clearance and safing, the keep-out, the pad's disconnect grace, range safety, cohort slots, THE
  * VISIBLE LAUNCH QUEUE with its honest estimate, and the launch-slot model run (the formula against the data).
  */

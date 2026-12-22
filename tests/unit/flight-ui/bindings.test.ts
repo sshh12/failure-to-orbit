@@ -95,7 +95,7 @@ describe('default binding table (ARCHITECTURE section 11)', () => {
     expect(code('mfdCycle:0')).toEqual(['Digit9']);
     expect(code('mfdCycle:1')).toEqual(['Digit0']);
     expect(code('mfdCycle:2')).toEqual(['Minus']);
-    // v2 (ARCHITECTURE 19): the flight menu on Esc and P, the next target, the roster, prompts, quick comms.
+    // v2: the flight menu on Esc and P, the next target, the roster, prompts, quick comms.
     expect(code('flightMenu')).toEqual(['Escape', 'KeyP']);
     expect(code('cycleTarget')).toEqual(['KeyB']);
     expect(code('toggleRoster')).toEqual(['KeyO']);

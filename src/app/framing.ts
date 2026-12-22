@@ -1,6 +1,6 @@
 /**
  * Which bodies are in the presented frame (for the specs' check that the chase view's default framing shows
- * the Earth or the Moon, request app-integration-10). Pure geometry on the camera's view space: x right, y up,
+ * the Earth or the Moon). Pure geometry on the camera's view space: x right, y up,
  * the eye looks down -z; a body is a disc of angular radius asin(radius / distance) about its direction.
  */
 

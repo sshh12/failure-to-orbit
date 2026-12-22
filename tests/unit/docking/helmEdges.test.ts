@@ -1,5 +1,5 @@
 /**
- * THE HELM'S EDGES (request contact-docking-16, the lead's decision on review 3's findings 5 and 6; the reviewer's probe `p-own`,
+ * THE HELM'S EDGES (the lead's decision on review 3's findings 5 and 6; the reviewer's probe `p-own`,
  * O3 to O6, made cases - builder 23). The scene of each: a station with two ferries docked at its side ports (Ann's and Bob's),
  * with or without Sam seated in the station.
  *  - O3 THE HELM FOLLOWS LIFE: the capsule of the pilot at the helm is destroyed (the operation a collision makes): she leaves

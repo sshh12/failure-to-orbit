@@ -1,5 +1,5 @@
 /**
- * AFTER A RESTART A FLIGHT IN PROGRESS IS HELD FOR ITS PILOT (ARCHITECTURE 15.4, "Flights in progress"; requests
+ * AFTER A RESTART A FLIGHT IN PROGRESS IS HELD FOR ITS PILOT ("Flights in progress"; requests
  * universe-directory-14 and universe-directory-12 item 3, the lead's decision of 2026-12-02):
  *
  *   a non-quiescent island starts HELD ON ITS OWN CLOCK until every pilot attached before the outage has resumed

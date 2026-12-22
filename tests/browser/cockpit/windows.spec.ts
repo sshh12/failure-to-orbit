@@ -1,6 +1,6 @@
 /**
  * WHAT A COCKPIT WINDOW SHOWS, layer by layer, and the cabin at its own exposure beside the world at the chase
- * view's (the lead's law of the round after the mission critic's fault 1; request core-22).
+ * view's (the lead's law of the round after the mission critic's fault 1).
  *
  * The integration lab (the real world, every feature), frame-exact captures (renderExact). For each moment:
  *   chase       the chase view of the same moment (the lab's orbit of the vessel, kind 'external'): its EV100
@@ -11,7 +11,7 @@
  *   film        the panes' dust and scratches in the sun alone (what lies behind them hidden);
  *   outsideEv   the window panes not drawn, the frame pinned at the chase view's EV100;
  *   shut        the windows shut in the G-buffer: the core's interior meter meters the cabin alone (its
- *               EV100 is the stand-in for the cabin's exposure the core will state, request core-22);
+ *               EV100 is the stand-in for the cabin's exposure the core will state);
  *   after       THE TWO EXPOSURES WITH STAND-INS: the frame pinned at the chase view's EV100, the cabin's
  *               light carried at the shut view's EV100 by the cockpit's gain (setCabinExposure).
  * Pictures out/screens/cockpit/windows/<moment>-<what>.png, the sheets windows/sheet-layers.png and

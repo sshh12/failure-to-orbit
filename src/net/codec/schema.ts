@@ -232,7 +232,7 @@ export const f32: Codec<number> = {
   random: (g) => g.f32(),
 };
 
-/** A tick: an integer float64 (ARCHITECTURE 3, 13.1). */
+/** A tick: an integer float64. */
 export const tick: Codec<number> = {
   min: 8,
   write(w, v) {

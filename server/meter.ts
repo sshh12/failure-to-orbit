@@ -1,5 +1,5 @@
 /**
- * A THREAD'S TIME, BY WHAT IT WAS SPENT ON (docs/ARCHITECTURE.md 16.1, 27: "main-thread utilisation of game ...
+ * A THREAD'S TIME, BY WHAT IT WAS SPENT ON ("main-thread utilisation of game ...
  * is a metric: it is the trigger for moving to stage 2"). The utilisation is the event loop's own account
  * (`performance.eventLoopUtilization`: active against idle time of this thread); the SECTIONS are what the
  * roles on the thread time themselves (the batch writer between its awaits, the gateway's two directions, the

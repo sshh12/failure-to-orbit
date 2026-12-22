@@ -1,6 +1,6 @@
 /**
- * The ONE OWNER of a launch request, and the VISIBLE LAUNCH QUEUE (user decision of 2026-11-13; ARCHITECTURE
- * 5.9, 23; session.ts `LaunchQueueEntry`; lead decision 2 of the fix round).
+ * The ONE OWNER of a launch request, and the VISIBLE LAUNCH QUEUE (user decision of 2026-11-13;
+ * session.ts `LaunchQueueEntry`; lead decision 2 of the fix round).
  *
  * `UniverseCommands.spawn` is one promise that resolves once. While the request waits for a pad of its class,
  * the promise is pending and `ClientStores.launchQueue` holds the entry: the player's place (1 = next) and an

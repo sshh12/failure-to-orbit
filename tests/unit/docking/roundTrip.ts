@@ -1,5 +1,5 @@
 /**
- * AN ISLAND'S STATE IS ITS BYTES - THE ROUND TRIP AT EVERY TICK (request contact-docking-13; builder 20). A scene is flown
+ * AN ISLAND'S STATE IS ITS BYTES - THE ROUND TRIP AT EVERY TICK (builder 20). A scene is flown
  * twice from one start: AS IT IS, and WITH ITS ISLAND ENCODED AND DECODED BEFORE EVERY TICK (`decodeIsland(deps,
  * island.encode())` takes the island's place, then it steps). The law (a server's restore after a kill and every replica
  * stand on it): a decoded island stepped one tick is the island that was stepped without being encoded, TO THE BIT. So at

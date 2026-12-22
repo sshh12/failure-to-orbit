@@ -1,5 +1,5 @@
 /**
- * ONE ANSWER TO "WHERE IS BOB" (request universe-directory-51; review 2 of netcode-client, finding 1 (iii)): a second pilot's
+ * ONE ANSWER TO "WHERE IS BOB" (review 2 of netcode-client, finding 1 (iii)): a second pilot's
  * attach taken round another pilot's undock or round a hard dock, on a SHARED host. At every pass end after the attach THE
  * DIRECTORY's WORD (`pilots.get('bob').vesselId`) AND THE ISLAND's SEAT ARE ONE FACT: the member the island seats him in, or,
  * while his seat waits in its queue for its stamp, the member it will be applied in (the one that holds the craft it names).

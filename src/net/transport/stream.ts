@@ -1,5 +1,5 @@
 /**
- * The length-prefixed byte stream of role-to-role links (ARCHITECTURE 16.1: "a length-prefixed TCP stream on
+ * The length-prefixed byte stream of role-to-role links ("a length-prefixed TCP stream on
  * Railway's private network, batched per control tick"): every frame is a u32 little-endian length followed
  * by the frame. Works over anything shaped like a Node `net.Socket` (structurally typed: src/net imports no
  * Node module). A declared length above the limit closes the link (1009); the stream's own write buffer is

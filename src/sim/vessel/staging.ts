@@ -4,8 +4,8 @@
  * with a `decoupler` module; the joint between that part and its PARENT is cut, so the named part stays
  * with its own subtree (interstages stay on the lower stage because the tree is rooted at the capsule).
  *
- * The stage stack, the abort sequence, the lockout and the queue of delayed actions belong to a CRAFT
- * (ARCHITECTURE 7.2): a press acts on one craft's stack and only on that craft's parts, so two craft of the
+ * The stage stack, the abort sequence, the lockout and the queue of delayed actions belong to a CRAFT:
+ * a press acts on one craft's stack and only on that craft's parts, so two craft of the
  * same vehicle in one vessel each fire their own stages. Without a craft argument a press acts on the craft
  * at the helm.
  */
@@ -542,7 +542,7 @@ export function legsDeployed(vessel: Vessel, craft = -1): boolean | null {
   return found ? down : null;
 }
 
-/** Toggle the landing legs: every leg of the vessel, or with `craft` the legs of that craft only (a pilot's own: ARCHITECTURE 7.5). */
+/** Toggle the landing legs: every leg of the vessel, or with `craft` the legs of that craft only (a pilot's own). */
 export function toggleLegs(vessel: Vessel, ut: number, craft = -1): SimEvent[] {
   const state = legsDeployed(vessel, craft);
   return state === null ? [] : setLegsDeployed(vessel, !state, ut, craft);
@@ -554,7 +554,7 @@ export function setLights(vessel: Vessel, on: boolean): void {
 }
 
 /**
- * A PILOT'S LIGHT SWITCH (ARCHITECTURE 7.5: her own craft's): a vessel of one craft toggles the vessel's switch and every
+ * A PILOT'S LIGHT SWITCH (her own craft's): a vessel of one craft toggles the vessel's switch and every
  * light, as ever (`setLights`). In an assembly it toggles the lights of the craft `craft` (an index into `vessel.crafts`)
  * only - on when none of them is on, else off; a craft without lights toggles the vessel's switch alone - and the vessel's
  * switch (`lightsOn`) says whether any light of it is on.

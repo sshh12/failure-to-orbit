@@ -164,7 +164,7 @@ interface StoreView {
   removed: string[];
   openIslands: string[];
   /**
-   * THE PADS BOOKED BEFORE THEIR SEAT (request universe-directory-45 way (a), the shard's side since dbb12ed3): an interval of
+   * THE PADS BOOKED BEFORE THEIR SEAT (the shard's side since dbb12ed3): an interval of
    * a pad's timetable in phase 'warming', the account's, no vessel - a launch held first in the queue while the ground warms.
    * Kept in the directory's `interval` documents (no `pad_slot` row is written before the seat).
    */
@@ -437,7 +437,7 @@ describe('the kill points: combined shape, host stack, one isolate', () => {
             const intervals = store.pads.filter((p) => p.account_id === actor!.accountId);
             const onPad = crafts.length === 1 ? store.vessels.find((v) => v.id === crafts[0]!.vessel_id)?.pad ?? null : null;
             const whole = crafts.length === 1 && intervals.length === 1 && onPad === `${actorPad!.site}/${actorPad!.pad}` && intervals[0]!.vessel_id === crafts[0]!.vessel_id;
-            // BOOKED (since dbb12ed3, request universe-directory-45): the launch's pad booked and its ground warming when the
+            // BOOKED (since dbb12ed3): the launch's pad booked and its ground warming when the
             // process died - no craft and no seat yet, the account's 'warming' interval in the store. A transition of its
             // own, whole: the restored directory tells its host the pad again and seats the launch at the host's word.
             const booked = crafts.length === 0 && intervals.length === 0 && store.bookings.filter((b) => b.accountId === actor!.accountId).length === 1;

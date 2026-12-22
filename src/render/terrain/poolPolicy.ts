@@ -48,7 +48,7 @@ export function neededNow(n: TileNode, frame: number): boolean {
  * its end, and one layer written twice was two attachments of one mip pass). For an arrival that is only held
  * ahead (`forNeeded` false) also not: one that anything touched within KEEP_FRAMES. For an ALWAYS-RESIDENT
  * arrival (`forPin`) a tile a view used lately may go as well: the levels that stand in for everything else come
- * before any view's detail (request terrain-render-15; the streamer keeps their layers free while they are on their
+ * before any view's detail (the streamer keeps their layers free while they are on their
  * way, so this is the case only of pools a view had filled before they were asked for).
  */
 export function evictable(n: TileNode, frame: number, forNeeded: boolean, forPin = false): boolean {

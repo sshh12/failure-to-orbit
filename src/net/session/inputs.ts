@@ -1,5 +1,5 @@
 /**
- * The two ends of the pilot's inputs (ARCHITECTURE 6.2, 13.3, 16.1).
+ * The two ends of the pilot's inputs.
  *
  * Client: `InputWindow` numbers samples, keeps those not yet acknowledged, and builds each `input` message
  * from the newest sample plus the unacknowledged changes of the last `inputRepeatMs`; an acknowledgement
@@ -158,7 +158,7 @@ export class InputBuffer {
 
   /**
    * The shard did not take input `seq` (the directory or the island's holder refused it), or took it for a tick
-   * still ahead and its vessel left the island before (request server-persistence-5). False when the buffer does
+   * still ahead and its vessel left the island before. False when the buffer does
    * not hold that input. The client is told (`takeDropped`).
    */
   refused(seq: number): boolean {

@@ -1,5 +1,5 @@
 /**
- * The island codec (docs/ARCHITECTURE.md 7.2, "The island has state of its own, and it is whole too").
+ * The island codec ("The island has state of its own, and it is whole too").
  *
  * Besides its vessels (blobs of the vessel codec, written WITHOUT their LABELS block) an island
  * blob carries: the tick and the frame body; the reference orbit; the member list in slot order with each

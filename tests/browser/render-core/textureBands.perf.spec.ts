@@ -1,5 +1,5 @@
 /**
- * WHAT A FRAME'S TEXTURE WRITES COST THE GPU PROCESS (round core-textures, request fleet-pads-1): the budget of
+ * WHAT A FRAME'S TEXTURE WRITES COST THE GPU PROCESS (round core-textures): the budget of
  * bytes a frame is derived from this. On the render-core lab at 2560 x 1440 (the stand, the renderer pinned), the
  * mesh store is given two of the launch site's 2048 maps (`tile_orm.png`, linear, and `concrete_albedo.png`, sRGB:
  * 32 MiB of level 0 and their chains) under each budget in turn, a Chrome trace recording the GPU process: per

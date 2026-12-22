@@ -183,7 +183,7 @@ export const BAKE_PARAM_FLOATS = PARAM_HEADER_FLOATS + (MAX_WINDOWS + MAX_DISPLA
 /** Floats of the bake's scratch a vertex (the shader's `scratch`: open AO rays, a source's sums, the floods' sum). */
 const SCRATCH_FLOATS = 5;
 
-/** A part of the bake (request cockpit-24): 0 AO, 1 a window, 2 a display, 3 a flood; which; its rays [first, first + count). */
+/** A part of the bake: 0 AO, 1 a window, 2 a display, 3 a flood; which; its rays [first, first + count). */
 export interface BakePart {
   what: 0 | 1 | 2 | 3;
   which: number;
@@ -445,7 +445,7 @@ export function occlusionBake(device: GPUDevice, add: AddPipeline): OcclusionBak
 }
 
 /**
- * Bake every detail level of a model on the GPU, A STEP AT A TIME (request cockpit-24: the cabin's upload under
+ * Bake every detail level of a model on the GPU, A STEP AT A TIME (the cabin's upload under
  * a budget a step, upload.ts): each detail level's BVH is written under the step's budget (`writeSliced`: a
  * step boundary wherever the budget is spent) and its vertices are baked BAKE_VERTICES_PER_STEP at a time, a
  * dispatch a step; the generator returns the

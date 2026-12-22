@@ -10,7 +10,7 @@
  *    content at load (see src/core/defs/loader.ts). This lets one definition be assembled from sections
  *    with different owners (e.g. a body's physical constants vs. its atmosphere look).
  *
- * v2 (MIGRATION_V2 section 4, ARCHITECTURE 8.3, 9.2, 9.3, 12). Every v2 addition is an optional field or a
+ * v2. Every v2 addition is an optional field or a
  * new union member, so every existing file still loads. The single pad of a v1 site file (`pad`,
  * `padAzimuthDeg`, `structures`) left the contract at the tighten step after sub-wave 3.2.
  */
@@ -154,7 +154,7 @@ export interface BodyTerrainDef {
   /** Deepest quadtree level the renderer subdivides to (beyond data: procedural). */
   maxRenderLevel: number;
   /**
-   * v2 (ARCHITECTURE 10.2, 10.5; request bodies-ephemeris-3): a cap on the coarse levels of this body's height
+   * v2: a cap on the coarse levels of this body's height
    * pyramid that stay resident while the body is resident (for impact prediction, far views and the idle
    * state's warm level). The provider keeps levels 0 .. min(`TileManifest.residentHeightLevel`,
    * `residentLevel`) resident, lazily per body. Absent = no cap: the manifest's level, as today, so every
@@ -194,7 +194,7 @@ export interface AtmosphereRenderDef {
   mieScaleHeight: number;
   miePhaseG: number;
   /**
-   * The model's one ABSORBING LAYER (request lead-19 part 2, approved 2026-12-08; was `ozone*`): absorption per metre
+   * The model's one ABSORBING LAYER (approved 2026-12-08; was `ozone*`): absorption per metre
    * (linear sRGB) at the peak of a tent profile max(0, 1 - |h - centre| / halfWidth) - the Earth's ozone, the methane
    * of Uranus and Neptune, the blue absorption of Jupiter's and Saturn's hazes.
    */
@@ -202,11 +202,11 @@ export interface AtmosphereRenderDef {
   absorberCenterAltitude: number;
   absorberHalfWidth: number;
   groundAlbedo: number;
-  /** Airglow layers (request atmosphere-clouds-9); absent = none. */
+  /** Airglow layers; absent = none. */
   airglow?: AirglowLayerDef[];
 }
 
-/** One optically thin emitting layer of the upper atmosphere (airglow; request atmosphere-clouds-9). */
+/** One optically thin emitting layer of the upper atmosphere (airglow). */
 export interface AirglowLayerDef {
   /** Altitude of the emission peak above the reference radius, m. */
   altitude: number;
@@ -247,7 +247,7 @@ export interface SurfaceRenderDef {
 }
 
 /**
- * The cloud deck of a body without a surface (request lead-19, approved 2026-12-08; ARCHITECTURE 18.6 as amended on
+ * The cloud deck of a body without a surface (approved 2026-12-08; ARCHITECTURE 18.6 as amended on
  * 2026-12-08): the giants feature (src/render/giants) draws it into the G-buffer as the ellipsoid of `BodyDef.shape`.
  */
 export interface DeckRenderDef {
@@ -320,7 +320,7 @@ export interface DeckRenderDef {
   };
 }
 
-/** The render data of `BodyDef.rings[0]` (request lead-19, approved 2026-12-08): drawn by the giants feature. */
+/** The render data of `BodyDef.rings[0]` (approved 2026-12-08): drawn by the giants feature. */
 export interface RingRenderDef {
   /** The map descriptor file under render/ and the radial strip's key in it (colour, opacity by radius). */
   maps: string;
@@ -328,7 +328,7 @@ export interface RingRenderDef {
   /** A ring particle's phase function: two Henyey-Greenstein lobes. */
   phase: { backwardG: number; forwardG: number; forwardShare: number };
   /**
-   * The ring's NORMAL optical depth by radius for the frame's sun visibility (request core-15: the rings' shadow):
+   * The ring's NORMAL optical depth by radius for the frame's sun visibility (the rings' shadow):
    * entry i at inner + (i + 0.5) / n x (outer - inner) of `BodyDef.rings[0]`, n a power of two; each entry the
    * optical depth of the mean transmittance over its span of the strip.
    */
@@ -458,7 +458,7 @@ export interface SiteLocationDef {
 }
 
 /**
- * How the height authority levels a launch site (request terrain-render-6). Without it the site is one disc:
+ * How the height authority levels a launch site. Without it the site is one disc:
  * flat at the pad elevation out to `pad.flatRadius`, blended back to natural terrain by `pad.blendRadius`.
  * With it the ground is EXACTLY flat only inside `coreRadius` and on the `areas` (the slabs that need level
  * ground); elsewhere inside `pad.flatRadius` the natural relief keeps the share `reliefShare` (0 = flat,
@@ -489,7 +489,7 @@ export interface SiteStructureDef {
   params?: Record<string, number | string>;
 }
 
-/** One launch pad of a site (v2; ARCHITECTURE 9.3). The pad count is the capacity dial of the launch complex. */
+/** One launch pad of a site (v2). The pad count is the capacity dial of the launch complex. */
 export interface PadDef {
   id: string;
   name: string;
@@ -731,13 +731,13 @@ export type ModuleDef =
   | { type: 'heatShield'; ablatorResource: ResourceId; area: number; qThreshold: number; heff: number; conductFraction: number }
   | { type: 'light'; params: Record<string, number> }
   | { type: 'antenna'; params: Record<string, number> }
-  /** v2: a docking port (ARCHITECTURE 7.5); a member since the first port parts exist (request fleet-data-1, 2026-11-24). */
+  /** v2: a docking port; a member since the first port parts exist (2026-11-24). */
   | DockingPortModuleDef;
 
 /**
- * v2: a docking port (ARCHITECTURE 7.5). The part carries an attach node of kind 'dock'.
+ * v2: a docking port. The part carries an attach node of kind 'dock'.
  *
- * A member of `ModuleDef` since 2026-11-24 (request fleet-data-1: the first port parts are written), as
+ * A member of `ModuleDef` since 2026-11-24 (the first port parts are written), as
  * `DockingPortState` is of `ModuleState` (sim.ts): the assembler creates one module state per module of a
  * part, and a switch over the module types has a `dockingPort` case.
  */
@@ -799,7 +799,7 @@ export interface PartVisualDef {
   reentryShape?: { noseRadius: number; baseRadius: number; length: number };
 }
 
-/** A convex collision piece of a part, in the part frame (v2; ARCHITECTURE 7.4). */
+/** A convex collision piece of a part, in the part frame (v2). */
 export type CollisionShapeDef =
   | { kind: 'cylinder'; radius: number; yMin: number; yMax: number }
   /** A cone frustum about the Y axis (capsule side wall, engine bell). */
@@ -839,7 +839,7 @@ export interface PartDef {
   collision?: CollisionShapeDef[];
   /** v2: propellant may flow through this part between its neighbours. Absent = true; false on decouplers and docking ports. */
   crossfeed?: boolean;
-  /** v2: the speed (m/s) at which the part meets another vessel above which the contact destroys it: its own vessel's change of velocity in an inelastic meeting, |v_rel| x m_other / (m_own + m_other), |v_rel| the whole relative speed of the two contact points (request contact-docking-15). Absent = the lowest `crashTolerance` of its contact points; a part with neither takes the rules' `contact.defaultCrashTolerance`. */
+  /** v2: the speed (m/s) at which the part meets another vessel above which the contact destroys it: its own vessel's change of velocity in an inelastic meeting, |v_rel| x m_other / (m_own + m_other), |v_rel| the whole relative speed of the two contact points. Absent = the lowest `crashTolerance` of its contact points; a part with neither takes the rules' `contact.defaultCrashTolerance`. */
   crashTolerance?: number;
   /** Tanks. v2: `transferable` (absent = true) is false for resources that cannot be pumped (ablator, solid propellant). */
   resources?: { resource: ResourceId; capacity: number; tankBottomY: number; tankHeight: number; transferable?: boolean }[];
@@ -999,7 +999,7 @@ export interface MilestoneRuleDef {
   id: string;
   /**
    * What the HUD announces when the milestone is reached, in the scenario author's words ("TLI complete");
-   * absent = worded from the trigger and the definitions' names (request flight-ui-5). Non-empty when present.
+   * absent = worded from the trigger and the definitions' names. Non-empty when present.
    */
   title?: string;
   trigger: MilestoneTrigger;
@@ -1012,7 +1012,7 @@ export interface MilestoneRuleDef {
  * is a valid basis for the mission acceptance run; the other start kinds exist for training scenarios,
  * labs and visual QA and are reported in SimSnapshot.scenario so tests can tell them apart.
  *
- * v2 (ARCHITECTURE 7.7): a scenario is a SPAWN RECIPE (vehicle, site and pad, start kind, stages already
+ * v2: a scenario is a SPAWN RECIPE (vehicle, site and pad, start kind, stages already
  * fired) plus an OPTIONAL list of objectives (`milestones`), attached to one craft and evaluated by the
  * universe's milestone observer. A local scenario also fixes the local universe's epoch (`startUt`). No
  * vehicle is tied to a mission.
@@ -1034,7 +1034,7 @@ export interface ScenarioDef {
    * Overrides the vehicle's own amounts (VehiclePartPlacement.resources, default full) for the parts and
    * resources listed; everything not listed keeps the vehicle's amount. Entries for parts that
    * `stagesAlreadyFired` has already dropped are ignored. The loader checks that every part is one of the
-   * scenario's vehicle, that it holds the resource, and that 0 <= kg <= capacity (request sim-world-pilot-1).
+   * scenario's vehicle, that it holds the resource, and that 0 <= kg <= capacity.
    */
   resources?: Record<string, Record<ResourceId, number>>;
   target: BodyId | null;
@@ -1060,7 +1060,7 @@ export interface DefLibrary {
   /**
    * v2: rules documents by id (data/defs/rules: 'default', 'staging', 'local'), each COMPLETE: a file is
    * stored as overrides of the default document and the loader holds the default with the file's values over
-   * it (contracts/net.ts, `UniverseRules`). Optional until the loader fills it (MIGRATION_V2 step 3.6);
+   * it (contracts/net.ts, `UniverseRules`). Optional until the loader fills it;
    * absent = none.
    */
   rules?: Record<string, UniverseRules>;
@@ -1078,7 +1078,7 @@ export interface DefLibrary {
 /**
  * Warp table shared by sim, UI and pilot. Indices 0..3 are physics warp; 4.. are rails warp (nine levels).
  *
- * The two levels of decision 40, 1,000,000x and 10,000,000x, are in since MIGRATION_V2 step 4.1c
+ * The two levels of decision 40, 1,000,000x and 10,000,000x, are in.1c
  * (2026-11-24). They were made together with the body system's default of the limits (a body states one
  * `warpAltitudeLimits` entry per rails level, fewer, or none; the shipped bodies state seven), never alone.
  * Code uses RAILS_WARP_LEVEL_COUNT and `WARP_LEVELS.length`, never a literal count.

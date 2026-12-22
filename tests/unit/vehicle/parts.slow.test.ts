@@ -51,8 +51,8 @@ beforeAll(async () => {
 });
 
 // What these tests hold to the model checks: the parts that HAVE a visual definition and the PRESENTABLE
-// vehicles (src/core/access/presentable.ts). The fleet's data lands a wave before its models (request
-// fleet-data-2): a part whose `visual` is null has nothing to check yet, and the first test says how many.
+// vehicles (src/core/access/presentable.ts). The fleet's data lands a wave before its models:
+// a part whose `visual` is null has nothing to check yet, and the first test says how many.
 const shownPartIds = (): string[] => Object.keys(defs.parts).filter((id) => partHasVisual(defs, id));
 const shownParts = (): PartDef[] => Object.values(defs.parts).filter((p) => partHasVisual(defs, p.id));
 const shownVehicleIds = (): string[] => presentableVehicleIds(defs);
@@ -62,7 +62,7 @@ const shownVehicles = (): VehicleDef[] => presentableVehicles(defs);
  * How far a part's model stands above its defined top (`PartDef.bounds.yMax`) BY DESIGN, m: 0 for every part but a
  * docking port (generator 'dock.port'), whose GUIDE PETALS reach past its mating plane into the mated port's open
  * bore. The plane is the part's top and the dockingPort module's node: what the contact and the docking geometry
- * are made of, a field of the simulation that a model does not move (docs/PACKAGE_RULES.md 7a). So the bounds keep
+ * are made of, a field of the simulation that a model does not move. So the bounds keep
  * the plane, and the model check allows exactly the petals' height its visual file declares (`petalHeight`).
  */
 function reachAboveTop(def: PartDef): number {
@@ -881,7 +881,7 @@ describe('capsule exterior and the shared mould line', () => {
       }
     }
     expect(ports).toBeGreaterThanOrEqual(2);
-    // Every tower stands where its cover fits (request fleet-data-9: the Kestrel LF's tower, on the face of its
+    // Every tower stands where its cover fits (the Kestrel LF's tower, on the face of its
     // docking port, is a part of its own, `kestrel-les-lf`, whose cover reaches half a metre further down).
     expect(misplaced).toEqual([]);
   });

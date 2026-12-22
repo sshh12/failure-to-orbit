@@ -1,6 +1,6 @@
 /**
- * Guidance laws of the mission pilot as pure functions of what the pilot reads from the snapshot
- * (docs/research/sim-design.md 16.2). The pilot turns their output into stick and throttle.
+ * Guidance laws of the mission pilot as pure functions of what the pilot reads from the snapshot.
+ * The pilot turns their output into stick and throttle.
  */
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { clamp } from './math';

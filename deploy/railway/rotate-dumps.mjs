@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Rotates the dumps bucket's credential (ARCHITECTURE 16.2, "Secrets"), printing no value:
+ * Rotates the dumps bucket's credential ("Secrets"), printing no value:
  *
  *   1. `railway bucket credentials --bucket dumps --reset`: a new key pair; the old one stops working;
  *   2. the dump service's DUMPS_ACCESS_KEY_ID and DUMPS_SECRET_ACCESS_KEY are set to it (no redeploy: the cron

@@ -1,5 +1,5 @@
 /**
- * The Armed tier's wake-ups as EVENTS (docs/ARCHITECTURE.md 6.2: an Armed member costs nothing per tick).
+ * The Armed tier's wake-ups as EVENTS (an Armed member costs nothing per tick).
  *
  * An Armed member is on its conic and is not in the step loop. What takes it out of the tier is scheduled:
  *
@@ -27,8 +27,8 @@
  * slow, each gets a reach radius, and only pairs whose reach spheres touch (a hash grid) are examined at
  * all. A member whose conic changes between two sweeps is screened against the others once.
  *
- * NOTHING HERE IS ISLAND STATE, AND NOTHING HERE MAY DECIDE AN ANSWER (hand-off 1.5, invariant 1; request
- * island-core-11). The schedule is derived, it is made anew at a decode, and an island that was decoded and the
+ * NOTHING HERE IS ISLAND STATE, AND NOTHING HERE MAY DECIDE AN ANSWER (hand-off 1.5, invariant 1).
+ * The schedule is derived, it is made anew at a decode, and an island that was decoded and the
  * island that never was hold different ones for the same members. They answer alike because every answer is
  * THE RULE's, a function of what `encode` writes: a member leaves the tier at the event of its conic, and at
  * the first test tick, the island's own included, at which the condition holds on the states of that tick (in
@@ -198,7 +198,7 @@ export function safeTime(rho: number, s0: number, c0: number, k: number, rm: num
   return lo;
 }
 
-/** The armed-margin condition on two origin states (ARCHITECTURE 6.2): the expression of the test, for states that are not the members' own. */
+/** The armed-margin condition on two origin states: the expression of the test, for states that are not the members' own. */
 export function insideMargin(pr: Vec3, pv: Vec3, pRadius: number, qr: Vec3, qv: Vec3, qRadius: number, base: number, closingTime: number, extra: number): boolean {
   const dx = qr.x - pr.x;
   const dy = qr.y - pr.y;
@@ -679,7 +679,7 @@ export class ArmedTier {
   // ------------------------------------------------------------------------------------------- audit
 
   /**
-   * THE ASSERTION MODE OF THE TESTS (request island-core-11; `auditArmedTier` of ./index.ts). With it on, every
+   * THE ASSERTION MODE OF THE TESTS (`auditArmedTier` of ./index.ts). With it on, every
    * answer of the schedule is compared with THE RULE ITSELF, evaluated on what `encode` writes of the members
    * (their conics, events, attitudes, structure), and the schedule is looked through for anything it may not
    * hold; a difference throws `ArmedAuditError`. An island that was never encoded and the island decoded from

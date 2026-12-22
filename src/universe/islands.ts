@@ -1,5 +1,5 @@
 /**
- * Islands as the directory knows them, with holder and epoch (docs/ARCHITECTURE.md 6.1, 7.3): opening and
+ * Islands as the directory knows them, with holder and epoch: opening and
  * dissolving, the hand-over as an in-memory flip that is written ahead, reports of an island's state, the
  * pending merge tick, splits on one clock, the fence, and a vessel going passive.
  *
@@ -322,8 +322,8 @@ export function isDebrisRow(u: UniverseCore, rec: VesselRec): boolean {
 }
 
 /**
- * A piece of debris of an island leaves it for the REDUCED TIER of its pacing clock (ARCHITECTURE 6.2, 7.3:
- * debris in an atmosphere outside any island). The directory holds it from here; the clock it was on still
+ * A piece of debris of an island leaves it for the REDUCED TIER of its pacing clock
+ * (debris in an atmosphere outside any island). The directory holds it from here; the clock it was on still
  * paces it, and it is solid to the islands of that clock (`absorb`). Refused (false) for anything that is no
  * debris, for an attended vessel and during contact.
  */

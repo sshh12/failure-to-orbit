@@ -1,5 +1,5 @@
 /**
- * Parts stood on the side of a station's barrel (request fleet-data-9, item 2): a part stood by position on a
+ * Parts stood on the side of a station's barrel: a part stood by position on a
  * barrel's side has its base on the skin, outside it, or on the land of a docking alcove that the barrel's model
  * makes for it. The Atoll's aft H port stands with its flat base 2.0 m from the axis of its 2.2 m barrel - and it
  * cannot stand on the skin under the Atoll's fairing (with its base on the hull its 2.9 m rim reaches 3.47 m from the

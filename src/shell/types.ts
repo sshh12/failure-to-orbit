@@ -33,7 +33,7 @@ export interface ShellKeys {
 /** The session the menu acts on: its stores and its universe commands (a NetSession's, a LocalSession's, a fixture's). */
 export interface ShellSession {
   /**
-   * `stores.removedShips` (the lead's `ClientStores` member since request shell-menu-8, 2026-12-02) is what the
+   * `stores.removedShips` (the lead's `ClientStores` member, 2026-12-02) is what the
    * universe removed of the account's craft while it had no session: My Ships states it, newest first, with
    * when and why. Absent = the session states none (Practice never does).
    */
@@ -41,7 +41,7 @@ export interface ShellSession {
   universe: UniverseCommands;
 }
 
-/** One step of the cold start as the title's status line reports it (real progress, ARCHITECTURE 23, 29.2). */
+/** One step of the cold start as the title's status line reports it (real progress). */
 export interface BootStep {
   label: string;
   done: number;
@@ -250,7 +250,7 @@ export type ShellIntent =
   | { kind: 'frame'; screen: string; subject: HeroSubject; vehicleId: string | null; siteId: string | null; padId: string | null; exploded: boolean; quiet: boolean; free: { x0: number; y0: number; x1: number; y1: number } }
   /** Begin the transit to a pad for this request (the spawn is in flight; `practice` = a LocalSession's). */
   /**
-   * The launch's transit; `startView` the view its flight begins in (request shell-menu-11): the briefing's OUTSIDE
+   * The launch's transit; `startView` the view its flight begins in: the briefing's OUTSIDE
    * ('chase') or CABIN ('cockpit'), always 'chase' for a craft without a cabin (`VehicleDef.cockpit` null). `again`:
    * from a lost flight, which goes straight to the pad instead of down from orbit.
    */
@@ -289,8 +289,8 @@ export interface ShellDeps {
   snapshot(): SimSnapshot | null;
   /**
    * The screens the title's key leads to (hub/play, deploy/vehicle) rastered once by Chrome, unseen, as soon as the
-   * title stands - before the scene's first frame where the shell ticks during the boot (request shell-menu-12;
-   * menu-round item 7: Chrome's raster pipelines for their kinds of paint then exist before the key, and their
+   * title stands - before the scene's first frame where the shell ticks during the boot
+   * (menu-round item 7: Chrome's raster pipelines for their kinds of paint then exist before the key, and their
    * compiles fall on the still title). Absent or true: yes; false: no (an A/B, the lab's `&warm=0`).
    */
   warmAhead?: boolean;

@@ -560,7 +560,7 @@ export function startFlareNormalisation(sunRadius: number): FlareNormalisationJo
 }
 
 /**
- * THE NORMALISATION A FRAME USES, never made inside one frame (request app-integration-20: the browser mission's
+ * THE NORMALISATION A FRAME USES, never made inside one frame (the browser mission's
  * one long stall, 617 ms in the sky's `prepare` at the Moon's arrival, was `flareNormalisation` made whole in the
  * frame in which the star's angular radius had moved by 0.1 % since the last one).
  *

@@ -1,5 +1,5 @@
 /**
- * WHAT A SHARD KEEPS RESIDENT OF THE GROUND (docs/ARCHITECTURE.md 6.2, 10.5): the terrain authority is made with
+ * WHAT A SHARD KEEPS RESIDENT OF THE GROUND: the terrain authority is made with
  * NOTHING preloaded, and this file holds, under slots of its own, exactly what the simulation is promised:
  *
  *   the HOME bodies       (the planet systems of the launch sites: `BodyFrames`' own statement, a function of

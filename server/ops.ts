@@ -1,5 +1,5 @@
 /**
- * WHAT AN OPERATOR READS (docs/ARCHITECTURE.md 16.2, 27): no alert is routed anywhere (the user's decision), so
+ * WHAT AN OPERATOR READS: no alert is routed anywhere (the user's decision), so
  * every number an alert would watch is shown WITH ITS THRESHOLD: the stage triggers the game itself can
  * measure, each egress budget with today's use, the game's own cost lines at list prices, and a plain
  * statement of the lines it cannot see. Pure functions over what the role collected: `/ops.json` carries the

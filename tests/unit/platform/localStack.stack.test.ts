@@ -1,5 +1,5 @@
 /**
- * The local stack from the inside (ARCHITECTURE 16.4), in each of its three forms:
+ * The local stack from the inside, in each of its three forms:
  *
  *   STACK_NAME=fto-platform-delivery npm run stack -- --page=build -- npx vitest run tests/unit/platform/localStack.stack.test.ts
  *   STACK_NAME=fto-platform-delivery npm run stack -- --db=docker -- npx vitest run tests/unit/platform/localStack.stack.test.ts

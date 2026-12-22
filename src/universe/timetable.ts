@@ -1,5 +1,5 @@
 /**
- * The timetable of one pad (docs/ARCHITECTURE.md 5.9): non-overlapping tick intervals on the pad's own
+ * The timetable of one pad: non-overlapping tick intervals on the pad's own
  * clock, ACROSS ALL CLOCKS. There is no per-clock copy of a pad: a tick range of a pad is used once, by
  * whichever clock gets there first. That is what makes the launch complex `pads x 3600 / cycle` slots per
  * wall hour for ever (the far end of the cohort horizon sweeps fresh ticks at 1x) plus a one-time reservoir
@@ -18,7 +18,7 @@ export interface PadInterval {
   accountId: string | null;
   clockId: string;
   /**
-   * 'warming': BOOKED BEFORE THE SEAT, the pad's ground made ready by the host (request universe-directory-45, way (a): no
+   * 'warming': BOOKED BEFORE THE SEAT, the pad's ground made ready by the host (no
    * vessel yet, the account's waiting request is served by it, `QueueEntry.pad`); 'reserved': seated, not flown to;
    * 'occupied': flown to; 'safing': cleared, safing runs; 'done': history.
    */

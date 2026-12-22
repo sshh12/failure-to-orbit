@@ -8,8 +8,8 @@
  * largest error is the misprediction (she learns of his input from a control frame, restores to its tick and
  * replays). Scaled to the brief's 0.04 m/s^2 with the acceleration the thrusters really gave.
  *
- * THE BOUND OF 1 mm IS MET SINCE THE UNIVERSE TELLS A WATCHER OF AN INPUT WHEN IT IS JOURNALED (request
- * universe-directory-13, commit a765a60b): 0.66 mm at 0.04 m/s^2. Ann stands her lead (142 ms) ahead of the
+ * THE BOUND OF 1 mm IS MET SINCE THE UNIVERSE TELLS A WATCHER OF AN INPUT WHEN IT IS JOURNALED
+ * (commit a765a60b): 0.66 mm at 0.04 m/s^2. Ann stands her lead (142 ms) ahead of the
  * server's clock; the control frame of Bob's input leaves with the pump after the input ARRIVED, stamped with
  * the tick it will be applied at, and travels one way (75 ms): she has drawn his craft without the input for
  * about 180 ms. Before that commit the frame left when the input had been APPLIED, one input margin later:

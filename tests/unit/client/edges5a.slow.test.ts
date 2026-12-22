@@ -7,7 +7,7 @@
  *    island (the server put his craft on its rails; `hashes 181 of 234 differ`) - finding 5a's first flight, the replica's to trace.
  *  - A RECONNECT IN A BURN: her throttle open, the link cut for nine seconds (the gateway stopped), the throttle closed a second
  *    into the outage, the link back. On e8d0ce16 every compared tick after the resume differed by the seat's `latchOpenTick`
- *    (`hashes 263 of 471 differ`); contact-docking's 857877c1 took it out of the island (request contact-docking-20: the
+ *    (`hashes 263 of 471 differ`); contact-docking's 857877c1 took it out of the island (the
  *    reviewer's flight read "0 of 471" there).
  * WHAT IS HELD: every settled tick of each pilot the server's by the comparison's law (tests/net/client/harness/compare.ts),
  * every kind under its ceiling; nothing reversed.

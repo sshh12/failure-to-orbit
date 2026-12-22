@@ -1,5 +1,5 @@
 /**
- * The `shell` role (ARCHITECTURE 10.4, 13.1, 16.1, 16.2): the static front end. No socket, no volume, CDN on.
+ * The `shell` role: the static front end. No socket, no volume, CDN on.
  *
  *   /, /index.html          the client build's page, `no-cache` (the CDN would hold HTML for two hours)
  *   /endpoints.json         the endpoint document { v, build, gate[], api[], pub[], bootPack }, `no-cache`;
@@ -12,7 +12,7 @@
  *   /version.json           buildId, client build hash, boot pack hash, and the sets of it that are of other tiles
  *   /_whoami                the address headers the origin received (the CDN measurement)
  *
- * Egress budgets per UTC day (settings; ARCHITECTURE 16.2), each a hard stop (a response's length is reserved
+ * Egress budgets per UTC day (settings), each a hard stop (a response's length is reserved
  * at admission, deploy/roles/egress.ts): the client build's files 10 GB (then 503 with Retry-After; the page
  * keeps answering); the boot pack 1 GB and 16 responses at once, 2 per address (then a 302 to the presigned copy
  * in the bucket); the mirror 8 GB (then 429). The page, the endpoint document, version.json and /_whoami count
@@ -20,7 +20,7 @@
  * 404 with no body to a request with a query string; a source map (*.map) is 404 unless SHELL_SOURCE_MAPS=1
  * (set by the local stack only: the maps hold the private sources).
  *
- * TEXT IS SENT COMPRESSED (request lead-18; what any production static host does): the client build holds,
+ * TEXT IS SENT COMPRESSED (what any production static host does): the client build holds,
  * beside each of its text files of a kilobyte or more, the file's brotli and gzip forms (`<file>.br`,
  * `<file>.gz`, written by tools/dev/build-client.mjs). A request that accepts one (`Accept-Encoding`) is
  * answered with it - brotli first - under `Content-Encoding`, with `Vary: Accept-Encoding`, an ETag of that

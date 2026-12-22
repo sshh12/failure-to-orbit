@@ -25,7 +25,7 @@ import { encodeBootPack } from '../../../src/terrain/packIndex';
 
 const DAY = 86_400_000;
 const S2 = 2 * 1024 * 1024;
-// THESE CASES PLAY THE PLATFORM's EDGE ON LOOPBACK (request platform-delivery-6): an address they mean by `X-Forwarded-For` is believed from a trusted proxy only (server/address.ts `requestAddress`, read once at the file's first request).
+// THESE CASES PLAY THE PLATFORM's EDGE ON LOOPBACK: an address they mean by `X-Forwarded-For` is believed from a trusted proxy only (server/address.ts `requestAddress`, read once at the file's first request).
 process.env['TRUSTED_PROXIES'] = '127.0.0.1';
 
 describe('the egress meter', () => {

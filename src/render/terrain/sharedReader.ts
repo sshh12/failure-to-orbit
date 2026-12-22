@@ -17,7 +17,7 @@ import type { ReaderInit } from './packReaderWorker';
  * Bytes of recent reads the reader keeps in memory. The bakes of neighbouring tiles ask for each other's data
  * within a few jobs of each other, and eight workers ask for the same coarse levels at their start. Measured
  * headless on the menu's view from orbit (868 jobs, 121.6 MB of different bytes, 12,472 reads of which 8,020 are
- * repeats; docs/handoff/cold-start.md section 2): with 96 MiB NO BYTE IS FETCHED TWICE (120.1 MB asked of the
+ * repeats): with 96 MiB NO BYTE IS FETCHED TWICE (120.1 MB asked of the
  * network, the same as with 512 MiB); with 32 MiB 12 % more (134.0 MB).
  */
 export const READER_MEMORY_BYTES = 96 * 1024 * 1024;
@@ -37,7 +37,7 @@ export function sharedPackReader(spec: PackSpec): SharedPackReader | null {
     const worker = new Worker(new URL('./packReaderWorker.ts', import.meta.url), { type: 'module', name: 'pack-reader' });
     const client = connectPackReader(worker as unknown as ReaderPort) as unknown as SharedPackReader;
     worker.onerror = (ev) => client.fail(`the pack reader failed: ${ev.message || 'its worker did not start'}`);
-    // THE ANSWERS PACED (packReader.ts `READER_PACING`; request app-integration-33): at most two messages of at most
+    // THE ANSWERS PACED (packReader.ts `READER_PACING`): at most two messages of at most
     // 1 MiB of answers a port in flight - a body's pyramid from the reader's memory reaches the page in about a
     // hundred messages, never more than two of them queued ahead of a frame, where it was 1,530 of one answer each.
     worker.postMessage({ t: 'init', spec: { packListUrl, cache }, memoryBytes: READER_MEMORY_BYTES, pacing: READER_PACING } satisfies ReaderInit);

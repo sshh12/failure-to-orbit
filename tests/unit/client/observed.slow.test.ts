@@ -71,7 +71,7 @@ async function burn(separation: number): Promise<Burn> {
     return false;
   });
   const untilShutdown = { coasting: watch.tiers.nearCoasting.compared, coastingMax: watch.tiers.nearCoasting.max, steps: [...watch.pieces.values()].map((p) => p.maxStep) };
-  // The engine's end, and five seconds of coast after it (request universe-directory-19: the near tier of a craft that has just stopped thrusting).
+  // The engine's end, and five seconds of coast after it (the near tier of a craft that has just stopped thrusting).
   await world.run(5.7, () => {
     watch.server();
     return false;
@@ -148,7 +148,7 @@ describe('a burn watched from 5 km: two islands, the watcher draws the near tier
   // end, steps of 170 m a frame; this case was the expected fail that held it.)
   it('after the engine is off the craft coasts on in the picture without a step, within the coasting bound of the server', () => {
     expect(afterShutdown.get(5000)!.after[0], b.lines).toBeLessThan(0.25);
-    // THE NEAR TIER'S COASTING BOUND WITHIN 20 km (ARCHITECTURE 13.5: 1 m), WITH ITS SAMPLES COUNTED (review 1, finding 11:
+    // THE NEAR TIER'S COASTING BOUND WITHIN 20 km (1 m), WITH ITS SAMPLES COUNTED (review 1, finding 11:
     // the whole observed flight of tests/net/client has none of this tier; here the craft coasts 5 km from the
     // watcher for five seconds after its burn, in an island of its own: every frame of them is compared).
     expect(b.watch.tiers.nearCoasting.compared - afterShutdown.get(5000)!.coastingBefore, b.lines).toBeGreaterThan(100);

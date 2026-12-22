@@ -1,5 +1,5 @@
 /**
- * MERGING BY PREDICTED APPROACH (ARCHITECTURE 6.1, 7.3; hand-off 1.L, first item) on real islands.
+ * MERGING BY PREDICTED APPROACH (hand-off 1.L, first item) on real islands.
  *
  * Two attended craft in separate islands of one clock, on courses that bring them together: head-on and
  * crossing, at 0.1, 1, 7 and 14 km/s closing speed. What is proven for every one of them: the two are members

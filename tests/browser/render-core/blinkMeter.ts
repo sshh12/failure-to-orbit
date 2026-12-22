@@ -1,6 +1,5 @@
 /**
- * THE PICTURE'S SINGLE-FRAME BLINKS, measured on the product's real frame loop (round picture-stability;
- * requests core-12, vfx-13, sky-lighting-13; docs/qa/v2/trailer-platform-feedback.md 2.2 and 2.3).
+ * THE PICTURE'S SINGLE-FRAME BLINKS, measured on the product's real frame loop (round picture-stability).
  *
  * HOW THE FRAMES ARE TAKEN. Not `deterministic=1` (it freezes the animation, and the resolve then behaves
  * otherwise) and not screenshots (they skip frames): K + 2 CONSECUTIVE frames of the game's own loop, each
@@ -476,7 +475,7 @@ export async function captureBlinks(page: Page, opts: Partial<BlinkCaptureOption
 // ------------------------------------------------------------------------------------------ the numbers
 
 /**
- * THE PERIOD OF THE BLINKS (request core-20, round picture-stability 8). Until this round the meter reported as "period"
+ * THE PERIOD OF THE BLINKS (round picture-stability 8). Until this round the meter reported as "period"
  * the first of the lags 2..48 at which the autocorrelation of log(1 + blink pixels per frame) passed 0.3, on the series
  * as it was: a series with a slow trend (the night lift-off's many blinks at the ignition, few in mid-flight, many from
  * 300 m up) correlates with itself at about 0.97 at every small lag, so lag 2 always won and every record of B11 said

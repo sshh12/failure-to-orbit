@@ -1,5 +1,5 @@
 /**
- * THE CENSUS OF A CLIENT (docs/ARCHITECTURE.md 14, tiers C1 and C2; `ClientStores.census`): the pilot's
+ * THE CENSUS OF A CLIENT (tiers C1 and C2; `ClientStores.census`): the pilot's
  * relevant set from the socket (`relevantFull`, `relevantDelta`) and the public census of the subscribed
  * spheres of influence from the publisher's documents (a snapshot and sequence-numbered deltas: the poller
  * of src/client/poll), merged into one map by vessel id. An object of the relevant set is the socket's

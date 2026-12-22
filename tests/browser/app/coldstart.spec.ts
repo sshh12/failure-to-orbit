@@ -1,5 +1,5 @@
 /**
- * THE COLD START of the game (ARCHITECTURE 23, 29.2; app-integration-1's budget): from a clean profile, at
+ * THE COLD START of the game (app-integration-1's budget): from a clean profile, at
  * 50 Mbit/s, ON THE PRODUCTION CLIENT BUILD served by the local stack, the bytes and the seconds
  *   - to the first paint of the boot screen,
  *   - to THE TITLE (the shell's wordmark and status line on the page),
@@ -181,7 +181,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
   // The status line while the scene's data loads behind the title: its words every two seconds (real progress,
   // not a spinner: the line must name more than one step and its count must move).
   const statusLine: { t: number; words: string }[] = [];
-  // THE READER'S BYTES (request app-integration-26, item 5): the page's one reader of packs is a worker; the
+  // THE READER'S BYTES: the page's one reader of packs is a worker; the
   // page's emulated link throttles its requests (tests/browser/cold-start/ranges.spec.ts measured it) but the
   // page's network events do not have them. Its own counters are sampled with the status line and added to the
   // megabytes of every mark.
@@ -224,7 +224,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
   const firstFrames = await page.evaluate(() => window.__app!.cpuSlowest().slice(0, 3));
   // THE DISPLAY'S FRAME INTERVALS FROM HERE ON (the page's own list, `rafIntervals()`, begun again at each read):
   // from the first frame to the key, and the seconds after the key is offered (the home bodies' heights arrive
-  // there: request app-integration-33). A page with `bootTimeline().frames` has them with their moments as well.
+  // there). A page with `bootTimeline().frames` has them with their moments as well.
   await page.evaluate(() => window.__app!.resetCpu());
   const top = (o: Record<string, number>, n: number): string =>
     Object.entries(o)
@@ -412,7 +412,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
       .sort((a, b) => b.to! - a.to!)
       .slice(0, 8)
       .map((c) => ({ label: c.label, fromS: Number((c.from / 1000).toFixed(2)), toS: Number((c.to! / 1000).toFixed(2)) })),
-    // THE FIRST FRAME'S WAIT BY LABEL (request app-integration-38: the menu path waits by name, `renderer.warm({
+    // THE FIRST FRAME'S WAIT BY LABEL (the menu path waits by name, `renderer.warm({
     // first })`): every pipeline asked for before the first frame, by the package its label names - how many, the
     // last to exist and when, and how many existed only BEHIND the first frame (not waited for: the near sea's).
     pipelinesAskedBeforeTheFirstFrameByPackage: [...new Set(askedBeforeFirst.map((c) => packageOfLabel(c.label)))].map((pkg) => {
@@ -572,8 +572,8 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
 
   // What this page holds: the title (the wordmark, the status line with a step named) is on the page before
   // the first frame of the scene, and the picture of it is a real one; the status line moved while the data
-  // loaded behind it. On the stack's production page the budget's two numbers are the title's (ARCHITECTURE
-  // 29.2): the shell's title with its status line, NOT the planet behind it, which the report times apart.
+  // loaded behind it. On the stack's production page the budget's two numbers are the title's:
+  // the shell's title with its status line, NOT the planet behind it, which the report times apart.
   expect(titleShot.stats.width).toBeGreaterThan(0);
   expect(marks['THE TITLE (wordmark and status line)']!).toBeLessThanOrEqual(marks['first frame of the scene']!);
   expect(statusLine.length, 'the status line named more than one state while the scene loaded').toBeGreaterThan(1);

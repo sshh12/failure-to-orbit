@@ -221,7 +221,7 @@ def check_pyramid(m: dict) -> None:
 
 
 def check_source_coverage(m: dict, regions: list[str] | None = None) -> None:
-    """`layers.height.sourceCoverage` (docs/requests/terrain-core-1.md, -4.md) lists, per regional level, exactly
+    """`layers.height.sourceCoverage` lists, per regional level, exactly
     the tiles that touch the area where the regional source has weight and hold land, all inside the coverage; at a
     level whose parent's vertices are already finer than the land source (heights.source_finer_than_parent) none."""
     from earth.heights import source_finer_than_parent, source_land_tiles
@@ -696,7 +696,7 @@ def check_regional_coastline(regions: list[str] | None = None) -> None:
 
 
 def check_regional_needles(regions: list[str] | None = None) -> None:
-    """No needle in the regional heights (docs/requests/terrain-render-2.md: corrupt survey samples on the
+    """No needle in the regional heights (corrupt survey samples on the
     shore stood up to 1,135 m above ground a few metres high): on the finest level of every region, no land
     vertex stands more than heights.SPIKE_EXCESS_M above the 75th percentile of its 9 x 9 neighbourhood,
     judged on 3 x 3 tile mosaics so that vertices at tile edges see their true neighbours. The coarser

@@ -1,5 +1,5 @@
 /**
- * WHAT STANDS FROM FRAME TO FRAME WHILE NOTHING IT DEPENDS ON HAS CHANGED (request app-integration-27; core-2
+ * WHAT STANDS FROM FRAME TO FRAME WHILE NOTHING IT DEPENDS ON HAS CHANGED (core-2
  * part 3): the camera selection of a view at rest (`sameView`: the feature then restamps the tiles of the
  * frame before instead of walking the tree, quadtree.ts `restamp`), and a request-only pass that asked for
  * nothing (`prefetchRests`). Pure: the feature holds the records and asks.

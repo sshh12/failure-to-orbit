@@ -1,5 +1,5 @@
 /**
- * The lens shift (CameraState.lensShift, RENDER_API 19.5) where code outside the core's projection places
+ * The lens shift (CameraState.lensShift) where code outside the core's projection places
  * things on the screen itself: the atmosphere's screen bounds of a shell and the map's 2D projection. Both
  * must agree with the core's projection matrix.
  */

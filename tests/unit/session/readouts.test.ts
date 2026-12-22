@@ -1,7 +1,7 @@
 /**
  * Read-outs that must describe the place the vessel is at now: the Mach number outside an atmosphere
- * (request flight-ui-6) and the thrust-to-weight ratio of the stages after a coast on rails, across a
- * sphere-of-influence change included (request flight-ui-8).
+ * and the thrust-to-weight ratio of the stages after a coast on rails, across a
+ * sphere-of-influence change included.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';

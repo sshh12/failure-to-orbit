@@ -4,7 +4,7 @@
  * for camera rays, the sun term (transmittance table x eclipses), the multi-scattering table lookup and
  * the importance distribution of march samples. Used by every pass of the feature.
  *
- * Precision (ARCHITECTURE section 4). A camera ray is described per body by an AtmoRay: the point where
+ * Precision. A camera ray is described per body by an AtmoRay: the point where
  * it enters the shell (or the eye when the eye is inside) with radius, altitude and vertical cosine there.
  * Altitudes along the ray come from the stable altitude formula started at that point, so that a camera at
  * lunar distance resolves the shell as well as one standing in it; the direction cosine is taken from the

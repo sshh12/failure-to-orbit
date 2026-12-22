@@ -1,6 +1,6 @@
 /**
- * What an IN-PROCESS session needs of its universe beyond what a host offers a gateway (docs/ARCHITECTURE.md
- * 17.1, `LocalSession`): the islands a session sees, and the two DEBUG MUTATORS of `SessionDebug`, a teleport
+ * What an IN-PROCESS session needs of its universe beyond what a host offers a gateway
+ * (`LocalSession`): the islands a session sees, and the two DEBUG MUTATORS of `SessionDebug`, a teleport
  * of one vessel and a time jump of the whole universe, carried out on the directory and its host so that both
  * stay consistent (a row, the island record, the island and the far set of every vessel agree afterwards, and
  * the live clock reads the session's tick).
@@ -84,7 +84,7 @@ interface SeatKept {
   controls: ControlInputs;
   sasHold: Vec3 | null;
   reference: 'surface' | 'orbit';
-  /** The craft she sits in, when it is not the craft of the vessel's helm (request universe-directory-34); null: the helm's. */
+  /** The craft she sits in, when it is not the craft of the vessel's helm; null: the helm's. */
   craftId: string | null;
 }
 

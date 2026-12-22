@@ -49,7 +49,7 @@ const FLOWN: ContactTuning = {
 
 describe('the numbers of contact as the rules state them', () => {
   it('every number of the tuning is a field of the contract\'s contact rules with the value flown; a rule set that states some otherwise has those and the others as before; there is no stand-in', () => {
-    // The twenty names (the two of the grinding pair since request server-persistence-15), each a field of the contract's default document, each with the value flown.
+    // The twenty names (the two of the grinding pair), each a field of the contract's default document, each with the value flown.
     expect([...CONTACT_TUNING_FIELDS].sort()).toEqual(Object.keys(FLOWN).sort());
     for (const name of CONTACT_TUNING_FIELDS) {
       expect(name in DEFAULT_UNIVERSE_RULES.contact, name).toBe(true);

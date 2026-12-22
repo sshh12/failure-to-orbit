@@ -95,7 +95,7 @@ describe('METER2 rule 6: the sun behind the limb\'s air does not light the frame
       if (coverage >= 0.15) expect(ev, `${coverage}`).toBeGreaterThanOrEqual(Math.min(18, own(5e5) - 1) - 1e-9);
       else expect(ev, `${coverage}`).toBeGreaterThan(meterExposure({ ...m, look: 1 }).targetEv100);
     }
-    // A daylight flame of a few per cent keeps clipping (requests vfx-4, vfx-8): nothing changes under 10 %.
+    // A daylight flame of a few per cent keeps clipping: nothing changes under 10 %.
     const flame = frame([[0.6, 3000]], { emissive: [{ luminance: 5e6, coverage: 0.05 }], sunElevationSin: 0.8, skyInAir: 1 });
     expect(meterExposure(flame).targetEv100).toBeLessThan(own(5e6) - 3);
   });

@@ -169,7 +169,7 @@ export function stepThermal(
       const Tn = temps[s.index]!;
       if (Tn < 2.7) temps[s.index] = 2.7;
       if (Tn > s.maxTemp) {
-        // Predict mode: the surface is held at its limit and the part is not reported (ARCHITECTURE 6.4).
+        // Predict mode: the surface is held at its limit and the part is not reported.
         if (predict) temps[s.index] = s.maxTemp;
         else if (overheated.indexOf(ref.part) < 0) overheated.push(ref.part);
       }

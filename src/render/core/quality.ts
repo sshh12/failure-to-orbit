@@ -1,5 +1,5 @@
 /**
- * Feature-declared quality (ARCHITECTURE 18.8 and 24; frontend-ux 9.4-9.5): the render core's own settings,
+ * Feature-declared quality (frontend-ux 9.4-9.5): the render core's own settings,
  * the registry of every declared setting, and the arithmetic of a `QualityProfile`.
  *
  * - A feature declares its settings in `RenderFeature.quality` (a `FeatureQualityDecl`): per setting its
@@ -26,7 +26,7 @@ import type { FeatureQualityDecl, QualityLevelName, QualityProfile, QualitySetti
 /** The levels from the lowest to the highest. */
 export const QUALITY_LEVELS: readonly QualityLevelName[] = ['low', 'medium', 'high', 'ultra'];
 
-/** Fraction of the frame period the governor spends on the GPU (ARCHITECTURE 18.8): 11 ms at 60 fps. */
+/** Fraction of the frame period the governor spends on the GPU: 11 ms at 60 fps. */
 export const GOVERNOR_FRAME_SHARE = 0.66;
 
 export const governorBudgetMs = (targetFps: number): number => (GOVERNOR_FRAME_SHARE * 1000) / targetFps;
@@ -120,7 +120,7 @@ export interface RegisteredSetting {
  *  - shadows (rebuild): the side of the sun-shadow cascade array, 2048 (shadows/shadowSystem.ts);
  *  - ambientOcclusion (live; every variant's pipeline is created ahead): GTAO slices x steps per side, 2 x 6
  *    (lighting/ao.ts).
- * Cost models measured on the reference GPU (RTX 5090, 2560 x 1440, attribution mode, every other setting at Ultra; docs/handoff/capability-settings.md section 6): `ratios` are the cost of a level against Ultra in the lift-off, `exponent`
+ * Cost models measured on the reference GPU (RTX 5090, 2560 x 1440, attribution mode, every other setting at Ultra): `ratios` are the cost of a level against Ultra in the lift-off, `exponent`
  * how it follows the internal pixel count over the pixel caps 0.9 to 3.7 MP.
  */
 export const CORE_QUALITY: FeatureQualityDecl = {
@@ -297,7 +297,7 @@ export class QualityState implements CoreQuality {
 
 /**
  * The six fields of the deprecated `QualitySettings` (RenderContext.quality), kept as the resolved view of
- * the profile for any reader of the contract until the lead retires it (request capability-settings-1).
+ * the profile for any reader of the contract until the lead retires it.
  */
 export function legacyQualityView(q: CoreQuality, renderScaleMin: number, renderScaleMax: number, legacy: QualitySettings): QualitySettings {
   const has = (id: string): boolean => q.settings().some((s) => s.setting.id === id);

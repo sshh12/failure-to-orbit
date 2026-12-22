@@ -1,5 +1,5 @@
 /**
- * THE SEA SEEN FROM LOW DOWN FOR THE FIRST TIME STALLS NOTHING (request app-integration-25: in the app's menu the
+ * THE SEA SEEN FROM LOW DOWN FOR THE FIRST TIME STALLS NOTHING (in the app's menu the
  * first craft on its pad stood for one frame of 8.6 to 10.4 s with no script in it - the ocean's four shader
  * modules and pipelines `ocean.fieldBake`, `ocean.fieldMip`, `ocean.surface`, `ocean.reactive` were made at their
  * first use, each pipeline with the synchronous creation).

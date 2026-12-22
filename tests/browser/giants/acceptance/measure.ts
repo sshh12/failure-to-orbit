@@ -1,5 +1,5 @@
 /**
- * planet-render round 3: the measures of review 1 (docs/qa/v2/planet-render.review-1.md; its scripts under
+ * planet-render round 3: the measures of review 1 (its scripts under
  * out/scratch/planet-render-review-1/tools/, git-ignored) ported to TypeScript, so that the acceptance spec measures the
  * game's frames as the reviewer measured them, and measures that the review did not make but round 3 is held to (the
  * lead's request planet-render-1: streaks, the approach's pops, the pass's boil). Every picture is an 8-bit sRGB PNG of
@@ -307,7 +307,7 @@ export function discProfile(p: Picture, disc: Disc = discOfProfile(p), rings: [n
 }
 
 /**
- * THE LIMB ALONG THE EQUATOR (the lead's line for Jupiter, request planet-render-1): linear RGB along the rows within
+ * THE LIMB ALONG THE EQUATOR (the lead's line for Jupiter): linear RGB along the rows within
  * `band` x ry of the disc's centre row, binned by mu (= sqrt(1 - rho^2) of the pixel's place on the row), relative to
  * the centre (mu > 0.95); both sides of the centre together.
  */
@@ -499,7 +499,7 @@ export function cloudWhiteness(p: Picture, disc: Disc, block = 16): { clouds: nu
 }
 
 /**
- * Round 5, ruling E (request planet-render-3): NEPTUNE's TWO LINES RESTATED. The 16 x 16 blocks wholly inside the disc
+ * Round 5, ruling E: NEPTUNE's TWO LINES RESTATED. The 16 x 16 blocks wholly inside the disc
  * (rho < 0.9); a block is CLOUD where its luminance is at least `cloud` (1.25) times the median of its latitude's (its
  * block row's) blocks. The stain line holds every other block: its R/G (linear) over the disc's (all its blocks). The
  * clouds' colour spread (max / min of linear R, G, B, less 1): every cloud block's, reported (the lead sets the line

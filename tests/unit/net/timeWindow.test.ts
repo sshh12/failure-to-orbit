@@ -1,5 +1,5 @@
 /**
- * THE TIME-REQUEST WINDOW OF THE TWO SESSION LAYERS COUNTS WHAT THE DIRECTORY COUNTS (request server-persistence-27; the
+ * THE TIME-REQUEST WINDOW OF THE TWO SESSION LAYERS COUNTS WHAT THE DIRECTORY COUNTS (the
  * lead's law F2 of request universe-directory-55: WHAT SLOWS OR STOPS TIME IS NEVER REFUSED FOR RATE, and stepping the warp
  * ladder key by key is ordinary play). src/net/session/limits.ts `TimeWindow`, used by the server's session
  * (`AccountLimits.time`) and the client's (`pace.time`). Independent review 3 of the universe found the seventh time request

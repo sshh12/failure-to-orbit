@@ -130,7 +130,7 @@ async function boot(): Promise<void> {
     sim = staticSim(defs, createSyntheticFixture(defs, { correctionNodes: perfScene ? 3 : 0 }).snapshot);
   } else {
     // The craft carries the mission name of the synthetic scene (the FakeSim's default "Fake vessel" read as
-    // placeholder text next to a finished interface; FakeSimOptions.vesselName, request map-view-7).
+    // placeholder text next to a finished interface; FakeSimOptions.vesselName).
     const fake: LocalSession = createFakeSim(defs, { scene: sceneName as FakeScene, vesselName: LAB_VESSEL_NAME });
     sim = { snapshot: () => fake.snapshot(), advance: (dt) => fake.advance(dt), commands: fake.commands };
   }

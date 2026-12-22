@@ -1,5 +1,5 @@
 /**
- * The state of a universe and the plumbing every rule uses (docs/ARCHITECTURE.md 5, 6.1): the rows, the
+ * The state of a universe and the plumbing every rule uses: the rows, the
  * clocks, the islands as the directory knows them, accounts and sessions, the timer queue on up-time, the
  * effects handed to the host and the write-ahead batch. NO RULE lives here: the rules are the modules beside
  * this file, each a set of functions over a `UniverseCore`.
@@ -143,7 +143,7 @@ export interface UniverseDeps {
   rules: UniverseRules;
   time: UniverseTimeSource;
   storage: UniverseStorage;
-  /** The lobby's epoch: the live tick at first start (a deployment setting on the tick grid; ARCHITECTURE 5.2). */
+  /** The lobby's epoch: the live tick at first start (a deployment setting on the tick grid). */
   epochTick: number;
   /**
    * Coarse terrain height for the horizon search; absent = the reference sphere and the sea surface. It must
@@ -161,7 +161,7 @@ export interface UniverseDeps {
    */
   shared?: boolean;
   /**
-   * ITS HOST WARMS A PAD's GROUND BEFORE A CRAFT IS BUILT ON IT (request universe-directory-45, way (a); the server's
+   * ITS HOST WARMS A PAD's GROUND BEFORE A CRAFT IS BUILT ON IT (the server's
    * shard, `HostOptions.warmPad`): a launch on a free pad BOOKS the pad - an interval of its own, phase 'warming' - and
    * waits, first in the queue, for the host's word that the ground is warm (`Universe.padWarm`); the craft is seated then.
    * Default false: seated at once on the pad it gets, as before (a `LocalSession`: its terrain is its own).
@@ -276,7 +276,7 @@ export class UniverseCore {
   readonly vessels = new Map<string, VesselRec>();
   /** The ids of rows that were deleted. With the live rows and the tombstones they are every vessel id ever issued. */
   readonly goneIds = new Set<string>();
-  /** Every vessel id ever issued: an id is never reused (ARCHITECTURE 3). (No second entry per live row: the row itself says that its id is taken.) */
+  /** Every vessel id ever issued: an id is never reused. (No second entry per live row: the row itself says that its id is taken.) */
   readonly issuedIds = { has: (id: string): boolean => this.vessels.has(id) || this.goneIds.has(id) };
   readonly clocks: RecordMap<ClockRec> = new ClockMap(
     (table, key) => this.touch(table, key),
@@ -349,7 +349,7 @@ export class UniverseCore {
    * so that a batch is the directory AND its islands at one moment; `unwritten` says whether there is any
    * (`writeSeq` counts the batch it will be in). Null: no host, or one that persists nothing.
    *
-   * `stateless` (request session-switch-2): THE HOST WRITES NOTHING AHEAD AND IS NEVER RESTORED (`HostOptions.
+   * `stateless`: THE HOST WRITES NOTHING AHEAD AND IS NEVER RESTORED (`HostOptions.
    * checkpoints: null`: a Practice session). A batch of such a universe hands on what was written as events (the
    * journal's rows, the removals) and NO STATE: the records that changed are not collected, compared or encoded
    * (`flush`), because no store will ever make a universe of them. A directory without a host, and one under a
@@ -825,7 +825,7 @@ export class UniverseCore {
     return this.vessels.get(id) ?? null;
   }
 
-  /** Enter a new vessel as a passive row held by the directory. Throws when the id was ever used (ARCHITECTURE 3). */
+  /** Enter a new vessel as a passive row held by the directory. Throws when the id was ever used. */
   addVessel(v: NewVessel, wallMs = this.wall): VesselRec {
     if (this.issuedIds.has(v.id)) throw new Error(`universe: vessel id "${v.id}" was issued before (ids are never reused)`);
     const rec = new VesselRec(v.id, v.kind, v.crafts, v.tick, v.bodyId, v.radius, v.massKg);
@@ -874,7 +874,7 @@ export class UniverseCore {
     }
   }
 
-  /** Reopen a tombstone row with a new state (a craft that undocks alone gets its own row back; ARCHITECTURE 3). */
+  /** Reopen a tombstone row with a new state (a craft that undocks alone gets its own row back). */
   reopen(id: string, v: Omit<NewVessel, 'id'>): VesselRec {
     const rec = this.vessels.get(id);
     if (!rec || rec.status !== 'tombstone') throw new Error(`universe: "${id}" is not a tombstone`);
@@ -983,7 +983,7 @@ export class UniverseCore {
     this.effect({ kind: 'census', vesselId: rec.id });
   }
 
-  /** Make a row a tombstone (ARCHITECTURE 3): no state, its links and the tick of the operation. */
+  /** Make a row a tombstone: no state, its links and the tick of the operation. */
   entomb(rec: VesselRec, tick: number, mergedInto: string | null, splitInto: string[] | null): void {
     if (rec.status === 'passive') {
       this.passiveCount--;
@@ -1132,7 +1132,7 @@ export class UniverseCore {
 
   /**
    * A DOCUMENT IS MADE: what `make` asks of the coast of a row AN ISLAND FLIES is computed and handed back
-   * without being kept (request universe-directory-31, item 2). A read of a document does not write.
+   * without being kept. A read of a document does not write.
    *
    * WHY THOSE ROWS: how far a chain is computed is state (above), and `asked` is what a restart makes the same
    * chain from. But the head of a row an island flies moves with every report, and its chain is void with it

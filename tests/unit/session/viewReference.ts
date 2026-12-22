@@ -51,7 +51,7 @@ function eventKeys(s: SimSnapshot): string[] {
 }
 
 /**
- * Members ADDED to the contract after the recording was made (request solar-system-sim-6, granted by the lead:
+ * Members ADDED to the contract after the recording was made (granted by the lead:
  * the apsides and the marker altitudes above the surface of reference, beside the reference-radius fields) are
  * left out of the hashed blocks, so the recording stands and every member it holds is still compared to the bit.
  * The added members have their own tests (tests/unit/solar-system/oblateAltitudes.test.ts: on the bodies of these

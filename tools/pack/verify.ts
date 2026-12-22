@@ -83,7 +83,7 @@ export function sourceContentHash(sourceDir: string): string | null {
  * overlay is what the pack must hold in the place of (or beside) the source's, and the overlay itself is held
  * to a fresh derivation from the source as it is now. `only`: which plain files of the source belong to the
  * set (the packer's `only`): the file set of a client build is held to that build's files, each byte for byte,
- * so a set packed from another day's files is refused (request platform-delivery-4 item 1).
+ * so a set packed from another day's files is refused.
  */
 export async function verifySetBytes(o: { packsDir: string; sourceDir: string; overlay?: string | null; only?: (relPath: string) => boolean; set: string; batch?: number; log?: (line: string) => void }): Promise<Verification> {
   const t0 = performance.now();

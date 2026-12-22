@@ -186,7 +186,7 @@ fn oceanImpact(w: f32) -> vec2f {
   return vec2f(r0 * 0.01, clamp((c - r0) / 0.99, 0.0, 1.0));
 }
 
-/// The water's answer to a vessel entering it (request vfx-9), around each impact still alive: height and
+/// The water's answer to a vessel entering it, around each impact still alive: height and
 /// plane-space gradient at plane offset p. prev = one frame earlier.
 ///  - Ring waves: a train of three to four crests that leaves the hull's radius R0 (the first crest stands there
 ///    after 0.3 s) and runs out at 0.8 of the waves' phase speed, 'foam.z' x R0 x strength high at R0, falling as

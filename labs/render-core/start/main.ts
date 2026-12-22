@@ -1,6 +1,6 @@
 /**
  * Lab: THE START OF A STAGE ON THE RENDER CORE, and the creation of the deferred lighting measured alone
- * (request core-11; tests/browser/render-core/lightingStart.perf.spec.ts).
+ * (tests/browser/render-core/lightingStart.perf.spec.ts).
  *
  * The page starts the terrain's and the ocean's features as the app's first stage does: side by side, a turn
  * of the event loop between the beginnings of two starts, the terrain's height authority answered late (the

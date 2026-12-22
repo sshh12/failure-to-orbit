@@ -205,7 +205,7 @@ describe('the client meeting the pile', () => {
       expect(f.asked, line).toEqual([]);
       expect(f.checksumMismatches, line).toBe(0);
       expect(f.members, line).toEqual(f.serverMembers);
-      // AND TO THE BIT, BY THE SERVER'S SCHEDULE (request contact-docking-6; protocol 9's `stepped` record; builder 10).
+      // AND TO THE BIT, BY THE SERVER'S SCHEDULE (protocol 9's `stepped` record; builder 10).
       // Before it (builder 9, found here): the server's island stepped EVERY member while its pile was in a contact the
       // replica does not solve, where the replica's island advanced on rails; the piloted capsule 60 m off, in no contact,
       // ended 4 steps short of the server's and its parts' temperatures differed. The replica now advances every tick whose
@@ -215,7 +215,7 @@ describe('the client meeting the pile', () => {
   }
 
   /**
-   * RESTATED BY BUILDER 16 (request netcode-client-13; the crash law of contact-docking's 9fbf205a). This was "three pieces are
+   * RESTATED BY BUILDER 16 (the crash law of contact-docking's 9fbf205a). This was "three pieces are
    * welded into one in one tick and one breaks off again seconds later" - the picture of a weld over the wire behind 300 ms.
    * UNDER THE LAW SEED 171'S STACK BREAKS UP AND NOTHING WELDS (welded 0; the replica its server's at every settled tick: 0 of 408
    * unexplained, each stream, builder 16's probe), AND NO SEED OF THE LINE WELDS: every staging of seeds 0 to 1,497 (500 runs, every

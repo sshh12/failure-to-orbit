@@ -20,7 +20,7 @@ describe('the rings\' shadow for every pass (core-15, second half)', () => {
     const at = src.indexOf(binding);
     expect(at).toBeGreaterThan(0);
     // The include after the lighting's own bindings of the tables: the optical depth (8) and, since round picture-stability
-    // 7, the ringshine (9; request core-18).
+    // 7, the ringshine (9).
     expect(src.slice(at).split('\n')[1]).toBe('@group(2) @binding(9) var ringshineTex: texture_2d_array<f32>;   // frame body i\'s ringshine: layer 2i the irradiance on a face up over the sun\'s, 2i + 1 its direction (east, north, up)');
     expect(src.slice(at).split('\n')[2]).toBe('#include "rings"');
     expect(src.split('#include "rings"').length).toBe(2);

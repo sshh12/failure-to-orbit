@@ -22,7 +22,7 @@ describe('display transform (tonemap pass): AgX with a linear, hue-preserving to
     expect(level(displayLinear(grey(0)))).toBeCloseTo(117.1, 0);
     expect(level(displayLinear(grey(-1)))).toBeCloseTo(84.3, 0);
     expect(level(displayLinear(grey(4)))).toBeGreaterThan(225);
-    // Inside the join the image leaves AgX by under two levels of 255 (request sky-lighting-7).
+    // Inside the join the image leaves AgX by under two levels of 255.
     for (let s = -1; s >= -6; s -= 0.25) expect(Math.abs(level(displayLinear(grey(s))) - level(s > -3.5 ? agxDisplayLinear(grey(s)) : [0, TOE_GAIN * MID * 2 ** s, 0]))).toBeLessThan(2.3);
     expect(level(displayLinear(grey(-2)))).toBeCloseTo(53.7, 0);
     expect(level(displayLinear(grey(-3)))).toBeCloseTo(29.5, 0);

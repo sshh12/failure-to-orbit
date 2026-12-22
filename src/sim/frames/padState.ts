@@ -2,7 +2,7 @@
  * State of a vessel standing on a launch pad (a pad of a LaunchSiteDef; src/core/defs/sites.ts): position,
  * co-rotating velocity and the pad attitude. On the pad the nose (+Y) points up (geocentric vertical) and
  * the ventral side (-Z) faces the pad's `azimuthDeg`, so pitching down tips the nose down-range
- * (ARCHITECTURE section 3, control signs). Without a pad id the pad is the site's first pad, which stands
+ * (control signs). Without a pad id the pad is the site's first pad, which stands
  * at the site's reference point.
  */
 import type { LaunchSiteDef } from '../../core/contracts/defs';

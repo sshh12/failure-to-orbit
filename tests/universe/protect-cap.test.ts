@@ -1,5 +1,5 @@
 /**
- * THE ISLAND'S PROTECTION CAP AT THE HOST (request universe-directory-40 item 3; contact-docking's 0563925c: an island
+ * THE ISLAND'S PROTECTION CAP AT THE HOST (contact-docking's 0563925c: an island
  * protects at most `contactPairBudget` pieces of debris at once and refuses a `protect` beyond it). Switch
  * `host.protect.cap`.
  *

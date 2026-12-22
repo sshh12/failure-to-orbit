@@ -359,7 +359,7 @@ export function ignitionScript(lib: DefLibrary, stack: LabStackId, distance: num
  * The mission vehicle on the pad (the booster stack when no vehicle is defined), heard at `distance` m: its
  * throttleable engines light at 0.5 s, are shut down at 2.5 s and light again at 10 s, after the first
  * voices have drained and been disposed. The timeline on which engine voices built ahead and voices built
- * when they first sound must render the same samples (request app-integration-13).
+ * when they first sound must render the same samples.
  */
 export function restartScript(lib: DefLibrary, distance: number, stack: LabStackId | 'vehicle' = 'vehicle'): Script {
   const base = baseSnapshot(lib, 'pad');

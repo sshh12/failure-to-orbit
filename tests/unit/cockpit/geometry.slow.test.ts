@@ -226,7 +226,7 @@ describe('cockpit interior geometry (shared mould line)', () => {
 
   // The commander (the brief's criterion) through the left forward window; the pilot's centre couch, which is
   // the cockpit's default seat (the layout's camera.defaultSeat) and so the player's eye when the view is
-  // entered (request cockpit-18), through both forward windows.
+  // entered, through both forward windows.
   it('names the pilot\'s centre couch as the default eye point in its own layout, with the craft\'s seat as the fallback', () => {
     expect(model.layout.camera?.defaultSeat).toBe('plt');
     expect(def.seats.map((s) => s.id)).toContain(model.layout.camera!.defaultSeat);

@@ -1,5 +1,5 @@
 /**
- * The settings of the server roles, read once from the environment (docs/ARCHITECTURE.md 16.2: every limit of a
+ * The settings of the server roles, read once from the environment (every limit of a
  * stage is a variable). A setting that has no safe default is asked for by name: a role that would have to
  * guess refuses to start.
  */
@@ -141,7 +141,7 @@ export interface ServerSettings {
    */
   withholdPoses: boolean;
   /**
-   * THE COMPACT CONTACT OUTCOME (`COMPACT_OUTCOMES`; contact-docking's 9788028f, docs/requests/server-persistence-9.md):
+   * THE COMPACT CONTACT OUTCOME (`COMPACT_OUTCOMES`; contact-docking's 9788028f):
    * the shard's islands report a contact that changed nothing but a member's state in the island codec's state
    * form (about 230 bytes where a whole member is 2,760). `COMPACT_OUTCOMES=on` turns it on. OFF BY DEFAULT IN
    * THIS FILE (as the setting above: the two go on together, and the stream the client's line was flown on is both).
@@ -162,7 +162,7 @@ export interface ServerSettings {
    */
   pub: { pollS: number; pollMaxS: number; requestBudget: number; refuseFactor: number; cacheMs: number; bytesPerDay: number; perAddressBytes: number; perAddressWindowS: number; tokenRequestsPerS: number; tokenBurst: number };
   api: { bytesPerDay: number; perAddressBytes: number; perAddressWindowS: number; tokenRequestsPerS: number; tokenBurst: number };
-  /** THE LIST PRICES of the cost lines (ARCHITECTURE 30): dollars per vCPU-month, per GB-month of memory and per GB of egress; the hours of a month (29.2: 730). */
+  /** THE LIST PRICES of the cost lines: dollars per vCPU-month, per GB-month of memory and per GB of egress; the hours of a month (29.2: 730). */
   prices: { vcpuMonth: number; gbMonth: number; egressGb: number; monthHours: number };
   /** The name this process's usage is written under in `usage_hour` (one row per hour and service). */
   service: string;

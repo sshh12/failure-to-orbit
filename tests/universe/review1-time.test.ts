@@ -1,5 +1,5 @@
 /**
- * REVIEW 1 OF THE PACKAGE (docs/qa/v2/universe-directory.review-1.md), THE TIME FINDINGS, each as the reviewer's
+ * REVIEW 1 OF THE PACKAGE, THE TIME FINDINGS, each as the reviewer's
  * scenario through `Universe` (finding 6 through `UniverseHost` on real islands), failing on the code the review
  * read:
  *

@@ -1,6 +1,6 @@
 /**
  * THE EFFECTS' LIGHTS ARE CHOSEN WITH A MEMORY (src/render/vfx/lightChoice.ts; round picture-stability 3, B11 at
- * night, request vfx-13). At a night lift-off the pad's twelve floodlights leave the plume four of the frame's sixteen
+ * night). At a night lift-off the pad's twelve floodlights leave the plume four of the frame's sixteen
  * places; chosen afresh each frame by power, two candidates of nearly the same power traded the last place on
  * alternate frames and a patch of the apron came and went (period 2). The cases below are made like that: candidates
  * whose powers cross each other every frame by a few per cent.

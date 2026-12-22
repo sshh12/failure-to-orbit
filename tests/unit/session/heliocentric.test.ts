@@ -1,6 +1,6 @@
 /**
- * A flight that leaves a planet's sphere on the Sun-rooted (staged) library (request solar-system-sim-4;
- * ARCHITECTURE sections 3 and 4). About the star the island integrates OFFSETS from its reference orbit: a
+ * A flight that leaves a planet's sphere on the Sun-rooted (staged) library.
+ * About the star the island integrates OFFSETS from its reference orbit: a
  * member's own `r`, `v` are metres from the reference point. Everything the view shows is the state about the
  * star all the same (position, velocity, the orbital read-outs, the navball, the patches, the warp ladder),
  * and the render root is the reference-orbit point, so that ROOT positions near the craft stay small.

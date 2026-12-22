@@ -1,9 +1,9 @@
 /**
- * THE DUMP OF A LOBBY, AS FAR AS THE SCHEMA KNOWS (docs/ARCHITECTURE.md 15.3; brief `server-persistence`: "the
+ * THE DUMP OF A LOBBY, AS FAR AS THE SCHEMA KNOWS (brief `server-persistence`: "the
  * hourly job of platform-delivery gets its real content from you"). The job itself is platform-delivery's role
  * (deploy/roles/dump.ts: the due rule, the upload, the copies it keeps); what a dump must SELECT, what marks that
- * anything changed, and how a dump is put back are the schema's, stated here once (request platform-delivery-3,
- * its option (b): deploy/ may import server/, never the reverse).
+ * anything changed, and how a dump is put back are the schema's, stated here once
+ * (its option (b): deploy/ may import server/, never the reverse).
  *
  * WHAT IS SELECTED, AND WHAT IS LEFT OUT. Everything of the lobby's schema (15.2: one schema per lobby; the job's
  * connection has the database's default search path, so every name is qualified) EXCEPT THE ROWS OF

@@ -1,5 +1,5 @@
 /**
- * Small pure pieces of the session layer: the gateway's rate limits (ARCHITECTURE 26; every bound a
+ * Small pure pieces of the session layer: the gateway's rate limits (every bound a
  * `UniverseRules.limits` field) and the client's reconnect backoff (13.6).
  */
 import { WARP_LEVELS } from '@/core/contracts/defs';
@@ -41,7 +41,7 @@ export class RateWindow {
 }
 
 /**
- * THE TIME-REQUEST WINDOW COUNTS WHAT THE DIRECTORY COUNTS (request server-persistence-27; the lead's law F2 of request
+ * THE TIME-REQUEST WINDOW COUNTS WHAT THE DIRECTORY COUNTS (the lead's law F2 of request
  * universe-directory-55: WHAT SLOWS OR STOPS TIME IS NEVER REFUSED FOR RATE, and stepping the warp ladder key by key is
  * ordinary play). Both session layers kept a window of `limits.timeMessages` in `limits.timeMessageWindow` that counted every
  * `time` message, so the seventh press in ten seconds - a STOP and a HOLD included - was refused. The directory's classes

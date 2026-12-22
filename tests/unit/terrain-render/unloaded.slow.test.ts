@@ -1,5 +1,5 @@
 /**
- * A body whose heights the authority does not hold (request app-integration-30): the height authority serves
+ * A body whose heights the authority does not hold: the height authority serves
  * bodies lazily, and every synchronous query of a body that is not loaded throws (`TerrainNotLoadedError`:
  * an unloaded body has no heights, only bounds). The terrain's tiles need no height of the authority; what
  * stands on them does. These cases run the rock field, the ground cover and the pads' placement against an

@@ -1,5 +1,5 @@
 /**
- * Near-field geometry on the CPU (float64): activation of the hand-over (ARCHITECTURE 10.2), the planet-fixed
+ * Near-field geometry on the CPU (float64): activation of the hand-over, the planet-fixed
  * plane the wave field and the surface mesh live in, the camera's nadir on it, and the CDLOD quadtree of
  * surface patches out to fadeEnd.
  *

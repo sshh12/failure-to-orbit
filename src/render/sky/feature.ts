@@ -8,8 +8,7 @@
  *   drawTransparent  distant bodies under 6 px as PSF impostors cross-faded over their geometry, lens flare
  *
  * Nothing here has a brightness knob: star, Milky Way, sun and impostor luminances follow from the data and
- * the frame's exposure. See docs/handoff/sky-lighting.md.
- */
+ * the frame's exposure.  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { RENDER_FORMATS, type FrameContext, type RenderContext, type RenderFeature } from '@/core/contracts/render';
 import { STAR_RECORD_FLOATS, type SkyManifest } from '@/core/contracts/sky';
@@ -215,7 +214,7 @@ export function createSkyFeature(options: SkyFeatureOptions = {}): SkyFeature {
   let flareThisFrame = false;
   let flareHood = 0;
   /**
-   * The flare's normalisation, made across frames and never whole in one (request app-integration-20), and the
+   * The flare's normalisation, made across frames and never whole in one, and the
    * main-thread time a frame gives to it: while there is none yet (the flare cannot be drawn: the first frames
    * of a page) and while a finished one is shown and its successor is made. A slice ends on a whole ring of an
    * integral, at most 6,000 evaluations more than it was asked for.

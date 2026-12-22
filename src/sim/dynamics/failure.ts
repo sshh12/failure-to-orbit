@@ -2,7 +2,7 @@
  * Structural failure (sim-design 10.2, 10.3): part destruction with explosion impulses, joints broken by
  * over-acceleration or q-alpha, crew g-dose.
  *
- * THE CREW'S RULE (request contact-docking-15): a crew is lost
+ * THE CREW'S RULE: a crew is lost
  *  1. WITH ITS COMMAND PART, when that part is destroyed (by the crash law, heat, a break-up, a collision);
  *  2. BY ITS G DOSE: the filtered g at its seats past 10 g accumulates, the crew lost past `G_DOSE_LIMIT` g s (a sustained
  *     load: a burn, an entry, the springs of a ground contact);
@@ -57,7 +57,7 @@ export function loseCrewToBlow(vessel: Vessel, dv: number, cause: string, ut: nu
   return lost;
 }
 
-/** 'collision': destroyed by a contact with another vessel (the island's pair pass, ARCHITECTURE 7.4). */
+/** 'collision': destroyed by a contact with another vessel (the island's pair pass). */
 export type DestroyCause = 'impact' | 'overheat' | 'overstress' | 'explosion' | 'collision';
 
 /**
@@ -203,7 +203,7 @@ export function checkLoads(vessel: Vessel, dt: number, ctx: StepContext): void {
       if (!m || m.type !== 'command' || m.crew <= 0 || !m.crewAlive) continue;
       if (g > G_DOSE_THRESHOLD) c.gDose += (g - G_DOSE_THRESHOLD) * dt;
       else if (g < G_DOSE_RECOVERY_BELOW && c.gDose > 0) c.gDose = Math.max(0, c.gDose - G_DOSE_RECOVERY_RATE * dt);
-      // Predict mode: the dose stops at its limit and the outcome is the server's (ARCHITECTURE 6.4).
+      // Predict mode: the dose stops at its limit and the outcome is the server's.
       if (ctx.predict && c.gDose > G_DOSE_LIMIT) c.gDose = G_DOSE_LIMIT;
       if (c.gDose > worst) worst = c.gDose;
       if (c.gDose > G_DOSE_LIMIT) {

@@ -70,7 +70,7 @@ export interface AtmosphereDebug {
 }
 
 /**
- * What the feature builds or loads once, for a loading screen (request app-integration-11): the static
+ * What the feature builds or loads once, for a loading screen: the static
  * scattering tables of the bodies in the frame (false until the first frame with an atmosphere body has
  * built them, and again while they are rebuilt), the cloud noise volumes, and the cloud coverage maps asked
  * for so far (0 of 0 before the first frame with a cloud body in range; without clouds: noise ready, 0 of 0).
@@ -91,7 +91,7 @@ export interface AtmosphereFeature extends RenderFeature, TemporalFeature {
   invalidate(): void;
   /**
    * Start everything that is refined over frames again (the core calls it at every restart of the temporal
-   * sequences: frame-exact captures, RENDER_API section 13): the clouds' radiance and geometry history, the
+   * sequences: frame-exact captures): the clouds' radiance and geometry history, the
    * cloud shadow map (marched whole in the next frame, with its extent and axes chosen from the scene as on
    * a fresh page), the light-change detection, the cloud clock (set to 0, where it stands when the clouds of
    * a freshly loaded page first draw: the clock counts simulation time from there, so on a page that has run
@@ -153,7 +153,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
   let fine = false;
   let fullScissor: [number, number, number, number] = [0, 0, 0, 0];
 
-  // THE SHELL's IN-SCATTER FOR THE TRANSPARENTS BEHIND IT ('atmosphere.shellScatter', request atmosphere-clouds-16): in a
+  // THE SHELL's IN-SCATTER FOR THE TRANSPARENTS BEHIND IT ('atmosphere.shellScatter'): in a
   // frame whose camera is outside every shell drawn, the composite's own `add` again, into a render-resolution target of its
   // own (made the first time it is needed), with a = 1 where the composite changes the pixel; the HDR target is not touched.
   let scatterTarget: ManagedTarget | null = null;
@@ -284,7 +284,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
   const feature: AtmosphereFeature = {
     id,
     order: opts.order ?? 0,
-    // Its settings 'clouds' and 'atmosphere' (quality.ts; RENDER_API section 20).
+    // Its settings 'clouds' and 'atmosphere' (quality.ts).
     quality: ATMOSPHERE_QUALITY,
 
     async init(c) {
@@ -402,7 +402,7 @@ export function createAtmosphereFeature(options: AtmosphereFeatureOptions | Rend
         if (hasClouds) clouds = new CloudSystem(c, uniformBuffer, { id, pipes, coverageMaps: opts.coverageMaps, ...(opts.files ? { files: opts.files } : {}) });
       }
       // Every pipeline of the package is being created from here on, off the main thread and off the GPU
-      // process's (RENDER_API 17.8). THE START DOES NOT WAIT FOR THEM (it did: 1.6 s of the app's run c10 in
+      // process's. THE START DOES NOT WAIT FOR THEM (it did: 1.6 s of the app's run c10 in
       // which no other feature could start): `renderer.warm()` waits for them before a first frame, and a
       // frame that comes earlier draws no air (`prepare`).
       pipes.ready();

@@ -1,5 +1,5 @@
 /**
- * The delay model of the latency injector (ARCHITECTURE 28.4, 28.7): per direction a fixed one-way delay,
+ * The delay model of the latency injector: per direction a fixed one-way delay,
  * uniform jitter, TCP-style stalls (nothing lost, everything late: a stall holds every byte sent during it
  * until it ends, then they arrive in order), a bandwidth cap, and nothing ever reordered. Seeded, so a
  * profile run twice gives the same arrival times.

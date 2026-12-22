@@ -1,5 +1,5 @@
 /**
- * A SHARD'S WORKER ISOLATE (docs/ARCHITECTURE.md 6.2, 10.5, 16.1): its own definition library, its own terrain
+ * A SHARD'S WORKER ISOLATE: its own definition library, its own terrain
  * authority, one `ShardCore`, and the loop that asks it for a pass and SLEEPS to the next boundary (never
  * spinning; an idle universe sleeps to its earliest timer and is woken by what arrives).
  *

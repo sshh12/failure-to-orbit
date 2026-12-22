@@ -1,5 +1,5 @@
 /**
- * A UNIVERSE WITH REAL ISLANDS, KILLED AND RESTORED (review 1, finding 3; ARCHITECTURE 15.4, 28.2). The harness
+ * A UNIVERSE WITH REAL ISLANDS, KILLED AND RESTORED (review 1, finding 3). The harness
  * is ./hostRestore.ts: a script flown once and never stopped, and universes made again from its store at batch
  * boundaries (a new directory, a new host, nothing else), each held to the one that never stopped.
  */

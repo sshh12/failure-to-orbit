@@ -74,7 +74,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const abandon = (): boolean => {
     const s = selected();
     if (!s || !ctx.linkUp()) return false;
-    // The rule's effect, in the player's words (ARCHITECTURE 15.5; frontend-ux 5.12): what happens, when, and that it cannot be undone.
+    // The rule's effect, in the player's words (frontend-ux 5.12): what happens, when, and that it cannot be undone.
     const effect = s.isAssembly
       ? `It stays docked to its station, unowned, and keeps counting against your ${deps.format.number(rules.expiry.shipSlots)} ships until the station is gone.`
       : isNever(rules.expiry.unownedCraftRetention)
@@ -129,7 +129,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     if (s && goneId === null) resume(s);
   }, deps.keys.label('Enter'));
 
-  // What the universe removed while the owner had no session (ARCHITECTURE 15.5: a removal is shown as such, with
+  // What the universe removed while the owner had no session (a removal is shown as such, with
   // its reason), newest first. A line takes the focus and explains itself; it offers nothing to do: the craft is gone.
   const removedNow = (): RemovedShip[] => newestFirst(deps.lobby.stores.removedShips?.get() ?? []);
   const removed = removedNow();

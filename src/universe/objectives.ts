@@ -1,5 +1,5 @@
 /**
- * THE OBJECTIVES OF ONE CRAFT (docs/ARCHITECTURE.md 7.7; MIGRATION_V2 section 5; brief scope F): a milestone
+ * THE OBJECTIVES OF ONE CRAFT (brief scope F): a milestone
  * observer attached to a CRAFT ID, standing on its own. It is fed by its host with
  *   - the events of the islands and of the objects outside them (`HostListener.events`): `heard`;
  *   - the island's member that holds the craft, after an advance (`observe`: at the control-tick cadence at
@@ -278,7 +278,7 @@ export class ObjectivesObserver implements MilestoneHost {
 
 /**
  * THE CRAFT'S VESSEL AS THE VIEW READS A MEMBER OF AN ISLAND (`viewOfMember` of src/sim/view: the same members, by
- * the same rule), WITH WHAT COSTS ASKED FOR ONLY WHEN IT IS READ (request session-switch-2). An observer looks at
+ * the same rule), WITH WHAT COSTS ASKED FOR ONLY WHEN IT IS READ. An observer looks at
  * its craft after every step of its session; of the view's entry it reads the vessel, the body and the state
  * about it at every step, and the environment (the island's `environmentOf`: gravity, air, ground) only when a
  * milestone is reached and its data are taken. Building the whole entry at every step cost 0.6 microseconds of a

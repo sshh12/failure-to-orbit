@@ -189,7 +189,7 @@ export function wreckOfTens(s: Setup, pieces: readonly Vessel[]): SharedScene {
  * (the slower pair; the heavier stays); the adapter then strikes the tower and the g rule CUTS THE JOINT THE WELD MADE
  * (the panel's own 12 g): the panel BREAKS OFF AGAIN as a new craft under the id of its generation, `pile~fairing#panel0~2`
  * (its derived id is the retired one: the two are of one wreck). Flown `ticks` (6 s).
- * THE STRIKE'S SPEED UNDER THE CRASH LAW (request contact-docking-15): the welded tower (5.3 t) meets the 12 t adapter at
+ * THE STRIKE'S SPEED UNDER THE CRASH LAW: the welded tower (5.3 t) meets the 12 t adapter at
  * |v_rel| x 12 / 17.3 and its struck part is destroyed over 6 m/s (from 8.65 m/s of closing); the panel's joint is cut by
  * the solve's change of velocity, (1 + restitution) times that, over `impactTime` - over its 12 g from 7.07 m/s. The strike
  * is 8 m/s, inside that window (the tower meets the adapter at 5.55 m/s, its joint takes 13.6 g); it was 12 until the law.
@@ -257,7 +257,7 @@ export const WELD_PAIRS = 3;
 export const WELD_EVERY = 1;
 
 /**
- * THE PILE A HOST WELDS (`pileAHostWelds`; request contact-docking-10): a piloted capsule (`alpha`, `PILOT` at its helm)
+ * THE PILE A HOST WELDS (`pileAHostWelds`): a piloted capsule (`alpha`, `PILOT` at its helm)
  * and `WELD_PAIRS` PAIRS OF APEX COVERS of 60 kg (`shedPieces`' lightest), every cover a piece of a wreck of its own
  * (`weld-a<k>`, `weld-b<k>`: debris with a lineage), the covers of a pair face to face across the orbit's plane (their
  * axis along BCI z) and CLOSING ON EACH OTHER across it; the pairs side by side along the orbit, the capsule behind the
@@ -467,7 +467,7 @@ export function pileAHostWeldsAndBreaks(s: Setup, pieces: readonly Vessel[], rul
   }
   const t1 = meetOf(trigA, trigB);
   // THE STRIKER from below the plane onto the tower's -z side (where it came from -x), meeting it where the pile rests, A
-  // QUARTER INTO A TICK (`STRIKE_PHASE`): the crash rule's g is the impulse of the tick (ARCHITECTURE 7.4), and a striker
+  // QUARTER INTO A TICK (`STRIKE_PHASE`): the crash rule's g is the impulse of the tick, and a striker
   // that meets the tower in a tick's last sub-step carries a quarter of it before its own part is destroyed at the tick's
   // end - its g then under the panel's joint (found flying this scene: a strike at 0.8 of a tick cut nothing).
   const strikeAt = (Math.round((t1 + BREAK_AFTER_WELD) * 120) + STRIKE_PHASE) / 120;

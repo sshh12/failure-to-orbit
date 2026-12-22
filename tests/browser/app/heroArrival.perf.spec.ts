@@ -1,6 +1,6 @@
 /**
  * "CHOOSE A CRAFT" ON A COLD PAGE: HOW LONG UNTIL THE TURNTABLE'S CRAFT IS DRAWN, WHAT THE WAIT IS MADE OF, AND THAT ITS
- * ARRIVAL IS A CROSS-FADE OF THE STAGE (request app-integration-41; the lead's decision "a screen never offers what is
+ * ARRIVAL IS A CROSS-FADE OF THE STAGE (the lead's decision "a screen never offers what is
  * not there"). By keyboard from the title as a player goes (the key pressed as soon as it is offered), at 2560 x 1440:
  *
  *   - the seconds from "Choose a craft" on the page (the shell's state) to the stage drawing the craft (the host's

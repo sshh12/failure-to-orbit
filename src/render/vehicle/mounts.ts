@@ -1,6 +1,6 @@
 /**
- * Which parts an engine is mounted on, from the part list of a vessel and the part definitions alone
- * (docs/ARCHITECTURE.md 18.7): the vessel feature stains a part with the soot of the engines it carries, and a
+ * Which parts an engine is mounted on, from the part list of a vessel and the part definitions alone:
+ * the vessel feature stains a part with the soot of the engines it carries, and a
  * snapshot states no part tree. Nothing here reads a vehicle definition, so a design that is not in the
  * library and the second craft of one type in an assembly are handled like any other.
  *

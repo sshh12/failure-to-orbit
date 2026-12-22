@@ -12,7 +12,7 @@ test('terrain lab boots, streams tiles for both bodies and draws the low-orbit s
   expect(stats.stream.poolBytes).toBeLessThan(1.15 * 2 ** 30);
   const s = await shot(page, 'smoke-low-orbit');
   expect(s.stats.fractionNonBlack).toBeGreaterThan(0.2);
-  // Progress numbers for a loading screen (request app-integration-11): at rest every wanted tile is resident,
+  // Progress numbers for a loading screen: at rest every wanted tile is resident,
   // level by level, and nothing compiles or loads.
   const progress = await page.evaluate(() => {
     const core = window.__lab!.renderer.core;

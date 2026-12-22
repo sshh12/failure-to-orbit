@@ -1,5 +1,5 @@
 /**
- * `pgsettings`: an operator job (ARCHITECTURE 16.2, stage 0 in detail): applies production's Postgres
+ * `pgsettings`: an operator job (stage 0 in detail): applies production's Postgres
  * settings through ALTER SYSTEM (shared_buffers=96MB, max_wal_size=256MB, min_wal_size=64MB,
  * max_connections=40), and reports the cluster's major, encoding and locale provider and every setting with
  * whether it is pending a restart. Idempotent: a setting already in force is left alone.

@@ -1,5 +1,5 @@
 /**
- * A SHARD'S CORE (docs/ARCHITECTURE.md 6.2, 15.4, 16.1): the universe of src/universe run on real time. It is
+ * A SHARD'S CORE: the universe of src/universe run on real time. It is
  * what a worker isolate holds (`./isolate.ts`), and nothing in it knows a thread, a socket or a database: it
  * is told things (`ToShard`), says things (`FromShard`), and is asked for one pass at a time. NO RULE OF THE
  * GAME IS HERE: the directory (`Universe`) decides, its host (`UniverseHost`) steps real islands and keeps the
@@ -61,7 +61,7 @@ export interface ShardSettings {
   rulesName: string;
   /** The rules document of a rehearsal, when the lobby's rules are not one of the library's sets (null: `rulesName` names a set of the library). */
   rulesDoc: UniverseRules | null;
-  /** The lobby's epoch: the live tick at first start (a deployment setting on the tick grid; ARCHITECTURE 5.2). */
+  /** The lobby's epoch: the live tick at first start (a deployment setting on the tick grid). */
   epochTick: number;
   cadence: CheckpointCadence;
   /** Seconds between the heartbeat batches of an idle universe (what a crash loses of up-time while nothing flies). */
@@ -188,7 +188,7 @@ interface PadDisc {
 }
 /** The commands of a seat the island executes (`IslandCommand`); the rest of `WireCommand` has no mechanics yet (contact-docking). */
 // (`armPort` and `undock` since contact-docking's 505f6c08: docking inside one island. What a port does with them is the island's.
-// `controlPoint`, "control from here", since request server-persistence-14: the helm's control part becomes a command part or a
+// `controlPoint`, "control from here",: the helm's control part becomes a command part or a
 // docking port of the craft the helm is on, null that craft's own command part; the island refuses a part that is neither.)
 const ISLAND_COMMANDS = new Set(['stage', 'abort', 'sas', 'sasMode', 'rcs', 'legs', 'lights', 'fineControl', 'armPort', 'undock', 'controlPoint']);
 
@@ -417,7 +417,7 @@ export class ShardCore {
   }
 
   /**
-   * THE GROUND UNDER A BOOKED PAD IS MADE READY BEFORE ITS SEAT (request universe-directory-45 way (a), the universe's
+   * THE GROUND UNDER A BOOKED PAD IS MADE READY BEFORE ITS SEAT (the universe's
    * d793d042; `HostOptions.warmPad`, asked once a pass for every pad the host was told of and has not seen warm, at the
    * start of the run before any island flies): the site's ground first (`ShardGround.site`; answered by a later pass),
    * then A SLICE of the collision surface under the pad a call (`PAD_WARM_SLICE` vertices, what `awaitPadSurface`'s wait
@@ -523,7 +523,7 @@ export class ShardCore {
     this.rules = rulesOfSettings(defs, this.deps.settings);
     // (The pilots' last durable input numbers, up-time going on from the store's, the store's durable number: the directory's.)
     this.dir.begin(stored, inputs);
-    // A HOST OF A SHARED UNIVERSE (request server-persistence-17; `HostOptions.shared`): it reads the rules' bound of an
+    // A HOST OF A SHARED UNIVERSE (`HostOptions.shared`): it reads the rules' bound of an
     // island's work (`contact.islandWorkPerTick`, a bucket) and lands its islands on the canonical cut.
     const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad) };
     // THE GROUND THE SIMULATION IS PROMISED (`./ground.ts`): which bodies are home is `BodyFrames`' statement of the
@@ -597,14 +597,14 @@ export class ShardCore {
    * decided for a session is not the stream's to word: it says where it was told, to the directory's half.
    */
   private streamOf(host: UniverseHost): IslandStream {
-    // PROTOCOL 10's CARRIER (request server-persistence-20): every input the island takes of a carried kind is an
+    // PROTOCOL 10's CARRIER: every input the island takes of a carried kind is an
     // `input` operation in place of the island said again; the session layer sends it as a control record
     // (src/net/session/budget.ts, "CARRIED INPUTS").
     return new IslandStream(host, { withholdDuePoses: this.deps.settings.withholdPoses === true, carryInputs: true, told: (e, at) => this.dir.effect(e, at) });
   }
 
   /**
-   * Flush now (ARCHITECTURE 7.4, 15.1): an island's advance says so when a collision
+   * Flush now: an island's advance says so when a collision
    * destroyed a part or broke a joint between vessels of two owners (`AdvanceReport.flushNow`: the island's rule,
    * read here and decided nowhere in server/). The pass that hears it makes its batch at once and marks it: the
    * writer commits it without waiting for its interval (`FromShard` `batch.now`).
@@ -614,7 +614,7 @@ export class ShardCore {
     // caller that replays it, `journalOf`. Nothing of a shard does: the rows go to the store, and until builder 9
     // every row of every island stayed in the isolate for the island's life as well.)
     host.retainJournal = false;
-    // THE ENDS OF FOLLOWINGS (request server-persistence-25 point 1; ./closing.ts): read where the islands are stepped,
+    // THE ENDS OF FOLLOWINGS (./closing.ts): read where the islands are stepped,
     // told to every session before its frame (`partOf`), each outcome that ends one sent as a record.
     const closing = new ClosingWatch((id) => host.islands.get(id)?.island ?? null);
     this.closing = closing;
@@ -953,9 +953,9 @@ export class ShardCore {
         return;
       case 'replicaLost': {
         // A session was not sent a state-form outcome of this member (its budget let it go): THE ISLAND IS TOLD THAT
-        // A SENDER DID NOT DELIVER AN OUTCOME (`Island.outcomeLost`, contact-docking's d3dced20; request
-        // server-persistence-16): it no longer knows what a replica holds of the member and reports it whole next
-        // (docs/requests/server-persistence-9.md), AND A MEMBER IT HAS NO TWIN OF (a piece it no longer follows: its
+        // A SENDER DID NOT DELIVER AN OUTCOME (`Island.outcomeLost`, contact-docking's d3dced20):
+        // it no longer knows what a replica holds of the member and reports it whole next,
+        // AND A MEMBER IT HAS NO TWIN OF (a piece it no longer follows: its
         // last word was the one that was let go) OR THAT IS HELD ON THE BODY IS DUE A WHOLE OUTCOME AT ONCE: nothing
         // else would ever put that replica right, and the member's next state form would be against a state the
         // replica never had. (`Island.replicaLost` is the other word, of a session that was SENT THE ISLAND WHOLE:
@@ -1053,7 +1053,7 @@ export class ShardCore {
       // it holds no key, so the frame of this pass is a KEY, never a delta against the key of the replica it replaces.
       if (m.type === 'islandEnter') {
         s.key = null;
-        // THE STATE FORM IS A DIFFERENCE AGAINST WHAT A REPLICA HOLDS (docs/requests/server-persistence-9.md): a
+        // THE STATE FORM IS A DIFFERENCE AGAINST WHAT A REPLICA HOLDS: a
         // session that is sent the island whole (it joined, it asked again, the island moved) holds another
         // replica than the one the island's differences are against, so the island is told that it no longer
         // knows what a replica holds of these members: each one's next outcome is whole.
@@ -1105,7 +1105,7 @@ export class ShardCore {
       s.key = null;
       s.frameTick = -1;
     }
-    // THE NEAR TIER (14, tier B; request server-persistence-4): the vessels of the other islands of the pilot's
+    // THE NEAR TIER (14, tier B): the vessels of the other islands of the pilot's
     // clock and the objects outside every island within the tier's reach of its vessel, the near band at 10 Hz
     // and the far band at 2 Hz, each its own message; EVERY NEW REFERENCE ORBIT FIRST (a sample is an offset from
     // its island's orbit: the gateway's queues keep that order to the socket, src/net/session/budget.ts). Every
@@ -1295,8 +1295,8 @@ export class ShardCore {
     // EVERY SESSION'S ISLAND PART IS MADE FIRST, THEN ALL ARE HANDED OVER IN ONE CALL (making a
     // session's documents writes no row, so the session after it finds nothing provisional that it left). THE
     // ACCOUNT'S SHIPS, when the directory's half finds a session's due: the two figures of a ship that only the
-    // holder of its vessel has (its crew, the delta-v it has left) are made here for the rows it names (request
-    // universe-directory-30), that session's frame leaves with them, and the sessions after it are told on.
+    // holder of its vessel has (its crew, the delta-v it has left) are made here for the rows it names,
+    // that session's frame leaves with them, and the sessions after it are told on.
     const parts: SessionPart[] = [];
     // (The ends of followings the islands told since the last pass: every session is told them before its frame.)
     this.closingMarks = this.closing?.take() ?? [];

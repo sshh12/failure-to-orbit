@@ -1,10 +1,10 @@
 /**
- * PROTOCOL 10'S `input` OPERATION, END TO END (request netcode-client-8; the lead's order of 2026-12-08, item 1 (d)): FOR EVERY
+ * PROTOCOL 10'S `input` OPERATION, END TO END (the lead's order of 2026-12-08, item 1 (d)): FOR EVERY
  * KIND OF INPUT THE OPERATION CARRIES, A SERVER UNDER THE CANONICAL CUT AND A REPLICA FED ONLY THE WIRE ARE ONE REPLICATED HASH
  * at the first landing after the input, at the next control tick and a second later, and NO ISLAND IS SENT FOR IT.
  *
  * THE SERVER is the client's harness server (tests/net/client/harness/server.ts) with THE UNIVERSE'S OWN STREAM AND ITS CARRIER
- * (`MessagesOptions.carryInputs`, request universe-directory-43 as amended A to D; builder 15, request netcode-client-12): the
+ * (`MessagesOptions.carryInputs`, request universe-directory-43 as amended A to D; builder 15): the
  * host's island is given the input as the directory or the host gives it - through the island the host journals
  * (`UniverseHost.journaled`: a journal row, then the call) - and the stream sends it when the island takes it (one applied in
  * the call at its stamp, one queued WHEN IT IS QUEUED). THE CLIENT is a `NetSession` behind a link of 50 ms round trip: its replica hears

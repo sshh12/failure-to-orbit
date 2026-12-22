@@ -1,5 +1,5 @@
 /**
- * "How this universe works" (ARCHITECTURE 23, 15.5; frontend-ux 5.13): the rules screen's text, built from the
+ * "How this universe works" (frontend-ux 5.13): the rules screen's text, built from the
  * rules document in force (`UniverseRules`). Every number on it is a field of the document, read here and
  * written with the game's one number rule (`NumberFormat.number`); none is a literal, so a universe with other
  * rules (staging, local) renders its own numbers with no code change. A duration a document states as the
@@ -54,7 +54,7 @@ export type PadsByClass = Record<PadClass, number>;
 const NBSP = ' ';
 
 /**
- * What a player notices of the Earth's frame (request solar-system-sim-7; ARCHITECTURE 8.2): the Earth's orbit
+ * What a player notices of the Earth's frame: the Earth's orbit
  * follows the equinox of date (its own seasons), every other body the J2000 frame, so the Earth stands ahead of
  * its real place by the general precession, 0.4 to 0.7 degrees between 2030 and 2050, and a transfer window
  * falls about a day from the real calendar date. The figures are the ephemeris' (solar-system-sim's review 1,
@@ -99,7 +99,7 @@ export function formatReach(m: number, num: Num = plain): string {
 
 const line = (field: string, text: string): RuleLine => ({ field, text });
 
-/** Launch slots per wall hour of `pads` pads at a mean cycle of `cycle` seconds (ARCHITECTURE 5.9); null without a cycle. */
+/** Launch slots per wall hour of `pads` pads at a mean cycle of `cycle` seconds; null without a cycle. */
 const perHour = (pads: number, cycle: number): number | null => (cycle > 0 && Number.isFinite(cycle) ? (pads * 3600) / cycle : null);
 
 export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'>, formatWallDate: (wallMs: number) => string, pads: PadsByClass | null = null): RulesView {

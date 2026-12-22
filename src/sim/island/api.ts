@@ -1,5 +1,5 @@
 /**
- * The island API (docs/ARCHITECTURE.md 6.2, 7.1-7.4, 7.6; MIGRATION_V2 step 4.1a).
+ * The island API.
  *
  * An ISLAND is the unit of simulation: N vessels on one clock's tick grid, in one frame, stepped by one
  * loop on one thread. It knows no player, no socket, no storage and no clock other than its own tick:
@@ -11,7 +11,7 @@
  * The same code is the shard's authority, the in-process universe's and the client's replica. Two step
  * modes: 'authoritative' produces every outcome; 'predict' suppresses threshold transitions (a part is
  * held at its limit, a canopy does not fail, a joint does not break, the crew is not lost) so that a
- * client never shows an outcome before the server's event (ARCHITECTURE 6.4).
+ * client never shows an outcome before the server's event.
  *
  * This file is types only and is what `universe-directory`, `netcode-client`, `server-persistence` and the
  * thin `World` host compile against. The functions are exported by ./index.ts with exactly the signatures
@@ -45,7 +45,7 @@ import type { TerrainPolicy, TerrainRefusal } from './terrainPolicy';
 
 // ------------------------------------------------------------------------------------------ vocabulary
 
-/** How an island steps (ARCHITECTURE 6.4, 7.1). */
+/** How an island steps. */
 export type StepMode = 'authoritative' | 'predict';
 
 /**
@@ -58,7 +58,7 @@ export type StepMode = 'authoritative' | 'predict';
  */
 export type MemberMode = 'landed' | 'rails' | 'armed' | 'integrated';
 
-/** The tier flag of a member (ARCHITECTURE 6.2, 7.2): Armed, or Full for every other mode. */
+/** The tier flag of a member: Armed, or Full for every other mode. */
 export type MemberTier = 'armed' | 'full';
 
 /**
@@ -110,7 +110,7 @@ export interface IslandMember {
   readonly railsEvent: RailsEvent | null;
   /** Account whose latched controls steer this vessel (the pilot at the helm); null = nobody: neutral controls. */
   readonly pilot: string | null;
-  /** A connected pilot is aboard, or the server still carries the vessel for one (ARCHITECTURE 5.1, "attended"). */
+  /** A connected pilot is aboard, or the server still carries the vessel for one ("attended"). */
   readonly attended: boolean;
   /** Tick the vessel came into being. `Vessel.age` is kept equal to (island tick - bornTick) / 120 for every member. */
   readonly bornTick: number;
@@ -118,7 +118,7 @@ export interface IslandMember {
   readonly revision: number;
   /** A command part with authority is aboard. */
   readonly controllable: boolean;
-  /** The vessel is under a threshold watch (ARCHITECTURE 6.2): evaluated at control ticks. */
+  /** The vessel is under a threshold watch: evaluated at control ticks. */
   readonly thresholdWatch: boolean;
   /** In the terrain regime (low, or slow near the ground): final terrain data must be resident under it. */
   readonly terrainRegime: boolean;
@@ -159,7 +159,7 @@ export type IslandCommand =
   | { kind: 'controlPoint'; partKey: string | null };
 
 /**
- * WHO COMMANDS WHAT - THE ONE TABLE (the lead's decision of 2026-12-08 on review 2's finding 2, by ARCHITECTURE 7.5: "each
+ * WHO COMMANDS WHAT - THE ONE TABLE (the lead's decision of 2026-12-08 on review 2's finding 2,: "each
  * owner's commands for their own craft are always accepted"; an undock "is always possible"). The island's command input
  * reads it (`IslandImpl.applyNow`); a client may read it to know what a pilot who is not at the helm can press.
  *  - 'craft': A COMMAND OF THE PILOT'S OWN CRAFT, accepted from her seat WHETHER OR NOT SHE IS AT THE HELM, acting on the
@@ -190,17 +190,17 @@ export const COMMAND_AUTHORITY: { readonly [K in IslandCommand['kind']]: 'craft'
  * What the reservation of an admitted copy stands at (ARCHITECTURE U4). 'none': not reserved (a member that is no
  * copy is always 'none'; a copy is 'none' when admitted, and again when its reservation is released while it stays
  * admitted); 'requested', 'granted', 'denied': the directory's words on a reservation; 'committed' (island codec
- * version 4, request contact-docking-5): THE DIRECTORY COMMITTED THE COPY (U4) - it is this island's vessel, no longer a
+ * version 4): THE DIRECTORY COMMITTED THE COPY (U4) - it is this island's vessel, no longer a
  * copy of a passive vessel the directory holds. Only a committed copy may be welded (`Island.weldable`): a copy that
  * is 'none' is a passive vessel's, and a weld would put the parts of the directory's row into another vessel.
  */
 export type ReservationState = 'none' | 'requested' | 'granted' | 'denied' | 'committed';
 
-/** Timer-derived inputs: the host turns up-time and wall-clock timers into "at tick k" (ARCHITECTURE 3, 7.2, U16). */
+/** Timer-derived inputs: the host turns up-time and wall-clock timers into "at tick k" (U16). */
 export type IslandTimer =
   /**
    * The pilot's socket is declared lost: the latch and dead-man timers open - in the directory, which runs them on up-time
-   * and keeps the outage in its own records. CHANGES NO ISLAND STATE (request contact-docking-20: until then
+   * and keeps the outage in its own records. CHANGES NO ISLAND STATE (until then
    * the seat noted the tick, `latchOpenTick`, which nothing in the island read): judged and stepped as every timer.
    */
   | 'socketLost'
@@ -224,11 +224,11 @@ interface InputBase {
 }
 
 /**
- * Everything that reaches an island from outside (ARCHITECTURE 7.2, "Nothing reaches an island except as a
+ * Everything that reaches an island from outside ("Nothing reaches an island except as a
  * tick-stamped, journaled input"). A journal of these, applied to the island state of a checkpoint,
  * reproduces the island hash.
  *
- * A PILOT's INPUT IS HERS, NOT A VESSEL ID's (request contact-docking-23, the lead's design on ruling 3(b) of netcode-client-17):
+ * A PILOT's INPUT IS HERS, NOT A VESSEL ID's (the lead's design on ruling 3(b) of netcode-client-17):
  * the island resolves WHERE an input is applied AT ITS STAMP, on the server's island and in every replica by the same code, so
  * neither translates an id and both are right however the craft's id changed between her press, the server's take and the stamp
  * (an undock, a hard dock, any division - each moves the seat with her craft; the queue is never rewritten):
@@ -255,7 +255,7 @@ export type IslandInput =
    * A pilot takes or leaves a vessel: the island latches that account's controls for it. `accountId` of the base is the pilot; `aboard` false = left.
    * `craftId` (optional): THE CRAFT OF THE VESSEL SHE SITS IN (`Island.seatOf(..).craftId`: the craft she leaves an
    * undock with); absent or null = the craft the vessel's helm is of. ABOARD WITH A CRAFT NAMED, THE SEAT IS TAKEN IN THE MEMBER
-   * THAT HOLDS THAT CRAFT AT THE STAMP, whatever `vesselId` names (request contact-docking-23: another pilot's undock or a hard
+   * THAT HOLDS THAT CRAFT AT THE STAMP, whatever `vesselId` names (another pilot's undock or a hard
    * dock between the attach's take and its stamp gives the craft a new vessel id); a craft no member holds is refused ('No vessel').
    */
   | (InputBase & { kind: 'seat'; vesselId: string; aboard: boolean; craftId?: string | null })
@@ -299,7 +299,7 @@ export type IslandInput =
    */
   | (InputBase & { kind: 'clearing'; a: string; b: string; on: boolean; sinceTick: number })
   /**
-   * A CLOCK'S JUMP (request contact-docking-9, the lead's decision of 2026-12-08): FROM THIS INPUT'S
+   * A CLOCK'S JUMP (the lead's decision of 2026-12-08): FROM THIS INPUT'S
    * TICK THE ISLAND'S NEXT LANDING IS AT `toTick`, IN ONE ADVANCE. Its result is state in the island's bytes and hash: THE JUMP
    * IN FORCE (`Island.jumpTo`). WHAT IT MEANS, EXACTLY:
    *  - WHO GIVES IT: THE HOST ALONE, for a jump of the island's clock (U8 `jumpToTick`, U9 an advance), stamped WHERE THE
@@ -369,7 +369,7 @@ export interface InputReplication {
 }
 
 /**
- * WHAT A REPLICA DOES WITH AN ISLAND INPUT - THE ONE TABLE (request contact-docking-8; the lead's decision on request
+ * WHAT A REPLICA DOES WITH AN ISLAND INPUT - THE ONE TABLE (the lead's decision on request
  * universe-directory-6: THE WIRE CARRIES AN ISLAND INPUT IT HAS NO CARRIER OF ITS OWN FOR AS ONE OPERATION `{ op: 'input';
  * input: bytes }` IN THE ISLAND'S OWN INPUT ENCODING, `encodeIslandInput` / `decodeIslandInput` of ./codec.ts, stamped at the
  * input's tick, in place of saying the whole island again to every session). For every kind of `IslandInput`:
@@ -382,13 +382,13 @@ export interface InputReplication {
  *    a replica that holds one queued (it came in the island's bytes) refuses it when it comes due.
  *  - `steps`: an input QUEUED FOR A LATER TICK that comes due in an advance makes the island step at its tick (this column is
  *    what `IslandImpl.dueInputMayStep` reads): 'always', or 'accepted' only - a refused one forces no step and makes no
- *    landing (request contact-docking-6). A TICK AN INPUT MAKES THE ISLAND STEP IS A RUN OF THE STEP SCHEDULE
+ *    landing. A TICK AN INPUT MAKES THE ISLAND STEP IS A RUN OF THE STEP SCHEDULE
  *    (`AdvanceReport.stepped`) AND A LANDING OF THE CANONICAL CUT (./schedule.ts): a replica steps there by the run. An input
  *    applied at once, where the island stands, makes no step of its own.
  * `settle` and `clearing` (ISLAND CODEC VERSION 6; request contact-docking-8, decided by the island's owner and the lead):
  * the host's calls `Island.settle` and `Island.setClearing` became inputs - both change state in the island's bytes - and
- * the two methods are thin senders of them (docs/handoff/contact-docking.md section 21).
- * `jump` (ISLAND CODEC VERSION 7; request contact-docking-9): a clock's jump, one landing - 'apply', and 'never' steps: a
+ * the two methods are thin senders of them.
+ * `jump` (ISLAND CODEC VERSION 7): a clock's jump, one landing - 'apply', and 'never' steps: a
  * replica applies it at its stamp and lands at its `toTick` in one advance as its server does (the input's own comment).
  */
 export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputReplication } = {
@@ -436,7 +436,7 @@ export interface CommandOutcome {
 // ------------------------------------------------------------------------------------------ operations
 
 /**
- * A structural operation as data (`IslandOpBody` of the wire contract; ARCHITECTURE 13.3): what this wave
+ * A structural operation as data (`IslandOpBody` of the wire contract): what this wave
  * executes. `merge`, `capture` and `release` are contact-docking's and join this type with it.
  * A body names its vessel by the SLOT it had on the island that executed the operation, at the moment it did
  * (inside a step slots shift), and parts by index in `Vessel.parts`. A slot is therefore good only on that
@@ -445,7 +445,7 @@ export interface CommandOutcome {
 export type IslandOp = Extract<IslandOpBody, { op: 'split' | 'destroy' | 'add' | 'remove' | 'replace' | 'merge' | 'capture' | 'release' }> | RebaseOp | OutcomeOp | PoseOp;
 
 /**
- * THE STATE-ONLY OUTCOME (the lead's decision of 2026-12-03; docs/requests/server-persistence-9.md): where a
+ * THE STATE-ONLY OUTCOME (the lead's decision of 2026-12-03): where a
  * contact changed nothing of a member but what a step changes, an `outcome` operation's `member` is NOT the
  * whole member but the numbers that make a replica's copy the server's member to the bit: the island codec's
  * state form (`encodeStateOutcome`: a first byte 0, which no whole member's blob has; then THE FORM'S OWN
@@ -485,13 +485,13 @@ export interface RebaseOp {
 }
 
 /**
- * The threshold outcomes (ARCHITECTURE 6.4): what a predicting replica never produces by itself and receives
+ * The threshold outcomes: what a predicting replica never produces by itself and receives
  * as operations. `partDestroyed` (heat, impact, burial, overstress; the parts themselves leave by a `destroy`
  * operation), `jointBroken` (the pieces part by a `split` operation), `crewLost`, `chuteFailed`, `touchdown`
  * and `splash` (the confirmed first contact), `splashed` (the splashdown confirmed after its dwell),
  * `asleep` and `awake` (a vessel at rest is held on the ground, and released from it).
  * WHEN EACH IS TOLD: the `outcome` operation of a member is written at the control tick after the step it happened in -
- * BUT FOR `asleep` AND `awake` (request contact-docking-21; the lead's ruling 5 of netcode-client-17) AND THE FAMILY OF
+ * BUT FOR `asleep` AND `awake` (the lead's ruling 5 of netcode-client-17) AND THE FAMILY OF
  * DECISIONS ABOUT A MEMBER's OWN STATE - `splashed`, `crewLost`, `chuteFailed`, and `jointBroken` where a leg collapsed
  * (request contact-docking-23 C) - written at the end of the very step (stamped with its tick, the member whole, with every
  * kind it had since the last control tick), so a replica holds the member as the server does from that tick. (What a part
@@ -605,7 +605,7 @@ export interface AdvanceReport {
    * prediction for one of them refreshes it. An id may be listed more than once.
    */
   replan: string[];
-  /** A terrain query of the advance ran on data that was not final (ARCHITECTURE 7.6). */
+  /** A terrain query of the advance ran on data that was not final. */
   incompleteTerrain: boolean;
   /**
    * THE ADVANCE WAS NOT MADE: the island needs ground that is not in (`Island.terrainHeld`). Its tick stands;
@@ -616,7 +616,7 @@ export interface AdvanceReport {
   /** The frame changed: the SOI body before, or a new reference orbit (the view starts a new frame epoch). */
   frameChange: { fromBodyId: string; toBodyId: string; ut: number } | null;
   /**
-   * FLUSH NOW (ARCHITECTURE 7.4, 15.1): a collision of this advance destroyed a part or broke a joint between
+   * FLUSH NOW: a collision of this advance destroyed a part or broke a joint between
    * vessels of different owners. The host commits the island's journal up to this advance at once and carries
    * the outcome as provisional until it is durable. Absent in every other report.
    */
@@ -630,7 +630,7 @@ export interface AdvanceReport {
    */
   merged?: MergedFragment[];
   /**
-   * THE SCHEDULE'S RECORD (request contact-docking-6; the lead's decision of 2026-12-07: WHERE AN AUTHORITATIVE ISLAND
+   * THE SCHEDULE'S RECORD (the lead's decision of 2026-12-07: WHERE AN AUTHORITATIVE ISLAND
    * INTEGRATES IS PART OF WHAT ITS REPLICAS ARE TOLD): the run of ticks this advance INTEGRATED - a `step()` that was
    * made reports `{ first: <the tick it began at>, count: 1 }`; a rails advance and a held step report none. Given by
    * an island that journals its operations (`recordOps`). THE RULE, ONE FOR BOTH SIDES (./schedule.ts): a replica
@@ -710,7 +710,7 @@ export interface IslandCounters {
 }
 
 /**
- * THE PAIR WORK OF THE STEPS (request contact-docking-18: the universe bounds an island's work a tick by the counts it reports,
+ * THE PAIR WORK OF THE STEPS (the universe bounds an island's work a tick by the counts it reports,
  * fitted to what a step costs - request universe-directory-44 - and the four of `IslandCounters` do not name what a PILE'S step
  * spends its time on: the distance queries between members that stand within each other's reach, in the contact regime or not;
  * contact-docking hand-off 29.2 has the measure and the fit). Counted since the island was made, as `IslandCounters` (not state:
@@ -753,7 +753,7 @@ export interface HeldStepCounters {
 }
 
 /**
- * WHAT BECAME OF THE INPUTS (request contact-docking-23, the lead's design; `Island.counters.inputs`): counted since the island was
+ * WHAT BECAME OF THE INPUTS (the lead's design; `Island.counters.inputs`): counted since the island was
  * made, not state (not encoded, not hashed; an island decoded from bytes begins at nought), deterministic - the measure the client
  * and the tests take of how often the law of an input's address mattered, and of what was lost without a word.
  */
@@ -816,7 +816,7 @@ export interface NascentPair extends PairRef {
 
 /**
  * A U5 pair: contact and capture are off between the two until they are clear, or the timer runs out (universe ticks).
- * FOR TOOLS (request contact-docking-4, B17): a craft a host ENTERS within the universe's join distance of another
+ * FOR TOOLS (B17): a craft a host ENTERS within the universe's join distance of another
  * (`LocalUniverseSession.addVessel`, `UniverseHost.enter`: src/universe/claims.ts makes the pair) is in such a pair with
  * it, BY DESIGN - two craft that come into one island overlapping or closing must not crash for being put there - so
  * it passes through the other, and no port captures, until the two have been clear once. A tool or a scene that wants
@@ -829,7 +829,7 @@ export interface ClearingPair extends PairRef {
   sinceTick: number;
 }
 
-/** A soft-capture constraint slot (ARCHITECTURE 7.2, 7.5). Defined here and carried by the codec; filled and solved by contact-docking. */
+/** A soft-capture constraint slot. Defined here and carried by the codec; filled and solved by contact-docking. */
 export interface CaptureConstraint extends PairRef {
   /** Port part indices in the two vessels. */
   aPort: number;
@@ -843,7 +843,7 @@ export interface CaptureConstraint extends PairRef {
 }
 
 /**
- * The pair pass (ARCHITECTURE 7.4). The island calls `regime` for every pair of Full-tier members at each
+ * The pair pass. The island calls `regime` for every pair of Full-tier members at each
  * tick BEFORE stepping; a pair it answers 'contact' for takes the sub-stepped path TOGETHER in that tick,
  * both vessels, whatever their own probes say, and leaves it together at the first tick it answers 'free'.
  * `solve` is called once per sub-step for each such pair, after the per-vessel force evaluation of EVERY
@@ -907,7 +907,7 @@ export interface Island {
   /** A pending merge tick the island does not pass; null = none. */
   readonly mergeTick: number | null;
   /**
-   * THE JUMP IN FORCE (request contact-docking-9): the tick a `jump` input named, the island's next
+   * THE JUMP IN FORCE: the tick a `jump` input named, the island's next
    * landing under the canonical cut in place of the next tick of its grid (`nextCutTick` of schedule.ts); null = none. State,
    * in its bytes and its state copy; set only by the `jump` input and let go when the island stands at or past it - so
    * never at or behind the island's tick.
@@ -1000,7 +1000,7 @@ export interface Island {
   /** Queue an input for its tick (see `IslandInput`). Queued inputs are island state: the codec carries them. */
   applyInput(input: IslandInput): InputReceipt;
   /**
-   * THE INPUTS THE ISLAND HOLDS FOR A LATER TICK (request contact-docking-22 item 1, granted by the lead in -23): its queue,
+   * THE INPUTS THE ISLAND HOLDS FOR A LATER TICK: its queue,
    * READ ONLY, IN THE ORDER IT WILL APPLY THEM - the canonical order (tick, account, sequence; `applyInput`). Every input given
    * for a tick after the island's that it has not applied yet, and those stamped for the tick it stands at that the head of its
    * next advance applies (an island stepped or landed onto an input's stamp applies it as that advance begins). A new array at
@@ -1030,7 +1030,7 @@ export interface Island {
 
   // ---- state
 
-  /** The whole island in the island codec (ARCHITECTURE 7.2). `names` false leaves the LABELS blocks of its vessels out. */
+  /** The whole island in the island codec. `names` false leaves the LABELS blocks of its vessels out. */
   encode(options?: { names?: boolean }): Uint8Array;
   /** `islandHash` of the island as it stands: the hash of its codec output without any name. */
   hash(): string;
@@ -1054,7 +1054,7 @@ export interface Island {
    * link), a PIECE (its craft separated from another: a craft that was launched as one is somebody's ship,
    * wrecked or not), with no pilot, no seat, no attendance and no reservation; AND NOT PROTECTED BY THE HOST.
    * AN ADMITTED COPY (`admittedFromHead` not null) ONLY ONCE THE DIRECTORY HAS COMMITTED IT (reservation
-   * 'committed'; request contact-docking-5): a copy that is 'none' (admitted and never
+   * 'committed'): a copy that is 'none' (admitted and never
    * reserved, or its reservation released while it stays admitted) is a copy of a passive vessel the directory
    * still holds, and is neither welded away nor takes a weld. (For the outcomes' debris tolerances a copy that is
    * 'none' or 'committed' is debris.) The thresholds are the rules' `fragmentMergeMass` and `fragmentMergeDistance` (`contactTuning` of
@@ -1084,7 +1084,7 @@ export interface Island {
    */
   weldable(vesselId: string): boolean;
   /**
-   * THE STATE COPY (request island-core-12; ./state.ts says what is in it): the island's dynamic state, without
+   * THE STATE COPY (./state.ts says what is in it): the island's dynamic state, without
    * ids, definitions or structure, for a rollback ring. A read: it changes nothing. `into` is a state of an
    * earlier `saveState` that is no longer needed: its arrays are written again (no allocation once they have
    * their size). `IslandState.shape` is what the state is valid for; it is THE SAME OBJECT as the last save's
@@ -1143,11 +1143,11 @@ export interface Island {
   /**
    * The ids of the members that hang together with `vesselId` (itself included): linked one to the next by
    * less than the parting distance, `islandPartFactor` times the pair's join distance between their bounding
-   * spheres (ARCHITECTURE 7.3). A member that is not in the set has parted from that member's island; an
+   * spheres. A member that is not in the set has parted from that member's island; an
    * island that is one set for any of its members has nothing to split off. Empty for an unknown id.
    */
   linkedTo(vesselId: string): ReadonlySet<string>;
-  /** Any member under a threshold watch (ARCHITECTURE 6.2: the commit lag is 0 then). */
+  /** Any member under a threshold watch (the commit lag is 0 then). */
   thresholdWatch(): boolean;
   /**
    * Null when no terrain request is in flight; otherwise a promise that settles when every request so far is
@@ -1184,7 +1184,7 @@ export interface Island {
   /** True when the full-detail surface under the member is built from final data. */
   terrainFinalUnder(vesselId: string): boolean;
   /**
-   * The predicted impact point of a member, for the terrain disc there (ARCHITECTURE 7.6). The host that
+   * The predicted impact point of a member, for the terrain disc there. The host that
    * has a prediction passes it at control ticks; a hint changes which data is requested and never a number
    * of the state, so it is not an input. `null`: there is no such point (any more), and the disc that held an
    * away body for the hint is given back. THE HOST PASSES NULL WHENEVER IT HAS NO POINT, and a point only on
@@ -1362,11 +1362,11 @@ export interface IslandFactory {
   islandHash(bytes: Uint8Array): string;
 }
 
-/** Step of the Reduced tier, s (2 Hz; ARCHITECTURE 6.2), a whole number of ticks. */
+/** Step of the Reduced tier, s (2 Hz), a whole number of ticks. */
 export const REDUCED_DT = 0.5;
 /**
  * The reference orbit of an island in the star's sphere of influence is replaced by one at the anchor's centre
- * of mass (a `rebase` operation; ARCHITECTURE 7.3) when the anchor's offset from the reference point passes
+ * of mass (a `rebase` operation) when the anchor's offset from the reference point passes
  * the rules' `claim.referenceOffsetMax`, and when the anchor has finished a burn: it coasts (no thrust, no thruster force) with its centre of
  * mass off the reference orbit by more than this distance, m, or this speed, m/s. Both are far above what
  * coasting on the reference orbit leaves (the rounding of two Kepler evaluations) and far below any burn.

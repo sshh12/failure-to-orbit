@@ -2,7 +2,7 @@
  * The block page (frontend-ux 9.7), the page for a program that did not load, and the pass banners. One static
  * template, copy by reason and by operating system: what happened, what to do, Reload and the safe-mode link
  * where they help, a copy-report control (the CapabilityReport as JSON, for bug reports), the live player
- * count from the public status document (ARCHITECTURE 27: `GET /status.json`, `online`), and Credits rendered
+ * count from the public status document (`GET /status.json`, `online`), and Credits rendered
  * from the credits section when it is served. No WebGPU, no image, nothing of the main bundle.
  */
 import { osOf, type GateOs, type GateReason, type GateReport } from './report';

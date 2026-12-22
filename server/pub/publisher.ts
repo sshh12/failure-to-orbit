@@ -1,5 +1,5 @@
 /**
- * `pub`, THE ONE PUBLISHER (docs/ARCHITECTURE.md 13.1, 16.1, 29.2): the documents that are the same for every
+ * `pub`, THE ONE PUBLISHER: the documents that are the same for every
  * viewer, over HTTP, never over a socket. It is one module: it runs inside `game` today, inside `dir` in the
  * split, and is what `ROLES=pub` starts as a service of its own behind the CDN later. It holds no game rule:
  * the directory builds a document when it is asked (`DocumentSource`), this module caches it for a second,

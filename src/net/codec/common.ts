@@ -1,6 +1,6 @@
 /**
  * Codecs of the parts the messages share: vectors, controls, targets, clocks and the view models of the
- * lead's section of net.ts (ARCHITECTURE 5.2, 23, 25), the rules document, seats and subscriptions.
+ * lead's section of net.ts, the rules document, seats and subscriptions.
  *
  * Each `enumOf` list below is exhaustive over its type, checked at compile time (`exhaustive`): a member
  * added to a contract union fails to compile here until it has a wire code. Lists are append-only: the
@@ -375,7 +375,7 @@ const clockFields = struct<ClockState>({
   limitedBy: nullable(timeLimit),
   members: array(clockMember, 256),
   proposals: array(timeProposal, 64),
-  // Protocol 11 (request lead-20): the pending change of rate, appended.
+  // Protocol 11: the pending change of rate, appended.
   pending: nullable(struct<PendingRate>({ tick, upMs: f64, rate: f64 })),
 });
 
@@ -497,7 +497,7 @@ export const removedShip: Codec<RemovedShip> = struct<RemovedShip>({
   removedWallMs: f64,
 });
 
-/** A craft the range moved while its owner was away (protocol 6, request universe-directory-9): four ids, the owner's name for it, how far it was moved (a finite float64, not negative), the wall time. */
+/** A craft the range moved while its owner was away (protocol 6): four ids, the owner's name for it, how far it was moved (a finite float64, not negative), the wall time. */
 export const movedShip: Codec<MovedShip> = struct<MovedShip>({
   craftId: id,
   vesselId: id,
@@ -702,8 +702,8 @@ function statedLimits(layout: Codec<LimitsOnTheWire>): Codec<R['limits']> {
 }
 
 /**
- * THE AUTHORITATIVE ISLAND'S NUMBERS OF CONTACT THAT THE `rules` MESSAGE DOES NOT CARRY (request
- * server-persistence-13, by request lead-16; protocol 8's layout is not touched for them): the pair pass, the
+ * THE AUTHORITATIVE ISLAND'S NUMBERS OF CONTACT THAT THE `rules` MESSAGE DOES NOT CARRY
+ * (by request lead-16; protocol 8's layout is not touched for them): the pair pass, the
  * damage regimes, the law of a contact's outcomes, fragment merging and the cost backstop. A replica solves no
  * contact. Nothing is written for them; a receiver reads the default document's values, and no client reads the
  * fields. They join the wire at the next protocol step, with the other rule fields that are stated in the rules
@@ -775,7 +775,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     watchGroundTime: f64,
     reducedStep: f64,
     coastTimeToRails: f64,
-    // The scheduler's numbers (request universe-directory-2), appended on 2026-12-01 within protocol 4.
+    // The scheduler's numbers, appended on 2026-12-01 within protocol 4.
     lagTauDivisor: f64,
     lagZeroTau: f64,
     jitterControlTicks: f64,
@@ -788,7 +788,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     inviteTime: f64,
     inviteRetryInterval: f64,
     censusRefreshInterval: f64,
-    // Protocol 11 (request lead-20): the lead of a change of rate on a shared clock.
+    // Protocol 11: the lead of a change of rate on a shared clock.
     rateChangeLead: f64,
   }),
   claim: struct<R['claim']>({
@@ -834,7 +834,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     fragmentMassLimit: f64,
     fragmentLifetime: f64,
     defaultCrashTolerance: f64,
-    // Protocol 11 (request lead-22): the host's bound of an island's work and its weights, in the contract's order.
+    // Protocol 11: the host's bound of an island's work and its weights, in the contract's order.
     islandWorkPerTick: f64,
     workPerStep: f64,
     workPerFreeStep: f64,
@@ -932,7 +932,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     deltaFarRateFloor: opt(f64),
     outcomeFloorShare: opt(f64),
     downstreamBurstStructureShare: opt(f64),
-    // Protocol 8: the near tier's and the relevant set's numbers (ARCHITECTURE 14), always stated (no presence bit: the block has 28 of a struct's 30).
+    // Protocol 8: the near tier's and the relevant set's numbers, always stated (no presence bit: the block has 28 of a struct's 30).
     nearReach: f64,
     nearBand: f64,
     nearRate: f64,

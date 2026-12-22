@@ -1,5 +1,5 @@
 /**
- * A PAD's GROUND IS MADE READY BEFORE THE CRAFT IS BUILT ON IT (request universe-directory-45, way (a), the lead's approval of
+ * A PAD's GROUND IS MADE READY BEFORE THE CRAFT IS BUILT ON IT (the lead's approval of
  * 2026-12-15; `pads.bookWarming`, `pads.padWarm`, `UniverseHost.warmPads`). On a directory whose host warms
  * a pad's ground (`UniverseDeps.warmsPads`: the server's shard) a launch that gets a free pad BOOKS it - an interval of its own,
  * phase 'warming', no vessel - and waits first in the queue while the host warms the ground (`HostOptions.warmPad`, asked at

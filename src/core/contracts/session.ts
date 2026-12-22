@@ -1,6 +1,5 @@
 /**
- * The session: what the app, the pilots, the labs and the tests hold of a universe
- * (docs/ARCHITECTURE.md section 17.1).
+ * The session: what the app, the pilots, the labs and the tests hold of a universe.
  *
  *   FlightSession   the common contract. Two implementations:
  *   LocalSession      an in-process universe (src/session, headless): the headless mission, every lab, the
@@ -33,7 +32,7 @@ export interface Store<T> {
 }
 
 /**
- * The stores the DOM panels, the map and the menu read (ARCHITECTURE 17.1, 21, 23). A `LocalSession` fills
+ * The stores the DOM panels, the map and the menu read. A `LocalSession` fills
  * them from its in-process directory; a `NetSession` from the socket and the public documents.
  */
 export interface ClientStores {
@@ -56,7 +55,7 @@ export interface ClientStores {
   removedShips?: Store<readonly RemovedShip[]>;
   /**
    * What the range MOVED of the account's craft WHILE IT HAD NO SESSION, as a returning owner is shown it
-   * (`MovedShip` of the wire, protocol 6: `ShipsMessage.moved`; request universe-directory-9): the twin of
+   * (`MovedShip` of the wire, protocol 6: `ShipsMessage.moved`): the twin of
    * `removedShips`, oldest first, at most `WIRE_CONSTANTS.removedShipsMax`; empty when nothing was moved.
    * NOTHING WAS REMOVED: every craft named here is still in `ships`, where the range put it. The menu words
    * each line from the distance and the wall time (My Ships: "The range moved NAME 57 m to clear another
@@ -94,7 +93,7 @@ export interface ClientStores {
 
 // ---------------------------------------------------------------------------------------------- universe
 
-/** A launch slot: now on the live clock, a cohort bucket, or a friend's clock (ARCHITECTURE 5.9). */
+/** A launch slot: now on the live clock, a cohort bucket, or a friend's clock. */
 export type SpawnSlot = { kind: 'live' } | { kind: 'cohort'; tick: number } | { kind: 'clock'; clockId: string };
 
 export interface SpawnRequest {
@@ -119,7 +118,7 @@ export type SeatResult =
   | { ok: false; reason: string; alternative: { site: SiteId; pad: string; slot: SpawnSlot } | { clockId: string } | null };
 
 /**
- * THE VISIBLE LAUNCH QUEUE (user decision of 2026-11-13; ARCHITECTURE 5.9, 9.3, 23). When every slot that a
+ * THE VISIBLE LAUNCH QUEUE (user decision of 2026-11-13). When every slot that a
  * pad of the vehicle's class offers at the requested time is taken, the spawn is neither refused nor moved
  * silently to another clock: the request WAITS, and the player sees their place and an honest wait.
  *
@@ -136,7 +135,7 @@ export type SeatResult =
  * Choosing another offer while waiting (a cohort slot, another site, a friend's clock: the menu keeps
  * offering them beside the queue) is withdrawing the request and spawning again.
  *
- * What `cancelSpawn` withdraws (request shell-menu-6, lead decision of 2026-11-30). ANY pending spawn of
+ * What `cancelSpawn` withdraws (lead decision of 2026-11-30). ANY pending spawn of
  * the session: one that waits in the queue, and one that is out and NOT YET ANSWERED (it has no entry
  * here: the directory has not decided, or its answer is on the way). Either way the pending promise
  * resolves as "withdrawn" above, `launchQueue` is null afterwards, and no answer to the withdrawn request
@@ -181,7 +180,7 @@ export interface LaunchQueueEntry {
   etaSeconds: number;
   /**
    * Why the estimate is longer than the timetable's plain plan: a kind and the seconds it adds (`LaunchDelay`
-   * of the wire contract; lead decision F12 of 2026-12-01, request universe-directory-7). The menu puts it
+   * of the wire contract; lead decision F12 of 2026-12-01). The menu puts it
    * into words ("The craft on the pad is still there: up to 140 s more"); the session hands over no sentence.
    * Null or absent while the estimate is the planned one; whenever the estimate has grown, it is stated.
    */
@@ -201,7 +200,7 @@ export interface Subscriptions {
 }
 
 /**
- * Everything a player does to the universe from outside the seat (ARCHITECTURE 17.1): spawn, attach,
+ * Everything a player does to the universe from outside the seat: spawn, attach,
  * detach, subscriptions, rename, abandon. What a pilot does from the seat is `PlayerCommands`.
  */
 export interface UniverseCommands {
@@ -210,7 +209,7 @@ export interface UniverseCommands {
    * vehicle's class are full the request waits in the visible launch queue (`LaunchQueueEntry`,
    * `ClientStores.launchQueue`) and the promise stays pending until it is seated, refused or withdrawn.
    *
-   * HOW LONG A SEAT IS HELD (request shell-menu-6, lead decision of 2026-11-30). A seated craft that the
+   * HOW LONG A SEAT IS HELD (lead decision of 2026-11-30). A seated craft that the
    * session has NOT FLOWN TO is held on its pad for `UniverseRules.pads.reservationHold` (the hold "through
    * briefing and transit"), counted from the seat. When that ends with the craft unflown, the directory
    * rolls the craft back to the hangar, frees the pad, and tells the session (a `padReleased` event with
@@ -293,12 +292,12 @@ export interface LaunchWindow {
 }
 
 /**
- * Every call of the service is keyed by the revisions of what it depends on (ARCHITECTURE 6.3): the vessel's
+ * Every call of the service is keyed by the revisions of what it depends on: the vessel's
  * and the target's in `PlanningKey`, and for the two calls that take no vessel the target's revision as an
  * argument (`CensusEntry.revision`; 0 for a body, whose ephemeris never changes). The same arguments always
  * give the same answer, which is what lets a provider cache and the API endpoint share results.
  *
- * Planning as a service with three providers (ARCHITECTURE 6.3): in process (`LocalSession`, tests, bots), a
+ * Planning as a service with three providers: in process (`LocalSession`, tests, bots), a
  * planning worker in the browser, and the API endpoint, all running the same pure functions of
  * src/sim/orbit and src/sim/nav. Every call is asynchronous and keyed by vessel and target revision, so the
  * map and the HUD never import the simulation and never block a frame. A call whose key is superseded

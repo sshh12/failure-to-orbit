@@ -1,5 +1,5 @@
 /**
- * An island of two across a sphere-of-influence boundary (ARCHITECTURE 7.3, "SOI hand-over as a unit";
+ * An island of two across a sphere-of-influence boundary ("SOI hand-over as a unit";
  * island-core acceptance: "an island crossing an SOI boundary keeps relative positions to 1 um, an Armed
  * member included"). The island changes frame as one, at one instant, with one body state: on rails at the
  * anchor's event instant, integrated at the control tick that sees the anchor across. Whichever of the two

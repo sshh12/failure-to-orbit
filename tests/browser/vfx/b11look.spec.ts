@@ -25,7 +25,7 @@ const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 
 /**
  * The views: the lab's pad by day from its own chase camera (the lift-off) and from 150 m (the steam), at the moment
- * `t`; and (request vfx-16, the sheath's rim) the lab's reentry by night and by day. LOOK_VIEWS: a comma list of names
+ * `t`; and (the sheath's rim) the lab's reentry by night and by day. LOOK_VIEWS: a comma list of names
  * (default the two of B11).
  */
 const ALL_VIEWS = [

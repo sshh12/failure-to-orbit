@@ -17,7 +17,7 @@ beforeAll(async () => {
   lib = await loadDefs(fsDefSource());
 });
 
-/** The class limits fleet-data proposes from the fleet's table (request fleet-data-2): what the lead sets in UniverseRules.pads.classLimits. */
+/** The class limits fleet-data proposes from the fleet's table: what the lead sets in UniverseRules.pads.classLimits. */
 const PROPOSED: UniverseRules = {
   ...DEFAULT_UNIVERSE_RULES,
   pads: { ...DEFAULT_UNIVERSE_RULES.pads, classLimits: { light: { maxLiftoffMass: 70000, maxDiameter: 2.5 }, medium: { maxLiftoffMass: 700000, maxDiameter: 8.5 }, heavy: { maxLiftoffMass: 3000000, maxDiameter: 9.56 } } },

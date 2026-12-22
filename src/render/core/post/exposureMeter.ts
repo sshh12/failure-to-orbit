@@ -2,8 +2,8 @@
  * GPU side of auto-exposure: a compute pass builds three 256-bin log-luminance histograms of the HDR scene
  * (every 4th pixel in x and y, luminance above the absolute floor): geometry (depth != 0), geometry within
  * INTERIOR_RANGE of the eye, and the sky pixels up to SKY_METER_MAX (what an interior view sees of the
- * daylight sky through its windows; request cockpit-16). The bins are read back asynchronously and evaluated
- * on the CPU by the rules in exposure.ts (ARCHITECTURE 10.4).
+ * daylight sky through its windows). The bins are read back asynchronously and evaluated
+ * on the CPU by the rules in exposure.ts.
  *
  * THE SOLAR DISC AS THE PICTURE SHOWS IT (round picture-stability, request core-12, B07). The same pass tests
  * DISC_SAMPLES points of the solar disc (a Vogel disc, as the flare's visibility test) against the frame's own
@@ -46,7 +46,7 @@ const DISC_WORDS = 4;
 const SUN_LIT_WORDS = 1;
 export const SUN_LIT_UNIT = 255;
 /**
- * Then one word: THE CABIN's SAMPLES (request core-22, round picture-stability 9): with the two exposures on, the sampled
+ * Then one word: THE CABIN's SAMPLES (round picture-stability 9): with the two exposures on, the sampled
  * pixels whose G-buffer material is MATERIAL_ID.interior, every one (those under the luminance floor too), so that the
  * outside's samples are the sampled pixels less these. Such a sample is binned at the cabin's true luminance (the HDR
  * value over the frame's exposure times the cabin's gain, `MeterMode`), into the geometry histogram and the near one
@@ -95,7 +95,7 @@ export const METER_READBACK_EXACT: Readonly<MeterReadback> = { on: true, every: 
 /** Reads copied and not yet arrived, at most, beyond the delay's: the staging buffers of the ring. */
 const READS_IN_FLIGHT = 3;
 /**
- * How the pass sorts its samples (request core-22): `twoExposures` - a sample whose G-buffer material is
+ * How the pass sorts its samples: `twoExposures` - a sample whose G-buffer material is
  * MATERIAL_ID.interior is the cabin's (CABIN_WORDS); `cabinGain` - the cabin's exposure over the frame's, with which the
  * cabin's light is pre-exposed (FrameContext.cabinExposure / exposure).
  */
@@ -138,7 +138,7 @@ struct Histogram { bins: array<atomic<u32>, ${DRAWN_OFFSET + HISTOGRAM_BINS}> }
 @group(1) @binding(5) var<uniform> drawnRegion: vec4u;
 /// The G-buffer's material (RT2: b = id / 255), for the two exposures' cabin samples.
 @group(1) @binding(6) var materialTex: texture_2d<f32>;
-/// x = 1 with the two exposures on (request core-22), y = the cabin's exposure over the frame's.
+/// x = 1 with the two exposures on, y = the cabin's exposure over the frame's.
 @group(1) @binding(7) var<uniform> meterMode: vec4f;
 const DISC = ${HISTOGRAM_BINS * SECTIONS}u;
 const SUN_LIT = DISC + ${DISC_WORDS}u;
@@ -201,7 +201,7 @@ fn disc(@builtin(local_invocation_index) li: u32) {
 /// geometry only, else 0) and 1 for a cabin sample (the two exposures; else 0).
 fn meterPixel(s: vec2u, p: vec2u, size: vec2u) -> vec2u {
   let d = textureLoad(depthTex, p, 0);
-  // A cabin sample (request core-22): with the two exposures on, geometry whose material is MATERIAL_ID.interior. Its
+  // A cabin sample: with the two exposures on, geometry whose material is MATERIAL_ID.interior. Its
   // light is pre-exposed by the cabin's exposure, the frame's times meterMode.y.
   var cabin = false;
   if (meterMode.x > 0.5 && d != 0.0) { cabin = u32(textureLoad(materialTex, p, 0).b * 255.0 + 0.5) == ${MATERIAL_ID.interior}u; }
@@ -379,7 +379,7 @@ export class ExposureMeter {
   }
 
   /**
-   * Target EV100 for this frame from the most recent histogram that has been read back. `twoExposures` (request core-22):
+   * Target EV100 for this frame from the most recent histogram that has been read back. `twoExposures`:
    * an interior view is metered as two - the outside (the result) and the cabin (`MeterResult.cabin`), from the pass's
    * cabin samples (`MeterInput.cabinSamples`).
    */
@@ -428,12 +428,12 @@ export class ExposureMeter {
     return adaptEv100StoppingDownSlowly(current, target, dt);
   }
 
-  /** The cabin's exposure a step on (two exposures, request core-22): the interior law. */
+  /** The cabin's exposure a step on (two exposures): the interior law. */
   adaptCabin(current: number, target: number, dt: number): number {
     return adaptEv100(current, target, dt);
   }
 
-  /** The same within CUT_ADAPT_SECONDS of a cut between views (request cockpit-14). */
+  /** The same within CUT_ADAPT_SECONDS of a cut between views. */
   adaptAfterCut(current: number, target: number, dt: number): number {
     return adaptEv100Cut(current, target, dt);
   }

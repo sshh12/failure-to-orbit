@@ -169,8 +169,8 @@ describe('inputs and seats', () => {
       for (const account of accounts) expect(island.applyInput(input(TICK0, { kind: 'seat', vesselId: 'alpha', aboard: true }, account)).accepted).toBe(true);
       expect(island.member('alpha')!.pilot).toBe(helm);
       for (const account of accounts) expect(island.seatOf(account)?.vesselId).toBe('alpha');
-      // The helm holds orbital prograde; a passenger's levers are RECORDED for her seat and steer nothing (request
-      // contact-docking-16: a seat's levers are hers, at the helm or not; until it they were refused), her reference and
+      // The helm holds orbital prograde; a passenger's levers are RECORDED for her seat and steer nothing
+      // (a seat's levers are hers, at the helm or not; until it they were refused), her reference and
       // her commands of the vessel are refused.
       expect(island.applyInput(input(TICK0, { kind: 'reference', vesselId: 'alpha', reference: 'orbit' }, helm)).accepted).toBe(true);
       expect(island.applyInput(input(TICK0, { kind: 'command', vesselId: 'alpha', command: { kind: 'sas', on: true } }, helm)).outcome?.ok).toBe(true);
