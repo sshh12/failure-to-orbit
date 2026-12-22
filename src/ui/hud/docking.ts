@@ -115,6 +115,7 @@ export const DOCKING_CSS = `
 .hud .dk-row { display: flex; justify-content: space-between; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .hud .dk-row > span { color: var(--label); }
 .hud .dk-do { margin-top: calc(var(--u) * 0.7); }
+.hud .dk-do .kbd { margin-left: 0.6em; }
 .hud .dk-sight { position: absolute; left: 50%; top: 50%; width: calc(var(--u) * 7); height: calc(var(--u) * 7); transform: translate(-50%, -50%); border: 1px solid var(--accent); border-radius: 50%; opacity: 0.75; pointer-events: none; }
 .hud .dk-sight::before, .hud .dk-sight::after { content: ''; position: absolute; background: var(--accent); }
 .hud .dk-sight::before { left: 50%; top: 35%; bottom: 35%; width: 1px; }
