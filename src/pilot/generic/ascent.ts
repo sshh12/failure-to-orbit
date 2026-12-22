@@ -45,6 +45,8 @@ const JETTISON_Q = 400;
 const JETTISON_ALTITUDE = 55000;
 /** A stage press the ship does not show after this long, s, was refused. */
 const STAGE_ANSWER_TIME = 3;
+/** A gap this long between two looks at the ship, s: it flew without this pilot meanwhile. */
+const AWAY_TIME = 2;
 /** Above this dynamic pressure (Pa) the nose stays within MAX_AOA of the airflow. */
 const HIGH_Q = 6000;
 const MAX_AOA = deg(2);
@@ -127,6 +129,9 @@ export class AscentPilot extends GenericPilot {
     return next !== null && next.deltaVVac === 0 && this.stageCap(this.staged + 1) !== null;
   }
 
+  /** When this pilot last looked at the ship. */
+  private flownUt = Infinity;
+
   private burntOut(): boolean {
     return this.sinceStaging > BURNOUT_GRACE && this.rd.thrust <= 0;
   }
@@ -139,6 +144,9 @@ export class AscentPilot extends GenericPilot {
 
   protected tick(): void {
     this.syncStages();
+    // Nobody flew for a while (the link was lost): the engines may have been shut meanwhile, as at a take-over in flight.
+    if (this.ut - this.flownUt > AWAY_TIME) this.lastStageUt = this.ut;
+    this.flownUt = this.ut;
     const q = this.rd.dynamicPressure;
     this.maxQ = Math.max(this.maxQ, q);
     this.maxQAlpha = Math.max(this.maxQAlpha, q * Math.abs(this.rd.angleOfAttack));
@@ -202,7 +210,7 @@ export class AscentPilot extends GenericPilot {
         this.ensureRcs(true);
         const pro = horizontalOf(this.v.v, up, heading);
         this.pointAt(pro, { dorsal: up });
-        const burn = this.circularisationDeltaV() / Math.max(0.05, this.lastAccel);
+        const burn = this.circularisationTime();
         const tta = this.rd.timeToApoapsis ?? 0;
         if (tta <= 0.5 * burn + 2 || this.rd.verticalSpeed < 0) this.go('circularise', 900, `circularise: ${this.circularisationDeltaV().toFixed(0)} m/s in about ${burn.toFixed(0)} s`);
         return;
@@ -237,6 +245,11 @@ export class AscentPilot extends GenericPilot {
     return circularisationDeltaV(this.muOfBody(), v3.len(this.v.r) - this.rd.altitudeAsl, this.rd.apoapsisAltitude, this.rd.periapsisAltitude);
   }
 
+  /** How long the burn that closes the orbit takes, s. */
+  private circularisationTime(): number {
+    return this.circularisationDeltaV() / Math.max(0.05, this.lastAccel);
+  }
+
   /** The throttle near the end of an insertion: gentle as the periapsis comes close (it rises fast at orbital speed). */
   private periapsisLever(): number {
     const short = this.cutoffPeriapsis - this.rd.periapsisAltitude;
@@ -257,10 +270,13 @@ export class AscentPilot extends GenericPilot {
 
   private upper(heading: ReturnType<typeof above>, up: ReturnType<typeof above>): void {
     if (this.thrustAccel() > 0) this.lastAccel = this.thrustAccel();
-    // A stage with thrust to spare puts the apoapsis on the target out of the air, coasts to it and circularises.
-    if (this.caps.rcs && this.rd.apoapsisAltitude >= this.targetAltitude && this.rd.altitudeAsl > COAST_ALTITUDE && (this.rd.timeToApoapsis ?? 0) > COAST_MIN_TIME && this.rd.periapsisAltitude < this.cutoffPeriapsis) {
+    // A stage with thrust to spare puts the apoapsis on the target out of the air, coasts to it and circularises. (Not when
+    // so much speed is missing that the burn there takes longer than the way there; nor past it: the next apoapsis is an
+    // orbit away.)
+    const coast = this.rd.verticalSpeed > 0 && (this.rd.timeToApoapsis ?? 0) > Math.max(COAST_MIN_TIME, this.circularisationTime());
+    if (this.caps.rcs && this.rd.apoapsisAltitude >= this.targetAltitude && this.rd.altitudeAsl > COAST_ALTITUDE && coast && this.rd.periapsisAltitude < this.cutoffPeriapsis) {
       this.out.throttle = 0;
-      this.go('coast', 1800, `coast to the apoapsis at ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`);
+      this.go('coast', Infinity, `coast to the apoapsis at ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`);
       return;
     }
     if (this.rd.periapsisAltitude >= this.cutoffPeriapsis) {
