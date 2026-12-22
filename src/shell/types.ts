@@ -71,11 +71,11 @@ export interface IdentityHost {
   rule(): string;
   create(name: string): Promise<unknown>;
   /**
-   * Bind this browser to the account a recovery code belongs to (Settings > Callsign). The code is used up: the
-   * answer carries the account's new one, which the menu shows until the player confirms it is saved. Absent = the
-   * page cannot take a code.
+   * Bind this browser to the account a recovery code belongs to (Settings > Callsign). The answer carries
+   * the account's new code, which ends the typed one and which the menu shows until the player confirms it is saved
+   * (null: the account is theirs and the new code did not arrive; the typed one may have ended all the same). Absent = the page cannot take a code.
    */
-  recover?(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string } | { ok: false; reason: string }>;
+  recover?(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string | null } | { ok: false; reason: string }>;
   /** A recovery code for this account; one made before stops working. Absent = the page offers none. */
   renewRecoveryCode?(): Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>;
 }
@@ -229,9 +229,10 @@ export interface FlightEnd {
   /**
    * 'rolledBack' the craft stayed on its pad past the longest stay (or past the disconnect grace) and went back to
    * the hangar; 'takenOver' the account attached from another tab or device; 'destroyed' the vessel is gone;
-   * 'sessionLost' the session was lost past the reconnect grace while flying; 'resumeRefused' a resume was refused.
+   * 'sessionLost' the session was lost past the reconnect grace while flying; 'resumeRefused' a resume was refused;
+   * 'practiceLost' the page had to be loaded anew under a practice flight.
    */
-  cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused';
+  cause: 'rolledBack' | 'takenOver' | 'destroyed' | 'sessionLost' | 'resumeRefused' | 'practiceLost';
   /** The craft's name as the snapshot had it (a player's string). */
   craftName: string | null;
   /** The server's own words, when it gave any. */

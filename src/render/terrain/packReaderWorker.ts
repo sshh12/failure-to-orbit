@@ -4,11 +4,12 @@
  * starts it). It owns the pack source: the pack list, the indexes, the origin-private cache (this context is its
  * one writer), the boot pack once the page hands it over, and a memory of recent reads. The page and every tile
  * worker ask it through message ports; it does no decoding and no baking, so a read is never behind a bake or
- * behind a long task of the page.
+ * behind a long task of the page. A read waits for the network for as long as it is away.
  */
 import { openOpfsCache, opfsAvailable } from '@/terrain/opfsCache';
 import { servePackReader, type PackSpec, type ReaderPacing, type ReaderPort } from '@/terrain/packReader';
 import { createPackTileSource } from '@/terrain/packSource';
+import { untilReached } from '@/terrain/patience';
 
 export interface ReaderInit {
   t: 'init';
@@ -34,5 +35,5 @@ scope.onmessage = (ev: MessageEvent<ReaderInit>): void => {
     maxConcurrent: HOST_CONNECTIONS,
   });
   // From here on every message of this scope is a request (packReader.ts replaces the handler).
-  servePackReader(source, scope as unknown as ReaderPort, pacing);
+  servePackReader(untilReached(source, (ms) => new Promise((resolve) => setTimeout(resolve, ms))), scope as unknown as ReaderPort, pacing);
 };

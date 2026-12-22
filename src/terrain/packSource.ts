@@ -51,10 +51,15 @@ import {
   type PackListMirror,
   type TilePackIndex,
 } from './packIndex';
+import { OutOfReach } from './patience';
 import { validateTileManifest } from './tileSource';
 
 /** Reads after a failure during which a mirror is tried after the others. */
 export const PENALTY_READS = 64;
+/** The most reads between two askings for a newer list that did not help: addresses may have expired while the network was away. */
+const RENEWAL_READS_MOST = 1024;
+/** How soon a list that is due and could not be read is asked for again, ms. */
+const LIST_RETRY_MS = 60_000;
 /** Index objects are read in blocks of this size (the header usually fits the first). */
 const INDEX_BLOCK = 64 * 1024;
 /** Index blocks kept for the sections beside the ones read. */
@@ -246,7 +251,8 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   );
   let list: Promise<ListState> | null = null;
   let listGeneration = 0;
-  let listLoadedAt: number | null = null;
+  /** When the list is read again (only with an injected clock). */
+  let listDueAt = Infinity;
   const objectBytes = new Map<string, number>();
   const sets = new Map<string, Promise<SetState>>();
   /** The index object each loaded set was read from (a refreshed list naming another one drops the set). */
@@ -258,13 +264,21 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
   const bootBuiltFrom = new Map<string, string>();
 
   // ----------------------------------------------------------------------------------------- pack list
+  /** The list, read anew. One that cannot be read leaves the one in force: what it names does not change. */
   const loadList = (): Promise<ListState> => {
+    const before = list;
     const p = (async (): Promise<ListState> => {
       stats.packListLoads++;
       addTo(stats.requests, 'packList', 1);
-      const r = await doFetch(o.packListUrl, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
-      if (!r.ok) throw new Error(`pack list ${o.packListUrl}: HTTP ${r.status}`);
-      const doc = validatePackList(await r.json());
+      const r = await doFetch(o.packListUrl, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) }).catch((e: unknown) => {
+        throw new OutOfReach(`pack list ${o.packListUrl}: ${(e as Error).message}`);
+      });
+      if (!r.ok) throw new OutOfReach(`pack list ${o.packListUrl}: HTTP ${r.status}`);
+      // (No JSON: a body that broke off, or a network that answers with a page of its own.)
+      const json: unknown = await r.json().catch((e: unknown) => {
+        throw new OutOfReach(`pack list ${o.packListUrl}: body: ${(e as Error).message}`);
+      });
+      const doc = validatePackList(json);
       for (const s of Object.values(doc.sets)) objectBytes.set(s.index, s.indexBytes);
       // A set whose index object changed (a new release) or that the list no longer offers is read again.
       for (const [name, index] of setIndex) {
@@ -273,24 +287,22 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
           sets.delete(name);
         }
       }
-      listLoadedAt = o.now ? o.now() : null;
+      if (o.now) listDueAt = o.now() + doc.refreshAfterS * 1000;
       return { doc, base: r.url || o.packListUrl, gen: ++listGeneration };
-    })();
-    p.catch(() => {
-      if (list === p) list = null;
+    })().catch((e: unknown) => {
+      if (before) return before;
+      list = null;
+      throw e;
     });
     list = p;
     return p;
   };
   /** The list in force; fetched again once it is older than its `refreshAfterS` (only with an injected clock). */
   const getList = async (): Promise<ListState> => {
-    const p = list ?? loadList();
-    const cur = await p;
-    if (o.now && listLoadedAt !== null && list === p && o.now() - listLoadedAt > cur.doc.refreshAfterS * 1000) {
-      listLoadedAt = null; // one refresh, however many readers notice at once
-      return loadList();
-    }
-    return cur;
+    const cur = await (list ?? loadList());
+    if (!o.now || o.now() <= listDueAt) return cur;
+    listDueAt = o.now() + LIST_RETRY_MS; // one refresh, however many readers notice at once
+    return loadList();
   };
   /** What the boot pack holds of `set` under `key`, when it is of the bake in force. */
   const fromBoot = async (held: Map<string, Uint8Array>, set: string, key: string): Promise<Uint8Array | null> => {
@@ -305,10 +317,25 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
     stats.fromBoot++;
     return b;
   };
-  /** After a 403 on a list of generation `gen`: one shared refresh (a newer list is used as it is). */
-  const refreshAfter = async (gen: number): Promise<ListState> => {
-    const cur = await (list ?? loadList());
-    return cur.gen > gen ? cur : loadList();
+  /** Per mirror for which the list was read anew in vain so far: the read from which on it may be again, and how many reads that was. */
+  const renewedFor = new Map<string, { next: number; pause: number }>();
+  /**
+   * A newer list than that of generation `gen`, for a mirror whose addresses may have expired: one shared refresh. Null
+   * where there is none to have. A refresh that did not help is repeated ever more rarely: while a network is away every
+   * read fails, and a server that is asked for its list by each of them refuses the page in the end.
+   */
+  const newerList = async (mirror: string, gen: number, read: number): Promise<ListState | null> => {
+    for (let p = list; p !== null; p = list) {
+      const cur = await p;
+      if (cur.gen > gen) return cur;
+      if (list === p) break;
+    }
+    const last = renewedFor.get(mirror);
+    if (last && read < last.next) return null;
+    const pause = last ? Math.min(RENEWAL_READS_MOST, last.pause * 2) : PENALTY_READS;
+    renewedFor.set(mirror, { next: read + pause, pause });
+    const next = await loadList();
+    return next.gen > gen ? next : null;
   };
 
   const mirrorUrl = (m: PackListMirror, base: string, hash: string, slice: number | null): string => {
@@ -436,7 +463,9 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
       const id = order[j]!.m.id;
       const m = doc.mirrors.find((x) => x.id === id) ?? order[j]!.m;
       try {
-        return await viaMirror(m, base, hash, start, end);
+        const bytes = await viaMirror(m, base, hash, start, end);
+        renewedFor.delete(m.id);
+        return bytes;
       } catch (e) {
         if (!(e instanceof MirrorError)) throw e;
         stats.failures[m.id] ??= {};
@@ -448,15 +477,18 @@ export function createPackTileSource(o: PackSourceOptions): PackTileSource {
         // network error is therefore treated like a 403 once: one refresh, the same mirror, then the next.
         if ((e.reason === '403' || (e.reason === 'network' && m.objects !== undefined)) && !refreshed) {
           refreshed = true;
-          ({ doc, base, gen } = await refreshAfter(gen));
-          j--;
-          continue;
+          const newer = await newerList(m.id, gen, read);
+          if (newer) {
+            ({ doc, base, gen } = newer);
+            j--;
+            continue;
+          }
         }
         // Failed (a 403 that persists after the refresh included): behind the others for a while.
         penalty.set(m.id, read + PENALTY_READS);
       }
     }
-    throw new Error(`pack source: object ${hash} [${start}, ${end}) failed on every mirror: ${tried.join('; ')}`);
+    throw new OutOfReach(`pack source: object ${hash} [${start}, ${end}) failed on every mirror: ${tried.join('; ')}`);
   };
 
   // ------------------------------------------------------------------------------------------ batching

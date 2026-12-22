@@ -26,6 +26,7 @@ import { acquireGpu } from '@/core/gpu/device';
 import type { TestApiController } from '@/core/testing/testApi';
 import { loadShellFonts, pageStorage, type SettingsHost } from '@/shell';
 import type { BootProgressTracker } from './bootProgress';
+import type { ComeBack, LastScreen } from './comeBack';
 import type { PackSourceStats } from '@/terrain/packSource';
 import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery';
 import { createGame, type Game } from './game';
@@ -65,7 +66,9 @@ export interface BootDeps {
    * requests the entry made ahead (deliveryAhead.ts): what the delivery is handed.
    */
   fetch: typeof fetch;
-  onFatal(message: string, starting: boolean): void;
+  /** What this tab was flying when its last page stopped (comeBack.ts). */
+  comeBack: ComeBack;
+  onFatal(said: LastScreen, leave: () => void): void;
 }
 
 /** A step of the boot as a user-timing measure, `app.boot.<step>` (the cold-start spec reads them into its record: what ran side by side, and for how long). */
@@ -184,6 +187,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     loading,
     reportError: testApi.reportError,
     onFrameDone: () => testApi.frameDone(),
+    comeBack: deps.comeBack,
     onFatal: deps.onFatal,
     ...(bootProgress
       ? {

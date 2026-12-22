@@ -41,6 +41,10 @@
  * A request that is being asked again is in flight like any other: `pending()` is its promise, and it is not
  * listed as a refusal until it is answered.
  *
+ * A READ THAT FAILS IS NOT IN YET. The slot is 'failed' and is asked again by the looks of its owner, each time after
+ * twice as many as the last (to `RETRY_MOST`), for as long as somebody needs it: who needs the ground holds, a hint holds
+ * nobody, and nothing throws. `pending()` rejects with the failure, for a caller that has no looks to make.
+ *
  * What a slot held is given back to the authority when the slot is dropped (`drop`: a vessel gone, an impact
  * marker gone, an island that left its body): a lazily served body no slot holds any more is released there.
  *
@@ -85,11 +89,13 @@ const DISC_MARGIN = 20;
  * came free (the module comment, rule 3; a count of the owner's calls, no clock).
  */
 export const RETRY_EVERY = 120;
+/** The most looks between two askings of a request whose read failed. */
+const RETRY_MOST = 8 * RETRY_EVERY;
 
 /** The authority's answer to a load that does not fit its byte budget: the contract's type (src/core/contracts/terrain.ts), under the name this module's callers import. */
 export type { TerrainRefusal };
 
-/** 'loading': asked, not answered; 'in': held; 'refused': over the budget (asked again by the module comment's rule); 'failed': an I/O error (`error`). */
+/** 'loading': asked, not answered; 'in': held; 'refused': over the budget; 'failed': it could not be read (both asked again by the module comment's rules). */
 export type TerrainHoldState = 'loading' | 'in' | 'refused' | 'failed';
 
 interface Hold {
@@ -103,8 +109,9 @@ interface Hold {
   serial: number;
   /** The authority's last refusal of this request; null once it is in (and before any). */
   refusal: TerrainRefusal | null;
-  /** Looks of the owner (`retry`) since the request was last asked. */
+  /** Looks of the owner (`retry`) since the request was last asked, and how many make it ask again. */
   polls: number;
+  every: number;
 }
 
 /** A refusal in a sentence a session can show: the contract's `terrainRefusalText`, one statement of it for a session and for a headless runner outside src/sim. */
@@ -125,12 +132,16 @@ export class TerrainPolicy {
   private release: (() => void) | null = null;
   private fail: ((e: unknown) => void) | null = null;
   private serial = 0;
-  /** First I/O error of a request (re-thrown by the world on the next step). */
-  error: unknown = null;
+  /** Two owners of this policy call a slot the same, which no asking again mends: thrown at the next step. */
+  private misused: Error | null = null;
+  /** The first failure among the requests the promise of `pending` waits for. */
+  private failure: unknown = null;
   /** Number of disc requests issued (diagnostics, tests). */
   requests = 0;
   /** Number of answers in which the authority refused a request for its budget (diagnostics, tests). */
   refused = 0;
+  /** Number of reads that failed. */
+  failures = 0;
 
   constructor(private readonly terrain: TerrainProvider) {}
 
@@ -145,14 +156,14 @@ export class TerrainPolicy {
     return providerSlot.startsWith(prefix) ? providerSlot.slice(prefix.length) : null;
   }
 
-  /** Throw the error of a request that failed (a host and an island ask before they advance). */
+  /** A host and an island ask before they advance. */
   throwIfBroken(): void {
-    if (this.error !== null) throw this.error instanceof Error ? this.error : new Error(String(this.error));
+    if (this.misused !== null) throw this.misused;
   }
 
   /**
    * Null when no request is in flight; else a promise that settles when every request so far is ANSWERED: in,
-   * refused or failed (it rejects with the first I/O error). A refusal settles it like any other answer and
+   * refused or failed (it rejects with the first failure). A refusal settles it like any other answer and
    * leaves nothing pending: what the simulation then holds for is `refusal()`, which a caller asks after every
    * call of this.
    */
@@ -168,16 +179,18 @@ export class TerrainPolicy {
         this.release = resolve;
         this.fail = reject;
       });
-      // The world reports the error through `error`; an un-awaited waiter must not raise an unhandled rejection.
+      // (Nobody has to wait for it.)
       this.waiter.catch(() => undefined);
     }
     this.loading += delta;
     if (this.loading === 0) {
       const release = this.release;
       const fail = this.fail;
+      const failure = this.failure;
       this.release = null;
       this.fail = null;
-      if (this.error !== null) fail?.(this.error);
+      this.failure = null;
+      if (failure !== null) fail?.(failure);
       else release?.();
     }
   }
@@ -200,23 +213,24 @@ export class TerrainPolicy {
     p.then(
       (r) => {
         if (this.slots.get(slot) !== h || h.serial !== serial) return;
+        h.every = RETRY_EVERY;
         if (r.ok) this.set(h, 'in', null);
         else if (r.reason === 'overBudget') {
           this.refused++;
           this.set(h, 'refused', r);
-        } else this.broke(h, new Error(`terrain: slot "${named}" was released under its own request for "${h.bodyId}" (two owners of this policy call a slot "${slot}", or somebody released it at the authority by its name)`));
+        } else this.broke(h, (this.misused ??= new Error(`terrain: slot "${named}" was released under its own request for "${h.bodyId}" (two owners of this policy call a slot "${slot}", or somebody released it at the authority by its name)`)));
       },
       (e: unknown) => {
-        const error = e ?? new Error('terrain request failed');
-        if (this.slots.get(slot) === h && h.serial === serial) this.broke(h, error);
-        else if (this.error === null) this.error = error;
+        if (this.slots.get(slot) === h && h.serial === serial) this.broke(h, e ?? new Error('terrain request failed'));
       },
     );
     return p;
   }
 
   private broke(h: Hold, e: unknown): void {
-    if (this.error === null) this.error = e;
+    this.failures++;
+    this.failure ??= e;
+    h.every = Math.min(RETRY_MOST, h.every * 2);
     this.set(h, 'failed', null);
   }
 
@@ -224,7 +238,7 @@ export class TerrainPolicy {
     const old = this.slots.get(slot);
     // (Entered as answered: `issue` counts it in flight. The request it replaces is counted out after that, so that
     // nobody who awaits is let go between the two.)
-    const h: Hold = { bodyId, disc, state: 'failed', blocking, serial: 0, refusal: null, polls: 0 };
+    const h: Hold = { bodyId, disc, state: 'failed', blocking, serial: 0, refusal: null, polls: 0, every: RETRY_EVERY };
     this.slots.set(slot, h);
     const p = this.issue(slot, h);
     if (old) this.load(-loads(old));
@@ -237,8 +251,9 @@ export class TerrainPolicy {
    */
   hold(slot: string, bodyId: string, blocking = true): void {
     const cur = this.slots.get(slot);
-    if (cur && cur.bodyId === bodyId && cur.disc === null && cur.state !== 'failed') {
+    if (cur && cur.bodyId === bodyId && cur.disc === null) {
       if (blocking) cur.blocking = true;
+      if (cur.state === 'failed') this.retry(slot);
       return;
     }
     void this.put(slot, bodyId, null, blocking).catch(() => undefined);
@@ -256,7 +271,10 @@ export class TerrainPolicy {
    */
   track(slot: string, bodyId: string, bodyRadius: number, dir: Vec3, radius: number, refreshDistance: number, blocking = true): void {
     const cur = this.slots.get(slot);
-    if (cur && cur.disc && cur.bodyId === bodyId && cur.state !== 'failed' && v3.angle(cur.disc.dir, dir) * bodyRadius <= refreshDistance) return;
+    if (cur && cur.disc && cur.bodyId === bodyId && v3.angle(cur.disc.dir, dir) * bodyRadius <= refreshDistance) {
+      if (cur.state === 'failed') this.retry(slot);
+      return;
+    }
     void this.request(slot, bodyId, bodyRadius, dir, radius, blocking).catch(() => undefined);
   }
 
@@ -277,15 +295,15 @@ export class TerrainPolicy {
   }
 
   /**
-   * A LOOK of the owner of a refused slot (it looks whenever it asks where its own state stands): the request is
-   * asked again when a body its refusal named as held is no longer loaded (memory came free elsewhere: the look
+   * A LOOK of the owner of a slot that is refused or failed (it looks whenever it asks where its own state stands): the
+   * request is asked again when a body its refusal named as held is no longer loaded (memory came free elsewhere: the look
    * after the release asks), at every `RETRY_EVERY`-th look otherwise, and at once with `now` (the module
-   * comment, rules 2 to 4). Nothing for a slot that is not refused.
+   * comment, rules 2 to 4). Nothing for any other slot.
    */
   retry(slot: string, now = false): void {
     const h = this.slots.get(slot);
-    if (!h || h.state !== 'refused') return;
-    if (!now && ++h.polls < RETRY_EVERY && !this.cameFree(h)) return;
+    if (!h || (h.state !== 'refused' && h.state !== 'failed')) return;
+    if (!now && ++h.polls < h.every && !this.cameFree(h)) return;
     void this.issue(slot, h).catch(() => undefined);
   }
 

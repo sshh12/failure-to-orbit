@@ -35,9 +35,10 @@ export interface SettingsExtras {
   chooseCallsign(): void;
   /**
    * The account has a NEW recovery code (the typed one was used up by a recovery, or the player asked for a new
-   * one): the shell shows it through the recovery screen and holds the menu until it is confirmed as saved.
+   * one): the shell shows it through the recovery screen and holds the menu until it is confirmed as saved. Null:
+   * the account was recovered and its new code did not arrive.
    */
-  showNewCode(recoveryCode: string, why: 'recovered' | 'renewed'): void;
+  showNewCode(recoveryCode: string | null, why: 'recovered' | 'renewed'): void;
   /** A wall time as a date and time in the player's own zone. */
   formatWallDate(wallMs: number): string;
   /** True when the menu is over a flight (the flight menu's Settings): the flight is the scene behind. */
@@ -464,6 +465,25 @@ function soundScreen(ctx: ScreenCtx, x: SettingsExtras, s: SoundHost): ScreenVie
 /** Longest recovery code the field takes, in characters. */
 const CODE_MAX = 40;
 
+/** The card that makes the account's recovery code, with its own first words. (The code goes to the shell and not through the card: it is shown also to a player who stopped waiting for it, since the one before works no more.) */
+export function recoveryCodeCard(renew: () => Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>, show: SettingsExtras['showNewCode'], words: Pick<ModalSpec, 'name' | 'title' | 'body'> & { notNow?: () => void }): ModalSpec {
+  return {
+    name: words.name,
+    title: words.title,
+    body: [...words.body, 'The code is shown once: have something to write on, or a place to save a file.'],
+    primary: {
+      text: 'Show my code',
+      run: async () => {
+        const r = await renew();
+        if (!r.ok) return r.reason;
+        show(r.recoveryCode, 'renewed');
+        return null;
+      },
+    },
+    secondary: { text: 'Not now', ...(words.notNow ? { run: words.notNow } : {}) },
+  };
+}
+
 function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const { deps } = ctx;
   const identity = deps.identity;
@@ -486,20 +506,7 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
   const requestNow = (): boolean => ctx.spawn.pending() !== null || ctx.spawn.phase().kind === 'seated';
   const closed = x.inFlight ? 'A recovery code is used or renewed from the menu, not during a flight.' : requestNow() ? 'A recovery code can be used or renewed once your launch request is over.' : null;
   if (identity && renew && name !== null && closed === null) {
-    const spec: ModalSpec = {
-      name: 'renewCode',
-      title: 'Get your recovery code?',
-      body: ['A code you saved before stops working at once.', 'The code is shown once: have something to write on, or a place to save a file.'],
-      primary: {
-        text: 'Show my code',
-        run: async () => {
-          const r = await renew.call(identity);
-          if (!r.ok) return r.reason;
-          return () => x.showNewCode(r.recoveryCode, 'renewed');
-        },
-      },
-      secondary: { text: 'Not now' },
-    };
+    const spec = recoveryCodeCard(() => renew.call(identity), x.showNewCode, { name: 'renewCode', title: 'Get your recovery code?', body: ['A code you saved before stops working at once.'] });
     const b = button('set-renew-code', 'Get my recovery code', () => ctx.modal(spec), null);
     if (!up) b.setAttribute('aria-disabled', 'true');
     buttons.append(b);
@@ -517,8 +524,8 @@ function callsignScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
           if (code === '') return 'Type the code you saved.';
           const r = await recover.call(identity, code);
           if (!r.ok) return r.reason;
-          // The typed code is used up: the new one is shown as at creation, and holds the menu until it is saved.
-          return () => x.showNewCode(r.recoveryCode, 'recovered');
+          x.showNewCode(r.recoveryCode, 'recovered');
+          return null;
         },
       },
       secondary: { text: 'Not now' },

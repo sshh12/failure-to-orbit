@@ -38,6 +38,7 @@ import { createFetchTileSource } from '@/terrain';
 import { opfsAvailable } from '@/terrain/opfsCache';
 import type { PackSpec } from '@/terrain/packReader';
 import { createPackTileSource, type PackSourceStats, type PackTileSource } from '@/terrain/packSource';
+import { askAgain, OutOfReach, untilReached } from '@/terrain/patience';
 import { ENDPOINTS_URL } from './deliveryAhead';
 
 export { ENDPOINTS_URL };
@@ -230,6 +231,11 @@ export async function findPackList(fetchFn: FetchFn, doc: EndpointDocument, page
   return { url: null, tried };
 }
 
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A server that says to come back later than this has spent its day's allowance: the player is told, not kept waiting, s. */
+const WAITED_OUT_S = 60;
+
 /** The boot pack's bytes, checked against the length and the hash the endpoint document states. */
 export async function fetchBootPack(
   fetchFn: FetchFn,
@@ -239,8 +245,14 @@ export async function fetchBootPack(
   onProgress?: (received: number) => void,
 ): Promise<Uint8Array> {
   const url = new URL(pack.url, pageUrl).href;
-  const res = await fetchFn(url);
-  if (!res.ok) throw new Error(`the boot pack ${url} answered HTTP ${res.status}`);
+  const cut = (e: unknown): never => {
+    throw new OutOfReach(`the boot pack ${url} did not arrive: ${(e as Error).message}`);
+  };
+  const res = await fetchFn(url).catch(cut);
+  if (!res.ok) {
+    const passes = (res.status >= 500 || res.status === 429) && Number(res.headers.get('retry-after') ?? 0) <= WAITED_OUT_S;
+    throw new (passes ? OutOfReach : Error)(`the boot pack ${url} answered HTTP ${res.status}`);
+  }
   let bytes: Uint8Array;
   const reader = res.body?.getReader();
   if (reader) {
@@ -248,7 +260,7 @@ export async function fetchBootPack(
     const chunks: Uint8Array[] = [];
     let received = 0;
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(cut);
       if (done) break;
       chunks.push(value);
       received += value.byteLength;
@@ -261,7 +273,7 @@ export async function fetchBootPack(
       at += c.byteLength;
     }
   } else {
-    bytes = new Uint8Array(await res.arrayBuffer());
+    bytes = new Uint8Array(await res.arrayBuffer().catch(cut));
     onProgress?.(bytes.byteLength);
   }
   if (bytes.byteLength !== pack.bytes) throw new Error(`the boot pack ${url} is ${bytes.byteLength} bytes; the endpoint document states ${pack.bytes}`);
@@ -398,7 +410,7 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
   // origin-private cache's one writer (what the terrain reads is kept for the next visit). A page whose workers
   // cannot be started reads through a source of this thread's, without the cache, and says so.
   const shared = (o.reader ?? sharedPackReader)({ packListUrl: list.url, cache: spec.cache ?? null });
-  const packs: PackTileSource & { readStats?(): Promise<PackSourceStats> } = shared ?? createPackTileSource({ packListUrl: list.url, cache: null });
+  const packs: PackTileSource & { readStats?(): Promise<PackSourceStats> } = shared ?? untilReached(createPackTileSource({ packListUrl: list.url, cache: null }), sleep);
   if (!shared) log('[app] delivery: no reader worker on this page; the packs are read on the main thread, without the origin-private cache');
   const wantBoot = o.bootPack ?? true;
   const boot = { received: 0, total: wantBoot ? endpoints.bootPack.bytes : 0, done: !wantBoot };
@@ -413,10 +425,12 @@ export async function resolveDelivery(o: DeliveryOptions): Promise<Delivery> {
       ? (async () => {
           const t0 = now();
           o.onBootPack?.(0, boot.total, false);
-          const bytes = await fetchBootPack(o.fetch, endpoints.bootPack, o.pageUrl, o.sha256 ?? subtleSha256, (n) => {
-            boot.received = n;
-            o.onBootPack?.(n, boot.total, false);
-          });
+          const read = (): Promise<Uint8Array> =>
+            fetchBootPack(o.fetch, endpoints.bootPack, o.pageUrl, o.sha256 ?? subtleSha256, (n) => {
+              boot.received = n;
+              o.onBootPack?.(n, boot.total, false);
+            });
+          const bytes = await askAgain(read, sleep, (e) => e instanceof OutOfReach);
           packs.addBootPack(bytes);
           bootPack = { bytes: bytes.byteLength, ms: now() - t0 };
           boot.done = true;

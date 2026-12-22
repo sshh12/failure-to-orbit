@@ -7,8 +7,8 @@
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
 import { expect, openPage, saveScreenshot, test } from '../harness';
-import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { arrive, BOOT_MS, control, flight, inFlight, launch, press, sees, SHOTS, type Player } from './players';
+import { heroSettled, hooks, key, settle, waitState } from '../app/menuDriver';
+import { arrive, BOOT_MS, control, flight, inFlight, launch, leave, press, sees, SHOTS, type Player } from './players';
 
 /** `b`'s ship as `a` sees it: its distance from the body's centre, m. */
 const heightOf = async (a: Player, b: Player): Promise<number> => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.height ?? NaN;
@@ -122,8 +122,7 @@ test('two players launch side by side, see each other, survive a reload and a re
   await expect.poll(() => b.page.evaluate(() => window.__test!.state()!.readouts.altitudeAsl), { timeout: 120_000, message: 'KESTREL-2 climbs' }).toBeGreaterThan(5000);
   await key(b.page, 'Escape', 'flightMenu');
   await expect(b.page.locator('[data-shell]')).toContainText('If it survives, it is saved in My Ships.');
-  await press(b.page, 'fm-leave');
-  await waitMain(b.page, 'hub');
+  await leave(b);
   for (let i = 0; i < 6 && (await hooks(b.page)).state !== 'hub/ships'; i++) await key(b.page, 'KeyE');
   await expect(b.page.locator(`[data-focus="ship-${b.vesselId}"]`)).toBeVisible({ timeout: 30_000 });
   await saveScreenshot(b.page, SHOTS, 'b-my-ships');

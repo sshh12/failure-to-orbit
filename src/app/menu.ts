@@ -68,6 +68,7 @@ import { deltaVToOrbit } from '@/sim/nav/reach';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { DIAMETER_TOLERANCE, LIMIT_TOLERANCE } from '@/sim/vessel/validate';
 import { formatApsis, formatDeltaV, formatDuration, formatMass, formatNumber } from '@/ui/format';
+import type { ComeBack, FlightBefore } from './comeBack';
 import { startViewOf, type StartView } from './handOverView';
 import { mixAbout, smoother } from './poseMath';
 import { leaveSeat, seatToLeave } from './seatLeaving';
@@ -98,6 +99,8 @@ const SITE_SPAN = 0.2;
 const BRIEFING_STACK_HEIGHT = 40;
 /** Seconds the view takes from the menu to a ship that is resumed (a log-distance arc to wherever it is). */
 export const RESUME_BLEND_S = 3;
+/** How long a flight the page was loaded anew under is looked for among the player's ships, s. */
+const SHIP_SOUGHT_S = 20;
 /** How far around a pad its ground must be in before the camera comes down to it, m. */
 const GROUND_AROUND = 1000;
 /** Seconds the view takes from the transit's last pose into the chase rig's. */
@@ -160,6 +163,8 @@ export interface MenuDeps {
   friends?: ShellDeps['friends'];
   /** Take the account back from the tab or device that flies it. */
   takeBack(): void;
+  /** The flight this page was loaded anew under: taken up again as soon as the server lists the ship. */
+  comeBack: ComeBack;
   /** The player has the seat of this craft of the shared universe: the game shows its session as soon as the craft is there. */
   takeSeat(vesselId: string, name: string): void;
   /** True once the picture is that session's, with the pilot in this craft. */
@@ -354,7 +359,14 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   let lastPose: EyePose | null = null;
   let lastHint: ExposureAsk | null = null;
   let lastEpoch = -1;
-  let glide: { from: EyePose; fromLens: [number, number]; t: number; then: (() => void) | null } | null = null;
+  let glide: { from: EyePose; fromLens: [number, number]; t: number } | null = null;
+  /** What waits until the camera has left what it looked at (the seat that is let go): run once, at the end of the glide or of whatever ends it. */
+  let afterGlide: (() => void) | null = null;
+  const settleGlide = (): void => {
+    const due = afterGlide;
+    afterGlide = null;
+    due?.();
+  };
   /** The camera is on its way to a screen's hero, or has reached it and the exposure has not caught up yet. */
   let arriving = true;
   let owns = true;
@@ -796,11 +808,26 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     return toScreen(p, margin);
   };
 
+  let soughtFor = 0;
+  /** (Once: what the player does herself comes first, and a ship the server does not list any more is not waited for.) */
+  const takeUpAgain = (flight: NonNullable<FlightBefore>, realDt: number): void => {
+    const main = shell.machine.state().main;
+    if (flight === 'practice') {
+      deps.comeBack.taken();
+      shell.flightEnded({ cause: 'practiceLost', craftName: null, reason: null });
+    } else if (main === 'deploy' || main === 'transit' || main === 'flight' || soughtFor > SHIP_SOUGHT_S) deps.comeBack.taken();
+    else if (deps.lobby.stores.link.get().state === 'online') {
+      soughtFor += realDt;
+      if (deps.lobby.stores.ships.get().some((s) => s.vesselId === flight.vesselId) && shell.takeUp(flight.vesselId, flight.name)) deps.comeBack.taken();
+    }
+  };
+
   const startGlide = (then: (() => void) | null = null): void => {
     arriving = true;
+    if (then) afterGlide = then;
     // (Before the first frame there is no pose to glide from: the first frame stands where the screen wants it.)
-    if (snap) glide = { from: current(), fromLens: lens, t: 0, then };
-    else then?.();
+    if (snap) glide = { from: current(), fromLens: lens, t: 0 };
+    else settleGlide();
   };
   const startTransit = (request: SpawnRequest, startView: StartView): void => {
     const s = siteOf(request.site);
@@ -834,6 +861,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     };
     lastTransit = null;
     glide = null;
+    settleGlide();
     deps.transitBegins?.(request, s.bodyId);
   };
   /** The view leaves the lost craft for the menu's orbit, where a transit is planned from. */
@@ -862,6 +890,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   };
   /** A resume: the seat is taken, then - once its session is in the picture - the view flies to wherever the ship is and the flight's rigs have it. */
   const resume = (vesselId: string): void => {
+    // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
+    settleGlide();
     seatIn = deps.lobby;
     const name = seatIn.stores.ships.get().find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
@@ -1179,7 +1209,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     }
     if (!cover && vessel && key !== null && !stageSeen.has(key)) {
       cover = { phase: 'arming', key, from: lastPose };
-      glide = null;
       return;
     }
     if (cover?.phase === 'arming') {
@@ -1202,6 +1231,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       // Under cover: 'arming' keeps the camera where it is for the frame that is kept; 'held' puts it at the turntable.
       const turntable = cover.phase === 'held' ? turntablePose(hero) : null;
       glide = null;
+      settleGlide();
       if (turntable) place(turntable, lensFor(hero), heroHint(hero));
       else place(current(), lens, heroHint(hero));
       return;
@@ -1217,7 +1247,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // changed under the glide was a jump of k times the change in one frame: tens of metres beside the pad.)
     const posed = hero.subject !== 'turntable' || turntablePose(hero) !== null;
     const targetId = `${hero.subject}|${hero.siteId ?? ''}|${hero.padId ?? ''}|${hero.subject === 'turntable' ? (hero.vehicleId ?? '') : ''}|${posed ? 1 : 0}`;
-    if (glide && targetPosed !== null && targetId !== targetPosed && lastPose) glide = { from: lastPose, fromLens: lens, t: 0, then: glide.then };
+    if (glide && targetPosed !== null && targetId !== targetPosed && lastPose) glide = { from: lastPose, fromLens: lens, t: 0 };
     targetPosed = targetId;
     if (opening.phase !== 'done' && hero.subject === 'earth') {
       // The opening move: from the bearing of a dive to the home pad round to the menu's own framing.
@@ -1236,9 +1266,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       const pose = mixAbout(earth.rRoot, from, target, k, lift);
       place(pose, [glide.fromLens[0] + (shift[0] - glide.fromLens[0]) * k, glide.fromLens[1] + (shift[1] - glide.fromLens[1]) * k], heroHint(hero));
       if (glide.t >= 1) {
-        const then = glide.then;
         glide = null;
-        then?.();
+        settleGlide();
       }
     } else place(target, shift, heroHint(hero));
   };
@@ -1380,6 +1409,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       // One piece of the analyses a frame, from the shell's first frame on (the boot's frames, behind the title).
       warmAnalyses.shift()?.();
       shell.update(realDt);
+      if (deps.comeBack.flight !== null) takeUpAgain(deps.comeBack.flight, realDt);
       const seat = !owns && snap ? snap.vessels.find((v) => v.id === snap!.activeVesselId) : undefined;
       if (seat) lastFlown = { vehicleId: seat.vehicleId, name: seat.name };
     },

@@ -199,8 +199,8 @@ describe('what the menu remembers between visits', () => {
   it('stores and restores the tab, the section, the start view, the name, the size and less motion', () => {
     const s = memory();
     expect(readPrefs(s)).toEqual({});
-    expect(writePrefs(s, { tab: 'hangar', section: 'graphics', startView: 'cockpit', craftName: 'Meridian 4', uiScale: 1.15, reducedMotion: true })).toBe(true);
-    expect(readPrefs(s)).toEqual({ tab: 'hangar', section: 'graphics', startView: 'cockpit', craftName: 'Meridian 4', uiScale: 1.15, reducedMotion: true });
+    expect(writePrefs(s, { tab: 'hangar', section: 'graphics', startView: 'cockpit', craftName: 'Meridian 4', uiScale: 1.15, reducedMotion: true, codeOffered: true })).toBe(true);
+    expect(readPrefs(s)).toEqual({ tab: 'hangar', section: 'graphics', startView: 'cockpit', craftName: 'Meridian 4', uiScale: 1.15, reducedMotion: true, codeOffered: true });
   });
 
   it('takes a stored value field by field, and only one the menu could have written', () => {

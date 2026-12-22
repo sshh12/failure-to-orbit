@@ -160,6 +160,9 @@ Raw WebGPU, deferred, camera-relative, one continuous scene from pad to deep spa
 registered with the core and draw from the snapshot; see [RENDER_API.md](RENDER_API.md). Rendering never feeds back
 into the simulation. The ground that is drawn is the ground that is hit, because both read `src/terrain`.
 
+No page repairs a lost graphics device or a frame that threw: it is loaded anew, back into its flight
+(`src/app/comeBack.ts`), by itself for a lost device, else at the press of the last screen's button.
+
 ## 10. Assets and terrain delivery
 
 Baked tiles are packed into content-addressed packs in a bucket. Browsers and the server's height authority read the
@@ -172,6 +175,7 @@ with its neighbours in the pack, and ranges are read past the browser's HTTP cac
 one after another. What a pilot waits for leaves first (`TileSource.tile`, `first`): the ground his craft is simulated on,
 and on the way down to it the tiles by the craft. A long file goes in pieces, so nothing waits for the whole of it. What it
 has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only what is new.
+A read the network failed is asked again for as long as it takes: nobody behind the worker sees it.
 
 ## 11. Tests
 

@@ -53,7 +53,9 @@ import { buildAudioListener, buildLodObservers, createCameraInputMapper, createC
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
 import type { TileSource } from '@/core/contracts/terrain';
+import { refusalWords } from '@/gate/refusal';
 import { FlightLossWatch } from '@/pilot/flightLoss';
+import { spanText } from '@/core/spans';
 import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
 import { createFlightController, createInputSystem, DEFAULT_BINDINGS, DEFERRED_ACTIONS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
@@ -81,7 +83,8 @@ import { joinLink } from './joinLink';
 import { createLaunchRehearsal, type LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport, LoadingScreen, StepProgress } from './loading';
 import { createFlightSwitch, type FlightSwitch } from './flightSwitch';
-import { linkNotice } from './linkNotice';
+import { stoppedScreen, type ComeBack, type FlightBefore, type LastScreen } from './comeBack';
+import { createFlightNotice, NO_LINK } from './linkNotice';
 import { createMenuHost, type MenuHost } from './menu';
 import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from './universeLink';
 import { ROLLED_BACK } from '@/client/net';
@@ -238,8 +241,10 @@ export interface GameDeps {
   reportError: (message: string) => void;
   /** Called once per presented frame after the GPU work is submitted. */
   onFrameDone: () => void;
-  /** A frame threw, or a start behind the first frame failed (`starting`): the loop has stopped; show the message. */
-  onFatal: (message: string, starting: boolean) => void;
+  /** What this tab was flying when its last page stopped, and what the next page is to take up. */
+  comeBack: ComeBack;
+  /** The loop has stopped for good: show the page's last screen; its button calls `leave`. */
+  onFatal: (said: LastScreen, leave: () => void) => void;
   /**
    * THE MENU PATH: the shell over the live scene has the page from the title on, and a flight
    * begins where its transit hands over (menu.ts). The page's own universe is then its scene, and Practice.
@@ -605,6 +610,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       identity: link?.identity ?? null,
       ...(link ? { friends: { join: settings.join, link: (name) => joinLink(location, name), copy: (text) => navigator.clipboard.writeText(text) } } : {}),
       takeBack: () => link?.takeBack(),
+      comeBack: deps.comeBack,
       takeSeat(vesselId, name) {
         // (Every craft of the shared universe may come into view, those on the ground too: the home bodies' heights are due.)
         releaseBehindHero('a craft of the shared universe');
@@ -1001,6 +1007,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // `?deterministic=1` / `?paused=1`: from the first frame (settings.ts). The simulation then never leaves the
   // scenario's first instant, and every frame, the ones under the loading screen too, is a fixed step.
   let paused = settings.paused;
+  const flightNotice = createFlightNotice();
   let deterministic = settings.deterministic;
   if (deterministic) renderer.setDeterministic(true);
   /**
@@ -1469,7 +1476,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       guideCard.show(assist.card);
       guideCard.autopilot(assist.autopilot);
       hud.update(snapshot, view.camera, realDt);
-      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: link !== null && sim.active !== home ? linkNotice(link.stores.link.get(), snapshot.time) : null });
+      const notice = link !== null && sim.active !== home ? flightNotice(sim, link.stores.link.get(), snapshot.time, realDt) : flightNotice(sim, NO_LINK, null, realDt);
+      status.update({ paused, pilotPhase: pilot.engaged ? (pilot.pilot?.phase ?? null) : null, hudVisible: hud.visible, link: notice });
     }
     timings.mark('hud');
     audio.update({ snapshot: shown, listener: view.listener, realDt, warpFactor: snapshot.warp.factor, paused: paused || held });
@@ -1587,14 +1595,53 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   /** The render features that are started and report work in progress, by id. */
   const busyFeatures = (): string[] => features.list.filter((f) => starts.started(f.id) && f.isIdle !== undefined && !f.isIdle()).map((f) => f.id);
 
-  /** The game draws no more: the loop stops, the page shows the word, and the session is let go (its terrain holds are given back). */
+  const flightNow = (): FlightBefore => {
+    if (seatOf === null) return deps.menu && shouldGuardUnload(snapshot) ? 'practice' : null;
+    if (sim.active === home) return seatOf;
+    // (The ship may have become another vessel since: a stage that fell away, a dock.)
+    return snapshot.activeVesselId !== null ? { vesselId: snapshot.activeVesselId, name: seatOf.name } : null;
+  };
+  /**
+   * The game draws no more: the loop stops. A fault of a frame is said on the page's last screen, and the session is
+   * let go. A graphics card that was lost is got over by a new page, as soon as somebody looks at this one (the seat is
+   * held until then); lost again soon after, it is said too. `starting`: a start behind the first frame failed, which a
+   * limit of the server may be the reason for.
+   */
   const fail = (message: string, starting = false): void => {
     if (!running) return;
     running = false;
     reportError(message);
-    deps.onFatal(message, starting);
-    link?.dispose();
-    home.dispose();
+    const flight = flightNow();
+    const allowed = deps.comeBack.allowed;
+    const leave = (into: FlightBefore): boolean => {
+      if (!deps.comeBack.remember(into)) return false;
+      leaving = true;
+      location.reload();
+      return true;
+    };
+    const say = (why: 'graphics' | 'fault', limit: string | null = null): void => {
+      deps.onFatal(stoppedScreen(why, flight, allowed, spanText(link?.stores.rules.get().disconnect.reconnectGrace ?? 0), limit), () => {
+        // (This screen has said what becomes of a practice flight: the next page only takes up a ship.)
+        if (!leave(allowed && flight !== 'practice' ? flight : null)) location.reload();
+      });
+      // (Neither the engines' noise nor the flight's keys go on under it.)
+      audio.dispose();
+      input.dispose();
+      menu?.dispose();
+      menu = null;
+      link?.dispose();
+      home.dispose();
+    };
+    const comeBackAlone = (): void => {
+      if (!leave(flight)) say('graphics');
+    };
+    // (A frame over a card that is gone may throw before the browser says so.)
+    void Promise.race([gpu.device.lost.then(() => true), new Promise<false>((no) => setTimeout(no, 300, false))]).then(async (lost) => {
+      if (!lost) say('fault', starting ? await refusalWords() : null);
+      else if (!allowed) say('graphics');
+      else if (document.hidden) document.addEventListener('visibilitychange', comeBackAlone, { once: true });
+      else comeBackAlone();
+    });
   };
 
   /**
@@ -1713,6 +1760,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const r = snapshot.readouts;
     return `${view.camera.kind} thr ${snapshot.appliedControls.throttle.toFixed(2)} thrust ${(r.thrust / 1000).toFixed(0)} kN warp ${snapshot.warp.factor} alt ${(r.altitudeAsl / 1000).toFixed(1)} km vessels ${snapshot.vessels.length}`;
   };
+
+  void gpu.device.lost.then((info) => {
+    if (info.reason !== 'destroyed') fail(`the graphics device was lost: ${info.message}`);
+  });
 
   const loop = (now: number): void => {
     if (!running) return;

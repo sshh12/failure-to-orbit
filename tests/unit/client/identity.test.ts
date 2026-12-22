@@ -1,182 +1,212 @@
-/**
- * RECOVERY CODE AND IDENTITY (brief `netcode-client`, acceptance: "a new device key bound by the code sees the
- * same account; the old code is refused; the ephemeral-profile warning fires before the first ship").
- *
- * `DeviceIdentity` of src/client/identity with Node's WebCrypto, a storage that holds `CryptoKey` objects as
- * IndexedDB does, and an account service in process that checks every signature with the public key it was
- * given. (The IndexedDB storage itself, `indexedDbStorage`, needs an IndexedDB: it runs in the browser line;
- * package.json has no fake of it.)
- */
+/** The identity of a browser against the server's own account routes, with real WebCrypto and a storage that holds `CryptoKey` objects as IndexedDB does. */
 import { describe, expect, it } from 'vitest';
-import { base64, DeviceIdentity, memoryStorage, type IdentityApi, type IdentityStorage, type StoredIdentity, type TabChannel } from '@/client/identity';
+import { DeviceIdentity, httpIdentityApi, memoryStorage, type IdentityStorage, type StoredIdentity, type TabChannel } from '@/client/identity';
+import { Endpoints } from '@/client/endpoints';
+import { AccountService } from './accountService';
 
 const subtle = globalThis.crypto.subtle;
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 
-/** The account service: accounts by id, each with its device keys and its one recovery code. */
-class Accounts implements IdentityApi {
-  readonly accounts = new Map<string, { callsign: string; keys: Uint8Array[]; code: string }>();
-  private n = 0;
-
-  private code(): string {
-    return `CODE-${String(++this.n).padStart(4, '0')}`;
-  }
-
-  createAccount(callsign: string, publicKey: Uint8Array): ReturnType<IdentityApi['createAccount']> {
-    for (const a of this.accounts.values()) if (a.callsign === callsign) return Promise.resolve({ ok: false, reason: 'That callsign is taken' });
-    const accountId = `acc-${this.accounts.size + 1}`;
-    const code = this.code();
-    this.accounts.set(accountId, { callsign, keys: [publicKey], code });
-    return Promise.resolve({ ok: true, accountId, callsign, recoveryCode: code });
-  }
-
-  recover(code: string, publicKey: Uint8Array): ReturnType<IdentityApi['recover']> {
-    for (const [accountId, a] of this.accounts) {
-      if (a.code !== code) continue;
-      a.keys.push(publicKey);
-      a.code = this.code();
-      return Promise.resolve({ ok: true, accountId, callsign: a.callsign, recoveryCode: a.code });
-    }
-    return Promise.resolve({ ok: false, reason: 'That recovery code is not known' });
-  }
-
-  async renewRecoveryCode(accountId: string, proof: Uint8Array): ReturnType<IdentityApi['renewRecoveryCode']> {
-    const a = this.accounts.get(accountId);
-    if (!a || !(await this.signedBy(accountId, utf8(`renew:${accountId}`), proof))) return { ok: false, reason: 'Not signed by a key of this account' };
-    a.code = this.code();
-    return { ok: true, recoveryCode: a.code };
-  }
-
-  /** True when `signature` over `data` verifies against one of the account's device keys (as the gateway checks a challenge). */
-  async signedBy(accountId: string, data: Uint8Array, signature: Uint8Array): Promise<boolean> {
-    for (const raw of this.accounts.get(accountId)?.keys ?? []) {
-      const key = await subtle.importKey('raw', raw as BufferSource, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-      if (await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature as BufferSource, data as BufferSource)) return true;
-    }
-    return false;
-  }
-}
-
-/** A storage that keeps what it is given across "page loads" (a browser's IndexedDB), with the browser's answer to the persistence request. */
-function browserStorage(persistent: boolean): IdentityStorage & { held: StoredIdentity | null; asked: number } {
+/** A storage that keeps what it is given across "page loads", with the browser's answer to the persistence request. */
+function browserStorage(persistent: boolean): IdentityStorage & { held: StoredIdentity | null; asked: number; full: boolean } {
   const s = {
     held: null as StoredIdentity | null,
     asked: 0,
-    load: () => Promise.resolve(s.held),
-    save: (record: StoredIdentity) => {
+    full: false,
+    load: async () => s.held,
+    save: async (record: StoredIdentity) => {
+      if (s.full) throw new DOMException('full', 'QuotaExceededError');
       s.held = record;
-      return Promise.resolve();
     },
-    clear: () => {
-      s.held = null;
-      return Promise.resolve();
-    },
-    persist: () => {
+    persist: async () => {
       s.asked++;
-      return Promise.resolve(persistent);
+      return persistent;
     },
   };
   return s;
 }
 
-function challenge(nonce: Uint8Array, serverId: string, build: string): Uint8Array {
-  const out = new Uint8Array(nonce.length + utf8(serverId).length + utf8(build).length);
-  out.set(nonce, 0);
-  out.set(utf8(serverId), nonce.length);
-  out.set(utf8(build), nonce.length + utf8(serverId).length);
-  return out;
+const page = (service: AccountService, storage: IdentityStorage = browserStorage(true)): Promise<DeviceIdentity> => DeviceIdentity.open({ storage, api: httpIdentityApi(service.endpoints), subtle });
+
+/** A page with an account of this callsign. */
+async function player(service: AccountService, callsign: string, storage: IdentityStorage = browserStorage(true)): Promise<DeviceIdentity> {
+  const p = await page(service, storage);
+  expect(await p.create(callsign)).toEqual({ ok: true });
+  return p;
+}
+
+async function codeOf(p: DeviceIdentity): Promise<string> {
+  const r = await p.renewRecoveryCode();
+  if (!r.ok) throw new Error(r.reason);
+  return r.recoveryCode;
+}
+
+/** Whether a gateway lets this page in as its account. */
+async function letIn(service: AccountService, p: DeviceIdentity): Promise<boolean> {
+  const nonce = crypto.getRandomValues(new Uint8Array(16));
+  const me = p.sessionIdentity();
+  return (await service.accounts.verify({ accountId: me.accountId, nonce, serverId: 'lobby', build: 'b1', cpuScore: 1, signature: await me.sign(nonce, 'lobby', 'b1') })) !== null;
 }
 
 describe('the device identity', () => {
-  it('the first Play makes a P-256 key whose private half cannot be exported, an account for the callsign, and a recovery code', async () => {
-    const api = new Accounts();
+  it('the first Play makes an account with a key that cannot be taken out of the browser, and a later visit is let in with it', async () => {
+    const service = new AccountService();
     const storage = browserStorage(true);
-    const id = await DeviceIdentity.open({ storage, api, subtle });
-    expect(id.accountId).toBeNull();
-    expect(id.callsign()).toBeNull();
-    const made = await id.create('KESTREL');
-    expect(made).toEqual({ ok: true, recoveryCode: 'CODE-0001' });
-    expect(id.callsign()).toBe('KESTREL');
-    const keys = storage.held!.keys;
-    expect(keys.privateKey.extractable).toBe(false);
-    expect(keys.privateKey.algorithm).toMatchObject({ name: 'ECDSA', namedCurve: 'P-256' });
-    await expect(subtle.exportKey('pkcs8', keys.privateKey)).rejects.toThrow();
-    await expect(subtle.exportKey('jwk', keys.privateKey)).rejects.toThrow();
-    // The public key went to the service as the 65 bytes of the uncompressed point.
-    const sent = api.accounts.get(id.accountId!)!.keys[0]!;
-    expect(sent.length).toBe(65);
-    expect(sent[0]).toBe(4);
-    expect(base64(sent).length).toBe(88);
-    // Nothing but the account, the callsign and the key pair is kept: no e-mail, no name, no code.
-    expect(Object.keys(storage.held!).sort()).toEqual(['accountId', 'callsign', 'keys']);
-    expect(await id.create('OTHER')).toEqual({ ok: false, reason: 'This browser already has an account' });
-  });
-
-  it("a gateway's challenge is signed over nonce, server id and build: 64 bytes that verify with the key the service holds, and with no other data", async () => {
-    const api = new Accounts();
-    const id = await DeviceIdentity.open({ storage: browserStorage(true), api, subtle });
-    await id.create('KESTREL');
-    const nonce = new Uint8Array(16).map((_, i) => i * 7);
-    const session = id.sessionIdentity();
-    const signature = await session.sign(nonce, 'lobby', 'build-1');
-    expect(signature.length).toBe(64);
-    expect(await api.signedBy(session.accountId, challenge(nonce, 'lobby', 'build-1'), signature)).toBe(true);
-    expect(await api.signedBy(session.accountId, challenge(nonce, 'lobby', 'build-2'), signature)).toBe(false);
-    expect(await api.signedBy(session.accountId, challenge(nonce, 'other', 'build-1'), signature)).toBe(false);
-  });
-
-  it('the key survives a page load: the same account signs again without the service', async () => {
-    const api = new Accounts();
-    const storage = browserStorage(true);
-    const first = await DeviceIdentity.open({ storage, api, subtle });
-    await first.create('KESTREL');
-    const again = await DeviceIdentity.open({ storage, api, subtle });
+    const first = await player(service, 'KESTREL', storage);
+    await expect(subtle.exportKey('pkcs8', storage.held!.keys.privateKey)).rejects.toThrow();
+    expect(await letIn(service, first)).toBe(true);
+    const again = await page(service, storage);
     expect(again.accountId).toBe(first.accountId);
     expect(again.callsign()).toBe('KESTREL');
-    const nonce = new Uint8Array(16).fill(9);
-    expect(await api.signedBy(again.accountId!, challenge(nonce, 'lobby', 'b'), await again.sign(nonce, 'lobby', 'b'))).toBe(true);
+    expect(await letIn(service, again)).toBe(true);
+    expect(await again.create('OTHER')).toEqual({ ok: false, reason: 'This browser already has an account' });
   });
 
-  it('A NEW DEVICE KEY BOUND BY THE CODE SEES THE SAME ACCOUNT; THE OLD CODE IS REFUSED', async () => {
-    const api = new Accounts();
-    const laptop = await DeviceIdentity.open({ storage: browserStorage(true), api, subtle });
-    const made = await laptop.create('KESTREL');
-    const code = made.ok ? made.recoveryCode : '';
-    // Another browser: no key, the code typed in (with the spaces a player pastes around it).
-    const phoneStorage = browserStorage(true);
-    const phone = await DeviceIdentity.open({ storage: phoneStorage, api, subtle });
-    const bound = await phone.recover(`  ${code} `);
-    expect(bound).toEqual({ ok: true, callsign: 'KESTREL', recoveryCode: 'CODE-0002' });
+  it('a player gets a recovery code, and with it the same account in another browser, typed carelessly', async () => {
+    const service = new AccountService();
+    const laptop = await player(service, 'KESTREL');
+    const code = await codeOf(laptop);
+    const phone = await page(service);
+    const bound = await phone.recover(`  ${code.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o')} `);
+    expect(bound).toMatchObject({ ok: true, callsign: 'KESTREL' });
     expect(phone.accountId).toBe(laptop.accountId);
-    expect(phone.callsign()).toBe('KESTREL');
-    expect(phoneStorage.held!.keys.privateKey.extractable).toBe(false);
-    // Both devices sign for the one account, each with its own key.
-    const nonce = new Uint8Array(16).fill(3);
-    expect(api.accounts.get(laptop.accountId!)!.keys.length).toBe(2);
-    expect(await api.signedBy(phone.accountId!, challenge(nonce, 'lobby', 'b'), await phone.sign(nonce, 'lobby', 'b'))).toBe(true);
-    expect(await api.signedBy(laptop.accountId!, challenge(nonce, 'lobby', 'b'), await laptop.sign(nonce, 'lobby', 'b'))).toBe(true);
-    // The code that was typed is dead: a third browser is refused with it, and keeps no account.
-    const third = await DeviceIdentity.open({ storage: browserStorage(true), api, subtle });
-    expect(await third.recover(code)).toEqual({ ok: false, reason: 'That recovery code is not known' });
+    expect(await letIn(service, phone)).toBe(true);
+    expect(await letIn(service, laptop)).toBe(true);
+    // The code that was typed is used up; the one that came back is the account's.
+    const third = await page(service);
+    expect(await third.recover(code)).toMatchObject({ ok: false, reason: 'That recovery code is not known' });
     expect(third.accountId).toBeNull();
-    // The new code works, once.
-    expect((await third.recover('CODE-0002')).ok).toBe(true);
-    expect(third.accountId).toBe(laptop.accountId);
+    expect(await third.recover((bound as { recoveryCode: string }).recoveryCode)).toMatchObject({ ok: true, callsign: 'KESTREL' });
   });
 
-  it('a new recovery code is asked for with a signature of the device key; the old code stops working', async () => {
-    const api = new Accounts();
-    const id = await DeviceIdentity.open({ storage: browserStorage(true), api, subtle });
-    expect(await id.renewRecoveryCode()).toEqual({ ok: false, reason: 'This browser has no account yet' });
-    await id.create('KESTREL');
-    expect(await id.renewRecoveryCode()).toEqual({ ok: true, recoveryCode: 'CODE-0002' });
-    const other = await DeviceIdentity.open({ storage: browserStorage(true), api, subtle });
-    expect((await other.recover('CODE-0001')).ok).toBe(false);
-    expect((await other.recover('CODE-0002')).ok).toBe(true);
+  it('a new recovery code ends the one before', async () => {
+    const service = new AccountService();
+    const p = await page(service);
+    expect(await p.renewRecoveryCode()).toEqual({ ok: false, reason: 'This browser has no account yet' });
+    await p.create('KESTREL');
+    const old = await codeOf(p);
+    const next = await codeOf(p);
+    expect((await (await page(service)).recover(old)).ok).toBe(false);
+    expect((await (await page(service)).recover(next)).ok).toBe(true);
   });
 
+  it('another callsign, a second change too soon with the rule that says so, and the end of the account, whose name is free again', async () => {
+    const service = new AccountService();
+    const storage = browserStorage(true);
+    const p = await player(service, 'KESTREL', storage);
+    expect(await p.rename('osprey')).toEqual({ ok: true, callsign: 'OSPREY' });
+    expect((await page(service, storage)).callsign()).toBe('OSPREY');
+    expect(await p.rename('MERLIN')).toMatchObject({ ok: false, reason: 'A callsign can be changed once in 30 days', status: 409 });
+    expect(await p.deleteAccount()).toEqual({ ok: true });
+    expect((await page(service, storage)).accountId).toBeNull();
+    await player(service, 'OSPREY');
+  });
+
+  it('nobody renews, renames or ends an account with the key of another', async () => {
+    const service = new AccountService();
+    const p = await player(service, 'KESTREL');
+    const code = await codeOf(p);
+    const thief = await player(service, 'HERON');
+    const api = httpIdentityApi(service.endpoints);
+    const proof = async (sentence: string): Promise<[string, Uint8Array]> => {
+      const c = await api.challenge();
+      if (!c.ok) throw new Error(c.reason);
+      return [c.nonce, await thief.sign(new TextEncoder().encode(`${sentence}:${c.nonce}`), '', '')];
+    };
+    const id = p.accountId!;
+    expect(await api.renewRecoveryCode(id, ...(await proof(`renew:${id}`)))).toMatchObject({ ok: false, status: 401 });
+    expect(await api.rename(id, 'STOLEN', ...(await proof(`rename:${id}:STOLEN`)))).toMatchObject({ ok: false, status: 401 });
+    expect(await api.deleteAccount(id, ...(await proof(`delete:${id}`)))).toMatchObject({ ok: false, status: 401 });
+    expect((await (await page(service)).recover(code)).ok).toBe(true);
+  });
+});
+
+describe('an answer that is lost on its way', () => {
+  it('a new account: asking again for the same callsign gives it, also after a reload; to anybody else it is taken', async () => {
+    const service = new AccountService();
+    const storage = browserStorage(true);
+    service.loseAnswerOf = '/api/account';
+    const p = await page(service, storage);
+    expect(await p.create('MIRA')).toMatchObject({ ok: false, reason: expect.stringMatching(/cannot be reached/) as string });
+    const reloaded = await page(service, storage);
+    expect(reloaded.accountId).toBeNull();
+    expect(await (await page(service)).create('MIRA')).toMatchObject({ ok: false, reason: 'That callsign is taken' });
+    expect(await reloaded.create('MIRA')).toEqual({ ok: true });
+    expect(await letIn(service, reloaded)).toBe(true);
+    expect(service.tables.account.length).toBe(1);
+  });
+
+  it('a recovery: the same code works again', async () => {
+    const service = new AccountService();
+    const code = await codeOf(await player(service, 'KESTREL'));
+    service.loseAnswerOf = '/api/recover';
+    const phone = await page(service);
+    expect((await phone.recover(code)).ok).toBe(false);
+    const bound = await phone.recover(code);
+    expect(bound).toMatchObject({ ok: true, callsign: 'KESTREL' });
+    expect((await (await page(service)).recover((bound as { recoveryCode: string }).recoveryCode)).ok).toBe(true);
+  });
+
+  it('the new code of a recovery: the player has the account, is told that no code came, and can have one', async () => {
+    const service = new AccountService();
+    const code = await codeOf(await player(service, 'KESTREL'));
+    service.loseAnswerOf = '/api/recovery/renew';
+    const phone = await page(service);
+    expect(await phone.recover(code)).toEqual({ ok: true, callsign: 'KESTREL', recoveryCode: null });
+    expect(await letIn(service, phone)).toBe(true);
+    expect((await (await page(service)).recover(await codeOf(phone))).ok).toBe(true);
+  });
+
+  it('a browser that cannot keep the key says so before the server makes anything', async () => {
+    const service = new AccountService();
+    const storage = browserStorage(true);
+    storage.full = true;
+    const p = await page(service, storage);
+    await expect(p.create('KESTREL')).rejects.toThrow(/not allowed to keep it/);
+    expect(service.tables.account.length).toBe(0);
+    storage.full = false;
+    expect(await p.create('KESTREL')).toEqual({ ok: true });
+  });
+});
+
+describe('a server that cannot answer', () => {
+  it("a busy address: the next one is asked; all busy: the server's own words; a restart: when to try again", async () => {
+    const service = new AccountService();
+    service.busy.add('api://a');
+    await player(service, 'KESTREL');
+    service.busy.add('api://b');
+    const p = await page(service);
+    expect(await p.create('HERON')).toMatchObject({ ok: false, reason: 'Too many requests from this address', status: 429, retryAfterS: 30 });
+    service.busy.clear();
+    service.open = false;
+    expect(await p.create('HERON')).toMatchObject({ ok: false, reason: expect.stringMatching(/The game server is not ready/) as string, status: 503 });
+    service.open = true;
+    expect((await p.create('HERON')).ok).toBe(true);
+  });
+
+  it("a refusal is the server's sentence: a callsign that is not allowed, one that is taken", async () => {
+    const service = new AccountService();
+    const p = await page(service);
+    expect(await p.create('ab')).toMatchObject({ ok: false, reason: expect.stringMatching(/3 to 14 characters/) as string, status: 400 });
+    await player(service, 'KESTREL');
+    expect(await p.create('kestrel')).toMatchObject({ ok: false, reason: 'That callsign is taken', status: 409 });
+    expect(p.accountId).toBeNull();
+  });
+
+  it('an answer that cannot be read is a refusal, never half an account', async () => {
+    const service = new AccountService();
+    const endpoints = new Endpoints('shell://endpoints.json', async (url, init) => {
+      const r = await service.fetch(url, init);
+      return url.endsWith('/api/account') ? { ...r, json: async () => ({ accountId: 'acc-9' }) } : r;
+    });
+    const p = await DeviceIdentity.open({ storage: memoryStorage(), api: httpIdentityApi(endpoints), subtle });
+    expect(await p.create('KESTREL')).toMatchObject({ ok: false, reason: expect.stringMatching(/Reload the page/) as string });
+    expect(p.accountId).toBeNull();
+  });
+});
+
+describe('the browser profile', () => {
   it('THE EPHEMERAL-PROFILE WARNING FIRES BEFORE THE FIRST SHIP: a browser that will not keep the key says so until the player was told', async () => {
-    const api = new Accounts();
+    const api = httpIdentityApi(new AccountService().endpoints);
     // A browser that keeps its storage: nothing to warn of, and it was asked.
     const kept = browserStorage(true);
     const safe = await DeviceIdentity.open({ storage: kept, api, subtle });
@@ -201,7 +231,7 @@ describe('the device identity', () => {
   });
 
   it('two tabs of one browser profile find each other before either opens a socket', async () => {
-    const api = new Accounts();
+    const api = httpIdentityApi(new AccountService().endpoints);
     const storage = browserStorage(true);
     const handlers: ((m: unknown) => void)[] = [];
     const channel = (): TabChannel => {

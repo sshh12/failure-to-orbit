@@ -980,17 +980,16 @@ export class IslandImpl implements Island {
     this.policy.drop(this.bodySlot);
   }
 
-  /** The request of a slot is in; one the authority refused is asked again. */
+  /** The request of a slot is in; one that was refused or failed is asked again. */
   private slotIn(slot: string): boolean {
-    const state = this.policy.stateOf(slot);
-    if (state === 'refused') this.policy.retry(slot);
-    return state === 'in';
+    this.policy.retry(slot);
+    return this.policy.stateOf(slot) === 'in';
   }
 
   /**
    * The ground rule at the island's tick: what is needed is asked for, what is not is let go, and the answer is
    * whether the island MAY MOVE: false while a body it needs, or the disc under a member in the terrain regime
-   * that the authority refused, is not in (a refused request is asked again here). It changes no state.
+   * that was refused or could not be read, is not in (it is asked again here). It changes no state.
    */
   private groundGate(): boolean {
     const base = this.frames.base(this.bodyId);
@@ -1017,11 +1016,12 @@ export class IslandImpl implements Island {
     }
     // About an away body: a member that is not in the terrain regime is looked at at every look (`regimeLook`).
     if (free && !base.home) this.regimeLook();
-    // (Nothing was ever refused: no slot to look at.)
-    if (this.policy.refused === 0) return free;
+    // (Nothing was ever refused or failed: no slot to look at.)
+    if (this.policy.refused + this.policy.failures === 0) return free;
     for (const rec of this.active) {
       const slot = `vessel:${rec.vessel.id}`;
-      if (rec.terrainRegime && this.policy.stateOf(slot) === 'refused' && !this.slotIn(slot)) free = false;
+      const state = this.policy.stateOf(slot);
+      if (rec.terrainRegime && (state === 'refused' || state === 'failed') && !this.slotIn(slot)) free = false;
     }
     return free;
   }

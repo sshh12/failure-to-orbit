@@ -1,7 +1,7 @@
 /**
  * The page's link to the shared universe (src/app/universeLink.ts) over the in-process server, on a virtual clock:
- * what the player is told of the server, the account made at the first Play, and the ship after a server that came
- * back as another build, another tab, and a page older than the server.
+ * what the player is told of the server, the account made at the first Play (by the server's own account routes), and
+ * the ship after a server that came back as another build, another tab, and a page older than the server.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from '@/app/universeLink';
@@ -13,6 +13,7 @@ import { hashLibrary } from '@/core/defs/hash';
 import { createLoopbackPair, type Transport } from '@/net';
 import type { FlightEnd } from '@/shell';
 import { library, seeded, World } from '../../net/client/harness/world';
+import { AccountService } from '../client/accountService';
 
 const SCENARIO = 'qa-powered-descent';
 
@@ -28,16 +29,15 @@ class Site {
   up = true;
   /** The page the shell serves now. */
   shellBuild = 'page-build';
-  accounts = 0;
-  /** The server's ground, and the page's. */
-  ground: Record<string, string> = { earth: 'e1' };
-  pageGround: Record<string, string> = { earth: 'e1' };
-  /** Why the server takes no callsign; null when it does. */
-  refuses: { status: number; error: string } | null = null;
   /** What the limits of the server or of the page answer to a request for an address; empty: nothing is turned away. */
   readonly limits = new Map<string, string>();
   /** Why live.json is refused to a reader without a session; null: it is not. */
   strangersRefused: string | null = null;
+  /** The accounts there are; another one: the universe was wiped. */
+  service = new AccountService();
+  /** The server's ground, and the page's. */
+  ground: Record<string, string> = { earth: 'e1' };
+  pageGround: Record<string, string> = { earth: 'e1' };
   /** What the status document states; the gateway checks the same two. */
   readonly runs: { build: string; defsHash: string };
   private readonly sockets = new Set<Transport>();
@@ -47,6 +47,9 @@ class Site {
   private constructor(readonly world: World) {
     this.runs = world.server as unknown as { build: string; defsHash: string };
     this.runs.defsHash = hashLibrary(world.defs);
+    const letIn = world.server.verifyAuth.bind(world.server);
+    world.server.verifyAuth = (proof, driver) =>
+      void this.service.accounts.verify(proof).then((known) => (known ? letIn(proof, driver) : driver.authResult({ ok: false, reason: 'auth', text: 'This device key is not known.' })));
   }
 
   static async open(): Promise<Site> {
@@ -60,16 +63,11 @@ class Site {
   private fetch = (url: string, init?: { body?: string | Uint8Array; headers?: Record<string, string> }): Promise<HttpResponse> => {
     const limit = this.limits.get(url) ?? (url === 'http://game/live.json' && !init?.headers?.['authorization'] ? this.strangersRefused : null) ?? undefined;
     if (limit !== undefined) return Promise.resolve({ ...answer(429, { error: limit, retryAfterS: 3600 }), headers: { get: () => '3600' } });
-    if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: this.shellBuild, gate: ['ws://game'], api: ['http://game'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
+    if (url === 'http://page/endpoints.json') return Promise.resolve(answer(200, { v: 1, build: this.shellBuild, gate: ['ws://game'], api: ['api://a', 'api://b'], pub: ['http://game'], bootPack: { url: '', hash: '', bytes: 0 } }));
     if (!this.up) return Promise.reject(new Error('unreachable'));
     if (url === 'http://game/status.json') return Promise.resolve(answer(200, this.status()));
     if (url === 'http://game/live.json') return Promise.resolve(answer(200, { pollAfterS: 4, lobbies: [], summary: { online: 3, inFlight: 1, byBody: {} }, feed: [], pads: [] }));
-    if (url === 'http://game/api/account') {
-      if (this.refuses) return Promise.resolve(answer(this.refuses.status, { error: this.refuses.error }));
-      const { callsign } = JSON.parse(String(init?.body)) as { callsign: string };
-      return Promise.resolve(answer(201, { accountId: `acc-${++this.accounts}`, callsign, recoveryCode: 'CODE-1' }));
-    }
-    return Promise.resolve(answer(404, {}));
+    return url.startsWith('api:') ? this.service.fetch(url, init) : Promise.resolve(answer(404, {}));
   };
 
   /** A page of a browser that keeps `storage` and `tab` across its reloads. */
@@ -148,7 +146,7 @@ async function inFlight(storage: IdentityStorage = memoryStorage()): Promise<Ret
   await site.run(5, () => state(p.link) === 'online');
   await p.link.identity.create('heron-1');
   expect(await site.run(5, () => p.link.session !== null && state(p.link) === 'online')).toBe(true);
-  const { vesselId } = await site.world.server.addScenarioCraft(SCENARIO, 'acc-1', { seated: false });
+  const { vesselId } = await site.world.server.addScenarioCraft(SCENARIO, site.service.tables.account[0]!.id, { seated: false });
   let seat: unknown = null;
   void p.link.universe.attach(vesselId).then((r) => (seat = r));
   await site.run(5, () => seat !== null);
@@ -206,11 +204,11 @@ describe('a server that answers or does not', () => {
     site = await Site.open();
     const { link } = site.page();
     await site.run(5, () => state(link) === 'online');
-    site.refuses = { status: 400, error: 'That callsign is reserved' };
     await expect(link.identity.create('ADMIN')).rejects.toThrow('That callsign is reserved');
-    site.refuses = { status: 409, error: 'The callsign is taken' };
-    await expect(link.identity.create('HERON-1')).rejects.toThrow('The callsign is taken');
-    site.refuses = null;
+    const other = site.page();
+    await site.run(5, () => state(other.link) === 'online');
+    await other.link.identity.create('HERON-1');
+    await expect(link.identity.create('HERON-1')).rejects.toThrow('That callsign is taken');
     await link.identity.create('HERON-2');
     expect(link.identity.callsign()).toBe('HERON-2');
   });
@@ -235,7 +233,26 @@ describe('a server that answers or does not', () => {
     const again = site.page(storage);
     expect(await site.run(5, () => again.link.session !== null && state(again.link) === 'online')).toBe(true);
     expect(again.link.identity.callsign()).toBe('HERON-1');
-    expect(site.accounts).toBe(1);
+    expect(site.service.tables.account).toHaveLength(1);
+  });
+
+  it('knows a returning browser no more after a wipe: she has her callsign again, also when the answer is lost on its way', async () => {
+    site = await Site.open();
+    const storage = memoryStorage();
+    const before = site.page(storage);
+    await site.run(5, () => state(before.link) === 'online');
+    await before.link.identity.create('HERON-1');
+    before.link.dispose();
+    site.service = new AccountService();
+    const { link, errors } = site.page(storage);
+    expect(await site.run(5, () => errors.length > 0)).toBe(true);
+    expect(link.identity.callsign()).toBeNull();
+    site.service.loseAnswerOf = '/api/account';
+    await expect(link.identity.create('HERON-1')).rejects.toThrow('The game server cannot be reached');
+    await link.identity.create('HERON-1');
+    expect(link.identity.callsign()).toBe('HERON-1');
+    expect(await site.run(5, () => link.session !== null && state(link) === 'online')).toBe(true);
+    expect(site.service.tables.account).toHaveLength(1);
   });
 });
 

@@ -184,14 +184,13 @@ export class FarSet {
     return o.ground && !this.groundIn(o.bodyId);
   }
 
-  /** True while a body an object needs is not in (a request the authority refused is asked again here): the host does not advance its clock. */
+  /** True while a body an object needs is not in (a request that was refused or failed is asked again here): the host does not advance its clock. */
   terrainHeld(): boolean {
     let held = false;
     for (const bodyId of this.holds.keys()) {
       const slot = this.slot(bodyId);
-      const state = this.policy.stateOf(slot);
-      if (state === 'in') continue;
-      if (state === 'refused') this.policy.retry(slot);
+      if (this.policy.stateOf(slot) === 'in') continue;
+      this.policy.retry(slot);
       held = true;
     }
     return held;

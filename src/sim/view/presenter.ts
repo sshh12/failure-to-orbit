@@ -84,6 +84,8 @@ export class Presenter {
   /** The pilot's vessel was removed with nothing to take over yet: what it last was, and what is kept in view of it. */
   private lost: ViewVessel | null = null;
   private wreck: VesselSnapshot | null = null;
+  /** The mission time last shown of the pilot's vessel: where the clock stands once it is lost. */
+  private met = 0;
   private readonly lostEnv: IslandEnv;
   private events: SimEvent[] = [];
   private eventsView: SimEvent[] | null = null;
@@ -280,7 +282,7 @@ export class Presenter {
       if (e) vessels.push(e);
     }
     if (!this.eventsView) this.eventsView = this.events.map((ev) => this.root.eventInFrame(ev));
-    return buildSnapshot({
+    const s = buildSnapshot({
       ...h.blocks(),
       frames: h.frames,
       planning: h.plan,
@@ -300,6 +302,9 @@ export class Presenter {
       target: h.plan.targetCraft ? (vessels.find((e) => e.vessel.id === h.plan.targetCraft!.vesselId) ?? null) : null,
       events: this.eventsView,
     });
+    if (s.activeVesselId !== null) this.met = s.readouts.met;
+    else if (this.lost !== null) s.readouts.met = this.met;
+    return s;
   }
 
   /** The snapshot at the presentation time, `lag` seconds behind the state; the event queue and the rebase are drained. */

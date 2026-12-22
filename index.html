@@ -111,13 +111,29 @@
         max-width: 44rem;
       }
       #fatal h1 {
-        font-size: 1.25rem;
+        font-size: 1.9rem;
         font-weight: 600;
-        margin: 0 0 0.75rem;
+        margin: 0 0 1rem;
       }
       #fatal p {
-        margin: 0;
-        color: #9aa5b8;
+        margin: 0 0 0.75rem;
+        font-size: 1.15rem;
+        color: #b9c4d4;
+      }
+      #fatal button {
+        margin-top: 0.75rem;
+        padding: 0.7rem 1.6rem;
+        border: 0;
+        background: #e8a04a;
+        color: #0a0c10;
+        font: inherit;
+        font-size: 1.2rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #fatal button:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 3px;
       }
     </style>
   </head>
@@ -134,8 +150,9 @@
     </div>
     <div id="fatal" role="alert">
       <div>
-        <h1>Cannot start the simulator</h1>
-        <p id="fatal-message"></p>
+        <h1 id="fatal-title"></h1>
+        <div id="fatal-message"></div>
+        <button id="fatal-button" type="button"></button>
       </div>
     </div>
     <!-- The capability gate (ARCHITECTURE 24) runs first: src/gate/boot.ts starts the checks, and the program

@@ -1,60 +1,60 @@
 /**
- * THE DEVICE IDENTITY: an account is a callsign and a device key. The key is an
- * ECDSA P-256 pair made in this browser, its private half NON-EXTRACTABLE and kept in IndexedDB; nothing else
- * identifies a player: no e-mail, no password, nothing typed but a callsign. Anonymous by default.
+ * THE DEVICE IDENTITY: an account is a callsign and a device key. The key is an ECDSA P-256 pair made in this browser,
+ * its private half NON-EXTRACTABLE and kept in IndexedDB; nothing else identifies a player: no e-mail, no password.
  *
- *   create(callsign)     a new key pair, the account at the API, the recovery code (shown once)
+ *   create(callsign)     the account of this browser's key at the API
+ *   recover(code)        this browser's key bound to the account the code belongs to, and a new code in its place
+ *   renewRecoveryCode()  a new code for this account; the old one stops working
  *   sign(nonce, ...)     the challenge of a gateway: ECDSA/SHA-256 over nonce || utf8(serverId) || utf8(build),
  *                        the 64 bytes r || s (what `server/gate/identity.ts` checks)
- *   recover(code)        a NEW key pair in this browser bound to the account the code belongs to; the code is
- *                        rotated on use: the answer carries the account's new code, the typed one is dead
- *   renewRecoveryCode()  a new code for this account; the old one stops working
  *
- * THE STORAGE IS ASKED TO PERSIST (`navigator.storage.persist`) when the account is made or recovered. A
- * browser that will not keep the key (a private window, storage that is cleared when the browser closes, a
- * refusal) makes the profile EPHEMERAL: `ephemeral` says why, and `mustWarnBeforeFirstShip()` is true until
- * the player has been told (`acknowledgeEphemeral`), so the menu warns BEFORE the first ship is launched that
- * the recovery code is the only way back.
+ * THE KEY IS KEPT BEFORE THE SERVER HEARS OF IT, and a browser has one: an answer that is lost on its way costs nothing,
+ * since asking again with the same key is answered as the first time.
  *
- * A SECOND TAB of the same browser profile holds the same key and would take the flight over (13.2): the
- * tabs find each other on a channel (`TabChannel`: a BroadcastChannel in the browser) and each is told
- * (`onDuplicate`), before either opens a socket.
+ * THE STORAGE IS ASKED TO PERSIST (`navigator.storage.persist`) when the account is made or recovered. A browser that
+ * will not keep the key (a private window, storage that is cleared when the browser closes, a refusal) makes the profile
+ * EPHEMERAL: `ephemeral` says why, and `mustWarnBeforeFirstShip()` is true until `acknowledgeEphemeral`.
  *
- * Everything the platform gives is passed in (the storage, the API, WebCrypto, the channel): the module runs
- * in Node for the bots and the tests with `memoryStorage()`, and in Chrome with `indexedDbStorage()`.
+ * A SECOND TAB of the same browser profile holds the same key and would take the flight over: the tabs find each other
+ * on a channel (`TabChannel`: a BroadcastChannel in the browser) and each is told (`onDuplicate`), before either opens a
+ * socket.
  *
- * THE API OVER HTTP is `httpIdentityApi(endpoints)`: the account routes of the server as its hand-off states
- * them, reached through the endpoint document's `api` list.
+ * Everything the platform gives is passed in (the storage, the API, WebCrypto, the channel): the module runs in Node for
+ * the bots and the tests with `memoryStorage()`, and in Chrome with `indexedDbStorage()`.
  */
 import type { Endpoints } from '../endpoints';
 
-/** What is kept of the identity: the account and its key pair (`CryptoKey` objects: IndexedDB stores them as they are, the private half never leaves the browser's key store). */
+/** What is kept of the identity: the key pair (`CryptoKey` objects: IndexedDB stores them as they are, the private half never leaves the browser's key store) and the account it is known to open. */
 export interface StoredIdentity {
-  accountId: string;
-  callsign: string;
   keys: CryptoKeyPair;
+  account: { accountId: string; callsign: string } | null;
 }
 
 export interface IdentityStorage {
   load(): Promise<StoredIdentity | null>;
   save(record: StoredIdentity): Promise<void>;
-  clear(): Promise<void>;
   /** Ask the browser to keep this origin's storage. True: it will; false: it may be evicted; null: the storage does not outlive the page at all (memory). */
   persist(): Promise<boolean | null>;
 }
 
-/** The account service (the API role: `POST /api/account`, the recovery routes), behind an interface. */
+type Refused = { ok: false; reason: string };
+export type AccountAnswer = { ok: true; accountId: string; callsign: string } | Refused;
+
+/**
+ * The account service (the API role), behind an interface. A public key is the 65 bytes of the uncompressed P-256 point.
+ * A `proof` is the device key's signature over a sentence that ends with the `nonce` of a `challenge`: each is good once.
+ */
 export interface IdentityApi {
-  /** A new account for a callsign and a device key (the 65 bytes of the uncompressed P-256 point). */
-  createAccount(callsign: string, publicKey: Uint8Array): Promise<{ ok: true; accountId: string; callsign: string; recoveryCode: string } | { ok: false; reason: string }>;
-  /** Bind a new device key to the account a recovery code belongs to; the code is rotated. */
-  recover(code: string, publicKey: Uint8Array): Promise<{ ok: true; accountId: string; callsign: string; recoveryCode: string } | { ok: false; reason: string }>;
-  /** A new recovery code; `proof` signs utf8('renew:' + accountId) with the device key. */
-  renewRecoveryCode(accountId: string, proof: Uint8Array): Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }>;
-  /** Another callsign for the account; `proof` signs utf8('rename:' + accountId + ':' + the new callsign in upper case). Absent: this service renames nothing. */
-  rename?(accountId: string, callsign: string, proof: Uint8Array): Promise<{ ok: true; callsign: string } | { ok: false; reason: string }>;
-  /** The account, its device keys and its recovery code end; `proof` signs utf8('delete:' + accountId). Absent: this service deletes nothing. */
-  deleteAccount?(accountId: string, proof: Uint8Array): Promise<{ ok: true } | { ok: false; reason: string }>;
+  createAccount(callsign: string, publicKey: Uint8Array): Promise<AccountAnswer>;
+  /** Bind a device key to the account a recovery code belongs to. The code goes on working until it is renewed. */
+  recover(code: string, publicKey: Uint8Array): Promise<AccountAnswer>;
+  challenge(): Promise<{ ok: true; nonce: string } | Refused>;
+  /** The sentence: `renew:<accountId>:<nonce>`. */
+  renewRecoveryCode(accountId: string, nonce: string, proof: Uint8Array): Promise<{ ok: true; recoveryCode: string } | Refused>;
+  /** The sentence: `rename:<accountId>:<the new callsign in upper case>:<nonce>`. */
+  rename(accountId: string, callsign: string, nonce: string, proof: Uint8Array): Promise<{ ok: true; callsign: string } | Refused>;
+  /** The account, its device keys and its recovery code end. The sentence: `delete:<accountId>:<nonce>`. */
+  deleteAccount(accountId: string, nonce: string, proof: Uint8Array): Promise<{ ok: true } | Refused>;
 }
 
 /** Tabs of one browser profile talking to each other (`BroadcastChannel`, or a test's bus). */
@@ -76,6 +76,7 @@ const KEY_PARAMS = { name: 'ECDSA', namedCurve: 'P-256' } as const;
 const SIGN_PARAMS = { name: 'ECDSA', hash: 'SHA-256' } as const;
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
+const NO_ACCOUNT: Refused = { ok: false, reason: 'This browser has no account yet' };
 
 function concat(...parts: Uint8Array[]): Uint8Array {
   let n = 0;
@@ -129,7 +130,7 @@ export class DeviceIdentity {
   static async open(o: DeviceIdentityOptions): Promise<DeviceIdentity> {
     const id = new DeviceIdentity(o);
     id.record = await o.storage.load();
-    if (id.record) await id.askToPersist();
+    if (id.record?.account) await id.askToPersist();
     if (o.tabs) {
       o.tabs.listen((m) => id.heard(m));
       o.tabs.post({ identity: 'hello', tab: id.tabId });
@@ -138,26 +139,42 @@ export class DeviceIdentity {
   }
 
   get accountId(): string | null {
-    return this.record ? this.record.accountId : null;
+    return this.record?.account?.accountId ?? null;
   }
 
   callsign(): string | null {
-    return this.record ? this.record.callsign : null;
+    return this.record?.account?.callsign ?? null;
   }
 
   // -------------------------------------------------------------------------------------- the account
 
-  private async newKeys(): Promise<{ keys: CryptoKeyPair; publicKey: Uint8Array }> {
-    // (extractable: false makes the PRIVATE half non-extractable; the public half of a pair can always be exported.)
-    const keys = await this.o.subtle.generateKey(KEY_PARAMS, false, ['sign', 'verify']);
-    return { keys, publicKey: new Uint8Array(await this.o.subtle.exportKey('raw', keys.publicKey)) };
+  /** The public half of this browser's key: the one it holds, or a new one, in the storage before it is used. */
+  private async deviceKey(): Promise<Uint8Array> {
+    if (!this.record) {
+      // (extractable: false makes the PRIVATE half non-extractable; the public half of a pair can always be exported.)
+      const record = { keys: await this.o.subtle.generateKey(KEY_PARAMS, false, ['sign', 'verify']), account: null };
+      await this.o.storage.save(record).catch(() => {
+        throw new Error('This browser has no room for your key, or is not allowed to keep it. Let this site store data and try again.');
+      });
+      this.record = record;
+    }
+    return new Uint8Array(await this.o.subtle.exportKey('raw', this.record.keys.publicKey));
   }
 
-  private async keep(record: StoredIdentity): Promise<void> {
-    await this.o.storage.save(record);
-    this.record = record;
+  /** The account of an answer is this browser's; what the server has done stands, so a storage that fails now is no reason to turn it down (the key is kept, and leads to the account again). */
+  private async keep(account: { accountId: string; callsign: string }): Promise<void> {
+    this.record = { keys: this.record!.keys, account: { accountId: account.accountId, callsign: account.callsign } };
     this.warned = false;
+    await this.o.storage.save(this.record).catch(() => undefined);
     await this.askToPersist();
+  }
+
+  /** What an account does outside a session, proved with a challenge of the server's (`sentence` is what it ends). */
+  private async proved<T extends { ok: true }>(sentence: (accountId: string) => string, act: (accountId: string, nonce: string, proof: Uint8Array) => Promise<T | Refused>): Promise<T | Refused> {
+    const id = this.accountId;
+    if (id === null) return NO_ACCOUNT;
+    const c = await this.o.api.challenge();
+    return c.ok ? act(id, c.nonce, await this.signBytes(utf8(`${sentence(id)}:${c.nonce}`))) : c;
   }
 
   private async askToPersist(): Promise<void> {
@@ -165,57 +182,56 @@ export class DeviceIdentity {
     this.eph = kept === true ? null : kept === null ? 'memory' : 'notPersistent';
   }
 
-  /** The first Play: a key pair and the account. The recovery code is shown once by the menu and kept nowhere here. */
-  async create(callsign: string): Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }> {
-    if (this.record) return { ok: false, reason: 'This browser already has an account' };
-    const { keys, publicKey } = await this.newKeys();
-    const a = await this.o.api.createAccount(callsign, publicKey);
+  /** The first Play: the account. */
+  async create(callsign: string): Promise<{ ok: true } | Refused> {
+    if (this.accountId !== null) return { ok: false, reason: 'This browser already has an account' };
+    const a = await this.o.api.createAccount(callsign, await this.deviceKey());
     if (!a.ok) return a;
-    await this.keep({ accountId: a.accountId, callsign: a.callsign, keys });
-    return { ok: true, recoveryCode: a.recoveryCode };
+    await this.keep(a);
+    return { ok: true };
   }
 
-  /** Bind THIS browser to the account of a recovery code (a new key pair here; the code is rotated: the answer's code is the account's from now on). */
-  async recover(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string } | { ok: false; reason: string }> {
-    const { keys, publicKey } = await this.newKeys();
-    const a = await this.o.api.recover(code.trim(), publicKey);
+  /** Bind THIS browser to the account of a recovery code. `recoveryCode` is the account's from now on; null: it did not arrive, and the typed one may have ended all the same. */
+  async recover(code: string): Promise<{ ok: true; callsign: string; recoveryCode: string | null } | Refused> {
+    const a = await this.o.api.recover(code.trim(), await this.deviceKey());
     if (!a.ok) return a;
-    await this.keep({ accountId: a.accountId, callsign: a.callsign, keys });
-    return { ok: true, callsign: a.callsign, recoveryCode: a.recoveryCode };
+    await this.keep(a);
+    const next = await this.renewRecoveryCode();
+    return { ok: true, callsign: a.callsign, recoveryCode: next.ok ? next.recoveryCode : null };
   }
 
-  async renewRecoveryCode(): Promise<{ ok: true; recoveryCode: string } | { ok: false; reason: string }> {
-    if (!this.record) return { ok: false, reason: 'This browser has no account yet' };
-    const proof = await this.signBytes(utf8(`renew:${this.record.accountId}`));
-    return this.o.api.renewRecoveryCode(this.record.accountId, proof);
+  renewRecoveryCode(): Promise<{ ok: true; recoveryCode: string } | Refused> {
+    return this.proved(
+      (id) => `renew:${id}`,
+      (id, nonce, proof) => this.o.api.renewRecoveryCode(id, nonce, proof),
+    );
   }
 
   /** Another callsign for this browser's account (the server's rule decides what is allowed, taken, or too soon after the last change). */
-  async rename(callsign: string): Promise<{ ok: true; callsign: string } | { ok: false; reason: string }> {
-    if (!this.record) return { ok: false, reason: 'This browser has no account yet' };
-    if (!this.o.api.rename) return { ok: false, reason: 'This service does not rename accounts' };
-    const proof = await this.signBytes(utf8(`rename:${this.record.accountId}:${callsign.toUpperCase()}`));
-    const a = await this.o.api.rename(this.record.accountId, callsign, proof);
-    if (!a.ok) return a;
-    const record = { ...this.record, callsign: a.callsign };
-    await this.o.storage.save(record);
-    this.record = record;
+  async rename(callsign: string): Promise<{ ok: true; callsign: string } | Refused> {
+    const a = await this.proved(
+      (id) => `rename:${id}:${callsign.toUpperCase()}`,
+      (id, nonce, proof) => this.o.api.rename(id, callsign, nonce, proof),
+    );
+    if (a.ok) await this.keep({ accountId: this.accountId!, callsign: a.callsign });
     return a;
   }
 
   /** The account ends on the server (its ships are the universe's and lapse by the expiry rules), and this browser forgets it. */
-  async deleteAccount(): Promise<{ ok: true } | { ok: false; reason: string }> {
-    if (!this.record) return { ok: false, reason: 'This browser has no account yet' };
-    if (!this.o.api.deleteAccount) return { ok: false, reason: 'This service does not delete accounts' };
-    const a = await this.o.api.deleteAccount(this.record.accountId, await this.signBytes(utf8(`delete:${this.record.accountId}`)));
+  async deleteAccount(): Promise<{ ok: true } | Refused> {
+    const a = await this.proved(
+      (id) => `delete:${id}`,
+      (id, nonce, proof) => this.o.api.deleteAccount(id, nonce, proof),
+    );
     if (a.ok) await this.forget();
     return a;
   }
 
-  /** Forget the account in this browser (the key is gone with it: only the recovery code leads back). */
+  /** The server has this account no more. The key is kept: the next account is asked for with it as often as it takes. */
   async forget(): Promise<void> {
-    await this.o.storage.clear();
-    this.record = null;
+    if (!this.record) return;
+    this.record = { keys: this.record.keys, account: null };
+    await this.o.storage.save(this.record).catch(() => undefined);
   }
 
   // ----------------------------------------------------------------------------------------- signing
@@ -232,8 +248,9 @@ export class DeviceIdentity {
 
   /** What a `NetSession` authenticates with (`NetSessionOptions.identity`). Throws without an account. */
   sessionIdentity(): { accountId: string; sign(nonce: Uint8Array, serverId: string, build: string): Promise<Uint8Array> } {
-    if (!this.record) throw new Error('DeviceIdentity: no account in this browser (create or recover first)');
-    return { accountId: this.record.accountId, sign: (nonce, serverId, build) => this.sign(nonce, serverId, build) };
+    const accountId = this.accountId;
+    if (accountId === null) throw new Error('DeviceIdentity: no account in this browser (create or recover first)');
+    return { accountId, sign: (nonce, serverId, build) => this.sign(nonce, serverId, build) };
   }
 
   // ----------------------------------------------------------------------------------- the profile
@@ -245,7 +262,7 @@ export class DeviceIdentity {
 
   /** True while the profile is ephemeral and the player has not been told: the menu warns before the first ship is launched. */
   mustWarnBeforeFirstShip(): boolean {
-    return this.record !== null && this.eph !== null && !this.warned;
+    return this.accountId !== null && this.eph !== null && !this.warned;
   }
 
   acknowledgeEphemeral(): void {
@@ -291,10 +308,6 @@ export function memoryStorage(): IdentityStorage {
       held = record;
       return Promise.resolve();
     },
-    clear: () => {
-      held = null;
-      return Promise.resolve();
-    },
     persist: () => Promise.resolve(null),
   };
 }
@@ -309,9 +322,11 @@ export function indexedDbStorage(factory: IDBFactory, storageManager: { persist(
   const KEY = 'device';
   const open = (): Promise<IDBDatabase> =>
     new Promise((resolve, reject) => {
-      const req = factory.open(name, 1);
+      const req = factory.open(name, 2);
       req.onupgradeneeded = () => {
-        if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+        // (A record of another shape is let go.)
+        if (req.result.objectStoreNames.contains(STORE)) req.result.deleteObjectStore(STORE);
+        req.result.createObjectStore(STORE);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error('IndexedDB could not be opened'));
@@ -333,7 +348,6 @@ export function indexedDbStorage(factory: IDBFactory, storageManager: { persist(
   return {
     load: async () => ((await run<StoredIdentity | undefined>('readonly', (s) => s.get(KEY) as IDBRequest<StoredIdentity | undefined>)) ?? null),
     save: async (record) => void (await run('readwrite', (s) => s.put(record, KEY))),
-    clear: async () => void (await run('readwrite', (s) => s.delete(KEY))),
     persist: async () => {
       if (!storageManager) return false;
       if (storageManager.persisted && (await storageManager.persisted())) return true;
@@ -344,86 +358,50 @@ export function indexedDbStorage(factory: IDBFactory, storageManager: { persist(
 
 /** The sentence for an answer of the account service that has no body to read (every candidate busy, broken or out of reach). */
 function unavailable(status: number | null, retryAfterS: number | null): string {
-  const wait = retryAfterS !== null && retryAfterS > 0 ? ` Try again in ${Math.ceil(retryAfterS)} s.` : '';
-  if (status === 429) return `Too many requests to the account service.${wait}`;
-  if (status === null) return 'The account service cannot be reached.';
-  return `The account service is not taking requests now (${status}).${wait}`;
+  if (status === null) return 'The game server cannot be reached. Try again in a moment.';
+  const wait = retryAfterS !== null && retryAfterS > 0 ? `Try again in ${Math.ceil(retryAfterS)} s.` : 'Try again in a moment.';
+  return `${status === 429 ? 'The game server had too many requests from here.' : 'The game server is not ready.'} ${wait}`;
 }
 
 /** What a refused request of the account service says: `{ ok: false, reason }`, and how long to wait where the service said so. */
 export type AccountRefusal = { ok: false; reason: string; status: number | null; retryAfterS: number | null };
 
 /**
- * THE ACCOUNT SERVICE OVER HTTP (`IdentityApi`): the routes of the server's API role as its hand-off states
- * them, reached through the
- * endpoint document's `api` list (`Endpoints.request`: the candidate that last answered first; a 429, a 5xx
- * or a network failure reads the document again and tries the next).
- *
- *   createAccount       POST /api/account { callsign, publicKey }            201 { accountId, callsign, recoveryCode }
- *   recover             POST /api/recover { code, publicKey }                200 the same three (the typed code is dead)
- *   renewRecoveryCode   POST /api/recovery/renew { accountId, proof }        200 { recoveryCode }
- *   rename              POST /api/account/rename { accountId, callsign, proof }   200 { callsign }
- *   deleteAccount       POST /api/account/delete { accountId, proof }        200 { deleted: true }
- *
- * `publicKey`: base64 of the 65 raw bytes of the P-256 point; `proof`: base64 of the device key's signature
- * r || s over the text the method's line in `IdentityApi` names. A REFUSAL is the service's `{ error }` with
- * its status (400, 401, 409; a 429 with `Retry-After` and `retryAfterS`; a 503 of a server in standby): the
- * reason is the service's sentence, to be shown as it is. When no candidate answered with a body the reason
- * is this module's (`unavailable`). An answer that is not what the route states is a refusal too (never a
- * half-read account). The recovery code is sent AS TYPED: the service reads it without regard to case,
- * hyphens and spaces.
+ * THE ACCOUNT SERVICE OVER HTTP (`IdentityApi`): the routes of server/api/api.ts, reached through the endpoint document's
+ * `api` list (`Endpoints.request`: the candidate that last answered first; a 429, a 5xx or a network failure reads the
+ * document again and tries the next). Keys and proofs travel as base64. A REFUSAL is the service's `{ error }`, to be
+ * shown as it is; when no candidate answered with a body the reason is this module's (`unavailable`). An answer that is
+ * not what the route states is a refusal too, never a half-read account. The recovery code is sent AS TYPED: the service
+ * reads it without regard to case, hyphens and spaces.
  */
-export function httpIdentityApi(endpoints: Pick<Endpoints, 'request'>): Required<IdentityApi> {
-  const post = async (path: string, body: Record<string, string>): Promise<{ ok: true; json: Record<string, unknown> } | AccountRefusal> => {
-    const out = await endpoints.request('api', path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const read = async (response: { json(): Promise<unknown> }): Promise<Record<string, unknown>> => {
-      try {
-        const json = await response.json();
-        return typeof json === 'object' && json !== null ? (json as Record<string, unknown>) : {};
-      } catch {
-        return {};
-      }
-    };
-    if (!out.ok) {
-      // (Every candidate said 429 or 5xx. A 429 that is a RULE's, not a budget's, says why in its body: a callsign changed too soon.)
-      const said = out.last && out.status === 429 ? (await read(out.last))['error'] : null;
-      return { ok: false, reason: typeof said === 'string' && said !== '' ? said : unavailable(out.status, out.retryAfterS), status: out.status, retryAfterS: out.retryAfterS };
+export function httpIdentityApi(endpoints: Pick<Endpoints, 'request'>): IdentityApi {
+  const read = async (response: { json(): Promise<unknown> }): Promise<Record<string, unknown>> => {
+    try {
+      const json = await response.json();
+      return typeof json === 'object' && json !== null ? (json as Record<string, unknown>) : {};
+    } catch {
+      return {};
     }
+  };
+  const said = (fields: Record<string, unknown>): string | null => (typeof fields['error'] === 'string' && fields['error'] !== '' ? fields['error'] : null);
+  /** Ask `path` (with a body: a POST) and take the named texts of its answer. */
+  const ask = async <K extends string>(path: string, body: Record<string, string> | null, ...names: K[]): Promise<({ ok: true } & Record<K, string>) | AccountRefusal> => {
+    const out = await endpoints.request('api', path, body === null ? { method: 'GET' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    // (Every candidate said 429 or 5xx, or none answered. A 429 says in its body what there was too much of.)
+    if (!out.ok) return { ok: false, reason: (out.last && out.status === 429 ? said(await read(out.last)) : null) ?? unavailable(out.status, out.retryAfterS), status: out.status, retryAfterS: out.retryAfterS };
     const status = out.response.status;
     const fields = await read(out.response);
-    if (status === 200 || status === 201) return { ok: true, json: fields };
-    const said = typeof fields['error'] === 'string' && fields['error'] !== '' ? fields['error'] : `The account service refused the request (${status}).`;
-    return { ok: false, reason: said, status, retryAfterS: typeof fields['retryAfterS'] === 'number' ? fields['retryAfterS'] : null };
-  };
-  const text = (json: Record<string, unknown>, name: string): string | null => (typeof json[name] === 'string' && json[name] !== '' ? (json[name] as string) : null);
-  const malformed = (path: string): AccountRefusal => ({ ok: false, reason: `The account service answered ${path} with something else than the route states.`, status: 200, retryAfterS: null });
-  const account = async (path: string, body: Record<string, string>): Promise<{ ok: true; accountId: string; callsign: string; recoveryCode: string } | AccountRefusal> => {
-    const a = await post(path, body);
-    if (!a.ok) return a;
-    const accountId = text(a.json, 'accountId');
-    const callsign = text(a.json, 'callsign');
-    const recoveryCode = text(a.json, 'recoveryCode');
-    return accountId !== null && callsign !== null && recoveryCode !== null ? { ok: true, accountId, callsign, recoveryCode } : malformed(path);
+    const refused = (reason: string): AccountRefusal => ({ ok: false, reason, status, retryAfterS: typeof fields['retryAfterS'] === 'number' ? fields['retryAfterS'] : null });
+    if (status !== 200 && status !== 201) return refused(said(fields) ?? `The game server refused this (${status}).`);
+    if (names.some((n) => typeof fields[n] !== 'string' || fields[n] === '')) return refused('The game server gave an answer this page cannot read. Reload the page.');
+    return { ok: true as const, ...(Object.fromEntries(names.map((n) => [n, fields[n]])) as Record<K, string>) };
   };
   return {
-    createAccount: (callsign, publicKey) => account('/api/account', { callsign, publicKey: base64(publicKey) }),
-    recover: (code, publicKey) => account('/api/recover', { code, publicKey: base64(publicKey) }),
-    renewRecoveryCode: async (accountId, proof) => {
-      const a = await post('/api/recovery/renew', { accountId, proof: base64(proof) });
-      if (!a.ok) return a;
-      const recoveryCode = text(a.json, 'recoveryCode');
-      return recoveryCode !== null ? { ok: true, recoveryCode } : malformed('/api/recovery/renew');
-    },
-    rename: async (accountId, callsign, proof) => {
-      const a = await post('/api/account/rename', { accountId, callsign, proof: base64(proof) });
-      if (!a.ok) return a;
-      const now = text(a.json, 'callsign');
-      return now !== null ? { ok: true, callsign: now } : malformed('/api/account/rename');
-    },
-    deleteAccount: async (accountId, proof) => {
-      const a = await post('/api/account/delete', { accountId, proof: base64(proof) });
-      if (!a.ok) return a;
-      return a.json['deleted'] === true ? { ok: true } : malformed('/api/account/delete');
-    },
+    createAccount: (callsign, publicKey) => ask('/api/account', { callsign, publicKey: base64(publicKey) }, 'accountId', 'callsign'),
+    recover: (code, publicKey) => ask('/api/recover', { code, publicKey: base64(publicKey) }, 'accountId', 'callsign'),
+    challenge: () => ask('/api/challenge', null, 'nonce'),
+    renewRecoveryCode: (accountId, nonce, proof) => ask('/api/recovery/renew', { accountId, nonce, proof: base64(proof) }, 'recoveryCode'),
+    rename: (accountId, callsign, nonce, proof) => ask('/api/account/rename', { accountId, callsign, nonce, proof: base64(proof) }, 'callsign'),
+    deleteAccount: (accountId, nonce, proof) => ask('/api/account/delete', { accountId, nonce, proof: base64(proof) }),
   };
 }

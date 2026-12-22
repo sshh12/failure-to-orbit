@@ -70,6 +70,9 @@ describe('the pilot\'s vessel destroyed under her in a local session', () => {
     // Seated up to the frame of the end, in nothing from it on (no survivor is seated: the capsule was all she had).
     for (let k = 0; k < first; k++) expect(shots[k]!.activeVesselId, `frame ${k}`).toBe(id);
     for (let k = first; k < shots.length; k++) expectLost(shots[k]!, id);
+    // The mission clock stands at the time of the loss.
+    expect(shots[first - 1]!.readouts.met).toBeGreaterThan(0);
+    for (let k = first; k < shots.length; k++) expect(shots[k]!.readouts.met, `frame ${k}`).toBe(shots[first - 1]!.readouts.met);
     // What is left in view of her vessel: listed once the control tick has put the wreck there, with no part.
     expect(shots[shots.length - 1]!.vessels.find((v) => v.id === id)).toMatchObject({ controllable: false, parts: [] });
     // The end is told once: the crew, the vessel, the mission.

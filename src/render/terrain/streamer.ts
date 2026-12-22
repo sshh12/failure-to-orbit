@@ -257,13 +257,13 @@ export class TileStreamer {
   /** The tiles evicted last (`<body>/<tile id>`, at most AGAIN_KEPT, oldest first): an upload of one is a tile streamed again. */
   private readonly evictedLately = new Set<string>();
   /**
-   * THE ALWAYS-RESIDENT TILES THAT ARE NOT RESIDENT YET (true: it will need an image layer as well), and how many
+   * THE ALWAYS-RESIDENT TILES THAT ARE NOT RESIDENT YET (`image`: it will need an image layer as well), and how many
    * of them need an image. Their layers are KEPT FREE for them (`reserve`): no other arrival takes the last free
    * layers they will need, so an always-resident tile finds a layer whatever a view has asked for - a full pool
    * refuses what a view asks beyond it, it never refuses the levels that stand in for everything else
    * (a long lens's view filled the pools and the page failed on an always-resident tile).
    */
-  private readonly pinsWaiting = new Map<TileNode, boolean>();
+  private readonly pinsWaiting = new Map<TileNode, { image: boolean; body: StreamBody }>();
   private pinImagesWaiting = 0;
 
   /**
@@ -348,7 +348,7 @@ export class TileStreamer {
   setResidentLevels(body: StreamBody, pinLevel: number, preloadLevel: number): void {
     const visit = (n: TileNode): void => {
       const pin = n.level <= pinLevel;
-      if (n.state === TILE_EMPTY && !n.failed) {
+      if (n.state === TILE_EMPTY) {
         // Pinned while it loads, so that the request is neither cancelled nor dropped on arrival.
         n.pinned = true;
         n.preload = !pin;
@@ -360,7 +360,7 @@ export class TileStreamer {
         n.pinned = true;
         n.preload = false;
       }
-      if (pin && n.state !== TILE_READY && !n.failed) this.waitForPin(n, ownsData(body.albedoLayer, n));
+      if (pin && n.state !== TILE_READY) this.waitForPin(n, body);
       if (n.level < Math.max(pinLevel, preloadLevel)) for (const c of body.tree.childrenOf(n)) visit(c);
     };
     for (const root of body.tree.roots) visit(root);
@@ -370,7 +370,7 @@ export class TileStreamer {
     let images = 0;
     for (const b of this.bodies) {
       for (const n of b.tree.allNodes()) {
-        if (!n.pinned || n.preload || n.failed) continue;
+        if (!n.pinned || n.preload) continue;
         tiles++;
         if (n.state === TILE_READY ? n.imageLayer >= 0 : ownsData(b.albedoLayer, n)) images++;
       }
@@ -381,18 +381,28 @@ export class TileStreamer {
   }
 
   /** An always-resident tile on its way: its layers are kept free until it is resident (`reserve`). */
-  private waitForPin(n: TileNode, image: boolean): void {
+  private waitForPin(n: TileNode, body: StreamBody): void {
     if (this.pinsWaiting.has(n)) return;
-    this.pinsWaiting.set(n, image);
+    const image = ownsData(body.albedoLayer, n);
+    this.pinsWaiting.set(n, { image, body });
     if (image) this.pinImagesWaiting++;
   }
 
-  /** It is resident, or it will never be (its worker failed): its layers are no longer kept. */
+  /** It is resident: its layers are no longer kept. */
   private pinArrived(n: TileNode): void {
-    const image = this.pinsWaiting.get(n);
-    if (image === undefined) return;
+    const pin = this.pinsWaiting.get(n);
+    if (pin === undefined) return;
     this.pinsWaiting.delete(n);
-    if (image) this.pinImagesWaiting--;
+    if (pin.image) this.pinImagesWaiting--;
+  }
+
+  /** A worker failed on the tile: its parent stands in, and it is asked for again after a pause that grows. */
+  private failedOn(n: TileNode, message: string): void {
+    n.state = TILE_EMPTY;
+    n.deferUntil = this.frame + Math.min(STALL_RETRY_FRAMES, 60 * 2 ** n.failures++);
+    // (A tile loaded ahead waits from here on for a view that wants it.)
+    if (n.preload) n.pinned = n.preload = false;
+    if (n.failures === 1) coreOf(this.ctx).reportError(`terrain tile worker: ${message}`);
   }
 
   private enqueue(n: TileNode, body: StreamBody, priority: number): void {
@@ -410,14 +420,11 @@ export class TileStreamer {
       return;
     }
     if (msg.type === 'error') {
-      this.fail(`terrain tile worker: ${msg.message}`);
       const job = slot.jobs.get(msg.id);
-      if (job) {
-        slot.jobs.delete(msg.id);
-        job.node.state = TILE_EMPTY;
-        job.node.failed = true;
-        this.pinArrived(job.node);
-      }
+      if (!job) return this.fail(`terrain tile worker: ${msg.message}`);
+      slot.jobs.delete(msg.id);
+      this.failedOn(job.node, msg.message);
+      this.dispatch();
       return;
     }
     const job = slot.jobs.get(msg.id);
@@ -432,6 +439,7 @@ export class TileStreamer {
     this.bakeSum += msg.bakeMs;
     this.imageSum += msg.imageMs;
     this.s.jobs++;
+    job.node.failures = 0;
     job.node.state = TILE_UPLOADING;
     this.arrived.push({ result: msg, node: job.node, body: job.body, at: performance.now() + this.delayMs, stalled: 0 });
     // The next job goes out at once: the bake rate must not depend on the frame rate (at start-up the first
@@ -454,10 +462,11 @@ export class TileStreamer {
     this.evictFailed = 0;
     for (const body of this.bodies) {
       for (const n of body.tree.wanted) {
-        if (n.state === TILE_EMPTY && !n.failed && n.deferUntil <= frameIndex) this.enqueue(n, body, n.priority);
+        if (n.state === TILE_EMPTY && n.deferUntil <= frameIndex) this.enqueue(n, body, n.priority);
       }
       body.tree.wanted.length = 0;
     }
+    for (const [n, { body }] of this.pinsWaiting) if (n.state === TILE_EMPTY && n.deferUntil <= frameIndex) this.enqueue(n, body, 0);
     // Cancel requests nobody has asked for lately (the camera moved on) before a worker starts them.
     for (const n of this.queue) {
       if (!n.pinned && n.lastTouched < frameIndex - STALE_FRAMES) {
@@ -755,7 +764,7 @@ export class TileStreamer {
     // tile may take them, nothing else may.
     const pin = this.pinsWaiting.get(n);
     const keepTiles = this.pinsWaiting.size - (pin === undefined ? 0 : 1);
-    const keepImages = this.pinImagesWaiting - (pin === true ? 1 : 0);
+    const keepImages = this.pinImagesWaiting - (pin?.image ? 1 : 0);
     for (let guard = 0; guard < 8; guard++) {
       const needTile = this.heights.freeLayers <= keepTiles;
       const needImage = image && this.albedo.freeLayers <= keepImages;

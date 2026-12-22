@@ -36,7 +36,7 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { padLocationOf } from '@/core/defs/sites';
 import { showWarmRoots, type WarmState } from '@/core/ui/warmRoots';
 import { pageStorage, readPrefs, writePrefs, type MenuPrefs } from './prefs';
-import { calibrateScreen, settingsScreen } from './settingsScreen';
+import { calibrateScreen, recoveryCodeCard, settingsScreen } from './settingsScreen';
 import { progressWords, type SettingsSection } from './settingsView';
 import { coastFor, mapPath, scaleBar, siteMapOf } from './siteMap';
 import { activate, byFocusId, clipText, el, focusable, installShellStyles, keyCap, MIN_WINDOW, nextInDirection, playerText, refreshScrollCues, revealInScroll, scrimRectsOf, setText, type Direction, type ScrimRect } from './dom/kit';
@@ -100,6 +100,8 @@ export interface Shell {
   transitStatus(text: string | null, holding: boolean): void;
   /** The transit has handed over to the flight rig: control is enabled. */
   handOver(): void;
+  /** Straight into a ship of the player's, from the title too (the page was loaded anew under its flight). False while the menu cannot. */
+  takeUp(vesselId: string, name: string): boolean;
   /** The reverse transit is back at the menu. */
   left(): void;
   openFlightMenu(): void;
@@ -148,6 +150,7 @@ export function createShell(deps: ShellDeps): Shell {
   let uiScale = deps.uiScale ?? stored.uiScale ?? 1;
   /** "Less motion" as the player set it by hand (stored); null = the system's preference decides. */
   let reducedChosen: boolean | null = stored.reducedMotion ?? null;
+  let codeOffered = stored.codeOffered ?? false;
   let reduced = deps.reducedMotion ?? reducedChosen ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const root = el('div', 'sh-root');
   root.dataset['shell'] = '';
@@ -228,6 +231,7 @@ export function createShell(deps: ShellDeps): Shell {
     const prefs: Partial<MenuPrefs> = { tab: st.main === 'hub' ? st.tab : (stored.tab ?? 'play'), startView: sel.startView, craftName: sel.craftName.slice(0, S.NAME_MAX), uiScale };
     if (lastSettingsPage !== null) prefs.section = lastSettingsPage;
     if (reducedChosen !== null) prefs.reducedMotion = reducedChosen;
+    if (codeOffered) prefs.codeOffered = true;
     const text = JSON.stringify(prefs);
     if (text === lastPrefs) return;
     lastPrefs = text;
@@ -257,6 +261,10 @@ export function createShell(deps: ShellDeps): Shell {
   let lastScrimCount = 0;
   let overlayPanel: 'controls' | 'rules' | 'settings' | null = null;
   let identityFlow: IdentityFlow = newIdentityFlow();
+  /** A recovery code the server has made and the player has not seen yet: it is shown in the hub, as soon as no card is open there. */
+  let newCode: { code: string; why: 'recovered' | 'renewed' } | null = null;
+  /** The first flight is over: a recovery code is offered when the hub is quiet. */
+  let offerCode = false;
   /** Where the live flow goes once the identity screen is done. */
   let afterIdentity: DeployStep = 'vehicle';
   let modal: OpenModal | null = null;
@@ -444,10 +452,27 @@ export function createShell(deps: ShellDeps): Shell {
     notices.push({ spec, overFlight });
     offerCards();
   };
+  const showNewCode = (code: string | null, why: 'recovered' | 'renewed'): void => {
+    if (code !== null) newCode = { code, why };
+    else queueNotice(notice('noNewCode', 'Your callsign is back', ['Your new recovery code did not arrive, and the one you typed may have stopped working.', 'Settings, under Callsign, gives you a new one.'], 'warn'));
+    codeOffered = true;
+    savePrefs();
+  };
   const offerCards = (): void => {
     if (modal || calibrating) return;
     const st = machine.state();
     if (st.lock !== null) return;
+    if (newCode && st.main === 'hub') {
+      // The menu is held until "I have saved it": the code is never shown again.
+      identityFlow = replacedCodeFlow(newCode.code, newCode.why);
+      newCode = null;
+      machine.send({ type: 'overlay', overlay: 'identity' });
+      machine.send({ type: 'lock', name: 'identity' });
+      dirty = true;
+      byScreen = true;
+      render();
+      return;
+    }
     const inMenu = st.main === 'title' || st.main === 'hub' || st.main === 'deploy';
     // The ready pad first: its hold is running.
     if (padReady && !padReady.aside && inMenu) {
@@ -456,6 +481,22 @@ export function createShell(deps: ShellDeps): Shell {
     }
     const i = notices.findIndex((n) => inMenu || (n.overFlight && st.main === 'flightMenu'));
     if (i >= 0) openModal(notices.splice(i, 1)[0]!.spec, null, true);
+    else if (offerCode && st.main === 'hub' && st.overlay === null && linkUp() && flow().pending() === null) {
+      offerCode = false;
+      const renew = deps.identity?.renewRecoveryCode?.bind(deps.identity);
+      if (!renew || codeOffered) return;
+      const words = {
+        name: 'offerCode',
+        title: 'Save a way back to your ships?',
+        body: ['This browser holds the only key to your callsign and your ships. If its data is cleared, they are gone for good.', 'A recovery code brings them back, in this browser or another.'],
+        notNow: () => {
+          codeOffered = true;
+          savePrefs();
+          setNote('Settings, under Callsign, gives you a code whenever you want one.');
+        },
+      };
+      openModal(recoveryCodeCard(renew, showNewCode, words), null, true);
+    }
   };
 
   // ------------------------------------------------------------------------------------------ the launch request
@@ -920,17 +961,7 @@ export function createShell(deps: ShellDeps): Shell {
       chooseCallsign: () => {
         if (machine.state().main === 'hub') send({ type: 'overlay', overlay: 'identity' });
       },
-      showNewCode: (code, why) => {
-        // Exactly as at creation (review 2, N6): the code is in the flow, the recovery screen shows it, and the
-        // menu is held until "I have saved it". The page is offered in the hub only.
-        if (machine.state().main !== 'hub') return;
-        identityFlow = replacedCodeFlow(code, why);
-        machine.send({ type: 'overlay', overlay: 'identity' });
-        machine.send({ type: 'lock', name: 'identity' });
-        dirty = true;
-        byScreen = true;
-        render();
-      },
+      showNewCode,
       formatWallDate: wallDate,
       inFlight: machine.state().main === 'flightMenu',
     });
@@ -952,10 +983,11 @@ export function createShell(deps: ShellDeps): Shell {
             const created = identityFlow.recoveryCode === null && identityFlow.phase === 'done';
             identityFlow = newIdentityFlow();
             machine.send({ type: 'unlock' });
-            // A new callsign goes straight on to the hangar; a code goes back to where it was asked for (Settings > Callsign).
+            // A new callsign goes straight on to the hangar; a code goes back to where it was asked for.
             if (created) {
+              codeOffered = false;
               enterLive();
-              setNote(`Welcome, ${deps.identity?.callsign() ?? ''}. Your recovery code is in Settings, under Callsign.`);
+              setNote(`Welcome, ${deps.identity?.callsign() ?? ''}.`);
             } else send({ type: 'back' });
           });
         }
@@ -2009,7 +2041,7 @@ export function createShell(deps: ShellDeps): Shell {
   // The page's edge (review 2, N7): a reload, a closed tab or a Back past the trap while a recovery code is shown
   // and not yet confirmed would lose it for good. The browser asks before it leaves, for exactly that long.
   const onBeforeUnload = (e: BeforeUnloadEvent): void => {
-    if (identityFlow.recoveryCode === null) return;
+    if (identityFlow.recoveryCode === null && newCode === null) return;
     e.preventDefault();
     e.returnValue = '';
   };
@@ -2065,6 +2097,8 @@ export function createShell(deps: ShellDeps): Shell {
         return notice('flightEnded', 'The connection was lost in flight', [`It was gone for longer than the ${span(rules.disconnect.reconnectGrace)} your flight is carried for. The throttle closed and ${name} flew on unattended: nobody staged or opened a parachute.`, 'Look for it in My Ships.', ...said], 'warn');
       case 'resumeRefused':
         return notice('flightEnded', 'This ship cannot be resumed now', said.length > 0 ? said : ['The universe gave no reason.'], 'warn');
+      case 'practiceLost':
+        return notice('flightEnded', 'Your practice flight is over', ['The browser lost the graphics card for a moment, and the game had to load again. A practice flight is not kept.'], 'warn');
     }
   };
 
@@ -2089,7 +2123,7 @@ export function createShell(deps: ShellDeps): Shell {
         if (padReady.left <= 0) lapsePad();
       }
       // The ready pad's card, then a notice that waits: whenever no card is open and the menu is in view.
-      if (!modal && (padReady !== null || notices.length > 0)) offerCards();
+      if (!modal && (padReady !== null || notices.length > 0 || newCode !== null || offerCode)) offerCards();
       textClock += realDt;
       if (textClock >= 1 / TEXT_HZ) {
         textClock = 0;
@@ -2127,8 +2161,16 @@ export function createShell(deps: ShellDeps): Shell {
       send({ type: 'seated' });
       render();
     },
+    takeUp(vesselId, name) {
+      if (machine.state().main === 'title' && deps.boot().playReady) begin();
+      const st = machine.state();
+      if (st.main !== 'hub' || st.lock !== null || modal) return false;
+      resume(vesselId, name);
+      return true;
+    },
     left() {
       overlayPanel = null;
+      if (!practiceOn() && !codeOffered) offerCode = true;
       send({ type: 'left' });
       render();
       // Back at the menu: a pad that came up meanwhile, then what the host had to say about the flight.

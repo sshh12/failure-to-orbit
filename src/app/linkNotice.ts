@@ -1,12 +1,20 @@
 /** What a pilot in flight is told of the link, in one line; null while there is nothing to say. */
 import type { LinkState, TimeView } from '@/core/contracts/net';
+import type { FlightSession } from '@/core/contracts/session';
 
-export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'reason'>, time: Pick<TimeView, 'rate' | 'limitedBy'> | null = null): string | null {
+/** Seconds a flight stands for ground that is not in before the pilot is told: most of it is in sooner. */
+const GROUND_PATIENCE = 2;
+/** The link of a practice flight. */
+export const NO_LINK: Pick<LinkState, 'state' | 'graceRemaining' | 'reason'> = { state: 'local', graceRemaining: null, reason: null };
+
+/** `groundWait`: seconds the flight has stood for ground that is not in. */
+export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'reason'>, time: Pick<TimeView, 'rate' | 'limitedBy'> | null = null, groundWait = 0): string | null {
   switch (link.state) {
     case 'online':
     case 'local':
       // (The link is up and the ship stands all the same: the sentence of what it waits for.)
-      return time !== null && time.rate === 0 && time.limitedBy?.kind === 'held' ? time.limitedBy.text.toUpperCase().replace(/(\d) S\b/g, '$1 s') : null;
+      if (time !== null && time.rate === 0 && time.limitedBy?.kind === 'held') return time.limitedBy.text.toUpperCase().replace(/(\d) S\b/g, '$1 s');
+      return groundWait > GROUND_PATIENCE ? 'WAITING FOR THE GROUND HERE TO LOAD' : null;
     case 'reconnecting': {
       const s = link.graceRemaining === null ? null : Math.ceil(link.graceRemaining);
       if (s === null) return 'CONNECTION LOST · RECONNECTING';
@@ -23,4 +31,13 @@ export function linkNotice(link: Pick<LinkState, 'state' | 'graceRemaining' | 'r
     default:
       return (link.reason ?? 'The universe cannot be reached.').toUpperCase();
   }
+}
+
+/** The notice of a flight, asked once a frame: it counts how long the flight has stood for its ground. */
+export function createFlightNotice(): (session: Pick<FlightSession, 'held'>, link: Parameters<typeof linkNotice>[0], time: Parameters<typeof linkNotice>[1], realDt: number) => string | null {
+  let groundWait = 0;
+  return (session, link, time, realDt) => {
+    groundWait = session.held ? groundWait + realDt : 0;
+    return linkNotice(link, time, groundWait);
+  };
 }

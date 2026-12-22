@@ -163,7 +163,7 @@ test("a page whose files the server's daily limits hold back says which limit an
   }
 });
 
-test('a fault in play is said in its own words, whatever a limit has refused beside it', async ({ browser }) => {
+test('a fault in play is not laid to a limit that has refused something beside it', async ({ browser }) => {
   const why = 'The game has sent out all it may in a day. This opens again at 00:00 UTC, in 5 h.';
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   await context.route('**/packs.json', (route) => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '3600' }, body: JSON.stringify({ error: why, retryAfterS: 3600 }) }));
@@ -181,9 +181,9 @@ test('a fault in play is said in its own words, whatever a limit has refused bes
       throw new Error('the graphics device is gone');
     };
   });
-  await expect(page.locator('#fatal-message')).toContainText('the graphics device is gone', { timeout: 30_000 });
+  await expect(page.locator('#fatal-message')).toContainText('Something in the game went wrong', { timeout: 30_000 });
   await page.waitForTimeout(1500);
-  await expect(page.locator('#fatal-message')).toContainText('the graphics device is gone');
+  await expect(page.locator('#fatal-message')).toContainText('Something in the game went wrong');
   await context.close();
 });
 

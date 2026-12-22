@@ -2,7 +2,7 @@
  * THE DEVICE IDENTITY IN A REAL BROWSER (`?mode=identity`; the lead's decision on request lead-15: the storage
  * of the device key is proven in Chrome only). `DeviceIdentity` of src/client/identity over
  * `indexedDbStorage(indexedDB, navigator.storage)`, real WebCrypto, a `BroadcastChannel` between tabs, and an
- * ACCOUNT SERVICE OF THIS PAGE in place of the API's routes (it keeps public keys and recovery codes in
+ * ACCOUNT SERVICE OF THIS PAGE in place of the API's routes (it keeps public keys in
  * `localStorage`, so that a reloaded page meets the service it created its account with, and verifies
  * signatures with WebCrypto as a gateway does).
  *
@@ -35,7 +35,6 @@ interface Account {
   id: string;
   callsign: string;
   key: string;
-  code: string;
 }
 
 const ACCOUNTS = 'fto-net-lab-accounts';
@@ -48,8 +47,6 @@ function keep(list: Account[]): void {
   localStorage.setItem(ACCOUNTS, JSON.stringify(list));
 }
 
-const newCode = (): string => base64(crypto.getRandomValues(new Uint8Array(9)));
-
 const bytesOf = (b64: string): Uint8Array<ArrayBuffer> => {
   const raw = atob(b64);
   const out = new Uint8Array(raw.length);
@@ -58,30 +55,13 @@ const bytesOf = (b64: string): Uint8Array<ArrayBuffer> => {
 };
 
 /** The account service of this page (what the API's routes do, in the page). */
-const service: IdentityApi & { verify(accountId: string, data: Uint8Array<ArrayBuffer>, signature: Uint8Array<ArrayBuffer>): Promise<boolean> } = {
+const service: Pick<IdentityApi, 'createAccount'> & { verify(accountId: string, data: Uint8Array<ArrayBuffer>, signature: Uint8Array<ArrayBuffer>): Promise<boolean> } = {
   async createAccount(callsign, publicKey) {
     const list = accounts();
     if (list.some((a) => a.callsign === callsign)) return { ok: false, reason: 'That callsign is taken' };
-    const a: Account = { id: crypto.randomUUID(), callsign, key: base64(publicKey), code: newCode() };
+    const a: Account = { id: crypto.randomUUID(), callsign, key: base64(publicKey) };
     keep([...list, a]);
-    return { ok: true, accountId: a.id, callsign, recoveryCode: a.code };
-  },
-  async recover(code, publicKey) {
-    const list = accounts();
-    const a = list.find((x) => x.code === code);
-    if (!a) return { ok: false, reason: 'That recovery code is not known' };
-    a.key = base64(publicKey);
-    a.code = newCode();
-    keep(list);
-    return { ok: true, accountId: a.id, callsign: a.callsign, recoveryCode: a.code };
-  },
-  async renewRecoveryCode(accountId) {
-    const list = accounts();
-    const a = list.find((x) => x.id === accountId);
-    if (!a) return { ok: false, reason: 'No such account' };
-    a.code = newCode();
-    keep(list);
-    return { ok: true, recoveryCode: a.code };
+    return { ok: true, accountId: a.id, callsign };
   },
   async verify(accountId, data, signature) {
     const a = accounts().find((x) => x.id === accountId);
@@ -99,7 +79,7 @@ export async function runIdentity(show: (text: string) => void): Promise<Identit
     listen: (handler) => (bus.onmessage = (event) => handler(event.data)),
     close: () => bus.close(),
   };
-  const identity = await DeviceIdentity.open({ storage, api: service, subtle: crypto.subtle, tabs });
+  const identity = await DeviceIdentity.open({ storage, api: service as Partial<IdentityApi> as IdentityApi, subtle: crypto.subtle, tabs });
   let created = false;
   if (identity.accountId === null) {
     const made = await identity.create(`LAB${Math.floor(Math.random() * 1e6).toString().padStart(6, '0')}`);

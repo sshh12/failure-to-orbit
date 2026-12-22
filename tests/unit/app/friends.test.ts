@@ -9,7 +9,7 @@ import { createNameplates, type PlatesInput } from '@/app/nameplates';
 import { MutableStore } from '@/client/net';
 import type { AxisAction, ButtonAction, CommandResult, PlayerCommands } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type FeedEvent, type Prompt, type RosterEntry, type TargetRef, type UniverseRules } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type Prompt, type RosterEntry, type TargetRef, type UniverseRules } from '@/core/contracts/net';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
@@ -58,6 +58,7 @@ class Page {
   readonly roster = new MutableStore<readonly RosterEntry[]>([]);
   readonly prompts = new MutableStore<readonly Prompt[]>([]);
   readonly feed = new MutableStore<readonly FeedEvent[]>([]);
+  readonly link = new MutableStore({ state: 'online' } as LinkState);
   readonly friends: Friends;
   ships: VesselSnapshot[] = [];
   target: TargetRef | null = null;
@@ -78,7 +79,7 @@ class Page {
     } as unknown as PlayerCommands;
     this.friends = createFriends({
       defs,
-      net: { stores: { roster: this.roster, prompts: this.prompts, feed: this.feed, rules: new MutableStore({ time: { inviteTime: 60 } } as UniverseRules) }, universe: { quick: (phrase, to) => void this.said.push([phrase, to]) } },
+      net: { stores: { link: this.link, roster: this.roster, prompts: this.prompts, feed: this.feed, rules: new MutableStore({ time: { inviteTime: 60 } } as UniverseRules) }, universe: { quick: (phrase, to) => void this.said.push([phrase, to]) } },
       shared: () => this.shared,
       me: () => 'BOB',
       commands: () => commands,
@@ -213,6 +214,16 @@ describe('time', () => {
     p.ahead = 14 * MINUTES;
     p.frame();
     expect(p.friends.view.time).toEqual({ live: false, label: '14 min ahead of live' });
+  });
+
+  it('nothing is called live while the connection is lost', () => {
+    const p = new Page();
+    p.link.set({ state: 'reconnecting' } as LinkState);
+    p.frame();
+    expect(p.friends.view.time).toEqual({ live: false, label: 'No connection' });
+    p.link.set({ state: 'online' } as LinkState);
+    p.frame();
+    expect(p.friends.view.time).toEqual({ live: true, label: 'LIVE' });
   });
 
   it('the first warp away from pilots who fly at the same time is held back once, with who is left behind, however far off they are', () => {

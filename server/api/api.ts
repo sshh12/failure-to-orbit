@@ -198,13 +198,13 @@ export class Api {
         const key = bytesOf(body.publicKey);
         if (typeof body.callsign !== 'string' || key === null) return refuse({ status: 400, reason: 'callsign and publicKey (base64) are needed' });
         const r = await d.accounts.create(body.callsign, key, req.address, now);
-        return r.ok ? served(201, { accountId: r.accountId, callsign: r.callsign, recoveryCode: r.recoveryCode }) : refuse(r);
+        return r.ok ? served(201, { accountId: r.accountId, callsign: r.callsign }) : refuse(r);
       }
       case '/api/recover': {
         const key = bytesOf(body.publicKey);
         if (typeof body.code !== 'string' || body.code.length > 64 || key === null) return refuse({ status: 400, reason: 'code and publicKey (base64) are needed' });
         const r = await d.accounts.recover(body.code, key, req.address, now);
-        return r.ok ? served(200, { accountId: r.accountId, callsign: r.callsign, recoveryCode: r.recoveryCode }) : refuse(r);
+        return r.ok ? served(200, { accountId: r.accountId, callsign: r.callsign }) : refuse(r);
       }
       // (THE THREE PROOFS: each over a sentence that ends with a nonce of `GET /api/challenge`, spent when presented; review 1, finding 3.)
       case '/api/recovery/renew': {

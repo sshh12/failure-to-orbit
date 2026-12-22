@@ -1,7 +1,7 @@
 /** The words of the link: what a pilot in flight is told, and which callsigns the page takes and proposes. */
 import { describe, expect, it } from 'vitest';
 import { callsignProblem, suggestCallsign } from '@/app/callsign';
-import { linkNotice } from '@/app/linkNotice';
+import { linkNotice, NO_LINK } from '@/app/linkNotice';
 
 describe('the notice in flight', () => {
   it('is silent while the link is up, and counts down the held seat while it is not', () => {
@@ -15,6 +15,14 @@ describe('the notice in flight', () => {
     const waits = { kind: 'held', text: 'Waiting for the other pilots: 8 s at most', vesselIds: [], accountIds: [] } as const;
     expect(linkNotice(online, { rate: 0, limitedBy: { ...waits, vesselIds: [], accountIds: [] } })).toBe('WAITING FOR THE OTHER PILOTS: 8 s AT MOST');
     expect(linkNotice(online, { rate: 1, limitedBy: null })).toBeNull();
+  });
+
+  it('says that the flight waits for the ground when that lasts, not while the ground comes in as usual', () => {
+    const online = { state: 'online', graceRemaining: null, reason: null } as const;
+    expect(linkNotice(online, { rate: 0, limitedBy: null }, 0.5)).toBeNull();
+    expect(linkNotice(online, { rate: 0, limitedBy: null }, 5)).toMatch(/WAITING FOR THE GROUND/);
+    expect(linkNotice(NO_LINK, null, 5)).toMatch(/WAITING FOR THE GROUND/);
+    expect(linkNotice({ state: 'reconnecting', graceRemaining: 30, reason: null }, { rate: 0, limitedBy: null }, 5)).toMatch(/CONNECTION LOST/);
   });
 
   it('gives the server’s reason for a refusal', () => {
