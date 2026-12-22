@@ -635,7 +635,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       gates: () => ({
         // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
         ground: !sim.held,
-        models: features.ocean.isIdle?.() !== false && core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        models: core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        sea: features.ocean.isIdle?.() !== false,
       }),
       // What the arrival will show is asked for when the camera sets off (it is in already on the home site, asked
       // behind the title's key; a launch to another site or of another craft finds it on its way).
