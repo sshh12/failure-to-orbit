@@ -41,16 +41,16 @@ function dock(rg: Rig): void {
   pair.integrated = pair.inContact = false;
 }
 
-/** The two part, a kilometre between them. */
-function undock(rg: Rig): void {
+/** The two part: `gap` metres between them, drifting apart at `drift` m/s. */
+function undock(rg: Rig, gap = 1000, drift = 0): void {
   const rec = rg.u.vessel(rg.u.pilots.get('ann')!.vesselId!)!;
   const island = rg.u.islands.get(rec.islandId!)!;
   const at = rg.u.stateAt(rec, island.tick)!;
   const about = rg.system.stateRoot(rec.bodyId, island.tick / TPS);
   const r = { x: at.r.x - about.r.x, y: at.r.y - about.r.y, z: at.r.z - about.r.z };
   const v = { x: at.v.x - about.v.x, y: at.v.y - about.v.y, z: at.v.z - about.v.z };
-  const piece = (craftId: string, away: number) => ({ craftIds: [craftId], bodyId: rec.bodyId, landed: false, r: { ...r, x: r.x + away }, v, radius: 5, massKg: 10_000 });
-  for (const out of rg.u.undock(rec.id, [piece('kestrel', 0), piece('heron', 1000)], (accountId) => (accountId === 'ann' ? 'kestrel' : 'heron'))) out.integrated = false;
+  const piece = (craftId: string, away: number) => ({ craftIds: [craftId], bodyId: rec.bodyId, landed: false, r: { ...r, x: r.x + away }, v: { ...v, x: v.x + (away > 0 ? drift : 0) }, radius: 5, massKg: 10_000 });
+  for (const out of rg.u.undock(rec.id, [piece('kestrel', 0), piece('heron', gap)], (accountId) => (accountId === 'ann' ? 'kestrel' : 'heron'))) out.integrated = false;
 }
 
 describe('a docked pair and a Join', () => {
@@ -97,6 +97,13 @@ describe('a pair that docks and parts', () => {
     rg.wait(10);
     expect(lead(rg, stays) - at).toBeCloseTo(0, 1);
     expect(lead(rg, goes) - at).toBeGreaterThan(400);
+  });
+
+  it('ships that have just undocked and drift apart are free at once: nobody has to wait for ten metres between them', async () => {
+    const rg = await warpedTogether();
+    undock(rg, 9, 0.08);
+    expect(warp(rg, 'ann', 50)).toMatchObject({ ok: true, rate: 50 });
+    expect(warp(rg, 'bob', 50)).toMatchObject({ ok: true, rate: 50 });
   });
 
   it('a question that is open when they part goes with the dock: nobody warps, and there is no card to answer', async () => {

@@ -13,13 +13,12 @@ import { spanText } from '@/core/spans';
 import { chainHorizon } from '@/sim/orbit/conjunction';
 import { releaseCopy } from './claims';
 import { askedBy, scheduleTick } from './clock';
-import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, touchClock } from './clockPlan';
+import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
 import { joinDistance, toPassive } from './islands';
 import { padHolds } from './pads';
 import { TPS, byAccount, byVessel, msOf, ticksOf, type ClockRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
-import { craftText } from './pilotList';
 import { screenAgainstClock, screenVessel } from './screening';
 import { carryLimit, joinWait, partyOf } from './solid';
 import { forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
@@ -293,13 +292,6 @@ function moveInTime(u: UniverseCore, pilot: PilotRec, stampTick: number, request
   }
 }
 
-/** A vessel in a sentence for a player: "HERON's Kestrel". */
-function shipText(u: UniverseCore, vesselId: string): string {
-  const rec = u.vessels.get(vesselId);
-  const craft = rec?.crafts.find((c) => c.command) ?? rec?.crafts[0];
-  return craft ? craftText(u, craft) : 'another ship';
-}
-
 /**
  * A PILOT WHO STANDS ON HER PAD ON A CLOCK OF HER OWN (her island fell behind, the friend whose time she launched at warped on)
  * MAY GO TO A CLOCK THAT IS NOT BEHIND HER WHILE THE PAD IS BOOKED FOR HER THERE: she stands on it at that tick too, and
@@ -341,7 +333,7 @@ function shedGuests(u: UniverseCore, clock: ClockRec, host: string, tick: number
     const rec = u.vessels.get(id);
     if (!rec) continue;
     const leave = mayLeave(u, rec, tick);
-    if (!leave.ok) return refuse(`${u.callsignOf(guests.find((g) => g.vesselId === id)!.accountId)} cannot leave this clock now: ${leave.reason}`);
+    if (!leave.ok) return refuse(`${u.callsignOf(guests.find((g) => g.vesselId === id)!.accountId)} cannot be left behind yet: ${leave.reason}`);
   }
   for (const id of vessels) {
     const rec = u.vessels.get(id);

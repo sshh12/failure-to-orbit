@@ -132,6 +132,28 @@ describe('two friends meet in orbit', () => {
     for (const f of [ann, bob]) told(f);
   }, 120_000);
 
+  it('one asks for a warp: nothing moves before the other has said yes; then both go; neither can be taken along by a jump of the other', async () => {
+    const clocks = () => ['ann', 'bob'].map((who) => m.world.server.u.clocks.get(m.world.server.u.pilots.get(who)!.clockId!)!);
+    const live = m.world.server.u.live;
+    const card = (f: Friend): string[] => f.bot.session.stores.prompts.get().map((p) => p.text);
+    ann.bot.session.commands.setWarpLevel(1);
+    await m.world.run(1);
+    expect(clocks()).toEqual([live, live]);
+    expect([card(ann), card(bob)]).toEqual([[], ['ANN asks you to warp together, at 2x']]);
+    bob.bot.session.commands.replyProposal!(bob.bot.session.stores.prompts.get()[0]!.id, true);
+    await m.world.run(5);
+    expect(clocks().map((c) => [c === live, c.rate])).toEqual([[false, 2], [false, 2]]);
+    expect(card(bob)).toEqual([]);
+    sameShip();
+    bob.bot.session.commands.setWarpLevel(0);
+    await m.world.run(1);
+    expect(clocks().map((c) => c.rate)).toEqual([1, 1]);
+    ann.bot.session.commands.jump!({ tick: ann.bot.session.peek().time.myTick + 3600 * 120 });
+    await m.world.run(1);
+    expect(refusals(ann).at(-1)).toBe('BOB is docked to you: undock first');
+    sameShip();
+  }, 120_000);
+
   it('the guest undocks: each has the own ship back and flies it, and sees the other drift away', async () => {
     expect(bob.bot.session.commands.undock!(bob.port).ok).toBe(true);
     await m.world.run(6);
@@ -156,5 +178,13 @@ describe('two friends meet in orbit', () => {
     await m.world.run(2);
     for (const f of [ann, bob]) expect(f.bot.session.peek().readouts.sasMode).toBe('prograde');
     expect(refusals(bob)).toHaveLength(refused);
+  }, 120_000);
+
+  it('apart by a few metres, each warps when they like: the other is not asked and stays', async () => {
+    await m.world.run(10);
+    ann.bot.session.commands.setWarpLevel(1);
+    await m.world.run(3);
+    expect([ann, bob].map((f) => f.bot.session.peek().time.rate)).toEqual([2, 1]);
+    expect(bob.bot.session.stores.prompts.get()).toEqual([]);
   }, 120_000);
 });

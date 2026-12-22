@@ -49,7 +49,7 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
     expect(seen[2]).toBeCloseTo(73.95, 1);
   }, 120_000);
 
-  it('ON REAL ISLANDS, the reviewer\'s scenario: two ferries at rest 60 m apart, both piloted, in one island: no U5 pair is opened between them and `setRate 2x` is allowed (U11: proximity alone never blocks); what refuses is a miss inside Ra + Rb + 10 m, which is 39.4 m for two ferries and was 75.8 m', async () => {
+  it('ON REAL ISLANDS, the reviewer\'s scenario: two ferries at rest 60 m apart, both piloted, in one island: no U5 pair is opened between them and `setRate 2x` is allowed (U11: proximity alone never blocks); what refuses is a coming miss inside Ra + Rb + 10 m, which is 39.4 m for two ferries and was 75.8 m', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     rg.parked('alpha', 'ann', 0, rg.u.liveTick(), FERRY);
     rg.parked('beta', 'bob', 60, rg.u.liveTick(), FERRY);
@@ -70,7 +70,7 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
     expect(rg.u.pilots.get('bob')!.clockId).not.toBe('live');
   }, 120_000);
 
-  it('two ferries at rest 34 m apart (the two extents 4.6 m from each other, inside the encounter margin of U11): no U5 pair either, and the departure IS refused for the predicted contact', async () => {
+  it('two ferries at rest 34 m apart (the two extents 4.6 m from each other, inside the encounter margin of U11): no U5 pair either, and either may leave: they do not come closer', async () => {
     const rg = await hostRig(undefined, { padDuties: false });
     rg.parked('alpha', 'ann', 0, rg.u.liveTick(), FERRY);
     rg.parked('beta', 'bob', 34, rg.u.liveTick(), FERRY);
@@ -79,9 +79,7 @@ describe('review 2, finding N4: the radius of a row is the vessel\'s extent abou
     rg.run(2);
     const alpha = rg.u.vessel('alpha')!;
     expect([...rg.u.islands.get(alpha.islandId!)!.clearing.keys()]).toEqual([]);
-    const answer = rg.u.timeRequest('bob', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) });
-    expect(answer).toMatchObject({ ok: false });
-    expect(answer.reason).toMatch(/Cannot leave: contact with alpha predicted within 30 s/);
+    expect(rg.u.timeRequest('bob', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) })).toMatchObject({ ok: true, rate: 2 });
   }, 120_000);
 });
 

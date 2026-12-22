@@ -782,7 +782,7 @@ describe('U11: leaving a clock', () => {
     const rg = await pair({ x: 400, y: 0, z: 0 }, { x: -20, y: 0, z: 0 });
     const refused = rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: 1 });
     expect(refused.ok).toBe(false);
-    expect(refused.reason).toMatch(/contact with b predicted within 30 s/);
+    expect(refused.reason).toMatch(/^Too close to BOB's b: the two would touch within 30 s$/);
     expect(rg.u.pilots.get('ann')!.clockId).toBe('live');
     // The same closing speed from 2 km is 100 s away: proximity alone never blocks.
     const rg2 = await pair({ x: 2000, y: 0, z: 0 }, { x: -20, y: 0, z: 0 });
