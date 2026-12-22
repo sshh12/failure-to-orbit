@@ -559,6 +559,9 @@ export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonl
     accepting.add(a);
     for (const other of u.accounts.values()) if (other.follow === a) accepting.add(other.id);
   }
+  // NOBODY IS CARRIED THROUGH TIME BY ANOTHER PILOT'S JUMP: who sits in a ship that is docked to this one has a word in it.
+  const docked = u.pilotsAboard(rec.id).filter((p) => p.connected && !accepting.has(p.accountId)).map((p) => u.callsignOf(p.accountId));
+  if (docked.length > 0) return refuse(`${docked.join(' and ')} ${docked.length > 1 ? 'are' : 'is'} docked to you: undock first`);
   let carry: number | null = null;
   for (const c of rec.crafts) {
     if (c.ownerId === null || accepting.has(c.ownerId)) continue;
@@ -641,7 +644,6 @@ function leaveCopies(u: UniverseCore, clock: ClockRec): void {
 
 function jumpToTick(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: VesselRec, tick: number, toTick: number): TimeAnswer {
   if (toTick <= tick) return refuse('You can only move forward');
-  const aboard = u.pilotsAboard(rec.id).map((p) => p.accountId);
   const refusal = jumpRefusal(u, rec, [pilot.accountId], tick, toTick);
   if (refusal) return refusal;
   let target = clock;
@@ -694,7 +696,7 @@ function jumpToTick(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec: Vess
     leaveCopies(u, clock);
     repaceFrom(u, clock);
   }
-  setAccepted(u, target, pilot.accountId, aboard);
+  setAccepted(u, target, pilot.accountId);
   target.requestedRate = Math.min(target.requestedRate, 1);
   for (const m of target.members.values()) {
     if (m.requestedRate <= 1) continue;
@@ -939,7 +941,7 @@ function acceptInvite(u: UniverseCore, pilot: PilotRec, id: string, invited: Pen
     // (Told once: the inviter knows then that somebody is trying.)
     if (!invited.refusedTold) {
       u.pendingLinks.set(id, { ...invited, refusedTold: true });
-      u.effect({ kind: 'notice', accountIds: [invited.from], notice: 'invite', text: `${u.callsignOf(pilot.accountId)} wants to join you and cannot yet: ${answer.reason ?? 'refused'}`, vesselIds: [], untilUpMs: null });
+      u.effect({ kind: 'notice', accountIds: [invited.from], notice: 'invite', text: `${u.callsignOf(pilot.accountId)} wants to join you and cannot yet. They were told: "${answer.reason ?? 'not now'}"`, vesselIds: [], untilUpMs: null });
     }
     return answer;
   }
