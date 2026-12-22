@@ -375,7 +375,7 @@ const BUTTON_TEXT: Record<Exclude<ButtonAction, `sas:${string}`> | UiAction, { g
   toggleLegs: { group: 'Systems', text: 'Landing gear' },
   toggleLights: { group: 'Systems', text: 'Lights' },
   toggleFineControl: { group: 'Attitude', text: 'Fine control' },
-  toggleNavballMode: { group: 'Time & navigation', text: 'Navball surface / orbit' },
+  toggleNavballMode: { group: 'Time & navigation', text: 'Navball surface / orbit / target' },
   warpUp: { group: 'Time & navigation', text: 'Faster time warp' },
   warpDown: { group: 'Time & navigation', text: 'Slower time warp' },
   warpStop: { group: 'Time & navigation', text: 'Stop time warp' },

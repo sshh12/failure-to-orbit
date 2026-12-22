@@ -157,4 +157,31 @@ describe('two friends meet in orbit', () => {
     for (const f of [ann, bob]) expect(f.bot.session.peek().readouts.sasMode).toBe('prograde');
     expect(refusals(bob)).toHaveLength(refused);
   }, 120_000);
+
+  it('with the other ship as the target, prograde and retrograde follow the drift between them: a push against it brings her to a stop beside him', async () => {
+    const { commands } = ann.bot.session;
+    const push = { ...STILL, translate: { x: 0, y: 1, z: 0 } };
+    /** What the server has between the two, m/s. */
+    const drift = (): number => {
+      const [a, b] = [ann, bob].map((f) => m.world.server.host.islandOfMember(f.vesselId)!.island.member(f.vesselId)!.vessel);
+      return v3.dist(a!.v, b!.v);
+    };
+    expect(commands.setTarget({ kind: 'vessel', id: bob.vesselId }).ok).toBe(true);
+    commands.setSasMode('antiTarget');
+    await m.world.run(60);
+    ann.bot.pilot = () => push;
+    await m.world.run(20, () => drift() > 1.5);
+    ann.bot.pilot = () => STILL;
+    await m.world.run(1);
+    expect(drift()).toBeGreaterThan(1.4);
+
+    expect(commands.setNavballMode('target').ok).toBe(true);
+    commands.setSasMode('retrograde');
+    await m.world.run(60);
+    ann.bot.pilot = () => push;
+    await m.world.run(30, () => ann.bot.session.peek().readouts.target!.relSpeed! < 0.3);
+    ann.bot.pilot = () => STILL;
+    await m.world.run(1);
+    expect(drift()).toBeLessThan(0.4);
+  }, 180_000);
 });

@@ -12,7 +12,7 @@
  * - Refused commands (warp limits, staging lockout, no node for maneuver hold...) are reported through
  *   `notify`, which the app connects to Hud.notify.
  */
-import type { ActiveController, ButtonAction, CommandResult, ControlContext, ControlInputs, InputFrame, PlayerCommands, SasMode } from '@/core/contracts/controls';
+import type { ActiveController, ButtonAction, CommandResult, ControlContext, ControlInputs, InputFrame, NavballMode, PlayerCommands, SasMode } from '@/core/contracts/controls';
 import type { SimSnapshot } from '@/core/contracts/sim';
 
 /** Throttle lever travel per second of real time with the throttle key held. */
@@ -52,6 +52,12 @@ const CONTROLLER_ACTIONS: ReadonlySet<string> = new Set<ButtonAction>([
   'nextVessel',
   'prevVessel',
 ]);
+
+/** The way round of the navball's key: surface, orbit and, with a ship targeted, the target. */
+const nextNavballMode = (s: SimSnapshot): NavballMode => {
+  const modes: NavballMode[] = s.readouts.sasModesAvailable.includes('target') ? ['surface', 'orbit', 'target'] : ['surface', 'orbit'];
+  return modes[(modes.indexOf(s.navball.mode) + 1) % modes.length]!;
+};
 
 /** True for actions the flight controller turns into PlayerCommands / lever changes. */
 export const isControllerAction = (a: ButtonAction): boolean => CONTROLLER_ACTIONS.has(a) || a.startsWith('sas:');
@@ -100,7 +106,7 @@ export function createFlightController(opts: FlightControllerOptions = {}): Flig
       case 'toggleFineControl':
         return report('Fine control', cmd.setFineControl(!ro.fineControl));
       case 'toggleNavballMode':
-        return report('Navball mode', cmd.setNavballMode(snap.navball.mode === 'surface' ? 'orbit' : 'surface'));
+        return report('Navball mode', cmd.setNavballMode(nextNavballMode(snap)));
       case 'warpUp':
         return report('Time warp', cmd.setWarpLevel(snap.warp.index + 1));
       case 'warpDown':

@@ -15,7 +15,7 @@ import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
 import type { BodyFrames } from '../island/frames';
-import { defaultNavballMode, navballModeAfter } from '../nav/navball';
+import { defaultNavballMode, NAVBALL_SWITCH_HYSTERESIS, navballModeAfter } from '../nav/navball';
 import { chainClosestApproaches, chainOf, ownChain, targetApproachMarkers, type ChainApproach, type ChainEval } from '../orbit/chainApproach';
 import { nodeBurnInfo, nodeDeltaVInertial, type BurnEngine } from '../orbit/maneuver';
 import { predictPatchesWithOrbits, stateOnPatches, THREE_PERIOD_ENCOUNTER_SEARCH, type PatchWithOrbit } from '../orbit/patches';
@@ -102,10 +102,25 @@ export class Planning {
     this.prevNavAltitude = altitude;
   }
 
-  /** The automatic switch between the surface and the orbit mode by altitude, with hysteresis (the target mode is the pilot's choice and stays). */
-  followAltitude(altitude: number, switchAltitude: number): void {
-    if (this.navballMode !== 'target') this.navballMode = navballModeAfter(this.navballMode, this.prevNavAltitude, altitude, switchAltitude);
+  /**
+   * Deep in the air: the ball shows the path through it and nothing else. The holds follow the ball, and a nose held along
+   * the orbit there stands across the airflow and breaks the ship.
+   */
+  private inAir = false;
+
+  /** The automatic switch between the surface and the orbit mode by altitude, with hysteresis (the target mode is the pilot's choice and stays, out of the air). */
+  followAltitude(altitude: number, switchAltitude: number, air: boolean): void {
+    this.inAir = air && altitude <= switchAltitude * (1 - NAVBALL_SWITCH_HYSTERESIS);
+    if (this.inAir) this.navballMode = 'surface';
+    else if (this.navballMode !== 'target') this.navballMode = navballModeAfter(this.navballMode, this.prevNavAltitude, altitude, switchAltitude);
     this.prevNavAltitude = altitude;
+  }
+
+  /** The pilot's choice. Returns why not, or null when it was made. */
+  chooseNavball(mode: NavballMode): string | null {
+    if (this.inAir && mode !== 'surface') return 'This deep in the air the navball shows the airflow';
+    this.navballMode = mode;
+    return null;
   }
 
   // ------------------------------------------------------------------------------------------ target
@@ -334,7 +349,9 @@ export class Planning {
 
   /**
    * Node burn bookkeeping after an advance: lock the remaining delta-v vector when the burn nears, complete
-   * the node when it is flown. Returns the node that was dropped, if one was: `completed` says how.
+   * the node when it is flown, also under power: what is left points the other way from there, and a hold that
+   * followed it would turn the ship round with its engines running. Returns the node that was dropped, if one was:
+   * `completed` says how.
    */
   updateBurn(s: PlanSubject): { id: string; completed: boolean } | null {
     const node = this.sortedNodes()[0];
@@ -356,7 +373,7 @@ export class Planning {
     }
     const rem = this.burn.dvRemaining;
     const mag = v3.len(rem);
-    if (mag < NODE_COMPLETE_DV || (v3.dot(rem, this.burn.dv0) < 0 && v.throttle === 0)) return { id: node.id, completed: true };
+    if (mag < NODE_COMPLETE_DV || v3.dot(rem, this.burn.dv0) < 0) return { id: node.id, completed: true };
     return null;
   }
 

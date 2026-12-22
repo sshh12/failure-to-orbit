@@ -436,12 +436,11 @@ test('keyboard: throttle, SAS, navball mode, displays, views and map, warp, paus
   await press(page, 'Digit1');
   b = await until(page, `b.sasEnabled && b.sasMode === 'stability'`, 5_000);
 
-  // Navball mode (Tab) and the cockpit displays (9, 0, -).
-  const nav = b.navballMode;
+  // In the air the navball stays on the airflow, and Tab says why.
   await press(page, 'Tab');
-  await until(page, `b.navballMode !== '${nav}'`, 5_000);
-  await press(page, 'Tab');
-  await until(page, `b.navballMode === '${nav}'`, 5_000);
+  await expect(page.getByText(/the navball shows the airflow/).first()).toBeVisible();
+  expect((await brief(page)).navballMode).toBe('surface');
+  // The cockpit displays (9, 0, -).
   const pages0 = await page.evaluate(() => window.__app!.mfdPages());
   await press(page, 'Digit9');
   const pages1 = await page.evaluate(() => window.__app!.mfdPages());
@@ -599,6 +598,12 @@ test('in low orbit: the map takes the pointer, a node is added and Shift-dragged
   await openGame(page, '?scenario=qa-leo');
   await waitIdle(page, 8, BOOT_MS);
   await shoot(page, 'leo-chase', { minNonBlack: 0.2 });
+  // The navball key goes round its modes up here.
+  const nav = (await brief(page)).navballMode;
+  await press(page, 'Tab');
+  await until(page, `b.navballMode !== '${nav}'`, 5_000);
+  await press(page, 'Tab');
+  await until(page, `b.navballMode === '${nav}'`, 5_000);
   // The default chase framing has the Earth in the frame; the player's turn is kept, the reset returns to it.
   const framing = (): Promise<{ auto: boolean; pitch: number; zoom: number; roll: number; distance: number }> => page.evaluate(() => window.__app!.chaseFraming());
   const earthInFrame = async (): Promise<boolean> => (await page.evaluate(() => window.__app!.bodiesInFrame())).some((x) => !x.star);
