@@ -61,8 +61,8 @@ npx tsx tools/pack/cli.ts verify
 node deploy/railway/provision.mjs services --dry-run
 node deploy/railway/provision.mjs services
 
-# 3. Database settings, once.
-node deploy/railway/provision.mjs ops pgsettings && railway logs --service ops
+# 3. Database settings, once. The first command names the log to read.
+node deploy/railway/provision.mjs ops pgsettings
 railway restart --service postgres && node deploy/railway/provision.mjs ops-delete
 
 # 4. The program. `deploy` uploads the committed files of HEAD, Railway builds them, and it returns when they run.
