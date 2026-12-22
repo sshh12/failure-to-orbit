@@ -198,9 +198,9 @@ export type ReservationState = 'none' | 'requested' | 'granted' | 'denied' | 'co
 
 /** What a pilot's absence does to her levers: the host turns its up-time timers into "at tick k" (U16). */
 export type IslandTimer =
-  /** Her link is lost: rotation and translation are released and the SAS holds the vessel steady. */
+  /** Her link is lost: rotation and translation are released, and a vessel whose SAS is off is held where it points. */
   | 'handsOff'
-  /** Looked at while she is away: the throttle is closed, unless the vessel would come down without its engines (`comesDown`). */
+  /** She is away and the vessel stays up without its engines (the directory's judgement): the throttle is closed. */
   | 'enginesOff';
 
 interface InputBase {
@@ -389,7 +389,7 @@ export const INPUT_REPLICATION: { readonly [K in IslandInput['kind']]: InputRepl
   remove: { replica: 'apply', steps: 'always', what: 'the membership: the member leaves (its departure)' },
   reservation: { replica: 'apply', steps: 'always', what: "an admitted copy's reservation, and with it what the weld rule may take (`Island.weldable`)" },
   destruct: { replica: 'authoritative', steps: 'always', what: "a range-safety destruct is told to a replica by the 'destroy' operation it makes (every part of the vessel, cause 'explosion', stamped at its tick) and the departure that follows; a replica follows that operation as it follows every other, and the input applied as well would destroy the vessel a second time" },
-  timer: { replica: 'apply', steps: 'always', what: "a pilot away: her stick released with the SAS on, her throttle closed where the vessel stays up without it" },
+  timer: { replica: 'apply', steps: 'always', what: "a pilot away: her stick released with the SAS on, her throttle closed" },
   rate: { replica: 'apply', steps: 'always', what: "the island's clock rate (and with it the canonical cut's grid)" },
   mergeAt: { replica: 'apply', steps: 'always', what: 'the merge tick the island does not pass' },
   protect: { replica: 'apply', steps: 'always', what: "the member's protection from every weld (`Island.weldable`)" },

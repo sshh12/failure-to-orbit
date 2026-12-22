@@ -12,8 +12,9 @@
  *
  *   at once                the stick is released and the SAS holds the craft steady: whatever way the pilot was
  *                          just steering is not steered on for as long as the link is gone;
- *   every `engineCheck`    the throttle is closed, unless the craft would come down without its engines: a climb
- *                          goes on climbing, and stops burning once it is in an orbit that stays up.
+ *   every `engineCheck`    the throttle is closed once the craft stays up without its engines for as long as its seat
+ *                          is held: a climb goes on climbing until its pilot can find it still up there, and no burn
+ *                          in orbit goes on without her, whatever it was for.
  *
  * Its clock: a private one above 1x goes to hold at max(last stamped tick, committed head); in company the
  * member counts as asking 1x for itself, and is forked when the others run on (U11).
@@ -23,8 +24,9 @@
  * input, paced by its pacing clock. A vessel is never taken from an island during contact.
  */
 import type { IslandInput, IslandTimer } from '@/sim/island';
+import { makeOrbit, nextRadiusCrossing } from '@/sim/orbit';
 import { chainHorizon } from '@/sim/orbit/conjunction';
-import { fallBehind, holdsAgain, secondsText } from './behind';
+import { secondsText } from './behind';
 import { commit, dropCopies, islandParty, releaseCopy } from './claims';
 import { reanchor, scheduleTick } from './clock';
 import { dropClockIfEmpty, forkVessel, mayLeave, newPrivateClock, planClock, rebind, settle, touchClock } from './clockPlan';
@@ -83,11 +85,23 @@ function isSolo(u: UniverseCore, pilot: PilotRec, rec: VesselRec, island: Island
 const GRACE_END = timerKind('graceEnd', (u, accountId: string) => void endSeat(u, accountId, false));
 const ENGINE_CHECK = timerKind('engineCheck', (u, accountId: string) => {
   const pilot = u.pilot(accountId);
-  if (!pilot || pilot.connected) return;
+  const rec = pilot && !pilot.connected && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
+  if (!pilot || !rec) return;
+  if (fallsWithin(u, rec, u.rules.disconnect.reconnectGrace - (u.up - (pilot.lostUpMs ?? u.up)) / 1000)) watchEngines(u, accountId);
   // (A craft that coasts burns nothing: its island is not made to step for it.)
-  if (pilot.vesselId !== null && u.vessel(pilot.vesselId)?.integrated) timerInput(u, pilot, 'enginesOff');
-  watchEngines(u, accountId);
+  else if (rec.integrated) timerInput(u, pilot, 'enginesOff');
 });
+
+/** Without its engines the craft is in the air or on the ground in less than `seconds`. (One that stands is held up by what it stands on.) */
+function fallsWithin(u: UniverseCore, rec: VesselRec, seconds: number): boolean {
+  if (rec.landed) return false;
+  const body = u.system.body(rec.bodyId);
+  const top = body.radius + (body.def.atmosphere?.simTop ?? 0);
+  if (Math.hypot(rec.x, rec.y, rec.z) <= top) return true;
+  const orbit = makeOrbit(rec.bodyId, body.mu, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz }, 0);
+  const down = nextRadiusCrossing(orbit, top, -1, 0);
+  return down !== null && down < seconds;
+}
 const watchEngines = (u: UniverseCore, accountId: string): void => u.arm(`engines:${accountId}`, u.up + u.rules.disconnect.engineCheck * 1000, ENGINE_CHECK, accountId);
 
 function timerInput(u: UniverseCore, pilot: PilotRec, timer: IslandTimer): void {
@@ -125,18 +139,14 @@ export function strikeAcceptance(u: UniverseCore, clock: ClockRec, accountId: st
 }
 
 /**
- * FLIGHTS IN PROGRESS AFTER A RESTART ARE HELD FOR THEIR PILOTS
- * (the lead's decision of 2026-12-02: "no burn flown without its pilot"). An island that is not
- * quiescent (thrust, air or contact acts on a member) and has a pilot aboard STARTS HELD (`heldFor: 'pilots'`)
- * until every pilot attached before the outage has resumed (`socketBack`) or its reconnect grace has ended
- * (`endSeat`), whichever comes first: `releasePilotHold`. It then steps at 1x from the recovered tick. While its
- * clock stands (the resume window holds the live clock and the cohorts) it stands with it; where its clock runs
- * (a private or shared clock at once, the live clock from the window's end: `pilotHoldsBehind`) it leaves onto
- * its own clock, held, and is BEHIND (U18), and its pilots rejoin by the one key when it is quiescent.
- * A quiescent island is not held: it is a function of the tick. Called by `Universe.restarted` before the
- * sockets are declared lost.
+ * FLIGHTS IN PROGRESS WAIT FOR THEIR PILOTS AFTER A RESTART. An island that is not quiescent (thrust, air or contact acts
+ * on a member) and has a pilot aboard starts held (`heldFor: 'pilots'`), and its WHOLE CLOCK stands with it: whoever
+ * flies on the same clock, in another island too, waits as well and is not moved in time against it. (The live clock and
+ * the cohorts stand by the resume window, `Universe.resume`; any other by its plan, `clockPlan.situation`.) A quiescent
+ * island is not held: it is a function of the tick. Called by `Universe.restarted` before the sockets are declared lost.
  */
 export function holdForPilots(u: UniverseCore): void {
+  const clocks = new Set<string>();
   for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     if (island.dissolved || islandPilots(u, island).length === 0) continue;
     let quiescent = true;
@@ -144,22 +154,17 @@ export function holdForPilots(u: UniverseCore): void {
       const rec = u.vessels.get(id);
       if (rec && (rec.integrated || rec.inContact || rec.softCapture)) quiescent = false;
     }
-    if (!quiescent) island.heldFor.add('pilots');
+    if (quiescent) continue;
+    island.heldFor.add('pilots');
+    clocks.add(island.clockId);
   }
-  pilotHoldsBehind(u, false);
+  for (const id of clocks) planAtOnce(u, id);
 }
 
-/**
- * An island held for its pilots whose clock RUNS is behind it, held (U18: rate 0), on a clock of its own. `all`:
- * the resume window has ended and the live clock and the cohorts run too (`Universe.resumed`).
- */
-export function pilotHoldsBehind(u: UniverseCore, all: boolean): void {
-  for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    if (island.dissolved || !island.heldFor.has('pilots')) continue;
-    const clock = u.clockOf(island.clockId);
-    if (!clock || (clock.behind && clock.behindRate === 0)) continue;
-    if (all || (clock.kind !== 'live' && clock.kind !== 'cohort')) fallBehind(u, island.id, 0, 'pilots');
-  }
+/** The plan of a clock that stands or goes on where it is, without a rate change's lead. */
+function planAtOnce(u: UniverseCore, clockId: string): void {
+  const clock = u.clockOf(clockId);
+  if (clock) planClock(u, clock, undefined, false);
 }
 
 /** Whether an island on the live clock or a cohort is held for a pilot who has not come back after a restart. */
@@ -173,16 +178,22 @@ export function awaitsPilots(u: UniverseCore): boolean {
 }
 
 /**
- * The hold of an island for its pilots ends when nobody aboard is still awaited (every pilot of before the outage
- * is back, or its seat ended with its grace, or it is aboard no longer): the island steps at 1x from the tick it
- * was recovered at, on the clock it is on (its own, behind, when its clock ran on meanwhile).
+ * An island waits no longer when every pilot aboard is back or has left it (the seat of one who stays away ends with the
+ * grace), or, `waited`, when the others have waited long enough. A pilot who is still away then is away as after any lost
+ * link: the craft flies on, its stick released, and its engines are looked at.
  */
-export function releasePilotHold(u: UniverseCore, island: IslandRec | null): void {
+export function releasePilotHold(u: UniverseCore, island: IslandRec | null, waited = false): void {
   if (!island || !island.heldFor.has('pilots')) return;
-  for (const p of u.pilots.values()) if (!p.connected && p.vesselId !== null && island.vessels.has(p.vesselId)) return;
+  const away = [...u.pilots.values()].filter((p) => !p.connected && p.vesselId !== null && island.vessels.has(p.vesselId));
+  if (away.length > 0 && !waited) return;
   island.heldFor.delete('pilots');
-  const clock = u.clockOf(island.clockId);
-  if (clock && clock.behind && clock.behindRate === 0 && island.heldFor.size === 0) holdsAgain(u, island.id);
+  for (const p of away) watchEngines(u, p.accountId);
+  planAtOnce(u, island.clockId);
+}
+
+/** The resume window is over. Only a flight on a clock of its own waits on, as long as the seat is held: nobody waits with it. */
+export function endPilotHolds(u: UniverseCore): void {
+  for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) if (u.clocks.get(island.clockId)?.kind !== 'private') releasePilotHold(u, island, true);
 }
 
 /**

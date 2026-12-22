@@ -45,7 +45,7 @@ describe('UniverseRules: the default document', () => {
     expect([r.time.jumpArrivalClearance, r.time.jumpArrivalLookahead, r.time.jumpAlternativeLead]).toEqual([50, 30, 10]);
     expect([r.time.encounterLeadTime, r.time.encounterMargin, r.time.departureContactLookahead, r.time.departureNoticeTime]).toEqual([10, 10, 30, 10]);
     expect([r.time.joinCooldown, r.time.joinCooldownAfterFork, r.time.advanceRetryInterval]).toEqual([60, 1800, 300]);
-    expect([r.time.resumeWindow, r.time.resumeWindowBuildChange]).toEqual([10, 20]);
+    expect([r.time.resumeWindow, r.time.resumeWindowBuildChange]).toEqual([10, 30]);
     expect([r.time.cohortBucket, r.time.cohortHorizon, r.time.cohortOfferWait]).toEqual([300, 14 * DAY, 60]);
     expect(r.time.forecastMaxPatches).toBe(16);
     expect(r.time.lagCap).toBe(0);

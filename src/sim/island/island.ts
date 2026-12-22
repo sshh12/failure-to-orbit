@@ -1566,14 +1566,6 @@ export class IslandImpl implements Island {
     return seat && seat.vesselId === rec.vessel.id ? seat.controls : NEUTRAL_CONTROLS;
   }
 
-  /** Only its engines keep the member up: its coast from here meets the air or the ground. */
-  private comesDown(rec: Rec): boolean {
-    const { info } = this.frames.base(this.bodyId);
-    const com = this.comBci(rec, this.ut);
-    const top = info.radius + (info.def.atmosphere?.simTop ?? 0);
-    return v3.len(com.r) <= top || nextRadiusCrossing(orbitOf(this.frames, this.bodyId, com, this.ut), top, -1, this.ut) !== null;
-  }
-
   /** Some account has a seat in the member's vessel. */
   private seated(rec: Rec): boolean {
     for (const seat of this.seats.values()) if (seat.vesselId === rec.vessel.id) return true;
@@ -4234,15 +4226,17 @@ export class IslandImpl implements Island {
         if (!rec) return refuse('No vessel');
         if (!seat) return refuse('No such pilot');
         if (input.timer === 'enginesOff') {
-          if (rec.vessel.hold !== null || !this.comesDown(rec)) seat.controls.throttle = 0;
+          seat.controls.throttle = 0;
           return ok;
         }
         seat.controls = { ...cloneControls(NEUTRAL_CONTROLS), throttle: seat.controls.throttle };
-        if (rec.pilot === input.accountId && structureOf(rec.vessel).sasAvailable) {
-          setSasEnabled(rec.vessel, true);
-          const twin = this.shadows.get(rec);
-          if (twin) setSasEnabled(twin.rec.vessel, true);
-        }
+        // (The way a SAS that is off was last set to point is nothing the pilot asks for now: it would turn the vessel round.)
+        if (rec.pilot === input.accountId && structureOf(rec.vessel).sasAvailable && !rec.vessel.sas.enabled)
+          for (const vessel of [rec.vessel, this.shadows.get(rec)?.rec.vessel]) {
+            if (!vessel) continue;
+            setSasMode(vessel, 'stability');
+            setSasEnabled(vessel, true);
+          }
         return ok;
       }
       case 'rate':

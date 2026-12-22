@@ -261,7 +261,7 @@ describe('U14: forecast chains', () => {
 });
 
 describe('U16: disconnect and logout', () => {
-  it('a lost socket releases the stick at once, after the pilot\'s last sample; the engines of a craft that burns are looked at every few seconds of up-time, not while the universe is down, and no more once the pilot is back', async () => {
+  it('a lost socket releases the stick at once, after the pilot\'s last sample; the engines of a craft that burns and stays up without them are shut a few seconds of up-time later, once, and not while the universe is down', async () => {
     const rg = await rig();
     ship(rg, 'a', 'ann', circular(rg.mu, 30_000_000));
     fly(rg, 'ann', 'a');
@@ -280,10 +280,10 @@ describe('U16: disconnect and logout', () => {
     rg.u.run();
     expect(pick(rg.effects(), 'islandInput')).toEqual([]);
     rg.wait(0.5);
-    const looked = [expect.objectContaining({ kind: 'timer', timer: 'enginesOff', tick: rg.u.liveTick(), accountId: 'ann' })];
-    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toEqual(looked);
-    rg.wait(rg.u.rules.disconnect.engineCheck);
-    expect(pick(rg.effects(), 'islandInput')).toHaveLength(1);
+    const shut = [expect.objectContaining({ kind: 'timer', timer: 'enginesOff', tick: rg.u.liveTick(), accountId: 'ann' })];
+    expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toEqual(shut);
+    rg.wait(2 * rg.u.rules.disconnect.engineCheck);
+    expect(pick(rg.effects(), 'islandInput')).toEqual([]);
     expect(island.vessels.has('a')).toBe(true);
     // Back inside the grace: the open timers close.
     rg.u.socketBack('ann');

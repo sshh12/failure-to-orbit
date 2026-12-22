@@ -604,6 +604,11 @@ export class UniverseCore {
     return this.timerByKey.has(key);
   }
 
+  /** The up-time the timer `key` is armed for, or null. */
+  armedFor(key: string): number | null {
+    return this.timerByKey.get(key)?.upMs ?? null;
+  }
+
   private popTimer(): Timer | null {
     const heap = this.timers;
     const top = heap[0];

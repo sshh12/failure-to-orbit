@@ -9,7 +9,7 @@
  * (tests/net/server) flies the same line on the baked tiles, through sockets and Postgres.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClientMessage, ServerMessage } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, type ClientMessage, type ServerMessage } from '@/core/contracts/net';
 import type { TerrainProvider } from '@/core/contracts/terrain';
 import { DEFAULT_CHECKPOINT_CADENCE, type StoredUniverse } from '@/core/contracts/universe';
 import { decodeFrame, encodeFrame, HandleTableIn } from '@/net';
@@ -255,18 +255,7 @@ describe('the shard core', () => {
     expect(b.messages.get(2)!.some((m) => m.type === 'notice' || m.type === 'clock')).toBe(true);
   }, 120_000);
 
-  /**
-   * REQUEST universe-directory-14, the case. ARCHITECTURE 15.4, "Flights
-   * in progress": after a restart "a non-quiescent island starts held on its own clock until every pilot attached
-   * before the outage has resumed or the reconnect grace has ended"; "no burn flown without its pilot". What the
-   * universe does: nothing holds the island for its pilots (`IslandRec.heldFor` has the member 'pilots' and
-   * nothing adds it); while the live clock is held for the resume window (30 s) the island stands with it, and
-   * when the window ends the island steps at 1x with its pilot's socket still gone, 90 s inside the reconnect
-   * grace (120 s). The solo latch then closes the throttle and the vehicle falls: destroyed about 40 s after the
-   * restart in this case. MENDED BY dc591b42 (F8: `Universe.restarted` holds every island that is not quiescent
-   * for its pilots): the `it.fails` marker of builder 2 is gone and the case stands as a test.
-   */
-  it('REQUEST universe-directory-14 (mended by dc591b42): after a restart a flight in progress is held for its pilot past the resume window, inside the reconnect grace', async () => {
+  it('after a restart a flight in progress waits for its pilot for the resume window and then flies on without her, as after a lost link: a climb goes on climbing, whole', async () => {
     const a = await rig(null);
     a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
     a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'A' } });
@@ -279,10 +268,13 @@ describe('the shard core', () => {
     const before = a.last('frozen')!.islands[0]!;
     const b = await rig(a.stored, 20_000, a.inputs);
     expect(b.last('ready')!.islands[0]).toMatchObject({ tick: before.tick, hash: before.hash });
-    // Forty-five seconds without its pilot: past the resume window of the rules (30 s), far inside the reconnect grace (120 s).
-    await b.run(45);
+    const window = DEFAULT_UNIVERSE_RULES.time.resumeWindow;
+    await b.run(window - 1);
+    expect((await b.islands())[0]!.tick, 'the flight stands at its recovered tick').toBe(before.tick);
+    await b.run(46 - window);
     const lines = await b.islands();
-    expect(lines.map((l) => ({ tick: l.tick, pilots: l.pilots })), 'the island stands at its recovered tick, held for its pilot').toEqual([{ tick: before.tick, pilots: [{ accountId: 'acc-1', connected: false }] }]);
+    expect(lines.map((l) => l.pilots)).toEqual([[{ accountId: 'acc-1', connected: false }]]);
+    expect(lines[0]!.tick).toBeGreaterThan(before.tick + (44 - window) * 120);
     expect([...b.stored.removed.keys()], 'nothing was destroyed while the pilot was away').toEqual([]);
   }, 120_000);
 

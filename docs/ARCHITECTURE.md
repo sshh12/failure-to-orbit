@@ -112,8 +112,9 @@ Do not add reconciliation special cases to avoid a resync.
 **A lost link.** The page draws on for a moment, then holds the picture where the ship was last seen and says so; no
 lever is sent and no autopilot steers by it. It tries again every two seconds while the seat is held. When the link is
 back the picture goes to the island the server sends, backwards too if the server's clock stood, and flies on from
-there. The server meanwhile releases an absent pilot's stick with the SAS on. Her engines run on as long as the ship
-would come down without them, and are shut when it would not.
+there. The server meanwhile releases an absent pilot's stick; a ship whose SAS is off is held where it points. Her
+engines are shut as soon as the ship stays out of the air without them for as long as her seat is held, so a climb goes
+on until she can find it still up there and a burn in orbit does not run on.
 
 What pilots know of each other is in two stores of the link: the roster (who is online, their ship, place and time
 against mine) and the feed (news of pilots, and quick phrases, both limited by the server). There is no free text between
@@ -129,9 +130,10 @@ module, not socket traffic.
 
 Postgres holds accounts, vessels, claims and island checkpoints. **Write, then tell**: no client hears of a decision
 before its batch is durable. A server that is away stops the clock of everything: a restarted one restores the islands
-where they were, and those in powered flight wait for their pilots, together, for a few seconds
-(`time.resumeWindow`; longer after a new build) before they fly on. A seat is held for `disconnect.reconnectGrace`. A
-stored row that cannot be read is set aside and logged; it must never keep the universe from opening.
+where they were. A flight under power or in the air waits for its pilots, and everything on its clock waits with it, for
+a few seconds at most (`time.resumeWindow`; longer after a new build, when the pages load anew). Then all of them fly on
+together, and who is still away is away as after a lost link. A seat is held for `disconnect.reconnectGrace`. A stored
+row that cannot be read is set aside and logged; it must never keep the universe from opening.
 
 Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, so
 other sign-in methods can be attached later.

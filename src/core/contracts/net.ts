@@ -133,7 +133,7 @@ export interface UniverseRules {
     joinCooldownAfterFork: number;
     /**
      * How long the live clock is held at most after a restart for pilots whose flights were under way (not at all when
-     * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 20 s.
+     * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 30 s.
      */
     resumeWindow: number;
     resumeWindowBuildChange: number;
@@ -270,7 +270,7 @@ export interface UniverseRules {
     /** A socket is lost when no frame arrived for `lossTimeout` on a ping every `pingInterval`. Defaults 3 s, 1 s. */
     pingInterval: number;
     lossTimeout: number;
-    /** While the pilot is away the engines are looked at this often: they are shut once the vessel stays up without them. Default 5 s. */
+    /** While the pilot is away the engines are looked at this often: they are shut once the vessel stays up without them for as long as the seat is held. Default 5 s. */
     engineCheck: number;
     /** The server carries the vessel for its pilot (and keeps a helm seat) this long. Default 120 s. */
     reconnectGrace: number;
@@ -737,7 +737,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     joinCooldown: 60,
     joinCooldownAfterFork: 30 * 60,
     resumeWindow: 10,
-    resumeWindowBuildChange: 20,
+    resumeWindowBuildChange: 30,
     cohortBucket: 5 * 60,
     cohortHorizon: 14 * DAY,
     cohortOfferWait: 60,
