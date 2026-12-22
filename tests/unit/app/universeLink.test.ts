@@ -179,6 +179,8 @@ describe('a server that answers or does not', () => {
     const first = site.page(storage);
     await site.run(5, () => state(first.link) === 'online');
     await first.link.identity.create('heron-1');
+    // (Left open, it would sign in as well and take the seat of the page under test.)
+    first.link.dispose();
     site.strangersRefused = 'The game has sent out all it may in a day. This opens again at 00:00 UTC, in 5 h.';
     const { link } = site.page(storage);
     expect(await site.run(5, () => state(link) === 'online')).toBe(true);
