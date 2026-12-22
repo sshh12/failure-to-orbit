@@ -32,7 +32,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientDriver, ClientSession, deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, RateWindow, type LeadParams, type Scheduler, type Transport } from '@/net';
 import { createBodySystem, type BodySystem } from '@/sim/bodies/bodySystem';
 import { utOfTick } from '@/sim/clock';
-import { BodyFrames, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
+import { BodyFrames, COMMAND_AUTHORITY, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { PATCH_REFRESH_STEPS, Planning } from '@/sim/view/planning';
 import { Presenter, type HostBlocks, type PresentedHost } from '@/sim/view/presenter';
@@ -2695,6 +2695,15 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     if (this.railsAsked && over(this.railsAsked)) this.railsAsked = null;
   }
 
+  /** Why a command of what moves the whole ship is not this pilot's to give now: another pilot has the helm. Null: it is. */
+  private helmRefuses(kind: WireCommand['kind']): string | null {
+    if ((COMMAND_AUTHORITY as Partial<Record<WireCommand['kind'], 'craft' | 'helm'>>)[kind] !== 'helm') return null;
+    const island = this.replica.island;
+    const seat = island?.seatOf(this.accountId) ?? null;
+    const pilot = seat !== null ? (island!.member(seat.vesselId)?.pilot ?? null) : null;
+    return pilot === null || pilot === this.accountId ? null : `${this.callsignOf(pilot) ?? 'Another pilot'} has the helm`;
+  }
+
   private makeCommands(): PlayerCommands {
     const vessel = (): string | null => (this.view.present ? this.activeId : null);
     const seatCommand = (wire: WireCommand, structural = false): CommandResult => {
@@ -2702,6 +2711,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       const id = vessel();
       if (id === null || !this.replica.island) return refused('No vessel');
       if (this.cruising()) return refused(CRUISING);
+      const helm = this.helmRefuses(wire.kind);
+      if (helm !== null) return refused(helm);
       return this.sendCommand(wire, { kind: 'command', vesselId: id, command: wire as Extract<OwnInput, { kind: 'command' }>['command'] }, structural);
     };
     return {

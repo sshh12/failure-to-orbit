@@ -33,7 +33,7 @@ export function viewOfMember(island: Island, m: IslandMember, clockTick: number 
     vel = s.v;
     frame = { reference, r: v3.sub(s.r, v.r), v: v3.sub(s.v, v.v) };
   }
-  return { vessel: v, bodyId: island.bodyId, r, v: vel, frame, tier: 'full', mode: m.mode === 'armed' ? 'rails' : m.mode, orbit: m.orbit, revision: m.revision, env: island.environmentOf(v.id)!, previous: m.previous, reducedTick: island.tick, heldOffset: island.tick < clockTick ? island.tick - clockTick : null };
+  return { vessel: v, pilot: m.pilot, bodyId: island.bodyId, r, v: vel, frame, tier: 'full', mode: m.mode === 'armed' ? 'rails' : m.mode, orbit: m.orbit, revision: m.revision, env: island.environmentOf(v.id)!, previous: m.previous, reducedTick: island.tick, heldOffset: island.tick < clockTick ? island.tick - clockTick : null };
 }
 
 /**
@@ -45,7 +45,7 @@ export function viewOfFar(far: FarSet, o: FarObject, tick: number): ViewVessel |
   far.sync(o, tick);
   if (o.removed) return null;
   const v = o.vessel;
-  return { vessel: v, bodyId: o.bodyId, r: v.r, v: v.v, frame: null, tier: o.tier, mode: v.hold !== null ? 'landed' : o.tier === 'reduced' || o.waiting ? 'integrated' : 'rails', orbit: o.orbit, revision: o.revision, env: far.envOf(o, utOfTick(tick)), previous: null, reducedTick: o.reducedTick, heldOffset: o.waiting ? Math.min(0, o.reducedTick - tick) : null };
+  return { vessel: v, pilot: null, bodyId: o.bodyId, r: v.r, v: v.v, frame: null, tier: o.tier, mode: v.hold !== null ? 'landed' : o.tier === 'reduced' || o.waiting ? 'integrated' : 'rails', orbit: o.orbit, revision: o.revision, env: far.envOf(o, utOfTick(tick)), previous: null, reducedTick: o.reducedTick, heldOffset: o.waiting ? Math.min(0, o.reducedTick - tick) : null };
 }
 
 /** The planned vessel at the tick, as the planner and the read-outs take it. */
@@ -57,5 +57,5 @@ export function planSubject(a: ViewVessel, present: boolean, tick: number, stepC
 export function viewOfDeparted(frames: BodyFrames, env: IslandEnv, d: Departure, tick: number): ViewVessel {
   env.sunDir = d.vessel.sun.dir;
   env.sunVisibility = d.vessel.sun.visibility;
-  return { vessel: d.vessel, bodyId: d.bodyId, r: d.vessel.r, v: d.vessel.v, frame: null, tier: 'full', mode: 'integrated', orbit: null, revision: d.revision, env: frames.aim(env, d.bodyId, d.vessel.r, utOfTick(tick)), previous: null, reducedTick: tick, heldOffset: null };
+  return { vessel: d.vessel, pilot: null, bodyId: d.bodyId, r: d.vessel.r, v: d.vessel.v, frame: null, tier: 'full', mode: 'integrated', orbit: null, revision: d.revision, env: frames.aim(env, d.bodyId, d.vessel.r, utOfTick(tick)), previous: null, reducedTick: tick, heldOffset: null };
 }

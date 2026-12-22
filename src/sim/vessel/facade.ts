@@ -140,9 +140,7 @@ export function toVesselSnapshot(vessel: Vessel, world: WorldSideSnapshotFields)
     crafts: craftSnapshots(vessel, world.stages),
     links: vessel.links.map((l) => ({ a: partKeyOf(vessel, l.a), b: partKeyOf(vessel, l.b), roll: l.roll })),
     helm: {
-      // (Who is at the helm is not the vessel's to say - it is the island's, `IslandMember.pilot`: the orchestrator that
-      // knows it states it - the universe's island frames, src/universe/messages.ts. The vessel kept a stale copy until review
-      // 4's finding N4; the vessel snapshot never had another value but null with a pilot seated.)
+      // (Who is at the helm is the island's to say, `IslandMember.pilot`: whoever builds the snapshot states it.)
       accountId: null,
       callsign: null,
       craftId: vessel.crafts[vessel.helm.craft]!.craftId,

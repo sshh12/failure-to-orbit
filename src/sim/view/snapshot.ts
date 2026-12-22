@@ -36,6 +36,8 @@ export interface ViewVessel {
    * below are the state about the body.
    */
   vessel: Vessel;
+  /** The account at its helm; null: nobody, or a vessel outside the island (nobody flies one). */
+  pilot: string | null;
   bodyId: string;
   /** Position and velocity of the vessel's VES origin in BCI of `bodyId` at the tick. */
   r: Vec3;
@@ -453,6 +455,7 @@ export function buildSnapshot(s: SnapshotSource): SimSnapshot {
       poseOnly: s.relevant ? !s.relevant(e) : false,
     });
     for (const c of snap.crafts) if (c.ownerId !== null) c.ownerCallsign = s.callsignOf(c.ownerId);
+    if (e.pilot !== null) snap.helm = { ...snap.helm, accountId: e.pilot, callsign: s.callsignOf(e.pilot) };
     if (e.frame !== null) {
       // (The vessel package states the vessel's own `r`, `v`: here they are offsets.)
       snap.r = v3.clone(e.r);
