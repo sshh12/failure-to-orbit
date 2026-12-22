@@ -178,6 +178,18 @@ describe('the autopilot from the cockpit keys', () => {
     expect(page.snapshot.readouts.throttle).toBeGreaterThan(0.9);
   });
 
+  it('asked for while the camera still flies to the pad, it has the ship as soon as the player does', async () => {
+    const page = await Page.open('fleet-azimuth-pathfinder');
+    page.frame([], {}, false);
+    page.assist.autopilotOnBoard();
+    page.frame([], {}, false);
+    expect(page.assist.autopilot).toBeNull();
+    page.frame();
+    expect(page.assist.autopilot).toMatchObject({ on: true });
+    page.run(20);
+    expect(page.snapshot.readouts.altitudeAsl).toBeGreaterThan(200);
+  });
+
   it('the stick takes the ship back in the same frame', async () => {
     const page = await Page.open('fleet-azimuth-pathfinder');
     page.run(1);

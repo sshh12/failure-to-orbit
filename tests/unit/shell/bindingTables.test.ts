@@ -36,10 +36,11 @@ describe('input context tables', () => {
   });
 
   it('a validation catches each kind of problem', () => {
-    expect(validateContextTable([{ code: 'ControlLeft', action: 'transit:skip' }, { code: 'Escape', action: 'transit:back' }], TRANSIT_ACTIONS)).toHaveLength(1);
-    expect(validateContextTable([{ code: 'KeyQ', action: 'transit:skip', modifiers: ['Alt'] }, { code: 'Escape', action: 'transit:back' }], TRANSIT_ACTIONS)).toHaveLength(1);
-    expect(validateContextTable([{ code: 'Space', action: 'transit:skip' }, { code: 'Space', action: 'transit:back' }], TRANSIT_ACTIONS)).toHaveLength(1);
-    expect(validateContextTable([{ code: 'Space', action: 'transit:skip' }], TRANSIT_ACTIONS)).toEqual(['transit:back has no key']);
+    const actions = ['transit:skip', 'transit:back'] as const;
+    expect(validateContextTable([{ code: 'ControlLeft', action: 'transit:skip' }, { code: 'Escape', action: 'transit:back' }], actions)).toHaveLength(1);
+    expect(validateContextTable([{ code: 'KeyQ', action: 'transit:skip', modifiers: ['Alt'] }, { code: 'Escape', action: 'transit:back' }], actions)).toHaveLength(1);
+    expect(validateContextTable([{ code: 'Space', action: 'transit:skip' }, { code: 'Space', action: 'transit:back' }], actions)).toHaveLength(1);
+    expect(validateContextTable([{ code: 'Space', action: 'transit:skip' }], actions)).toEqual(['transit:back has no key']);
   });
 
   it('a press with Control, Alt or Meta held is never a context action (the browser keeps its chords)', () => {

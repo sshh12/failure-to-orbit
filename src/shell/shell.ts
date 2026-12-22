@@ -1755,6 +1755,10 @@ export function createShell(deps: ShellDeps): Shell {
         deps.intent({ kind: 'riseBack', reason: 'skip' });
         return true;
       }
+      if (action === 'transit:autopilot' && st.entry === 'launch') {
+        deps.intent({ kind: 'autopilot' });
+        return true;
+      }
       if (action === 'transit:back' && holding > S.TRANSIT_BACK_AFTER_S) {
         if (st.entry === 'launch' && flow().pending() !== null) {
           // Withdraw the request (queued or not yet answered); its refusal brings the camera back. A seat that

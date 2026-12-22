@@ -134,6 +134,8 @@ interface TransitRun {
   elapsed: number;
   /** Where the player sits when the flight begins: the choice the shell's intent carried (handOverView.ts). */
   startView: StartView;
+  /** The player has asked for the autopilot on the way. */
+  autopilot: boolean;
 }
 
 export interface MenuDeps {
@@ -211,6 +213,8 @@ export interface MenuDeps {
    * craft has one.
    */
   handOver(from: CameraState, seconds: number, arrived: () => void, missionId: string | null, startView: StartView): void;
+  /** The autopilot takes the ship as soon as the player has it. */
+  autopilotFromPad(): void;
   /** The flight is left: the menu has the view again. */
   leaveFlight(): void;
   /** What the page states wins over what the menu has stored (`&reduced=1`, `&uiscale=`). */
@@ -811,6 +815,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       q0: current().qViewToRoot,
       elapsed: 0,
       startView,
+      autopilot: false,
     };
     lastTransit = null;
     glide = null;
@@ -1010,6 +1015,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
             deps.leaveSeat();
           }
           return;
+        case 'autopilot':
+          if (transit) transit.autopilot = !transit.autopilot;
+          return;
         case 'leave':
           riseToMenu();
           return;
@@ -1060,7 +1068,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     }
     if (gatesOpen && tr.u > hold) tr.u = hold;
     const waiting = !tr.acknowledged ? 'Securing the range · waiting for the launch to be confirmed' : !arrived ? 'Joining your craft on the pad' : !gates.ground ? 'Loading the ground under the pad' : 'Rolling the craft out';
-    shell.transitStatus(tr.holding ? waiting : tr.u < hold ? null : 'Pad clear', tr.holding);
+    const words = tr.holding ? waiting : tr.u < hold ? null : 'Pad clear';
+    shell.transitStatus(tr.autopilot ? [...(words !== null ? [words] : []), 'The autopilot flies from the pad'].join(' · ') : words, tr.holding);
     // At and below the hold the pad is in view: the exposure heads for what the meter reads there, so the
     // hand-over lands on the pad's settled exposure, by day or by night.
     if (tr.u >= hold) {
@@ -1093,6 +1102,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       owns = false;
       // The flight's rigs take the view from the transit's last pose; the meter has the exposure from here.
       deps.handOver({ ...cameraState(), exposureHint: null }, reduced ? 0 : HAND_OVER_BLEND_S, () => undefined, missionOf(tr.request), tr.startView);
+      if (tr.autopilot) deps.autopilotFromPad();
       shell.handOver();
     }
   };

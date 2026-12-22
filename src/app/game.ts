@@ -680,6 +680,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         const mission = missionId !== null ? defs.scenarios[missionId] : undefined;
         if (settings.pilot && mission) pilot.startOrReport(mission, refusePilot);
       },
+      autopilotFromPad: () => assist.autopilotOnBoard(),
       leaveFlight() {
         hand = null;
         hudUnderMenu = null;
