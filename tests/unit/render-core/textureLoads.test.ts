@@ -290,6 +290,20 @@ describe('texture loads: the order on the link', () => {
     expect([r.loads.pending(), r.loads.unseen()]).toEqual([0, 0]);
   });
 
+  it('a map can be seen from its reduced copy on, and one whose reduced copy cannot be had holds up no scene', async () => {
+    const r = rig();
+    const seen: string[] = [];
+    void r.loads.request('/a/2048/hull_n.png', '/a/coarse/512/hull_n.png', false, () => {}).then(() => void seen.push('hull'));
+    void r.loads.request('/a/2048/fin_n.png', '/a/coarse/512/fin_n.png', false, () => {}).then(() => void seen.push('fin'));
+    await r.arrive('/a/coarse/512/fin_n.png', 'HTTP 404');
+    expect([r.loads.pending(), r.loads.unseen(), seen]).toEqual([2, 1, ['fin']]);
+    await r.arrive('/a/coarse/512/hull_n.png');
+    expect(seen).toEqual(['fin']);
+    frames(r);
+    await Promise.resolve();
+    expect([r.loads.pending(), r.loads.unseen(), seen]).toEqual([2, 0, ['fin', 'hull']]);
+  });
+
   it('with both decoded the reduced copy is written first, then the full map', async () => {
     const r = rig();
     const shown: [string, number][] = [];

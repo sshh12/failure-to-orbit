@@ -32,7 +32,8 @@
  *    what stood in for it (its reduced copy, itself shown whole, or the store's neutral texture), so no frame
  *    samples a level that is not written.
  *  - A map counts as pending until its full map is shown (or has failed, which is reported): a reduced map on
- *    screen is a stage, not the end.
+ *    screen is a stage, not the end. It counts as unseen until its first stage is shown or has failed: a scene does not
+ *    wait for a file that cannot be had.
  *
  *  THE MESH STORE WRITES BANDS (textures.ts: the default piece, 64 rows of a 2048-wide map). A band written with
  *  an origin is, to the byte, the whole copy's rows, and every library texture at rest is the old way's at every
@@ -125,6 +126,8 @@ interface MapState<Tex> {
   show: (texture: Tex, stage: Stage) => void;
   /** Nothing of the map is on screen yet. */
   unseen: boolean;
+  /** Its first stage is shown, or has failed. */
+  onSeen: () => void;
   /** The full map is shown or has failed: the map is no longer pending. */
   done: boolean;
   coarse: Tex | null;
@@ -216,7 +219,7 @@ export class TextureLoads<Enc, Img, Tex> {
     return this.startedMaps;
   }
 
-  /** Maps of which nothing is on screen yet: neither the reduced copy nor the full map. */
+  /** Maps whose first stage (the reduced copy, or the full map of one without) is still on its way. */
   unseen(): number {
     return this.unseenMaps;
   }
@@ -230,9 +233,12 @@ export class TextureLoads<Enc, Img, Tex> {
   /**
    * Ask for a map. `show` is called with the reduced copy's texture when there is one and it is whole (stage
    * 'coarse'), and with the full map's (stage 'full'); the reduced texture is destroyed after the second call.
+   * Resolves when the first of the two is shown or has failed.
    */
-  request(url: string, coarseUrl: string | null, srgb: boolean, show: (texture: Tex, stage: Stage) => void): void {
-    const map: MapState<Tex> = { show, unseen: true, done: false, coarse: null };
+  request(url: string, coarseUrl: string | null, srgb: boolean, show: (texture: Tex, stage: Stage) => void): Promise<void> {
+    let onSeen: () => void = () => undefined;
+    const seen = new Promise<void>((resolve) => (onSeen = resolve));
+    const map: MapState<Tex> = { show, unseen: true, onSeen, done: false, coarse: null };
     this.pendingMaps++;
     this.startedMaps++;
     this.unseenMaps++;
@@ -242,6 +248,7 @@ export class TextureLoads<Enc, Img, Tex> {
     if (coarseUrl !== null) this.fetch(job('coarse', coarseUrl));
     if (this.coarseOnLink > 0) this.heldFull.push(full);
     else this.fetch(full);
+    return seen;
   }
 
   /**
@@ -442,6 +449,7 @@ export class TextureLoads<Enc, Img, Tex> {
     if (!map.unseen) return;
     map.unseen = false;
     this.unseenMaps--;
+    map.onSeen();
   }
 
   /** The map is no longer pending; its reduced texture, if one is on screen, is given back. */
@@ -457,13 +465,14 @@ export class TextureLoads<Enc, Img, Tex> {
 
   private failed(job: Job<Enc, Img, Tex>, e: unknown): void {
     this.reportError(`texture ${job.url}: ${e instanceof Error ? e.message : String(e)}`);
-    // A reduced copy that fails leaves the map waiting for its full one; a full map that fails ends the wait
-    // (the error is on the page's list), with whatever stands in for it left on screen.
-    if (job.stage !== 'full') return;
+    // A reduced copy that fails leaves the map waiting for its full one, but holds up no scene (the full one may be kept
+    // off the link until that scene is shown); a full map that fails ends the wait (the error is on the page's list),
+    // with whatever stands in for it left on screen.
     const map = job.map;
-    if (map.done) return;
-    map.done = true;
-    this.pendingMaps--;
+    if (job.stage === 'full' && !map.done) {
+      map.done = true;
+      this.pendingMaps--;
+    }
     this.seen(map);
   }
 }

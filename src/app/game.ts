@@ -605,16 +605,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   });
   // Practice's stores and commands are the session's from here. It is its own server: a launch waits for the whole of the
   // body its craft may come down on.
-  pendingSession?.follow({
-    stores: home.stores,
-    universe: {
-      ...home.universe,
-      spawn: async (request) => {
-        arrivals.add(wholeGround(sources, 'controllable'));
-        await homeHeights?.whole();
-        return home.universe.spawn(request);
-      },
-    },
+  pendingSession?.follow(home, async () => {
+    arrivals.add(wholeGround(sources, 'controllable'));
+    await homeHeights?.whole();
   });
   const sim = createFlightSwitch(home);
   loading.update('sim', { detail: 'ground under the vehicle for the physics' });

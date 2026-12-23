@@ -8,6 +8,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { padLocationOf } from '@/core/defs/sites';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { cockpitLayouts } from '@/render/cockpit';
+import { DETAIL_SCALES } from '@/render/terrain';
 import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import type { TerrainAuthority } from '@/terrain';
 import type { Arrival } from './arrivals';
@@ -43,6 +44,10 @@ export function wholeGround(s: ArrivalSources, moment: Arrival['moment']): Arriv
   return { what: "the rest of the sites' body's heights", moment, bytes: 32e6, ask: () => s.ground.then((g) => g.heights.whole()) };
 }
 
+/** The `scales` coarsest scales of the materials a body's ground is drawn with. (The camera asks for them too, when it comes down to that ground first.) */
+const materials = (s: ArrivalSources, bodyId: string, scales: number): Promise<void> =>
+  s.features().terrain.requestMaterials(bodyId, scales).catch((e: unknown) => s.reportError(`terrain: the materials of ${bodyId}: ${words(e)}`));
+
 export function pageRows(s: ArrivalSources): Arrival[] {
   const [sitesBody, ...others] = s.homeBodies;
   const rows: Arrival[] = [];
@@ -51,16 +56,17 @@ export function pageRows(s: ArrivalSources): Arrival[] {
     // (The feature reports a cabin that cannot be built.)
     rows.push({ what: `the cabin ${layout}`, moment: 'controllable', bytes: 1e5, needsScene: true, ask: () => s.features().cockpit.askCabin(layout) });
   }
-  rows.push({ what: 'the sounds', moment: 'better', bytes: 1.6e6, ask: () => s.sounds() });
   if (sitesBody !== undefined) {
     rows.push({
-      what: "the material set of the sites' body",
+      what: "the near scale of the ground's materials",
       moment: 'better',
-      bytes: 12.1e6,
+      bytes: 7e6,
       needsScene: true,
-      ask: () => s.features().terrain.requestMaterials(sitesBody).catch((e: unknown) => s.reportError(`terrain: the material set of ${sitesBody}: ${words(e)}`)),
+      ask: () => Promise.all([s.delivery.let('nearGround', true), materials(s, sitesBody, DETAIL_SCALES)]),
+      may: (have) => void s.delivery.let('nearGround', have),
     });
   }
+  rows.push({ what: 'the sounds', moment: 'better', bytes: 1.6e6, ask: () => s.sounds() });
   rows.push({ what: "every craft's reduced maps", moment: 'better', bytes: 8.2e6, needsScene: true, ask: () => s.features().vessels.askTextures() });
   if (sitesBody !== undefined) rows.push(wholeGround(s, 'better'));
   rows.push({ what: "the crafts' and pads' full maps", moment: 'better', bytes: 87e6, needsScene: true, ask: () => s.delivery.let('maps', true), may: (have) => void s.delivery.let('maps', have) });
@@ -94,6 +100,8 @@ export function placeRows(s: ArrivalSources, place: Place, moment: Arrival['mome
   // (Their geometry is generated on the page; the full maps asked for with the reduced ones wait for their own row.)
   if (vehicleId !== null) rows.push({ what: `the craft ${vehicleId}`, moment, bytes: 4e6, needsScene: true, ask: () => s.features().vessels.askTextures(vehicleId) });
   if (siteId !== null && pad !== null) rows.push({ what: `the pad ${siteId}/${pad}`, moment, bytes: 2e6, needsScene: true, ask: () => s.features().site.askTextures(siteId, pad) });
+  // (The near scale is the page's row: it shows a few steps from the ground, and comes first when the pilot has his craft.)
+  if (site) rows.push({ what: `the coarse scales of ${site.bodyId}'s ground materials`, moment, bytes: 5.1e6, needsScene: true, ask: () => materials(s, site.bodyId, DETAIL_SCALES - 1) });
   return rows;
 }
 

@@ -10,14 +10,15 @@
  * told once then; and universe commands that are the session's from then on.
  *
  * Before `follow` a command waits: it is given to the session when it is there. The title's key is offered long before,
- * and a player who is quick is not told no.
+ * and a player who is quick is not told no. A LAUNCH also waits for what the page needs before one (`beforeLaunch`: the
+ * ground). While it waits here the session has not heard of it, so it is withdrawn here: at once, and for good.
  *
  * Nothing here simulates: there is no craft, no clock and no pad logic. It is the page's wiring between the
  * shell's creation and the session's.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type LinkState, type UniverseRules } from '@/core/contracts/net';
-import type { ClientStores, Store, UniverseCommands } from '@/core/contracts/session';
+import type { ClientStores, SeatResult, Store, UniverseCommands } from '@/core/contracts/session';
 
 /** A store that holds `initial` until `follow(real)`, then is `real` to its readers; its listeners stay. */
 export interface FollowingStore<T> extends Store<T> {
@@ -64,8 +65,8 @@ export interface PendingSession {
   readonly universe: UniverseCommands;
   /** True once the session was handed in. */
   readonly following: boolean;
-  /** The session exists: the stores are its stores and the commands its commands from here. */
-  follow(session: { stores: ClientStores; universe: UniverseCommands }): void;
+  /** The session exists: the stores are its stores and the commands its commands from here; a launch reaches it behind `beforeLaunch`. */
+  follow(session: { stores: ClientStores; universe: UniverseCommands }, beforeLaunch?: () => Promise<void>): void;
 }
 
 export function createPendingSession(defs: DefLibrary): PendingSession {
@@ -87,9 +88,33 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
   let real: UniverseCommands | null = null;
   let made: (session: UniverseCommands) => void = () => undefined;
   const session = new Promise<UniverseCommands>((resolve) => (made = resolve));
+  let before: (() => Promise<void>) | null = null;
+  /** The launch the session has not heard of yet: how it is answered. */
+  let launch: ((answer: SeatResult) => void) | null = null;
+  const no = (reason: string): SeatResult => ({ ok: false, reason, alternative: null });
   const universe: UniverseCommands = {
-    spawn: (request) => session.then((s) => s.spawn(request)),
-    cancelSpawn: () => session.then((s) => s.cancelSpawn()),
+    spawn: (request) =>
+      new Promise((resolve, reject) => {
+        if (launch) return resolve(no('A launch request of this session is being answered'));
+        launch = resolve;
+        const go = (s: UniverseCommands): void => {
+          if (launch !== resolve) return;
+          launch = null;
+          s.spawn(request).then(resolve, reject);
+        };
+        session
+          .then((s) => (before && launch === resolve ? before().then(() => go(s)) : go(s)))
+          .catch((e: unknown) => {
+            if (launch === resolve) launch = null;
+            reject(e as Error);
+          });
+      }),
+    cancelSpawn: () => {
+      if (!launch) return session.then((s) => s.cancelSpawn());
+      launch(no('The launch request was withdrawn by the player'));
+      launch = null;
+      return Promise.resolve({ ok: true });
+    },
     attach: (vesselId, clockId) => session.then((s) => s.attach(vesselId, clockId)),
     detach: () => session.then((s) => s.detach()),
     subscribe: (change) => void session.then((s) => s.subscribe(change)),
@@ -103,8 +128,9 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
     get following() {
       return real !== null;
     },
-    follow(session) {
+    follow(session, beforeLaunch) {
       if (real) throw new Error('pendingSession: a session was handed in already');
+      before = beforeLaunch ?? null;
       real = session.universe;
       made(real);
       const from = session.stores as unknown as Record<string, Store<unknown> | undefined>;

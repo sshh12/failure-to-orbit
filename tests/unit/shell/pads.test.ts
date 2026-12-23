@@ -18,6 +18,12 @@ describe('the pad of a launch', () => {
     expect(recommendedPad([site], states(first!.id), first!.class, 0)).toMatchObject({ pad: second!.id, free: true });
   });
 
+  it('before any word of the pads a craft is offered one of its own size, not the first larger one that takes it', () => {
+    const light = padsOf(site).find((p) => p.class === 'light')!;
+    expect(padsOf(site)[0]!.class).not.toBe('light');
+    expect(recommendedPad([site], [], 'light', 0)).toMatchObject({ pad: light.id, free: false });
+  });
+
   it('an empty pad that somebody ahead of the live clock has booked is not offered as free: a launch would be put on another', () => {
     const booked = states(null).map((s) => ({ ...s, nextLiveTick: s.padId === first!.id ? 1000 + 300 * TICKS_PER_SECOND : 1000 }));
     // (The menu's own live tick may be a little older than the pads' report.)

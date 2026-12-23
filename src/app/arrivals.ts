@@ -20,8 +20,8 @@ export interface Arrival {
   moment: Moment;
   /** About how many bytes cross the link for it. */
   bytes: number;
-  /** Ask for it. A promise says when it is in; a refusal is the asker's to report, and counts as an answer here. */
-  ask(): Promise<unknown> | void;
+  /** Ask for it. Resolves when it is IN, not when it is asked for: what comes behind it waits for that. A refusal is the asker's to report, and counts as an answer here. */
+  ask(): Promise<unknown>;
   /** It is asked of the render features, which have to have started. */
   needsScene?: boolean;
   /** Something that is on its way in pieces may take the link, or must leave it to a player who waits. */
@@ -56,7 +56,7 @@ export function createArrivals(now: () => number): Arrivals {
     row.askedAt = now();
     const answered = (): void => void (row.inAt = now());
     try {
-      void Promise.resolve(row.ask()).then(answered, answered);
+      row.ask().then(answered, answered);
     } catch {
       answered();
     }

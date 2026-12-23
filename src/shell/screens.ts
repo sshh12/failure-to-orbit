@@ -1053,11 +1053,12 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
       if (map && c.site.id === site?.id) setMapLook(map, solar ? solar.sunElevationDeg : null);
       const free = rowsOf(c.site).filter((r) => r.usable && r.free).length;
       const can = rowsOf(c.site).filter((r) => r.usable).length;
+      const told = rowsOf(c.site).some((r) => r.state !== null);
       // Local solar time and the sun's elevation (whole degrees; negative under the horizon: the night; review 2, N16).
       // Short enough for one line of a card at 1280 x 720 ("02:14 local · sun −55°").
       const sun = solar ? Math.round(solar.sunElevationDeg) : 0;
       setText(c.parts.kicker, solar ? `${formatSolarClock(solar.localSolarHours)} local · sun ${sun < 0 ? '−' : ''}${num(ctx, Math.abs(sun))}°` : '');
-      setText(c.parts.text, can === 0 ? 'No pad for this craft' : free === 0 ? `${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'}, none free now` : `${num(ctx, free)} of ${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'} free`);
+      setText(c.parts.text, can === 0 ? 'No pad for this craft' : free === 0 ? `${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'}${told ? ', none free now' : ''}` : `${num(ctx, free)} of ${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'} free`);
     }
     if (site) {
       const now = rowsOf(site);

@@ -54,10 +54,12 @@ export const BRIDGED: readonly { prefix: string; set: string | null }[] = [
 
 /**
  * WHAT WAITS UNTIL THE PAGE LETS IT HAVE THE LINK (a page with a menu; arrivals.ts decides when): files that the features
- * ask for at their start and draw a smaller copy, or nothing that shows, without. By group, the addresses and how many
+ * ask for of themselves and draw a smaller copy, or nothing that shows, without. By group, the addresses and how many
  * are on the link at once.
  */
 export const HELD = {
+  /** The finest scale of the grounds' materials, seen from a few steps away. The camera asks for a ground's scales by itself as it comes down to it: this one then waits here. */
+  nearGround: { test: /^\/assets\/terrain\/[^/]+\/[^/]+-near\.[^/]+$/, atOnce: 6 },
   /** The crafts' and the pads' full maps; the reduced copies beside them are not held. */
   maps: { test: /^\/assets\/vehicle\/[^/]+\.(?:png|webp|jpg|ktx2)$/, atOnce: 4 },
   /** The clouds' full cover; the reduced one is drawn until it is in. */

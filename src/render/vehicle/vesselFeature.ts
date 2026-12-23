@@ -116,9 +116,10 @@ export interface VesselVisualFeature extends RenderFeature, TemporalFeature {
    * lets them arrive behind its menu. Without it a part is asked for when the first vessel with the part is in
    * the scene (nothing is generated at the feature's start: the menu's orbit shows no craft). The geometry is
    * built in a worker and written a part a frame; a vessel is drawn when every part of it is in, and the
-   * feature is not idle until what was asked for is in (`isIdle`).
+   * feature is not idle until what was asked for is in (`isIdle`). Resolves when all of it can be seen: the geometry in
+   * and every map on screen, as its reduced copy where it has one (or reported as not to be had).
    */
-  askTextures(vehicleId?: string): void;
+  askTextures(vehicleId?: string): Promise<void>;
   /**
    * Presentation state of one part (labs and tests set it to show a history without waiting): the part
    * `instanceId` of the craft `craftId` (`CraftSnapshot.id`, `PartSnapshot.craftId`; in a snapshot without
@@ -140,8 +141,19 @@ interface PartModels {
   /** The models drawn into the fine and into the coarse shadow cascades: LOD 1 and the last LOD. */
   fineCasters: Record<string, ModelHandle>;
   coarseCasters: Record<string, ModelHandle>;
-  /** The textures of the part's materials have been asked for (a vessel with this part is in the scene). */
-  texturesAsked: boolean;
+  /** The textures of the part's materials have been asked for (a vessel with this part is in the scene): when each is seen. */
+  texturesSeen: Promise<unknown> | null;
+}
+
+/** A part whose geometry is on its way. */
+interface BuildingPart {
+  visual: PartVisual | null;
+  built: BuiltModels | null;
+  /** Its textures are to be asked for when it is in. */
+  textures: boolean;
+  /** It is in, or could not be built. */
+  over: Promise<void>;
+  end(): void;
 }
 
 /**
@@ -266,7 +278,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
    * main thread (ModelSource.step: one a frame for the dear ones): the generator run WITHOUT ITS GEOMETRY for
    * the part's functions (`visual`), and, once the worker's arrays are in (`built`), its models' buffers.
    */
-  const building = new Map<string, { visual: PartVisual | null; built: BuiltModels | null; textures: boolean }>();
+  const building = new Map<string, BuildingPart>();
   /** Parts whose geometry could not be built (reported once): a vessel with one is not drawn. */
   const unbuilt = new Set<string>();
   /** The state of the parts that are drawn, each filed under its lineage key. */
@@ -320,7 +332,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     if (hit) return hit;
     if (building.has(defId) || unbuilt.has(defId)) return null;
     if (!defs.parts[defId]) throw new Error(`vehicle: unknown part definition "${defId}"`);
-    const part: { visual: PartVisual | null; built: BuiltModels | null; textures: boolean } = { visual: null, built: null, textures: false };
+    let over: () => void = () => undefined;
+    const part: BuildingPart = { visual: null, built: null, textures: false, over: new Promise((resolve) => (over = resolve)), end: () => over() };
     building.set(defId, part);
     source.build({ kind: 'part', defId }).then(
       (models) => {
@@ -332,8 +345,11 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   };
 
   const failed = (defId: string, e: unknown): void => {
-    if (!building.delete(defId)) return;
+    const part = building.get(defId);
+    if (!part) return;
+    building.delete(defId);
     unbuilt.add(defId);
+    part.end();
     coreOf(ctx).reportError(`vehicle: part "${defId}": ${e instanceof Error ? e.message : String(e)}`);
   };
 
@@ -372,10 +388,11 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         }
         // (The part's visual whole again: the functions of the hollow run with the models of the worker's.)
         hollow.models = built;
-        const entry: PartModels = { visual: hollow, lods, lodPixels, fineCasters, coarseCasters, texturesAsked: false };
+        const entry: PartModels = { visual: hollow, lods, lodPixels, fineCasters, coarseCasters, texturesSeen: null };
         visuals.set(defId, entry);
         building.delete(defId);
-        if (part.textures) askTextures(entry);
+        if (part.textures) void askTextures(entry);
+        part.end();
       })) return;
     }
   };
@@ -386,11 +403,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
    * to arrive in the middle of a flight. The models themselves are generated at the feature's start; their
    * textures are not (the menu shows no craft and asks for none).
    */
-  const askTextures = (models: PartModels): void => {
-    if (models.texturesAsked) return;
-    models.texturesAsked = true;
-    for (const list of Object.values(models.lods)) for (const h of list) h.requestTextures();
-  };
+  const askTextures = (models: PartModels): Promise<unknown> => (models.texturesSeen ??= Promise.all(Object.values(models.lods).flatMap((list) => list.map((h) => h.requestTextures()))));
 
   /** Changes when the part list of a vessel changes: its length and the part keys of its first and last part. */
   const planKey = (vessel: VesselSnapshot): string => {
@@ -434,7 +447,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
       const v = visuals.get(part.def)!;
-      askTextures(v);
+      void askTextures(v);
       const def = defs.parts[part.def]!;
       const anim = history.of(snapshot, vessel, part);
       const engineAnims = (mounts.get(i) ?? []).map((e) => history.of(snapshot, vessel, parts[e]!));
@@ -603,19 +616,23 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     ghostPlacements: () => ghostPlaces.map((g) => ({ vesselId: g.vesselId, originRelCam: { ...g.originRelCam } })),
     status: () => ({ notPresentable: [...notPresentable].map(([vehicleId, parts]) => ({ vehicleId, parts: [...parts] })) }),
     partVisual: (defId) => visuals.get(defId)?.visual,
-    askTextures(vehicleId) {
+    async askTextures(vehicleId) {
+      const seen: Promise<unknown>[] = [];
       for (const vehicle of presentableVehicles(defs)) {
         if (vehicleId !== undefined && vehicle.id !== vehicleId) continue;
         for (const p of vehicle.parts) {
           const models = visualOf(p.def);
-          if (models) askTextures(models);
+          if (models) seen.push(askTextures(models));
           else {
             // (On its way: its textures are asked for when it is in.)
             const onItsWay = building.get(p.def);
-            if (onItsWay) onItsWay.textures = true;
+            if (!onItsWay) continue;
+            onItsWay.textures = true;
+            seen.push(onItsWay.over.then(() => visuals.get(p.def)?.texturesSeen));
           }
         }
       }
+      await Promise.all(seen);
     },
     anim: (craftId, instanceId) => {
       pruneDue = true;

@@ -374,9 +374,10 @@ export interface ModelHandle {
   /**
    * Ask for the textures of the model's materials now. A model's textures are NOT asked for when it is created:
    * they are asked for when the model is first added to a batch (it is in the scene), or here, by a feature
-   * that knows the model is about to be shown (a part's models that only some poses draw). Asked once.
+   * that knows the model is about to be shown (a part's models that only some poses draw). Asked once. Resolves when
+   * each is on screen, as its reduced copy where it has one, or cannot be had.
    */
-  requestTextures(): void;
+  requestTextures(): Promise<void>;
   destroy(): void;
 }
 
@@ -420,7 +421,7 @@ export interface MeshSystem {
   isIdle(): boolean;
   /**
    * Texture loads started so far and still outstanding, for a progress display;
-   * `unseen`: of the outstanding ones, those of which nothing is on screen yet (no reduced copy either).
+   * `unseen`: of the outstanding ones, those whose first stage (the reduced copy where there is one) is on its way.
    */
   loads(): { pending: number; total: number; unseen: number };
   /**
@@ -491,8 +492,8 @@ interface ModelImpl extends ModelHandle {
   cutout: boolean;
   lodPixels: readonly number[];
   uid: number;
-  /** The materials' textures have been asked for. */
-  texturesAsked: boolean;
+  /** The materials' textures have been asked for: when each is seen (`requestTextures`). */
+  texturesSeen: Promise<void> | null;
 }
 
 /** CIE 1931 colour matching functions, Wyman-Sloan-Shirley multi-lobe fit (wavelength in nm). */
@@ -748,11 +749,9 @@ export function createMeshSystem(args: {
         materials,
         cutout: materials.some((m) => (m.def.alphaCutoff ?? 0) > 0),
         lodPixels: options.lodPixels ?? DEFAULT_LOD_PIXELS,
-        texturesAsked: false,
+        texturesSeen: null,
         requestTextures() {
-          if (model.texturesAsked) return;
-          model.texturesAsked = true;
-          for (const m of materials) textureRefs(m);
+          return (model.texturesSeen ??= Promise.all(materials.flatMap((m) => textureRefs(m).map((r) => r.seen))).then(() => undefined));
         },
         destroy() {
           for (const l of lods) {
@@ -842,7 +841,7 @@ export function createMeshSystem(args: {
           if (!frame) throw new Error(`mesh batch ${label}: add() before begin()`);
           const model = handle as ModelImpl;
           // In the scene from now on: its textures are asked for (once).
-          if (!model.texturesAsked) model.requestTextures();
+          if (!model.texturesSeen) void model.requestTextures();
           const s = inst.scale ?? 1;
           const sx = typeof s === 'number' ? s : s[0];
           const sy = typeof s === 'number' ? s : s[1];
