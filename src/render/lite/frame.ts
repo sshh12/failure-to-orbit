@@ -282,7 +282,8 @@ export class LiteFrames {
     F.set([u.x, u.y, u.z], OFFSET.upv);
     F.set([f.x, f.y, f.z], OFFSET.fwd);
     F.set([w, h, 1 / w, 1 / h], OFFSET.px);
-    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0], OFFSET.page);
+    const sunSeen = frame.snapshot.starId ? sunVisibilityAt(camera.positionRoot, frame.snapshot, this.defs) : 1;
+    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, sunSeen], OFFSET.page);
     const pixel = (2 * tan) / h;
     F.set([frame.exposure, frame.exposure / (pixel * pixel * 0.9 * STAR_PIXELS * STAR_PIXELS), 0, 0.055], OFFSET.misc);
     this.view.forward = forward;

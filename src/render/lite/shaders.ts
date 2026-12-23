@@ -33,7 +33,7 @@ export const FRAME_FIELDS = [
   ['body2', 1],
   ['px', 1], // picture size and one over it
   ['misc', 1], // exposure; stars' gain; lights; bloom
-  ['page', 1], // the canvas's pixels to one of the display's; a cabin's reach round the eye, metres (0: seen from outside)
+  ['page', 1], // the canvas's pixels to one of the display's; a cabin's reach round the eye, metres (0: seen from outside); how much of the Sun the eye sees, 0..1
   ['lights', LITE_LIGHTS * 3],
 ] as const;
 
@@ -171,7 +171,7 @@ export const LITE_WGSL = {
     let mu = dot(dir, F.zen.xyz);
     if (h < F.ozone.w) { T = trans(h, mu); } else if (mu < 0.0) { let c = (F.fwd.w + h) * sqrt(max(1.0 - mu * mu, 0.0)) - F.fwd.w; if (c < F.ozone.w) { let x = trans(max(c, 0.0), 0.0); T = x * x; } }
   }
-  let disc = smoothstep(1.0, 0.85, r) + 0.002 * exp(-r * 0.2) + 0.0003 * exp(-r * 0.03);
+  let disc = smoothstep(1.0, 0.85, r) + (0.002 * exp(-r * 0.2) + 0.0003 * exp(-r * 0.03)) * F.page.z; // (a Sun behind a body has no glow)
   return vec4f(enc(skyAt(dir) + T * disc * F.sunLit.w * 60.0), 1.0);
 }`,
   /** A body without tiles: one ray against its ellipsoid and its map; or (box.z = 1) its rings, one ray against their plane. */
