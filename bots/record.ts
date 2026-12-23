@@ -15,6 +15,10 @@ export interface RunJournal extends Journal {
   readonly dir: string;
   /** What the run was started with: the same again is what it can go on with. */
   readonly facts: Readonly<Record<string, unknown>>;
+  /** The step is behind the run. */
+  did(name: string): boolean;
+  /** Some step is. */
+  readonly begun: boolean;
   /** Nothing that was done is there any more: from the beginning. */
   restart(why: string): void;
   /** Nothing is left to go on with. */
@@ -65,6 +69,10 @@ export function openJournal(dir: string, facts: Record<string, unknown>, server:
   return {
     dir,
     facts: progress.facts,
+    did: (name) => name in progress.done,
+    get begun() {
+      return Object.keys(progress.done).length > 0;
+    },
     async step<T>(name: string, work: () => Promise<T>): Promise<T> {
       const before = progress.done[name];
       if (before) {

@@ -446,7 +446,16 @@ async function run(opts: Options, command: string[]): Promise<number> {
     if (free < 16) throw new Error(`--profile=load needs 16 GB of physical memory free; ${free.toFixed(1)} GB is`);
   }
   takeLock(name);
+  const dataDir = path.join(STACK_ROOT, name);
+  const pgDir = path.join(dataDir, 'pg');
   try {
+    // A Postgres of THIS stack name left running by a launcher that died (its postmaster.pid is ours): it outlives the
+    // launcher's process tree and holds the port this stack is about to ask for.
+    const leftover = postmasterPid(pgDir);
+    if (leftover && alive(leftover)) {
+      say(`a Postgres of this stack (${name}, pid ${leftover}) was left running by a launcher that died: stopping it`);
+      await stopPostgres(pgDir, 'fast');
+    }
     const left = await leftoversOf(name);
     if (left.length > 0) throw new Error(`pid ${left.join(', ')} of the last stack ${name} still run (\`npm run stack -- down ${name}\`)`);
     for (const [k, p] of Object.entries(ports)) if (await portOpen(p)) throw new Error(`port ${p} (${k}) is in use by a program that is no stack of this gate, or was left by one (\`npm run stack -- down\` in its checkout)`);
@@ -455,14 +464,12 @@ async function run(opts: Options, command: string[]): Promise<number> {
     throw e;
   }
   const t0 = performance.now();
-  const dataDir = path.join(STACK_ROOT, name);
   fs.mkdirSync(dataDir, { recursive: true });
   const logsDir = path.join(dataDir, 'logs');
   fs.mkdirSync(logsDir, { recursive: true });
   const token = randomBytes(16).toString('hex');
   const children: { name: string; child: ChildProcess; port: number | null; roles: string }[] = [];
   let standIn: StandIn | null = null;
-  const pgDir = path.join(dataDir, 'pg');
   let pgStarted = false;
   let useFile: string | null = null;
   let exported = false;
@@ -529,12 +536,6 @@ async function run(opts: Options, command: string[]): Promise<number> {
   }
 
   try {
-    // A Postgres of THIS stack name left running by a launcher that died (its postmaster.pid is ours): stop it.
-    const leftover = postmasterPid(pgDir);
-    if (leftover && alive(leftover)) {
-      say(`a Postgres of this stack (${name}, pid ${leftover}) was left running by a launcher that died: stopping it`);
-      await stopPostgres(pgDir, 'fast');
-    }
     // 1. Postgres
     const pgRes = await startPostgres(pgDir, ports.pg, opts.fresh, path.join(logsDir, 'postgres.log'));
     pgStarted = true;

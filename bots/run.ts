@@ -10,7 +10,8 @@
  *                   back into them. Without it every ship is given up and every account deleted at the end.
  *
  * When the players are done, a second client that took no part looks for the result in the public documents. Exit code 0:
- * it is there.
+ * it is there, and what was to be cleaned up is. What is given up belongs to nobody then, and the server removes it when its
+ * rules say (`expiry`): nothing a player can do takes a ship out of the sky at once.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,12 +29,18 @@ const MISSIONS: Record<string, Mission> = { launch, dock };
 /** The documents are some seconds behind the flight, s. */
 const SEEN_WITHIN_S = 120;
 
+/** The steps of a run after its flight: the result was seen, and player `i` is gone with all it had. */
+const SEEN = 'seen by a client that took no part';
+const gone = (i: number): string => `player ${i + 1} gone`;
+
 async function main(argv: readonly string[]): Promise<boolean> {
   const option = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const id = argv.find((a) => !a.startsWith('--')) ?? '';
-  const mission = MISSIONS[id];
-  const base = option('base') ?? process.env.STACK_URL;
-  if (!mission || !base) throw new Error(`usage: npx tsx bots/run.ts <mission> --base=<address of the page> [--players=<n>] [--run=<name>] [--leave-standing]\n${Object.entries(MISSIONS).map(([k, m]) => `  ${k}: ${m.about}`).join('\n')}`);
+  const asked = MISSIONS[id];
+  const address = option('base') ?? process.env.STACK_URL;
+  if (!asked || !address) throw new Error(`usage: npx tsx bots/run.ts <mission> --base=<address of the page> [--players=<n>] [--run=<name>] [--leave-standing]\n${Object.entries(MISSIONS).map(([k, m]) => `  ${k}: ${m.about}`).join('\n')}`);
+  const mission: Mission = asked;
+  const base: string = address;
   const count = Number(option('players') ?? mission.players.usual);
   if (!Number.isInteger(count) || count < mission.players.least) throw new Error(`${id} takes ${mission.players.least} players or more`);
   const run = option('run') ?? id;
@@ -49,26 +56,62 @@ async function main(argv: readonly string[]): Promise<boolean> {
   const { hostname } = new URL(server.base);
   const where = ['127.0.0.1', 'localhost'].includes(hostname) ? 'a local stack' : server.base;
   const players: Player[] = [];
+  const number = new Map<Player, number>();
+  const keyFile = (i: number): string => path.join(dir, 'keys', `${i + 1}.json`);
   const journal = openJournal(dir, { mission: id, server: where, players: count }, () => players.map((p) => ({ callsign: p.callsign, ships: p.fleet.map(({ craftId, vesselId, isAssembly, situation, bodyId, orbit, surface, headTick }) => ({ craftId, vesselId, isAssembly, situation, bodyId, orbit, surface, headTick })) })), say);
   const clock = wallClock();
   try {
     const family = randomBytes(3).toString('hex').slice(0, 4).toUpperCase();
-    let wiped = false;
+    const made: Player[] = [];
+    let lost = '';
     for (let i = 0; i < count; i++) {
+      if (journal.did(gone(i))) continue;
       const link = await connectPlayer({
         server,
-        keyFile: path.join(dir, 'keys', `${i + 1}.json`),
+        keyFile: keyFile(i),
         callsign: (attempt) => `BOT-${attempt === 0 ? family : randomBytes(2).toString('hex').toUpperCase()}-${i + 1}`,
         report: (m) => journal.note(`player ${i + 1}: ${m}`),
       });
-      players.push(new Player(link, clock));
-      wiped ||= link.isNew === 'unknown';
+      const player = new Player(link, clock);
+      players.push(player);
+      number.set(player, i);
+      if (link.isNew !== null) made.push(player);
+      // (A new account in a run that has steps behind it is not the player who took them.)
+      if (link.isNew === 'unknown') lost = 'the server does not know the players of the last run';
+      else if (link.isNew === 'first' && lost === '') lost = `player ${i + 1} of the last run is gone`;
+      if (!(await player.admitted())) return await turnedAway(player, made);
     }
-    if (wiped) journal.restart('the server does not know the players of the last run');
-    await Promise.all(players.map((p) => p.arrived()));
-    journal.note('online', players.map((p) => p.callsign));
-    await mission.fly({ players, clock, journal, documents: documentsOf(server) });
+    if (!journal.did(SEEN)) {
+      if (lost !== '' && journal.begun) journal.restart(lost);
+      journal.note('online', players.map((p) => p.callsign));
+      await mission.fly({ players, clock, journal, documents: documentsOf(server) });
+      if (!(await witnessed())) return false;
+    }
+    return await end();
+  } finally {
+    // (The accounts and ships of a run that failed stay for the next start of it.)
+    await Promise.all(players.map((p) => p.link.close(false).catch(() => undefined)));
+    clock.stop();
+    journal.close();
+  }
 
+  /** The server has no room for all of them: nobody flies, and whoever was made for this start goes again. */
+  async function turnedAway(player: Player, made: readonly Player[]): Promise<false> {
+    journal.note(`${player.callsign} is not let in: ${player.link.stores.link.get().reason ?? 'the server is full'}`);
+    journal.note(`${players.length - 1} of ${count} players are in: nobody flies (--players=<n> asks for fewer)`);
+    const stay = (await Promise.allSettled(made.map((p) => p.link.close(true)))).flatMap((r) => (r.status === 'rejected' ? [(r.reason as Error).message] : []));
+    for (const why of stay) journal.note(why);
+    if (stay.length === 0 && made.length === players.length && !journal.begun) forget();
+    return false;
+  }
+
+  /** The keys are of no use any more, and the next start is a run of its own. */
+  function forget(): void {
+    fs.rmSync(path.join(dir, 'keys'), { recursive: true, force: true });
+    journal.finish();
+  }
+
+  async function witnessed(): Promise<boolean> {
     const witness = gameServer(base, path.join(root, 'cache'));
     const defs = await witness.definitions();
     const documents = documentsOf(witness);
@@ -81,20 +124,27 @@ async function main(argv: readonly string[]): Promise<boolean> {
       missing = mission.missing(players, seen);
       if (missing.length === 0 || clock.now() > end) break;
     }
-    journal.note(missing.length === 0 ? 'seen by a client that took no part' : 'NOT seen by a client that took no part', missing.length === 0 ? seen.filter((s) => s.kind !== 'debris') : missing);
+    if (missing.length === 0) await journal.step(SEEN, () => Promise.resolve(seen.filter((s) => s.kind !== 'debris')));
+    else journal.note(`NOT ${SEEN}`, missing);
     for (const s of seen) if (s.kind !== 'debris') say(sightingText(defs, s, { vessels: new Map(), accounts: new Map(players.map((p) => [p.link.accountId, p.callsign])), online: [] }));
-    if (missing.length > 0) return false;
+    return missing.length === 0;
+  }
 
-    await Promise.all(players.map((p) => p.retire(leaveStanding)));
-    if (!leaveStanding) fs.rmSync(path.join(dir, 'keys'), { recursive: true, force: true });
-    journal.finish();
-    journal.note(leaveStanding ? 'done; everything stays where it is' : 'done; every ship is given up and every account deleted');
+  /** Every player goes, each for itself: one that cannot go yet keeps none of the others, and is tried again by the next start. */
+  async function end(): Promise<boolean> {
+    if (leaveStanding) {
+      journal.finish();
+      journal.note('done; everything stays where it is');
+      return true;
+    }
+    const left = (await Promise.allSettled(players.map((p) => journal.step(gone(number.get(p)!), () => p.retire(false))))).filter((r) => r.status === 'rejected');
+    if (left.length > 0) {
+      journal.note(`${left.length} of ${players.length} players are not cleaned up: the same command goes on with them`);
+      return false;
+    }
+    forget();
+    journal.note('done; every ship is given up and every account deleted');
     return true;
-  } finally {
-    // (The accounts and ships of a run that failed stay for the next start of it.)
-    await Promise.all(players.map((p) => p.link.close(false).catch(() => undefined)));
-    clock.stop();
-    journal.close();
   }
 }
 

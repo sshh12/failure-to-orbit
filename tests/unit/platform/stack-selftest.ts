@@ -14,6 +14,8 @@
  *   names      two runs with different STACK_NAME leave separate data directories and share no state
  *   kill       after the launcher is killed, `down` leaves no process and no open port and the slot is reclaimed;
  *              a committed row survives that kill
+ *   again      the launcher and its children are killed, and the same name starts again by itself: its Postgres, which
+ *              outlives them, does not stand in the way
  *   refuse     a data directory created with other cluster settings (the package's default) is refused
  *   offline    while the stack runs no process of it holds a TCP connection to anything but the loopback
  *              interface (Get-NetTCPConnection of the launcher, the roles, Postgres and their children)
@@ -198,6 +200,18 @@ async function main(): Promise<void> {
     await other.done;
     report('kill-row', found === 1, `the row committed before the launcher was killed is ${found === 1 ? 'there' : 'MISSING'} after down and a new start`);
     report('names-state', inB.t === null, `stack fto-pd-selftest-b ${inB.t === null ? 'has no' : 'HAS the'} table of fto-pd-selftest-a`);
+  }
+
+  if (want('again')) {
+    const t0 = Date.now();
+    const a = stack('fto-pd-selftest-a', [], HOLD(300));
+    const s = await waitUp('fto-pd-selftest-a', t0 - 1000);
+    spawnSync('taskkill', ['/PID', String(s.launcherPid), '/T', '/F'], { stdio: 'ignore' });
+    await a.done;
+    const left = await portOpen(s.ports.pg);
+    const next = stack('fto-pd-selftest-a', [], ['node', '-e', '"0"']);
+    const code = await next.done;
+    report('again', left && code === 0, `after the kill Postgres ${left ? 'still held' : 'HAD LEFT'} port ${s.ports.pg}; the next start ran its command (exit ${code})`);
   }
 
   if (want('refuse')) {

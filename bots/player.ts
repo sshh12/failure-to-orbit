@@ -136,6 +136,12 @@ export class Player implements AtTheControls {
     return this.until('online', () => this.online, BACK_S);
   }
 
+  /** The server's first word: true once the player is in, false when there is no room for it now (the link's `reason` says why). */
+  async admitted(): Promise<boolean> {
+    await this.until('let in', () => this.online || this.link.stores.link.get().state === 'queued', BACK_S);
+    return this.online;
+  }
+
   /** A new ship on a pad, with the player in it. Returns its craft id. */
   async launch(request: SpawnRequest): Promise<string> {
     const r = await this.seat(() => this.link.universe.spawn(request), request.name, PAD_S);
@@ -177,6 +183,17 @@ export class Player implements AtTheControls {
     if (!r.ok) throw new Error(`${this.callsign}: ${r.reason}`);
   }
 
+  /** Out of the seat, and every ship of the player is nobody's from now on. */
+  async giveUpShips(): Promise<void> {
+    this.hand = still;
+    this.link.sits(null);
+    for (const ship of [...this.fleet]) {
+      const r = await this.link.universe.abandon(ship.craftId);
+      if (!r.ok) throw new Error(`${this.callsign} cannot give up ${ship.name}: ${r.reason}`);
+    }
+    await this.until('told that no ship is left', () => this.fleet.length === 0, SEAT_S);
+  }
+
   told(type: SimEvent['type']): number {
     return this.events.filter((e) => e.type === type).length;
   }
@@ -201,11 +218,7 @@ export class Player implements AtTheControls {
     this.hand = still;
     if (!leaveStanding) {
       await this.arrived();
-      this.link.sits(null);
-      for (const ship of [...this.fleet]) {
-        const r = await this.link.universe.abandon(ship.craftId);
-        if (!r.ok) throw new Error(`${this.callsign} cannot give up ${ship.name}: ${r.reason}`);
-      }
+      await this.giveUpShips();
     }
     await this.link.close(!leaveStanding);
   }
