@@ -312,7 +312,7 @@ export class TileStreamer {
     this.started = true;
     // The height authority in a worker needs the body and site definitions only.
     const defs = this.defs;
-    const workerDefs: DefLibrary = { bodies: defs.bodies, rootBodyId: defs.rootBodyId, sites: defs.sites, resources: {}, parts: {}, vehicles: {}, scenarios: {}, sections: {} };
+    const workerDefs: DefLibrary = { bodies: defs.bodies, rootBodyId: defs.rootBodyId, sites: defs.sites, resources: {}, surfaces: defs.surfaces, parts: {}, vehicles: {}, scenarios: {}, sections: {} };
     const init: WorkerInit = { type: 'init', defs: workerDefs, source: absoluteTileSourceSpec(this.source, globalThis.location.href), bodies: bodyIds, cacheBytes: this.options.workerCacheBytes };
     // On packs the workers read through THE PAGE'S ONE READER (sharedReader.ts): each gets a port of it, and
     // none makes a pack source of its own (eight sources read the indexes and the coarse pyramid eight times

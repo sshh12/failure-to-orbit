@@ -14,6 +14,7 @@
  * A key that starts with '$' other than "$ref" annotates a file ("$comment": JSON has no comments) and is
  * dropped: it is not part of the definition.
  *   resources.json                                                                  array of ResourceDef
+ *   surfaces.json                                                                   SurfaceLibrary (its classes an array)
  *   audio/**.json  visuals/**.json                                                  sections (DefLibrary.sections)
  * Only files whose name has no extra dot segment are definitions ("earth.json" yes, "earth.atmosphere.json"
  * and "ka-lae.location.json" no): dotted files are sections pulled in through { "$ref": ... }.
@@ -43,6 +44,7 @@ import type {
 } from '../contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../contracts/net';
 import { AssemblyError, checkAssemblyShape, flattenVehicle } from './assemblies';
+import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
 import { padsOf } from './sites';
 import { structuralIssues } from './vehicleStructure';
 
@@ -463,9 +465,25 @@ export function validateLibrary(lib: DefLibrary): void {
     if (!(b.mu > 0) || !(b.radius > 0)) throw new DefError(`bodies/${b.id}.json`, 'mu and radius must be positive');
     if (b.parent !== null && b.orbit === null) throw new DefError(`bodies/${b.id}.json`, 'non-root body needs an orbit');
     validateDeckAndRings(b);
+    const bad = (what: string): never => {
+      throw new DefError(`bodies/${b.id}.json`, what);
+    };
+    if (b.terrain?.ground) checkGround(b.terrain.ground, lib.surfaces, bad);
+    for (const m of b.terrain?.modifiers ?? []) if (m.kind === 'earthworks') checkEarthworks(m.works, lib.surfaces, bad);
   }
   for (const s of Object.values(lib.sites)) {
     if (!lib.bodies[s.bodyId]) throw new DefError(`sites/${s.id}.json`, `unknown body "${s.bodyId}"`);
+    if (s.earthworks) {
+      checkEarthworks(s.earthworks, lib.surfaces, (what) => {
+        throw new DefError(`sites/${s.id}.json`, what);
+      });
+    }
+    for (const p of padsOf(s)) {
+      if (!p.earthworks) continue;
+      checkEarthworks(p.earthworks, lib.surfaces, (what) => {
+        throw new DefError(`sites/${s.id}.json`, `pad "${p.id}": ${what}`);
+      });
+    }
   }
   for (const r of Object.values(lib.rules ?? {})) validateRules(r, `rules/${r.id}.json`);
   for (const p of Object.values(lib.parts)) {
@@ -630,12 +648,15 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
     if (!Array.isArray(resList)) throw new DefError('resources.json', 'must be an array');
     for (const r of resList as ResourceDef[]) resources[r.id] = r;
   }
+  const surfaces = surfaceLibrary(await resolveRefs(await source.read('surfaces.json'), 'surfaces.json', source), (what) => {
+    throw new DefError('surfaces.json', what);
+  });
   const sections: Record<string, unknown> = {};
   for (const file of files.filter((f) => SECTION_DIRS.some((d) => f.startsWith(`${d}/`)) && f.endsWith('.json')).sort()) {
     sections[file.slice(0, -5)] = await resolveRefs(await source.read(file), file, source);
   }
   const rootBodyId = Object.values(bodies).find((b) => b.parent === null)?.id ?? '';
-  const lib: DefLibrary = { bodies, rootBodyId, sites, resources, parts, vehicles, assemblies, rules, scenarios, sections };
+  const lib: DefLibrary = { bodies, rootBodyId, sites, resources, surfaces, parts, vehicles, assemblies, rules, scenarios, sections };
   validateLibrary(lib);
   return lib;
 }

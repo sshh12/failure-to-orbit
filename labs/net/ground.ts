@@ -22,6 +22,7 @@ export function smoothGround(defs: DefLibrary): TerrainProvider {
       const ocean = defs.bodies[bodyId]?.ocean;
       return ocean && 0 < ocean.seaLevel ? 'water' : 'land';
     },
+    surfaceAt: () => defs.surfaces.classes[defs.surfaces.default]!,
     ensureLoaded: (): Promise<void> => Promise.resolve(),
     prewarmCollision: (): number => 0,
     residency: (): TerrainResidency => done,

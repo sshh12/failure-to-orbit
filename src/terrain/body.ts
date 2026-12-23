@@ -13,7 +13,7 @@ import { tilesInDisc } from './discTiles';
 import type { AmplificationModel, BodyServices } from './amplification/types';
 import { LayerCoverage } from './coverage';
 import { HeightEvaluator, type EvalBody } from './evaluator';
-import { buildFlattenDiscs, flattenWeight, type FlattenDisc } from './modifiers';
+import { GroundWorks } from './groundWorks';
 import { SEAM_CELLS, SeamReconciler } from './seams';
 import { LayerRef, type TileRequest, type TileStore } from './tileStore';
 import { meanTileSizeAt } from './util';
@@ -26,6 +26,8 @@ export const GEOMETRY_GRID = 65;
 export const GEOMETRY_QUADS = 64;
 /** Texels per side of a normal/material map. */
 export const NORMAL_MAP_SIZE = 256;
+
+const LANDCOVER_NAMES: readonly string[] = Object.entries(LANDCOVER_CLASS).sort((a, b) => a[1] - b[1]).map(([name]) => name);
 
 export class BodyTerrain implements EvalBody {
   readonly id: string;
@@ -46,9 +48,10 @@ export class BodyTerrain implements EvalBody {
   readonly lcRef: LayerRef | null;
   readonly lcClassCount: number;
   readonly model: AmplificationModel;
-  readonly discs: FlattenDisc[];
+  readonly works: GroundWorks;
   readonly ampMaxLog2: number;
   active: HeightEvaluator | null = null;
+  private lcWeights: Float64Array | null = null;
   readonly maxRenderLevel: number;
   /** Band limit (log2 m) of the collision surface: the geometry band of maxRenderLevel tiles. */
   readonly collisionLog2Lambda: number;
@@ -94,16 +97,16 @@ export class BodyTerrain implements EvalBody {
     // The definition may cap the resident coarse levels (BodyTerrainDef.residentLevel; absent = the manifest's).
     this.residentLevel = Math.min(this.g, residentLevelOverride ?? Math.min(manifest.residentHeightLevel, terrain.residentLevel ?? Infinity));
     this.seaLevel = def.ocean ? def.ocean.seaLevel : null;
-    this.discs = buildFlattenDiscs(def, sites);
+    this.works = new GroundWorks(def, sites);
 
     this.services = {
       bodyId: def.id,
       radius: this.radius,
       seaLevel: this.seaLevel,
       flattenAt: (x, y, z) => {
-        if (this.discs.length === 0) return 0;
+        if (this.works.empty) return 0;
         const l = Math.sqrt(x * x + y * y + z * z);
-        return flattenWeight(this.discs, x / l, y / l, z / l, this.radius);
+        return this.works.aim(x / l, y / l, z / l) ? this.works.cover() : 0;
       },
       effectiveLevelAt: (x, y, z) => {
         const l = Math.sqrt(x * x + y * y + z * z);
@@ -149,6 +152,17 @@ export class BodyTerrain implements EvalBody {
     this.aux = new HeightEvaluator(this);
     this.vertexEval = new HeightEvaluator(this);
     this.slopeEval = new HeightEvaluator(this);
+  }
+
+  /** The land-cover class that prevails at a unit direction, or null where the body has no land cover. */
+  landcoverName(d: Vec3): string | null {
+    if (!this.lcRef) return null;
+    this.main.setDir(d.x, d.y, d.z);
+    const w = (this.lcWeights ??= new Float64Array(this.lcClassCount));
+    this.main.landcoverWeights(this.log2Lambda0 - this.main.effectiveLevel(), w);
+    let best = 0;
+    for (let c = 1; c < w.length; c++) if (w[c]! > w[best]!) best = c;
+    return LANDCOVER_NAMES[best] ?? null;
   }
 
   /** Mean tile size of a level, m. */
