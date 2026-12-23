@@ -86,6 +86,7 @@ describe('the server with nobody on it: combined shape, host stack', () => {
     await sleep(20_000);
     const night = await seen();
     report.memoryMB = { busy: mb(busy.memory.rssBytes), justBefore: mb(night.idle.memoryBytes.awake!), asleep: mb(night.memory.rssBytes), asleepHeap: mb(night.memory.heapUsedBytes), asleepBuffers: mb(night.memory.arrayBuffersBytes) };
+    expect(mb(night.memory.rssBytes)).toBeLessThan(200);
     // Its documents go on: the lobby's clock is the universe's.
     const during = await clock();
     expect((during.tick - before.tick) / TICKS_PER_SECOND).toBeCloseTo(during.atS - before.atS, 0);
@@ -101,9 +102,11 @@ describe('the server with nobody on it: combined shape, host stack', () => {
     const after = await clock();
     expect((after.tick - before.tick) / TICKS_PER_SECOND).toBeCloseTo(after.atS - before.atS, 0);
 
-    // A SHIP THAT WILL FALL, AND NOBODY THERE.
-    const [ship] = await seed([{ form: 'vehicles', orbit: DOOMED, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: null, name: 'Falling' }] }]);
+    // A SHIP THAT WILL FALL, AND NOBODY THERE. (The pilot's seat is held for them for a while first.)
     two.client.stop();
+    await asleep(RELEASE_S + 200);
+    const [ship] = await seed([{ form: 'vehicles', orbit: DOOMED, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: null, name: 'Falling' }] }]);
+    expect((await seen()).idle.lastWake).toMatchObject({ why: 'operator' });
     const again = await asleep(RELEASE_S + 60);
     expect(again.idle.wakesFor?.kind).toBe('fateDue');
     await until('the server up for the falling ship', async () => (await seen()).idle.level === 'awake', 300_000, 1000);
