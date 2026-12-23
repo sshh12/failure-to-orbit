@@ -10,7 +10,7 @@ import type { VesselSnapshot } from '@/core/contracts/sim';
 import { isPresentableVessel } from '@/core/access/presentable';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { quat, v3, type Vec3, type Vec3Tuple } from '@/core/math';
-import { coreOf, MAX_LIGHTS, sunVisibilityAt } from '@/render/core';
+import { coreOf, sunVisibilityAt } from '@/render/core';
 import { StableLightChoice } from './lightChoice';
 import { VFX_QUALITY } from './quality';
 import { ChuteSystem } from './chutes';
@@ -664,11 +664,10 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       trails.update(frame, placed, effectTime, dom ? fireballs.trails : []);
       for (const h of trails.hints) emissiveHint(frame, h);
 
-      // ---- lights: never more than the frame can hold (MAX_LIGHTS, less what the features before took) nor than the
-      // effects' own number; chosen with a memory (lightChoice.ts: by their contribution to the picture, a newcomer
+      // ---- lights: at most the effects' own number, chosen with a memory (lightChoice.ts: by their contribution to the picture, a newcomer
       // displaces a held light only by LIGHT_HYSTERESIS, a light that leaves fades), handed over strongest first.
       myLights = [];
-      const places = Math.max(0, Math.min(data.lights.maxLights, MAX_LIGHTS - frame.lights.length));
+      const places = data.lights.maxLights;
       const eligible = candidates.filter((c) => c.power >= data.lights.minIntensity);
       const chosen = lightMemory ? lightChoice.choose(eligible, places, simDt) : [...eligible].sort((a, b) => b.power - a.power).slice(0, places);
       // (The measure's switch 'lights', stability.ts: chosen as ever, handed to the frame none.)

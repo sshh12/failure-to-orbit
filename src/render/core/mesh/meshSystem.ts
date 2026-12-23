@@ -16,7 +16,7 @@ import { instanceRows } from './instanceRows';
 import type { TextureUploadFrame, TextureUploadStats } from './textureLoads';
 import type { ProceduralTexture, TextureManager, TextureRef } from './textures';
 
-export const INSTANCE_FLOATS = 32;
+export const INSTANCE_FLOATS = 36;
 /** Default LOD switch sizes: LOD 1 below 220 px projected diameter, LOD 2 below 60 px, ... */
 export const DEFAULT_LOD_PIXELS: readonly number[] = [220, 60, 16];
 /** Half-width of the dithered LOD cross-fade band, as a fraction of the switch size. */
@@ -54,6 +54,7 @@ struct MeshInstance {
   p0: vec4f, p1: vec4f, p2: vec4f,   // the same for the previous frame, relative to the PREVIOUS eye
   params: vec4f,                     // temperature (K), soot, frost, wetness
   params2: vec4f,                    // dither fade (1 = solid), inverted dither pattern (0 / 1), emissive scale, display brightness
+  tint: vec4f,                       // rgb the paint is multiplied by, a = how much of it (0 = the material as it is)
 }
 fn instancePos(m0: vec4f, m1: vec4f, m2: vec4f, p: vec3f) -> vec3f {
   return vec3f(dot(m0.xyz, p) + m0.w, dot(m1.xyz, p) + m1.w, dot(m2.xyz, p) + m2.w);
@@ -202,6 +203,8 @@ fn blackbody(T: f32) -> vec3f {
   // What lies ON the paint (soot, frost) covers its clear coat and its brushed highlight: 1 = bare.
   var coat = 1.0;
   if (shading == MATERIAL_STANDARD) {
+    // A livery colours paint, not bare metal; wear, soot and frost lie over it.
+    albedo *= mix(vec3f(1.0), I.tint.rgb, I.tint.a * (1.0 - metallic));
     // Edge wear exposes bare, slightly rough metal; soot and frost are driven per instance, each as a density
     //.
     let wear = v.masks.r * 0.6;
@@ -345,7 +348,12 @@ export interface MeshInstance {
   emissiveScale?: number;
   /** Brightness 0..1 of a 'display' material (default 1): written to RT2.a, applied to the emitted image by the deferred pass. */
   displayBrightness?: number;
+  /** A livery: linear rgb that multiplies the paint of 'standard' materials (not their metal), and its strength 0..1. Absent = the materials' own colours. */
+  tint?: readonly [r: number, g: number, b: number, strength: number] | null;
 }
+
+/** What an instance has besides its place (`MeshBatch.addRows`). */
+export type InstanceLook = Omit<MeshInstance, 'originRelCam' | 'q' | 'prevOriginRelCam' | 'prevQ' | 'scale'>;
 
 /** Place something given in a parent frame (body-fixed or VES): exact float64 composition for now and the previous frame. */
 export function instanceInFrame(parent: ParentPose, localPos: Vec3, localRot: Quat | null, rest: Omit<MeshInstance, 'originRelCam' | 'q' | 'prevOriginRelCam' | 'prevQ'>): MeshInstance {
@@ -384,6 +392,11 @@ export interface MeshBatch {
   /** Start a new frame: clears the instance list. Call in `prepare`. */
   begin(frame: FrameContext): void;
   add(model: ModelHandle, instance: MeshInstance): void;
+  /**
+   * The same for a place the caller holds as a matrix: `rows` and `prevRows` are the 3x4 local -> camera-relative
+   * transforms (row by row; the previous one relative to the PREVIOUS eye), `scale` the largest scale in them.
+   */
+  addRows(model: ModelHandle, rows: Float64Array, prevRows: Float64Array, scale: number, look: InstanceLook): void;
   /** Upload the instance buffer. Call once after the last `add`, still in `prepare`. */
   finish(): void;
   /** Call from `drawGBuffer`. */
@@ -781,6 +794,11 @@ export function createMeshSystem(args: {
       let tanY = 1;
       // The side planes of the camera's frustum (off-centre under a lens shift).
       let side = frustumTangents(1, 1, [0, 0]);
+      /** Each side plane's radius factor. */
+      let kr = Math.SQRT2;
+      let kl = Math.SQRT2;
+      let kt = Math.SQRT2;
+      let kb = Math.SQRT2;
       const stats = { instances: 0, triangles: 0, shadowTriangles: 0 };
 
       // (Nothing is allocated for an instance that is added: a number is the group's key, the rows and the
@@ -797,7 +815,7 @@ export function createMeshSystem(args: {
         return g;
       };
 
-      const push = (g: Group, rows: Float64Array, prevRows: Float64Array, inst: MeshInstance, cx: number, cy: number, cz: number, radius: number, inView: boolean, fade: number, invert: number): void => {
+      const push = (g: Group, rows: Float64Array, prevRows: Float64Array, inst: InstanceLook, cx: number, cy: number, cz: number, radius: number, inView: boolean, fade: number, invert: number): void => {
         if (g.count === g.flags.length) g.grow();
         const o = g.count * INSTANCE_FLOATS;
         const d = g.data;
@@ -813,6 +831,11 @@ export function createMeshSystem(args: {
         d[o + 29] = invert;
         d[o + 30] = inst.emissiveScale ?? 1;
         d[o + 31] = inst.displayBrightness ?? 1;
+        const tint = inst.tint;
+        d[o + 32] = tint ? tint[0] : 1;
+        d[o + 33] = tint ? tint[1] : 1;
+        d[o + 34] = tint ? tint[2] : 1;
+        d[o + 35] = tint ? tint[3] : 0;
         const s = g.count * 4;
         g.spheres[s] = cx;
         g.spheres[s + 1] = cy;
@@ -835,25 +858,33 @@ export function createMeshSystem(args: {
           tanX = 1 / f.projUnjittered[0]!;
           tanY = 1 / f.projUnjittered[5]!;
           side = frustumTangents(tanX, tanY, lensShiftOf(f.camera));
+          kr = Math.hypot(1, side.right);
+          kl = Math.hypot(1, side.left);
+          kt = Math.hypot(1, side.top);
+          kb = Math.hypot(1, side.bottom);
           pxScale = f.renderSize[1] / tanY;
         },
 
         add(handle, inst) {
-          if (!frame) throw new Error(`mesh batch ${label}: add() before begin()`);
-          const model = handle as ModelImpl;
-          // In the scene from now on: its textures are asked for (once).
-          if (!model.texturesAsked) model.requestTextures();
           const s = inst.scale ?? 1;
           const sx = typeof s === 'number' ? s : s[0];
           const sy = typeof s === 'number' ? s : s[1];
           const sz = typeof s === 'number' ? s : s[2];
           rowsOf(rows, inst.originRelCam, inst.q, sx, sy, sz);
           rowsOf(prevRows, inst.prevOriginRelCam ?? inst.originRelCam, inst.prevQ ?? inst.q, sx, sy, sz);
+          batch.addRows(handle, rows, prevRows, Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz)), inst);
+        },
+
+        addRows(handle, rows, prevRows, scale, inst) {
+          if (!frame) throw new Error(`mesh batch ${label}: add() before begin()`);
+          const model = handle as ModelImpl;
+          // In the scene from now on: its textures are asked for (once).
+          if (!model.texturesAsked) model.requestTextures();
           const c = model.boundsCenter;
           const cx = rows[0]! * c[0] + rows[1]! * c[1] + rows[2]! * c[2] + rows[3]!;
           const cy = rows[4]! * c[0] + rows[5]! * c[1] + rows[6]! * c[2] + rows[7]!;
           const cz = rows[8]! * c[0] + rows[9]! * c[1] + rows[10]! * c[2] + rows[11]!;
-          const radius = model.boundsRadius * Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz));
+          const radius = model.boundsRadius * scale;
           // View-space sphere test against the four side planes and the eye plane (infinite far).
           const m = frame.view;
           const vx = m[0]! * cx + m[4]! * cy + m[8]! * cz;
@@ -861,10 +892,10 @@ export function createMeshSystem(args: {
           const depth = -(m[2]! * cx + m[6]! * cy + m[10]! * cz);
           const inView =
             depth > -radius &&
-            vx < depth * side.right + radius * Math.hypot(1, side.right) &&
-            -vx < depth * side.left + radius * Math.hypot(1, side.left) &&
-            vy < depth * side.top + radius * Math.hypot(1, side.top) &&
-            -vy < depth * side.bottom + radius * Math.hypot(1, side.bottom);
+            vx < depth * side.right + radius * kr &&
+            -vx < depth * side.left + radius * kl &&
+            vy < depth * side.top + radius * kt &&
+            -vy < depth * side.bottom + radius * kb;
           const dist = Math.max(Math.hypot(cx, cy, cz), 1e-3);
           const sizePx = (radius / dist) * pxScale;
           const fade = inst.fade ?? 1;

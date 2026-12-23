@@ -32,6 +32,10 @@ class Ring {
   get count(): number {
     return this.n;
   }
+  /** The newest value (0 when there is none). */
+  get last(): number {
+    return this.n === 0 ? 0 : this.data[(this.i + this.data.length - 1) % this.data.length]!;
+  }
   clear(): void {
     this.n = 0;
     this.i = 0;
@@ -339,6 +343,16 @@ export class Perf implements PerfRecorder {
     const v = this.newestGpuMs;
     this.newestGpuMs = null;
     return v;
+  }
+
+  /** Whether passes are timed; without timestamp queries the governor goes by `lastFrame`. */
+  get timed(): boolean {
+    return this.querySet !== null;
+  }
+
+  /** The time from the frame before to this one and the main thread's part of that frame, ms (0 before the second frame). */
+  lastFrame(): { intervalMs: number; cpuMs: number } {
+    return { intervalMs: this.raf.last, cpuMs: this.cpu.last };
   }
 
   reset(): void {

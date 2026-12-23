@@ -125,7 +125,7 @@ describe('the law of a nozzle wall', () => {
 function emptyStore(): { meshes: unknown } {
   const meshes = {
     createModel: (data: ModelData) => ({ name: data.name, lodCount: data.lods.length, boundsCenter: [0, 0, 0], boundsRadius: 1, triangles: [], requestTextures() {}, destroy() {} }),
-    createBatch: () => ({ begin() {}, add() {}, finish() {}, drawGBuffer() {}, drawShadow() {}, drawSpotShadow() {}, destroy() {}, stats: { instances: 0, triangles: 0, shadowTriangles: 0 } }),
+    createBatch: () => ({ begin() {}, add() {}, addRows() {}, finish() {}, drawGBuffer() {}, drawShadow() {}, drawSpotShadow() {}, destroy() {}, stats: { instances: 0, triangles: 0, shadowTriangles: 0 } }),
     registerCoarseTexture() {},
     isIdle: () => true,
     takeUploadBytes: () => true,
@@ -153,7 +153,9 @@ function frameOf(snapshot: SimSnapshot, index: number): FrameContext {
     projUnjittered: projection.projUnjittered,
     bodies: buildBodyPoses(snapshot, snapshot, camera, camera, defs),
     vessels,
-    vesselPose: (id: string) => vessels.find((x) => x.id === id),
+    vesselPose: (id: string) => vessels.find((v) => v.id === id),
+    bodyPose: (id: string) => buildBodyPoses(snapshot, snapshot, camera, camera, defs).find((b) => b.id === id)!,
+    sun: { dirRoot: v3.new(1, 0, 0) },
     lights: [],
     animate: true,
   } as unknown as FrameContext;

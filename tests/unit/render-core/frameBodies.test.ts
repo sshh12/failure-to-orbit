@@ -102,6 +102,7 @@ function packed(s: SimSnapshot, defs: DefLibrary, cam: CameraState): { ids: stri
   const [f32, u32] = [new Float32Array(data), new Uint32Array(data)];
   packFrameUniforms(f32, u32, frame, {
     projection,
+    lightCount: 0,
     prevEyeOffset: v3.zero(),
     basis: cameraBasis(cam),
     renderScale: 1,
@@ -209,8 +210,8 @@ describe("the frame's bodies by role", () => {
       // A slot that holds no body is zero, as on three bodies.
       expect([...pb.f32.slice(OFFSET.bodies + 3 * BODY_UNIFORM_FLOATS, OFFSET.shine)].every((x) => x === 0), scene).toBe(true);
       // The shine: every receiver's lights (direction, the shining body's frame index, illuminance, angular radius).
-      expect([...pb.f32.slice(OFFSET.shine, OFFSET.lights)], `${scene}: the shine`).toEqual([...pa.f32.slice(OFFSET.shine, OFFSET.lights)]);
-      expect(OFFSET.lights - OFFSET.shine).toBe(SHINE_RECEIVERS * SHINE_PER_RECEIVER * 8);
+      expect([...pb.f32.slice(OFFSET.shine, FRAME_UNIFORM_FLOATS)], `${scene}: the shine`).toEqual([...pa.f32.slice(OFFSET.shine, FRAME_UNIFORM_FLOATS)]);
+      expect(FRAME_UNIFORM_FLOATS - OFFSET.shine).toBe(SHINE_RECEIVERS * SHINE_PER_RECEIVER * 8);
       // The sun's visibility at the camera (misc.y).
       expect(pb.f32[OFFSET.misc + 1], scene).toBe(pa.f32[OFFSET.misc + 1]);
     }

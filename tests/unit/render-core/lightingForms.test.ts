@@ -57,13 +57,12 @@ describe('the forms of the lighting shader', () => {
     expect(sites).toContain('let sh = frame.shine[receiver * 2u + k];');
     expect(loop).toContain('let sh = frame.shine[receiver * 2u + (slot - 1u)];');
     // The local lights.
-    expect(sites).toContain('lit += brdfDirect(s, ll.xyz) * frame.lights[i].intensity.rgb * (ll.w * vis);');
-    expect(loop).toContain('lightDir = ll.xyz; lightE = frame.lights[i].intensity.rgb; lightK = ll.w * spotVis;');
+    expect(sites).toContain('lit += brdfDirect(s, ll.xyz) * lightGrid.lights[i].intensity.rgb * (ll.w * vis);');
+    expect(loop).toContain('lightDir = ll.xyz; lightE = lightGrid.lights[i].intensity.rgb; lightK = ll.w * spotVis;');
     // The one product, and the ambient term behind the sun's slot with the sun's source size taken back.
     // (Round picture-stability 3: slot 0's product is read off the sum for the meter's sunlit share, SUN_LIT_FORMAT.)
     expect(loop).toContain('if (lightOn) { lit += brdfDirect(s, lightDir) * lightE * lightK; } if (slot == 0u) { sunLight = lit; s.lightAlpha = 0.0; lit += brdfAmbient(s, amb); }');
     expect(sites).toContain('lit += brdfDirect(s, sunDir) * sunE * shadow; } } let sunLight = lit; s.lightAlpha = 0.0;');
-    expect(loop).toContain('let slots = 3u + min(frame.counts.y, MAX_LIGHTS);');
   });
 
   it("'sun-loop': the sites' sun and ambient term token for token, then the planetshine and the local lights at one site", () => {
@@ -78,11 +77,9 @@ describe('the forms of the lighting shader', () => {
     expect(count(two, 'brdfDirect(s,') - 1).toBe(2);
     expect(two).toContain('lit += brdfDirect(s, sunDir) * sunE * shadow;');
     expect(count(two, 'lit += brdfAmbient(s, amb);')).toBe(1);
-    expect(two).toContain('let slots = 2u + min(frame.counts.y, MAX_LIGHTS);');
     expect(two).toContain('let sh = frame.shine[receiver * 2u + slot];');
     expect(two).toContain('lightDir = sh.dir.xyz; lightE = sh.illuminance.rgb; lightK = g.ao * shVis;');
-    expect(two).toContain('let i = slot - 2u;');
-    expect(two).toContain('lightDir = ll.xyz; lightE = frame.lights[i].intensity.rgb; lightK = ll.w * spotVis;');
+    expect(two).toContain('lightDir = ll.xyz; lightE = lightGrid.lights[i].intensity.rgb; lightK = ll.w * spotVis;');
     expect(two).toContain('if (lightOn) { lit += brdfDirect(s, lightDir) * lightE * lightK; } }');
   });
 

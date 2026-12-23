@@ -14,7 +14,7 @@
  *    camera's copy casts nothing and a caster copy goes into a shadow-only batch.
  *  - Swing arms and the tail service mast retract when a vessel standing on the pad lights its engines (or
  *    when no vessel stands there); the crew access arm follows the same rule.
- *  - At night the lamp lenses glow and the nearest lamps are registered as local lights.
+ *  - At night the lamp lenses glow and the lamps are registered as local lights.
  */
 import type { DefLibrary, LaunchSiteDef, PadDef } from '@/core/contracts/defs';
 import type { FrameContext, RenderContext, RenderFeature, ShadowCascadeView } from '@/core/contracts/render';
@@ -51,8 +51,6 @@ export interface SiteFeatureOptions {
    * relief the survey describes does not exist.
    */
   levelGround?: boolean;
-  /** Most local lights registered per frame (default 12 of the core's 16; the vessel feature takes up to 4). */
-  maxLights?: number;
   /** Camera distance beyond which a site is not drawn, m (default 80 km). */
   drawDistance?: number;
   /**
@@ -262,7 +260,6 @@ interface SiteRuntime {
 }
 
 export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature {
-  const maxLights = options.maxLights ?? 12;
   const drawDistance = options.drawDistance ?? 80_000;
   let ctx: RenderContext;
   let defs: DefLibrary;
@@ -292,6 +289,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
     q: { x: 0, y: 0, z: 0, w: 1 },
     prevOriginRelCam: { x: 0, y: 0, z: 0 },
     prevQ: { x: 0, y: 0, z: 0, w: 1 },
+    // A moving arm too: a cascade captured in turn shows its shadow a few frames late, and as a moving caster not at all.
     bodyFixed: true,
     castShadow: true,
     emissiveScale: 1,
@@ -673,7 +671,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
       let lastSite: LaunchSiteDef | null = null;
       stats.fading = 0;
       stats.movingInstances = 0;
-      const lamps: { pos: Vec3; end: Vec3 | null; dir: Vec3 | null; cone: [number, number] | null; radius: number; castShadow: boolean; intensity: [number, number, number]; range: number; d: number }[] = [];
+      const lamps: { pos: Vec3; end: Vec3 | null; dir: Vec3 | null; cone: [number, number] | null; radius: number; castShadow: boolean; intensity: [number, number, number]; range: number }[] = [];
       const vesselsFixed = new Map<string, Vec3[]>();
       for (const rt of sites) {
         const pose = frame.bodies.find((b) => b.id === rt.site.bodyId);
@@ -747,7 +745,6 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
               mulInto(inst.q, parent.q, q.x, q.y, q.z, q.w);
               rotateAdd(inst.prevOriginRelCam, parent.prevOriginRelCam, parent.prevQ, p.x, p.y, p.z);
               mulInto(inst.prevQ, parent.prevQ, q.x, q.y, q.z, q.w);
-              inst.bodyFixed = !opts?.moving;
               // (Each field as the batch reads an absent one: casting, emissive x1, no soot, whole.)
               inst.castShadow = opts?.castShadow !== false;
               inst.emissiveScale = opts?.emissive ?? 1;
@@ -792,7 +789,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
               const rel = toCam(l.pos);
               const end = l.end ? toCam(l.end) : null;
               const dir = l.dir ? v3.normalize(quat.rotate(parent.q, quat.rotate(pl.q, v3.fromTuple(l.dir)))) : null;
-              lamps.push({ pos: rel, end, dir, cone: l.cone ?? null, radius: l.radius ?? 0, castShadow: !!l.castShadow, intensity: [l.intensity[0] * st.night, l.intensity[1] * st.night, l.intensity[2] * st.night], range: l.range, d: Math.min(v3.len(rel), end ? v3.len(end) : Infinity) - l.range });
+              lamps.push({ pos: rel, end, dir, cone: l.cone ?? null, radius: l.radius ?? 0, castShadow: !!l.castShadow, intensity: [l.intensity[0] * st.night, l.intensity[1] * st.night, l.intensity[2] * st.night], range: l.range });
             }
           }
         }
@@ -804,11 +801,8 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
       proxyBatch.finish();
       proxyNearBatch.finish();
       fineCasterBatch.finish();
-      // The lamps nearest to the camera's reach become local lights.
-      lamps.sort((a, b) => a.d - b.d);
       stats.lights = 0;
       for (const l of lamps) {
-        if (stats.lights >= maxLights || frame.lights.length >= 16) break;
         if (l.end) frame.lights.push({ kind: 'capsule', posRelCam: l.pos, endRelCam: l.end, intensity: l.intensity, range: l.range, radius: l.radius });
         else if (l.dir) frame.lights.push({ kind: 'spot', posRelCam: l.pos, dirRelCam: l.dir, cone: l.cone ?? [0, Math.PI / 4], intensity: l.intensity, range: l.range, radius: l.radius, ...(l.castShadow ? { castShadow: true } : {}) });
         else frame.lights.push({ kind: 'point', posRelCam: l.pos, intensity: l.intensity, range: l.range, radius: l.radius });
@@ -828,8 +822,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
     },
 
     drawShadow(_frame, pass, cascade: ShadowCascadeView) {
-      // The batch draws body-fixed instances into every cascade and the moving ones only where
-      // `cascade.everyFrame` is true. (`batch` holds the items whose drawn LOD is the one that casts.)
+      // (`batch` holds the items whose drawn LOD is the one that casts.)
       batch.drawShadow(pass, cascade);
       casterBatch.drawShadow(pass, cascade);
       if (cascade.texelSize <= NEAR_SHADOW_TEXEL) nearBatch.drawShadow(pass, cascade);

@@ -137,7 +137,7 @@ is already bound.
 | `drawShadow(frame, pass, cascade)` | one shadow cascade | Depth only; section 11. |
 | `drawGBuffer(frame, pass)` | six colour targets and depth | Compare `greater`; section 8. |
 | *core* | | Copies depth to `scene.depthOpaque`; occlusion, contact shadows, deferred lighting; copies colour to `scene.colorCopy` if someone requires it. |
-| `drawWater(frame, pass)` | HDR and velocity | Depth writable, compare `greater-equal`. |
+| `drawWater(frame, pass)` | HDR and velocity | Depth writable, compare `greater-equal`. The pass is skipped when every feature with the hook answers `hasWater()` false. |
 | *core* | | Copies depth to `scene.depth` and builds `scene.depthHalf`. |
 | `drawBackground(frame, pass)` | HDR | Depth read-only; compare `equal` at clip z = 0 touches sky pixels only. |
 | `compositeAtmosphere(frame, encoder, hdrTarget)` | your own passes, the last into `hdrTarget` | Load it, never clear it. |
@@ -172,12 +172,13 @@ WebGPU gives four:
 
 | Binding | Name | |
 |---|---|---|
-| 0 | `frame` | `FrameUniforms`, 3040 bytes |
+| 0 | `frame` | `FrameUniforms`, 2016 bytes |
 | 1, 2 | `linearClamp`, `linearRepeat` | trilinear |
 | 3 | `nearestClamp` | for depth and integer lookups |
 | 4 | `shadowCompare` | comparison sampler |
 | 5 | `blueNoiseTex` | 64 x 64, four channels; read it with `blueNoise(pixel)` |
 | 6 | `anisoRepeat` | 8x anisotropic; fragment stage only |
+| 7 | `lightGrid` | the frame's local lights and which of them reach where, 36864 bytes; declared by the chunk `local_lights` |
 
 Members of `frame` used most:
 
@@ -191,7 +192,6 @@ Members of `frame` used most:
 | `sunDir`, `sunIlluminance` | Sun at the camera, unoccluded, lux |
 | `counts` | x = bodies, y = lights, z = frame index, w = index of the star |
 | `bodies[4]` | `BodyUniform`: centre, axes, sun direction, atmosphere, ocean, shape, rings |
-| `lights[16]` | Evaluate with `localLightSample()` of the chunk `local_lights` |
 
 The struct is mirrored in `src/render/core/frame/uniforms.ts`. Change both together.
 
@@ -388,9 +388,17 @@ let sun = frame.sunIlluminance.rgb * sunVisibility(pos, e)
   environment probe, which already contains the sky. Adding both lights the surface twice.
 - Planetshine has no shadow map; the baked occlusion in RT0.a holds it off. A closed interior must write 0 there.
 
-**Local lights.** Push a `LocalLight` in `prepare`: point, capsule (a line) or spot, intensity in candela. At most 16 reach
-the shaders and every one costs a share of the whole screen. `radius` softens a light close to a surface. Only the two
-brightest spots with `castShadow` cast shadows.
+**Local lights.** Push a `LocalLight` in `prepare`: point, capsule (a line) or spot, intensity in candela. Push every
+lamp there is: the core drops the ones whose range is out of the picture and keeps 256, the brightest at the camera first,
+and a crowd past 192 dims towards the last place, so none comes or goes at once. A pixel evaluates only the lights whose
+range reaches its tile and depth, so `range` is what a lamp costs. `radius` softens a light close to a surface. Only the two
+brightest spots with `castShadow` cast shadows. In a forward shader:
+
+```wgsl
+#include "local_lights"
+var near = lightsNear(posRelCam);
+for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) { /* localLightSample(i, ...) */ }
+```
 
 **Reference levels** (sunny 16: EV100 = log2(lux / 3.77)):
 
@@ -417,7 +425,7 @@ hides the edge.
 - Depth-only pipeline: `depth32float`, `depthCompare: 'less'` (not reversed here), `unclippedDepth: true`, `cullMode: 'none'`,
   `depthBias: 2`, `depthBiasSlopeScale: 1.5`. Groups 0 and 1 are bound. Output `shadowPass.viewProj * vec4f(posRelCam, 1)`.
 - **Things that move draw only when `cascade.everyFrame` is true.** The other cascades are kept for several frames, and a
-  ship in one leaves its shadow behind.
+  ship in one leaves its shadow behind. A craft that stands still on its body (`VesselPose.atRest`) counts as fixed.
 - Things fixed to the ground draw into every cascade whose `anchor` is their body.
 - Cull against `cascade.viewProj` in x and y only. Do not cull by distance from the camera (the footprint is a band at low
   sun) and do not cull by z towards the sun.
@@ -481,9 +489,12 @@ batch.add(model, instanceInFrame(vesselPose, localPos, localRot, { bodyFixed: fa
 batch.finish();          // once per frame, in prepare
 ```
 
-- `bodyFixed` decides the shadow cascades (section 11): true for structures on the ground, false for anything that flies.
+- `bodyFixed` decides the shadow cascades (section 11): true for structures on the ground and craft at rest
+  (`VesselPose.atRest`), false for anything that flies.
 - For a body, pass `{ originRelCam: p.centerRelCam, q: p.qFixedToRoot, prevOriginRelCam: p.prevCenterRelCam, prevQ: p.prevQFixedToRoot }`.
-- Per instance: `temperature` (glows above 500 K), `soot`, `frost`, `wetness`, `fade`, `emissiveScale`, `displayBrightness`.
+- Per instance: `temperature` (glows above 500 K), `soot`, `frost`, `wetness`, `fade`, `emissiveScale`, `displayBrightness`, `tint` (a livery:
+  linear rgb over the paint of `standard` materials, and its strength; bare metal keeps its colour).
+- `addRows` takes the place as a 3x4 matrix, for a caller that keeps its items' matrices.
 - `ModelData`: LOD 0 first, all sharing one material list, counter-clockwise front faces. The switches are by projected size
   (220, 60 and 16 pixels unless you pass `lodPixels`) and are dithered.
 - `PbrMaterialDef`: `emissive` in cd/m². Normal maps have +Y up. `orm` is occlusion, roughness, metal. `alphaCutoff` makes a
@@ -550,7 +561,9 @@ Ultra is the reference look. A setting that reallocates memory is `apply: 'rebui
 holds the results. Then:
 
 - `?perf=features` puts each feature's draws in a pass of its own, for an exact cost.
-- `?governor=off&scale=1` pins quality and resolution.
+- `?governor=off&scale=1` pins quality and resolution. Where the GPU has no timestamp queries the governor goes by the
+  intervals between frames, and steps down only when the CPU cannot be what is late.
+- `labs/crowd/` is the game's own features over a pad with parked craft and lamps (`&craft=60&lamps=200&hour=23`).
 - **Measure with the GPU busy.** A fast card clocks down on a light scene and reports two to five times too much.
   `src/app/ballast.ts` (`&ballast=`) loads it.
 - Compare medians over several windows; one hitch from another program is a window's 99th percentile.

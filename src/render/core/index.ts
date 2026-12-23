@@ -13,9 +13,11 @@ export { createShaderLibrary, type CoreShaderLibrary, type ShaderLibraryOptions,
 export { addFullscreenPipeline, PipelineSet, type AddPipeline, type ModuleOf } from './shaders/pipelineSet';
 export type { CoreSharedResources } from './resources';
 export { SHADOW_UNIFORM_BYTES } from './resources';
+export { instanceRows } from './mesh/instanceRows';
 export { BLUE_NOISE_SIZE, BODY_FLAG, MAX_BODIES, MAX_LIGHTS, SHADOW_SOFTNESS_MAX_M, SHADOW_SOFTNESS_MIN_M, SHINE_PER_RECEIVER, SHINE_RECEIVERS, decodeShadowSoftness, encodeShadowSoftness } from './shaders/chunksFrame';
 export { SHADOW_MAX_CASCADES } from './shaders/chunksLighting';
 export { BODY_UNIFORM_FLOATS, FRAME_UNIFORM_FLOATS, OFFSET as FRAME_UNIFORM_OFFSET, type CloudShadowFar, type CloudShadowNear, type CloudShadowParams } from './frame/uniforms';
+export { LIGHT_GRID_FLOATS, LIGHT_GRID_OFFSET, LIGHT_MASK_WORDS, LIGHT_UNIFORM_FLOATS, chooseLights, lightReach, lightScore, lightSlice, packLightGrid, type GridLight, type LightReach, type LightView } from './frame/lightGrid';
 export { focusSystem, frameBodyIds } from './frame/bodies';
 export {
   buildProjection,
@@ -42,6 +44,7 @@ export {
   LOD_FADE_BAND,
   blackbodyRadiance,
   instanceInFrame,
+  type InstanceLook,
   type MeshBatch,
   type MeshInstance,
   type MeshSystem,

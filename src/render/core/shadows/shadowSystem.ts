@@ -121,7 +121,7 @@ export class ShadowSystem {
             sunDirRoot: b.sunDir,
           };
         }),
-      vessels: frame.vessels.map((v, i) => ({ id: v.id, originRelCam: v.originRelCam, q: v.q, boundingRadius: snapshot.vessels[i]?.boundingRadius ?? 10 })),
+      vessels: frame.vessels.map((v, i) => ({ id: v.id, originRelCam: v.originRelCam, q: v.q, boundingRadius: snapshot.vessels[i]?.boundingRadius ?? 10, atRest: v.atRest })),
       insideVesselId: camera.kind === 'interior' ? camera.insideVesselId : null,
       fovY: camera.fovY,
       renderHeight: frame.renderSize[1],

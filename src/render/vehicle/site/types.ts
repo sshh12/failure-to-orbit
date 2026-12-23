@@ -61,7 +61,7 @@ export interface ArmFit {
 export interface SiteItemOpts {
   /** Multiplier on lamp materials' luminance. */
   emissive?: number;
-  /** True while the item is moving relative to the ground (drawn as a moving shadow caster). */
+  /** True while the item is moving relative to the ground (counted in `SiteStats.movingInstances`). */
   moving?: boolean;
   castShadow?: boolean;
   /**

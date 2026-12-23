@@ -3,9 +3,9 @@
  * (offsets below are in 4-byte units) and is documented in docs/RENDER_API.md.
  */
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
-import type { BodyPose, FrameContext, LocalLight } from '@/core/contracts/render';
+import type { BodyPose, FrameContext } from '@/core/contracts/render';
 import { quat, v3, type Vec3 } from '@/core/math';
-import { BODY_FLAG, MAX_BODIES, MAX_LIGHTS, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '../shaders/chunksFrame';
+import { BODY_FLAG, MAX_BODIES, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '../shaders/chunksFrame';
 import type { Projection, ShineLight } from './math';
 
 export const BODY_UNIFORM_FLOATS = 64;
@@ -36,11 +36,8 @@ export const OFFSET = {
   cloudFar: 164,
   bodies: 168,
   shine: 168 + MAX_BODIES * BODY_UNIFORM_FLOATS,
-  lights: 168 + MAX_BODIES * BODY_UNIFORM_FLOATS + SHINE_RECEIVERS * SHINE_PER_RECEIVER * 8,
 } as const;
-/** Floats of one LightUniform (posRange, endKind, intensity, shape). */
-export const LIGHT_UNIFORM_FLOATS = 16;
-export const FRAME_UNIFORM_FLOATS = OFFSET.lights + MAX_LIGHTS * LIGHT_UNIFORM_FLOATS;
+export const FRAME_UNIFORM_FLOATS = OFFSET.shine + SHINE_RECEIVERS * SHINE_PER_RECEIVER * 8;
 
 /** Near-field cloud shadow map placement, set by the cloud feature every frame (see setCloudShadowParams). */
 export interface CloudShadowNear {
@@ -89,8 +86,8 @@ export interface FrameUniformExtras {
   cloudShadow: CloudShadowParams;
   /** Planetshine per receiver: index = frame body index, last = free space at the camera. */
   shine: ShineLight[][];
-  /** Spot lights that have a shadow map this frame, and its index. */
-  spotShadowIndex?: ReadonlyMap<LocalLight, number>;
+  /** Lights in the light grid this frame (lightGrid.ts). */
+  lightCount: number;
   defs: DefLibrary;
   near: number;
   /**
@@ -207,9 +204,8 @@ export function packFrameUniforms(f: Float32Array, u: Uint32Array, frame: FrameC
     packBody(f, OFFSET.bodies + i * BODY_UNIFORM_FLOATS, pose, def, atmoLayer, isStar);
     if (def?.render.atmosphere) atmoLayer++;
   }
-  const lightCount = Math.min(MAX_LIGHTS, frame.lights.length);
   u[OFFSET.counts] = bodyCount;
-  u[OFFSET.counts + 1] = lightCount;
+  u[OFFSET.counts + 1] = x.lightCount;
   u[OFFSET.counts + 2] = (x.sequenceIndex ?? frame.frameIndex) >>> 0;
   u[OFFSET.counts + 3] = starIndex;
 
@@ -224,7 +220,7 @@ export function packFrameUniforms(f: Float32Array, u: Uint32Array, frame: FrameC
   const cf = x.cloudShadow.far;
   f.set(cf ? [cf.bodyIndex, cf.layerRadius, cf.opticalDepth, cf.longitudeOffset] : [-1, 0, 0, 0], OFFSET.cloudFar);
 
-  f.fill(0, OFFSET.shine, OFFSET.lights);
+  f.fill(0, OFFSET.shine, FRAME_UNIFORM_FLOATS);
   for (let r = 0; r < SHINE_RECEIVERS; r++) {
     const list = x.shine[r] ?? [];
     for (let k = 0; k < Math.min(SHINE_PER_RECEIVER, list.length); k++) {
@@ -237,19 +233,5 @@ export function packFrameUniforms(f: Float32Array, u: Uint32Array, frame: FrameC
       put3(f, o, light.dir, shiningIndex);
       f.set([light.illuminance[0], light.illuminance[1], light.illuminance[2], light.angularRadius ?? 0], o + 4);
     }
-  }
-  for (let i = 0; i < lightCount; i++) {
-    const l = frame.lights[i]!;
-    const o = OFFSET.lights + i * LIGHT_UNIFORM_FLOATS;
-    put3(f, o, l.posRelCam, l.range);
-    // A spot keeps its position in endKind.xyz: a shader with its own copy of the old loop sees a point light.
-    // endKind.w: 0 point, 1 capsule, 2 spot, 3 + k a spot with shadow map k.
-    const shadowMap = x.spotShadowIndex?.get(l);
-    put3(f, o + 4, l.kind === 'capsule' ? (l.endRelCam ?? l.posRelCam) : l.posRelCam, l.kind === 'capsule' ? 1 : l.kind === 'spot' ? (shadowMap !== undefined ? 3 + shadowMap : 2) : 0);
-    f.set([l.intensity[0], l.intensity[1], l.intensity[2], Math.max(l.radius ?? 0, 0)], o + 8);
-    const [inner, outer] = l.cone ?? [0, Math.PI / 4];
-    const cosOuter = Math.cos(Math.min(Math.max(outer, 1e-4), Math.PI));
-    const axis = octEncodeUnit(l.kind === 'spot' && l.dirRelCam ? l.dirRelCam : { x: 0, y: 0, z: -1 });
-    f.set([axis[0], axis[1], Math.max(Math.cos(Math.max(inner, 0)), cosOuter + 1e-6), cosOuter], o + 12);
   }
 }

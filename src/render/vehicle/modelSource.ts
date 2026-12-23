@@ -3,11 +3,15 @@
  * where there is none to start (a unit test, a headless count) - the same function on the spot.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { ModelData } from '@/core/contracts/render';
+import { buildFarModel, type FarItem } from './farModel';
 import { buildModels, type BuiltModels, type ModelAnswer, type ModelMessage, type ModelRequest } from './modelBuild';
 
 export interface ModelSource {
   /** The models of a part or a structure. Rejects with the generator's word when it cannot be built. */
   build(request: ModelRequest): Promise<BuiltModels>;
+  /** The far model of a posed craft (farModel.ts), or null when nothing of it can be seen. The items are copied. */
+  buildFar(items: FarItem[]): Promise<ModelData | null>;
   /** Requests asked and not answered yet. */
   outstanding(): number;
   /**
@@ -44,13 +48,15 @@ function stepper(now: () => number): ModelSource['step'] {
 /** The same function in this thread, answered a turn later (as a worker's answer is never in the asking turn). */
 export function directModelSource(defs: DefLibrary): ModelSource {
   let outstanding = 0;
+  const later = <T>(work: () => T): Promise<T> => {
+    outstanding++;
+    return Promise.resolve()
+      .then(work)
+      .finally(() => outstanding--);
+  };
   return {
-    build(request) {
-      outstanding++;
-      return Promise.resolve()
-        .then(() => buildModels(defs, request))
-        .finally(() => outstanding--);
-    },
+    build: (request) => later(() => buildModels(defs, request)),
+    buildFar: (items) => later(() => buildFarModel(items)),
     outstanding: () => outstanding,
     step: stepper(() => performance.now()),
     dispose() {},
@@ -64,7 +70,7 @@ export function directModelSource(defs: DefLibrary): ModelSource {
 export function workerModelSource(defs: DefLibrary): ModelSource {
   let worker: Worker | null = null;
   let next = 0;
-  const waiting = new Map<number, { resolve(models: BuiltModels): void; reject(e: Error): void }>();
+  const waiting = new Map<number, { resolve(answer: Extract<ModelAnswer, { ok: true }>): void; reject(e: Error): void }>();
   const end = (): void => {
     worker?.terminate();
     worker = null;
@@ -77,7 +83,7 @@ export function workerModelSource(defs: DefLibrary): ModelSource {
       waiting.delete(a.id);
       if (waiting.size === 0) end();
       if (!asked) return;
-      if (a.ok) asked.resolve(a.models);
+      if (a.ok) asked.resolve(a);
       else asked.reject(new Error(a.error));
     };
     w.onerror = (ev): void => {
@@ -90,16 +96,16 @@ export function workerModelSource(defs: DefLibrary): ModelSource {
     w.postMessage(first);
     return w;
   };
+  const ask = (message: (id: number) => ModelMessage): Promise<Extract<ModelAnswer, { ok: true }>> =>
+    new Promise((resolve, reject) => {
+      worker ??= start();
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      worker.postMessage(message(id));
+    });
   return {
-    build(request) {
-      return new Promise((resolve, reject) => {
-        worker ??= start();
-        const id = next++;
-        waiting.set(id, { resolve, reject });
-        const message: ModelMessage = { t: 'build', id, request };
-        worker.postMessage(message);
-      });
-    },
+    build: (request) => ask((id) => ({ t: 'build', id, request })).then((a) => ('models' in a ? a.models : {})),
+    buildFar: (items) => ask((id) => ({ t: 'far', id, items })).then((a) => ('far' in a ? a.far : null)),
     outstanding: () => waiting.size,
     step: stepper(() => performance.now()),
     dispose() {

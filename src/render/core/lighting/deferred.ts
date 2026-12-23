@@ -238,13 +238,14 @@ ${RINGSHINE_BLOCK}
   }
 
   // ---- local lights (point, capsule and spot; source radius; chunk local_lights)
-  for (var i = 0u; i < min(frame.counts.y, MAX_LIGHTS); i++) {
+  var near = lightsNear(pos);
+  for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) {
     let ll = localLightSample(i, pos, s.n);
     if (ll.w > 0.0) {
       var vis = 1.0;
-      let kind = frame.lights[i].endKind.w;
-      if (kind > 2.5) { vis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(frame.lights[i].posRange.xyz, pos)); }
-      lit += brdfDirect(s, ll.xyz) * frame.lights[i].intensity.rgb * (ll.w * vis);
+      let kind = lightGrid.lights[i].endKind.w;
+      if (kind > 2.5) { vis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(lightGrid.lights[i].posRange.xyz, pos)); }
+      lit += brdfDirect(s, ll.xyz) * lightGrid.lights[i].intensity.rgb * (ll.w * vis);
     }
   }
 `;
@@ -293,10 +294,10 @@ ${AMBIENT_INPUT}
   var receiver = MAX_BODIES;
   if (bi >= 0 && s.altitude < 0.5 * bodyRadius) { receiver = u32(bi); }
 
-  let slots = 3u + min(frame.counts.y, MAX_LIGHTS);
+  var near = lightsNear(pos);
   // (What the sun's beam alone gives the pixel, slot 0's product: the meter's share of sunlit geometry, SUN_LIT_TARGET.)
   var sunLight = vec3f(0.0);
-  for (var slot = 0u; slot < slots; slot++) {
+  for (var slot = 0u; ; slot++) {
     var lightOn = false;
     var lightDir = vec3f(0.0);
     var lightE = vec3f(0.0);
@@ -326,15 +327,16 @@ ${AMBIENT_INPUT}
       }
     } else {
       // ---- local lights (point, capsule and spot; source radius; chunk local_lights)
-      let i = slot - 3u;
+      let i = nextLight(&near);
+      if (i == NO_LIGHT) { break; }
       let ll = localLightSample(i, pos, s.n);
       if (ll.w > 0.0) {
         var spotVis = 1.0;
-        let kind = frame.lights[i].endKind.w;
-        if (kind > 2.5) { spotVis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(frame.lights[i].posRange.xyz, pos)); }
+        let kind = lightGrid.lights[i].endKind.w;
+        if (kind > 2.5) { spotVis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(lightGrid.lights[i].posRange.xyz, pos)); }
         lightOn = true;
         lightDir = ll.xyz;
-        lightE = frame.lights[i].intensity.rgb;
+        lightE = lightGrid.lights[i].intensity.rgb;
         lightK = ll.w * spotVis;
       }
     }
@@ -359,8 +361,8 @@ const lightsSunThenLoop = (): string => {
   return `${sites.slice(0, cut)}  // ---- planetshine (slots 0 and 1) and local lights (the rest): one site of the direct BRDF
   var receiver = MAX_BODIES;
   if (bi >= 0 && s.altitude < 0.5 * bodyRadius) { receiver = u32(bi); }
-  let slots = 2u + min(frame.counts.y, MAX_LIGHTS);
-  for (var slot = 0u; slot < slots; slot++) {
+  var near = lightsNear(pos);
+  for (var slot = 0u; ; slot++) {
     var lightOn = false;
     var lightDir = vec3f(0.0);
     var lightE = vec3f(0.0);
@@ -377,15 +379,16 @@ const lightsSunThenLoop = (): string => {
         }
       }
     } else {
-      let i = slot - 2u;
+      let i = nextLight(&near);
+      if (i == NO_LIGHT) { break; }
       let ll = localLightSample(i, pos, s.n);
       if (ll.w > 0.0) {
         var spotVis = 1.0;
-        let kind = frame.lights[i].endKind.w;
-        if (kind > 2.5) { spotVis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(frame.lights[i].posRange.xyz, pos)); }
+        let kind = lightGrid.lights[i].endKind.w;
+        if (kind > 2.5) { spotVis = spotShadow(u32(round(kind - 3.0)), pos, s.n, distance(lightGrid.lights[i].posRange.xyz, pos)); }
         lightOn = true;
         lightDir = ll.xyz;
-        lightE = frame.lights[i].intensity.rgb;
+        lightE = lightGrid.lights[i].intensity.rgb;
         lightK = ll.w * spotVis;
       }
     }

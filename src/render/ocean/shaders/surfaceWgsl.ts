@@ -41,6 +41,7 @@ export const SURFACE_PIPELINE_WGSL = (sceneBindings: string, measure = false): s
 #include "gbuffer"
 #include "brdf"
 #include "eclipse"
+#include "local_lights"
 #include "atmosphere_common"
 #include "shadows"
 #include "cloud_shadow"
@@ -1555,8 +1556,9 @@ ${
       if (seeBottom) { bottomFar += waterBodyDirect(s, sh.dir.xyz).bottom * sh.illuminance.rgb; }
     }
   }
-  for (var i = 0u; i < min(frame.counts.y, MAX_LIGHTS); i++) {
-    let L = frame.lights[i];
+  var lamps = lightsNear(posRel);
+  for (var i = nextLight(&lamps); i != NO_LIGHT; i = nextLight(&lamps)) {
+    let L = lightGrid.lights[i];
     var toL = L.posRange.xyz - posRel;
     if (L.endKind.w > 0.5) {
       // THE LIGHT's IMAGE IN THE WATER (the flame's light glittered in the sea at night, 95 % of the

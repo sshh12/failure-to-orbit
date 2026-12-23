@@ -43,6 +43,7 @@ export const MEMBERS: Record<keyof Required<Contract>, 'value' | 'call' | 'timed
   compute: 'timed',
   drawShadow: 'timed',
   drawGBuffer: 'timed',
+  hasWater: 'call',
   drawWater: 'timed',
   drawBackground: 'timed',
   compositeAtmosphere: 'timed',

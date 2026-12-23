@@ -252,6 +252,8 @@ export interface PlanVessel {
   originRelCam: Vec3;
   q: Quat;
   boundingRadius: number;
+  /** It stands still on its body: a body-fixed caster, which a cascade captured in turn holds as it holds a structure. */
+  atRest?: boolean;
 }
 
 export interface PlanInput {
@@ -325,7 +327,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
       // A moving caster needs this cascade every frame unless it and the room for its shadow sit wholly
       // inside the finer cascade, or it is smaller than a few texels here.
       const insideFiner = i > 0 && d + 4 * v.boundingRadius < prevR;
-      if (!insideFiner && texelOf(r) <= v.boundingRadius / 4) needsEveryFrame = true;
+      if (!v.atRest && !insideFiner && texelOf(r) <= v.boundingRadius / 4) needsEveryFrame = true;
     }
     let active: boolean;
     if (i < ALWAYS_EVERY_FRAME) active = true;

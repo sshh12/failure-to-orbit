@@ -174,6 +174,7 @@ export class VfxCommon {
     });
     this.chunk = /* wgsl */ `
 #include "frame"
+#include "local_lights"
 #include "atmosphere_common"
 #include "shadows"
 #include "transparency"
@@ -210,8 +211,9 @@ fn vfxProbeAmbient(i: u32) -> vec3f { return vfxProbes[i].sky.rgb * 0.5 + vfxPro
 /// Sum of the frame's local lights at a camera-relative point: illuminance (lux) on a surface facing each light.
 fn vfxLocalLights(pos: vec3f) -> vec3f {
   var e = vec3f(0.0);
-  for (var i = 0u; i < min(frame.counts.y, MAX_LIGHTS); i++) {
-    let L = frame.lights[i];
+  var near = lightsNear(pos);
+  for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) {
+    let L = lightGrid.lights[i];
     var toL = L.posRange.xyz - pos;
     // (Kind 1 is a line; a spot keeps its position in endKind.xyz and is a point of its axial intensity here.)
     if (L.endKind.w > 0.5 && L.endKind.w < 1.5) {

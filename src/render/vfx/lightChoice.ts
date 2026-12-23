@@ -1,12 +1,10 @@
 /**
- * THE EFFECTS' LIGHTS FROM ONE FRAME TO THE NEXT (round picture-stability 3; B11 at night).
+ * THE EFFECTS' LIGHTS FROM ONE FRAME TO THE NEXT.
  *
- * The frame holds MAX_LIGHTS (16) local lights: the frame uniform carries that many, and the lighting loops over
- * every one of them at every pixel (no tiles, no clusters), so each one costs the whole frame. The effects get
- * what the features before them leave: at a night lift-off from LC-1 the pad's twelve floodlights take twelve, and
- * the plume's candidates (three lines along the flame, three points of its ground ring) share the last four. Chosen
- * afresh every frame by their power, two candidates of nearly the same power traded the last place from one frame
- * to the next, and the patch of apron the one of them lit came and went on alternate frames (period 2).
+ * The effects have a number of places of their own (plumes.json, lights.maxLights): a flame lights the ground through
+ * a few lines and ground points, and more candidates than that say the same light twice. Chosen afresh every frame by
+ * their power, two candidates of nearly the same power trade the last place from one frame to the next, and the patch
+ * of ground the one of them lights comes and goes on alternate frames.
  *
  * Here the choice has a memory:
  *  - every candidate states a KEY that names it from frame to frame (the vessel, the cluster, the line or point);
@@ -20,10 +18,10 @@
  *    does not vanish between two frames: displaced, or gone from the candidates (a shutdown), its last light is
  *    drawn on while it fades; the light that displaced it fades in over the same time once the place is free.
  *  - with the clock standing still (a held picture, a frame-exact capture) nothing fades and nothing changes.
- * The places the effects are given may shrink from one frame to the next (a feature before them takes more): then
- * the weakest held lights go at once, the only way a light leaves without its fade (said here, not hidden).
+ * With fewer places than the frame before, the weakest held lights go at once.
  */
 import type { LocalLight } from '@/core/contracts/render';
+import { lightScore } from '@/render/core';
 
 /** A newcomer takes a held light's place only when its score is this many times the weakest held light's. */
 export const LIGHT_HYSTERESIS = 1.5;
@@ -43,24 +41,6 @@ export interface ChosenLight {
   key: string;
   light: LocalLight;
   weight: number;
-}
-
-/** A light's contribution to what the camera sees (the choice's score): luminous intensity over the square of its distance from the eye. */
-export function lightScore(l: LocalLight): number {
-  const i = 0.2126 * l.intensity[0] + 0.7152 * l.intensity[1] + 0.0722 * l.intensity[2];
-  let d2 = l.posRelCam.x * l.posRelCam.x + l.posRelCam.y * l.posRelCam.y + l.posRelCam.z * l.posRelCam.z;
-  if (l.kind === 'capsule' && l.endRelCam) {
-    // (The nearest point of the line to the eye.)
-    const a = l.posRelCam;
-    const b = l.endRelCam;
-    const ab = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
-    const len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
-    const t = len2 > 0 ? Math.max(0, Math.min(1, -(a.x * ab.x + a.y * ab.y + a.z * ab.z) / len2)) : 0;
-    const p = { x: a.x + ab.x * t, y: a.y + ab.y * t, z: a.z + ab.z * t };
-    d2 = p.x * p.x + p.y * p.y + p.z * p.z;
-  }
-  const r = Math.max(l.radius ?? 0, 1e-3);
-  return i / Math.max(d2, r * r);
 }
 
 interface Held {

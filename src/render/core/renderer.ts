@@ -27,6 +27,8 @@ import { FrameEpochTracker, rebasePoint } from '@/core/math/frame';
 import { HASH_WGSL, mat4, v3, type Mat4 } from '@/core/math';
 import { registerCore, type CoreApi, type FullscreenPipelineDesc, type ManagedTarget, type TemporalFeature } from './coreApi';
 import { frameBodyIds } from './frame/bodies';
+import { chooseLights, LIGHT_GRID_FLOATS, packLightGrid } from './frame/lightGrid';
+import { RestTracker } from './frame/rest';
 import { atmosphereTransmittanceAlong, buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, frustumTangents, jitterSequenceLength, lensShiftOf, nearestBody, sunAt, sunVisibilityAt, taaJitter } from './frame/math';
 import { FRAME_UNIFORM_FLOATS, packFrameUniforms, type CloudShadowParams } from './frame/uniforms';
 import { AmbientOcclusion, type ContactShader, type ContactShadowParams } from './lighting/ao';
@@ -37,6 +39,7 @@ import { Perf, type GpuFrameRecord } from './perf';
 import { ExposureMeter, type DrawnRegion, type MeterReadback } from './post/exposureMeter';
 import { FarExposure } from './post/farExposure';
 import { CUT_ADAPT_SECONDS, CUT_ADAPT_TAU, EV_DARK_FLOOR, exposureFromEv100, exposureHintOf, followExposureHint, incidentBoundAsked, interiorFarGain, sunThroughAir, type EmissiveHint, type LitHint, type MeterInput } from './post/exposure';
+import { FrameIntervals } from './post/frameIntervals';
 import { DEFAULT_GOVERNOR, governorRetarget, governorRuleOf, governorStep, initialGovernorState, type GovernorConfig, type GovernorState } from './post/governor';
 import { PostProcess } from './post/postProcess';
 import { atFloor, CORE_QUALITY, governorBudgetMs, legacyQualityView, QualityState, resolutionLimits, type GovernorReport, type ResolutionProfile } from './quality';
@@ -635,12 +638,17 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       { binding: 4, visibility: GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE, sampler: { type: 'comparison' } },
       { binding: 5, visibility: GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE | GPUShaderStage.VERTEX, texture: { sampleType: 'float' } },
       { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 7, visibility: GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE | GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
     ],
   });
   const frameUniformData = new ArrayBuffer(FRAME_UNIFORM_FLOATS * 4);
   const frameF32 = new Float32Array(frameUniformData);
   const frameU32 = new Uint32Array(frameUniformData);
   const frameUniformBuffer = device.createBuffer({ label: 'frame.uniforms', size: frameUniformData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const lightGridData = new ArrayBuffer(LIGHT_GRID_FLOATS * 4);
+  const lightGridF32 = new Float32Array(lightGridData);
+  const lightGridU32 = new Uint32Array(lightGridData);
+  const lightGridBuffer = device.createBuffer({ label: 'frame.lightGrid', size: lightGridData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const blueNoise = device.createTexture({ label: 'frame.blueNoise', format: 'rgba8unorm', size: [BLUE_NOISE_SIZE, BLUE_NOISE_SIZE], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
   device.queue.writeTexture({ texture: blueNoise }, generateBlueNoise(BLUE_NOISE_SIZE, 0x5eed1234), { bytesPerRow: BLUE_NOISE_SIZE * 4 }, [BLUE_NOISE_SIZE, BLUE_NOISE_SIZE]);
   const frameBindGroup = device.createBindGroup({
@@ -654,6 +662,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       { binding: 4, resource: device.createSampler({ label: 'shadowCompare', magFilter: 'linear', minFilter: 'linear', compare: 'less-equal' }) },
       { binding: 5, resource: blueNoise.createView() },
       { binding: 6, resource: device.createSampler({ label: 'anisoRepeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 }) },
+      { binding: 7, resource: { buffer: lightGridBuffer } },
     ],
   });
 
@@ -837,6 +846,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   let displayH = Math.max(1, canvas.height);
   let governorCfg: GovernorConfig = { ...DEFAULT_GOVERNOR, renderScaleMin: quality.renderScaleMin, renderScaleMax: quality.renderScaleMax, ...opts.governor };
   let governor: GovernorState = initialGovernorState(governorCfg);
+  const frameIntervals = perf.timed ? null : new FrameIntervals();
   /**
    * The governor's limits from the profile in force (quality.ts): the resolution cap of its pixel cap on this
    * display, its floor, the budget of its target frame rate. A pinned scale (RendererOptions.quality) and a
@@ -970,6 +980,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   const twoAsked = pageQuery.get('coretwo') ?? VITE_ENV?.VITE_CORE_TWO;
   const stages: CoreStages = { bloom: true, temporal: true, bloomHistory: true, bloomClip: true, meterSunFromPicture: true, meterDisc: true, meterHistogram: true, meterDrawn: true, meterReadback: true, meterEmitterAim: true, meterCabinTenth: true, meterEmitterLights: true, meterLightsAssumed: false, ringshine: true, meterTwoExposures: opts.twoExposures ?? twoAsked === '1', meterShadowOpens: true };
   let jitterEnabled = true;
+  const rest = new RestTracker();
   /** The gain on what an interior view shows beyond its cabin (1 = none), following its target as the exposure does. */
   let farGain = 1;
   // Two exposures: the cabin's EV100 (the frame's in every view that is not an interior view with the
@@ -1199,7 +1210,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       applyQualityLimits();
     }
     // Governor and dynamic resolution (off while deterministic).
-    const gpuMs = perf.takeGpuMs();
+    const { intervalMs, cpuMs } = perf.lastFrame();
+    const gpuMs = frameIntervals ? frameIntervals.load(intervalMs, cpuMs, governor, governorCfg) : perf.takeGpuMs();
     if (deterministic || !governorOn) governor = { ...governor, qualityScale: 1, renderScale: governorCfg.renderScaleMax, cooldown: 0 };
     else governor = governorStep(governor, gpuMs, governorCfg);
     const [rw, rh] = renderSizeFor(governor.renderScale);
@@ -1221,6 +1233,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     const bodyById = new Map(buildBodyPoses(snapshot, prevSnapshot, camera, prevCamera, defs).map((b) => [b.id, b]));
     const bodies = frameIds.map((id) => bodyById.get(id)!);
     const vessels = buildVesselPoses(snapshot, prevSnapshot, camera, prevCamera);
+    const resting = rest.update(snapshot);
+    for (const v of vessels) v.atRest = resting.has(v.id);
     const sun = sunAt(camera.positionRoot, snapshot, defs);
     const sunVisibility = sunVisibilityAt(camera.positionRoot, snapshot, defs, sun);
 
@@ -1393,8 +1407,11 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
     );
     const spotShadowIndex = new Map(spotPasses.map((p) => [p.light, p.index] as const));
     spotChoice = spotPasses.map((p) => ({ light: frame.lights.indexOf(p.light), slot: p.index }));
+    const gridLights = chooseLights(frame.lights, { view, projection });
+    const gridUnits = packLightGrid(lightGridF32, lightGridU32, gridLights, spotShadowIndex);
+    if (gridUnits > 0) device.queue.writeBuffer(lightGridBuffer, 0, lightGridData, 0, gridUnits * 4);
     packFrameUniforms(frameF32, frameU32, frame, {
-      spotShadowIndex,
+      lightCount: gridLights.length,
       projection,
       prevEyeOffset,
       basis,
@@ -1502,8 +1519,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       perf.gpuGap('core.copies');
     }
 
-    // 5. forward water (skipped entirely when no feature draws water)
-    const hasWater = features.some((f) => f.drawWater);
+    // 5. forward water (no pass where no water is in the view: it would load and store two full-size targets for nothing)
+    const hasWater = features.some((f) => f.drawWater && (f.hasWater?.() ?? true));
     if (hasWater) {
       runRasterHook(
         encoder,
