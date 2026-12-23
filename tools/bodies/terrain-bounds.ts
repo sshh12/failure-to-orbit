@@ -125,8 +125,8 @@ async function main(): Promise<void> {
     const started = process.hrtime.bigint();
     const store = new TileStore(tiles, 3 * 1024 ** 3, null);
     const terrain = new BodyTerrain(def, manifest, store, Object.values(defs.sites), g);
-    if (terrain.discs.length > 0) {
-      console.log(`${id.padEnd(10)} NOT PROVEN: it has flatten discs (a pad's elevation is outside this pass)`);
+    if (!terrain.works.empty) {
+      console.log(`${id.padEnd(10)} NOT PROVEN: it has earthworks (their level is outside this pass)`);
       continue;
     }
     await store.ensure(terrain.pyramidRequests(g), null, true);

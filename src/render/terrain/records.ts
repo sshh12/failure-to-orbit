@@ -10,22 +10,12 @@ import { RECORD_FLOATS } from './shaders/common';
 import { HEX_PERIOD, NOISE_PERIOD } from './shaders/surface';
 import { frameDir, snapDirection } from './tileMath';
 
-
-export interface SiteDisc {
-  /** Pad centre of a launch site in the body-fixed frame (m), and the reach of its ground plan from there (m). */
-  centre: Vec3;
-  radius: number;
-  /** Index of the site in the material uniform's site tables. */
-  index: number;
-}
-
 export interface RecordContext {
   tree: BodyQuadtree;
   /** Tiling lengths of the four detail scales, m. */
   detailScales: readonly [number, number, number, number];
   /** Base wavelength of the orbital noise, m. */
   orbitalWavelength: number;
-  pads: readonly SiteDisc[];
   /** Imagery (albedo) layer of the body's tile set. */
   albedoLayer: TileLayerManifest;
   /** Night-light layer as the renderer reads it, when the body shows night lights. */
@@ -137,7 +127,7 @@ function uvInto(n: TileNode, owner: TileNode, out: Float32Array, o: number): voi
  * resolved here when they are not yet known: a parent that has never been drawn itself (a camera cut onto
  * resident tiles draws the children first) must still be the image the morph blends towards.
  */
-export function buildRecordConstants(n: TileNode, ctx: RecordContext): Float32Array {
+export function buildRecordConstants(n: TileNode, ctx: RecordContext, painted: boolean): Float32Array {
   const f = new Float32Array(RECORD_FLOATS);
   const i = new Int32Array(f.buffer);
   const tree = ctx.tree;
@@ -177,22 +167,13 @@ export function buildRecordConstants(n: TileNode, ctx: RecordContext): Float32Ar
   f.set([mod(o.x, s[2]), mod(o.y, s[2]), mod(o.z, s[2]), corner(0, 1)], 48);
   const w = ctx.orbitalWavelength;
   f.set([mod(o.x / w, NOISE_PERIOD), mod(o.y / w, NOISE_PERIOD), mod(o.z / w, NOISE_PERIOD), corner(1, 1)], 52);
-  // row 14: nearest launch site (its ground plan: concrete, gravel)
-  let best: SiteDisc | null = null;
-  let bestD = Infinity;
-  for (const p of ctx.pads) {
-    const d = Math.hypot(p.centre.x - o.x, p.centre.y - o.y, p.centre.z - o.z);
-    if (d < bestD && d < p.radius + 2 * size + 50) {
-      best = p;
-      bestD = d;
-    }
-  }
-  if (best) f.set([best.centre.x - o.x, best.centre.y - o.y, best.centre.z - o.z, best.radius], 56);
+  // row 14: 1 where the tile has a block of paint
+  f[56] = painted ? 1 : 0;
   // row 15: flags
   const [slideU, slideV] = snapDirection(n.key.face);
   i[60] = (pio !== io ? 1 : 0) | (nightLayer(pno) !== nightLayer(no) || pno !== no ? 2 : 0) | (slideU > 0 ? 4 : 0) | (slideV > 0 ? 8 : 0);
-  // row 16: tiling origin of the fourth detail scale, and the site of row 14
-  f.set([mod(o.x, s[3]), mod(o.y, s[3]), mod(o.z, s[3]), best ? best.index : 0], 64);
+  // row 16: tiling origin of the fourth detail scale
+  f.set([mod(o.x, s[3]), mod(o.y, s[3]), mod(o.z, s[3]), 0], 64);
   return f;
 }
 

@@ -12,19 +12,22 @@ import { DEG, mat3, quat, v3, type Mat3, type Vec3 } from '@/core/math';
 import { coreOf, frustumTangents, lensShiftOf, MAX_BODIES, PipelineSet, type SceneBindings, type TemporalFeature, type Tracked } from '@/render/core';
 import { TERRAIN_QUALITY } from './quality';
 import type { TerrainAuthority } from '@/terrain';
+import { bodyStrips } from '@/terrain/earthworks';
+import { GroundWorks } from '@/terrain/groundWorks';
 import { createTileSource } from '@/terrain/tileSource';
 import { createGridMesh, GRID_VERTEX_LAYOUT, type GridMesh } from './gridMesh';
 import { loadLowResAlbedo, srgbToLinear } from './lowResAlbedo';
 import { capMaxLevel, capMorph, capRise, fitLensScale, GRID_QUADS, GRID_VERTS, GroundSpeed, LENS_SETTLED_WANTS, levelRange, lodK, morphWindow, POOL_LOW, selectionK, smooth01, warpLevelCap, type ReliefFloor } from './lod';
-import { buildMaterialUniform, createNoiseTexture, loadMaterialSet, MATERIAL_SCALES_FLOAT, materialRegions, materialScalesFor, readSurfaceParams, regionTableOf, type GroundTable, type MaterialSet, type SiteGroundPlan, type SurfaceParams } from './materials';
+import { buildMaterialUniform, createNoiseTexture, loadMaterialSet, MATERIAL_SCALES_FLOAT, materialRegions, materialScalesFor, readSurfaceParams, regionTableOf, type GroundTable, type MaterialSet, type SurfaceParams } from './materials';
 import { BodyQuadtree, TILE_READY, type DrawItem, type LodObserverFixed, type SelectParams, type TileNode, type ViewFrustum } from './quadtree';
-import { CoverRenderer, loadLeafAtlas, type CoverBodyInfo, type CoverOptions, type CoverPipelines, type CoverSite } from './cover';
-import { buildRecordConstants, type RecordContext, type SiteDisc } from './records';
+import { CoverRenderer, loadLeafAtlas, type CoverBodyInfo, type CoverOptions, type CoverPipelines } from './cover';
+import { buildRecordConstants, type RecordContext } from './records';
 import { prefetchRests, PREFETCH_REST_STEP, sameView, WALK_WHY, type KeptView, type PrefetchRest } from './rest';
 import { RockRenderer, type RockPipelines } from './rocks';
 import { BODY_UNIFORM_BYTES, MAX_OBSERVERS, RECORD_BYTES, RECORD_FLOATS, TERRAIN_SHADOW_WGSL, TILE_FRAME_BYTES, TILE_FRAME_FLOATS } from './shaders/common';
 import { regolithBrdfWgsl, TERRAIN_BRDF_WGSL } from './shaders/lighting';
-import { padPlacements, placePads, type PadPlacement } from './sitePlan';
+import { EdgeLights } from './edgeLights';
+import { GroundPaint, PAINT_BYTES } from './paint';
 import { DETAIL_SCALES, MATERIAL_UNIFORM_FLOATS, TERRAIN_GBUFFER_WGSL, TERRAIN_WATER_WGSL } from './shaders/surface';
 import { DEFAULT_STREAMER_OPTIONS, TileStreamer, type PoolDemand, type StreamBody, type StreamerOptions, type StreamStats } from './streamer';
 import { fetchTileSourceSpec, listTileSets } from './tileSourceSpec';
@@ -199,8 +202,6 @@ export interface TerrainDebug {
    * One walk over the body's nodes: cheap enough for every frame of a loading screen.
    */
   residency(bodyId: string): { wantedLevel: number; residentLevel: number; wanted: number[]; resident: number[] } | null;
-  /** Ground plans the body's material holds: one per pad of its sites, at most MAX_SITES (sitePlan.ts). For tests. */
-  groundPlans(bodyId: string): number;
   /**
    * The material set of every body: how many detail scales (from the coarsest) the last frame's camera could
    * show (`needed`), were asked for, are in the textures and are shown; the leaf atlas of its ground cover
@@ -243,16 +244,9 @@ interface BodyState {
   albedoAt: (dir: Vec3) => [number, number, number];
   /** The set's region table and its region (the ground of another place: its rocks' albedo, its cover), or null. */
   groundTable: GroundTable | null;
-  /**
-   * The pads of the body whose centre is placed, by slot: as the tiles' records see them (`pads`, the array of
-   * `recordCtx`) and as the ground cover does (`sites`: nothing of it stands on a plan). `padsWaiting` are the
-   * pads that stand at the natural height of their centre while the authority does not hold the body
-   * (placeBodyPads); `groundPlans` counts the plans in the material uniform, placed or waiting.
-   */
-  pads: SiteDisc[];
-  sites: CoverSite[];
-  padsWaiting: PadPlacement[];
-  groundPlans: number;
+  /** Everything that shapes and surfaces the body's ground, and what of it the tiles are painted with (paint.ts). */
+  works: GroundWorks;
+  paint: GroundPaint;
   landcover: TileManifest['layers'][string] | undefined;
   /**
    * THE SET'S LAYERS ARRIVE WHEN A VIEW NEEDS THEM (materials.ts: the set is made from its `set.json` alone).
@@ -408,9 +402,12 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
   let surfaceLayout: GPUBindGroupLayout;
   let emptyGroup: GPUBindGroup;
   let nearField: SceneBindings;
+  /** The lamps along the earthworks, where a body has any. */
+  let edgeLights: EdgeLights | null = null;
   let fullMesh: GridMesh;
   let quadMesh: GridMesh;
   let recordBuffer: GPUBuffer;
+  let paintBuffer: GPUBuffer;
   let instanceBuffer: GPUBuffer;
   let tileSampler: GPUSampler;
   let noiseView: GPUTextureView;
@@ -482,15 +479,23 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     coreOf(ctx).reportError(`terrain: ${what} buffer is full; some tiles are not drawn this frame`);
   };
 
+  /** Build the constants of a tile, and its block of paint where earthworks show on it. */
+  const buildRecord = (b: BodyState, n: TileNode): void => {
+    const slot = n.heightLayer;
+    const block = b.paint.block(n.frame.cHat, b.tree.faceSize / 2 ** n.level);
+    if (block) device.queue.writeBuffer(paintBuffer, slot * PAINT_BYTES, block);
+    n.constants = buildRecordConstants(n, b.recordCtx, block !== null);
+    records.set(n.constants, slot * RECORD_FLOATS);
+    if (slot < recordDirty[0]) recordDirty[0] = slot;
+    if (slot > recordDirty[1]) recordDirty[1] = slot;
+  };
+
   /** Record slot of a tile, with its camera-dependent rows written for this frame (once per frame per tile). */
   const recordOf = (b: BodyState, n: TileNode, time: number): number => {
     const slot = n.heightLayer;
     if (n.recordFrame === frameIndex) return slot;
     if (!n.constants) {
-      n.constants = buildRecordConstants(n, b.recordCtx);
-      records.set(n.constants, slot * RECORD_FLOATS);
-      if (slot < recordDirty[0]) recordDirty[0] = slot;
-      if (slot > recordDirty[1]) recordDirty[1] = slot;
+      buildRecord(b, n);
     }
     let force = 0;
     let invRange = 0;
@@ -567,15 +572,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     const albedoLayer = manifest.layers[TILE_LAYER.albedo];
     if (!albedoLayer) throw new Error(`tile set "${terrain.tileset}" has no albedo layer`);
     const tree = new BodyQuadtree(def.radius, terrain.minElevation, terrain.maxElevation, def.ocean ? def.ocean.seaLevel : null);
-    // One ground plan per pad, in the pad's own frame; the material uniform holds MAX_SITES of them, so the
-    // pads beyond that (in the order of the library: site by site, first pad first) are drawn without a plan.
-    // The uniform holds the plans and their axes, which need no height. A pad's CENTRE (the tiles' records,
-    // the ground cover) is placed by placeBodyPads: at once where the pad states its elevation or the
-    // authority holds the body, else in the frame that finds the body loaded.
-    const padsWaiting = padPlacements(Object.values(ctx.defs.sites), def.id, params);
-    const sitePlans: SiteGroundPlan[] = padsWaiting.map((p) => ({ plan: p.plan, east: [p.east.x, p.east.y, p.east.z], north: [p.north.x, p.north.y, p.north.z] }));
-    const pads: SiteDisc[] = [];
-    const sites: CoverSite[] = [];
+    const works = new GroundWorks(def, Object.values(ctx.defs.sites));
+    const paint = new GroundPaint(works.strips, ctx.defs.surfaces, def.radius);
     // Night lights are read `nightMinMip` levels above the layer's deepest level: its source cells are
     // coarser than its texels (the layer is baked at the imagery's resolution), and sampling whole tiles of
     // the coarser level instead of low mips of the finer one gives every drawn tile the same ground
@@ -583,11 +581,11 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     const nightSource = surface.nightLights ? manifest.layers[TILE_LAYER.night] : undefined;
     const nightLayer = nightSource ? { ...nightSource, globalMaxLevel: Math.max(0, nightSource.globalMaxLevel - Math.round(params.nightMinMip)), coverage: {} } : undefined;
     const stream: StreamBody = { id: def.id, tileset: terrain.tileset, tree, albedoLayer, nightLayer };
-    const recordCtx: RecordContext = { tree, detailScales: [params.detailScale0M, params.detailScale1M, params.detailScale2M, params.detailScale3M], orbitalWavelength: params.orbitalWavelengthM, pads, albedoLayer, nightLayer };
+    const recordCtx: RecordContext = { tree, detailScales: [params.detailScale0M, params.detailScale1M, params.detailScale2M, params.detailScale3M], orbitalWavelength: params.orbitalWavelengthM, albedoLayer, nightLayer };
     const regions = materialRegions(albedoLayer, params.imageryCalibrationLevel);
     // (Null where this bake holds no imagery of the table's region: the ground there takes the set's own table.)
     const regionTable = regionTableOf(set.manifest, regions);
-    const materialData = buildMaterialUniform(set, params, sitePlans, regions, regionTable);
+    const materialData = buildMaterialUniform(set, params, regions, regionTable);
     const materialBuffer = device.createBuffer({ label: `terrain.material.${def.id}`, size: MATERIAL_UNIFORM_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(materialBuffer, 0, materialData);
     const uniform = device.createBuffer({ label: `terrain.body.${def.id}`, size: BODY_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -600,6 +598,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
         { binding: 2, resource: { buffer: instanceBuffer } },
         { binding: 3, resource: streamer.heights.view },
         { binding: 4, resource: { buffer: tileFrameBuffer } },
+        { binding: 5, resource: { buffer: paintBuffer } },
       ],
     });
     const zero: [number, number] = [0, 0];
@@ -613,10 +612,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       set,
       albedoAt,
       groundTable: regionTable ? { table: regionTable.table, region: regions[regionTable.region]! } : null,
-      pads,
-      sites,
-      padsWaiting,
-      groundPlans: sitePlans.length,
+      works,
+      paint,
       landcover: manifest.layers[TILE_LAYER.landcover],
       scalesNeeded: 0,
       scalesShown: 0,
@@ -662,7 +659,6 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       lists: { full: zero, quad: zero, waterFull: zero, waterQuad: zero },
       stats: { selected: 0, visible: 0, waterTiles: 0, casters: 0, deepestLevel: 0, cap: 0, groundSpeed: 0, fading: 0, nodes: 0, K: 0 },
     };
-    placeBodyPads(b);
     part('rest', partFrom);
     return b;
   };
@@ -742,24 +738,6 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       if (failure) w.reject(new Error(failure));
       else w.resolve();
     }
-  };
-
-  /**
-   * Place the pads of a body whose centre can be placed now (sitePlan.ts `placePads`: a pad with a stated
-   * elevation at once, one at the natural height of its centre when the authority holds the body), where the
-   * tiles' records and the ground cover read them. A record built before a pad was placed does not name it:
-   * the body's records are built again when they are next drawn.
-   */
-  const placeBodyPads = (b: BodyState): void => {
-    const placed = placePads(b.padsWaiting, provider, b.id);
-    if (placed.length === 0) return;
-    for (const p of placed) {
-      const centre = v3.scale(p.dir, b.def.radius + p.elevation!);
-      b.pads.push({ centre, radius: p.plan.reach, index: p.index });
-      b.sites.push({ centre, east: p.east, north: p.north, plan: p.plan });
-    }
-    b.pads.sort((p, q) => p.index - q.index);
-    for (const n of b.tree.allNodes()) n.constants = null;
   };
 
   const surfaceGroupOf = (b: BodyState): GPUBindGroup => {
@@ -1235,6 +1213,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
         { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 3, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
         { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       ],
     });
     nearField = core.createSceneBindings(3, 11, ['oceanNearField']);
@@ -1300,6 +1279,8 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       rocks: options.rocks !== false ? RockRenderer.pipelines(ctx, pipes.add) : null,
       cover: options.cover !== false ? CoverRenderer.pipelines(ctx, pipes.add) : null,
     };
+    const lampRows = Object.values(ctx.defs.bodies).reduce((n, d) => n + (d.terrain ? EdgeLights.rowsIn(bodyStrips(d, Object.values(ctx.defs.sites))).length : 0), 0);
+    if (lampRows > 0) edgeLights = new EdgeLights(ctx, pipes.add, lampRows);
     // Every pipeline of the package is in the set: their creation ahead begins here, all at once.
     pipes.ready();
     return made;
@@ -1352,11 +1333,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
         const b = bodies.find((x) => x.stream === body);
         if (!b) return;
         for (let p = n.parent; p; p = p.parent) if (p.state !== TILE_READY) return;
-        n.constants = buildRecordConstants(n, b.recordCtx);
-        const slot = n.heightLayer;
-        records.set(n.constants, slot * RECORD_FLOATS);
-        if (slot < recordDirty[0]) recordDirty[0] = slot;
-        if (slot > recordDirty[1]) recordDirty[1] = slot;
+        buildRecord(b, n);
       };
       stepDone('streamer');
       await between();
@@ -1364,6 +1341,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       records = new Float32Array(slots * RECORD_FLOATS);
       tileFrames = new Float32Array(slots * TILE_FRAME_FLOATS);
       recordBuffer = device.createBuffer({ label: 'terrain.records', size: slots * RECORD_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      paintBuffer = device.createBuffer({ label: 'terrain.paint', size: slots * PAINT_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
       tileFrameBuffer = device.createBuffer({ label: 'terrain.tileFrames', size: slots * TILE_FRAME_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
       instanceBuffer = device.createBuffer({ label: 'terrain.instances', size: MAX_INSTANCES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
       fullMesh = createGridMesh(device, GRID_QUADS, 'terrain.grid');
@@ -1422,7 +1400,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
           if (def && b.landcover) {
             // The renderer is made with the one-texel stand-in of a set without leaves; the set's own atlas is
             // read when a view comes within the cover's reach (materialsFor), and no cover is drawn before.
-            covered.push({ id: b.id, def: b.def, cover: def, tileset: b.def.terrain!.tileset, landcover: b.landcover, sites: b.sites, seaLevel: b.hasOcean ? b.seaLevel : null, leaves: await loadLeafAtlas(ctx, b.set.manifest.id, null), groundTable: b.groundTable });
+            covered.push({ id: b.id, def: b.def, cover: def, tileset: b.def.terrain!.tileset, landcover: b.landcover, works: b.works, seaLevel: b.hasOcean ? b.seaLevel : null, leaves: await loadLeafAtlas(ctx, b.set.manifest.id, null), groundTable: b.groundTable });
             if (def.foliage) b.leaves = 'waiting';
             b.groundReach[DETAIL_SCALES - 2] = def.kinds.reduce((m, k) => Math.max(m, k.rangeM), 0);
           }
@@ -1461,6 +1439,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       prefetchMs = 0;
       recordsMs = 0;
       active.length = 0;
+      edgeLights?.begin();
       ctx.perf.cpuBegin('terrain.select');
       for (const b of bodies) {
         const bodyIndex = frame.bodies.findIndex((p) => p.id === b.id);
@@ -1473,8 +1452,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
         b.centre = pose.centerRelCam;
         b.prevCentre = pose.prevCenterRelCam;
         active.push(b);
-        // (A pad that stands at the natural height of its centre: placed in the frame that finds its body loaded.)
-        if (b.padsWaiting.length > 0) placeBodyPads(b);
+        if (provider.bodyLoaded(b.id)) edgeLights?.prepare(frame, b.id, b.works.strips, b.def.radius, (dir) => provider.heightAt(b.id, dir, 1));
         selectBody(b, frame, pose);
         materialsFor(b, frame, pose);
       }
@@ -1656,6 +1634,10 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       drawMs += performance.now() - t0;
     },
 
+    drawTransparent(_frame, pass) {
+      if (initialised && pipes.ready()) edgeLights?.draw(pass);
+    },
+
     /**
      * The temporal sequences start again (before a frame-exact capture, with a step in
      * the frame index). What the terrain carries from frame to frame and what a restart does with it:
@@ -1712,6 +1694,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       streamer?.dispose();
       rocks?.dispose();
       cover?.dispose();
+      edgeLights?.dispose();
     },
 
     debug: {
@@ -1767,7 +1750,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       },
       provider: () => provider,
       bodies: () => bodies.map((b) => b.id),
-      groundPlans: (bodyId) => bodies.find((x) => x.id === bodyId)?.groundPlans ?? 0,
+
       materials: () => Object.fromEntries(bodies.map((b) => [b.id, { needed: b.scalesNeeded, asked: b.set.scalesAsked, in: b.set.scalesIn, shown: b.scalesShown, leaves: b.leaves, ...b.set.read }])),
       residency(bodyId) {
         const b = bodies.find((x) => x.id === bodyId);

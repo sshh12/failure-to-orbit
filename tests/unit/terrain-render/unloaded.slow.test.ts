@@ -20,14 +20,14 @@ import { groundUnder } from '@/render/terrain/ground';
 import type { MaterialSet, SurfaceParams } from '@/render/terrain/materials';
 import type { LodObserverFixed } from '@/render/terrain/quadtree';
 import { RockRenderer } from '@/render/terrain/rocks';
-import { padPlacements, placePads } from '@/render/terrain/sitePlan';
+import { GroundWorks } from '@/terrain/groundWorks';
 import type { TerrainAuthority } from '@/terrain';
 import { frameOf, levelFrustum, observerAt, recordingContext } from './recordingGpu';
 
 const BODY = 'a';
 const RADIUS = 1_737_400;
 const TOP = 10_790;
-const DEF = { id: BODY, radius: RADIUS, terrain: { maxElevation: TOP, minElevation: -9130, maxRenderLevel: 18 }, render: { surface: { brdf: 'hapke' } } } as unknown as BodyDef;
+const DEF = { id: BODY, radius: RADIUS, terrain: { modifiers: [], maxElevation: TOP, minElevation: -9130, maxRenderLevel: 18 }, render: { surface: { brdf: 'hapke' } } } as unknown as BodyDef;
 /** Where the observers of these cases stand. */
 const PLACE = latLonToDir(18.9 * DEG, -155.6 * DEG);
 
@@ -107,48 +107,6 @@ describe('the ground under an observer, before anything is asked of the authorit
     expect(groundUnder(a.provider, BODY, TOP, groundAt(PLACE) + 251, PLACE, 250)).toEqual({ state: 'far' });
     expect(a.calls.heightAt).toBe(2);
     expect(a.calls.refused).toBe(0);
-  });
-});
-
-describe('the pads of a body', () => {
-  const structure = { model: 'slab', offsetEnu: [0, 0, 0], headingDeg: 0, params: { halfX: 40, halfZ: 40 } };
-  const pad = (id: string) => ({ id, flatRadius: 300, structures: [structure] });
-  const site = (id: string, bodyId: string, pads: string[], location: object): LaunchSiteDef => ({ id, name: id, bodyId, pads: pads.map(pad), location }) as unknown as LaunchSiteDef;
-  const sites = [
-    site('first', BODY, ['m', 'n'], { latDeg: 18.9, lonDeg: -155.6, padElevation: 21.5, pads: { n: { latDeg: 19.0, lonDeg: -155.5, padElevation: 'terrain' } } }),
-    site('elsewhere', 'b', ['x'], { latDeg: 0, lonDeg: 0, padElevation: 5 }),
-    site('second', BODY, ['p'], { latDeg: 5, lonDeg: 10, padElevation: 'terrain' }),
-  ];
-  const tunables = { apronRadiusM: 140, apronMarginM: 6, apronShoulderM: 14 };
-
-  it('get their plans and slots without the authority; a centre at the natural height waits for the body', () => {
-    const a = authority();
-    const waiting = padPlacements(sites, BODY, tunables);
-    // The slots are the library's order on this body, whatever is known of the heights.
-    expect(waiting.map((p) => [p.index, p.elevation])).toEqual([
-      [0, 21.5],
-      [1, null],
-      [2, null],
-    ]);
-    expect(waiting.every((p) => p.plan.shapes.length > 0 && Math.abs(v3.dot(p.east, p.dir)) < 1e-12 && Math.abs(v3.dot(p.north, p.dir)) < 1e-12)).toBe(true);
-    // The body is not loaded: the pad with a stated elevation is placed, the two others wait, and nothing was asked.
-    expect(placePads(waiting, a.provider, BODY).map((p) => p.index)).toEqual([0]);
-    expect(waiting.map((p) => p.index)).toEqual([1, 2]);
-    expect(placePads(waiting, a.provider, BODY)).toEqual([]);
-    expect(a.calls.refused + a.calls.heightAt + a.calls.discs).toBe(0);
-    // The body is in: they are placed at the ground's height at their centres, in the order of their slots.
-    a.hold(true);
-    const placed = placePads(waiting, a.provider, BODY);
-    expect(placed.map((p) => p.index)).toEqual([1, 2]);
-    expect(placed.map((p) => p.elevation)).toEqual(placed.map((p) => groundAt(p.dir)));
-    expect(waiting).toEqual([]);
-    expect(a.calls.refused).toBe(0);
-  });
-
-  it('are none on a body that draws no site ground, and at most as many as the material holds', () => {
-    expect(padPlacements(sites, BODY, { ...tunables, apronRadiusM: 0 })).toEqual([]);
-    const many = [site('row', BODY, ['a', 'b', 'c', 'd', 'e', 'f'], { latDeg: 1, lonDeg: 2, padElevation: 3, pads: Object.fromEntries(['b', 'c', 'd', 'e', 'f'].map((id, i) => [id, { latDeg: 1 + 0.01 * i, lonDeg: 2, padElevation: 3 }])) })];
-    expect(padPlacements(many, BODY, tunables).map((p) => p.index)).toEqual([0, 1, 2, 3]);
   });
 });
 
@@ -239,7 +197,7 @@ describe('the ground cover of a body the authority does not hold', () => {
   it('asks nothing and places nothing; builds its chunks once the body is in', async () => {
     const gpu = recordingContext();
     const a = authority();
-    const info: CoverBodyInfo = { id: BODY, def: DEF, cover, tileset: 'set', landcover, sites: [], seaLevel: null, leaves: {} as GPUTextureView };
+    const info: CoverBodyInfo = { id: BODY, def: DEF, cover, tileset: 'set', landcover, works: new GroundWorks(DEF, []), seaLevel: null, leaves: {} as GPUTextureView };
     const renderer = new CoverRenderer(gpu.ctx, a.provider, source, {} as GPUTextureView, [info]);
     const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, PLACE));
     const north = v3.cross(PLACE, east);
@@ -299,7 +257,7 @@ describe('the ground cover of a body the authority does not hold', () => {
         const gpu = recordingContext();
         const a = authority();
         a.hold(true);
-        const info: CoverBodyInfo = { id: BODY, def: DEF, cover: dense, tileset: 'set', landcover, sites: [], seaLevel: null, leaves: {} as GPUTextureView };
+        const info: CoverBodyInfo = { id: BODY, def: DEF, cover: dense, tileset: 'set', landcover, works: new GroundWorks(DEF, []), seaLevel: null, leaves: {} as GPUTextureView };
         const renderer = new CoverRenderer(gpu.ctx, a.provider, source, {} as GPUTextureView, [info]);
         const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, PLACE));
         const north = v3.cross(PLACE, east);

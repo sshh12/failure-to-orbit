@@ -1,0 +1,18 @@
+{
+  "$comment": "What a wheel, a leg or a keel meets: friction of a tyre or a foot, rolling resistance of a wheel (force over load), and how the renderer draws it. 'default' is the class of ground nothing says more about.",
+  "default": "regolith",
+  "classes": [
+    { "id": "concrete", "name": "Concrete", "friction": 0.9, "rollingResistance": 0.012, "look": "concrete" },
+    { "id": "asphalt", "name": "Asphalt", "friction": 0.95, "rollingResistance": 0.014, "look": "asphalt" },
+    { "id": "gravel", "name": "Gravel", "friction": 0.6, "rollingResistance": 0.03, "look": "gravel" },
+    { "id": "packed-soil", "name": "Packed soil", "friction": 0.65, "rollingResistance": 0.03, "look": "soil" },
+    { "id": "soil", "name": "Soil", "friction": 0.6, "rollingResistance": 0.05, "look": "natural" },
+    { "id": "grass", "name": "Grass", "friction": 0.55, "rollingResistance": 0.06, "look": "natural" },
+    { "id": "rock", "name": "Rock", "friction": 0.8, "rollingResistance": 0.03, "look": "rock" },
+    { "id": "sand", "name": "Sand", "friction": 0.5, "rollingResistance": 0.15, "look": "natural" },
+    { "id": "sea-floor", "name": "Sea floor", "friction": 0.4, "rollingResistance": 0.25, "look": "natural" },
+    { "id": "ice", "name": "Snow and ice", "friction": 0.2, "rollingResistance": 0.04, "look": "natural" },
+    { "id": "regolith", "name": "Regolith", "friction": 0.7, "rollingResistance": 0.04, "look": "natural" },
+    { "id": "packed-regolith", "name": "Packed regolith", "friction": 0.75, "rollingResistance": 0.025, "look": "soil" }
+  ]
+}

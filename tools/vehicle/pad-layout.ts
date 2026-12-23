@@ -5,7 +5,9 @@
  * siblings, not copies (the tower's side, the side of the propellant farms, the masts' and the floodlights'
  * placing, a few metres in the layout). A pad whose structures are a `$ref` to a file of their own is drawn by
  * hand and never touched (Ka Lae LC-1: it is in the reference images); every other pad gets its structures
- * written inline into its entry of the site file (one structure a line), in place of what the tool wrote before.
+ * and
+ * earthworks (pad-works.ts: slabs, stone, roads) written inline into its entry of the site file (one a line), in
+ * place of what the tool wrote before.
  *
  *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/vehicle/pad-layout.ts [--check]
  *
@@ -13,18 +15,19 @@
  * with structures needs its ground survey), then `site-ground.ts verify`.
  *
  * Frames: a structure's `offsetEnu` is east, north, up from the pad centre; its heading turns it clockwise from
- * north. The layout is drawn in a canonical plan (x east, z SOUTH, the frame of the earthworks' strings: the
+ * north. The layout is drawn in a canonical plan (x east, z SOUTH, the frame of the roads' strings: the
  * tower east of the vehicle, the propellant farms and the roads to the west) and then mirrored: east-west (the
  * tower to the west, the whole complex turned half round) and north-south (the service side).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { DefLibrary, LaunchSiteDef, PadDef, SiteStructureDef } from '../../src/core/contracts/defs';
+import type { DefLibrary, EarthworkDef, LaunchSiteDef, PadDef, SiteStructureDef } from '../../src/core/contracts/defs';
 import { fsDefSource } from '../../src/core/defs/fsSource';
 import { loadDefs } from '../../src/core/defs/loader';
 import { padsOf } from '../../src/core/defs/sites';
 import { armFit } from '../../src/render/vehicle/site/armFit';
 import { buildVehicle } from '../../src/sim/vessel/assemble';
+import { padWorks } from './pad-works';
 
 type Cls = 'heavy' | 'medium' | 'light';
 
@@ -219,7 +222,7 @@ const arcAngle = (m: Mirror, a: number): number => {
 };
 const path2 = (m: Mirror, pts: [number, number][]): string => pts.map(([x, z]) => pt(m, x, z).map((v) => v.toFixed(1)).join(',')).join('>');
 
-function layout(defs: DefLibrary, site: LaunchSiteDef, pad: PadDef, reference: PadDef | null): SiteStructureDef[] {
+function layout(defs: DefLibrary, site: LaunchSiteDef, pad: PadDef, reference: PadDef | null): { structures: SiteStructureDef[]; earthworks: EarthworkDef[] } {
   const cls = (pad.class ?? 'heavy') as Cls;
   const C = CLASS[cls];
   const need = needOf(defs, cls, pad, reference);
@@ -367,7 +370,7 @@ function layout(defs: DefLibrary, site: LaunchSiteDef, pad: PadDef, reference: P
   const spurZ = 18 * D * (ring0 > 0 ? 1 : -1);
   roads.push(`${path2(m, [[east, spurZ], [C.apronHalf + 2, spurZ]])}@${roadW}`);
   // Stone pads under the farms, the water tower and the terminal; berms between the farms and the pad with a
-  // gap where the lines pass; scorch fans at the trench's exits; lamp posts along the access road.
+  // gap where the lines pass; lamp posts along the access road.
   const stone: string[] = farms.map((f) => `${pt(m, f.x, f.z).join(',')},${r1(f.hx + 8)},${r1(f.hz + 8)},${bearing(m, f.h)}`);
   if (W) stone.push(`${pt(m, water.x, water.z).join(',')},${r1(W.tankRadius * 2.3)}`);
   stone.push(`${pt(m, terminal.x, terminal.z).join(',')},${tSize[0]! / 2 + 10},${tSize[1]! / 2 + 9},0`);
@@ -381,11 +384,9 @@ function layout(defs: DefLibrary, site: LaunchSiteDef, pad: PadDef, reference: P
       berms.push(`${pt(m, f.x, f.z).join(',')},${r},${r1(Math.min(b0, b1))},${r1(Math.max(b0, b1))},${r1(3.2 * Math.sqrt(D))}`);
     }
   }
-  const exit = T.halfLength * 0.9;
-  const scorch = [`${pt(m, 0, -exit).join(',')},${bearing(m, 0)},${r1(T.halfLength * 0.7)}`, `${pt(m, 0, exit).join(',')},${bearing(m, 180)},${r1(T.halfLength * 0.7)}`];
   const poles: string[] = [];
   for (let x = west - 28 * D; x < -(C.apronHalf + 20); x += 46 * D) poles.push(`${pt(m, x, access - 6).join(',')},${bearing(m, 180)}`);
-  const gw: Record<string, number | string> = { radius: r1(C.apronHalf * 1.62), lobes: 0.04, innerRadius: r1(C.apronHalf * 0.65), pads: stone.join(';'), roads: roads.join(';'), berms: berms.join(';'), scorch: scorch.join(';') };
+  const gw: Record<string, number | string> = { berms: berms.join(';') };
   if (poles.length > 0) gw['poles'] = poles.join(';');
   out.push({ model: 'pad.groundworks', offsetEnu: [0, 0, 0], headingDeg: 0, params: gw });
   // Fence: the loop pushed out by 9 m, gates where the crawlerway and the access road come in from the west.
@@ -415,19 +416,26 @@ function layout(defs: DefLibrary, site: LaunchSiteDef, pad: PadDef, reference: P
     const z = terminal.z + (i - 1) * 7.5;
     put('pad.vehicle', x, z, i % 2 === 0 ? 0 : 180, { kind: i % 2, paint: paints[Math.floor(rnd() * paints.length)]! });
   }
-  return out;
+  return { structures: out, earthworks: padWorks(out, { yard: C.apronHalf * 1.62, beds: stone.join(';'), roads: roads.join(';') }, pad.shape !== undefined) };
 }
 
 /**
- * Where a pad's `structures` value stands in its site file's text: [start, end) of the value (an array or a
- * `$ref` object), found inside the pad's own entry.
+ * Where the value of a pad's key stands in its site file's text: [start, end) of the value (an array or a
+ * `$ref` object), found inside the pad's own entry. A pad without the key gets an empty list before its structures.
  */
-function valueOf(text: string, padId: string, file: string): [number, number] {
+function placeOf(text: string, padId: string, key: string, file: string): { text: string; at: [number, number] } {
+  const start = text.indexOf(`"id": "${padId}"`);
+  const structures = text.indexOf('"structures": ', start);
+  const own = text.indexOf(`"${key}": `, start);
+  if (start >= 0 && structures >= 0 && (own < 0 || own > structures)) text = `${text.slice(0, structures)}"${key}": [],${String.fromCharCode(10)}      ${text.slice(structures)}`;
+  return { text, at: valueOf(text, padId, key, file) };
+}
+
+function valueOf(text: string, padId: string, name: string, file: string): [number, number] {
   const at = text.indexOf(`"id": "${padId}"`);
-  const key = text.indexOf('"structures": ', at);
-  const next = text.indexOf('"id": "', at + 1);
-  if (at < 0 || key < 0 || (next >= 0 && key > next)) throw new Error(`${file}: no "structures" in the entry of pad ${padId}`);
-  const start = key + '"structures": '.length;
+  const key = text.indexOf(`"${name}": `, at);
+  if (at < 0 || key < 0) throw new Error(`${file}: no "${name}" in the entry of pad ${padId}`);
+  const start = key + `"${name}": `.length;
   let depth = 0;
   let inString = false;
   for (let i = start; i < text.length; i++) {
@@ -442,11 +450,11 @@ function valueOf(text: string, padId: string, file: string): [number, number] {
       if (depth === 0) return [start, i + 1];
     }
   }
-  throw new Error(`${file}: the structures of pad ${padId} do not close`);
+  throw new Error(`${file}: "${name}" of pad ${padId} does not close`);
 }
 
-/** A pad's structures in its site file: one structure a line, as LC-1's hand-made file has them. */
-function structuresText(list: SiteStructureDef[]): string {
+/** A list in a site file: one entry a line, as LC-1's hand-made file has them. */
+function listText(list: readonly object[]): string {
   const NL = String.fromCharCode(10);
   return `[${NL}${list.map((s) => `        ${JSON.stringify(s)}`).join(`,${NL}`)}${NL}      ]`;
 }
@@ -462,7 +470,7 @@ async function main(): Promise<void> {
   const texts = new Map(Object.values(defs.sites).map((s) => [s.id, readFileSync(fileOf(s.id), 'utf8')]));
   const handMade = (s: LaunchSiteDef, p: PadDef): boolean => {
     const text = texts.get(s.id)!;
-    const [a, b] = valueOf(text, p.id, fileOf(s.id));
+    const [a, b] = valueOf(text, p.id, 'structures', fileOf(s.id));
     // (A `$ref` to `<site>.<pad>.structures.json` was this tool's first form of its output: it is replaced.)
     return text[a] === '{' && !text.slice(a, b).includes(`"${s.id}.${p.id}.structures.json"`);
   };
@@ -472,10 +480,13 @@ async function main(): Promise<void> {
     for (const pad of padsOf(site)) {
       if (handMade(site, pad)) continue;
       const reference = Object.values(defs.sites).flatMap((s) => padsOf(s).filter((p) => p.class === pad.class && handMade(s, p))).at(0) ?? null;
-      const text = structuresText(layout(defs, site, pad, reference));
-      const [a, b] = valueOf(siteText, pad.id, siteFile);
-      if (siteText.slice(a, b) === text) continue;
-      siteText = `${siteText.slice(0, a)}${text}${siteText.slice(b)}`;
+      const before = siteText;
+      for (const [key, value] of Object.entries(layout(defs, site, pad, reference))) {
+        const place = placeOf(siteText, pad.id, key, siteFile);
+        const [a, b] = place.at;
+        siteText = `${place.text.slice(0, a)}${listText(value)}${place.text.slice(b)}`;
+      }
+      if (siteText === before) continue;
       changed++;
       console.log(`${site.id}/${pad.id} (${pad.class}): ${check ? 'would change' : 'written'}`);
     }

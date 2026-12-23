@@ -4,6 +4,7 @@
  */
 import type { FaceId, TileKey } from '../geo/cubeSphere';
 import type { Vec3 } from '../math/vec3';
+import type { SurfaceDef } from './defs';
 
 /** Inclusive rectangle of tiles at one level on one face. */
 export interface TileRect {
@@ -266,7 +267,7 @@ export interface TerrainResidency {
  * serve bodies LAZILY: nothing of such a body is in memory until a slot holds it (`loadBody`, `loadDisc`),
  * and everything of it is dropped when its last slot is released. `bodyLoaded` says which it is now. On a
  * body that is not loaded:
- *  - `heightAt`, `stableHeightAt`, `normalAt`, `surfaceKind` and `prewarmCollision` THROW a
+ *  - `heightAt`, `stableHeightAt`, `normalAt`, `surfaceKind`, `surfaceAt` and `prewarmCollision` THROW a
  *    `TerrainNotLoadedError`. They never answer 0, the datum or any other plausible value: a number that is
  *    not the ground must not reach a step, an event search or a read-out.
  *  - `elevationRange` ANSWERS: it comes from the body's definition alone. Every conservative decision about
@@ -301,6 +302,11 @@ export interface TerrainProvider {
   normalAt(bodyId: string, dir: Vec3, baseline: number): Vec3;
   /** 'water' where the body has an ocean and the solid surface is below sea level. Throws `TerrainNotLoadedError` on a body that is not loaded. */
   surfaceKind(bodyId: string, dir: Vec3): SurfaceKind;
+  /**
+   * What the solid ground is made of: the paving of an earthwork, else the sea floor below sea level, else the
+   * land cover's class, else the body's default. Throws `TerrainNotLoadedError` on a body that is not loaded.
+   */
+  surfaceAt(bodyId: string, dir: Vec3): SurfaceDef;
   /** True when the body's resident pyramid is in memory now: its synchronous queries answer. Always true for a body the provider does not serve lazily. */
   bodyLoaded(bodyId: string): boolean;
   /**

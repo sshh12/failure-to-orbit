@@ -202,6 +202,7 @@ downloads), run under `node tools/dev/heavy.mjs --class=bake --`, and each write
 | Other bodies, sky | `tools/bake/planet/bake.py <id>`; `tools/bake/sky/bake.py` |
 | Height bounds | After any change of heights: `tools/bodies/terrain-bounds-home.ts` (Earth, Moon), `terrain-bounds.ts` (the rest) |
 | Pads | `tools/vehicle/pad-layout.ts`, `site-ground.ts survey`, then `verify` |
+| Roads, runways and berths of a site | by hand in `data/defs/sites/<site>.earthworks.json`; then `site-ground.ts verify` and `tests/unit/terrain-core/siteWorks.slow.test.ts`, which drives every road |
 | Decals | `bake-decals.ts`, always then `decal-coverage.ts`, then `coarse.ts` |
 | Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg) |
 | Packs | `npx tsx tools/pack/cli.ts tiles`, `files`, `check`, then `boot --build=data/stack/client/<hash>` |
