@@ -115,6 +115,9 @@ class Told<T> {
   /** Hand the batch of what was decided so far to the store; what is durable comes out, in the order it was held. */
   release(): T[] {
     const port = this.port();
+    // (Nothing waits to be told, so nothing asks for a batch ahead of the host's own cadence: it keeps one for its islands,
+    // and only a directory that decides something without any has nobody else to write it.)
+    if (this.held.length === 0 && (port.islands.size > 0 || !port.decided)) return [];
     port.flush();
     const durable = port.durableSeq;
     let n = 0;

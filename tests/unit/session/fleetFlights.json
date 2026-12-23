@@ -82,30 +82,29 @@
   ]
  },
  "fleet-meridian-egret": {
-  "hash": "c945cc81c91556af",
+  "hash": "6a3d906331b76094",
   "reason": "done",
-  "ticks": 21408,
-  "steps": 85631,
+  "ticks": 20427,
+  "steps": 81707,
   "railsAdvances": 0,
   "vessels": [
    "meridian-egret orbiting full",
    "meridian-egret~core-clamp-1 landed rails",
    "meridian-egret~fr-fairing#panel0 flying reduced",
    "meridian-egret~fr-fairing#panel1 flying reduced",
-   "meridian-egret~us-interstage suborbital rails",
-   "meridian-egret~sc-adapter orbiting full"
+   "meridian-egret~us-interstage orbiting full"
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
    "MAX_Q@938240901.2666667",
-   "ORBIT@938241495.6666666"
+   "ORBIT@938241462.9666667"
   ]
  },
  "fleet-meridian-albatross": {
-  "hash": "13bb78d017965634",
+  "hash": "4968f7b5977251a7",
   "reason": "done",
-  "ticks": 23502,
-  "steps": 94007,
+  "ticks": 22615,
+  "steps": 90459,
   "railsAdvances": 0,
   "vessels": [
    "meridian-albatross orbiting full",
@@ -120,23 +119,22 @@
   ]
  },
  "fleet-meridian-pelican-heavy": {
-  "hash": "52e8fb6323821684",
+  "hash": "f28b3bd57b5f2fd6",
   "reason": "done",
-  "ticks": 21548,
-  "steps": 86191,
+  "ticks": 20474,
+  "steps": 81895,
   "railsAdvances": 0,
   "vessels": [
    "meridian-pelican-heavy orbiting full",
    "meridian-pelican-heavy~core-clamp-1 landed rails",
    "meridian-pelican-heavy~cap-cap#panel0 flying reduced",
    "meridian-pelican-heavy~cap-cap#panel1 flying reduced",
-   "meridian-pelican-heavy~us-interstage suborbital rails",
-   "meridian-pelican-heavy~dp-interstage orbiting full"
+   "meridian-pelican-heavy~us-interstage orbiting full"
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
    "MAX_Q@938240901.5583333",
-   "ORBIT@938241500.3333334"
+   "ORBIT@938241464.5333333"
   ]
  },
  "fleet-kestrel-entry": {

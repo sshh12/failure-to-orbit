@@ -500,9 +500,8 @@ describe('the shard core', () => {
       expect(a, `${id} was removed in the ticking run`).toBeDefined();
       expect(b, `${id} was removed in the timer's run`).toBeDefined();
       expect(b!.reason).toBe(a!.reason);
-      // ON TIME: at its instant by the timer; the ticking loop reaches it at its next control tick.
-      expect(b!.wallMs).toBeLessThanOrEqual(a!.wallMs);
-      expect(a!.wallMs - b!.wallMs).toBeLessThanOrEqual(1000 / 30 + 1);
+      // ON TIME, by the batch that writes it: the host makes one within `eventTicks` of what an island decided.
+      expect(Math.abs(a!.wallMs - b!.wallMs)).toBeLessThanOrEqual((1000 * DEFAULT_CHECKPOINT_CADENCE.eventTicks) / 120 + 1000 / 30 + 1);
     }
     // No tick timer: the idle shard's passes are the fate's, the heartbeats' and the rest's.
     expect(loop.passes).toBeGreaterThan(300);

@@ -57,6 +57,8 @@ const COAST_ALTITUDE = 80000;
 const COAST_MIN_TIME = 60;
 /** The circularisation burns only with the nose within this of the horizon (rad). */
 const ALIGNED = deg(4);
+/** Within this of the horizon (rad) the engine may help the nose round. */
+const TURNS_ON_ENGINE = deg(40);
 
 export class AscentPilot extends GenericPilot {
   private h0 = 0;
@@ -220,8 +222,11 @@ export class AscentPilot extends GenericPilot {
         const err = this.pointAt(pro, { dorsal: up });
         // The lever that gives the speed still missing in about 5 s, under the g limit (a nearly empty stage has much thrust).
         const full = this.rd.throttle > 0.05 && this.thrustAccel() > 0 ? this.thrustAccel() / this.rd.throttle : this.lastAccel;
-        // (Nothing until the nose is on the horizon: a burn off it would raise the far side of the orbit.)
-        this.out.throttle = err > ALIGNED ? 0 : Math.max(0.05, Math.min(this.periapsisLever(), this.circularisationDeltaV() / (Math.max(full, 0.05) * 5)));
+        // (An engine that was not asked for thrust has not burnt out.)
+        if (err > ALIGNED) this.lastStageUt = this.ut;
+        // (Nothing until the nose is on the horizon: a burn off it would raise the far side of the orbit. A stage without
+        // thrusters turns by its engine alone, lit low for the last of the way.)
+        this.out.throttle = err > ALIGNED ? (err < TURNS_ON_ENGINE ? 0.01 : 0) : Math.max(0.05, Math.min(this.periapsisLever(), this.circularisationDeltaV() / (Math.max(full, 0.05) * 5)));
         if (this.rd.periapsisAltitude >= this.cutoffPeriapsis) {
           this.out.throttle = 0;
           this.orbitUt = this.ut;
