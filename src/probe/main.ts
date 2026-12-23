@@ -43,6 +43,7 @@ function show(report: Report): void {
   text.value = textOf(report);
   text.hidden = false;
   part('copy').hidden = false;
+  part('copy').textContent = 'Copy report';
   part('start').textContent = 'Start again';
 }
 
@@ -68,6 +69,7 @@ async function start(): Promise<void> {
   const random = crypto.getRandomValues(new Uint32Array(7));
   const report = newReport(codeOf([...random]), location.search);
   shelves.keep(report);
+  const minutes = Math.ceil((asked.step === null || asked.step === 4 ? asked.minutes : 0) + 3);
   const level = navigator.gpu ? holdDevice(navigator.gpu, asked) : () => 'core' as const;
   const { runProbe } = await import('./run');
   const craft = import('@/render/lite/craft');
@@ -87,7 +89,7 @@ async function start(): Promise<void> {
       now: () => performance.now(),
       frame: () => new Promise((resolve) => requestAnimationFrame(resolve)),
       away: () => hiddenFor + (hiddenSince === null ? 0 : performance.now() - hiddenSince),
-      tell: (step, text) => (now.textContent = `${step} of 5: ${text}\nLeave this page open. It takes about ${Math.ceil(asked.minutes + 3)} minutes.`),
+      tell: (step, text) => (now.textContent = `${step} of 5: ${text}\nLeave this page open. It takes about ${minutes} minutes.`),
       keep: (r) => shelves.keep(r),
     },
     asked,
