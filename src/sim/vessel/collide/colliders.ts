@@ -183,10 +183,11 @@ export function setPairPreTest(on: boolean): void {
 /**
  * Walk the pairs of pieces of two sets that are closer than `limit` (their bounding spheres first, then the
  * pieces): `visit` is given each such pair with its distance, normal and closest points and returns the limit
- * to go on with (the same, or a smaller one: a search for the minimum hands back the distance it found).
+ * to go on with (the same, or a smaller one: a search for the minimum hands back the distance it found), and the second
+ * set's piece as it stands in the first's frame (the walk's own object, good until the visit returns).
  * Pairs are met in a fixed order (the trees', which are functions of the two states).
  */
-export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit) => number): void {
+export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number): void {
   if (A.pieces.length === 0 || B.pieces.length === 0) return;
   queryCounters.queries++;
   if (moved.length < B.pieces.length) {
@@ -238,7 +239,7 @@ export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: 
       if (d <= limit) {
         hit.pieceA = ia;
         hit.pieceB = ib;
-        limit = visit(hit);
+        limit = visit(hit, moved[ib]!);
       }
       continue;
     }

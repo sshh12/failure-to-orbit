@@ -317,7 +317,7 @@ describe('N2, N3: operations by vessel, at their tick', () => {
           checked++;
         }
         applyStamped(replica, pending);
-        if (server.tick % 4 === 0) expect(replica.hash(), `seed ${seed}, step ${k}`).toBe(server.hash());
+        if (server.tick % 4 === 0) expect(replica.replicatedHash(), `seed ${seed}, step ${k}`).toBe(server.replicatedHash());
       }
     }
     expect(checked).toBeGreaterThan(2);

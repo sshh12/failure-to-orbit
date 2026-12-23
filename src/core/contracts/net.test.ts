@@ -69,7 +69,7 @@ describe('UniverseRules: the default document', () => {
     expect(r.contact.islandWorkPerTick).toBe(833);
     // Its weights (protocol 11): units of a microsecond of a step on the development core - a step, a free vessel step, a probe sub-step, a pair sub-step, a pair in the contact regime, the pair pass's own work (0 until counted).
     expect([r.contact.workPerStep, r.contact.workPerFreeStep, r.contact.workPerProbeSubstep, r.contact.workPerPairSubstep, r.contact.workPerContactPair, r.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 18.372, 0, 3.968]);
-    expect(Object.keys(r.contact)).toHaveLength(41);
+    expect(Object.keys(r.contact)).toHaveLength(42);
     // The lead of a change of rate on a shared clock (protocol 11): s of up-time - the news's way out at a
     // 300 ms round trip (26 ticks) and a replica's draw-ahead (18 ticks), restated from 0.25 on 2026-12-15.
     expect(r.time.rateChangeLead).toBe(0.4);

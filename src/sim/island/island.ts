@@ -20,11 +20,13 @@ import { nextGridTick } from './schedule';
 import { nextRadiusCrossing } from '../orbit/events';
 import { canTurnCoasting, rcsTranslationActive } from '../control/allocation';
 import { collidersOf, queryCounters } from '../vessel/collide/colliders';
+import { vesselDistance } from '../vessel/collide/vessels';
 import { planCollision, type CollisionPlan } from '../contact/damage';
+import type { PairMemory } from '../contact/memory';
 import { BLOW_LEVER, makePairPass, motionBound, type PairPass } from '../contact/pass';
 import { contactTuning, debrisOutcomeTolerance, type ContactTuning, type DebrisOutcomeTolerance } from '../contact/tuning';
 import { destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
-import { SLEEP_SPEED, substepForces, substepIntegrate, type StepOptions, type SubstepRun } from '../dynamics/integrator';
+import { fallAsleep, SLEEP_SPEED, SLEEP_TIME, substepForces, substepIntegrate, type StepOptions, type SubstepRun } from '../dynamics/integrator';
 import { eventPartId, findPartByKey, findPartOfLineage, partKeyOf } from '../vessel/ids';
 import { vesselLeaves } from '../vessel/leaves';
 import { computeMassProps } from '../vessel/massProps';
@@ -113,6 +115,10 @@ import { IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, TerrainPolicy, VESSEL_DISC
 
 /** Inertial body rate above which a vessel keeps turning through a rails advance instead of being frozen, rad/s. */
 export const ROTATION_WARP_LIMIT = 0.5 * DEG;
+/** A sleeper this near a held member that goes was carried by it, m, unless it stands under it. */
+const SUPPORT_GAP = 0.03;
+/** Two members of which neither carries the other: the vertical share of what is between them is less than this. */
+const SUPPORT_LEAN = 0.1;
 /** SAS pointing error below which the attitude tracks the hold direction across a rails advance, rad. */
 export const SAS_TRACK_ERROR = 2 * DEG;
 /** In real time a piloted coast is stepped until the nose is this close to the direction the SAS holds (rad), at this rate at most (rad/s: the direction itself turns with the orbit). */
@@ -517,7 +523,7 @@ export class IslandImpl implements Island {
   /** A rails advance is under way since the last step: attitudes were frozen or set to track once. */
   railsWarp = false;
 
-  /** The pair pass (src/sim/contact): the island's hook unless a test replaces it. It keeps nothing between ticks. */
+  /** The pair pass (src/sim/contact): the island's hook unless a test replaces it. What it keeps between ticks is the island's state (`contactMemory`). */
   private readonly pass: PairPass;
   /** The numbers of contact, of its outcomes and of fragment merging as the rules state them (src/sim/contact/tuning.ts). */
   private readonly tuning: Readonly<ContactTuning>;
@@ -1372,6 +1378,10 @@ export class IslandImpl implements Island {
   private detach(rec: Rec): void {
     const i = this.recs.indexOf(rec);
     if (i < 0) return;
+    if (rec.vessel.hold !== null) {
+      this.supportGone(rec);
+      if (!this.midStep) this.wakeLeaning();
+    }
     rec.removed = true;
     this.recs.splice(i, 1);
     for (let k = i; k < this.recs.length; k++) this.recs[k]!.slot = k;
@@ -1769,6 +1779,8 @@ export class IslandImpl implements Island {
     this.late.clear();
     if (this.shadows.size > 0) this.stepShadows(ut0, dt);
     this.midStep = false;
+    this.wakeLeaning();
+    this.pass.settle(this.tick);
     if (this.pendingHandOver) {
       const ev = this.pendingHandOver;
       this.pendingHandOver = null;
@@ -2399,6 +2411,7 @@ export class IslandImpl implements Island {
     if (v.id !== pre.id || res.spawned.length > 0) this.issue(rec, pre.id, res.spawned, res.events, res.records);
     const env = pre.env;
     const must = pre.must;
+    if (pre.hold !== null && v.hold === null) this.supportGone(rec);
     if (res.path === 'free') this.counters.freeSteps++;
     // (A member held on the body - asleep, in its clamps - visited and not integrated: `HeldStepCounters`.)
     else if (res.path === 'held') this.counters.heldSteps++;
@@ -2554,6 +2567,14 @@ export class IslandImpl implements Island {
   private applyingReported = false;
 
   // ------------------------------------------------------------------------------------ the pair pass
+
+  /** What the pair pass remembers of the contacts between two steps: state of the island (src/sim/contact/memory.ts). */
+  contactMemory(): PairMemory[] {
+    return this.pass.memory();
+  }
+  rememberContacts(memory: readonly PairMemory[]): void {
+    this.pass.remember(memory);
+  }
 
   setPairHook(hook: PairHook): void {
     this.hook = hook;
@@ -2786,15 +2807,79 @@ export class IslandImpl implements Island {
     if (!(ms > 0) || !(mo > 0)) return;
     const closing = this.pass.closing(a, b);
     if (!((1 + this.deps.rules.contact.restitution) * closing * (mo / (ms + mo)) > SLEEP_SPEED)) return;
-    const v = sleeper.vessel;
+    this.supportGone(sleeper);
+    this.wakeNow(sleeper);
+  }
+
+  /** Wake a member asleep; told at the end of the step (`toldAtTick`). */
+  private wakeNow(rec: Rec): void {
+    const v = rec.vessel;
     v.hold = null;
     v.anchor = null;
     v.restTimer = 0;
     if (this.recordOps && this.mode === 'authoritative') {
-      const had = this.outcomes.get(sleeper);
-      this.outcomes.set(sleeper, had ? OUTCOME_ORDER.filter((o) => had.includes(o) || o === 'awake') : ['awake']);
-      this.toldAtTick.add(sleeper);
+      const had = this.outcomes.get(rec);
+      this.outcomes.set(rec, had ? OUTCOME_ORDER.filter((o) => had.includes(o) || o === 'awake') : ['awake']);
+      this.toldAtTick.add(rec);
     }
+  }
+
+  /** Sleepers whose support has gone, to be woken at the end of the step under way. Empty between steps. */
+  private readonly leaning = new Set<Rec>();
+
+  /**
+   * WHAT RESTS ON A SUPPORT WAKES WITH IT: a held member that wakes, leaves or loses parts no longer carries the sleepers on
+   * it, or beside it leaning on it, and those on them. (A sleeper is fixed to the body: left asleep it would hang in the air,
+   * or hold down what has woken under it.) Decided as the members touch now; they wake when every member has finished the
+   * step, so the next one finds them in contact. The server's alone, as every wake by a contact.
+   */
+  private supportGone(rec: Rec): void {
+    if (this.mode !== 'authoritative' || this.hook !== this.pass || rec.vessel.parts.length === 0) return;
+    const v = rec.vessel;
+    for (const other of this.active) {
+      const o = other.vessel;
+      if (other === rec || o.hold !== 'asleep' || this.leaning.has(other)) continue;
+      const limit = SUPPORT_GAP;
+      if (v3.dist(v.r, o.r) > collidersOf(v).radius + collidersOf(o).radius + limit) continue;
+      const near = vesselDistance(v, o, limit);
+      if (near === null || v3.dot(near.normal, v3.normalize(o.r)) < -SUPPORT_LEAN) continue;
+      this.leaning.add(other);
+      this.supportGone(other);
+    }
+  }
+
+  private wakeLeaning(): void {
+    if (this.leaning.size === 0) return;
+    for (const rec of this.active) if (this.leaning.has(rec) && !rec.removed && rec.vessel.hold === 'asleep') this.wakeNow(rec);
+    this.leaning.clear();
+  }
+
+  /**
+   * WHO OF A GROUP FALLS ASLEEP: each member that has been at rest for the sleep time, if what it rests on is held or falls
+   * asleep with it. So a pile comes to rest from the ground up, or all at once, and nothing sleeps on what still moves.
+   */
+  private restGroup(group: Rec[], pres: readonly PreStep[], dt: number): void {
+    const tired = new Set<Rec>();
+    for (const rec of group) {
+      const v = rec.vessel;
+      if (v.hold === null && v.restTimer >= SLEEP_TIME && !v.destroyed && v.parts.length > 0) tired.add(rec);
+    }
+    if (tired.size === 0) return;
+    const loads = this.pass.solved(this.tick).filter((p) => p.load > 0);
+    for (let fewer = true; fewer; ) {
+      fewer = false;
+      for (const p of loads) {
+        const a = this.byVesselId.get(p.a);
+        const b = this.byVesselId.get(p.b);
+        if (!a || !b || a.vessel.hold !== null || b.vessel.hold !== null || tired.has(a) === tired.has(b)) continue;
+        // The share of the load that is weight, from a up to b.
+        const press = { x: p.press[0], y: p.press[1], z: p.press[2] };
+        const lift = v3.dot(press, v3.normalize(a.vessel.r)) / Math.max(v3.len(press), Number.MIN_VALUE);
+        if (lift > -SUPPORT_LEAN && tired.has(b)) fewer = tired.delete(b) || fewer;
+        if (lift < SUPPORT_LEAN && tired.has(a)) fewer = tired.delete(a) || fewer;
+      }
+    }
+    for (let k = 0; k < group.length; k++) if (tired.has(group[k]!)) fallAsleep(group[k]!.vessel, pres[k]!.env, dt);
   }
 
   /**
@@ -2823,16 +2908,14 @@ export class IslandImpl implements Island {
     // body, and none is within reach of the ground by its own probes (the lowest probe's clearance at its last step:
     // a pile of wreckage on a pad is the ground's regime as much as a piece on a landed craft).
     const pairFree = group.every((rec) => rec.vessel.hold === null && !(rec.vessel.groundClearance < 10 + 2 * structureOf(rec.vessel).boundingRadius));
+    const indexed: [number, number][] = [];
+    for (const [a, b] of pairs) if (group.includes(a)) indexed.push([group.indexOf(a), group.indexOf(b)]);
     const lockstep = (): void => {
       let count = 0;
       for (const run of runs) if (run) count = run.count;
       for (let i = 0; i < count; i++) {
         for (const run of runs) if (run) substepForces(run, i);
-        for (const [a, b] of pairs) {
-          const ia = group.indexOf(a);
-          const ib = group.indexOf(b);
-          if (ia >= 0 && ib >= 0) this.hook.solve(a, b, runs[ia]!, runs[ib]!, this.tick, i);
-        }
+        this.hook.solve({ members: group, runs, pairs: indexed }, this.tick, i);
         for (const run of runs) if (run) substepIntegrate(run, i);
       }
     };
@@ -2853,6 +2936,7 @@ export class IslandImpl implements Island {
         this.stepOptions({
           pairContact: true,
           pairFree,
+          groupRest: true,
           lockstep: (run) => {
             entered = true;
             runs[k] = run;
@@ -2867,6 +2951,7 @@ export class IslandImpl implements Island {
     // (A vessel that does not come to its sub-steps is looked at as it stands before its step.)
     for (let k = 0; k < group.length; k++) lists[k] = group[k]!.vessel.parts.slice();
     enter(0);
+    if (this.mode === 'authoritative') this.restGroup(group, pres, dt);
     // What the tick's impacts destroy and break, decided when every vessel of the group has finished its step and
     // made on the vessels before their steps are closed: the parts, the pieces and the operations are the step's.
     const collided = this.hook === this.pass && this.mode === 'authoritative' ? this.collide(group, pairs, results, lists, utNew) : null;
@@ -2881,7 +2966,8 @@ export class IslandImpl implements Island {
    * group with impacts, in the island's pair order, what the rules destroy and break is made on the two vessels
    * through their own steps' collectors, so that the events, the new vessels and the operations (`destroy` with
    * the cause 'collision', `split` for broken joints) leave with the step like every other structural change.
-   * Both parties get one `collision` event with the same numbers. Returns what is left to do once the pieces
+   * Both parties get one `collision` event with the same numbers; a pair that goes on striking and breaks nothing gets one
+   * an interval (`PairPass.tells`). Returns what is left to do once the pieces
    * are members: parts of cut-off pieces to destroy, fragments beyond the rules' count, the vessels whose state
    * a replica is sent whole.
    *
@@ -2910,6 +2996,8 @@ export class IslandImpl implements Island {
       idB: string;
       plan: CollisionPlan;
       relSpeed: number;
+      /** The fastest meeting of the tick's impacts. */
+      meet: number;
       destroyed: string[];
       twoOwners: boolean;
     }
@@ -2934,7 +3022,7 @@ export class IslandImpl implements Island {
         im.partB = now(ib, vb, im.partB);
       }
       const plan = planCollision(this.deps.rules, va, vb, hits);
-      planned.push({ a, b, idA: va.id, idB: vb.id, plan, relSpeed: hits.relSpeed, destroyed: plan.destroyA.map((i) => partKeyOf(va, i)).concat(plan.destroyB.map((i) => partKeyOf(vb, i))), twoOwners: ownersOf(va) !== ownersOf(vb) });
+      planned.push({ a, b, idA: va.id, idB: vb.id, plan, relSpeed: hits.relSpeed, meet: Math.max(...hits.impacts.map((i) => i.speed)), destroyed: plan.destroyA.map((i) => partKeyOf(va, i)).concat(plan.destroyB.map((i) => partKeyOf(vb, i))), twoOwners: ownersOf(va) !== ownersOf(vb) });
       for (const [rec, k, destroy, cut, crew] of [[a, ia, plan.destroyA, plan.cutA, plan.crewA], [b, ib, plan.destroyB, plan.cutB, plan.crewB]] as const) {
         let s = share.get(rec);
         if (!s) share.set(rec, (s = { k, destroy: new Set(), cut: new Set(), crew: new Set(), done: false }));
@@ -2964,8 +3052,11 @@ export class IslandImpl implements Island {
         const order = made.slice().sort((x, y) => y.mp.mass - x.mp.mass || byId(x.id, y.id));
         for (const v of order.slice(cap)) out.later.set(v, v.parts.map((_, i) => i));
       }
-      this.report.events.push({ type: 'collision', ut, vesselId: p.idA, otherVesselId: p.idB, relSpeed: p.relSpeed, partsDestroyed: p.destroyed });
-      this.report.events.push({ type: 'collision', ut, vesselId: p.idB, otherVesselId: p.idA, relSpeed: p.relSpeed, partsDestroyed: p.destroyed.slice() });
+      const told = this.pass.tells(p.idA, p.idB, this.tick, p.meet);
+      if (told || p.plan.regime !== 'contact') {
+        this.report.events.push({ type: 'collision', ut, vesselId: p.idA, otherVesselId: p.idB, relSpeed: p.relSpeed, partsDestroyed: p.destroyed });
+        this.report.events.push({ type: 'collision', ut, vesselId: p.idB, otherVesselId: p.idA, relSpeed: p.relSpeed, partsDestroyed: p.destroyed.slice() });
+      }
       if (p.plan.regime !== 'contact') {
         out.whole.push(p.a, p.b);
         // Destructive between two owners: the host commits it at once.
@@ -2990,6 +3081,8 @@ export class IslandImpl implements Island {
       ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId: v.id, cause: 'Collision' });
     }
     if (destroy.length === 0 && cut.length === 0) return;
+    const own = this.byVesselId.get(v.id);
+    if (own !== undefined && v.hold !== null) this.supportGone(own);
     const before = ctx.spawned.length;
     const names = destroy.map((i) => ({ craftId: v.crafts[v.parts[i]!.craft]!.craftId, instanceId: v.parts[i]!.instanceId }));
     const on = (x: Vessel): number[] => names.map((n) => findPartOfLineage(x, n.craftId, n.instanceId)).filter((i) => i >= 0).sort((p, q) => p - q);
@@ -3027,6 +3120,7 @@ export class IslandImpl implements Island {
     const ctx: StepContext = { ut: utOfTick(this.tick + 1), env: this.envAt(rec, this.ut), instant: false, events: [], spawned: [] };
     if (this.recordOps) ctx.records = [];
     const idBefore = v.id;
+    if (v.hold !== null) this.supportGone(rec);
     destroyParts(v, parts, 'collision', ctx);
     this.issue(rec, idBefore, ctx.spawned, ctx.events, ctx.records);
     for (const e of ctx.events) this.report.events.push(e);
@@ -3061,6 +3155,7 @@ export class IslandImpl implements Island {
     const held = v.hold;
     for (const i of cut) ctx.events.push({ type: 'jointBroken', ut: ctx.ut, vesselId: v.id, partId: eventPartId(v, v.parts[i]!) });
     const idBefore = v.id;
+    if (held !== null) this.supportGone(rec);
     const pieces = separateVessel(v, cut, [], ctx);
     this.issue(rec, idBefore, pieces, ctx.events, ctx.records);
     for (const x of [v, ...pieces]) releaseHold(x, held);
@@ -3084,6 +3179,7 @@ export class IslandImpl implements Island {
     // A seat goes with its craft (`reseat`).
     if (adopted.length > 0 && this.seats.size > 0) this.reseat(rec, adopted, null);
     this.afterStructureChange(rec);
+    if (!inStep) this.wakeLeaning();
     if (whole) this.outcomes.set(rec, OUTCOME_ORDER.filter((o) => o === 'jointBroken' || (this.outcomes.get(rec) ?? []).includes(o)));
   }
 

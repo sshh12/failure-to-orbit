@@ -10,7 +10,8 @@
  * coast time, force-integrate, near-other, the admitted head, the reservation, the conic and its event, the host's
  * protection) and its vessel's state (src/sim/vessel/state.ts: every number, switch and enumeration a step, a command
  * or an input changes); the nascent pairs with how each was born, the clearing pairs with their ticks, the capture items with their state
- * bytes and their three timers (the soft capture's, the cooldown's, the strain's); the seats with their latched
+ * bytes and their three timers (the soft capture's, the cooldown's, the strain's); what the pair pass remembers of the
+ * contacts (src/sim/contact/memory.ts); the seats with their latched
  * controls, hold direction and velocity reference (no tick of an outage: island codec 9), the vessel each is in and THE CRAFT SHE SITS IN (a
  * `seat` input changes it, which is no structural operation); the queued inputs.
  *
@@ -44,6 +45,7 @@
  *    requests, hints and holds, the members' environments and names: left as they are on the island.
  */
 import type { ControlInputs } from '@/core/contracts/controls';
+import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
 import type { Orbit } from '../orbit/kepler';
 import { hasVesselShape, readVesselState, sameVesselShape, StateBuffer, vesselShapeOf, writeVesselState, type VesselShape } from '../vessel/state';
 import type { CaptureConstraint, ClearingPair, IslandInput, IslandState, IslandShape, MemberMode, NascentOrigin, NascentPair, ReservationState } from './api';
@@ -181,6 +183,20 @@ function writeIslandItems(island: IslandImpl, b: StateBuffer): void {
     a[n++] = c.dwellTicks;
     a[n++] = c.state.length;
     for (let k = 0; k < c.state.length; k++) a[n++] = c.state[k]!;
+  }
+  const contacts = island.contactMemory();
+  a[n++] = contacts.length;
+  for (const c of contacts) {
+    refs[b.r++] = c.a;
+    refs[b.r++] = c.b;
+    a[n++] = c.toldTick;
+    a[n++] = c.toldSpeed;
+    a[n++] = c.points.length;
+    for (const p of c.points) {
+      a[n++] = p.pieceA;
+      a[n++] = p.pieceB;
+      for (const f of HELD_POINT_NUMBERS) a[n++] = p[f];
+    }
   }
   // The seats in the order of their accounts (the order they were made in is no state: the codec's rule).
   a[n++] = island.seats.size;
@@ -356,6 +372,21 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
       captures.push(c);
     }
     if (captures.length > 0 || island.captures.length > 0) island.captures = captures;
+    const contacts: PairMemory[] = [];
+    for (let k = a[n++]!; k > 0; k--) {
+      const c: PairMemory = { a: refs[r] as string, b: refs[r + 1] as string, points: [], toldTick: a[n]!, toldSpeed: a[n + 1]! };
+      const points = a[n + 2]!;
+      r += 2;
+      n += 3;
+      for (let i = 0; i < points; i++) {
+        const p: HeldPoint = { pieceA: a[n]!, pieceB: a[n + 1]!, ln: 0, fx: 0, fy: 0, fz: 0, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0 };
+        n += 2;
+        for (const f of HELD_POINT_NUMBERS) p[f] = a[n++]!;
+        c.points.push(p);
+      }
+      contacts.push(c);
+    }
+    island.rememberContacts(contacts);
     // The seats, in the order of their accounts; a seat object the island has for the account is kept.
     const seats = a[n++]!;
     let inOrder = seats === island.seats.size;

@@ -334,8 +334,10 @@ export interface UniverseRules {
     hypervelocityReferenceSpeed: number;
     /** A blast reaches another vessel of the island when it changes its velocity by at least this. Default 0.001 m/s. */
     explosionReachMinDeltaV: number;
-    /** Time constant of the rolling resistance of a vessel that rests on a vessel held on the body. Default 0.25 s. */
+    /** Time constant of the rolling resistance of a contact that rests. Default 0.25 s. */
     restRollingTime: number;
+    /** A pair that goes on colliding (it grinds, or bounces to rest) and breaks nothing is told once in this long, unless it strikes harder. Default 1 s. */
+    collisionEventInterval: number;
     /** A member in contact is told when it differs by more than these from what a replica that steps it alone since its last outcome holds (the reconciliation tolerances of ARCHITECTURE 13.4). Defaults 0.0002 m, 0.0002 m/s, 0.00002 rad. */
     outcomePositionTolerance: number;
     outcomeVelocityTolerance: number;
@@ -811,6 +813,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     hypervelocityReferenceSpeed: 1000,
     explosionReachMinDeltaV: 0.001,
     restRollingTime: 0.25,
+    collisionEventInterval: 1,
     outcomePositionTolerance: 0.0002,
     outcomeVelocityTolerance: 0.0002,
     outcomeAngleTolerance: 0.00002,
@@ -1527,7 +1530,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 14;
+export const WIRE_PROTOCOL_VERSION = 15;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one

@@ -310,7 +310,7 @@ describe('state', () => {
       // The replica destroys nothing by itself.
       if (both.own.events.some((e) => e.type === 'partDestroyed' || e.type === 'collision')) destroyedOnReplicaFirst++;
       if (server.tick % 4 === 0) {
-        expect(replica.hash(), `control tick ${server.tick - TICK0}`).toBe(server.hash());
+        expect(replica.replicatedHash(), `control tick ${server.tick - TICK0}`).toBe(server.replicatedHash());
         compared++;
       }
     }
@@ -389,11 +389,11 @@ describe('state', () => {
         before += written.length;
         for (const o of written) if (o.body.op === 'outcome') bytesBefore += o.body.member.length;
         if (server.member('piece')!.vessel.hold === 'asleep') asleepAt = i;
-        // Resting but still awake (3 s in): a replica 150 ms ahead has let it fall through its support.
-        if (i === 360) sunk = drawn(18);
+        // Resting but still awake (2 s in): a replica 150 ms ahead has let it fall through its support.
+        if (i === 240) sunk = drawn(18);
       } else if (i > asleepAt + 4) after += written.length;
       // (The control tick after it fell asleep carries its last outcome, the one that says 'asleep'.)
-      if (server.tick % 4 === 0) expect(replica.hash(), `control tick ${server.tick - TICK0}`).toBe(server.hash());
+      if (server.tick % 4 === 0) expect(replica.replicatedHash(), `control tick ${server.tick - TICK0}`).toBe(server.replicatedHash());
     }
     // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps two seconds later.
     expect(asleepAt).toBeGreaterThan(240);

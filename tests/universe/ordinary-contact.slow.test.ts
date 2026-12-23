@@ -292,9 +292,11 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
     // measured on F25's commit (behind in / ticks short at the most / ticks behind the live clock at the end) - the fifteen
     // collisions at 833: 7 / 2 / 24 of 360 passes; at 208 the one collision 17 / 2 / 38 of 900, the seven 101 / 6 / 850 of
     // 360, the fifteen 118 / 8 / 1,096 of 360, the bump 52 / 3 / 192 of 360. Each is told 'behind' once, at its first fall.
+    // With points held together the wreck of the one collision stays in contact where its pieces used to drift apart: 36 / 2 /
+    // 84 of 900 at 208; every other scene is as it was or better.
     const named: Named[] = [
       { scene: FIFTEEN, allowance: ALLOWANCE, behind: 9, mostShort: 3, lost: 30 },
-      { scene: ONE, allowance: QUARTER, behind: 22, mostShort: 3, lost: 48 },
+      { scene: ONE, allowance: QUARTER, behind: 44, mostShort: 3, lost: 100 },
       { scene: SEVEN, allowance: QUARTER, behind: 125, mostShort: 8, lost: 1_000 },
       { scene: FIFTEEN, allowance: QUARTER, behind: 145, mostShort: 10, lost: 1_300 },
       { scene: BUMP, allowance: QUARTER, behind: 65, mostShort: 4, lost: 240 },
