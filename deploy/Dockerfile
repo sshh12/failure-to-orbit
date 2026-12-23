@@ -51,7 +51,8 @@ ENV NODE_ENV=production \
     DEFS_DIR=/app/client/defs \
     BOOT_MANIFEST=/app/deploy/boot-manifest.json \
     PACK_SETS_FILE=/app/deploy/pack-sets.json \
-    PG_DUMP=/usr/lib/postgresql/18/bin/pg_dump
+    PG_DUMP=/usr/lib/postgresql/18/bin/pg_dump \
+    MALLOC_ARENA_MAX=2
 USER node
 EXPOSE 8080
 CMD ["node", "/app/server/main.mjs"]

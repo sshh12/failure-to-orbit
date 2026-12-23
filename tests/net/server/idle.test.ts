@@ -11,7 +11,7 @@
  * The interval is the game role's setting, shortened for the suite; the spell is `IDLE_SPELL_S` (60 s by default;
  * 600 for the one real ten-minute number):
  *
- *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_IDLE_RELEASE_S=20 npm run stack -- --fresh -- npx vitest run tests/net/server/idle.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 STACK_GAME_IDLE_LEVEL=warm STACK_GAME_IDLE_RELEASE_S=20 npm run stack -- --fresh -- npx vitest run tests/net/server/idle.test.ts
  *
  * AN EXPIRY THAT FELL DUE DURING THE SPELL IS APPLIED BEFORE THE FIRST DOCUMENT IS ANSWERED (the idle row's last
  * sentence), with `IDLE_EXPIRY=1` ON THE STAGING RULES (their retention table runs 1,440 times faster: 120 s for
@@ -20,9 +20,9 @@
  * rests with them; after the spell, in which nobody asked, they are still rows; the first `live.json` is
  * answered WITHOUT them, the sweep having run first, each gone with reason `expired`; the shard is still at rest:
  *
- *   STACK_NAME=fto-server-persistence NET=1 IDLE_EXPIRY=1 IDLE_SPELL_S=150 STACK_GAME_IDLE_RELEASE_S=20 npm run stack -- --fresh --rules=staging -- npx vitest run tests/net/server/idle.test.ts
+ *   STACK_NAME=fto-server-persistence NET=1 IDLE_EXPIRY=1 IDLE_SPELL_S=150 STACK_GAME_IDLE_LEVEL=warm STACK_GAME_IDLE_RELEASE_S=20 npm run stack -- --fresh --rules=staging -- npx vitest run tests/net/server/idle.test.ts
  *
- * NOT IN IT: the light level (no isolate), a fate inside the spell, the
+ * NOT IN IT: the light level (no isolate: ./asleep.test.ts), a fate inside the spell, the
  * pinned image's cgroup number. The numbers: out/scratch/server-persistence/idle.json (idle-expiry.json with `IDLE_EXPIRY=1`).
  */
 import fs from 'node:fs';

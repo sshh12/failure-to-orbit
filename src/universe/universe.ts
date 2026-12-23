@@ -30,7 +30,7 @@ import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdF
 import { timeRequest } from './timeRules';
 
 /** The end of the resume window: nobody waits for the pilots who are not back, and the live clock runs if it still stands. */
-const WINDOW_OVER = timerKind(RESUME_WINDOW, (u) => (u as Universe).windowOver());
+const WINDOW_OVER = timerKind(RESUME_WINDOW, (u) => (u as Universe).windowOver(), true);
 
 /**
  * THE DIRECTORY OF A UNIVERSE THAT WAS RUNNING BEFORE (15.4; review 1, finding 3): every record the store

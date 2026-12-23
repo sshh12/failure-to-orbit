@@ -37,6 +37,8 @@ export interface IsolateInit {
   idleHeartbeatS: number;
   idleReleaseS: number;
   readyAheadS: number;
+  forcedRestS?: number;
+  forcedRestAllS?: number;
   trailingBatchTicks: number;
   shipsEveryS: number;
   padGroundMarginM: number;
@@ -64,7 +66,7 @@ export function lobbyRules(init: Pick<IsolateInit, 'rules' | 'rulesFile'>, log: 
 
 /** A shard's settings of what an isolate is started with and the lobby's rules. */
 export function shardSettings(init: Omit<IsolateInit, 'kind'>, rules: { rulesName: string; rulesDoc: UniverseRules | null }): ShardSettings {
-  return { ...rules, epochTick: init.epochTick, cadence: init.cadence, idleHeartbeatS: init.idleHeartbeatS, idleReleaseS: init.idleReleaseS, readyAheadS: init.readyAheadS, trailingBatchTicks: init.trailingBatchTicks, shipsEveryS: init.shipsEveryS, padGroundMarginM: init.padGroundMarginM, compactOutcomes: init.compactOutcomes, withholdPoses: init.withholdPoses };
+  return { ...rules, epochTick: init.epochTick, cadence: init.cadence, idleHeartbeatS: init.idleHeartbeatS, idleReleaseS: init.idleReleaseS, readyAheadS: init.readyAheadS, forcedRestS: init.forcedRestS, forcedRestAllS: init.forcedRestAllS, trailingBatchTicks: init.trailingBatchTicks, shipsEveryS: init.shipsEveryS, padGroundMarginM: init.padGroundMarginM, compactOutcomes: init.compactOutcomes, withholdPoses: init.withholdPoses };
 }
 
 export async function runIsolate(): Promise<void> {

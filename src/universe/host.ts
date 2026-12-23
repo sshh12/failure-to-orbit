@@ -1405,7 +1405,7 @@ export class UniverseHost {
     return { far, object };
   }
 
-  private inAir(bodyId: string, r: Vec3, ut: number): boolean {
+  inAir(bodyId: string, r: Vec3, ut: number): boolean {
     const atm = this.frames.base(bodyId).def.atmosphere;
     return atm !== null && atm !== undefined && this.frames.altitudeAt(bodyId, r, ut) < atm.simTop;
   }
@@ -4162,6 +4162,25 @@ export class UniverseHost {
     }
     this.drain();
     return ok;
+  }
+
+  /**
+   * A MEMBER PUT TO REST WHERE IT IS, WHATEVER STILL MOVES ON IT (./host/forcedRest.ts): held on its body as one that fell
+   * asleep there (`onBody`), or let go on its conic. The row is told first that nothing acts on it. True when it left the island.
+   */
+  park(h: HostedIsland, vesselId: string, onBody: boolean): boolean {
+    const m = h.island.member(vesselId);
+    const s = h.island.stateOf(vesselId);
+    if (!m || !s) return false;
+    const v = m.vessel;
+    if (onBody && v.hold === null) {
+      const turned = this.frames.orientAt(h.island.bodyId, h.island.ut);
+      v.hold = 'asleep';
+      v.surface = 'landed';
+      v.anchor = { rFixed: quat.rotateInv(turned, s.r), qFixed: quat.normalize(quat.mul(quat.conj(turned), v.q)) };
+    }
+    this.u.holder.report(h.id, this.epochOf(h.id), h.island.tick, [{ ...this.reportOf(h.island, m, false), integrated: false, inContact: false, softCapture: false }]);
+    return this.part(h, this.far(h.clockId), m);
   }
 
   /** The Reduced pieces of a clock, told to the directory at `tick`: where each is, and which have left the air on a coast. */

@@ -89,7 +89,7 @@ export function atLevers(u: UniverseCore, accountId: string): boolean {
 }
 
 /** The end of the reconnect grace of a lost socket, and the look at the engines of a craft whose pilot is away (U16). */
-const GRACE_END = timerKind('graceEnd', (u, accountId: string) => void endSeat(u, accountId, false));
+const GRACE_END = timerKind('graceEnd', (u, accountId: string) => void endSeat(u, accountId, false), true);
 const ENGINE_CHECK = timerKind('engineCheck', (u, accountId: string) => {
   const pilot = u.pilot(accountId);
   const rec = pilot && !hasHands(pilot) && pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
@@ -97,7 +97,7 @@ const ENGINE_CHECK = timerKind('engineCheck', (u, accountId: string) => {
   if (fallsWithin(u, rec, u.rules.disconnect.reconnectGrace - (u.up - (pilot.lostUpMs ?? u.up)) / 1000)) watchEngines(u, accountId);
   // (A craft that coasts burns nothing: its island is not made to step for it.)
   else if (rec.integrated) timerInput(u, pilot, 'enginesOff');
-});
+}, true);
 
 /** Without its engines the craft is in the air or on the ground in less than `seconds`. (One that stands is held up by what it stands on.) */
 function fallsWithin(u: UniverseCore, rec: VesselRec, seconds: number): boolean {

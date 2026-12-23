@@ -14,6 +14,8 @@
  *   recover   the lease session is gone or a batch could not be written (Postgres restarted under the live
  *             directory, 15.4): every clock freezes, the batches are kept, the lease is taken again with the
  *             next token, the kept batches are written once, the clocks run on (`recover`, below).
+ *   sleep     nobody is there and nothing is under way (`./idle.ts`): the isolate is ended and started again for whoever
+ *             comes. The role stays ACTIVE: it holds the lease, its clock runs, sockets are taken.
  *   fault     the isolate ends or says `fatal`, or the lease's token moves: the process exits WITHOUT draining
  *             (the platform's restart policy starts it again, and it recovers from the store: the
  *             whole-universe crash of 15.4).
@@ -27,7 +29,7 @@ import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import type pg from 'pg';
 import { WebSocketServer } from 'ws';
-import { DEFAULT_UNIVERSE_RULES, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type StatusDocument, type UniverseRules } from '@/core/contracts/net';
 import type { PackList } from '@/core/contracts/terrain';
 import { encodeDocument, WS_SERVER_OPTIONS } from '@/net';
 import { requestAddress } from '../address';
@@ -45,10 +47,11 @@ import { Meter } from '../meter';
 import { Accounts } from '../gate/identity';
 import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer, ShardMetrics, StatusAnswer, ToShard } from '../link/messages';
 import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
-import { Publisher, type DocumentSource } from '../pub/publisher';
+import { PREFLIGHT, Publisher, type DocumentSource } from '../pub/publisher';
 import { ShardHost, type ShardInit } from '../shard/host';
 import { tilesInForce, type TileOrigin } from '../shard/tiles';
 import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
+import { IdleServer } from './idle';
 
 interface LoggerLike {
   info(event: string, fields?: Record<string, unknown>): void;
@@ -82,6 +85,10 @@ export interface RoleHandleLike {
 }
 
 type State = GameState;
+
+/** While the universe sleeps: how often its up-time is written, and how often the writer is watched, ms. */
+const ASLEEP_BEAT_MS = 60_000;
+const ASLEEP_WATCH_MS = 5000;
 
 function send(res: http.ServerResponse, status: number, body: unknown): true {
   const b = Buffer.from(JSON.stringify(body));
@@ -166,7 +173,10 @@ const gameRole = {
     const usage = new UsageMeter({ service: settings.service, now: () => Date.now(), memory: billedMemory, cpuSeconds, egress: () => egressBytes });
     usage.sample();
     // (6.2: a metrics sample every 30 s while nothing else asks.)
-    const usageTimer = setInterval(() => usage.sample(), 30_000);
+    const usageTimer = setInterval(() => {
+      usage.sample();
+      idle.sample();
+    }, 30_000);
     usageTimer.unref();
     const admission = { cap: settings.admissionCap };
     let workspace: { at: string; reading: unknown } | null = null;
@@ -244,7 +254,7 @@ const gameRole = {
       store.pause();
       db.connectTimeoutMs = 1000;
       recovery = { why, t0: performance.now(), wallAt: Date.now(), attempts: 0, writeFailures: 0, expect, kept: store.stats.waiting, stall: false, error: lastFault };
-      shard.send({ t: 'freeze', reason: 'recovering' }, true);
+      tellUniverse({ t: 'freeze', reason: 'recovering' });
       gateway?.notice({ type: 'notice', kind: 'recovering', text: 'The server lost its database for a moment: every flight is held where it is and goes on from there.', untilUpMs: null });
       log.warn('recovering', { why, token: expect?.toString() ?? null, batchesKept: recovery.kept });
       void recoverAttempt();
@@ -267,7 +277,7 @@ const gameRole = {
         stalls++;
         recovery = { why: 'a batch was not durable within the bound', t0: performance.now(), wallAt: Date.now(), attempts: 0, writeFailures: 0, expect: null, kept: store.stats.waiting, stall: true, error: null };
         frozen = null;
-        shard.send({ t: 'freeze', reason: 'recovering' }, true);
+        tellUniverse({ t: 'freeze', reason: 'recovering' });
         gateway?.notice({ type: 'notice', kind: 'recovering', text: 'The server is waiting for its database: every flight is held where it is and goes on from there.', untilUpMs: null });
         log.warn('writer-stalled', { oldestUnwrittenMs: Math.round(age), boundMs: settings.durableBoundMs, durableSeq: store.durableSeq, batchesWaiting: store.stats.waiting });
         // (What the freeze still hands over is written as soon as the transaction that waits has come back.)
@@ -276,15 +286,16 @@ const gameRole = {
       }
       const r = recovery;
       if (state !== 'recovering' || !r || !r.stall) return;
-      if (age !== null || frozen === null || store.durableSeq < frozen.seq) {
+      // (A universe that sleeps has no freeze to wait for: its last word is in the store.)
+      if (age !== null || (universeStands && (frozen === null || store.durableSeq < frozen.seq))) {
         // (Still waiting. What arrived since is asked to be written; a transaction under way is not disturbed.)
         if (age !== null && !store.stats.paused) void store.flushNow();
         return;
       }
-      shard.send({ t: 'thaw' }, true);
+      tellUniverse({ t: 'thaw' });
       setUp(upNow(), true);
       state = to('active');
-      lastRecovery = { why: r.why, stall: true, at: new Date(r.wallAt).toISOString(), freezeMs: performance.now() - r.t0, attempts: 0, token: lease.token?.toString() ?? null, previous: null, batchesKeptAtTheLoss: r.kept, batchesWrittenAfter: 0, batchesTheDatabaseAlreadyHeld: 0, durableSeq: store.durableSeq, frozenLiveTick: frozen.liveTick, frozenIslands: frozen.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })) };
+      lastRecovery = { why: r.why, stall: true, at: new Date(r.wallAt).toISOString(), freezeMs: performance.now() - r.t0, attempts: 0, token: lease.token?.toString() ?? null, previous: null, batchesKeptAtTheLoss: r.kept, batchesWrittenAfter: 0, batchesTheDatabaseAlreadyHeld: 0, durableSeq: store.durableSeq, frozenLiveTick: frozen?.liveTick ?? null, frozenIslands: frozen?.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })) ?? [] };
       recovery = null;
       frozen = null;
       log.info('writer-caught-up', lastRecovery);
@@ -341,7 +352,7 @@ const gameRole = {
           throw new Error(lastFault ?? 'the kept batches could not be written');
         }
         if (state !== 'recovering') return;
-        shard.send({ t: 'thaw' }, true);
+        tellUniverse({ t: 'thaw' });
         setUp(upNow(), true);
         state = to('active');
         db.connectTimeoutMs = 5000;
@@ -372,7 +383,7 @@ const gameRole = {
       // (Every journal chunk carries the build that wrote it: a tail of another build is refused at a restart, finding 12.)
       build: ctx.build.buildId,
       wallMs: () => Date.now(),
-      onDurable: (seq) => shard.send({ t: 'durable', seq }, true),
+      onDurable: (seq) => tellUniverse({ t: 'durable', seq }),
       timed: (ms) => meter.add('writer', ms),
       // (The hour's totals at most every thirty seconds, and WITH THE DRAIN'S LAST BATCH whatever the time: a
       // rollout hands the month over to the second; a crash forgives at most the last thirty.)
@@ -418,7 +429,7 @@ const gameRole = {
     const tileOrigin: TileOrigin = settings.tilesDir !== null ? { kind: 'dir', root: settings.tilesDir } : { kind: 'packs', list: handedOut!, cacheDir: settings.tileCacheDir, cacheBytes: settings.tileCacheBytes };
     const tiles = await tilesInForce(tileOrigin, handedOut);
 
-    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, tileStoreMaxBytes: settings.tileStoreMaxBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
+    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, tileStoreMaxBytes: settings.tileStoreMaxBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, forcedRestS: settings.forcedRestS, forcedRestAllS: settings.forcedRestAllS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
     const shardExit = (code: number): void => {
       if (state !== 'draining' && state !== 'stopped') die('the shard isolate ended', { code });
     };
@@ -431,6 +442,92 @@ const gameRole = {
       up.at = performance.now();
       up.runs = runs;
     };
+
+    // ------------------------------------------------------------------------------------- asleep (./idle.ts)
+
+    /** An isolate holds the universe: it was sent what the store held and has not said its last word. Without one, a freeze has nothing to stop. */
+    let universeStands = false;
+    const tellUniverse = (m: ToShard): void => {
+      if (universeStands) shard.send(m, true);
+    };
+    /** What arrived for the shard while there was none that would answer, in order. */
+    let kept: ToShard[] = [];
+    const toShard = (m: ToShard): void => {
+      if (idle.level === 'awake') shard.send(m);
+      else {
+        kept.push(m);
+        idle.need('socket');
+      }
+    };
+    /** The last public document of the universe that sleeps, and its up-time then. */
+    let atRest: { live: LiveAnswer; upMs: number } | null = null;
+    let beatTimer: ReturnType<typeof setInterval> | null = null;
+    /** THE HEARTBEAT OF A UNIVERSE THAT SLEEPS: its up-time, once a minute, in a batch of nothing (the hour's cost goes with it). */
+    const beat = (): void => {
+      if (planning.running) void planning.stop();
+      watchDurability();
+      if (state === 'active' && store.oldestUnwrittenMs() === null) store.write({ seq: store.durableSeq + 1, upMs: Math.floor(upNow()), wallMs: Date.now(), writes: [] });
+    };
+    const idle = new IdleServer({
+      settings: { sleeps: settings.idleLevel === 'light', releaseS: settings.idleReleaseS, afterTimerS: settings.idleAfterTimerS, readyAheadS: settings.readyAheadS, sleepAheadS: settings.sleepAheadS },
+      upMs: upNow,
+      now: () => performance.now(),
+      timer: (ms, fn) => {
+        const t = setTimeout(fn, ms);
+        return () => clearTimeout(t);
+      },
+      busy: () => (state !== 'active' ? `the role is ${state}` : (gateway?.stats.sockets ?? 0) > 0 ? 'a socket is open' : asks.size > 0 ? 'a question is open' : null),
+      ask: (aheadMs) => shard.send({ t: 'sleep', aheadMs }, true),
+      end: async () => {
+        while (store.oldestUnwrittenMs() !== null && !ended()) {
+          await store.flushNow();
+          if (store.oldestUnwrittenMs() !== null) await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        // (A drain that came meanwhile ends the isolate itself.)
+        if (ended()) return;
+        await shard.terminate();
+        await planning.stop();
+        metrics = null;
+        watch(ASLEEP_WATCH_MS);
+        beatTimer = setInterval(beat, ASLEEP_BEAT_MS);
+      },
+      start: () => {
+        if (beatTimer !== null) clearInterval(beatTimer);
+        beatTimer = null;
+        shard.start();
+        watch(watchEveryMs);
+      },
+      back: () => {
+        const waiting = kept;
+        kept = [];
+        for (const m of waiting) shard.send(m);
+      },
+      fault: (why) => die(why),
+      memoryBytes: () => billedMemory().bytes,
+      log,
+    });
+    const ended = (): boolean => state === 'draining' || state === 'stopped';
+    /** The isolate of a wake has its library and its ground: the universe comes back from the store, at the up-time it is now. A database that is away is waited for. */
+    async function comeBack(): Promise<void> {
+      while (!ended()) {
+        try {
+          await store.flushNow();
+          if (state === 'active' && store.oldestUnwrittenMs() === null) {
+            const stored = await store.read();
+            const inputs = await store.readSessionInputs();
+            if (ended()) return;
+            if (state === 'active' && stored !== null) {
+              shard.send({ t: 'start', stored, buildChanged: false, inputs, upMs: Math.floor(upNow()) }, true);
+              universeStands = true;
+              return;
+            }
+          }
+        } catch (e) {
+          log.warn('wake-retry', { error: (e as Error).message });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
 
     function fromShard(m: FromShard): void {
       switch (m.t) {
@@ -454,19 +551,38 @@ const gameRole = {
           metrics = m.metrics;
           metricsAt = performance.now();
           setUp(m.metrics.upMs, !m.metrics.frozen);
+          idle.metrics(m.metrics.rest, m.metrics.sessions);
+          return;
+        case 'slept':
+          if (ended()) return;
+          universeStands = false;
+          atRest = { live: m.live, upMs: m.upMs };
+          void idle.slept(m.wakes);
+          return;
+        case 'awake':
+          idle.refused(m.why);
+          return;
+        case 'forcedRest':
+          idle.forcedRest(m.vessels);
           return;
         case 'ready':
           ready = m;
           rules = m.rules;
           codec = { ...m.codec, defsHash: m.defsHash };
           setUp(m.upMs, true);
+          if (gateway) {
+            // (The sockets that came meanwhile are this gateway's already: only the link's words are counted anew.)
+            gateway.linkRenewed();
+            idle.ready();
+            return;
+          }
           gateway = new Gateway({
             rules,
             build: ctx.build.buildId,
             defsHash: m.defsHash,
             serverId: settings.schema,
             accounts,
-            toShard: (x) => shard.send(x),
+            toShard,
             kick,
             standby: () => state !== 'active',
             upMs: upNow,
@@ -483,6 +599,10 @@ const gameRole = {
           log.info('active', { restored: m.restored, restoreMs: Math.round(m.restoreMs), outageMs: m.outageMs, islands: m.islands.map((i) => ({ id: i.islandId, tick: i.tick, hash: i.hash })), restoredInexact: m.restoredInexact, sinceStartMs: Date.now() - startedAt, token: lease.stats.token });
           return;
         case 'prepared':
+          if (idle.level === 'waking') {
+            void comeBack();
+            return;
+          }
           if (state !== 'preparing') return;
           state = to('standby');
           log.info('prepared', { groundMs: Math.round(m.ms), sinceStartMs: Date.now() - startedAt, tiles: tileOrigin.kind });
@@ -543,6 +663,7 @@ const gameRole = {
     /** THE SEEDING STEP (server/shard/seed.ts), answered like a question; a seed of several craft is built by value and may take a moment. */
     const seed = (seeds: Seed[]): Promise<SeedAnswer> =>
       new Promise((resolve, reject) => {
+        idle.need('operator');
         const id = nextAsk++;
         const timer = setTimeout(() => {
           asks.delete(id);
@@ -552,7 +673,7 @@ const gameRole = {
           clearTimeout(timer);
           resolve(data as SeedAnswer);
         });
-        shard.send({ t: 'seed', id, seeds }, true);
+        toShard({ t: 'seed', id, seeds });
       });
     // THE ONE PUBLISHER AND THE API'S PUBLIC ROUTES (13.1, 16.1): in `game` the directory that builds a document
     // is the shard's isolate, asked over the role link; the publisher caches, stretches and bounds.
@@ -561,6 +682,17 @@ const gameRole = {
       status: () => ask('status') as Promise<StatusAnswer>,
       census: (soi, since) => ask('census', { soi, since }) as Promise<CensusAnswer>,
     };
+    /** The universe that sleeps answers with its last document: nobody is online, nothing moves but the clock. The census is not kept: whoever has a map open has a session. */
+    const restingDocument = (): LiveAnswer => {
+      if (atRest === null) throw new Error('the universe is being started');
+      const { live, upMs } = atRest;
+      return { ...live, lobby: { ...live.lobby, liveTick: live.lobby.liveTick + ((upNow() - upMs) * TICKS_PER_SECOND) / 1000 } };
+    };
+    const documentsAtRest: DocumentSource = {
+      live: async () => restingDocument(),
+      status: async () => ({ lobby: restingDocument().lobby }),
+      census: () => Promise.reject(new Error('the universe sleeps')),
+    };
     const publicState = (): StatusDocument['state'] => (state === 'active' ? 'open' : state === 'recovering' ? 'recovering' : 'maintenance');
     const liveSession = (token: string): boolean => gateway !== null && gateway.liveToken(token);
     // (The planning endpoint's thread reads the definitions the isolate reads; nothing runs until a plan is asked.)
@@ -568,7 +700,7 @@ const gameRole = {
     const publisher = new Publisher({
       settings: settings.pub,
       now: () => Date.now(),
-      source: () => (state === 'active' || state === 'recovering' ? documents : null),
+      source: () => (state !== 'active' && state !== 'recovering' ? null : idle.level === 'awake' ? documents : documentsAtRest),
       state: publicState,
       lobby: () => ({ id: settings.schema, name: settings.lobbyName, region: settings.lobbyRegion, kind: 'public', build: ctx.build.buildId, defsHash: codec.defsHash, tiles, softCap: admission.cap, timeModelSummary: `Rules ${rules.id} v${rules.version}` }),
       liveSession,
@@ -630,6 +762,16 @@ const gameRole = {
       return { cost, budgets, triggers };
     };
 
+    const watchEveryMs = Math.max(10, Math.min(50, settings.durableBoundMs / 5));
+    function watch(everyMs: number): void {
+      if (stallTimer !== null) clearInterval(stallTimer);
+      stallTimer = setInterval(() => {
+        watchDurability();
+        watchIsolate();
+      }, everyMs);
+      stallTimer.unref();
+    }
+
     async function acquire(): Promise<void> {
       pollTimer = null;
       if (state !== 'standby') return;
@@ -665,12 +807,9 @@ const gameRole = {
         renewTimer.unref();
         if (foreignTails.length > 0) log.warn('journal-of-another-build', { islands: foreignTails.slice(0, 50) });
         shard.send({ t: 'start', stored, buildChanged, inputs, foreignTails: foreignTails.map((t) => t.islandId) }, true);
+        universeStands = true;
         // The watch on durability (review 1, finding 1): often enough that the freeze follows the bound by a control tick or two.
-        stallTimer = setInterval(() => {
-          watchDurability();
-          watchIsolate();
-        }, Math.max(10, Math.min(50, settings.durableBoundMs / 5)));
-        stallTimer.unref();
+        watch(watchEveryMs);
       } catch (e) {
         die('the lease was taken and the start failed', { error: (e as Error).message });
       }
@@ -694,6 +833,8 @@ const gameRole = {
         socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 2\r\nContent-Length: 0\r\n\r\n');
         return;
       }
+      // (A server that sleeps shakes hands meanwhile; the session opens when the universe stands.)
+      if (gate === gateway) idle.need('socket');
       wss.handleUpgrade(req, socket, head, (ws) => gate.accept(ws, address));
     };
     if (ctx.http.upgrade) ctx.http.upgrade('/', upgrade);
@@ -721,6 +862,12 @@ const gameRole = {
       async (req, res) => {
       const url = req.url ?? '/';
       const p = url.split('?')[0]!;
+      // A PAGE IS BEING OPENED: whoever opened it will want the universe in the seconds it takes to load.
+      if (p === '/wake') {
+        idle.need('page');
+        res.writeHead(204, { ...PREFLIGHT, 'Cache-Control': 'no-store' }).end();
+        return true;
+      }
       // THE PUBLISHER'S DOCUMENTS (13.1) and THE API'S PUBLIC ROUTES (25): each counts its own bytes (`metered`, below).
       if (isDocument(p)) {
         const since = new URLSearchParams(url.slice(p.length + 1)).get('since');
@@ -748,6 +895,12 @@ const gameRole = {
           const one = (value: number | null) => [{ value }];
           const text = metricsText([
             { name: 'fto_state', help: 'The role\'s state (1 for the state it is in).', type: 'gauge', samples: [{ labels: { state }, value: 1 }] },
+            { name: 'fto_level', help: 'Whether the universe is awake (1 for the level it is at).', type: 'gauge', samples: [{ labels: { level: idle.numbers.level }, value: 1 }] },
+            { name: 'fto_level_memory_bytes', help: 'Memory at the last sample of each level, bytes.', type: 'gauge', samples: [{ labels: { level: 'awake' }, value: idle.numbers.awakeBytes }, { labels: { level: 'asleep' }, value: idle.numbers.asleepBytes }] },
+            { name: 'fto_wakes_total', help: 'Wakes of the sleeping server, by what woke it.', type: 'counter', samples: Object.entries(idle.numbers.wakes).map(([why, value]) => ({ labels: { why }, value })) },
+            { name: 'fto_wake_ms', help: 'How long the last wake took, ms.', type: 'gauge', samples: one(idle.numbers.lastWakeMs) },
+            { name: 'fto_awake_without_people_s', help: 'How long the universe has been awake with nobody connected, s.', type: 'gauge', samples: one(idle.numbers.aloneS) },
+            { name: 'fto_forced_rest_total', help: 'Vessels put to rest because nobody was there and they would not come to rest.', type: 'counter', samples: one(idle.numbers.forcedRests) },
             { name: 'fto_online', help: 'Sessions whose socket stands.', type: 'gauge', samples: one(gateway?.stats.online ?? 0) },
             { name: 'fto_admission_cap', help: 'The admission cap (absent: lifted).', type: 'gauge', samples: one(admission.cap) },
             { name: 'fto_admission_refused_total', help: 'New sessions refused full.', type: 'counter', samples: one(gateway?.stats.refusedFull ?? 0) },
@@ -787,7 +940,7 @@ const gameRole = {
         if (p === '/ops') {
           // THE OPERATOR'S PAGE AS TEXT: what an alert would have said, beside its threshold (27).
           const view = await operatorView();
-          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace, held: recovery ? { why: recovery.why, attempts: recovery.attempts, error: recovery.error, forS: (performance.now() - recovery.t0) / 1000 } : null, setAside: { now: asideRows, kept: recovery ? null : await store.keptAside() } }));
+          const b = Buffer.from(opsText({ role: ctx.name, build: ctx.build.buildId, state, at: new Date().toISOString(), idle: idle.lines(), memorySource: usage.memorySource, ...view, cannotSee: CANNOT_SEE, workspace, held: recovery ? { why: recovery.why, attempts: recovery.attempts, error: recovery.error, forS: (performance.now() - recovery.t0) / 1000 } : null, setAside: { now: asideRows, kept: recovery ? null : await store.keptAside() } }));
           res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(b.length), 'Cache-Control': 'no-store' });
           res.end(b);
           return true;
@@ -845,7 +998,8 @@ const gameRole = {
           const view = await operatorView();
           let islands: IslandLine[] | null = null;
           let universe: unknown = null;
-          if (state === 'active' || state === 'recovering') {
+          // (The page does not wake the universe it asks about: what sleeps is not asked.)
+          if (idle.level === 'awake' && (state === 'active' || state === 'recovering')) {
             try {
               universe = await ask('state');
               islands = (universe as { islands: IslandLine[] }).islands;
@@ -861,6 +1015,7 @@ const gameRole = {
             instance,
             build: ctx.build.buildId,
             state,
+            idle: idle.view(),
             rules: ready ? { id: rules.id, version: rules.version } : null,
             defsHash: codec.defsHash,
             uptimeS: (Date.now() - startedAt) / 1000,
@@ -963,7 +1118,7 @@ const gameRole = {
       // HEALTHY AND READY, EACH TRUE OF EVERY STATE (review 2's finding 5 (b); server/health.ts says what each state
       // answers): ready only while active; unhealthy when stopped; recovering stays healthy (the platform
       // restarting the process would turn a wait into a loss) and says why and for how long.
-      health: () => gameHealth(state, stateAt, performance.now(), { ...(recovery ? { why: recovery.why } : {}), ...(asideRows.length > 0 ? { rowsSetAside: asideRows.length } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
+      health: () => gameHealth(state, stateAt, performance.now(), { level: idle.level, ...(recovery ? { why: recovery.why } : {}), ...(asideRows.length > 0 ? { rowsSetAside: asideRows.length } : {}), oldestUnwrittenMs: store.oldestUnwrittenMs() }),
       fault: (why, fields) => die(why, fields),
       async drain(reason, deadlineMs) {
         const was = state;
@@ -978,8 +1133,15 @@ const gameRole = {
         clearInterval(usageTimer);
         if (renewTimer !== null) clearInterval(renewTimer);
         if (stallTimer !== null) clearInterval(stallTimer);
-        log.info('drain-start', { reason, was, deadlineInS: (deadlineMs - Date.now()) / 1000 });
-        if (was === 'active') {
+        if (beatTimer !== null) clearInterval(beatTimer);
+        idle.stop();
+        log.info('drain-start', { reason, was, level: idle.level, deadlineInS: (deadlineMs - Date.now()) / 1000 });
+        if (was === 'active' && !universeStands) {
+          // (A universe that sleeps has nothing to freeze: its up-time to this moment is its last word.)
+          if (store.oldestUnwrittenMs() === null) store.write({ seq: store.durableSeq + 1, upMs: Math.floor(upNow()), wallMs: Date.now(), writes: [] });
+          await store.flushNow();
+          gateway?.endAll('drain', 'The server is restarting.');
+        } else if (was === 'active') {
           gateway?.notice({ type: 'notice', kind: 'draining', text: 'The server is restarting: your flight is held and comes back in a moment.', untilUpMs: null });
           // A DRAIN HAS A DEADLINE OF ITS OWN (review 1, finding 14: it awaited the freeze and the flush without a
           // bound): `DRAIN_MAX_S`, and the platform's own deadline less a second where it states one. An isolate

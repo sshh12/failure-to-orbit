@@ -13,17 +13,27 @@ export type TimerArg = string | number | null;
 
 type Handler = (u: UniverseCore, ...args: never[]) => void;
 
-const kinds = new Map<string, Handler>();
+const kinds = new Map<string, { due: Handler; wakes: boolean }>();
 
-/** Name what a timer of `kind` does when it is due. Returns the kind (the argument of `UniverseCore.arm`). */
-export function timerKind<A extends TimerArg[]>(kind: string, due: (u: UniverseCore, ...args: A) => void): string {
-  kinds.set(kind, due as unknown as Handler);
+/**
+ * Name what a timer of `kind` does when it is due. Returns the kind (the argument of `UniverseCore.arm`).
+ *
+ * `wakes`: WHETHER A SERVER THAT SLEEPS GETS UP FOR IT. Something flies, or a clock with somebody on it turns, at that
+ * instant: yes. What only has to be so before anybody is told of it (a booking, a grace of a pad, the restocking of one,
+ * an invitation) runs at its own instant when the server wakes for something else: no. There is no default: a kind that
+ * says nothing would either keep the server up all night or be found out by a ship that nobody flew.
+ */
+export function timerKind<A extends TimerArg[]>(kind: string, due: (u: UniverseCore, ...args: A) => void, wakes: boolean): string {
+  kinds.set(kind, { due: due as unknown as Handler, wakes });
   return kind;
 }
 
+/** Whether a sleeping server gets up for a timer of `kind`. */
+export const timerWakes = (kind: string): boolean => kinds.get(kind)?.wakes ?? true;
+
 /** Do what a timer of `kind` does. Throws for a kind no loaded module named (a store written by another build). */
 export function timerDue(u: UniverseCore, kind: string, args: readonly TimerArg[]): void {
-  const due = kinds.get(kind);
+  const due = kinds.get(kind)?.due;
   if (!due) throw new Error(`universe: a timer of the unknown kind "${kind}"`);
   (due as unknown as (u: UniverseCore, ...args: readonly TimerArg[]) => void)(u, ...args);
 }

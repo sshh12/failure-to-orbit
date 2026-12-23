@@ -37,9 +37,9 @@ import { timerKind } from './timers';
 /** The timer of the end of the resume window after a restart (`Universe.resume`). */
 export const RESUME_WINDOW = 'resumeWindow';
 /** The timer of a clock's stop tick. */
-const CLOCK_STOP = timerKind('clockStop', (u, clockId: string) => onClockStop(u, clockId));
+const CLOCK_STOP = timerKind('clockStop', (u, clockId: string) => onClockStop(u, clockId), true);
 /** The timer of a clock's pending change of rate (`ClockRec.pending`): its up-time has come. */
-const CLOCK_CHANGE = timerKind('clockChange', (u, clockId: string) => onClockChange(u, clockId));
+const CLOCK_CHANGE = timerKind('clockChange', (u, clockId: string) => onClockChange(u, clockId), true);
 
 const DEG = Math.PI / 180;
 

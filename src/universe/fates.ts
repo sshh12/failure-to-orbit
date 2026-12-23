@@ -24,8 +24,8 @@ import { screenVessel } from './screening';
 import { timerKind } from './timers';
 
 /** The timer of the earliest tick a fate paced by a clock needs; and of the moment the live clock reaches a waiting echo's head. */
-const FATE_DUE = timerKind('fateDue', (u, clockId: string) => fateDue(u, clockId));
-const JOIN_LIVE = timerKind('joinLive', (u, vesselId: string, waitingClockId: string) => joinLive(u, vesselId, waitingClockId));
+const FATE_DUE = timerKind('fateDue', (u, clockId: string) => fateDue(u, clockId), true);
+const JOIN_LIVE = timerKind('joinLive', (u, vesselId: string, waitingClockId: string) => joinLive(u, vesselId, waitingClockId), true);
 
 /** May `clock` pace an object that nobody attends (5.1)? */
 function paces(u: UniverseCore, clock: ClockRec | null | undefined): clock is ClockRec {

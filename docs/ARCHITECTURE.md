@@ -151,6 +151,11 @@ a few seconds at most (`time.resumeWindow`; longer after a new build, when the p
 together, and who is still away is away as after a lost link. A seat is held for `disconnect.reconnectGrace`. A stored
 row that cannot be read is set aside and logged; it must never keep the universe from opening.
 
+With nobody online and nothing in flight the game process ends the worker that holds the universe (`server/roles/idle.ts`). The
+universe is not away then: its clock runs on in the process, and at the next wake it is restored from the store at the time it is
+by now, with whatever fell due done at its own instant. A timer that somebody has to be there for says so where its kind is
+declared (`wakes`, `src/universe/timers.ts`); all others wait for the next wake.
+
 Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, so
 other sign-in methods can be attached later.
 

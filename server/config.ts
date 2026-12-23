@@ -65,15 +65,21 @@ export interface ServerSettings {
   /** Seconds between the heartbeat batches of a universe in which nothing flies (6.2: with the metrics sample, every 30 s). */
   idleHeartbeatS: number;
   /**
-   * THE IDLE STATE (6.2). `idleLevel`: WARM keeps the worker isolate and the launch bodies' pyramids; LIGHT also
-   * ends the isolate (the process holds the lease and its sockets, and starts an isolate from the store for the
-   * first socket or the directory's earliest timer). `idleReleaseS`: how long nothing must fly, nobody be
-   * connected and no vessel be on a clock before the residencies are let go (ten minutes). `readyAheadS`: how long
-   * before the directory's earliest timer the ground (and at the light level the isolate) is back.
+   * THE IDLE STATE (`roles/idle.ts`). `idleLevel`: LIGHT ends the shard's isolate when the server sleeps (the process holds
+   * the lease and its sockets, and starts an isolate from the store for the first socket or the first timer it is wanted
+   * for); WARM keeps the isolate and the launch bodies' ground. `idleReleaseS`: how long nothing must fly, nobody be
+   * connected and no flight be on a clock before that (ten minutes); `idleAfterTimerS`: the same where a timer woke the
+   * server and nobody came. `readyAheadS`: how long before the timer everything is back. `sleepAheadS`: with a timer due
+   * sooner it is not worth lying down.
    */
   idleLevel: 'warm' | 'light';
   idleReleaseS: number;
+  idleAfterTimerS: number;
   readyAheadS: number;
+  sleepAheadS: number;
+  /** With nobody connected for this long, what will not come to rest by itself is put to rest where it is; after the second, whatever still moves (src/universe/host/forcedRest.ts). */
+  forcedRestS: number;
+  forcedRestAllS: number;
   /** The trailing lane's batch, ticks (6.2; server/shard/lanes.ts): it comes into play only where the lobby's rules state a `lagCap` above 0, which no rule set of the library does. */
   trailingBatchTicks: number;
   /** The operator's token for /ops and the metrics (absent: both answer 404; at least `OPS_TOKEN_MIN` characters). */
@@ -185,7 +191,7 @@ function numberOf(env: Env, key: string, fallback: number): number {
 }
 
 function idleLevelOf(env: Env): 'warm' | 'light' {
-  const v = env.IDLE_LEVEL ?? 'warm';
+  const v = env.IDLE_LEVEL ?? 'light';
   if (v !== 'warm' && v !== 'light') throw new Error(`IDLE_LEVEL must be warm or light, not "${v}"`);
   return v;
 }
@@ -259,7 +265,11 @@ export function settingsFromEnv(env: Env): ServerSettings {
     idleHeartbeatS: numberOf(env, 'IDLE_HEARTBEAT_S', 30),
     idleLevel: idleLevelOf(env),
     idleReleaseS: numberOf(env, 'IDLE_RELEASE_S', 600),
+    idleAfterTimerS: numberOf(env, 'IDLE_AFTER_TIMER_S', 60),
     readyAheadS: numberOf(env, 'IDLE_READY_AHEAD_S', 60),
+    sleepAheadS: numberOf(env, 'IDLE_SLEEP_AHEAD_S', 120),
+    forcedRestS: numberOf(env, 'FORCED_REST_S', 900),
+    forcedRestAllS: numberOf(env, 'FORCED_REST_ALL_S', 7200),
     trailingBatchTicks: numberOf(env, 'TRAILING_BATCH_TICKS', 30),
     ...operatorDoorOf(env),
     socketsBeforeWelcome: numberOf(env, 'SOCKETS_BEFORE_WELCOME', 256),

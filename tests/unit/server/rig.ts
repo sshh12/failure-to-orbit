@@ -24,6 +24,11 @@ export interface RigOptions {
   /** A rules document instead of a set of the library (a rehearsal's `RULES_FILE`). */
   rulesDoc?: UniverseRules;
   idleReleaseS?: number;
+  /** With nobody connected for this long what will not come to rest is put to rest, s (`ShardSettings`; absent: never). */
+  forcedRestS?: number;
+  forcedRestAllS?: number;
+  /** The universe slept until now, and its up-time went on to this (`ToShard` `start`). */
+  upMs?: number;
   terrain?: TerrainProvider;
   cadence?: CheckpointCadence;
   /** The monotonic clock at the start, ms, and how far the wall clock is ahead of `RIG_WALL0 + now`, ms. */
@@ -124,7 +129,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
   /** The batches handed over whose commit has not come back (`Rig.commitMs`), in order. */
   const commits: { seq: number; atMs: number }[] = [];
   const logged: Record<string, unknown>[] = [];
-  const settings: ShardSettings = { rulesName: o.rules ?? 'local', rulesDoc: o.rulesDoc ?? null, epochTick: RIG_EPOCH, cadence: o.cadence ?? DEFAULT_CHECKPOINT_CADENCE, idleHeartbeatS: 5, idleReleaseS: o.idleReleaseS ?? 600, readyAheadS: 60, trailingBatchTicks: o.trailingBatchTicks ?? 30, shipsEveryS: 10, padGroundMarginM: 600, ...(o.compactOutcomes ? { compactOutcomes: true } : {}) };
+  const settings: ShardSettings = { rulesName: o.rules ?? 'local', rulesDoc: o.rulesDoc ?? null, epochTick: RIG_EPOCH, cadence: o.cadence ?? DEFAULT_CHECKPOINT_CADENCE, idleHeartbeatS: 5, idleReleaseS: o.idleReleaseS ?? 600, readyAheadS: 60, forcedRestS: o.forcedRestS, forcedRestAllS: o.forcedRestAllS, trailingBatchTicks: o.trailingBatchTicks ?? 30, shipsEveryS: 10, padGroundMarginM: 600, ...(o.compactOutcomes ? { compactOutcomes: true } : {}) };
   const log = (event: string, fields?: Record<string, unknown>): void => void logged.push({ event, ...fields });
   const send = (batch: FromShard[]): void => {
     for (const m of unpack(pack(batch)) as FromShard[]) {
@@ -209,7 +214,7 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
     },
     restart: (outageS, more = {}) => makeRig(store, { ...o, ...more, startAtMs: now, wallSkewMs: skew + outageS * 1000, storedInputs: inputs }),
   };
-  out.tell({ t: 'start', stored, buildChanged: false, inputs: [...inputs.values()], ...(o.foreignTails ? { foreignTails: o.foreignTails } : {}) });
+  out.tell({ t: 'start', stored, buildChanged: false, inputs: [...inputs.values()], ...(o.foreignTails ? { foreignTails: o.foreignTails } : {}), ...(o.upMs !== undefined ? { upMs: o.upMs } : {}) });
   await core.pass();
   return out;
 }

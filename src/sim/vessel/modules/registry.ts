@@ -207,6 +207,9 @@ export function modulesAfloat(vessel: Vessel, st: Structure, ut: number, events:
 
 export const modulesMoving = (st: Structure): boolean => MOVING.some((k) => k.moving(st));
 
+/** The kind whose modules move by themselves now, the first there is; null = none. */
+export const moduleMoving = (st: Structure): ModuleType | null => MOVING.find((k) => k.moving(st))?.kind ?? null;
+
 // --------------------------------------------------------------------------------------------- the stages
 
 /** The modules of the parts `parts` (indices) that an action is carried out with, per kind. */
