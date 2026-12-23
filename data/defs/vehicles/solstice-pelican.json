@@ -1,6 +1,7 @@
 {
   "id": "solstice-pelican",
   "name": "Solstice / Pelican tug and tanker",
+  "kind": "launcher",
   "uses": [
     {
       "assembly": "solstice",

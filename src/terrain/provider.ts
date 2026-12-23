@@ -13,7 +13,7 @@
  * AN UNLOADED BODY HAS NO HEIGHTS, ONLY BOUNDS (review 1, finding 1). Synchronous queries never start a load (a
  * load whose completion no step awaits would make the simulation depend on I/O timing), and on a body that is not
  * loaded every one of them that describes the surface THROWS a `TerrainNotLoadedError`: heightAt, stableHeightAt,
- * stableSurfaceBound, stableSurfaceBoundAt, pinnedBand, normalAt, surfaceKind, prewarmCollision, rocksNear,
+ * stableSurfaceBound, stableSurfaceBoundAt, pinnedBand, normalAt, surfaceKind, surfaceAt, prewarmCollision, rocksNear,
  * heightParts and the bakes.
  * `diagnostics().unloadedQueries` counts the refusals. `elevationRange` (the definition's) and `bodyLoaded` always
  * answer; `residency` reports nothing resident.
@@ -59,7 +59,7 @@
  * slices and the most one of them took up. WITHOUT `yieldTurn` there is no intake: an answer is taken up where
  * it arrives, as it always was (the server, the tools, the headless flights).
  */
-import type { DefLibrary } from '../core/contracts/defs';
+import type { DefLibrary, SurfaceDef } from '../core/contracts/defs';
 import { TerrainNotLoadedError } from '../core/contracts/terrain';
 import type { RockField, RockInstance, SurfaceKind, TerrainHolding, TerrainLoadResult, TerrainProvider, TerrainResidency, TileSource } from '../core/contracts/terrain';
 import type { TileKey } from '../core/geo/cubeSphere';
@@ -324,8 +324,8 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
     const level = opts.residentLevel ?? (isHome ? undefined : Math.min(manifest.residentHeightLevel, def.terrain!.residentLevel ?? Infinity, opts.awayResidentLevel ?? AWAY_RESIDENT_LEVEL));
     const terrain = new BodyTerrain(def, manifest, store, sites, level);
     const capacity = opts.collisionCacheTiles ?? (isHome ? DEFAULT_COLLISION_TILES : AWAY_COLLISION_TILES);
-    // a proof is of a tile set without sparse levels and of a body without flatten discs (surfaceBounds.ts)
-    const proof = terrain.heightCov.maxLevel === terrain.g && terrain.discs.length === 0 ? (PROVEN_SURFACES[manifest.contentHash] ?? null) : null;
+    // a proof is of a tile set without sparse levels and of a body without earthworks (surfaceBounds.ts)
+    const proof = terrain.heightCov.maxLevel === terrain.g && terrain.works.empty ? (PROVEN_SURFACES[manifest.contentHash] ?? null) : null;
     // a field is of one stable level and of every level of the tile set, sparse ones included (surfaceField.ts)
     const recorded = PROVEN_FIELDS[manifest.contentHash] ?? PROVEN_HOME_FIELDS[manifest.contentHash] ?? null;
     const fieldRecord = recorded !== null && recorded.stableLevel === terrain.residentLevel && recorded.topLevel === terrain.heightCov.maxLevel ? recorded : null;
@@ -346,7 +346,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
   /** Resolve the 'sample' flatten-disc elevations of a body from final data at the disc centres. */
   const sampleDiscs = async (b: BodyRuntime, slot: string): Promise<void> => {
     const t = b.terrain;
-    for (const disc of t.discs) {
+    for (const disc of t.works.discs) {
       if (!disc.sample) continue;
       const centre = { x: disc.cx, y: disc.cy, z: disc.cz };
       await store.ensure(t.discRequests(centre, 1), slot);
@@ -733,6 +733,21 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       const ocean = defs.bodies[bodyId]!.ocean;
       if (!ocean) return 'land';
       return collisionOf(bodyId, b).heightAt(unit(dir)) < ocean.seaLevel ? 'water' : 'land';
+    },
+
+    surfaceAt(bodyId: string, dir: Vec3): SurfaceDef {
+      store.tick++;
+      const b = loaded(bodyId, 'surfaceAt');
+      const def = defs.bodies[bodyId]!;
+      const d = unit(dir);
+      const ground = def.terrain!.ground;
+      let id = b.terrain.works.surfaceAt(d.x, d.y, d.z);
+      if (id === null && ground?.seaFloor !== undefined && def.ocean && collisionOf(bodyId, b).heightAt(d) < def.ocean.seaLevel) id = ground.seaFloor;
+      if (id === null && ground?.landcover) id = ground.landcover[b.terrain.landcoverName(d) ?? ''] ?? null;
+      id ??= ground?.default ?? defs.surfaces.default;
+      const surface = defs.surfaces.classes[id];
+      if (!surface) throw new Error(`terrain: no surface class "${id}" for body "${bodyId}" (data/defs/surfaces.json)`);
+      return surface;
     },
 
     ensureLoaded(bodyId: string, dir: Vec3, radius: number, slot?: string): Promise<void> {

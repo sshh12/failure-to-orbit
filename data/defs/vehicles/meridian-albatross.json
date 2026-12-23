@@ -1,6 +1,7 @@
 {
   "id": "meridian-albatross",
   "name": "Meridian / Albatross nuclear cruiser",
+  "kind": "launcher",
   "uses": [
     {
       "assembly": "meridian-core",

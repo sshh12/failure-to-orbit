@@ -284,7 +284,7 @@ export class Replica {
       expect(this.ops.filter((o) => o.tick < now), 'an operation arrived for a tick the replica has left').toEqual([]);
       // (The island at a control tick, as it stands there before any input of that tick: what `ServerHashes` took of the server's.)
       const hashHere = (): void => {
-        if (this.hashes && now % 4 === 0 && !this.hashes.has(`${island.id}@${now}`)) this.hashes.set(`${island.id}@${now}`, this.entered === now ? null : this.cut === 'canonical' ? island.replicatedHash() : island.hash());
+        if (this.hashes && now % 4 === 0 && !this.hashes.has(`${island.id}@${now}`)) this.hashes.set(`${island.id}@${now}`, this.entered === now ? null : island.replicatedHash());
       };
       // (An island input, carried - protocol 10's `input` operation: applied in its place among the operations of its
       // stamp, as the server's island applied it, after the hash of the tick; `opOfWire` takes it out of the operations.)
@@ -357,7 +357,7 @@ export function sameIsland(r: Replica): boolean {
   if (!h || !r.island || h.island.tick % 4 !== 0) return false;
   expect(r.island.tick).toBe(h.island.tick);
   expect(r.island.members.map((m) => m.vessel.id), `members at tick ${h.island.tick}`).toEqual(h.island.members.map((m) => m.vessel.id));
-  expect(r.island.hash(), `the replica of ${r.accountId} at control tick ${h.island.tick} (after ${r.enters} islandEnter ${JSON.stringify(r.reasons())} and ${r.operations} operations)`).toBe(h.island.hash());
+  expect(r.island.replicatedHash(), `the replica of ${r.accountId} at control tick ${h.island.tick} (after ${r.enters} islandEnter ${JSON.stringify(r.reasons())} and ${r.operations} operations)`).toBe(h.island.replicatedHash());
   return true;
 }
 
@@ -381,7 +381,7 @@ export class ServerHashes {
         const h = rg.host.islands.get(islandId);
         if (!h || h.island.tick % 4 !== 0) return;
         if (settled && (h.island as unknown as { queue: readonly unknown[] }).queue.length > 0) this.unsettled++;
-        else this.at.set(`${islandId}@${h.island.tick}`, h.island.hash());
+        else this.at.set(`${islandId}@${h.island.tick}`, h.island.replicatedHash());
       },
     });
   }

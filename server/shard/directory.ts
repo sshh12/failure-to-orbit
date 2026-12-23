@@ -20,6 +20,8 @@ import type { Vec3 } from '@/core/math/vec3';
 import { assembleFrame, encodeMessage, HandleTableOut } from '@/net';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
 import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/expiry';
+import { isCraft, isStructure } from '@/universe/kinds';
+import type { PrepareAnswer, PrepareRequest } from '@/universe/prepared';
 import { CensusBook, clockMessageOf, DirectoryDocuments, nameInfoOf, padsMessageOf, presenceOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
 import { LobbyNews } from '@/universe/news';
 import type { SpawnAnswer } from '@/universe/pads';
@@ -183,6 +185,9 @@ export interface DirectoryDoor {
   attach(accountId: string, vesselId: string, clockId: string | null): ReturnType<Universe['attach']>;
   leave(accountId: string): { ok: boolean; reason?: string };
   abandon(accountId: string, craftId: string): boolean;
+  prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer;
+  /** Every site stands its own vehicles on their pads (after the host stands). */
+  tendStanding(): void;
   timeRequest(accountId: string, tick: number, request: TimeRequest): ReturnType<Universe['timeRequest']>;
   timeResult(accountId: string, cmdId: number, answer: ReturnType<Universe['timeRequest']>): CommandResultMessage;
   setTarget(accountId: string, vesselId: string | null): void;
@@ -229,6 +234,8 @@ export interface DirectoryDeps {
   /** One batch of what the shard says (called at most once per pass, and once per answer outside a pass). */
   send: (messages: FromShard[]) => void;
   log: (event: string, fields?: Record<string, unknown>) => void;
+  /** What a pad is asked to take of a vehicle at a site; null when either is unknown. */
+  vehicleFacts: (vehicleId: string, siteId: string) => VehicleFacts | null;
 }
 
 /** What the directory's half keeps of a session. */
@@ -359,7 +366,7 @@ export class DirectoryCore implements DirectoryDoor {
     // d793d042): a launch books its pad - an interval of its own, before the seat - and waits first in the queue until the
     // host's `warmPad` (the shard's `warmPadGround`) says the ground under it is ready; a restored directory tells its host
     // every booked pad again.
-    const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true };
+    const deps = { defs, system: createBodySystem(defs), rules: this.rules, time: this.time, storage: this.storage, epochTick: this.deps.settings.epochTick, shared: true, warmsPads: true, vehicleFacts: this.deps.vehicleFacts };
     this.universe = this.stored ? restoreUniverse(deps, this.stored) : new Universe(deps);
     this.stored = null;
     // The store carries the rules the universe was last run under. The ones in force are this process's: before the host
@@ -458,6 +465,14 @@ export class DirectoryCore implements DirectoryDoor {
 
   abandon(accountId: string, craftId: string): boolean {
     return this.u.abandon(accountId, craftId);
+  }
+
+  prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {
+    return this.u.prepare(accountId, request, facts);
+  }
+
+  tendStanding(): void {
+    this.u.tendStanding();
   }
 
   timeRequest(accountId: string, tick: number, request: TimeRequest): ReturnType<Universe['timeRequest']> {
@@ -834,9 +849,9 @@ export class DirectoryCore implements DirectoryDoor {
     for (const rec of u.vessels.values()) {
       if (rec.status === 'tombstone') continue;
       for (const c of rec.crafts) {
-        if (c.ownerId === null || !c.command) continue;
+        if (c.ownerId === null || !isCraft(u, c)) continue;
         shipsSaved++;
-        if (c.station) stations++;
+        if (c.station || isStructure(u, c)) stations++;
       }
     }
     const lobby: LobbyFacts = { online: presence.online, flying: presence.flying, queued: presence.queued, shipsSaved, stations, liveTick: u.liveTick(), rulesId: u.rules.id, rulesVersion: u.rules.version, passive: u.passiveCount, objectCap: u.rules.expiry.lobbyObjectCap, pressureStart: u.rules.expiry.pressureStart, sweptNow };

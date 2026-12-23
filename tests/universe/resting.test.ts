@@ -52,7 +52,7 @@ describe('a field of parked ships', () => {
     const ids = field(rg, 12, 700);
     stand(rg, 'depot', 'owner', 300_000, 0);
     rg.u.row('depot')!.crafts[0]!.station = true;
-    rg.u.resting.add(rg.u.row('depot')!);
+    rg.u.writeRow(rg.u.row('depot')!);
     stand(rg, 'mark', 'owner', 400_000, 0);
     stand(rg, 'visitor', 'ann', 2_100, 2_100, 300, FERRY);
     rg.seat('ann', 'visitor');
@@ -93,6 +93,16 @@ describe('a field of parked ships', () => {
     expect(within.length).toBeGreaterThan(3);
     expect(within.length).toBeLessThan(ids.length);
     expect(tier.near!.vessels.map((v) => v.vesselId).sort()).toEqual([...within, 'mark'].sort());
+    // Between two samples of the far band only what stands close is stated; the far band states the others when it is due.
+    const feed = new HostMessages(rg.host);
+    const close = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 5_000; });
+    const options = { reach: 9_000, nearBand: 5_000, attitude: nearAttitude };
+    const between = feed.near('ann', { ...options, far: false });
+    expect(between.near!.vessels.map((v) => v.vesselId).sort()).toEqual([...close].sort());
+    expect(between.far).toBeNull();
+    const due = feed.near('ann', { ...options, far: true });
+    expect(due.near!.vessels.map((v) => v.vesselId).sort()).toEqual([...close].sort());
+    expect(due.far!.vessels.map((v) => v.vesselId).sort()).toEqual([...within.filter((id) => !close.includes(id)), 'mark'].sort());
   });
 
   it('is not looked at by those who fly elsewhere, nor by a universe with nobody in it', async () => {
@@ -119,9 +129,9 @@ describe('a field of parked ships', () => {
 
 describe('the public census of a full sphere', () => {
   /** A row of the directory at rest at a place of the moon. */
-  const row = (rg: Rig, id: string, north: number, east: number): void => {
+  const row = (rg: Rig, id: string, north: number, east: number, craft: { ownerId: string | null; command: boolean } = { ownerId: 'ann', command: true }): void => {
     const at = place(rg, north, east);
-    rg.u.addPassive({ id, kind: 'ship', crafts: [{ craftId: id, parent: null, ownerId: 'ann', vehicleId: 'v', name: id, command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: rg.u.liveTick() }], tick: rg.u.liveTick(), bodyId: rg.moon, landed: true, r: { x: at.latitude, y: at.longitude, z: 0 }, v: v3.zero(), radius: 3, massKg: 1000 });
+    rg.u.addPassive({ id, kind: craft.command ? 'ship' : 'wreck', crafts: [{ craftId: id, parent: null, ...craft, vehicleId: 'v', name: id, station: false, advanceLimit: null, abandonedBy: null, joinedTick: rg.u.liveTick() }], tick: rg.u.liveTick(), bodyId: rg.moon, landed: true, r: { x: at.latitude, y: at.longitude, z: 0 }, v: v3.zero(), radius: 3, massKg: 1000 });
   };
   const wire = (d: CensusDocument): CensusDocument => {
     const back = decodeDocument(encodeDocument(d));
@@ -129,7 +139,7 @@ describe('the public census of a full sphere', () => {
     return back.document;
   };
 
-  it('names what there is while it is little, counts what rests by its place when it is much, names it again when it is little again, and a client that follows the changes holds what a new one is given', async () => {
+  it('names what there is while it is little, counts by its place what is more than it names, names it when there is room again, and a client that follows the changes holds what a new one is given', async () => {
     const rg = await rig();
     rg.u.account('ann');
     const book = new CensusBook(rg.u, 4, 64, { coasting: 2, atRest: 10 });
@@ -148,32 +158,52 @@ describe('the public census of a full sphere', () => {
     for (let i = 0; i < 10; i++) row(rg, `r${i}`, i * 100, 0);
     expect(follow()).toHaveLength(10);
     expect(client.unlistedOf(rg.moon)).toBeNull();
-    // One more than it names: eight and a half hundred kilometres north, in another cell.
+    const first = Array.from({ length: 10 }, (_, i) => `r${i}`);
+    // Two more than it names: eight and a half hundred kilometres north, in another cell. Who had a name keeps it.
     row(rg, 'r-far', 850_000, 0);
-    expect(follow()).toEqual([]);
-    const counted = client.unlistedOf(rg.moon)!;
-    expect(counted.coasting).toBe(0);
-    expect(counted.atRest.map((c) => c.count).sort((a, b) => a - b)).toEqual([1, 10]);
-    // A station is named whatever stands around it.
+    row(rg, 'r-far2', 850_100, 0);
+    expect(follow()).toEqual(first);
+    expect(client.unlistedOf(rg.moon)).toEqual({ coasting: 0, atRest: [{ cell: expect.any(Number), count: 2 }] });
+    // A station is named whatever stands around it, and leaves its place to another.
     rg.u.row('r3')!.crafts[0]!.station = true;
     rg.u.writeRow(rg.u.row('r3')!);
-    expect(follow()).toEqual(['r3']);
-    expect(client.unlistedOf(rg.moon)!.atRest.reduce((n, c) => n + c.count, 0)).toBe(10);
-    for (const id of ['r0', 'r1', 'r-far']) rg.u.remove(id, 'recovered', true);
-    expect(follow()).toEqual(['r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9']);
+    expect(follow()).toHaveLength(11);
+    expect(client.unlistedOf(rg.moon)!.atRest.map((c) => c.count)).toEqual([1]);
+    rg.u.remove('r0', 'recovered', true);
+    expect(follow()).toEqual([...first.slice(1), 'r-far', 'r-far2'].sort());
     expect(client.unlistedOf(rg.moon)).toBeNull();
   });
 
-  it('is as large at ten thousand things at rest as at two thousand', async () => {
+  it('a field of wreckage takes no parked ship out of it: the ships somebody owns are named first, the wrecks are counted', async () => {
     const rg = await rig();
     rg.u.account('ann');
-    const book = new CensusBook(rg.u, 4, 64);
+    const book = new CensusBook(rg.u, 4, 64, { coasting: 10, atRest: 10 });
+    const wreck = { ownerId: 'ann', command: false };
+    for (let i = 0; i < 9; i++) row(rg, `wreck-${i}`, i * 100, 0, wreck);
+    row(rg, 'left', 0, 500, { ownerId: null, command: true });
+    const named = (): string[] => book.snapshot(rg.moon).entries.map((e) => e.vesselId);
+    expect(named()).toHaveLength(10);
+    // The ships come after the wrecks, and more wrecks after the ships.
+    for (let i = 0; i < 6; i++) row(rg, `ship-${i}`, i * 100, 1_000);
+    for (let i = 9; i < 40; i++) row(rg, `wreck-${i}`, i * 100, 0, wreck);
+    expect(named()).toEqual(expect.arrayContaining(['left', ...Array.from({ length: 6 }, (_, i) => `ship-${i}`)]));
+    expect(named()).toHaveLength(10);
+    expect(book.snapshot(rg.moon).unlisted!.atRest.reduce((n, c) => n + c.count, 0)).toBe(37);
+    // An abandoned ship gives way to one that is somebody's, and no wreck is named while a ship is not.
+    for (let i = 6; i < 10; i++) row(rg, `ship-${i}`, i * 100, 1_000);
+    expect(named()).toEqual(Array.from({ length: 10 }, (_, i) => `ship-${i}`));
+  });
+
+  it('is hardly larger at ten thousand things at rest than at two thousand', async () => {
+    const rg = await rig();
+    rg.u.account('ann');
+    const book = new CensusBook(rg.u, 4, 64, { coasting: 100, atRest: 100 });
     const size = (): number => encodeDocument(book.snapshot(rg.moon)).length;
     for (let i = 0; i < 2_000; i++) row(rg, `r${i}`, (i % 50) * 10_000, Math.floor(i / 50) * 10_000);
     const some = size();
     for (let i = 2_000; i < 10_000; i++) row(rg, `r${i}`, (i % 50) * 10_000, (Math.floor(i / 50) % 40) * 10_000);
     expect(size()).toBeLessThan(some + 100);
-    expect(some).toBeLessThan(2_000);
+    expect(some).toBeLessThan(10_000);
   });
 
   it('a pilot in flight is named among any number of coasting things', async () => {
@@ -183,9 +213,9 @@ describe('the public census of a full sphere', () => {
       rg.u.addPassive({ id: `c${i}`, kind: 'ship', crafts: [{ craftId: `c${i}`, parent: null, ownerId: 'ann', vehicleId: 'v', name: `c${i}`, command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: rg.u.liveTick() }], tick: rg.u.liveTick(), bodyId: rg.earth, landed: false, r: s.r, v: s.v, radius: 3, massKg: 1000 });
     }
     const book = new CensusBook(rg.u, 4, 64, { coasting: 3, atRest: 3 });
-    expect(book.snapshot(rg.earth)).toMatchObject({ entries: [], unlisted: { coasting: 5, atRest: [] } });
+    expect(book.snapshot(rg.earth)).toMatchObject({ entries: [{ vesselId: 'c0' }, { vesselId: 'c1' }, { vesselId: 'c2' }], unlisted: { coasting: 2, atRest: [] } });
     rg.u.connect('ann', 'ANN');
-    expect(rg.u.attach('ann', 'c2', null).ok).toBe(true);
-    expect(book.snapshot(rg.earth)).toMatchObject({ entries: [{ vesselId: 'c2' }], unlisted: { coasting: 4 } });
+    expect(rg.u.attach('ann', 'c4', null).ok).toBe(true);
+    expect(book.snapshot(rg.earth)).toMatchObject({ entries: [{ vesselId: 'c0' }, { vesselId: 'c1' }, { vesselId: 'c2' }, { vesselId: 'c4' }], unlisted: { coasting: 1 } });
   });
 });

@@ -557,8 +557,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     }
     return out;
   };
-  /** The vessel of the universe that stands on the display craft's pad now (its pads store row 'occupied'), if any. */
-  const occupantOf = (padId: string): string | null => chosen().stores.pads.get().find((p) => p.siteId === site.id && p.padId === padId && p.state === 'occupied')?.vesselId ?? null;
+  /** The vessel of the universe that stands on the display craft's pad now (its pads store row), if any. */
+  const occupantOf = (padId: string): string | null => chosen().stores.pads.get().find((p) => p.siteId === site.id && p.padId === padId && (p.state === 'occupied' || p.state === 'prepared'))?.vesselId ?? null;
   const displayCraft = (snapshot: SimSnapshot, d: NonNullable<typeof display>): VesselSnapshot | null => {
     const body = snapshot.bodies.find((b) => b.id === site.bodyId);
     if (!body) return null;
@@ -893,7 +893,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
     settleGlide();
     seatIn = deps.lobby;
-    const name = seatIn.stores.ships.get().find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...seatIn.stores.ships.get(), ...(seatIn.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
       resuming = null;
       shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });

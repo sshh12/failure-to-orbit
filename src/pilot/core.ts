@@ -84,7 +84,7 @@ export abstract class PilotCore {
 
   constructor(
     protected readonly defs: DefLibrary,
-    protected readonly scenario: ScenarioDef,
+    protected readonly scenario: Pick<ScenarioDef, 'milestones'>,
   ) {}
 
   // ---------------------------------------------------------------------------------------- frame

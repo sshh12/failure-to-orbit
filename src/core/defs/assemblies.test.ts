@@ -46,6 +46,7 @@ const composed = (more: Partial<VehicleDef> = {}): VehicleDef =>
   ({
     id: 'stack',
     name: 'Stack',
+    kind: 'launcher',
     uses: [
       { assembly: 'lv', prefix: 'lv', parent: 'sc-sep', parentNode: 'bottom', node: 'top', resources: { 'lv-tank': { LOX: 400 } } },
       { assembly: 'sc', prefix: 'sc', parent: null },

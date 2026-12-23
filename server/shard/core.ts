@@ -38,7 +38,7 @@ import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { ISLAND_CODEC_VERSION, type IslandCommand } from '@/sim/island';
 import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
-import { structureOf, type Vessel } from '@/sim/vessel';
+import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
@@ -243,8 +243,11 @@ export class ShardCore {
   private readonly vehicleFacts = new Map<string, VehicleFacts>();
   /** The collision disc under a craft of a vehicle on a pad (`padDisc`), by `<vehicle>@<site>/<pad>`; null: nothing to build there (no terrain). Made once. */
   private readonly padDiscs = new Map<string, PadDisc | null>();
-  /** The attaches that wait for the surface under their craft's pad (`awaitPadSurface`), in arrival order. */
-  private readonly padWaits: { key: string; disc: PadDisc; s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> }[] = [];
+  /**
+   * What waits for the surface under a pad, in arrival order: an attach (`awaitPadSurface`), or no request (`ask` null)
+   * for a craft that stands there with nobody aboard and is about to be shown (`materialise`).
+   */
+  private readonly padWaits: { key: string; disc: PadDisc; ask: { s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> } | null }[] = [];
   /** The sites whose ground a booked pad asked for and that is not in yet (`warmPadGround`). */
   private readonly padSitesAsked = new Set<string>();
   /** The vehicle each account last asked to launch (`spawn`; replaced by its next, gone with its cancel or an answer that is no wait): what a booked pad is warmed for (`bookedDisc`). */
@@ -284,7 +287,7 @@ export class ShardCore {
   private readonly seeded: string[] = [];
 
   constructor(private readonly deps: ShardDeps) {
-    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log });
+    this.dir = new DirectoryCore({ defs: deps.defs, settings: deps.settings, now: deps.now, wall: deps.wall, send: deps.send, log: deps.log, vehicleFacts: (vehicleId, siteId) => this.factsOf(vehicleId, siteId) });
     this.time = this.dir.time;
   }
 
@@ -406,13 +409,25 @@ export class ShardCore {
    * it). (A spawn waited here too until request universe-directory-45: its pad is booked and warmed before the seat
    * now, `warmPadGround`.)
    */
-  private awaitPadSurface(s: Session, m: Extract<ClientMessage, { type: 'spawn' | 'attach' }>, vehicleId: string, siteId: string, padId: string): boolean {
+  private awaitPadSurface(ask: { s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> } | null, vehicleId: string, siteId: string, padId: string): boolean {
     const disc = this.padDisc(vehicleId, siteId, padId);
     if (disc === null) return false;
     const key = `${vehicleId}@${siteId}/${padId}`;
-    if (!this.padWaits.some((w) => w.key === key) && this.host.frames.terrain.prewarmCollision(disc.bodyId, disc.dir, disc.radius, 0) === 0) return false;
-    this.padWaits.push({ key, disc, s, m });
+    const waits = this.padWaits.some((w) => w.key === key);
+    if (!waits && this.host.frames.terrain.prewarmCollision(disc.bodyId, disc.dir, disc.radius, 0) === 0) return false;
+    if (ask !== null || !waits) this.padWaits.push({ key, disc, ask });
     return true;
+  }
+
+  /** Ask for the ground under a site's pads; a later pass finds it in. */
+  private askSite(siteId: string): void {
+    if (this.padSitesAsked.has(siteId)) return;
+    this.padSitesAsked.add(siteId);
+    const done = (): void => {
+      this.padSitesAsked.delete(siteId);
+      this.wake?.();
+    };
+    this.ground.site(siteId).then(done, done);
   }
 
   /**
@@ -426,14 +441,7 @@ export class ShardCore {
    */
   private warmPadGround(pad: { siteId: string; padId: string }): boolean {
     if (!this.ground.siteIn(pad.siteId)) {
-      if (!this.padSitesAsked.has(pad.siteId)) {
-        this.padSitesAsked.add(pad.siteId);
-        const done = (): void => {
-          this.padSitesAsked.delete(pad.siteId);
-          this.wake?.();
-        };
-        this.ground.site(pad.siteId).then(done, done);
-      }
+      this.askSite(pad.siteId);
       return false;
     }
     const disc = this.bookedDisc(pad.siteId, pad.padId);
@@ -478,7 +486,7 @@ export class ShardCore {
     const rest = this.padWaits.filter((w) => w.key !== first.key);
     this.padWaits.length = 0;
     this.padWaits.push(...rest);
-    for (const w of go) if (this.sessions.get(w.s.n) === w.s) this.client(w.s, w.m);
+    for (const { ask } of go) if (ask !== null && this.sessions.get(ask.s.n) === ask.s) this.client(ask.s, ask.m);
   }
 
   /**
@@ -494,6 +502,15 @@ export class ShardCore {
     const padId = rec.pad.slice(slash + 1);
     const site = own(this.deps.defs.sites, siteId);
     if (!site || !own(this.deps.defs.vehicles, craft.vehicleId)) return null;
+    if (this.port.pilotsAboard(rec.id).length === 0) {
+      // (It stands there with nobody aboard, and somebody comes near: it is shown when the ground under it is in, and
+      // the surface under it is made a slice a pass like that of any pad.)
+      if (!this.ground.siteIn(siteId)) {
+        this.askSite(siteId);
+        return null;
+      }
+      if (this.awaitPadSurface(null, craft.vehicleId, siteId, padId)) return null;
+    }
     // (Never a height that is not the pad's: a path that seats a craft on a site nobody waited for is a fault that names itself.)
     if (!this.ground.siteIn(siteId)) throw new Error(`shard: a craft is seated on ${rec.pad} and the ground under the pads of "${siteId}" is not in`);
     const tick = rec.headTick;
@@ -554,6 +571,7 @@ export class ShardCore {
     if (this.host.restoredInexact.length > 0) this.deps.log('restore-inexact', { islands: this.host.restoredInexact });
     this.port.flush(true);
     this.lastHeartbeatUp = this.time.upMs();
+    this.dir.tendStanding();
     this.started = true;
     const live = this.dir.liveClock();
     this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash: hashLibrary(defs), codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
@@ -696,6 +714,22 @@ export class ShardCore {
     this.gate.hold({ t: 'seat', session: s.n, reqId, result });
   }
 
+  /** What a pad is asked to take of a vehicle at a site: a function of the library and the rules, measured once and kept. Null when either is unknown. */
+  private factsOf(vehicleId: string, siteId: string): VehicleFacts | null {
+    const site = own(this.deps.defs.sites, siteId);
+    const vehicle = own(this.deps.defs.vehicles, vehicleId);
+    if (!site || !vehicle) return null;
+    const key = `${vehicle.id}@${site.bodyId}`;
+    let facts = this.vehicleFacts.get(key);
+    if (!facts) {
+      const caps = analyzeVehicle(this.deps.defs, vehicle, { rules: this.rules, launchBodyId: site.bodyId });
+      const built = assembleVessel(this.deps.defs, vehicle.id, { craft: { craftId: 'facts', joinedTick: 0, ids: { next: (v: string) => `facts~${v}` } } });
+      facts = { vehicleId: vehicle.id, massKg: caps.massWet, diameter: caps.diameter, radius: Math.max(caps.height, caps.diameter) / 2, originHeight: -vesselBaseY(built), command: true };
+      this.vehicleFacts.set(key, facts);
+    }
+    return facts;
+  }
+
   private spawn(s: Session, m: Extract<ClientMessage, { type: 'spawn' }>): void {
     const defs = this.deps.defs;
     const site = own(defs.sites, m.request.site);
@@ -704,17 +738,9 @@ export class ShardCore {
       this.seat(s, m.reqId, { ok: false, reason: site ? `No such vehicle: ${m.request.vehicleId}` : `No such site: ${m.request.site}`, alternative: null });
       return;
     }
-    // What a pad is asked to take is measured on the vehicle (9.3): the limits are the rules'. (The measure of a
-    // vehicle on a launch body is a function of the library and the rules: made once, kept. A spawn's pass holds
-    // every island of the isolate for as long as it lasts: what it took is in the metrics, `slow`.)
+    // (A spawn's pass holds every island of the isolate for as long as it lasts: what it took is in the metrics, `slow`.)
     const t0 = this.deps.now();
-    const factsKey = `${vehicle.id}@${site.bodyId}`;
-    let facts = this.vehicleFacts.get(factsKey);
-    if (!facts) {
-      const caps = analyzeVehicle(defs, vehicle, { rules: this.rules, launchBodyId: site.bodyId });
-      facts = { vehicleId: vehicle.id, massKg: caps.massWet, diameter: caps.diameter, radius: Math.max(caps.height, caps.diameter) / 2, command: true };
-      this.vehicleFacts.set(factsKey, facts);
-    }
+    const facts = this.factsOf(vehicle.id, site.id)!;
     const t1 = this.deps.now();
     // (The vehicle a booked pad is warmed for, until the launch is answered otherwise or cancelled: `bookedDisc`.)
     this.spawnVehicles.set(s.accountId, vehicle.id);
@@ -736,6 +762,16 @@ export class ShardCore {
       this.host.settle();
       this.dir.shipsDue(s.n);
       this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok, appliedTick: null, reason: ok ? null : 'That craft cannot be abandoned', alternative: null });
+      return;
+    }
+    if (c.kind === 'prepare') {
+      const facts = this.factsOf(c.vehicleId, c.site);
+      if (!facts) return refuse('No such vehicle or site');
+      const answer = this.dir.prepare(s.accountId, { site: c.site, pad: c.pad, name: c.name, access: c.access }, facts);
+      this.host.settle();
+      this.dir.shipsDue(s.n);
+      if (!answer.ok) return refuse(answer.reason);
+      this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: true, appliedTick: null, reason: null, alternative: null });
       return;
     }
     if (!pilot || pilot.vesselId === null) return refuse('Not aboard a vessel');
@@ -866,7 +902,7 @@ export class ShardCore {
         const row = u.vessels.get(m.vesselId);
         const pad = row?.pad ?? null;
         if (pad !== null && this.awaitGround(s, m, pad.slice(0, pad.indexOf('/')))) return;
-        if (pad !== null && row!.crafts.length === 1 && this.awaitPadSurface(s, m, row!.crafts[0]!.vehicleId, pad.slice(0, pad.indexOf('/')), pad.slice(pad.indexOf('/') + 1))) return;
+        if (pad !== null && row!.crafts.length === 1 && this.awaitPadSurface({ s, m }, row!.crafts[0]!.vehicleId, pad.slice(0, pad.indexOf('/')), pad.slice(pad.indexOf('/') + 1))) return;
         this.carried.add('attach');
         const a = this.dir.attach(s.accountId, m.vesselId, m.clockId);
         this.host.settle();
@@ -1116,7 +1152,7 @@ export class ShardCore {
       const farDue = up - s.farAt >= 1000 / tier.nearFarRate;
       if ((nearDue || farDue) && pilot?.vesselId) {
         // (The tier's reach, band and warm-up are the rules', read by the stream itself: request server-persistence-10.)
-        const n = this.stream.near(s.accountId, { attitude: nearAttitude });
+        const n = this.stream.near(s.accountId, { attitude: nearAttitude, far: farDue });
         for (const o of n.origins) part.near.push(o);
         if (nearDue) {
           s.nearAt = up;

@@ -9,8 +9,8 @@
  * round after its seat had landed glided back and kept it, so the pad stayed reserved for a craft nobody was flying
  * to until the hold ran out or the next launch rolled it back. Now, wherever the camera rises from, a seat the
  * session holds there is LEFT BY THE ONE COMMAND THE LEAVE TAKES (`UniverseCommands.detach`), and what then happens to
- * the craft is the universe's: one that never flew is rolled back to the hangar and its pad is free at once
- * (src/universe/sessions.ts `leaveSeat` -> pads.ts `padGivenUp`), one that flew stays where it is (U16).
+ * the craft is the universe's (src/universe/sessions.ts `leaveSeat`): one its pilot never reached is rolled back to the
+ * hangar and its pad is free at once, one that stands on its pad stays there ready, one that flew stays where it is.
  */
 import type { UniverseCommands } from '@/core/contracts/session';
 

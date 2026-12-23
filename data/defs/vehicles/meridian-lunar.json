@@ -1,6 +1,7 @@
 {
   "id": "meridian-lunar",
   "name": "Meridian / Heron / Kestrel lunar stack",
+  "kind": "launcher",
   "parts": [
     {
       "id": "capsule",

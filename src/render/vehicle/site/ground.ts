@@ -1,42 +1,25 @@
 /**
- * 'pad.groundworks': the earthworks a launch complex stands on. A complex is not a set of objects on a
- * plane: its hardstand lies in a graded field of compacted crushed stone whose edge slopes away under the
- * natural ground, service roads on fill join the pad, the tank farms and the gate, each tank farm stands on
- * its own stone pad, earth berms shield the farms from the pad, and vehicles have worn tracks into the stone.
+ * 'pad.groundworks': what stands up from the ground of a launch complex beside its hardware: earth berms that
+ * shield the tank farms from the pad, and the lamp posts of its roads. (The ground itself, its paving and its
+ * roads are the pad's earthworks: PadDef.earthworks, drawn by the terrain.) Built on the surveyed ground
+ * (./survey.ts): every foot reaches below the lowest terrain round it.
  *
- * Everything is BUILT ON THE SURVEYED GROUND (./survey.ts): outside the level areas of the pad shape the
- * terrain keeps a share of its relief, so every surface here is fill over the highest terrain under it
- * (a road's grade line is the smoothed upper envelope of the ground along it plus its pavement), and every
- * edge ends in a shoulder that reaches below the lowest terrain at its foot. Nothing is buried, nothing hangs.
+ * Positions are in the site frame of the structure (+X east, +Z south), given by its parameters:
  *
- * All positions are in the site frame of the structure (origin at the pad centre for an offset of zero;
- * +X east, +Z south), given by the structure's parameters:
+ *   berms   "x,z,radius,a0Deg,a1Deg,height;..."  arcs about (x, z), angles from +X toward -Z
+ *   poles   "x,z,headingDeg;..."                 lamp posts (the arm points along the heading)
  *
- *   radius, lobes        the graded field: mean radius (m) and how far its outline wanders (0..0.2)
- *   innerRadius          radius inside which the field is not built (it is under the hardstand)
- *   pads                 "x,z,radius;..." or "x,z,halfX,halfZ,headingDeg;..."   stone pads (round or rounded rectangles)
- *   roads                "x,z>x,z>...@width~fillet;..."     asphalt roads along polylines with rounded corners
- *   tracks               "x,z>x,z>...;..."                  wheel tracks worn into the stone (two ruts each)
- *   berms                "x,z,radius,a0Deg,a1Deg,height;..." earth berms: arcs about (x, z), angles from +X toward -Z
- *   poles                "x,z,headingDeg;..."               road lamp posts (the arm points along the heading)
- *   scorch               "x,z,headingDeg,length;..."        blast staining of the stone: a fan from (x, z) along the heading
- *
- * Models: 'ground' (stone field, pads, roads, tracks: cast no shadow, with their grime shown), 'berms',
- * 'poles' and 'pole-lamps' (lit at night).
+ * Models: 'berms', 'poles' and 'pole-lamps' (lit at night).
  */
 
 import { MeshBuilder, xf } from '../geom/builder';
 import { DEG, TAU, box, frustum, rod } from '../geom/prims';
 import { buildModel, noise2, parseList } from '../parts/common';
 import type { GroundField } from './survey';
-import { numParam, strParam, type SiteGenerator } from './types';
+import { strParam, type SiteGenerator } from './types';
 
-/** How far a shoulder runs out and down from the edge of a surface on level ground, m. */
-const SHOULDER = 4.5;
-const SHOULDER_DROP = 0.75;
-/** A shoulder's foot is this far below the lowest terrain there, m; fill stands this far over the highest. */
+/** A berm's foot is this far below the lowest terrain there, m. */
 const FOOT_COVER = 0.5;
-const FILL_COVER = 0.06;
 
 /** Polyline "x,z>x,z>..." of a parameter. */
 export function parsePath(text: string, what: string): [number, number][] {
@@ -118,181 +101,6 @@ export function stationsAlong(pts: [number, number][], spacing: number): Station
 }
 
 /**
- * Grade line of a strip `halfWidth` wide along stations 2 m apart: over every station the highest ground
- * across the strip, then its running maximum over +-`reach` metres, smoothed over the same reach (the mean of
- * running maxima never falls under the ground it was taken from). The line follows the terrain down as well
- * as up: a road is a hand's breadth of fill on the ground it crosses, not a causeway at the pad's level.
- */
-function gradeLine(ground: GroundField, st: Station[], halfWidth: number, reach: number): number[] {
-  const hi = st.map((q) => {
-    let h = -Infinity;
-    for (let k = -2; k <= 2; k++) h = Math.max(h, ground.hi(q.p[0] + (q.n[0] * halfWidth * k) / 2, q.p[1] + (q.n[1] * halfWidth * k) / 2));
-    return h;
-  });
-  const w = Math.max(1, Math.round(reach / 2));
-  const win = (src: number[], i: number, f: (a: number, b: number) => number, init: number): number => {
-    let v = init;
-    for (let k = Math.max(0, i - w); k <= Math.min(src.length - 1, i + w); k++) v = f(v, src[k]!);
-    return v;
-  };
-  const top = hi.map((_, i) => win(hi, i, Math.max, -Infinity));
-  return top.map((_, i) => {
-    let sum = 0;
-    let n = 0;
-    for (let k = Math.max(0, i - w); k <= Math.min(top.length - 1, i + w); k++) {
-      sum += top[k]!;
-      n++;
-    }
-    return sum / n;
-  });
-}
-
-/**
- * Field of stone about (cx, cz) between `rIn` and an outline r(theta), on a polar grid: level at `y` where
- * the ground lets it, fill over higher ground, and a shoulder that slopes below the terrain at its foot.
- * `grime` is the vertex grime weight (tone variation larger than a texture tile).
- */
-function stoneField(b: MeshBuilder, ground: GroundField, cx: number, cz: number, rIn: number, outline: (theta: number) => number, y: number, step: number, grime: (x: number, z: number, edge: number) => number, tag: string): void {
-  if (b.skips) return;
-  b.begin(false, tag);
-  let rMax = 0;
-  for (let k = 0; k < 64; k++) rMax = Math.max(rMax, outline((k / 64) * TAU));
-  const spokes = Math.max(16, Math.round((TAU * rMax) / step));
-  const rings = Math.max(1, Math.round((rMax - rIn) / step));
-  const ids: number[][] = [];
-  for (let j = 0; j <= rings + 1; j++) {
-    const row: number[] = [];
-    for (let k = 0; k <= spokes; k++) {
-      const th = (k / spokes) * TAU;
-      const ro = outline(th);
-      const shoulder = j === rings + 1;
-      const r = shoulder ? ro + SHOULDER : rIn + ((ro - rIn) * j) / rings;
-      const x = cx + r * Math.cos(th);
-      const z = cz - r * Math.sin(th);
-      const top = Math.max(y, ground.hi(x, z) + FILL_COVER);
-      const py = shoulder ? Math.min(top - SHOULDER_DROP, ground.lo(x, z) - FOOT_COVER) : top;
-      // The shoulder leans outward: its normal tips by half its slope at the edge, by all of it at the foot.
-      const tilt = (j >= rings ? SHOULDER_DROP / SHOULDER : 0) * (shoulder ? 1 : 0.5);
-      const l = Math.hypot(1, tilt);
-      // Tangent round the field (perpendicular to the radial plane the normal lies in).
-      const v = b.v(x, py, z, (Math.cos(th) * tilt) / l, 1 / l, (-Math.sin(th) * tilt) / l, -Math.sin(th), 0, -Math.cos(th), x, -z);
-      b.setMask(v, 0, 1, grime(x, z, shoulder ? 1 : j / rings), 0);
-      row.push(v);
-    }
-    ids.push(row);
-  }
-  // Counter-clockwise seen from above (theta runs from +X toward -Z, which is counter-clockwise from above).
-  for (let j = 0; j <= rings; j++) for (let k = 0; k < spokes; k++) b.quad(ids[j]![k]!, ids[j + 1]![k]!, ids[j + 1]![k + 1]!, ids[j]![k + 1]!);
-}
-
-/**
- * Road along a plan path: a crowned asphalt strip on `cover` metres of fill over its grade line, stone
- * shoulders that slope below the terrain, and edge lines. `lift` lowers later roads by a hair where two
- * meet (no two pavements in one plane).
- */
-function road(b: MeshBuilder, ground: GroundField, path: [number, number][], width: number, cover: number, lift: number, grime: (x: number, z: number) => number): void {
-  if (b.skips) return;
-  const hw = width / 2;
-  const sh = 1.6;
-  const fine = stationsAlong(path, 2);
-  const grade = gradeLine(ground, fine, hw + sh, 10);
-  const every = b.pick(2, 4, 12);
-  const pick: number[] = [];
-  for (let i = 0; i < fine.length - 1; i += every) pick.push(i);
-  pick.push(fine.length - 1);
-  // A station's height is the highest grade within its reach, so the chord to the next one stays above it.
-  const st = pick.map((i) => {
-    let g = -Infinity;
-    for (let k = Math.max(0, i - every + 1); k <= Math.min(fine.length - 1, i + every - 1); k++) g = Math.max(g, grade[k]!);
-    return { q: fine[i]!, y: g + cover + lift };
-  });
-  // Offsets across the road and their heights over the grade: foot, shoulder top, edge, crown, edge, top, foot.
-  const cross: [number, number][] = [
-    [-hw - sh - 2.6, Number.NaN],
-    [-hw - sh, 0],
-    [-hw, 0.05],
-    [0, 0.11],
-    [hw, 0.05],
-    [hw + sh, 0],
-    [hw + sh + 2.6, Number.NaN],
-  ];
-  const vertex = (q: Station, yRoad: number, c: number): { x: number; z: number; y: number } => {
-    const [off, dy] = cross[c]!;
-    const x = q.p[0] + q.n[0] * off;
-    const z = q.p[1] + q.n[1] * off;
-    return { x, z, y: Number.isNaN(dy) ? Math.min(yRoad - SHOULDER_DROP, ground.lo(x, z) - FOOT_COVER) : yRoad + dy };
-  };
-  for (const [mat, from, to] of [
-    ['gravel-fill', 0, 2],
-    ['asphalt', 2, 4],
-    ['gravel-fill', 4, 6],
-  ] as const) {
-    b.mat(mat);
-    b.begin(false, 'road');
-    const rows: number[][] = [];
-    for (const s of st) {
-      const row: number[] = [];
-      for (let c: number = from; c <= to; c++) {
-        const p = vertex(s.q, s.y, c);
-        // The embankment's faces lean outward.
-        const lean = c === 0 ? -0.35 : c === 6 ? 0.35 : 0;
-        const l = Math.hypot(1, lean);
-        const v = b.v(p.x, p.y, p.z, (s.q.n[0] * lean) / l, 1 / l, (s.q.n[1] * lean) / l, s.q.d[0], 0, s.q.d[1], p.x, -p.z);
-        b.setMask(v, 0, 1, mat === 'asphalt' ? grime(p.x, p.z) * 0.5 : Math.min(0.75, grime(p.x, p.z) + (c === 0 || c === 6 ? 0.4 : 0.1)), 0);
-        row.push(v);
-      }
-      rows.push(row);
-    }
-    // n is to the LEFT of travel seen from above (+Z is south): offsets grow to the left, so
-    // (station i, c) -> (station i + 1, c) -> (i + 1, c + 1) -> (i, c + 1) is counter-clockwise from above.
-    for (let i = 0; i + 1 < rows.length; i++) for (let c = 0; c + 1 < rows[i]!.length; c++) b.quad(rows[i]![c]!, rows[i + 1]![c]!, rows[i + 1]![c + 1]!, rows[i]![c + 1]!);
-  }
-  if (b.lod < 2) {
-    // Painted edge lines (worn: they carry the road's grime).
-    b.mat('paint-white');
-    b.begin(false, 'ground-marking');
-    for (const side of [-1, 1]) {
-      const rows: [number, number][] = [];
-      for (const s of st) {
-        const mk = (off: number): number => {
-          const x = s.q.p[0] + s.q.n[0] * off;
-          const z = s.q.p[1] + s.q.n[1] * off;
-          const v = b.v(x, s.y + 0.062 + 0.0004 * Math.abs(off), z, 0, 1, 0, s.q.d[0], 0, s.q.d[1], x, -z);
-          b.setMask(v, 0.5, 1, 0.5, 0);
-          return v;
-        };
-        rows.push([mk(side * (hw - 0.45) - 0.07), mk(side * (hw - 0.45) + 0.07)]);
-      }
-      for (let i = 0; i + 1 < rows.length; i++) b.quad(rows[i]![0], rows[i + 1]![0], rows[i + 1]![1], rows[i]![1]);
-    }
-  }
-}
-
-/** Two wheel ruts along a path: ribbons of darker, pressed stone a hair above the surface they run on. */
-function wheelTrack(b: MeshBuilder, ground: GroundField, path: [number, number][], y: number, seed: number): void {
-  if (b.skips) return;
-  const st =stationsAlong(filletPlan(path, 14), b.pick(3, 6, 6));
-  b.begin(false, 'ground-marking');
-  for (const side of [-1, 1]) {
-    const rows: [number, number][] = [];
-    for (const q of st) {
-      // The ruts wander and fade in and out along the track.
-      const wander = (noise2(q.s / 23, seed, 61) - 0.5) * 1.2;
-      const strength = 0.25 + 0.5 * noise2(q.s / 17, seed + side, 67);
-      const mk = (off: number): number => {
-        const x = q.p[0] + q.n[0] * (off + wander);
-        const z = q.p[1] + q.n[1] * (off + wander);
-        const v = b.v(x, Math.max(y, ground.hi(x, z) + FILL_COVER) + 0.012, z, 0, 1, 0, q.d[0], 0, q.d[1], x, -z);
-        b.setMask(v, 0, 1, strength, 0);
-        return v;
-      };
-      rows.push([mk(side * 0.95 - 0.26), mk(side * 0.95 + 0.26)]);
-    }
-    for (let i = 0; i + 1 < rows.length; i++) b.quad(rows[i]![0], rows[i + 1]![0], rows[i + 1]![1], rows[i]![1]);
-  }
-}
-
-/**
  * Earth berm on the ground: an arc about (cx, cz) of radius `r` from a0 to a1, `h` high. A pushed-up bank,
  * not a prism: a rounded cross-section (a cosine bell from toe to toe), a crest that wanders, a surface that
  * is lumpy at the scale of a bulldozer blade, and ends that run out to nothing in height and in width on a
@@ -344,78 +152,14 @@ function berm(b: MeshBuilder, ground: GroundField, cx: number, cz: number, r: nu
   }
 }
 
-/** Fill and pavement of a road over the highest ground along it, m. */
-const ROAD_COVER = 0.25;
-
 /** Height of a road lamp post and the reach of its arm, m. */
 const POLE_HEIGHT = 9;
 const POLE_ARM = 1.8;
 
 export const padGroundworks: SiteGenerator = ({ params, ground }) => {
-  const R = numParam(params, 'radius', 104);
-  const lobes = numParam(params, 'lobes', 0.04);
-  const rIn = numParam(params, 'innerRadius', 40);
-  const y = numParam(params, 'height', 0.12);
-  // Outline of the graded field: never a circle and never a clean curve (earthworks follow what stands on them
-  // and what the bulldozers left): three broad lobes and a ragged edge a few metres deep.
-  const outline = (th: number): number =>
-    R * (1 + lobes * Math.sin(3 * th + 1.0) + 0.65 * lobes * Math.sin(5 * th + 2.2) + 0.5 * lobes * Math.sin(9 * th + 0.7)) + 3.2 * (noise2(th * 9, 0.5, 71) - 0.5) + 1.6 * (noise2(th * 31, 0.5, 73) - 0.5);
-  const pads = parseList(strParam(params, 'pads', '')).map((e) => (e.n.length >= 5 ? { x: e.n[0]!, z: e.n[1]!, hx: e.n[2]!, hz: e.n[3]!, heading: e.n[4]! * DEG } : { x: e.n[0]!, z: e.n[1]!, hx: e.n[2]!, hz: e.n[2]!, heading: 0 }));
-  const roads = strParam(params, 'roads', '')
-    .split(';')
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0)
-    .map((t) => {
-      const m = /^([^@~]+)(?:@([\d.]+))?(?:~([\d.]+))?$/.exec(t);
-      if (!m) throw new Error(`pad.groundworks: bad road "${t}"`);
-      return { path: filletPlan(parsePath(m[1]!, 'pad.groundworks road'), Number(m[3] ?? 0)), width: Number(m[2] ?? 7) };
-    });
-  const tracks = strParam(params, 'tracks', '')
-    .split(';')
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0)
-    .map((t) => parsePath(t, 'pad.groundworks track'));
   const berms = parseList(strParam(params, 'berms', '')).map((e) => ({ x: e.n[0]!, z: e.n[1]!, r: e.n[2]!, a0: e.n[3]! * DEG, a1: e.n[4]! * DEG, h: e.n[5] ?? 3 }));
   const poles = parseList(strParam(params, 'poles', '')).map((e) => ({ x: e.n[0]!, z: e.n[1]!, heading: (e.n[2] ?? 0) * DEG }));
-  const fans = parseList(strParam(params, 'scorch', '')).map((e) => ({ x: e.n[0]!, z: e.n[1]!, dx: Math.sin((e.n[2] ?? 0) * DEG), dz: -Math.cos((e.n[2] ?? 0) * DEG), len: e.n[3] ?? 50 }));
-  /** Blast staining where a flame trench empties onto the stone: a fan that widens and fades along the flow, in streaks. */
-  const blast = (x: number, z: number): number => {
-    let w = 0;
-    for (const f of fans) {
-      const along = (x - f.x) * f.dx + (z - f.z) * f.dz;
-      if (along <= -4) continue;
-      const across = (x - f.x) * f.dz - (z - f.z) * f.dx;
-      w = Math.max(w, Math.exp(-Math.max(0, along) / f.len) * Math.exp(-((across / (7 + 0.4 * Math.max(0, along))) ** 2)) * (0.5 + 0.5 * noise2(across / 2.1, along / 15, 59)));
-    }
-    return 0.8 * w;
-  };
 
-  /**
-   * Tone of the stone: dust and damp in patches tens of metres across, and toward its edge the fill thins
-   * into the ground it was spread on (the edge of a graded field is not a line).
-   */
-  const grime = (x: number, z: number, edge = 0): number => Math.max(0, Math.min(0.85, 0.42 * noise2(x / 31, z / 31, 51) + 0.2 * noise2(x / 9, z / 9, 53) - 0.12 + 0.55 * Math.max(0, edge - 0.55) * (0.6 + 0.8 * noise2(x / 5, z / 5, 57)) + blast(x, z)));
-
-  const groundModel = buildModel('pad.groundworks', (b) => {
-    const step = b.pick(3.5, 7, 26);
-    b.mat('gravel-fill').masks(0, 1, 0, 0);
-    stoneField(b, ground, 0, 0, rIn, outline, y, step, grime, 'stone');
-    pads.forEach((p, i) => {
-      // A rounded rectangle (a superellipse) turned by its heading, with a wavering edge.
-      const rr = (th: number): number => {
-        const a = th + p.heading;
-        const r = Math.pow(Math.pow(Math.abs(Math.cos(a)) / p.hx, 4) + Math.pow(Math.abs(Math.sin(a)) / p.hz, 4), -0.25);
-        return r * (1 + 0.035 * Math.sin(3 * th + i) + 0.025 * Math.sin(7 * th + 2 * i)) + 1.2 * (noise2(th * 11, i, 75) - 0.5);
-      };
-      stoneField(b, ground, p.x, p.z, 0.5, rr, y - 0.02, step, grime, 'stone');
-    });
-    // (On the level areas the survey's upper bound is 5 cm, so a road meets a 0.3 m slab at its own height.)
-    roads.forEach((r, i) => road(b, ground, r.path, r.width, ROAD_COVER, -0.014 * i, grime));
-    if (b.lod < 2) {
-      b.mat('gravel-fill');
-      tracks.forEach((t, i) => wheelTrack(b, ground, t, y, i));
-    }
-  });
   const mounds = buildModel('pad.groundworks.berms', (b) => {
     b.mat('gravel-fill').masks(0, 1, 0.3, 0);
     for (const m of berms) berm(b, ground, m.x, m.z, m.r, m.a0, m.a1, m.h);
@@ -450,9 +194,8 @@ export const padGroundworks: SiteGenerator = ({ params, ground }) => {
   const withBerms = berms.length > 0;
   const withPoles = poles.length > 0;
   return {
-    models: { ground: groundModel, ...(withBerms ? { berms: mounds } : {}), ...(withPoles ? { poles: poleModel, 'pole-lamps': poleLamps } : {}) },
+    models: { ...(withBerms ? { berms: mounds } : {}), ...(withPoles ? { poles: poleModel, 'pole-lamps': poleLamps } : {}) },
     pose: (state, emit) => {
-      emit('ground', null, null, { castShadow: false, grime: 1 });
       if (withBerms) emit('berms', null, null, { grime: 1 });
       if (withPoles) {
         emit('poles', null, null, { fineShadowOnly: true });

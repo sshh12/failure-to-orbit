@@ -89,6 +89,11 @@ export interface StepOptions {
    */
   pairFree?: boolean;
   /**
+   * The vessel leans on others and they on it: whether it may fall asleep is decided for all of them when each has
+   * finished its step (`IslandImpl.restGroup`, `fallAsleep`). The step only counts its rest.
+   */
+  groupRest?: boolean;
+  /**
    * The island's lockstep: called once, when the vessel is ready for its sub-steps, with the run that holds
    * them. The callee runs `substepForces` and `substepIntegrate` for every sub-step of this run (and of the
    * runs of the other vessels of the group, which it may start from inside this call, each with its own
@@ -525,6 +530,15 @@ export function holdOnGround(vessel: Vessel, env: VesselEnvironment, kind: 'asle
   }
   captureAnchor(vessel, env);
   rideBody(vessel, env, 0);
+}
+
+/** Put a vessel to sleep at the pose it reached at the end of the step from `env.ut` to `env.ut + dt`: it rides the body from there. */
+export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): void {
+  vessel.hold = 'asleep';
+  vessel.surface = 'landed';
+  const sp = env.spin;
+  const qfEnd = quat.mul(quat.fromRotVec({ x: sp.x * dt, y: sp.y * dt, z: sp.z * dt }), env.qFixedToInertial);
+  vessel.anchor = { rFixed: quat.rotateInv(qfEnd, vessel.r), qFixed: quat.normalize(quat.mul(quat.conj(qfEnd), vessel.q)) };
 }
 
 function wantsThrust(vessel: Vessel, st: Structure, controls: ControlInputs): boolean {
@@ -997,14 +1011,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     const wrz = w.z - (n[2]! * sp.x + n[5]! * sp.y + n[8]! * sp.z);
     if (groundSpeed < SLEEP_SPEED && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < SLEEP_RATE && !legsMoving(vessel)) {
       vessel.restTimer += dt;
-      if (!predict && vessel.restTimer >= SLEEP_TIME) {
-        vessel.hold = 'asleep';
-        vessel.surface = 'landed';
-        vessel.anchor = null;
-        // Anchor at the pose reached at the end of this step (time env.ut + dt).
-        const qfEnd = quat.mul(quat.fromRotVec({ x: sp.x * dt, y: sp.y * dt, z: sp.z * dt }), env.qFixedToInertial);
-        vessel.anchor = { rFixed: quat.rotateInv(qfEnd, vessel.r), qFixed: quat.normalize(quat.mul(quat.conj(qfEnd), vessel.q)) };
-      }
+      if (!predict && vessel.restTimer >= SLEEP_TIME && !(opts !== undefined && opts.groupRest === true)) fallAsleep(vessel, env, dt);
     } else {
       vessel.restTimer = 0;
     }

@@ -120,29 +120,37 @@ async function onRows(padId = 'lc-4') {
     expect(rg.u.report(island.id, island.epoch, tick, reports)).toBe(true);
     return tick;
   };
-  return { rg, pad, seat, aloft, vesselId: a.vesselId, own: { latitude: pad.latitude, longitude: pad.longitude } };
+  /** It falls toward `own` for longer than the range's warning: whether the range destroys it. */
+  const falls = (id: string): boolean => {
+    const own = { latitude: pad.latitude, longitude: pad.longitude };
+    if (rg.u.rangeSafety(id, 1000, true, own)) return true;
+    rg.wait(rg.u.rules.pads.rangeWarning + 0.1);
+    aloft(id);
+    return rg.u.rangeSafety(id, 1000, true, own);
+  };
+  return { rg, pad, seat, aloft, falls, vesselId: a.vesselId };
 }
 
 describe('the launch pad and the range, on rows (9.4; the lead\'s decision on request universe-directory-12)', () => {
   it('range safety does not count the pad a vehicle was launched from until another vehicle\'s interval has begun on it', async () => {
-    const { rg, pad, seat, aloft, vesselId, own } = await onRows();
+    const { rg, pad, seat, aloft, falls, vesselId } = await onRows();
     const p = rg.u.rules.pads;
     rg.wait(40);
     expect(rg.u.padCleared(vesselId, aloft(vesselId))).toBe(true);
     // Its own interval is in safing, then done: the pad it left is not another pad, before and after.
-    expect(rg.u.rangeSafety(vesselId, 1000, own)).toBe(false);
+    expect(falls(vesselId)).toBe(false);
     rg.wait(p.safingTime + 1);
     aloft(vesselId);
     expect(rg.u.padStates(SITE).find((s) => s.padId === pad.padId)!.state).toBe('free');
     expect(pad.timetable.intervals.map((i) => [i.vesselId, i.phase])).toEqual([[vesselId, 'done']]);
-    expect(rg.u.rangeSafety(vesselId, 1000, own)).toBe(false);
+    expect(falls(vesselId)).toBe(false);
     // Somebody else is seated there: from the tick that interval begins the pad is another's.
     const b = seat('bob', 2);
     expect(b).toMatchObject({ state: 'seated', padId: pad.padId });
     rg.wait(1);
     aloft(vesselId);
     rg.effects();
-    expect(rg.u.rangeSafety(vesselId, 1000, own)).toBe(true);
+    expect(falls(vesselId)).toBe(true);
     expect(pick(rg.effects(), 'islandInput').map((e) => e.input)).toEqual([expect.objectContaining({ kind: 'destruct', vesselId })]);
   });
 
@@ -163,8 +171,8 @@ describe('the launch pad and the range, on rows (9.4; the lead\'s decision on re
     expect(pad.timetable.consistent()).toBe(true);
   });
 
-  it('what a launcher shed has its launcher\'s pad: a stage that falls back on the empty pad is not destroyed by the range, a stranger over it is', async () => {
-    const { rg, pad, aloft, vesselId, own } = await onRows();
+  it('what a launcher shed has its launcher\'s pad: a stage that falls back on the empty pad is left alone, one that falls on the next vehicle there is destroyed; a stranger that was launched from nowhere never is', async () => {
+    const { rg, pad, seat, aloft, falls, vesselId } = await onRows();
     const island = rg.u.islandOf(vesselId)!;
     rg.u.padCleared(vesselId, aloft(vesselId));
     rg.wait(rg.u.rules.pads.safingTime + 1);
@@ -175,10 +183,13 @@ describe('the launch pad and the range, on rows (9.4; the lead\'s decision on re
     const stage = born(`${vesselId}~s-ic`, `${vesselId}.s-ic`);
     const shard = born(`${vesselId}~panel`, null);
     const stranger = born('zed-9~s-ic', 'zed-9.s-ic');
+    for (const id of [stage.id, shard.id, stranger.id]) expect(falls(id), id).toBe(false);
+    expect(seat('bob', 2)).toMatchObject({ state: 'seated', padId: pad.padId });
+    rg.wait(1);
     aloft(vesselId);
-    expect(rg.u.rangeSafety(stage.id, 1000, own)).toBe(false);
-    expect(rg.u.rangeSafety(shard.id, 1000, own)).toBe(false);
-    expect(rg.u.rangeSafety(stranger.id, 1000, own)).toBe(true);
+    expect(falls(stranger.id)).toBe(false);
+    expect(falls(stage.id)).toBe(true);
+    expect(falls(shard.id)).toBe(true);
   });
 
   it('a vehicle destroyed on its pad has cleared it: safing runs from that tick and the pad is free a safing later', async () => {
@@ -313,13 +324,17 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       const b = rg.u.spawn('bob', 2, { vehicleId: VEHICLE, site: SITE, pad: PAD, slot: { kind: 'live' }, name: 'B' }, l.facts);
       expect(b).toMatchObject({ state: 'seated', padId: PAD });
       rg.host.settle();
+      // WARNED FIRST, and destroyed when the warning is over.
       await rg.fly(0.5);
-      // (The destruct leaves the pieces of the stack, each a vehicle over another's pad: the range destroys each, once.)
+      expect(l.rangeNotices().map((t) => t.startsWith('RANGE SAFETY'))).toEqual([false]);
+      expect(rg.island(vesselId)?.stateOf(vesselId)).not.toBeNull();
+      await rg.fly(p.rangeWarning);
+      // (The destruct leaves the pieces of the stack, each falling on it too: the range destroys each, once.)
       const destroyed = pick(rg.seen, 'log').filter((e) => e.what === 'rangeSafety').map((e) => e.detail.split(' over ')[0]!);
       expect(destroyed[0]).toBe(vesselId);
       expect(new Set(destroyed).size).toBe(destroyed.length);
       expect(destroyed.slice(1).every((id) => id.startsWith(`${vesselId}~`))).toBe(true);
-      expect(pick(rg.seen, 'notice').filter((n) => n.notice === 'range' && n.accountIds.includes('ann') && n.text.startsWith('RANGE SAFETY')).map((n) => n.text)).toEqual([`RANGE SAFETY: destroyed, its impact point entered the keep-out of ${PAD}`]);
+      expect(pick(rg.seen, 'notice').filter((n) => n.notice === 'range' && n.accountIds.includes('ann') && n.text.startsWith('RANGE SAFETY')).map((n) => n.text)).toEqual([`RANGE SAFETY: destroyed, it was falling on the vehicle that stands on pad ${PAD}`]);
     },
     240_000,
   );
@@ -468,7 +483,7 @@ describe('a real vehicle launched from its pad under the pad duties (request uni
       expect(lowest).toBeLessThan(p.rangeSafetyAltitude + 100);
       expect(lowest).toBeGreaterThan(p.rangeSafetyAltitude - 300);
       await rg.fly(3);
-      expect(new Set(l.rangeNotices().filter((text) => text.startsWith('RANGE SAFETY')))).toEqual(new Set([`RANGE SAFETY: destroyed, its impact point entered the keep-out of ${PAD}`]));
+      expect(new Set(l.rangeNotices().filter((text) => text.startsWith('RANGE SAFETY')))).toEqual(new Set([`RANGE SAFETY: destroyed, it was falling on the vehicle that stands on pad ${PAD}`]));
       const destroyed = pick(rg.seen, 'log').filter((e) => e.what === 'rangeSafety').map((e) => e.detail.split(' over ')[0]!);
       expect(destroyed).toContain(vesselId);
       expect(new Set(destroyed).size).toBe(destroyed.length);

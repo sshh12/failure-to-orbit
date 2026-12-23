@@ -1704,11 +1704,11 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         for (const site of this.subscriptions.padSites ?? [this.scenario.site]) {
           if (!this.defs.sites[site]) continue;
           // (Practice has no shared range: nothing at rest is recovered by a clock, and debris at rest closes no pad. A
-          // pad is OCCUPIED by the craft that stands on it, else by a craft of hers that rests inside its keep-out:
-          // `restingInKeepOut`, named, and recovered by a launch to that pad.)
+          // pad is OCCUPIED by the craft that stands on it, else by a craft of hers that rests on its mount:
+          // `restingOnMount`, named, and recovered by a launch to that pad.)
           for (const base of u.padStates(site, null, false)) {
             const on = standing.get(`${site}/${base.padId}`) ?? null;
-            const resting = on === null ? (this.restingInKeepOut(site, base.padId)[0] ?? null) : null;
+            const resting = on === null ? (this.restingOnMount(site, base.padId)[0] ?? null) : null;
             const by = on ?? (resting !== null ? { vessel: resting, flown: true } : null);
             out.push(practicePad(base, this.tick, by ? { vesselId: by.vessel.id, accountId: PILOT_ACCOUNT, callsign: u.callsignOf(PILOT_ACCOUNT), flown: by.flown } : null));
           }
@@ -1921,6 +1921,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.flushStores();
         return Promise.resolve(done ? OK : refused('No such craft of this account, or a pilot is seated in it'));
       },
+      // (Its own pads are free whenever a launch asks for them: nothing is gained by holding one.)
+      prepare: () => Promise.resolve(refused('Practice keeps no vehicle standing ready: launch it when you want it')),
       // (Nobody else is here to hear it.)
       quick: () => undefined,
     };
@@ -2082,10 +2084,9 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       const seatedNow = this.seatedIn();
       const leftOnPad = seatedNow !== null ? this.standsOnItsPad(seatedNow) : null;
       if (leftOnPad !== null) this.rollBack(leftOnPad.vessel, leftOnPad.site, leftOnPad.pad);
-      // A PAD IS OCCUPIED BY WHAT RESTS ON IT (the lead's ruling of 2026-12-08): every craft of hers at rest inside the
-      // keep-out of the pad asked for - the one she sits in too - is recovered to the hangar before the new craft is
-      // put down, as the shared range recovers a craft resting in a keep-out: nothing is under the new craft.
-      for (const v of this.restingInKeepOut(site.id, chosen.padId)) this.recover(v, site, chosen.padId);
+      // A PAD IS OCCUPIED BY WHAT RESTS ON ITS MOUNT: every craft of hers there - the one she sits in too - is recovered
+      // to the hangar before the new craft is put down: nothing is under the new craft. What stands beside it stays.
+      for (const v of this.restingOnMount(site.id, chosen.padId)) this.recover(v, site, chosen.padId);
       // (The clock may have moved while the terrain came in: the craft is put on the pad at the tick the launch is answered at.)
       const tick = this.tick;
       const sc = scenario(utOfTick(tick));
@@ -2209,16 +2210,11 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
   }
 
   /**
-   * A PAD IS OCCUPIED BY WHAT RESTS ON IT, NOT BY ITS HISTORY (the lead's ruling of 2026-12-08 on the leave round's
-   * miss 2): the craft of hers AT REST inside the keep-out of `siteId/padId` - whichever pad they left, or none - that
-   * stand on no pad of their own (`onPad`: that one is the pad's by its seat), in roster order. AT REST is the
-   * directory's own word for a row (`landed`: the vessel is held - asleep on the ground, or in clamps; host
-   * `rowState`); INSIDE THE KEEP-OUT is its range's measure (src/universe/pads.ts `insideKeepOut`: the great-circle
-   * distance on the body's sphere from the pad's point, against the pad's `keepOutRadius` - its own, or the rules'
-   * of its class). The shared directory counts debris at rest as well (a launch's clamps, a stage fallen back) and
-   * makes the pad safe of it; a LocalSession counts her craft - rows of kind ship or assembly with a craft of hers.
+   * A PAD IS OCCUPIED BY WHAT RESTS ON IT, NOT BY ITS HISTORY: the craft of hers AT REST on the mount of `siteId/padId`
+   * (within its `mountRadius`), whichever pad they left, or none, that stand on no pad of their own (`onPad`: that one is
+   * the pad's by its seat), in roster order. Debris does not count here.
    */
-  private restingInKeepOut(siteId: string, padId: string): Vessel[] {
+  private restingOnMount(siteId: string, padId: string): Vessel[] {
     const point = this.directory.padPoints().get(`${siteId}/${padId}`);
     if (!point) return [];
     const out: Vessel[] = [];
@@ -2228,14 +2224,13 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       if (!rec || rec.status === 'tombstone' || !rec.landed || rec.bodyId !== point.bodyId) continue;
       if ((rec.kind !== 'ship' && rec.kind !== 'assembly') || !rec.crafts.some((c) => c.ownerId === PILOT_ACCOUNT)) continue;
       const c = Math.sin(rec.x) * Math.sin(point.latitude) + Math.cos(rec.x) * Math.cos(point.latitude) * Math.cos(rec.y - point.longitude);
-      if (Math.acos(Math.max(-1, Math.min(1, c))) * this.system.body(point.bodyId).radius <= point.keepOutRadius) out.push(v);
+      if (Math.acos(Math.max(-1, Math.min(1, c))) * this.system.body(point.bodyId).radius <= point.mountRadius) out.push(v);
     }
     return out;
   }
 
   /**
-   * A craft of hers at rest inside the keep-out of the pad a launch is seated on is RECOVERED first, as the shared
-   * range recovers a craft resting in a keep-out (src/universe/pads.ts `recoverResting`): to the hangar by the path a
+   * A craft of hers at rest on the mount of the pad a launch is seated on is RECOVERED first: to the hangar by the path a
    * roll-back takes (removed without debris; `vesselRemoved` 'recovered'), the pad made safe in the same turn
    * (`padReleased` 'safed'), and the feed says so.
    */

@@ -16,11 +16,12 @@ import type { CoarseHeightFn } from '@/sim/orbit';
 import { makeOrbit } from '@/sim/orbit';
 import { TICK_FOR_EVER, chainStateAt, createChain, extendChain, orbitClearForEver, rootPosition, rootVelocity, type ForecastChain } from '@/sim/orbit/conjunction';
 import { quat } from '@/core/math/quat';
-import type { Vec3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { committedTick, newClock, scheduleTick } from './clock';
 import { assertIssuedId, type CraftIdSource } from '@/sim/vessel';
+import { isCraft } from './kinds';
 import { changedBeyondState, collectState, loadState } from './persist';
-import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
+import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PendingPrompt, type PilotRec, type QueueEntry, type VehicleFacts } from './records';
 import { RestingIndex } from './resting';
 import { timerDue, type TimerArg } from './timers';
 
@@ -191,6 +192,8 @@ export interface UniverseDeps {
    * Default false: seated at once on the pad it gets, as before (a `LocalSession`: its terrain is its own).
    */
   warmsPads?: boolean;
+  /** What the host measures of a vehicle for a pad of a site. With it the sites keep their standing vehicles on their pads (`prepared.tendStanding`). */
+  vehicleFacts?: (vehicleId: string, siteId: string) => VehicleFacts | null;
 }
 
 /** An armed timer (./timers.ts): data, so that a store keeps it and a restart arms it again. */
@@ -295,6 +298,7 @@ export class UniverseCore {
   readonly shared: boolean;
   /** ITS HOST WARMS A PAD's GROUND BEFORE A CRAFT IS BUILT ON IT (`UniverseDeps.warmsPads`): a launch books its pad and waits for the word (`pads.padWarm`). */
   readonly warmsPads: boolean;
+  readonly vehicleFacts: NonNullable<UniverseDeps['vehicleFacts']> | null;
 
   /** Live rows and tombstones by vessel id. */
   readonly vessels = new Map<string, VesselRec>();
@@ -434,6 +438,7 @@ export class UniverseCore {
     this.storage = deps.storage;
     this.shared = deps.shared === true;
     this.warmsPads = deps.warmsPads === true;
+    this.vehicleFacts = deps.vehicleFacts ?? null;
     // Without a state-only surface from the host, every ground-related decision (a horizon, a fate) uses the
     // TOP of the body's declared elevation range: conservative, and never a height query on a body that
     // may not be loaded.
@@ -940,6 +945,11 @@ export class UniverseCore {
     const indexed = this.resting.has(rec.id) || (landed && (this.wanderers.has(rec.id) || this.shells.get(rec.bodyId)?.has(rec.id) === true));
     if (indexed) this.unindexPassive(rec);
     if (rec.bodyId !== bodyId) this.rowsChanged.add(rec.id);
+    // (Standing on its pad before lift-off is no landing: the launch is still ahead.)
+    if (rec.underRange && (landed ? rec.pad === null || rec.liftoffTick !== null : bodyId !== rec.bodyId || v3.len(r) - this.system.body(bodyId).radius > this.rules.pads.rangeTop)) {
+      rec.underRange = false;
+      rec.rangeWarnedTick = null;
+    }
     rec.headTick = tick;
     rec.bodyId = bodyId;
     rec.landed = landed;
@@ -990,6 +1000,8 @@ export class UniverseCore {
         restSinceTick: rec.restSinceTick,
         clearedTick: rec.clearedTick,
         liftoffTick: rec.liftoffTick,
+        underRange: rec.underRange,
+        rangeWarnedTick: rec.rangeWarnedTick,
         // (A tombstone has no state; a restart holds what the directory held of it.)
         ...(rec.status === 'tombstone' ? { state: this.liveOf(rec).state } : {}),
       },
@@ -1015,6 +1027,8 @@ export class UniverseCore {
       restSinceTick: rec.restSinceTick,
       clearedTick: rec.clearedTick,
       liftoffTick: rec.liftoffTick,
+      underRange: rec.underRange,
+      rangeWarnedTick: rec.rangeWarnedTick,
     };
   }
 
@@ -1023,10 +1037,16 @@ export class UniverseCore {
    * THEN: one `vessel` write per row and batch, whatever the number of changes (review 1, finding 3).
    */
   writeRow(rec: VesselRec): void {
-    rec.revision++;
+    this.revise(rec);
     this.changed.rows.add(rec.id);
-    this.rowsChanged.add(rec.id);
     this.effect({ kind: 'census', vesselId: rec.id });
+  }
+
+  /** What the documents say of a row changed: its revision moves, and those who read only changed rows look at it. The one place a revision moves. */
+  revise(rec: VesselRec): void {
+    rec.revision++;
+    this.rowsChanged.add(rec.id);
+    this.resting.mark(rec);
   }
 
   /** Make a row a tombstone: no state, its links and the tick of the operation. */
@@ -1077,7 +1097,7 @@ export class UniverseCore {
    * no command and is no ship: its end is no news of the ship.
    */
   shipEnded(rec: VesselRec, craft: Craft, reason: ShipEnd, tick: number | null, seen: ReadonlySet<string> = NOBODY): void {
-    if (!craft.command) return;
+    if (!isCraft(this, craft)) return;
     this.effect({ kind: 'shipEnded', vesselId: rec.id, name: craft.ownerId !== null ? `${this.callsignOf(craft.ownerId)}'s ${craft.name}` : craft.name, ownerId: craft.ownerId, reason, tick: tick ?? rec.headTick });
     if (craft.ownerId === null || seen.has(craft.ownerId)) return;
     // (A pad's roll-back is told at once to whoever has a session.)
@@ -1088,6 +1108,7 @@ export class UniverseCore {
   /** Nobody can command a vessel that leaves its island: it is debris from here. (A ship that broke up there has ended already: `lineage.shipsBroken`.) */
   uncommanded(rec: VesselRec): void {
     for (const c of rec.crafts) {
+      if (!c.command) continue;
       this.shipEnded(rec, c, 'destroyed', null);
       c.command = false;
     }
@@ -1099,7 +1120,7 @@ export class UniverseCore {
    * `removedShipsMax` of an account.
    */
   wentWhileAway(rec: VesselRec, craft: Craft, ownerId: string, reason: ShipEnd, wallMs = this.wall): void {
-    if (!craft.command) return;
+    if (!isCraft(this, craft)) return;
     const list = this.account(ownerId).removedShips;
     this.touch('account', ownerId);
     list.push({ craftId: craft.craftId, vesselId: rec.id, name: craft.name, vehicleId: craft.vehicleId, reason, removedWallMs: Math.round(wallMs) });
@@ -1111,7 +1132,7 @@ export class UniverseCore {
   }
 
   /**
-   * THE RANGE MOVED A VESSEL (U5 at the timeout): each of its craft whose owner has no session is kept for that
+   * THE RANGE MOVED A VESSEL (U5 at the timeout, or a tow off a pad: `away` names the vessel or the pad): each of its craft whose owner has no session is kept for that
    * owner's return, as a removal is (`Universe.movedWhileAway`; the newest `removedShipsMax` of an account). An
    * owner with a session is told now, when aboard by the notice of the move.
    */

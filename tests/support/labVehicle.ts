@@ -182,6 +182,7 @@ export function withLabVehicle(defs: DefLibrary): DefLibrary {
   const vehicle: VehicleDef = {
     id: LAB_VEHICLE_ID,
     name: 'Meridian',
+    kind: 'launcher',
     parts: [
       { id: 'm1-tank', def: 'lab-m1-tank', parent: null, stageGroup: 'booster' },
       { id: 'm1-engines', def: 'lab-m1-engines', parent: 'm1-tank', stageGroup: 'booster' },

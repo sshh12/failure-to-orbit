@@ -66,7 +66,7 @@ function exportDirOf(repo: string, name: string): string {
   return dir;
 }
 
-/** The export of an earlier start of this stack name is removed (the launcher holds the one stack lock: nothing reads it). */
+/** The export of an earlier start of this stack name is removed (the launcher holds the lock of that name: nothing reads it). */
 export function removeExport(repo: string, name: string): void {
   fs.rmSync(exportDirOf(repo, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

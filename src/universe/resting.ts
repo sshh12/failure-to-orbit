@@ -63,7 +63,7 @@ export class RestingIndex implements RestingRows {
   private readonly bodyOf = new Map<string, string>();
   /** The rows that carry a time of the range (`VesselRec.restSinceTick`) from the island that let them go. */
   readonly timed = new Set<string>();
-  /** The rows with a craft that was entered as a station (whether it is one still is the row's to say). */
+  /** The rows with a station in them. */
   readonly stations = new Set<string>();
 
   constructor(private readonly system: BodySystem) {}
@@ -103,8 +103,16 @@ export class RestingIndex implements RestingRows {
     let at = body.byHead.length;
     while (at > 0 && body.byHead[at - 1]!.headTick > row.headTick) at--;
     body.byHead.splice(at, 0, row);
+    this.mark(rec);
+  }
+
+  /** What a row at rest says of itself beside its place changed. Nothing for a row that is not here. */
+  mark(rec: VesselRec): void {
+    if (!this.bodyOf.has(rec.id)) return;
     if (rec.restSinceTick !== null) this.timed.add(rec.id);
+    else this.timed.delete(rec.id);
     if (rec.crafts.some((c) => c.station)) this.stations.add(rec.id);
+    else this.stations.delete(rec.id);
   }
 
   delete(id: string): void {

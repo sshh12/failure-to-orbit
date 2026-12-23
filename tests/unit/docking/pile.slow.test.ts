@@ -254,7 +254,7 @@ describe('the cost backstop of contact: pieces of debris that touch are welded w
           // (At the first control tick every member in contact is told whole for the first time: one hash. With the
           // state form on a member that is within the tolerances is not told at all; and later the members that lie
           // in contact are within the tolerances. The welded object is the blob it was replaced by, always.)
-          if (welds === 0 && !compact) expect(replica.hash(), `the control tick of the first welds, +${k}`).toBe(server.hash());
+          if (welds === 0 && !compact) expect(replica.replicatedHash(), `the control tick of the first welds, +${k}`).toBe(server.replicatedHash());
           welds += both.server.merged.length;
           for (const m of both.server.merged) {
             const a = server.member(m.intoVesselId)!.vessel;

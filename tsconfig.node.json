@@ -8,6 +8,6 @@
     "lib": ["ES2023"],
     "types": ["@webgpu/types", "node"]
   },
-  "include": ["server", "bots", "deploy", "src/sim", "src/universe", "src/session", "src/terrain", "src/pilot", "src/net"],
+  "include": ["server", "deploy", "src/sim", "src/universe", "src/session", "src/terrain", "src/pilot", "src/net"],
   "exclude": ["node_modules", "dist", "spikes", "data", "out"]
 }

@@ -85,7 +85,7 @@ function randomClock(g: Gen): ClockState {
 
 describe('protocol 11', () => {
   it('an `input` operation states its route, ONE VARINT - 1 byte under 128 ticks, 2 under 16,384, 3 beyond', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(15);
+    expect(WIRE_PROTOCOL_VERSION).toBe(18);
     const bytes = (ahead: number): number => encodeFrame([corpusMessage(5, ahead).message]).length;
     expect([127, 128, 16_383, 16_384].map((ahead) => bytes(ahead) - bytes(0))).toEqual([0, 1, 1, 2]);
   });
@@ -151,11 +151,11 @@ describe('protocol 11', () => {
     // (4.6 / 1.8 / 0 / 19.3 / 0 / 0 when protocol 11 was cut; the lead's accepted medians since the universe's f82c6ce7 -
     // the contract's defaults, src/core/contracts/net.ts `DEFAULT_UNIVERSE_RULES.contact`: the wire carries them as the
     // document states them, whatever they are.)
-    expect([d.contact.workPerStep, d.contact.workPerFreeStep, d.contact.workPerProbeSubstep, d.contact.workPerPairSubstep, d.contact.workPerContactPair, d.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 18.372, 0, 3.968]);
+    expect([d.contact.workPerStep, d.contact.workPerFreeStep, d.contact.workPerProbeSubstep, d.contact.workPerPairSubstep, d.contact.workPerContactPoint, d.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 15.878, 0.878, 3.924]);
     const other: UniverseRules = {
       ...d,
       time: { ...d.time, rateChangeLead: 0.5 },
-      contact: { ...d.contact, islandWorkPerTick: 833, workPerStep: 5, workPerFreeStep: 2, workPerProbeSubstep: 0.5, workPerPairSubstep: 20, workPerContactPair: 1, workPerPairPass: 3 },
+      contact: { ...d.contact, islandWorkPerTick: 833, workPerStep: 5, workPerFreeStep: 2, workPerProbeSubstep: 0.5, workPerPairSubstep: 20, workPerContactPoint: 1, workPerPairPass: 3 },
     };
     for (const rules of [d, other]) {
       const r = back({ type: 'rules', rules });

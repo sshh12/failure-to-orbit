@@ -138,9 +138,17 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await reach(`gone-${expired.id}`);
   const detail = page.locator('[data-testid="ship-detail"]');
   await expect(detail).toContainText('What became of it');
-  // The rule's own number, from the document in force (the default rules keep a ship 14 days).
-  await expect(detail).toContainText(/You had not visited for 14\sdays/);
-  // A removed craft offers nothing but the way back: no Fly, Rename, Abandon or Map, and Enter does nothing.
+  // The rule's own number, from the document in force. It is nobody's now and still there: it can be boarded again.
+  await expect(detail).toContainText(/You had not visited for 180\sdays/);
+  await expect(detail).toContainText('board it, and it is yours again');
+  await expect(page.locator('.sh-prompts')).toContainText('Board');
+  await expect(page.locator('[data-focus="ship-resume"]')).toHaveAttribute('aria-disabled', 'false');
+  await expect(page.locator('[data-focus="ship-resume"]')).toContainText('Board it again');
+  await heroSettled(page);
+  await shot(page, 'hub-ships-lapsed-1280');
+  // A craft that is gone offers nothing but the way back: no Fly, Rename, Abandon or Map, and Enter does nothing.
+  const rolled = stored.find((r) => r.reason === 'rolledBack')!;
+  await reach(`gone-${rolled.id}`);
   await expect(page.locator('.sh-prompts')).not.toContainText('Fly');
   await expect(page.locator('.sh-prompts')).not.toContainText('Rename');
   await expect(page.locator('.sh-prompts')).not.toContainText('Abandon');
@@ -150,8 +158,6 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await page.keyboard.press('KeyR');
   expect((await hooks(page)).state).toBe('hub/ships');
   expect((await hooks(page)).modal).toBeNull();
-  const rolled = stored.find((r) => r.reason === 'rolledBack')!;
-  await reach(`gone-${rolled.id}`);
   // The rule, with the document's number; no clock is named as the one that ran out (review 2, N9).
   await expect(detail).toContainText(/A pad is a pilot's for 5\smin at most/);
   await expect(detail).not.toContainText('longest stay');
@@ -170,7 +176,7 @@ test('My Ships states what was removed while the owner was away: when, why with 
   await page.evaluate(() => {
     const f = window.__shell!.fixture;
     const now = Date.now();
-    f.removedShips.set([...f.removedShips.get(), { craftId: 'hostile', vesselId: 'hostile', name: `<img src=x onerror="window.__pwned=1">‮gnp.exe ${'W'.repeat(200)}`, vehicleId: f.removedShips.get()[0]!.vehicleId, reason: 'destroyed', removedWallMs: now - 30_000 }]);
+    f.removedShips.set([...f.removedShips.get(), { craftId: 'hostile', vesselId: 'hostile', name: `<img src=x onerror="window.__pwned=1">‮gnp.exe ${'W'.repeat(200)}`, vehicleId: f.removedShips.get()[0]!.vehicleId, reason: 'destroyed', removedWallMs: now - 30_000, boardable: false }]);
   });
   // A longer list is another screen: one rebuild, and the newest stands first.
   await page.waitForFunction(() => document.querySelector('[data-focus="gone-hostile"]') !== null);
@@ -207,7 +213,7 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   await expect(page.locator('[data-focus="ship-ship-3"] .sh-row-right small')).toHaveText('while it is flown');
   const detail = page.locator('[data-testid="ship-detail"]');
   await expect(detail).toContainText('Kept while its owner is online.');
-  await expect(detail).toContainText(/kept for 14\sdays after your last visit ends/);
+  await expect(detail).toContainText(/kept for 180\sdays after your last visit ends/);
   // What broke it while she was away, on the ship it broke and no other.
   const damage = page.locator('[data-testid="ship-damage"]');
   await expect(damage).toHaveText(/^It lost parts 26\sh ago: it collided with another craft, or a piece of one\.$/);
@@ -243,7 +249,7 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   // The rules screen follows the store: nothing expires while online, and the time counts from the visit's end.
   await press(page, 'KeyE', 'hub/universe');
   await expect(page.locator('[data-testid="rules"]')).toContainText('Nothing expires while you are online');
-  await expect(page.locator('[data-testid="rules"]')).toContainText(/14\sdays/);
+  await expect(page.locator('[data-testid="rules"]')).toContainText(/180\sdays/);
   await waitState(page, 'hub/universe');
   await expectNoErrors(page, pageLog);
 });

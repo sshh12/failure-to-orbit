@@ -9,7 +9,9 @@
  */
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { cancelSpawn, flownTo, liftedOff, padCleared, padStates, padVehicleGone, padWarm, padsOf, rangeSafety, recoverResting, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
+import { isBoardable, prepare, sendBack, tendStanding, type PrepareAnswer, type PrepareRequest } from './prepared';
+import { rangeSafety } from './range';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
 import { timerKind } from './timers';
 import type { Vec3 } from '@/core/math/vec3';
@@ -293,16 +295,20 @@ export class Universe extends UniverseCore {
   }
 
   abandon(accountId: string, craftId: string): boolean {
-    return this.done(abandon(this, accountId, craftId));
+    // (A vehicle that stands ready on its pad goes back to the hangar: nothing of it is left behind.)
+    return this.done(sendBack(this, accountId, craftId) || abandon(this, accountId, craftId));
   }
 
   /**
    * THE SHIPS THAT ENDED, OR STOPPED BEING THE ACCOUNT'S, WHILE ITS PILOT WAS NOT ABOARD (15.5: removal "is shown as
    * such, with its reason"), with the reason and the wall time, NEWEST FIRST. Kept until the session that began with
-   * it stated ends (a resume states it again); at most `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. `ShipsMessage.removed`.
+   * it stated ends (a resume states it again), and one that lapsed and is still nobody's for as long as it is; at most
+   * `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. One the account boarded again is its own, and not in the list.
+   * `ShipsMessage.removed`.
    */
   removedWhileAway(accountId: string): RemovedShip[] {
-    return [...(this.accounts.get(accountId)?.removedShips ?? [])].reverse();
+    const list = this.accounts.get(accountId)?.removedShips ?? [];
+    return list.filter((r) => r.reason !== 'expired' || !this.vessels.get(r.vesselId)?.crafts.some((c) => c.craftId === r.craftId && c.ownerId === accountId)).map((r) => ({ ...r, boardable: isBoardable(this, r) })).reverse();
   }
 
   /**
@@ -611,6 +617,32 @@ export class Universe extends UniverseCore {
     return this.done(flownTo(this, accountId));
   }
 
+  /** A vehicle stood ready on a pad with nobody aboard, for its owner, the owner's crew or anybody (`prepared.prepare`). */
+  prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {
+    return this.done(prepare(this, accountId, request, facts));
+  }
+
+  /** Every site stands its own vehicles on their pads, now and after each launch. For a universe whose host measures vehicles (`UniverseDeps.vehicleFacts`). */
+  tendStanding(): void {
+    this.done(tendStanding(this));
+  }
+
+  /** What the pilot does with the vehicle on its pad (`pads.padAction`). A host asks `padCounting` first: nothing to say of a vehicle at rest. */
+  padAction(vesselId: string, tick: number, armed: boolean, burning: boolean, again: boolean): void {
+    this.done(padAction(this, vesselId, tick, armed, burning, again));
+  }
+
+  padCounting(vesselId: string): boolean {
+    const rec = this.vessels.get(vesselId);
+    return rec !== undefined && intervalOf(this, rec)?.interval.countTick != null;
+  }
+
+  /** The host has moved a towed vessel: where it stands now, exactly. */
+  towSettled(vesselId: string, tick: number, r: Vec3): void {
+    const rec = this.vessels.get(vesselId);
+    if (rec && rec.status === 'passive' && rec.landed && rec.headTick <= tick) this.done(this.setState(rec, tick, rec.bodyId, true, r, { x: 0, y: 0, z: 0 }));
+  }
+
   liftedOff(vesselId: string, tick: number): void {
     this.done(liftedOff(this, vesselId, tick));
   }
@@ -647,7 +679,7 @@ export class Universe extends UniverseCore {
    * in force from this call: the pads take their class limits from them, every interval's timers are armed
    * again by them, every clock is planned again, and THE QUEUE IS VALIDATED AGAIN: a waiting request whose
    * vehicle no pad of its site takes any more is refused with "The vehicle no longer fits a pad of this site
-   * (the rules changed)", one whose account is over the new ship slots with "The rules changed: all N ship
+   * (the rules changed)", one whose account is over the new ship slots with "The rules changed. All N ship
    * slots are in use"; everybody else is told the place and the estimate again.
    */
   setRules(rules: UniverseRules): void {
@@ -660,13 +692,13 @@ export class Universe extends UniverseCore {
     this.settled();
   }
 
-  rangeSafety(vesselId: string, altitude: number, impact: { latitude: number; longitude: number }): boolean {
-    return this.done(rangeSafety(this, vesselId, altitude, impact));
+  rangeSafety(vesselId: string, altitude: number, falling: boolean, impact: { latitude: number; longitude: number } | null): boolean {
+    return this.done(rangeSafety(this, vesselId, altitude, falling, impact));
   }
 
-  /** 9.4: whatever has rested inside a keep-out radius for `restRecoveryTime` is recovered. Returns the ids removed. */
+  /** Wreckage that has rested inside a keep-out for `restRecoveryTime` is cleared, a craft left on a mount is towed. Returns their ids. */
   recoverResting(): string[] {
-    return this.done(recoverResting(this));
+    return this.done(lookAtRange(this));
   }
 
   // -------------------------------------------------------------------------------------------- expiry

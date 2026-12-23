@@ -127,17 +127,117 @@ export interface OceanDef {
   swell: SwellComponent[];
 }
 
-export type TerrainModifier = {
-  kind: 'flattenDisc';
-  latDeg: number;
-  lonDeg: number;
-  /** Inside this radius (m) the height equals `elevation`. */
-  flatRadius: number;
-  /** Smoothstep back to natural terrain between flatRadius and blendRadius (m). */
-  blendRadius: number;
-  /** Metres above the reference radius, or 'sample' = natural terrain height at the disc centre. */
-  elevation: number | 'sample';
-};
+export type TerrainModifier =
+  | {
+      kind: 'flattenDisc';
+      latDeg: number;
+      lonDeg: number;
+      /** Inside this radius (m) the height equals `elevation`. */
+      flatRadius: number;
+      /** Smoothstep back to natural terrain between flatRadius and blendRadius (m). */
+      blendRadius: number;
+      /** Metres above the reference radius, or 'sample' = natural terrain height at the disc centre. */
+      elevation: number | 'sample';
+    }
+  /** Earthworks that belong to no launch site, in the east/north frame of a point of the body; heights above the reference radius. */
+  | { kind: 'earthworks'; latDeg: number; lonDeg: number; works: EarthworkDef[] };
+
+// ------------------------------------------------------------------------------------------- earthworks
+
+/** How a surface class is drawn. 'natural' = nothing is drawn over the ground's own material. */
+export type SurfaceLook = 'natural' | 'concrete' | 'asphalt' | 'gravel' | 'soil' | 'rock';
+
+/** What a wheel, a leg or a keel meets (data/defs/surfaces.json). */
+export interface SurfaceDef {
+  id: string;
+  name: string;
+  /** Coulomb friction of a tyre or a foot on it. */
+  friction: number;
+  /** Rolling resistance of a wheel: force over load. */
+  rollingResistance: number;
+  look: SurfaceLook;
+}
+
+export interface SurfaceLibrary {
+  /** The class of ground nothing says more about. */
+  default: string;
+  classes: Record<string, SurfaceDef>;
+}
+
+/** Surface classes of a body's natural ground. */
+export interface BodyGroundDef {
+  default: string;
+  /** Solid ground below the sea level of a body with an ocean; absent = `default`. */
+  seaFloor?: string;
+  /** By land-cover class name (LANDCOVER_CLASS, contracts/terrain.ts); a class not named = `default`. */
+  landcover?: Record<string, string>;
+}
+
+export interface EarthworkMarkingsDef {
+  /**
+   * 'road': edge lines and a broken centre line. 'taxiway': a yellow centre line and double edge lines.
+   * 'runway': thresholds, centre line, edge lines, aiming points, touchdown zones and the designators.
+   * 'launch': none, but the soot and scorch of launches towards the middle of a slab.
+   */
+  kind: 'road' | 'taxiway' | 'runway' | 'launch';
+  /** The runway's two designators, at the start and at the far end, as a pilot landing towards the other end reads them. */
+  designators?: [string, string];
+}
+
+/** Lamps along both edges, and across the ends of a runway. */
+export interface EarthworkLightsDef {
+  /** Metres between the lamps of an edge. */
+  spacing: number;
+  /** Linear RGB, brightest channel 1. */
+  colour: Vec3Tuple;
+  candela: number;
+  /** Lamps across each end: the colour an approaching pilot sees, and the colour seen from over the paving. */
+  ends?: { count: number; approach: Vec3Tuple; over: Vec3Tuple };
+}
+
+interface EarthworkBase {
+  id: string;
+  /** Paved width, m (across the heading of an area, across the line of a ribbon). */
+  width: number;
+  /** Surface class of the paving (SurfaceLibrary.classes). */
+  surface: string;
+  /** A strip of another surface along every edge, at the paving's own height; it lies under any paving it meets. */
+  shoulder?: { width: number; surface: string };
+  /** Metres over which a levelled work returns to the ground around it, from the outer edge of the shoulder. */
+  blend?: number;
+  /** 'cut' only lowers ground (a dredged channel), 'fill' only raises it; absent = both. */
+  mode?: 'cut' | 'fill';
+  markings?: EarthworkMarkingsDef;
+  lights?: EarthworkLightsDef;
+}
+
+/** A turned rectangle: a runway, an apron, a berth. */
+export interface AreaEarthworkDef extends EarthworkBase {
+  kind: 'area';
+  /** Its centre, m, and its length along `headingDeg` (compass). */
+  east: number;
+  north: number;
+  length: number;
+  headingDeg: number;
+  /** Height at the start and at the far end (along the heading), m. Absent = the surface alone, laid on the ground as it is. */
+  heights?: [number, number];
+}
+
+/** A strip along a line: a road, a taxiway, a channel. */
+export interface RibbonEarthworkDef extends EarthworkBase {
+  kind: 'ribbon';
+  /** [east, north, height] of the line's points, m; the heights run smoothly through them. All of them without a height = the surface alone. */
+  points: [number, number, number?][];
+  /** Radius of the plan's corners, m (less where two corners are too close for it). */
+  bend: number;
+}
+
+/**
+ * Shaped or surfaced ground, in the east/north plane of its owner: a site's reference point (heights above the
+ * reference radius), a pad (heights above the pad's surface) or a point of a body. Works are laid in their order,
+ * each on what the ones before it left, so where two meet the later one's level and surface hold.
+ */
+export type EarthworkDef = AreaEarthworkDef | RibbonEarthworkDef;
 
 /** Procedural amplification below data resolution. `model` selects a registered generator in src/terrain. */
 export interface TerrainAmplificationDef {
@@ -165,6 +265,8 @@ export interface BodyTerrainDef {
    */
   residentLevel?: number;
   modifiers: TerrainModifier[];
+  /** Absent = the library's default surface everywhere. */
+  ground?: BodyGroundDef;
   surfaceFriction: number;
   amplification: TerrainAmplificationDef;
 }
@@ -511,10 +613,18 @@ export interface PadDef {
   flatRadius: number;
   blendRadius: number;
   shape?: SitePadShapeDef;
+  /** The pad's paving, roads and stone beds, about the pad's centre; heights above the pad's surface. */
+  earthworks?: EarthworkDef[];
   /** Height of the launch mount above the pad surface, m (v1: `pad.clampHeight`). */
   mountHeight: number;
   /** Nothing unheld may be inside this radius at a spawn, and wreckage inside it is removed at safing, m. Absent = the rules' value for the class. */
   keepOutRadius?: number;
+  /**
+   * Where the range puts what it tows off this pad: a row of stands from `offsetEnu` (m east and north OF THE PAD) along
+   * `rowDeg` (compass), `spacing` m apart. The first `slots` lie on the pad's flat
+   * ground outside every tow radius; a full row goes on in its direction. Absent = nothing is towed off this pad.
+   */
+  parking?: { offsetEnu: [number, number]; rowDeg: number; spacing: number; slots: number };
   structures: SiteStructureDef[];
 }
 
@@ -531,6 +641,10 @@ export interface LaunchSiteDef {
    * file that still states it is refused by name.
    */
   pads: PadDef[];
+  /** Works of the site as a whole (runways, roads between the pads, dredged berths), about `location`; heights above the reference radius. */
+  earthworks?: EarthworkDef[];
+  /** Vehicles the site itself keeps ready on a pad, for anybody who comes by; the next one rolls out after a launch. */
+  standing?: { pad: string; vehicle: VehicleId }[];
   recoveryZones: { name: string; latDeg: number; lonDeg: number; radiusKm: number }[];
 }
 
@@ -912,9 +1026,18 @@ export interface AssemblyDef {
   actionGroups: Record<string, StageAction[]>;
 }
 
+/**
+ * What a vehicle is, for every rule that treats vehicles differently (pads, retention, quotas): 'launcher' stands on a
+ * launch pad and flies from it; 'spacecraft' lives in space or on another world and is brought there; 'structure' is
+ * built to stay (a station, a module, a habitat); the others move over ground, water and air.
+ */
+export type VehicleKind = 'launcher' | 'spacecraft' | 'aircraft' | 'ground' | 'sea' | 'structure';
+
 export interface VehicleDef {
   id: VehicleId;
   name: string;
+  /** PRESENTATION AND RULES: outside the simulation projection of a vehicle, as the cameras are. */
+  kind: VehicleKind;
   /**
    * The flat part graph: the only thing the simulation reads. Two docking ports may be mated in the file
    * (`node` and `parentNode` both of kind 'dock'): the assembler records that joint as a dock link, so the
@@ -1053,6 +1176,7 @@ export interface DefLibrary {
   rootBodyId: BodyId;
   sites: Record<SiteId, LaunchSiteDef>;
   resources: Record<ResourceId, ResourceDef>;
+  surfaces: SurfaceLibrary;
   parts: Record<PartDefId, PartDef>;
   vehicles: Record<VehicleId, VehicleDef>;
   /** v2: sub-assemblies by id (data/defs/assemblies). Optional until the loader fills it (wave 4, with `VehicleDef.uses`); absent = none. */

@@ -32,7 +32,7 @@ import type { AmplificationModel, PointInfo } from './amplification/types';
 import { bicubicSample } from './bicubic';
 import type { LayerCoverage } from './coverage';
 import { SOURCE_BLEND_TILES, weightFromMask } from './coverage';
-import { applyDiscs, flattenWeight, type FlattenDisc } from './modifiers';
+import type { GroundWorks } from './groundWorks';
 import { seamMaskAt } from './seams';
 import type { LayerRef, TileEntry, TileStore } from './tileStore';
 import { POW2, smootherstep01, tileNumber } from './util';
@@ -52,7 +52,7 @@ export interface EvalBody {
   readonly lcClassCount: number;
   readonly store: TileStore;
   readonly model: AmplificationModel;
-  readonly discs: readonly FlattenDisc[];
+  readonly works: GroundWorks;
   /** Evaluator reserved for the finite-difference data slope of dataScale() (never the caller itself). */
   readonly slopeEval: HeightEvaluator;
   /** log2 of the longest amplification component anywhere (at E = g); band limits above it skip the model. */
@@ -768,10 +768,10 @@ export class HeightEvaluator {
       this.modulators(modCap === modCap ? modCap : b.log2Lambda0 - lmin);
       this.addAmplification(log2Lambdas, n, amp, skipAboveLog2, withRocks);
     }
+    const worked = b.works.aim(this.dx, this.dy, this.dz);
     for (let k = 0; k < n; k++) {
-      let h = this.data[k]! + amp[k]!;
-      if (b.discs.length > 0) h = applyDiscs(b.discs, h, this.dx, this.dy, this.dz, b.radius);
-      out[k] = h;
+      const h = this.data[k]! + amp[k]!;
+      out[k] = worked ? b.works.level(h) : h;
       if (dataOut) dataOut[k] = this.data[k]!;
       if (ampOut) ampOut[k] = amp[k]!;
     }
@@ -786,8 +786,8 @@ export class HeightEvaluator {
 
   /** Flattening weight of the modifiers at the point (0 = natural). */
   flatten(): number {
-    const b = this.body;
-    return b.discs.length === 0 ? 0 : flattenWeight(b.discs, this.dx, this.dy, this.dz, b.radius);
+    const w = this.body.works;
+    return w.aim(this.dx, this.dy, this.dz) ? w.cover() : 0;
   }
 
   /** Natural data height at full detail (no amplification, no modifiers). */

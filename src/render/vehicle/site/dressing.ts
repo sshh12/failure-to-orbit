@@ -4,7 +4,7 @@
  * surveyed ground under their origin.
  *
  * 'pad.vehicle' parameters: `kind` 0 = panel van, 1 = pick-up truck; `paint` (a material id); `surface`, the
- * height of what it is parked on over the pad plane (default 0.1 m, a stone pad). The vehicle
+ * height of what it is parked on over the pad plane (default 0, the ground's own paving). The vehicle
  * faces the model's -Z ("north" at heading 0) and stands on its wheels.
  * 'pad.cameraTower' parameters: `height` of the platform, m; the camera looks along the model's -Z.
  */
@@ -31,8 +31,8 @@ export const padVehicle: SiteGenerator = ({ params, ground }) => {
   const paintId = strParam(params, 'paint', 'paint-white-b');
   if (!isMatId(paintId)) throw new Error(`pad.vehicle: unknown material "${paintId}"`);
   const paint: MatId = paintId;
-  // It stands on the surface under it: a stone pad by default (`surface` = its height over the pad plane, m).
-  const y0 = Math.max(numParam(params, 'surface', 0.1), ground.hi(0, 0) + 0.06);
+  // It stands on the ground (its survey's bound is a hand's breadth over it), or on a slab `surface` metres over the pad plane.
+  const y0 = Math.max(numParam(params, 'surface', 0), ground.hi(0, 0) - 0.04);
   const body = buildModel('pad.vehicle', (b) => {
     b.at(xf.mul(xf.translate(0, y0, 0), xf.rotY(Math.PI / 2)), () => {
       // (Built along +X = the vehicle's forward, then turned so that forward is the model's -Z.)

@@ -42,15 +42,22 @@ import type { ClientCensus } from './census';
 
 /** The blend from the drawn motion to a new sample's, ms of real time from the sample's arrival (13.5). */
 export const NEAR_BLEND_MS = 150;
+/** The numbers of `UniverseRules.limits` that say how often a sample comes. */
+export interface NearRates {
+  nearRate: number;
+  nearFarRate: number;
+  deltaFarRateFloor: number;
+}
 /**
- * A vessel no sample has named for this long is no longer in the tier, ms: FIVE PERIODS OF THE NEAR BAND, THREE
- * OF THE FAR BAND, by the rates of the rules document in force (`UniverseRules.limits.nearRate`,
- * `nearFarRate`, protocol 8: 10 and 2 a second by default, so 500 and 1,500 ms; a stall of 200 ms loses
- * nobody, and a craft that left the tier under thrust is carried on its last conic no longer than this, 34 m
- * at 3 g).
+ * A vessel no sample has named for this long is no longer in the tier, ms: THREE PERIODS OF THE RATE ITS BAND IS SURE OF.
+ * That is `deltaFarRateFloor` for both: the near band's own rate is what the session's budget may spare, and samples at the
+ * floor are all there is while it does not (with less patience a ship in view would be gone and back with every sample,
+ * and be nobody's target). A stall of 200 ms loses nobody, and a craft that left the tier under thrust is carried on its last
+ * conic no longer than this.
  */
-export function nearLostMs(limits: { nearRate: number; nearFarRate: number }): { near: number; far: number } {
-  return { near: (5 * 1000) / Math.max(limits.nearRate, 1e-3), far: (3 * 1000) / Math.max(limits.nearFarRate, 1e-3) };
+export function nearLostMs(limits: NearRates): { near: number; far: number } {
+  const ms = (rate: number): number => (3 * 1000) / Math.max(Math.min(rate, limits.deltaFarRateFloor), 1e-3);
+  return { near: ms(limits.nearRate), far: ms(limits.nearFarRate) };
 }
 /** A staging whose pieces the server has not named after this long is shown in the structure anyway, ms. */
 const STAGE_WAIT_MS = 8000;
@@ -130,7 +137,7 @@ export class NearSet extends FarSet {
     private readonly defs: DefLibrary,
     private readonly census: ClientCensus,
     private readonly now: () => number,
-    limits: { nearRate: number; nearFarRate: number },
+    limits: NearRates,
   ) {
     super(nearFrames, { event: () => undefined, removed: () => undefined }, { policy, id: 'near' });
     this.lostMs = nearLostMs(limits);
@@ -140,7 +147,7 @@ export class NearSet extends FarSet {
   private lostMs: { near: number; far: number };
 
   /** The rules document changed (a `rules` message): the bands' rates are read again. */
-  rates(limits: { nearRate: number; nearFarRate: number }): void {
+  rates(limits: NearRates): void {
     this.lostMs = nearLostMs(limits);
   }
 

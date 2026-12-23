@@ -137,8 +137,8 @@ function takeAll(host: UniverseHost, h: HostedIsland): Left[] {
   const anchor = island.anchorId;
   const members: Left[] = island.members.map((m) => ({ vessel: m.vessel, bornTick: m.bornTick, revision: m.revision, orbit: m.orbit, railsEvent: m.railsEvent }));
   const leave = (id: string): void => {
-    journal(host, h, 'remove', { vesselId: id, reason: 'removed' });
-    island.remove(id, 'removed');
+    journal(host, h, 'remove', { vesselId: id, reason: 'left' });
+    island.remove(id, 'left');
   };
   for (const m of members) if (m.vessel.id !== anchor) leave(m.vessel.id);
   if (anchor !== null) leave(anchor);

@@ -3,16 +3,13 @@
  * metres apart on one low orbit, on the product's shard behind the product's gateway (`ShardRig`). Each pilot does what a
  * person at the keyboard does: arms the own port, turns the nose to the other, flies in by the docking instrument.
  */
-import type { PlayerCommands } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { DockingPortState, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { UniverseRules } from '@/core/contracts/net';
-import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
-import { v3 } from '@/core/math/vec3';
-import { createDockingPilot, type DockingPilot, type DockingPilotOptions } from '@/pilot';
 import { makeShardRig, type ShardRig } from '../../net/client/harness/shard';
-import { profileOf, World, type Bot, type BotPilot, type ProfileName } from '../../net/client/harness/world';
+import { profileOf, World, type Bot, type ProfileName } from '../../net/client/harness/world';
+
+export { fliesIn, own, portState, STILL, waits } from '../../../bots/pilots';
 
 /** A fleet craft as it flies in orbit: how many of its stages are behind it, and the port on its nose. */
 export interface ShipKind {
@@ -76,61 +73,4 @@ export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKi
   await world.seat(ann.bot, ann.vesselId);
   await world.seat(bob.bot, bob.vesselId);
   return { world, ann, bob };
-}
-
-export const own = (s: SimSnapshot): VesselSnapshot | undefined => s.vessels.find((v) => v.id === s.activeVesselId);
-export const holding = (s: SimSnapshot, partKey: string): VesselSnapshot | undefined => s.vessels.find((v) => v.parts.some((p) => `${p.craftId}/${p.instanceId}` === partKey));
-export const portState = (s: SimSnapshot, partKey: string): DockingPortState | undefined =>
-  holding(s, partKey)
-    ?.parts.find((p) => `${p.craftId}/${p.instanceId}` === partKey)
-    ?.modules.find((m): m is DockingPortState => m.type === 'dockingPort');
-
-/** The friend has turned the nose to this pilot's ship and holds it there (parallel to hers: near by, a little beside her). */
-function facesMe(s: SimSnapshot, friend: Pick<Friend, 'port'>): boolean {
-  const other = holding(s, friend.port);
-  const mine = own(s);
-  if (!other || !mine) return false;
-  const nose = quat.rotate(other.q, { x: 0, y: 1, z: 0 });
-  return v3.dot(nose, v3.normalize(v3.sub(mine.r, other.r))) > Math.cos(10 * DEG) && v3.len(other.w) < 0.1 * DEG;
-}
-
-export const STILL = { pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 0 };
-
-/** The one who waits: her port armed, her nose on the friend's port, hands off the levers. */
-export function waits(me: Pick<Friend, 'port'>, friend: Pick<Friend, 'port'>): BotPilot {
-  let ready = false;
-  return (s, commands) => {
-    const other = holding(s, friend.port);
-    const mine = own(s);
-    if (!ready && other && mine && other.id !== mine.id) {
-      ready = commands.setSasEnabled(true).ok && commands.setRcsEnabled(true).ok && commands.setControlPoint!(me.port).ok && commands.armPort!(me.port, true).ok && commands.setTarget({ kind: 'port', vesselId: other.id, portId: friend.port }).ok;
-    } else if (ready && portState(s, me.port)?.state === 'ready' && s.readouts.sasMode !== 'portAlign') commands.setSasMode('portAlign');
-    return STILL;
-  };
-}
-
-/** The one who flies in: the friend's port targeted, then the docking pilot, which stays docked. */
-export function fliesIn(defs: DefLibrary, me: Pick<Friend, 'port'>, friend: Pick<Friend, 'port'>, o: Partial<DockingPilotOptions> = {}): { pilot: DockingPilot; bot: BotPilot } {
-  const pilot = createDockingPilot(defs, defs.scenarios['qa-leo']!, { ownPort: me.port, stay: null, ...o });
-  let prevUt: number | null = null;
-  const target = (s: SimSnapshot, commands: PlayerCommands): boolean => {
-    const other = holding(s, friend.port);
-    if (!other || other.id === s.activeVesselId) return false;
-    if (s.readouts.target?.ref.kind === 'port') return true;
-    commands.setTarget({ kind: 'port', vesselId: other.id, portId: friend.port });
-    return false;
-  };
-  return {
-    pilot,
-    bot: (s, commands) => {
-      if (pilot.done || pilot.failure !== null) return STILL;
-      if (prevUt === null) {
-        if (!target(s, commands) || !portState(s, friend.port)?.armed || !facesMe(s, friend)) return STILL;
-        prevUt = s.simUt;
-      }
-      const c = pilot.update(s, commands, s.simUt - prevUt);
-      prevUt = s.simUt;
-      return c;
-    },
-  };
 }

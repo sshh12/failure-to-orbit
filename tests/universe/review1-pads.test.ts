@@ -3,13 +3,13 @@
  * scenario through the public surface (`Universe`), failing on the code the review read and passing on the fix,
  * finding 1 (every pad timer is its interval's own), 8 (the queue is served in order),
  * 12 (the estimate never promises less than what is booked, and says why it grew), 15 (a pad is not free while
- * anything rests inside its keep-out), 18 (a rules change and a withdrawn pad), 19 (`spawn` sweeps first).
+ * anything rests on its mount), 18 (a rules change and a withdrawn pad), 19 (`spawn` sweeps first).
  */
 import { describe, expect, it } from 'vitest';
 import type { PadClass } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { CensusBook } from '@/universe/messages';
-import { padsOf, recoverResting, withdrawPad } from '@/universe/pads';
+import { padsOf, withdrawPad } from '@/universe/pads';
 import type { VehicleFacts } from '@/universe/records';
 import { TPS, circular, pick, rig, rulesWith, type Rig } from './fixtures';
 import { lookAtPads, padFaults, padWatch } from './padView';
@@ -85,7 +85,7 @@ describe('review 1, finding 1: every timer of a pad is its interval\'s own', () 
     expect([padFaults(watch, 'twoOnPad'), padFaults(watch, 'unflownPastHold'), padFaults(watch, 'stayPastCap')]).toEqual([0, 0, 0]);
   });
 
-  it('two flown seats of one pad on two clocks: each stay ends by its own deadline and its own up-time cap, and a grace of one is not the other\'s', async () => {
+  it('two flown seats of one pad on two clocks: each stay ends by its own deadline and its own up-time cap, and the lost link of one is not the other\'s', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = byClass.light[0]!;
@@ -99,15 +99,17 @@ describe('review 1, finding 1: every timer of a pad is its interval\'s own', () 
     if (ann.state !== 'seated' || bob.state !== 'seated') throw new Error('not seated');
     expect(bob.padId).toBe(pad);
     rg.u.flownTo('bob');
-    // bob's socket drops: HIS grace runs; ann's seat has none.
+    // bob's link drops: HIS grace runs, and ann's seat has none. His craft has flown nowhere on a clock that ends with
+    // him: it goes back to the hangar.
     rg.u.socketLost('bob');
     rg.effects();
-    rg.wait(p.disconnectGrace + 1);
+    const grace = rg.u.rules.disconnect.reconnectGrace;
+    rg.wait(grace + 1);
     expect(rg.u.vessels.has(bob.vesselId)).toBe(false);
     expect(rg.u.vessels.has(ann.vesselId)).toBe(true);
     expect(pick(rg.effects(), 'padReleased')).toEqual([expect.objectContaining({ accountId: 'bob', reason: 'rolledBack' })]);
     // ann's stay ends at HER deadline (she flew to the craft at her seat): maxStay of the pad's clock.
-    rg.wait(p.maxStay - p.disconnectGrace - 5 - 3);
+    rg.wait(p.maxStay - grace - 5 - 3);
     expect(rg.u.vessels.has(ann.vesselId)).toBe(true);
     rg.wait(3);
     expect(rg.u.vessels.has(ann.vesselId)).toBe(false);
@@ -148,25 +150,6 @@ describe('review 1, finding 9: a vehicle on its pad does not leave the clock its
     expect(bob.clockId).toBe(cohort.id);
     const onCohort = [...rg.u.vessels.values()].filter((r) => r.pad !== null && r.clockId === cohort.id).map((r) => `${r.id}@${r.pad}`);
     expect(onCohort).toEqual([`${bob.vesselId}@${siteId}/${bob.padId}`]);
-  });
-
-  it('a pilot who leaves the craft on its pad gives the pad up: rolled back to the hangar at once, no debris, the pad free, the session told', async () => {
-    const rg = await rig();
-    const { siteId, byClass } = siteOf(rg);
-    const pad = byClass.light[0]!;
-    const ann = launch(rg, 'ann', siteId, pad);
-    if (ann.state !== 'seated') throw new Error('not seated');
-    rg.u.flownTo('ann');
-    rg.effects();
-    expect(rg.u.leave('ann')).toMatchObject({ ok: true });
-    const fx = rg.effects();
-    expect(rg.u.vessels.has(ann.vesselId)).toBe(false);
-    expect([...rg.u.vessels.values()].filter((r) => r.pad !== null).map((r) => r.id)).toEqual([]);
-    expect(pick(fx, 'padReleased')).toEqual([{ kind: 'padReleased', accountId: 'ann', siteId, padId: pad, reason: 'rolledBack' }]);
-    expect(pick(fx, 'removed')).toContainEqual(expect.objectContaining({ vesselId: ann.vesselId, reason: 'rolledBack' }));
-    expect(rg.u.passiveCount).toBe(0);
-    expect(rg.u.padStates(siteId).find((p) => p.padId === pad)!.state).toBe('free');
-    expect(rg.u.pilots.get('ann')).toMatchObject({ vesselId: null, clockId: null });
   });
 });
 
@@ -398,7 +381,7 @@ describe('review 1, finding 18: a rules change and a withdrawn pad through Unive
     rg.effects();
     rg.u.setRules(rulesWith({ expiry: { shipSlots: 2 } }));
     const fx = rg.effects();
-    expect(pick(fx, 'seatResult').map((r) => [r.accountId, r.ok, r.reason])).toEqual([['q3', false, 'The rules changed: all 2 ship slots are in use']]);
+    expect(pick(fx, 'seatResult').map((r) => [r.accountId, r.ok, r.reason])).toEqual([['q3', false, 'The rules changed. All 2 ship slots are in use: abandon a ship that is not docked']]);
     // The other one is first now, and is told so.
     expect(pick(fx, 'spawnQueued').at(-1)).toMatchObject({ accountId: 'q4', position: 1 });
     expect(rg.u.queue.map((q) => q.accountId)).toEqual(['q4']);
@@ -412,8 +395,8 @@ describe('review 1, finding 18: a rules change and a withdrawn pad through Unive
  * reviewer's evidence: a landed, attended craft on a pad's centre for 200 s: not recovered, the pad `free`, a
  * spawn seated on it.
  */
-describe('review 1, finding 15: a pad is not free while ANY vessel is at rest inside its keep-out', () => {
-  it('a landed craft with its pilot aboard on a pad\'s centre: the pad is closed (not offered, a launch that asks for it is seated on another pad), a queue behind it is told the wait and why, the pilot gets the range\'s notice, and after restRecoveryTime the craft is recovered by the range and the pad is free again', async () => {
+describe('review 1, finding 15: a pad is not free while ANY vessel is at rest on its mount', () => {
+  it('a landed craft with its pilot aboard on a pad\'s centre: the pad is closed (not offered, a launch that asks for it is seated on another pad), a queue behind it is told the wait and why, the pilot gets the range\'s notice, and after restRecoveryTime the craft is towed to the parking row, still hers, and the pad is free again', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const padId = byClass.medium[0]!;
@@ -424,7 +407,7 @@ describe('review 1, finding 15: a pad is not free while ANY vessel is at rest in
     rg.u.connect('lou');
     expect(rg.u.attach('lou', 'lander', null).ok).toBe(true);
     const island = rg.u.islandOf('lander')!;
-    const rest = (): boolean => rg.u.report(island.id, island.epoch, rg.u.liveTick(), [{ vesselId: 'lander', bodyId: pad.bodyId, landed: true, r: { x: pad.latitude, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, integrated: false, inContact: true, softCapture: false, replan: false }]);
+    const rest = (): boolean => rg.u.report(island.id, island.epoch, rg.u.liveTick(), [{ vesselId: 'lander', bodyId: pad.bodyId, landed: true, r: { x: pad.latitude, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, integrated: false, inContact: false, softCapture: false, replan: false }]);
     rg.wait(1);
     expect(rest()).toBe(true);
     expect(rg.u.vessel('lander')).toMatchObject({ status: 'attended', landed: true });
@@ -435,33 +418,37 @@ describe('review 1, finding 15: a pad is not free while ANY vessel is at rest in
     expect(other.state).toBe('seated');
     if (other.state === 'seated') expect(other.padId).not.toBe(padId);
     // The range finds it (its pass of every second), tells the pilot and counts from there.
-    expect(recoverResting(rg.u)).toEqual([]);
-    expect(pick(rg.effects(), 'notice').filter((n) => n.accountIds.includes('lou')).map((n) => n.text)).toEqual([`RANGE: inside the keep-out of pad ${padId}: move clear, or the craft is recovered in ${p.restRecoveryTime} s`]);
+    expect(rg.u.recoverResting()).toEqual([]);
+    expect(pick(rg.effects(), 'notice').filter((n) => n.accountIds.includes('lou')).map((n) => n.text)).toEqual([`RANGE: you stand on the mount of pad ${padId}: move off, or the craft is towed in ${p.restRecoveryTime} s`]);
     // Every other medium pad is taken: the next request waits, and is told for how long and why.
     for (const id of byClass.medium) if (id !== padId && (other.state !== 'seated' || id !== other.padId)) expect(launch(rg, `m-${id}`, siteId, id, 'medium').state).toBe('seated');
     for (const id of byClass.heavy) expect(launch(rg, `h-${id}`, siteId, id, 'medium').state).toBe('seated');
     const waits = launch(rg, 'zoe', siteId, padId, 'medium');
     expect(waits).toMatchObject({ state: 'queued', position: 1, etaSeconds: p.restRecoveryTime, reason: { kind: 'padOccupied', seconds: p.restRecoveryTime } });
-    // The reviewer's 200 s are not needed: after restRecoveryTime of rest the craft is recovered, told once.
+    // The reviewer's 200 s are not needed: after restRecoveryTime of rest the craft is towed, told once.
     for (let s = 1; s < p.restRecoveryTime; s++) {
       rg.wait(1);
       rest();
-      expect(recoverResting(rg.u)).toEqual([]);
+      expect(rg.u.recoverResting()).toEqual([]);
     }
     expect(rg.u.vessels.has('lander')).toBe(true);
     rg.wait(1);
     rest();
     rg.effects();
-    expect(recoverResting(rg.u)).toEqual(['lander']);
+    expect(rg.u.recoverResting()).toEqual(['lander']);
     const fx = rg.effects();
-    expect(pick(fx, 'removed').map((r) => [r.vesselId, r.reason])).toEqual([['lander', 'recovered']]);
+    expect(pick(fx, 'removed')).toEqual([]);
+    expect(pick(fx, 'towed').map((t) => t.vesselId)).toEqual(['lander']);
+    expect(pick(fx, 'notice').some((n) => n.accountIds.includes('lou') && /towed/.test(n.text))).toBe(true);
+    expect(rg.u.vessel('lander')).toMatchObject({ status: 'passive', landed: true });
+    expect(rg.u.vessel('lander')!.crafts[0]!.ownerId).toBe('lou');
     expect(rg.u.pilots.get('lou')).toMatchObject({ vesselId: null });
     // The pad is free again and the request that waited is seated on it.
     expect(pick(fx, 'seatResult')).toEqual([expect.objectContaining({ accountId: 'zoe', ok: true })]);
     expect(rg.u.vessel(rg.u.pilots.get('zoe')!.vesselId!)!.pad).toBe(`${siteId}/${padId}`);
   });
 
-  it('a craft that lifts off again before the time is over is not recovered, and one that comes back to rest there is given the whole time anew', async () => {
+  it('a craft that lifts off again before the time is over is not towed, and one that comes back to rest there is given the whole time anew', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.medium[0]}`)!;
@@ -472,27 +459,27 @@ describe('review 1, finding 15: a pad is not free while ANY vessel is at rest in
     const island = rg.u.islandOf('lander')!;
     const say = (landed: boolean): void => {
       const up = { x: 6_400_000, y: 0, z: 0 };
-      expect(rg.u.report(island.id, island.epoch, rg.u.liveTick(), [{ vesselId: 'lander', bodyId: pad.bodyId, landed, r: landed ? { x: pad.latitude, y: pad.longitude, z: pad.altitude } : up, v: { x: 0, y: 0, z: 0 }, integrated: !landed, inContact: landed, softCapture: false, replan: !landed }])).toBe(true);
+      expect(rg.u.report(island.id, island.epoch, rg.u.liveTick(), [{ vesselId: 'lander', bodyId: pad.bodyId, landed, r: landed ? { x: pad.latitude, y: pad.longitude, z: pad.altitude } : up, v: { x: 0, y: 0, z: 0 }, integrated: !landed, inContact: false, softCapture: false, replan: !landed }])).toBe(true);
     };
     for (let s = 0; s < p.restRecoveryTime - 5; s++) {
       rg.wait(1);
       say(true);
-      expect(recoverResting(rg.u)).toEqual([]);
+      expect(rg.u.recoverResting()).toEqual([]);
     }
     // It hops: off the ground for two seconds, then down on the same spot.
     rg.wait(1);
     say(false);
-    recoverResting(rg.u);
+    rg.u.recoverResting();
     rg.wait(1);
     say(true);
     for (let s = 0; s < p.restRecoveryTime - 1; s++) {
-      expect(recoverResting(rg.u)).toEqual([]);
+      expect(rg.u.recoverResting()).toEqual([]);
       rg.wait(1);
       say(true);
     }
     expect(rg.u.vessels.has('lander')).toBe(true);
     rg.wait(1);
     say(true);
-    expect(recoverResting(rg.u)).toEqual(['lander']);
+    expect(rg.u.recoverResting()).toEqual(['lander']);
   });
 });

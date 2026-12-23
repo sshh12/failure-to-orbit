@@ -1,6 +1,7 @@
 {
   "id": "meridian-pelican-heavy",
   "name": "Meridian / Pelican Heavy propellant depot",
+  "kind": "launcher",
   "uses": [
     {
       "assembly": "meridian-core",

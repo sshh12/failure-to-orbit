@@ -126,15 +126,16 @@ describe('a contact wakes a sleeper: a lander asleep when a second comes down be
     expect(r.holdsDiffer, line).toBe(0);
   });
 
-  it("5 m off, ITS LEGS STRIKING THE FIRST's AS IT LANDS: the sleeper wakes at that tick (told by `awake` of it); asleep again, it is NOT woken by the second leaning on it, awake, below the threshold; the second sleeps in turn", () => {
+  it("5 m off, ITS LEGS STRIKING THE FIRST's AS IT LANDS: the sleeper wakes at that tick (told by `awake` of it); the two lean on each other and fall asleep in the same tick, and neither wakes the other again", () => {
     const r = fly(5, 16);
     const line = JSON.stringify(r);
     expect(r.events['collision'], line).toBeGreaterThan(0);
     expect(r.wakes, line).toEqual([r.contactAt]);
     expect(r.told, line).toContain(`first@${r.wakes[0]}`);
     expect(r.sleeps.map((x) => x.split('@')[0]), line).toEqual(['first', 'first', 'second']);
-    // What rests on a sleeper below the rest rule's threshold does not wake it: the second, still awake, against the first asleep.
-    expect(r.leaningOnSleeper, line).toBeGreaterThan(0);
+    // Neither sleeps while the other, leaning on it, is still awake.
+    expect(new Set(r.sleeps.slice(1).map((x) => x.split('@')[1])).size, line).toBe(1);
+    expect(r.leaningOnSleeper, line).toBe(0);
     expect(r.holdsDiffer, line).toBe(0);
   });
 

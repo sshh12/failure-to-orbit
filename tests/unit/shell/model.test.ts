@@ -153,6 +153,10 @@ const state = (s: LaunchSiteDef, p: PadDef, taken: boolean, freeInS: number | nu
   freeAtTick: taken && freeInS !== null ? live + freeInS * TICKS_PER_SECOND : null,
   nextLiveTick: freeInS === null ? null : live + freeInS * TICKS_PER_SECOND,
   nextCohortTick: null,
+  range: 'open',
+  rangeFromTick: null,
+  vehicleId: null,
+  access: null,
 });
 
 describe('pads and waits per class', () => {
@@ -267,10 +271,13 @@ describe('the rules screen', () => {
     // The pressure rule: its threshold, the cap it is a share of, both floors, and who goes first.
     const pressure = line('expiry.pressureStart');
     for (const part of [`${formatNumber(r.expiry.pressureStart * 100)}`, formatNumber(r.expiry.lobbyObjectCap), span(r.expiry.pressureFloorSingleSession), span(r.expiry.pressureFloor), 'visited only once', 'No launch is refused']) expect(pressure, part).toContain(part);
-    // Docking's effect: never removed alone; the station lives as long as an owner aboard; then removed whole.
-    const docked = line('expiry.unownedAssemblyRetention');
-    expect(docked).toContain('never removed alone');
-    expect(docked).toContain(span(r.expiry.unownedAssemblyRetention));
+    // Docking's effect: never removed alone; a station is kept as long as an owner aboard comes back in time.
+    const all = ships.lines.map((l) => l.text).join(' ');
+    expect(all).toContain('never removed alone');
+    expect(line('expiry.structureRetention')).toContain(span(r.expiry.structureRetention));
+    // What is nobody's any more is not deleted: its last owner can have it back from My Ships.
+    expect(all).toContain('you can board again from My Ships');
+    expect(line('expiry.shipSlots')).toContain(formatNumber(r.expiry.structureSlots));
     // Which clock.
     expect(line('expiry.outageExtensionThreshold')).toContain('real time');
     expect(line('expiry.shipSlots')).toContain(formatNumber(r.expiry.shipSlots));

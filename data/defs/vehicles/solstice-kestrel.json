@@ -1,6 +1,7 @@
 {
   "id": "solstice-kestrel",
   "name": "Solstice / Kestrel LF crew ferry",
+  "kind": "launcher",
   "uses": [
     {
       "assembly": "solstice",

@@ -62,11 +62,12 @@ describe('a pair that rests against each other in free fall', () => {
       perSecond.push(n);
     }
     console.log(`a ferry lying against the station in low orbit, ${SECONDS} s: ${outcomes} outcomes, ${bytes} B (${(bytes / SECONDS).toFixed(0)} B/s); per second ${perSecond.join(' ')}; in contact ${contactTicks} of ${SECONDS * 120} ticks; BEFORE the law: one per member per control tick in contact = ${(contactTicks / 4) * 2} outcomes; replica off by at most ${worst.r.toExponential(2)} m, ${worst.v.toExponential(2)} m/s, ${worst.a.toExponential(2)} rad`);
-    // The pair lay together for most of the minute (it parts when the little the touch left of its closing speed has carried it out of the margin).
-    expect(contactTicks).toBeGreaterThan(SECONDS * 120 * 0.5);
-    // Told a handful of times (the first control ticks of the touch, once more each when they part) where every
-    // control tick in contact told both before: 60 a second, 165 kB/s for these two craft.
-    expect(outcomes).toBeLessThan(12);
+    // The pair lies together from the touch to the end: what the tide makes of 7 m between their centres, a few hundredths
+    // of a newton, presses them.
+    expect(contactTicks).toBeGreaterThan(SECONDS * 120 * 0.95);
+    // Told at the touch, and then when that force has carried a craft that is stepped alone out of the tolerances, once in
+    // several seconds; told at every control tick the two would be 60 outcomes a second, 165 kB/s.
+    expect(outcomes).toBeLessThan(4 + (2 * SECONDS) / 6);
     expect(bytes / SECONDS).toBeLessThan(1000);
     // And the replica is never farther from the server at a control tick than the tolerances (and what four free ticks add to them).
     expect(worst.r).toBeLessThan(2 * OUTCOME_POSITION_TOLERANCE);

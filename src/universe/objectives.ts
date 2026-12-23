@@ -167,9 +167,11 @@ export class ObjectivesObserver implements MilestoneHost {
   /**
    * After a physics step (dt > 0) or a rails advance (dt = 0) of the island that holds the craft: the record's
    * peaks, the milestone rules (`full`: also those that read orbit elements and patches), the crew. Nothing is
-   * observed while no island holds the craft's vessel.
+   * observed while no island holds the craft's vessel, nor once the objectives have failed: a piece of a lost craft that
+   * falls through the air reaches nothing.
    */
   observe(dt: number, full: boolean): void {
+    if (this.failed) return;
     const a = this.locate();
     if (!a) return;
     this.seen = a;

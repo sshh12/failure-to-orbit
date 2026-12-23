@@ -821,7 +821,7 @@ export class InProcessServer implements ServerHost {
         if (near || far) {
           // (The band and the warm-up are the rules' and the host reads them itself since ee535ed1;
           // the reach is stated because a test may widen a session's.)
-          const n = this.feed.near(accountId, { reach, attitude: nearAttitude });
+          const n = this.feed.near(accountId, { reach, attitude: nearAttitude, far });
           for (const o of n.origins) gate.driver.push(o);
           if (near) {
             gate.lastNearAt = now;

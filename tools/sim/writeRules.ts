@@ -10,7 +10,7 @@
  *             INCLUDED, is its default with a day shortened to a minute, and no lifetime is shorter than
  *             two sweeps. So debris and wrecks (5 s), the outage threshold (2.5 s), arcs (60 s) and the two
  *             pressure floors (60 s, 180 s) stay apart, and the sweep (24 a second) resolves all of them.
- *             Accounts are kept 90 minutes: a staging identity does not outlive a session.
+ *             Accounts are kept 400 minutes: a staging identity does not outlive a day.
  *   local     offline play and tests: the time and physics rules of the default, and every retention on
  *             the wall clock at the largest value a number carries exactly (nothing expires in a session
  *             that has no server to expire it; the contract states no smaller bound).
@@ -81,7 +81,7 @@ export function rulesFiles(): Record<string, RulesFile> {
     staging: withOverrides(
       {
         $comment:
-          'Staging: lifetimes of minutes. Every wall-clock timer, the sweep included, is its default with a day shortened to a minute, and no lifetime is under two sweeps. Staging identities do not outlive a session: an account without ships is deleted after 90 minutes. Derived by tools/sim/writeRules.ts.',
+          'Staging: lifetimes of minutes. Every wall-clock timer, the sweep included, is its default with a day shortened to a minute, and no lifetime is under two sweeps. Staging identities do not outlive a day: an account without ships is deleted after 400 minutes. Derived by tools/sim/writeRules.ts.',
         id: 'staging',
         version,
       },

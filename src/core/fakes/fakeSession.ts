@@ -658,6 +658,7 @@ export class FakeSession implements LocalSession {
       subscribe: () => undefined,
       rename: () => Promise.resolve(refused('rename a craft')),
       abandon: () => Promise.resolve(refused('abandon a craft')),
+      prepare: () => Promise.resolve(refused('stand a vehicle ready')),
       quick: () => undefined,
     });
   }
@@ -2274,6 +2275,10 @@ export class FakeSession implements LocalSession {
           freeAtTick: own || taken ? myTick + 180 * TICKS_PER_SECOND * (i + 1) : null,
           nextLiveTick: own || taken ? myTick + 180 * TICKS_PER_SECOND * (i + 1) : myTick,
           nextCohortTick: null,
+          range: 'open',
+          rangeFromTick: null,
+          vehicleId: own || taken ? this.scenario.vehicle : null,
+          access: null,
         });
       });
     }
