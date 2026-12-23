@@ -15,7 +15,7 @@
  *     seconds without pictures;
  *   - (builder 7) THE ARRIVAL UNDER COVER (menu.ts `cover`): what it waited for and when (the craft's parts, maps not
  *     on screen, the ground of the view, the exposure), the pack reader's megabytes meanwhile (a worker's: not in the
- *     page's network events), when what waits behind the hero was asked for, and a picture of what the cover hides.
+ *     page's network events), when each row of the page's table was asked for, and a picture of what the cover hides.
  *
  * `HERO_CRAFT=<vehicle id>`: the craft is chosen by name on "Choose a craft" (menuDriver.ts `focusCraft`) and the
  * seconds run from that move; without it, the craft the list opens on. `HERO_LINK_MBIT` (default 50) puts the cold
