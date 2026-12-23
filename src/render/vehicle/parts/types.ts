@@ -47,9 +47,44 @@ export interface PartAnim {
 
 export const NEUTRAL_ANIM: Readonly<PartAnim> = { nozzleTemp: 0, soot: 0, frost: 0, clamp: 0, antenna: 0, lamp: 0 };
 
+/**
+ * What a visual may read of a module's state, and the change of each number that is too small to see. A craft at
+ * rest is posed again when one of these has changed, so `PoseInput` shows a visual nothing else: the rest of a state
+ * (the air pressure at a nozzle, an age, a mass flow) differs from frame to frame on a craft nothing happens to.
+ */
+export const POSED_STATE = {
+  engine: { gimbal: 1e-4 },
+  legs: { deploy: 1e-4, compression: 1e-3, broken: 0 },
+  heatShield: { ablatorFraction: 1e-3, surfaceTemp: 1 },
+  dockingPort: { state: 0 },
+} as const satisfies { [T in ModuleState['type']]?: Partial<Record<keyof Extract<ModuleState, { type: T }>, number>> };
+
+type PosedStates = typeof POSED_STATE;
+export type PosedModule = {
+  [T in ModuleState['type']]: Pick<Extract<ModuleState, { type: T }>, Extract<'type' | (T extends keyof PosedStates ? keyof PosedStates[T] : never), keyof Extract<ModuleState, { type: T }>>>;
+}[ModuleState['type']];
+
+const near = (a: unknown, b: unknown, slack: number): boolean =>
+  a === b || (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= slack : Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => near(x, b[i], slack)));
+
+/** Whether a part looks the same in both states of its modules. */
+export function posedAlike(a: readonly PosedModule[], b: readonly PosedModule[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x === y) continue;
+    if (x.type !== y.type) return false;
+    const fields: Readonly<Record<string, number>> | undefined = (POSED_STATE as Partial<Record<ModuleState['type'], Readonly<Record<string, number>>>>)[x.type];
+    for (const key in fields) if (!near(x[key as keyof PosedModule], y[key as keyof PosedModule], fields[key]!)) return false;
+  }
+  return true;
+}
+
 export interface PoseInput {
   def: PartDef;
-  modules: readonly ModuleState[];
+  modules: readonly PosedModule[];
   /** Fairing debris: the petal's sector (`PartSnapshot.panel.index`); null for a whole part. */
   panel: number | null;
   anim: Readonly<PartAnim>;
@@ -149,11 +184,11 @@ export function staticPose(_input: PoseInput, emit: PoseSink): void {
 }
 
 /** Type guard helpers for module states. */
-export function moduleOf<T extends ModuleState['type']>(modules: readonly ModuleState[], type: T, nth = 0): Extract<ModuleState, { type: T }> | null {
+export function moduleOf<M extends PosedModule, T extends M['type']>(modules: readonly M[], type: T, nth = 0): Extract<M, { type: T }> | null {
   let k = 0;
   for (const m of modules) {
     if (m.type === type) {
-      if (k === nth) return m as Extract<ModuleState, { type: T }>;
+      if (k === nth) return m as Extract<M, { type: T }>;
       k++;
     }
   }

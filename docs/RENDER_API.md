@@ -562,7 +562,9 @@ holds the results. Then:
 
 - `?perf=features` puts each feature's draws in a pass of its own, for an exact cost.
 - `?governor=off&scale=1` pins quality and resolution. Where the GPU has no timestamp queries the governor goes by the
-  intervals between frames, and steps down only when the CPU cannot be what is late.
+  intervals between frames, and steps down only when the CPU cannot be what is late. Late frames that are all alike may
+  be the display's: the governor tries its floor for a third of a second, once, and gives the picture back if that
+  brings the frames no sooner.
 - `labs/crowd/` is the game's own features over a pad with parked craft and lamps (`&craft=60&lamps=200&hour=23`).
 - **Measure with the GPU busy.** A fast card clocks down on a light scene and reports two to five times too much.
   `src/app/ballast.ts` (`&ballast=`) loads it.

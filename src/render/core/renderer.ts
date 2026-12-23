@@ -1210,10 +1210,11 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
       applyQualityLimits();
     }
     // Governor and dynamic resolution (off while deterministic).
-    const { intervalMs, cpuMs } = perf.lastFrame();
-    const gpuMs = frameIntervals ? frameIntervals.load(intervalMs, cpuMs, governor, governorCfg) : perf.takeGpuMs();
     if (deterministic || !governorOn) governor = { ...governor, qualityScale: 1, renderScale: governorCfg.renderScaleMax, cooldown: 0 };
-    else governor = governorStep(governor, gpuMs, governorCfg);
+    else if (frameIntervals) {
+      const { intervalMs, cpuMs } = perf.lastFrame();
+      governor = frameIntervals.step(governor, intervalMs, cpuMs, governorCfg);
+    } else governor = governorStep(governor, perf.takeGpuMs(), governorCfg);
     const [rw, rh] = renderSizeFor(governor.renderScale);
     allocateTargets(rw, rh);
     post.resize(displayW, displayH);

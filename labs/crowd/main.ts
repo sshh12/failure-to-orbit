@@ -7,6 +7,7 @@
  */
 import { createMfdPainter, createNavballRenderer } from '@/ui';
 import { createGameFeatures } from '@/app/features';
+import { pressureAtCamera } from '@/camera';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FrameContext, LocalLight, RenderFeature } from '@/core/contracts/render';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
@@ -38,7 +39,7 @@ function places(n: number, spacing: number, clear: number): { e: number; n: numb
   return all.sort((a, b) => Math.hypot(a.e, a.n) - Math.hypot(b.e, b.n) || a.e - b.e || a.n - b.n).slice(0, n);
 }
 
-/** A parked craft in the axes of its body: the snapshot is stated from this every frame, as a landed craft's is. */
+/** A parked craft in the axes of its body: every frame states it anew from this, down to its modules, as a session does. */
 interface Parked {
   of: VesselSnapshot;
   rFixed: Vec3;
@@ -105,7 +106,15 @@ async function boot(): Promise<void> {
     const crowd = parked.map((p) => {
       const r = quat.rotate(b.qFixedToRoot, p.rFixed);
       const v = v3.cross(b.spinRoot, r);
-      return { ...p.of, r, v, rRoot: v3.add(b.rRoot, r), vRoot: v3.add(b.vRoot, v), q: quat.mul(b.qFixedToRoot, p.qFixed) };
+      const rRoot = v3.add(b.rRoot, r);
+      const pressure = pressureAtCamera(loaded, s, s.vessels[0]!, rRoot);
+      const parts = p.of.parts.map((part) => ({
+        ...part,
+        localPos: { ...part.localPos },
+        localRot: { ...part.localRot },
+        modules: part.modules.map((m) => (m.type === 'engine' ? { ...m, ambientPressure: pressure } : { ...m })),
+      }));
+      return { ...p.of, parts, r, v, rRoot, vRoot: v3.add(b.vRoot, v), q: quat.mul(b.qFixedToRoot, p.qFixed) };
     });
     stated = { from: s, with: { ...s, vessels: [...s.vessels, ...crowd] } };
     return stated.with;

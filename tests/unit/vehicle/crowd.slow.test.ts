@@ -66,11 +66,15 @@ function crowd(options: VesselVisualOptions = {}) {
   let index = 0;
   let lights: LocalLight[] = [];
   /** One frame from `distance` m south of the craft; `ahead`: looking at it, or away from it. */
-  const frame = (o: { distance: number; ahead?: boolean; atRest?: boolean; parts?: PartSnapshot[] }): void => {
+  const frame = (o: { distance: number; ahead?: boolean; atRest?: boolean; parts?: PartSnapshot[]; count?: number }): void => {
     const vessel: VesselSnapshot = { ...base.vessels[0]!, parts: o.parts ?? parts, crafts: [{ ...base.vessels[0]!.crafts[0]!, id: 'craft-1', parent: null }] };
-    const snapshot = { ...base, vessels: [vessel] };
     const up = v3.normalize(vessel.r);
     const back = v3.normalize(v3.cross(up, { x: 0.3, y: 0.5, z: 0.8 }));
+    const others = Array.from({ length: (o.count ?? 1) - 1 }, (_, i): VesselSnapshot => {
+      const id = `craft-${i + 2}`;
+      return { ...vessel, id, rRoot: v3.addScaled(vessel.rRoot, back, -40 * (i + 1)), parts: vessel.parts.map((p) => ({ ...p, craftId: id })), crafts: [{ ...vessel.crafts[0]!, id }] };
+    });
+    const snapshot = { ...base, vessels: [vessel, ...others] };
     const z = o.ahead === false ? v3.neg(back) : back;
     const camera: CameraState = { mode: 'chase', kind: 'external', positionRoot: v3.addScaled(vessel.rRoot, back, o.distance), qViewToRoot: quat.fromBasis(v3.cross(up, z), up, z), fovY: 0.8, insideVesselId: null, focusVesselId: null, focusBodyId: null, exposureCompensation: 0, minEv100: null, fillLight: 0 };
     const vessels = buildVesselPoses(snapshot, snapshot, camera, camera).map((v) => ({ ...v, atRest: o.atRest ?? false }));
@@ -92,7 +96,24 @@ function crowd(options: VesselVisualOptions = {}) {
     }
     throw new Error('the feature did not come to rest');
   };
-  return { feature, frame, settle, of: (batch: string) => drawn.filter((d) => d.batch === batch), lights: () => lights };
+  /** From now on, how many parts were posed since it was last asked. */
+  const countPoses = (): (() => number) => {
+    let n = 0;
+    for (const def of new Set(parts.map((p) => p.def))) {
+      const visual = feature.partVisual(def)!;
+      const pose = visual.pose.bind(visual);
+      visual.pose = (input, emit) => {
+        n++;
+        pose(input, emit);
+      };
+    }
+    return () => {
+      const was = n;
+      n = 0;
+      return was;
+    };
+  };
+  return { feature, frame, settle, countPoses, of: (batch: string) => drawn.filter((d) => d.batch === batch), lights: () => lights };
 }
 
 describe('a crowd of craft', () => {
@@ -121,6 +142,46 @@ describe('a crowd of craft', () => {
     const shifted = parts.map((p, i) => (i === parts.length - 1 ? { ...p, localPos: v3.add(p.localPos, { x: 0, y: 1, z: 0 }) } : p));
     c.frame({ distance: 100, atRest: true, parts: shifted });
     expect(c.of('vehicle').filter((d, i) => v3.dist(d.at, resting[i]!.at) > 0.9).length).toBeGreaterThan(0);
+  });
+
+  it('a craft at rest is not posed again for what no one can see of it, and is for what one can', async () => {
+    const c = crowd();
+    await c.settle({ distance: 100, atRest: true });
+    const poses = c.countPoses();
+    /** The parts as a snapshot states them, every object new: the engines' air pressure a rounding error off, their nozzles turned by `gimbal`. */
+    const stated = (k: number, gimbal: number): PartSnapshot[] =>
+      parts.map((p) => ({ ...p, localPos: { ...p.localPos }, localRot: { ...p.localRot }, modules: p.modules.map((m) => (m.type === 'engine' ? { ...m, ambientPressure: 100_399.3125 + (k % 2) * 1e-8, massFlow: k * 1e-12, gimbal: [gimbal, 0] } : { ...m })) }));
+    for (let k = 0; k < 20; k++) c.frame({ distance: 100, atRest: true, parts: stated(k, 0) });
+    expect(poses()).toBe(0);
+    c.frame({ distance: 100, atRest: true, parts: stated(0, 0.08) });
+    expect(poses()).toBe(parts.length);
+    // A nozzle that turns by less than shows in any one frame still arrives where it goes.
+    for (let k = 0; k < 40; k++) c.frame({ distance: 100, atRest: true, parts: stated(k, 0.08 - 0.00005 * k) });
+    expect(poses()).toBeGreaterThan(10 * parts.length);
+  });
+
+  it('distant craft that come into range together are looked at a few a frame, and cost the same in every frame after', async () => {
+    const c = crowd();
+    await c.settle({ distance: 300, count: 12 });
+    const poses = c.countPoses();
+    let most = 0;
+    for (let k = 0; k < 40; k++) {
+      c.frame({ distance: 9000, atRest: true, count: 12 });
+      const posed = poses();
+      // (The first also poses each for its parts, as one that has just come to rest.)
+      if (k > 0) most = Math.max(most, posed);
+    }
+    expect(most).toBeLessThanOrEqual(4 * parts.length);
+    await c.settle({ distance: 9000, atRest: true, count: 12 });
+    expect(c.feature.stats.far).toBe(12);
+    poses();
+    // (What could shine is posed every frame, for itself; no frame poses more than that.)
+    const each = Array.from({ length: 70 }, () => {
+      c.frame({ distance: 9000, atRest: true, count: 12 });
+      return poses();
+    });
+    expect(Math.max(...each)).toBe(Math.min(...each));
+    expect(each[0]).toBeLessThan(12 * parts.length);
   });
 
   it('a craft some pixels across is one model where the craft was, that also casts its shadow; nearer, it has its parts again', async () => {
