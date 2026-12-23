@@ -1,6 +1,7 @@
 {
   "id": "solstice-atoll",
   "name": "Solstice / Atoll station core",
+  "kind": "structure",
   "uses": [
     {
       "assembly": "solstice",

@@ -37,6 +37,7 @@ import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPri
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
 import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
+import { boarded, claim } from './prepared';
 import { repaceFrom } from './fates';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, byAccount, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
@@ -328,8 +329,8 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
   const pilot = u.pilot(accountId);
   if (!pilot) return { ok: false, reason: 'No session' };
   for (const key of ['grace', 'engines']) u.disarm(`${key}:${accountId}`);
-  // A vehicle on its pad does not stay there without its pilot (9.4; session.ts: "the session gives the pad up
-  // earlier with detach()"): rolled back to the hangar, no debris, the pad freed. The removal takes the seat.
+  // A vehicle that stands on its pad stays there ready for the next pilot, or goes back to the hangar (`padGivenUp`; the
+  // removal takes the seat then).
   const onPad = pilot.vesselId !== null ? u.vessel(pilot.vesselId) : null;
   // (One that has lifted off is given up by its pilot's own word only: without her it flies on like any other.)
   if (onPad && onPad.pad !== null && (explicit || standsOnPad(onPad)) && u.pilotsAboard(onPad.id, true).length === 1) padGivenUp(u, onPad, explicit ? 'You left the craft on its pad: it was rolled back to the hangar' : 'The session ended on the pad: the craft was rolled back to the hangar');
@@ -548,7 +549,11 @@ function aheadText(seconds: number): string {
  */
 export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedClockId: string | null): SeatAnswer {
   const before = { vesselId: pilot.vesselId, clockId: pilot.clockId, holding: pilot.holding };
+  const boarding = pilot.vesselId === null ? claim(u, pilot, rec) : null;
+  if (boarding && !boarding.ok) return boarding;
   const answer = seatPilotAt(u, pilot, rec, askedClockId);
+  if (!answer.ok) boarding?.undo();
+  else boarded(u, pilot, rec);
   if (!answer.ok || (before.vesselId === answer.vesselId && before.clockId === answer.clockId && !before.holding)) return answer;
   const clock = u.clocks.get(answer.clockId);
   const ahead = clock ? u.tickOf(clock) - u.liveTick() : 0;

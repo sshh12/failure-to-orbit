@@ -48,25 +48,13 @@ export function standsOnItsPad(pads: readonly Pick<PadState, 'vesselId' | 'state
  * `practice`: a LocalSession (offline): nothing of it is kept, and the lines say so instead of the retention rule.
  * `onItsPad`: whether the craft still stands on its pad (`standsOnItsPad`); null or absent = not stated.
  *
- * A CRAFT THAT HAS NOT CLEARED ITS PAD GOES BACK TO THE HANGAR WHEN IT IS LEFT, FLOWN OR NOT, ON EVERY UNIVERSE
- * (request session-switch-14 and the lead's rulings of 2026-12-08: "one rule in every universe"; the line is the
- * pad's clearance, the rules' `pads.clearAltitude` over the pad and `pads.clearDistance` from it). So there is ONE
- * SENTENCE for it, wherever it is short of the clearance: "<name> goes back to the hangar and the pad is released.
- * Nothing is lost, and nothing is added to My Ships." - in its clamps (`situation` 'prelaunch', which can only be on
- * its pad), and OFF ITS CLAMPS AND NOT YET CLEAR, where the situation alone would say "flies on unattended" (50 m up)
- * or "stays where it is" (hopped and down on the pad again): there the pads store says it (`onItsPad`). The status
- * says what the craft is doing; the lines say only what leaving does, and a craft that goes back has nothing else to
- * lose (no throttle line, no retention line). The page's own universe (a `LocalSession`: `detach`, `attach`,
- * `cycleActiveVessel` and a launch from the seat roll such a craft back and free its pad) and a server's (the
- * directory gives the pad up at the leave: src/universe/sessions.ts `leaveSeat` -> pads.ts `padGivenUp`) do it alike.
- * A craft that has cleared its pad keeps the sentences of where it is.
- * HISTORY: from 2026-12-03 a craft that WAS flown "stays on its pad" and was kept in My
- * Ships, and until 2026-12-08 a never-flown one waited on its pad on the
- * page's own universe; both sentences are gone with those behaviours. The fifth argument was `seatFlown` (flown or
- * not) until request shell-menu-15. FOR app-integration-2: where a server holds the pad for the reservation's
- * seconds after a leave, the sentence follows `PadState.state` and those seconds.
+ * A CRAFT THAT HAS NOT CLEARED ITS PAD is no ship to keep. On a shared universe one that still stands there with its
+ * engines out, at everybody's time, stands ready for its pilot's return (`pads.preparedStay`); any other goes back to the
+ * hangar and its pad is free: `situation` 'prelaunch' says it stands there, and off its clamps, where the situation alone
+ * would say "flies on unattended" or "stays where it is", the pads store does (`onItsPad`). The page's own universe
+ * (`ownUniverse`, and Practice) has one pilot and pads of its own: always the hangar.
  */
-export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<NumberFormat, 'apsis' | 'duration' | 'number'>, practice = false, onItsPad: true | null = null): LeaveOutcome | null {
+export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<NumberFormat, 'apsis' | 'duration' | 'number'>, practice = false, onItsPad: true | null = null, ownUniverse = false): LeaveOutcome | null {
   const formatApsis = fmt.apsis;
   const formatDuration = fmt.duration;
   const v = activeOf(s);
@@ -83,8 +71,8 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
 
   if (v.situation === 'prelaunch' || onItsPad === true) {
     statusParts.unshift(situationWord(v.situation, r, formatApsis));
-    // Rolled back at the leave, flown or not, not kept: a craft that has not cleared its pad is no ship of the account.
-    lines.push(practice ? `${name} goes back to the hangar. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
+    const stands = v.situation === 'prelaunch' && !powered && s.time.relation === 'live';
+    lines.push(!practice && !ownUniverse && stands ? `${name} stands ready on its pad: come back to it within ${formatDuration(rules.pads.preparedStay)}. If a launch waits for the pad it goes back to the hangar. Nothing is lost.` : practice ? `${name} goes back to the hangar. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
     return { status: statusParts.join(' · '), lines, tone: 'calm' };
   }
   if (powered) {

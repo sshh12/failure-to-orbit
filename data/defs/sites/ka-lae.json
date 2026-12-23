@@ -9,6 +9,7 @@
       "name": "Launch Complex 1",
       "offsetEnu": [0, 0],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [117, 377], "rowDeg": 120, "spacing": 25, "slots": 8 },
       "class": "heavy",
       "$comment": "LC-1's own hardware, stated so that a rules document with other class limits does not move it: the launch mount and tower were built around the lunar stack (2,756 t at lift-off, 9.50 m across its widest parts by analyzeVehicle), and the mount opens 9.56 m and takes 3,000 t. The heavy class limits of DEFAULT_PAD_CLASS_LIMITS were set from this pad (request fleet-data-4).",
       "maxLiftoffMass": 3000000,
@@ -39,6 +40,7 @@
         -2590
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [117, 377], "rowDeg": 120, "spacing": 25, "slots": 8 },
       "class": "heavy",
       "flatRadius": 450,
       "blendRadius": 900,
@@ -87,6 +89,7 @@
         650
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [181, -138], "rowDeg": 240, "spacing": 25, "slots": 8 },
       "class": "medium",
       "flatRadius": 300,
       "blendRadius": 600,
@@ -134,6 +137,7 @@
         4820
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [-78, 83], "rowDeg": 80, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -168,6 +172,7 @@
         -6310
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [54, -100], "rowDeg": 275, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -202,6 +207,7 @@
         4040
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [-68, -91], "rowDeg": 340, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -236,6 +242,7 @@
         19700
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [78, -83], "rowDeg": 260, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -270,6 +277,7 @@
         -4960
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [-68, -91], "rowDeg": 340, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -304,6 +312,7 @@
         1940
       ],
       "azimuthDeg": 90,
+      "parking": { "offsetEnu": [-217, -69], "rowDeg": 5, "spacing": 25, "slots": 8 },
       "class": "medium",
       "flatRadius": 300,
       "blendRadius": 600,
@@ -344,6 +353,7 @@
       ]
     }
   ],
+  "standing": [{ "pad": "lc-9", "vehicle": "solstice-kestrel" }],
   "recoveryZones": [
     { "name": "Central Pacific", "latDeg": 5, "lonDeg": -140, "radiusKm": 2000 },
     { "name": "South Pacific", "latDeg": -20, "lonDeg": -122, "radiusKm": 1800 },

@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { carryLimit } from '@/universe/solid';
-import { beside, circular, fly, pick, rig, ship, type Rig } from './fixtures';
+import { beside, circular, debris, fly, pick, rig, ship, type Rig } from './fixtures';
 
 const DAY_S = 86400;
 
@@ -37,25 +37,26 @@ describe('review 1, decisions by insertion order: two directories filled in diff
     expect(b.tick - two.u.liveTick()).toBe(a.tick - one.u.liveTick());
   });
 
-  it('the expiry sweep: the same rows lapse and go, and its report and its effects name them in the same order, whatever order the rows and the accounts were made in', async () => {
+  it('the expiry sweep: the same rows lapse, the same pieces go, and its report and its effects name them in the same order, whatever order the rows and the accounts were made in', async () => {
     const owners = ['ann', 'bob', 'cat', 'dan', 'eve'];
     const build = async (order: readonly number[]): Promise<{ lapsed: string[]; removed: string[]; effects: string[]; deleted: string[] }> => {
       const rg = await rig();
-      // Five owners with two ships each and three pieces of unowned debris, made in the given order; all last seen now.
+      // Five owners with two ships and two spent stages each, made in the given order; all last seen now.
       for (const i of order) {
         const who = owners[i]!;
         rg.u.account(who);
         ship(rg, `${who}-1`, who, circular(rg.mu, 7_000_000 + i * 5000));
         ship(rg, `${who}-2`, who, circular(rg.mu, 7_100_000 + i * 5000));
+        for (const k of [1, 2]) debris(rg, `${who}~${k}`, circular(rg.mu, 7_200_000 + i * 5000 + k * 1000), rg.u.liveTick(), who);
       }
       rg.effects();
       const lapsed: string[] = [];
       const removed: string[] = [];
       const deleted: string[] = [];
       const effects: string[] = [];
-      // A sweep a day for 120 days: every ownership lapses, every unowned craft goes, every account is deleted.
-      for (let day = 0; day < 120; day++) {
-        rg.wait(DAY_S);
+      // A sweep every ten days until every ownership has lapsed and every account is deleted.
+      for (let k = 0; k < 41; k++) {
+        rg.wait(10 * DAY_S);
         const report = rg.u.sweep();
         lapsed.push(...report.lapsed);
         removed.push(...report.removed.map((r) => `${r.vesselId}:${r.reason}`));
@@ -69,7 +70,7 @@ describe('review 1, decisions by insertion order: two directories filled in diff
     expect(one.lapsed).toHaveLength(10);
     expect(one.removed).toHaveLength(10);
     expect(one.deleted).toEqual(owners);
-    // By id within a sweep: all ten lapse in one sweep and go in one sweep.
+    // By id within a sweep: all ten ships lapse in one sweep, and the ten stages go in one.
     expect(one.lapsed).toEqual([...one.lapsed].sort());
     expect(one.effects).toEqual([...one.effects].sort());
     expect(two).toEqual(one);

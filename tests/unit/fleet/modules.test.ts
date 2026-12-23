@@ -110,6 +110,7 @@ describe('a docking port as data', () => {
     const tandem: VehicleDef = {
       id: 'test-tandem',
       name: 'Tandem',
+      kind: 'spacecraft',
       parts: [
         { id: 'a', def: 'pathfinder-bus', parent: null, stageGroup: 'a' },
         { id: 'a-port', def: 'dock-port-c', parent: 'a', parentNode: 'top', node: 'bottom', stageGroup: 'a' },

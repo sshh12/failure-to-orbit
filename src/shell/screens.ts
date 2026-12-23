@@ -9,7 +9,7 @@
  * text field in use. No screen holds a number that is a rule, a pad count or a rate: they are read here.
  */
 import type { DefLibrary, LaunchSiteDef, VehicleDef } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
+import { TICKS_PER_SECOND, type BoardAccess, type LobbySummary, type PadClass, type PadState, type RosterEntry, type UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest, SpawnSlot } from '@/core/contracts/session';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { presentableVehicleIds } from '@/core/access/presentable';
@@ -20,7 +20,7 @@ import { leaveOutcome, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
 import { delayWords } from './notices';
 import { findFriend, friendPad, friendSlot, friendWhen, friendWords, sitesIn } from './friend';
-import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, recommendedPad, type PadRow, type VehicleFit } from './pads';
+import { classOutlook, cohortLeadSeconds, launchesPerHour, launchOverOwnCraft, ownCraftOnPad, padAgain, padRows, readyToBoard, recommendedPad, type PadRow, type VehicleFit } from './pads';
 import { formatSpan, isNever, retentionSentence } from './rulesView';
 import { graticuleOf, mapLook, mapWeight, miniMap, siteMapOf, type Graticule } from './siteMap';
 import { formatSolarClock, solarViewAt } from './solar';
@@ -856,10 +856,15 @@ function padStateWords(ctx: ScreenCtx, r: PadRow): { mark: string; value: string
       if (own !== null) return { mark: 'sh-busy', value: 'In use', caption: `${clipText(own, 24)} is on it` };
       return { mark: 'sh-busy', value: 'In use', caption: wait ?? 'no free slot in sight' };
     }
+    case 'prepared': {
+      const vehicle = r.state.vehicleId !== null ? ctx.deps.defs.vehicles[r.state.vehicleId] : undefined;
+      const name = vehicle ? clipText(vehicle.name, 24) : 'A craft';
+      return readyToBoard(r.state, ctx.deps.identity?.callsign() ?? null) ? { mark: 'sh-free', value: 'Board', caption: `${name} stands ready` } : { mark: 'sh-busy', value: 'Taken', caption: `${name} stands ready` };
+    }
     case 'safing':
       return { mark: 'sh-busy', value: 'Being made safe', caption: wait ?? 'soon' };
     case 'closed':
-      return { mark: 'sh-shut', value: 'Closed', caption: 'the range is not clear' };
+      return { mark: 'sh-shut', value: 'Closed', caption: 'something stands on its mount' };
   }
 }
 
@@ -959,6 +964,20 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
   const tooSmall = site ? rowsOf(site).length - usable.length : 0;
   const list = el('div', 'sh-list');
   const choose = (r: (typeof usable)[number]): void => {
+    // (Asked for as the pad is now: the row says what it was when the text was last written.)
+    const state = states().find((s) => s.siteId === r.siteId && s.padId === r.padId) ?? null;
+    const ready = ctx.practice ? null : readyToBoard(state, ctx.deps.identity?.callsign() ?? null);
+    if (ready) {
+      const name = deps.defs.vehicles[ready.vehicleId]?.name ?? 'The craft';
+      ctx.modal({
+        name: 'board',
+        title: `Board the craft on ${r.name}?`,
+        body: [`${name} stands ready there. Once you are aboard it is yours to fly.`],
+        primary: { text: 'Board it', run: () => () => ctx.resume(ready.vesselId, name) },
+        secondary: { text: 'Stay here' },
+      });
+      return;
+    }
     ctx.sel.siteId = r.siteId;
     ctx.sel.padId = r.padId;
     ctx.sel.slot = { kind: 'live' };
@@ -1224,8 +1243,47 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   const queue = waitingHere() ? queueCard(ctx) : null;
   const closed = !ctx.practice ? liveClosedReason(ctx) : null;
   const launch = primary('launch-commit', 'Launch', pad.name, () => ctx.launch(request()), deps.keys.label('Enter'), closed);
+  // The other way to have this craft on this pad: stood ready with nobody aboard, for whoever is named.
+  const standReady = (): void => {
+    let access: BoardAccess = 'owner';
+    const who = el('div', 'sh-seg');
+    const choices = (['owner', 'crew', 'anyone'] as const).map((a) => {
+      const b = focusable(el('button', 'sh-seg-b'), `access-${a}`, () => {
+        access = a;
+        paint();
+      });
+      b.textContent = a === 'owner' ? 'Only me' : a === 'crew' ? 'My linked pilots' : 'Anyone';
+      who.append(b);
+      return { a, b };
+    });
+    const paint = (): void => {
+      for (const { a, b } of choices) b.setAttribute('aria-pressed', String(a === access));
+    };
+    paint();
+    const r = request();
+    ctx.modal({
+      name: 'standReady',
+      title: `Stand it ready on ${pad.name}?`,
+      body: [`It stands on the pad with nobody aboard for ${spanOf(ctx, rules.pads.preparedStay)} at a time. When launches wait for the pad you are told, and have ${spanOf(ctx, rules.pads.preparedNotice)} to board it.`, el('div', 'sh-group', el('div', 'sh-label', 'Who may board it'), who)],
+      primary: {
+        text: 'Stand it ready',
+        run: async () => {
+          const answer = await ctx.session.universe.prepare({ vehicleId: r.vehicleId, site: site.id, pad: pad.id, name: r.name, access }).catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : String(e) }));
+          if (!answer.ok) return answer.reason ?? 'The pad was not given.';
+          return () => {
+            ctx.note(`⁨${clipText(r.name, NAME_MAX)}⁩ stands ready on ${pad.name}.`);
+            ctx.send({ type: 'back' });
+          };
+        },
+      },
+      secondary: { text: 'Not now' },
+    });
+  };
   if (queue) foot.append(queue.root);
-  else foot.append(launch.root);
+  else {
+    foot.append(launch.root);
+    if (!ctx.practice && closed === null) foot.append(el('div', 'sh-btns', button('stand-ready', 'Stand it ready for later', standReady)));
+  }
   const live = (): void => {
     const slot = slotNow();
     setText(when, sel.friend !== null && !ctx.practice ? friendWhen(sel.friend, friend(), ctx.linkUp()) : slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
@@ -1341,10 +1399,8 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
   let shown = '';
   const live = (): void => {
     const snap = deps.snapshot();
-    // A craft that has not cleared its pad goes back to the hangar when it is left, flown or not, on every universe:
-    // off its clamps it is the pads store that
-    // says it still stands on its pad.
-    const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId)) : null;
+    // (Off its clamps it is the pads store that says it still stands on its pad.)
+    const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId), ctx.session.stores.link.get().state === 'local') : null;
     const vessel = snap && snap.activeVesselId !== null ? snap.vessels.find((v) => v.id === snap.activeVesselId) : undefined;
     // No pause exists: say what the craft does meanwhile, as it is (it does not "keep flying" on the pad).
     const doing = vessel?.situation === 'prelaunch' ? 'Your craft stands on the pad' : vessel?.situation === 'landed' || vessel?.situation === 'splashed' ? 'Your craft is at rest' : 'Nothing is paused: your craft keeps flying';

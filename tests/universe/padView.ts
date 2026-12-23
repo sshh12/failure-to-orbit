@@ -8,7 +8,7 @@
  *   unflownPastHold  no seat its session has not flown to is still on its pad after `pads.reservationHold` of
  *                    up-time (it is rolled back, the pad freed and the session told);
  *   stayPastCap      no vehicle its session flew to is still on its pad after `pads.maxStayUpTime` of up-time
- *                    (the cap that only rolls back).
+ *                    (the cap that only rolls back). One that stands ready with nobody aboard has no such stay.
  *
  * The watch sees a vehicle first at the check after the operation that seated it, and its session's first
  * flight at the check after that: both ages are therefore never over-stated, and a violation is one.
@@ -41,7 +41,7 @@ export function lookAtPads(u: Universe, w: PadWatch, where: string, slackMs = 10
     f.keys.add(`${where}|${key}`);
   };
   const flown = new Set<string>();
-  // A SEAT is a session's: a vehicle whose pilot has left is no seat any more (it is the keep-out recovery's, 9.4).
+  // A SEAT is a session's: a vehicle whose pilot has left is no seat any more (it stands ready for the next one).
   const seated = new Set<string>();
   for (const p of u.pilots.values()) {
     if (p.vesselId === null) continue;
@@ -56,12 +56,10 @@ export function lookAtPads(u: Universe, w: PadWatch, where: string, slackMs = 10
     let s = w.standing.get(rec.id);
     if (!s || s.pad !== rec.pad) w.standing.set(rec.id, (s = { pad: rec.pad, seenUpMs: up, flownUpMs: null }));
     if (s.flownUpMs === null && flown.has(rec.id)) s.flownUpMs = up;
-    if (rec.clockId !== null) {
-      const key = `${rec.pad}@${rec.clockId}`;
-      const list = byPadAndClock.get(key);
-      if (list) list.push(rec.id);
-      else byPadAndClock.set(key, [rec.id]);
-    }
+    // (Nobody aboard: the stay begins anew with the next pilot.)
+    if (!seated.has(rec.id) && u.pilotsAboard(rec.id).length === 0 && rec.status === 'passive') Object.assign(s, { seenUpMs: up, flownUpMs: null });
+    const key = `${rec.pad}@${rec.clockId ?? u.live.id}`;
+    byPadAndClock.set(key, [...(byPadAndClock.get(key) ?? []), rec.id]);
     const hold = u.rules.pads.reservationHold * 1000;
     const cap = u.rules.pads.maxStayUpTime * 1000;
     if (s.flownUpMs === null && seated.has(rec.id) && up - s.seenUpMs > hold + slackMs) note('unflownPastHold', rec.id, `${rec.id} has stood unflown on ${rec.pad} for ${((up - s.seenUpMs) / 1000).toFixed(1)} s of up-time (the hold is ${hold / 1000} s)`);

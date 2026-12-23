@@ -622,7 +622,7 @@ function sequence(seed: number, rg: Rig, pads: PadWatch, operations: [string, nu
 describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
   it(`${SEQUENCES} random sequences of ${OPS} operations hold every invariant after every operation`, async () => {
     // Lifetimes of minutes (the staging values), so that expiry happens inside a sequence.
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
     let operations = 0;
     let vessels = 0;
     let grants = 0;
@@ -669,7 +669,7 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
   // and the first sequences that go red with either rule of the limit removed (seed 20, operation 81, without the
   // stop at the limit; seed 89, operation 93, without the plan made again). The invariant is the lane's own.
   it('the carry limit holds through the sequences that found it open (seeds 549, 146, 20 and 89): no clock runs faster than real time on a plan that passes the limit of a craft whose owner has not accepted', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
     const faults: string[] = [];
     for (const seed of [549, 146, 20, 89]) {
       try {
@@ -752,7 +752,7 @@ describe('a directory killed and restored from its store goes on as the one that
   }
 
   it(`the first lane: ${RESTORE_SEQUENCES} sequences, each also killed and restored every 5 to 17 operations: every answer, effect, write and timer equal`, async () => {
-    await lane('the first lane', rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } }), OPERATIONS);
+    await lane('the first lane', rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } }), OPERATIONS);
   }, 1_800_000);
 
   it(`the pad crowd: ${RESTORE_SEQUENCES} sequences, each also killed and restored every 5 to 17 operations: every answer, effect, write and timer equal`, async () => {

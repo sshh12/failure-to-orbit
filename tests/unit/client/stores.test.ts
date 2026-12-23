@@ -124,7 +124,7 @@ describe('the poller of the public documents against a publisher in process', ()
   let busy: { a: number | null; b: number | null } = { a: null, b: null };
   let pollAfterS = 4;
   let censusPollS = 1;
-  const pads: PadState[] = [{ siteId: 'site', padId: 'p1', class: 'heavy', state: 'free', accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: null, nextCohortTick: null }];
+  const pads: PadState[] = [{ siteId: 'site', padId: 'p1', class: 'heavy', state: 'free', accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: null, nextCohortTick: null, range: 'open', rangeFromTick: null, vehicleId: null, access: null }];
   const feed: FeedEvent[] = [{ id: 'f1', wallMs: 1, tick: null, kind: 'notice', text: 'The range is open', vesselIds: [], callsigns: [], provisional: false }];
 
   const publisher: HttpFetch = (url) => {
@@ -406,7 +406,7 @@ describe('the stores from the socket, through the real server half', () => {
 
   it('pads, prompts, the feed and the relevant set of the socket reach their stores', async () => {
     const s = bot.session.stores;
-    const pad: PadState = { siteId: 'site', padId: 'p1', class: 'heavy', state: 'occupied', accountId: 'bob', callsign: 'BOB', vesselId: 'b1', freeAtTick: 9, nextLiveTick: null, nextCohortTick: null };
+    const pad: PadState = { siteId: 'site', padId: 'p1', class: 'heavy', state: 'occupied', accountId: 'bob', callsign: 'BOB', vesselId: 'b1', freeAtTick: 9, nextLiveTick: null, nextCohortTick: null, range: 'open', rangeFromTick: null, vehicleId: null, access: null };
     push({ type: 'pads', pads: [pad] });
     push({ type: 'feed', events: [{ id: 'f1', wallMs: 1, tick: null, kind: 'notice', text: 'one', vesselIds: [], callsigns: [], provisional: false }] });
     push({ type: 'feed', events: [{ id: 'f2', wallMs: 2, tick: null, kind: 'notice', text: 'two', vesselIds: [], callsigns: [], provisional: false }] });

@@ -21,6 +21,7 @@ import type {
   MovedShip,
   PadClass,
   PadState,
+  BoardAccess,
   Prompt,
   RemovedShip,
   PilotPlace,
@@ -442,11 +443,17 @@ export const conjunction: Codec<Conjunction> = struct<Conjunction>({
 export const PAD_CLASSES = exhaustive<PadClass>()(['light', 'medium', 'heavy'] as const);
 export const padClass = enumOf<PadClass>(PAD_CLASSES);
 
+export const boardAccess = enumOf(exhaustive<BoardAccess>()(['owner', 'crew', 'anyone'] as const));
+
 export const padState: Codec<PadState> = struct<PadState>({
   siteId: id,
   padId: id,
   class: padClass,
-  state: enumOf(['free', 'reserved', 'occupied', 'safing', 'closed'] as const),
+  state: enumOf(['free', 'reserved', 'occupied', 'prepared', 'safing', 'closed'] as const),
+  range: enumOf(['open', 'count', 'hot', 'safing'] as const),
+  rangeFromTick: nullable(tick),
+  vehicleId: nullable(id),
+  access: nullable(boardAccess),
   accountId: nullable(id),
   callsign: nullable(id),
   vesselId: nullable(id),
@@ -874,12 +881,21 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     classLimits: perClassLimits,
     restRecoveryTime: f64,
     rangeSafetyAltitude: f64,
+    rangeTop: f64,
+    rangeWarning: f64,
+    mountRadius: perClassNumber,
+    towRadius: perClassNumber,
+    preparedStay: f64,
+    preparedNotice: f64,
+    preparedPerAccount: f64,
+    preparedShare: f64,
+    rollOutTime: f64,
   }),
   expiry: struct<R['expiry']>({
     craftRetention: f64,
+    structureRetention: f64,
     shipSlots: f64,
-    unownedAssemblyRetention: f64,
-    unownedCraftRetention: f64,
+    structureSlots: f64,
     debrisRetention: f64,
     debrisPerAccount: f64,
     unownedPerSoi: f64,

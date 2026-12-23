@@ -12,6 +12,7 @@ import { releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './expiry';
+import { hasCraft } from './kinds';
 import { watchFate } from './fates';
 import { DIRECTORY_ACCOUNT, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type VesselRec } from './records';
 import { rescreenAgainst } from './screening';
@@ -301,22 +302,22 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
  * part counts from its owner's last session, or from the lapse: nothing here.
  */
 function leftEveryIsland(u: UniverseCore, rec: VesselRec): void {
-  if (rec.crafts.some((c) => c.command)) return;
+  if (hasCraft(u, rec)) return;
   rec.expiryBaseWallMs = u.wall;
 }
 
 /** A fragment (under `contact.fragmentMassLimit`, no command aboard) whose `contact.fragmentLifetime` of simulation is over at `tick`: its age counts from the tick its youngest craft became part of it (the separation that made it). */
 export function fragmentExpired(u: UniverseCore, rec: VesselRec, tick: number): boolean {
   const c = u.rules.contact;
-  if (rec.massKg >= c.fragmentMassLimit || rec.crafts.some((x) => x.command)) return false;
+  if (rec.massKg >= c.fragmentMassLimit || hasCraft(u, rec)) return false;
   let born = -Infinity;
   for (const x of rec.crafts) born = Math.max(born, x.joinedTick);
   return Number.isFinite(born) ? tick - born > ticksOf(c.fragmentLifetime) : true;
 }
 
-/** No command part is aboard and no pilot has it as a target: the Reduced tier may fly it (6.2, lead decision of 2026-11-24: the Reduced tier is for debris only). */
+/** No craft is aboard and no pilot has it as a target: the Reduced tier may fly it (6.2, lead decision of 2026-11-24: the Reduced tier is for debris only). */
 export function isDebrisRow(u: UniverseCore, rec: VesselRec): boolean {
-  if (rec.crafts.some((c) => c.command)) return false;
+  if (hasCraft(u, rec)) return false;
   for (const p of u.pilots.values()) if (p.target === rec.id || p.vesselId === rec.id) return false;
   return true;
 }

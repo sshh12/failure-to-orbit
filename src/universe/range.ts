@@ -1,0 +1,246 @@
+/**
+ * THE RANGE: what may stand near a pad, what is cleared and what is towed, and the one case in which it destroys.
+ *
+ * The ground around a pad is open: anybody walks, drives, lands and parks there. A pad is blocked only by what stands on
+ * its MOUNT. Wreckage in the keep-out is cleared; a craft is never deleted: it is towed to the pad's parking row when a
+ * launch is about to need the place.
+ *
+ * A failed launcher does not fall on the next player's rocket: that is all range safety protects. It destroys only a
+ * launch (or a piece of one) that has not left the range yet, that comes down, and whose impact point lies in the
+ * keep-out of a pad where another vehicle stands, and only after a warning.
+ */
+import { isAssemblyId, launchedCraftId } from '@/sim/vessel';
+import { releaseCopy } from './claims';
+import type { UniverseCore } from './core';
+import { removeVessel } from './expiry';
+import { appeared, islandInput, stamp, toPassive } from './islands';
+import { hasCraft } from './kinds';
+import { padsOf, standsOnPad } from './pads';
+import { ticksOf, type PadRec, type VesselRec } from './records';
+import { endSeat } from './sessions';
+
+/** The great-circle distance of a point from a pad, on the body's reference sphere: the one measure of every radius of a pad. */
+function distanceFrom(u: Pick<UniverseCore, 'system'>, pad: Pick<PadRec, 'bodyId' | 'latitude' | 'longitude'>, latitude: number, longitude: number): number {
+  const c = Math.sin(latitude) * Math.sin(pad.latitude) + Math.cos(latitude) * Math.cos(pad.latitude) * Math.cos(longitude - pad.longitude);
+  return Math.acos(Math.max(-1, Math.min(1, c))) * u.system.body(pad.bodyId).radius;
+}
+
+/** True when a landed row stands within `radius` of the pad's mount. */
+function standsWithin(u: UniverseCore, pad: PadRec, rec: VesselRec, radius: number): boolean {
+  return rec.landed && rec.bodyId === pad.bodyId && distanceFrom(u, pad, rec.x, rec.y) <= radius;
+}
+
+export const onMount = (u: UniverseCore, pad: PadRec, rec: VesselRec): boolean => standsWithin(u, pad, rec, pad.mountRadius);
+
+/** A point on the ground is inside a pad's keep-out radius. */
+export function inKeepOut(u: Pick<UniverseCore, 'system'>, pad: Pick<PadRec, 'bodyId' | 'latitude' | 'longitude' | 'keepOutRadius'>, point: { latitude: number; longitude: number }): boolean {
+  return distanceFrom(u, pad, point.latitude, point.longitude) <= pad.keepOutRadius;
+}
+
+/**
+ * Everything at rest on the ground that stands on no pad of its own, by id: the passive rows and the landed vessels of
+ * the islands, whoever is aboard.
+ */
+export function restingRows(u: UniverseCore): VesselRec[] {
+  const out: VesselRec[] = [];
+  for (const id of u.wanderers) {
+    const rec = u.vessels.get(id);
+    if (rec && rec.landed && rec.pad === null) out.push(rec);
+  }
+  for (const island of u.islands.values()) {
+    if (island.dissolved) continue;
+    for (const id of island.vessels) {
+      const rec = u.vessels.get(id);
+      // (A vehicle that has cleared its pad is at rest again when its island SAYS so, in a report after the clearance.)
+      if (rec && rec.landed && rec.pad === null && (rec.clearedTick === null || rec.headTick > rec.clearedTick)) out.push(rec);
+    }
+  }
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** How long what stands on the pad's mount still blocks it, ticks: until the range takes the last of it away, and a safing at least while anything is there; 0 when it is clear. */
+export function mountWait(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u)): number {
+  const after = ticksOf(u.rules.pads.restRecoveryTime);
+  let wait = 0;
+  for (const rec of resting) {
+    if (rec.headTick > tick || !onMount(u, pad, rec)) continue;
+    const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
+    const rested = island ? (rec.restSinceTick === null ? 0 : island.tick - rec.restSinceTick) : tick - rec.headTick;
+    wait = Math.max(wait, after - rested, ticksOf(u.rules.pads.safingTime));
+  }
+  return wait;
+}
+
+/** True when anything stands on the pad's mount at `tick`: the pad takes no vehicle then. */
+export function mountBlocked(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u)): boolean {
+  return resting.some((rec) => rec.headTick <= tick && onMount(u, pad, rec));
+}
+
+/** Clear wreckage: a reserved piece waits for its release (U4). */
+function clearAway(u: UniverseCore, rec: VesselRec): boolean {
+  if (rec.reservation !== null) {
+    const list = u.deferred.get(rec.id) ?? [];
+    if (!list.some((d) => d.kind === 'safing')) list.push({ kind: 'safing', reason: 'recovered' });
+    u.deferred.set(rec.id, list);
+    return false;
+  }
+  return removeVessel(u, rec, 'recovered', rec.islandId !== null) === 'removed';
+}
+
+/** The safing of a pad: the wreckage at rest inside its keep-out goes. Craft stay where they stand. */
+export function clearWreckage(u: UniverseCore, pad: PadRec, tick: number): void {
+  for (const rec of restingRows(u)) {
+    if (rec.headTick > tick || !standsWithin(u, pad, rec, pad.keepOutRadius) || hasCraft(u, rec) || u.pilotsAboard(rec.id, true).length > 0) continue;
+    clearAway(u, rec);
+  }
+}
+
+/** The first free stand of the pad's parking row; a full row goes on in its direction. Null when the pad has none. */
+function freeStand(u: UniverseCore, pad: PadRec, rec: VesselRec): { latitude: number; longitude: number } | null {
+  const row = pad.parking;
+  if (!row) return null;
+  const metre = 1 / u.system.body(pad.bodyId).radius;
+  const parked = [...u.vessels.values()].filter((o) => o !== rec && o.status !== 'tombstone' && o.landed && o.bodyId === pad.bodyId);
+  const along = (row.rowDeg * Math.PI) / 180;
+  for (let k = 0; k <= parked.length; k++) {
+    const east = row.offsetEnu[0] + Math.sin(along) * row.spacing * k;
+    const north = row.offsetEnu[1] + Math.cos(along) * row.spacing * k;
+    const at = { latitude: pad.latitude + north * metre, longitude: pad.longitude + (east * metre) / Math.cos(pad.latitude) };
+    if (!parked.some((o) => distanceFrom(u, { bodyId: pad.bodyId, ...at }, o.x, o.y) < row.spacing * 0.8)) return at;
+  }
+  return null;
+}
+
+/**
+ * TOW a craft nobody sits in to the pad's parking row. Every island that shows it lets its copy go first, and a member
+ * of an island is taken out of it. False when it cannot be moved now (it moves, or another island has committed it):
+ * it stays where it stands, and the range looks again a second later.
+ */
+function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): boolean {
+  if (u.pilotsAboard(rec.id, true).length > 0 || (rec.reservation?.committed ?? false) || u.busy.has(rec.id)) return false;
+  const to = freeStand(u, pad, rec);
+  if (!to) return false;
+  if (rec.status !== 'passive' && !toPassive(u, rec.id)) return false;
+  for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) if (island.copies.has(rec.id)) releaseCopy(u, island, rec.id, 'parted');
+  if (u.vessels.get(rec.id) !== rec || rec.reservation !== null) return false;
+  const distance = distanceFrom(u, { bodyId: pad.bodyId, latitude: rec.x, longitude: rec.y }, to.latitude, to.longitude);
+  u.unindexPassive(rec);
+  // (The pad's ground is level: the height over the reference sphere stays, and the host that holds the vessel states it exactly.)
+  u.setState(rec, Math.max(rec.headTick, tick), rec.bodyId, true, { x: to.latitude, y: to.longitude, z: rec.z }, { x: 0, y: 0, z: 0 });
+  rec.restSinceTick = null;
+  u.chains.delete(rec.id);
+  u.indexPassive(rec);
+  u.writeRow(rec);
+  appeared(u, rec, null);
+  u.effect({ kind: 'towed', vesselId: rec.id, latitude: to.latitude, longitude: to.longitude, tick: rec.headTick });
+  for (const c of rec.crafts) {
+    if (c.ownerId === null || !u.pilots.get(c.ownerId)?.connected) continue;
+    u.effect({ kind: 'notice', accountIds: [c.ownerId], notice: 'range', text: `RANGE: ${c.name} stood too near pad ${pad.padId} and was towed ${Math.round(distance)} m to its parking row`, vesselIds: [rec.id], untilUpMs: null });
+  }
+  u.rangeMoved(rec, pad.key, distance);
+  return true;
+}
+
+/** The count of a pad has begun: what stands unattended within its tow radius is towed, and the pilots inside its keep-out are told once. */
+export function clearForLaunch(u: UniverseCore, pad: PadRec, launcher: VesselRec, tick: number, tell: boolean): void {
+  const near: string[] = [];
+  for (const rec of restingRows(u)) {
+    if (rec.id === launcher.id || rec.headTick > tick || !standsWithin(u, pad, rec, pad.keepOutRadius)) continue;
+    const aboard = u.pilotsAboard(rec.id, true);
+    for (const p of aboard) near.push(p.accountId);
+    if (aboard.length === 0 && hasCraft(u, rec) && standsWithin(u, pad, rec, pad.towRadius)) tow(u, rec, pad, tick);
+  }
+  if (tell && near.length > 0) u.effect({ kind: 'notice', accountIds: near.sort(), notice: 'range', text: `RANGE: a launch from pad ${pad.padId} is about to begin: stand clear`, vesselIds: [launcher.id], untilUpMs: null });
+}
+
+/**
+ * The range's look at what rests near its pads, once a second: wreckage in a keep-out is cleared `restRecoveryTime`
+ * after it came to rest; a craft left on a mount is towed then, its pilot told first and put out of the seat. Returns
+ * the ids of what was cleared or towed.
+ */
+export function recoverResting(u: UniverseCore): string[] {
+  const out: string[] = [];
+  const after = ticksOf(u.rules.pads.restRecoveryTime);
+  const pads = [...padsOf(u).values()];
+  for (const rec of restingRows(u)) {
+    const craft = hasCraft(u, rec);
+    const pad = pads.find((p) => standsWithin(u, p, rec, craft ? p.mountRadius : p.keepOutRadius));
+    if (!pad) {
+      rec.restSinceTick = null;
+      continue;
+    }
+    // When it came to rest there, on the clock it is on: a passive row at its head; a vessel of an island at the tick
+    // this pass first found it (its head moves with every report of its island).
+    const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
+    const now = island ? island.tick : u.liveTick();
+    if (island && rec.restSinceTick === null) {
+      rec.restSinceTick = now;
+      const pilots = u.pilotsAboard(rec.id).map((p) => p.accountId);
+      if (pilots.length > 0) u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE: you stand on the mount of pad ${pad.padId}: move off, or the craft is towed in ${Math.round(u.rules.pads.restRecoveryTime)} s`, vesselIds: [rec.id], untilUpMs: null });
+    }
+    if (now - (island ? rec.restSinceTick! : rec.headTick) < after) continue;
+    if (!craft) {
+      if (clearAway(u, rec)) out.push(rec.id);
+      continue;
+    }
+    for (const p of u.pilotsAboard(rec.id, true)) endSeat(u, p.accountId, true);
+    if (tow(u, rec, pad, now)) out.push(rec.id);
+  }
+  return out;
+}
+
+/**
+ * The launched craft at the top of the lineage of everything a row is made of: a launched craft is its own (its vessel
+ * id is its craft id); a piece it shed is named after it (`<launched craft>~<root part>`, its craft
+ * `<launched craft>.<root part>`); an assembly has those of its craft.
+ */
+function launchersOf(rec: Pick<VesselRec, 'id' | 'crafts'>): Set<string> {
+  const out = new Set<string>([rec.id]);
+  for (const c of rec.crafts) out.add(launchedCraftId(c.craftId));
+  const tilde = rec.id.indexOf('~');
+  if (tilde > 0 && !isAssemblyId(rec.id)) out.add(rec.id.slice(0, tilde));
+  return out;
+}
+
+/** A piece of a launch that the range still judges is judged too (called where a vessel is divided). */
+export function inheritRange(u: UniverseCore, piece: VesselRec): void {
+  if (!piece.landed && [...launchersOf(piece)].some((id) => u.vessels.get(id)?.underRange)) piece.underRange = true;
+}
+
+/** The pad an impact point threatens: another vehicle stands on it at `tick` (the timetable is one line of ticks across all clocks). */
+function threatenedPad(u: UniverseCore, rec: VesselRec, tick: number, impact: { latitude: number; longitude: number }): PadRec | null {
+  const own = launchersOf(rec);
+  for (const pad of padsOf(u).values()) {
+    if (pad.bodyId !== rec.bodyId || pad.key === rec.pad || !inKeepOut(u, pad, impact)) continue;
+    const at = pad.timetable.at(tick);
+    const there = at?.vesselId != null && !own.has(at.vesselId) ? u.vessels.get(at.vesselId) : undefined;
+    if (there && standsOnPad(there)) return pad;
+  }
+  return null;
+}
+
+/**
+ * RANGE SAFETY, at a look of the host of the vessel's island. `altitude` over the reference sphere; `falling`: it comes
+ * down; `impact`: where it would come down if nothing acted on it from here on. True when it was destroyed: a journaled
+ * `destruct` input of its island, and a notice that says so.
+ */
+export function rangeSafety(u: UniverseCore, vesselId: string, altitude: number, falling: boolean, impact: { latitude: number; longitude: number } | null): boolean {
+  const rec = u.vessels.get(vesselId);
+  const island = rec?.islandId ? u.islandRec(rec.islandId) : null;
+  if (!rec || !island || !rec.underRange || altitude >= u.rules.pads.rangeSafetyAltitude) return false;
+  const pad = impact ? threatenedPad(u, rec, island.tick, impact) : null;
+  if (!pad) {
+    rec.rangeWarnedTick = null;
+    return false;
+  }
+  const pilots = u.pilotsAboard(vesselId).map((p) => p.accountId);
+  if (rec.rangeWarnedTick === null) {
+    rec.rangeWarnedTick = island.tick;
+    if (pilots.length > 0) u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE: you fall toward pad ${pad.padId}, where another vehicle stands: turn away, or the range destroys the craft`, vesselIds: [vesselId], untilUpMs: null });
+  }
+  if (!falling || island.tick - rec.rangeWarnedTick < ticksOf(u.rules.pads.rangeWarning)) return false;
+  islandInput(u, island, { ...stamp(island), kind: 'destruct', vesselId });
+  u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE SAFETY: destroyed, it was falling on the vehicle that stands on pad ${pad.padId}`, vesselIds: [vesselId], untilUpMs: null });
+  u.effect({ kind: 'log', what: 'rangeSafety', detail: `${vesselId} over ${pad.key}` });
+  return true;
+}

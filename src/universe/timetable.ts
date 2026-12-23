@@ -10,6 +10,8 @@
  * ends with clearance plus safing; where another interval follows, the stay ends there (a roll-back,
  * never an overlap).
  */
+import type { BoardAccess } from '@/core/contracts/net';
+
 export interface PadInterval {
   fromTick: number;
   /** One past the last tick of the interval. */
@@ -20,9 +22,10 @@ export interface PadInterval {
   /**
    * 'warming': BOOKED BEFORE THE SEAT, the pad's ground made ready by the host (no
    * vessel yet, the account's waiting request is served by it, `QueueEntry.pad`); 'reserved': seated, not flown to;
-   * 'occupied': flown to; 'safing': cleared, safing runs; 'done': history.
+   * 'occupied': flown to; 'prepared': a vehicle stands ready with nobody aboard; 'safing': cleared, safing runs;
+   * 'done': history.
    */
-  phase: 'warming' | 'reserved' | 'occupied' | 'safing' | 'done';
+  phase: 'warming' | 'reserved' | 'occupied' | 'prepared' | 'safing' | 'done';
   /**
    * WHAT THE INTERVAL'S TIMERS ARE MADE OF (pads.armInterval; review 1, finding 1). Every timer of a pad
    * belongs to ONE interval and is a function of these fields, so a directory restored from its store arms
@@ -38,8 +41,19 @@ export interface PadInterval {
   stayDeadlineTick: number | null;
   stayExtended: boolean;
   graceUntilUpMs: number | null;
+  /** Ticks the count (the pilot armed) and the engines began at; null when they have not, or were stopped again. */
+  countTick: number | null;
+  hotTick: number | null;
+  /**
+   * A VEHICLE THAT STANDS READY (null: it was never prepared).
+   *   access      who may take its seat;
+   *   ownerId     whose it is while nobody has flown it; null: the site's;
+   *   by          'order': asked for by its owner; 'site': the site keeps one there; 'pilot': its pilot stepped out;
+   *   sinceUpMs   up-time it has stood ready since;
+   *   yieldUpMs   up-time it goes back to the hangar at because a launch waits for the pad; null while nobody does.
+   */
+  ready: { access: BoardAccess; ownerId: string | null; by: 'order' | 'site' | 'pilot'; sinceUpMs: number; yieldUpMs: number | null } | null;
 }
-
 
 /**
  * WHAT NAMES AN INTERVAL WITHIN ITS PAD, for ever: the vehicle that stands in it (an id is never reused, and a
@@ -107,7 +121,7 @@ export class PadTimetable {
   /** Book [fromTick, fromTick + length). Throws when it would overlap: the caller asks `isFree` first. */
   book(fromTick: number, length: number, who: { vesselId: string | null; accountId: string | null; clockId: string; upMs?: number }): PadInterval {
     if (!this.isFree(fromTick, length)) throw new Error(`pad timetable: [${fromTick}, ${fromTick + length}) overlaps an interval`);
-    const interval: PadInterval = { fromTick, toTick: fromTick + length, vesselId: who.vesselId, accountId: who.accountId, clockId: who.clockId, phase: 'reserved', seatedUpMs: who.upMs ?? 0, flownUpMs: null, stayDeadlineTick: null, stayExtended: false, graceUntilUpMs: null };
+    const interval: PadInterval = { fromTick, toTick: fromTick + length, vesselId: who.vesselId, accountId: who.accountId, clockId: who.clockId, phase: 'reserved', seatedUpMs: who.upMs ?? 0, flownUpMs: null, stayDeadlineTick: null, stayExtended: false, graceUntilUpMs: null, countTick: null, hotTick: null, ready: null };
     this.intervals.splice(this.firstEndingAfter(fromTick), 0, interval);
     this.changed?.(interval);
     return interval;

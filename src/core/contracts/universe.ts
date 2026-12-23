@@ -198,10 +198,13 @@ export interface VesselLive {
   /** The census and planning revision of the row, and the up-time the census was last told of a manoeuvre. */
   revision: number;
   toldUpMs: number;
-  /** The island tick the range first found it at rest inside a keep-out; the tick it cleared its pad; the tick it lifted off it. */
+  /** The island tick the range first found it at rest in a pad's way; the tick it cleared its pad; the tick it lifted off it. */
   restSinceTick: number | null;
   clearedTick: number | null;
   liftoffTick: number | null;
+  /** The range judges it (a launch, or a piece of one, that has not left the range yet), and the tick its pilot was warned at. */
+  underRange: boolean;
+  rangeWarnedTick: number | null;
 }
 
 /** A value a store keeps as a document: null, booleans, finite numbers (the sign of zero included), strings, arrays and plain objects of them. */
@@ -451,7 +454,7 @@ export type DirectoryWrite =
       accountId: string | null;
       ended: boolean;
       clockId: string;
-      phase: 'reserved' | 'occupied' | 'safing' | 'done';
+      phase: 'reserved' | 'occupied' | 'prepared' | 'safing' | 'done';
       seatedUpMs: number;
       flownUpMs: number | null;
       stayDeadlineTick: number | null;

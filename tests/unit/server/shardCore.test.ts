@@ -443,6 +443,8 @@ describe('the shard core', () => {
       // contact between vessels, a stack that falls straight back strikes the clamps it left on the pad, and
       // nothing is left there; what the case needs is something left with a fate ahead.)
       const t0 = await a.liveTick();
+      // (The vehicles that the sites keep standing have no fate: they stand there through all of it.)
+      const standing = new Set([...a.stored.vessels.keys()].filter((id) => id !== (a.seat(1)!.result as { vesselId: string }).vesselId));
       const levers = (seq: number, applyTick: number, throttle: number) => ({ seq, applyTick, sasHold: null, throttle, pitch: throttle > 0 ? PITCH_OVER : 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 });
       a.client(1, { type: 'input', samples: [levers(1, t0 + 12, 255)] }, { type: 'command', cmdId: 7, tick: t0 + 12, command: { kind: 'stage' } });
       await a.run(14);
@@ -463,7 +465,7 @@ describe('the shard core', () => {
       } while (!a.core.idle && falling < 60);
       expect(a.core.idle, `idle once the last piece is down (vessels ${[...a.stored.vessels.keys()].join(', ')})`).toBe(true);
       expect(a.core.resting).toBe(false);
-      const left = [...a.stored.vessels.keys()].sort();
+      const left = [...a.stored.vessels.keys()].filter((id) => !standing.has(id)).sort();
       const said = a.said.length;
       let passes = 0;
       let seconds = 0;
@@ -595,13 +597,17 @@ describe('the shard core', () => {
     expect(live.lobby).toMatchObject({ online: 1, flying: 1, shipsSaved: 1, stations: 0, rulesId: 'default', objectCap: 50_000, pressureStart: 0.7 });
     expect(live.pads.length).toBeGreaterThanOrEqual(9);
     expect(live.pads.find((p) => p.siteId === 'ka-lae' && p.padId === 'lc-1')).toMatchObject({ vesselId, accountId: 'acc-1' });
-    expect(live.pads.filter((p) => p.state === 'free').length).toBe(live.pads.length - 1);
+    // The vehicles that the sites keep standing: on their pads for anybody, nobody aboard.
+    const standing = live.pads.filter((p) => p.state === 'prepared');
+    expect(standing.length).toBeGreaterThan(0);
+    for (const p of standing) expect(p).toMatchObject({ access: 'anyone', accountId: null });
+    expect(live.pads.filter((p) => p.state === 'free').length).toBe(live.pads.length - 1 - standing.length);
     const status = await ask<StatusAnswer>('status');
     expect(status.lobby.liveTick).toBeGreaterThanOrEqual(live.lobby.liveTick);
     const body = Object.keys(live.summary.byBody)[0]!;
     const snap = (await ask<CensusAnswer>('census', { soi: body })).document!;
     expect(snap.type).toBe('censusSnapshot');
-    expect(snap.type === 'censusSnapshot' && snap.entries.map((e) => e.vesselId)).toEqual([vesselId]);
+    expect(snap.type === 'censusSnapshot' && snap.entries.map((e) => e.vesselId).sort()).toEqual([vesselId, ...standing.map((p) => p.vesselId)].sort());
     // (A public document names nobody: the names are fetched once, by id.)
     expect(snap.type === 'censusSnapshot' && snap.entries[0]!.name).toBe('');
     const delta = (await ask<CensusAnswer>('census', { soi: body, since: snap.seq })).document!;
@@ -626,9 +632,9 @@ describe('the shard core', () => {
     expect((await ask<CensusAnswer>('census', { soi: body })).document!.type).toBe('censusSnapshot');
     expect(a.core.resting).toBe(true);
 
-    // THE SPELL: a hundred days in which nobody asks. Nothing sweeps (no session, no document, no island).
+    // THE SPELL: four hundred and ten days in which nobody asks. Nothing sweeps (no session, no document, no island).
     const before = await ask<{ documents: { asked: number; sweeps: number; swept: number } }>('state');
-    await a.jump(100 * 86_400);
+    await a.jump(410 * 86_400);
     expect(a.core.resting).toBe(true);
     const between = await ask<{ documents: { asked: number; sweeps: number; swept: number } }>('state');
     expect(between.documents.sweeps).toBe(before.documents.sweeps);
@@ -643,10 +649,10 @@ describe('the shard core', () => {
     expect(a.core.resting).toBe(true);
     const sweeps = a.logged.slice(calls).filter((l) => l.event === 'sweep-before-document');
     expect(sweeps).toHaveLength(1);
-    // WHAT FELL DUE HERE IS THE ACCOUNT (15.5: an account with no ships, ninety days without a session, is deleted);
+    // WHAT FELL DUE HERE IS THE ACCOUNT (15.5: an account with no ships is deleted 400 days after its last session);
     // a passive VESSEL past its date takes the same sweep and is not in this rig (nothing over the wire parks one).
     expect(sweeps[0]).toMatchObject({ what: 'live', accountsDeleted: 1 });
-    console.log(`the documents of a resting shard: the first live.json after a spell of 100 days swept ${JSON.stringify(sweeps[0])}; rested ${waited} s after the pilot left`);
+    console.log(`the documents of a resting shard: the first live.json after a spell of 410 days swept ${JSON.stringify(sweeps[0])}; rested ${waited} s after the pilot left`);
   }, 600_000);
 
   it('THE NEAR TIER (request server-persistence-4): two pilots on two pads of one site are each sent the other\'s craft, its reference orbit before its first sample, the near band ten times a second; the relevant set reaches 2,000 km unless the session asks another distance', async () => {

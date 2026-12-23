@@ -211,6 +211,10 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
           freeAtTick: taken ? liveTick + freeIn : null,
           nextLiveTick: padLoad === 'full' ? null : taken ? liveTick + freeIn : liveTick,
           nextCohortTick: padLoad === 'full' ? null : liveTick + Math.round(rules.time.cohortBucket * TICKS_PER_SECOND),
+          range: 'open',
+          rangeFromTick: null,
+          vehicleId: null,
+          access: null,
         };
       }),
     );
@@ -382,6 +386,11 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
         list[i] = { ...list[i]!, name: clean };
         stores.ships.set(list);
         return null;
+      }),
+    prepare: (request) =>
+      command(() => {
+        const free = padStates().find((p) => p.siteId === request.site && (request.pad === null || p.padId === request.pad) && p.state === 'free');
+        return free ? null : 'Every pad of this site is taken';
       }),
     abandon: (craftId) =>
       command(() => {

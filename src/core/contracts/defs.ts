@@ -515,6 +515,12 @@ export interface PadDef {
   mountHeight: number;
   /** Nothing unheld may be inside this radius at a spawn, and wreckage inside it is removed at safing, m. Absent = the rules' value for the class. */
   keepOutRadius?: number;
+  /**
+   * Where the range puts what it tows off this pad: a row of stands from `offsetEnu` (m east and north OF THE PAD) along
+   * `rowDeg` (compass), `spacing` m apart. The first `slots` lie on the pad's flat
+   * ground outside every tow radius; a full row goes on in its direction. Absent = nothing is towed off this pad.
+   */
+  parking?: { offsetEnu: [number, number]; rowDeg: number; spacing: number; slots: number };
   structures: SiteStructureDef[];
 }
 
@@ -531,6 +537,8 @@ export interface LaunchSiteDef {
    * file that still states it is refused by name.
    */
   pads: PadDef[];
+  /** Vehicles the site itself keeps ready on a pad, for anybody who comes by; the next one rolls out after a launch. */
+  standing?: { pad: string; vehicle: VehicleId }[];
   recoveryZones: { name: string; latDeg: number; lonDeg: number; radiusKm: number }[];
 }
 
@@ -912,9 +920,18 @@ export interface AssemblyDef {
   actionGroups: Record<string, StageAction[]>;
 }
 
+/**
+ * What a vehicle is, for every rule that treats vehicles differently (pads, retention, quotas): 'launcher' stands on a
+ * launch pad and flies from it; 'spacecraft' lives in space or on another world and is brought there; 'structure' is
+ * built to stay (a station, a module, a habitat); the others move over ground, water and air.
+ */
+export type VehicleKind = 'launcher' | 'spacecraft' | 'aircraft' | 'ground' | 'sea' | 'structure';
+
 export interface VehicleDef {
   id: VehicleId;
   name: string;
+  /** PRESENTATION AND RULES: outside the simulation projection of a vehicle, as the cameras are. */
+  kind: VehicleKind;
   /**
    * The flat part graph: the only thing the simulation reads. Two docking ports may be mated in the file
    * (`node` and `parentNode` both of kind 'dock'): the assembler records that joint as a dock link, so the

@@ -225,7 +225,7 @@ export class VesselRec {
   }
 
   private _restSinceTick: number | null = null;
-  /** A vessel of an island at rest inside a pad's keep-out: the island tick the range first found it there (`pads.recoverResting`, lead decision F15); null otherwise. */
+  /** A vessel of an island at rest where a pad has to be cleared of it: the island tick the range first found it there (`range.recoverResting`); null otherwise. */
   get restSinceTick(): number | null {
     return this._restSinceTick;
   }
@@ -252,6 +252,29 @@ export class VesselRec {
   set liftoffTick(v: number | null) {
     this._liftoffTick = v;
     this.liveChanged();
+  }
+
+  private _underRange = false;
+  /**
+   * THE RANGE JUDGES IT (`pads.rangeSafety`): it was launched from a pad, or shed by such a launch, and has neither come
+   * to rest since nor been above the top of the range (`UniverseCore.setState` ends it, for good).
+   */
+  get underRange(): boolean {
+    return this._underRange;
+  }
+  set underRange(v: boolean) {
+    if (v !== this._underRange) this.liveChanged();
+    this._underRange = v;
+  }
+
+  private _rangeWarnedTick: number | null = null;
+  /** The island tick its pilot was warned at that it falls toward a pad where another vehicle stands; null while it does not. */
+  get rangeWarnedTick(): number | null {
+    return this._rangeWarnedTick;
+  }
+  set rangeWarnedTick(v: number | null) {
+    if (v !== this._rangeWarnedTick) this.liveChanged();
+    this._rangeWarnedTick = v;
   }
 
   private _committedUpMs = 0;
@@ -513,6 +536,10 @@ export interface PadRec {
   maxLiftoffMass: number;
   maxDiameter: number;
   keepOutRadius: number;
+  /** What stands inside `mountRadius` blocks the pad; what is left inside `towRadius` is towed to `parking` at the count. */
+  mountRadius: number;
+  towRadius: number;
+  parking: NonNullable<import('@/core/contracts/defs').PadDef['parking']> | null;
   latitude: number;
   longitude: number;
   altitude: number;
@@ -521,8 +548,8 @@ export interface PadRec {
   withdrawn: boolean;
 }
 
-/** Where a pad is, as a host of islands reads it (9.4: the shared range; `Universe.padPoints`): its body, its point and its keep-out radius. */
-export type PadPoint = Readonly<Pick<PadRec, 'bodyId' | 'latitude' | 'longitude' | 'altitude' | 'keepOutRadius'>>;
+/** Where a pad is, as a host of islands reads it (9.4: the shared range; `Universe.padPoints`): its body, its point, its mount and its keep-out. */
+export type PadPoint = Readonly<Pick<PadRec, 'bodyId' | 'latitude' | 'longitude' | 'altitude' | 'keepOutRadius' | 'mountRadius'>>;
 
 /** A launch request that waits for a pad (the visible launch queue of 5.9). */
 export interface QueueEntry {
@@ -582,6 +609,8 @@ export type Effect =
    * host applies it to the island's member as a stamped, journaled pose correction. `distance` is the length of `dr`.
    */
   | { kind: 'relocate'; islandId: string; vesselId: string; awayFrom: string; dr: { x: number; y: number; z: number }; dv: { x: number; y: number; z: number }; distance: number; tick: number }
+  /** A passive vessel at rest was TOWED off a pad: its row stands at the place given (rad) from `tick`, and the host puts the vessel it holds there. */
+  | { kind: 'towed'; vesselId: string; latitude: number; longitude: number; tick: number }
   | { kind: 'clock'; clockId: string }
   | { kind: 'offer'; accountId: string; vesselId: string | null; offers: TimeOffer[]; text: string }
   | { kind: 'notice'; accountIds: string[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }

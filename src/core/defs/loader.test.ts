@@ -30,6 +30,7 @@ const podPart = (id: string, more: Record<string, unknown> = {}): Record<string,
 const vehicleFile = (id: string, parts: Record<string, unknown>[]): Record<string, unknown> => ({
   id,
   name: id,
+  kind: 'launcher',
   parts: parts.map((p) => ({ stageGroup: 'g', ...p })),
   stageGroups: [{ id: 'g', label: 'G' }],
   stages: [{ label: 'Stage', icon: 'decoupler', actions: [] }],
@@ -310,8 +311,7 @@ describe('definition loader', () => {
       expect(Object.keys(lib.rules!).sort()).toEqual(['default', 'local', 'staging']);
       expect(lib.rules!['default']).toEqual(plain(DEFAULT_UNIVERSE_RULES));
       const wall = Object.keys(UNIVERSE_RULE_TIMERS).filter((p) => UNIVERSE_RULE_TIMERS[p] === 'wall');
-      // Twelve since protocol 5 (commit 8cfc33db: `expiry.pressureNotice`).
-      expect(wall.length).toBe(12);
+      expect(wall.length).toBe(11);
       const differing = (id: string): string[] => {
         const doc = plain(lib.rules![id]) as Record<string, Record<string, unknown>>;
         const standard = plain(DEFAULT_UNIVERSE_RULES) as Record<string, Record<string, unknown>>;
@@ -325,15 +325,15 @@ describe('definition loader', () => {
       // Staging differs from production in the timers on the wall clock, all of them, and in nothing else.
       expect(differing('staging')).toEqual([...wall].sort());
       const e = lib.rules!['staging']!.expiry;
-      expect(e).toMatchObject({ craftRetention: 840, unownedAssemblyRetention: 120, unownedCraftRetention: 120, debrisRetention: 5, wreckRetention: 5, arcRetention: 60, accountRetention: 5400, pressureFloorSingleSession: 60, pressureFloor: 180, outageExtensionThreshold: 2.5 });
+      expect(e).toMatchObject({ craftRetention: 10800, structureRetention: 21900, debrisRetention: 5, wreckRetention: 5, arcRetention: 60, accountRetention: 24000, pressureFloorSingleSession: 60, pressureFloor: 180, outageExtensionThreshold: 2.5 });
       expect(e.sweepInterval).toBeCloseTo(60 / 1440, 12);
       // Every lifetime is at least two sweeps, and the thresholds that a 60 s floor made one number are apart.
       for (const p of wall) if (p !== 'expiry.sweepInterval') expect((e as unknown as Record<string, number>)[p.split('.')[1]!], p).toBeGreaterThanOrEqual(2 * e.sweepInterval);
-      expect(new Set([e.outageExtensionThreshold, e.debrisRetention, e.arcRetention, e.unownedCraftRetention, e.pressureFloor, e.craftRetention, e.accountRetention]).size).toBe(7);
+      expect(new Set([e.outageExtensionThreshold, e.debrisRetention, e.arcRetention, e.pressureFloor, e.craftRetention, e.structureRetention, e.accountRetention]).size).toBe(7);
       // Local: the time and physics rules of production; every retention on the wall clock never runs out.
       const local = lib.rules!['local']!;
       const retentions = wall.filter((p) => /Retention$|^expiry\.pressureFloor/.test(p));
-      expect(retentions).toHaveLength(9);
+      expect(retentions).toHaveLength(8);
       expect(differing('local')).toEqual([...retentions].sort());
       for (const p of retentions) expect((local.expiry as unknown as Record<string, number>)[p.split('.')[1]!], p).toBe(Number.MAX_SAFE_INTEGER);
       for (const group of ['time', 'claim', 'disconnect', 'contact', 'docking', 'terrain', 'pads', 'limits', 'planning'] as const) expect(local[group]).toEqual(lib.rules!['default']![group]);

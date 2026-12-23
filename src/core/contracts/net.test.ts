@@ -84,11 +84,16 @@ describe('UniverseRules: the default document', () => {
     expect([r.pads.reservationHold, r.pads.maxStay, r.pads.stayExtension, r.pads.maxStayUpTime, r.pads.disconnectGrace]).toEqual([90, 300, 120, 600, 60]);
     expect([r.pads.clearAltitude, r.pads.clearDistance, r.pads.safingTime, r.pads.restRecoveryTime, r.pads.rangeSafetyAltitude]).toEqual([1500, 1000, 20, 60, 5000]);
     expect(r.pads.keepOutRadius).toEqual({ light: 300, medium: 450, heavy: 600 });
+    // What blocks a pad is smaller than what is towed for a launch, and that lies inside the keep-out.
+    for (const c of ['light', 'medium', 'heavy'] as const) {
+      expect(r.pads.mountRadius[c], c).toBeLessThan(r.pads.towRadius[c]);
+      expect(r.pads.towRadius[c], c).toBeLessThan(r.pads.keepOutRadius[c]);
+    }
     // 15.5
-    expect([r.expiry.craftRetention, r.expiry.shipSlots, r.expiry.unownedAssemblyRetention, r.expiry.unownedCraftRetention]).toEqual([14 * DAY, 10, 48 * 3600, 48 * 3600]);
+    expect([r.expiry.craftRetention, r.expiry.structureRetention, r.expiry.shipSlots, r.expiry.structureSlots]).toEqual([180 * DAY, 365 * DAY, 30, 200]);
     expect([r.expiry.debrisRetention, r.expiry.debrisPerAccount, r.expiry.unownedPerSoi, r.expiry.wreckRetention]).toEqual([2 * 3600, 24, 5000, 2 * 3600]);
     expect(r.expiry.lostDistance).toBe(100 * 149_597_870_700);
-    expect([r.expiry.arcRetention, r.expiry.accountRetention, r.expiry.lobbyObjectCap]).toEqual([24 * 3600, 90 * DAY, 50_000]);
+    expect([r.expiry.arcRetention, r.expiry.accountRetention, r.expiry.lobbyObjectCap]).toEqual([24 * 3600, 400 * DAY, 50_000]);
     expect([r.expiry.pressureStart, r.expiry.pressureFloorSingleSession, r.expiry.pressureFloor, r.expiry.sweepInterval, r.expiry.outageExtensionThreshold]).toEqual([0.7, 24 * 3600, 72 * 3600, 60, 3600]);
     // 26
     expect([r.limits.inputsPerSecond, r.limits.commandsPerSecond, r.limits.timeMessages, r.limits.timeMessageWindow]).toEqual([60, 20, 6, 10]);

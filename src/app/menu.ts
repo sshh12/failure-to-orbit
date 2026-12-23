@@ -557,8 +557,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     }
     return out;
   };
-  /** The vessel of the universe that stands on the display craft's pad now (its pads store row 'occupied'), if any. */
-  const occupantOf = (padId: string): string | null => chosen().stores.pads.get().find((p) => p.siteId === site.id && p.padId === padId && p.state === 'occupied')?.vesselId ?? null;
+  /** The vessel of the universe that stands on the display craft's pad now (its pads store row), if any. */
+  const occupantOf = (padId: string): string | null => chosen().stores.pads.get().find((p) => p.siteId === site.id && p.padId === padId && (p.state === 'occupied' || p.state === 'prepared'))?.vesselId ?? null;
   const displayCraft = (snapshot: SimSnapshot, d: NonNullable<typeof display>): VesselSnapshot | null => {
     const body = snapshot.bodies.find((b) => b.id === site.bodyId);
     if (!body) return null;

@@ -63,7 +63,7 @@ export function storedDiff(a: StoredUniverse, b: StoredUniverse): string[] {
 
 /** An hour of a small universe on the in-process store: sessions, ships, a warp, a jump, a queue, sweeps, an outage. Its batches, and the rig that made them. */
 export async function referenceRun(): Promise<{ rg: Rig; batches: Batch[] }> {
-  const rules = rulesWith({ expiry: { craftRetention: 1200, unownedCraftRetention: 300, debrisRetention: 120, sweepInterval: 5 }, pads: { reservationHold: 20, maxStay: 60, safingTime: 4, meanCycle: 30 } });
+  const rules = rulesWith({ expiry: { craftRetention: 1200, debrisRetention: 120, sweepInterval: 5 }, pads: { reservationHold: 20, maxStay: 60, safingTime: 4, meanCycle: 30 } });
   const rg = await rig(rules);
   const u = rg.u;
   const tell = (): void => {

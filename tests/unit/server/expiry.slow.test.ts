@@ -8,8 +8,8 @@
  *
  * The vessels are made by THE SEEDING STEP (server/shard/seed.ts; the operator's `POST /ops/seed`): nothing over
  * the wire parks a craft off its pad. The staging rule set runs the retention table 1,440 times faster (a day
- * is a minute): 840 s for an owner's craft, 120 s for what is nobody's, 5 s for debris and wrecks, 5,400 s for
- * an account. WHAT IS NOT HERE, AND WHY: "fragments under 50 kg" is the island's rule (src/sim), a RESERVED
+ * is a minute): 3 h for an owner's vehicle, 5 s for debris and wrecks, 400 minutes for an account. A row that
+ * stands ready on a pad of a site is the site's own, there from the first pass on. WHAT IS NOT HERE, AND WHY: "fragments under 50 kg" is the island's rule (src/sim), a RESERVED
  * vessel (U4) cannot be met by a sweep in one isolate (the host's reservation is answered within the call: it
  * waits for the directory seam's real worker), a helm request has no mechanics on this server yet (docking over
  * the wire: contact-docking), and the worldlines' sampled arcs are the universe's own table.
@@ -33,6 +33,8 @@ const ids = (made: Awaited<ReturnType<Rig['seed']>>): string[] =>
     if (!m.ok) throw new Error(`a seed was not made: ${m.error}`);
     return m.vesselId;
   });
+/** What the tests put there: every row but the vehicles that the sites keep standing on their pads. */
+const seeded = (st: ShardState): ShardState['rows'] => st.rows.filter((r) => st.seeded.includes(r.id));
 const rowOf = (st: ShardState, id: string): ShardState['rows'][number] | undefined => st.rows.find((r) => r.id === id);
 const reasonOf = (r: Rig, id: string): string | undefined => r.stored.removed.get(id)?.reason;
 /** Both clocks `seconds` later, and a third of a second of passes there (what a busy shard does all the time). */
@@ -60,9 +62,10 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(st.seeded).toEqual([parked, assembly, debris, nobodys]);
     expect(rowOf(st, assembly!)).toMatchObject({ kind: 'assembly', status: 'passive', clockId: null });
     expect(rowOf(st, assembly!)!.crafts.map((c) => c.craftId)).toHaveLength(3);
-    for (const row of st.rows) for (const c of row.crafts) expect(c.name.endsWith(SEEDED_MARK)).toBe(true);
+    for (const row of seeded(st)) for (const c of row.crafts) expect(c.name.endsWith(SEEDED_MARK)).toBe(true);
     expect(rowOf(st, debris!)!.expiry.rule).toBe('debrisRetention');
-    expect(rowOf(st, nobodys!)!.expiry.rule).toBe('unownedCraftRetention');
+    expect(rowOf(st, nobodys!)!.expiry).toMatchObject({ rule: 'craftRetention', atWallMs: null });
+    const standing = st.rows.length - seeded(st).length;
     // No seed is on a clock: a parked ship does not keep the shard from resting.
     expect(st.rows.every((r) => r.clockId === null)).toBe(true);
 
@@ -73,35 +76,35 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     st = await a.state();
     expect(st.resting).toBe(true);
     expect(st.pilots).toEqual([]);
-    // A SPELL IN WHICH NOBODY ASKS: both removals fell due long ago (5 s, 120 s) and nothing swept.
+    // A SPELL IN WHICH NOBODY ASKS: the removal fell due long ago (5 s) and nothing swept.
     await a.jump(300);
     await a.jump(300);
     st = await a.state();
     expect(st.documents).toEqual({ asked: 0, sweeps: 0, swept: 0 });
-    expect(st.rows.map((r) => r.id).sort()).toEqual([parked, assembly, debris, nobodys].sort());
+    expect(seeded(st).map((r) => r.id).sort()).toEqual([parked, assembly, debris, nobodys].sort());
     expect(a.stored.removed.size).toBe(0);
     const batchesBefore = a.said.filter((m) => m.t === 'batch').length;
 
-    // THE FIRST DOCUMENT: the sweep ran first, and the answer already counts without the two.
+    // THE FIRST DOCUMENT: the sweep ran first, and the answer already counts without it.
     const live = await a.ask<LiveAnswer>('live');
-    expect(live.lobby.sweptNow).toBe(2);
-    expect(live.lobby.passive).toBe(2);
+    expect(live.lobby.sweptNow).toBe(1);
+    expect(live.lobby.passive).toBe(3 + standing);
     st = await a.state();
-    expect(st.documents).toMatchObject({ asked: 1, sweeps: 1, swept: 2 });
-    expect(st.rows.map((r) => r.id).sort()).toEqual([parked, assembly].sort());
+    expect(st.documents).toMatchObject({ asked: 1, sweeps: 1, swept: 1 });
+    // (A ship of nobody's stays for whoever comes to it.)
+    expect(seeded(st).map((r) => r.id).sort()).toEqual([parked, assembly, nobodys].sort());
     // ... with the right reason, in a batch that left with the answer (the store has it).
     expect(reasonOf(a, debris!)).toBe('expired');
-    expect(reasonOf(a, nobodys!)).toBe('expired');
     expect(a.said.filter((m) => m.t === 'batch').length).toBeGreaterThan(batchesBefore);
     expect(a.stored.vessels.has(debris!)).toBe(false);
     const said = a.logged.find((l) => l.event === 'sweep-before-document') as { removed: { vesselId: string; reason: string }[] };
-    expect(said.removed.map((r) => `${r.vesselId}:${r.reason}`).sort()).toEqual([`${debris}:expired`, `${nobodys}:expired`].sort());
-    // The shard did not wake its ground for the document, and the owner's ship and assembly stand (840 s after the session's end is not yet).
+    expect(said.removed.map((r) => `${r.vesselId}:${r.reason}`).sort()).toEqual([`${debris}:expired`]);
+    // The shard did not wake its ground for the document, and the owner's ship and assembly stand (their owner's 3 h are not over).
     expect(st.resting).toBe(true);
     expect(rowOf(st, parked!)!.expiry.rule).toBe('craftRetention');
   });
 
-  it('the rows of 15.5 fire in a busy shard, each with its reason: debris and a wreck, an escape beyond the lost distance, an owner\'s craft lapsing to nobody\'s and going, a docked craft becoming unowned-attached and never going alone, the anchor passing, the assembly going whole after its last owner, the account deleted; what is attended or whose owner is online never goes', async () => {
+  it('the rows of 15.5 fire in a busy shard, each with its reason: debris and a wreck, an escape beyond the lost distance, an owner\'s craft lapsing to nobody\'s and staying, a docked craft becoming unowned-attached and never going alone, the anchor passing, the assembly going whole after its last owner, the account deleted; what is attended or whose owner is online never goes', async () => {
     const a = await makeRig(null, { rules: 'staging' });
     for (const [n, id] of [[1, 'a'], [2, 'b'], [3, 'c']] as const) open(a, n, id);
     await a.run(0.2);
@@ -133,67 +136,57 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     // DEBRIS AND A LANDED WRECK: 5 s each on these rules, reason `expired`.
     expect(reasonOf(a, debris!)).toBe('expired');
     expect(reasonOf(a, wreck!)).toBe('expired');
-    // A's session ends with its grace (120 s of up-time); 840 s of wall time after that its craft lapse.
+    // A's session ends with its grace (120 s of up-time); 3 h of wall time after that its craft lapse.
     st = await later(a, 130);
     expect(st.pilots.map((p) => p.accountId).sort()).toEqual(['acc-b', 'acc-c']);
     const lapseAt = rowOf(st, single!)!.expiry.atWallMs!;
     expect(rowOf(st, single!)!.expiry.rule).toBe('craftRetention');
-    // (My Ships' date: the lapse and then the time as nobody's craft, 840 s + 120 s after the session's end.)
-    expect((lapseAt - a.wall()) / 1000).toBeGreaterThan(900);
-    expect((lapseAt - a.wall()) / 1000).toBeLessThan(960);
-    st = await later(a, 700);
+    // (My Ships' date: the lapse.)
+    expect((lapseAt - a.wall()) / 1000).toBeGreaterThan(10_740);
+    expect((lapseAt - a.wall()) / 1000).toBeLessThanOrEqual(10_800);
+    st = await later(a, 10_700);
     expect(rowOf(st, single!)!.crafts[0]!.ownerId).toBe('acc-a');
     expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual(['acc-a', 'acc-b', 'acc-a']);
 
-    // THE LAPSE: A's single craft is nobody's; A's two docked craft are UNOWNED-ATTACHED and still part of the
-    // assembly; THE ANCHOR PASSES to the most senior craft with an unexpired owner (B's).
+    // THE LAPSE: A's single craft is nobody's.
     st = await later(a, 150);
     expect(rowOf(st, single!)!.crafts[0]!.ownerId).toBe(null);
-    expect(rowOf(st, single!)!.expiry.rule).toBe('unownedCraftRetention');
+    expect(rowOf(st, single!)!.expiry).toMatchObject({ rule: 'craftRetention', atWallMs: null });
+    // A's craft in the station are kept as long as a station is, 6 h 5 min. Then they are UNOWNED-ATTACHED and still
+    // part of the assembly; THE ANCHOR PASSES to the most senior craft with an unexpired owner (B's).
+    expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual(['acc-a', 'acc-b', 'acc-a']);
+    st = await later(a, 11_150);
     const asm = rowOf(st, assembly!)!;
     expect(asm.crafts.map((c) => [c.craftId, c.ownerId])).toEqual([[core, null], [ferry, 'acc-b'], [tug, null]]);
     expect(asm.anchor).toBe(ferry);
     expect(asm.expiry).toMatchObject({ atWallMs: null, protectedBy: 'B' });
     expect(a.stored.removed.has(assembly!)).toBe(false);
-    // 120 s as nobody's: the single craft goes, reason `expired`; the docked ones do not go alone.
-    st = await later(a, 130);
-    expect(reasonOf(a, single!)).toBe('expired');
-    expect(rowOf(st, assembly!)!.crafts).toHaveLength(3);
-
-    // B goes: grace, 840 s, and its craft lapses too; the assembly has no unexpired owner and goes WHOLE 120 s later.
+    // B goes: grace, the time of a station, and its craft lapses too. THE ASSEMBLY STANDS WHOLE, and so does the single craft, for whoever boards them.
     a.tell({ t: 'lost', session: 2, over: false });
     await a.run(0.3);
     st = await later(a, 130);
-    st = await later(a, 830);
+    st = await later(a, 21_800);
     expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual([null, 'acc-b', null]);
-    // (The date My Ships and the census show for it: its last owner's lapse and 120 s, about 130 s from here.)
-    const wholeAt = (rowOf(st, assembly!)!.expiry.atWallMs! - a.wall()) / 1000;
-    expect(wholeAt).toBeGreaterThan(100);
-    expect(wholeAt).toBeLessThan(135);
-    st = await later(a, 100);
-    expect(rowOf(st, assembly!)!.crafts).toHaveLength(3);
-    st = await later(a, 40);
-    expect(rowOf(st, assembly!)).toBeUndefined();
-    expect(reasonOf(a, assembly!)).toBe('expired');
-    for (const craftId of [core, ferry, tug]) expect(st.rows.some((r) => r.crafts.some((c) => c.craftId === craftId))).toBe(false);
+    st = await later(a, 150);
+    expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual([null, null, null]);
+    expect(rowOf(st, assembly!)!.expiry.atWallMs).toBeNull();
+    expect(a.stored.removed.has(single!)).toBe(false);
 
-    // THROUGH ALL OF IT, 2,400 s on a table whose longest retention is 840: the craft C sits in and the ship C left
+    // THROUGH ALL OF IT, four times the retention of a vehicle: the craft C sits in and the ship C left
     // parked are there (attended; "kept while its owner is online").
     expect(rowOf(st, flown!)).toMatchObject({ status: 'attended', expiry: { rule: 'attended', atWallMs: null } });
     expect(rowOf(st, kept!)).toMatchObject({ status: 'passive', expiry: { atWallMs: null } });
     expect(rowOf(st, kept!)!.expiry.reasonText).toMatch(/online/);
 
-    // THE ACCOUNT WITH NO SHIPS: A is deleted 5,400 s after its last session (asked of the store: the row is gone).
+    // THE ACCOUNT WITH NO SHIPS: A is deleted 24,000 s after its last session (asked of the store: the row is gone).
     const accountsOf = (): string[] => [...(a.stored.rows.get('account')?.keys() ?? [])].sort();
-    expect(accountsOf()).toContain('acc-a');
-    await later(a, 3000);
-    await later(a, 600);
+    expect(accountsOf()).toContain('acc-b');
     expect(accountsOf()).not.toContain('acc-a');
     expect(accountsOf()).toContain('acc-c');
     expect(a.logged.filter((l) => l.event !== 'seeded')).toEqual([]);
   });
 
-  it('the budgets and the slots: debris beyond 24 pieces of one account goes oldest first with reason `limit`, and an eleventh craft is not launched until one is abandoned', async () => {
+  it('the budgets and the slots: debris beyond 24 pieces of one account goes oldest first with reason `limit`, and a craft beyond the slots is not launched until one is abandoned', async () => {
     const a = await makeRig(null, { rules: 'staging' });
     open(a, 1, 'c');
     await a.run(0.2);
@@ -211,10 +204,10 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(st.rows.filter((r) => r.kind === 'debris')).toHaveLength(0);
     for (const id of pieces.filter((id) => !gone.includes(id))) expect(reasonOf(a, id)).toBe('expired');
 
-    // TEN CRAFT OF ONE ACCOUNT: the eleventh launch is refused with the question which to abandon, and goes once one is.
-    const ships = ids(await a.seed(...Array.from({ length: 10 }, (_, i) => rowShip('acc-c', i * 7, `Ship ${i + 1}`))));
+    // ALL SLOTS OF ONE ACCOUNT TAKEN: the next launch is refused with the question which to abandon, and goes once one is.
+    const ships = ids(await a.seed(...Array.from({ length: 30 }, (_, i) => rowShip('acc-c', i * 7, `Ship ${i + 1}`))));
     await a.run(0.2);
-    const spawn = { type: 'spawn', request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Eleven' } } as const;
+    const spawn = { type: 'spawn', request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'One more' } } as const;
     a.client(1, { ...spawn, reqId: 1 });
     await a.run(0.5);
     // (A refusal is the shard's answer to the call; a launch that is let is booked and seated by the directory's effect -
@@ -247,8 +240,9 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     await a.run(0.5);
     await a.jump(125);
     let status = await a.ask<StatusAnswer>('status');
+    const standing = (await a.state()).rows.length - n;
     // Inside the floor of a single-session account (60 s after its last session) nobody goes, though the lobby is over the threshold.
-    expect(status.lobby.passive).toBe(n);
+    expect(status.lobby.passive).toBe(n + standing);
     expect(a.stored.removed.size).toBe(0);
     await a.jump(30);
     status = await a.ask<StatusAnswer>('status');
@@ -260,7 +254,7 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     status = await a.ask<StatusAnswer>('status');
     expect(status.lobby.passive).toBe(14);
     const gone = ships.filter((id) => a.stored.removed.has(id));
-    expect(gone).toHaveLength(4);
+    expect(gone).toHaveLength(4 + standing);
     for (const id of gone) expect(reasonOf(a, id)).toBe('pressure');
     const said = a.logged.filter((l) => l.event === 'sweep-before-document') as { pressured: number; removed: { reason: string }[] }[];
     expect(said.some((l) => l.pressured > 0)).toBe(true);

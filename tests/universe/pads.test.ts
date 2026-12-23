@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PadClass } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
-import { classOf, earliestCohortSlot, liveWait, padsOf, plannedFree, queuePlan, recoverResting, usablePads, withdrawPad } from '@/universe/pads';
+import { classOf, earliestCohortSlot, liveWait, padsOf, plannedFree, queuePlan, usablePads, withdrawPad } from '@/universe/pads';
+import { recoverResting } from '@/universe/range';
 import type { VehicleFacts } from '@/universe/records';
 import { PadTimetable } from '@/universe/timetable';
 import { TPS, pick, rig, rulesWith, type Rig } from './fixtures';
@@ -177,8 +178,8 @@ describe('a spawn is a pad and a tick', () => {
     rg.wait(100);
     // A piece of wreckage lies 100 m from the pad.
     rg.u.addPassive({ id: 'wreck', kind: 'wreck', crafts: [], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude + 100 / 6_371_000, y: pad.longitude, z: 0 }, v: { x: 0, y: 0, z: 0 }, radius: 2, massKg: 900 });
-    // While it lies there the pad is closed to spawns.
-    expect(rg.u.padStates(siteId).find((p) => p.padId === padId)!.state).toBe('closed');
+    // It lies beside the mount: the pad is not closed by it.
+    expect(rg.u.padStates(siteId).find((p) => p.padId === padId)!.state).toBe('occupied');
     const clearTick = rg.u.liveTick();
     expect(rg.u.padCleared(answer.vesselId, clearTick)).toBe(true);
     expect(rg.u.vessel(answer.vesselId)!.pad).toBeNull();
@@ -227,24 +228,28 @@ describe('a spawn is a pad and a tick', () => {
     expect(pick(rg.effects(), 'removed')).toContainEqual(expect.objectContaining({ vesselId: 'wreck', reason: 'recovered' }));
   });
 
-  it('anything at rest inside a keep-out radius is recovered after 60 s of ticks', async () => {
+  it('wreckage at rest inside a keep-out is cleared after 60 s of ticks; a craft parked there stays', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.medium[0]}`)!;
-    rg.u.addPassive({ id: 'lander', kind: 'ship', crafts: [], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude, y: pad.longitude + 200 / 6_371_000, z: 0 }, v: { x: 0, y: 0, z: 0 }, radius: 3, massKg: 4000 });
+    const beside = (id: string, crafts: Parameters<Rig['u']['addPassive']>[0]['crafts']) =>
+      rg.u.addPassive({ id, kind: crafts.length > 0 ? 'ship' : 'wreck', crafts, tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude, y: pad.longitude + 200 / 6_371_000, z: 0 }, v: { x: 0, y: 0, z: 0 }, radius: 3, massKg: 4000 });
+    beside('stage', []);
+    beside('jeep', [{ craftId: 'jeep', parent: null, ownerId: 'ann', vehicleId: 'jeep-test', name: 'Jeep', command: true, station: false, advanceLimit: null, abandonedBy: null, joinedTick: 0 }]);
     rg.wait(rg.u.rules.pads.restRecoveryTime - 1);
     expect(recoverResting(rg.u)).toEqual([]);
     rg.wait(1);
-    expect(recoverResting(rg.u)).toEqual(['lander']);
-    expect(rg.u.vessels.has('lander')).toBe(false);
+    expect(recoverResting(rg.u)).toEqual(['stage']);
+    expect(rg.u.vessels.has('stage')).toBe(false);
+    expect(rg.u.vessels.has('jeep')).toBe(true);
+    expect(rg.u.padStates(siteId).find((p) => p.padId === pad.padId)!.state).toBe('free');
   });
 
-  it('after a disconnect on the pad the vehicle is rolled back after 60 s of up-time; pad dwell does not expire across a 40 s outage', async () => {
+  it('a craft nobody has flown to is rolled back 60 s of up-time after its pilot lost the connection; pad dwell does not expire across a 40 s outage', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const answer = launch(rg, 'ann', siteId, byClass.light[0]!);
     if (answer.state !== 'seated') throw new Error('not seated');
-    rg.u.flownTo('ann');
     rg.wait(10);
     rg.u.socketLost('ann');
     rg.wait(rg.u.rules.pads.disconnectGrace - 5);
@@ -269,18 +274,40 @@ describe('a spawn is a pad and a tick', () => {
     expect(rg.u.vessels.has(again.vesselId)).toBe(true);
   });
 
-  it('range safety: below 5 km an impact point inside another pad\'s keep-out radius destroys the vehicle, as a journaled input', async () => {
+  it('range safety: a failed launch that falls on a pad where another vehicle stands is warned, then destroyed, as a journaled input', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const answer = launch(rg, 'ann', siteId, byClass.light[0]!);
     if (answer.state !== 'seated') throw new Error('not seated');
     const other = padsOf(rg.u).get(`${siteId}/${byClass.light[1]}`)!;
     const own = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
+    const on = (pad: typeof other) => ({ latitude: pad.latitude, longitude: pad.longitude });
+    const look = (altitude: number, falling: boolean, at: typeof other) => rg.u.rangeSafety(answer.vesselId, altitude, falling, on(at));
+    const warnings = () => pick(rg.effects(), 'notice').filter((n) => n.notice === 'range');
+    rg.effects();
+    // Nothing stands on the other pad: there is nothing to protect.
+    expect(look(1000, true, other)).toBe(false);
+    expect(warnings()).toEqual([]);
+    expect(launch(rg, 'bob', siteId, other.padId).state).toBe('seated');
     rg.effects();
     // Its own pad does not count; above the altitude the range does not act.
-    expect(rg.u.rangeSafety(answer.vesselId, 1000, { latitude: own.latitude, longitude: own.longitude })).toBe(false);
-    expect(rg.u.rangeSafety(answer.vesselId, rg.u.rules.pads.rangeSafetyAltitude + 1, { latitude: other.latitude, longitude: other.longitude })).toBe(false);
-    expect(rg.u.rangeSafety(answer.vesselId, 1000, { latitude: other.latitude, longitude: other.longitude })).toBe(true);
+    expect(look(1000, true, own)).toBe(false);
+    expect(look(rg.u.rules.pads.rangeSafetyAltitude + 1, true, other)).toBe(false);
+    expect(warnings()).toEqual([]);
+    // On its way up it is warned and left alone.
+    expect(look(1000, false, other)).toBe(false);
+    expect(warnings()).toEqual([expect.objectContaining({ accountIds: ['ann'] })]);
+    rg.wait(rg.u.rules.pads.rangeWarning + 1);
+    expect(look(1000, false, other)).toBe(false);
+    // It turns away in time: the next warning is a new one, with its own time.
+    expect(look(1000, true, own)).toBe(false);
+    expect(look(1000, true, other)).toBe(false);
+    expect(warnings()).toHaveLength(1);
+    rg.wait(rg.u.rules.pads.rangeWarning);
+    const island = rg.u.islandOf(answer.vesselId)!;
+    const rec = rg.u.vessel(answer.vesselId)!;
+    rg.u.report(island.id, island.epoch, rg.u.liveTick(), [{ vesselId: rec.id, bodyId: rec.bodyId, landed: true, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: 0, y: 0, z: 0 }, integrated: true, inContact: true, softCapture: false, replan: false }]);
+    expect(look(1000, true, other)).toBe(true);
     const fx = rg.effects();
     expect(pick(fx, 'islandInput').map((e) => e.input)).toEqual([expect.objectContaining({ kind: 'destruct', vesselId: answer.vesselId })]);
     expect(pick(fx, 'notice')[0]).toMatchObject({ notice: 'range', accountIds: ['ann'] });

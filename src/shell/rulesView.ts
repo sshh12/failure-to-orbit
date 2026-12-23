@@ -123,7 +123,8 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
   const padLines: RuleLine[] = [
     line('pads.reservationHold', `A pad you choose is held for you for ${span(p.reservationHold)}: the briefing and the flight down.`),
     line('pads.maxStay', `On the pad you have ${span(p.maxStay)}, and ${span(p.stayExtension)} more while your engines run. Stay longer and the craft is rolled back to the hangar: nothing is lost, the pad goes to the next launch.`),
-    line('pads.disconnectGrace', `Lose the connection on the pad and the craft is rolled back after ${span(p.disconnectGrace)}.`),
+    line('pads.preparedStay', `Step out of a craft that still stands on its pad and it stands ready there for you, for ${span(p.preparedStay)} at a time. You can also have one stood ready ahead of time, for you, your linked pilots or anyone: ${n(p.preparedPerAccount)} at a time. When launches wait for the pad you are told, and have ${span(p.preparedNotice)} to board one you ordered.`),
+    line('pads.disconnectGrace', `Lose the connection before you have reached the craft and it is rolled back after ${span(p.disconnectGrace)}.`),
     line('pads.clearAltitude', `The pad is free again once you are above ${reach(p.clearAltitude)} and ${reach(p.clearDistance)} away, plus ${span(p.safingTime)} to make it safe.`),
     line('pads.classLimits', `Pads come in three sizes. Light: up to ${tonnes(p.classLimits.light.maxLiftoffMass)} and ${metres(p.classLimits.light.maxDiameter)} across. Medium: ${tonnes(p.classLimits.medium.maxLiftoffMass)} and ${metres(p.classLimits.medium.maxDiameter)}. Heavy: ${tonnes(p.classLimits.heavy.maxLiftoffMass)} and ${metres(p.classLimits.heavy.maxDiameter)}. A pad takes its size and anything smaller.`),
   ];
@@ -136,7 +137,8 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
   } else padLines.push(line('pads.meanCycle', `One launch takes a pad about ${span(p.meanCycle)}.`));
   padLines.push(
     line('time.cohortOfferWait', `When every pad of your size is taken you wait in a visible queue: your place, an estimate, and a way out. From a wait of ${span(t.cohortOfferWait)} you may instead start ahead of everyone on a clock of your own group (groups of ${span(t.cohortBucket)}, up to ${span(t.cohortHorizon)} ahead).`),
-    line('pads.rangeSafetyAltitude', `Below ${reach(p.rangeSafetyAltitude)} a craft falling toward another pad is destroyed by the range.`),
+    line('pads.towRadius', `You may walk, drive, land and park near a pad. Only what stands on its mount blocks it. When a launch is about to begin, craft that stand near with nobody aboard are towed to the pad's parking row; nothing you own is deleted. Wreckage is cleared.`),
+    line('pads.rangeSafetyAltitude', `The range destroys one thing only: a launch from a pad that fails and falls on a pad where another vehicle stands, below ${reach(p.rangeSafetyAltitude)}, ${span(p.rangeWarning)} after it was warned. Once you have been above ${reach(p.rangeTop)} or have landed, it leaves you alone.`),
   );
 
   return {
@@ -148,7 +150,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         field: 'expiry.craftRetention',
         label: 'Your ships are kept',
         value: never ? 'For ever' : span(e.craftRetention),
-        caption: never ? 'Nothing here expires.' : 'after your last visit ends. Any visit renews every ship you own.',
+        caption: never ? 'Nothing here expires.' : 'after your last visit ends. Any visit renews every ship you own; after that whoever boards one has it.',
       },
       {
         id: 'pressure',
@@ -159,10 +161,10 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
       },
       {
         id: 'docked',
-        field: 'expiry.unownedAssemblyRetention',
+        field: 'expiry.structureRetention',
         label: 'A docked ship',
         value: 'Stays docked',
-        caption: 'It is never removed alone. A station lives as long as its most recently active owner.',
+        caption: never ? 'It is never removed alone.' : `It is never removed alone. A station is kept for ${span(e.structureRetention)} after the last visit of any owner aboard.`,
       },
       {
         id: 'clock',
@@ -184,9 +186,10 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
               ? 'Your ships are kept for ever.'
               : `Every ship you own is kept for ${keptFor} after your last visit. Nothing expires while you are online: a ship's entry then says "kept while its owner is online", and the ${keptFor} begin when your visit ends. Any visit renews all of them at once: you do not have to fly each one.`,
           ),
-          line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships. A ship you abandon while it is docked still counts until its station is gone. One launch more than that asks which ship to give up.`),
-          line('expiry.unownedAssemblyRetention', `A docked ship is never removed alone. A station is kept as long as any owner aboard is still inside their ${keptFor}; a ship whose owner has lapsed stays attached, unowned. When no owner is left the whole station is removed together after ${span(e.unownedAssemblyRetention)}.`),
-          line('expiry.unownedCraftRetention', `A ship that is nobody's any more, because you abandoned it or its time ran out, is removed ${span(e.unownedCraftRetention)} later, unless it is docked. Nobody can claim it.`),
+          line('expiry.structureRetention', isNever(e.structureRetention) ? 'Stations and structures are kept for ever.' : `Stations and structures, and what is docked to one, are kept for ${span(e.structureRetention)} after the last visit of any owner aboard.`),
+          line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. A ship you abandon while it is docked still counts until its station is gone. One launch more than that asks which ship to give up.`),
+          line('', "A docked ship is never removed alone: one whose owner's time ran out stays attached, unowned."),
+          line('', "A ship that is nobody's any more, because you abandoned it or its time ran out, stays where it is. The first pilot who boards it owns it."),
           line(
             'expiry.pressureStart',
             never
@@ -194,7 +197,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
               : `Crowding: above ${share(e.pressureStart)} of ${n(e.lobbyObjectCap)} stored objects, ships are kept for a shorter time, starting with players who visited only once and then by the oldest last visit. Never less than ${span(e.pressureFloorSingleSession)} for a one-visit player and ${span(e.pressureFloor)} for anyone else, and a date shortened this way is shown on the ship at least ${span(e.pressureNotice)} before it acts. No launch is refused for space while such ships remain.`,
           ),
           line('expiry.outageExtensionThreshold', `These deadlines run in real time (the wall clock), not on a ship's own clock. An outage longer than ${span(e.outageExtensionThreshold)} extends every deadline by its length.`),
-          line('expiry.debrisRetention', `Debris (a piece with nothing to command it) is removed ${span(e.debrisRetention)} after it has drifted clear of every craft, and you may have ${n(e.debrisPerAccount)} pieces at most. A wreck on the ground is removed after ${span(e.wreckRetention)}.`),
+          line('expiry.debrisRetention', `Debris (a piece that is no craft any more) is removed ${span(e.debrisRetention)} after it has drifted clear of every craft, and you may have ${n(e.debrisPerAccount)} pieces at most. A wreck on the ground is removed after ${span(e.wreckRetention)}.`),
           line('expiry.lostDistance', `A craft more than ${reach(e.lostDistance)} from the centre of the system is lost.`),
           line('expiry.accountRetention', isNever(e.accountRetention) ? 'A callsign with no ships is kept for ever.' : `A callsign with no ships is deleted ${span(e.accountRetention)} after its last visit.`),
         ],

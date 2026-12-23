@@ -470,6 +470,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     rename: async (craftId, name) => live().universe.rename(craftId, name),
     abandon: async (craftId) => live().universe.abandon(craftId),
+    prepare: async (request) => live().universe.prepare(request),
     quick: (phrase, toAccountId) => net?.universe.quick(phrase, toAccountId),
   };
 
@@ -550,5 +551,5 @@ export function noUniverse(): { stores: ClientStores; universe: UniverseCommands
   const stores = createNetStores();
   stores.link.set({ ...OFFLINE_LINK, reason });
   const no = (): Promise<never> => Promise.reject(new Error(reason));
-  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, quick: () => undefined } };
+  return { stores, universe: { spawn: no, cancelSpawn: no, attach: no, detach: no, subscribe: () => undefined, rename: no, abandon: no, prepare: no, quick: () => undefined } };
 }

@@ -9,8 +9,7 @@
     "debrisRetention": 9007199254740991,
     "pressureFloor": 9007199254740991,
     "pressureFloorSingleSession": 9007199254740991,
-    "unownedAssemblyRetention": 9007199254740991,
-    "unownedCraftRetention": 9007199254740991,
+    "structureRetention": 9007199254740991,
     "wreckRetention": 9007199254740991
   }
 }

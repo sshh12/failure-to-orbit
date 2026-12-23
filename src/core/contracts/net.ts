@@ -488,19 +488,38 @@ export interface UniverseRules {
     classLimits: Record<PadClass, PadClassLimits>;
     /** Anything at rest inside a keep-out radius is recovered after this long. Default 60 s. */
     restRecoveryTime: number;
-    /** Range safety acts on a vehicle below this altitude whose instantaneous impact point enters another pad's keep-out radius. Default 5 km. */
+    /** The range judges a falling launcher below this altitude, by its instantaneous impact point. Default 5 km. */
     rangeSafetyAltitude: number;
+    /** A launcher that has been above this altitude has left the range for good: what comes back is never destroyed by it. Default 100 km. */
+    rangeTop: number;
+    /** The pilot is warned at least this long before the range destroys a launcher. Default 3 s. */
+    rangeWarning: number;
+    /** What stands within this distance of a pad's mount, by pad class, blocks the pad. Defaults 15 / 25 / 40 m. */
+    mountRadius: Record<PadClass, number>;
+    /** Vehicles left unattended within this distance of the mount are towed to a parking stand at the count. Defaults 46 / 144 / 305 m. */
+    towRadius: Record<PadClass, number>;
+    /** A prepared vehicle (nobody aboard) keeps its pad this long, s of up-time, renewed while its owner is online and nobody waits. Default 2 h. */
+    preparedStay: number;
+    /** When a launch waits for its pad, the owner of an ordered prepared vehicle is given this long to come and fly it. Default 10 min. */
+    preparedNotice: number;
+    /** Prepared vehicles an account may have ordered at one time. Default 1. */
+    preparedPerAccount: number;
+    /** Prepared vehicles may hold at most this share of a site's pads of a class, and never the last one. Default 0.5. */
+    preparedShare: number;
+    /** A site rolls its next standing vehicle out this long after the last one left the pad. Default 180 s. */
+    rollOutTime: number;
   };
 
   /** Expiry and cleanup on the wall clock. */
   expiry: {
-    /** An owned craft is kept this long after its owner's last session. Default 14 days. */
+    /** A vehicle stays its owner's this long after the owner's last session, and is then anybody's to claim, not removed. Default 180 days. */
     craftRetention: number;
-    /** Craft per account (craft abandoned while docked count while their assembly exists). Default 10. */
+    /** A structure, and everything docked to it, stays its owners' this long after the last of them was seen. Default 365 days. */
+    structureRetention: number;
+    /** Vehicles per account (craft abandoned while docked count while their assembly exists). Default 30. */
     shipSlots: number;
-    /** An assembly without an unexpired owner, and an unowned single craft, are removed after this long. Default 48 h each. */
-    unownedAssemblyRetention: number;
-    unownedCraftRetention: number;
+    /** Structures per account, counted apart from its vehicles. Default 200. */
+    structureSlots: number;
     /** Debris is kept this long after it left every island; budgets per account and of unowned objects per sphere of influence (oldest first). Defaults 2 h, 24, 5,000. */
     debrisRetention: number;
     debrisPerAccount: number;
@@ -511,7 +530,7 @@ export interface UniverseRules {
     lostDistance: number;
     /** Sampled arcs of worldlines are reduced to their end points after this long. Default 24 h. */
     arcRetention: number;
-    /** An account with no ships is deleted after this long without a session. Default 90 days. */
+    /** An account with no ships is deleted after this long without a session. Default 400 days: longer than anything it can own, so that an owner who comes back late is told what became of it. */
     accountRetention: number;
     /** Passive objects per lobby. Default 50,000. */
     lobbyObjectCap: number;
@@ -872,19 +891,28 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     },
     restRecoveryTime: 60,
     rangeSafetyAltitude: 5000,
+    rangeTop: 100_000,
+    rangeWarning: 3,
+    mountRadius: { light: 15, medium: 25, heavy: 40 },
+    towRadius: { light: 46, medium: 144, heavy: 305 },
+    preparedStay: 2 * 3600,
+    preparedNotice: 600,
+    preparedPerAccount: 1,
+    preparedShare: 0.5,
+    rollOutTime: 180,
   },
   expiry: {
-    craftRetention: 14 * DAY,
-    shipSlots: 10,
-    unownedAssemblyRetention: 48 * 3600,
-    unownedCraftRetention: 48 * 3600,
+    craftRetention: 180 * DAY,
+    structureRetention: 365 * DAY,
+    shipSlots: 30,
+    structureSlots: 200,
     debrisRetention: 2 * 3600,
     debrisPerAccount: 24,
     unownedPerSoi: 5000,
     wreckRetention: 2 * 3600,
     lostDistance: 100 * AU,
     arcRetention: 24 * 3600,
-    accountRetention: 90 * DAY,
+    accountRetention: 400 * DAY,
     lobbyObjectCap: 50_000,
     pressureStart: 0.7,
     pressureFloorSingleSession: 24 * 3600,
@@ -988,6 +1016,10 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'pads.disconnectGrace': 'upTime',
   'pads.safingTime': 'ticks',
   'pads.meanCycle': 'ticks',
+  'pads.rangeWarning': 'ticks',
+  'pads.preparedStay': 'upTime',
+  'pads.preparedNotice': 'upTime',
+  'pads.rollOutTime': 'upTime',
   'claim.armedTestInterval': 'ticks',
   'time.watchGroundTime': 'ticks',
   'time.reducedStep': 'ticks',
@@ -999,8 +1031,7 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'claim.neighbourRefresh': 'ticks',
   'pads.restRecoveryTime': 'ticks',
   'expiry.craftRetention': 'wall',
-  'expiry.unownedAssemblyRetention': 'wall',
-  'expiry.unownedCraftRetention': 'wall',
+  'expiry.structureRetention': 'wall',
   'expiry.debrisRetention': 'wall',
   'expiry.wreckRetention': 'wall',
   'expiry.arcRetention': 'wall',
@@ -1267,13 +1298,29 @@ export interface LobbySummary {
   buildCompatible: boolean;
 }
 
+/** Who may take the seat of a vehicle nobody sits in: its owner, the owner's crew (pilots linked with them), or anybody, who then owns it. */
+export type BoardAccess = 'owner' | 'crew' | 'anyone';
+
 /** One pad of a site as the pad-selection screen and the directory see it. */
 export interface PadState {
   siteId: SiteId;
   padId: string;
   class: PadClass;
-  /** 'free'; 'reserved' (briefing or transit); 'occupied' (a vehicle stands on it); 'safing'; 'closed' (keep-out not clear). */
-  state: 'free' | 'reserved' | 'occupied' | 'safing' | 'closed';
+  /**
+   * 'free'; 'reserved' (briefing or transit); 'occupied' (a pilot sits in the vehicle on it); 'prepared' (a vehicle stands
+   * on it ready to fly, nobody aboard); 'safing'; 'closed' (something stands on the mount).
+   */
+  state: 'free' | 'reserved' | 'occupied' | 'prepared' | 'safing' | 'closed';
+  /**
+   * What the ground around the pad is now, and since which tick of the pad's clock: 'open' (anybody may walk, drive and
+   * park there), 'count' (the pilot has armed: what stands near is towed), 'hot' (from ignition until the vehicle has
+   * cleared), 'safing'. `rangeFromTick` is null while it is open.
+   */
+  range: 'open' | 'count' | 'hot' | 'safing';
+  rangeFromTick: number | null;
+  /** The vehicle that stands on it, and who may board it while it is prepared; null otherwise. */
+  vehicleId: VehicleId | null;
+  access: BoardAccess | null;
   /** Account and vessel that hold it, when reserved or occupied. */
   accountId: string | null;
   callsign: string | null;
@@ -1527,7 +1574,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 14;
+export const WIRE_PROTOCOL_VERSION = 15;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -1893,6 +1940,8 @@ export type WireCommand =
   | { kind: 'crossfeed'; portId: string; on: boolean }
   | { kind: 'rename'; craftId: string; name: string }
   | { kind: 'abandon'; craftId: string }
+  /** Have a vehicle stood ready on a pad (null: whichever is free) with nobody aboard. Needs no seat; `abandon` takes it back to the hangar. */
+  | { kind: 'prepare'; vehicleId: VehicleId; site: SiteId; pad: string | null; name: string; access: BoardAccess }
   /** The velocity reference of the SAS holds: applied at the stamped tick as the island's `reference` input. */
   | { kind: 'velocityReference'; reference: 'surface' | 'orbit' }
   | { kind: 'cycleVessel'; direction: 1 | -1 };
@@ -2560,7 +2609,7 @@ export interface MovedShip {
   /** The craft's name as its owner gave it (a client's name: at most `WIRE_RANGES.maxNameBytes`, no control characters). */
   name: string;
   vehicleId: VehicleId;
-  /** The vessel it was moved clear of, and how far, m (finite, not negative). */
+  /** What it was moved clear of (a vessel, or the pad `site/pad` it was towed off), and how far, m (finite, not negative). */
   awayFromVesselId: string;
   distance: number;
   /** Wall time of the move, ms since the Unix epoch. */

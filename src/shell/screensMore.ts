@@ -77,17 +77,18 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     const s = selected();
     if (!s || !ctx.linkUp()) return false;
     // The rule's effect, in the player's words (frontend-ux 5.12): what happens, when, and that it cannot be undone.
-    const effect = s.isAssembly
-      ? `It stays docked to its station, unowned, and keeps counting against your ${deps.format.number(rules.expiry.shipSlots)} ships until the station is gone.`
-      : isNever(rules.expiry.unownedCraftRetention)
-        ? 'It becomes unowned at once and stays where it is.'
-        : `It becomes unowned at once and is removed ${span(rules.expiry.unownedCraftRetention)} later.`;
+    const standing = s.expiry.rule === 'pads';
+    const effect = standing
+      ? 'It goes back to the hangar and its pad is free. Nothing is lost.'
+      : s.isAssembly
+        ? `It stays docked to its station, unowned, and keeps counting against your ${deps.format.number(rules.expiry.shipSlots)} ships until the station is gone.`
+        : 'It becomes unowned at once and stays where it is.';
     ctx.modal({
       name: 'abandon',
       tone: 'warn',
       irreversible: true,
       title: 'Abandon this ship?',
-      body: [el('p', 'sh-body', playerText(s.name, NAME_MAX), ` · ${where(s, ctx)}`), effect, 'Nobody can take it back, you included.'],
+      body: [el('p', 'sh-body', playerText(s.name, NAME_MAX), ` · ${where(s, ctx)}`), effect, ...(standing ? [] : ['The first pilot who boards it owns it.'])],
       primary: {
         text: 'Abandon it',
         run: async () => {
@@ -116,7 +117,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const facts = el('p', 'sh-body sh-dim', '');
   // "Show on the map" is offered only where a host answers it (review 2, N14: a button and a key that did nothing).
   const canTrack = deps.spectate?.ship === true;
-  const says = el('p', 'sh-body sh-dim', isNever(rules.expiry.unownedCraftRetention) ? 'Abandon gives the ship up for good.' : `Abandon gives the ship up for good; it is removed ${span(rules.expiry.unownedCraftRetention)} later.`);
+  const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up: whoever boards it first then owns it.');
   const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(canTrack ? [button('ship-track', 'Show on the map', () => void track(), deps.keys.label('KeyF'))] : []));
   const track = (): boolean => {
     const s = selected();

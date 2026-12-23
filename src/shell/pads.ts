@@ -162,14 +162,22 @@ export function padAgain(site: LaunchSiteDef, padId: string, states: readonly Pa
   return (open.find((r) => r.padId === padId) ?? open.find((r) => r.class === vehicleClass) ?? open[0])?.padId ?? null;
 }
 
+/**
+ * The vehicle that stands ready on a pad with nobody aboard, when this pilot may board it as far as the page can tell: an
+ * owner's own, one for anybody, one for its owner's linked pilots (the server knows who those are, and answers).
+ */
+export function readyToBoard(state: PadState | null, callsign: string | null): { vesselId: string; vehicleId: string } | null {
+  if (state === null || state.state !== 'prepared' || state.vesselId === null || state.vehicleId === null) return null;
+  return state.access !== 'owner' || (callsign !== null && state.callsign === callsign) ? { vesselId: state.vesselId, vehicleId: state.vehicleId } : null;
+}
+
 /** How far ahead of the live clock a cohort slot is, s. */
 export const cohortLeadSeconds = (cohortTick: number, liveTick: number): number => (cohortTick - liveTick) / TICKS_PER_SECOND;
 
 /**
  * ON THE PAGE'S OWN UNIVERSE (its link is 'local': the menu path and Practice) A PAD THAT READS 'OCCUPIED' IS
- * OCCUPIED BY A CRAFT OF THE PLAYER'S (src/session/local.ts; request session-switch-14 and the lead's ruling of
- * 2026-12-08: "a pad is occupied by what rests on it, not by its history"): the craft she sits in, short of its pad's
- * clearance, or one of hers at rest inside the pad's keep-out. A LAUNCH TO THAT PAD SENDS IT TO THE HANGAR FIRST,
+ * OCCUPIED BY A CRAFT OF THE PLAYER'S (src/session/local.ts): the craft she sits in, short of its pad's
+ * clearance, or one of hers at rest on the pad's mount. A LAUNCH TO THAT PAD SENDS IT TO THE HANGAR FIRST,
  * and it leaves My Ships. Its name, as My Ships has it ("Your craft" when the list does not name it); null for any
  * other pad, and on a shared universe, where 'occupied' is a pilot's craft whose stay runs.
  */

@@ -794,7 +794,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
 
   it(`${SEQUENCES} seeded sequences of ${OPS} operations through UniverseHost, and the ${FOUND.length} that found a fault, hold every invariant after every operation and every second, the overlap invariant among them`, async () => {
     // Lifetimes of minutes, as in the first lane, so that expiry happens inside a sequence.
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     const seeds = [...new Set([...Array.from({ length: SEQUENCES }, (_, k) => FROM + k), ...(process.env.FUZZ_ISLAND_FROM ? [] : FOUND)])];
     // (`FUZZ_ISLAND_KEEP_GOING=1`, the gate's way: a sequence that fails is written down, with its seed and
     // operation, and the run goes on to the next seed; the test fails at the end with all of them. `FUZZ_REPORT=<file>`
@@ -852,12 +852,12 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // with no pair. A pair ends by clearance when the two are that far apart AND no longer reach each other within
   // `materialiseReachTime` (the rule test is in rules-u1-u5).
   it('seed 294 holds every invariant ("in one island, and no U5 pair")', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(294, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   it('seed 255 holds every invariant', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(255, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
@@ -874,7 +874,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // `HostOptions.renew`, is gone. EVERY RESTORE OF EVERY SUITE NOW REFUSES AN INEXACT REPLAY: `HostRig.restore`
   // throws when `UniverseHost.restoredInexact` names an island.)
   const RESTORES = Number(process.env.FUZZ_ISLAND_RESTORE_SEQUENCES ?? 12);
-  const LANE_RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+  const LANE_RULES = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
   /**
    * Rules under which the lane's piles of seven or eight craft fall behind (the default allowance carries them): a
    * vessel step weighs one, a pair in the contact regime one a solver iteration, against 69 a tick. The seeds below
@@ -1014,17 +1014,17 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   //   stay together (`Model.met`). And the lane compared the island's distance between origins with the ROWS'
   //   radii; it measures two members of one island as the island does, by its own radii.
   it('seed 446 holds every invariant (a ship entered 22 m ahead of a ferry: the rows\' spheres contain the island\'s, and the pair is opened)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(446, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   it('seed 747 holds every invariant (two committed ships that close on each other at 1.3 m/s are contact\'s business at every look, not at the first alone)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(747, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   it('seed 931 holds every invariant (a capsule that drifts back onto a parked ferry after a burn came there by its own motion)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(931, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
@@ -1044,13 +1044,13 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // invariant that names it at the call where it happens.
   for (const seed of [1268, 1842]) {
     it(`seed ${seed} holds every invariant (an owner's seat in a ship of which two islands hold copies, one of them a copy by value for another clock)`, async () => {
-      const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+      const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
       await sequence(seed, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
     });
   }
 
   it('seed 345 holds every invariant (a merge hands the copies of the island that goes to the island that is kept)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
     await sequence(345, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 });

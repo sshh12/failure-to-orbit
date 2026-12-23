@@ -29,6 +29,7 @@ export function dockingLibrary(defs: DefLibrary): DefLibrary {
   const ferry: VehicleDef = {
     id: 'test-ferry',
     name: 'Test ferry',
+    kind: 'spacecraft',
     parts: [
       { id: 'capsule', def: 'kestrel-capsule', parent: null, stageGroup: 'capsule' },
       { id: 'port', def: 'test-port', parent: 'capsule', parentNode: 'top', node: 'bottom', stageGroup: 'capsule' },
@@ -53,6 +54,7 @@ export function dockingLibrary(defs: DefLibrary): DefLibrary {
   const hub: VehicleDef = {
     id: 'test-hub',
     name: 'Test hub',
+    kind: 'spacecraft',
     parts: [
       { id: 'core', def: 'heron-ascent-stage', parent: null, stageGroup: 'core' },
       { id: 'port-top', def: 'test-port', parent: 'core', parentNode: 'top', node: 'bottom', stageGroup: 'core' },
@@ -71,6 +73,7 @@ export function dockingLibrary(defs: DefLibrary): DefLibrary {
   const offset: VehicleDef = {
     id: 'test-offset',
     name: 'Test offset tug',
+    kind: 'spacecraft',
     parts: [
       { id: 'tank', def: 'heron-ascent-stage', parent: null, stageGroup: 'core' },
       { id: 'engine', def: 'lyra-a', parent: 'tank', parentNode: 'engine', node: 'top', stageGroup: 'core' },
@@ -87,6 +90,7 @@ export function dockingLibrary(defs: DefLibrary): DefLibrary {
   const tandem: VehicleDef = {
     id: 'test-tandem',
     name: 'Test tandem',
+    kind: 'spacecraft',
     parts: [
       { id: 'capsule', def: 'kestrel-capsule', parent: null, stageGroup: 'capsule' },
       { id: 'port', def: 'test-port', parent: 'capsule', parentNode: 'top', node: 'bottom', stageGroup: 'capsule' },

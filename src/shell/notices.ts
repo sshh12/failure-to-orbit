@@ -68,11 +68,8 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
   const ago = agoWords(r.removedWallMs, nowWallMs, fmt);
   switch (r.reason) {
     case 'expired': {
-      // (It stopped being the player's then; it is removed later, and may still be seen in its orbit until it is.)
       if (isNever(e.craftRetention)) return { ago, label: 'Not visited in time', why: 'Its time in this universe ran out.' };
-      const left = e.unownedCraftRetention - (nowWallMs - r.removedWallMs) / 1000;
-      const since = isNever(e.unownedCraftRetention) ? 'It stays where it was.' : left > 0 ? `It is removed in ${wholeSpan(left, fmt)}, or later if it is docked to a ship somebody owns.` : `It was removed ${span(e.unownedCraftRetention)} after that, unless it is docked to a ship somebody owns.`;
-      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)}, and from then on it was no longer yours. ${since}` };
+      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)} (${span(e.structureRetention)} for a structure), and from then on it was no longer yours. It stays where it was, and whoever boards it first owns it: you, too.` };
     }
     case 'pressure':
       return { ago, label: 'Removed for space', why: `The universe was nearly full. Above ${fmt.number(e.pressureStart * 100)}${NBSP}% of its ${fmt.number(e.lobbyObjectCap)} stored objects, the ships of pilots who have been away longest go first.` };
@@ -81,9 +78,9 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
     case 'rolledBack':
       // The wire states THAT it was rolled back, not which of the pad's clocks ran out (the longest stay, the hold
       // of a seat nobody flew to, the grace of a lost connection): the sentence states the rule, and guesses none (review 2, N9).
-      return { ago, label: 'Rolled back from its pad', why: `It was rolled back from its pad to the hangar, and the pad went to the next launch. A pad is a pilot's for ${span(p.maxStay)} at most, and a craft nobody is flying is not kept on one.` };
+      return { ago, label: 'Rolled back from its pad', why: `It was rolled back from its pad to the hangar, and the pad went to the next launch. A pad is a pilot's for ${span(p.maxStay)} at most, and one that stands ready with nobody aboard goes when a launch waits for it.` };
     case 'recovered':
-      return { ago, label: 'Recovered by the range', why: `It lay at rest inside a pad's safety zone for ${span(p.restRecoveryTime)}, and the range recovered it to open the pad.` };
+      return { ago, label: 'Cleared by the range', why: `It was wreckage inside a pad's safety zone, and the range cleared it ${span(p.restRecoveryTime)} after it came to rest.` };
     case 'lost':
       return { ago, label: 'Lost in deep space', why: `It flew more than ${reach(e.lostDistance)} from the centre of the system and was lost.` };
     case 'burnedUp':
@@ -147,7 +144,7 @@ export function keptWords(expiry: ExpiryView, nowWallMs: number, rules: Universe
   }
   if (expiry.rule === 'attended') return { value: 'Kept', caption: 'while it is flown', soon: false };
   if (expiry.rule === 'pads') return { value: 'Kept', caption: 'while on its pad', soon: false };
-  if ((expiry.rule === 'craftRetention' || expiry.rule === 'pressureFloor') && !isNever(rules.expiry.craftRetention)) {
+  if ((expiry.rule === 'craftRetention' || expiry.rule === 'structureRetention' || expiry.rule === 'pressureFloor') && !isNever(rules.expiry.craftRetention)) {
     // A single craft is kept by its own owner, who is the player reading this; an assembly names whose visits keep it.
     return { value: 'Kept', caption: expiry.protectedBy !== null ? 'while an owner is online' : 'while you are online', soon: false };
   }
