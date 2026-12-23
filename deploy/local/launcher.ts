@@ -1,13 +1,13 @@
 /**
- * The local stack: the whole game on this machine with no cloud resource, from one command, inside the ONE `stack`
- * slot of the heavy gate.
+ * The local stack: the whole game on this machine with no cloud resource, from one command, inside a `stack` slot of
+ * the heavy gate.
  *
  *   npm run stack -- [options] -- <command>   bring the stack up, run <command> with STACK_URL, STACK_ENDPOINTS
  *                                             and STACK_STATE set, bring the stack down when it exits (whatever
  *                                             its exit code, and on a signal); exit with its code
  *   npm run stack -- [options]                the same without a command: in the foreground until interrupted
- *   npm run stack -- status                   what runs, with resident memory (no slot needed)
- *   npm run stack -- down                     clean up after a launcher that died: no process, no open port
+ *   npm run stack -- status [name]            what runs, with resident memory (no slot needed)
+ *   npm run stack -- down [name | --all]      clean up after a launcher that died: no process, no open port
  *
  * Options:
  *   --page=dev|build                the page: the Vite dev server (default; it also serves the plain-file
@@ -18,7 +18,8 @@
  *   --fresh                         a new database (the data directory is deleted first)
  *   --mirror=slices|ranges          the mirror mode the stack's pack list announces (default slices of the
  *                                   measured size, MEASURED_SLICE_BYTES)
- *   STACK_NAME                      state under data/stack/<name> (default `default`)
+ *   STACK_NAME                      state under data/stack/<name> (default `default`); `status` and `down` without
+ *                                   a name take it too
  *   STACK_BOOT_PACK=<pack id>       MEASURING ONLY: the shell serves that CANDIDATE boot pack of data/packs/boot
  *                                   instead of the deploy manifest's, and the stack says so in its first log
  *                                   line, its endpoint document, its state and its status (./bootPackChoice.ts).
@@ -30,16 +31,17 @@
  * role processes (`game` and `shell`: the server bundle, as in the image); the page; the endpoint document
  * data/stack/<name>/endpoints.json, the only way a client learns an address.
  *
- * Two locks keep it to one stack: the gate's slot (the launcher refuses to run outside it) and the
- * launcher's own exclusive lock data/stack/.launcher.lock (taken before anything starts, so two stacks
- * can never run even if a wrapper dies). Ports are one fixed range (47200-47220): one stack at a time.
+ * SEVERAL STACKS stand side by side under different names, in one checkout or in several: as many as the gate has slots
+ * for (`HEAVY_CAP_STACK`, 1 by default; the launcher refuses to run outside a slot). Everything a stack writes is under
+ * its name, where its launcher holds an exclusive lock (data/stack/<name>/.launcher.lock). Its ports go by its slot
+ * (`./ports.ts`): a stack that is alone has 47200 to 47220. Nobody but the launcher knows a port: a command inside the
+ * stack reads STACK_URL, STACK_ENDPOINTS and STACK_STATE.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,19 +51,10 @@ import { MEASURED_SLICE_BYTES } from '../packs/packList';
 import { BOOT_PACK_SWITCH, chooseBootPack, roleBaseEnv, type BootPackChoice } from './bootPackChoice';
 import { startBucketStandIn, type StandIn } from './bucketStandIn';
 import { removeExport, serve, serveHeader, serveMode, SERVE_SWITCH } from './headSnapshot';
+import { portOpen, portsOfSlot, type StackPorts } from './ports';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STACK_ROOT = path.join(REPO, 'data', 'stack');
-const LOCK = path.join(STACK_ROOT, '.launcher.lock');
-export const PORTS = {
-  page: 47200,
-  bucket: 47201,
-  shell: 47202,
-  game: 47203,
-  /** The launcher's control port (stop, kill, start a process of the stack). */
-  ctl: 47212,
-  pg: 47220,
-} as const;
 export const CLUSTER_FLAGS = ['--encoding=UTF8', '--locale-provider=builtin', '--builtin-locale=C.UTF-8'];
 export { PRODUCTION_PG_SETTINGS as PRODUCTION_SETTINGS } from '../roles/pgsettings';
 import { PRODUCTION_PG_SETTINGS as PRODUCTION_SETTINGS } from '../roles/pgsettings';
@@ -97,6 +90,7 @@ export interface StackState {
   startedAt: string;
   options: Options;
   dataDir: string;
+  ports: StackPorts;
   urls: { page: string; shell: string; packList: string; bucket: string; mirror: string };
   endpointsFile: string;
   processes: { name: string; pid: number; port: number | null; roles: string }[];
@@ -112,9 +106,9 @@ export interface StackState {
 }
 
 /** The role processes of the stack, as the hosting has them: the game process and the static front end. */
-export const STACK_PROCESSES: readonly ProcSpec[] = [
-  { name: 'game', roles: 'game', port: PORTS.game, db: true, packs: true },
-  { name: 'shell', roles: 'shell', port: PORTS.shell, db: false, packs: true },
+const stackProcesses = (ports: StackPorts): readonly ProcSpec[] => [
+  { name: 'game', roles: 'game', port: ports.game, db: true, packs: true },
+  { name: 'shell', roles: 'shell', port: ports.shell, db: false, packs: true },
 ];
 
 // ------------------------------------------------------------------------------------------------ helpers
@@ -143,18 +137,6 @@ function killTree(pid: number): void {
       /* gone */
     }
   }
-}
-
-/** Is something listening on the port (127.0.0.1)? */
-export function portOpen(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const s = net.connect({ port, host: '127.0.0.1' });
-    s.once('connect', () => {
-      s.destroy();
-      resolve(true);
-    });
-    s.once('error', () => resolve(false));
-  });
 }
 
 async function waitFor(what: string, test: () => Promise<boolean>, timeoutMs: number): Promise<number> {
@@ -198,6 +180,12 @@ function parseArgs(argv: string[]): { opts: Options; command: string[] } {
   return { opts, command };
 }
 
+/** The name of this stack: a directory under data/stack. The client builds of all of them have one of their own there. */
+function stackName(name = process.env.STACK_NAME || 'default'): string {
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name) || name === 'client') throw new Error(`STACK_NAME "${name}" may hold letters, digits, dot, dash and underscore, does not begin with a dot, and is not "client"`);
+  return name;
+}
+
 const quoteArg = (a: string): string => (/^[A-Za-z0-9_\-./:=@,+\\*]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
 
 // --------------------------------------------------------------------------------------------- the lock
@@ -208,37 +196,39 @@ interface LockInfo {
   since: string;
 }
 
-function readLock(): LockInfo | null {
+const lockFile = (name: string): string => path.join(STACK_ROOT, name, '.launcher.lock');
+
+function readLock(name: string): LockInfo | null {
   try {
-    return JSON.parse(fs.readFileSync(LOCK, 'utf8')) as LockInfo;
+    return JSON.parse(fs.readFileSync(lockFile(name), 'utf8')) as LockInfo;
   } catch {
     return null;
   }
 }
 
-/** The launcher's own exclusive lock; a lock whose holder is dead is taken over. */
+/** The launcher's exclusive lock on its stack's name; a lock whose holder is dead is taken over. */
 function takeLock(name: string): void {
-  fs.mkdirSync(STACK_ROOT, { recursive: true });
+  const lock = lockFile(name);
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const fd = fs.openSync(LOCK, 'wx');
+      const fd = fs.openSync(lock, 'wx');
       fs.writeSync(fd, JSON.stringify({ pid: process.pid, name, since: new Date().toISOString() } satisfies LockInfo));
       fs.closeSync(fd);
       return;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      const h = readLock();
-      if (h && alive(h.pid)) throw new Error(`another stack (${h.name}, launcher pid ${h.pid}, since ${h.since}) holds ${path.relative(REPO, LOCK)}`);
-      say(`the lock of a dead launcher (${h ? `${h.name}, pid ${h.pid}` : 'unreadable'}) is taken over; run \`npm run stack -- down\` if its processes still run`);
-      fs.rmSync(LOCK, { force: true });
+      const h = readLock(name);
+      if (h && alive(h.pid)) throw new Error(`the stack ${name} is up (launcher pid ${h.pid}, since ${h.since}): give this one another STACK_NAME`);
+      say(`the lock of a dead launcher (${h ? `pid ${h.pid}` : 'unreadable'}) is taken over`);
+      fs.rmSync(lock, { force: true });
     }
   }
   throw new Error('could not take the launcher lock');
 }
 
-function releaseLock(): void {
-  const h = readLock();
-  if (h && h.pid === process.pid) fs.rmSync(LOCK, { force: true });
+function releaseLock(name: string): void {
+  if (readLock(name)?.pid === process.pid) fs.rmSync(lockFile(name), { force: true });
 }
 
 // ------------------------------------------------------------------------------------------- postgres
@@ -256,7 +246,7 @@ export async function pgBinaries(): Promise<{ pg_ctl: string; initdb: string; po
   }
 }
 
-export const pgUrl = (db = PG_DB): string => `postgres://${PG_USER}:${PG_PASSWORD}@127.0.0.1:${PORTS.pg}/${db}`;
+const pgUrl = (port: number, db = PG_DB): string => `postgres://${PG_USER}:${PG_PASSWORD}@127.0.0.1:${port}/${db}`;
 
 /**
  * Run pg_ctl. Its output goes to a file, not a pipe: on Windows the server that `pg_ctl start` launches
@@ -301,7 +291,7 @@ export async function stopPostgres(dir: string, mode: 'fast' | 'immediate' = 'fa
  * session ends, as a template update's restart ends them), a stated time down, `pg_ctl start` until it accepts
  * connections. What it returns times the restart: the directory's freeze is measured against `ms`.
  */
-export async function restartPostgres(dir: string, logFile: string, mode: 'fast' | 'immediate', downMs: number): Promise<{ stopMs: number; downMs: number; startMs: number; ms: number }> {
+export async function restartPostgres(dir: string, port: number, logFile: string, mode: 'fast' | 'immediate', downMs: number): Promise<{ stopMs: number; downMs: number; startMs: number; ms: number }> {
   const { pg_ctl } = await pgBinaries();
   const t0 = performance.now();
   const stop = pgCtl(pg_ctl, ['stop', '-D', dir, '-m', mode, '-w', '-t', '30']);
@@ -309,14 +299,14 @@ export async function restartPostgres(dir: string, logFile: string, mode: 'fast'
   const t1 = performance.now();
   if (downMs > 0) await new Promise((resolve) => setTimeout(resolve, downMs));
   const t2 = performance.now();
-  const start = pgCtl(pg_ctl, ['start', '-D', dir, '-w', '-t', '60', '-l', logFile, '-o', `-p ${PORTS.pg} -c listen_addresses=127.0.0.1`]);
+  const start = pgCtl(pg_ctl, ['start', '-D', dir, '-w', '-t', '60', '-l', logFile, '-o', `-p ${port} -c listen_addresses=127.0.0.1`]);
   if (start.status !== 0) throw new Error(`pg_ctl start failed: ${start.out.trim()} (log: ${logFile})`);
   const t3 = performance.now();
   return { stopMs: t1 - t0, downMs: t2 - t1, startMs: t3 - t2, ms: t3 - t0 };
 }
 
 /** Start the embedded Postgres (initialising it with production's cluster settings when new); refuse a cluster created otherwise. */
-async function startPostgres(dir: string, fresh: boolean, logFile: string): Promise<{ initMs: number | null; readyMs: number; facts: ClusterFacts }> {
+async function startPostgres(dir: string, port: number, fresh: boolean, logFile: string): Promise<{ initMs: number | null; readyMs: number; facts: ClusterFacts }> {
   const { pg_ctl } = await pgBinaries();
   if (fresh && fs.existsSync(dir)) {
     await stopPostgres(dir, 'immediate');
@@ -329,7 +319,7 @@ async function startPostgres(dir: string, fresh: boolean, logFile: string): Prom
     const t0 = performance.now();
     await new EmbeddedPostgres({
       databaseDir: dir,
-      port: PORTS.pg,
+      port,
       user: PG_USER,
       password: PG_PASSWORD,
       authMethod: 'scram-sha-256',
@@ -342,13 +332,13 @@ async function startPostgres(dir: string, fresh: boolean, logFile: string): Prom
   }
   const start = (): number => {
     const t0 = performance.now();
-    const r = pgCtl(pg_ctl, ['start', '-D', dir, '-w', '-t', '60', '-l', logFile, '-o', `-p ${PORTS.pg} -c listen_addresses=127.0.0.1`]);
+    const r = pgCtl(pg_ctl, ['start', '-D', dir, '-w', '-t', '60', '-l', logFile, '-o', `-p ${port} -c listen_addresses=127.0.0.1`]);
     if (r.status !== 0) throw new Error(`pg_ctl start failed: ${r.out.trim()} (log: ${logFile})`);
     return performance.now() - t0;
   };
   let readyMs = start();
   let settingsChanged = false;
-  const admin = new pg.Client({ connectionString: pgUrl('postgres') });
+  const admin = new pg.Client({ connectionString: pgUrl(port, 'postgres') });
   await admin.connect();
   let facts: ClusterFacts;
   try {
@@ -391,7 +381,8 @@ function writeState(s: StackState): void {
 
 function readState(name: string): StackState | null {
   try {
-    return JSON.parse(fs.readFileSync(stateFile(name), 'utf8')) as StackState;
+    const s = JSON.parse(fs.readFileSync(stateFile(name), 'utf8')) as Partial<StackState>;
+    return s.ports ? (s as StackState) : null;
   } catch {
     return null;
   }
@@ -404,8 +395,8 @@ function readState(name: string): StackState | null {
 const chooseBootManifest = (): BootPackChoice | null => chooseBootPack(REPO, process.env[BOOT_PACK_SWITCH]);
 
 /** The server bundle, built from `root`: the export of the latest commit, or the repository with the escape (`./headSnapshot.ts`). */
-function buildServerBundle(root: string): string {
-  const out = path.join(STACK_ROOT, 'server');
+function buildServerBundle(root: string, name: string): string {
+  const out = path.join(STACK_ROOT, name, 'server');
   const r = spawnSync(process.execPath, [path.join(root, 'deploy', 'build', 'build-server.mjs'), `--out=${out}`], { cwd: root, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`server bundle: ${r.stderr}`);
   say(`server bundle ${r.stdout.trim()}`);
@@ -444,9 +435,9 @@ function buildClient(served: { mode: 'head' | 'worktree'; commit: string }): str
 }
 
 async function run(opts: Options, command: string[]): Promise<number> {
-  const name = process.env.STACK_NAME || 'default';
-  if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error(`STACK_NAME "${name}" may hold letters, digits, dot, dash and underscore only`);
-  if (process.env.HEAVY_GATE !== 'stack') throw new Error('the launcher runs only inside the stack slot of the heavy gate: use `npm run stack -- [options] -- <command>`');
+  const name = stackName();
+  const ports = portsOfSlot(process.env.HEAVY_HELD_SLOTS);
+  if (ports === null) throw new Error('the launcher runs only inside a stack slot of the heavy gate: use `npm run stack -- [options] -- <command>`');
   const candidate = process.env[BOOT_PACK_SWITCH];
   // A candidate boot pack, for measuring: refused where it could not be served, and said before anything else.
   if (candidate) say(`${chooseBootManifest()!.candidate!} (${BOOT_PACK_SWITCH}): this stack measures a candidate, not the deployed state`);
@@ -455,6 +446,14 @@ async function run(opts: Options, command: string[]): Promise<number> {
     if (free < 16) throw new Error(`--profile=load needs 16 GB of physical memory free; ${free.toFixed(1)} GB is`);
   }
   takeLock(name);
+  try {
+    const left = await leftoversOf(name);
+    if (left.length > 0) throw new Error(`pid ${left.join(', ')} of the last stack ${name} still run (\`npm run stack -- down ${name}\`)`);
+    for (const [k, p] of Object.entries(ports)) if (await portOpen(p)) throw new Error(`port ${p} (${k}) is in use by a program that is no stack of this gate, or was left by one (\`npm run stack -- down\` in its checkout)`);
+  } catch (e) {
+    releaseLock(name);
+    throw e;
+  }
   const t0 = performance.now();
   const dataDir = path.join(STACK_ROOT, name);
   fs.mkdirSync(dataDir, { recursive: true });
@@ -469,7 +468,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
   let exported = false;
   let controlServer: http.Server | null = null;
   const timings: Record<string, number> = {};
-  const urls = { page: '', shell: `http://127.0.0.1:${PORTS.shell}`, packList: '', bucket: `http://127.0.0.1:${PORTS.bucket}/${STAND_IN.bucket}/p/`, mirror: '' };
+  const urls = { page: '', shell: `http://127.0.0.1:${ports.shell}`, packList: '', bucket: `http://127.0.0.1:${ports.bucket}/${STAND_IN.bucket}/p/`, mirror: '' };
   const endpointsFile = path.join(dataDir, 'endpoints.json');
   const state: StackState = {
     name,
@@ -478,10 +477,11 @@ async function run(opts: Options, command: string[]): Promise<number> {
     startedAt: new Date().toISOString(),
     options: opts,
     dataDir,
+    ports,
     urls,
     endpointsFile,
     processes: [],
-    postgres: { dir: pgDir, port: PORTS.pg, url: pgUrl(), initMs: null, readyMs: 0, facts: null, postmasterPid: null },
+    postgres: { dir: pgDir, port: ports.pg, url: pgUrl(ports.pg), initMs: null, readyMs: 0, facts: null, postmasterPid: null },
     bootPack: null,
     serverBundle: '',
     timings,
@@ -517,7 +517,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
       }
       state.running = false;
       writeState(state);
-      releaseLock();
+      releaseLock(name);
       say('down');
     })();
     return tearingDown;
@@ -535,11 +535,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       say(`a Postgres of this stack (${name}, pid ${leftover}) was left running by a launcher that died: stopping it`);
       await stopPostgres(pgDir, 'fast');
     }
-    // Ports: one range, one stack. Anything listening there is a leftover of a dead stack.
-    for (const [k, p] of Object.entries(PORTS)) if (await portOpen(p)) throw new Error(`port ${p} (${k}) is in use: another stack, or a leftover of one (\`npm run stack -- down\`)`);
-
     // 1. Postgres
-    const pgRes = await startPostgres(pgDir, opts.fresh, path.join(logsDir, 'postgres.log'));
+    const pgRes = await startPostgres(pgDir, ports.pg, opts.fresh, path.join(logsDir, 'postgres.log'));
     pgStarted = true;
     state.postgres = { ...state.postgres, initMs: pgRes.initMs, readyMs: pgRes.readyMs, facts: pgRes.facts, postmasterPid: postmasterPid(pgDir) };
     timings.postgresReadyMs = pgRes.readyMs;
@@ -548,14 +545,14 @@ async function run(opts: Options, command: string[]): Promise<number> {
     writeState(state);
 
     // 2. The bucket and mirror stand-in over data/packs
-    standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), ...STAND_IN, port: PORTS.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
+    standIn = await startBucketStandIn({ packsDir: path.join(REPO, 'data', 'packs'), ...STAND_IN, port: ports.bucket, log: (l) => fs.appendFileSync(path.join(logsDir, 'stand-in.log'), `${l}\n`) });
 
     // 3. The server bundle and the roles, of the latest commit, not of the working tree (`./headSnapshot.ts`)
     const served = serve(REPO, name, serveMode(process.env[SERVE_SWITCH]));
     exported = served.mode === 'head';
     for (const line of serveHeader(served, REPO)) say(line);
     state.served = { mode: served.mode, commit: served.commit, subject: served.subject, notServed: served.differences };
-    const bundle = buildServerBundle(served.root);
+    const bundle = buildServerBundle(served.root, name);
     state.serverBundle = bundle;
     const boot = chooseBootManifest();
     state.bootPack = boot;
@@ -566,10 +563,10 @@ async function run(opts: Options, command: string[]): Promise<number> {
       useFile = `${clientDir}.use-${process.pid}`;
       fs.writeFileSync(useFile, JSON.stringify({ pid: process.pid, stack: name, since: new Date().toISOString() }));
     }
-    const game = `http://127.0.0.1:${PORTS.game}`;
+    const game = `http://127.0.0.1:${ports.game}`;
     // (The gateway accepts sockets on the process's one port: the entry's upgrade hook.)
-    const gate = `ws://127.0.0.1:${PORTS.game}`;
-    urls.mirror = `http://127.0.0.1:${PORTS.shell}/p/`;
+    const gate = `ws://127.0.0.1:${ports.game}`;
+    urls.mirror = `http://127.0.0.1:${ports.shell}/p/`;
     urls.packList = `${game}/packs.json`;
     const common: Record<string, string> = {
       HOST: '127.0.0.1',
@@ -580,7 +577,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     };
     const packsEnv: Record<string, string> = {
       PACKS_BUCKET: STAND_IN.bucket,
-      PACKS_ENDPOINT: `http://127.0.0.1:${PORTS.bucket}`,
+      PACKS_ENDPOINT: `http://127.0.0.1:${ports.bucket}`,
       PACKS_REGION: 'us-east-1',
       PACKS_ACCESS_KEY_ID: STAND_IN.accessKeyId,
       PACKS_SECRET_ACCESS_KEY: STAND_IN.secretAccessKey,
@@ -612,7 +609,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     /** Start (or start again) a process of the stack: the same bundle, environment and log file. */
     const startProc = (spec: ProcSpec): ChildProcess => {
       const env: Record<string, string | undefined> = { ...baseEnv, ...common, ROLES: spec.roles, PORT: String(spec.port) };
-      if (spec.db) env.DATABASE_URL = pgUrl();
+      if (spec.db) env.DATABASE_URL = pgUrl(ports.pg);
       if (spec.packs) Object.assign(env, packsEnv);
       if (spec.roles.split(',').includes('game')) Object.assign(env, gameEnv);
       if (spec.name === 'shell' && clientDir) env.STATIC_DIR = clientDir;
@@ -632,7 +629,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
       writeState(state);
       return child;
     };
-    for (const spec of STACK_PROCESSES) startProc(spec);
+    const specs = stackProcesses(ports);
+    for (const spec of specs) startProc(spec);
 
     // THE CONTROL PORT: what a suite does to a process of the stack in place of a signal
     // (Windows cannot deliver SIGTERM to another process): `stop` is the drain by control message, `kill` the
@@ -661,13 +659,13 @@ async function run(opts: Options, command: string[]): Promise<number> {
           // The database restarted under the live roles: `mode` fast (the default) or immediate, `downMs` between the stop and the start.
           const mode = url.searchParams.get('mode') === 'immediate' ? 'immediate' : 'fast';
           const downMs = Math.max(0, Math.min(60_000, Number(url.searchParams.get('downMs') ?? 0) || 0));
-          const r = await restartPostgres(pgDir, path.join(logsDir, 'postgres.log'), mode, downMs);
+          const r = await restartPostgres(pgDir, ports.pg, path.join(logsDir, 'postgres.log'), mode, downMs);
           state.postgres.postmasterPid = postmasterPid(pgDir);
           writeState(state);
           say(`control: postgres restarted (${mode}; stop ${r.stopMs.toFixed(0)} ms, down ${r.downMs.toFixed(0)} ms, start ${r.startMs.toFixed(0)} ms)`);
           return reply(200, { ok: true, mode, ...r });
         }
-        const spec = STACK_PROCESSES.find((s) => s.name === url.searchParams.get('name'));
+        const spec = specs.find((s) => s.name === url.searchParams.get('name'));
         const entry = spec ? children.find((c) => c.name === spec.name) : undefined;
         if (!spec || !entry) return reply(400, { ok: false, error: `no process "${url.searchParams.get('name')}" in the stack` });
         const t = performance.now();
@@ -696,8 +694,8 @@ async function run(opts: Options, command: string[]): Promise<number> {
         return reply(404, { ok: false });
       })().catch((e: unknown) => reply(500, { ok: false, error: (e as Error).message }));
     });
-    await new Promise<void>((resolve) => controlServer!.listen(PORTS.ctl, '127.0.0.1', resolve));
-    state.control = { url: `http://127.0.0.1:${PORTS.ctl}`, token };
+    await new Promise<void>((resolve) => controlServer!.listen(ports.ctl, '127.0.0.1', resolve));
+    state.control = { url: `http://127.0.0.1:${ports.ctl}`, token };
     writeState(state);
     const tRoles = performance.now();
     await Promise.all(
@@ -722,15 +720,15 @@ async function run(opts: Options, command: string[]): Promise<number> {
     );
     if (opts.page === 'dev') {
       const out = fs.openSync(path.join(logsDir, 'page.log'), 'a');
-      const vite = spawn(process.execPath, [path.join(path.dirname(createRequire(import.meta.url).resolve('vite/package.json')), 'bin', 'vite.js'), '--port', String(PORTS.page), '--strictPort', '--host', '127.0.0.1'], {
+      const vite = spawn(process.execPath, [path.join(path.dirname(createRequire(import.meta.url).resolve('vite/package.json')), 'bin', 'vite.js'), '--port', String(ports.page), '--strictPort', '--host', '127.0.0.1'], {
         cwd: REPO,
         env: { ...baseEnv, STACK_ENDPOINTS: endpointsFile },
         stdio: ['ignore', out, out],
         windowsHide: true,
       });
       children.push({ name: 'page', child: vite, port: null, roles: 'vite dev server' });
-      state.processes.push({ name: 'page', pid: vite.pid!, port: PORTS.page, roles: 'vite dev server' });
-      urls.page = `http://127.0.0.1:${PORTS.page}`;
+      state.processes.push({ name: 'page', pid: vite.pid!, port: ports.page, roles: 'vite dev server' });
+      urls.page = `http://127.0.0.1:${ports.page}`;
       timings.pageReadyMs = await waitFor('the dev server', () => httpOk(`${urls.page}/endpoints.json`), 120_000);
     } else urls.page = urls.shell;
     timings.upMs = performance.now() - t0;
@@ -787,15 +785,30 @@ export function residentMemory(pids: number[], postmaster: number | null): { byP
   return { byPid, postgres };
 }
 
-function status(): number {
-  const lock = readLock();
+/** The stacks this checkout has a state or a lock of, in the order of their names. */
+function stackNames(): string[] {
+  if (!fs.existsSync(STACK_ROOT)) return [];
+  return fs.readdirSync(STACK_ROOT).filter((n) => fs.existsSync(stateFile(n)) || fs.existsSync(lockFile(n))).sort();
+}
+
+/** Processes a stack of this name left running, by its last state: a launcher that died takes nothing down. (With none of its ports open they are gone, and their pids other programs' by now.) */
+async function leftoversOf(name: string): Promise<number[]> {
+  const s = readState(name);
+  if (!s?.running) return [];
+  const open = await Promise.all(Object.values(s.ports).map(portOpen));
+  return open.includes(true) ? [...s.processes.map((p) => p.pid), s.launcherPid].filter((pid) => pid !== process.pid && alive(pid)) : [];
+}
+
+async function statusOf(name: string): Promise<number> {
+  const lock = readLock(name);
+  const s = readState(name);
   if (!lock) {
-    console.log('no stack is running (no launcher lock)');
-    return 0;
+    const left = await leftoversOf(name);
+    console.log(left.length === 0 ? `stack ${name}: not running` : `stack ${name}: its launcher is gone and pid ${left.join(', ')} still run (\`npm run stack -- down ${name}\`)`);
+    return left.length === 0 ? 0 : 1;
   }
-  const s = readState(lock.name);
   const up = alive(lock.pid);
-  console.log(`stack ${lock.name}: launcher pid ${lock.pid} ${up ? 'running' : 'DEAD (run `npm run stack -- down`)'} since ${lock.since}`);
+  console.log(`stack ${name}: launcher pid ${lock.pid} ${up ? 'running' : `DEAD (\`npm run stack -- down ${name}\`)`} since ${lock.since}`);
   if (!s) return up ? 0 : 1;
   console.log(`page ${s.urls.page}, profile ${s.options.profile}, postgres ${s.postgres.facts?.serverVersionNum ?? '?'} ${s.postgres.facts?.serverEncoding ?? ''}/${s.postgres.facts?.localeProvider ?? ''}`);
   if (s.bootPack?.candidate) console.log(`${s.bootPack.candidate} (${BOOT_PACK_SWITCH}): what this stack measures is the candidate, not the deployed state`);
@@ -813,22 +826,28 @@ function status(): number {
   return 0;
 }
 
-async function down(): Promise<number> {
+async function status(name: string | null): Promise<number> {
+  const names: string[] = name !== null ? [name] : [];
+  if (name === null) for (const n of stackNames()) if (fs.existsSync(lockFile(n)) || (await leftoversOf(n)).length > 0) names.push(n);
+  if (names.length === 0) console.log('no stack is running');
+  let code = 0;
+  for (const n of names) code = Math.max(code, await statusOf(n));
+  return code;
+}
+
+async function downOne(name: string): Promise<number> {
   let cleaned = 0;
-  const lock = readLock();
+  const lock = readLock(name);
   if (lock && alive(lock.pid)) {
     console.log(`the launcher (pid ${lock.pid}) is alive: stopping it first`);
     killTree(lock.pid);
   }
-  const names = fs.existsSync(STACK_ROOT) ? fs.readdirSync(STACK_ROOT).filter((n) => fs.existsSync(stateFile(n))) : [];
-  for (const n of names) {
-    const s = readState(n);
-    if (!s) continue;
-    for (const p of [...s.processes, { pid: s.launcherPid }]) {
-      if (alive(p.pid)) {
-        killTree(p.pid);
-        cleaned++;
-      }
+  const s = readState(name);
+  const ran = s?.running ?? false;
+  if (s) {
+    for (const pid of await leftoversOf(name)) {
+      killTree(pid);
+      cleaned++;
     }
     if (fs.existsSync(path.join(s.postgres.dir, 'postmaster.pid'))) {
       await stopPostgres(s.postgres.dir, 'fast');
@@ -839,7 +858,23 @@ async function down(): Promise<number> {
       writeState(s);
     }
   }
-  fs.rmSync(LOCK, { force: true });
+  fs.rmSync(lockFile(name), { force: true });
+  const open: number[] = [];
+  // (The ports of one that went down in order may be another stack's by now.)
+  if (s && ran) for (const p of Object.values(s.ports)) if (await portOpen(p)) open.push(p);
+  console.log(open.length === 0 ? `down ${name}: ${cleaned} leftover(s) stopped; no port of it is open` : `down ${name}: ports still open: ${open.join(', ')} (something outside the stack holds them)`);
+  return open.length === 0 ? 0 : 1;
+}
+
+/** Without a name: the one stack that is up, or what is left of any that died. Of several that are up it is asked which. */
+async function down(name: string | null, all: boolean): Promise<number> {
+  const up = stackNames().filter((n) => alive(readLock(n)?.pid ?? 0));
+  if (name === null && !all && up.length > 1) {
+    console.log(`several stacks are up (${up.join(', ')}): name the one to stop, or --all`);
+    return 2;
+  }
+  let code = 0;
+  for (const n of name !== null ? [name] : stackNames()) code = Math.max(code, await downOne(n));
   const clientRoot = path.join(STACK_ROOT, 'client');
   if (fs.existsSync(clientRoot)) {
     for (const f of fs.readdirSync(clientRoot)) {
@@ -847,10 +882,7 @@ async function down(): Promise<number> {
       if (m && !alive(Number(m[1]))) fs.rmSync(path.join(clientRoot, f), { force: true });
     }
   }
-  const open: number[] = [];
-  for (const p of Object.values(PORTS)) if (await portOpen(p)) open.push(p);
-  console.log(open.length === 0 ? `down: ${cleaned} leftover(s) stopped; no port of the stack range is open` : `down: ports still open: ${open.join(', ')} (something outside the stack holds them)`);
-  return open.length === 0 ? 0 : 1;
+  return code;
 }
 
 // ------------------------------------------------------------------------------------------------ main
@@ -858,13 +890,15 @@ async function down(): Promise<number> {
 /** The launcher's command line (deploy/local/stack.mjs calls it; importing this module runs nothing). */
 export async function main(argv: string[]): Promise<number> {
   try {
-    if (argv[0] === 'status') return status();
-    if (argv[0] === 'down') return await down();
+    if (argv[0] === 'status' || argv[0] === 'down') {
+      const given = argv.slice(1).find((a) => !a.startsWith('--')) ?? process.env.STACK_NAME;
+      const name = given ? stackName(given) : null;
+      return argv[0] === 'status' ? await status(name) : await down(name, argv.includes('--all'));
+    }
     const { opts, command } = parseArgs(argv);
     return await run(opts, command);
   } catch (e) {
     say((e as Error).message);
-    releaseLock();
     return 2;
   }
 }
