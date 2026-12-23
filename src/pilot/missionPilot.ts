@@ -126,6 +126,8 @@ class LunarMissionPilot extends PilotCore implements MissionPilot {
   /** Distance of the predicted splash point from the zone centre as the last trans-Earth correction left it, m. */
   private splashHold = NaN;
 
+  declare protected readonly scenario: ScenarioDef;
+
   constructor(defs: DefLibrary, scenario: ScenarioDef, options: MissionPilotOptions) {
     super(defs, scenario);
     this.opts = {
