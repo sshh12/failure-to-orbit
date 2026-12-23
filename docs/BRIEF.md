@@ -46,6 +46,8 @@ Then, on testing devices and on hosting:
 
 > yeah emulate as best you can but ok if it's approximate . I'm ok with beefy server just as long as cost scales with usage,
 > we can't expand base cost with zero users. also if it auto scales dynamically that's great. you have both railway and modal
+>
+> yeah I can see cases like auto pilot or in atmosphere, moving etc that hold compute even when offline
 
 ## 2026-12-21: the pivot to an MVP
 
@@ -68,7 +70,8 @@ Then, on testing devices and on hosting:
 
 - Hosting is Railway and Modal. Cost follows use: a large server is fine while people play, and scaling by itself is
   welcome, but the cost with nobody online must not rise above what it is now (about $7 a month with the plan, measured
-  2026-12-23). Stay on the Hobby plan; tell the owner before Pro or any rise in standing spend.
+  2026-12-23). What is really under way may hold compute with its owner offline: an autopilot's mission, a flight in the
+  air, anything moving. What stands still may not. Stay on the Hobby plan; tell the owner before Pro or any rise in standing spend.
 - The whole game must also run locally, end to end, with one command.
 - Identity is anonymous by default, with room for other sign-ins later. No alerting yet.
 - No more real-world tile datasets: everything new is procedural.
