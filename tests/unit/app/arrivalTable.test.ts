@@ -33,7 +33,7 @@ function page() {
       throw new Error(m);
     },
     ground: Promise.resolve({ terrain: { loadDisc: () => at }, heights: { hold: () => at, whole: () => download('the whole body') } }),
-    delivery: { let: (group: string, may: boolean) => (may && group === 'nearGround' ? at : download(`${group} ${may}`)) },
+    delivery: { let: (group: string, may: boolean) => (may && group === 'ground' ? at : download(`${group} ${may}`)) },
     features: () => ({
       cockpit: { askCabin: () => at },
       vessels: { askTextures: (id?: string) => download(id === undefined ? 'every craft' : 'the craft') },
@@ -63,14 +63,13 @@ function page() {
 }
 
 describe('what the page asks for when a player goes to a pad', () => {
-  it('the craft, the pad and the coarse ground have the link until the last of them can be seen; then one better thing after another', async () => {
+  it('the craft and the pad have the link until both can be seen and he has his ship; then one better thing after another', async () => {
     const p = page();
     p.place();
     await p.frames();
-    const needed = ['the craft', 'the pad', 'ground scales 3'];
+    const needed = ['the craft', 'the pad'];
     expect(p.asked).toEqual(needed);
     await p.arrive('the craft');
-    await p.arrive('ground scales 3');
     await p.frames();
     expect(p.asked).toEqual(needed);
     expect(p.arrivals.report().filter((r) => r.askedAt !== null && r.inAt === null).map((r) => r.what)).toEqual([expect.stringContaining('the pad')]);
@@ -78,6 +77,9 @@ describe('what the page asks for when a player goes to a pad', () => {
     // (He waits for his ship: nothing better, though everything it needs is in.)
     await p.frames(false);
     expect(p.asked).toEqual(needed);
+    await p.frames();
+    expect(p.asked.slice(2)).toEqual(['ground scales 3']);
+    await p.arrive('ground scales 3');
     await p.frames();
     expect(p.asked.slice(3)).toEqual(['ground scales 4']);
     await p.arrive('ground scales 4');

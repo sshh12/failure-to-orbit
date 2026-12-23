@@ -44,10 +44,6 @@ export function wholeGround(s: ArrivalSources, moment: Arrival['moment']): Arriv
   return { what: "the rest of the sites' body's heights", moment, bytes: 32e6, ask: () => s.ground.then((g) => g.heights.whole()) };
 }
 
-/** The `scales` coarsest scales of the materials a body's ground is drawn with. (The camera asks for them too, when it comes down to that ground first.) */
-const materials = (s: ArrivalSources, bodyId: string, scales: number): Promise<void> =>
-  s.features().terrain.requestMaterials(bodyId, scales).catch((e: unknown) => s.reportError(`terrain: the materials of ${bodyId}: ${words(e)}`));
-
 export function pageRows(s: ArrivalSources): Arrival[] {
   const [sitesBody, ...others] = s.homeBodies;
   const rows: Arrival[] = [];
@@ -57,14 +53,18 @@ export function pageRows(s: ArrivalSources): Arrival[] {
     rows.push({ what: `the cabin ${layout}`, moment: 'controllable', bytes: 1e5, needsScene: true, ask: () => s.features().cockpit.askCabin(layout) });
   }
   if (sitesBody !== undefined) {
-    rows.push({
-      what: "the near scale of the ground's materials",
+    // (A ground is whole without them, in its photographs' colours. The camera asks for them too when it comes down to a
+    // ground first, any body's: they are held, so that they come behind the ship.)
+    const materials = (what: string, bytes: number, scales: number): Arrival => ({
+      what,
       moment: 'better',
-      bytes: 7e6,
+      bytes,
       needsScene: true,
-      ask: () => Promise.all([s.delivery.let('nearGround', true), materials(s, sitesBody, DETAIL_SCALES)]),
-      may: (have) => void s.delivery.let('nearGround', have),
+      ask: () =>
+        Promise.all([s.delivery.let('ground', true), s.features().terrain.requestMaterials(sitesBody, scales)]).catch((e: unknown) => s.reportError(`terrain: the materials of ${sitesBody}: ${words(e)}`)),
+      may: (have) => void s.delivery.let('ground', have),
     });
+    rows.push(materials("the coarse scales of the ground's materials", 5.1e6, DETAIL_SCALES - 1), materials("the near scale of the ground's materials", 7e6, DETAIL_SCALES));
   }
   rows.push({ what: 'the sounds', moment: 'better', bytes: 1.6e6, ask: () => s.sounds() });
   rows.push({ what: "every craft's reduced maps", moment: 'better', bytes: 8.2e6, needsScene: true, ask: () => s.features().vessels.askTextures() });
@@ -100,8 +100,6 @@ export function placeRows(s: ArrivalSources, place: Place, moment: Arrival['mome
   // (Their geometry is generated on the page; the full maps asked for with the reduced ones wait for their own row.)
   if (vehicleId !== null) rows.push({ what: `the craft ${vehicleId}`, moment, bytes: 4e6, needsScene: true, ask: () => s.features().vessels.askTextures(vehicleId) });
   if (siteId !== null && pad !== null) rows.push({ what: `the pad ${siteId}/${pad}`, moment, bytes: 2e6, needsScene: true, ask: () => s.features().site.askTextures(siteId, pad) });
-  // (The near scale is the page's row: it shows a few steps from the ground, and comes first when the pilot has his craft.)
-  if (site) rows.push({ what: `the coarse scales of ${site.bodyId}'s ground materials`, moment, bytes: 5.1e6, needsScene: true, ask: () => materials(s, site.bodyId, DETAIL_SCALES - 1) });
   return rows;
 }
 

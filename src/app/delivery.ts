@@ -58,8 +58,8 @@ export const BRIDGED: readonly { prefix: string; set: string | null }[] = [
  * are on the link at once.
  */
 export const HELD = {
-  /** The finest scale of the grounds' materials, seen from a few steps away. The camera asks for a ground's scales by itself as it comes down to it: this one then waits here. */
-  nearGround: { test: /^\/assets\/terrain\/[^/]+\/[^/]+-near\.[^/]+$/, atOnce: 6 },
+  /** The materials of the grounds, which are drawn in their photographs' colours without. */
+  ground: { test: /^\/assets\/terrain\/[^/]+\/[^/]+\.webp$/, atOnce: 6 },
   /** The crafts' and the pads' full maps; the reduced copies beside them are not held. */
   maps: { test: /^\/assets\/vehicle\/[^/]+\.(?:png|webp|jpg|ktx2)$/, atOnce: 4 },
   /** The clouds' full cover; the reduced one is drawn until it is in. */

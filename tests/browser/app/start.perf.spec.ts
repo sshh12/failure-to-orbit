@@ -105,6 +105,11 @@ for (const [id, link] of Object.entries(LINKS)) {
       await assertDiscreteGpu(page);
       expect(await page.evaluate(() => window.__test!.sessionKind!())).toBe('net');
       const kinds = { ...c.kinds };
+      const arrivals = await page.evaluate(() => window.__app!.arrivals().filter((r) => r.askedAt !== null));
+      for (const r of arrivals) console.log(`${id}: ${r.moment}: ${r.what}: asked ${(r.askedAt! / 1000).toFixed(1)} s, in ${r.inAt === null ? '-' : `${(r.inAt / 1000).toFixed(1)} s`}`);
+      // (The ground's materials come behind the ship.)
+      await page.waitForTimeout(3000);
+      await saveScreenshot(page, 'start', `${id}-seated-3s`);
       const first = [...c.moments];
       // A return visit, with the account and the caches of the first.
       c.moments.length = 0;
@@ -113,7 +118,7 @@ for (const [id, link] of Object.entries(LINKS)) {
       await c.open();
       await begin.waitFor({ state: 'visible', timeout: 300_000 });
       await c.mark('a return visit: the key can be used');
-      const record = { link: link.name, moments: [...first, ...c.moments], megabytesByKind: Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, Number((n / 1e6).toFixed(2))])) };
+      const record = { link: link.name, moments: [...first, ...c.moments], arrivals, megabytesByKind: Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, Number((n / 1e6).toFixed(2))])) };
       for (const m of record.moments) console.log(`${id}: ${m.what}: ${m.seconds} s, ${m.megabytes} MB, ${m.requests} requests`);
       console.log(`${id}: page requests by kind, MB: ${JSON.stringify(record.megabytesByKind)}`);
       const dir = path.resolve('out', 'start');
