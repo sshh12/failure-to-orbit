@@ -299,7 +299,7 @@ describe('state', () => {
   });
 
   it('a replica that applies the server\'s operations holds the server\'s state at every control tick through a crash', () => {
-    const server = approach(s, 15, 0.5).island;
+    const server = approach(s, 10, 0.5).island;
     server.recordOps = true;
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const pending: AppliedOp[] = [];

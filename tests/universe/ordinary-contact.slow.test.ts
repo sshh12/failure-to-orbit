@@ -269,7 +269,7 @@ interface Named {
 }
 
 describe('ordinary contact on a shared host at the allowance and at a quarter of it; the wreck of tens (request lead-26, the lead\'s first answer 5(a), (b))', () => {
-  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the bump, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the seven and the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen collisions at ${QUARTER}`, async () => {
+  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the bump, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the seven and the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen at ${QUARTER}`, async () => {
     const setupOf = await lib();
     const lines: string[] = [];
     const held = [ONE, docking(1), docking(2), docking(3), docking(4), BUMP, LANDER, PAD];
@@ -289,12 +289,12 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
       expect(f.told, `${scene.name} at ${QUARTER}: told behind`).toBe(0);
     }
     // NAMED FOR THE LEAD's DECISION (his answer: "a scene that fails at 208 is named with how far behind and for how long"):
-    // measured (behind in / ticks short at the most / ticks behind the live clock at the end) - at 833 the seven collisions
-    // 1 / 2 / 2 of 360 passes, the fifteen 22 / 4 / 92; at 208 the one collision 17 / 2 / 38 of 900, the seven 102 / 8 / 866
-    // of 360, the fifteen 118 / 8 / 1,147 of 360. Each is told 'behind' once, at its first fall.
+    // behind in / ticks short at the most / ticks behind the live clock at the end - at 833 the seven collisions 1 / 2 / 2 of
+    // 360 passes, the fifteen 21 / 3 / 84 of 360; at 208 the one collision 17 / 2 / 38 of 900, the seven 102 / 8 / 866 of
+    // 360, the fifteen 118 / 8 / 1,147 of 360. Each is told 'behind' once, at its first fall.
     const named: Named[] = [
-      { scene: SEVEN, allowance: ALLOWANCE, behind: 3, mostShort: 3, lost: 6 },
-      { scene: FIFTEEN, allowance: ALLOWANCE, behind: 26, mostShort: 5, lost: 110 },
+      { scene: SEVEN, allowance: ALLOWANCE, behind: 2, mostShort: 3, lost: 5 },
+      { scene: FIFTEEN, allowance: ALLOWANCE, behind: 24, mostShort: 3, lost: 96 },
       { scene: ONE, allowance: QUARTER, behind: 22, mostShort: 3, lost: 48 },
       { scene: SEVEN, allowance: QUARTER, behind: 125, mostShort: 8, lost: 1_000 },
       { scene: FIFTEEN, allowance: QUARTER, behind: 145, mostShort: 10, lost: 1_300 },

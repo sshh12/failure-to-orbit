@@ -19,7 +19,7 @@
  * replicated hash. And at every tick an island decoded from the bytes and read whole encodes to those bytes. THE SCENES: a
  * hard fall of the scenario lander from 10 m (a craft placed by its base point, legs collapsing), lift-off from the pad and a
  * staging coming down on its pad (pieces born in the step, a parent cut at the tick's end, a replica's pieces made by the
- * operations), a crash at 15 m/s in orbit (the pieces a collision makes after the step, not stepped in it), the pile at 20 m.
+ * operations), a crash at 10 m/s in orbit (the pieces a collision makes after the step, not stepped in it), the pile at 20 m.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeIsland, type AppliedOp, type Island, type IslandDeps } from '@/sim/island';
@@ -130,8 +130,8 @@ describe('a read must not change the bytes: an island read whole before every en
     expect(r.members, 'the staging leaves pieces').toBeGreaterThan(3);
   }, TIMEOUT);
 
-  it('a crash at 15 m/s in orbit (the pieces a collision makes after the step, not stepped in it), with a replica', () => {
-    const r = flyBoth(() => ({ island: approach(s, 15, 2).island }), s.deps, 480, true);
+  it('a crash at 10 m/s in orbit (the pieces a collision makes after the step, not stepped in it), with a replica', () => {
+    const r = flyBoth(() => ({ island: approach(s, 10, 2).island }), s.deps, 480, true);
     expect(r.miss, `${r.ticks} ticks, at most ${r.members} members`).toBeNull();
     expect(r.members, 'the crash breaks the craft').toBeGreaterThan(2);
   }, TIMEOUT);

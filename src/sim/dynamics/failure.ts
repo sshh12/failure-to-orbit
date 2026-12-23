@@ -52,6 +52,8 @@ export function loseCrewToBlow(vessel: Vessel, dv: number, cause: string, ut: nu
   }
   if (lost) {
     vessel.crewAlive = crewAliveOf(vessel.parts);
+    // (The structure names the seats the load is felt in: the living crews'.)
+    vessel.struct = null;
     events.push({ type: 'crewLost', ut, vesselId: vessel.id, cause });
   }
   return lost;
@@ -107,6 +109,14 @@ export function presentedArea(vessel: Vessel): number {
     if (!p.panel && b.radius > widest) widest = b.radius;
   }
   return area + (Math.PI * widest * widest) / 2;
+}
+
+/**
+ * The time a blast takes to push a vessel `distance` (m) from it, s: the gas, none of it faster than EXPLOSION_MAX_DELTA_V,
+ * is drawn out on its way. One time for the whole vessel, because it strikes no part but pushes them all.
+ */
+export function blastTime(distance: number): number {
+  return distance / EXPLOSION_MAX_DELTA_V;
 }
 
 /**

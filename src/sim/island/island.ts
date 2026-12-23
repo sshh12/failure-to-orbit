@@ -20,11 +20,10 @@ import { nextGridTick } from './schedule';
 import { nextRadiusCrossing } from '../orbit/events';
 import { canTurnCoasting, rcsTranslationActive } from '../control/allocation';
 import { collidersOf, queryCounters } from '../vessel/collide/colliders';
-import { crashToleranceOf, planCollision, type CollisionPlan } from '../contact/damage';
+import { planCollision, type CollisionPlan } from '../contact/damage';
 import { BLOW_LEVER, makePairPass, motionBound, type PairPass } from '../contact/pass';
 import { contactTuning, debrisOutcomeTolerance, type ContactTuning, type DebrisOutcomeTolerance } from '../contact/tuning';
-import { stoppingTime } from '../dynamics/crush';
-import { destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
+import { blastTime, destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
 import { SLEEP_SPEED, substepForces, substepIntegrate, type StepOptions, type SubstepRun } from '../dynamics/integrator';
 import { eventPartId, findPartByKey, findPartOfLineage, partKeyOf } from '../vessel/ids';
 import { vesselLeaves } from '../vessel/leaves';
@@ -2994,6 +2993,8 @@ export class IslandImpl implements Island {
       // The crews the blow takes (the plan's `crewA` / `crewB`: the crew's rule 3), on the vessel as the plan saw it.
       for (const i of crew) for (const m of v.parts[i]!.modules) if (m.type === 'command' && m.crew > 0) m.crewAlive = false;
       v.crewAlive = crewAliveOf(v.parts);
+      // (The structure names the seats the load is felt in: the living crews'.)
+      v.struct = null;
       ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId: v.id, cause: 'Collision' });
     }
     if (destroy.length === 0 && cut.length === 0) return;
@@ -3100,8 +3101,8 @@ export class IslandImpl implements Island {
    * where the parts were destroyed) gives every other free member the share of its impulse that the member's
    * presented area cuts out of the sphere at its distance, capped like a piece's, when that changes its
    * velocity by at least the reach threshold. Members in slot order; a member on a conic leaves it. The
-   * velocity change, taken over the time in which a joint's part gives way under it, is an acceleration: every joint
-   * of the member that is weaker breaks (the rule of a collision's joints). The blasts of a step are made when every member has been
+   * velocity change, taken over the time the blast takes to push the whole member (`blastTime`), is an acceleration:
+   * every joint of the member that is weaker breaks (the rule of a collision's joints). The blasts of a step are made when every member has been
    * stepped (`queueBlast`): on states of the new tick, in the order their explosions happened.
    *
    * WHO MAKES IT. The authoritative island: for the explosions of a step when the step is over; for those of an
@@ -3153,15 +3154,15 @@ export class IslandImpl implements Island {
         applyImpulse(v, dir.x * push, dir.y * push, dir.z * push);
         // The push is a blow to its crew (the crew's rule 3, src/sim/dynamics/failure.ts): made wherever the push is, as the
         // push is - a pure function of the state it acts on.
-        loseCrewToBlow(v, push / v.mp.mass, 'Impact', ev.ut, this.report.events);
+        if (loseCrewToBlow(v, push / v.mp.mass, 'Impact', ev.ut, this.report.events)) other.controllable = isControllable(v);
         this.report.replan.push(v.id);
         if (inStep && this.recordOps && !this.outcomes.has(other)) this.outcomes.set(other, []);
         if (this.mode !== 'authoritative') continue;
-        const dv = push / v.mp.mass;
+        const g = push / v.mp.mass / blastTime(dist) / G0;
         const cut: number[] = [];
         for (let i = 0; i < v.parts.length; i++) {
           const p = v.parts[i]!;
-          if (p.parent >= 0 && dv / stoppingTime(p, crashToleranceOf(p, this.deps.rules), dv) / G0 > p.def.joint.maxAccelG) cut.push(i);
+          if (p.parent >= 0 && g > p.def.joint.maxAccelG) cut.push(i);
         }
         if (cut.length > 0) this.breakJoints(other, cut, inStep);
       }

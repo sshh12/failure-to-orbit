@@ -842,7 +842,7 @@ export interface PartDef {
   crossfeed?: boolean;
   /** v2: the speed (m/s) at which the part meets another vessel above which the contact destroys it: its own vessel's change of velocity in an inelastic meeting, |v_rel| x m_other / (m_own + m_other), |v_rel| the whole relative speed of the two contact points. Absent = the lowest `crashTolerance` of its contact points; a part with neither takes the rules' `contact.defaultCrashTolerance`. */
   crashTolerance?: number;
-  /** How deep the part has crushed when it is struck at its crash tolerance, m: what decides how gently it stops what it carries. Absent = a twentieth of its size. */
+  /** How deep the part crushes in stopping itself at its crash tolerance, m: the deeper, the gentler it stops what it meets and what it carries. Absent = a fortieth of its size. */
   crushDepth?: number;
   /** Tanks. v2: `transferable` (absent = true) is false for resources that cannot be pumped (ablator, solid propellant). */
   resources?: { resource: ResourceId; capacity: number; tankBottomY: number; tankHeight: number; transferable?: boolean }[];

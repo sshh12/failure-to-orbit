@@ -28,8 +28,9 @@
  *  CONTACT   no part is over its tolerance: the impulses of the pass were the whole of it.
  *  CRASH     the pass's solve stands (the vessels bounced or stopped); the parts the law names are destroyed. JOINTS: the
  *            velocity change of each vessel, (sum of the normal impulses) / mass, taken over the time in which the two
- *            parts of the hardest impact crush (src/sim/dynamics/crush.ts: two springs in a row), is
- *            an acceleration; every joint whose `maxAccelG` is below it breaks. THE CREW: a crewed command part that is not
+ *            parts of the hardest impact, and what they are mounted on once they are crushed, stop the vessels against each
+ *            other (src/sim/dynamics/crush.ts: two springs in a row), is an acceleration; every joint whose `maxAccelG`
+ *            is below it breaks. THE CREW: a crewed command part that is not
  *            destroyed loses its crew when its vessel's dv_own is over `crewBlowLimit` (src/sim/dynamics/failure.ts).
  *  HYPERVELOCITY   above `contact.hypervelocitySpeed` of normal closing nothing is solved. The lighter vessel is the
  *            impactor. When its kinetic energy at the relative speed, over the target's mass, exceeds
@@ -143,14 +144,19 @@ function crewLostTo(v: Vessel, dv: number, destroyed: ReadonlySet<number>): numb
   return out;
 }
 
-/** The time the two parts of the pair's hardest impact take to stop the vessels against each other, s (0: neither part is there any more). */
+/**
+ * The time the two parts of the pair's hardest impact take to stop the vessels against each other, s (0: nothing had to be
+ * stopped, or neither part is there any more). What they stop is the impulse the pass gave: the vessels' masses as one moves
+ * against the other (a held one does not), at the speed that impulse takes off it - a brush in passing presses little.
+ */
 function stopOf(rules: UniverseRules, a: Vessel, b: Vessel, rec: PairImpacts): number {
   let hardest = rec.impacts[0]!;
   for (const im of rec.impacts) if (im.speed > hardest.speed) hardest = im;
-  const meets = meetingSpeeds(a, b, hardest.speed);
-  const pa = a.parts[hardest.partA];
-  const pb = b.parts[hardest.partB];
-  return Math.hypot(pa ? stoppingTime(pa, crashToleranceOf(pa, rules), meets.a) : 0, pb ? stoppingTime(pb, crashToleranceOf(pb, rules), meets.b) : 0);
+  const inverse = (a.hold === null ? 1 / a.mp.mass : 0) + (b.hold === null ? 1 / b.mp.mass : 0);
+  if (!(inverse > 0 && rec.impulse > 0)) return 0;
+  const tolerance = (p: PartRuntime): number => crashToleranceOf(p, rules);
+  const side = (v: Vessel, part: number): number => (v.parts[part] ? stoppingTime(v, part, tolerance, 1 / inverse, rec.impulse * inverse) : 0);
+  return Math.hypot(side(a, hardest.partA), side(b, hardest.partB));
 }
 
 /** What the impacts of one pair in one tick destroy and break. `a` and `b` are the vessels of `rec.a` and `rec.b`. */
