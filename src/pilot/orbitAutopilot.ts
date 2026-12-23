@@ -28,7 +28,7 @@ const STICK = 0.05;
 
 const STATUS: Record<string, AutopilotStatus> = {
   init: { now: 'Taking the controls', next: 'climb to orbit' },
-  window: { now: 'Waiting for the launch window', next: 'lift off when the pad turns under the orbit you are after' },
+  window: { now: 'Waiting for the launch window', next: 'lift off' },
   pad: { now: 'Lighting the engines', next: 'lift off' },
   vertical: { now: 'Climbing straight up', next: 'tilt east' },
   turn: { now: 'Bending the path toward the horizon', next: 'drop the first stage when it is empty' },
@@ -47,15 +47,28 @@ export class OrbitAutopilot {
   private lever = 0;
   /** The player's stick was a gentle one, and is again when the player has the ship back on the way. */
   private gentle = false;
+  private told: string | null = null;
 
   constructor(
     private readonly session: Pick<FlightSession, 'peek' | 'setControls' | 'commands'>,
     /** Told once per flight of the autopilot, with the lever it leaves behind. */
     private readonly onEnd: (end: AutopilotEnd, lever: number) => void,
+    /** Told what the player ought to know of a flight that goes on. */
+    private readonly onWord: (text: string) => void = () => undefined,
   ) {}
 
   get engaged(): boolean {
     return this.pilot !== null;
+  }
+
+  /** It has given the climb up and brings the crew down. */
+  get bringsHome(): boolean {
+    return this.pilot?.bringsHome === true;
+  }
+
+  /** Seconds until it lifts off, while it waits on the pad for the plane of an orbit; null when it does not. */
+  get launchIn(): number | null {
+    return this.pilot?.launchIn ?? null;
   }
 
   get status(): AutopilotStatus | null {
@@ -72,18 +85,20 @@ export class OrbitAutopilot {
     return null;
   }
 
-  /** Take the controls; returns why not, or null when it flies. */
+  /** Take the controls, or go on with other orders; returns why not, or null when it flies. */
   engage(caps: VehicleCapabilities, options: AscentOptions = {}): string | null {
     const s = this.session.peek();
     const refusal = OrbitAutopilot.refusal(s);
     if (refusal !== null) return refusal;
+    const flew = this.engaged;
     this.pilot = createAscentPilot(caps, options);
+    this.told = null;
     this.vesselId = s.activeVesselId;
     this.lastUt = s.simUt;
     this.lever = s.readouts.throttle;
     // The pilot needs all that the ship can steer with.
-    this.gentle = s.readouts.fineControl;
-    if (this.gentle) this.session.commands.setFineControl(false);
+    this.gentle = s.readouts.fineControl || (flew && this.gentle);
+    if (s.readouts.fineControl) this.session.commands.setFineControl(false);
     return null;
   }
 
@@ -113,6 +128,10 @@ export class OrbitAutopilot {
     }
     const out = pilot.update(s, this.session.commands, Math.max(0, s.simUt - this.lastUt));
     this.lastUt = s.simUt;
+    if (pilot.word !== this.told) {
+      this.told = pilot.word;
+      if (pilot.word !== null) this.onWord(pilot.word);
+    }
     if (pilot.failure !== null) {
       // (The pilot's answer to its own failure is a neutral lever; the ship keeps the one it had.)
       this.end({ kind: 'gaveUp', text: pilot.reason ?? 'The autopilot cannot reach orbit from here' });

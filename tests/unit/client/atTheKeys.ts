@@ -27,7 +27,7 @@ export class AtTheKeys implements Seat {
     const { session, accountId } = bot;
     const notify = (m: string): void => void this.notes.push(m);
     const controller = createFlightController({ notify });
-    this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: memory(), notify, setThrottle: (v) => controller.setThrottle(v) });
+    this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: memory(), notify, setThrottle: (v) => controller.setThrottle(v), padStay: () => session.stores.rules.get().pads.maxStay });
     this.friends = createFriends({ defs, net: session, shared: () => true, me: () => accountId, commands: () => session.commands, bindings: this.bindings, storage: memory(), notify, inviteLink: () => '', copy: () => Promise.resolve() });
     let held: ControlInputs | null = null;
     this.snapshot = session.peek();

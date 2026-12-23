@@ -178,6 +178,39 @@ describe('the card after an abort', () => {
         expect(page.maxG).toBeLessThan(13);
       }, 180_000);
 
+  for (const vehicle of crewed)
+    for (const at of [200, 270, 340, 410])
+      it(`${vehicle}, ${at} s after hand-over, with the autopilot at the controls: a key hit twice in a fright does the crew no harm either`, async () => {
+        const page = await pad(vehicle);
+        page.run(1);
+        page.frame(['ui:autopilot']);
+        page.run(at - page.t);
+        page.maxG = 0;
+        page.frame(['abort']);
+        page.run(0.4);
+        page.frame(['abort']);
+        page.run(0.2);
+        if (at > 300) expect(page.assist.card).toMatchObject({ heading: 'Autopilot flies', title: 'Bringing the crew down' });
+        page.follow(1800, { stop: over });
+        expectDown(page);
+        expect(page.maxG).toBeLessThan(13);
+      }, 180_000);
+
+  it('once more when the player has read what it means, the abort is done at once', async () => {
+    const page = await pad('solstice-kestrel');
+    page.run(1);
+    page.frame(['ui:autopilot']);
+    page.run(340);
+    const left = page.snapshot.readouts.deltaVTotal;
+    page.frame(['abort']);
+    page.run(4);
+    expect(page.notes.at(-1)).toMatch(/too hard for the crew.*Press Backspace once more/);
+    expect(page.snapshot.readouts.deltaVTotal).toBeGreaterThan(left / 2);
+    page.frame(['abort']);
+    page.run(1);
+    expect(page.snapshot.readouts.deltaVTotal).toBe(0);
+  }, 60_000);
+
   it('a ship whose engines were switched off with fuel aboard is not told that its tank is empty', async () => {
     const page = await pad('solstice-pelican');
     page.follow(60);

@@ -56,19 +56,6 @@ export function ascentSinPitch(input: {
   return clamp(aV / input.thrustAccel, input.sinMin, input.sinMax);
 }
 
-/** The apoapsis may stand this far (m) above the target altitude before the climb is aimed lower. */
-const APOAPSIS_BAND = 15000;
-
-/**
- * Thrust elevation of an upper stage on its way to a circular orbit at `target`: `ascentSinPitch`, aimed lower by
- * as much as the apoapsis has passed the target, so that a stage with much thrust spends it along the horizon.
- */
-export function insertionPitch(s: { mu: number; r: number; altitude: number; apoapsis: number; verticalSpeed: number; horizontalSpeed: number; thrustAccel: number; target: number }): number {
-  const over = Math.max(0, s.apoapsis - (s.target + APOAPSIS_BAND));
-  const hTarget = s.target - Math.min(over, 0.5 * s.target);
-  return Math.asin(ascentSinPitch({ mu: s.mu, r: s.r, h: s.altitude, hTarget, vr: s.verticalSpeed, vh: s.horizontalSpeed, thrustAccel: s.thrustAccel, tauH: 90, tauV: 12, vrMin: -60, vrMax: 450, sinMin: -0.3, sinMax: 0.92 }));
-}
-
 /** A burn that is still to come, at full throttle: the acceleration it starts with, m/s^2, its exhaust speed, m/s, and the time its propellant lasts, s. */
 export interface Burn {
   accel: number;
@@ -121,8 +108,7 @@ function burnAt(b: Burn, used: number, limit: number): { accel: number; lever: n
  * over all the burns that are left, one steady elevation ends the climb as that speed is reached. Only a path that would end
  * under the target or far over it is bent, by a sine that changes evenly from here on: to insist on the exact height would
  * swing the nose far up and down again, most of all where a weak engine has the last word. For the same reason a ship that
- * is higher already is not brought down.
- * `insertionPitch` corrects at once, which an autopilot can follow and a hand on the keys cannot.
+ * is higher already is not brought down. A hand on the keys can follow it as well as an autopilot.
  */
 export function steadyPitch(s: Climb): number {
   const r = s.r + 0.5 * (s.target - s.altitude);
@@ -221,13 +207,6 @@ export function outlook(s: Climb & { floor: number }): Outlook {
     }
   }
   return { reaches: false, spare: 0, short: missing() };
-}
-
-/** Speed missing at the apoapsis for a circular orbit there, m/s (vis-viva); `radius` is the body's under the read-outs' altitudes. */
-export function circularisationDeltaV(mu: number, radius: number, apoapsis: number, periapsis: number): number {
-  const ra = radius + apoapsis;
-  const a = radius + 0.5 * (apoapsis + periapsis);
-  return Math.max(0, Math.sqrt(mu / ra) - Math.sqrt(Math.max(0, mu * (2 / ra - 1 / a))));
 }
 
 export interface LandingState {

@@ -6,8 +6,8 @@
  *   in the air      the nose goes where the height asks for it and never further from the airflow than the weakest joint
  *                   takes at this dynamic pressure; a ship that sinks raises it
  *   above the air   one steady elevation over all the burns that are left ends the climb level, at the speed of the orbit
- *                   that is asked for (`steadyPitch`), turned into its plane; a ship that is high enough already coasts to
- *                   the top of its path and burns there
+ *                   that is asked for (`steadyPitch`), turned into its plane where it can pay for that; a ship that is
+ *                   high enough already coasts to the top of its path and burns there
  *   staging         a stage that has nothing left to give is dropped, but not in thick air: the ship first coasts out of it.
  *                   One that still burns is dropped only when orbit is in reach without it and not with it
  *   giving up       when all that is left does not reach orbit, for certain, a crew under parachutes is brought down: with
@@ -18,9 +18,9 @@
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
-import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb } from '../guidance';
+import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb, type Outlook } from '../guidance';
 import { LaunchGuide } from '../launchGuide';
-import { headingFor, launchWindow } from '../launchPlane';
+import { besidePlane, headingFor, launchWindow, turnDeltaV } from '../launchPlane';
 import { above, deg, engineReady, enginesThrust, G0, GenericPilot, horizontalOf } from './common';
 
 /** The orbit a climb ends in: its apsides over the body's reference radius, m, and its plane (`launchPlane.ts`; null: whichever the climb is in). */
@@ -33,8 +33,13 @@ export interface TargetOrbit {
 export interface AscentOptions {
   /** The orbit asked for. Without one the climb ends in the first low orbit that stays up. */
   orbit?: TargetOrbit;
-  /** Stay on the pad until it crosses the plane of `orbit` (default false: lift off at once). */
-  awaitPlane?: boolean;
+  /** Stay on the pad until it crosses the plane of `orbit`, but no longer than this, s (default: lift off at once). */
+  awaitPlane?: number;
+  /**
+   * What is to be left in orbit, m/s, after a turn into the plane of `orbit` (default 0). A turn that leaves less, or less
+   * than it takes, is not begun: the climb ends in the plane it is in, and `word` says so.
+   */
+  keeps?: number;
   /** Largest acceleration flown, in g (default 4). */
   maxG?: number;
   /** In orbit, fire the next stage when it is a separation without delta-v of its own or the payload's first burn (default false). */
@@ -66,6 +71,14 @@ const STAGE_ANSWER_TIME = 3;
 const AWAY_TIME = 2;
 /** A pad that has just left the plane of the orbit, by less than this, rad, is still under it: the climb takes out the rest. */
 const ON_PLANE = deg(0.2);
+/** This near to the plane, rad, a climb ends in it all the same: a pad that was carried past it need not wait for the next time. */
+const NEAR_PLANE = deg(2);
+/** Time runs at its own pace again this many seconds of the clock on the wall before the window. */
+const SLOW_DOWN = 5;
+/** A turn into the plane of the orbit costs this much more than the bare speed of it. */
+const TURN_LOSS = 1.15;
+/** An orbit that lies further from the plane that was asked for, rad, is told as such. */
+const OFF_PLANE = deg(1);
 /** The clamps let go within this long, s, or the engines are too weak for the ship. */
 const PAD_TIME = 60;
 
@@ -138,7 +151,7 @@ const PRESS_PERIOD = 1.5;
 const metres = (x: number): string => (Math.round(x / 10) * 10).toLocaleString('en-US');
 
 export class AscentPilot extends GenericPilot {
-  private readonly goal: TargetOrbit;
+  private goal: TargetOrbit;
   /** Where the powered climb ends level, m. */
   private readonly entry: number;
   private readonly exact: boolean;
@@ -152,7 +165,9 @@ export class AscentPilot extends GenericPilot {
   private dry = 0;
   private coasting = false;
   private settles = false;
-  private look = { due: -Infinity, badSince: Infinity, short: 0 };
+  private look = { due: -Infinity, badSince: Infinity, dearSince: Infinity, short: 0 };
+  /** The turn into the plane was found worth it, and has begun. */
+  private turns = false;
   private spinSince = Infinity;
   private astrayFor = 0;
   private astraySpin = 0;
@@ -173,6 +188,8 @@ export class AscentPilot extends GenericPilot {
   reason: string | null = null;
   /** Seconds until the pad crosses the plane that is waited for; null when nothing is. */
   launchIn: number | null = null;
+  /** What the player ought to know of a climb that did not fail: the plane that was asked for is missed. */
+  word: string | null = null;
 
   constructor(caps: VehicleCapabilities, private readonly options: AscentOptions = {}) {
     super(caps);
@@ -183,6 +200,11 @@ export class AscentPilot extends GenericPilot {
     this.maxAccel = (options.maxG ?? 4) * G0;
     this.loadLimit = caps.airLoadLimit ?? DEFAULT_AIR_LOAD;
     this.air = options.air ?? {};
+  }
+
+  /** It brings the crew down, and climbs no more. */
+  get bringsHome(): boolean {
+    return this.guide !== null;
   }
 
   protected start(): void {
@@ -236,21 +258,7 @@ export class AscentPilot extends GenericPilot {
 
   private onPad(): void {
     const { up } = this.horizon();
-    const { normal } = this.goal;
-    if (this.options.awaitPlane && normal && this.staged === 0) {
-      const { spinRoot } = this.body;
-      const pad = v3.normalize(this.v.r);
-      const beside = Math.asin(Math.max(-1, Math.min(1, v3.dot(pad, normal))));
-      const leaves = v3.dot(v3.cross(spinRoot, pad), normal) * beside >= 0;
-      if (!leaves || Math.abs(beside) > ON_PLANE) {
-        this.show('window');
-        const { wait, offset } = launchWindow({ r: this.v.r, pole: this.pole(), rate: v3.dot(spinRoot, this.pole()), normal, speed: 1 });
-        if (offset > ON_PLANE) return this.giveUp('That orbit never passes over this pad: its plane is tilted less than the pad lies from the equator.');
-        this.launchIn = wait;
-        return;
-      }
-      this.launchIn = null;
-    }
+    if (this.staged === 0 && this.waitsForPlane()) return;
     this.show('pad');
     this.ensureSas(true);
     this.out.throttle = 1;
@@ -259,11 +267,33 @@ export class AscentPilot extends GenericPilot {
     if (this.phaseTime > PAD_TIME) this.giveUp('The engines are too weak to lift this ship off its pad.');
   }
 
+  /** The pad has not come to the plane yet that the climb is to end in. */
+  private waitsForPlane(): boolean {
+    this.launchIn = null;
+    const { normal } = this.goal;
+    const { awaitPlane } = this.options;
+    if (awaitPlane === undefined || !normal) return false;
+    const { spinRoot } = this.body;
+    const beside = besidePlane(this.v.r, normal);
+    const leaves = v3.dot(v3.cross(spinRoot, this.v.r), normal) * beside >= 0;
+    if (leaves && Math.abs(beside) <= ON_PLANE) return false;
+    const { wait, offset } = launchWindow({ r: this.v.r, pole: this.pole(), rate: v3.dot(spinRoot, this.pole()), normal, speed: 1 });
+    if (offset > ON_PLANE || wait > awaitPlane) {
+      if (Math.abs(beside) <= NEAR_PLANE) return false;
+      this.giveUp(offset > ON_PLANE ? 'That orbit never passes over this pad: its plane is tilted less than the pad lies from the equator.' : 'The pad does not come under that orbit soon enough.');
+      return true;
+    }
+    this.show('window');
+    this.launchIn = wait;
+    if (this.s.warp.index > 0 && wait < SLOW_DOWN * this.s.warp.factor) this.setWarp(0);
+    return true;
+  }
+
   // ----------------------------------------------------------------------------------------- the climb
 
   /** Way along the horizon the thrust goes: the one the ship has, or into the plane that is asked for. */
   private heading(up: Vec3): Vec3 {
-    return this.goal.normal ? headingFor(this.goal.normal, this.v.r, this.v.v) : horizontalOf(this.v.v, up, this.horizon().east);
+    return this.goal.normal ? headingFor(this.goal.normal, this.v.r, this.v.v, this.entrySpeed()) : horizontalOf(this.v.v, up, this.horizon().east);
   }
 
   private climb(): void {
@@ -342,7 +372,8 @@ export class AscentPilot extends GenericPilot {
       const early = 0.5 * time + LIGHT_LEAD;
       const near = (this.coasting ? 0 : NEAR_APSIS) * (this.rd.period ?? 0);
       this.coasting = this.lasts() ? wait > Math.max(early, near) && past > Math.max(early, NEAR_APSIS * (this.rd.period ?? 0)) : wait > (this.coasting ? early : Math.max(time, COAST_MIN_TIME, this.rd.periapsisAltitude > 0 ? near : 0));
-      const along = v3.scale(v3.normalize(v3.reject(heading, up)), Math.sign(deltaV));
+      // (A burn against the way the ship flies turns no plane.)
+      const along = deltaV < 0 ? v3.neg(horizontalOf(this.v.v, up, heading)) : v3.normalize(v3.reject(heading, up));
       if (this.coasting) {
         const spin = v3.len(this.v.w);
         if (this.phase !== 'coast') this.settles = spin > REST_SPIN;
@@ -456,6 +487,8 @@ export class AscentPilot extends GenericPilot {
     this.ensureSas(true);
     if (this.orbitUt === null) {
       this.orbitUt = this.ut;
+      const tilt = this.goal.normal ? v3.angle(v3.cross(this.v.r, this.v.v), this.goal.normal) : 0;
+      if (tilt > OFF_PLANE) this.word = `This orbit is tilted ${(tilt / deg(1)).toFixed(1)}° against the one it was to match.`;
       this.go('orbit', Infinity, this.orbitText());
     }
     if (this.separationUt !== null) {
@@ -532,8 +565,10 @@ export class AscentPilot extends GenericPilot {
     if (this.options.fromSurface || this.ut < this.look.due || altitudeAsl - this.h0 < LOOK_HEIGHT || burns.length === 0 || this.coasting) return false;
     this.look.due = this.ut + LOOK_PERIOD;
     const floor = altitudeAsl > 60_000 ? 55_000 : 0;
-    const ahead = (left: readonly Burn[]): ReturnType<typeof outlook> => outlook({ ...this.path(left), floor });
+    const path = this.path(burns);
+    const ahead = (left: readonly Burn[]): Outlook => outlook({ ...this.path(left), floor });
     const now = ahead(burns);
+    this.mindPlane((turn) => outlook({ ...path, horizontalSpeed: path.horizontalSpeed - turn, floor }));
     if (now.reaches) {
       this.look.badSince = Infinity;
       return false;
@@ -547,6 +582,27 @@ export class AscentPilot extends GenericPilot {
     if (this.ut - this.look.badSince < CERTAIN || now.short < DOUBT) return false;
     this.beyondHelp('Orbit is out of reach with what is left', now.short);
     return true;
+  }
+
+  /** A plane that costs more to turn into than the ship has to spare is let go: the climb comes first. */
+  private mindPlane(after: (turn: number) => Outlook): void {
+    const { normal } = this.goal;
+    if (!normal) return;
+    const turn = TURN_LOSS * turnDeltaV(normal, this.v.r, this.v.v, this.entrySpeed());
+    // (Speed that goes into the turn does not hold the ship up meanwhile: a weak engine may have the speed and not the time.)
+    const { reaches, spare } = after(turn);
+    // (A long turn is not begun when it takes more than it leaves: how much a weak engine loses in it is hardly known ahead. One
+    // that has begun is finished as long as the orbit is not at stake: what it has cost is spent.)
+    if (reaches && spare >= (turn < DOUBT ? 0 : this.turns ? DOUBT : Math.max(DOUBT, turn, this.options.keeps ?? 0))) {
+      this.look.dearSince = Infinity;
+      this.turns = true;
+      return;
+    }
+    this.look.dearSince = Math.min(this.look.dearSince, this.ut);
+    if (this.ut - this.look.dearSince < CERTAIN) return;
+    this.goal = { ...this.goal, normal: null };
+    this.word = 'A turn into the plane of that orbit takes more than this ship can spare: it climbs on in the plane it is in.';
+    this.note(`plane let go: the turn takes ${turn.toFixed(0)} m/s and leaves ${reaches ? spare.toFixed(0) : 'too little for an orbit'}`);
   }
 
   /** The ship sinks to the ground, and the engines it has cannot stop it above that. */
@@ -631,6 +687,11 @@ export class AscentPilot extends GenericPilot {
   }
 
   // --------------------------------------------------------------------------------------- instruments
+
+  /** Speed of a circle where the powered climb ends, m/s. */
+  private entrySpeed(): number {
+    return Math.sqrt(this.mu() / (this.radius() + this.entry));
+  }
 
   private radius(): number {
     return v3.len(this.v.r) - this.rd.altitudeAsl;

@@ -21,6 +21,16 @@ export function planeOver(r: Vec3, pole: Vec3, inclination: number, northward = 
   return v3.normalize(v3.cross(up, v3.add(v3.scale(east, sin), v3.scale(north, cos))));
 }
 
+/** The angle of a place over the plane, rad: 0 in it, positive on the side of the normal. */
+export const besidePlane = (r: Vec3, normal: Vec3): number => Math.asin(Math.max(-1, Math.min(1, v3.dot(v3.normalize(r), normal))));
+
+/** What it takes to end a climb in the plane `normal` at the speed `speed` along the horizon, beyond going on straight ahead, m/s. */
+export function turnDeltaV(normal: Vec3, r: Vec3, v: Vec3, speed: number): number {
+  const now = v3.len(v3.reject(v, v3.normalize(r)));
+  const turn = v3.angle(v3.cross(r, v), normal);
+  return Math.sqrt(Math.max(0, speed * speed + now * now - 2 * speed * now * Math.cos(turn))) - Math.abs(speed - now);
+}
+
 export interface LaunchWindow {
   /** Seconds until the site crosses the plane, or comes nearest to it where it never crosses. */
   wait: number;
@@ -64,25 +74,34 @@ export function launchWindow(site: { r: Vec3; pole: Vec3; rate: number; normal: 
   const way = v3.normalize(v3.reject(v3.cross(normal, there), there));
   const over = v3.sub(v3.scale(way, speed), v3.scale(east, rate * v3.len(flat) * v3.len(r)));
   const azimuth = Math.atan2(v3.dot(over, east), v3.dot(over, north));
-  return { wait, offset: Math.abs(Math.asin(Math.max(-1, Math.min(1, v3.dot(there, normal))))), northward: v3.dot(way, north) > 0, azimuth: azimuth < 0 ? azimuth + full : azimuth };
+  return { wait, offset: Math.abs(besidePlane(there, normal)), northward: v3.dot(way, north) > 0, azimuth: azimuth < 0 ? azimuth + full : azimuth };
 }
 
-/** How hard the speed across the plane is taken out, against the speed along it that is still to be gained. */
-const ACROSS = 3;
-/** The angle to the plane that is closed at once, rad: a ship beside it flies toward it, and along it once it is there. */
+/** How hard the speed across the plane is taken out at least, and at most, against the speed along it that is still to be gained. */
+const ACROSS = 1;
+const MOST_ACROSS = 12;
+/**
+ * A ship beside the plane flies toward it, this many times as steeply as it is beside it, and less so once under this share of
+ * the speed is missing: the way it flies when the engines stop is the way of its orbit.
+ */
 const TOWARD = 3;
+const ALONG_FROM = 0.3;
 
 /**
  * Where the thrust goes along the horizon, for the plane `normal`: ahead in the plane, turned against what the ship drifts
- * across it and toward the plane while it is beside it.
+ * across it and toward the plane while it is beside it. `speed`: of the orbit, along the horizon; the less of it is missing, the
+ * more of the thrust goes into the turn, so that both end together.
  */
-export function headingFor(normal: Vec3, r: Vec3, v: Vec3): Vec3 {
+export function headingFor(normal: Vec3, r: Vec3, v: Vec3, speed: number): Vec3 {
   const up = v3.normalize(r);
   const level = v3.normalize(v3.reject(normal, up));
   const along = v3.cross(level, up);
-  const beside = Math.asin(Math.max(-1, Math.min(1, v3.dot(up, normal))));
-  const want = v3.normalize(v3.sub(along, v3.scale(level, Math.tan(Math.max(-0.5, Math.min(0.5, TOWARD * beside))))));
   const flat = v3.reject(v, up);
+  const missing = Math.max(0, speed - v3.len(flat));
+  const toward = TOWARD * Math.min(1, missing / (ALONG_FROM * speed));
+  const beside = besidePlane(r, normal);
+  const want = v3.normalize(v3.sub(along, v3.scale(level, Math.tan(Math.max(-0.5, Math.min(0.5, toward * beside))))));
   const now = v3.len(flat) > 1 ? v3.normalize(flat) : want;
-  return v3.normalize(v3.reject(v3.add(want, v3.scale(v3.sub(want, now), ACROSS)), up));
+  const across = Math.max(ACROSS, Math.min(MOST_ACROSS, v3.len(flat) / Math.max(1, missing)));
+  return v3.normalize(v3.reject(v3.add(want, v3.scale(v3.sub(want, now), across)), up));
 }

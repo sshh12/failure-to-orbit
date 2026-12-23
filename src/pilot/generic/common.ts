@@ -85,7 +85,6 @@ export abstract class GenericPilot implements Pilot {
   /** Stages this pilot has fired (index of the next stage of the capabilities). */
   protected staged = 0;
   protected lastStageUt = -Infinity;
-  protected lever = 1;
 
   constructor(protected readonly caps: VehicleCapabilities) {}
 
@@ -203,13 +202,6 @@ export abstract class GenericPilot implements Pilot {
 
   protected setWarp(index: number): void {
     if (this.s.warp.index !== index) this.cmd.setWarpLevel(Math.min(index, Math.max(this.s.warp.maxIndex, MAX_PHYSICS_WARP_INDEX)));
-  }
-
-  /** Throttle lever that keeps the acceleration at or under `limitG` (a slow integrator on the g load). */
-  protected limitedLever(limitG: number): number {
-    const over = this.rd.gLoad - limitG;
-    this.lever = Math.max(0.05, Math.min(1, this.lever - over * 0.6 * this.dt));
-    return this.lever;
   }
 
   // ----------------------------------------------------------------------------------------- stages

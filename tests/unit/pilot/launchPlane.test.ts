@@ -41,7 +41,7 @@ describe('the plane of a launch', () => {
       const normal = planeOver(r, pole, 51.6 * DEG, northward);
       expect(Math.acos(normal.z) / DEG).toBeCloseTo(51.6, 6);
       expect(beside(r, normal)).toBeCloseTo(0, 9);
-      expect(headingFor(normal, r, { x: 0, y: 0, z: 0 }).z > 0).toBe(northward);
+      expect(headingFor(normal, r, { x: 0, y: 0, z: 0 }, SPEED).z > 0).toBe(northward);
     }
     expect(Math.acos(planeOver(r, pole, 5 * DEG).z) / DEG).toBeCloseTo(19, 6);
   });

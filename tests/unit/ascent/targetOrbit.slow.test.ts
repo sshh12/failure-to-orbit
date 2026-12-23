@@ -1,11 +1,12 @@
 /** A climb ends in the orbit that is asked for: its apsides, its inclination and its plane, from a pad that waits for it. */
 import { describe, expect, it } from 'vitest';
+import type { Pilot } from '@/core/contracts/controls';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { DEG } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { createAscentPilot } from '@/pilot/generic/ascent';
+import { createAscentPilot, LOW_ORBIT } from '@/pilot/generic/ascent';
 import { planeOver } from '@/pilot/launchPlane';
 import { runHeadless } from '@/pilot/runner';
 import { createSession } from '@/session';
@@ -24,7 +25,7 @@ async function climb(vehicle: string, o: { inclination: number; northward: boole
   const pole = quat.rotate(body.qFixedToRoot, { x: 0, y: 0, z: 1 });
   const there = quat.rotate(quat.fromAxisAngle(pole, v3.dot(body.spinRoot, pole) * o.minutes * 60), ship.r);
   const normal = planeOver(there, pole, o.inclination * DEG, o.northward);
-  const pilot = createAscentPilot(analyzeVehicle(defs, defs.vehicles[vehicle]!), { orbit: { periapsis: o.periapsis, apoapsis: o.apoapsis, normal }, awaitPlane: true });
+  const pilot = createAscentPilot(analyzeVehicle(defs, defs.vehicles[vehicle]!), { orbit: { periapsis: o.periapsis, apoapsis: o.apoapsis, normal }, awaitPlane: 600 });
   let liftOff = 0;
   let plane: Vec3 = { x: 0, y: 0, z: 0 };
   await runHeadless(session, pilot, {
@@ -64,4 +65,49 @@ describe('the orbit that is asked for', () => {
     // Straight up there would have cost it most of what it keeps now.
     expect(f.readouts.deltaVTotal).toBeGreaterThan(3000);
   }, 120_000);
+
+  /** The autopilot is taken off a climb after `at` s and told to end it in a plane that is tilted by `inclination` and overhead there and then. */
+  async function turned(vehicle: string, at: number, inclination: number) {
+    const session = createSession(defs, padScenario(defs, vehicle), { terrain: fleetTerrain(defs) });
+    await session.ready;
+    const caps = analyzeVehicle(defs, defs.vehicles[vehicle]!);
+    const start = session.peek().simUt;
+    let normal: Vec3 | null = null;
+    let flying = createAscentPilot(caps);
+    const pilot: Pilot = {
+      phase: '',
+      done: false,
+      failure: null,
+      update(s, commands, dt) {
+        if (normal === null && s.simUt - start >= at) {
+          const ship = s.vessels.find((v) => v.id === s.activeVesselId)!;
+          normal = planeOver(ship.r, quat.rotate(s.bodies.find((b) => b.id === ship.bodyId)!.qFixedToRoot, { x: 0, y: 0, z: 1 }), inclination * DEG);
+          flying = createAscentPilot(caps, { orbit: { ...LOW_ORBIT, normal }, keeps: 500 });
+        }
+        const out = flying.update(s, commands, dt);
+        Object.assign(this, { done: flying.done, failure: flying.failure });
+        return out;
+      },
+    };
+    await runHeadless(session, pilot, { maxSimTime: 9000, record: false });
+    const s = session.peek();
+    return { failure: pilot.failure, word: flying.word, readouts: s.readouts, off: v3.angle(s.patches.current[0]!.conic.W, normal!) / DEG };
+  }
+
+  it('asked for in the middle of a climb: the ship turns into the plane it can pay for, and has enough left to meet somebody', async () => {
+    const f = await turned('solstice-pelican', 150, 51.6);
+    expect(f.failure).toBeNull();
+    expect(f.off).toBeLessThan(3);
+    expect(f.readouts.periapsisAltitude).toBeGreaterThan(180_000);
+    expect(f.readouts.deltaVTotal).toBeGreaterThan(5000);
+  }, 120_000);
+
+  for (const [vehicle, left] of [['solstice-kestrel', 3400], ['solstice-atoll', 1200], ['meridian-albatross', 6000]] as const)
+    it(`${vehicle}: a plane that would take the climb with it is let go in time, and the pilot says so`, async () => {
+      const f = await turned(vehicle, 300, 70);
+      expect(f.failure).toBeNull();
+      expect(f.word).toMatch(/more than this ship can spare/);
+      expect(f.readouts.periapsisAltitude).toBeGreaterThan(180_000);
+      expect(f.readouts.deltaVTotal).toBeGreaterThan(left);
+    }, 120_000);
 });

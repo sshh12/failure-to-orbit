@@ -54,8 +54,7 @@ export interface AnalysisOptions {
   depotPropellants?: readonly string[];
   /**
    * What reaching a body costs from low orbit of the launch body, passing it ('flyby') and captured about it
-   * ('orbit'), m/s; 
-efuelled: departing from the depot's high orbit with full tanks. Without it the ladder is
+   * ('orbit'), m/s; refuelled: departing from the depot's high orbit with full tanks. Without it the ladder is
    * empty: the costs are solar-system-sim's deltaVToOrbit (src/sim/nav), which src/sim/vessel may not import;
    * the caller passes it.
    */
