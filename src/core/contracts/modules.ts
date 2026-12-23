@@ -45,7 +45,7 @@ export interface ChannelDecl {
   near?: boolean;
 }
 
-export interface CommandModuleDef {
+export interface CommandModuleDef extends ModuleDefBase {
   type: 'command';
   crewCapacity: number;
   sas: boolean;
@@ -71,7 +71,7 @@ export interface CommandModuleState {
   crewAlive: boolean;
 }
 
-export interface EngineModuleDef {
+export interface EngineModuleDef extends ModuleDefBase {
   type: 'engine';
   thrustVac: number;
   ispVac: number;
@@ -115,7 +115,7 @@ export interface EngineModuleState {
   flameout: boolean;
 }
 
-export interface RcsModuleDef {
+export interface RcsModuleDef extends ModuleDefBase {
   type: 'rcs';
   /**
    * `dir` = unit EXHAUST direction in the part frame; the thrust (N) acts opposite, at `pos`. Same
@@ -133,7 +133,7 @@ export interface RcsModuleState {
   levels: number[];
 }
 
-export interface ReactionWheelModuleDef {
+export interface ReactionWheelModuleDef extends ModuleDefBase {
   type: 'reactionWheel';
   torque: Vec3Tuple;
 }
@@ -143,7 +143,7 @@ export interface ReactionWheelModuleState {
   torque: Vec3;
 }
 
-export interface DecouplerModuleDef {
+export interface DecouplerModuleDef extends ModuleDefBase {
   type: 'decoupler';
   /**
    * Separation impulse, N s. When the part is decoupled (`StageAction` 'decouple' / 'jettisonLES') the
@@ -160,7 +160,7 @@ export interface DecouplerModuleState {
   fired: boolean;
 }
 
-export interface FairingModuleDef {
+export interface FairingModuleDef extends ModuleDefBase {
   type: 'fairing';
   panels: number;
   /** Separation impulse per panel, N s. */
@@ -174,7 +174,7 @@ export interface FairingModuleState {
   jettisoned: boolean;
 }
 
-export interface LaunchClampModuleDef {
+export interface LaunchClampModuleDef extends ModuleDefBase {
   type: 'launchClamp';
 }
 
@@ -183,7 +183,7 @@ export interface LaunchClampModuleState {
   released: boolean;
 }
 
-export interface LesModuleDef {
+export interface LesModuleDef extends ModuleDefBase {
   type: 'les';
 }
 
@@ -193,7 +193,7 @@ export interface LesModuleState {
   jettisoned: boolean;
 }
 
-export interface LegsModuleDef {
+export interface LegsModuleDef extends ModuleDefBase {
   type: 'legs';
   /**
    * Pad radius, friction and crash tolerance of leg `i` are `PartDef.contactPoints[i]` (see
@@ -213,7 +213,7 @@ export interface LegsModuleState {
   contact: boolean[];
 }
 
-export interface ParachuteModuleDef {
+export interface ParachuteModuleDef extends ModuleDefBase {
   type: 'parachute';
   mode: 'drogue' | 'main';
   count: number;
@@ -248,7 +248,7 @@ export interface ParachuteModuleState {
   lineDir: Vec3;
 }
 
-export interface HeatShieldModuleDef {
+export interface HeatShieldModuleDef extends ModuleDefBase {
   type: 'heatShield';
   ablatorResource: ResourceId;
   area: number;
@@ -263,7 +263,7 @@ export interface HeatShieldModuleState {
   surfaceTemp: number;
 }
 
-export interface LightModuleDef {
+export interface LightModuleDef extends ModuleDefBase {
   type: 'light';
   params: Record<string, number>;
 }
@@ -273,7 +273,7 @@ export interface LightModuleState {
   on: boolean;
 }
 
-export interface AntennaModuleDef {
+export interface AntennaModuleDef extends ModuleDefBase {
   type: 'antenna';
   params: Record<string, number>;
 }
@@ -284,7 +284,7 @@ export interface AntennaModuleState {
 }
 
 /** A docking port. The part carries an attach node of kind 'dock'. */
-export interface DockingPortModuleDef {
+export interface DockingPortModuleDef extends ModuleDefBase {
   type: 'dockingPort';
   /** Id of the attach node (kind 'dock') that is the mating face. */
   node: string;

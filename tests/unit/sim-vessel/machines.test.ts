@@ -86,6 +86,9 @@ describe('a craft with every machine aboard', () => {
       expect(moduleProblem({ ...def, colour: 1 }), def.type).toContain('"colour"');
     }
     expect(moduleProblem({ ...MACHINES.battery, kWh: 'lots' })).toMatch(/"battery".*"kWh"/);
+    const lamp = { type: 'light', id: 'lamps', params: {} };
+    expect(moduleProblem({ ...lamp, bind: { on: { channel: 'lights' } } })).toBeNull();
+    expect(moduleProblem({ ...lamp, bind: { on: { chanel: 'lights' } } })).toContain('"bind.on.channel"');
   });
 
   it('comes back from a save as it was left', () => {

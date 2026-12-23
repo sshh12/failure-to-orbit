@@ -8,7 +8,7 @@
  * (./simProjection.ts); absent = all of it. `actions`: per action of the kind, which of its modules can do it (absent =
  * every one) and what such a module is called.
  */
-import type { ActionOf, ModuleAction, ModuleDef, ModuleKinds, ModuleType } from '../contracts/modules';
+import type { ActionOf, ModuleAction, ModuleDef, ModuleDefBase, ModuleKinds, ModuleType } from '../contracts/modules';
 
 /** What a value must be, in words, or null when it is. */
 type Check = (x: unknown) => string | null;
@@ -64,7 +64,7 @@ interface ActionNeed<D, A> {
 type ActionNeeds<K extends ModuleType> = [ActionOf<K>] extends [never] ? unknown : { readonly actions: { readonly [A in ActionOf<K> as A['kind']]: ActionNeed<ModuleKinds[K]['def'], A> } };
 
 type ModuleKindDef<K extends ModuleType, D = ModuleKinds[K]['def']> = {
-  readonly fields: { readonly [P in Exclude<keyof D, 'type'>]-?: Check };
+  readonly fields: { readonly [P in Exclude<keyof D, keyof ModuleDefBase>]-?: Check };
   readonly whole?: (def: D) => string | null;
   readonly simulated?: (def: D) => unknown;
 } & ActionNeeds<K>;
@@ -86,7 +86,8 @@ const mapOf =
     }
     return null;
   };
-const base = { id: optional(text), bind: optional(mapOf(record({ channel: text, gain: optional(number), offset: optional(number) }))) };
+/** What a module of any kind may state. */
+const base: { readonly [P in Exclude<keyof ModuleDefBase, 'type'>]-?: Check } = { id: optional(text), bind: optional(mapOf(record({ channel: text, gain: optional(number), offset: optional(number) }))) };
 const needs = oneOf('oxygen', 'charge');
 const zones = holds((x) => Array.isArray(x) && x.length === 2 && x.every((z) => typeof z === 'string'), 'two zones');
 
@@ -188,7 +189,6 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   },
   wheels: {
     fields: {
-      ...base,
       tyre: text,
       wheels: listOf(
         record({
@@ -219,10 +219,9 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       return lone ? `wheel "${lone.id}" is paired with "${lone.pair}", which it does not have` : null;
     },
   },
-  surface: { fields: { ...base, channel: text, rate: positive } },
+  surface: { fields: { channel: text, rate: positive } },
   airEngine: {
     fields: {
-      ...base,
       cycle: oneOf('jet', 'shaft'),
       at: optional(vector),
       dir: optional(direction),
@@ -242,10 +241,9 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       return m.sfc > 0 && m.fuel === undefined ? 'it burns something ("sfc") and names no "fuel"' : null;
     },
   },
-  disc: { fields: { ...base, at: vector, axis: direction, radius: positive, driven: text, eta: fraction, fom: fraction, ctMax: positive, revs: positive } },
+  disc: { fields: { at: vector, axis: direction, radius: positive, driven: text, eta: fraction, fom: fraction, ctMax: positive, revs: positive } },
   hull: {
     fields: {
-      ...base,
       waterline: record({ length: positive, beam: positive, draught: positive, depth: positive, cwp: fraction }),
       gm: positive,
       kg: number,
@@ -261,20 +259,19 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
     },
   },
   screw: {
-    fields: { ...base, at: vector, diameter: positive, kt0: positive, kt1: from0, revsAhead: positive, revsAstern: positive, spool: positive, wake: fraction, deduction: fraction, astern: fraction, power: positive },
+    fields: { at: vector, diameter: positive, kt0: positive, kt1: from0, revsAhead: positive, revsAstern: positive, spool: positive, wake: fraction, deduction: fraction, astern: fraction, power: positive },
   },
-  rudder: { fields: { ...base, at: vector, area: positive, aspect: positive, inSlipstream: fraction, screw: optional(text), maxDeg: positive, rateDeg: positive } },
-  fender: { fields: { ...base, from: text, to: text, count, k: positive, damping: from0, max: positive } },
-  line: { fields: { ...base, at: text, length: positive, k: positive, max: positive } },
-  hook: { fields: { ...base, at: vector, pivot: vector, speed: pair, offCentre: positive } },
-  wire: { fields: { ...base, from: text, to: text, runout: positive, maxForce: positive, maxEnergy: positive, reset: from0, height: positive } },
+  rudder: { fields: { at: vector, area: positive, aspect: positive, inSlipstream: fraction, screw: optional(text), maxDeg: positive, rateDeg: positive } },
+  fender: { fields: { from: text, to: text, count, k: positive, damping: from0, max: positive } },
+  line: { fields: { at: text, length: positive, k: positive, max: positive } },
+  hook: { fields: { at: vector, pivot: vector, speed: pair, offCentre: positive } },
+  wire: { fields: { from: text, to: text, runout: positive, maxForce: positive, maxEnergy: positive, reset: from0, height: positive } },
   catapult: {
-    fields: { ...base, from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0 },
+    fields: { from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0 },
   },
-  launchBar: { fields: { ...base, at: vector } },
+  launchBar: { fields: { at: vector } },
   drive: {
     fields: {
-      ...base,
       joint: text,
       rate: positive,
       soft: positive,
@@ -286,13 +283,13 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       waits: optional(record({ equal: optional(zones), below: optional(positive), shut: optional(listOf(text)) })),
     },
   },
-  latch: { fields: { ...base, at: text, on: optional(text), cls: text, reach: record({ distance: positive, angleDeg: positive, speed: positive }), load: positive } },
-  stand: { fields: { ...base, gear: text, count } },
-  battery: { fields: { ...base, kWh: positive } },
-  generator: { fields: { ...base, source: oneOf('sun', 'steady'), kW: positive, cable: optional(flag) } },
-  load: { fields: { ...base, kW: positive, shed: oneOf('garden', 'work', 'comfort', 'locks', 'light'), cable: optional(flag) } },
-  air: { fields: { ...base, zone: text, supply: from0, own: from0 } },
-  valve: { fields: { ...base, joint: text } },
+  latch: { fields: { at: text, on: optional(text), cls: text, reach: record({ distance: positive, angleDeg: positive, speed: positive }), load: positive } },
+  stand: { fields: { gear: text, count } },
+  battery: { fields: { kWh: positive } },
+  generator: { fields: { source: oneOf('sun', 'steady'), kW: positive, cable: optional(flag) } },
+  load: { fields: { kW: positive, shed: oneOf('garden', 'work', 'comfort', 'locks', 'light'), cable: optional(flag) } },
+  air: { fields: { zone: text, supply: from0, own: from0 } },
+  valve: { fields: { joint: text } },
 };
 
 const isModuleType = (x: unknown): x is ModuleType => typeof x === 'string' && Object.hasOwn(MODULE_KIND_DEFS, x);
@@ -319,7 +316,7 @@ export function moduleProblem(module: unknown): string | null {
   const type = isObject(module) ? module['type'] : undefined;
   if (!isObject(module) || !isModuleType(type)) return `a module of the unknown type ${JSON.stringify(type)}`;
   const line = lineOf(type);
-  const why = firstBad(module, line.fields, '') ?? line.whole?.(module as unknown as ModuleDef & { type: typeof type }) ?? null;
+  const why = firstBad(module, { ...base, ...line.fields }, '') ?? line.whole?.(module as unknown as ModuleDef & { type: typeof type }) ?? null;
   return why === null ? null : `a "${type}" module: ${why}`;
 }
 
