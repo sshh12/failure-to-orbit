@@ -14,10 +14,12 @@
  */
 import type { BodyDef, LaunchSiteDef } from '../core/contracts/defs';
 import type { Vec3 } from '../core/math/vec3';
-import { bodyStrips, locate, segmentEnds, sitesOn, stripPoint, stripReach, stripSurface, stripWeight, type Strip } from './earthworks';
+import { bodyStrips, locate, segmentEnds, sitesOn, stripPoint, stripReach, stripWeight, type Strip } from './earthworks';
 import { buildFlattenDiscs, discWeight, type FlattenDisc } from './modifiers';
 
 const CELL_M = 256;
+/** How far from surfaced ground `clearance` still knows it, m. */
+export const CLEARANCE_M = 12;
 /** Cells a work may be entered in before the grid is made coarser (a disc of hundreds of kilometres). */
 const CELLS_PER_WORK = 40_000;
 
@@ -163,7 +165,7 @@ export class GroundWorks {
         return;
       }
       const s = work.strip;
-      const reach = stripReach(s);
+      const reach = Math.max(stripReach(s), s.edge + CLEARANCE_M);
       for (let i = 0; i < s.count; i++) {
         const [ax, ay, bx, by] = segmentEnds(s, i);
         const L2 = (bx - ax) ** 2 + (by - ay) ** 2;
@@ -258,17 +260,28 @@ export class GroundWorks {
     return 1 - keep;
   }
 
-  /** The surface class laid at a unit direction, or null where the ground is the body's own. */
+  /**
+   * The surface class laid at a unit direction, or null where the ground is the body's own: the last paving laid
+   * there, else the last shoulder (a road runs on through the shoulder of the one it joins).
+   */
   surfaceAt(x: number, y: number, z: number): string | null {
     const list = this.cellAt(x, y, z)?.paved;
     if (!list) return null;
+    let shoulder: string | null = null;
     for (let i = list.length - 1; i >= 0; i--) {
-      const c = list[i]!;
-      if (!this.on(c.strip!, c.segs!, x, y, z)) continue;
-      const surface = stripSurface(c.strip!, this.at);
-      if (surface !== null) return surface;
+      const { strip, segs } = list[i]!;
+      if (!this.on(strip!, segs!, x, y, z)) continue;
+      if (this.at.paved <= 0) return strip!.def.surface;
+      if (this.at.out <= 0) shoulder ??= strip!.def.shoulder!.surface;
     }
-    return null;
+    return shoulder;
+  }
+
+  /** Metres from a unit direction to the edge of the nearest surfaced work (negative on it), CLEARANCE_M at most. */
+  clearance(x: number, y: number, z: number): number {
+    let out = CLEARANCE_M;
+    for (const c of this.cellAt(x, y, z)?.paved ?? []) if (this.on(c.strip!, c.segs!, x, y, z)) out = Math.min(out, this.at.out);
+    return out;
   }
 
   /** May any work reach within `reach` metres of a unit direction? */

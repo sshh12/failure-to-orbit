@@ -177,8 +177,9 @@ export interface EarthworkMarkingsDef {
   /**
    * 'road': edge lines and a broken centre line. 'taxiway': a yellow centre line and double edge lines.
    * 'runway': thresholds, centre line, edge lines, aiming points, touchdown zones and the designators.
+   * 'launch': none, but the soot and scorch of launches towards the middle of a slab.
    */
-  kind: 'road' | 'taxiway' | 'runway';
+  kind: 'road' | 'taxiway' | 'runway' | 'launch';
   /** The runway's two designators, at the start and at the far end, as a pilot landing towards the other end reads them. */
   designators?: [string, string];
 }
@@ -200,7 +201,7 @@ interface EarthworkBase {
   width: number;
   /** Surface class of the paving (SurfaceLibrary.classes). */
   surface: string;
-  /** A strip of another surface along every edge, at the paving's own height. */
+  /** A strip of another surface along every edge, at the paving's own height; it lies under any paving it meets. */
   shoulder?: { width: number; surface: string };
   /** Metres over which a levelled work returns to the ground around it, from the outer edge of the shoulder. */
   blend?: number;

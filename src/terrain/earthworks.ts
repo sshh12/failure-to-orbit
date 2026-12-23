@@ -7,8 +7,7 @@
  * point's place along a segment is its share between the segment's two planes, so height and distance have no step
  * at a corner. The renderer draws paving, markings and lamps from the same strips (strips are never sampled).
  */
-import type { EarthworkDef, LaunchSiteDef, SurfaceDef } from '../core/contracts/defs';
-import type { BodyDef } from '../core/contracts/defs';
+import type { BodyDef, EarthworkDef, LaunchSiteDef } from '../core/contracts/defs';
 import { padLocationOf, padsOf } from '../core/defs/sites';
 import { latLonToDir } from '../core/geo/cubeSphere';
 import { DEG } from '../core/math/scalar';
@@ -279,12 +278,6 @@ export function locate(strip: Strip, list: Int32Array | null, e: number, n: numb
 /** The weight of a strip's level at a distance outside its shoulder's edge. */
 export const stripWeight = (strip: Strip, out: number): number => (out <= 0 ? 1 : out >= strip.blend ? 0 : 1 - smoothstep01(out / strip.blend));
 
-/** The surface class of a strip at a place, or null beyond its shoulder. */
-export function stripSurface(strip: Strip, p: StripPoint): string | null {
-  if (p.paved <= 0) return strip.def.surface;
-  return p.out <= 0 ? strip.def.shoulder!.surface : null;
-}
-
 /** Everything a work can reach from its line, m. */
 export const stripReach = (s: Strip): number => Math.SQRT2 * (s.edge + s.blend);
 
@@ -328,5 +321,3 @@ export function segmentEnds(s: Strip, i: number): [number, number, number, numbe
   const o = i * SEG;
   return [s.segs[o + AX]!, s.segs[o + AY]!, s.segs[o + BX]!, s.segs[o + BY]!];
 }
-
-export type { SurfaceDef };

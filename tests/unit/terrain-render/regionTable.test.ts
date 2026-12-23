@@ -56,8 +56,8 @@ describe.skipIf(!hasTiles('earth'))("a region's own material table", () => {
   });
 
   it('leaves every float of the uniform before its block as it was without it; its block says which region, or none', () => {
-    const without = buildMaterialUniform(set, params, [], regions, null);
-    const withTable = buildMaterialUniform(set, params, [], regions, entry);
+    const without = buildMaterialUniform(set, params, regions, null);
+    const withTable = buildMaterialUniform(set, params, regions, entry);
     expect(REGION_TABLE_FLOAT + REGION_TABLE_FLOATS).toBe(MATERIAL_UNIFORM_FLOATS);
     expect(Array.from(withTable.subarray(0, REGION_TABLE_FLOAT))).toEqual(Array.from(without.subarray(0, REGION_TABLE_FLOAT)));
     const altP = REGION_TABLE_FLOAT + REGION_TABLE_FLOATS - 12;
@@ -67,7 +67,7 @@ describe.skipIf(!hasTiles('earth'))("a region's own material table", () => {
   });
 
   it("puts the table's weights, gains and albedos where the shader reads them", () => {
-    const f = buildMaterialUniform(set, params, [], regions, entry);
+    const f = buildMaterialUniform(set, params, regions, entry);
     const t = entry!.table;
     const m = (id: string) => set.index.get(id)!;
     const at = REGION_TABLE_FLOAT;

@@ -11,7 +11,7 @@ type Bad = (what: string) => never;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const LOOKS: readonly string[] = ['natural', 'concrete', 'asphalt', 'gravel', 'soil', 'rock'];
-const MARKINGS: readonly string[] = ['road', 'taxiway', 'runway'];
+const MARKINGS: readonly string[] = ['road', 'taxiway', 'runway', 'launch'];
 /** Works are laid out in the tangent plane of their owner, which is the ground only near it. */
 const REACH_M = 60_000;
 

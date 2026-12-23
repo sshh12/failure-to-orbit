@@ -5,7 +5,7 @@
  *
  * Group 3 layout is mirrored by materials.ts (MATERIAL_UNIFORM_FLOATS) and feature.ts.
  */
-import { MAX_SITES, MAX_SITE_SHAPES } from '../sitePlan';
+import { TERRAIN_PAINT_WGSL } from './paint';
 import { TERRAIN_COMMON_WGSL } from './common';
 
 /** Period of the orbital noise volume in lattice cells, and the range its stored gradient is scaled by. */
@@ -34,7 +34,7 @@ export const MAX_REGIONS = 4;
  */
 export const REGION_TABLE_VEC4S = MAX_CLASSES * 2 + MAX_CLASSES + 14 + 2 * MAX_MATERIALS + 3;
 /** Floats of the TerrainMaterial uniform. */
-export const MATERIAL_UNIFORM_FLOATS = (MAX_CLASSES * 2 + MAX_CLASSES + 2 * MAX_MATERIALS * DETAIL_SCALES + 2 + 2 + 2 + 6 + 6 + 2 + 5 + MAX_MATERIALS + 2 * MAX_SITES + 2 * MAX_SITE_SHAPES + 4 * MAX_REGIONS + REGION_TABLE_VEC4S) * 4;
+export const MATERIAL_UNIFORM_FLOATS = (MAX_CLASSES * 2 + MAX_CLASSES + 2 * MAX_MATERIALS * DETAIL_SCALES + 2 + 2 + 2 + 6 + 6 + 2 + 5 + MAX_MATERIALS + 4 * MAX_REGIONS + REGION_TABLE_VEC4S) * 4;
 
 const SURFACE_BINDINGS_WGSL = /* wgsl */ `
 struct TerrainMaterial {
@@ -51,7 +51,7 @@ struct TerrainMaterial {
   p2: vec4f,                                  // base roughness, Toksvig gain, detail scales shown (from the coarsest; a fraction lets the next in), lake depth (m)
   p3: vec4f,                                  // shore wetness height (m), brightening of fresh material, AO strength of the detail maps, chroma share of the detail ratio
   p4: vec4f,                                  // texel size on the ground of the near, mid, far and aerial layers (m)
-  p5: vec4f,                                  // hexagon blend: weight (octaves) per unit of height above / below the layer's mean; share of the far and aerial relief the terrain's own normal map replaces; width of the gravel shoulder around a site's concrete (m)
+  p5: vec4f,                                  // hexagon blend: weight (octaves) per unit of height above / below the layer's mean; share of the far and aerial relief the terrain's own normal map replaces; w unused
   shoreGain: array<vec4f, 2>,                 // weight added on low, level ground at the water's edge
   p6: vec4f,                                  // imagery calibration: data level above which the imagery is regional (the regions below lie where it has such data; below 0 = the whole body is one region), share of its saturation kept inside a region, its reference luminance, exponent of (luminance / reference)
   p7: vec4f,                                  // share of the material's own hue in the ground colour where a pixel is a few metres, and where it is tens of metres; joint spacing of concrete slabs (m); gravel material (-1 = none)
@@ -59,8 +59,6 @@ struct TerrainMaterial {
   p9: vec4f,                                  // height above sea level up to which shoreGain acts (m); wet band of the swash (m); number of regions; taps of the relief-shadow march
   p10: vec4f,                                 // share of its saturation the imagery keeps outside the regions; reach of the patches along a class boundary (m; 0 = none); 1 = the far and aerial layers' relief casts shadows too; number of detail scales a site's slab shows (the first n)
   anchor: array<vec4f, ${MAX_MATERIALS}>,     // rgb = albedo the ground takes where material m covers it (its own mean, or the set's choice for it)
-  siteFrame: array<vec4f, ${2 * MAX_SITES}>,  // [2 s]: xyz = east at the site (body-fixed), w = first shape; [2 s + 1]: xyz = north, w = shape count
-  siteShape: array<vec4f, ${2 * MAX_SITE_SHAPES}>, // [2 i]: centre east, north of the pad centre, half sizes x, z (m); [2 i + 1]: cos, sin of the heading, kind (0 slab, 1 gravel), corner radius (m)
   region: array<vec4f, ${4 * MAX_REGIONS}>,   // [4 r]: xyz = normal of the cube face of region r, w = lowest s; [4 r + 1]: xyz = the face's s axis, w = lowest t; [4 r + 2]: xyz = its t axis, w = highest s; [4 r + 3]: x = highest t, y = width of the feather inside the edge (face units)
   // The material table of ONE region of its own (a set's "regions": the ground of another place made of the same
   // texture layers): where the region's share (regionShares().y) is above 0 every weight, albedo and look below is
@@ -712,42 +710,6 @@ fn detailSample(scale: i32, material: i32, meanLod: f32, p: vec3f, dpx: vec3f, d
   return o;
 }
 
-struct SiteGround {
-  concrete: f32,       // signed distance to the concrete of the site, m (negative inside)
-  gravel: f32,         // signed distance to its gravel (lane beds and the shoulder around the concrete), m
-  q: vec2f,            // position in the frame of the nearest slab, m
-}
-
-/// The ground plan of launch site 'site' at 'rel' (body-fixed offset from the pad centre): the twin of
-/// siteGround in sitePlan.ts.
-fn siteGround(rel: vec3f, site: i32) -> SiteGround {
-  let fe = mat.siteFrame[2 * site];
-  let fn_ = mat.siteFrame[2 * site + 1];
-  let en = vec2f(dot(rel, fe.xyz), dot(rel, fn_.xyz));
-  var o: SiteGround;
-  o.concrete = 1e6;
-  o.gravel = 1e6;
-  o.q = en;
-  let first = i32(fe.w);
-  let count = i32(fn_.w);
-  for (var i = first; i < first + count; i++) {
-    let a = mat.siteShape[2 * i];
-    let b = mat.siteShape[2 * i + 1];
-    let d = en - a.xy;
-    // Shape axes: x = east turned clockwise by the heading, z = minus the heading direction.
-    let p = vec2f(d.x * b.x - d.y * b.y, -(d.x * b.y + d.y * b.x));
-    let k = abs(p) - (a.zw - vec2f(b.w));
-    let sd = length(max(k, vec2f(0.0))) + min(max(k.x, k.y), 0.0) - b.w;
-    if (b.z < 0.5) {
-      if (sd < o.concrete) { o.concrete = sd; o.q = p; }
-    } else {
-      o.gravel = min(o.gravel, sd);
-    }
-  }
-  o.gravel = min(o.gravel, o.concrete - mat.p5.w);
-  return o;
-}
-
 struct Detail {
   albedoRatio: vec3f,  // albedo / mean albedo of the blended materials
   ratioFirst: vec3f,   // the same of the first material alone, and of the second (1 where the detail has faded)
@@ -1006,6 +968,7 @@ export const TERRAIN_GBUFFER_WGSL = /* wgsl */ `
 #include "frame"
 #include "gbuffer"
 ${TERRAIN_COMMON_WGSL}
+${TERRAIN_PAINT_WGSL}
 ${SURFACE_BINDINGS_WGSL}
 OCEAN_NEAR_FIELD_BINDINGS
 ${VARYINGS_WGSL}
@@ -1223,32 +1186,23 @@ ${DETAIL_WGSL}
   let imageTexel = levelSize * exp2(-min(s.imageLevel, lv)) / 256.0;
   let normalTexel = levelSize * exp2(-(t.b.w - k)) / 256.0;
 
-  // ---- the ground plan of a launch site: concrete slabs with a clean kerb (one pixel wide at any
-  // distance), gravel beds and a compacted shoulder whose outer edge is ragged (band-limited noise fixed to
-  // the ground).
-  var apron = 0.0;
-  var gravel = 0.0;
-  var slabQ = vec2f(0.0);
-  var kerb = 0.0;
+  // ---- earthworks: paving with a clean kerb (one pixel wide at any distance), markings, and loose shoulders
+  // whose outer edge is ragged (band-limited noise fixed to the ground).
+  var paint: Paint;
+  paint.kerb = 1e6;
   var siteNoise = vec2f(0.0);
-  if (t.pad.w > 0.0) {
-    let rel = in.local - t.pad.xyz;
-    if (dot(rel, rel) < t.pad.w * t.pad.w) {
-      let sg = siteGround(rel, i32(t.detail3.w));
-      let lattice = t.noise.xyz + in.local / body.orbital.x;
-      let r1 = max(round(body.orbital.x / 7.0), 1.0);
-      let n1 = noiseAt(lattice * r1).a;
-      let n2 = noiseAt(lattice.zxy * (5.0 * r1) + vec3f(3.1, 7.7, 5.3)).a;
-      siteNoise = vec2f(n1, n2);
-      let w = max(0.02, 0.75 * footprint);
-      apron = 1.0 - smoothstep(-w, w, sg.concrete);
-      let ragged = sg.gravel + mat.p5.w * (0.5 * n1 + 0.2 * n2);
-      let wg = max(0.35, 0.75 * footprint);
-      gravel = (1.0 - smoothstep(-wg, wg, ragged)) * (1.0 - apron);
-      slabQ = sg.q;
-      kerb = sg.concrete;
-    }
+  if (t.paint.x > 0.0) {
+    let lattice = t.noise.xyz + in.local / body.orbital.x;
+    let r1 = max(round(body.orbital.x / 7.0), 1.0);
+    siteNoise = vec2f(noiseAt(lattice * r1).a, noiseAt(lattice.zxy * (5.0 * r1) + vec3f(3.1, 7.7, 5.3)).a);
+    paint = paintAt(in.rec, in.local, dlx, dly, footprint, clamp(siteNoise.x + 0.4 * siteNoise.y, -1.0, 1.0));
   }
+  let apron = paint.shares.x;
+  let asphalt = paint.shares.y;
+  let gravel = paint.shares.z;
+  let soil = paint.shares.w;
+  let slabQ = paint.slabQ;
+  let kerb = paint.kerb;
   // Size of the pixel along the slab's axes (taken here, in uniform control flow).
   let slabPixel = fwidth(slabQ);
   var shore = 0.0;
@@ -1264,7 +1218,7 @@ ${DETAIL_WGSL}
   if (mat.p8.a > 0.0 && muTerrain > 0.01 && muTerrain < 0.66) {
     sun = vec4f(sunFixed, muTerrain / sqrt(1.0 - muTerrain * muTerrain));
   }
-  let detail = terrainDetail(t, in.local, dlx, dly, tn.n, cb, s.channel, tn.slopeMag, dist, footprint, vec2f(apron, gravel), shore, normalTexel, imageTexel, s.albedo, sun, alt);
+  let detail = terrainDetail(t, in.local, dlx, dly, tn.n, cb, s.channel, tn.slopeMag, dist, footprint, vec2f(apron, max(gravel + paint.rock, asphalt)), shore, normalTexel, imageTexel, s.albedo, sun, alt);
   let orb = orbitalDetail(t, in.local, cb, footLong, imageTexel, normalTexel, steep);
 
   // ---- colour. The imagery is a picture, not an albedo map: a regional mosaic is graded dark and
@@ -1319,14 +1273,29 @@ ${DETAIL_WGSL}
   albedo *= 1.0 + mat.p3.y * smoothstep(0.25, 0.9, s.channel);
   var roughScale = 1.0;
   var siteAo = 1.0;
-  if (gravel > 0.0 && mat.p7.w >= 0.0) {
-    // Compacted gravel: its own colour; wheel-worn and paler towards the concrete, dirtier at its ragged edge.
-    var gr = detail.ratioFirst;
-    if (detail.first != i32(mat.p7.w)) { gr = detail.ratioSecond; }
-    let worn = 1.0 + 0.18 * siteNoise.x + 0.1 * (1.0 - smoothstep(0.0, mat.p5.w, kerb));
-    albedo = mix(albedo, gravelOf(alt) * mix(vec3f(luminance(gr)), gr, 0.6) * worn, gravel);
+  // The detail of the site's stone, for every surface that is made of it.
+  var stone = detail.ratioFirst;
+  if (detail.first != i32(mat.p7.w)) { stone = detail.ratioSecond; }
+  let hasStone = mat.p7.w >= 0.0;
+  let stoneAlbedo = select(ground, gravelOf(alt), hasStone);
+  if (gravel + paint.rock > 0.0) {
+    // Compacted gravel: its own colour; wheel-worn and paler towards the paving, dirtier at its ragged edge.
+    let worn = 1.0 + 0.18 * siteNoise.x + 0.1 * (1.0 - smoothstep(0.0, 14.0, kerb));
+    albedo = mix(albedo, stoneAlbedo * mix(vec3f(luminance(stone)), stone, 0.6) * worn, min(gravel + paint.rock, 1.0));
     // The foot of the kerb is in the slab's shade.
     siteAo = mix(1.0, 0.55, (1.0 - smoothstep(0.0, 0.5, kerb)) * gravel);
+  }
+  if (soil > 0.0) {
+    // Rolled soil: the local stone ground fine, warmer and paler than the crushed stone.
+    let fine = select(ground, luminance(stoneAlbedo) * vec3f(1.45, 1.26, 1.02), hasStone);
+    albedo = mix(albedo, fine * (0.8 + 0.2 * lumR) * (1.0 + 0.14 * siteNoise.x), soil);
+  }
+  if (asphalt > 0.0) {
+    // Asphalt: binder worn off the stone, greyer where wheels run and near its edges, darker in patches.
+    let worn = 1.0 + 0.2 * siteNoise.x + 0.12 * siteNoise.y;
+    let seam = noiseAt(vec3f(slabQ.x / 3.7, slabQ.y / 41.0, 5.7)).a;
+    albedo = mix(albedo, vec3f(0.058, 0.057, 0.055) * mix(1.0, luminance(stone), 0.2) * worn * (1.0 + 0.16 * seam), asphalt);
+    roughScale = mix(1.0, 0.93, asphalt);
   }
   if (apron > 0.0 && mat.p0.z >= 0.0) {
     // Concrete is not in the imagery: it has the albedo of its own material at every distance. Slabs are
@@ -1347,7 +1316,7 @@ ${DETAIL_WGSL}
     let stain = noiseAt(vec3f(slabQ.x / 13.0, slabQ.y / 2.1, 3.3)).a;
     let blotch = noiseAt(vec3f(slabQ.x / 5.3, slabQ.y / 4.7, 9.1)).a;
     tone *= 1.0 - 0.26 * smoothstep(0.1, 0.7, stain) - 0.18 * smoothstep(0.15, 0.8, blotch);
-    let scorch = (1.0 - smoothstep(10.0, 46.0, length(slabQ))) * (0.75 + 0.25 * siteNoise.y);
+    let scorch = (1.0 - smoothstep(10.0, 46.0, length(slabQ))) * paint.launch * (0.75 + 0.25 * siteNoise.y);
     tone *= 1.0 - 0.5 * scorch;
     tone *= 1.0 + 0.1 * (1.0 - smoothstep(0.0, 0.3, -kerb));
     var concrete = mat.layer[i32(mat.p0.z) * ${DETAIL_SCALES}].rgb * detail.ratioFirst * tone;
@@ -1355,12 +1324,17 @@ ${DETAIL_WGSL}
     concrete = mix(concrete, concrete * vec3f(0.95, 0.8, 0.62), 0.6 * smoothstep(0.3, 0.8, stain) + 0.35 * scorch);
     concrete *= 1.0 - 0.8 * joint;
     albedo = mix(albedo, concrete, apron);
-    roughScale = mix(1.0, 0.94 + 0.12 * hb.z, apron);
+    roughScale = mix(roughScale, 0.94 + 0.12 * hb.z, apron);
+  }
+  if (paint.mark.a > 0.0) {
+    // Marking paint wears through to the paving in spots.
+    albedo = mix(albedo, paint.mark.rgb, paint.mark.a * (0.86 - 0.22 * smoothstep(-0.1, 0.7, siteNoise.y)));
   }
   albedo = clamp(albedo, vec3f(0.0), vec3f(1.0));
 
   // Detail and orbital relief as surface gradients on top of the tile normal.
-  var g = detail.grad + orb.grad;
+  // (A rolled surface has little of the relief of the stone it is made of.)
+  var g = detail.grad * (1.0 - 0.75 * asphalt - 0.5 * soil) + orb.grad * (1.0 - asphalt - soil);
   let materialId = u32(body.misc.x);
   var unresolved = 0.0;
   if (materialId == MATERIAL_REGOLITH) {

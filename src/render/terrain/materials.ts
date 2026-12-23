@@ -10,7 +10,6 @@ import { DEG, hash4, hashToUnit, type Vec3 } from '@/core/math';
 import { coreOf, mipCount } from '@/render/core';
 import type { CoverDef } from './cover';
 import { DETAIL_SCALES, MATERIAL_UNIFORM_FLOATS, MAX_CLASSES, MAX_MATERIALS, MAX_REGIONS, NOISE_GRADIENT_RANGE, NOISE_PERIOD, REGION_TABLE_VEC4S } from './shaders/surface';
-import { MAX_SITES, MAX_SITE_SHAPES, packSiteShapes, type SitePlan } from './sitePlan';
 import { IMAGE_DECODE_OPTIONS } from './workerProtocol';
 
 /** One texture layer of a material: its content at one detail scale. */
@@ -183,10 +182,7 @@ export const SURFACE_PARAM_KEYS = [
   'deepWaterSrgbG',
   'deepWaterSrgbB',
   'deepWaterDepthM',
-  'apronRadiusM',
-  'apronMarginM',
   'apronJointM',
-  'apronShoulderM',
   'gravelAlbedoR',
   'gravelAlbedoG',
   'gravelAlbedoB',
@@ -449,13 +445,6 @@ export async function loadMaterialSet(ctx: RenderContext, setId: string, files?:
   };
 }
 
-/** A launch site as the material uniform holds it: its ground plan and the east and north unit vectors at the pad (body-fixed). */
-export interface SiteGroundPlan {
-  plan: SitePlan;
-  east: [number, number, number];
-  north: [number, number, number];
-}
-
 /**
  * A region of a body whose ground takes the albedo of its materials: a rectangle in the coordinates of a cube
  * face (s, t in -1..1), with the width of the feather inside its edge.
@@ -528,10 +517,10 @@ export function regionShareAt(r: MaterialRegion, dir: Vec3): number {
 export const MATERIAL_SCALES_FLOAT = MAX_CLASSES * 12 + MAX_MATERIALS * DETAIL_SCALES * 8 + 48 + 10;
 
 /**
- * The TerrainMaterial uniform (shaders/surface.ts) of a body. `sites`: at most MAX_SITES, in the order of their index.
+ * The TerrainMaterial uniform (shaders/surface.ts) of a body.
  * `table`: the set's region table and its region (`regionTableOf`), or null (the uniform says "no table").
  */
-export function buildMaterialUniform(set: MaterialSet, p: SurfaceParams, sites: readonly SiteGroundPlan[] = [], regions: readonly MaterialRegion[] = [], table: { table: MaterialRegionTable; region: number } | null = null): Float32Array<ArrayBuffer> {
+export function buildMaterialUniform(set: MaterialSet, p: SurfaceParams, regions: readonly MaterialRegion[] = [], table: { table: MaterialRegionTable; region: number } | null = null): Float32Array<ArrayBuffer> {
   const f = new Float32Array(MATERIAL_UNIFORM_FLOATS);
   const m = set.manifest;
   const idx = (id: string): number => {
@@ -578,7 +567,7 @@ export function buildMaterialUniform(set: MaterialSet, p: SurfaceParams, sites: 
   f.set([p.baseRoughness, p.toksvigGain, 0, p.lakeDepthM], o + 8);
   f.set([p.shoreWetnessHeightM, p.freshAlbedoBoost, p.detailAoStrength, p.detailChroma], o + 12);
   f.set([p.detailScale0M / m.nearSize, p.detailScale1M / m.wideSize, p.detailScale2M / m.wideSize, p.detailScale3M / m.wideSize], o + 16);
-  f.set([m.hexBlend[0], m.hexBlend[1], m.terrainRelief, Math.max(p.apronShoulderM, 1e-3)], o + 20);
+  f.set([m.hexBlend[0], m.hexBlend[1], m.terrainRelief, 0], o + 20);
   o += 24;
   gains(m.shoreGain, o);
   o += 8;
@@ -591,15 +580,6 @@ export function buildMaterialUniform(set: MaterialSet, p: SurfaceParams, sites: 
   o += 20;
   m.materials.forEach((mt, i) => f.set(m.anchorAlbedo[mt.id] ?? mt.layers[0].meanAlbedo, o + i * 4));
   o += MAX_MATERIALS * 4;
-  if (sites.length > MAX_SITES) throw new Error(`terrain: ${sites.length} launch sites on one body, at most ${MAX_SITES}`);
-  let shape = 0;
-  sites.forEach((site, i) => {
-    const count = Math.min(site.plan.shapes.length, MAX_SITE_SHAPES - shape);
-    f.set([site.east[0], site.east[1], site.east[2], shape, site.north[0], site.north[1], site.north[2], count], o + i * 8);
-    packSiteShapes({ ...site.plan, shapes: site.plan.shapes.slice(0, count) }, f, o + MAX_SITES * 8 + shape * 8);
-    shape += count;
-  });
-  o += MAX_SITES * 8 + MAX_SITE_SHAPES * 8;
   regions.forEach((r, i) => {
     const face = CUBE_FACES[r.face]!;
     f.set([face.n[0], face.n[1], face.n[2], r.s0, face.u[0], face.u[1], face.u[2], r.t0, face.v[0], face.v[1], face.v[2], r.s1, r.t1, r.feather, 0, 0], o + i * 16);
