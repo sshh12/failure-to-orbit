@@ -157,7 +157,7 @@ describe('what the server said provisionally', () => {
     // THE HOST IS GONE; THE ISLAND IS RESTORED FROM THE STORE AND SENT: it stands before all three.
     const feedBefore = s.stores.feed.get().length;
     const mark = f.bot.events.length;
-    const enter: IslandEnterMessage = { type: 'islandEnter', island: r.islandNumber!, islandId: r.islandId!, epoch: r.epoch, tick: stored.tick, members: stored.members, state: { encoding: 'raw', rawLength: stored.bytes.byteLength, bytes: stored.bytes } };
+    const enter: IslandEnterMessage = { type: 'islandEnter', island: r.islandNumber!, islandId: r.islandId!, clockId: s.peek().time!.clockId!, epoch: r.epoch, tick: stored.tick, members: stored.members, state: { encoding: 'raw', rawLength: stored.bytes.byteLength, bytes: stored.bytes } };
     f.say(enter);
     for (let i = 0; i < 5; i++) {
       await f.world.run(0.1);
@@ -211,7 +211,7 @@ describe('what the server said provisionally', () => {
     const feedBefore = s.stores.feed.get().length;
     const mark = f.bot.events.length;
     const bytes = r.island!.encode();
-    f.say({ type: 'islandEnter', island: r.islandNumber!, islandId: r.islandId!, epoch: r.epoch, tick: r.tick, members: r.island!.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: bytes.byteLength, bytes } });
+    f.say({ type: 'islandEnter', island: r.islandNumber!, islandId: r.islandId!, clockId: s.peek().time!.clockId!, epoch: r.epoch, tick: r.tick, members: r.island!.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: bytes.byteLength, bytes } });
     for (let i = 0; i < 3; i++) {
       await f.world.run(0.1);
       await new Promise((resolve) => setTimeout(resolve, 1));

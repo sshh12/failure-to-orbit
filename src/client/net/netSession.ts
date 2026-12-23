@@ -2200,7 +2200,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // (The hold of a lost link ends with the server's island.)
     if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
     const stoodAt = this.replica.tick;
-    const correction = this.replica.enter(m, bytes, Math.ceil(this.goalTick() - 1e-9));
+    const correction = this.replica.enter(m, bytes, this.aimOf(m));
     if (this.replica.tick < stoodAt) this.wentBack();
     this.took(correction);
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
@@ -2244,11 +2244,27 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   /**
-   * The server's clock stands before the tick that was drawn (it was away, and its time with it): the picture went back
-   * to it. Nothing the server said was wrong, so nothing is blended and no correction is counted; what was predicted
-   * of the ticks that are flown again is forgotten, and is told when it happens.
+   * The tick the picture is meant to stand at in the island that arrives. The clock the session holds is of the time she
+   * was in until its own message comes, which can be after the island: an island of another clock is aimed at by the live
+   * clock when it is on that one, else by its own tick and the time the message took.
+   */
+  private aimOf(m: IslandEnterMessage): number {
+    const held = this.ownClock ? this.ownClock.clock : this.liveClock;
+    if (!held || held.id === m.clockId) return Math.ceil(this.goalTick() - 1e-9);
+    const live = this.liveClock;
+    if (live && live.id === m.clockId) return Math.ceil(this.tickOf(live, this.upNow() + this.leadNowMs) - 1e-9);
+    const wayMs = this.client.clock ? this.client.clock.rttMs / 2 : 0;
+    return m.tick + Math.ceil(((wayMs + this.leadNowMs) * TICKS_PER_SECOND) / 1000);
+  }
+
+  /**
+   * The picture went back: the server's clock stands before the tick that was drawn (it was away, and its time with it),
+   * or the pilot came from a clock ahead to one behind it. Nothing the server said was wrong, so nothing is blended and
+   * no correction is counted; what was predicted of the ticks that are flown again is forgotten, and is told when it
+   * happens.
    */
   private wentBack(): void {
+    this.client.inputs.wentBack(this.replica.tick + this.rules.time.roundTripAllowance * TICKS_PER_SECOND);
     this.offsets.clear();
     this.predicted.clear();
     this.told.clear();

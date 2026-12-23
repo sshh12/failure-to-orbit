@@ -172,7 +172,7 @@ export function islandEnterOf(host: UniverseHost, islandId: string): IslandEnter
   const rec = host.u.islands.get(islandId);
   if (!h || !rec) return null;
   const bytes = h.island.encode();
-  return { type: 'islandEnter', island: islandNumber(islandId), islandId, epoch: rec.epoch, tick: h.island.tick, members: h.island.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: bytes.length, bytes } };
+  return { type: 'islandEnter', island: islandNumber(islandId), islandId, clockId: rec.clockId, epoch: rec.epoch, tick: h.island.tick, members: h.island.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: bytes.length, bytes } };
 }
 
 /** `islandOp`: one operation of an island's report, as it is. `seq` is the island's count of its operations. */

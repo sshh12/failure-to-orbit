@@ -1527,7 +1527,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 14;
+export const WIRE_PROTOCOL_VERSION = 15;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -2036,6 +2036,8 @@ export interface IslandEnterMessage {
   /** The island's number in every frame of this island (u32, unique in the lobby while the island lives). */
   island: number;
   islandId: string;
+  /** The clock the island is on. An island can arrive before the word of the pilot's new clock, which waits to be durable: by this the client knows that the clock it holds says nothing of the island. */
+  clockId: string;
   epoch: number;
   tick: number;
   /** Vessel ids in slot order: frames name a vessel by its index here. */
