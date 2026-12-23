@@ -1,0 +1,93 @@
+/**
+ * What the page asks for, and when (src/app/arrivals.ts): what a ship needs first, what only makes the picture better
+ * afterwards and one at a time, large things out of the first minute, and nothing beside a player who waits for a ship.
+ */
+import { describe, expect, it } from 'vitest';
+import { createArrivals, FIRST_MINUTE_MS, LARGE_BYTES, type Arrival } from '@/app/arrivals';
+
+function page() {
+  let now = 0;
+  const asked: string[] = [];
+  const answers = new Map<string, () => void>();
+  const row = (what: string, moment: Arrival['moment'], bytes = 1e6, more: Partial<Arrival> = {}): Arrival => ({
+    what,
+    moment,
+    bytes,
+    ask: () => (asked.push(what), new Promise<void>((resolve) => answers.set(what, resolve))),
+    ...more,
+  });
+  const arrivals = createArrivals(() => now);
+  return {
+    arrivals,
+    asked,
+    row,
+    at: (ms: number) => (now = ms),
+    async answer(what: string) {
+      answers.get(what)!();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    },
+  };
+}
+const CALM = { scene: true, calm: true };
+
+describe("the page's table", () => {
+  it('asks for what a ship needs at once, for what only the scene can take when it is there, and for the rest one by one behind both', async () => {
+    const p = page();
+    p.arrivals.add(p.row('music', 'better'), p.row('maps', 'better'), p.row('ground', 'controllable'), p.row('craft', 'controllable', 1e6, { needsScene: true }));
+    expect(p.asked).toEqual(['ground']);
+    p.arrivals.step({ scene: false, calm: true });
+    expect(p.asked).toEqual(['ground']);
+    p.arrivals.step(CALM);
+    expect(p.asked).toEqual(['ground', 'craft']);
+    await p.answer('ground');
+    p.arrivals.step(CALM);
+    expect(p.asked).toHaveLength(2);
+    await p.answer('craft');
+    p.arrivals.step(CALM);
+    p.arrivals.step(CALM);
+    expect(p.asked).toEqual(['ground', 'craft', 'music']);
+    await p.answer('music');
+    p.arrivals.step(CALM);
+    expect(p.asked).toEqual(['ground', 'craft', 'music', 'maps']);
+  });
+
+  it('keeps what is large out of the first minute, behind everything small', async () => {
+    const p = page();
+    p.arrivals.add(p.row('clouds', 'better', 2 * LARGE_BYTES), p.row('sounds', 'better'));
+    p.arrivals.step(CALM);
+    await p.answer('sounds');
+    p.at(FIRST_MINUTE_MS - 1);
+    p.arrivals.step(CALM);
+    expect(p.asked).toEqual(['sounds']);
+    p.at(FIRST_MINUTE_MS);
+    p.arrivals.step(CALM);
+    expect(p.asked).toEqual(['sounds', 'clouds']);
+  });
+
+  it('gives the link to a player who waits for a ship: nothing better is begun, and what is on its way in pieces stands back', async () => {
+    const p = page();
+    const had: boolean[] = [];
+    p.arrivals.add(p.row('maps', 'better', 1e6, { may: (have) => had.push(have) }), p.row('sounds', 'better'));
+    p.arrivals.step(CALM);
+    p.arrivals.step({ scene: true, calm: false });
+    p.arrivals.add(p.row('the ground of another pad', 'controllable'));
+    expect(p.asked).toEqual(['maps', 'the ground of another pad']);
+    p.arrivals.step(CALM);
+    expect(had).toEqual([false]);
+    await p.answer('the ground of another pad');
+    p.arrivals.step(CALM);
+    expect(had).toEqual([false, true]);
+  });
+
+  it('asks once for one thing, sooner when it turns out to be needed sooner, and goes on behind one that fails', async () => {
+    const p = page();
+    p.arrivals.add(p.row('the whole body', 'better', 2 * LARGE_BYTES), { what: 'broken', moment: 'controllable', bytes: 1, ask: () => Promise.reject(new Error('gone')) });
+    p.arrivals.add(p.row('the whole body', 'controllable', 2 * LARGE_BYTES));
+    p.arrivals.add(p.row('the whole body', 'better', 2 * LARGE_BYTES), p.row('sounds', 'better'));
+    expect(p.asked).toEqual(['the whole body']);
+    await p.answer('the whole body');
+    p.arrivals.step(CALM);
+    expect(p.asked).toEqual(['the whole body', 'sounds']);
+    expect(p.arrivals.isIn('the whole body')).toBe(true);
+  });
+});

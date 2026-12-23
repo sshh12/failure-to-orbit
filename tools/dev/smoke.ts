@@ -137,7 +137,7 @@ async function checkPacks(e: EndpointDocument, status: StatusDocument, origin: s
   if (res.status === 404 && origin === null) return passed('no pack list', `the server stands on tiles of its own (${Object.keys(status.tiles).join(', ')})`);
   need(res.status === 200, `/packs.json answered ${res.status}`);
   const list = (await res.json()) as PackList;
-  const other = await otherGround(status.tiles, Object.keys(status.tiles), createPackTileSource({ packListUrl: `${e.api[0]}/packs.json` }));
+  const other = await otherGround(status.tiles, Object.keys(status.tiles), (set) => Promise.resolve(list.sets[set]?.contentHash ?? null));
   need(other.length === 0, `the ground is not one: ${other.join(', ')} in the packs is of another bake than the server stands on`);
   const { index } = list.sets['moon'] ?? Object.values(list.sets)[0]!;
   const heads: string[] = [];

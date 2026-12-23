@@ -7,7 +7,8 @@
 import type { AudioFrame } from '@/core/contracts/audio';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { AudioConfig } from './config';
-import { createAudioGraph, TAP_NAMES, type AssetBank, type AudioGraphStats, type TapName } from './graph';
+import type { AssetBank } from './assets';
+import { createAudioGraph, TAP_NAMES, type AudioGraphStats, type TapName } from './graph';
 import { SoundModel } from './model';
 
 export interface OfflineRenderSpec {

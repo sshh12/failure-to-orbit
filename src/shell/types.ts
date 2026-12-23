@@ -53,8 +53,10 @@ export interface BootStep {
 
 export interface BootProgress {
   steps: readonly BootStep[];
-  /** True when the hangar's data is resident: Play is enabled. */
-  playReady: boolean;
+  /** True when the title's key may be used: what it leads to is on the page, or says what it still waits for. */
+  mayClick: boolean;
+  /** True when nothing of the title's picture is still arriving: the progress goes. */
+  pictureFinal: boolean;
 }
 
 /** The account service's answer for a callsign: free, taken (with free ones like it), or not a callsign (the service's words why). */

@@ -25,7 +25,7 @@ import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
-import { terrainRefusalText, type TerrainProvider, type TileSource } from '@/core/contracts/terrain';
+import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { hashLibrary } from '@/core/defs/hash';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { FlightEnd, IdentityHost } from '@/shell';
@@ -51,7 +51,7 @@ export interface UniverseLinkOptions {
   defs: DefLibrary;
   platform: UniversePlatform;
   /** The page's own tiles, and the sets of them a pilot meets first: they must be the server's. */
-  ground: { sets: readonly string[]; source: Pick<TileSource, 'manifest'> };
+  ground: { sets: readonly string[]; bakeOf(set: string): Promise<string | null> };
   reportError(message: string): void;
   /** The flight ended for a reason of the link or the server (the menu says it and rises back). */
   onFlightEnd(end: FlightEnd): void;
@@ -129,6 +129,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   /** The server does not know this browser's key any more: the player chooses a callsign again. */
   let forgotten = false;
   let status: { doc: StatusDocument; atMs: number } | null = null;
+  /** What the server said while this page had no height authority or no key yet: acted on when it has both. */
+  let met: { doc: StatusDocument; older: string | null } | null = null;
   let net: NetSession | null = null;
   let netStatus: StatusDocument | null = null;
   let offLink: (() => void) | null = null;
@@ -164,7 +166,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     ownHash ??= hashLibrary(defs);
     if (doc.defsHash !== ownHash) return doc.build;
     try {
-      const sets = await otherGround(doc.tiles, o.ground.sets, o.ground.source);
+      const sets = await otherGround(doc.tiles, o.ground.sets, o.ground.bakeOf);
       return sets.length > 0 ? `${doc.build} on ${sets.map((s) => `${s} ${doc.tiles[s] ?? 'none'}`).join(', ')}` : null;
     } catch (e) {
       // (A page that cannot read its own ground says so where it needs it.)
@@ -181,23 +183,34 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
   const reach = (): void => {
     scheduler.clearTimer(retry);
     retry = null;
+    met = null;
     readServer().then(
-      ({ doc, older }) => {
-        if (disposed || net) return;
-        if (older !== null) outdated(older);
-        else if (device === null) return;
-        else if (account() !== null) open(doc);
-        else {
-          if (doc.state === 'open') say('online');
-          else say('maintenance', null);
-          again(doc.state === 'open' ? 4 * RETRY_MS : RETRY_MS);
-        }
-      },
+      (server) => enter(server),
       (e: unknown) => {
         if (disposed || net) return;
         unanswered(e);
       },
     );
+  };
+  const enter = (server: { doc: StatusDocument; older: string | null }): void => {
+    if (disposed || net) return;
+    const { doc, older } = server;
+    if (older !== null) outdated(older);
+    else if (device === null) met = server;
+    else if (account() !== null) {
+      if (terrain) open(doc);
+      else met = server;
+    } else {
+      if (doc.state === 'open') say('online');
+      else say('maintenance', null);
+      again(doc.state === 'open' ? 4 * RETRY_MS : RETRY_MS);
+    }
+  };
+  /** The page has one thing more of what a session is made of. */
+  const ready = (): void => {
+    const server = met;
+    met = null;
+    if (server) enter(server);
   };
   const again = (ms: number): void => {
     scheduler.clearTimer(retry);
@@ -436,7 +449,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     (d) => {
       device = d;
       if (disposed) d.close();
-      else if (status) reach();
+      else ready();
     },
     (e: unknown) => o.reportError(`identity: ${words(e)}`),
   );
@@ -485,7 +498,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     terrainReady(t) {
       terrain = t;
-      if (!net && status) reach();
+      ready();
     },
     liveUt() {
       if (!status) return null;

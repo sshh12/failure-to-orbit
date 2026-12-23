@@ -68,7 +68,7 @@ export interface AudioProbe {
   state: AudioContextState | 'uninitialised';
   sampleRate: number;
   buses: Record<AudioBusName, { rms: number; peak: number; low: number; mid: number; high: number }>;
-  /** Number of sound assets decoded / expected. */
+  /** Sound assets decoded so far / listed. */
   assetsLoaded: number;
   assetsTotal: number;
   activeVoices: number;
@@ -76,7 +76,7 @@ export interface AudioProbe {
 
 export interface AudioEngine {
   /**
-   * Load and decode assets, build the graph. Sound definitions come from defs.sections ('audio/...').
+   * Build the graph; a sound is loaded when it is first wanted. Sound definitions come from defs.sections ('audio/...').
    * Safe to call before a user gesture (context starts suspended).
    */
   init(defs: DefLibrary, assetsUrl: string): Promise<void>;

@@ -1860,7 +1860,7 @@ export function createShell(deps: ShellDeps): Shell {
       if (action === 'menu:secondary') return view?.actions?.['menu:secondary']?.() ?? false;
       // Back is not "begin": Esc, Backspace and the browser's Back do nothing on the title.
       if (action === 'menu:back') return false;
-      if (st.main === 'title' && deps.boot().playReady) {
+      if (st.main === 'title' && deps.boot().mayClick) {
         begin();
         return true;
       }
@@ -1946,7 +1946,7 @@ export function createShell(deps: ShellDeps): Shell {
         if (runAction(action)) e.preventDefault();
         return;
       }
-      if (deps.boot().playReady) {
+      if (deps.boot().mayClick) {
         e.preventDefault();
         begin();
       }
@@ -2012,7 +2012,7 @@ export function createShell(deps: ShellDeps): Shell {
   // What a click went through, as it was when it was dispatched (a control's click may rebuild the screen).
   const onControl = (e: Event): boolean => e.composedPath().some((n) => n instanceof HTMLElement && (n.dataset['focus'] !== undefined || n.classList.contains('sh-prompt') || n.classList.contains('sh-dialog')));
   const beginByClick = (e: MouseEvent, inRoot: boolean): void => {
-    if (machine.state().main !== 'title' || modal || !deps.boot().playReady || tooSmall()) return;
+    if (machine.state().main !== 'title' || modal || !deps.boot().mayClick || tooSmall()) return;
     if (inRoot ? !onControl(e) : !e.composedPath().includes(root)) begin();
   };
   /** (Before the control's own handler, which may leave the screen.) */
@@ -2162,7 +2162,7 @@ export function createShell(deps: ShellDeps): Shell {
       render();
     },
     takeUp(vesselId, name) {
-      if (machine.state().main === 'title' && deps.boot().playReady) begin();
+      if (machine.state().main === 'title' && deps.boot().mayClick) begin();
       const st = machine.state();
       if (st.main !== 'hub' || st.lock !== null || modal) return false;
       resume(vesselId, name);

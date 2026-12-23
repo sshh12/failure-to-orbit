@@ -5,13 +5,15 @@
  * wait for it; `bootGame` does the rest, on either path (settings.ts `isDirectPath`):
  *
  * THE MENU PATH (the game): no loading screen.
- *   1. acquire the high-performance WebGPU adapter and device, load the definitions and the menu's type faces
- *   2. build the game (game.ts) on the page's local universe (the scenario whose start enters no craft): height
- *      authority and session, the shell over the live scene (menu.ts: its title carries the boot's steps on its
- *      status line), renderer with every feature, the graphics profile of this adapter, input, HUD, cameras, audio
- *   3. the frame loop runs with the simulation held until the opening move is over (the view has looked along
- *      the home pad's bearing and come round to the menu orbit) and the scene is final there; then the title
- *      offers its key.
+ *   1. ask for the high-performance WebGPU adapter and device; load the definitions and the menu's type faces
+ *   2. put the shell on the page (menu.ts): the title offers its key AT ONCE, its status line carries the boot's steps,
+ *      and the link to the shared universe opens its socket beside it. Every screen of the menu works from here
+ *   3. behind it build the game (game.ts) on the page's local universe (the scenario whose start enters no craft):
+ *      renderer with every feature, the graphics profile of this adapter, input, HUD, cameras, audio
+ *   4. the frame loop runs; when the view has come round to the menu orbit and is final there, the status line goes. A
+ *      launch chosen meanwhile begins its flight down with the first frame.
+ *
+ * WHAT IS ASKED FOR WHEN is one table (arrivals.ts, arrivalTable.ts).
  *
  * THE DIRECT PATH (`?scenario=`, `&pilot=1`: the tests, the reference images, the browser mission by URL):
  *   1. as above, behind the loading screen (loading.ts)
@@ -29,11 +31,12 @@ import type { BootProgressTracker } from './bootProgress';
 import type { ComeBack, LastScreen } from './comeBack';
 import type { PackSourceStats } from '@/terrain/packSource';
 import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery';
+import { createArrivals } from './arrivals';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
 import { menuScenario, resolveScenario, type AppSettings } from './settings';
 import { createSoundSettings } from './sound';
-import { installGameTestHooks } from './testHooks';
+import { installGameTestHooks, installMenuTestHooks } from './testHooks';
 import { browserPlatform } from './universePlatform';
 
 declare global {
@@ -111,7 +114,7 @@ async function loadCards(): Promise<Record<string, string>> {
   return cards;
 }
 
-/** Boot the game; resolves when the view is revealed (the title offers its key, or the loading screen has gone). */
+/** Boot the game; resolves when the view is revealed (the title's picture is final or left behind, or the loading screen has gone). */
 export async function bootGame(deps: BootDeps): Promise<Game> {
   const { settings, direct, testApi, loading, bootProgress } = deps;
   const canvas = document.getElementById('viewport') as HTMLCanvasElement;
@@ -122,14 +125,22 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // type, the cards' pictures, and the delivery made of what the entry asked for - THE BOOT PACK IS HANDED TO THE
   // READER AS SOON AS THE DELIVERY EXISTS, not when the title is up (run c10: asked for at 3.15 s, in at 4.55 s,
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
+  const arrivals = createArrivals(() => performance.now());
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
-  const gpuMade = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError }));
-  // (Awaited below; a failure of what is begun beside it must not leave this one unhandled.)
-  gpuMade.catch(() => undefined);
+  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError })).then((got) => {
+    testApi.setAdapter(got.report);
+    loading.finish('gpu', { detail: got.report.description || `${got.report.vendor} ${got.report.architecture}`.trim() });
+    return got;
+  });
+  // (Awaited by the game; a failure of what is begun beside it must not leave this one unhandled.)
+  gpu.catch(() => undefined);
 
   // The menu's type faces and card pictures (7 faces, 155 kB): the title is set in them.
   const type = bootProgress?.extra('Loading the type');
-  const fonts = bootProgress ? measured('the type faces', loadShellFonts('/assets/ui/fonts/', testApi.reportError).then(() => type?.done())) : Promise.resolve();
+  let fonts: Promise<void> = Promise.resolve();
+  if (bootProgress) {
+    arrivals.add({ what: 'the type faces', moment: 'clickable', bytes: 155e3, ask: () => (fonts = measured('the type faces', loadShellFonts('/assets/ui/fonts/', testApi.reportError).then(() => type?.done()))) });
+  }
   const cards = bootProgress ? measured("the cards' pictures", loadCards()) : Promise.resolve({});
 
   // Where the baked data comes from (delivery.ts): the endpoint document, the pack list and the boot pack were
@@ -149,11 +160,13 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   }));
   // (Awaited below the definitions; a failure of theirs must not leave this one unhandled. The pack's own failure
   // is the game's to state: `begin()` there is this same request.)
-  deliveryMade.then((delivery) => (delivery.boot.done ? undefined : measured('the boot pack (asked for, checked, with the reader)', delivery.begin()))).catch(() => undefined);
-
-  const gpu = await gpuMade;
-  testApi.setAdapter(gpu.report);
-  loading.finish('gpu', { detail: gpu.report.description || `${gpu.report.vendor} ${gpu.report.architecture}`.trim() });
+  arrivals.add({
+    what: 'the boot pack',
+    moment: 'controllable',
+    bytes: 8.2e6,
+    ask: () => deliveryMade.then((delivery) => (delivery.boot.done ? undefined : measured('the boot pack (asked for, checked, with the reader)', delivery.begin()))),
+  });
+  deliveryMade.catch(() => undefined);
 
   loading.begin('defs', { detail: 'bodies, sites, parts, vehicles, scenarios' });
   const defs = await measured('the definitions (their files asked for by the entry; read and checked here)', loadDefs(countedDefSource(deps.definitions, (read, listed) => loading.update('defs', { detail: 'files read', done: read, total: listed }))));
@@ -179,6 +192,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     canvas,
     uiRoot,
     gpu,
+    arrivals,
     defs,
     scenarioId,
     settings,
@@ -194,7 +208,8 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
           menu: {
             // (A page that was given an endpoint document has a game server; the dev server's page alone has none, and offers Practice.)
             universe: delivery.endpoints ? (reload) => browserPlatform(defs, deps.fetch, new URL(ENDPOINTS_URL, location.href).href, reload) : null,
-            boot: () => ({ steps: bootProgress.steps(), playReady: !bootProgress.active }),
+            boot: () => ({ steps: bootProgress.steps(), mayClick: true, pictureFinal: !bootProgress.active }),
+            made: installMenuTestHooks,
             settings: settingsHost,
             cards: await cards,
             mounting: () => bootProgress.mounting(),

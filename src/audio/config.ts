@@ -11,7 +11,11 @@ export type Range = readonly [number, number];
 
 export interface AssetDef {
   file: string;
-  loop: boolean;
+  /**
+   * A seamless loop: the seconds of the file that are played over and over. The file goes on with the same loop on
+   * both sides of them, because a codec has nothing to go by at a file's ends. Null for a one-shot.
+   */
+  loop: { from: number; seconds: number } | null;
 }
 
 export interface EngineLayerCore {
@@ -398,10 +402,11 @@ function parseAssets(n: Field): Record<string, AssetDef> {
   for (const [id, a] of n.get('assets').entries()) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) a.fail('asset ids are lower-kebab');
     const file = a.get('file').str();
-    if (!/^[a-z0-9][a-z0-9._-]*\.(flac|ogg|opus|wav|mp3|m4a)$/.test(file)) a.get('file').fail(`"${file}" is not a plain audio file name`);
+    if (!/^[a-z0-9][a-z0-9._-]*\.(webm|flac|ogg|opus|wav|mp3|m4a)$/.test(file)) a.get('file').fail(`"${file}" is not a plain audio file name`);
     if (files.has(file)) a.get('file').fail(`"${file}" is used by two assets`);
     files.add(file);
-    out[id] = { file, loop: a.get('loop').bool() };
+    const loop = a.opt('loop');
+    out[id] = { file, loop: loop ? { from: loop.get('from').num({ min: 0 }), seconds: loop.get('seconds').num({ gt: 0 }) } : null };
   }
   if (Object.keys(out).length === 0) n.get('assets').fail('lists no assets');
   return out;
@@ -411,7 +416,7 @@ function assetRef(n: Field, assets: Record<string, AssetDef>, loop?: boolean): s
   const id = n.str();
   const a = assets[id];
   if (!a) n.fail(`unknown asset "${id}" (not in audio/assets.json)`);
-  if (loop !== undefined && a.loop !== loop) n.fail(`asset "${id}" must be ${loop ? 'a loop' : 'a one-shot'}`);
+  if (loop !== undefined && (a.loop !== null) !== loop) n.fail(`asset "${id}" must be ${loop ? 'a loop' : 'a one-shot'}`);
   return id;
 }
 

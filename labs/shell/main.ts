@@ -639,7 +639,7 @@ async function boot(): Promise<void> {
     lobby: fixture,
     practice,
     publishScrim: (rects) => app.setScrim(rects.length > 0 ? rects : null),
-    boot: () => ({ steps: bootSteps, playReady: bootSteps.every((s) => s.finished) }),
+    boot: () => ({ steps: bootSteps, mayClick: bootSteps.every((s) => s.finished), pictureFinal: bootSteps.every((s) => s.finished) }),
     snapshot: () => app.snapshot(),
     // &warm=0: the next screens are not rastered ahead while the title stands (the A/B of shell-menu-12).
     warmAhead: query.get('warm') !== '0',

@@ -95,6 +95,12 @@ export interface TerrainProviderOptions {
    * decides the stable surface).
    */
   residentLevel?: number;
+  /**
+   * Lazy bodies whose load reads only levels 0..REGIONAL_WHOLE_LEVEL of their resident pyramid; the levels above are
+   * read where a disc asks for them (`TerrainProvider.regional`). The stable surface keeps its level: where its tiles
+   * are in, it is every other provider's. For a page, which meets the ground in one place at a time.
+   */
+  regional?: readonly string[];
   /** The cap of an away body's resident level (the module comment: HOME AND AWAY), default AWAY_RESIDENT_LEVEL. */
   awayResidentLevel?: number;
   /**
@@ -280,6 +286,9 @@ function launchSystemBodies(defs: DefLibrary): Set<string> | null {
   return new Set(Object.keys(defs.bodies).filter((id) => !isStar(id) && systems.has(systemOf(id))));
 }
 
+/** The levels a regional body is held whole in: 30 tiles, enough for a forecast that crosses it. */
+export const REGIONAL_WHOLE_LEVEL = 1;
+
 /** How the load of a lazy body ended: in memory, overtaken by a release, or refused by the budget (nothing of it kept). */
 type BodyLoad = 'loaded' | 'superseded' | TileBudgetError;
 
@@ -398,6 +407,8 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
     if (building) await building;
   }
 
+  const regional = new Set((opts.regional ?? []).filter((id) => ids.includes(id) && !preloaded.includes(id)));
+
   // Lazy bodies (the module comment).
   const lazy = new Map<string, LazyBody>();
   for (const id of ids) if (!preloaded.includes(id)) lazy.set(id, { generation: 0, loading: null, holders: new Set(), refs: [], behind: [] });
@@ -469,7 +480,7 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       const b = makeRuntime(id, manifest, true);
       l.refs = b.terrain.lcRef ? [b.terrain.heightRef, b.terrain.lcRef] : [b.terrain.heightRef];
       bodies.set(id, b);
-      const pyramid = store.tryEnsure(b.terrain.pyramidRequests(b.terrain.residentLevel), `__resident:${id}`);
+      const pyramid = store.tryEnsure(b.terrain.pyramidRequests(regional.has(id) ? Math.min(REGIONAL_WHOLE_LEVEL, b.terrain.residentLevel) : b.terrain.residentLevel), `__resident:${id}`);
       if (pyramid instanceof TileBudgetError) return pyramid;
       for (const pin of l.behind.splice(0)) askBeside(b, pin);
       await pyramid;
@@ -672,11 +683,15 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       return request(bodyId, slot, null, false);
     },
 
-    loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string): Promise<TerrainLoadResult> {
+    regional: (bodyId: string): boolean => regional.has(bodyId),
+
+    loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string, what: 'all' | 'stable' = 'all'): Promise<TerrainLoadResult> {
       store.tick++;
       const d = unit(dir);
       const r = Math.max(0, radius);
-      return request(bodyId, slot, (b) => b.terrain.discRequests(d, r), true);
+      if (what === 'all') return request(bodyId, slot, (b) => b.terrain.discRequests(d, r), true);
+      const whole = r >= Math.PI * defs.bodies[bodyId]!.radius;
+      return request(bodyId, slot, (b) => (whole ? b.terrain.pyramidRequests(b.terrain.residentLevel) : b.terrain.discRequests(d, r, b.terrain.residentLevel)), false);
     },
 
     release(slot: string): void {

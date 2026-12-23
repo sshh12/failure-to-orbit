@@ -1,7 +1,7 @@
 /**
  * What the shell holds as its session before the session exists (src/app/pendingSession.ts): stores that state
- * an empty local universe and then ARE the session's, with their listeners kept; commands that are refused with
- * the reason until then, a subscription change excepted, which is kept and made.
+ * an empty local universe and then ARE the session's, with their listeners kept; commands that
+ * wait for it.
  */
 import { describe, expect, it } from 'vitest';
 import { createPendingSession, followingStore, localRules } from '@/app/pendingSession';
@@ -63,10 +63,9 @@ describe('the session the shell holds before the session', () => {
     expect(p.stores.presence.get().summary.online).toBe(0);
   });
 
-  it('refuses a command with the reason, keeps a subscription change, and hands both to the session when it is there', async () => {
+  it('keeps the commands of a player who is quicker than the session, and gives them to it in order when it is there', async () => {
     const p = createPendingSession(defs);
-    await expect(p.universe.spawn({ vehicleId: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'n' })).rejects.toThrow('launch: the universe of this page is still being made');
-    await expect(p.universe.detach()).rejects.toThrow('leave');
+    const early = p.universe.spawn({ vehicleId: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'Early' });
     p.universe.subscribe({ padSites: ['ka-lae'] } as Parameters<UniverseCommands['subscribe']>[0]);
 
     const calls: string[] = [];
@@ -85,10 +84,11 @@ describe('the session the shell holds before the session', () => {
     // (A session that states no `removedShips` leaves the empty list standing; so does every store this one leaves out.)
     p.follow({ stores: { pads } as unknown as ClientStores, universe });
     expect(p.following).toBe(true);
-    expect(calls).toEqual(['subscribe {"padSites":["ka-lae"]}']);
+    expect(await early).toEqual({ ok: true });
+    expect(calls.splice(0)).toEqual(['spawn Early', 'subscribe {"padSites":["ka-lae"]}']);
     await p.universe.spawn({ vehicleId: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'Ada' });
     await p.universe.attach('craft-1');
-    expect(calls.slice(1)).toEqual(['spawn Ada', 'attach craft-1']);
+    expect(calls).toEqual(['spawn Ada', 'attach craft-1']);
     pads.set([{} as ReturnType<ClientStores['pads']['get']>[number]]);
     expect(told).toEqual([0, 1]);
     expect(p.stores.removedShips?.get()).toEqual([]);

@@ -12,6 +12,7 @@
  * renderer, the simulation or the shell statically (tests/unit/app/entry.test.ts holds the list).
  */
 import { installTestApi } from '@/core/testing/testApi';
+import { bundledDefinitions } from '@/core/defs/bundle';
 import { refusalWords } from '@/gate/refusal';
 import { createBootProgress } from './bootProgress';
 import { createComeBack, notStartedScreen, type LastScreen } from './comeBack';
@@ -69,13 +70,12 @@ function showLast(said: LastScreen, leave: () => void = () => location.reload())
 // second late, the boot pack was asked for at 2.33 s, the terrain's start stood 1.58 s for it). THE BOOT PACK
 // ITSELF IS ASKED FOR WHEN THE PROGRAM HAS ARRIVED (below): beside the program its megabytes delayed the
 // program's start and the title on black (run c14).
-// THEN THE DEFINITIONS (defsAhead.ts): their listing now, their 235 files - a round trip each, less than a
-// megabyte in all - behind those two requests; asked for by the program they were 1.9 s of the cold start in
-// which the link stood nearly idle (run c10).
+// THEN THE DEFINITIONS: the one file a built page names (src/core/defs/bundle.ts), or on a page that names none their
+// listing and files, behind those two requests (defsAhead.ts).
 const entryAt = performance.now();
 const askEndpoints = settings.endpoints ?? !servedByDevServer();
 const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints, bootPack: settings.bootPack });
-const definitions = definitionsAhead('/defs', ahead.issued);
+const definitions = bundledDefinitions() ?? definitionsAhead('/defs', ahead.issued);
 import('./boot')
   .then((program) => {
     // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.

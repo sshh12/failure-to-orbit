@@ -16,16 +16,12 @@
  * in an `apply` that built a sounding voice: such a voice is the same nodes with its sources not started,
  * and its first targets start them exactly as the constructor would have (same offsets, same time).
  */
+import type { AssetBank } from './assets';
 import type { AudioConfig, BusId, MixConfig } from './config';
 import { BUS_NAMES } from './config';
 import { compressorMakeupDb, dbToGain } from './mapping';
 import { ambienceAssetIds, type AeroTarget, type AmbienceTarget, type CabinTarget, type EngineStandby, type EngineVoiceTarget, type ModelOutput, type OneShotRequest, type ReentryTarget, type SourcePaths } from './model';
 import { CRACKLE_LEVELS, crackleWeights, noiseBank, noiseSource, slowModulator, startSource, type NoiseBank, type StartAt } from './noise';
-
-/** Decoded sound assets by id (audio/assets.json), plus procedurally rendered ones. */
-export interface AssetBank {
-  buffers: Map<string, AudioBuffer>;
-}
 
 export type PathName = 'air' | 'body' | 'direct';
 export type TapName = 'master' | BusId | `${BusId}.${PathName}`;
@@ -225,13 +221,52 @@ class PathOut {
 /** Seconds a released engine voice is kept beyond its propagation delay (smoothing ramps, filter tails). */
 const DRAIN_MARGIN = 1.5;
 
-/** Deterministic start offset inside a loop so voices sharing an asset are never phase-aligned. */
-const loopOffset = (buffer: AudioBuffer, seed: number): number => (((seed >>> 0) % 9973) / 9973) * buffer.duration;
-
-function loopSource(ctx: BaseAudioContext, buffer: AudioBuffer, seed: number, time: StartAt): AudioBufferSourceNode {
-  const src = new AudioBufferSourceNode(ctx, { buffer, loop: true });
-  startSource(src, time, loopOffset(buffer, seed));
-  return src;
+/** A looping sound asset. It is asked for when it is first to be heard and silent until it is here. */
+class LoopSource {
+  readonly node: AudioBufferSourceNode;
+  /** Seeded, so that voices sharing an asset are never phase-aligned. */
+  private readonly offset: number;
+  private asked = false;
+  private here = false;
+  private began: number | null = null;
+  private stopped = false;
+  constructor(
+    ctx: BaseAudioContext,
+    private readonly bank: AssetBank,
+    config: AudioConfig,
+    private readonly asset: string,
+    seed: number,
+    time: StartAt,
+  ) {
+    const { from, seconds } = config.assets[asset]!.loop!;
+    this.offset = from + (((seed >>> 0) % 9973) / 9973) * seconds;
+    this.node = new AudioBufferSourceNode(ctx, { loop: true, loopStart: from, loopEnd: from + seconds });
+    if (typeof time === 'number') this.begin(time);
+    else time.push((at) => this.begin(at));
+  }
+  private begin(time: number): void {
+    this.began = time;
+    if (this.here) this.node.start(time, this.offset);
+  }
+  want(): void {
+    if (this.asked) return;
+    this.asked = true;
+    this.bank.whenHere(this.asset, (buffer) => {
+      if (this.stopped) return;
+      this.node.buffer = buffer;
+      this.here = true;
+      if (this.began !== null) this.node.start(this.began, this.offset);
+    });
+  }
+  /** The gain the layer may have now: zero until the sound is here, so that it comes in with the layer's own ramp. */
+  heard(gain: number): number {
+    if (gain > 0) this.want();
+    return this.here ? gain : 0;
+  }
+  stop(): void {
+    this.stopped = true;
+    if (this.here && this.began !== null) this.node.stop();
+  }
 }
 
 /** A layer: gain with optional slow amplitude modulation g * (1 + depth * slow). */
@@ -317,7 +352,7 @@ class CrackleLayer {
 class EngineVoice {
   readonly path: PathOut;
   private readonly sum: GainNode;
-  private readonly coreSrc: AudioBufferSourceNode;
+  private readonly coreSrc: LoopSource;
   private readonly coreRate: Smooth;
   private readonly coreLp: Smooth;
   private readonly core: ModGain;
@@ -360,15 +395,17 @@ class EngineVoice {
     this.sources.push(...mod.sources);
     this.nodes.push(slow);
 
-    const coreBuf = bank.buffers.get(p.core.asset)!;
-    this.coreSrc = loopSource(ctx, coreBuf, seed, time);
+    this.coreSrc = new LoopSource(ctx, bank, config, p.core.asset, seed, time);
+    // A voice is built before its engines sound: what they will need is asked for now.
+    this.coreSrc.want();
+    if (p.ignition) bank.get(p.ignition.asset);
+    if (p.shutdown) bank.get(p.shutdown.asset);
     const coreLp = lowpass(ctx, p.core.cutoffHz[1]);
     this.core = new ModGain(ctx, slow, p.core.turbulence);
-    this.coreSrc.connect(coreLp).connect(this.core.node).connect(this.sum);
-    this.coreRate = new Smooth(this.coreSrc.playbackRate, p.core.rate[0]);
+    this.coreSrc.node.connect(coreLp).connect(this.core.node).connect(this.sum);
+    this.coreRate = new Smooth(this.coreSrc.node.playbackRate, p.core.rate[0]);
     this.coreLp = new Smooth(coreLp.frequency, coreLp.frequency.value);
-    this.sources.push(this.coreSrc);
-    this.nodes.push(this.sum, coreLp);
+    this.nodes.push(this.sum, this.coreSrc.node, coreLp);
 
     if (p.rumble) {
       const src = noiseSource(ctx, noise, 'brown', seed + 1, time);
@@ -416,7 +453,7 @@ class EngineVoice {
       this.starts = null;
     }
     this.running = t.running;
-    this.core.set(t.core.gain, time, sm.gain);
+    this.core.set(this.coreSrc.heard(t.core.gain), time, sm.gain);
     this.coreRate.set(t.core.rate, time, sm.filter);
     this.coreLp.set(Math.min(t.core.cutoff, this.ctx.sampleRate * NYQUIST_MARGIN), time, sm.filter);
     this.rumble?.set(t.rumble.gain, time, sm.gain);
@@ -430,8 +467,8 @@ class EngineVoice {
   }
 
   private transient(asset: string, gain: number, offset: number, time: number): void {
-    const buffer = this.bank.buffers.get(asset)!;
-    if (offset >= buffer.duration) return;
+    const buffer = this.bank.get(asset);
+    if (!buffer || offset >= buffer.duration) return;
     const src = new AudioBufferSourceNode(this.ctx, { buffer });
     const g = new GainNode(this.ctx, { gain });
     src.connect(g).connect(this.sum);
@@ -484,6 +521,7 @@ class EngineVoice {
   dispose(): void {
     const started = this.starts === null;
     if (started) for (const s of this.sources) s.stop();
+    this.coreSrc.stop();
     for (const s of this.transients) s.stop();
     for (const n of [...this.sources, ...this.nodes]) n.disconnect();
     this.core.dispose();
@@ -496,6 +534,7 @@ class EngineVoice {
 
 class AeroVoice {
   readonly path: PathOut;
+  private readonly windSrc: LoopSource;
   private readonly wind: Smooth;
   private readonly windLp: Smooth;
   private readonly noise: Smooth;
@@ -510,10 +549,10 @@ class AeroVoice {
     this.path = new PathOut(ctx, bus, config.mix.propagation.maxDelay, null);
     sum.connect(this.path.input);
     const slow = slowModulator(ctx, noise, seed, time, a.buffet.turbulenceHz).output;
-    const windSrc = loopSource(ctx, bank.buffers.get(a.wind.asset)!, seed, time);
+    this.windSrc = new LoopSource(ctx, bank, config, a.wind.asset, seed, time);
     const windLp = lowpass(ctx, a.wind.cutoffHz[1]);
     const windGain = new GainNode(ctx, { gain: 0 });
-    windSrc.connect(windLp).connect(windGain).connect(sum);
+    this.windSrc.node.connect(windLp).connect(windGain).connect(sum);
     this.wind = new Smooth(windGain.gain, 0);
     this.windLp = new Smooth(windLp.frequency, windLp.frequency.value);
     const pink = noiseSource(ctx, noise, 'pink', seed + 1, time);
@@ -536,7 +575,7 @@ class AeroVoice {
   readonly nodeCount: number;
 
   apply(t: AeroTarget, time: number, sm: Smoothing): void {
-    this.wind.set(t.wind.gain, time, sm.gain);
+    this.wind.set(this.windSrc.heard(t.wind.gain), time, sm.gain);
     this.windLp.set(t.wind.cutoff, time, sm.filter);
     this.noise.set(t.noise.gain, time, sm.gain);
     this.noiseHp.set(t.noise.lowHz, time, sm.filter);
@@ -552,6 +591,7 @@ class AeroVoice {
 
 class ReentryVoice {
   readonly path: PathOut;
+  private readonly roarSrc: LoopSource;
   private readonly roar: Smooth;
   private readonly hiss: Smooth;
   private readonly crackle: CrackleLayer;
@@ -564,9 +604,9 @@ class ReentryVoice {
     this.path = new PathOut(ctx, bus, config.mix.propagation.maxDelay, null);
     sum.connect(this.path.input);
     const slow = slowModulator(ctx, noise, seed, time, r.rumble.turbulenceHz).output;
-    const roarSrc = loopSource(ctx, bank.buffers.get(r.roar.asset)!, seed, time);
+    this.roarSrc = new LoopSource(ctx, bank, config, r.roar.asset, seed, time);
     const roarGain = new GainNode(ctx, { gain: 0 });
-    roarSrc.connect(roarGain).connect(sum);
+    this.roarSrc.node.connect(roarGain).connect(sum);
     this.roar = new Smooth(roarGain.gain, 0);
     const pink = noiseSource(ctx, noise, 'pink', seed + 1, time);
     const hp = highpass(ctx, r.hiss.highpassHz);
@@ -588,7 +628,7 @@ class ReentryVoice {
   readonly nodeCount: number;
 
   apply(t: ReentryTarget, time: number, sm: Smoothing): void {
-    this.roar.set(t.roar.gain, time, sm.gain);
+    this.roar.set(this.roarSrc.heard(t.roar.gain), time, sm.gain);
     this.hiss.set(t.hiss.gain, time, sm.gain);
     this.crackle.set(t.crackle.gain, t.crackle.rate, time, sm);
     this.rumble.set(t.rumble.gain, time, sm.gain);
@@ -601,6 +641,7 @@ class ReentryVoice {
 }
 
 class CabinVoice {
+  private readonly ambienceSrc: LoopSource;
   private readonly ambience: Smooth;
   private readonly airflow: Smooth;
   private readonly hum: Smooth;
@@ -608,9 +649,9 @@ class CabinVoice {
   constructor(ctx: BaseAudioContext, bank: AssetBank, noise: NoiseBank, config: AudioConfig, bus: BusNodes, time: number) {
     const c = config.environment.cabin;
     const seed = 0xcab1;
-    const src = loopSource(ctx, bank.buffers.get(c.ambience.asset)!, seed, time);
+    this.ambienceSrc = new LoopSource(ctx, bank, config, c.ambience.asset, seed, time);
     const g = new GainNode(ctx, { gain: 0 });
-    src.connect(g).connect(bus.direct);
+    this.ambienceSrc.node.connect(g).connect(bus.direct);
     this.ambience = new Smooth(g.gain, 0);
     const pink = noiseSource(ctx, noise, 'pink', seed + 1, time);
     const hp = highpass(ctx, c.airflow.bandHz[0]);
@@ -637,7 +678,7 @@ class CabinVoice {
   readonly nodeCount: number;
 
   apply(t: CabinTarget, time: number, tc: number): void {
-    this.ambience.set(t.ambience, time, tc);
+    this.ambience.set(this.ambienceSrc.heard(t.ambience), time, tc);
     this.airflow.set(t.airflow, time, tc);
     this.hum.set(t.hum, time, tc);
   }
@@ -649,7 +690,7 @@ class CabinVoice {
 
 /** Surface ambience beds: one looping source per ambience asset, mixed, low-passed, into the aero bus. */
 class AmbienceVoice {
-  private readonly gains = new Map<string, Smooth>();
+  private readonly layers = new Map<string, { src: LoopSource; gain: Smooth }>();
   private readonly lp: Smooth;
   readonly nodeCount: number;
 
@@ -665,21 +706,21 @@ class AmbienceVoice {
     this.lp = new Smooth(lp.frequency, lp.frequency.value);
     const ids = ambienceAssetIds(config);
     ids.forEach((id, i) => {
-      const src = loopSource(ctx, bank.buffers.get(id)!, 0xa3b1 + 131 * i, time);
+      const src = new LoopSource(ctx, bank, config, id, 0xa3b1 + 131 * i, time);
       const g = new GainNode(ctx, { gain: 0 });
-      src.connect(g).connect(lp);
-      this.gains.set(id, new Smooth(g.gain, 0));
+      src.node.connect(g).connect(lp);
+      this.layers.set(id, { src, gain: new Smooth(g.gain, 0) });
     });
     this.nodeCount = 1 + 2 * ids.length;
   }
 
   apply(t: AmbienceTarget, time: number, sm: Smoothing): void {
-    for (const [id, s] of this.gains) s.set(t.gains[id] ?? 0, time, sm.listenerKind);
+    for (const [id, l] of this.layers) l.gain.set(l.src.heard(t.gains[id] ?? 0), time, sm.listenerKind);
     this.lp.set(Math.min(t.cutoff, this.ctx.sampleRate * NYQUIST_MARGIN), time, sm.filter);
   }
 
   get audible(): boolean {
-    for (const s of this.gains.values()) if (s.target > 0) return true;
+    for (const l of this.layers.values()) if (l.gain.target > 0) return true;
     return false;
   }
 }
@@ -758,8 +799,6 @@ export function createAudioGraph(ctx: BaseAudioContext, bank: AssetBank, config:
   const noise = noiseBank(ctx);
   const mix = config.mix;
   const sm = mix.smoothing;
-  const missing = [...new Set(Object.keys(config.assets))].filter((id) => !bank.buffers.has(id));
-  if (missing.length > 0) throw new Error(`audio graph: assets not decoded: ${missing.join(', ')}`);
 
   const masterSum = new GainNode(ctx, { gain: dbToGain(mix.master.gainDb) });
   const buses = {} as Record<BusId, BusNodes>;
@@ -815,8 +854,9 @@ export function createAudioGraph(ctx: BaseAudioContext, bank: AssetBank, config:
   let firstApply = true;
 
   const startOneShot = (r: OneShotRequest, time: number): void => {
-    const buffer = bank.buffers.get(r.asset);
-    if (!buffer) throw new Error(`audio: one-shot asset "${r.asset}" is not decoded`);
+    // A short sound that is not here is not played late: its moment is over when it comes.
+    const buffer = bank.get(r.asset);
+    if (!buffer) return;
     const bus = buses[r.bus];
     const play = (dest: AudioNode, at: number, chain: AudioNode[]): void => {
       const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: r.rate });

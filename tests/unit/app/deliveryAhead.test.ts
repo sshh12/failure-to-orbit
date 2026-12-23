@@ -87,7 +87,7 @@ describe('the delivery asked for by the entry', () => {
     expect(p.asked.map((a) => a.url)).toEqual([DOC_URL, LIST_URL, PACK_URL]);
   });
 
-  it('answers each of the three once from the requests made ahead, and everything else from the platform', async () => {
+  it('answers from the requests made ahead, the document for its two readers and the others once, and everything else from the platform', async () => {
     const p = platform();
     const ahead = deliveryAhead(p.fetchFn, PAGE, { askEndpoints: true, bootPack: true });
     p.answer(DOC_URL, JSON.stringify(documentOf()));
@@ -103,13 +103,28 @@ describe('the delivery asked for by the entry', () => {
     expect(list.ok).toBe(true);
     const pack = await ahead.fetch(PACK_URL);
     expect(new Uint8Array(await pack.arrayBuffer())).toEqual(PACK);
+    // (The page's link reads the document as well.)
+    expect(await (await ahead.fetch(DOC_URL)).json()).toEqual(documentOf());
     expect(p.asked).toHaveLength(3);
-    // A second request for the same address is the platform's (the answer made ahead was taken).
+    // A later request for the same address is the platform's (the answer made ahead was taken): a page that asks whether
+    // the server moved is told.
     void ahead.fetch(DOC_URL);
     // Another address, and another method on a known address, are the platform's.
     void ahead.fetch('https://api2.example/packs.json');
     void ahead.fetch('/defs/index.json');
     expect(p.asked.map((a) => a.url).slice(3)).toEqual([DOC_URL, 'https://api2.example/packs.json', '/defs/index.json']);
+  });
+
+  it("asks for the server's status with the pack list, so that the link's socket waits for no round trip more", async () => {
+    const p = platform();
+    const ahead = deliveryAhead(p.fetchFn, PAGE, { askEndpoints: true, bootPack: false });
+    p.answer(DOC_URL, JSON.stringify(documentOf({ pub: ['https://pub.example'] })));
+    await ahead.issued;
+    await p.settle();
+    expect(p.asked.map((a) => a.url)).toEqual([DOC_URL, LIST_URL, 'https://pub.example/status.json']);
+    p.answer('https://pub.example/status.json', JSON.stringify({ state: 'open' }));
+    expect(await (await ahead.fetch('https://pub.example/status.json')).json()).toEqual({ state: 'open' });
+    expect(p.asked).toHaveLength(3);
   });
 
   it('a failure of a request made ahead is the answer the delivery gets', async () => {

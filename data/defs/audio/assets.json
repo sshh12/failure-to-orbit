@@ -1,43 +1,159 @@
 {
   "$comment": "Sound assets under public/assets/audio/ (built by tools/audio/process.mjs from the takes in tools/audio/manifest.json). Every other audio section refers to sounds by these ids. loop = played as a seamless loop.",
   "assets": {
-    "engine-booster-core": { "file": "engine-booster-core.flac", "loop": true },
-    "engine-hydrolox-core": { "file": "engine-hydrolox-core.flac", "loop": true },
-    "engine-lander-core": { "file": "engine-lander-core.flac", "loop": true },
-    "engine-solid-core": { "file": "engine-solid-core.flac", "loop": true },
-    "rcs-hiss": { "file": "rcs-hiss.flac", "loop": true },
-    "aero-wind": { "file": "aero-wind.flac", "loop": true },
-    "reentry-roar": { "file": "reentry-roar.flac", "loop": true },
-    "cabin-fans": { "file": "cabin-fans.flac", "loop": true },
-    "ambience-outdoor": { "file": "ambience-outdoor.flac", "loop": true },
-    "ambience-ocean": { "file": "ambience-ocean.flac", "loop": true },
-    "ignition-booster": { "file": "ignition-booster.flac", "loop": false },
-    "ignition-upper": { "file": "ignition-upper.flac", "loop": false },
-    "ignition-small": { "file": "ignition-small.flac", "loop": false },
-    "shutdown-booster": { "file": "shutdown-booster.flac", "loop": false },
-    "shutdown-small": { "file": "shutdown-small.flac", "loop": false },
-    "pyro-bang": { "file": "pyro-bang.flac", "loop": false },
-    "clamp-release": { "file": "clamp-release.flac", "loop": false },
-    "fairing-jettison": { "file": "fairing-jettison.flac", "loop": false },
-    "les-motor": { "file": "les-motor.flac", "loop": false },
-    "legs-deploy": { "file": "legs-deploy.flac", "loop": false },
-    "chute-mortar": { "file": "chute-mortar.flac", "loop": false },
-    "chute-inflate": { "file": "chute-inflate.flac", "loop": false },
-    "chute-fail": { "file": "chute-fail.flac", "loop": false },
-    "chute-cut": { "file": "chute-cut.flac", "loop": false },
-    "touchdown-hard": { "file": "touchdown-hard.flac", "loop": false },
-    "touchdown-soft": { "file": "touchdown-soft.flac", "loop": false },
-    "splashdown": { "file": "splashdown.flac", "loop": false },
-    "explosion": { "file": "explosion.flac", "loop": false },
-    "part-destroyed": { "file": "part-destroyed.flac", "loop": false },
-    "joint-broken": { "file": "joint-broken.flac", "loop": false },
-    "creak-1": { "file": "creak-1.flac", "loop": false },
-    "creak-2": { "file": "creak-2.flac", "loop": false },
-    "creak-3": { "file": "creak-3.flac", "loop": false },
-    "switch-click-1": { "file": "switch-click-1.flac", "loop": false },
-    "switch-click-2": { "file": "switch-click-2.flac", "loop": false },
-    "switch-click-3": { "file": "switch-click-3.flac", "loop": false },
-    "rcs-puff-1": { "file": "rcs-puff-1.flac", "loop": false },
-    "rcs-puff-2": { "file": "rcs-puff-2.flac", "loop": false }
+    "engine-booster-core": {
+      "file": "engine-booster-core.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 11.3
+      }
+    },
+    "engine-hydrolox-core": {
+      "file": "engine-hydrolox-core.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 9.8
+      }
+    },
+    "engine-lander-core": {
+      "file": "engine-lander-core.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 9.8
+      }
+    },
+    "engine-solid-core": {
+      "file": "engine-solid-core.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 8.3
+      }
+    },
+    "rcs-hiss": {
+      "file": "rcs-hiss.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 6.3
+      }
+    },
+    "aero-wind": {
+      "file": "aero-wind.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 9.8
+      }
+    },
+    "reentry-roar": {
+      "file": "reentry-roar.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 11.3
+      }
+    },
+    "cabin-fans": {
+      "file": "cabin-fans.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 12.8
+      }
+    },
+    "ambience-outdoor": {
+      "file": "ambience-outdoor.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 12.8
+      }
+    },
+    "ambience-ocean": {
+      "file": "ambience-ocean.webm",
+      "loop": {
+        "from": 0.1,
+        "seconds": 12.8
+      }
+    },
+    "ignition-booster": {
+      "file": "ignition-booster.webm"
+    },
+    "ignition-upper": {
+      "file": "ignition-upper.webm"
+    },
+    "ignition-small": {
+      "file": "ignition-small.webm"
+    },
+    "shutdown-booster": {
+      "file": "shutdown-booster.webm"
+    },
+    "shutdown-small": {
+      "file": "shutdown-small.webm"
+    },
+    "pyro-bang": {
+      "file": "pyro-bang.webm"
+    },
+    "clamp-release": {
+      "file": "clamp-release.webm"
+    },
+    "fairing-jettison": {
+      "file": "fairing-jettison.webm"
+    },
+    "les-motor": {
+      "file": "les-motor.webm"
+    },
+    "legs-deploy": {
+      "file": "legs-deploy.webm"
+    },
+    "chute-mortar": {
+      "file": "chute-mortar.webm"
+    },
+    "chute-inflate": {
+      "file": "chute-inflate.webm"
+    },
+    "chute-fail": {
+      "file": "chute-fail.webm"
+    },
+    "chute-cut": {
+      "file": "chute-cut.webm"
+    },
+    "touchdown-hard": {
+      "file": "touchdown-hard.webm"
+    },
+    "touchdown-soft": {
+      "file": "touchdown-soft.webm"
+    },
+    "splashdown": {
+      "file": "splashdown.webm"
+    },
+    "explosion": {
+      "file": "explosion.webm"
+    },
+    "part-destroyed": {
+      "file": "part-destroyed.webm"
+    },
+    "joint-broken": {
+      "file": "joint-broken.webm"
+    },
+    "creak-1": {
+      "file": "creak-1.webm"
+    },
+    "creak-2": {
+      "file": "creak-2.webm"
+    },
+    "creak-3": {
+      "file": "creak-3.webm"
+    },
+    "switch-click-1": {
+      "file": "switch-click-1.webm"
+    },
+    "switch-click-2": {
+      "file": "switch-click-2.webm"
+    },
+    "switch-click-3": {
+      "file": "switch-click-3.webm"
+    },
+    "rcs-puff-1": {
+      "file": "rcs-puff-1.webm"
+    },
+    "rcs-puff-2": {
+      "file": "rcs-puff-2.webm"
+    }
   }
 }

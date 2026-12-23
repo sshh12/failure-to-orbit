@@ -377,8 +377,8 @@ export function titleScreen(ctx: ScreenCtx): ScreenView {
     const total = boot.steps.length;
     const done = boot.steps.reduce((a, s) => a + (s.finished ? 1 : s.total > 0 ? Math.min(0.99, s.done / s.total) : 0), 0);
     const current = boot.steps.find((s) => !s.finished);
-    load.hidden = boot.playReady;
-    begin.hidden = !boot.playReady;
+    load.hidden = boot.pictureFinal;
+    begin.hidden = !boot.mayClick;
     if (current) setText(loadLabel, `${current.label} · ${Math.floor((100 * done) / Math.max(1, total))} %`);
     loadFill.style.transform = `scaleX(${total > 0 ? done / total : 0})`;
     const link = deps.lobby.stores.link.get().state;

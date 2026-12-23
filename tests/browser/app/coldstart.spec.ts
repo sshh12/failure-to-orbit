@@ -4,7 +4,7 @@
  *   - to the first paint of the boot screen,
  *   - to THE TITLE (the shell's wordmark and status line on the page),
  *   - to the first frame of the live scene behind it,
- *   - to PLAY (the view from the menu orbit is final: the title offers its key),
+ *   - to PLAY (the view from the menu orbit is final; the title offers its key long before),
  * against the budget of 25 MB and 8 s to the title, with what was fetched by kind. Reported; the lines that
  * are asserted are the ones this page can hold today (the title is on the page before the scene's data is in).
  *
@@ -360,7 +360,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
     };
   };
   const firstFrameMs = tl.firstFrame ?? 0;
-  const playMs = tl.play ?? firstFrameMs;
+  const pictureMs = tl.picture ?? firstFrameMs;
   const first = tl.features.filter((f) => stageOf(f) === 'first');
   const behind = tl.features.filter((f) => stageOf(f) === 'behind');
   const firstFrom = Math.min(...first.map((f) => f.from));
@@ -378,8 +378,8 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
     // BEHIND THE FIRST FRAME, one at a time, with the display's frames while each start ran: a start that holds a
     // frame shows here as an interval of 33 ms or more, and its task as a long task.
     ...behind.map((f) => windowOf(`start of ${f.id} [BEHIND THE FIRST FRAME]`, f.package, f.from, f.to, { compilingAtEnd: f.compilingAtEnd, stage: 'behind', display: framesIn(f.from, f.to + 20) })),
-    windowOf('the first frame to the key', '', firstFrameMs, playMs, { display: framesIn(firstFrameMs, playMs) }),
-    windowOf('the three seconds after the key is offered (the home heights are asked for here)', '', playMs, playMs + 3000, { display: framesIn(playMs, playMs + 3000) }),
+    windowOf('the first frame to the final picture', '', firstFrameMs, pictureMs, { display: framesIn(firstFrameMs, pictureMs) }),
+    windowOf('the three seconds after the picture is final', '', pictureMs, pictureMs + 3000, { display: framesIn(pictureMs, pictureMs + 3000) }),
   ];
   const compiling = (ms: number): number => [...tl.compilations].reverse().find((c) => c[0] <= ms)?.[2] ?? 0;
   const sumS = (list: readonly { from: number; to: number }[]): number => Number((list.reduce((a, f) => a + (f.to - f.from), 0) / 1000).toFixed(2));
@@ -463,7 +463,7 @@ test('cold start at 50 Mbit/s from a clean profile: bytes and seconds to the tit
   // for, row by row).
   const nearSea = bootTimeline.pipelinesAskedBeforeTheFirstFrameByPackage.find((p) => p.package === 'ocean')?.lastToExist ?? null;
   const rowEnds = await page.evaluate(() => window.__boot!().steps.map((s) => `${s.id} ${s.endMs === null ? 'open' : (s.endMs / 1000).toFixed(2)}`));
-  console.log(`cold start, THE NEAR SEA AND PLAY: the ocean's last pipeline ${nearSea ? `${nearSea.label} existed at ${nearSea.toS.toFixed(2)} s (asked for at ${nearSea.fromS.toFixed(2)})` : 'was not asked for before the first frame'}; Play offered at ${(playMs / 1000).toFixed(2)} s on the page's clock; the boot's rows ended: ${rowEnds.join(', ')}`);
+  console.log(`cold start, THE NEAR SEA AND PLAY: the ocean's last pipeline ${nearSea ? `${nearSea.label} existed at ${nearSea.toS.toFixed(2)} s (asked for at ${nearSea.fromS.toFixed(2)})` : 'was not asked for before the first frame'}; the picture final at ${(pictureMs / 1000).toFixed(2)} s on the page's clock; the boot's rows ended: ${rowEnds.join(', ')}`);
   if (bootTimeline.steps.length > 0) {
     console.log("cold start, THE PAGE'S OWN STEPS (s on the page's clock, by their beginning):");
     for (const s of bootTimeline.steps) console.log(`  ${s.fromS.toFixed(2)} -> ${s.toS.toFixed(2)} (${s.seconds.toFixed(2)} s) ${s.step}`);

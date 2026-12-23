@@ -9,16 +9,15 @@
  * link 'local') and follow the session's own stores from the moment it is handed in (`follow`), each listener
  * told once then; and universe commands that are the session's from then on.
  *
- * Before `follow`: a subscription change is kept and made when the session is there (the shell names the pad
- * sites it shows at its creation); every other command is refused with the reason. The title's key is not
- * offered before the scene is final, long after `follow`, so no command of a player reaches the refusal.
+ * Before `follow` a command waits: it is given to the session when it is there. The title's key is offered long before,
+ * and a player who is quick is not told no.
  *
  * Nothing here simulates: there is no craft, no clock and no pad logic. It is the page's wiring between the
  * shell's creation and the session's.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type LinkState, type UniverseRules } from '@/core/contracts/net';
-import type { ClientStores, Store, Subscriptions, UniverseCommands } from '@/core/contracts/session';
+import type { ClientStores, Store, UniverseCommands } from '@/core/contracts/session';
 
 /** A store that holds `initial` until `follow(real)`, then is `real` to its readers; its listeners stay. */
 export interface FollowingStore<T> extends Store<T> {
@@ -86,19 +85,16 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
     launchQueue: followingStore<ReturnType<ClientStores['launchQueue']['get']>>(null),
   };
   let real: UniverseCommands | null = null;
-  const subscriptions: Subscriptions[] = [];
-  const refused = (what: string): Promise<never> => Promise.reject(new Error(`${what}: the universe of this page is still being made`));
+  let made: (session: UniverseCommands) => void = () => undefined;
+  const session = new Promise<UniverseCommands>((resolve) => (made = resolve));
   const universe: UniverseCommands = {
-    spawn: (request) => (real ? real.spawn(request) : refused('launch')),
-    cancelSpawn: () => (real ? real.cancelSpawn() : refused('withdraw a launch')),
-    attach: (vesselId, clockId) => (real ? real.attach(vesselId, clockId) : refused('resume')),
-    detach: () => (real ? real.detach() : refused('leave')),
-    subscribe(change) {
-      if (real) real.subscribe(change);
-      else subscriptions.push(change);
-    },
-    rename: (craftId, name) => (real ? real.rename(craftId, name) : refused('rename')),
-    abandon: (craftId) => (real ? real.abandon(craftId) : refused('abandon')),
+    spawn: (request) => session.then((s) => s.spawn(request)),
+    cancelSpawn: () => session.then((s) => s.cancelSpawn()),
+    attach: (vesselId, clockId) => session.then((s) => s.attach(vesselId, clockId)),
+    detach: () => session.then((s) => s.detach()),
+    subscribe: (change) => void session.then((s) => s.subscribe(change)),
+    rename: (craftId, name) => session.then((s) => s.rename(craftId, name)),
+    abandon: (craftId) => session.then((s) => s.abandon(craftId)),
     quick: (phrase, toAccountId) => real?.quick(phrase, toAccountId),
   };
   return {
@@ -110,7 +106,7 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
     follow(session) {
       if (real) throw new Error('pendingSession: a session was handed in already');
       real = session.universe;
-      for (const change of subscriptions.splice(0)) real.subscribe(change);
+      made(real);
       const from = session.stores as unknown as Record<string, Store<unknown> | undefined>;
       for (const [name, store] of Object.entries(stores) as [string, FollowingStore<unknown>][]) {
         const source = from[name];
