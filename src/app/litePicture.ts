@@ -92,7 +92,7 @@ export async function createPicture({ canvas, gpu, defs, tileSource, readerReady
       init: () => undefined,
       status: () => ({ tablesReady: true, noiseReady: true, coverage: { loaded: lite.skyIdle() ? 1 : 0, total: 1, refining: 0 } }),
     };
-    const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot, pipelineHost: { reportError }, onDemand: true });
+    const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot, pipelineHost: { reportError }, onDemand: true, memory: lite.memory.beside });
     const packages: [string, RenderFeature][] = [
       ['terrain', terrain],
       ['ocean', ocean],
@@ -147,7 +147,7 @@ export async function createPicture({ canvas, gpu, defs, tileSource, readerReady
       quality: { params: () => undefined },
     },
     // One format for the ball in the cabin and the one on the panel, so that both are drawn with the same two pipelines.
-    navball: { perf: ctx.perf, format: gpu.canvasFormat, asyncPipelines: true },
+    navball: { perf: ctx.perf, format: gpu.canvasFormat, asyncPipelines: true, memory: lite.memory.beside, textureScale: 0.5 },
     uploadBudget: { tiles: 0, ms: 0 },
     features,
     settings: liteSettings(gpu, () => lite.frameContext),

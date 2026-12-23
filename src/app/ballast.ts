@@ -10,10 +10,12 @@
 import type { FrameContext, RenderContext, RenderFeature } from '@/core/contracts/render';
 import { coreOf, type ManagedTarget, type Tracked } from '@/render/core';
 
-export const BALLAST_PASS = 'bench-slow-gpu.march';
+const BALLAST_PASS = 'bench-slow-gpu.march';
 
 export interface GpuBallast {
   feature: RenderFeature;
+  /** The name its pass is timed under. */
+  readonly pass: string;
   setIterations(n: number): void;
   iterations(): number;
 }
@@ -30,6 +32,7 @@ export function createGpuBallast(initial: number): GpuBallast {
       iterations = Math.max(0, Math.round(n));
     },
     iterations: () => iterations,
+    pass: BALLAST_PASS,
     feature: {
       id: 'bench-slow-gpu',
       init(c) {

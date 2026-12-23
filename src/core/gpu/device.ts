@@ -74,14 +74,10 @@ export interface GpuHandle {
   /** navigator.gpu.getPreferredCanvasFormat() */
   canvasFormat: GPUTextureFormat;
   hasFeature(name: GPUFeatureName): boolean;
-  /**
-   * Resolves when the device is gone and this page did not let go of it. (The browser's reason does not tell: Safari says
-   * 'destroyed' of a device the system took.)
-   */
-  readonly lost: Promise<GPUDeviceLostInfo>;
-  /** The page is done with the device. */
-  release(): void;
 }
+
+/** What makes textures and buffers: the device, or an owner of memory that counts them. */
+export type GpuMaker = Pick<GPUDevice, 'createTexture' | 'createBuffer'>;
 
 export interface AcquireOptions {
   /** Called for uncaptured GPU errors and device loss. */
@@ -206,14 +202,8 @@ export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> 
   device.addEventListener('uncapturederror', (ev) => {
     opts.onError?.(`GPU uncaptured error: ${(ev as GPUUncapturedErrorEvent).error.message}`);
   });
-  let released = false;
-  const lost = new Promise<GPUDeviceLostInfo>((resolve) => {
-    void device.lost.then((info) => {
-      if (released) return;
-      opts.onError?.(`GPU device lost (${info.reason}): ${info.message}`);
-      resolve(info);
-    });
-  });
+  // (Whatever the reason: no page lets go of its device, and Safari says 'destroyed' of one the system took.)
+  void device.lost.then((info) => opts.onError?.(`GPU device lost (${info.reason}): ${info.message}`));
 
   const report = describeAdapter(adapter, device);
   return {
@@ -223,10 +213,5 @@ export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> 
     adapterClass: classifyAdapter(report),
     canvasFormat: navigator.gpu.getPreferredCanvasFormat(),
     hasFeature: (name) => device.features.has(name),
-    lost,
-    release() {
-      released = true;
-      device.destroy();
-    },
   };
 }

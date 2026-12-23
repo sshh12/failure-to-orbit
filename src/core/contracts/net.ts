@@ -1463,7 +1463,7 @@ export interface CapabilityReport {
   /** Machine-readable reason of a block and the sentence shown; null when it passed. */
   reason: 'noWebGpu' | 'noAdapter' | 'fallbackAdapter' | 'deviceFailed' | 'missingApi' | null;
   reasonText: string | null;
-  /** The renderer this device can run at best; null when it is blocked. `lacks`: what keeps it from the full one (features, limits, 'mobile'). */
+  /** The renderer this device can run at best; null when it is blocked. `lacks`: what keeps it from the full one (features, limits, 'mobile', 'core'). */
   tier: 'full' | 'lite' | null;
   lacks: string[];
   vendor: string;

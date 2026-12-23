@@ -267,6 +267,10 @@ export class LiteBatch implements MeshBatch {
   }
 }
 
+/** Every part of a model's buffer begins at a multiple of a vertex. */
+const whole = (n: number): number => (n + 15) & ~15;
+const bytesOf = (packed: readonly PackedMesh[]): number => packed.reduce((sum, p) => sum + whole(p.vertices.byteLength) + whole(p.indices.byteLength), 0);
+
 export class LiteMeshes {
   readonly instances: GPUBuffer;
   readonly materials: GPUBuffer;
@@ -308,7 +312,12 @@ export class LiteMeshes {
     return this.model(name, [packed], bounds, []);
   }
 
-  private model(name: string, packed: readonly PackedMesh[], { min, max }: MeshData['bounds'], lodPixels: readonly number[]): LiteModel {
+  private model(name: string, all: readonly PackedMesh[], { min, max }: MeshData['bounds'], pixels: readonly number[]): LiteModel {
+    // Where the memory is full a thing goes without its finer forms, never without its coarsest.
+    let finest = 0;
+    while (finest < all.length - 1 && !this.memory.fits(bytesOf(all.slice(finest)))) finest++;
+    const packed = all.slice(finest);
+    const lodPixels = pixels.slice(finest);
     const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1e-3);
     const key = `model.${this.next++}.${name}`;
     const triangles = packed.map((p) => p.indices.length / 3);
@@ -319,8 +328,7 @@ export class LiteMeshes {
 
   /** Meshes in one buffer under a name. */
   private upload(key: string, packed: readonly PackedMesh[]): Form[] {
-    const whole = (n: number): number => (n + 15) & ~15;
-    const bytes = packed.reduce((sum, p) => sum + whole(p.vertices.byteLength) + whole(p.indices.byteLength), 0);
+    const bytes = bytesOf(packed);
     const buffer = this.memory.buffer(key, bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX);
     // Every part begins at a multiple of a vertex, so that a form is drawn by its first vertex from the one binding.
     const all = new Uint8Array(bytes);

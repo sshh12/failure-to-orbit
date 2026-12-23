@@ -12,16 +12,24 @@ import type { CanopyStyleDef, VfxData } from '../../vfx/data';
 const STEPS = 12;
 /** Rows of cloth from the vent to the skirt. */
 const ROWS = 10;
-/** A cord thinner than this would come and go between the pixels, m. */
-const CORD = 0.035;
+/**
+ * Half the width of a cord, m, and of the riser they meet in: a thinner one would come and go between the pixels. A larger
+ * canopy is looked at from further away.
+ */
+const cordWidth = (radius: number): number => Math.max(0.035, 0.007 * radius);
+const riserWidth = (radius: number): number => 1.5 * cordWidth(radius);
+/** Degrees of filling kept, more only while more are on screen: a canopy fills in seconds and hangs for minutes. */
+const KEPT = 6;
 
-/** The canopy of radius 1 whose skirt lies in y = 0, its lines meeting at y = -`lines`. */
-export function canopyMesh(style: CanopyStyleDef, inflation: number, lines: number, radius: number): ModelData {
+/** The canopy of `radius` metres, in units of it: its skirt lies in y = 0, its lines meet, and the riser goes on to what it carries, `reach` metres below. */
+export function canopyMesh(style: CanopyStyleDef, inflation: number, radius: number, reach: number): ModelData {
   const profile = canopyProfile(style, inflation);
   const positions: number[] = [];
   const normals: number[] = [];
   const byColour = style.colors.map((): number[] => []);
   const cords: number[] = [];
+  const foot = -reach / radius;
+  const meet = foot * style.suspensionFraction;
   const at = (row: number): [number, number] => {
     const x = (row / ROWS) * (profile.r.length - 1);
     const i = Math.min(Math.floor(x), profile.r.length - 2);
@@ -32,6 +40,14 @@ export function canopyMesh(style: CanopyStyleDef, inflation: number, lines: numb
     positions.push(p.x, p.y, p.z);
     normals.push(n.x, n.y, n.z);
     return positions.length / 3 - 1;
+  };
+  /** A flat strap from a to b, facing outwards at an angle round the middle, `out` metres from it. */
+  const strap = (a: Vec3, b: Vec3, angle: number, out: number, halfWidth: number): void => {
+    const n = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
+    const side = v3.scale({ x: -n.z, y: 0, z: n.x }, halfWidth / radius);
+    const corner = (p: Vec3, sign: number): number => put(v3.addScaled(v3.addScaled(p, n, out / radius), side, sign), n);
+    const q = [corner(a, -1), corner(a, 1), corner(b, -1), corner(b, 1)] as const;
+    cords.push(q[0], q[1], q[2], q[1], q[3], q[2]);
   };
   for (let g = 0; g < style.gores; g++) {
     const into = byColour[style.pattern[g % style.pattern.length]! % byColour.length]!;
@@ -47,15 +63,11 @@ export function canopyMesh(style: CanopyStyleDef, inflation: number, lines: numb
       const q = [corner(r0, y0, a0), corner(r0, y0, a1), corner(r1, y1, a0), corner(r1, y1, a1)] as const;
       into.push(q[0], q[1], q[2], q[1], q[3], q[2]);
     }
-    if (g % 2 === 0) {
-      const w = CORD / radius;
-      const p = { x: Math.cos(a0) * profile.mouth, y: 0, z: Math.sin(a0) * profile.mouth };
-      const side = { x: -Math.sin(a0) * w, y: 0, z: Math.cos(a0) * w };
-      const n = { x: Math.cos(a0), y: 0, z: Math.sin(a0) };
-      const q = [put(v3.sub(p, side), n), put(v3.add(p, side), n), put({ x: 0, y: -lines, z: 0 }, n)] as const;
-      cords.push(...q);
-    }
+    // Cords keep their width to where they meet: drawn to a point they would break up into dots.
+    if (g % 2 === 0) strap({ x: Math.cos(a0) * profile.mouth, y: 0, z: Math.sin(a0) * profile.mouth }, { x: 0, y: meet, z: 0 }, a0, 0, cordWidth(radius));
   }
+  // The riser is four faces round its middle, so that the side the light falls on shows it.
+  for (let k = 0; k < 4; k++) strap({ x: 0, y: meet, z: 0 }, { x: 0, y: foot, z: 0 }, (k * Math.PI) / 2, riserWidth(radius), riserWidth(radius));
   const cloth = (name: string, baseColor: [number, number, number]): PbrMaterialDef => ({ name, shading: 'cloth', baseColor, metallic: 0, roughness: style.roughness });
   const groups: MeshData['groups'] = [];
   const indices: number[] = [];
@@ -80,7 +92,9 @@ export function canopyMesh(style: CanopyStyleDef, inflation: number, lines: numb
 
 export class Canopies {
   private readonly batch: LiteBatch;
-  private readonly models = new Map<string, LiteModel>();
+  /** By degree, the one used longest ago first; `frame`: the last that showed it. */
+  private readonly models = new Map<string, { model: LiteModel; frame: number }>();
+  private frame = 0;
   count = 0;
 
   constructor(
@@ -94,6 +108,7 @@ export class Canopies {
   update(frame: FrameContext, snapshot: SimSnapshot): void {
     this.batch.begin(frame);
     this.count = 0;
+    this.frame++;
     const time = frame.realTime;
     for (const vessel of snapshot.vessels) {
       const pose = frame.vesselPose(vessel.id);
@@ -110,7 +125,7 @@ export class Canopies {
           const e1 = v3.normalize(v3.reject(aside, along));
           const e2 = v3.cross(along, e1);
           const spread = clusterAngle(style, md.count, radius * canopyRadius(style, state.inflation) * 1.35, md.lineLength);
-          const model = this.model(md.mode, style, state.inflation, (md.lineLength * style.suspensionFraction) / radius, radius);
+          const model = this.model(md.mode, style, state.inflation, radius, md.lineLength);
           for (let k = 0; k < md.count; k++) {
             const turn = (2 * Math.PI * k) / md.count + 0.08 * Math.sin(time * 0.35 + k * 2.1);
             const lateral = v3.add(v3.scale(e1, Math.cos(turn)), v3.scale(e2, Math.sin(turn)));
@@ -135,20 +150,18 @@ export class Canopies {
     this.batch.drawShadow(pass);
   }
 
-  private model(name: string, style: CanopyStyleDef, inflation: number, lines: number, radius: number): LiteModel {
+  private model(name: string, style: CanopyStyleDef, inflation: number, radius: number, reach: number): LiteModel {
     const step = Math.round(Math.sqrt(Math.min(1, Math.max(0, inflation))) * STEPS);
-    const key = `${name}|${step}|${lines.toFixed(2)}`;
-    let m = this.models.get(key);
-    if (!m) {
-      m = this.meshes.createModel(canopyMesh(style, (step / STEPS) ** 2, lines, radius));
-      this.models.set(key, m);
-      // The degrees a canopy passes through once are not kept: it fills in seconds and hangs for minutes.
-      if (this.models.size > 6) {
-        const oldest = this.models.keys().next().value!;
-        this.models.get(oldest)!.destroy();
-        this.models.delete(oldest);
-      }
+    const key = `${name}|${step}|${radius}|${reach}`;
+    const model = this.models.get(key)?.model ?? this.meshes.createModel(canopyMesh(style, (step / STEPS) ** 2, radius, reach));
+    this.models.delete(key);
+    this.models.set(key, { model, frame: this.frame });
+    for (const [old, m] of this.models) {
+      // (What this frame shows is drawn from its buffer when the frame is submitted.)
+      if (this.models.size <= KEPT || m.frame === this.frame) break;
+      m.model.destroy();
+      this.models.delete(old);
     }
-    return m;
+    return model;
   }
 }

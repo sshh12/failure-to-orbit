@@ -1647,7 +1647,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       if (!leave(flight)) say('graphics');
     };
     // (A frame over a card that is gone may throw before the browser says so.)
-    void Promise.race([gpu.lost.then(() => true), new Promise<false>((no) => setTimeout(no, 300, false))]).then(async (lost) => {
+    void Promise.race([gpu.device.lost.then(() => true), new Promise<false>((no) => setTimeout(no, 300, false))]).then(async (lost) => {
       if (!lost) say('fault', starting ? await refusalWords() : null);
       else if (!allowed) say('graphics');
       else if (document.hidden) document.addEventListener('visibilitychange', comeBackAlone, { once: true });
@@ -1772,7 +1772,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     return `${view.camera.kind} thr ${snapshot.appliedControls.throttle.toFixed(2)} thrust ${(r.thrust / 1000).toFixed(0)} kN warp ${snapshot.warp.factor} alt ${(r.altitudeAsl / 1000).toFixed(1)} km vessels ${snapshot.vessels.length}`;
   };
 
-  void gpu.lost.then((info) => fail(`the graphics device was lost: ${info.message}`));
+  void gpu.device.lost.then((info) => fail(`the graphics device was lost: ${info.message}`));
 
   const loop = (now: number): void => {
     if (!running) return;

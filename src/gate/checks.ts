@@ -123,10 +123,14 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
 
   if (!env.gpu) return done('noWebGpu', env.secureContext ? 'This browser has no WebGPU.' : 'This page was opened over an insecure connection (http), where browsers offer no WebGPU.');
   let adapter: GateAdapter | null = null;
+  let compatibility = false;
   try {
     adapter = await race(env.gpu.requestAdapter({ powerPreference: 'high-performance' }));
-    // (Older phones have an adapter of WebGPU's compatibility mode only: enough for the lite renderer.)
-    if (!adapter) adapter = await race(env.gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' }));
+    if (!adapter) {
+      // (Older phones and computers have an adapter of WebGPU's compatibility mode only: enough for the lite renderer.)
+      adapter = await race(env.gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' }));
+      compatibility = true;
+    }
   } catch (e) {
     if (e instanceof GateTimeout) return done('deviceFailed', `The browser did not answer the request for a graphics adapter within ${seconds}.`);
     return done('noAdapter', `The browser refused a graphics adapter (${why(e)}).`);
@@ -152,6 +156,8 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
 
   // A limit the browser does not name is not judged (acquireGpu does the same: src/core/gpu/device.ts).
   if (report.mobile) report.lacks.push('mobile');
+  // Whatever features and limits such an adapter names: the full renderer is given a device of core WebGPU only.
+  if (compatibility) report.lacks.push('core');
   for (const f of GATE_REQUIRED_FEATURES) if (!adapter.features.has(f)) report.lacks.push(f);
   for (const name of Object.keys(GATE_MIN_LIMITS)) {
     const have = limitValue(adapter.limits, name);

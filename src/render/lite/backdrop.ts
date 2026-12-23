@@ -10,7 +10,7 @@ import { mat3, v3 } from '@/core/math';
 import { STAR_PIXELS } from './frame';
 import type { LiteMemory } from './memory';
 import { INSTANCE_BYTES, SPRITE_BYTES } from './pipelines';
-import { pictureAt, texelsOf, writeWithMips, type MipMaker } from './textures';
+import { pictureAt, PLAIN, texelsOf, writeWithMips } from './textures';
 
 const MAP_WIDTH = 1024;
 const COVER_WIDTH = 1024;
@@ -51,7 +51,6 @@ export class Backdrop {
 
   constructor(
     private readonly memory: LiteMemory,
-    private readonly mips: MipMaker,
     private readonly defs: DefLibrary,
     private readonly files: () => Promise<{ source: TileSource; manifest(tileset: string): Promise<TileManifest> }>,
     private readonly skyUrl: string,
@@ -115,7 +114,7 @@ export class Backdrop {
       const map = manifest.globals?.[`${clouds.coverageMap}Coarse`] ?? manifest.globals?.[clouds.coverageMap];
       if (!map) return;
       const bytes = await files.source.file(tileset, map.path);
-      const picture = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: `image/${map.format}` }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: COVER_WIDTH, resizeHeight: COVER_WIDTH / 2, resizeQuality: 'medium' });
+      const picture = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: `image/${map.format}` }), { ...PLAIN, resizeWidth: COVER_WIDTH, resizeHeight: COVER_WIDTH / 2, resizeQuality: 'medium' });
       const rgba = texelsOf(picture);
       if (this.gone || this.coverOf !== def.id) return;
       const one = new Uint8Array(rgba.length / 4);
@@ -144,14 +143,14 @@ export class Backdrop {
           const path = wholePicture(await files.manifest(def.terrain.tileset));
           if (path) {
             const bytes = await files.source.file(def.terrain.tileset, path);
-            map = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+            map = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]), { ...PLAIN, resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
           }
         }
         if (!map || this.gone) {
           map?.close();
           return;
         }
-        picture.view = this.colour(`map.${def.id}`, map);
+        picture.view = await this.colour(`map.${def.id}`, map);
       } finally {
         picture.state = picture.view ? 'in' : 'failed';
       }
@@ -197,13 +196,23 @@ export class Backdrop {
     return m;
   }
 
-  private colour(name: string, picture: ImageBitmap): GPUTextureView {
+  /**
+   * A picture with its mip levels, brought to size by the browser: the pipeline that makes them for layers reads arrays, and in
+   * compatibility mode a texture is read as an array or as a picture, never as both.
+   */
+  private async colour(name: string, picture: ImageBitmap): Promise<GPUTextureView | null> {
     const { device } = this.memory;
-    const texture = this.memory.texture(name, { size: [picture.width, picture.height], format: 'rgba8unorm-srgb', mipLevelCount: 9, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-    device.queue.copyExternalImageToTexture({ source: picture }, { texture }, [picture.width, picture.height]);
-    picture.close();
-    this.mips.ask(texture, 0);
-    return texture.createView();
+    const { width, height } = picture;
+    const smaller = Array.from({ length: Math.log2(height) }, (_, m) => createImageBitmap(picture, { ...PLAIN, resizeWidth: width >> (m + 1), resizeHeight: height >> (m + 1), resizeQuality: 'medium' }));
+    const levels = [picture, ...(await Promise.all(smaller))];
+    let view: GPUTextureView | null = null;
+    if (!this.gone) {
+      const texture = this.memory.texture(name, { size: [width, height], format: 'rgba8unorm-srgb', mipLevelCount: levels.length, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+      levels.forEach((source, mipLevel) => device.queue.copyExternalImageToTexture({ source }, { texture, mipLevel }, [source.width, source.height]));
+      view = texture.createView();
+    }
+    for (const level of levels) level.close();
+    return view;
   }
 
   private groupOf(id: string): GPUBindGroup {

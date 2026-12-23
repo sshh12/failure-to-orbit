@@ -12,7 +12,7 @@
  */
 import type { FrameContext } from '@/core/contracts/render';
 import type { Vec3 } from '@/core/math';
-import { frustumTangents, lensShiftOf } from '@/render/core';
+import { frustumTangents, lensShiftOf } from '@/render/core/frame/math';
 
 export class ViewCull {
   private m: ArrayLike<number> = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

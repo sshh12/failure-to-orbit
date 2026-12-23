@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { CameraState, FrameContext, RenderFeature } from '@/core/contracts/render';
@@ -34,7 +35,9 @@ beforeAll(async () => {
   vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
   vi.stubGlobal('Path2D', class {});
   vi.stubGlobal('location', { href: 'http://phone.test/' });
-  vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+  // The pictures of whole bodies arrive, empty; nothing else does.
+  vi.stubGlobal('fetch', (url: string) => (url.startsWith('/defs/render/') ? Promise.resolve(new Response(readFileSync(url.slice(1).replace(/^defs/, 'data/defs')))) : Promise.reject(new Error('offline'))));
+  vi.stubGlobal('createImageBitmap', (from: { width?: number; height?: number }, o: ImageBitmapOptions = {}) => Promise.resolve({ width: o.resizeWidth ?? from.width, height: o.resizeHeight ?? from.height, close: () => undefined }));
 });
 afterAll(() => {
   Object.assign(globalThis, world);
@@ -42,10 +45,11 @@ afterAll(() => {
 });
 
 const layer = { encoding: 'image', ext: 'webp', globalMaxLevel: 4, coverage: {} };
+const covers = (): object => Object.fromEntries(Object.values(defs.bodies).flatMap((b) => (b.render.clouds ? [[b.render.clouds.coverageMap, { path: 'cover.webp', format: 'webp' }]] : [])));
 const tiles: TileSource = {
-  manifest: (tileset) => Promise.resolve({ formatVersion: 1, tileset, layers: { height: layer, albedo: layer, night: layer }, globals: {} } as unknown as TileManifest),
+  manifest: (tileset) => Promise.resolve({ formatVersion: 1, tileset, layers: { height: layer, albedo: layer, night: layer }, globals: { albedoLowRes: { path: 'whole.webp', format: 'webp' }, ...covers() } } as unknown as TileManifest),
   tile: () => Promise.resolve(null),
-  file: () => Promise.reject(new Error('offline')),
+  file: () => Promise.resolve(new Uint8Array(4)),
 };
 
 /** A camera `out` metres from a point, looking at it. */
@@ -119,7 +123,7 @@ describe.skipIf(!D)('the lite renderer on a phone', () => {
       });
       for (const f of craftsAndSites.list) await r.addFeature(f);
       const gpu = { device, canvasFormat: 'bgra8unorm' } as GpuHandle;
-      const navball = createNavballRenderer(gpu, { format: gpu.canvasFormat, asyncPipelines: true });
+      const navball = createNavballRenderer(gpu, { format: gpu.canvasFormat, asyncPipelines: true, memory: r.memory.beside, textureScale: 0.5 });
       r.resources.publish('ui.navball', navball.view);
       const encoder = device.createCommandEncoder();
       const ballNow = (): void => {
@@ -130,7 +134,7 @@ describe.skipIf(!D)('the lite renderer on a phone', () => {
       await settle();
       ballNow();
       device.queue.submit([encoder.finish()]);
-      const map = createMapView(gpu, defs, { onDemand: true, pipelineHost: { reportError: (m) => said.push(m) } });
+      const map = createMapView(gpu, defs, { onDemand: true, memory: r.memory.beside, pipelineHost: { reportError: (m) => said.push(m) } });
       await r.addFeature(map.feature);
       const craft = pad.vessels[0]!;
       const body = pad.bodies.find((b) => b.id === craft.bodyId)!;

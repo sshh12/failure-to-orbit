@@ -1,8 +1,11 @@
 /**
  * The one owner of the lite renderer's GPU memory. Every texture and buffer is made here, under a name and
  * against a byte budget: a phone's browser ends the page when its GPU process grows past a few hundred
- * megabytes, without an error anyone can catch, so the sum is known at every moment and going over it is said.
+ * megabytes, without an error anyone can catch, so the sum is known at every moment, what is drawn beside the renderer
+ * (the navigation ball, the map) makes its own through `beside`, and a model that would go over the budget is kept in its
+ * coarser forms only (meshes.ts). Going over it all the same is said.
  */
+import type { GpuMaker } from '@/core/gpu/device';
 
 /** Bytes the lite renderer may hold. An iPhone's GPU process is stopped near 300 MB; the canvas's own buffers are the rest. */
 export const LITE_MEMORY_BUDGET = 240 * 1024 * 1024;
@@ -28,6 +31,7 @@ export class LiteMemory {
   private readonly held = new Map<string, { bytes: number; object: GPUTexture | GPUBuffer }>();
   private sum = 0;
   private told = false;
+  private next = 0;
 
   constructor(
     readonly device: GPUDevice,
@@ -45,7 +49,7 @@ export class LiteMemory {
     return [...this.held].map(([name, h]): [string, number] => [name, h.bytes]).sort((a, b) => b[1] - a[1]);
   }
 
-  /** Would `bytes` more still be inside the budget? For what can be left out: a farther craft, a finer cabin. */
+  /** Would `bytes` more still be inside the budget? For what can be left out: the finer forms of a model. */
   fits(bytes: number): boolean {
     return this.sum + bytes <= this.budget;
   }
@@ -63,16 +67,37 @@ export class LiteMemory {
     return this.hold(name, this.device.createBuffer({ label: `lite.${name}`, size: whole, usage: usage | GPUBufferUsage.COPY_DST }), whole);
   }
 
+  /** Makes as the device does, for what does not know this owner; counted until it is destroyed. */
+  readonly beside: GpuMaker = {
+    createTexture: (d) => {
+      const { width, height = 1, depthOrArrayLayers = 1 } = 'width' in d.size ? d.size : { width: [...d.size][0]!, height: [...d.size][1], depthOrArrayLayers: [...d.size][2] };
+      return this.lend(this.device.createTexture(d), textureBytes({ ...d, size: [width, height, depthOrArrayLayers] }));
+    },
+    createBuffer: (d) => this.lend(this.device.createBuffer(d), d.size),
+  };
+
+  private lend<T extends GPUTexture | GPUBuffer>(object: T, bytes: number): T {
+    const name = `beside.${this.next++}.${object.label}`;
+    const destroy = object.destroy.bind(object);
+    object.destroy = () => {
+      destroy();
+      this.forget(name);
+    };
+    return this.hold(name, object, bytes);
+  }
+
   free(name: string): void {
-    const h = this.held.get(name);
-    if (!h) return;
-    h.object.destroy();
-    this.sum -= h.bytes;
-    this.held.delete(name);
+    this.held.get(name)?.object.destroy();
+    this.forget(name);
   }
 
   dispose(): void {
     for (const name of [...this.held.keys()]) this.free(name);
+  }
+
+  private forget(name: string): void {
+    this.sum -= this.held.get(name)?.bytes ?? 0;
+    this.held.delete(name);
   }
 
   private hold<T extends GPUTexture | GPUBuffer>(name: string, object: T, bytes: number): T {

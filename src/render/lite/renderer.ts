@@ -180,7 +180,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   const ground = new LiteGround(memory, mips, defs, options.tileSource, options.makeSource, options.readerReady ?? Promise.resolve(), options.tileWorkers ?? 2, report);
   const array = (t: GPUTexture): GPUTextureView => t.createView({ dimension: '2d-array' });
   const groundGroup = device.createBindGroup({ label: 'lite.ground', layout: layouts.ground, entries: [ground.albedo, ground.relief, ground.water, ground.night].map((t, binding) => ({ binding, resource: array(t) })) });
-  const backdrop = new Backdrop(memory, mips, defs, () => ground.files(), '/sky', layouts.pair, white, report);
+  const backdrop = new Backdrop(memory, defs, () => ground.files(), '/sky', layouts.pair, white, report);
   backdrop.loadStars();
   const frames = new LiteFrames(defs, before);
 

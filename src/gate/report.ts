@@ -19,7 +19,7 @@ export interface GateReport {
   reason: GateReason | null;
   reasonText: string | null;
   tier: GateTier | null;
-  /** What keeps the device from the full renderer: features and limits by their names, 'mobile'. */
+  /** What keeps the device from the full renderer: features and limits by their names, 'mobile', 'core' (an adapter of WebGPU's compatibility mode only). */
   lacks: string[];
   vendor: string;
   architecture: string;

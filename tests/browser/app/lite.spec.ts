@@ -18,9 +18,10 @@ test('a phone gets the lite renderer, flies off the pad and looks round', async 
   await page.goto(appUrl('/?scenario=lunar-direct'));
   await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 90_000 });
   expect(await page.evaluate(() => document.documentElement.dataset['graphics'])).toBe('lite');
-  expect(asked.filter((p) => p.includes('fullPicture')), 'the full renderer was not asked for').toEqual([]);
   await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 40_000 });
   await saveScreenshot(page, 'lite', 'pad');
+  // (By its chunk in a build, by its files from a development server.)
+  expect(asked.filter((p) => /fullPicture|render\/core\/(index|renderer)/.test(p)), 'the full renderer was not asked for').toEqual([]);
 
   const height = (): Promise<number> => page.evaluate(() => window.__test!.state()!.readouts!.altitudeAsl);
   const start = await height();
@@ -36,6 +37,28 @@ test('a phone gets the lite renderer, flies off the pad and looks round', async 
     const before = await page.evaluate(() => window.__app!.frames());
     await page.waitForFunction((n) => window.__app!.frames() > n + 60, before, { timeout: 30_000 });
     await saveScreenshot(page, 'lite', view);
+  }
+  expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+  await context.close();
+});
+
+test('a computer with an adapter of the compatibility mode only plays with the lite renderer', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    const ask = navigator.gpu.requestAdapter.bind(navigator.gpu);
+    navigator.gpu.requestAdapter = (o?: GPURequestAdapterOptions) => ((o as { featureLevel?: string } | undefined)?.featureLevel === 'compatibility' ? ask(o) : Promise.resolve(null));
+  });
+  const page = await context.newPage();
+  await page.goto(appUrl('/?scenario=lunar-direct'));
+  await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 90_000 });
+  expect(await page.evaluate(() => document.documentElement.dataset['graphics'])).toBe('lite');
+  await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 40_000 });
+  for (const view of ['cockpit', 'map', 'chase'] as const) {
+    await page.evaluate((v) => window.__test!.setView(v), view);
+    const before = await page.evaluate(() => window.__app!.frames());
+    await page.waitForFunction((n) => window.__app!.frames() > n + 120, before, { timeout: 30_000 });
+    await saveScreenshot(page, 'lite', `compatibility-${view}`);
   }
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   await context.close();

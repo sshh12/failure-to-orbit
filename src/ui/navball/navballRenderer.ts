@@ -14,7 +14,7 @@
  * The shared texture carries soft shading only (the cockpit relights it as the albedo of its instrument ball);
  * `renderTo` with `instrument: true` draws the HUD's lit instrument look (navballShader.ts).
  */
-import type { GpuHandle } from '@/core/gpu/device';
+import type { GpuHandle, GpuMaker } from '@/core/gpu/device';
 import type { PerfRecorder } from '@/core/contracts/render';
 import type { NavballMarkers, NavballState, SimSnapshot } from '@/core/contracts/sim';
 import type { NavballRenderer } from '@/core/contracts/ui';
@@ -68,6 +68,10 @@ export interface NavballRendererOptions {
   format?: GPUTextureFormat;
   /** Create the pipelines off the main thread; a ball asked for before they exist is not drawn. */
   asyncPipelines?: boolean;
+  /** Who makes its textures and buffers (default: the device). */
+  memory?: GpuMaker;
+  /** The painted ball at a fraction of BALL_TEXTURE_SIZE (default 1): half of it is a quarter of the memory. */
+  textureScale?: number;
 }
 
 export interface NavballRendererImpl extends NavballRenderer {
@@ -100,17 +104,19 @@ interface Pipelines {
 
 export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptions = {}): NavballRendererImpl {
   const device = gpu.device;
+  const memory = opts.memory ?? device;
   const sharedFormat = opts.format ?? NAVBALL_FORMAT;
   const module = device.createShaderModule({ label: 'ui.navball', code: NAVBALL_WGSL });
 
   // Ball textures (equirectangular, full mip chains drawn on the CPU once): the painted ball and the same ball
   // with its lettering; the shader shows the lettering per label (navballShader.ts).
-  const ballTextures = drawBallTextures();
+  const ballSize = BALL_TEXTURE_SIZE.map((n) => n * (opts.textureScale ?? 1)) as [number, number];
+  const ballTextures = drawBallTextures(...ballSize);
   const upload = (canvas: OffscreenCanvas, label: string): GPUTexture => {
     const levels = buildMipChain(canvas);
-    const tex = device.createTexture({
+    const tex = memory.createTexture({
       label,
-      size: BALL_TEXTURE_SIZE,
+      size: ballSize,
       mipLevelCount: levels.length,
       format: 'rgba8unorm-srgb',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
@@ -123,7 +129,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
   const labelLayout = ballTextures.layout;
 
   const atlasLevels = drawMarkerAtlas();
-  const atlasTex = device.createTexture({
+  const atlasTex = memory.createTexture({
     label: 'ui.navball.markerAtlas',
     size: ATLAS_SIZE,
     mipLevelCount: atlasLevels.length,
@@ -144,7 +150,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
     maxAnisotropy: 8,
   });
 
-  const target = device.createTexture({
+  const target = memory.createTexture({
     label: 'ui.navball',
     size: [NAVBALL_TEXTURE_SIZE, NAVBALL_TEXTURE_SIZE],
     format: sharedFormat,
@@ -167,7 +173,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
 
   const BALL_BYTES = 80;
   const MARKER_BYTES = 16 + MAX_MARKERS * 32;
-  const markerBuf = device.createBuffer({ label: 'ui.navball.markers', size: MARKER_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const markerBuf = memory.createBuffer({ label: 'ui.navball.markers', size: MARKER_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const markerData = new ArrayBuffer(MARKER_BYTES);
   const markerF32 = new Float32Array(markerData);
   const markerU32 = new Uint32Array(markerData);
@@ -181,7 +187,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
     valid: boolean;
   }
   const makeSlot = (label: string): Slot => {
-    const buf = device.createBuffer({ label, size: BALL_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const buf = memory.createBuffer({ label, size: BALL_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const bind = device.createBindGroup({
       label,
       layout,

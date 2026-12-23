@@ -13,7 +13,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FrameContext, RenderContext, RenderFeature } from '@/core/contracts/render';
 import type { MapView } from '@/core/contracts/ui';
-import type { GpuHandle } from '@/core/gpu/device';
+import type { GpuHandle, GpuMaker } from '@/core/gpu/device';
 // (From their files, not the core's index: a page on the lite renderer loads the map without the full one.)
 import { coreOf, type CoreApi } from '@/render/core/coreApi';
 import { createShaderLibrary } from '@/render/core/shaders/library';
@@ -40,6 +40,8 @@ export interface MapViewOptions {
   pipelineHost?: Partial<Pick<CoreApi, 'shaders'>> & Pick<CoreApi, 'reportError'>;
   /** Make the overlay's pipelines when the map is first looked at, not with the feature's start. */
   onDemand?: boolean;
+  /** Who makes its textures and buffers (default: the device). */
+  memory?: GpuMaker;
 }
 
 export interface MapViewApi extends MapView {
@@ -109,7 +111,7 @@ export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOpt
     init(ctx: RenderContext): void {
       const host = opts.pipelineHost ?? coreOf(ctx);
       pipes = new PipelineSet(host.shaders ?? createShaderLibrary(gpu.device, host.reportError), 'map', host.reportError);
-      renderer = new OverlayRenderer(gpu.device, ctx.canvasFormat, pipes.add);
+      renderer = new OverlayRenderer(gpu.device, ctx.canvasFormat, pipes.add, opts.memory);
       // From here on the four pipelines are being created, off the main thread (not awaited: the other
       // features start beside it; `renderer.warm()` and the boot's status line wait for them).
       if (!opts.onDemand) pipes.ready();

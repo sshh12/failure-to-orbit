@@ -35,7 +35,8 @@ import { isPresentableVessel, partHasVisual, presentableVehicles } from '@/core/
 import { craftIdOf, craftOf, partKeyOf } from '@/core/access/snapshotAccess';
 import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
 import { quat, v3, type Quat, type Vec3 } from '@/core/math';
-import { coreOf, type MeshBatch, type MeshInstance, type ModelHandle, type TemporalFeature } from '@/render/core';
+import type { MeshBatch, MeshInstance, ModelHandle } from '@/render/core';
+import { coreOf, type TemporalFeature } from '@/render/core/coreApi';
 import { composeItem, newItemPose } from './instancePose';
 import { DEFAULT_LOD_PIXELS, LodSelector, newLodState, type LodState } from './lod';
 import { registerCoarseTextures } from './materials';

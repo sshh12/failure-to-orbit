@@ -52,13 +52,14 @@ export function halve(data: Uint8Array, size: number, channels: number): Uint8Ar
   return out;
 }
 
-const OPTIONS: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+/** A picture's own numbers, as they are in its file. */
+export const PLAIN: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
 /** A picture from a file at the size asked for. */
 export async function pictureAt(url: string, width: number, height: number): Promise<ImageBitmap> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return createImageBitmap(await res.blob(), { ...OPTIONS, resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' });
+  return createImageBitmap(await res.blob(), { ...PLAIN, resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' });
 }
 
 /** The texels of a picture, which is closed. */

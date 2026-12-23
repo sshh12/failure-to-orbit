@@ -11,7 +11,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { loadVfxData, type VfxData } from '@/render/vfx';
-import { plasmaSources } from '@/render/vfx/plasma';
+import { plasmaSources } from '@/render/vfx/plasmaModel';
 
 let defs: DefLibrary;
 let data: VfxData;

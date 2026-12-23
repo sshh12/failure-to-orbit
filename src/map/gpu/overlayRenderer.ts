@@ -9,6 +9,7 @@
  * explicit layout, as a set's pipelines must, and the bind groups are made from those layouts, not read back
  * from a pipeline. `draw` is for frames that asked the set's `ready()`.
  */
+import type { GpuMaker } from '@/core/gpu/device';
 import type { AddPipeline } from '@/render/core/shaders/pipelineSet';
 import type { Tracked } from '@/render/core/shaders/library';
 import { CASING_PX, COLORS, DASH_ON_PX, DASH_PERIOD_PX, FADE_FLOOR, OCCLUSION_FADE_PX, type Rgba } from '../constants';
@@ -87,10 +88,15 @@ export class OverlayRenderer {
   private glyphs0 = 0;
   private glyphs1 = 0;
 
-  /** `add`: the feature's pipeline set (its pipelines are created ahead from the first `ready()` on). */
-  constructor(device: GPUDevice, format: GPUTextureFormat, add: AddPipeline) {
+  /** `add`: the feature's pipeline set (its pipelines are created ahead from the first `ready()` on); `memory`: who makes its textures and buffers. */
+  constructor(
+    device: GPUDevice,
+    format: GPUTextureFormat,
+    add: AddPipeline,
+    private readonly memory: GpuMaker = device,
+  ) {
     this.device = device;
-    this.uniform = device.createBuffer({ label: 'map.uniforms', size: UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = memory.createBuffer({ label: 'map.uniforms', size: UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const blend: GPUBlendState = {
       color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
       alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
@@ -191,7 +197,7 @@ export class OverlayRenderer {
   atlasFor(pxScale: number): GlyphAtlas {
     if (!this.atlas || this.atlas.pxScale !== pxScale) {
       this.atlas?.destroy();
-      this.atlas = new GlyphAtlas(this.device, pxScale);
+      this.atlas = new GlyphAtlas(this.device, pxScale, this.memory);
       this.glyphGroup = this.device.createBindGroup({
         label: 'map.glyphs',
         layout: this.glyphLayout,
@@ -412,7 +418,7 @@ export class OverlayRenderer {
     if (n <= this.pointCap && this.pointBuf) return;
     const cap = Math.max(n, Math.ceil(this.pointCap * 1.5), 8192);
     this.pointBuf?.destroy();
-    this.pointBuf = this.device.createBuffer({ label: 'map.linePoints', size: (cap + 2) * POINT_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.pointBuf = this.memory.createBuffer({ label: 'map.linePoints', size: (cap + 2) * POINT_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.pointData = new ArrayBuffer((cap + 2) * POINT_BYTES);
     this.pointF32 = new Float32Array(this.pointData);
     this.pointU32 = new Uint32Array(this.pointData);
@@ -423,7 +429,7 @@ export class OverlayRenderer {
     if (n <= this.iconCap && this.iconBuf) return;
     const cap = Math.max(n, Math.ceil(this.iconCap * 1.5), 1024);
     this.iconBuf?.destroy();
-    this.iconBuf = this.device.createBuffer({ label: 'map.icons', size: cap * ICON_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.iconBuf = this.memory.createBuffer({ label: 'map.icons', size: cap * ICON_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.iconData = new ArrayBuffer(cap * ICON_BYTES);
     this.iconF32 = new Float32Array(this.iconData);
     this.iconU32 = new Uint32Array(this.iconData);
@@ -434,7 +440,7 @@ export class OverlayRenderer {
     if (n <= this.glyphCap && this.glyphBuf) return;
     const cap = Math.max(n, Math.ceil(this.glyphCap * 1.5), 4096);
     this.glyphBuf?.destroy();
-    this.glyphBuf = this.device.createBuffer({ label: 'map.glyphs', size: cap * GLYPH_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.glyphBuf = this.memory.createBuffer({ label: 'map.glyphs', size: cap * GLYPH_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.glyphData = new ArrayBuffer(cap * GLYPH_BYTES);
     this.glyphF32 = new Float32Array(this.glyphData);
     this.glyphU32 = new Uint32Array(this.glyphData);

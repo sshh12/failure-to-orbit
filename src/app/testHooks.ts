@@ -12,7 +12,6 @@ import type { TestApiController } from '@/core/testing/testApi';
 import type { CoreRenderer, ExposureInfo, GovernorReport } from '@/render/core';
 import { coreOf } from '@/render/core/coreApi';
 import type { ResolutionProfile } from '@/render/core/quality';
-import { BALLAST_PASS } from './ballast';
 import type { AppGraphics } from './graphics';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { diagnosticsOf } from '@/session';
@@ -469,7 +468,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     return { running: c.running(), shot: c.runner.scene()?.shotId ?? null, resident: c.runner.resident(), needs: c.runner.needs(), last: c.last(), progress: c.progress(), idleLog: c.runner.idleLog.map((x) => ({ ...x })) };
   };
   const ballast = game.ballast;
-  if (ballast) window.__ballast = { iterations: () => ballast.iterations(), set: (n) => ballast.setIterations(n), ms: () => full().renderer.passStats()[BALLAST_PASS]?.p50 ?? null };
+  if (ballast) window.__ballast = { iterations: () => ballast.iterations(), set: (n) => ballast.setIterations(n), ms: () => full().renderer.passStats()[ballast.pass]?.p50 ?? null };
   // The menu path: the shell's state, what the menu's camera frames, the transit (tests/browser/app/menu.spec.ts).
   const menu = game.menu;
   if (menu) window.__menu = { hooks: () => menu.hooks(), action: (action) => menu.shell.action(action), endFlight: (end) => menu.endFlight(end) };

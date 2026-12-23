@@ -139,6 +139,11 @@ describe('gate checks, in order', () => {
     expect(asked).toEqual([undefined, 'compatibility']);
     expect(wanted).toEqual([expect.objectContaining({ requiredFeatures: [], requiredLimits: {} })]);
   });
+  it('a computer with an adapter of the compatibility mode only gets the lite renderer, whatever that adapter has', async () => {
+    const strong = fakeAdapter();
+    const r = await runGate(env(null, { gpu: { requestAdapter: async (o?: { featureLevel?: string }) => (o?.featureLevel === 'compatibility' ? strong : null) } }));
+    expect([r.report.pass, r.report.tier, r.report.lacks]).toEqual([true, 'lite', ['core']]);
+  });
   it('no WebGPU on an insecure page says so', async () => {
     const r = await runGate(env('none', { secureContext: false }));
     expect([r.report.reason, r.insecure]).toEqual(['noWebGpu', true]);

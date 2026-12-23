@@ -10,7 +10,7 @@ import { quat, v3, type Vec3, type Vec3Tuple } from '@/core/math';
 import { drawnPlumeClusters, ShutdownClock } from '../../vfx/actuation';
 import type { PlumeCluster } from '../../vfx/clusters';
 import { loadVfxData, type VfxData } from '../../vfx/data';
-import { plasmaColor, plasmaLuminance, reentryProxy } from '../../vfx/plasma';
+import { plasmaColor, plasmaLuminance, reentryProxy } from '../../vfx/plasmaModel';
 import { plumeLightIntensity } from '../../vfx/plumeModel';
 import type { LiteRenderer } from '../renderer';
 import { Canopies } from './canopies';
