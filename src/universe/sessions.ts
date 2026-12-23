@@ -36,9 +36,10 @@ import { reanchor, scheduleTick } from './clock';
 import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPrivateClock, planClock, rebind, settle, slowTo, touchClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
-import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
+import { padGivenUp, padHolds, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { boarded, claim, isBoardable } from './prepared';
 import { repaceFrom } from './fates';
+import { sendHome } from './homecoming';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, byAccount, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
@@ -67,10 +68,12 @@ export function connect(u: UniverseCore, accountId: string, callsign: string, se
     if (!pilot.connected) socketBack(u, accountId);
     else if (flew && !hasHands(pilot)) handsOff(u, pilot);
     pilot.lastInputUpMs = u.up;
+    if (pilot.vesselId === null) sendHome(u, accountId);
     return pilot;
   }
   pilot = { accountId, sessionId, connected: true, lostUpMs: null, vesselId: null, clockId: null, holding: false, lastInputUpMs: u.up, lastStampedTick: 0, flown: false, target: null, removedTold: account.removedShips.length };
   u.pilots.set(accountId, pilot);
+  sendHome(u, accountId);
   return pilot;
 }
 
@@ -322,6 +325,7 @@ export function endSeat(u: UniverseCore, accountId: string, explicit: boolean): 
   // The SESSION ended with it (lost past its grace): the account's last session is this instant, and the
   // retention of every craft it owns counts from here (15.5; review 1, finding 2), the one it flew included.
   if (answer.ok && !u.pilots.has(accountId)) renew(u, accountId);
+  if (answer.ok) sendHome(u, accountId);
   return answer;
 }
 
@@ -558,7 +562,7 @@ export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, aske
   if (!answer.ok || (before.vesselId === answer.vesselId && before.clockId === answer.clockId && !before.holding)) return answer;
   const clock = u.clocks.get(answer.clockId);
   const ahead = clock ? u.tickOf(clock) - u.liveTick() : 0;
-  if (ahead >= TPS) u.effect({ kind: 'notice', accountIds: [pilot.accountId], notice: 'info', text: `You are seated ${aheadText(ahead / TPS)} ahead of the live clock: nobody on it can meet you until it gets there, and nobody can go back`, vesselIds: [answer.vesselId], untilUpMs: null });
+  if (ahead >= TPS) u.effect({ kind: 'notice', accountIds: [pilot.accountId], notice: 'info', text: `You are seated ${aheadText(ahead / TPS)} ahead of the live clock: nobody on it can meet you until it gets there, or you go home to it`, vesselIds: [answer.vesselId], untilUpMs: null });
   return answer;
 }
 
@@ -656,7 +660,8 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
         const account = u.account(pilot.accountId);
         const party = [...asked.members.keys()].some((m) => partyOf(u, pilot.accountId).has(m) && m !== pilot.accountId);
         const cooled = party || joinWait(u, pilot.accountId) === null;
-        if (cooled && tick >= rec.headTick && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
+        // (On a pad: only while the pad is the vehicle's at that time too.)
+        if (cooled && tick >= rec.headTick && (rec.pad === null || padHolds(u, rec, tick)) && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
           takeSeat(u, pilot, rec, asked, tick);
           if (!party && asked.kind !== 'live' && asked.kind !== 'cohort') account.cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
           return { ok: true, vesselId: rec.id, clockId: asked.id };

@@ -46,6 +46,15 @@ export class InputWindow {
     return s;
   }
 
+  /**
+   * The pilot's clock went back: stamps count from there. What is stamped past `latestTick`, the last stamp the gateway
+   * could still take, is forgotten; sent again it would only be dropped.
+   */
+  wentBack(latestTick: number): void {
+    this.lastTick = -Infinity;
+    this.unacked = this.unacked.filter((s) => s.applyTick <= latestTick);
+  }
+
   /** The `input` message to send now: unacknowledged samples within the repeat window of the newest, oldest first. */
   message(): InputMessage | null {
     if (this.unacked.length === 0) return null;

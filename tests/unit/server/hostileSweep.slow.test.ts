@@ -149,6 +149,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
         time({ kind: 'unlink', accountId: 'acc-2' }, ['accountId']),
         time({ kind: 'follow', accountId: null }, ['accountId']),
         time({ kind: 'meet', accountId: 'acc-2', atTick: 112_588_900_000 }, ['accountId', 'atTick']),
+        time({ kind: 'home' }, []),
       );
       // (Last: a detach the codec admits takes Ann out of her seat, and every command after it would be refused for that alone.)
       kinds.push({ name: 'detach', make: () => ({ type: 'detach', reqId: ++id }) as ClientMessage, fields: [['reqId']] });

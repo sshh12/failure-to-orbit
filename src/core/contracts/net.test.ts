@@ -36,8 +36,8 @@ describe('UniverseRules: the default document', () => {
     // 5: time model
     expect(r.time.leadCap).toBe(250 * YEAR);
     expect(r.time.advanceGuardBand).toBe(20 * YEAR);
-    expect(r.time.advanceLimitDefault).toBe(30 * DAY);
-    expect(r.time.advanceLimitStation).toBe(6 * YEAR);
+    expect(r.time.advanceLimitDefault).toBe(0);
+    expect(r.time.advanceLimitStation).toBe(0);
     expect(r.time.physicsWarpMax).toBe(4);
     expect([r.time.launchRangeRadius, r.time.launchRangeAltitude]).toEqual([150_000, 100_000]);
     expect(r.time.targetApproachSteps).toEqual([{ timeBefore: 60, maxRate: 50 }, { timeBefore: 10, maxRate: 1 }]);

@@ -23,8 +23,9 @@ function sizeOf(p: PartRuntime): number {
 }
 
 /**
- * The time in which part `index` of `v`, and what it is mounted on once it is crushed, stop a `mass` (kg) that
- * comes on at `speed` (m/s), s: of each the quarter period of its spring, for the share of the speed it takes. `toleranceOf` gives a part's crash tolerance, m/s.
+ * The time in which part `index` of `v`, and what it is mounted on once it is crushed, stop a `mass` (kg) that comes on at
+ * `speed` (m/s), s: of each the quarter period of its spring, for the share of the speed it takes. `toleranceOf` gives a
+ * part's crash tolerance, m/s.
  */
 export function stoppingTime(v: Vessel, index: number, toleranceOf: (p: PartRuntime) => number, mass: number, speed: number): number {
   let time = 0;

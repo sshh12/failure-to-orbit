@@ -329,6 +329,12 @@ export class DirectoryCore implements DirectoryDoor {
   /** What the directory decided for the sessions: the stream of the host that carries an effect out says it here (`StreamOptions.told`). */
   effect(e: Effect, at: number): void {
     this.docs!.effect(e, at);
+    // (The record of a ship that came home states its times: its owners are told it with their next, not at the interval.)
+    const home = e.kind === 'home' ? this.u.vessels.get(e.vesselId) : undefined;
+    if (home) {
+      const owners = this.u.ownersOf(home);
+      for (const s of this.seats.values()) if (owners.includes(s.accountId)) s.shipsDue = true;
+    }
   }
 
   say(m: FromShard): void {
@@ -525,7 +531,8 @@ export class DirectoryCore implements DirectoryDoor {
   setState(vesselId: string, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
     const rec = this.u.vessels.get(vesselId);
     if (!rec) throw new Error(`shard: a host built the craft of row "${vesselId}", which the directory does not hold`);
-    this.u.setState(rec, tick, bodyId, landed, r, v);
+    // (Built where it stands: what it covers of the ground is what it did.)
+    this.u.setState(rec, tick, bodyId, landed, r, v, landed ? rec.foot : null);
   }
 
   // ------------------------------------------------------------------------------------------ the store

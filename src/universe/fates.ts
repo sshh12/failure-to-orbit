@@ -46,7 +46,7 @@ function wakeTick(u: UniverseCore, rec: VesselRec): number | null {
 /** True when another owner's solid vessel comes within the join distance of the object's coast up to `toTick`. */
 function othersInReach(u: UniverseCore, rec: VesselRec, toTick: number): boolean {
   const mine = new Set(u.ownersOf(rec));
-  const s = screenVessel(u, rec, null, mine, rec.headTick, toTick, u.rules.claim.joinDistanceBase);
+  const s = screenVessel(u, rec, null, mine, rec.headTick, toTick, u.rules.claim.joinDistanceBase, undefined, true);
   for (const hit of s.hits) {
     const other = u.vessels.get(hit.id);
     if (other && u.ownersOf(other).some((o) => !mine.has(o))) return true;

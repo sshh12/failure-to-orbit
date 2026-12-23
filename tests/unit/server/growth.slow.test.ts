@@ -43,15 +43,16 @@ it('flights that are over leave no row and no object behind', { timeout: 120_000
     for (let minute = 0; minute < 10; minute++) await a.jump(60);
   };
   const kept: { memory: Map<string, number>; rows: Record<string, number>; removed: number }[] = [];
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 5; round++) {
     for (let k = 0; k < 4; k++) await flight();
     const s = a.stored;
     kept.push({ memory: sizes(a.core), rows: { vessels: s.vessels.size, dyn: s.dyn.size, worldlines: s.worldlines.size, islands: s.islands.size, ...Object.fromEntries([...s.rows].map(([table, rows]) => [table, rows.size])) }, removed: s.removed.size });
   }
-  const [first, second, third] = kept as [(typeof kept)[0], (typeof kept)[0], (typeof kept)[0]];
-  expect(third.removed, 'flights were flown').toBeGreaterThan(first.removed + 8);
-  expect(third.rows).toEqual(first.rows);
-  const grows = [...third.memory].filter(([at, n]) => n > second.memory.get(at)! && second.memory.get(at)! > (first.memory.get(at) ?? 0)).map(([at]) => at);
+  const [first, last] = [kept[0]!, kept.at(-1)!];
+  expect(last.removed, 'flights were flown').toBeGreaterThan(first.removed + 16);
+  expect(last.rows).toEqual(first.rows);
+  // (What leaks grows with every round; a log of the newest flights' operations moves by a few and stands.)
+  const grows = [...last.memory.keys()].filter((at) => kept.every((k, i) => i === 0 || (k.memory.get(at) ?? 0) > (kept[i - 1]!.memory.get(at) ?? 0)));
   // The ids that were given (never given again), their numbers on the wire, the ticker's newest lines (a fixed number once
   // it is full), and the test's own ground, which counts what it is asked.
   expect(grows.filter((at) => !/\.goneIds$|\.table\.map$|\.dir\.ticker|\.terrain\.requests$/.test(at))).toEqual([]);

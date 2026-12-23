@@ -22,7 +22,7 @@ import { TICK_FOR_EVER } from '@/sim/orbit/conjunction';
 import { replayJournal } from '@/universe/host';
 import type { ClockRec, VesselRec } from '@/universe/records';
 import { advanceLimitTicks, carryLimit, solidWindow, viewOf } from '@/universe/solid';
-import { DAY, EPOCH, beside, circular, craft, fly, pick, rig, ship, TPS, type Rig } from './fixtures';
+import { DAY, EPOCH, beside, circular, craft, fly, pick, rig, ship, TPS, type Rig, LENT } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
 
 const copiesOf = (rg: HostRig, islandId: string): [string, string][] => [...(rg.u.islands.get(islandId)?.copies.values() ?? [])].map((c) => [c.vesselId, c.reservation] as [string, string]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
@@ -45,7 +45,7 @@ interface Claims {
  * margin), and a station module 600 m ahead (inside the join distance only).
  */
 async function strangerClaims(): Promise<Claims> {
-  const rg = await hostRig();
+  const rg = await hostRig(LENT);
   const t = rg.u.rules.time;
   rg.parked('mal-1', 'mal', 0);
   const parked = { p1: rg.parked('p1', 'own1', 150), p2: rg.parked('p2', 'own2', -150), hub: rg.parked('hub', 'own3', 600) };
@@ -156,8 +156,7 @@ async function strangerClaims(): Promise<Claims> {
   expect(parked.p1.rec).toMatchObject({ status: 'unattended', headTick: touched });
   expect(carryLimit(rg.u, clockOf(rg, 'mal'), new Set(['mal']))).toMatchObject({ tick: rg.u.liveTick() + policy.p1, vesselIds: ['p1', 'p2'], accountIds: ['own1', 'own2'] });
   limitsStand();
-  // AND AGAIN, 29 days further: the stranger jumps to +58 days. The ship it touched does not come (it goes passive
-  // where it stands), what it had reserved is released where the island leaves, and 58 days ahead neither is
+  // AND AGAIN, 29 days further: the stranger jumps to +58 days. The ship it touched does not come, what it had reserved is released where the island leaves, and 58 days ahead neither is
   // there to be claimed: their limits are anchored to the live clock, not to the heads the stranger gave them.
   const at58 = EPOCH + 58 * DAY;
   expect(rg.u.timeRequest('mal', hosted.island.tick, { kind: 'jumpToTick', tick: at58 })).toMatchObject({ ok: true });
@@ -166,7 +165,10 @@ async function strangerClaims(): Promise<Claims> {
   expect(parked.p2.rec.reservation).toBeNull();
   rg.run(1);
   expect(hosted.island.tick).toBe(at58 + TPS);
-  expect(parked.p1.rec).toMatchObject({ status: 'passive', headTick: touched, reservation: null });
+  // (Its owner has no part in this and nobody flies it: let go of, it is back in the present at once.)
+  const home = parked.p1.rec.headTick;
+  expect(Math.abs(home - rg.u.liveTick())).toBeLessThanOrEqual(2 * TPS);
+  expect(parked.p1.rec).toMatchObject({ status: 'passive', reservation: null });
   expect(rowOf(parked.p2.rec)).toEqual(start.p2);
   expect(parked.p2.rec.reservation).toBeNull();
   // (The station module's owner allows six years: it is solid there, admitted, and outside the armed margin.)
@@ -182,7 +184,7 @@ async function strangerClaims(): Promise<Claims> {
     rg.run(1);
   }
   expect(viewOf(rg.u, parked.p1.rec, clockOf(rg, 'mal'), 'mal', hosted.island.tick)).toMatchObject({ presence: 'projectedEcho', label: 'notAvailable' });
-  expect(parked.p1.rec.headTick).toBe(touched);
+  expect(parked.p1.rec.headTick).toBe(home);
   limitsStand();
   // The vessel that was only ever reserved is THE vessel it was, where the directory keeps it: it never left.
   expect(rg.host.farObject('p2')?.object.vessel).toBe(parked.p2.vessel);
@@ -235,7 +237,7 @@ async function strangerClaims(): Promise<Claims> {
   for (const id of ['p1', 'p2', 'hub'] as const) expect(rg.u.vessel(id)!).toMatchObject({ status: 'passive', reservation: null });
   expect(rowOf(parked.p2.rec)).toEqual(start.p2);
   expect(rowOf(parked.hub.rec)).toEqual(start.hub);
-  expect(parked.p1.rec.headTick).toBe(touched);
+  expect(parked.p1.rec.headTick).toBe(home);
   limitsStand();
   rg.u.flush();
   // Every grant has its release, and every one was the stranger's island's own.
@@ -280,7 +282,7 @@ describe('the vacant helm of a docked parked ship is no way round the carry limi
 
   /** A parked station of sam's (a station module: six years) with bob's ferry docked to it (thirty days), nobody aboard; mal docks to it at +0 and has the helm. */
   async function dockedAtTheHelm(): Promise<{ rg: Rig; clock: ClockRec; assembly: VesselRec }> {
-    const rg = await rig();
+    const rg = await rig(LENT);
     const s = circular(rg.mu, 20_000_000);
     const station = ship(rg, 'station', 'sam', s, rg.u.liveTick(), { station: true }, 10);
     station.crafts.push(craft('ferry', 'bob'));
@@ -314,7 +316,7 @@ describe('the vacant helm of a docked parked ship is no way round the carry limi
     expect(advanceLimitTicks(rg.u, assembly, new Set(['mal']))).toBe(t.advanceLimitDefault * TPS);
     // A JUMP past it is refused with the tick the limit allows, and nothing moves.
     const at = rg.u.tickOf(clock);
-    expect(rg.u.timeRequest('mal', at, { kind: 'jumpToTick', tick: rg.u.liveTick() + 40 * DAY })).toMatchObject({ ok: false, reason: 'Past the carry limit: an owner aboard has not agreed', alternativeTick: rg.u.liveTick() + t.advanceLimitDefault * TPS });
+    expect(rg.u.timeRequest('mal', at, { kind: 'jumpToTick', tick: rg.u.liveTick() + 40 * DAY })).toMatchObject({ ok: false, reason: expect.stringMatching(/^bob's ferry is docked to you and stays in the present unless the owner agrees: undock first$/), alternativeTick: rg.u.liveTick() + t.advanceLimitDefault * TPS });
     expect(rg.u.tickOf(clock)).toBe(at);
     expect(assembly.headTick).toBeLessThanOrEqual(at);
     // THE MAXIMUM RATE: granted (the craft is the stranger's to fly), and the clock is planned to stop at the limit.

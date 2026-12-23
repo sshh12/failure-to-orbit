@@ -75,6 +75,7 @@ class Page {
       setTarget: (ref: TargetRef | null) => ((this.target = ref), { ok: true }),
       jump: (to: unknown) => sent('jump', to),
       invite: (id: string) => sent('invite', id),
+      home: () => sent('home'),
       replyProposal: (id: string, accept: boolean) => sent('reply', id, accept),
     } as unknown as PlayerCommands;
     this.friends = createFriends({
@@ -210,20 +211,20 @@ describe('the pilot list', () => {
 describe('time', () => {
   it('the chip says LIVE, or how far ahead of live the player is', () => {
     const p = new Page();
-    expect(p.friends.view.time).toEqual({ live: true, label: 'LIVE' });
+    expect(p.friends.view.time).toEqual({ live: true, label: 'LIVE', home: false });
     p.ahead = 14 * MINUTES;
     p.frame();
-    expect(p.friends.view.time).toEqual({ live: false, label: '14 min ahead of live' });
+    expect(p.friends.view.time).toEqual({ live: false, label: '14 min ahead of live', home: true });
   });
 
   it('nothing is called live while the connection is lost', () => {
     const p = new Page();
     p.link.set({ state: 'reconnecting' } as LinkState);
     p.frame();
-    expect(p.friends.view.time).toEqual({ live: false, label: 'No connection' });
+    expect(p.friends.view.time).toEqual({ live: false, label: 'No connection', home: false });
     p.link.set({ state: 'online' } as LinkState);
     p.frame();
-    expect(p.friends.view.time).toEqual({ live: true, label: 'LIVE' });
+    expect(p.friends.view.time).toEqual({ live: true, label: 'LIVE', home: false });
   });
 
   it('the first warp away from pilots who fly at the same time is held back once, with who is left behind, however far off they are', () => {
@@ -231,7 +232,7 @@ describe('time', () => {
     p.roster.set([pilotOnline('IVO'), pilotOnline('MIRA'), pilotOnline('ANA', { vesselId: null, clockId: null }), pilotOnline('TOMAS', { clockId: 'c2', timeOffset: 5 * MINUTES })]);
     p.ships = [ship('MIRA', { x: 4000, y: 0, z: 0 })];
     expect(p.frame('warpUp')).toEqual([]);
-    expect(p.notes).toEqual([expect.stringMatching(/^Warping takes you ahead of MIRA and IVO\. They can join you later, you cannot go back\./)]);
+    expect(p.notes).toEqual([expect.stringMatching(/^Warping takes you ahead of MIRA and IVO\. They can join you later, and you can come back once you are landed or in a stable orbit\./)]);
     expect(p.frame('warpUp')).toEqual(['warpUp']);
     expect(p.kept[WARP_WARNING_KEY]).toBe('seen');
   });
@@ -261,6 +262,38 @@ describe('time', () => {
     q.ahead = 3 * MINUTES;
     q.frame();
     expect(q.notes).toEqual([]);
+  });
+});
+
+describe('the way back to the live clock', () => {
+  it('is offered ahead of it only; a refusal is told in the words of the server, and the arrival when the ship is there', () => {
+    const p = new Page();
+    p.frame();
+    expect(p.friends.view.time).toMatchObject({ live: true, home: false });
+    p.ahead = 3 * MINUTES;
+    p.frame();
+    expect(p.friends.view.time).toMatchObject({ home: true });
+    p.friends.goHome();
+    // (A second press while the first is on its way asks nothing more.)
+    p.friends.goHome();
+    expect(p.calls).toEqual([['home']]);
+    p.answered(false, 'Only from a stable orbit or from the ground');
+    expect(p.notes).toEqual(['Only from a stable orbit or from the ground']);
+    p.frame();
+    expect(p.friends.homing).toBeNull();
+    p.friends.goHome();
+    p.frame();
+    expect(p.friends.homing).toBe('asked');
+    // The server's yes is not the arrival: with others aboard it only means that they are asked.
+    p.answered(true);
+    expect(p.notes).toHaveLength(1);
+    p.ahead = 0;
+    p.frame();
+    expect(p.friends.homing).toBe('arrived');
+    expect(p.friends.view.time).toMatchObject({ live: true, home: false });
+    p.frame();
+    expect(p.friends.homing).toBeNull();
+    expect(p.notes.slice(1)).toEqual(['You are on the live clock again']);
   });
 });
 

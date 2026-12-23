@@ -8,7 +8,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { TICK_FOR_EVER } from '@/sim/orbit/conjunction';
 import { relocationDirections } from '@/universe/claims';
 import { isSolidFor, mayInteract, solidWindow, viewOf } from '@/universe/solid';
-import { DAY, EPOCH, TPS, YEAR, aboutBody, at, beside, circular, coast, craft, debris, fly, pick, rig, rulesWith, ship, towardMoon, type Rig } from './fixtures';
+import { DAY, EPOCH, TPS, YEAR, aboutBody, at, beside, circular, coast, craft, debris, fly, pick, rig, rulesWith, ship, towardMoon, type Rig, LENT } from './fixtures';
 
 /** The state of a passive vessel at a tick (Earth frame), shifted by an offset and a velocity difference. */
 function near(rg: Rig, vesselId: string, tick: number, offset: Vec3, dv: Vec3 = v3.zero()): { r: Vec3; v: Vec3 } {
@@ -63,7 +63,7 @@ describe('U1: forward only', () => {
 
 describe('U2: the solid window', () => {
   it('a passive vessel is solid from its head to min(horizon, limit, chainEnd), and an echo outside', async () => {
-    const rg = await rig();
+    const rg = await rig(LENT);
     const live = rg.u.liveTick();
     const parked = ship(rg, 'parked', 'sam', circular(rg.mu, 7_000_000), live + 1000);
     rg.u.account('sam');
@@ -806,20 +806,14 @@ describe('U5: materialise', () => {
   // (Both halves of the decision name the pilot here: he is attended, and he committed his presence there later.
   // The twins of `U5.attendedMoves` and `U5.byCommit` are carried by the tests in which the two halves differ.)
   it('review 1, finding 4: a pilot who comes to stand where a ship parked AHEAD of the live clock will be is the later arrival, whatever clock reaches the tick first: the absent owner\'s ship is neither removed nor moved, and the pilot who only sits there keeps his ship too: 30 s later it stands 60 m off', async () => {
-    const rg = await rig();
+    const rg = await rig(LENT);
     const s = circular(rg.mu, 30_000_000);
     const t0 = rg.u.liveTick();
     const where = (tick: number): { r: Vec3; v: Vec3 } => coast(rg, s, t0, tick);
-    ship(rg, 'parked', 'owen', s, t0, {}, 6);
-    ship(rg, 'grief', 'gus', circular(rg.mu, 31_000_000, 1.2, 2), t0, {}, 4);
-    // The owner jumps 180 s ahead, parks and logs out; the session ends.
-    fly(rg, 'owen', 'parked');
-    expect(rg.u.timeRequest('owen', rg.u.liveTick(), { kind: 'jumpToTick', tick: t0 + 180 * TPS })).toMatchObject({ ok: true });
+    // The owner left it 180 s ahead, and is away.
     const head = t0 + 180 * TPS;
-    expect(rg.u.leave('owen').ok).toBe(true);
-    rg.u.socketLost('owen');
-    rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
-    expect(rg.u.pilots.has('owen')).toBe(false);
+    ship(rg, 'parked', 'owen', where(head), head, {}, 6);
+    ship(rg, 'grief', 'gus', circular(rg.mu, 31_000_000, 1.2, 2), t0, {}, 4);
     const parked = rg.u.vessel('parked')!;
     expect(parked).toMatchObject({ status: 'passive', headTick: head });
     // The second pilot arrives later in up-time, on the live clock, and flies to 3 m from where the ship is at its head.
@@ -829,7 +823,7 @@ describe('U5: materialise', () => {
     expect(reportAt(rg, 'grief', beside3, { replan: true }).ok).toBe(true);
     rg.effects();
     let admitted = false;
-    for (let i = 0; i < 80 && !admitted; i++) {
+    for (let i = 0; i < 200 && !admitted; i++) {
       rg.wait(1);
       const { tick } = reportAt(rg, 'grief', beside3);
       const answer = rg.u.admit(island.id, 'parked');

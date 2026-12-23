@@ -653,6 +653,12 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   /** The flight's named places, and the lift-off the mission time counts from with the vessel it is of (`setFlight`). */
   private surfaceTargets: SurfaceTarget[] = [];
   private liftoff: { vesselId: string | null; ut: number } | null = null;
+  /** The pilot's craft and the tick it states it joined its vessel at: goes back by what the vessel came home by, and by nothing else that takes the picture back. */
+  private ownJoined: { vesselId: string; craftId: string; joinedTick: number } | null = null;
+  /** The picture went back, and the pilot's craft has not been seen since. */
+  private cameBack = false;
+  /** Ticks by which the ship records of before a home-coming state the lift-off too late: until the server's next. */
+  private recordsAhead = 0;
 
   constructor(opts: NetSessionOptions) {
     this.defs = opts.defs;
@@ -938,14 +944,14 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       // (A craft that ended is a flight that is over: the HUD offers the way back on it, as after a failed mission.)
       mission: { failed: this.ownGone, failureReason: this.ownGone ? (this.ownEnd !== null ? (OWN_END_WORDS[this.ownEnd] ?? LOST) : LOST) : null, crewAlive: !this.ownGone },
       cheatCounter: 0,
-      liftoffUt: this.liftoff !== null && this.liftoff.vesselId === this.activeId ? this.liftoff.ut : this.recordedLiftoff(),
+      liftoffUt: this.recordedLiftoff() ?? (this.liftoff !== null && this.liftoff.vesselId === this.activeId ? this.liftoff.ut : null),
     };
   }
 
-  /** Where the mission time of the pilot's vessel counts from as its ship record states it (`ShipRecord.liftoffTick`, protocol 7; null until a producer states it): for a craft the session did not see lift off. */
+  /** Where the mission time of the pilot's vessel counts from as its ship record states it (`ShipRecord.liftoffTick`): null until the first record after the lift-off, which the session saw itself (`liftoff`). */
   private recordedLiftoff(): number | null {
     if (this.activeId === null) return null;
-    for (const ship of this.net.ships.get()) if (ship.vesselId === this.activeId) return ship.liftoffTick != null ? utOfTick(ship.liftoffTick) : null;
+    for (const ship of this.net.ships.get()) if (ship.vesselId === this.activeId) return ship.liftoffTick != null ? utOfTick(ship.liftoffTick - this.recordsAhead) : null;
     return null;
   }
 
@@ -1523,6 +1529,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         this.active = m.vessel;
         this.touch();
       }
+      this.ownTimes(m.vessel);
       this.activeRevision = m.revision;
       this.ownGone = false;
       this.ownEnd = null;
@@ -2015,6 +2022,22 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     }
   }
 
+  /**
+   * HER SHIP CAME HOME IN TIME, AND ITS TIMES WITH IT: its mission time goes on where it was. The island says by how much (each
+   * craft's tick of joining is shifted by it); the ship record says the lift-off anew a moment later.
+   */
+  private ownTimes(vessel: Vessel): void {
+    const known = this.ownJoined?.vesselId === vessel.id ? this.ownJoined : null;
+    const craft = vessel.crafts.find((c) => c.craftId === known?.craftId) ?? vessel.crafts[0]!;
+    if (this.cameBack && known !== null && craft.craftId === known.craftId && craft.joinedTick < known.joinedTick) {
+      const back = known.joinedTick - craft.joinedTick;
+      this.recordsAhead += back;
+      if (this.liftoff !== null && this.liftoff.vesselId === this.activeId) this.liftoff.ut -= back / TICKS_PER_SECOND;
+    }
+    this.cameBack = false;
+    this.ownJoined = { vesselId: vessel.id, craftId: craft.craftId, joinedTick: craft.joinedTick };
+  }
+
   /** The mission time of the pilot's vessel counts from the release of its clamps (as a LocalSession's does). */
   private noteLiftoff(event: SimEvent): void {
     if (event.type === 'clampsReleased' && event.vesselId === this.activeId && this.liftoff?.vesselId !== this.activeId) this.liftoff = { vesselId: event.vesselId, ut: event.ut };
@@ -2200,7 +2223,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // (The hold of a lost link ends with the server's island.)
     if (this.client.phase === 'online' && this.cruiseLost === null) this.lostAtUpMs = null;
     const stoodAt = this.replica.tick;
-    const correction = this.replica.enter(m, bytes, Math.ceil(this.goalTick() - 1e-9));
+    const correction = this.replica.enter(m, bytes, this.aimOf(m));
     if (this.replica.tick < stoodAt) this.wentBack();
     this.took(correction);
     // (The island's rate at its tick is in its bytes; a later word of its clock is told again, `tellRate`.)
@@ -2244,17 +2267,34 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   /**
-   * The server's clock stands before the tick that was drawn (it was away, and its time with it): the picture went back
-   * to it. Nothing the server said was wrong, so nothing is blended and no correction is counted; what was predicted
-   * of the ticks that are flown again is forgotten, and is told when it happens.
+   * The tick the picture is meant to stand at in the island that arrives. The clock the session holds is of the time she
+   * was in until its own message comes, which can be after the island: an island of another clock is aimed at by the live
+   * clock when it is on that one, else by its own tick and the time the message took.
+   */
+  private aimOf(m: IslandEnterMessage): number {
+    const held = this.ownClock ? this.ownClock.clock : this.liveClock;
+    if (!held || held.id === m.clockId) return Math.ceil(this.goalTick() - 1e-9);
+    const live = this.liveClock;
+    if (live && live.id === m.clockId) return Math.ceil(this.tickOf(live, this.upNow() + this.leadNowMs) - 1e-9);
+    const wayMs = this.client.clock ? this.client.clock.rttMs / 2 : 0;
+    return m.tick + Math.ceil(((wayMs + this.leadNowMs) * TICKS_PER_SECOND) / 1000);
+  }
+
+  /**
+   * The picture went back: the server's clock stands before the tick that was drawn (it was away, and its time with it),
+   * or the pilot came from a clock ahead to one behind it. Nothing the server said was wrong, so nothing is blended and
+   * no correction is counted; what was predicted of the ticks that are flown again is forgotten, and is told when it
+   * happens.
    */
   private wentBack(): void {
+    this.client.inputs.wentBack(this.replica.tick + this.rules.time.roundTripAllowance * TICKS_PER_SECOND);
     this.offsets.clear();
     this.predicted.clear();
     this.told.clear();
     this.lastWatchTick = -Infinity;
     this.lastControlTick = -1;
     this.lag = 0;
+    this.cameBack = true;
   }
 
   /** `ready`: the replica's island holds the pilot's seat. */
@@ -2510,6 +2550,11 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           }
         }
         applyStoreMessage(this.net, m);
+        return;
+      case 'ships':
+        this.recordsAhead = 0;
+        applyStoreMessage(this.net, m);
+        this.touch();
         return;
       default:
         applyStoreMessage(this.net, m);
@@ -2832,6 +2877,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       warpTo: (tick) => this.timeRequest({ kind: 'warpTo', tick }),
       jump: (to) => this.timeRequest('tick' in to ? { kind: 'jumpToTick', tick: to.tick } : { kind: 'jumpToClock', clockId: to.clockId }),
       hold: (on) => this.timeRequest({ kind: 'hold', on }),
+      home: () => this.timeRequest({ kind: 'home' }),
       link: (accountId) => this.timeRequest({ kind: 'link', accountId }),
       unlink: (accountId) => this.timeRequest({ kind: 'unlink', accountId }),
       follow: (accountId) => this.timeRequest({ kind: 'follow', accountId }),

@@ -22,7 +22,7 @@ export const WARP_WARNING_KEY = 'fto.warpWarning.v1';
 export const TIME_RULES = [
   'There is one live clock. Everyone starts on it.',
   'Warping takes you into the future, alone. Your ship leaves the live clock and nobody else is dragged along.',
-  'You can always jump forward to someone, never back. Join a friend who is ahead of you; invite one who is behind.',
+  'You can always jump forward to someone: join a friend who is ahead of you, invite one who is behind. Once you are landed or in a stable orbit you can come home to the live clock.',
 ] as const;
 
 export interface FriendsOptions {
@@ -53,6 +53,10 @@ export interface Friends {
   /** Between the target ship and its docking port. */
   aimAtPort(): void;
   meet(accountId: string): void;
+  /** Back to the live clock with the ship. */
+  goHome(): void;
+  /** On the way there: asked for, away between the two clocks (no ship is in view), arrived in this frame. The picture is blended over the step. */
+  readonly homing: 'asked' | 'away' | 'arrived' | null;
   answer(promptId: string, accept: boolean): void;
   copyLink(): void;
   openPhrases(open: boolean): void;
@@ -65,6 +69,8 @@ const LINE_TIME = 12;
 const LINES = 4;
 /** Lines of one moment are read as news, not as a wall: older ones give way. */
 const VIEW_PERIOD = 0.1;
+/** How long the picture waits for the ship on the live clock, s: with others aboard it takes their answers, and no picture is kept for those. */
+const HOMING_TIME = 5;
 /** Phrases on a page of the palette; the key behind them turns the page. */
 const PAGE = 8;
 /** Pilots named one by one; more are counted. */
@@ -114,6 +120,10 @@ export function createFriends(o: FriendsOptions): Friends {
   let warned = false;
   /** The pilot was told that the last warp ended away from the live clock. */
   let toldApart = false;
+  /** Until when the way home is waited for, s, and whether the last frame was ahead of the live clock. */
+  let homingUntil = 0;
+  let homing: Friends['homing'] = null;
+  let wasAhead = false;
   try {
     warned = o.storage?.getItem(WARP_WARNING_KEY) === 'seen';
   } catch {
@@ -293,7 +303,7 @@ export function createFriends(o: FriendsOptions): Friends {
     const to = phrases?.to ? pilot(phrases.to) : undefined;
     const order = (e: RosterEntry): number => (e.clockId === null ? 2 : sameTime(e) ? 0 : 1);
     return {
-      time: cut ? { live: false, label: 'No connection' } : { live, label: live ? 'LIVE' : `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live` },
+      time: cut ? { live: false, label: 'No connection', home: false } : { live, label: live ? 'LIVE' : `${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} live`, home: !live && ahead > 0 },
       online: others.length,
       list: listOpen ? { rows: [...others].sort((a, b) => order(a) - order(b) || a.callsign.localeCompare(b.callsign)).map((e) => rowOf(e, s)), empty: NOBODY, link } : null,
       prompt: prompt ? { id: prompt.id, text: prompt.text, yes: prompt.kind === 'invite' ? 'Join them' : prompt.kind === 'notice' ? 'Understood' : 'Agree' } : null,
@@ -393,7 +403,7 @@ export function createFriends(o: FriendsOptions): Friends {
         if (left.length > 0) {
           warned = true;
           pressed.delete('warpUp');
-          o.notify(`Warping takes you ahead of ${names(left)}. They can join you later, you cannot go back. Press “${key('warpUp')}” again to warp.`);
+          o.notify(`Warping takes you ahead of ${names(left)}. They can join you later, and you can come back once you are landed or in a stable orbit. Press “${key('warpUp')}” again to warp.`);
           try {
             o.storage?.setItem(WARP_WARNING_KEY, 'seen');
           } catch {
@@ -417,15 +427,26 @@ export function createFriends(o: FriendsOptions): Friends {
         wanted = null;
         asked.clear();
         invited.clear();
+        homingUntil = 0;
+        homing = null;
+        wasAhead = false;
       } else {
         readFeed();
         answers(s);
         followWanted();
         const ahead = s.time.offset / TICKS_PER_SECOND;
+        const back = wasAhead && s.time.relation === 'live';
+        homing = homingUntil <= at ? null : back ? 'arrived' : activeVesselOf(s) ? 'asked' : 'away';
+        if (back) {
+          homingUntil = 0;
+          viewDue = 0;
+          o.notify('You are on the live clock again', 'info');
+        }
+        wasAhead = s.time.relation !== 'live' && (ahead >= 1 || wasAhead);
         if (s.time.relation === 'live') toldApart = false;
         else if (!toldApart && ahead >= 1 && s.warp.factor <= 1 && roster().length > 0 && company(s).length === 0) {
           toldApart = true;
-          o.notify(`You are ${spanText(ahead)} ahead of the live clock. To meet others, press “${key('toggleRoster')}” and invite them to your time`);
+          o.notify(`You are ${spanText(ahead)} ahead of the live clock. To meet others, press “${key('toggleRoster')}” and invite them to your time, or go back to live`);
         }
         for (const [id, until] of invited) {
           const e = pilot(id);
@@ -495,6 +516,13 @@ export function createFriends(o: FriendsOptions): Friends {
         invited.set(id, now + net!.stores.rules.get().time.inviteTime);
         if (wanted === null && aimed() === null) wanted = id;
       }
+    },
+    goHome() {
+      if (homingUntil > now) return;
+      if (send('Going home', o.commands().home?.(), { yes: null, no: () => (homingUntil = 0) })) homingUntil = now + HOMING_TIME;
+    },
+    get homing() {
+      return homing;
     },
     answer,
     copyLink() {
