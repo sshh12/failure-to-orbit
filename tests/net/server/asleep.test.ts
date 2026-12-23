@@ -21,8 +21,8 @@ const mb = (bytes: number): number => Math.round(bytes / 1e6);
 /** The live tick the lobby states, and the wall clock when it was read, s. */
 async function clock(): Promise<{ tick: number; atS: number }> {
   const t0 = Date.now();
-  const doc = (await (await fetch(`${endpoints().pub[0]}/status.json`)).json()) as { lobby: { liveTick: number } };
-  return { tick: doc.lobby.liveTick, atS: (t0 + Date.now()) / 2000 };
+  const doc = (await (await fetch(`${endpoints().pub[0]}/status.json`)).json()) as { liveTick: number };
+  return { tick: doc.liveTick, atS: (t0 + Date.now()) / 2000 };
 }
 
 /** An orbit whose ship is in the air 240 s after the seeding. */

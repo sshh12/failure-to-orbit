@@ -1135,7 +1135,7 @@ const gameRole = {
         if (stallTimer !== null) clearInterval(stallTimer);
         if (beatTimer !== null) clearInterval(beatTimer);
         idle.stop();
-        log.info('drain-start', { reason, was, level: idle.level, deadlineInS: (deadlineMs - Date.now()) / 1000 });
+        log.info('drain-start', { reason, was, universe: idle.level, deadlineInS: (deadlineMs - Date.now()) / 1000 });
         if (was === 'active' && !universeStands) {
           // (A universe that sleeps has nothing to freeze: its up-time to this moment is its last word.)
           if (store.oldestUnwrittenMs() === null) store.write({ seq: store.durableSeq + 1, upMs: Math.floor(upNow()), wallMs: Date.now(), writes: [] });
