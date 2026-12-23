@@ -122,17 +122,12 @@ function latticeStep(count: number): number {
 }
 
 /**
- * THE NUMBER (request -44 item 2, "say at how many craft in mutual contact an island begins to fall behind"): measured with
- * the rules in force on the review's lattice. FROM THE WEIGHTS OF 2026-12-15 (the medians of three quiet fits,
- * the pile's one term `pieceMeasures`) the counts follow the cost: a lattice of 9 craft holds real time, one of 10 falls
- * behind (until then, with the pile's term 0, the counts said 80 and 90 while the cost said some 7). THE NUMBER IS THE SAME ON
- * EVERY MACHINE (the bound counts; it never reads a clock); WHAT IT COSTS IS THE MACHINE'S (the lead's first answer in lead-26,
- * 5(c), universe F25): a unit is a microsecond of a step on the DEVELOPMENT CORE, and the REFERENCE CLASS (a
- * Railway vCPU, taken as the development core derated 2.5 times) spends 2.5 microseconds on it. The lattice of 9 craft, 344
- * units a step: 344 us on the development core (4.1 % of a 120 Hz tick of 8,333 us), 860 us on the reference class (10 % of a
- * tick, within the allowance's quarter of one, 2,083 us); of 10 craft, 1,093: 1.09 ms on the development core (13 % of a
- * tick), 2.73 ms on the reference class (33 %: over the quarter, behind by the bound). The fit's lattices are predicted
- * within 0.93 to 1.01 of their measured cost on the development core (the weights' comment in src/core/contracts/net.ts).
+ * THE NUMBER: at how many craft in mutual contact an island begins to fall behind, by the rules in force on the review's
+ * lattice. THE NUMBER IS THE SAME ON EVERY MACHINE (the bound counts; it never reads a clock); WHAT IT COSTS IS THE
+ * MACHINE'S: a unit is about a microsecond of a step on the DEVELOPMENT CORE, and the REFERENCE CLASS (a Railway vCPU, taken
+ * as the development core derated 2.5 times) spends 2.5 microseconds on it. The lattice of 9 craft weighs some 560 units a
+ * step (17 % of a 120 Hz tick on the reference class, within the allowance's quarter), of 10 craft some 1,100 (33 %, behind
+ * by the bound); the weights hold the lattices within 0.87 to 1.11 of what they cost (src/core/contracts/net.ts).
  */
 const LATTICE_HOLDS = 9;
 const LATTICE_FALLS = 10;

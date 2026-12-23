@@ -29,6 +29,8 @@ const levers = (throttle: number): ControlInputs => ({ pitch: 0, yaw: 0, roll: 0
 const ALONE = 'gone-alone';
 const SPARE = 'gone-spare';
 const STACK = 'lunar-direct';
+/** Steps between two takes of an island's stream. */
+const CONTROL_TICK = 5;
 
 let defs: DefLibrary;
 
@@ -49,7 +51,7 @@ interface Gone {
   ownId: string;
   /** Every frame's snapshot threw nothing; the last one. */
   last: SimSnapshot;
-  /** The server's own count: operations it made of the pilot's craft, and those of them the replica was handed. */
+  /** The server's own count: operations it made of the pilot's craft, and those of them the replica was handed, or was sent in an island whole. */
   made: number;
   heard: number;
   /** Vessels the server told were removed. */
@@ -65,14 +67,14 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
   const scenario = scene === 'alone' ? ALONE : STACK;
   const world = await World.create({ scenario, defs, followOut });
   const removed = new Set<string>();
-  let made = 0;
+  const made: number[] = [];
   let ownId = '';
   world.server.host.taps.push({
     events: (_source, events) => {
       for (const e of events) if (e.type === 'vesselRemoved') removed.add(e.vesselId);
     },
     // (The operations of the pilot's own craft: the island goes on with what is left of a break-up after the session has been let go.)
-    ops: (_islandId, ops) => void (made += ops.filter((o) => o.vesselId === ownId).length),
+    ops: (_islandId, ops) => void made.push(...ops.filter((o) => o.vesselId === ownId).map((o) => o.tick)),
     gone: (fate) => void removed.add(fate.vesselId),
   });
   const craft = await world.server.addScenarioCraft(scenario, 'ann', scene === 'alone' ? { seated: false } : {});
@@ -84,6 +86,14 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
   bot.session.replica.op = (m) => {
     if (m.vesselId === ownId) heard++;
     op(m);
+  };
+  // (Wreckage that touches what is left of the craft joins the island at the control tick of her end, and the island is
+  // then sent whole: what it did in the control tick before is in it and is handed no second time.)
+  let inIsland = 0;
+  const enter = bot.session.replica.enter.bind(bot.session.replica);
+  bot.session.replica.enter = (m, bytes) => {
+    inIsland += made.filter((t) => t <= m.tick && t > m.tick - CONTROL_TICK).length;
+    return enter(m, bytes);
   };
   let k = 0;
   let staged = false;
@@ -112,8 +122,8 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
   await world.run(scene === 'alone' ? 12 : 60, pilotGone);
   if (!pilotGone()) throw new Error(`the ${scene} scene did not end the pilot's craft`);
   await world.run(6);
-  g.made = made;
-  g.heard = heard;
+  g.made = made.length;
+  g.heard = heard + inIsland;
   return g;
 }
 

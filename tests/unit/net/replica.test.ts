@@ -172,10 +172,10 @@ describe('a replica fed from the wire alone (request island-core-7)', () => {
           const debrisFollowed = server.members.some((m) => (server.contactTolerance(m.vessel.id)?.position ?? 0) > TOLERANCE.position);
           if (debrisFollowed) {
             followed++;
-            if (replica.hash() !== server.hash()) followedOff++;
+            if (replica.replicatedHash() !== server.replicatedHash()) followedOff++;
             continue;
           }
-          if (replica.hash() !== server.hash()) throw new Error(`${at}: the replica is not the server, and the server follows no piece of debris through a contact`);
+          if (replica.replicatedHash() !== server.replicatedHash()) throw new Error(`${at}: the replica is not the server, and the server follows no piece of debris through a contact`);
           exact++;
         }
         expect(applied).toBe(offered);

@@ -334,8 +334,10 @@ export interface UniverseRules {
     hypervelocityReferenceSpeed: number;
     /** A blast reaches another vessel of the island when it changes its velocity by at least this. Default 0.001 m/s. */
     explosionReachMinDeltaV: number;
-    /** Time constant of the rolling resistance of a vessel that rests on a vessel held on the body. Default 0.25 s. */
+    /** Time constant of the rolling resistance of a contact that rests. Default 0.25 s. */
     restRollingTime: number;
+    /** A pair that goes on colliding (it grinds, or bounces to rest) and breaks nothing is told once in this long, unless it strikes harder. Default 1 s. */
+    collisionEventInterval: number;
     /** A member in contact is told when it differs by more than these from what a replica that steps it alone since its last outcome holds (the reconciliation tolerances of ARCHITECTURE 13.4). Defaults 0.0002 m, 0.0002 m/s, 0.00002 rad. */
     outcomePositionTolerance: number;
     outcomeVelocityTolerance: number;
@@ -348,67 +350,35 @@ export interface UniverseRules {
     /** THE COST BACKSTOP OF CONTACT: the pairs of members the pair pass may solve in one step. When the step that ends at a control tick solved more, pieces of debris that touch are welded, the pair that is slowest at its contact first, until the step's pairs are no more than this (`Island.protect` has the rule). A budget of the step's cost: nothing is refused for it. Default 8. */
     contactPairBudget: number;
     /**
-     * THE HOST'S BOUND OF AN ISLAND'S WORK (the lead's decision of 2026-12-08): on a
-     * host of a SHARED universe (the server's; never a single player's own machine, `LocalSession`) an island may do
-     * at most this much WORK for every tick of real time it is asked to go, kept in a bucket from call to call of the
-     * host's executor; more, and it is behind (U18). Its work is counted by the island itself, never by a clock, and
-     * WEIGHED IN UNITS OF COST by the six weights below (`UniverseHost`'s `workBetween`):
-     * ONE UNIT IS ONE MICROSECOND OF A STEP ON THE DEVELOPMENT CORE. A step is never cut. Default 833: a quarter of a
-     * 120 Hz tick, 2,083 us, on the server's machine class (a Railway vCPU taken as the development core
-     * derated 2.5x) - what one island may take of a pass (the lead's answer of 2026-12-08). WHAT IT
-     * PROMISES: ordinary contact never behind, with some eight times the room (the dearest ordinary step of the fit,
-     * four ferries docking at one station, weighs about 101); the review's pile of 200 craft behind and its pilot told,
-     * every other island on its clock. THE AUTHORITATIVE HOST'S; CARRIED BY THE `rules` MESSAGE FROM PROTOCOL 11, WITH
-     * THE WEIGHTS BELOW (the bound is what the rules promise a player and an operator). (Until the universe read the
-     * weights it was 69 of F17's count: a vessel step one, a pair in the contact regime `subSteps` x `solverIterations`.)
+     * THE HOST'S BOUND OF AN ISLAND'S WORK: on a host of a SHARED universe (never a single player's own machine) an island may
+     * do at most this much WORK for every tick of real time it is asked to go, kept in a bucket from call to call of the host's
+     * executor; more, and it is behind. The work is counted by the island itself, never by a clock, and weighed by the six
+     * weights below. A step is never cut. The default is a quarter of a 120 Hz tick (2,083 us) on the server's machine class,
+     * a vCPU taken as the development core derated 2.5 times. What it promises: ordinary contact is never behind, with room for
+     * some eight islands like the dearest of it (four ferries docking at one station); a pile of 200 craft is behind and its
+     * pilots are told, with every other island on its clock.
      */
     islandWorkPerTick: number;
     /**
-     * THE WORK OF A STEP, WEIGHED (the lead's answer of 2026-12-08: A UNIT OF WORK STANDS FOR A STATED COST;
-     * protocol 11). THE UNIT: ONE MICROSECOND OF A STEP ON THE DEVELOPMENT CORE (the machine every measure of the universe's
-     * package was taken on). A weight is what one count of an island's counters costs there. READ BY THE HOST's
-     * `workBetween` (src/universe/host.ts) SINCE THE UNIVERSE's STEP OF REQUEST universe-directory-49 C.
-     * THE FIT IN FORCE (the lead's second answer and decision of 2026-12-15; universe F24): ONE LINEAR MODEL,
-     * NON-NEGATIVE - a step, a free step (a HELD step counted with it), a pair sub-step, a piece measure (the pile's one term) -
-     * fitted by relative least squares held to the lines 0.8 and 1.5 over 17 scenes (free flight of a station and three
-     * ferries; docking one to four ferries at one station; a collision of two ferries at 150 m/s, 30 s; a bump at 3 m/s; a
-     * lander on the Moon to rest; a craft in its clamps on its pad; the wreck of tens coming to rest; the review's lattice of
-     * 8 to 200 craft) by contact-docking's tools/sim/pileCost.ts (PILE_SCENES=work; its free term counting freeSteps +
-     * heldSteps), THREE RUNS EACH IN THE GATE's CLASS gpu-quiet on one snapshot of 9175e4e4, each started by the gate's line
-     * "gpu-quiet STARTS BESIDE cpu[2] (held for more than 45 min: taken as hung), the machine's load 17.1 % / 19.2 % / 16.3 %
-     * over the last polls - NOT CALM after 2 min at the head of the line (the load is not the gate's jobs)" (12:40, 12:46,
-     * 13:02Z); THE DEFAULTS ARE THE MEDIANS OF THE THREE HELD FITS (runs 8.315 / 8.977 / 9.240 a step, 1.901 / 1.836 / 1.648 a
-     * free step, 18.415 / 18.372 / 18.219 a pair sub-step, 3.938 / 3.998 / 3.968 a piece measure). Every scene of every run is
-     * predicted within 0.76 to 1.56 of its cost; the lattices 0.93 to 1.01, the wreck of tens 1.23 to 1.26, the dockings 0.90
-     * to 1.04, the collision 1.33 to 1.36. TWO SCENES STAND OUTSIDE 0.8 TO 1.5 ON THEIR MEDIAN COST, AS ACCEPTED BY THE LEAD ON
-     * 2026-12-15: THE BUMP OF TWO FERRIES (8.1 to 9.0 us a step, predicted 1.54) AND FREE FLIGHT (19.9 to 20.4 us, predicted just
-     * under 0.80) - each 1 to 2.5 % of the allowance. WHY: the counts do not see a member's size; a step's constant large enough
-     * for a whole stack in its clamps on its pad (10.4 to 14.2 us a step, one held step) puts two small ferries' bump over. A
-     * HELD STEP's OWN WEIGHT (computed, not flown: a step 8.0, a free step 2.1, a held step 1.5 holds both scenes on the edge of
-     * the lines) IS ON THE LIST FOR THE NEXT PROTOCOL STEP. The counts stay counts (deterministic, the same on every machine and
-     * in every replay); only the weights and the allowance are stated in cost.
-     * The step itself (`counters.steps`): 8.977 units.
+     * THE WORK OF A STEP, WEIGHED: what one count of an island's counters costs, in microseconds of a step on the development
+     * core, and ONE UNIT IS ONE OF THEM. Read by the host's `workBetween` (src/universe/host.ts). The counts are the same on
+     * every machine and in every replay; only the weights and the allowance are stated in cost.
+     * The three of contact are fitted (non-negative, relative least squares) over docking at one station, a wreck of tens of
+     * pieces, lattices of 8 to 100 craft in contact and piles on a deck that never rests, and hold each of them within 0.87 to
+     * 1.25 of what it costs. The counts do not see a member's size: one small craft asleep, or two that fly, is counted at
+     * two or three times its cost, one or two hundredths of the allowance.
+     * The step itself (`counters.steps`).
      */
     workPerStep: number;
-    /**
-     * ... a vessel step on the free path (`counters.freeSteps`), AND A HELD MEMBER's STEP (`counters.heldSteps`: asleep or in
-     * its clamps, visited and not integrated) BY THE SAME WEIGHT UNTIL THE NEXT PROTOCOL STEP GIVES IT ONE OF ITS OWN: 1.836.
-     */
+    /** ... a vessel step on the free path (`counters.freeSteps`), or of a member held on the body (`counters.heldSteps`). */
     workPerFreeStep: number;
-    /** ... a probe sub-step (`counters.probeSubsteps`): 0 - too few in the scenes to fit (0.01 a step, in the lander's). */
+    /** ... a probe sub-step (`counters.probeSubsteps`): 0, too few in any scene to fit. */
     workPerProbeSubstep: number;
-    /** ... a pair sub-step (`counters.pairSubsteps`): 18.372 units. */
+    /** ... a vessel step on the path that is sub-stepped with others (`counters.pairSubsteps`). */
     workPerPairSubstep: number;
-    /**
-     * ... a pair of members in the contact regime of a step (`counters.contactPairs`): 0 - the pile has ONE term, the piece
-     * measures (the lead's second answer in lead-26, 1: contact points and piece measures rise together in every pile measured,
-     * and a fit could not tell them apart). Kept as a field until the next protocol step names the weights again.
-     */
-    workPerContactPair: number;
-    /**
-     * ... THE PILE'S OWN TERM: one measure of two part pieces by the pair pass (`counters.pieceMeasures`, contact-docking-18's
-     * count, 33ecf8e6): 3.968 units. The field's name is restated with the next protocol step.
-     */
+    /** ... a contact point solved in a sub-step (`counters.contactPoints`): what a pile costs that lies still. */
+    workPerContactPoint: number;
+    /** ... one measure of two part pieces by the pair pass (`counters.pieceMeasures`): what finding the contacts costs. */
     workPerPairPass: number;
     /**
      * A PIECE OF DEBRIS in a contact that lasts (`Island.contactTolerance`; request server-persistence-15, the
@@ -830,6 +800,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     hypervelocityReferenceSpeed: 1000,
     explosionReachMinDeltaV: 0.001,
     restRollingTime: 0.25,
+    collisionEventInterval: 1,
     outcomePositionTolerance: 0.0002,
     outcomeVelocityTolerance: 0.0002,
     outcomeAngleTolerance: 0.00002,
@@ -847,9 +818,9 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     workPerStep: 8.977,
     workPerFreeStep: 1.836,
     workPerProbeSubstep: 0,
-    workPerPairSubstep: 18.372,
-    workPerContactPair: 0,
-    workPerPairPass: 3.968,
+    workPerPairSubstep: 15.878,
+    workPerContactPoint: 0.878,
+    workPerPairPass: 3.924,
     // (Request server-persistence-15: the tolerance of a piece of debris in a lasting contact, stated and not carried.)
     debrisOutcomePositionTolerance: 0.25,
     debrisOutcomeVelocityTolerance: 1,
@@ -1574,7 +1545,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 15;
+export const WIRE_PROTOCOL_VERSION = 16;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one

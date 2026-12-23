@@ -882,7 +882,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
    */
   const TIGHT_RULES = {
     ...LANE_RULES,
-    contact: { ...LANE_RULES.contact, islandWorkPerTick: 69, workPerStep: 0, workPerFreeStep: 1, workPerProbeSubstep: 1, workPerPairSubstep: 1, workPerContactPair: LANE_RULES.contact.subSteps * LANE_RULES.contact.solverIterations, workPerPairPass: 0 },
+    contact: { ...LANE_RULES.contact, islandWorkPerTick: 69, workPerStep: 0, workPerFreeStep: 1, workPerProbeSubstep: 1, workPerPairSubstep: 1, workPerContactPoint: LANE_RULES.contact.subSteps * LANE_RULES.contact.solverIterations, workPerPairPass: 0 },
   };
   /** One seed of the lane: the first difference between the run that was killed and restored and the one that never stopped ('' when there is none), and how many restores it held. */
   async function restoreLane(seed: number, shared?: boolean, rules = LANE_RULES): Promise<{ difference: string; kills: number; operations: number }> {

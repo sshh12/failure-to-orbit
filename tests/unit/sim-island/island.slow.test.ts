@@ -148,7 +148,7 @@ describe('the island', () => {
         island.add(orbiter(s.defs, 'alpha', 7, EARTH_MU, LEO));
         island.add(orbiter(s.defs, 'bravo', 7, EARTH_MU, LEO, { x: 0, y: 20, z: 0 }));
         const solved: number[] = [];
-        const hook: PairHook = { regime: (_a, _b, tick) => (inContact(tick) ? 'contact' : 'free'), solve: (_a, _b, runA, runB, tick, sub) => void (runA && runB && sub === 0 && solved.push(tick)) };
+        const hook: PairHook = { regime: (_a, _b, tick) => (inContact(tick) ? 'contact' : 'free'), solve: ({ runs }, tick, sub) => void (runs.every((run) => run !== null) && sub === 0 && solved.push(tick)) };
         if (forced) island.setPairHook(hook);
         const switches: number[] = [];
         let last = 0;

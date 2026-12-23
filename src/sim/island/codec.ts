@@ -5,7 +5,7 @@
  * blob carries: the tick and the frame body; the reference orbit; the member list in slot order with each
  * member's mode (the tier flag is the mode 'armed'), its conic and next event, its seat and attendance, its
  * tick of birth, the threshold-watch and terrain-regime flags, the coast timer; the anchor; nascent pairs;
- * U5 pairs with their clearing timers; capture constraints with their timers; admitted copies with their
+ * U5 pairs with their clearing timers; capture constraints with their timers; what the pair pass remembers of the contacts; admitted copies with their
  * old heads and reservation state; the pending merge tick; per pilot the latched controls, the hold
  * direction, the velocity reference, the craft she sits in and her control point; the jump in force; and the inputs queued for ticks
  * the island has not reached. It carries NO clock base and no phase of the control tick
@@ -24,6 +24,7 @@ import type { ControlInputs } from '@/core/contracts/controls';
 import type { Vec3 } from '@/core/math/vec3';
 import { hashLibrary } from '@/core/defs/hash';
 import { TICKS_PER_SECOND } from '../clock';
+import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/memory';
 import { decodeVessel, encodeVessel, hashBytes, libraryResolver, rebuildStructure, VesselDecodeError, type DefResolver, type Vessel } from '../vessel';
 import { Reader, Writer } from '../vessel/codec';
 import { poseLeaves, sameLeaf, setVesselLeaves, vesselLeaves } from '../vessel/leaves';
@@ -39,7 +40,7 @@ import { orbitOf } from './rails';
  * member's blob states its own version inside the body). A blob of another version is refused: stored islands are wiped
  * with the lobby, not converted.
  */
-export const ISLAND_CODEC_VERSION = 10;
+export const ISLAND_CODEC_VERSION = 11;
 const MAGIC = [0x46, 0x53, 0x50, 0x49]; // "FSPI"
 
 const utf8 = new TextEncoder();
@@ -328,6 +329,23 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
     b.f64(c.ageTicks);
     b.f64(c.dwellTicks);
   }
+  const contacts = form === 'authoritative' ? island.contactMemory() : [];
+  b.uint(contacts.length);
+  for (const c of contacts) {
+    wStr(b, c.a);
+    wStr(b, c.b);
+    b.bool(c.toldTick > -Infinity);
+    if (c.toldTick > -Infinity) {
+      b.f64(c.toldTick);
+      b.num(c.toldSpeed);
+    }
+    b.uint(c.points.length);
+    for (const p of c.points) {
+      b.uint(p.pieceA);
+      b.uint(p.pieceB);
+      for (const k of HELD_POINT_NUMBERS) b.num(p[k]);
+    }
+  }
   const seats = [...island.seats.values()].sort((x, y) => (x.accountId < y.accountId ? -1 : x.accountId > y.accountId ? 1 : 0));
   b.uint(seats.length);
   for (const s of seats) {
@@ -396,6 +414,7 @@ export type IslandForm = 'authoritative' | 'replicated';
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
  *    (`thresholdWatch()`): nothing a replica steps by (a replica's `following()` is false).
+ * And of the island's own items, what the pair pass remembers of the contacts (written as none): a replica solves no contact.
  */
 export const AUTHORITATIVE_ONLY: { readonly thresholdWatch: boolean } = { thresholdWatch: false };
 
@@ -742,6 +761,21 @@ export function decodeIslandInto(make: (init: IslandInit) => IslandImpl, deps: I
     for (let n = r.uint(); n > 0; n--) island.nascentPairs.push({ a: rStr(r), b: rStr(r), origin: fromIndex(ORIGINS, r.u8(), 'nascent origin') });
     for (let n = r.uint(); n > 0; n--) island.clearingPairs.push({ a: rStr(r), b: rStr(r), sinceTick: r.f64() });
     for (let n = r.uint(); n > 0; n--) island.captures.push({ a: rStr(r), b: rStr(r), aPort: r.uint(), bPort: r.uint(), state: rBytes(r), clampTicks: r.f64(), ageTicks: r.f64(), dwellTicks: r.f64() });
+    const contacts: PairMemory[] = [];
+    for (let n = r.uint(); n > 0; n--) {
+      const c: PairMemory = { a: rStr(r), b: rStr(r), points: [], toldTick: -Infinity, toldSpeed: 0 };
+      if (r.bool()) {
+        c.toldTick = r.f64();
+        c.toldSpeed = r.num();
+      }
+      for (let k = r.uint(); k > 0; k--) {
+        const p: HeldPoint = { pieceA: r.uint(), pieceB: r.uint(), ln: 0, fx: 0, fy: 0, fz: 0, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0 };
+        for (const f of HELD_POINT_NUMBERS) p[f] = r.num();
+        c.points.push(p);
+      }
+      contacts.push(c);
+    }
+    island.rememberContacts(contacts);
     for (let n = r.uint(); n > 0; n--) {
       const accountId = rStr(r);
       const seat: Seat = { accountId, vesselId: rStr(r), craftId: null, controlPart: null, controls: rControls(r), sasHold: r.bool() ? rVec(r) : null, reference: r.bool() ? 'orbit' : 'surface' };
