@@ -9,7 +9,11 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
+import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
+import { v3 } from '@/core/math/vec3';
 import { DEFAULT_BINDINGS, type Binding } from '@/input';
+import { planeOver } from '@/pilot/launchPlane';
 import { memory, Page } from './page';
 
 let defs: DefLibrary;
@@ -172,6 +176,17 @@ describe('the autopilot from the cockpit keys', () => {
     expect(page.snapshot.readouts.altitudeAsl).toBeGreaterThan(200);
   });
 
+  it('a hold it refuses because the air is thick takes nothing from the autopilot', async () => {
+    const page = await Page.open(defs, 'fleet-solstice-kestrel');
+    page.run(1);
+    page.frame(['ui:autopilot']);
+    page.run(60);
+    page.frame(['sas:normal']);
+    page.run(1);
+    expect(page.notes.at(-1)).toMatch(/would break/);
+    expect(page.assist.autopilot).toMatchObject({ on: true });
+  });
+
   it('the stick takes the ship back in the same frame', async () => {
     const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
     page.run(1);
@@ -180,6 +195,55 @@ describe('the autopilot from the cockpit keys', () => {
     page.frame([], { yaw: 1 });
     expect(page.assist.autopilot).toMatchObject({ on: false });
     expect(page.session.peek().appliedControls.yaw).toBeGreaterThan(0);
+  });
+});
+
+describe('the autopilot with a target selected', () => {
+  /** On the pad with a station selected, in an orbit that passes over the pad `wait` s from now. */
+  async function before(wait: number): Promise<Page> {
+    const page = await Page.open(defs, 'fleet-azimuth-pathfinder');
+    const { session } = page;
+    const { bodies, vessels } = page.snapshot;
+    const ship = vessels[0]!;
+    const body = bodies.find((b) => b.id === ship.bodyId)!;
+    const pole = quat.rotate(body.qFixedToRoot, { x: 0, y: 0, z: 1 });
+    const there = quat.rotate(quat.fromAxisAngle(pole, v3.dot(body.spinRoot, pole) * wait), ship.r);
+    const r = v3.scale(v3.normalize(there), v3.len(ship.r) + 400_000);
+    const station = { ...ship, id: 'station', situation: 'orbiting' as const, r, v: v3.scale(v3.normalize(v3.cross(planeOver(there, pole, 51.6 * DEG), r)), 7670) };
+    // (It is there for the pilot's eyes only: what it is does not matter to the climb.)
+    const seen = (s: SimSnapshot): SimSnapshot => ({ ...s, vessels: [...s.vessels, station], readouts: { ...s.readouts, target: { ref: { kind: 'vessel', id: station.id }, name: 'Station' } as SimSnapshot['readouts']['target'] } });
+    const [peek, snapshot] = [session.peek.bind(session), session.snapshot.bind(session)];
+    Object.assign(session, { peek: () => seen(peek()), snapshot: () => seen(snapshot()) });
+    page.run(1);
+    return page;
+  }
+
+  it('hours from the window it lifts off at once, and says that it does not go into that plane and when a launch would', async () => {
+    const page = await before(6 * 3600);
+    page.frame(['ui:autopilot']);
+    page.run(15);
+    expect(page.notes.at(-1)).toMatch(/does not end in the plane of the orbit of Station: this pad passes under it in \d+:\d\d:\d\d/);
+    expect(page.snapshot.readouts.altitudeAsl).toBeGreaterThan(100);
+  });
+
+  it('shortly before the window it waits for it, with the time that is left on the card, and then goes', async () => {
+    const page = await before(240);
+    page.frame(['ui:autopilot']);
+    page.run(20);
+    expect(page.ship!.situation).toBe('prelaunch');
+    expect(page.assist.card).toMatchObject({ title: 'Waiting for the launch window', text: expect.stringMatching(/^Lift-off in 3:\d\d, when the pad passes under the orbit of Station/), key: { verb: 'Press', caps: ['Space'] } });
+    expect(page.until((p) => p.ship!.situation === 'flying', 280)).toBe(true);
+    expect(page.assist.autopilot).toMatchObject({ on: true });
+  });
+
+  it('while it waits the stage key sends it off at once, and it still flies', async () => {
+    const page = await before(240);
+    page.frame(['ui:autopilot']);
+    page.run(5);
+    page.frame(['stage']);
+    page.run(15);
+    expect(page.assist.autopilot).toMatchObject({ on: true });
+    expect(page.snapshot.readouts.altitudeAsl).toBeGreaterThan(100);
   });
 });
 

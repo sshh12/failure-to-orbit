@@ -466,6 +466,7 @@ describe('the shard core', () => {
       expect(a.core.idle, `idle once the last piece is down (vessels ${[...a.stored.vessels.keys()].join(', ')})`).toBe(true);
       expect(a.core.resting).toBe(false);
       const left = [...a.stored.vessels.keys()].filter((id) => !standing.has(id)).sort();
+      expect(left.filter((id) => a.stored.vessels.get(id)!.state?.kind !== 'landed'), 'nothing is in the air when the shard calls itself idle').toEqual([]);
       const said = a.said.length;
       let passes = 0;
       let seconds = 0;

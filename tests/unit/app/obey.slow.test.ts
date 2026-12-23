@@ -85,15 +85,21 @@ describe('a single key', () => {
     expect(page.snapshot.readouts.throttle).toBe(0);
   });
 
-  it('a hold that would turn the nose out of the airflow is asked about while the air is thick', async () => {
+  it('a hold that would turn the nose out of the airflow does nothing while the air is thick, however often it is pressed', async () => {
     const page = await pad('meridian-egret');
-    page.follow(40);
-    for (const mode of ['retrograde', 'normal', 'radialOut'] as const) {
-      page.frame([`sas:${mode}`]);
-      page.run(4.5);
-      expect(page.notes.at(-1)).toMatch(/would break/);
-      expect(Math.abs(page.snapshot.readouts.angleOfAttack)).toBeLessThan(0.1);
+    for (const at of [40, 100]) {
+      page.follow(at - page.t);
+      for (const mode of ['retrograde', 'normal', 'radialOut'] as const) {
+        for (let press = 0; press < 3; press++) {
+          page.frame([`sas:${mode}`]);
+          page.run(1);
+        }
+        expect(page.notes.at(-1)).toMatch(/would break/);
+        expect(page.snapshot.readouts.sasMode).not.toBe(mode);
+        expect(Math.abs(page.snapshot.readouts.angleOfAttack)).toBeLessThan(0.1);
+      }
     }
+    expect(page.damage).toEqual([]);
     page.follow(900, { stop: (p) => over(p) || inOrbit(p) });
     expect(page.assist.card?.title).toBe('You are in orbit');
     page.frame(['sas:retrograde']);
@@ -156,12 +162,65 @@ describe('the card after an abort', () => {
         expect(page.story.slice(from).map((x) => x.card.title)).toEqual(expect.arrayContaining(['Open the small parachutes', 'Open the big parachutes']));
       }, 180_000);
 
+  for (const vehicle of crewed)
+    for (const at of [200, 270, 340, 410])
+      it(`${vehicle}, ${at} s after hand-over: where the capsule alone would fall too hard the engines slow the ship first, and the crew lives`, async () => {
+        const page = await pad(vehicle);
+        page.follow(at);
+        page.frame(['abort']);
+        page.run(0.2);
+        if (at > 300) {
+          expect(page.notes.at(-1)).toMatch(/too hard for the crew/);
+          expect(page.assist.card?.heading).toBe('Autopilot flies');
+        }
+        page.follow(1800, { stop: over });
+        expectDown(page);
+        expect(page.maxG).toBeLessThan(13);
+      }, 180_000);
+
+  for (const vehicle of crewed)
+    for (const at of [200, 270, 340, 410])
+      it(`${vehicle}, ${at} s after hand-over, with the autopilot at the controls: a key hit twice in a fright does the crew no harm either`, async () => {
+        const page = await pad(vehicle);
+        page.run(1);
+        page.frame(['ui:autopilot']);
+        page.run(at - page.t);
+        page.maxG = 0;
+        page.frame(['abort']);
+        page.run(0.4);
+        page.frame(['abort']);
+        page.run(0.2);
+        if (at > 300) expect(page.assist.card).toMatchObject({ heading: 'Autopilot flies', title: 'Bringing the crew down' });
+        page.follow(1800, { stop: over });
+        expectDown(page);
+        expect(page.maxG).toBeLessThan(13);
+      }, 180_000);
+
+  it('once more when the player has read what it means, the abort is done at once', async () => {
+    const page = await pad('solstice-kestrel');
+    page.run(1);
+    page.frame(['ui:autopilot']);
+    page.run(340);
+    const left = page.snapshot.readouts.deltaVTotal;
+    page.frame(['abort']);
+    page.run(4);
+    expect(page.notes.at(-1)).toMatch(/too hard for the crew.*Press Backspace once more/);
+    expect(page.snapshot.readouts.deltaVTotal).toBeGreaterThan(left / 2);
+    page.frame(['abort']);
+    page.run(1);
+    expect(page.snapshot.readouts.deltaVTotal).toBe(0);
+  }, 60_000);
+
   it('a ship whose engines were switched off with fuel aboard is not told that its tank is empty', async () => {
     const page = await pad('solstice-pelican');
     page.follow(60);
     page.frame(['abort']);
     page.run(4);
+    // (The stage above is still good, and thick air is no place to drop the one below.)
+    expect(page.assist.card).toMatchObject({ title: 'The engines are off for good: not yet', key: null });
+    page.follow(60, { stop: (p) => p.assist.card?.key != null });
     expect(page.assist.card).toMatchObject({ title: 'The engines are off for good', again: true });
+    expect(page.damage).toEqual([]);
   }, 60_000);
 });
 

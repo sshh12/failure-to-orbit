@@ -1122,6 +1122,12 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
    * station her ferry was docked to), the session's active vessel is the piece she is in. Returns the change.
    */
   private undocked(islandId: string, e: Extract<SimEvent, { type: 'undocked' }>): { vesselId: string; previousVesselId: string } | null {
+    // (The vessel she was in is the one that undocked, by the id the snapshots knew it by: the object she left has the id of its own piece now.)
+    return this.seatMoved(islandId, e.vesselId);
+  }
+
+  /** The island seats the pilot in another vessel than the session has as hers: that one is hers from here. Returns the change; null when there was none. */
+  private seatMoved(islandId: string, previousVesselId: string): { vesselId: string; previousVesselId: string } | null {
     const was = this.active;
     const island = this.universeHost.islands.get(islandId)?.island ?? null;
     if (was === null || island === null || this.noSeat || this.left) return null;
@@ -1130,8 +1136,25 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
     const hers = this.universeHost.vesselOf(seat.vesselId)?.vessel ?? null;
     if (hers === null || hers === was) return null;
     if (!this.roster.includes(hers)) this.roster.push(hers);
-    // (The vessel she was in is the one that undocked, by the id the snapshots knew it by: the object she left has the id of its own piece now.)
-    return this.sitIn(hers, e.vesselId);
+    return this.sitIn(hers, previousVesselId);
+  }
+
+  /**
+   * A joint of the pilot's ship broke with her command part on the far side of it: she is in the piece. What is left of the
+   * ship is wreckage and leaves her island, and a session that still took it for hers would wait for it for ever. The piece
+   * is a craft of its own, and what she flew for goes with her.
+   */
+  private wentWithPiece(): void {
+    const h = this.hostedIsland();
+    const taken = h !== null && this.active !== null ? this.seatMoved(h.id, this.active.id) : null;
+    if (taken === null || this.active === null) return;
+    if (this.mission !== null) {
+      const craftId = this.active.crafts[this.active.helm.craft]?.craftId ?? this.active.id;
+      this.mission.attach(craftId);
+      this.objectives.set(craftId, this.mission);
+    }
+    this.plan.stageInfoDirty = true;
+    this.view.push({ type: 'activeVesselChanged', ut: this.ut, vesselId: taken.vesselId, previousVesselId: taken.previousVesselId });
   }
 
   /** The pilot's vessel is another object now, and she is aboard it already (a dock, an undock): the session's active vessel, the view, the plan, the clock's limits. */
@@ -1310,6 +1333,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
       if (a.fromVesselId === activeId && this.mission !== null) this.mission.noteSeparation(ut0);
       this.plan.stageInfoDirty = true;
     }
+    if (report.arrivals.length > 0) this.wentWithPiece();
     for (const d of report.departures) {
       this.gone.add(d.vessel);
       if (d.vessel === this.active) this.view.lose(d);

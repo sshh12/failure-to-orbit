@@ -56,19 +56,6 @@ export function ascentSinPitch(input: {
   return clamp(aV / input.thrustAccel, input.sinMin, input.sinMax);
 }
 
-/** The apoapsis may stand this far (m) above the target altitude before the climb is aimed lower. */
-const APOAPSIS_BAND = 15000;
-
-/**
- * Thrust elevation of an upper stage on its way to a circular orbit at `target`: `ascentSinPitch`, aimed lower by
- * as much as the apoapsis has passed the target, so that a stage with much thrust spends it along the horizon.
- */
-export function insertionPitch(s: { mu: number; r: number; altitude: number; apoapsis: number; verticalSpeed: number; horizontalSpeed: number; thrustAccel: number; target: number }): number {
-  const over = Math.max(0, s.apoapsis - (s.target + APOAPSIS_BAND));
-  const hTarget = s.target - Math.min(over, 0.5 * s.target);
-  return Math.asin(ascentSinPitch({ mu: s.mu, r: s.r, h: s.altitude, hTarget, vr: s.verticalSpeed, vh: s.horizontalSpeed, thrustAccel: s.thrustAccel, tauH: 90, tauV: 12, vrMin: -60, vrMax: 450, sinMin: -0.3, sinMax: 0.92 }));
-}
-
 /** A burn that is still to come, at full throttle: the acceleration it starts with, m/s^2, its exhaust speed, m/s, and the time its propellant lasts, s. */
 export interface Burn {
   accel: number;
@@ -86,6 +73,14 @@ export interface Climb {
   horizontalSpeed: number;
   target: number;
   burns: readonly Burn[];
+  /** The far side of the orbit the climb ends in, m (default: a circle at `target`). */
+  apoapsis?: number;
+  /** The end may lie this far over `target`, m (default `PLAN_OVER`). */
+  over?: number;
+  /** The throttle keeps the acceleration under this, m/s^2 (default: full throttle to the end). */
+  maxAccel?: number;
+  /** A ship that sinks is caught above this altitude, m (default: wherever the plan turns it). */
+  catchAt?: number;
 }
 
 /** The end of a climb may lie this far over the altitude it is aimed at, m. */
@@ -95,17 +90,30 @@ const PLAN_STEP = 2;
 const PLAN_PAUSE = 6;
 const PLAN_END = 60;
 
+/** Speed along the horizon that ends a climb at the distance `r` from the middle of the body. */
+function endSpeed(s: Climb, r: number): number {
+  const far = s.apoapsis === undefined ? r : Math.max(r, s.r - s.altitude + s.apoapsis);
+  return Math.sqrt(s.mu * (2 / r - 2 / (r + far)));
+}
+
+/** The acceleration of a burn after `used` seconds of full throttle, and the lever that keeps it under the limit. */
+function burnAt(b: Burn, used: number, limit: number): { accel: number; lever: number } {
+  const full = b.accel / (1 - Math.min(0.95, (b.accel * used) / b.exhaust));
+  const lever = Math.min(1, limit / full);
+  return { accel: full * lever, lever };
+}
+
 /**
- * Thrust elevation of a climb to a circular orbit near `target` that needs few corrections: planned over all the burns that
- * are left, one steady elevation ends the climb as orbital speed is reached. Only a path that would end under the target or
- * far over it is bent, by a sine that changes evenly from here on: to insist on the exact height would swing the nose far up
- * and down again, most of all where a weak engine has the last word. For the same reason a ship that is higher already is
- * not brought down.
- * `insertionPitch` corrects at once, which an autopilot can follow and a hand on the keys cannot.
+ * Thrust elevation of a climb that ends level near `target` with the speed of its orbit and needs few corrections: planned
+ * over all the burns that are left, one steady elevation ends the climb as that speed is reached. Only a path that would end
+ * under the target or far over it is bent, by a sine that changes evenly from here on: to insist on the exact height would
+ * swing the nose far up and down again, most of all where a weak engine has the last word. For the same reason a ship that
+ * is higher already is not brought down. A hand on the keys can follow it as well as an autopilot.
  */
 export function steadyPitch(s: Climb): number {
   const r = s.r + 0.5 * (s.target - s.altitude);
-  const circular = Math.sqrt(s.mu / r);
+  const enough = endSpeed(s, r);
+  const limit = s.maxAccel ?? Infinity;
   let start = 0.3;
   let slope = 0;
   // (The gain in sideways speed depends on the elevation that is looked for: a few rounds settle both.)
@@ -126,26 +134,46 @@ export function steadyPitch(s: Climb): number {
       t += PLAN_STEP;
     };
     s.burns.forEach((b, i) => {
-      if (i > 0) for (let p = 0; p < PLAN_PAUSE && along < circular; p += PLAN_STEP) step(0);
-      for (let p = 0; p < b.time && along < circular; p += PLAN_STEP) step(b.accel / (1 - Math.min(0.95, (b.accel * p) / b.exhaust)));
+      if (i > 0) for (let p = 0; p < PLAN_PAUSE && along < enough; p += PLAN_STEP) step(0);
+      for (let used = 0; used < b.time && along < enough; ) {
+        const { accel, lever } = burnAt(b, used, limit);
+        step(accel);
+        used += PLAN_STEP * lever;
+      }
     });
     if (v1 <= 0) return 0;
     const level = (vw - s.verticalSpeed) / v1;
     const end = s.altitude + s.verticalSpeed * t + level * h1 - hw;
-    const miss = clamp(end, s.target, Math.max(s.target + PLAN_OVER, s.altitude)) - end;
+    const miss = clamp(end, s.target, Math.max(s.target + (s.over ?? PLAN_OVER), s.altitude)) - end;
     const det = v1 * ht - vt * h1;
     if (t < PLAN_END || Math.abs(det) < 1e-6) [start, slope] = [level, 0];
     else [start, slope] = [level - (vt * miss) / det, (v1 * miss) / det];
   }
-  return Math.asin(clamp(start, -0.3, 0.9));
+  return Math.asin(clamp(Math.max(start, catching(s)), -0.3, 0.98));
+}
+
+/** The sine of the thrust that stops the fall of a ship above `catchAt`; -1 for one that does not sink toward it. */
+function catching(s: Climb): number {
+  const room = s.altitude - (s.catchAt ?? Infinity);
+  const accel = Math.min(s.burns[0]?.accel ?? 0, s.maxAccel ?? Infinity);
+  if (s.verticalSpeed >= 0 || !(room > 0) || accel <= 0) return -1;
+  const weight = s.mu / (s.r * s.r) - (s.horizontalSpeed * s.horizontalSpeed) / s.r;
+  return (weight + (s.verticalSpeed * s.verticalSpeed) / (2 * room)) / accel;
 }
 
 /** Seconds until the first burn begins, and between two looks at the plan. */
 const REACH_START = 10;
 const REACH_LOOK = 20;
 
-/** Whether the burns that are left end in an orbit: the climb flown ahead by `steadyPitch`, without ever sinking below `floor`, m. */
-export function reachesOrbit(s: Climb & { floor: number }): boolean {
+/** How the burns that are left end: in an orbit with `spare` m/s to go on with, or `short` m/s under its speed. */
+export interface Outlook {
+  reaches: boolean;
+  spare: number;
+  short: number;
+}
+
+/** The climb flown ahead by `steadyPitch`, in no air, without ever sinking below `floor`, m. */
+export function outlook(s: Climb & { floor: number }): Outlook {
   const { mu } = s;
   let [altitude, up, along] = [s.altitude, s.verticalSpeed, s.horizontalSpeed];
   let sin = 0;
@@ -156,26 +184,29 @@ export function reachesOrbit(s: Climb & { floor: number }): boolean {
     altitude += up * PLAN_STEP;
     return along * along >= mu / r && altitude > s.floor;
   };
+  const missing = (): number => Math.max(0, Math.sqrt(mu / (s.r + altitude - s.altitude)) - along);
+  const left = (b: Burn, used: number): number => {
+    const share = Math.min(0.999, (b.accel * b.time) / b.exhaust);
+    return b.exhaust * Math.log((1 - Math.min(share, (b.accel * used) / b.exhaust)) / (1 - share));
+  };
   for (let i = 0; i < s.burns.length; i++) {
-    const { accel, exhaust, time } = s.burns[i]!;
+    const b = s.burns[i]!;
     for (let t = 0; t < (i === 0 ? REACH_START : PLAN_PAUSE); t += PLAN_STEP) step(0);
-    for (let t = 0; t < time; t += PLAN_STEP) {
-      if (altitude < s.floor) return false;
-      if (t % REACH_LOOK === 0) {
-        const now = accel / (1 - Math.min(0.95, (accel * t) / exhaust));
-        sin = Math.sin(steadyPitch({ mu, r: s.r + altitude - s.altitude, altitude, verticalSpeed: up, horizontalSpeed: along, target: s.target, burns: [{ accel: now, exhaust, time: time - t }, ...s.burns.slice(i + 1)] }));
+    let look = 0;
+    for (let used = 0; used < b.time; ) {
+      if (altitude < s.floor) return { reaches: false, spare: 0, short: missing() };
+      const now = burnAt(b, used, s.maxAccel ?? Infinity);
+      if (look <= 0) {
+        look = REACH_LOOK;
+        const full = now.accel / now.lever;
+        sin = Math.sin(steadyPitch({ ...s, r: s.r + altitude - s.altitude, altitude, verticalSpeed: up, horizontalSpeed: along, burns: [{ accel: full, exhaust: b.exhaust, time: b.time - used }, ...s.burns.slice(i + 1)] }));
       }
-      if (step(accel / (1 - Math.min(0.95, (accel * t) / exhaust)))) return true;
+      look -= PLAN_STEP;
+      if (step(now.accel)) return { reaches: true, spare: s.burns.slice(i + 1).reduce((sum, x) => sum + left(x, 0), left(b, used)), short: 0 };
+      used += PLAN_STEP * now.lever;
     }
   }
-  return false;
-}
-
-/** Speed missing at the apoapsis for a circular orbit there, m/s (vis-viva); `radius` is the body's under the read-outs' altitudes. */
-export function circularisationDeltaV(mu: number, radius: number, apoapsis: number, periapsis: number): number {
-  const ra = radius + apoapsis;
-  const a = radius + 0.5 * (apoapsis + periapsis);
-  return Math.max(0, Math.sqrt(mu / ra) - Math.sqrt(Math.max(0, mu * (2 / ra - 1 / a))));
+  return { reaches: false, spare: 0, short: missing() };
 }
 
 export interface LandingState {

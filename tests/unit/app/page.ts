@@ -62,7 +62,7 @@ export class Page {
   ) {
     this.dt = o.frame ?? 1 / 60;
     this.bindings = o.bindings ?? DEFAULT_BINDINGS;
-    this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: o.storage ?? memory(), notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v) });
+    this.assist = createFlightAssist({ defs, session, bindings: this.bindings, storage: o.storage ?? memory(), notify: (m) => this.notes.push(m), damage: () => this.loss.damage, setThrottle: (v) => this.controller.setThrottle(v), padStay: () => session.stores.rules.get().pads.maxStay });
     this.snapshot = session.snapshot();
   }
 

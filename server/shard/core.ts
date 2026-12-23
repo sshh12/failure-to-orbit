@@ -115,6 +115,9 @@ class Told<T> {
   /** Hand the batch of what was decided so far to the store; what is durable comes out, in the order it was held. */
   release(): T[] {
     const port = this.port();
+    // (Nothing waits to be told, so nothing asks for a batch ahead of the host's own cadence: it keeps one for its islands,
+    // and only a directory that decides something without any has nobody else to write it.)
+    if (this.held.length === 0 && (port.islands.size > 0 || !port.decided)) return [];
     port.flush();
     const durable = port.durableSeq;
     let n = 0;
@@ -1189,7 +1192,7 @@ export class ShardCore {
    * the inbox when that pass's sample is made, and the sample of a resting shard is the heartbeat's only one.)
    */
   private get quiet(): boolean {
-    return this.started && this.host.islands.size === 0 && this.sessions.size === 0 && this.ready.length === 0 && this.groundWaits === 0 && this.padWaits.length === 0;
+    return this.started && this.host.islands.size === 0 && this.sessions.size === 0 && this.ready.length === 0 && this.groundWaits === 0 && this.padWaits.length === 0 && !this.host.falling;
   }
 
   /** The shard rests (6.2, the warm level): only the launch bodies' pyramids are resident, and nothing is stepped. */

@@ -40,17 +40,26 @@ export interface AttitudeOptions {
   dorsal?: Vec3 | null;
   /** Rate limit, rad/s (default 8 deg/s). */
   maxRate?: number;
+  /** Learn the stick that holds the nose against a steady push (thrust beside the middle of mass, after an engine is lost). */
+  trim?: boolean;
 }
+
+/** The stick a steady push may ask for, how fast it is learnt, 1/s, and the pointing error within which it is, rad. */
+const TRIM_MAX = 0.7;
+const TRIM_GAIN = 0.25;
+const TRIM_WITHIN = 25 * DEG;
 
 export class AttitudeController {
   /** Estimated angular acceleration at full command about VES x (pitch), y (roll), z (yaw axis), rad/s^2. */
   readonly alpha: [number, number, number] = [ALPHA_START, ALPHA_START, ALPHA_START];
   private prevW: [number, number, number] | null = null;
   private prevU: [number, number, number] = [0, 0, 0];
+  private readonly trim: [number, number, number] = [0, 0, 0];
 
   /** Forget the learned authority (after staging: the vehicle is a different one). */
   reset(alpha = ALPHA_START): void {
     this.alpha[0] = this.alpha[1] = this.alpha[2] = alpha;
+    this.trim[0] = this.trim[2] = 0;
     this.prevW = null;
     this.prevU = [0, 0, 0];
   }
@@ -95,9 +104,16 @@ export class AttitudeController {
       const th = theta[i]!;
       const a = this.alpha[i]!;
       const mag = Math.abs(th);
-      if (mag < DEADBAND_ANGLE && Math.abs(wv[i]!) < DEADBAND_RATE) continue;
+      if (mag < DEADBAND_ANGLE && Math.abs(wv[i]!) < DEADBAND_RATE) {
+        if (opts.trim) u[i] = this.trim[i]!;
+        continue;
+      }
       const wDes = Math.sign(th) * Math.min(maxRate, Math.sqrt(2 * PROFILE_MARGIN * a * mag), mag / TAU_ANGLE);
-      const c = (wDes - wv[i]!) / (a * TAU_RATE);
+      let c = (wDes - wv[i]!) / (a * TAU_RATE);
+      if (opts.trim && i !== 1) {
+        if (angle < TRIM_WITHIN && Math.abs(c) < 1) this.trim[i] = Math.max(-TRIM_MAX, Math.min(TRIM_MAX, this.trim[i]! + c * TRIM_GAIN * dt));
+        c += this.trim[i]!;
+      }
       u[i] = c < -1 ? -1 : c > 1 ? 1 : c;
     }
     this.prevW = wv;

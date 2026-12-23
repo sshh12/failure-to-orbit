@@ -18,7 +18,8 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { above, engineReady, enginesThrust, horizon, horizontalOf } from './generic/common';
-import { reachesOrbit, steadyPitch, type Burn, type Climb } from './guidance';
+import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, fallIsSurvivable, fallNow, laterPropulsive, mayPart, propulsive, stagesLeft, steersToOrbit, thinAir, THIN_AIR_ALTITUDE, THIN_AIR_Q } from './ascentLaw';
+import { outlook, steadyPitch, type Climb, type Outlook } from './guidance';
 
 /** A stick deflection as the keys give it: one axis, one way. */
 export type StickKey = 'pitchUp' | 'pitchDown' | 'yawLeft' | 'yawRight';
@@ -51,6 +52,7 @@ export type GuideStep =
   | 'prograde'
   | 'turn'
   | 'burnout'
+  | 'rise'
   | 'nextEngine'
   | 'jettison'
   | 'hold'
@@ -66,8 +68,8 @@ export type GuideStep =
   | ReturnStep;
 
 /** The steps of the way down. */
-export type ReturnStep = 'escape' | 'canopy' | 'enough' | 'drop' | 'backwards' | 'thrusters' | 'roll' | 'fall';
-const RETURN_STEPS: ReadonlySet<string> = new Set<ReturnStep>(['escape', 'canopy', 'enough', 'drop', 'backwards', 'thrusters', 'roll', 'fall']);
+export type ReturnStep = 'escape' | 'canopy' | 'soften' | 'enough' | 'drop' | 'backwards' | 'thrusters' | 'roll' | 'fall';
+const RETURN_STEPS: ReadonlySet<string> = new Set<ReturnStep>(['escape', 'canopy', 'soften', 'enough', 'drop', 'backwards', 'thrusters', 'roll', 'fall']);
 export const isReturn = (step: GuideStep): boolean => RETURN_STEPS.has(step);
 
 /** What the card says now. `act` null = nothing to press; `progress` 0..1 = how far the wait or the correction is. */
@@ -120,12 +122,6 @@ const TILT_LOAD_SHARE = 0.4;
 const WARN_LOAD_SHARE = 0.6;
 /** Dynamic pressure that no sound climb reaches, Pa. */
 const OVERSPEED_Q = 45000;
-/** Under this dynamic pressure, Pa, and above this altitude, m, the nose may leave the airflow and shells may be dropped. */
-const THIN_AIR_Q = 400;
-const THIN_AIR_ALTITUDE = 55000;
-/** From this altitude, m, and under this dynamic pressure, Pa, the climb may leave the airflow by as much as the joints take. */
-const STEER_ALTITUDE = 30000;
-const STEER_Q = 4000;
 /** From the first g-load the throttle is eased until the second: every joint takes more, and the time between leaves room for a slow hand. */
 const EASE_FROM = 4.5;
 const EASE_TO = 3;
@@ -178,6 +174,8 @@ const GRAZE_SHARE = 0.75;
 const CLEAR_SHARE = 0.85;
 /** The order to cut comes this long before the path is as low as it is to be, s: a hand is slow, and a strong engine is not. */
 const CUT_LEAD = 3;
+/** The engines may slow a fall down to this share of the air's height. */
+const SOFTEN_SHARE = 0.68;
 /** A ship higher than this, m, is not told to get ready for the air yet. */
 const FAR = 1_000_000;
 /** A canopy is out this long after its stage was fired, s. */
@@ -242,7 +240,7 @@ export class LaunchGuide {
   constructor(options: LaunchGuideOptions = {}) {
     this.target = options.targetAltitude ?? 200_000;
     this.safePeriapsis = options.safePeriapsis ?? 150_000;
-    this.loadLimit = options.airLoadLimit ?? 3000;
+    this.loadLimit = options.airLoadLimit ?? DEFAULT_AIR_LOAD;
     this.air = options.air ?? {};
   }
 
@@ -273,8 +271,13 @@ export class LaunchGuide {
 
   /** Whether the engines that are left can still take this ship to orbit, whatever has become of the rest of it. */
   canReachOrbit(s: SimSnapshot): boolean {
+    return this.lookAhead(s)?.reaches === true;
+  }
+
+  /** The best climb with what is left; null where it cannot be told, down in the air or with no ship. */
+  lookAhead(s: SimSnapshot): Outlook | null {
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
-    return v !== undefined && v.controllable && s.readouts.altitudeAsl > THIN_AIR_ALTITUDE && reachesOrbit({ ...this.climb(s, v), floor: THIN_AIR_ALTITUDE });
+    return v !== undefined && v.controllable && s.readouts.altitudeAsl > THIN_AIR_ALTITUDE ? outlook({ ...this.climb(s, v), floor: THIN_AIR_ALTITUDE }) : null;
   }
 
   /** The ship was in orbit and is in need of the guide again: it comes down, or it has to climb out of the air. */
@@ -337,13 +340,13 @@ export class LaunchGuide {
     }
     const height = r.altitudeAsl - (this.padAltitude ?? 0);
     const upperStage = s.staging.stages.filter((x, i) => i < this.firedStages && x.thrustVac > 0).length >= 2;
-    const thin = r.dynamicPressure < THIN_AIR_Q && r.altitudeAsl > THIN_AIR_ALTITUDE;
+    const thin = thinAir(s);
     const stage = upperStage ? UPPER : height < PROGRADE_HEIGHT || !this.tilted ? (height < TILT_HEIGHT ? LIFT_OFF : TILT) : CLIMB;
 
     if (!r.sasEnabled) return say('sas', stage, 'warn', 'The SAS is off', 'Switch it on before the rocket starts to tumble.', { kind: 'sasOn' });
     const danger = this.danger(s, v, stage, height);
     if (danger) return danger;
-    const steers = r.altitudeAsl > STEER_ALTITUDE && r.dynamicPressure < STEER_Q;
+    const steers = steersToOrbit(s);
     const turned = this.turned(s, stage, steers);
     if (turned) return turned;
     const power = this.power(s, v, stage, thin);
@@ -377,6 +380,12 @@ export class LaunchGuide {
       const big = next.actionChutes.includes('main');
       return say('canopy', ORBIT, 'do', big ? 'Open the big parachutes' : 'Open the small parachutes', big ? 'You are low and slow enough. They set you down gently.' : 'They slow the capsule down. The big ones follow lower down.', { kind: 'stage' });
     }
+    if (!this.arrived && !hangs && this.tooHard(s, v, air)) {
+      const back = r.sasMode === 'retrograde' && r.sasEnabled;
+      if (!back) return say('soften', ORBIT, 'warn', 'Slow the fall: point backwards', 'Orbit is out of reach, and from here the fall would be too hard for the crew. The engines can slow the ship first.', { kind: 'sas', mode: 'retrograde' });
+      if (offPath(v) < Math.PI - NEAR_PATH) return say('soften', ORBIT, 'wait', 'Turning backwards', 'The engines slow the ship as soon as it points against its path.');
+      return say('soften', ORBIT, burnsDown ? 'wait' : 'do', 'Slow the fall', 'Burn against your path until this card says that it is enough.', burnsDown ? null : { kind: 'throttle', lever: 1 });
+    }
     if (burnsDown) return say('enough', ORBIT, 'do', 'Cut the engines', this.arrived ? 'Low enough: your path now goes through the air, and the air does the rest.' : 'This ship cannot reach orbit any more. It comes down under its parachutes.', { kind: 'throttle', lever: 0 });
     if (next !== null && !deploysCanopy(next)) return say('drop', ORBIT, 'do', 'Drop all but the capsule', `Only the capsule comes down safely. Next to go: ${next.label.toLowerCase()}. ${this.arrived && r.altitudeAsl > air ? 'To stay up instead, point prograde and burn.' : ''}`.trim(), { kind: 'stage' });
     if (hangs) return next === null ? say('fall', ORBIT, 'wait', 'Under the big parachutes', 'Nothing left to do: they set you down.') : say('fall', ORBIT, 'wait', 'Under the small parachutes', 'Leave the stage key alone: the big ones would still tear. This card says when.');
@@ -394,6 +403,12 @@ export class LaunchGuide {
       if (this.rolling !== null && v.w.y * this.rolling < LIFT_SPIN) return say('roll', ORBIT, 'do', 'Roll the capsule over', 'It glides a little, and now it glides down: the fall gets too hard for the crew. Hold the key until this card changes.', { kind: 'roll', way: this.rolling });
     } else this.rolling = null;
     return say('fall', ORBIT, 'wait', 'Hands off', `The air slows you down. Leave the stage key alone: this ${r.altitudeAsl > air ? 'high' : 'fast'} the parachutes would tear. This card says when.`);
+  }
+
+  /** The capsule alone would fall harder than its crew bears, and an engine is there that can change it. */
+  private tooHard(s: SimSnapshot, v: VesselSnapshot, air: number): boolean {
+    const fall = crewOf(v) > 0 && engineReady(v) && s.readouts.altitudeAsl > SOFTEN_SHARE * air ? fallNow(s, v, air) : null;
+    return fall !== null && this.stagesLeft(s).slice(0, 1).some(propulsive) && !fallIsSurvivable(fall);
   }
 
   /**
@@ -462,6 +477,7 @@ export class LaunchGuide {
     const share = this.stagesLeft(s)[0]?.propellantFraction ?? null;
     const dry = share !== null ? share < DRY : v.parts.some((p) => p.modules.some((m) => m.type === 'engine' && m.active && m.flameout));
     if (next === null || !laterPropulsive(stages, this.firedStages - 1)) return say('spent', stage, 'warn', dry ? 'Out of fuel' : 'The engines are off for good', `${dry ? 'There is not enough left' : 'Nothing on this ship lights them again'} for an orbit that stays up. Watch how the flight ends, or fly again now.`);
+    if (!mayPart(s)) return say('rise', stage, 'wait', `${dry ? 'Tank empty' : 'The engines are off for good'}: not yet`, 'The next stage comes, but the air here is so thick that the pieces would hit each other. The ship climbs out of it by itself: leave the stage key alone.');
     if (!dry) return say('spent', stage, 'warn', 'The engines are off for good', 'All that is left to try is the next stage: this one falls away and the engine above it lights.', { kind: 'stage' });
     return say('burnout', stage, 'do', 'Tank empty: drop it', 'Fire the next stage. It falls away and the engine above it lights.', { kind: 'stage' });
   }
@@ -504,7 +520,7 @@ export class LaunchGuide {
     const lean = r.tiltFromVertical;
     const { up, east } = this.frame(s);
     // (Deep in the thick air a tilt is measured from the airflow, by what the joints can take.)
-    const room = (TILT_LOAD_SHARE * this.loadLimit) / Math.max(1, r.dynamicPressure);
+    const room = airRoom(r.dynamicPressure, this.loadLimit, TILT_LOAD_SHARE);
     const goal = height < 2 * PROGRADE_HEIGHT ? Math.min(TILT_ANGLE, flowTilt + room) : flowTilt + Math.min(TILT_ANGLE, room);
     const turning = -this.pitchRate(v, up);
     if (this.tilting === null) {
@@ -550,7 +566,7 @@ export class LaunchGuide {
     const planned = (): number => {
       // (Never further from the airflow than the joints take.)
       const flow = Math.atan2(r.verticalSpeed, r.horizontalSpeed);
-      const room = (TILT_LOAD_SHARE * this.loadLimit) / Math.max(1, r.dynamicPressure);
+      const room = airRoom(r.dynamicPressure, this.loadLimit, TILT_LOAD_SHARE);
       return Math.max(flow - room, Math.min(flow + room, steadyPitch(this.climb(s, v))));
     };
     this.aside = Math.abs(v3.dot(nose, v3.cross(up, ahead))) > (this.aside ? ASIDE_DONE : ASIDE);
@@ -587,11 +603,8 @@ export class LaunchGuide {
 
   // ------------------------------------------------------------------------------------------- instruments
 
-  /** The stage in use, the last one fired that has engines, and what is left in it and above it. */
   private stagesLeft(s: SimSnapshot): StageInfo[] {
-    const { stages } = s.staging;
-    const now = stages.findLastIndex((x, i) => i < this.firedStages && x.thrustVac > 0);
-    return now < 0 ? [] : stages.slice(now);
+    return stagesLeft(s, this.firedStages);
   }
 
   /** Acceleration of the stage in use at full throttle, m/s^2 (what its engines will give while they still light). */
@@ -600,19 +613,7 @@ export class LaunchGuide {
   }
 
   private climb(s: SimSnapshot, v: VesselSnapshot): Climb {
-    const r = s.readouts;
-    const horizontalSpeed = Math.sqrt(Math.max(0, r.speedOrbital ** 2 - r.verticalSpeed ** 2));
-    return { mu: s.patches.current[0]?.conic.mu ?? 0, r: v3.len(v.r), altitude: r.altitudeAsl, verticalSpeed: r.verticalSpeed, horizontalSpeed, target: this.target, burns: this.burnsLeft(s) };
-  }
-
-  /** The burns that are left, by the figures the stages state. */
-  private burnsLeft(s: SimSnapshot): Burn[] {
-    return this.stagesLeft(s)
-      .filter((x) => propulsive(x) && x.burnTime > 0 && x.weightFlowVac > 0)
-      .map((x) => {
-        const exhaust = (G0 * x.thrustVac) / x.weightFlowVac;
-        return { accel: (exhaust * (1 - Math.exp(-x.deltaVVac / exhaust))) / x.burnTime, exhaust, time: x.burnTime };
-      });
+    return climbOf(s, v, this.target, burnsLeft(this.stagesLeft(s)));
   }
 
   private frame(s: SimSnapshot): { east: Vec3; north: Vec3; up: Vec3 } {
@@ -668,13 +669,6 @@ export class LaunchGuide {
 }
 
 const deploysCanopy = (s: StageInfo): boolean => s.actionKinds.includes('deployParachute');
-const propulsive = (s: StageInfo): boolean => s.thrustVac > 0 && s.deltaVVac > 0;
-
-function laterPropulsive(stages: readonly StageInfo[], after: number): boolean {
-  for (let i = after + 1; i < stages.length; i++) if (propulsive(stages[i]!)) return true;
-  return false;
-}
-
 /** How far the nose points off the way the ship flies, rad. */
 const offPath = (v: VesselSnapshot): number => v3.angle(quat.rotate(v.q, { x: 0, y: 1, z: 0 }), v.v);
 

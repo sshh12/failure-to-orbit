@@ -772,7 +772,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   hud.setKeyboardLocked(input.keyboardLocked, input.fullscreen);
   const unsubscribeLock = input.onKeyboardLockChange((locked, fullscreen) => hud.setKeyboardLocked(locked, fullscreen));
   const controller = createFlightController({ notify: (m) => hud.notify(m) });
-  const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), damage: () => lossWatch.damage, setThrottle: (v) => controller.setThrottle(v) });
+  const assist = createFlightAssist({ defs, session: sim, bindings: input.bindings, storage: pageStorage(), notify: (m, tone) => hud.notify(m, tone), damage: () => lossWatch.damage, setThrottle: (v) => controller.setThrottle(v), padStay: () => sim.active.stores.rules.get().pads.maxStay });
   const guideCard = createGuideCard({ guideKey: keyFor('ui:guide'), autopilotKey: keyFor('ui:autopilot'), onDismiss: () => assist.toggleGuide(false), onAutopilot: () => assist.toggleAutopilot(), ...(deps.menu ? { onFlyAgain: () => menu?.flyAgain() } : {}) });
   hud.root.append(guideCard.root);
   const friends = createFriends({

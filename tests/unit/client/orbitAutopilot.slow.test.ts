@@ -85,7 +85,7 @@ describe('the hand-over on the pad at 150 ms', () => {
     const id = bot.session.activeVesselId!;
     const onServer = (): boolean | undefined => world.server.host.islandOfMember(id)?.island.member(id)?.vessel.sas.enabled;
     expect(onServer()).toBe(false);
-    const assist = createFlightAssist({ defs, session: bot.session, bindings: DEFAULT_BINDINGS, storage: null, notify: () => undefined, setThrottle: () => undefined });
+    const assist = createFlightAssist({ defs, session: bot.session, bindings: DEFAULT_BINDINGS, storage: null, notify: () => undefined, setThrottle: () => undefined, padStay: () => bot.session.stores.rules.get().pads.maxStay });
     bot.onFrame = (s) => assist.update(s, 1 / 60, true);
     await world.run(2);
     expect(bot.session.peek().readouts.sasEnabled).toBe(true);

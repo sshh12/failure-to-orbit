@@ -90,6 +90,7 @@ import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { CREW_LOST_BY } from '@/sim/dynamics/failure';
 import { anyPending, cloneVessel, decodeVessel, encodeVessel, isControllable, launchedCraftId, libraryResolver, structureOf, type DefResolver, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
+import { upMsAtTick } from './clock';
 import { RecordMap, type NewVessel } from './core';
 import type { VesselReport } from './islands';
 import type { BornVessel, Piece, ShipBreak } from './lineage';
@@ -4631,6 +4632,19 @@ export class UniverseHost {
     // (An island that fell behind in this pass is on its own clock from here.)
     for (const h of this.islands.values()) this.onClock(h);
     return plans;
+  }
+
+  /**
+   * A piece falls outside every island, on a clock that runs. It is flown a pass at a time and no timer of the directory
+   * says so: whoever paces this host goes on making passes until it is down, or it would hang in the air until the next.
+   */
+  get falling(): boolean {
+    for (const [clockId, far] of this.fars) {
+      if (!far.moving.some((o) => !o.removed && o.tier === 'reduced')) continue;
+      const clock = this.u.clocks.get(clockId);
+      if (clock && (clock.unpaced || upMsAtTick(clock, this.u.tickOf(clock) + 1) !== null) && !far.terrainHeld()) return true;
+    }
+    return false;
   }
 
   /**
