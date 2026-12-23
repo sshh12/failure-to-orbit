@@ -746,6 +746,9 @@ function coastAt(u: Universe, rec: VesselRec, bodyId: string, tick: number): { r
   return s && s.bodyId === bodyId ? { r: s.r, v: s.v } : null;
 }
 
+/** How far inside a distance the index of what rests must place a row for it to be there by any measure, m. */
+const INDEX_MARGIN = 10;
+
 /**
  * The ids of a pilot's RELEVANT SET (tier C1): its own ships, its target, the vessels of its party, stations,
  * every ship another pilot flies about its body, and every vessel there within `distance` of its own (the
@@ -784,7 +787,14 @@ export function relevantIdsOf(u: Universe, accountId: string, distance: number):
   for (const shell of u.shells.values()) for (const id of shell) look(id);
   for (const id of u.wanderers) look(id);
   for (const id of u.resting.stations) look(id);
-  if (me && own && tick !== null) for (const id of u.resting.near(own.bodyId, me.r, tick, distance)) look(id);
+  if (me && own && tick !== null) {
+    // (What the index places well inside the distance is; the rest of its answer is measured.)
+    const inside = new Set(distance > INDEX_MARGIN ? u.resting.near(own.bodyId, me.r, tick, distance - INDEX_MARGIN) : []);
+    for (const id of u.resting.near(own.bodyId, me.r, tick, distance)) {
+      if (inside.has(id) && u.vessels.get(id)!.headTick <= tick) out.add(id);
+      else look(id);
+    }
+  }
   return [...out].filter((id) => u.vessels.get(id)?.status !== 'tombstone').sort();
 }
 
