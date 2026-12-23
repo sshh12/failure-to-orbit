@@ -42,5 +42,10 @@ describe('flying with a friend', () => {
     expect(findFriend(roster, 'TOMAS')).toBeNull();
     expect(friendWords('TOMAS', null, defs)).toMatchObject({ where: 'Not online now' });
     expect(friendWhen('TOMAS', null)).toContain('TOMAS is not online now');
+    // Before the page is connected nobody has said where they are.
+    for (const said of [friendWords('TOMAS', null, defs, false).where, friendWhen('TOMAS', null, false)]) {
+      expect(said).toContain('Looking for TOMAS');
+      expect(said).not.toContain('not online');
+    }
   });
 });

@@ -506,7 +506,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     if (friend && callsign !== null) {
       // (Who is online is told to a pilot with a callsign only.)
       const known = deps.identity?.callsign() != null;
-      const words = known ? friendWords(callsign, findFriend(deps.lobby.stores.roster.get(), callsign), deps.defs) : { where: `${callsign} invited you`, what: 'Choose a callsign and a craft. If they are online, you launch next to them.' };
+      const words = known ? friendWords(callsign, findFriend(deps.lobby.stores.roster.get(), callsign), deps.defs, up) : { where: `${callsign} invited you`, what: 'Choose a callsign and a craft. If they are online, you launch next to them.' };
       setText(friend.kicker, words.where);
       if (friend.root.getAttribute('aria-disabled') !== 'true') setText(friend.text, words.what);
     }
@@ -1228,7 +1228,7 @@ export function briefingScreen(ctx: ScreenCtx): ScreenView {
   else foot.append(launch.root);
   const live = (): void => {
     const slot = slotNow();
-    setText(when, sel.friend !== null && !ctx.practice ? friendWhen(sel.friend, friend()) : slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
+    setText(when, sel.friend !== null && !ctx.practice ? friendWhen(sel.friend, friend(), ctx.linkUp()) : slot.kind === 'live' ? (ctx.practice ? 'Now.' : 'Now, with everyone.') : slot.kind === 'cohort' ? `Now, ${spanOf(ctx, Math.max(0, cohortLeadSeconds(slot.tick, liveTickOf(ctx))))} ahead of everyone else, with your group. The others see you as an echo until your clocks meet.` : 'On your friend’s clock.');
     const own = ownOnPad();
     onPadGroup.hidden = own === null;
     setText(onPadLine, own !== null ? launchOverOwnCraft(clipText(own, 24)) : '');

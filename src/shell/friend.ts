@@ -25,8 +25,9 @@ export function friendPad(defs: DefLibrary, friend: RosterEntry | null, states: 
 /** The launch sites in the order the menu lists them (by name). */
 export const sitesIn = (defs: DefLibrary): DefLibrary['sites'][string][] => Object.values(defs.sites).sort((a, b) => a.name.localeCompare(b.name));
 
-/** The card's two lines: where the friend is, and what flying with them means now. */
-export function friendWords(callsign: string, friend: RosterEntry | null, defs: DefLibrary): { where: string; what: string } {
+/** The card's two lines: where the friend is, and what flying with them means now. `linked`: the server can say who is online. */
+export function friendWords(callsign: string, friend: RosterEntry | null, defs: DefLibrary, linked = true): { where: string; what: string } {
+  if (!linked) return { where: `Looking for ${callsign}`, what: 'The game is connecting to the universe.' };
   if (friend === null) return { where: 'Not online now', what: `You can launch all the same. ${callsign} appears in your list of pilots when they are back.` };
   if (friend.clockId === null) return { where: 'Online, in the menu', what: 'Launch now: they can join you when they fly.' };
   const place = placeText(friend, defs);
@@ -35,7 +36,8 @@ export function friendWords(callsign: string, friend: RosterEntry | null, defs: 
 }
 
 /** The briefing's "When" for such a launch. */
-export function friendWhen(callsign: string, friend: RosterEntry | null): string {
+export function friendWhen(callsign: string, friend: RosterEntry | null, linked = true): string {
+  if (!linked) return `Looking for ${callsign}. One moment.`;
   if (friend === null) return `${callsign} is not online now. You start with everyone else, on the live clock.`;
   if (friend.clockId === null) return `Now. ${callsign} is in the menu and can join you when they fly.`;
   return friend.timeOffset > 0 ? `With ${callsign}, ${whenText(false, friend.timeOffset)} of the live clock.` : `Now, with ${callsign}.`;
