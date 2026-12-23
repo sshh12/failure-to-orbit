@@ -65,5 +65,9 @@ export const reactionWheel: ModuleKind<'reactionWheel'> = {
       state.torque.z = free ? u.z * def.torque[2] : 0;
     }
   },
+  idle(_vessel, st) {
+    for (const { state } of st.fitted.reactionWheel) if (state.torque.x !== 0 || state.torque.y !== 0 || state.torque.z !== 0) return false;
+    return true;
+  },
   turns: () => true,
 };

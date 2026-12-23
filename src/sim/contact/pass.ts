@@ -75,7 +75,7 @@ export interface PairImpacts {
   hypervelocity: boolean;
   /** One record per pair of parts (the fastest meeting of its impacts), in the order they first touched. */
   impacts: ImpactRecord[];
-  /** Sum of the normal impulses the pass applied between the two vessels in the tick, N s. */
+  /** What the normal impulses of the tick's sub-steps pushed the two vessels apart by, N s: of each sub-step their vector sum (a nose in an engine bell is pressed from all sides, which moves nobody). */
   impulse: number;
 }
 
@@ -1121,7 +1121,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
       w.took.press = [w.px, w.py, w.pz];
       // The impulse of a tick in which something struck: what the joints are judged by.
       const rec = log.get(w.key);
-      if (rec !== undefined) rec.impulse += w.sum;
+      if (rec !== undefined) rec.impulse += Math.sqrt(w.px * w.px + w.py * w.py + w.pz * w.pz);
       if (w.sum > 0 && !w.impact) rollingResistance(w);
     }
     // WHAT RESTS ON WHAT STANDS IS ON THE GROUND: a vessel that is carried by one held on the body or standing on its own

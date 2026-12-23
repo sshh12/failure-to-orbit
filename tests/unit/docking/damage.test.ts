@@ -23,7 +23,7 @@ import { loadLibrary } from '../sim-island/helpers';
 import { craft, FERRY, lowOrbit, STATION } from './scenes';
 
 const rules = DEFAULT_UNIVERSE_RULES;
-const { hypervelocityReferenceSpeed: HYPERVELOCITY_REFERENCE_SPEED, impactTime: IMPACT_TIME } = contactTuning(rules);
+const { hypervelocityReferenceSpeed: HYPERVELOCITY_REFERENCE_SPEED } = contactTuning(rules);
 const cr = rules.contact;
 let defs: DefLibrary;
 let ferry: Vessel;
@@ -46,6 +46,17 @@ const impacts = (list: { a: string; b: string; speed: number }[], impulse = 0, r
 });
 /** The relative speed at which a part of the ferry (`side` 'a') or of the station ('b') meets the other at `tol`. */
 const atTol = (side: 'a' | 'b', tol: number): number => (tol * (ferry.mp.mass + station.mp.mass)) / (side === 'a' ? station.mp.mass : ferry.mp.mass);
+
+/** The time the ferry's capsule and the station's core, the hulls of the two, stop them against each other: each a spring that gives a fortieth of its size in stopping its own mass at its tolerance, the two in a row under the masses of the vessels. */
+const stop = (): number => {
+  const mass = (ferry.mp.mass * station.mp.mass) / (ferry.mp.mass + station.mp.mass);
+  const [a, b] = [ferry.parts[index(ferry, 'sc-capsule')]!, station.parts[index(station, 'sc-core')]!].map((p) => {
+    const box = p.def.bounds;
+    const depth = 0.025 * Math.cbrt((2 * box.radius) ** 2 * (box.yMax - box.yMin));
+    return ((Math.PI / 2) * depth * Math.sqrt(mass / p.def.dryMass)) / crashToleranceOf(p, rules);
+  });
+  return Math.hypot(a!, b!);
+};
 
 describe('the regimes of a collision', () => {
   it('reads the tolerance from the part, then from its contact points, then from the rules', () => {
@@ -77,8 +88,8 @@ describe('the regimes of a collision', () => {
     expect(plan.destroyB).toEqual([]);
     expect(plan.cutA).toEqual([]);
     expect(plan.crewA).toEqual([]);
-    // 13,200 N s on 11.15 t over 0.05 s is 2.4 g: no joint of either craft is that weak.
-    expect(plan.gA).toBeCloseTo((5500 * 2 * 1.2) / ferry.mp.mass / IMPACT_TIME / G0, 9);
+    // 13,200 N s on 11.15 t over the time the two hulls give is a few g: no joint of either craft is that weak.
+    expect(plan.gA).toBeCloseTo((5500 * 2 * 1.2) / ferry.mp.mass / stop() / G0, 9);
     expect(plan.gA).toBeLessThan(Math.min(...ferry.parts.filter((p) => p.parent >= 0).map((p) => p.def.joint.maxAccelG)));
   });
 
@@ -118,7 +129,7 @@ describe('the regimes of a collision', () => {
     const limits = [...new Set(ferry.parts.filter((p) => p.parent >= 0).map((p) => p.def.joint.maxAccelG))].sort((x, y) => x - y);
     for (const limit of limits) {
       for (const k of [0.99, 1.01]) {
-        const impulse = limit * k * G0 * IMPACT_TIME * ferry.mp.mass;
+        const impulse = limit * k * G0 * stop() * ferry.mp.mass;
         const plan = planCollision(rules, ferry, station, impacts([{ a: 'sc-capsule', b: 'sc-core', speed: 1 }], impulse));
         const want = ferry.parts.map((p, i) => (p.parent >= 0 && p.def.joint.maxAccelG < limit * k ? i : -1)).filter((i) => i >= 0);
         expect(plan.cutA).toEqual(want);
@@ -134,6 +145,31 @@ describe('the regimes of a collision', () => {
     for (const i of hard.cutA) {
       expect(hard.destroyA).not.toContain(i);
       expect(hard.destroyA).not.toContain(ferry.parts[i]!.parent);
+    }
+  });
+
+  it('THE STOP: what crushes deep stops what it carries gently; a blow that crushes the hull flat is the harder for it', () => {
+    const i = index(ferry, 'sc-capsule');
+    const gentle = { ...ferry, parts: ferry.parts.map((p, k) => (k === i ? { ...p, def: { ...p.def, crushDepth: 1 } } : p)) } as Vessel;
+    const g = (v: Vessel, impulse: number): number => planCollision(rules, v, station, impacts([{ a: 'sc-capsule', b: 'sc-core', speed: 2 }], impulse)).gA;
+    expect(g(gentle, 1e4)).toBeLessThan(0.7 * g(ferry, 1e4));
+    // Twice the blow is twice the g while the hulls give in proportion, and four times when they are crushed flat.
+    expect(g(ferry, 2e4) / g(ferry, 1e4)).toBeCloseTo(2, 9);
+    expect(g(ferry, 2e8) / g(ferry, 1e8)).toBeCloseTo(4, 9);
+  });
+
+  it('A SMALL PART DOES NOT STOP A SHIP: struck at a thruster of 35 kg she is stopped by the hull it is mounted on, about as gently as when the hull itself is struck, and a harder blow is the harder for it', () => {
+    const g = (a: string, speed: number): number => {
+      const mass = (ferry.mp.mass * station.mp.mass) / (ferry.mp.mass + station.mp.mass);
+      return planCollision(rules, ferry, station, impacts([{ a, b: 'sc-core', speed }], speed * mass)).gA;
+    };
+    let last = 0;
+    for (let speed = 0.1; speed < 200; speed *= 1.25) {
+      const at = g('sc-quad-1', speed);
+      expect(at / g('sc-capsule', speed), `${speed.toFixed(2)} m/s`).toBeGreaterThan(0.6);
+      expect(at / g('sc-capsule', speed), `${speed.toFixed(2)} m/s`).toBeLessThan(1.3);
+      expect(at, `${speed.toFixed(2)} m/s`).toBeGreaterThan(last);
+      last = at;
     }
   });
 

@@ -64,6 +64,8 @@ const UPDATED = having('update');
 const ACTUATORS = having('authority');
 const ACTUATED = having('actuate');
 const PUSHING = having('push');
+const ACTING = IN_ORDER.filter((k) => k.authority !== undefined || k.actuate !== undefined || k.push !== undefined);
+const RESTED = having('rested');
 const IN_AIR = having('air');
 const STANDING = having('feet');
 const TOUCHING = having('contact');
@@ -168,6 +170,16 @@ export function pushModules(vessel: Vessel, st: Structure, step: ModuleStep): Wr
   const out = clear(pushed);
   for (let i = 0; i < PUSHING.length; i++) PUSHING[i]!.push(vessel, st, step, out);
   return out;
+}
+
+/** Whether a held vessel's step may leave out authority, actuators and thrust (`KindHooks.idle`); what counts time then goes on by `restModules`. */
+export function modulesIdle(vessel: Vessel, st: Structure, step: ModuleStep): boolean {
+  for (let i = 0; i < ACTING.length; i++) if (ACTING[i]!.idle?.(vessel, st, step) !== true) return false;
+  return true;
+}
+
+export function restModules(st: Structure, dt: number): void {
+  for (let i = 0; i < RESTED.length; i++) RESTED[i]!.rested(st, dt);
 }
 
 /** Add the force of the air on the modules for the motion `air`. */

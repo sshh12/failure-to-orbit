@@ -7,8 +7,8 @@ import { G0 } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { TICKS_PER_SECOND, utOfTick } from '../clock';
 import { type CollisionPlan, planCollision } from '../contact/damage';
-import { destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
-import { settleStored, type StepResult, type Vessel } from '../vessel';
+import { blastTime, destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
+import { isControllable, settleStored, type StepResult, type Vessel } from '../vessel';
 import { eventPartId, findPartOfLineage, partKeyOf } from '../vessel/ids';
 import { computeMassProps } from '../vessel/massProps';
 import { applyImpulse, crewAliveOf, separateVessel } from '../vessel/split';
@@ -175,6 +175,8 @@ function applyPlan(island: IslandImpl, v: Vessel, ctx: StepContext, destroy: rea
     // The crews the blow takes (the plan's `crewA` / `crewB`: the crew's rule 3), on the vessel as the plan saw it.
     for (const i of crew) for (const m of v.parts[i]!.modules) if (m.type === 'command' && m.crew > 0) m.crewAlive = false;
     v.crewAlive = crewAliveOf(v.parts);
+    // (The structure names the seats the load is felt in: the living crews'.)
+    v.struct = null;
     ctx.events.push({ type: 'crewLost', ut: ctx.ut, vesselId: v.id, cause: 'Collision' });
   }
   if (destroy.length === 0 && cut.length === 0) return;
@@ -287,8 +289,8 @@ export function queueBlast(island: IslandImpl, source: Rec, events: readonly Sim
  * where the parts were destroyed) gives every other free member the share of its impulse that the member's
  * presented area cuts out of the sphere at its distance, capped like a piece's, when that changes its
  * velocity by at least the reach threshold. Members in slot order; a member on a conic leaves it. The
- * velocity change, taken over the nominal impact time, is an acceleration: every joint of the member that is
- * weaker breaks (the rule of a collision's joints). The blasts of a step are made when every member has been
+ * velocity change, taken over the time the blast takes to push the whole member (`blastTime`), is an acceleration: every
+ * joint of the member that is weaker breaks (the rule of a collision's joints). The blasts of a step are made when every member has been
  * stepped (`queueBlast`): on states of the new tick, in the order their explosions happened.
  *
  * WHO MAKES IT. The authoritative island: for the explosions of a step when the step is over; for those of an
@@ -340,11 +342,11 @@ export function blast(island: IslandImpl, source: Rec, events: readonly SimEvent
       applyImpulse(v, dir.x * push, dir.y * push, dir.z * push);
       // The push is a blow to its crew (the crew's rule 3, src/sim/dynamics/failure.ts): made wherever the push is, as the
       // push is - a pure function of the state it acts on.
-      loseCrewToBlow(v, push / v.mp.mass, 'Impact', ev.ut, island.report.events);
+      if (loseCrewToBlow(v, push / v.mp.mass, 'Impact', ev.ut, island.report.events)) other.controllable = isControllable(v);
       island.report.replan.push(v.id);
       if (inStep && island.recordOps && !island.outcomes.has(other)) island.outcomes.set(other, []);
       if (island.mode !== 'authoritative') continue;
-      const g = push / v.mp.mass / island.tuning.impactTime / G0;
+      const g = push / v.mp.mass / blastTime(dist) / G0;
       const cut: number[] = [];
       for (let i = 0; i < v.parts.length; i++) if (v.parts[i]!.parent >= 0 && g > v.parts[i]!.def.joint.maxAccelG) cut.push(i);
       if (cut.length > 0) breakJoints(island, other, cut, inStep);

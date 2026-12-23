@@ -63,8 +63,8 @@ describe('two pilots collide in orbit', () => {
   }, 120_000);
 
   it('the one whose ship ended still sees where the other flies: her ship as the server has it, and what she does with it', async () => {
-    const c = await crash(20, { ann: EGRET, bob: PELICAN });
-    expect(c.seen.bob.watch.loss?.cause).toBe("Collided with ANN's Heron (seeded) at 20 m/s");
+    const c = await crash(45, { ann: EGRET, bob: PELICAN });
+    expect(c.seen.bob.watch.loss?.cause).toBe("Collided with ANN's Heron (seeded) at 45 m/s");
     expect(own(c.ann.bot.session.peek())!.id).toBe(c.ann.vesselId);
     c.ann.bot.session.commands.setRcsEnabled(true);
     c.ann.bot.pilot = () => ({ ...STILL, translate: { x: 0, y: 1, z: 0 } });
@@ -77,12 +77,12 @@ describe('two pilots collide in orbit', () => {
   }, 120_000);
 
   it('hard enough to break them apart: the pilot whose cockpit broke off sits in that piece, by the page and by the server, and knows what broke the ship', async () => {
-    const c = await crash(18, { ann: KESTREL, bob: PELICAN });
+    const c = await crash(18, { ann: PELICAN, bob: PELICAN });
     expect(c.seen.ann.collisions).toEqual(c.seen.bob.collisions);
-    const piece = own(c.bob.bot.session.peek())!;
-    expect(piece.id).not.toBe(c.bob.vesselId);
-    expect(piece.parts.some((p) => p.craftId.startsWith(c.bob.craftId))).toBe(true);
-    expect(c.seat(c.bob)).toBe(piece.id);
-    expect(c.seen.bob.watch.damage?.cause).toBe("Collided with ANN's Heron (seeded) at 18 m/s");
+    const piece = own(c.ann.bot.session.peek())!;
+    expect(piece.id).not.toBe(c.ann.vesselId);
+    expect(piece.parts.some((p) => p.craftId.startsWith(c.ann.craftId))).toBe(true);
+    expect(c.seat(c.ann)).toBe(piece.id);
+    expect(c.seen.ann.watch.damage?.cause).toBe("Collided with BOB's Tern (seeded) at 18 m/s");
   }, 120_000);
 });

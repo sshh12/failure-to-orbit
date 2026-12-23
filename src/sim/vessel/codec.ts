@@ -61,7 +61,7 @@ import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, ModuleRt, Pa
  * (ascending index) its index and its solo id; a count, then for each part that states (ascending index) its index, one
  * byte (1 the origin, 2 the count, 3 both), the origin as two strings (craft, name), the count.
  */
-export const CODEC_VERSION = 6;
+export const CODEC_VERSION = 7;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -729,6 +729,7 @@ function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>): Wri
       rec.uint(p.panel.count);
     }
     rec.num(p.stress);
+    rec.num(p.wear);
     rec.bool(p.command !== null);
     if (p.command) {
       // Who sits where, and their g dose: the state of a command part. The rest is the definitions'.
@@ -1122,6 +1123,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
     const shielded = rec.bool();
     const panel = rec.bool() ? { index: rec.uint(), count: rec.uint() } : null;
     const stress = rec.num();
+    const wear = rec.num();
     let command: PartRuntime['command'] = null;
     if (rec.bool()) {
       // Saved: who sits where and their g dose; the rest is read from the definitions.
@@ -1144,7 +1146,7 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
 
     const current = partFingerprint(w.def);
     if (w.fingerprint !== current) throw new VesselDecodeError('fingerprint', `part "${instanceId}": definition "${w.id}" was ${w.fingerprint} when this was written and is ${current} now`);
-    v.parts.push(partFromSaved({ instanceId, resources, modules, temps }, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, command }));
+    v.parts.push(partFromSaved({ instanceId, resources, modules, temps }, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, wear, command }));
   }
   if (pr.left !== 0) throw new VesselDecodeError('block', `the parts block has ${pr.left} bytes this version does not read`);
   if (v.helm.craft >= crafts.length || (v.parts.length > 0 && v.helm.controlPart >= v.parts.length)) throw new VesselDecodeError('format', 'the helm names a craft or a part the vessel does not have');
@@ -1282,7 +1284,7 @@ interface SavedPart {
 function partFromSaved(
   saved: SavedPart,
   def: PartDef,
-  rest: { craft: number; parent: number; stageGroup: string; pos: PartRuntime['pos']; rot: PartRuntime['rot']; shielded: boolean; panel: PartRuntime['panel']; stress: number; command: PartRuntime['command'] },
+  rest: { craft: number; parent: number; stageGroup: string; pos: PartRuntime['pos']; rot: PartRuntime['rot']; shielded: boolean; panel: PartRuntime['panel']; stress: number; wear: number; command: PartRuntime['command'] },
 ): PartRuntime {
   const p = createPart(saved.instanceId, def, rest.stageGroup);
   const where = `part "${saved.instanceId}" (${def.id})`;
@@ -1312,6 +1314,7 @@ function partFromSaved(
   p.shielded = rest.shielded;
   p.panel = rest.panel;
   p.stress = rest.stress;
+  p.wear = rest.wear;
   p.command = rest.command;
   return p;
 }

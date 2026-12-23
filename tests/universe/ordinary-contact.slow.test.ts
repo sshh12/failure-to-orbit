@@ -9,7 +9,7 @@
  *       collisions): behind in 0 passes at 833 and at 208, its pilots told nothing. WHAT IS NOT MET IS NAMED, with how far
  *       behind and for how long (the lead's decision, not a wider number): at 833 the FIFTEEN COLLISIONS (135 members: for a
  *       second their steps cost some 1,000 units each, over a tick's 833 - by the rules' cost that island cannot hold real
- *       time); at 208 the one, seven and fifteen collisions and the bump. Their figures are held below as measured, each with
+ *       time); at 208 the one, seven and fifteen collisions. Their figures are held below as measured, each with
  *       a ceiling a little above it (the flights are counts: the same on every machine).
  *   (b) A WRECK IS HELD BY ITS MEAN, AND WHAT ITS DEAREST STEP COSTS IS SAID: the wreck of tens (contact-docking's
  *       `wreckOfTens`, Ann's capsule and 34 pieces meeting a few at a time; its mean step some 316 units, its dearest 1,582 in
@@ -269,7 +269,7 @@ interface Named {
 }
 
 describe('ordinary contact on a shared host at the allowance and at a quarter of it; the wreck of tens (request lead-26, the lead\'s first answer 5(a), (b))', () => {
-  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad, review 4's seven collisions - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen collisions and the bump at ${QUARTER}`, async () => {
+  it(`(a) ORDINARY CONTACT, passes of a control tick: the collision of two ferries and its wreck, the dockings of one to four ferries, the bump, the lander to rest and standing, a craft on its pad, review 4's seven collisions - behind in 0 passes at ${ALLOWANCE}, their pilots told nothing; the dockings, the bump, the lander and the pad behind in 0 at ${QUARTER} too; WHAT IS NOT MET, NAMED AND HELD AS MEASURED: the fifteen collisions at ${ALLOWANCE}, the one, seven and fifteen collisions at ${QUARTER}`, async () => {
     const setupOf = await lib();
     const lines: string[] = [];
     const held = [ONE, SEVEN, docking(1), docking(2), docking(3), docking(4), BUMP, LANDER, PAD];
@@ -282,15 +282,16 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
       // (Late, if ever, for one pass: on its clock again at the next.)
       expect(f.longest, `${scene.name} at ${ALLOWANCE}: passes in a row short of its due tick`).toBeLessThanOrEqual(1);
     }
-    for (const scene of [docking(1), docking(2), docking(3), docking(4), LANDER, PAD]) {
+    for (const scene of [docking(1), docking(2), docking(3), docking(4), BUMP, LANDER, PAD]) {
       const f = await fly(setupOf, scene, QUARTER);
       lines.push(said(scene.name, QUARTER, f));
       expect(f.behind, `${scene.name} at ${QUARTER}: passes behind`).toBe(0);
       expect(f.told, `${scene.name} at ${QUARTER}: told behind`).toBe(0);
+      if (scene === BUMP) expect(f.members, 'a bump at 3 m/s leaves both ferries whole').toBe(2);
     }
     // Named with how far behind and for how long, as measured (passes behind / ticks short at the most / ticks behind the live
     // clock at the end): the fifteen collisions at the allowance 3 / 2 / 6 of 360 passes; at a quarter of it the one collision
-    // 40 / 2 / 116 of 900, the seven 107 / 6 / 888 of 360, the fifteen 118 / 7 / 1,083 of 360, the bump 68 / 3 / 255 of 360.
+    // 40 / 2 / 116 of 900, the seven 107 / 6 / 888 of 360, the fifteen 118 / 7 / 1,083 of 360.
     // (A quarter is just what the wreck of one collision weighs a tick, 200 to 220 units: a few units of contact points more or
     // less move its passes far and its cost little.) Each is told 'behind' once, at its first fall.
     const named: Named[] = [
@@ -298,7 +299,6 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
       { scene: ONE, allowance: QUARTER, behind: 48, mostShort: 3, lost: 140 },
       { scene: SEVEN, allowance: QUARTER, behind: 125, mostShort: 8, lost: 1_000 },
       { scene: FIFTEEN, allowance: QUARTER, behind: 135, mostShort: 9, lost: 1_250 },
-      { scene: BUMP, allowance: QUARTER, behind: 80, mostShort: 4, lost: 300 },
     ];
     for (const n of named) {
       const f = await fly(setupOf, n.scene, n.allowance);

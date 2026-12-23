@@ -55,9 +55,10 @@ import {
   type PortMeasure,
 } from '../contact/capture';
 import type { SoftSpec } from '../contact/pass';
+import { lighterSides } from '../vessel/bridges';
 import { dockBase, dockMerge, undock } from '../vessel/dock';
 import { findPartByKey, partKeyOf } from '../vessel/ids';
-import { computeMassProps, partMass } from '../vessel/massProps';
+import { computeMassProps } from '../vessel/massProps';
 import { derivedPortState } from '../vessel/modules/dockingPortState';
 import { structureOf } from '../vessel/structure';
 import type { StepContext, Vessel } from '../vessel/types';
@@ -609,13 +610,14 @@ export function undockPort(island: IslandImpl, rec: Rec, part: number, impulse =
  * acceleration: the change of the body rate over the step) against `hard.maxTorque`, each the weaker port's.
  * Over the limit for `docking.linkBreakTime` in a row, the link breaks: the island's `release` operation on
  * the vessel (no spring), a `jointBroken` event, the pieces nascent. A link of a ring (its removal divides
- * nothing) carries no load by this rule. Both kinds of island keep the count; only the authoritative breaks.
+ * nothing) carries no load by this rule. NOR DOES ANY LINK OF A VESSEL HELD ON THE BODY: the ground carries each part where
+ * it stands, and nothing accelerates one side of a link by the other. Both kinds of island keep the count; only the authoritative breaks.
  */
 export function strainOf(island: IslandImpl, rec: Rec): void {
   const v = rec.vessel;
   const id = v.id;
   const had = island.captures.some((c) => c.a === id && c.b === id);
-  if (v.links.length === 0) {
+  if (v.links.length === 0 || v.hold !== null) {
     if (had) for (const c of island.captures.slice()) if (c.a === id && c.b === id) dropSlot(island, c);
     return;
   }
@@ -625,6 +627,7 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
   if (!had && accel < 1e-3 && alpha < 1e-6) return;
   const breakTicks = ticksOf(island.deps.rules.docking.linkBreakTime);
   let broke: number | null = null;
+  const sides = lighterSides(v);
   for (let k = 0; k < v.links.length; k++) {
     const l = v.links[k]!;
     const slot = island.captures.find((c) => c.a === id && c.b === id && c.aPort === l.a && c.bPort === l.b);
@@ -632,7 +635,7 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
     const pb = portsOf(v).find((p) => p.part === l.b);
     let over = false;
     if (pa && pb) {
-      const side = lighterSide(v, k);
+      const side = sides[k]!;
       if (side !== null) over = side.mass * accel > Math.min(pa.def.hard.maxForce, pb.def.hard.maxForce) || side.inertia * alpha > Math.min(pa.def.hard.maxTorque, pb.def.hard.maxTorque);
     }
     if (!over) {
@@ -653,59 +656,6 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
   pushEvents(island, [{ type: 'jointBroken', ut: island.ut, vesselId: id, partId: partKeyOf(v, l.a) }]);
   if (island.recordOps) pushOp(island, { tick: island.tick, vesselId: id, body: op, checksum: null });
   undockPort(island, rec, l.a, false);
-}
-
-/** The lighter of the two sides link `k` joins (mass, kg; its parts as point masses about its own centre of mass: kg m^2), or null when its removal divides nothing (a ring). */
-function lighterSide(v: Vessel, k: number): { mass: number; inertia: number } | null {
-  const n = v.parts.length;
-  // Connected components without the link: the tree's joints and every other link.
-  const group = new Int32Array(n).fill(-1);
-  const adj: number[][] = Array.from({ length: n }, () => []);
-  for (let i = 0; i < n; i++) {
-    const p = v.parts[i]!.parent;
-    if (p >= 0) {
-      adj[i]!.push(p);
-      adj[p]!.push(i);
-    }
-  }
-  for (let j = 0; j < v.links.length; j++) {
-    if (j === k) continue;
-    adj[v.links[j]!.a]!.push(v.links[j]!.b);
-    adj[v.links[j]!.b]!.push(v.links[j]!.a);
-  }
-  const l = v.links[k]!;
-  const stack = [l.a];
-  group[l.a] = 0;
-  while (stack.length > 0) {
-    const i = stack.pop()!;
-    for (const j of adj[i]!) {
-      if (group[j] === 0) continue;
-      group[j] = 0;
-      stack.push(j);
-    }
-  }
-  if (group[l.b] === 0) return null;
-  const sides = [
-    { mass: 0, sum: v3.zero() },
-    { mass: 0, sum: v3.zero() },
-  ];
-  for (let i = 0; i < n; i++) {
-    const s = sides[group[i] === 0 ? 0 : 1]!;
-    const m = partMass(v.parts[i]!);
-    s.mass += m;
-    s.sum = v3.addScaled(s.sum, v.parts[i]!.pos, m);
-  }
-  const light = sides[0]!.mass <= sides[1]!.mass ? 0 : 1;
-  const s = sides[light]!;
-  if (!(s.mass > 0)) return null;
-  const com = v3.scale(s.sum, 1 / s.mass);
-  let inertia = 0;
-  for (let i = 0; i < n; i++) {
-    if ((group[i] === 0 ? 0 : 1) !== light) continue;
-    const d = v3.dist(v.parts[i]!.pos, com);
-    inertia += partMass(v.parts[i]!) * d * d;
-  }
-  return { mass: s.mass, inertia };
 }
 
 // -------------------------------------------------------------------------------------- operations

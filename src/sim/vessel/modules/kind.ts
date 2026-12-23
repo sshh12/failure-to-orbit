@@ -179,6 +179,15 @@ export interface KindHooks<K extends ModuleType> {
   /** `u`: the torque command per VES axis, -1..1; `translate`: the translation command. Adds what acts by it to `out`. */
   readonly actuate?: (vessel: Vessel, st: Structure, u: Vec3, translate: Vec3, authority: Authority, step: ModuleStep, out: Wrench) => void;
   readonly push?: (vessel: Vessel, st: Structure, step: ModuleStep, out: Wrench) => void;
+  /**
+   * ON A VESSEL HELD ON THE BODY: whether `authority`, `actuate` and `push` would leave the modules as they are (but for what
+   * `rested` counts) and give nothing. When every kind says so the step leaves the three out. A function of the state and the
+   * levers alone, so that a server and a replica leave out the same steps. A kind that has one of the three and not this is
+   * never left out.
+   */
+  readonly idle?: (vessel: Vessel, st: Structure, step: ModuleStep) => boolean;
+  /** The step that was left out: what counts the time in the modules' state. */
+  readonly rested?: (st: Structure, dt: number) => void;
   /** Adds the force of the air to `out`. Asked for motions that are only tried: nothing of the vessel is written here. */
   readonly air?: (vessel: Vessel, st: Structure, air: ModuleAir, out: Force) => void;
   /**

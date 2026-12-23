@@ -131,6 +131,8 @@ export interface PartRuntime {
   panel: { index: number; count: number } | null;
   /** Seconds the joint to the parent has been over its acceleration / q-alpha limit. */
   stress: number;
+  /** How far sliding on the ground has worn the part: 0 = whole, 1 = worn through (dynamics/crush.ts). */
+  wear: number;
   /** Set on a part with a command module: crew, cockpit, cameras and the remote flag of this part. */
   command: CommandRuntime | null;
   /**

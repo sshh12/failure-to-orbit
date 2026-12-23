@@ -26,7 +26,7 @@ import { FERRY } from './hostRig';
 import { Replica, rigWithMessages } from './replica';
 
 /** The speed the two craft meet at, m/s: above the crash tolerance of every part of both (asserted in the scene). */
-const CLOSING = 15;
+const CLOSING = 25;
 
 describe('the order of the stream: a frame of tick T is made after, and handed after, every operation stamped T or earlier', () => {
   it(`two piloted craft of one island meet at ${CLOSING} m/s, ABOVE THE CRASH TOLERANCE OF EVERY PART OF BOTH, and break up (a \`split\` and a \`destroy\` at the tick of the collision), a frame asked at every tick: a session that has operations still to take is given NO key and no delta; once it has taken them, the key of that same tick names, slot by slot, the members its replica holds after those operations`, async () => {

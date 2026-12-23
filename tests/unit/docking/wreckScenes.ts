@@ -191,7 +191,7 @@ export function wreckOfTens(s: Setup, pieces: readonly Vessel[]): SharedScene {
  * (its derived id is the retired one: the two are of one wreck). Flown `ticks` (6 s).
  * THE STRIKE'S SPEED UNDER THE CRASH LAW: the welded tower (5.3 t) meets the 12 t adapter at
  * |v_rel| x 12 / 17.3 and its struck part is destroyed over 6 m/s (from 8.65 m/s of closing); the panel's joint is cut by
- * the solve's change of velocity, (1 + restitution) times that, over `impactTime` - over its 12 g from 7.07 m/s. The strike
+ * the solve's change of velocity, (1 + restitution) times that, over the time in which the two struck parts give. The strike
  * is 8 m/s, inside that window (the tower meets the adapter at 5.55 m/s, its joint takes 13.6 g); it was 12 until the law.
  */
 export const PILE_PAIR_BUDGET = 1;

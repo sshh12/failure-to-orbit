@@ -78,6 +78,8 @@ export class FlightLossWatch {
   private fromOrbit = false;
   private peakLoad = { air: 0, g: 0, ut: -Infinity };
   private met: { speed: number; what: 'ground' | 'water' | 'launch pad' } | null = null;
+  /** The last collision that destroyed no part, and its time: a joint that gives way with it is its doing. */
+  private struck: { loss: FlightLoss; ut: number } | null = null;
   /** The ships around, as they were last seen whole, and the callsign of another pilot who owns one: what is hit may be gone in the snapshot that tells it. */
   private readonly others = new Map<string, { name: string; callsign: string | null }>();
   /** The link is lost; the universe time it came back at; and the parts the ship had when it was lost (null: looked at). */
@@ -160,7 +162,7 @@ export class FlightLossWatch {
 
   private begin(id: string): void {
     this.shipId = id;
-    this.first = this.last = this.met = null;
+    this.first = this.last = this.met = this.struck = null;
     this.standing = 0;
     this.fromFar = this.fromOrbit = false;
     this.built = { shield: false, canopies: false };
@@ -199,7 +201,8 @@ export class FlightLossWatch {
         this.met = { speed: e.speed, what: 'water' };
         return;
       case 'jointBroken':
-        if (!this.low()) this.note(this.brokeUp(where), s);
+        if (this.struck?.ut === e.ut) this.note(this.struck.loss, s);
+        else if (!this.low()) this.note(this.brokeUp(where), s);
         else if (this.met?.what === 'launch pad') this.note(this.hitGround(), s);
         return;
       case 'collision': {
@@ -212,8 +215,9 @@ export class FlightLossWatch {
           if (this.low()) this.met = { speed: e.relSpeed, what: 'launch pad' };
           return;
         }
-        if (e.partsDestroyed.length === 0) return;
-        this.note({ cause: `Collided with ${whom?.callsign ? `${whom.callsign}'s ` : ''}${whom?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null }, s);
+        const loss: FlightLoss = { cause: `Collided with ${whom?.callsign ? `${whom.callsign}'s ` : ''}${whom?.name ?? 'another craft'} at ${speed(e.relSpeed)}`, advice: null };
+        if (e.partsDestroyed.length === 0) this.struck = { loss, ut: e.ut };
+        else this.note(loss, s);
         return;
       }
       case 'partDestroyed':

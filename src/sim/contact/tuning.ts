@@ -21,8 +21,7 @@ export const CONTACT_TUNING_FIELDS = [
   'penetrationSlop',
   'correctionFraction',
   'correctionMaxSpeed',
-  // The damage regimes: the time a collision's velocity change is taken over, the speed a hypervelocity impactor's removed mass is measured by, the least velocity change by which a blast reaches a vessel.
-  'impactTime',
+  // The damage regimes: the speed a hypervelocity impactor's removed mass is measured by, the least velocity change by which a blast reaches a vessel.
   'hypervelocityReferenceSpeed',
   'explosionReachMinDeltaV',
   // The rolling resistance of a contact that rests; how long a pair's collisions are one that was told.

@@ -21,9 +21,8 @@
  * vessel-scaled stiffness, 4e6 N/m for 20 t, damping ratio 0.3) and v x 0.0176 s when four share it: 8.7 cm for the
  * crushed gear at 5.2 m/s, 19.6 cm for the capsule's side as the lander topples onto it on the slope.
  *
- * THE SOFT LANDINGS (the legs hold) ARE THE BUILD'S BEFORE THE CURE TO THE BIT: the digest of the lander's state hash at
- * every tick of 15 s, recorded by the export of 1a7b0afa (before the cure: its src/sim is 229a52c0's; library
- * 526b7085c323ca6a). The state hash is of the simulation projection: a change of a definition's looks does not move it.
+ * THE SOFT LANDINGS (the legs hold) FLY AS RECORDED, TO THE BIT: the digest of the lander's state hash at every tick of
+ * 15 s. The state hash is of the simulation projection: a change of a definition's looks does not move it.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -41,10 +40,10 @@ beforeAll(async () => {
 });
 
 const SOFT_DIGESTS: Record<string, string> = {
-  '0 deg 2.5 m/s': '5bd87daa1038dca5',
-  '0 deg 3.8 m/s': '1d027fbb66af751f',
-  '10 deg 2.5 m/s': '3e0805c74997eac5',
-  '10 deg 3.8 m/s': '9f03416da9ddb708',
+  '0 deg 2.5 m/s': '702f2697f57ac71e',
+  '0 deg 3.8 m/s': '803d15b162793053',
+  '10 deg 2.5 m/s': 'd0f4f417d05a1425',
+  '10 deg 3.8 m/s': '66041c82b702829f',
 };
 
 const table: string[] = [];
@@ -65,7 +64,7 @@ describe('a craft whose legs give way meets the ground', () => {
   for (const slope of [0, 10]) {
     for (const speed of [2.5, 3.8]) {
       const label = `${slope} deg ${speed} m/s`;
-      it(`${label}: the legs hold, the lander sleeps on them, and every tick is the build's before the cure`, () => {
+      it(`${label}: the legs hold, the lander sleeps on them, and every tick is as recorded`, () => {
         const env = moonSlope(slope);
         const f = fly(env, dropUpright(defs, env, slope, 0.02, speed), SOFT_SECONDS, true);
         lawHolds(f, label);

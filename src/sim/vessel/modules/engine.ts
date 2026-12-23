@@ -471,6 +471,18 @@ export const engine: ModuleKind<'engine'> = {
   authority: gimbalAuthority,
   actuate: (_vessel, st, u) => aimGimbals(st, u),
   push: pushEngines,
+  // (No engine burns, spools, swings or is asked to, and each reads what a step at rest leaves in it.)
+  idle(_vessel, st, { lever, pressure }) {
+    for (const { def, state: s, rt, gimbalRange } of st.fitted.engine) {
+      if (rt.lit || s.throttleActual !== 0 || s.thrust !== 0 || s.massFlow !== 0 || s.ambientPressure !== pressure || s.pressureRatio !== 1e6) return false;
+      if (s.active && !s.flameout && (def.fixedBurn ? rt.started && rt.burnLeft > 0 : lever > 0)) return false;
+      if (gimbalRange > 0 && (s.gimbal[0] !== 0 || s.gimbal[1] !== 0 || rt.cmdX !== 0 || rt.cmdZ !== 0)) return false;
+    }
+    return true;
+  },
+  rested(st, dt) {
+    for (const { state } of st.fitted.engine) if (state.shutdownAge >= 0) state.shutdownAge += dt;
+  },
   wakes: enginesWake,
   drives: { words: 'has an engine burning', asked: 'always', now: anyEngineBurning, answers: (vessel, controls) => controls.throttle > 0 && hasArmedEngine(vessel) },
   actions: {

@@ -4,19 +4,19 @@
  * piece a member as the island makes it), and at every tick, from outside the simulation, where each contact probe of each
  * member stands against the ground and how fast its point moves toward it:
  *
- * - THE MEETING SPEED OF A PROBE is its point's WHOLE speed against the turning ground (or the water on it) - normal and
- *   tangential - at the END OF THE TICK BEFORE the tick at whose end it stands in or on the surface (`approachSpeed`), and at
- *   the end of that tick (`afterSpeed`, when its part is still there); the share of it along the surface's normal is kept
- *   beside it (`approach`, `after`: what the rule judged before request contact-docking-15). The simulation judges the speed
+ * - THE MEETING SPEED OF A PROBE is the speed of its point INTO the turning ground (or the water on it), along the surface's
+ *   normal, at the END OF THE TICK BEFORE the tick at whose end it stands in or on the surface (`approach`), and at
+ *   the end of that tick (`after`, when its part is still there); its whole speed is kept beside it for the table
+ *   (`approachSpeed`, `afterSpeed`). The simulation judges the speed
  *   at the sub-step it first touches, which lies between the two: `approach` exceeds it by at most one tick of gravity (1.6
  *   cm/s on the Moon, 8.2 cm/s on the Earth) when nothing else of the craft is touching, and `after` is below it when
  *   something is.
  * - A PART'S TOLERANCE is its probes' own (`Probe.crash`, on water `Probe.crashWater`: the definitions' of an authored contact
  *   point, a leg pad's included; the structural 6 m/s of a probe the engine synthesises from the bounds and of a leg's hinge).
  * - THE LAW (the lead's): A PART IS DESTROYED OR BREAKS OFF WHEN THE SPEED AT WHICH IT MEETS WHAT IT
- *   HITS IS OVER ITS CRASH TOLERANCE, whatever happened to the legs before it - the WHOLE speed. A part's meeting is OVER when
- *   both `approachSpeed` and `afterSpeed` exceed its probe's tolerance (`afterSpeed` absent: the part was gone at the end of
- *   that tick); EDGE when only `approachSpeed` does.
+ *   HITS IS OVER ITS CRASH TOLERANCE, whatever happened to the legs before it - the speed into the surface; what it does along
+ *   it is friction's and wear's. A part's meeting is OVER when both `approach` and `after` exceed its probe's tolerance
+ *   (`after` absent: the part was gone at the end of that tick); EDGE when only `approach` does.
  * - THE DROPS: from a height at rest (the table of builder 18), or MEETING THE SURFACE at a stated sink rate and sideways speed
  *   (`sink`, `lateral`; the craft's lowest point 5 cm over it), on flat ground at the pole or at the equator (where the ground
  *   turns under the craft and its own motion is taken off), on a plane of `slopeDeg`, on the Earth's sea.
@@ -104,10 +104,10 @@ export interface Meet {
   part: string;
   kind: 'pad' | 'crushed' | 'probe';
   tick: number;
-  /** The share along the surface's normal (what the rule judged before request contact-docking-15). */
+  /** THE MEETING SPEED: along the surface's normal, into it. */
   approach: number;
   after: number | null;
-  /** THE MEETING SPEED: the whole speed against the surface. */
+  /** The whole speed against the surface. */
   approachSpeed: number;
   afterSpeed: number | null;
   tol: number;
@@ -439,14 +439,14 @@ export function fall(defs: DefLibrary, d: Drop): FallResult {
     if (touchdownTick >= 0 && tick - touchdownTick >= AFTER_S * TPS) break;
     if (touchdownTick < 0 && tick >= fallTicks + AFTER_S * TPS) break;
   }
-  // THE LAW BY THE WHOLE SPEED.
-  const over = (m: Meet): boolean => m.approachSpeed > m.tol && (m.afterSpeed === null || m.afterSpeed > m.tol);
+  // THE LAW BY THE SPEED INTO THE SURFACE.
+  const over = (m: Meet): boolean => m.approach > m.tol && (m.after === null || m.after > m.tol);
   const parts: PartFate[] = [...instance].map(([inst, def]) => {
     const list = meets.get(inst) ?? [];
     let worst: Meet | null = null;
-    for (const m of list) if (!worst || m.approachSpeed - m.tol > worst.approachSpeed - worst.tol) worst = m;
+    for (const m of list) if (!worst || m.approach - m.tol > worst.approach - worst.tol) worst = m;
     const aliveIn = island.members.find((m) => m.vessel.parts.some((p) => p.instanceId === inst))?.vessel.id ?? null;
-    const verdict: PartFate['verdict'] = list.length === 0 ? 'never met' : list.some(over) ? 'OVER' : list.some((m) => m.approachSpeed > m.tol) ? 'EDGE' : 'under';
+    const verdict: PartFate['verdict'] = list.length === 0 ? 'never met' : list.some(over) ? 'OVER' : list.some((m) => m.approach > m.tol) ? 'EDGE' : 'under';
     return { part: inst, def, first: list[0] ?? null, worst, destroyed: destroyed.get(inst) ?? null, aliveIn, brokeOff: brokeOff.get(inst) ?? null, verdict };
   });
   const faults: string[] = [];
@@ -455,7 +455,7 @@ export function fall(defs: DefLibrary, d: Drop): FallResult {
     const m = (meets.get(p.part) ?? []).find(over)!;
     // Destroyed, or broke off (left the craft as a piece) at or after the meeting.
     const kept = p.destroyed === null && (p.brokeOff === null || p.brokeOff.tick < m.tick - 1);
-    if (kept) faults.push(`${p.part} met the ${surface.water ? 'water' : 'ground'} at ${m.approachSpeed.toFixed(2)} m/s (normal ${m.approach.toFixed(2)}; ${m.kind}, tick ${m.tick}) over its tolerance ${m.tol} and is ${p.aliveIn ? `alive in ${p.aliveIn}` : 'gone'}${p.brokeOff ? `, broke off at ${p.brokeOff.tick}` : ''}`);
+    if (kept) faults.push(`${p.part} met the ${surface.water ? 'water' : 'ground'} at ${m.approach.toFixed(2)} m/s (whole ${m.approachSpeed.toFixed(2)}; ${m.kind}, tick ${m.tick}) over its tolerance ${m.tol} and is ${p.aliveIn ? `alive in ${p.aliveIn}` : 'gone'}${p.brokeOff ? `, broke off at ${p.brokeOff.tick}` : ''}`);
   }
   const end = island.members.map((m) => {
     const v = m.vessel;

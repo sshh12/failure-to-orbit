@@ -1,6 +1,6 @@
 {
  "description": "The milestones of lunar-direct observed by the session of createSession (the objectives observer of src/universe): ids, times and data as float64 bit patterns. Recorded by tests/unit/session/recordMilestones.ts.",
- "hash": "c511b28698638109",
+ "hash": "bd4e70ee3707a945",
  "steps": 596915,
  "milestones": [
   {
@@ -11,7 +11,7 @@
     "altitude": "40535655c4bf0000",
     "deltaVRemaining": "40d3b363062224c1",
     "gDose": "0000000000000000",
-    "gLoad": "3ff0473696e1bf0f",
+    "gLoad": "3ff0473696e1bf0e",
     "horizontalSpeed": "3f16c4eef5dfa14b",
     "incompleteQueries": "0000000000000000",
     "latitudeDeg": "4032fcd07852f460",
@@ -19,7 +19,7 @@
     "mass": "4144de81a1460f22",
     "maxTempFraction": "3fda83a81bb119b0",
     "met": "3f81111000000000",
-    "peakG": "3ff0473696e1bf0f",
+    "peakG": "3ff0473696e1bf0e",
     "peakGDose": "0000000000000000",
     "propellantFraction:ascent": "3ff0000000000000",
     "propellantFraction:descent": "3ff0000000000000",

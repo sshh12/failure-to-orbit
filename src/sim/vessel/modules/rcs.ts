@@ -198,6 +198,10 @@ export const rcs: ModuleKind<'rcs'> = {
   },
   authority: thrusterAuthority,
   actuate: fireThrusters,
+  idle(_vessel, st) {
+    for (const { rt } of st.fitted.rcs) if (rt.firing || rt.pulseCooldown > 0) return false;
+    return true;
+  },
   wakes: (vessel, _st, controls) => rcsTranslationActive(vessel, controls.translate),
   drives: {
     words: 'is firing its thrusters',

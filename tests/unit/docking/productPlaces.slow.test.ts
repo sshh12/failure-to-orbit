@@ -1,6 +1,6 @@
 /**
- * THE PRODUCT'S OWN PLACES ARE AT REST UNDER THE CRASH LAW (builder 23, the lead's item 2 of 2026-12-08, after 9fbf205a: a part
- * is judged by the WHOLE speed at which it meets the ground, the ground's own turn taken off). A placement on the ground is
+ * THE PRODUCT'S OWN PLACES ARE AT REST UNDER THE CRASH LAW (a part is judged by how fast it is driven into the ground and
+ * worn by what it slides, the ground's own turn taken off). A placement on the ground is
  * at rest on the ground: if a start gave a craft a speed against the surface it stands on, the law would judge it now.
  *
  * Through the product's own path (the local session: the scenario's start placed and, for a landed start, set down by
