@@ -203,7 +203,7 @@ function probesOf(v: Vessel, state: { r: Vec3; v: Vec3 }, spin: Vec3, radius: nu
     counts.set(pr.part, k + 1);
     view(`${partKey(v, pr.part)}#${k}`, pr.part, 'probe', pr, pr);
   }
-  for (const lg of st.legs) {
+  for (const lg of st.fitted.legs) {
     if (lg.state.deploy < 0.999) continue;
     for (let l = 0; l < lg.probes.length; l++) {
       const pr = lg.probes[l]!;

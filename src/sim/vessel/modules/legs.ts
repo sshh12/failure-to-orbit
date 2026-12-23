@@ -2,10 +2,10 @@
  * Landing legs: deployment animation state and the foot-pad probe geometry. The telescoping strut force law is
  * evaluated with the contact model (dynamics/contact.ts).
  */
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { newProbe, partPoint, STRUCTURAL_CRASH_TOLERANCE } from '../geometry';
-import type { LegsRef, Structure } from '../structure';
-import type { LegsDef, Vessel } from '../types';
+import type { Probe, Structure } from '../structure';
+import type { LegsDef, LegsState, ModuleRuntimes, Vessel } from '../types';
 import type { ModuleKind } from './kind';
 
 declare module '../types' {
@@ -15,6 +15,24 @@ declare module '../types' {
       /** 0 = retract, 1 = deploy. */
       target: number;
     };
+  }
+}
+
+export interface LegsRef {
+  part: number;
+  mod: number;
+  def: LegsDef;
+  state: LegsState;
+  rt: ModuleRuntimes['legs'];
+  /** The pads, of `Structure.feet`. */
+  probes: Probe[];
+  /** Per leg: unit strut axis (foot -> hinge) in VES for the deployed geometry. */
+  strut: Vec3[];
+}
+
+declare module '../structure' {
+  interface ModuleRefs {
+    legs: LegsRef;
   }
 }
 
@@ -45,8 +63,8 @@ export function legFootLocal(def: LegsDef, l: number, deploy: number): [number, 
  * ground there (dynamics/contact.ts).
  */
 function updateLegs(vessel: Vessel, st: Structure, dt: number): void {
-  for (let i = 0; i < st.legs.length; i++) {
-    const ref = st.legs[i]!;
+  for (let i = 0; i < st.fitted.legs.length; i++) {
+    const ref = st.fitted.legs[i]!;
     const s = ref.state;
     const target = ref.rt.target;
     if (s.deploy !== target) {
@@ -81,16 +99,13 @@ function updateLegs(vessel: Vessel, st: Structure, dt: number): void {
   }
 }
 
-/** True while any leg is between its end positions. */
-export function legsMoving(vessel: Vessel): boolean {
-  for (const p of vessel.parts) {
-    for (let m = 0; m < p.modules.length; m++) {
-      const ms = p.modules[m]!;
-      const rt = p.rt[m]!;
-      if (ms.type === 'legs' && rt.type === 'legs' && ms.deploy !== rt.target) return true;
-    }
+/** The pads of the locked legs: a pad takes load only on one of those, a collapsed leg's at its crushed length. */
+function pads(st: Structure, visit: (probe: Probe, crushed: number) => void): void {
+  for (let i = 0; i < st.fitted.legs.length; i++) {
+    const { state, probes } = st.fitted.legs[i]!;
+    if (state.deploy < LEG_LOCKED) continue;
+    for (let l = 0; l < probes.length; l++) visit(probes[l]!, state.broken[l] ? state.compression[l]! : -1);
   }
-  return false;
 }
 
 export const legs: ModuleKind<'legs'> = {
@@ -130,12 +145,39 @@ export const legs: ModuleKind<'legs'> = {
       pr.legs = ref;
       pr.leg = l;
       ref.probes.push(pr);
+      s.feet.push(pr);
       // The hinge fitting is a structural probe that is always active, so a gear assembly with stowed or
       // collapsed legs (or one flying alone after a break-up) still meets the ground.
       s.probes.push(newProbe(at.part, hinge, LEG_HINGE_PROBE_RADIUS, NaN, NaN, NaN, STRUCTURAL_CRASH_TOLERANCE, STRUCTURAL_CRASH_TOLERANCE));
       s.baseY = Math.min(s.baseY, hinge.y - LEG_HINGE_PROBE_RADIUS);
     }
-    s.legs.push(ref);
+    s.fitted.legs.push(ref);
   },
   update: (vessel, st, step) => updateLegs(vessel, st, step.dt),
+  feet: pads,
+  contact: (_vessel, st, at) => pads(st, at.touch),
+  aloft(st) {
+    for (const { state } of st.fitted.legs) {
+      for (let l = 0; l < state.contact.length; l++) {
+        state.contact[l] = false;
+        // A collapsed leg keeps the length it was crushed by.
+        if (!state.broken[l]) state.compression[l] = 0;
+      }
+    }
+  },
+  moving: (st) => st.fitted.legs.some(({ state, rt }) => state.deploy !== rt.target),
+  actions: {
+    // (Always live: the gear stage of a craft whose gear is down already is a harmless press, never a silent skip to the
+    // stage behind it.)
+    deployLegs: {
+      run(vessel, at, _action, ctx) {
+        const down = at.some(({ rt }) => rt.target !== 1);
+        for (const { state, rt } of at) {
+          rt.target = 1;
+          if (ctx.instant) state.deploy = 1;
+        }
+        if (down) ctx.events.push({ type: 'legsToggled', ut: ctx.ut, vesselId: vessel.id, deployed: true });
+      },
+    },
+  },
 };

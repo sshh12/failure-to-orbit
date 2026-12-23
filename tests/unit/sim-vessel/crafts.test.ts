@@ -286,7 +286,7 @@ describe('per-craft stage stacks and flow groups', () => {
     expect(engineOf(v, 'ferry-a').thrust).toBe(0);
     expect(tank(v, 'ferry-a')).toBe(a0);
     expect(tank(v, 'ferry-b')).toBeLessThan(b0 - 1);
-    expect(structureOf(v).engines.find((e) => v.parts[e.part]!.craft === 1)!.tanks.flat().every((t) => v.parts[t.part]!.craft === 1)).toBe(true);
+    expect(structureOf(v).fitted.engine.find((e) => v.parts[e.part]!.craft === 1)!.tanks.flat().every((t) => v.parts[t.part]!.craft === 1)).toBe(true);
 
     // B's second stage drops B's service module; A's is untouched and the vessel stays an assembly.
     const parts = v.parts.length;

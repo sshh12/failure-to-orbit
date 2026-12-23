@@ -3,7 +3,7 @@
  * readouts, the integration predicate and the state hash.
  */
 import { hasCommandAuthority } from './modules/remoteCommand';
-import type { TimedStageAction } from '@/core/contracts/defs';
+import type { ModuleType, TimedStageAction } from '@/core/contracts/defs';
 import type { ChuteEnvelope, CraftSnapshot, FidelityTier, PartSnapshot, Readouts, StageInfo, VesselSituation, VesselSnapshot } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
@@ -15,9 +15,8 @@ import { stateHash } from './codec';
 import { fairingOfPanel, partKeyOf } from './ids';
 import { computeMassProps, isGroundFixed, partDryMass } from './massProps';
 import { ispAt } from './modules/engine';
-import type { ModuleCause } from './modules/kind';
 import { chuteEnvelope } from './modules/parachute';
-import { moduleActing, moduleView } from './modules/registry';
+import { moduleActing, moduleFeet, moduleView } from './modules/registry';
 import { anyPending, helmCraft, legsDeployed, nextLiveStage } from './staging';
 import { structureOf } from './structure';
 import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
@@ -768,19 +767,14 @@ function probeClearance(vessel: Vessel, env: VesselEnvironment): number {
     if (clamped && isGroundFixed(vessel.parts[pr.part]!)) continue;
     consider(pr.x, pr.y, pr.z, pr.radius);
   }
-  for (const lg of st.legs) {
-    for (let l = 0; l < lg.probes.length; l++) {
-      if (lg.state.deploy < 0.999) continue;
-      const pr = lg.probes[l]!;
-      if (!lg.state.broken[l]) consider(pr.x, pr.y, pr.z, pr.radius);
-      else {
-        // What is left of a collapsed leg: its pad moved up the strut by the length it was crushed by (dynamics/contact.ts).
-        const sv = lg.strut[l]!;
-        const c = lg.state.compression[l]!;
-        consider(pr.x + c * sv.x, pr.y + c * sv.y, pr.z + c * sv.z, pr.radius);
-      }
+  moduleFeet(st, (pr, crushed) => {
+    if (crushed < 0) consider(pr.x, pr.y, pr.z, pr.radius);
+    else {
+      // What is left of a collapsed leg: its pad moved up the strut by the length it was crushed by (dynamics/contact.ts).
+      const sv = pr.legs!.strut[pr.leg]!;
+      consider(pr.x + crushed * sv.x, pr.y + crushed * sv.y, pr.z + crushed * sv.z, pr.radius);
     }
-  }
+  });
   return Math.max(0, lowest - env.radius - surface);
 }
 
@@ -800,8 +794,8 @@ export function needsIntegration(vessel: Vessel, env: VesselEnvironment): boolea
   return integrationCause(vessel, env) !== null;
 }
 
-/** Why a vessel must be integrated (the rules of `needsIntegration`, the first that holds). */
-export type VesselIntegrationCause = ModuleCause | 'staging' | 'contact' | 'atmosphere' | 'terrain';
+/** Why a vessel must be integrated (the rules of `needsIntegration`, the first that holds); for a module that acts, its kind. */
+export type VesselIntegrationCause = ModuleType | 'staging' | 'contact' | 'atmosphere' | 'terrain';
 
 /** The rule of `needsIntegration` that holds for the vessel, in the order they are looked at; null = none: it may coast. */
 export function integrationCause(vessel: Vessel, env: VesselEnvironment): VesselIntegrationCause | null {

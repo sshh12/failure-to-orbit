@@ -8,13 +8,13 @@ import type { TimeLimitKind, TimeView } from '@/core/contracts/net';
 import type { Patch, SimSnapshot } from '@/core/contracts/sim';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import type { BodyDef } from '@/core/contracts/defs';
+import type { BodyDef, ModuleType } from '@/core/contracts/defs';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import { lookAheadWarpIndex, maxWarpIndexForAltitude, nextWarpEvent, warpFactor, type WarpEvent } from '@/sim/orbit/warp';
 import type { ManeuverNode } from '@/core/contracts/sim';
 import type { BodyFrames, FarSet, IntegrationCause, Island } from '@/sim/island';
 import { WARP_CLAMP_RADAR_ALTITUDE } from '@/sim/island/terrainPolicy';
-import { radarAltitude, structureOf } from '@/sim/vessel';
+import { drivingWords, radarAltitude, structureOf } from '@/sim/vessel';
 import type { Planning, PlanSubject } from '@/sim/view/planning';
 import type { Presenter } from '@/sim/view/presenter';
 import { privateClockView, type ViewVessel } from '@/sim/view/snapshot';
@@ -52,18 +52,17 @@ const RAILS_REFUSED = 'Cannot warp on rails while under acceleration, in an atmo
 const ROTATING_REFUSED = 'Cannot warp while rotating';
 /** What a clock says that waits for ground on its way from the tiles (the terrain rule below 300 m; a held clock without a refusal). */
 export const TERRAIN_LOADING = 'Terrain data loading';
-/** What a vessel is doing that holds the pilot's clock, in the words of the refusal that names it. */
-export const HOLDS_THE_CLOCK: Record<IntegrationCause, string> = {
+const HOLDS_THE_CLOCK: Record<Exclude<IntegrationCause, ModuleType>, string> = {
   staging: 'is in a stage sequence',
-  engine: 'has an engine burning',
-  thrusters: 'is firing its thrusters',
   contact: 'is on the ground or in the water',
-  chute: 'is under a parachute',
   atmosphere: 'is in an atmosphere',
   terrain: 'is close to the ground',
   margin: 'is close to another vessel',
   entry: 'is about to enter an atmosphere or to meet the ground',
 };
+
+/** What a vessel is doing that holds the pilot's clock, in the words of the refusal that names it. */
+export const holdsTheClock = (cause: IntegrationCause): string => (cause in HOLDS_THE_CLOCK ? HOLDS_THE_CLOCK[cause as keyof typeof HOLDS_THE_CLOCK] : drivingWords(cause as ModuleType));
 
 /** What the ladder is told about the pilot's vessel when it is asked. */
 export interface LadderSubject {
@@ -201,7 +200,7 @@ export class WarpLadder {
       kind = 'physics';
     } else if (s.mustIntegrate) {
       max = MAX_PHYSICS_WARP_INDEX;
-      limitedBy = s.blocker ? `Cannot warp on rails: ${s.blocker.name} ${HOLDS_THE_CLOCK[s.blocker.cause]}` : RAILS_REFUSED;
+      limitedBy = s.blocker ? `Cannot warp on rails: ${s.blocker.name} ${holdsTheClock(s.blocker.cause)}` : RAILS_REFUSED;
       kind = 'physics';
     } else if (!s.held && s.rate > ROTATION_WARP_LIMIT && !s.railsWarpActive) {
       max = MAX_PHYSICS_WARP_INDEX;

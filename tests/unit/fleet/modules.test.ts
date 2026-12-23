@@ -65,7 +65,7 @@ describe('the nuclear engine spools slowly', () => {
   it('Canopus-N: about 95 % of full thrust 20 s after the lever opens, under 5 % 30 s after it closes', () => {
     const v = assembleVessel(defs, 'meridian-albatross', { stagesAlreadyFired: 4 });
     const st = structureOf(v);
-    const ntr = st.engines.filter((e) => e.def.propellants.length === 1 && e.def.propellants[0]!.resource === 'LH2');
+    const ntr = st.fitted.engine.filter((e) => e.def.propellants.length === 1 && e.def.propellants[0]!.resource === 'LH2');
     expect(ntr).toHaveLength(3);
     const full = ntr.reduce((s, e) => s + e.def.thrustVac, 0);
     const run = (lever: number, seconds: number): number => {

@@ -1,6 +1,6 @@
 /**
  * A PILOT'S COMMANDS OF HER OWN CRAFT (the lead's decisions of 2026-12-08 on review 2's findings 2 and 3; ARCHITECTURE 7.5,
- * "craft sovereignty: each owner's commands for their own craft are always accepted"; `IslandImpl.command`).
+ * "craft sovereignty: each owner's commands for their own craft are always accepted"; `command` of src/sim/island/commands.ts).
  *
  * THE SEAT'S CRAFT, ALWAYS (finding 3): `stage` and `abort` fire the stack and the abort sequence of THE CRAFT HER SEAT
  * SITS IN, and `controlPoint` chooses a part of HER craft - whatever craft the helm is of, however the helm came to her (the

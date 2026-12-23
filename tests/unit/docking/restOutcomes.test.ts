@@ -1,5 +1,5 @@
 /**
- * THE LAW OF A CONTACT'S OUTCOMES (the lead's condition of 2026-12-03; `IslandImpl.contactOutcomes`): a member in
+ * THE LAW OF A CONTACT'S OUTCOMES (the lead's condition of 2026-12-03; `contactOutcomes` of src/sim/island/outcomes.ts): a member in
  * contact is told whole only when it differs, beyond the reconciliation tolerances, from what a replica that
  * steps it alone since its last outcome holds. Two craft lying together in free fall for a minute: the
  * outcomes and their bytes, and the replica against the server at every control tick.

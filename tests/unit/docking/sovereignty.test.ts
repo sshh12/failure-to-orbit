@@ -1,5 +1,5 @@
 /**
- * CRAFT SOVEREIGNTY (the brief; review 1, "against the brief"; `IslandImpl.command`): a pilot arms or disarms ONLY A
+ * CRAFT SOVEREIGNTY (the brief; review 1, "against the brief"; `command` of src/sim/island/commands.ts): a pilot arms or disarms ONLY A
  * PORT OF THE CRAFT HER SEAT SITS IN ('Not a port of your craft') and undocks ONLY A LINK ONE SIDE OF WHICH IS HER CRAFT
  * ('Neither side of this link is your craft') - at the helm of an assembly too. A craft with nobody aboard keeps its
  * ports as its owner left them: nobody else arms them.

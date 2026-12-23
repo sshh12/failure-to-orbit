@@ -1,9 +1,14 @@
 /**
- * THE KINDS OF PART MODULE: what a part's file states of each (`def`) and what of it changes in flight (`state`).
+ * THE KINDS OF PART MODULE: what a part's file states of each (`def`), what of it changes in flight (`state`) and what a
+ * stage can make it do (`action`).
  *
- * A NEW KIND IS: its two types here and its line in `ModuleKinds`; its line in the table of src/core/defs/moduleKinds.ts
- * (what its file must state); one file of src/sim/vessel/modules and its line in that directory's registry. The unions
- * `ModuleDef` and `ModuleState`, the codecs, the rollback copy, the step's phases and the allocator follow.
+ * A NEW KIND IS: its types here and its line in `ModuleKinds`; its line in the table of src/core/defs/moduleKinds.ts
+ * (what its file must state, what its actions need); one file of src/sim/vessel/modules and its line in that directory's
+ * registry. The unions `ModuleDef`, `ModuleState` and `StageAction`, the vessel codec, the rollback copy, the structure's
+ * lists, the step's phases, the allocator and the stages follow. The compiler names a line that is missing.
+ *
+ * What does not follow: a kind that breaks a vessel apart or is broken (src/sim/vessel/staging.ts, src/sim/dynamics/failure.ts),
+ * what a pilot's own command does, and what the near stream sends of a state between two whole vessels (./net.ts).
  */
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 import type { NozzleDef, ParachuteEnvelope, ResourceId } from './defs';
@@ -285,18 +290,26 @@ export interface DockingPortState {
   progress: number;
 }
 
-/** Every kind of module, by the `type` its definition and its state carry. */
+export type EngineAction = { kind: 'igniteEngines'; parts: string[] } | { kind: 'shutdownEngines'; parts: string[] } | { kind: 'fireSeparationMotors'; parts: string[] };
+export type RcsAction = { kind: 'enableRcs'; parts: string[] };
+export type LegsAction = { kind: 'deployLegs'; parts: string[] };
+export type ParachuteAction = { kind: 'deployParachute'; parts: string[]; mode: 'drogue' | 'main' } | { kind: 'cutParachute'; parts: string[] };
+
+/**
+ * Every kind of module, by the `type` its definition and its state carry. `action`: what a stage, an abort sequence or an
+ * action group can make modules of the kind do on the parts it names (instance ids), where it needs nothing but the modules.
+ */
 export interface ModuleKinds {
   command: { def: CommandModuleDef; state: CommandModuleState };
-  engine: { def: EngineModuleDef; state: EngineModuleState };
-  rcs: { def: RcsModuleDef; state: RcsModuleState };
+  engine: { def: EngineModuleDef; state: EngineModuleState; action: EngineAction };
+  rcs: { def: RcsModuleDef; state: RcsModuleState; action: RcsAction };
   reactionWheel: { def: ReactionWheelModuleDef; state: ReactionWheelModuleState };
   decoupler: { def: DecouplerModuleDef; state: DecouplerModuleState };
   fairing: { def: FairingModuleDef; state: FairingModuleState };
   launchClamp: { def: LaunchClampModuleDef; state: LaunchClampModuleState };
   les: { def: LesModuleDef; state: LesModuleState };
-  legs: { def: LegsModuleDef; state: LegsModuleState };
-  parachute: { def: ParachuteModuleDef; state: ParachuteModuleState };
+  legs: { def: LegsModuleDef; state: LegsModuleState; action: LegsAction };
+  parachute: { def: ParachuteModuleDef; state: ParachuteModuleState; action: ParachuteAction };
   heatShield: { def: HeatShieldModuleDef; state: HeatShieldModuleState };
   light: { def: LightModuleDef; state: LightModuleState };
   antenna: { def: AntennaModuleDef; state: AntennaModuleState };
@@ -310,3 +323,9 @@ export type ModuleDef = ModuleKinds[ModuleType]['def'];
 
 /** Per-module runtime state; array index matches PartDef.modules. */
 export type ModuleState = ModuleKinds[ModuleType]['state'];
+
+/** The actions of a kind; never for one that has none. */
+export type ActionOf<K extends ModuleType> = ModuleKinds[K] extends { action: infer A extends { kind: string; parts: string[] } } ? A : never;
+
+/** Every action that is a module's own. */
+export type ModuleAction = { [K in ModuleType]: ActionOf<K> }[ModuleType];

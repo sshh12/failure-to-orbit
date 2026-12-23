@@ -1,5 +1,5 @@
 /**
- * THE FIRST BURST OF A BREAK-UP IN THE STATE FORM (builder 3; the lead's order of 2026-12-03; `IslandImpl.followOps`).
+ * THE FIRST BURST OF A BREAK-UP IN THE STATE FORM (builder 3; the lead's order of 2026-12-03; `followOps` of src/sim/island/twins.ts).
  * A replica applies the same `split` and `destroy` as the server and makes the same pieces from its own copy of
  * the member; with `Island.compactOutcomes` the island follows that copy through the operations (a twin of every
  * member under the threshold watch or in contact, cut and destroyed as the replica's is, pushed by the replica's

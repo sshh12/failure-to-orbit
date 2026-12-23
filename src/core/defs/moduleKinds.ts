@@ -1,13 +1,14 @@
 /**
- * WHAT A PART'S FILE MUST STATE OF EACH KIND OF MODULE, and which of it is only looks: one line of the table per kind
- * (src/core/contracts/modules.ts has the types).
+ * WHAT A PART'S FILE MUST STATE OF EACH KIND OF MODULE, which of it is only looks, and what a stage's action needs of the
+ * parts it names: one line of the table per kind (src/core/contracts/modules.ts has the types).
  *
  * `fields`: a check per required field, and per optional one `optional(...)`. A field that is stated and not named here is
  * refused, so a misspelt optional field is an error at load and not a default in flight. `whole`: what one field alone
  * cannot say. `simulated`: the module as the simulation reads it, with what is presentation left out
- * (./simProjection.ts); absent = all of it.
+ * (./simProjection.ts); absent = all of it. `actions`: per action of the kind, which of its modules can do it (absent =
+ * every one) and what such a module is called.
  */
-import type { ModuleDef, ModuleKinds, ModuleType } from '../contracts/modules';
+import type { ActionOf, ModuleAction, ModuleDef, ModuleKinds, ModuleType } from '../contracts/modules';
 
 /** What a value must be, in words, or null when it is. */
 type Check = (x: unknown) => string | null;
@@ -29,12 +30,7 @@ const direction = holds((x) => Array.isArray(x) && x.length === 3 && x.every(isN
 const oneOf = (...words: string[]): Check => holds((x) => typeof x === 'string' && words.includes(x), `one of ${words.join(', ')}`);
 const orNull = (check: Check): Check => (x) => (x === null ? null : ((w) => (w === null ? null : `${w}, or null`))(check(x)));
 
-const OPTIONAL = new WeakSet<Check>();
-const optional = (check: Check): Check => {
-  const c: Check = (x) => (x === undefined ? null : check(x));
-  OPTIONAL.add(c);
-  return c;
-};
+const optional = (check: Check): Check => (x) => (x === undefined ? null : check(x));
 
 /** The first field of `x` that is not what `fields` says, as `<path>" must be <words>, got <value>`; null = all are. */
 function firstBad(x: Record<string, unknown>, fields: Readonly<Record<string, Check>>, at: string): string | null {
@@ -60,16 +56,23 @@ const listOf =
     return null;
   };
 
-interface ModuleKindDef<D> {
+interface ActionNeed<D, A> {
+  readonly what: string | ((action: A) => string);
+  readonly by?: (def: D, action: A) => boolean;
+}
+
+type ActionNeeds<K extends ModuleType> = [ActionOf<K>] extends [never] ? unknown : { readonly actions: { readonly [A in ActionOf<K> as A['kind']]: ActionNeed<ModuleKinds[K]['def'], A> } };
+
+type ModuleKindDef<K extends ModuleType, D = ModuleKinds[K]['def']> = {
   readonly fields: { readonly [P in Exclude<keyof D, 'type'>]-?: Check };
   readonly whole?: (def: D) => string | null;
   readonly simulated?: (def: D) => unknown;
-}
+} & ActionNeeds<K>;
 
 const camera = record({ pos: vector, lookDir: direction, upDir: direction });
 const envelope = record({ maxAlt: optional(number), maxMach: optional(positive), maxSpeed: optional(positive), maxQ: positive });
 
-const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<ModuleKinds[K]['def']> } = {
+const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   command: {
     fields: {
       crewCapacity: count0,
@@ -109,8 +112,16 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<ModuleKinds[
       return null;
     },
     simulated: ({ plume: _plume, sound: _sound, ...simulated }) => simulated,
+    actions: {
+      igniteEngines: { what: 'an engine' },
+      shutdownEngines: { what: 'an engine' },
+      fireSeparationMotors: { what: 'a fixed-burn motor', by: (m) => m.fixedBurn !== undefined },
+    },
   },
-  rcs: { fields: { thrusters: listOf(record({ pos: vector, dir: direction, thrust: positive })), isp: positive, resource: text } },
+  rcs: {
+    fields: { thrusters: listOf(record({ pos: vector, dir: direction, thrust: positive })), isp: positive, resource: text },
+    actions: { enableRcs: { what: 'RCS thrusters' } },
+  },
   reactionWheel: { fields: { torque: vector } },
   decoupler: { fields: { impulse: from0, separationPlaneY: number } },
   fairing: { fields: { panels: count, impulse: from0, shields: listOf(text, 0) } },
@@ -121,6 +132,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<ModuleKinds[
       legs: listOf(record({ hinge: vector, footDeployed: vector, footStowed: vector, stroke: positive, k: positive, c: from0, preload: from0 })),
       deployTime: from0,
     },
+    actions: { deployLegs: { what: 'landing legs' } },
   },
   parachute: {
     fields: {
@@ -134,6 +146,10 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<ModuleKinds[
       attach: vector,
       lineLength: positive,
       canopyDiameter: positive,
+    },
+    actions: {
+      deployParachute: { what: (action) => `a ${action.mode} parachute`, by: (m, action) => m.mode === action.mode },
+      cutParachute: { what: 'a parachute' },
     },
   },
   heatShield: { fields: { ablatorResource: text, area: positive, qThreshold: from0, heff: positive, conductFraction: fraction } },
@@ -155,7 +171,22 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<ModuleKinds[
 
 const isModuleType = (x: unknown): x is ModuleType => typeof x === 'string' && Object.hasOwn(MODULE_KIND_DEFS, x);
 
-const lineOf = <K extends ModuleType>(type: K): ModuleKindDef<ModuleKinds[K]['def']> => MODULE_KIND_DEFS[type] as ModuleKindDef<ModuleKinds[K]['def']>;
+const lineOf = <K extends ModuleType>(type: K): ModuleKindDef<K> => MODULE_KIND_DEFS[type] as ModuleKindDef<K>;
+
+const ACTION_NEEDS: ReadonlyMap<string, { type: ModuleType; need: ActionNeed<never, never> }> = new Map(
+  (Object.keys(MODULE_KIND_DEFS) as ModuleType[]).flatMap((type) => {
+    const line = MODULE_KIND_DEFS[type];
+    return 'actions' in line ? Object.entries(line.actions).map(([kind, need]) => [kind, { type, need }] as const) : [];
+  }),
+);
+
+/** What a module's own action needs on each part it names: which modules can do it and what such a one is called; null for an action no kind has. */
+export function actionNeeds(action: ModuleAction): { test: (m: ModuleDef) => boolean; what: string } | null {
+  const found = ACTION_NEEDS.get(action.kind);
+  if (found === undefined) return null;
+  const { type, need } = found;
+  return { test: (m) => m.type === type && (need.by === undefined || need.by(m as never, action as never)), what: typeof need.what === 'string' ? need.what : need.what(action as never) };
+}
 
 /** What is wrong with a module as a file states it, naming its kind and field; null = nothing. */
 export function moduleProblem(module: unknown): string | null {

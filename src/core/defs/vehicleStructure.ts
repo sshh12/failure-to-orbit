@@ -22,6 +22,7 @@
  */
 import type { DockingPortModuleDef, ModuleDef, PartDef, StageAction, VehicleDef } from '../contracts/defs';
 import type { Issue } from '../contracts/vehicle';
+import { actionNeeds } from './moduleKinds';
 
 /** The characters that compose runtime ids ('/' part key, '~' derived vessel ids, '.' the lineage of a piece, '@' the origin of a re-rooted piece). */
 export const RUNTIME_ID_SEPARATORS: readonly string[] = ['/', '~', '.', '@'];
@@ -103,14 +104,9 @@ export function nodeKind(node: PartDef['attachNodes'][number]): 'stack' | 'mount
   return node.kind ?? 'stack';
 }
 
-/** Which module an action needs on each part it names, and how it is said in a sentence. */
-function moduleTest(action: StageAction): { test: (m: AnyModuleDef) => boolean; what: string } {
+/** Which module an action needs on each part it names, and how it is said in a sentence; null for an action there is not. */
+function moduleTest(action: StageAction): { test: (m: AnyModuleDef) => boolean; what: string } | null {
   switch (action.kind) {
-    case 'igniteEngines':
-    case 'shutdownEngines':
-      return { test: (m) => m.type === 'engine', what: 'an engine' };
-    case 'fireSeparationMotors':
-      return { test: (m) => m.type === 'engine' && m.fixedBurn !== undefined, what: 'a fixed-burn motor' };
     case 'releaseClamps':
       return { test: (m) => m.type === 'launchClamp', what: 'a launch clamp' };
     case 'decouple':
@@ -118,18 +114,10 @@ function moduleTest(action: StageAction): { test: (m: AnyModuleDef) => boolean; 
       return { test: (m) => m.type === 'decoupler', what: 'a decoupler' };
     case 'jettisonFairing':
       return { test: (m) => m.type === 'fairing', what: 'a fairing' };
-    case 'deployParachute': {
-      const mode = action.mode;
-      return { test: (m) => m.type === 'parachute' && m.mode === mode, what: `a ${mode} parachute` };
-    }
-    case 'cutParachute':
-      return { test: (m) => m.type === 'parachute', what: 'a parachute' };
-    case 'deployLegs':
-      return { test: (m) => m.type === 'legs', what: 'landing legs' };
-    case 'enableRcs':
-      return { test: (m) => m.type === 'rcs', what: 'RCS thrusters' };
     case 'undock':
       return { test: (m) => m.type === 'dockingPort', what: 'a docking port' };
+    default:
+      return actionNeeds(action);
   }
 }
 
@@ -222,6 +210,10 @@ export function structuralIssues(parts: Readonly<Record<string, PartDef>>, vehic
   const checkAction = (action: StageAction, at: ActionPlace): void => {
     const need = moduleTest(action);
     const stageIndex = at.list === 'stage' ? { stageIndex: at.index } : {};
+    if (need === null) {
+      add('unknownAction', `${placeWords(at)}: there is no action "${String((action as { kind?: unknown }).kind)}".`, [], stageIndex);
+      return;
+    }
     for (const id of actionParts(action)) {
       const pl = byId.get(id);
       const def = pl ? parts[pl.def] : undefined;

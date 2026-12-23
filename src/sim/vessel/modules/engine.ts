@@ -9,9 +9,9 @@ import { DEG, G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { partDir, partPoint } from '../geometry';
 import { eventPartId } from '../ids';
-import type { EngineRef, Structure } from '../structure';
-import { GIMBAL_MIN_THRUST_FRACTION, type EngineDef, type Vessel } from '../types';
-import type { Authority, ModuleKind, ModuleStep, Wrench } from './kind';
+import type { Structure, TankRef } from '../structure';
+import { GIMBAL_MIN_THRUST_FRACTION, type EngineDef, type EngineState, type ModuleRuntimes, type StepContext, type Vessel } from '../types';
+import type { Authority, Fitted, ModuleKind, ModuleStep, Wrench } from './kind';
 
 declare module '../types' {
   interface ModuleRuntimes {
@@ -26,6 +26,34 @@ declare module '../types' {
       cmdX: number;
       cmdZ: number;
     };
+  }
+}
+
+export interface EngineRef {
+  part: number;
+  mod: number;
+  def: EngineDef;
+  state: EngineState;
+  rt: ModuleRuntimes['engine'];
+  /** Nozzle positions and exhaust directions in VES, 3 numbers per nozzle. */
+  nozzlePos: number[];
+  nozzleDir: number[];
+  /** Part X and Z axes in VES (gimbal axes). */
+  axisX: Vec3;
+  axisZ: Vec3;
+  /** Tanks feeding each propellant (same flow group: the craft's stage group), parallel to def.propellants. */
+  tanks: TankRef[][];
+  mdotMax: number;
+  gimbalRange: number;
+  gimbalRate: number;
+  /** Allocation weights of the two gimbal axes for the three VES torque axes (set each step). */
+  wX: [number, number, number];
+  wZ: [number, number, number];
+}
+
+declare module '../structure' {
+  interface ModuleRefs {
+    engine: EngineRef;
   }
 }
 
@@ -67,7 +95,7 @@ function burnAvailable(vessel: Vessel, e: EngineRef): number {
 function pushEngines(vessel: Vessel, st: Structure, step: ModuleStep, out: Wrench): void {
   const { lever, pressure, dt, ut, events } = step;
   const com = vessel.mp.com;
-  const engines = st.engines;
+  const engines = st.fitted.engine;
   for (let i = 0; i < engines.length; i++) {
     const e = engines[i]!;
     const s = e.state;
@@ -252,7 +280,7 @@ function gimbalAuthority(vessel: Vessel, st: Structure, out: Authority): void {
   const com = vessel.mp.com;
   const controllable = vessel.hold === null;
   const sum: [number, number, number] = [0, 0, 0];
-  const engines = st.engines;
+  const engines = st.fitted.engine;
   dofA.length = 0;
   let maxX = 0;
   let maxY = 0;
@@ -306,8 +334,9 @@ function gimbalAuthority(vessel: Vessel, st: Structure, out: Authority): void {
 }
 
 function aimGimbals(st: Structure, u: Vec3): void {
-  for (let i = 0; i < st.engines.length; i++) {
-    const e = st.engines[i]!;
+  const engines = st.fitted.engine;
+  for (let i = 0; i < engines.length; i++) {
+    const e = engines[i]!;
     if (e.gimbalRange <= 0) continue;
     let cx = e.wX[0] * u.x + e.wX[1] * u.y + e.wX[2] * u.z;
     let cz = e.wZ[0] * u.x + e.wZ[1] * u.y + e.wZ[2] * u.z;
@@ -320,12 +349,35 @@ function aimGimbals(st: Structure, u: Vec3): void {
 
 /** Whether an engine of a vessel asleep on the ground burns, or would by these levers. */
 function enginesWake(_vessel: Vessel, st: Structure, controls: ControlInputs): boolean {
-  for (let i = 0; i < st.engines.length; i++) {
-    const e = st.engines[i]!;
+  const engines = st.fitted.engine;
+  for (let i = 0; i < engines.length; i++) {
+    const e = engines[i]!;
     if (e.rt.lit || e.state.throttleActual > 0) return true;
     if (e.state.active && !e.state.flameout && (e.def.fixedBurn ? e.rt.started && e.rt.burnLeft > 0 : controls.throttle > 0)) return true;
   }
   return false;
+}
+
+/** Arm the engines (they burn with the lever) and light the fixed burns among them. */
+function ignite(at: readonly Fitted<'engine'>[], ctx: StepContext): void {
+  for (const { p, def, state, rt } of at) {
+    if (def.fixedBurn) {
+      if (rt.started) continue;
+      rt.started = true;
+      if (ctx.instant) {
+        // Spent: remove the propellant the burn consumes from the part's own tanks.
+        const burn = (def.thrustVac / (def.ispVac * 9.80665)) * def.fixedBurn.duration;
+        rt.burnLeft = 0;
+        for (const pr of def.propellants) {
+          const k = (p.def.resources ?? []).findIndex((r) => r.resource === pr.resource);
+          if (k >= 0) p.resources[k] = p.resources[k]! - Math.min(p.resources[k]!, burn * pr.ratio);
+        }
+        state.active = false;
+        continue;
+      }
+    }
+    state.active = true;
+  }
 }
 
 export const engine: ModuleKind<'engine'> = {
@@ -398,7 +450,7 @@ export const engine: ModuleKind<'engine'> = {
       nozzlePos.push(pp.x, pp.y, pp.z);
       nozzleDir.push(dd.x, dd.y, dd.z);
     }
-    s.engines.push({
+    s.fitted.engine.push({
       part: at.part,
       mod: at.mod,
       def,
@@ -420,6 +472,14 @@ export const engine: ModuleKind<'engine'> = {
   actuate: (_vessel, st, u) => aimGimbals(st, u),
   push: pushEngines,
   wakes: enginesWake,
-  answers: (vessel, controls) => (controls.throttle > 0 && hasArmedEngine(vessel) ? 'engine' : null),
-  acts: { cause: 'engine', asked: 'always', now: anyEngineBurning },
+  drives: { words: 'has an engine burning', asked: 'always', now: anyEngineBurning, answers: (vessel, controls) => controls.throttle > 0 && hasArmedEngine(vessel) },
+  actions: {
+    igniteEngines: { run: (_vessel, at, _action, ctx) => ignite(at, ctx) },
+    fireSeparationMotors: { run: (_vessel, at, _action, ctx) => ignite(at.filter((e) => e.def.fixedBurn), ctx) },
+    shutdownEngines: {
+      run(_vessel, at) {
+        for (const e of at) if (!e.def.fixedBurn) e.state.active = false;
+      },
+    },
+  },
 };

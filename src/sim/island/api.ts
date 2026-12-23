@@ -161,7 +161,7 @@ export type IslandCommand =
 /**
  * WHO COMMANDS WHAT - THE ONE TABLE (the lead's decision of 2026-12-08 on review 2's finding 2,: "each
  * owner's commands for their own craft are always accepted"; an undock "is always possible"). The island's command input
- * reads it (`IslandImpl.applyNow`); a client may read it to know what a pilot who is not at the helm can press.
+ * reads it (`applyNow` of ./inputs.ts); a client may read it to know what a pilot who is not at the helm can press.
  *  - 'craft': A COMMAND OF THE PILOT'S OWN CRAFT, accepted from her seat WHETHER OR NOT SHE IS AT THE HELM, acting on the
  *    craft her seat sits in and nothing else: her stage stack (`stage`) and its abort sequence (`abort`), her craft's ports
  *    armed or disarmed (`armPort`), an undock of a link one side of which is her craft (`undock`), her control point
@@ -348,7 +348,7 @@ export interface InputReplication {
   /**
    * WHETHER AN INPUT OF THE KIND THAT COMES DUE IN AN ADVANCE MAKES THE ISLAND STEP AT ITS TICK: 'always' - accepted or
    * refused (what it will do is not judged ahead); 'accepted' - only when it will be applied (judged from what a rails
-   * advance does not change: `IslandImpl.refusedAtTheHelm`); 'never' - it changes no member and makes no step (the `jump`:
+   * advance does not change: `refusedAtTheHelm` of ./inputs.ts); 'never' - it changes no member and makes no step (the `jump`:
    * its tick is a landing, and a rails advance applies it).
    */
   readonly steps: 'always' | 'accepted' | 'never';
@@ -369,7 +369,7 @@ export interface InputReplication {
  *    'authoritative': `applyInput` ON A REPLICA (the predict mode) REFUSES IT, changing nothing, with `what` in its reason;
  *    a replica that holds one queued (it came in the island's bytes) refuses it when it comes due.
  *  - `steps`: an input QUEUED FOR A LATER TICK that comes due in an advance makes the island step at its tick (this column is
- *    what `IslandImpl.dueInputMayStep` reads): 'always', or 'accepted' only - a refused one forces no step and makes no
+ *    what `dueInputMayStep` of ./inputs.ts reads): 'always', or 'accepted' only - a refused one forces no step and makes no
  *    landing. A TICK AN INPUT MAKES THE ISLAND STEP IS A RUN OF THE STEP SCHEDULE
  *    (`AdvanceReport.stepped`) AND A LANDING OF THE CANONICAL CUT (./schedule.ts): a replica steps there by the run. An input
  *    applied at once, where the island stands, makes no step of its own.
@@ -444,7 +444,7 @@ export type IslandOp = Extract<IslandOpBody, { op: 'split' | 'destroy' | 'add' |
  * takes forms 1 and 2. `isStateOutcome(member)` tells the two apart. Written, with
  * `Island.compactOutcomes`, for a member that is due an outcome and of which the island knows what a replica
  * holds: a member in contact, a member under the threshold watch, and A PIECE BORN OF A BREAK of either (the
- * island follows what a replica makes of the step's `split` and `destroy`: `IslandImpl.followOps`); `outcomes`
+ * island follows what a replica makes of the step's `split` and `destroy`: `followOps` of ./twins.ts); `outcomes`
  * names the threshold kinds as in every outcome. A replica applies it at its stamp like every outcome (and
  * makes the vessel's structure again of the new leaves, as a decoded vessel's is made); `IslandOpError` 'tick'
  * on an island at another tick, 'format' on a member of another shape.

@@ -1,6 +1,6 @@
 /**
  * A NASCENT PAIR BORN OF AN UNDOCK IS LOOKED AT BY PAIRS OF PARTS (the review of 791e4a8d, finding 3; the lead's
- * decision of 2026-12-07, third and last form; `IslandImpl.pairGroups`, `PairPass.regime`). Two vessels that parted
+ * decision of 2026-12-07, third and last form; `pairGroups` of src/sim/island/pairs.ts, `PairPass.regime`). Two vessels that parted
  * from one were skipped whole by the pair pass until they had been 5 cm clear of each other - and nothing ended that
  * when they closed again first: a ferry that undocked with its engine burning flew through the station it left (face
  * gap -238 m, every part of both intact, no collision).

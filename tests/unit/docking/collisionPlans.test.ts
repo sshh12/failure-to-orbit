@@ -1,6 +1,6 @@
 /**
  * WHAT A COLLISION DESTROYS IS WHAT IT STRUCK, AND WHAT IT SAYS IT DESTROYED IS GONE (the review of 791e4a8d,
- * findings 1 and 2; `IslandImpl.collide`, `applyPlan`, `findPartOfLineage`).
+ * findings 1 and 2; `collide` of src/sim/island/breakage.ts, `applyPlan`, `findPartOfLineage`).
  *
  *  1. A PART THE DAMAGE RULE DESTROYS, UNDER A JOINT THE SAME COLLISION BREAKS. A ferry comes at the station's wall
  *     docking port first. Its port (crash tolerance 2.5 m/s) hangs on the apex cover, whose joint breaks at 30 g:

@@ -1,6 +1,28 @@
 /** Reaction wheels: a torque about each axis, whatever the throttle and the tanks. */
+import type { Vec3 } from '@/core/math/vec3';
 import { partDir } from '../geometry';
+import type { Structure } from '../structure';
+import type { ReactionWheelDef, ReactionWheelState } from '../types';
 import type { ModuleKind } from './kind';
+
+declare module '../structure' {
+  interface ModuleRefs {
+    /** `axes`: the torque about each axis of the vessel, N m. */
+    reactionWheel: { def: ReactionWheelDef; state: ReactionWheelState; axes: Vec3 };
+  }
+}
+
+/** Summed |torque| of all reaction wheels per VES axis, N m. */
+const sum = { x: 0, y: 0, z: 0 };
+function sumTorque(st: Structure): Vec3 {
+  sum.x = sum.y = sum.z = 0;
+  for (const { axes } of st.fitted.reactionWheel) {
+    sum.x += Math.abs(axes.x);
+    sum.y += Math.abs(axes.y);
+    sum.z += Math.abs(axes.z);
+  }
+  return sum;
+}
 
 export const reactionWheel: ModuleKind<'reactionWheel'> = {
   kind: 'reactionWheel',
@@ -20,25 +42,24 @@ export const reactionWheel: ModuleKind<'reactionWheel'> = {
   },
   work: 0,
   fit(s, at) {
-    const t = partDir(at.p, at.def.torque);
-    s.wheel[0] += Math.abs(t.x);
-    s.wheel[1] += Math.abs(t.y);
-    s.wheel[2] += Math.abs(t.z);
-    s.wheels.push({ def: at.def, state: at.state });
+    s.fitted.reactionWheel.push({ def: at.def, state: at.state, axes: partDir(at.p, at.def.torque) });
   },
   authority(vessel, st, out) {
     if (vessel.hold !== null) return;
-    for (let k = 0; k < 3; k++) out.main[k]! += st.wheel[k]!;
+    const t = sumTorque(st);
+    out.main[0] += t.x;
+    out.main[1] += t.y;
+    out.main[2] += t.z;
   },
   actuate(vessel, st, u, _translate, _authority, _step, out) {
     const free = vessel.hold === null;
     if (free) {
-      out.tx += u.x * st.wheel[0];
-      out.ty += u.y * st.wheel[1];
-      out.tz += u.z * st.wheel[2];
+      const t = sumTorque(st);
+      out.tx += u.x * t.x;
+      out.ty += u.y * t.y;
+      out.tz += u.z * t.z;
     }
-    for (let i = 0; i < st.wheels.length; i++) {
-      const { def, state } = st.wheels[i]!;
+    for (const { def, state } of st.fitted.reactionWheel) {
       state.torque.x = free ? u.x * def.torque[0] : 0;
       state.torque.y = free ? u.y * def.torque[1] : 0;
       state.torque.z = free ? u.z * def.torque[2] : 0;

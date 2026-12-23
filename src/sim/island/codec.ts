@@ -395,7 +395,7 @@ export type IslandForm = 'authoritative' | 'replicated';
 /**
  * WHAT OF A MEMBER'S RECORD IS THE AUTHORITATIVE ISLAND'S ALONE, IN THIS ONE PLACE, with the value the replicated form
  * writes for it:
- *  - `thresholdWatch` (false): derived at every control tick (`IslandImpl.watchThresholds`) from the members' states, a
+ *  - `thresholdWatch` (false): derived at every control tick (`watchThresholds` of ./step.ts) from the members' states, a
  *    COLLISION AHEAD among them; the other member of such a pair may be one the server FOLLOWS through a contact, which a
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
@@ -520,7 +520,7 @@ function setMember(rec: Rec, m: Omit<MemberState, 'vessel'>): void {
 /**
  * One member in the island codec's own form (an `outcome` operation's blob): the vessel and every item the
  * island keeps about it, as `encode` writes them, its protection included. THE MEMBER AT THE ISLAND'S TICK: an Armed
- * member's vessel is brought to the tick first (`IslandImpl.fresh`: it is not stepped, and stands where it was last
+ * member's vessel is brought to the tick first (`fresh` of ./members.ts: it is not stepped, and stands where it was last
  * looked at) - a blob of an earlier tick under the island's stamp is one every holder refuses ('tick').
  */
 export function encodeMember(island: IslandImpl, rec: Rec, form: IslandForm = 'authoritative'): Uint8Array {

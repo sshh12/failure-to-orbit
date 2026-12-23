@@ -16,7 +16,7 @@
  */
 import type { SwellComponent } from '../geo/oceanSwell';
 import type { Vec3Tuple } from '../math/vec3';
-import type { ModuleDef } from './modules';
+import type { ModuleAction, ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
 
 export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
@@ -615,20 +615,15 @@ export interface ParachuteEnvelope {
   maxQ: number;
 }
 
+/** What a stage does: what its modules do by themselves (`ModuleKinds`), and what takes the vessel apart. */
 export type StageAction =
-  | { kind: 'igniteEngines'; parts: string[] }
-  | { kind: 'shutdownEngines'; parts: string[] }
+  | ModuleAction
   | { kind: 'releaseClamps'; parts: string[]; minThrustToWeight?: number }
   /** Cuts the joint between the named part (instance id; it carries a `decoupler` module) and its PARENT. */
   | { kind: 'decouple'; part: string }
-  | { kind: 'fireSeparationMotors'; parts: string[] }
   | { kind: 'jettisonFairing'; part: string }
   /** Cuts the joint between the named part (the escape tower, with its `decoupler` module) and its PARENT. */
   | { kind: 'jettisonLES'; part: string }
-  | { kind: 'deployParachute'; parts: string[]; mode: 'drogue' | 'main' }
-  | { kind: 'cutParachute'; parts: string[] }
-  | { kind: 'deployLegs'; parts: string[] }
-  | { kind: 'enableRcs'; parts: string[] }
   /** v2: releases the docked joint of the named port part (instance id), so a pre-mated pair can be released from a stage stack. */
   | { kind: 'undock'; part: string };
 

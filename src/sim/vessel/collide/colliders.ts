@@ -39,12 +39,13 @@ export function collidersOf(vessel: Vessel): ColliderSet {
   const st = structureOf(vessel);
   const have = cache.get(st);
   if (have !== undefined) {
-    let same = have.legs.length === st.legs.length;
-    for (let i = 0; same && i < st.legs.length; i++) if (st.legs[i]!.state.deploy !== have.legs[i]) same = false;
+    const legs = st.fitted.legs;
+    let same = have.legs.length === legs.length;
+    for (let i = 0; same && i < legs.length; i++) if (legs[i]!.state.deploy !== have.legs[i]) same = false;
     if (same) return have;
   }
   const set = buildColliders(vessel);
-  set.legs = st.legs.map((l) => l.state.deploy);
+  set.legs = st.fitted.legs.map((l) => l.state.deploy);
   cache.set(st, set);
   return set;
 }

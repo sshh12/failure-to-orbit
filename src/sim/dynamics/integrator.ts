@@ -3,7 +3,7 @@
  *
  *   1. delayed stage actions; controls -> SAS -> actuator commands; engine spool, gimbal servo, RCS
  *   2. mass properties
- *   3. RK4 on the CoM with gravity + thrust + aerodynamics + parachutes (thrust and attitude held, aero
+ *   3. RK4 on the CoM with gravity + thrust + aerodynamics (thrust and attitude held, aero
  *      re-evaluated at every stage)
  *   4. attitude with the semi-implicit rigid-body update
  *   5. instead of 3-4, when any probe is within 5 m of ground or water: 4 sub-steps of semi-implicit
@@ -23,9 +23,7 @@ import { DEG, G0 } from '@/core/math/scalar';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { computeMassProps } from '../vessel/massProps';
-import { legsMoving } from '../vessel/modules/legs';
-import { leversWake, moduleStep, pushModules, updateModules } from '../vessel/modules/registry';
-import { eventPartId } from '../vessel/ids';
+import { leversWake, modulesAfloat, modulesMoving, moduleStep, pushModules, updateModules } from '../vessel/modules/registry';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
 import type { StepContext, StepResult, Vessel } from '../vessel/types';
@@ -345,7 +343,7 @@ export function substepForces(run: SubstepRun, i: number): void {
       ty += aeroOut.ty;
       tz += aeroOut.tz;
     }
-    evalContact(run.vessel, run.st, env, b, qf, env.ut, run.events, out);
+    evalContact(run.vessel, run.st, env, b, qf, env.ut, run.h, run.events, out);
   }
   // Total non-gravitational force in the frame's axes.
   run.Fx = bm[0]! * fx + bm[1]! * fy + bm[2]! * fz + out.fx;
@@ -379,7 +377,7 @@ export function substepIntegrate(run: SubstepRun, i: number): void {
     // moved so together, and nothing between them saw it (the integrator rule); but a replica steps a member in
     // contact alone, on the free path, and was 0.2 mm from the server in three ticks whatever the contact did.
     // With the second-order sub-step a pair in the contact regime stays on its free path to 1e-11 m a tick, and
-    // what a replica must be told of it is what the contact itself does (`IslandImpl.contactOutcomes`).
+    // what a replica must be told of it is what the contact itself does (`contactOutcomes` of ../island/outcomes.ts).
     // (The forces of the sub-step, the pair's among them, kick WHERE THEY WERE EVALUATED, at the sub-step's start: a
     // contact's or a capture's equal and opposite impulses act at one point of the frame there, and the angular
     // momentum of the pair about any fixed point is kept exactly. Kicked at the half drift they left a moment of
@@ -948,15 +946,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     // Predict mode: the splashdown is confirmed by the server's state, never here.
     if (!predict && vessel.splashTimer >= SPLASH_TIME && vessel.surface !== 'splashed') {
       vessel.surface = 'splashed';
-      // Parachutes are released once the capsule is down.
-      for (let i = 0; i < st.chutes.length; i++) {
-        const c = st.chutes[i]!;
-        if (c.state.state === 'reefed' || c.state.state === 'full') {
-          c.state.state = 'cut';
-          c.state.inflation = 0;
-          ctx.events.push({ type: 'chuteCut', ut: env.ut, vesselId: vessel.id, partId: eventPartId(vessel, vessel.parts[c.part]!) });
-        }
-      }
+      modulesAfloat(vessel, st, env.ut, ctx.events);
     }
   } else {
     vessel.splashTimer = 0;
@@ -998,7 +988,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     const wrx = w.x - (n[0]! * sp.x + n[3]! * sp.y + n[6]! * sp.z);
     const wry = w.y - (n[1]! * sp.x + n[4]! * sp.y + n[7]! * sp.z);
     const wrz = w.z - (n[2]! * sp.x + n[5]! * sp.y + n[8]! * sp.z);
-    if (groundSpeed < SLEEP_SPEED && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < SLEEP_RATE && !legsMoving(vessel)) {
+    if (groundSpeed < SLEEP_SPEED && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < SLEEP_RATE && !modulesMoving(st)) {
       vessel.restTimer += dt;
       if (!predict && vessel.restTimer >= SLEEP_TIME) {
         vessel.hold = 'asleep';

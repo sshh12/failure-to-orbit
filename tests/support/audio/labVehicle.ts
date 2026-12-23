@@ -17,6 +17,7 @@ import { createFakeSim } from '@/core/fakes/fakeSim';
 import { quat } from '@/core/math/quat';
 import { G0 } from '@/core/math/scalar';
 import type { Vec3 } from '@/core/math/vec3';
+import { createModuleState } from '@/sim/vessel/modules/registry';
 
 type EngineModuleDef = Extract<ModuleDef, { type: 'engine' }>;
 
@@ -115,37 +116,12 @@ export function labStack(lib: DefLibrary, id: LabStackId): { parts: LabPlacement
   return { parts, seat: seat ? { x: seat.pos[0], y: capsuleY + seat.pos[1], z: seat.pos[2] } : { x: 0, y: capsuleY + 1, z: 0 }, boundingRadius: Math.max(5, top / 2 + 5) };
 }
 
-/** State of a non-propulsive module at rest on the pad (the lab does not simulate these). */
+/** State of a non-propulsive module at rest on the pad, its seats taken (the lab does not simulate these). */
 function restingState(md: ModuleDef): ModuleState {
-  switch (md.type) {
-    case 'command':
-      return { type: 'command', crew: md.crewCapacity, crewAlive: true };
-    case 'reactionWheel':
-      return { type: 'reactionWheel', torque: { x: 0, y: 0, z: 0 } };
-    case 'decoupler':
-      return { type: 'decoupler', fired: false };
-    case 'fairing':
-      return { type: 'fairing', jettisoned: false };
-    case 'launchClamp':
-      return { type: 'launchClamp', released: false };
-    case 'les':
-      return { type: 'les', fired: false, jettisoned: false };
-    case 'legs':
-      return { type: 'legs', deploy: 0, compression: md.legs.map(() => 0), broken: md.legs.map(() => false), contact: md.legs.map(() => false) };
-    case 'parachute':
-      return { type: 'parachute', state: 'stowed', inflation: 0, deployAge: -1, envelope: 'safe', lineDir: { x: 0, y: 1, z: 0 } };
-    case 'heatShield':
-      return { type: 'heatShield', ablatorFraction: 1, surfaceTemp: 290 };
-    case 'light':
-      return { type: 'light', on: false };
-    case 'antenna':
-      return { type: 'antenna', deployed: false };
-    case 'dockingPort':
-      return { type: 'dockingPort', state: 'disabled', armed: false, peer: null, progress: 0 };
-    case 'engine':
-    case 'rcs':
-      throw new Error('propulsion modules are synthesised by LabEngines');
-  }
+  if (md.type === 'engine' || md.type === 'rcs') throw new Error('propulsion modules are synthesised by LabEngines');
+  const state = createModuleState(md);
+  if (state.type === 'command' && md.type === 'command') state.crew = md.crewCapacity;
+  return state;
 }
 
 /**

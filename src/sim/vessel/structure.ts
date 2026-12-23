@@ -9,26 +9,9 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { freeProbe, newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
 import type { PartFit } from './modules/kind';
-import { fitModules, settleModules, shieldedBy } from './modules/registry';
-import type {
-  CarriedState,
-  EngineDef,
-  EngineState,
-  HeatShieldDef,
-  HeatShieldState,
-  LegsDef,
-  LegsState,
-  ModuleRt,
-  ParachuteDef,
-  ParachuteState,
-  PartRuntime,
-  ProbeState,
-  RcsDef,
-  RcsState,
-  ReactionWheelDef,
-  ReactionWheelState,
-  Vessel,
-} from './types';
+import type { LegsRef } from './modules/legs';
+import { emptyFittings, fitModules, moduleFeet, settleModules, shieldedBy } from './modules/registry';
+import type { CarriedState, HeatShieldDef, HeatShieldState, PartRuntime, ProbeState, Vessel } from './types';
 
 export { partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
 export { legFootLocal } from './modules/legs';
@@ -36,51 +19,6 @@ export { legFootLocal } from './modules/legs';
 export interface TankRef {
   part: number;
   res: number;
-}
-
-export interface EngineRef {
-  part: number;
-  mod: number;
-  def: EngineDef;
-  state: EngineState;
-  rt: Extract<ModuleRt, { type: 'engine' }>;
-  /** Nozzle positions and exhaust directions in VES, 3 numbers per nozzle. */
-  nozzlePos: number[];
-  nozzleDir: number[];
-  /** Part X and Z axes in VES (gimbal axes). */
-  axisX: Vec3;
-  axisZ: Vec3;
-  /** Tanks feeding each propellant (same flow group: the craft's stage group), parallel to def.propellants. */
-  tanks: TankRef[][];
-  mdotMax: number;
-  gimbalRange: number;
-  gimbalRate: number;
-  /** Allocation weights of the two gimbal axes for the three VES torque axes (set each step). */
-  wX: [number, number, number];
-  wZ: [number, number, number];
-}
-
-export interface RcsRef {
-  part: number;
-  mod: number;
-  def: RcsDef;
-  state: RcsState;
-  rt: Extract<ModuleRt, { type: 'rcs' }>;
-  /** Thruster positions and unit FORCE directions (opposite to the exhaust) in VES, 3 numbers each. */
-  pos: number[];
-  force: number[];
-  tanks: TankRef[];
-  /** Torque per unit level about the CoM, 3 numbers per thruster (set each step). */
-  arm: number[];
-}
-
-export interface ChuteRef {
-  part: number;
-  mod: number;
-  def: ParachuteDef;
-  state: ParachuteState;
-  rt: Extract<ModuleRt, { type: 'parachute' }>;
-  attach: Vec3;
 }
 
 export interface Probe {
@@ -96,7 +34,7 @@ export interface Probe {
   mu: number;
   crash: number;
   crashWater: number;
-  /** Leg foot: owning legs entry and leg index (null for structural probes). */
+  /** Leg foot: owning legs entry and leg index (null for every other probe). */
   legs: LegsRef | null;
   leg: number;
   /** Within contact range in the current step. */
@@ -110,16 +48,14 @@ export interface Probe {
   hasNormal: boolean;
 }
 
-export interface LegsRef {
-  part: number;
-  mod: number;
-  def: LegsDef;
-  state: LegsState;
-  rt: Extract<ModuleRt, { type: 'legs' }>;
-  probes: Probe[];
-  /** Per leg: unit strut axis (foot -> hinge) in VES for the deployed geometry. */
-  strut: Vec3[];
-}
+/**
+ * What a structure keeps of ONE module of a kind: its definition, its state and what the step needs of them, worked out once.
+ * A kind that keeps something adds its record here from its own file (./modules/).
+ */
+export interface ModuleRefs {}
+
+/** The records of every kind, each list in the order of the parts. */
+export type Fittings = { readonly [K in keyof ModuleRefs]: ModuleRefs[K][] };
 
 export const AERO_AXISYM = 0;
 export const AERO_CAPSULE = 1;
@@ -207,16 +143,14 @@ export interface Structure {
    * upstream part; refreshed periodically).
    */
   carried: CarriedState;
-  engines: EngineRef[];
-  rcs: RcsRef[];
-  chutes: ChuteRef[];
-  legs: LegsRef[];
-  /** Summed |torque| of all reaction wheels per VES axis, N m. */
-  wheel: [number, number, number];
-  wheels: { def: ReactionWheelDef; state: ReactionWheelState }[];
+  /** The modules, by kind. */
+  fitted: Fittings;
   aero: AeroElem[];
   thermal: ThermalRef[];
+  /** The probes of the vessel's structure, which meet the ground at all times. */
   probes: Probe[];
+  /** The probes of modules, which meet it as their kind says (`KindHooks.feet`, `contact`). */
+  feet: Probe[];
   buoy: BuoyRef[];
   buoyVolume: number;
   /** Open water under the vessel in the current step, and its surface height above the reference radius. */
@@ -360,16 +294,14 @@ export function invalidateStructure(vessel: Vessel): void {
  * writes into it. A structure is a cache derived from the parts; what the block starts as is the same whenever it is made.
  */
 function linkCarried(vessel: Vessel, s: Structure): void {
-  let feet = 0;
-  for (const lg of s.legs) feet += lg.probes.length;
   let c = vessel.carried;
-  if (c === null || c.probes.length !== s.probes.length + feet || c.buoyWet.length !== s.buoy.length || c.wake.length !== s.thermal.length) {
+  if (c === null || c.probes.length !== s.probes.length + s.feet.length || c.buoyWet.length !== s.buoy.length || c.wake.length !== s.thermal.length) {
     c = { probes: [], buoyWet: s.buoy.map(() => false), wake: s.thermal.map(() => 1) };
-    for (let i = 0; i < s.probes.length + feet; i++) c.probes.push(freeProbe());
+    for (let i = 0; i < s.probes.length + s.feet.length; i++) c.probes.push(freeProbe());
   }
   let k = 0;
   for (const pr of s.probes) pr.s = c.probes[k++]!;
-  for (const lg of s.legs) for (const pr of lg.probes) pr.s = c.probes[k++]!;
+  for (const pr of s.feet) pr.s = c.probes[k++]!;
   s.carried = c;
 }
 
@@ -405,15 +337,11 @@ export function rebuildStructure(vessel: Vessel): Structure {
 
   const s: Structure = {
     carried: { probes: [], buoyWet: [], wake: [] },
-    engines: [],
-    rcs: [],
-    chutes: [],
-    legs: [],
-    wheel: [0, 0, 0],
-    wheels: [],
+    fitted: emptyFittings(),
     aero: [],
     thermal: [],
     probes: [],
+    feet: [],
     buoy: [],
     buoyVolume: 0,
     waterHere: false,
@@ -665,13 +593,8 @@ export function structureOf(vessel: Vessel): Structure {
 export function vesselBaseY(vessel: Vessel): number {
   const st = structureOf(vessel);
   let base = st.baseY;
-  for (const lg of st.legs) {
-    if (lg.state.deploy < 0.999) continue;
-    for (let l = 0; l < lg.probes.length; l++) {
-      const pr = lg.probes[l]!;
-      if (!lg.state.broken[l]) base = Math.min(base, pr.y - pr.radius);
-      else base = Math.min(base, pr.y + lg.state.compression[l]! * lg.strut[l]!.y - pr.radius);
-    }
-  }
+  moduleFeet(st, (pr, crushed) => {
+    base = Math.min(base, crushed < 0 ? pr.y - pr.radius : pr.y + crushed * pr.legs!.strut[pr.leg]!.y - pr.radius);
+  });
   return base;
 }

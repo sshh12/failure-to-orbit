@@ -31,7 +31,7 @@ function lander(): Vessel {
 
 function lowestFoot(v: Vessel): number {
   let low = Infinity;
-  for (const lg of structureOf(v).legs) for (const pr of lg.probes) low = Math.min(low, pr.y - pr.radius);
+  for (const lg of structureOf(v).fitted.legs) for (const pr of lg.probes) low = Math.min(low, pr.y - pr.radius);
   return low;
 }
 
@@ -103,7 +103,7 @@ describe('landing legs', () => {
       const v = lander();
       // Standing on the slope, aligned with its normal. Pad friction is raised so that the test isolates
       // tipping from sliding (tan 40 deg is close to the pad's friction coefficient of 0.9).
-      for (const lg of structureOf(v).legs) for (const pr of lg.probes) pr.mu = 5;
+      for (const lg of structureOf(v).fitted.legs) for (const pr of lg.probes) pr.mu = 5;
       const th = slope * DEG;
       const n = { x: -Math.sin(th), y: Math.cos(th), z: 0 };
       v.q = quat.fromAxisAngle({ x: 0, y: 0, z: 1 }, th);

@@ -181,6 +181,8 @@ describe('the loader reads assemblies and refuses a broken vehicle by file', () 
   it('a structural defect or a bad use fails the load, naming the vehicle file', async () => {
     const broken = composed({ stages: [{ label: 'Bad', icon: 'engine', actions: [{ kind: 'releaseClamps', parts: ['sc-pod'] }] }] });
     await expect(loadDefs(memory(files(broken)))).rejects.toThrow(/vehicles\/stack\.json: stage 2: "releaseClamps" names "sc-pod" \(pod\), which has no launch clamp/);
+    const unheard = composed({ stages: [{ label: 'Bad', icon: 'engine', actions: [{ kind: 'igniteEngine' as 'igniteEngines', parts: ['lv-engine'] }] }] });
+    await expect(loadDefs(memory(files(unheard)))).rejects.toThrow(/vehicles\/stack\.json: stage 2: there is no action "igniteEngine"/);
     await expect(loadDefs(memory(files(composed({ uses: [{ assembly: 'zz', prefix: 'z', parent: null }] }))))).rejects.toThrow(DefError);
     const { stages: _s, ...noStages } = composed();
     await expect(loadDefs(memory(files(noStages)))).rejects.toThrow(/vehicles\/stack\.json: "stages" must be an array/);

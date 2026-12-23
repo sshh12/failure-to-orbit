@@ -6,8 +6,8 @@ import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { partDir, partPoint } from '../geometry';
 import { eventPartId } from '../ids';
-import type { Structure } from '../structure';
-import type { Vessel } from '../types';
+import type { Structure, TankRef } from '../structure';
+import type { ModuleRuntimes, RcsDef, RcsState, Vessel } from '../types';
 import type { Authority, ModuleKind, ModuleStep, Wrench } from './kind';
 
 declare module '../types' {
@@ -17,6 +17,24 @@ declare module '../types' {
       /** Seconds until the next rcsPulse event may be emitted. */
       pulseCooldown: number;
       firing: boolean;
+    };
+  }
+}
+
+declare module '../structure' {
+  interface ModuleRefs {
+    rcs: {
+      part: number;
+      mod: number;
+      def: RcsDef;
+      state: RcsState;
+      rt: ModuleRuntimes['rcs'];
+      /** Thruster positions and unit FORCE directions (opposite to the exhaust) in VES, 3 numbers each. */
+      pos: number[];
+      force: number[];
+      tanks: TankRef[];
+      /** Torque per unit level about the CoM, 3 numbers per thruster (set each step). */
+      arm: number[];
     };
   }
 }
@@ -41,8 +59,8 @@ function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void 
   const com = vessel.mp.com;
   const pos = [0, 0, 0];
   const neg = [0, 0, 0];
-  for (let i = 0; i < st.rcs.length; i++) {
-    const r = st.rcs[i]!;
+  for (let i = 0; i < st.fitted.rcs.length; i++) {
+    const r = st.fitted.rcs[i]!;
     if (!r.state.enabled || tankAmount(vessel, r.tanks) <= 0) continue;
     const n = r.def.thrusters.length;
     for (let t = 0; t < n; t++) {
@@ -65,8 +83,8 @@ function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void 
       if (Math.abs(az) > maxArm[2]) maxArm[2] = Math.abs(az);
     }
   }
-  for (let i = 0; i < st.rcs.length; i++) {
-    const r = st.rcs[i]!;
+  for (let i = 0; i < st.fitted.rcs.length; i++) {
+    const r = st.fitted.rcs[i]!;
     if (!r.state.enabled || tankAmount(vessel, r.tanks) <= 0) continue;
     const n = r.def.thrusters.length;
     for (let t = 0; t < n; t++) {
@@ -88,8 +106,8 @@ function fireThrusters(vessel: Vessel, st: Structure, u: Vec3, translate: Vec3, 
   const rx = authority.useReserve[0] && maxArm[0] > 0 ? u.x / maxArm[0] : 0;
   const ry = authority.useReserve[1] && maxArm[1] > 0 ? u.y / maxArm[1] : 0;
   const rz = authority.useReserve[2] && maxArm[2] > 0 ? u.z / maxArm[2] : 0;
-  for (let i = 0; i < st.rcs.length; i++) {
-    const r = st.rcs[i]!;
+  for (let i = 0; i < st.fitted.rcs.length; i++) {
+    const r = st.fitted.rcs[i]!;
     const levels = r.state.levels;
     const n = r.def.thrusters.length;
     const amount = tankAmount(vessel, r.tanks);
@@ -176,12 +194,24 @@ export const rcs: ModuleKind<'rcs'> = {
       pos.push(pp.x, pp.y, pp.z);
       force.push(-dd.x, -dd.y, -dd.z);
     }
-    s.rcs.push({ part: at.part, mod: at.mod, def: at.def, state: at.state, rt: at.rt, pos, force, tanks: part.tanks(at.def.resource), arm: new Array<number>(pos.length).fill(0) });
+    s.fitted.rcs.push({ part: at.part, mod: at.mod, def: at.def, state: at.state, rt: at.rt, pos, force, tanks: part.tanks(at.def.resource), arm: new Array<number>(pos.length).fill(0) });
   },
   authority: thrusterAuthority,
   actuate: fireThrusters,
   wakes: (vessel, _st, controls) => rcsTranslationActive(vessel, controls.translate),
-  answers: (vessel, controls) => (rcsTranslationActive(vessel, controls.translate) ? 'thrusters' : null),
-  acts: { cause: 'thrusters', asked: 'free', now: (vessel) => rcsTranslationActive(vessel, vessel.appliedControls.translate) },
+  drives: {
+    words: 'is firing its thrusters',
+    asked: 'free',
+    now: (vessel) => rcsTranslationActive(vessel, vessel.appliedControls.translate),
+    answers: (vessel, controls) => rcsTranslationActive(vessel, controls.translate),
+  },
+  actions: {
+    enableRcs: {
+      run(vessel, at) {
+        for (const { state } of at) state.enabled = vessel.rcsEnabled = true;
+      },
+      live: ({ state }) => !state.enabled,
+    },
+  },
   turns: (vessel, state) => vessel.rcsEnabled && state.enabled,
 };

@@ -7,11 +7,13 @@
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { VehicleDef } from '@/core/contracts/defs';
-import type { ModuleDef, ModuleState, ModuleType } from '@/core/contracts/modules';
+import type { ModuleAction, ModuleDef, ModuleState, ModuleType } from '@/core/contracts/modules';
+import type { SimEvent } from '@/core/contracts/sim';
 import type { Vec3 } from '@/core/math/vec3';
+import type { ContactOut } from '../../dynamics/contact';
 import type { StateBuffer } from '../state';
-import type { Structure } from '../structure';
-import type { ModuleRt, PartRuntime, Vessel } from '../types';
+import type { Fittings, Probe, Structure } from '../structure';
+import type { ModuleRt, PartRuntime, StepContext, Vessel } from '../types';
 import { antenna } from './antenna';
 import { command } from './command';
 import { decoupler } from './decoupler';
@@ -19,7 +21,7 @@ import { dockingPort } from './dockingPort';
 import { engine } from './engine';
 import { fairing } from './fairing';
 import { heatShield } from './heatShield';
-import type { Authority, Fitted, ModuleCause, ModuleKind, ModuleStep, PartFit, Wrench } from './kind';
+import type { ActionHook, Authority, Fitted, Force, KindHooks, ModuleAir, ModuleContact, ModuleKind, ModuleStep, PartFit, Wrench } from './kind';
 import { launchClamp } from './launchClamp';
 import { legs } from './legs';
 import { les } from './les';
@@ -50,7 +52,7 @@ const MODULE_KINDS: { readonly [K in ModuleType]: ModuleKind<K> } = {
  * A kind as the drivers below hold it. Which definition, state and record go together is what the assembler and the decoder
  * make true (`createModuleState`, `createModuleRt`); from there a module's `type` finds its kind.
  */
-type AnyKind = ModuleKind<never>;
+type AnyKind = KindHooks<never>;
 
 const BY_TYPE = MODULE_KINDS as unknown as Readonly<Record<ModuleType, AnyKind>>;
 const IN_ORDER: readonly AnyKind[] = Object.values(BY_TYPE);
@@ -62,9 +64,24 @@ const UPDATED = having('update');
 const ACTUATORS = having('authority');
 const ACTUATED = having('actuate');
 const PUSHING = having('push');
+const IN_AIR = having('air');
+const STANDING = having('feet');
+const TOUCHING = having('contact');
+const LEAVING = having('aloft');
+const MOVING = having('moving');
+const FLOATING = having('afloat');
 const WAKING = having('wakes');
-const ANSWERING = having('answers');
-const ACTING = having('acts');
+const DRIVING = having('drives');
+
+/** Who carries an action out, in the registry's order. */
+const DOING = new Map<string, { type: ModuleType; hook: ActionHook<never, never> }[]>();
+for (const k of having('actions')) {
+  for (const [action, hook] of Object.entries(k.actions as Record<string, ActionHook<never, never>>)) {
+    const list = DOING.get(action) ?? [];
+    list.push({ type: k.kind, hook });
+    DOING.set(action, list);
+  }
+}
 
 // ------------------------------------------------------------------------------------------ the state
 
@@ -108,6 +125,9 @@ export function shieldedBy(p: PartRuntime, target: PartRuntime): boolean {
   return false;
 }
 
+/** The lists of a new structure, one per kind. */
+export const emptyFittings = (): Fittings => Object.fromEntries(IN_ORDER.map((k) => [k.kind, []])) as unknown as Fittings;
+
 /** Give the modules of a part their places in a new structure. */
 export function fitModules(s: Structure, p: PartRuntime, part: number, fit: PartFit): void {
   for (let m = 0; m < p.def.modules.length; m++) {
@@ -150,25 +170,71 @@ export function pushModules(vessel: Vessel, st: Structure, step: ModuleStep): Wr
   return out;
 }
 
+/** Add the force of the air on the modules for the motion `air`. */
+export function airModules(vessel: Vessel, st: Structure, air: ModuleAir, out: Force): void {
+  for (let i = 0; i < IN_AIR.length; i++) IN_AIR[i]!.air(vessel, st, air, out);
+}
+
+/** Every point the vessel stands on by a module (`KindHooks.feet`). */
+export function moduleFeet(st: Structure, visit: (probe: Probe, crushed: number) => void): void {
+  for (let i = 0; i < STANDING.length; i++) STANDING[i]!.feet(st, visit);
+}
+
+/** Add the forces of the ground and the water on the modules at a sub-step. */
+export function touchModules(vessel: Vessel, st: Structure, at: ModuleContact, out: ContactOut): void {
+  for (let i = 0; i < TOUCHING.length; i++) TOUCHING[i]!.contact(vessel, st, at, out);
+}
+
+export function modulesAloft(st: Structure): void {
+  for (let i = 0; i < LEAVING.length; i++) LEAVING[i]!.aloft(st);
+}
+
+export function modulesAfloat(vessel: Vessel, st: Structure, ut: number, events: SimEvent[]): void {
+  for (const k of FLOATING) k.afloat(vessel, st, ut, events);
+}
+
+export const modulesMoving = (st: Structure): boolean => MOVING.some((k) => k.moving(st));
+
+// --------------------------------------------------------------------------------------------- the stages
+
+/** The modules of the parts `parts` (indices) that an action is carried out with, per kind. */
+const doing = (vessel: Vessel, parts: readonly number[], type: ModuleType): Fitted<never>[] => {
+  const at: Fitted<never>[] = [];
+  for (const i of parts) {
+    const p = vessel.parts[i]!;
+    for (let m = 0; m < p.def.modules.length; m++) if (p.def.modules[m]!.type === type) at.push(fitted(p, i, m));
+  }
+  return at;
+};
+
+/** Carry out a stage's action with the modules of the parts it names that are aboard. */
+export function operateModules(vessel: Vessel, parts: readonly number[], action: ModuleAction, ctx: StepContext): void {
+  for (const { type, hook } of DOING.get(action.kind) ?? []) hook.run(vessel, doing(vessel, parts, type), action as never, ctx);
+}
+
+/** Whether the action would still change something of these parts. */
+export const canOperate = (vessel: Vessel, parts: readonly number[], action: ModuleAction): boolean =>
+  (DOING.get(action.kind) ?? []).some(({ type, hook }) => doing(vessel, parts, type).some((at) => hook.live?.(at, action as never) ?? true));
+
 // ---------------------------------------------------------------------------------------- the vessel asked
 
 /** Whether the levers move a vessel that sleeps on the ground. */
 export const leversWake = (vessel: Vessel, st: Structure, controls: ControlInputs): boolean => WAKING.some((k) => k.wakes(vessel, st, controls));
 
-/** Which module would act on a coasting vessel by these levers; null = none. */
-export function leversAnswered(vessel: Vessel, controls: ControlInputs): ModuleCause | null {
-  for (const k of ANSWERING) {
-    const cause = k.answers(vessel, controls);
-    if (cause !== null) return cause;
-  }
+/** The kind whose modules would act on a coasting vessel by these levers; null = none. */
+export function leversAnswered(vessel: Vessel, controls: ControlInputs): ModuleType | null {
+  for (const k of DRIVING) if (k.drives.answers?.(vessel, controls)) return k.kind;
   return null;
 }
 
-/** Which module acts now, of the kinds asked at this point (`ModuleKind.acts`); null = none. */
-export function moduleActing(vessel: Vessel, asked: 'always' | 'free' | 'last'): ModuleCause | null {
-  for (const k of ACTING) if (k.acts.asked === asked && k.acts.now(vessel)) return k.acts.cause;
+/** The kind whose modules act now, of those asked at this point (`KindHooks.drives`); null = none. */
+export function moduleActing(vessel: Vessel, asked: 'always' | 'free' | 'last'): ModuleType | null {
+  for (const k of DRIVING) if (k.drives.asked === asked && k.drives.now(vessel)) return k.kind;
   return null;
 }
+
+/** What a vessel is doing whose modules of `kind` act (`moduleActing`, `leversAnswered`), after its name. */
+export const drivingWords = (kind: ModuleType): string => BY_TYPE[kind].drives!.words;
 
 /** Whether the vessel can turn itself in a vacuum with the engines off. */
 export function canTurnCoasting(vessel: Vessel): boolean {

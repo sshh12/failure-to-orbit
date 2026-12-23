@@ -2,7 +2,7 @@
  * REQUEST contact-docking-23 ITEM B (builder 26; the lead's answer B to builder 25's open call 2, hand-off 30.5): A CONTACT
  * MUST WAKE A SLEEPER. Until this item nothing in the island woke a held craft by a contact, and a held craft took nothing from
  * one: a second lander coming down on a sleeping lander's legs broke ITSELF while the sleeper stayed whole and asleep - a craft
- * hitting scenery. THE RULE (`IslandImpl.wakeByContact`): a member asleep in the contact regime with an awake one WAKES AT THAT
+ * hitting scenery. THE RULE (`wakeByContact` of src/sim/island/pairs.ts): a member asleep in the contact regime with an awake one WAKES AT THAT
  * TICK, BEFORE THE PAIR IS SOLVED, when the contact would act on it above the rest rule's own threshold - (1 + restitution) x the
  * closing speed at the impact the pass found (`PairPass.closing`) x the awake member's share of the two masses, above
  * `SLEEP_SPEED`; so both take the response and the crash law judges both. What rests on a sleeper below it does not wake it. A
