@@ -36,7 +36,7 @@ import { reanchor, scheduleTick } from './clock';
 import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPrivateClock, planClock, rebind, settle, slowTo, touchClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
-import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
+import { padGivenUp, padHolds, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { boarded, claim, isBoardable } from './prepared';
 import { repaceFrom } from './fates';
 import { sendHome } from './homecoming';
@@ -660,7 +660,8 @@ function seatPilotAt(u: UniverseCore, pilot: PilotRec, rec: VesselRec, askedCloc
         const account = u.account(pilot.accountId);
         const party = [...asked.members.keys()].some((m) => partyOf(u, pilot.accountId).has(m) && m !== pilot.accountId);
         const cooled = party || joinWait(u, pilot.accountId) === null;
-        if (cooled && tick >= rec.headTick && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
+        // (On a pad: only while the pad is the vehicle's at that time too.)
+        if (cooled && tick >= rec.headTick && (rec.pad === null || padHolds(u, rec, tick)) && isSolidFor(u, rec, asked, pilot.accountId, tick)) {
           takeSeat(u, pilot, rec, asked, tick);
           if (!party && asked.kind !== 'live' && asked.kind !== 'cohort') account.cooldowns.set('join', u.up + u.rules.time.joinCooldown * 1000);
           return { ok: true, vesselId: rec.id, clockId: asked.id };

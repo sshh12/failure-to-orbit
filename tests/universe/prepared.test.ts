@@ -8,7 +8,7 @@ import { MemoryStorage } from '@/universe/memory';
 import { padsOf, withdrawPad } from '@/universe/pads';
 import type { VehicleFacts } from '@/universe/records';
 import { restoreUniverse, Universe } from '@/universe/universe';
-import { EPOCH, HEAVY_FACTS, LIGHT_FACTS, pick, rig, rulesWith, type Rig } from './fixtures';
+import { EPOCH, HEAVY_FACTS, LIGHT_FACTS, pick, rig, rulesWith, TPS, type Rig } from './fixtures';
 
 const SITE = 'ka-lae';
 const padsFor = (rg: Rig, cls: string): string[] => [...padsOf(rg.u).values()].filter((p) => p.siteId === SITE && p.class === cls).map((p) => p.padId);
@@ -100,6 +100,20 @@ describe('a vehicle ordered to stand ready', () => {
     expect(rg.u.leave('bob').ok).toBe(true);
     expect(rg.u.vessel(crew.vesselId)!.crafts[0]!.ownerId).toBe('cat');
     expect(stateOf(rg, crew.padId)).toMatchObject({ state: 'prepared', accountId: 'cat', access: 'crew' });
+  });
+
+  it('is boarded in the present where another vehicle has its pad at the later time that was asked for', async () => {
+    const rg = await rig();
+    const pad = padsFor(rg, 'light')[0]!;
+    const mine = launch(rg, 'ann', pad);
+    rg.u.connect('bob', 'BOB');
+    const later = rg.u.spawn('bob', ++reqId, { vehicleId: LIGHT_FACTS.vehicleId, site: SITE, pad, slot: { kind: 'cohort', tick: rg.u.liveTick() + rg.u.rules.time.cohortBucket * TPS }, name: 'B' }, LIGHT_FACTS);
+    if (mine.state !== 'seated' || later.state !== 'seated') throw new Error('not seated');
+    expect(rg.u.vessel(later.vesselId)!.pad).toBe(rg.u.vessel(mine.vesselId)!.pad);
+    rg.u.flownTo('ann');
+    rg.u.leave('ann');
+    expect(stateOf(rg, pad)).toMatchObject({ state: 'prepared', vesselId: mine.vesselId });
+    expect(rg.u.attach('ann', mine.vesselId, later.clockId)).toMatchObject({ ok: true, clockId: 'live' });
   });
 
   it('nobody boards one that somebody sits in', async () => {
