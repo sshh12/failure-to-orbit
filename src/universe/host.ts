@@ -232,41 +232,29 @@ const sameCrafts = (a: readonly { craftId: string }[], b: readonly { craftId: st
 const TOUCH_OPS: ReadonlySet<string> = new Set(['split', 'destroy', 'merge', 'capture', 'release', 'outcome']);
 
 /** The rules' fields an island's work is weighed by (`workOf`): the six weights, and the solver's two of F17's count. */
-export type WorkWeights = Pick<UniverseRules['contact'], 'subSteps' | 'solverIterations' | 'workPerStep' | 'workPerFreeStep' | 'workPerProbeSubstep' | 'workPerPairSubstep' | 'workPerContactPair' | 'workPerPairPass'>;
+export type WorkWeights = Pick<UniverseRules['contact'], 'subSteps' | 'solverIterations' | 'workPerStep' | 'workPerFreeStep' | 'workPerProbeSubstep' | 'workPerPairSubstep' | 'workPerContactPoint' | 'workPerPairPass'>;
 
 /**
- * The counts an island's work is weighed from, as its counters stand (cumulative, whole numbers): its steps, its vessel
- * steps on the free, the probe and the pair-sub-stepped paths, its pairs of members in the contact regime, and the pair
- * pass's measures of part pieces (`pieceMeasures`, request contact-docking-18's count). The host weighs the DIFFERENCE of
- * two of them (`workBetween`): whole numbers, exact, whatever the island counted before - an island decoded from bytes
+ * The counts an island's work is weighed from, as its counters stand (cumulative, whole numbers). The host weighs the
+ * DIFFERENCE of two of them (`workBetween`): exact, whatever the island counted before - an island decoded from bytes
  * begins at nought, and a step costs the same units on a host that restored it as on the one that never stopped.
  */
-export type WorkCounts = readonly [steps: number, freeSteps: number, probeSubsteps: number, pairSubsteps: number, contactPairs: number, pieceMeasures: number, heldSteps: number];
+export type WorkCounts = readonly [steps: number, freeSteps: number, probeSubsteps: number, pairSubsteps: number, contactPoints: number, pieceMeasures: number, heldSteps: number];
 
 export const workCounts = (island: Island): WorkCounts => {
   const c = island.counters;
-  return [c.steps, c.freeSteps, c.probeSubsteps, c.pairSubsteps, c.contactPairs, c.pieceMeasures, c.heldSteps];
+  return [c.steps, c.freeSteps, c.probeSubsteps, c.pairSubsteps, c.contactPoints, c.pieceMeasures, c.heldSteps];
 };
 
 /**
- * THE WORK OF AN ISLAND BETWEEN TWO OF ITS COUNTS, IN UNITS OF COST (request universe-directory-49 C; the lead's answers to
- * requests lead-22 and universe-directory-44: A UNIT OF WORK STANDS FOR A STATED COST - ONE MICROSECOND OF A STEP ON THE
- * DEVELOPMENT CORE): every count weighed by the rules' weight of that count - a step `workPerStep`, a vessel step on the
- * free path `workPerFreeStep`, a probe sub-step `workPerProbeSubstep`, a vessel step on the pair-sub-stepped path
- * `workPerPairSubstep`, a pair of members in the contact regime `workPerContactPair`, and one measure of two part pieces by
- * the pair pass `workPerPairPass` (the pile's own term: contact-docking-18's `pieceMeasures`, the queries a pile's step
- * spends its time in; 3.968 units in the defaults of 2026-12-15). The counts stay counts (the same on
- * every machine and in every replay); only the weights and the allowance (`contact.islandWorkPerTick`) are stated in cost.
- * A HELD CRAFT IS COUNTED (the lead's second answer in request lead-26, 2: a craft asleep or in its clamps costs some
- * microseconds a step that no count named - a base of sixty sleeping landers is a third of the allowance): the island's
- * `heldSteps` (contact-docking's fb907dd0: a member the step visits and does not integrate) are weighed BY `workPerFreeStep`
- * UNTIL THE NEXT PROTOCOL STEP GIVES THEM A WEIGHT OF THEIR OWN. The pile's one term is `pieceMeasures` by `workPerPairPass`
- * (the defaults of 2026-12-15, the medians of three quiet fits: the contract's comment).
+ * THE WORK OF AN ISLAND BETWEEN TWO OF ITS COUNTS, IN UNITS OF COST: a unit is one microsecond of a step on the development
+ * core, and every count is weighed by the rules' weight of it (`UniverseRules.contact`, `workPerStep` and the five after it).
+ * A member held on the body is weighed as one on the free path: a base of sixty sleeping landers is not free.
  */
 export const workBetween = (from: WorkCounts, to: WorkCounts, w: WorkWeights): number => {
-  const [steps, free, probe, pairSub, pairs, measures] = [to[0] - from[0], to[1] - from[1], to[2] - from[2], to[3] - from[3], to[4] - from[4], to[5] - from[5]];
+  const [steps, free, probe, pairSub, points, measures] = [to[0] - from[0], to[1] - from[1], to[2] - from[2], to[3] - from[3], to[4] - from[4], to[5] - from[5]];
   const held = to[6] - from[6];
-  return steps * w.workPerStep + (free + held) * w.workPerFreeStep + probe * w.workPerProbeSubstep + pairSub * w.workPerPairSubstep + pairs * w.workPerContactPair + measures * w.workPerPairPass;
+  return steps * w.workPerStep + (free + held) * w.workPerFreeStep + probe * w.workPerProbeSubstep + pairSub * w.workPerPairSubstep + points * w.workPerContactPoint + measures * w.workPerPairPass;
 };
 
 const NO_WORK: WorkCounts = [0, 0, 0, 0, 0, 0, 0];

@@ -719,7 +719,7 @@ export interface PairWorkCounters {
   pieceTests: number;
   /** Of them, the pairs measured (the distance or the overlap of the two hulls), not parted by the pre-test's separating axis. */
   pieceMeasures: number;
-  /** Contact points the pass's solver took, summed over the pairs and the sub-steps (each solved `solverIterations` times). */
+  /** Contact points the pass's solver took, summed over the sub-steps (each solved `solverIterations` times; one of a pile that takes twice the sweeps counts twice). */
   contactPoints: number;
 }
 

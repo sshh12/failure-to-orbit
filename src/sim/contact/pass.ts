@@ -230,6 +230,8 @@ const HOLD_SPEED = 0.05;
 const HOLD_RANGE = 0.02;
 /** A collision of a pair is told again inside the interval when it is this much faster than the last one told. */
 const HARDER = 1.5;
+/** How many times the usual sweeps a pile takes in which light bodies carry heavy ones. */
+const UNEVEN_SWEEPS = 2;
 /**
  * How much faster than its closing speed a third body's blow can make a point of the piece it strikes move, as a
  * multiple of (1 + restitution): the blow gives the struck piece at most (1 + restitution) times the closing speed
@@ -1013,7 +1015,6 @@ export function makePairPass(rules: UniverseRules): PairPass {
         if (c.closing > cr.hypervelocitySpeed && (hyper === null || c.closing > hyper.closing)) hyper = c;
       } else c.target = c.gap > 0 ? -c.gap / h : 0;
     }
-    counters.contacts += count - from;
     if (hyper === null) return;
     // No rigid solve at this speed: the impact is recorded and the pair is left to the damage rules.
     spent.add(w.key);
@@ -1080,9 +1081,10 @@ export function makePairPass(rules: UniverseRules): PairPass {
       gather(w, tick, h);
     }
     // (In free fall nothing lies on anything, and two alone have nothing between them.)
-    if (works.length > 1 && !lead.pair) weighRows(rows, count);
+    const uneven = works.length > 1 && !lead.pair && weighRows(rows, count);
+    counters.contacts += uneven ? UNEVEN_SWEEPS * count : count;
     for (let k = 0; k < members.length; k++) addGravity(bodies[k]!, subStep);
-    solveRows(rows, count, cr.solverIterations, cr.friction);
+    solveRows(rows, count, uneven ? UNEVEN_SWEEPS * cr.solverIterations : cr.solverIterations, cr.friction);
     for (let k = 0; k < members.length; k++) hand(bodies[k]!);
     // Positional correction: penetration beyond the slop is taken out in part by moving the bodies apart.
     // (In a nascent pair only a contact that CARRIES LOAD is corrected: an overlap the two were born with is never

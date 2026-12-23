@@ -55,8 +55,8 @@ export interface Row {
 const SETTLED = 1e-8;
 /** Impulses that change a body's velocity by more than this in a sub-step before a sweep is made are not those of its rest, m/s. */
 const THROWN = 0.5;
-/** Between two bodies of which the heavier lies on the lighter, the most the sweeps settle. */
-const MASS_RATIO = 50;
+/** The most a body can carry, as a multiple of its own mass, for the sweeps to settle it. */
+const MASS_RATIO = 10;
 /** Sweeps of the overlap solve. */
 const SHIFT_SWEEPS = 4;
 
@@ -169,42 +169,57 @@ export function solveRows(rows: readonly Row[], n: number, sweeps: number, frict
 }
 
 /**
- * Weigh the light bodies that heavy ones lie on: each counts for `1 / MASS_RATIO` of the heaviest body over it, by the
- * loads the rows start from. (`weigh`: what this costs is a little phantom inertia while such a body is moved, and
- * nothing at rest.)
+ * Weigh the light bodies that much lies on: each counts for `1 / MASS_RATIO` of the load it carries, all that stands on it
+ * together, shared out by the impulses the rows start from. (`weigh`: what this costs is a little phantom inertia while
+ * such a body is moved, and nothing at rest.) Returns whether any was: what is stacked so unevenly takes more sweeps.
  */
-export function weighRows(rows: readonly Row[], n: number): void {
-  let uneven = false;
-  for (let i = 0; i < n && !uneven; i++) {
+export function weighRows(rows: readonly Row[], n: number): boolean {
+  let least = 0;
+  let all = 0;
+  for (let i = 0; i < n; i++) {
     const { a, b, ln } = rows[i]!;
-    uneven = ln > 0 && a.invMass > 0 && b.invMass > 0 && Math.max(a.invMass, b.invMass) > MASS_RATIO * Math.min(a.invMass, b.invMass);
+    if (!(ln > 0)) continue;
+    least = Math.max(least, a.invMass, b.invMass);
+    // (Counted once for every point, so never less than there is: this only says whether the question is worth asking.)
+    all += (a.invMass > 0 ? 1 / a.invMass : 0) + (b.invMass > 0 ? 1 / b.invMass : 0);
   }
-  if (!uneven) return;
-  findLevels(rows, n);
-  for (let grew = true; grew; ) {
-    grew = false;
+  if (!(all * least > MASS_RATIO)) return false;
+  const top = findLevels(rows, n);
+  if (top < 2) return false;
+  for (let i = 0; i < n; i++) {
+    const { a, b, ln } = rows[i]!;
+    if (ln > 0 && a.level !== b.level) (a.level > b.level ? a : b).stands += ln;
+  }
+  // From the top down: what a body passes on is known when all that stands on it has passed on its own.
+  for (let level = top; level > 1; level--) {
     for (let i = 0; i < n; i++) {
       const { a, b, ln } = rows[i]!;
       if (!(ln > 0) || a.level === b.level) continue;
       const [low, high] = a.level < b.level ? [a, b] : [b, a];
-      const over = Math.min(high.over, high.invMass);
-      if (!(over < low.over)) continue;
-      low.over = over;
-      grew = true;
+      if (high.level === level) low.over += (ln / high.stands) * (1 / high.invMass + high.over);
     }
   }
+  let any = false;
   for (let i = 0; i < n; i++) {
-    for (const b of [rows[i]!.a, rows[i]!.b]) if (b.level > 0 && b.share === 1 && b.invMass > MASS_RATIO * b.over) weigh(b, (MASS_RATIO * b.over) / b.invMass);
+    for (const b of [rows[i]!.a, rows[i]!.b]) {
+      const heavier = (b.over * b.invMass) / MASS_RATIO;
+      if (!(b.level > 0) || b.share !== 1 || !(heavier > 1)) continue;
+      weigh(b, 1 / heavier);
+      any = true;
+    }
   }
-  for (let i = 0; i < n; i++) prepareRow(rows[i]!);
+  if (any) for (let i = 0; i < n; i++) prepareRow(rows[i]!);
+  return any;
 }
 
-/** Through how many loaded contacts each body stands on one that does not move, or in a cluster without one on its heaviest. */
-function findLevels(rows: readonly Row[], n: number): void {
+/** Through how many loaded contacts each body stands on one that does not move, or in a cluster without one on its heaviest. Returns the most of any. */
+function findLevels(rows: readonly Row[], n: number): number {
+  let top = 0;
   for (let i = 0; i < n; i++) {
     for (const b of [rows[i]!.a, rows[i]!.b]) {
       b.level = b.invMass === 0 ? 0 : Infinity;
-      b.over = Infinity;
+      b.over = 0;
+      b.stands = 0;
     }
   }
   for (;;) {
@@ -224,9 +239,11 @@ function findLevels(rows: readonly Row[], n: number): void {
       if (!(rows[i]!.ln > 0)) continue;
       for (const b of [rows[i]!.a, rows[i]!.b]) if (b.level === Infinity && (base === null || b.invMass < base.invMass)) base = b;
     }
-    if (base === null) return;
+    if (base === null) break;
     base.level = 0;
   }
+  for (let i = 0; i < n; i++) for (const b of [rows[i]!.a, rows[i]!.b]) if (b.level < Infinity && b.level > top) top = b.level;
+  return top;
 }
 
 function nudge(b: Body, s: number, c: Row, rx: number, ry: number, rz: number): void {

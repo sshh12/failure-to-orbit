@@ -8,7 +8,7 @@ import { box, DECK_TOP, floatingHull, heldHull, leanOf, seenFrom, stackOn, yardS
 
 let s: Setup;
 beforeAll(async () => {
-  s = yardSetup(await loadLibrary(), { feather: { mass: 1250, size: [2.5, 2.5, 2.5] } });
+  s = yardSetup(await loadLibrary(), { feather: { mass: 1250, size: [2.5, 2.5, 2.5] }, half: { mass: 500, size: [2.5, 6, 0.5] }, light: { mass: 250, size: [2.5, 6, 0.5] }, thin: { mass: 125, size: [2.5, 6, 0.5] } });
 });
 
 const MINUTES = 5;
@@ -30,6 +30,20 @@ function watch(island: Island, base: string, ids: readonly string[]): { shift: n
   }
   return { shift, lean };
 }
+
+describe('20 t containers on light pallets for five minutes', () => {
+  const C = 'container';
+  for (const [name, kinds] of Object.entries({ 'two layers on 500 kg': ['half', C, 'half', C], 'three layers on 250 kg': ['light', C, 'light', C, 'light', C], 'five layers on 250 kg': ['light', C, 'light', C, 'light', C, 'light', C, 'light', C], 'four on one of 125 kg': ['thin', C, C, C, C] })) {
+    it.each(['held', 'afloat'] as const)(`${name}, on a deck that is %s: put, and asleep where the deck rests`, (deck) => {
+      const island = deck === 'held' ? heldHull(s, 'earth') : floatingHull(s, 20);
+      const ids = stackOn(s, 'earth', island, kinds);
+      const r = watch(island, 'hull', ids);
+      expect(r.shift).toBeLessThan(0.005);
+      expect(r.lean).toBeLessThan(0.002);
+      if (deck === 'held') for (const id of ids) expect(island.member(id)!.vessel.hold, id).toBe('asleep');
+    }, 120_000);
+  }
+});
 
 describe('a stack of four 20 t containers for five minutes', () => {
   it('on a held deck: put, and asleep', () => {

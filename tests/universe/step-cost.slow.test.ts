@@ -123,15 +123,14 @@ function latticeStep(count: number): number {
 
 /**
  * THE NUMBER: at how many craft in mutual contact an island begins to fall behind, by the rules in force on the review's
- * lattice. A lattice of 15 craft holds real time, one of 16 falls behind. THE NUMBER IS THE SAME ON EVERY MACHINE (the bound
- * counts; it never reads a clock); WHAT IT COSTS IS THE MACHINE'S: a unit is about a microsecond of a step on the
- * DEVELOPMENT CORE, and the REFERENCE CLASS (a Railway vCPU, taken as the development core derated 2.5 times) spends 2.5
- * microseconds on it. The lattice of 15 craft, 682 units a step: 0.7 ms on the development core (8 % of a 120 Hz tick of
- * 8,333 us), 1.7 ms on the reference class (20 %, within the allowance's quarter of a tick, 2,083 us); of 16 craft, 1,135:
- * 2.8 ms on the reference class (34 %: over the quarter, behind by the bound).
+ * lattice. THE NUMBER IS THE SAME ON EVERY MACHINE (the bound counts; it never reads a clock); WHAT IT COSTS IS THE
+ * MACHINE'S: a unit is about a microsecond of a step on the DEVELOPMENT CORE, and the REFERENCE CLASS (a Railway vCPU, taken
+ * as the development core derated 2.5 times) spends 2.5 microseconds on it. The lattice of 9 craft weighs some 560 units a
+ * step (17 % of a 120 Hz tick on the reference class, within the allowance's quarter), of 10 craft some 1,100 (33 %, behind
+ * by the bound); the weights hold the lattices within 0.87 to 1.11 of what they cost (src/core/contracts/net.ts).
  */
-const LATTICE_HOLDS = 15;
-const LATTICE_FALLS = 16;
+const LATTICE_HOLDS = 9;
+const LATTICE_FALLS = 10;
 /** The reference class against the development core (as the allowance's derivation takes it). */
 const REFERENCE_DERATE = 2.5;
 /** A 120 Hz tick, us. */

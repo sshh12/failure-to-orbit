@@ -841,7 +841,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     workPerFreeStep: f64,
     workPerProbeSubstep: f64,
     workPerPairSubstep: f64,
-    workPerContactPair: f64,
+    workPerContactPoint: f64,
     workPerPairPass: f64,
     }),
   ),

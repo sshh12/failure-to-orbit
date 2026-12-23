@@ -19,6 +19,9 @@ export interface BoxKind {
   feet?: boolean;
   /** Spheres that carry it in water. */
   buoyancy?: { pos: Size; radius: number }[];
+  /** What else its one part has (a seat, an engine), and what the stage key does. */
+  part?: Partial<PartDef>;
+  stages?: VehicleDef['stages'];
 }
 
 /** 20 t, 2.5 m high; `z` is up. */
@@ -55,10 +58,32 @@ export function withBoxes(base: DefLibrary, kinds: Record<string, BoxKind>): Def
       joint: { maxAccelG: 50 },
       modules: [],
       visual: null,
+      ...k.part,
     } as unknown as PartDef;
-    vehicles[id] = { ...likeVehicle, id, name: id, parts: [{ id: 'box', def: id, parent: null, stageGroup: 'g' }], stageGroups: [{ id: 'g', label: id }], stages: [] } as unknown as VehicleDef;
+    vehicles[id] = { ...likeVehicle, id, name: id, parts: [{ id: 'box', def: id, parent: null, stageGroup: 'g' }], stageGroups: [{ id: 'g', label: id }], stages: k.stages ?? [] } as unknown as VehicleDef;
   }
   return { ...base, parts, vehicles };
+}
+
+/** A truck: 20 t on four feet with a seat. */
+export function truck(base: DefLibrary): BoxKind {
+  const seat = Object.values(base.parts).flatMap((p) => p.modules).find((m) => m.type === 'command' && m.crewCapacity > 0)!;
+  return { ...CONTAINER, part: { modules: [seat] } };
+}
+
+/** A low truck (0.6 m) that a rocket at its back pushes along at some 40 m/s2, lit by the stage key. */
+export function rocketTruck(base: DefLibrary): BoxKind {
+  const like = Object.values(base.parts).flatMap((p) => p.modules).find((m) => m.type === 'engine' && m.throttleable);
+  if (like?.type !== 'engine') throw new Error('no engine that throttles');
+  const { gimbal: _fixed, ...fixed } = like;
+  const engine = { ...fixed, thrustVac: 1.2e6, minThrottle: 0.1, nozzles: [{ ...like.nozzles[0]!, pos: [0, -3, 0] as Size, dir: [0, -1, 0] as Size }] };
+  const plain = truck(base);
+  return {
+    ...plain,
+    size: [2.5, 6, 0.6],
+    part: { modules: [...plain.part!.modules!, engine], resources: like.propellants.map((p) => ({ resource: p.resource, capacity: 5000, tankBottomY: -2, tankHeight: 4 })) },
+    stages: [{ label: 'Go', icon: 'engine', actions: [{ kind: 'igniteEngines', parts: ['box'] }] }],
+  };
 }
 
 export const yardSetup = (base: DefLibrary, kinds: Record<string, BoxKind> = {}): Setup => {

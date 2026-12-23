@@ -47,8 +47,9 @@ export interface Body {
   ox: number;
   oy: number;
   oz: number;
-  /** Through how many contacts it stands on the ground of its pile, and the inverse mass of the heaviest body over it (./solver.ts, `weighRows`). */
+  /** Through how many contacts it stands on the ground of its pile, the impulses it stands on, and the mass that lies on it (./solver.ts, `weighRows`). */
   level: number;
+  stands: number;
   over: number;
   /** The part of its real inverse mass it is solved with (`weigh`). */
   share: number;
@@ -91,7 +92,8 @@ export const newBody = (): Body => ({
   oy: 0,
   oz: 0,
   level: Infinity,
-  over: Infinity,
+  stands: 0,
+  over: 0,
   share: 1,
   gx: 0,
   gy: 0,

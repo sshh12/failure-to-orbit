@@ -3,15 +3,17 @@
  * all that leans on it, and gets up again when what carried it goes.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { v3 } from '@/core/math/vec3';
 import { utOfTick } from '@/sim/clock';
-import { decodeIsland, type AppliedOp, type Island } from '@/sim/island';
+import { createIsland, decodeIsland, type AppliedOp, type Island } from '@/sim/island';
 import type { IslandImpl } from '@/sim/island/island';
-import { islandAt, loadLibrary, setup, stepBoth, type Setup } from '../sim-island/helpers';
-import { box, DECK_TOP, floatingHull, heldHull, leanOf, seenFrom, stackOn, yardSetup } from './stacks';
+import { controls, input, islandAt, loadLibrary, PILOT, setup, stepBoth, type Setup } from '../sim-island/helpers';
+import { box, DECK_TOP, floatingHull, heldHull, leanOf, rocketTruck, seenFrom, stackOn, yardSetup } from './stacks';
 
 let s: Setup;
 beforeAll(async () => {
-  s = yardSetup(await loadLibrary(), { crate: { mass: 1250, size: [2.5, 2.5, 1] }, pallet: { mass: 125, size: [15, 15, 1] }, block: { mass: 1e7, size: [15, 15, 15] } });
+  const defs = await loadLibrary();
+  s = yardSetup(defs, { truck: rocketTruck(defs), box: { mass: 2000, size: [2, 2, 1], feet: true }, crate: { mass: 1250, size: [2.5, 2.5, 1] }, pallet: { mass: 125, size: [15, 15, 1] }, block: { mass: 1e7, size: [15, 15, 15] } });
 });
 
 const FOUR = ['container', 'container', 'container', 'container'];
@@ -73,8 +75,8 @@ describe('four containers one on another', () => {
     server.recordOps = true;
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const left = ids.slice(1);
-    server.remove('s0');
-    replica.remove('s0');
+    server.remove('s0', 'removed');
+    replica.remove('s0', 'removed');
     for (const id of left) expect(server.member(id)!.vessel.hold, id).toBeNull();
     const pending: AppliedOp[] = [];
     const told = new Set<string>();
@@ -100,6 +102,63 @@ describe('four containers one on another', () => {
     }
     expect(asleep(copy, ids)).toBe(true);
     expect(copy.hash()).toBe(island.hash());
+  });
+});
+
+describe('cargo asleep on a truck that drives off', () => {
+  // (The cargo is stepped after the truck or before it, by the order of their ids; at the Earth's equator the ground is 4 m on when the second is stepped.)
+  for (const body of ['moon', 'earth']) {
+    for (const [cart, cargo] of [['a-truck', 'z-box'], ['z-truck', 'a-box']] as const) {
+      for (const start of ['the stage key', 'the throttle'] as const) {
+        it(`${body}, ${cart} under ${cargo}, by ${start}: the cargo falls off and lies on the ground`, () => {
+          const land = { ...s, deps: { ...s.deps, terrain: setup(s.defs).deps.terrain } };
+          let island = islandAt(land, body);
+          island.add(box(land, body, 'truck', cart, 0.47), { pilot: PILOT, attended: true });
+          island.add(box(land, body, 'box', cargo, 0.47 + 0.3 + 0.5 + 0.02));
+          run(island, 6);
+          expect(asleep(island, [cart, cargo])).toBe(true);
+          const say = (throttle: number): void => void island.applyInput(input(island.tick, { kind: 'controls', vesselId: cart, controls: controls({ throttle }), sasHold: null }));
+          const press = (): void => void island.applyInput(input(island.tick, { kind: 'command', vesselId: cart, command: { kind: 'stage' } }));
+          if (start === 'the throttle') {
+            press();
+            run(island, 6);
+            expect(asleep(island, [cart, cargo]), 'lit, at no throttle').toBe(true);
+          }
+          say(1);
+          if (start === 'the stage key') press();
+          // (An island read from bytes between the press and the step goes on alike.)
+          const copy = decodeIsland(land.deps, island.encode());
+          copy.step();
+          island.step();
+          expect(copy.hash()).toBe(island.hash());
+          expect([cart, cargo].map((id) => island.member(id)!.vessel.hold)).toEqual([null, null]);
+          run(island, 2);
+          say(0);
+          run(island, 20);
+          island = decodeIsland(land.deps, island.encode());
+          expect(v3.dist(island.member(cart)!.vessel.r, island.member(cargo)!.vessel.r)).toBeGreaterThan(5);
+          const lies = island.member(cargo)!.vessel;
+          expect(lies.hold).toBe('asleep');
+          expect(v3.len(lies.r) - s.system.body(body).radius, 'its height over the ground').toBeLessThan(0.8);
+        });
+      }
+    }
+  }
+});
+
+describe('a pile handed to another holder', () => {
+  it('stays asleep, whichever of it goes first, and still knows what it stands on there', () => {
+    for (const order of [['s0', 's1', 's2', 's3'], ['s3', 's1', 's0', 's2']]) {
+      const from = heldHull(s, 'earth');
+      const ids = stackOn(s, 'earth', from, FOUR);
+      run(from, 5);
+      const to = createIsland(s.deps, { id: 'other', tick: from.tick, bodyId: 'earth', mode: 'authoritative' });
+      for (const id of ['hull', ...order]) to.add(from.remove(id, 'left')!);
+      run(to, 1);
+      expect(asleep(to, ids)).toBe(true);
+      to.remove('s1', 'removed');
+      expect(ids.filter((id) => id !== 's1').map((id) => to.member(id)!.vessel.hold)).toEqual(['asleep', null, null]);
+    }
   });
 });
 

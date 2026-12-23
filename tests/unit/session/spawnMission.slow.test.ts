@@ -149,10 +149,7 @@ describe('objectives by craft (flat terrain)', () => {
     const lost = sim.peek();
     expect(lost.mission.failed).toBe(true);
     expect(lost.mission.failureReason).toBeTruthy();
-    // (What falls from the top of the stack can pass its greatest dynamic pressure on the way down: a record of the first craft's too.)
-    const reached = ids(lost);
-    expect(reached[0]).toBe('LIFTOFF');
-    expect(reached.filter((m) => m !== 'LIFTOFF' && m !== 'MAX_Q')).toEqual([]);
+    expect(ids(lost)).toEqual(['LIFTOFF']);
     expect(sim.directory.vessels.get(first.vesselId)?.status ?? 'tombstone').toBe('tombstone');
     // The second launch with the mission, from the same pad: its own objectives, fresh.
     const second = ok(await sim.universe.spawn(request(pad, 'Second', MISSION)));
@@ -173,7 +170,7 @@ describe('objectives by craft (flat terrain)', () => {
     expect(up.cheatCounter).toBe(0);
     // What the first craft reached and how it ended is still its own record.
     expect(firstObjectives.failed).toBe(true);
-    expect(firstObjectives.milestones.records.map((m) => m.id)).toEqual(reached);
+    expect(firstObjectives.milestones.records.map((m) => m.id)).toEqual(['LIFTOFF']);
     expect(inconsistencies(sim)).toEqual([]);
     sim.dispose();
   });
