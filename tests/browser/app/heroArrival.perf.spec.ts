@@ -101,7 +101,12 @@ async function linkLog(page: Page): Promise<{ cdp: CDPSession; done: { t: number
 /** One visit: from the title to the craft drawn on "Choose a craft". `pictures`: the four of the cold visit. */
 async function visit(page: Page, done: { t: number; bytes: number; path: string }[], pictures: boolean, label: string): Promise<Record<string, unknown>> {
   await key(page, 'Enter', 'hub/play');
-  await key(page, 'Enter', 'deploy/vehicle');
+  await key(page, 'Enter');
+  // (A page with a game server asks a new player for a callsign first.)
+  const callsign = page.locator('[data-focus="callsign-confirm"]:visible');
+  await expect.poll(async () => (await hooks(page)).state === 'deploy/vehicle' || (await callsign.count()) > 0, { timeout: 30_000 }).toBe(true);
+  if ((await hooks(page)).state !== 'deploy/vehicle') await callsign.click();
+  await waitState(page, 'deploy/vehicle', 30_000);
   const shownWall = Date.now();
   const shownAt = await page.evaluate(() => performance.now());
   if (CRAFT) await focusCraft(page, CRAFT);
