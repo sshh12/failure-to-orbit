@@ -1,10 +1,12 @@
 /**
- * Aerodynamic forces (sim-design 8.2) and parachute drag, evaluated in the vessel frame about the CoM.
+ * Aerodynamic forces (sim-design 8.2) of the vessel's parts and of its modules, evaluated in the vessel frame about the CoM.
  *
  * Sign convention used throughout: `V` is the velocity of a point of the vessel RELATIVE TO THE AIR (the
  * atmosphere co-rotates with the body). Drag opposes V.
  */
 import type { MachTable } from '@/core/contracts/defs';
+import type { ModuleAir } from '../vessel/modules/kind';
+import { airModules } from '../vessel/modules/registry';
 import { AERO_AXISYM, AERO_CAPSULE, type AeroElem, type Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 
@@ -46,6 +48,9 @@ export interface AeroOut {
 }
 
 export const aeroOut: AeroOut = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0 };
+
+/** The motion in hand as the modules are asked for it; written anew by each call. */
+const air: ModuleAir = { density: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
 
 /** Force and moment of one blunt-capsule element for the air-relative velocity V (VES) of its reference point. */
 function capsule(e: AeroElem, rho: number, vx: number, vy: number, vz: number, wx: number, wy: number, wz: number, out: AeroOut, lx: number, ly: number, lz: number): void {
@@ -93,7 +98,7 @@ function capsule(e: AeroElem, rho: number, vx: number, vy: number, vz: number, w
 }
 
 /**
- * Sum of aerodynamic and parachute forces (VES axes) and their torque about the CoM, written to `out`.
+ * Sum of the aerodynamic forces of the parts and the modules (VES axes) and their torque about the CoM, written to `out`.
  * (vx, vy, vz): air-relative velocity of the CoM in VES; (wx, wy, wz): angular velocity in VES.
  */
 export function evalAero(vessel: Vessel, st: Structure, rho: number, vx: number, vy: number, vz: number, wx: number, wy: number, wz: number, out: AeroOut): void {
@@ -164,30 +169,14 @@ export function evalAero(vessel: Vessel, st: Structure, rho: number, vx: number,
       out.tz += lx * fy - ly * fx;
     }
   }
-  const chutes = st.chutes;
-  for (let i = 0; i < chutes.length; i++) {
-    const c = chutes[i]!;
-    const s = c.state;
-    if (s.inflation <= 0 || (s.state !== 'reefed' && s.state !== 'full')) continue;
-    const cdA = c.def.cdAFull * s.inflation * c.rt.canopies;
-    const lx = c.attach.x - com.x;
-    const ly = c.attach.y - com.y;
-    const lz = c.attach.z - com.z;
-    const ux = vx + (wy * lz - wz * ly);
-    const uy = vy + (wz * lx - wx * lz);
-    const uz = vz + (wx * ly - wy * lx);
-    const sp = Math.sqrt(ux * ux + uy * uy + uz * uz);
-    const k = -half * cdA * sp;
-    const fx = k * ux;
-    const fy = k * uy;
-    const fz = k * uz;
-    out.fx += fx;
-    out.fy += fy;
-    out.fz += fz;
-    out.tx += ly * fz - lz * fy;
-    out.ty += lz * fx - lx * fz;
-    out.tz += lx * fy - ly * fx;
-  }
+  air.density = rho;
+  air.vx = vx;
+  air.vy = vy;
+  air.vz = vz;
+  air.wx = wx;
+  air.wy = wy;
+  air.wz = wz;
+  airModules(vessel, st, air, out);
 }
 
 /** True when the vessel currently flies on an active blunt-capsule element (a lifting capsule). */

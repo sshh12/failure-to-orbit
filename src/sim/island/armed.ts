@@ -52,7 +52,12 @@ import { ceilTick, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { Orbit } from '../orbit/kepler';
 import { structureOf } from '../vessel';
 import { comStateOf } from './frames';
-import type { IslandImpl, Rec } from './island';
+import { armedEvent, gateCrossing } from './conics';
+import { pathNeedsGround } from './ground';
+import { nearNow } from './pairs';
+import { comBci } from './reference';
+import type { IslandImpl } from './island';
+import { fresh, wake, type Rec } from './members';
 import { orbitOf, railsStateAt } from './rails';
 
 /** Relative acceleration of two points at radii >= rMin and range u about a body: at most K_TIDAL mu / rMin^3 u. */
@@ -317,8 +322,8 @@ export class ArmedTier {
   conicChanged(rec: Rec): void {
     const isl = this.island;
     rec.evSerial++;
-    rec.gateUt = isl.gateCrossing(rec);
-    const needs = isl.pathNeedsGround(rec);
+    rec.gateUt = gateCrossing(isl, rec);
+    const needs = pathNeedsGround(isl, rec);
     if (needs !== rec.groundPath) {
       rec.groundPath = needs;
       this.needing += needs ? 1 : -1;
@@ -367,7 +372,7 @@ export class ArmedTier {
       if (e.a.armedAt >= 0 && e.sa === e.a.evSerial) due.push(e.a);
     }
     due.sort((a, b) => a.slot - b.slot);
-    for (const rec of due) this.island.armedEvent(rec, utNew, false);
+    for (const rec of due) armedEvent(this.island, rec, utNew, false);
   }
 
   // ------------------------------------------------------------------------------------------ models
@@ -416,7 +421,7 @@ export class ArmedTier {
     if (m.orbit !== null) return false;
     const isl = this.island;
     const s = railsStateAt(md.orbit, utOfTick(tick));
-    const c = isl.comBci(m, isl.ut);
+    const c = comBci(isl, m, isl.ut);
     return v3.dist(s.r, c.r) <= md.slackR && v3.dist(s.v, c.v) <= md.slackV;
   }
 
@@ -432,12 +437,12 @@ export class ArmedTier {
       const radius = structureOf(m.vessel).boundingRadius;
       let d = Infinity;
       for (const a of this.armed) {
-        isl.fresh(a);
+        fresh(isl, a);
         const o = comStateOf(a.vessel);
         d = Math.min(d, v3.dist(c.r, o.r) - radius - a.model!.radius - claim.armedMarginBase - claim.armedClosingTime * v3.dist(c.v, o.v));
       }
       const ut = utOfTick(tick);
-      m.model = this.makeModel(m, orbitOf(isl.frames, isl.bodyId, isl.comBci(m, ut), ut), true, tick, Math.max(GHOST_SLACK_MIN, GHOST_SLACK_SHARE * d));
+      m.model = this.makeModel(m, orbitOf(isl.frames, isl.bodyId, comBci(isl, m, ut), ut), true, tick, Math.max(GHOST_SLACK_MIN, GHOST_SLACK_SHARE * d));
     }
     for (const a of this.armed) this.examine(m, a, tick, test);
   }
@@ -448,7 +453,7 @@ export class ArmedTier {
   private comState(rec: Rec, tick: number, out: { r: Vec3; v: Vec3 }): void {
     const isl = this.island;
     if (tick === isl.tick) {
-      if (rec.armedAt >= 0) isl.fresh(rec);
+      if (rec.armedAt >= 0) fresh(isl, rec);
       const s = comStateOf(rec.vessel);
       out.r = s.r;
       out.v = s.v;
@@ -485,7 +490,7 @@ export class ArmedTier {
     this.comState(b, tick, this.sb);
     if (test) {
       isl.counters.armedTests++;
-      if (tick === isl.tick ? isl.nearNow(a, b) : this.nearAhead(a, b)) {
+      if (tick === isl.tick ? nearNow(isl, a, b) : this.nearAhead(a, b)) {
         this.near.push(a, b);
         return;
       }
@@ -534,7 +539,7 @@ export class ArmedTier {
       }
       m.serial++;
       if (m.orbit !== null) m.model = this.makeModel(m, m.orbit, false, tick, 0);
-      else if (now) m.model = this.makeModel(m, orbitOf(isl.frames, isl.bodyId, isl.comBci(m, ut), ut), true, tick, GHOST_SLACK_MIN);
+      else if (now) m.model = this.makeModel(m, orbitOf(isl.frames, isl.bodyId, comBci(isl, m, ut), ut), true, tick, GHOST_SLACK_MIN);
       else continue;
       members.push(m);
     }
@@ -566,7 +571,7 @@ export class ArmedTier {
     let mean = 0;
     for (let i = 0; i < n; i++) {
       const m = members[i]!;
-      const s = now ? isl.comBci(m, ut) : railsStateAt(m.model!.orbit, ut);
+      const s = now ? comBci(isl, m, ut) : railsStateAt(m.model!.orbit, ut);
       if (i === 0) {
         field = v3.scale(v3.cross(s.r, s.v), 1 / v3.lenSq(s.r));
         const rate = v3.len(field);
@@ -639,7 +644,7 @@ export class ArmedTier {
   private applyNear(): void {
     const near = this.near;
     for (const rec of near) rec.nearOther = true;
-    for (const rec of near) if (rec.armedAt >= 0) this.island.wake(rec);
+    for (const rec of near) if (rec.armedAt >= 0) wake(this.island, rec);
     near.length = 0;
   }
 
@@ -720,9 +725,9 @@ export class ArmedTier {
     for (const rec of this.armed) {
       const id = rec.vessel.id;
       if (rec.orbit === null || rec.model === null || rec.model.orbit !== rec.orbit || rec.model.ghost) this.broken(`"${id}" is Armed without the model of its own conic`);
-      const gate = isl.gateCrossing(rec);
+      const gate = gateCrossing(isl, rec);
       if (gate !== rec.gateUt) this.broken(`"${id}" comes down to the terrain gate at ${String(gate)}, the schedule holds ${String(rec.gateUt)}`);
-      const needs = isl.pathNeedsGround(rec);
+      const needs = pathNeedsGround(isl, rec);
       if (needs !== rec.groundPath) this.broken(`"${id}" ${needs ? 'needs' : 'does not need'} the ground of the body, the schedule says otherwise`);
       if (needs) needing++;
       let wake = Infinity;
@@ -756,7 +761,7 @@ export class ArmedTier {
   /** The rule on one pair at a test tick: on the members' states at the island's tick, ahead of it on their conics with the attitudes of now (what a rails advance predicts with). */
   private ruleAt(a: Rec, b: Rec, tick: number): boolean {
     const isl = this.island;
-    if (tick === isl.tick) return isl.nearNow(a, b);
+    if (tick === isl.tick) return nearNow(isl, a, b);
     const claim = isl.deps.rules.claim;
     const ut = utOfTick(tick);
     const origin = (rec: Rec): { r: Vec3; v: Vec3 } => {
@@ -792,8 +797,8 @@ export class ArmedTier {
   private auditNow(): void {
     const isl = this.island;
     for (const a of this.armed) {
-      for (const b of this.armed) if (a.armedAt < b.armedAt && isl.nearNow(a, b)) this.broken(`"${a.vessel.id}" and "${b.vessel.id}" are inside their margin at this test tick and both still Armed`);
-      for (const m of isl.active) if (m.vessel.hold === null && isl.nearNow(a, m)) this.broken(`"${a.vessel.id}" is inside the margin of "${m.vessel.id}" at this test tick and still Armed`);
+      for (const b of this.armed) if (a.armedAt < b.armedAt && nearNow(isl, a, b)) this.broken(`"${a.vessel.id}" and "${b.vessel.id}" are inside their margin at this test tick and both still Armed`);
+      for (const m of isl.active) if (m.vessel.hold === null && nearNow(isl, a, m)) this.broken(`"${a.vessel.id}" is inside the margin of "${m.vessel.id}" at this test tick and still Armed`);
     }
   }
 
@@ -847,7 +852,7 @@ export class ArmedTier {
         }
         due.sort((a, b) => a.a.slot - b.a.slot);
         for (let k = 0; k < due.length; k++) {
-          if (isl.armedEvent(due[k]!.a, utOfTick(c), true)) continue;
+          if (armedEvent(isl, due[k]!.a, utOfTick(c), true)) continue;
           // It leaves the tier here: the advance lands, and the pass at the landing (`wakeDue`) takes it off its conic, and looks at the rest of this tick's events after it.
           for (let j = k; j < due.length; j++) this.conic.put(due[j]!);
           return Math.max(c, from);

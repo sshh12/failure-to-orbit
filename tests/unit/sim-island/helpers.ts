@@ -136,7 +136,7 @@ export const TOLERANCE = { position: 2e-4, velocity: 2e-4, angle: 2e-5 } as cons
 
 /**
  * A REPLICA AGAINST ITS SERVER AT A CONTROL TICK, by the law of a contact's outcomes (contact-docking, builder 2;
- * `IslandImpl.contactOutcomes`): the two islands have ONE hash, or the only members that differ are members
+ * `contactOutcomes` of src/sim/island/outcomes.ts): the two islands have ONE hash, or the only members that differ are members
  * the server is FOLLOWING through a contact (`Island.inContact`: a replica solves no contact, and is told
  * such a member whole when it has left the reconciliation tolerances), each within twice those tolerances (the
  * tolerance, and what the ticks since the last look add), with the same parts. Every other member is the

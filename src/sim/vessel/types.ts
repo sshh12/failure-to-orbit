@@ -11,51 +11,32 @@
  * the angular velocity in VES axes; `r`, `v` are the position and velocity of the VES origin in BCI.
  */
 import type { ControlInputs, SasMode } from '@/core/contracts/controls';
-import type { ModuleDef, PartDef, TimedStageAction, VehicleDef } from '@/core/contracts/defs';
+import type { PartDef, TimedStageAction, VehicleDef } from '@/core/contracts/defs';
 import type { LendPolicy } from '@/core/contracts/net';
 import type { ModuleState, SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3, Vec3Tuple } from '@/core/math/vec3';
 
-export type EngineDef = Extract<ModuleDef, { type: 'engine' }>;
-export type RcsDef = Extract<ModuleDef, { type: 'rcs' }>;
-export type LegsDef = Extract<ModuleDef, { type: 'legs' }>;
-export type ParachuteDef = Extract<ModuleDef, { type: 'parachute' }>;
-export type HeatShieldDef = Extract<ModuleDef, { type: 'heatShield' }>;
-export type DecouplerDef = Extract<ModuleDef, { type: 'decoupler' }>;
-export type FairingDef = Extract<ModuleDef, { type: 'fairing' }>;
-export type CommandDef = Extract<ModuleDef, { type: 'command' }>;
+export type { EngineModuleDef as EngineDef, EngineModuleState as EngineState, HeatShieldModuleDef as HeatShieldDef, HeatShieldModuleState as HeatShieldState, LegsModuleDef as LegsDef, LegsModuleState as LegsState } from '@/core/contracts/modules';
+export type { ParachuteModuleDef as ParachuteDef, ParachuteModuleState as ParachuteState, RcsModuleDef as RcsDef, RcsModuleState as RcsState, ReactionWheelModuleDef as ReactionWheelDef, ReactionWheelModuleState as ReactionWheelState } from '@/core/contracts/modules';
 
-export type EngineState = Extract<ModuleState, { type: 'engine' }>;
-export type RcsState = Extract<ModuleState, { type: 'rcs' }>;
-export type LegsState = Extract<ModuleState, { type: 'legs' }>;
-export type ParachuteState = Extract<ModuleState, { type: 'parachute' }>;
-export type HeatShieldState = Extract<ModuleState, { type: 'heatShield' }>;
+/**
+ * What a module keeps between steps that is not part of the snapshot contract, by kind. A kind that keeps something adds
+ * its record here from its own file (./modules/).
+ */
+export interface ModuleRuntimes {
+  none: { type: 'none' };
+}
 
-/** Internal per-module state that is not part of the snapshot contract. Index matches PartDef.modules. */
-export type ModuleRt =
-  | {
-      type: 'engine';
-      /** Burning (between the ignition and shutdown events). */
-      lit: boolean;
-      /** Fixed-burn motors: seconds of burn left once started (0 when spent). */
-      burnLeft: number;
-      started: boolean;
-      /** Commanded gimbal deflection about the part X and Z axes, rad. */
-      cmdX: number;
-      cmdZ: number;
-    }
-  | { type: 'rcs'; /** Seconds until the next rcsPulse event may be emitted. */ pulseCooldown: number; firing: boolean }
-  | { type: 'legs'; /** 0 = retract, 1 = deploy. */ target: number }
-  | { type: 'parachute'; /** Canopies still intact (starts at the def's count). */ canopies: number }
-  | { type: 'none' };
+/** The record of one module; index matches PartDef.modules. */
+export type ModuleRt = ModuleRuntimes[keyof ModuleRuntimes];
 
 /**
  * What the vehicle says about one command part, set on it when the part is made (by the assembler, and by
  * the decoder from the same definitions). Of these only WHO SITS WHERE (`crew`, by seat) and the g dose are
  * saved state. The crew's names, the cockpit interior, the camera seat, the sensor camera and the remote
- * flag are read from the definitions each time (`commandRuntime` of ./assemble): they are held here for the
+ * flag are read from the definitions each time (`commandRuntime` of ./modules/command.ts): they are held here for the
  * snapshot, are not written by the codec and are not in the state hash, so a name, a
  * cockpit or a camera can change in a definition without touching a save (the tighten step after sub-wave
  * 3.2).

@@ -38,7 +38,7 @@ export function lander(defs: DefLibrary): Vessel {
 
 function lowestFoot(v: Vessel): number {
   let low = Infinity;
-  for (const lg of structureOf(v).legs) for (const pr of lg.probes) low = Math.min(low, pr.y - pr.radius);
+  for (const lg of structureOf(v).fitted.legs) for (const pr of lg.probes) low = Math.min(low, pr.y - pr.radius);
   return low;
 }
 
@@ -65,7 +65,7 @@ export function lowestOfParts(env: FakeEnv, v: Vessel): number[] {
   const st = structureOf(v);
   const low = v.parts.map(() => Infinity);
   for (const pr of st.probes) low[pr.part] = Math.min(low[pr.part]!, heightAbove(env, v, pr) - pr.radius);
-  for (const lg of st.legs) {
+  for (const lg of st.fitted.legs) {
     if (lg.state.deploy < 0.999) continue;
     for (let l = 0; l < lg.probes.length; l++) {
       const pr = lg.probes[l]!;

@@ -51,13 +51,6 @@ function homeOf(u: UniverseCore, rec: VesselRec, tick: number): Home | null {
   return { coast: { r: { ...then.r }, v: { ...then.v } } };
 }
 
-/** Two vessels stand beside each other in one island, contact on: whatever is measured of them, they fit. */
-function standTogether(u: UniverseCore, rec: VesselRec, other: VesselRec): boolean {
-  const island = rec.islandId !== null ? u.islands.get(rec.islandId) : undefined;
-  if (!island || !(island.vessels.has(other.id) || island.copies.get(other.id)?.reservation === 'granted')) return false;
-  return ![...island.clearing.values()].some((pair) => (pair.a === rec.id && pair.b === other.id) || (pair.a === other.id && pair.b === rec.id));
-}
-
 /** `accountId` is one of `company`, or linked with one of them. */
 const ofCompany = (u: UniverseCore, company: readonly string[], accountId: string): boolean => company.some((a) => a === accountId || linkedBoth(u, a, accountId));
 
@@ -99,9 +92,9 @@ function inTheWay(u: UniverseCore, rec: VesselRec, home: Home, bodyId: string, c
       for (const other of [...u.vessels.values()]) {
         if (other === rec || other.status === 'tombstone' || other.bodyId !== bodyId) continue;
         let room = Infinity;
-        if (other.landed) {
-          if (!standTogether(u, rec, other)) room = groundBetween(ground, probe, other);
-        } else if (other.clockId === u.live.id && other.status !== 'passive') room = roomBetween(u, probe, other, Math.max(live, other.headTick)) ?? Infinity;
+        // (What stands with it in its own island counts too: it may lie on this one asleep, and would hang in the air without it.)
+        if (other.landed) room = groundBetween(ground, probe, other);
+        else if (other.clockId === u.live.id && other.status !== 'passive') room = roomBetween(u, probe, other, Math.max(live, other.headTick)) ?? Infinity;
         if (room < 0) return `${shipText(u, other.id)} ${other.landed ? 'stands' : 'is'} in this place: ${Math.ceil(-room)} m more between the two are needed`;
       }
       return null;

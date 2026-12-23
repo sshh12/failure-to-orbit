@@ -42,9 +42,11 @@ import type { DefLibrary, PartDef, VehicleDef } from '@/core/contracts/defs';
 import { partSimProjection, vehicleSimProjection } from '@/core/defs/simProjection';
 import { rememberStages } from '@/core/defs/stageWords';
 import { hashU32 } from '@/core/math/hash';
-import { cloneModuleState, commandRuntime, createCraft, createModuleRt, createModuleState, createPart, emptyVessel } from './assemble';
+import { createCraft, createPart, emptyVessel } from './assemble';
 import { defaultRooted, identStated, originOf, rootedOf, type PartOrigin } from './ident';
 import { launchedCraftId, singleCraftVesselId } from './ids';
+import { commandRuntime } from './modules/command';
+import { cloneModuleState, createModuleRt, createModuleState } from './modules/registry';
 import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, ModuleRt, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
 
 /**

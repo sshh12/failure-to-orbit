@@ -196,7 +196,7 @@ describe('single-part fragments meet the ground', () => {
     // What is left of each leg carries it (once a collapsed leg carried nothing and the hinge fittings, 2.4 m higher, did):
     // each crushed pad - the deployed foot moved 0.68 m up its strut - stands on the ground, in it by the contact's give.
     const st = structureOf(v);
-    for (const lg of st.legs) {
+    for (const lg of st.fitted.legs) {
       for (let l = 0; l < lg.probes.length; l++) {
         const pr = lg.probes[l]!;
         const sv = lg.strut[l]!;

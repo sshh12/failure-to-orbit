@@ -1,5 +1,5 @@
 /**
- * A PROTECTED PIECE MUST NOT UN-BOUND A PILE (the lead's decision of 2026-12-08 on review 2's finding 4; `IslandImpl.applyNow`,
+ * A PROTECTED PIECE MUST NOT UN-BOUND A PILE (the lead's decision of 2026-12-08 on review 2's finding 4; `applyNow` of src/sim/island/inputs.ts,
  * 'protect'). A protected piece of debris is never welded and takes no weld, so every pair it is in stands past the weld
  * backstop: the reviewer's `n-protect` (the dense cloud of 200 pieces 8 m apart) held the backstop's budget of 8 pairs in
  * contact a step with 1 or 10 protected, and went to 11-12 pairs and a p99 of 8.0 ms with 20, 35 pairs and 16.6 ms a step

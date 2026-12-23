@@ -19,25 +19,14 @@
  *   ModuleDef    command: `cockpit`, `sensorCamera`, and of each seat `lookDir` and `upDir` (where the camera
  *                looks). A seat's `id` and `pos` stay in: the crew's g dose is taken at the seat.
  *                engine: `plume` and `sound` (references to a visual and to audio).
- * Everything else is IN, also a field added later: a new field is frozen until it is named here, which is
+ * (A module's are named beside what its file must state: ./moduleKinds.ts.)
+ * Everything else is IN, also a field added later: a new field is frozen until it is named there, which is
  * the safe side. (A part's `name`, `visual`, bounds and aerodynamics were never in its fingerprint.)
  *
  * Pure functions of the definition; the result is hashed as canonical JSON.
  */
-import type { ModuleDef, PartDef, VehicleDef } from '../contracts/defs';
-
-/** What the saved state of a part depends on in one of its module definitions. */
-export function moduleSimProjection(module: ModuleDef): unknown {
-  if (module.type === 'command') {
-    const { cockpit: _cockpit, sensorCamera: _sensorCamera, seats, ...simulated } = module;
-    return { ...simulated, seats: seats.map((s) => ({ id: s.id, pos: s.pos })) };
-  }
-  if (module.type === 'engine') {
-    const { plume: _plume, sound: _sound, ...simulated } = module;
-    return simulated;
-  }
-  return module;
-}
+import type { PartDef, VehicleDef } from '../contracts/defs';
+import { moduleSimProjection } from './moduleKinds';
 
 /**
  * What the saved state of a part depends on in its definition: its dry mass, its resources, the simulation

@@ -1,7 +1,7 @@
 /**
  * REQUEST contact-docking-23 ITEM 1 (builder 26; the lead's design on ruling 3(b) of netcode-client-17, review 2 of
  * netcode-client's finding 2): A PILOT'S INPUT IS HERS, NOT A VESSEL ID'S. The island applies it AT ITS STAMP to the member that
- * THEN holds what she sits in (`IslandImpl.addressOf`): a command, her levers and her reference to the member her seat is in; a
+ * THEN holds what she sits in (`addressOf` of src/sim/island/inputs.ts): a command, her levers and her reference to the member her seat is in; a
  * seat naming a craft to the member that holds the craft - however the craft's id changed between her press, the server's take
  * and the stamp (an undock, a hard dock). The same code on the server's island and in every replica: neither translates an id.
  * Until this request the island resolved the id the input named: a press in the gap was refused at its stamp ('No vessel', 'Not

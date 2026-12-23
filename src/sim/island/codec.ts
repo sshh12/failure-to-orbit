@@ -30,8 +30,12 @@ import { Reader, Writer } from '../vessel/codec';
 import { poseLeaves, sameLeaf, setVesselLeaves, vesselLeaves } from '../vessel/leaves';
 import type { IslandCommand, IslandDeps, IslandInit, IslandInput, IslandTimer, MemberMode, NascentOrigin, ReservationState, StepMode } from './api';
 import { isStateOutcome } from './api';
-import { inputOrder, jumpAccepted, type IslandImpl, type Rec, type Seat } from './island';
+import { inputOrder, jumpAccepted } from './inputs';
+import type { IslandImpl } from './island';
+import { fresh, relist, restoreMember, wake, type Rec } from './members';
 import { IslandOpError } from './ops';
+import { setReference } from './reference';
+import type { Seat } from './seats';
 import type { RailsEvent, RailsEventKind } from './rails';
 import { orbitOf } from './rails';
 
@@ -329,7 +333,7 @@ export function encodeIsland(island: IslandImpl, names: boolean, form: IslandFor
     b.f64(c.ageTicks);
     b.f64(c.dwellTicks);
   }
-  const contacts = form === 'authoritative' ? island.contactMemory() : [];
+  const contacts = form === 'authoritative' ? island.pass.memory() : [];
   b.uint(contacts.length);
   for (const c of contacts) {
     wStr(b, c.a);
@@ -409,7 +413,7 @@ export type IslandForm = 'authoritative' | 'replicated';
 /**
  * WHAT OF A MEMBER'S RECORD IS THE AUTHORITATIVE ISLAND'S ALONE, IN THIS ONE PLACE, with the value the replicated form
  * writes for it:
- *  - `thresholdWatch` (false): derived at every control tick (`IslandImpl.watchThresholds`) from the members' states, a
+ *  - `thresholdWatch` (false): derived at every control tick (`watchThresholds` of ./step.ts) from the members' states, a
  *    COLLISION AHEAD among them; the other member of such a pair may be one the server FOLLOWS through a contact, which a
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports
@@ -535,11 +539,11 @@ function setMember(rec: Rec, m: Omit<MemberState, 'vessel'>): void {
 /**
  * One member in the island codec's own form (an `outcome` operation's blob): the vessel and every item the
  * island keeps about it, as `encode` writes them, its protection included. THE MEMBER AT THE ISLAND'S TICK: an Armed
- * member's vessel is brought to the tick first (`IslandImpl.fresh`: it is not stepped, and stands where it was last
+ * member's vessel is brought to the tick first (`fresh` of ./members.ts: it is not stepped, and stands where it was last
  * looked at) - a blob of an earlier tick under the island's stamp is one every holder refuses ('tick').
  */
 export function encodeMember(island: IslandImpl, rec: Rec, form: IslandForm = 'authoritative'): Uint8Array {
-  island.fresh(rec);
+  fresh(island, rec);
   const b = new Writer();
   wMember(b, rec, defsHashOf(island.deps), form);
   return b.done();
@@ -654,7 +658,7 @@ export function applyStateBytes(island: IslandImpl, rec: Rec, bytes: Uint8Array)
     throw new IslandOpError('format', `the state outcome does not read: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (tick !== island.tick) throw new IslandOpError('tick', `the state outcome of "${rec.vessel.id}" is its state at tick ${tick}, the island stands at ${island.tick}`, tick);
-  island.opAccess.wake(rec);
+  wake(island, rec);
   // The member here must have the sender's shape: the same leaves at the same places, under the surface state the
   // form states (the mark covers it; refused, the member keeps the surface state it had).
   const have: number[] = [];
@@ -673,7 +677,7 @@ export function applyStateBytes(island: IslandImpl, rec: Rec, bytes: Uint8Array)
   rec.previous = null;
   rec.revision = items.revision;
   setMember(rec, items);
-  if (items.mode === 'armed') island.opAccess.relist();
+  if (items.mode === 'armed') relist(island);
 }
 
 /** A vessel as an operation carries it (`add`, `replace`): the vessel codec's blob under the island's definitions, with its labels. */
@@ -706,7 +710,7 @@ export function restoreMemberBytes(island: IslandImpl, rec: Rec, bytes: Uint8Arr
   // have left since, a place it has flown on from): refused, with the tick it belongs to.
   const of = m.bornTick + Math.round(m.vessel.age * TICKS_PER_SECOND);
   if (of !== island.tick) throw new IslandOpError('tick', `the member blob of "${m.vessel.id}" is its state at tick ${of}, the island stands at ${island.tick}`, of);
-  island.opAccess.wake(rec);
+  wake(island, rec);
   // THE NAMES STAY THE MEMBER'S (the lead's word, 17.3a): a member blob holds no labels (`encodeMember`), and a vessel read
   // without them is called as its vehicle - a piece told whole would bear its parent's name ("Meridian / Heron / Kestrel
   // lunar stack" for "Meridian M-3 third stage"). The member's names were given at its birth by the server's rule: the
@@ -722,7 +726,7 @@ export function restoreMemberBytes(island: IslandImpl, rec: Rec, bytes: Uint8Arr
   rec.revision = m.revision;
   setMember(rec, m);
   // The blob may state the Armed tier: the lists that follow the modes are made again.
-  if (m.mode === 'armed') island.opAccess.relist();
+  if (m.mode === 'armed') relist(island);
 }
 
 /** Hash of island codec bytes (16 hex digits): the body, which is every byte but the header and the names. */
@@ -747,14 +751,14 @@ export function decodeIslandInto(make: (init: IslandInit) => IslandImpl, deps: I
     if (jumpTo !== null && !jumpAccepted(jumpTo, tick)) throw new IslandOpError('format', `the jump in force (tick ${jumpTo}) is not after the island's tick ${tick}`);
     island.jumpTo = jumpTo;
     island.railsWarp = r.bool();
-    if (r.bool()) island.setReference({ r0: rVec(r), v0: rVec(r), tick: r.f64() });
+    if (r.bool()) setReference(island, { r0: rVec(r), v0: rVec(r), tick: r.f64() });
     const count = r.uint();
     for (let k = 0; k < count; k++) {
       const m = rMember(island, r, resolver);
-      const rec = island.restoreMember(m.vessel, { bornTick: m.bornTick, revision: m.revision, pilot: m.pilot, attended: m.attended });
+      const rec = restoreMember(island, m.vessel, { bornTick: m.bornTick, revision: m.revision, pilot: m.pilot, attended: m.attended });
       setMember(rec, m);
     }
-    island.relist();
+    relist(island);
     const anchorSlot = r.uint();
     const anchor = island.anchorId;
     if ((anchorSlot === 0 ? null : (island.recs[anchorSlot - 1]?.vessel.id ?? '?')) !== anchor) throw new IslandOpError('format', 'the anchor the blob states is not the anchor of its members');
@@ -775,7 +779,7 @@ export function decodeIslandInto(make: (init: IslandInit) => IslandImpl, deps: I
       }
       contacts.push(c);
     }
-    island.rememberContacts(contacts);
+    island.pass.remember(contacts);
     for (let n = r.uint(); n > 0; n--) {
       const accountId = rStr(r);
       const seat: Seat = { accountId, vesselId: rStr(r), craftId: null, controlPart: null, controls: rControls(r), sasHold: r.bool() ? rVec(r) : null, reference: r.bool() ? 'orbit' : 'surface' };

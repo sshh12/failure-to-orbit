@@ -49,7 +49,10 @@ import { HELD_POINT_NUMBERS, type HeldPoint, type PairMemory } from '../contact/
 import type { Orbit } from '../orbit/kepler';
 import { hasVesselShape, readVesselState, sameVesselShape, StateBuffer, vesselShapeOf, writeVesselState, type VesselShape } from '../vessel/state';
 import type { CaptureConstraint, ClearingPair, IslandInput, IslandState, IslandShape, MemberMode, NascentOrigin, NascentPair, ReservationState } from './api';
-import { inputOrder, type IslandImpl, type Seat } from './island';
+import { inputOrder } from './inputs';
+import type { IslandImpl } from './island';
+import { setReference } from './reference';
+import type { Seat } from './seats';
 import type { RailsEventKind } from './rails';
 
 const MODES: readonly MemberMode[] = ['landed', 'rails', 'armed', 'integrated'];
@@ -184,7 +187,7 @@ function writeIslandItems(island: IslandImpl, b: StateBuffer): void {
     a[n++] = c.state.length;
     for (let k = 0; k < c.state.length; k++) a[n++] = c.state[k]!;
   }
-  const contacts = island.contactMemory();
+  const contacts = island.pass.memory();
   a[n++] = contacts.length;
   for (const c of contacts) {
     refs[b.r++] = c.a;
@@ -345,9 +348,9 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
     island.railsWarp = a[n++] !== 0;
     const ref = island.reference;
     if (a[n] === 0) {
-      if (ref !== null) island.setReference(null);
+      if (ref !== null) setReference(island, null);
     } else if (ref === null || ref.r0.x !== a[n + 1] || ref.r0.y !== a[n + 2] || ref.r0.z !== a[n + 3] || ref.v0.x !== a[n + 4] || ref.v0.y !== a[n + 5] || ref.v0.z !== a[n + 6] || ref.tick !== a[n + 7]) {
-      island.setReference({ r0: { x: a[n + 1]!, y: a[n + 2]!, z: a[n + 3]! }, v0: { x: a[n + 4]!, y: a[n + 5]!, z: a[n + 6]! }, tick: a[n + 7]! });
+      setReference(island, { r0: { x: a[n + 1]!, y: a[n + 2]!, z: a[n + 3]! }, v0: { x: a[n + 4]!, y: a[n + 5]!, z: a[n + 6]! }, tick: a[n + 7]! });
     }
     n += 8;
     let r = 0;
@@ -386,7 +389,7 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
       }
       contacts.push(c);
     }
-    island.rememberContacts(contacts);
+    island.pass.remember(contacts);
     // The seats, in the order of their accounts; a seat object the island has for the account is kept.
     const seats = a[n++]!;
     let inOrder = seats === island.seats.size;

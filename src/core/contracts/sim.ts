@@ -46,6 +46,7 @@ import type { Quat } from '../math/quat';
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 import type { ControlInputs, NavballMode, SasMode } from './controls';
 import type { ParachuteEnvelope, ScenarioDef } from './defs';
+import type { ChuteEnvelope, ModuleState } from './modules';
 import type { LendPolicy, Presence, TargetRef, TimeOffer, TimeView } from './net';
 import type { LocalSession, SessionDebug } from './session';
 
@@ -177,84 +178,10 @@ export interface NodeBurnInfo {
 
 // ----------------------------------------------------------------------------------------------- vessels
 
+export type { ChuteEnvelope, ChuteState, DockingPortState, ModuleState } from './modules';
+
 export type VesselSituation = 'prelaunch' | 'landed' | 'splashed' | 'flying' | 'suborbital' | 'orbiting' | 'escaping';
 export type FidelityTier = 'full' | 'reduced' | 'rails';
-export type ChuteState = 'stowed' | 'reefed' | 'full' | 'cut' | 'failed';
-export type ChuteEnvelope = 'safe' | 'risky' | 'unsafe';
-
-/** Per-module runtime state; array index matches PartDef.modules. */
-export type ModuleState =
-  | { type: 'command'; crew: number; crewAlive: boolean }
-  | {
-      type: 'engine';
-      /** Activated by staging (thrust then follows the shared throttle). */
-      active: boolean;
-      /** 0..1 after spool lag. */
-      throttleActual: number;
-      /** Current thrust, N, and mass flow, kg/s. */
-      thrust: number;
-      massFlow: number;
-      /** Ambient pressure at the nozzle, Pa, and exit/ambient pressure ratio (clamped to 1e6 in vacuum). */
-      ambientPressure: number;
-      pressureRatio: number;
-      /** Gimbal deflection about the part's X and Z axes, rad. */
-      gimbal: [number, number];
-      /** Seconds since the last ignition (-1 when never ignited) and since the last shutdown (-1 when running). */
-      ignitionAge: number;
-      shutdownAge: number;
-      ignitionsLeft: number | null;
-      flameout: boolean;
-    }
-  | { type: 'rcs'; enabled: boolean; /** 0..1 firing level per thruster. */ levels: number[] }
-  | { type: 'reactionWheel'; torque: Vec3 }
-  | { type: 'decoupler'; fired: boolean }
-  | { type: 'fairing'; jettisoned: boolean }
-  | { type: 'launchClamp'; released: boolean }
-  | { type: 'les'; fired: boolean; jettisoned: boolean }
-  | { type: 'legs'; /** 0 stowed .. 1 deployed. */ deploy: number; /** Stroke compression per leg, m. */ compression: number[]; broken: boolean[]; contact: boolean[] }
-  | {
-      type: 'parachute';
-      state: ChuteState;
-      /** Current drag area as a fraction of the fully open canopy, 0..1. */
-      inflation: number;
-      /** Seconds since deployment (-1 when stowed). */
-      deployAge: number;
-      /**
-       * The envelope light of THIS chute at the vessel's present altitude, Mach number and dynamic pressure;
-       * null where there is no atmosphere at the vessel (on the Moon, above the air: a parachute needs air,
-       * and nothing is judged there), as `Readouts.chuteEnvelope` is. A consumer shows no light for null.
-       */
-      envelope: ChuteEnvelope | null;
-      /** Unit direction from the attach point to the canopy in the VES frame (trails the airflow). */
-      lineDir: Vec3;
-    }
-  | { type: 'heatShield'; ablatorFraction: number; surfaceTemp: number }
-  | { type: 'light'; on: boolean }
-  | { type: 'antenna'; deployed: boolean }
-  /** v2: a docking port; a member since the first port parts exist (2026-11-24). */
-  | DockingPortState;
-
-/**
- * v2: runtime state of a `dockingPort` module.
- *
- * A member of `ModuleState` since 2026-11-24, with `DockingPortModuleDef` in
- * `ModuleDef` (defs.ts).
- */
-export type DockingPortState = {
-  type: 'dockingPort';
-  /**
-   * 'disabled' (not armed or shielded), 'ready' (armed and free), 'occupied' (a stacked part or a docked
-   * craft is on the face), 'soft' (soft capture in progress), 'hard' (docked), 'cooldown' (just released).
-   */
-  state: 'disabled' | 'ready' | 'occupied' | 'soft' | 'hard' | 'cooldown';
-  /** Armed by its owner's command; persists offline. */
-  armed: boolean;
-  /** The port it is captured by or docked to: vessel id and part key `craftId/instanceId`; null otherwise. */
-  peer: { vesselId: string; partKey: string } | null;
-  /** 0..1 progress of the soft capture toward the hard dock (0 when not in soft capture). */
-  progress: number;
-};
-
 export interface PartSnapshot {
   /**
    * Instance id from VehicleDef.parts: unique within its CRAFT and stable through staging and docking. Outside

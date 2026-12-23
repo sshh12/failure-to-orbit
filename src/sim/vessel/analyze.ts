@@ -29,7 +29,8 @@ import { stagnationFlux } from '../dynamics/thermal';
 import { buildVehicle } from './assemble';
 import { portConditions, portModulesOf } from './modules/dockingPortState';
 import { applyStageInstant } from './staging';
-import { legFootLocal, structureOf, type EngineRef } from './structure';
+import type { EngineRef } from './modules/engine';
+import { legFootLocal, structureOf } from './structure';
 import type { PartRuntime, Vessel } from './types';
 
 /** Gravity, drag and steering losses of a hand-flown ascent to low orbit, m/s (see the header). */
@@ -127,7 +128,7 @@ function burnLitEngines(vessel: Vessel): Burn {
   const amountOf = (tanks: readonly { part: number; res: number }[]): number => tanks.reduce((s, t) => s + vessel.parts[t.part]!.resources[t.res]!, 0);
   // An engine burns while every one of its propellants has something left in the tanks of its flow group.
   const fed = (e: EngineRef): boolean => e.def.propellants.every((_, k) => amountOf(e.tanks[k]!) > 1e-9);
-  let live: EngineRef[] = st.engines.filter((e) => e.state.active && !e.def.fixedBurn && !e.state.flameout && e.mdotMax > 0 && (e.state.ignitionsLeft === null || e.state.ignitionsLeft > 0) && fed(e));
+  let live: EngineRef[] = st.fitted.engine.filter((e) => e.state.active && !e.def.fixedBurn && !e.state.flameout && e.mdotMax > 0 && (e.state.ignitionsLeft === null || e.state.ignitionsLeft > 0) && fed(e));
   const thrustVac = live.reduce((s, e) => s + e.def.thrustVac, 0);
   const thrustSeaLevel = live.reduce((s, e) => s + thrustSeaLevelOf(e), 0);
   let mass = massStart;
@@ -194,7 +195,7 @@ export const EXHAUST_CLEAR_LENGTH = 40;
  */
 export function blockedEngines(vessel: Vessel): string[] {
   const out: string[] = [];
-  for (const e of structureOf(vessel).engines) {
+  for (const e of structureOf(vessel).fitted.engine) {
     if (!e.state.active || e.def.fixedBurn) continue;
     const part = vessel.parts[e.part]!;
     let hit = false;
@@ -338,11 +339,11 @@ function entrySpeedLimit(body: BodyDef, vessel: Vessel): number | null {
 /** RCS delta-v of a vessel with its main propellant spent: every thruster's propellant, at their Isp. */
 function rcsDeltaV(vessel: Vessel): number {
   const st = structureOf(vessel);
-  if (st.rcs.length === 0) return 0;
-  const rcsRes = new Set(st.rcs.map((r) => r.def.resource));
+  if (st.fitted.rcs.length === 0) return 0;
+  const rcsRes = new Set(st.fitted.rcs.map((r) => r.def.resource));
   let isp = 0;
   let n = 0;
-  for (const r of st.rcs) {
+  for (const r of st.fitted.rcs) {
     isp += r.def.isp;
     n++;
   }
@@ -355,7 +356,7 @@ function rcsDeltaV(vessel: Vessel): number {
       if (rcsRes.has(r.resource)) {
         prop += p.resources[k]!;
         mass += p.resources[k]!;
-      } else if (r.resource === 'Ablator' || !st.engines.some((e) => e.def.propellants.some((pr) => pr.resource === r.resource))) mass += p.resources[k]!;
+      } else if (r.resource === 'Ablator' || !st.fitted.engine.some((e) => e.def.propellants.some((pr) => pr.resource === r.resource))) mass += p.resources[k]!;
     });
   }
   return prop > 0 && mass > prop ? isp * G0 * Math.log(mass / (mass - prop)) : 0;
@@ -422,7 +423,7 @@ export function analyzeVehicle(defs: DefLibrary, vehicle: VehicleDef, options: A
   const held = new Set<string>();
   for (const p of craft.parts) for (const r of p.def.resources ?? []) if (r.transferable !== false && carried.has(r.resource)) held.add(r.resource);
   const transferable = [...held].sort();
-  const mainPropellants = new Set(structureOf(craft).engines.filter((e) => !e.def.fixedBurn).flatMap((e) => e.def.propellants.map((p) => p.resource)));
+  const mainPropellants = new Set(structureOf(craft).fitted.engine.filter((e) => !e.def.fixedBurn).flatMap((e) => e.def.propellants.map((p) => p.resource)));
   // Refuelled: the craft takes its main propellants through a port of its own, and a depot carries them.
   const depot = new Set(options.depotPropellants ?? []);
   const refillable = mainPropellants.size > 0 && [...mainPropellants].every((r) => held.has(r) && depot.has(r));

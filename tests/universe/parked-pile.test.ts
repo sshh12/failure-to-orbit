@@ -5,17 +5,17 @@ import { createIsland } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { box, truck, yardSetup } from '../unit/docking/stacks';
 import { loadLibrary, setup } from '../unit/sim-island/helpers';
-import { EPOCH } from './fixtures';
+import { DAY, EPOCH } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
 
 const HOLDS = ['asleep', 'asleep', 'asleep'];
 
-async function yard(bodyId: string, ids: readonly [string, string, string]): Promise<{ rg: HostRig; put: (v: Vessel, owner: string) => void; hop: () => Vessel; holds: () => (string | null)[]; state: () => unknown }> {
+async function yard(bodyId: string, ids: readonly [string, string, string], aheadTicks = 0): Promise<{ rg: HostRig; put: (v: Vessel, owner: string) => void; hop: () => Vessel; holds: () => (string | null)[]; state: () => unknown }> {
   const defs = await loadLibrary();
   const y = yardSetup(defs, { truck: truck(defs) });
   const s = { ...y, deps: { ...y.deps, terrain: setup(y.defs).deps.terrain } };
   const rg = await hostRig(undefined, {}, { defs: s.defs, system: s.system, epochTick: EPOCH });
-  const tick = rg.u.liveTick();
+  const tick = rg.u.liveTick() + aheadTicks;
   // Put down and left to fall asleep, up to this moment.
   const SETTLE = 8 * 120;
   const island = createIsland(s.deps, { id: 'yard', tick: tick - SETTLE, bodyId, mode: 'authoritative' });
@@ -26,7 +26,7 @@ async function yard(bodyId: string, ids: readonly [string, string, string]): Pro
   const put = (v: Vessel, owner: string): void => {
     for (const c of v.crafts) c.ownerId = owner;
     rg.u.account(owner);
-    rg.host.enter(v, bodyId, rg.u.liveTick());
+    rg.host.enter(v, bodyId, tick);
   };
   for (const id of ids) put(island.remove(id)!, 'ann');
   const find = (id: string): Vessel => rg.host.vesselOf(id)!.vessel;
@@ -61,6 +61,25 @@ describe('a truck parked with two containers asleep on it', () => {
       });
     }
   }
+
+  it('days ahead of the live clock: it does not go home from under its cargo, which would hang in the air', async () => {
+    const w = await yard('moon', ['a-truck', 'm-low', 'z-top'], 3 * DAY);
+    const { u, host } = w.rg;
+    w.rg.seat('ann', 'a-truck');
+    await w.rg.fly(1);
+    // (Loaded while she sits in it: nothing keeps the three from touching.)
+    const island = u.islandOf('a-truck')!;
+    for (const pair of island.clearing.values()) u.effect({ kind: 'clearing', islandId: island.id, a: pair.a, b: pair.b, later: pair.later, on: false, accel: 0, tick: island.tick });
+    island.clearing.clear();
+    host.settle();
+    await w.rg.fly(3);
+    const no = u.timeRequest('ann', u.tickOf(u.clocks.get(u.pilots.get('ann')!.clockId!)!), { kind: 'home' });
+    expect(no).toMatchObject({ ok: false, reason: expect.stringMatching(/container stands in this place/) });
+    await w.rg.fly(3);
+    expect(w.holds()).toEqual(HOLDS);
+    for (const id of ['a-truck', 'm-low', 'z-top']) expect(u.headOf(u.vessel(id)!), id).toBeGreaterThan(u.liveTick() + 2 * DAY);
+    host.dispose();
+  });
 
   it('another pilot passes overhead: the islands become one, and the pile sleeps on', async () => {
     const w = await yard('moon', ['b-truck', 'm-low', 'z-top']);

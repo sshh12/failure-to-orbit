@@ -30,15 +30,15 @@ export const CONTACT_TUNING_FIELDS = [
   'collisionEventInterval',
   // THE LAW OF A CONTACT'S OUTCOMES: a member in contact is told when it differs by more than these (m, m/s, rad)
   // from what a replica that steps it alone since its last outcome holds; and how long the island follows a
-  // replica's copy after a threshold outcome or a break (`IslandImpl.followOps`: the form of an outcome only).
+  // replica's copy after a threshold outcome or a break (`followOps` of src/sim/island/twins.ts: the form of an outcome only).
   'outcomePositionTolerance',
   'outcomeVelocityTolerance',
   'outcomeAngleTolerance',
   'outcomeFollowTime',
-  // FRAGMENT MERGING above the island's vessel budget (`IslandImpl.mergeFragments`): the mass a weld may absorb, the gap it may close.
+  // FRAGMENT MERGING above the island's vessel budget (`mergeFragments` of src/sim/island/welds.ts): the mass a weld may absorb, the gap it may close.
   'fragmentMergeMass',
   'fragmentMergeDistance',
-  // THE COST BACKSTOP OF CONTACT (`IslandImpl.weldTouching`): the pairs of members the pass may solve in one step.
+  // THE COST BACKSTOP OF CONTACT (`weldTouching` of src/sim/island/welds.ts): the pairs of members the pass may solve in one step.
   'contactPairBudget',
   // THE GRINDING PAIR (`debrisOutcomeTolerance`): how far (m) and how fast (m/s) a piece of debris in a lasting contact may
   // differ from what a replica predicts of it before it is told (the contract's fields).
@@ -71,7 +71,7 @@ export function contactTuning(rules: UniverseRules): Readonly<ContactTuning> {
 }
 
 /**
- * THE TOLERANCE OF A DEBRIS MEMBER IN A CONTACT THAT PERSISTS (`IslandImpl.contactDue`; the lead's order of
+ * THE TOLERANCE OF A DEBRIS MEMBER IN A CONTACT THAT PERSISTS (`contactDue` of src/sim/island/outcomes.ts; the lead's order of
  * 2026-12-03: a wreck that grinds told every member in such a pair at every control tick, 23 kB a second a
  * pair): TWO RULE FIELDS of `rules.contact`, `debrisOutcomePositionTolerance` (m) and
  * `debrisOutcomeVelocityTolerance` (m/s), read as every number of contact is (`contactTuning`: a document that does not
