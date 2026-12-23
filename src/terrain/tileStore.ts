@@ -333,7 +333,8 @@ export class TileStore {
       const held = new Set<TileEntry>();
       for (const slot of b.slots) for (const e of this.slots.get(slot) ?? []) held.add(e);
       let bytes = b.bytes;
-      for (const e of held) bytes -= this.cost(e);
+      // (What is held for good was not promised.)
+      for (const e of held) if (!e.permanent) bytes -= this.cost(e);
       if (bytes > 0) n += bytes;
     }
     return n;

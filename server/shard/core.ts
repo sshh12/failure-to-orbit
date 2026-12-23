@@ -1237,7 +1237,7 @@ export class ShardCore {
       if (this.deps.settings.compactOutcomes) for (const h of this.host.islands.values()) if (!h.island.compactOutcomes) h.island.compactOutcomes = true;
       // (The lanes' executor: every island to its clock while `lagCap` is 0; a freeze that was asked brings them there in any lane.)
       this.lanes.pass(up, this.freezeAsked !== null);
-      for (const w of this.host.takeTerrainWaits()) if (w.behind || w.ms >= WAIT_WORTH_A_LINE_MS) this.deps.log('terrain-wait', { island: w.islandId, vessels: w.vesselIds.slice(0, 8), ms: Math.round(w.ms), behind: w.behind });
+      for (const w of this.host.takeTerrainWaits()) if (w.behind || w.ms >= WAIT_WORTH_A_LINE_MS) this.deps.log('terrain-wait', { island: w.islandId, vessels: w.vesselIds.slice(0, 8), ms: Math.round(w.ms), behind: w.behind, over: w.over });
       // THE EXPIRY SWEEP WHILE A SESSION IS OPEN (6.2: it "is skipped while no session is open and no public document
       // is requested"): the universe runs it after an island's step, at a connect, a spawn and a census; a pilot in
       // the menu with nothing in the air is none of those, and what was past its date stood in My Ships until

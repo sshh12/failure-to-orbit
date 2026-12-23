@@ -14,7 +14,8 @@ import type { NodeBurnInfo, SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
 import { createFakeSim, type FakeScene } from '@/core/fakes/fakeSim';
-import { altitudeSource, describeNodeBurn, launchPanelView, NODE_BURN_DONE_SHARE, nodeBurnPhase, TERRAIN_NOTICE_DELAY, terrainPendingFor } from '@/ui/model';
+import { buildMfdPage } from '@/ui/mfd/mfdPainter';
+import { altitudeSource, describeFlight, describeNodeBurn, launchPanelView, NO_RADAR, NODE_BURN_DONE_SHARE, nodeBurnPhase, TERRAIN_NOTICE_DELAY, terrainPendingFor } from '@/ui/model';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -133,5 +134,14 @@ describe('the altimeter near the ground', () => {
     const low = (complete: boolean): SimSnapshot => ({ ...s, readouts: { ...s.readouts, altitudeRadar: 800 }, terrain: { ...s.terrain, complete } });
     expect(altitudeSource(low(true))).toBe('radar');
     expect(altitudeSource(low(false))).toBe('asl');
+    // A pilot who asked for the radar, and the landing page, are told that there is none, not a number over a coarse surface.
+    expect(describeFlight(low(true), 'radar').altitude).toBe('800\u202fm');
+    expect(describeFlight(low(false), 'radar').altitude).toBe(NO_RADAR);
+    const page = (complete: boolean): Record<string, string> => Object.fromEntries(buildMfdPage('landing', low(complete), defs).rows.map((r) => [r.label, r.value]));
+    expect(page(false)).toMatchObject({ 'Radar alt': NO_RADAR, Terrain: 'COARSE' });
+    expect(page(true)).toMatchObject({ Terrain: 'FINAL' });
+    // High up it reads the surface everybody has.
+    const high: SimSnapshot = { ...low(false), readouts: { ...s.readouts, altitudeRadar: 9000 } };
+    expect(describeFlight(high, 'radar').altitude).not.toBe(NO_RADAR);
   });
 });

@@ -24,7 +24,7 @@ import type { IslandDeps } from '@/sim/island';
 import { TerrainPolicy } from '@/sim/island';
 
 /** What an island asks of its policy that changes what the authority holds. */
-const ASKS: ReadonlySet<string> = new Set(['hold', 'request', 'track', 'follow', 'book', 'unbook', 'drop', 'retry']);
+const ASKS: ReadonlySet<string> = new Set(['hold', 'request', 'track', 'follow', 'book', 'unbook', 'seen', 'drop', 'retry']);
 
 export interface SlotGuard {
   /** The deps every island of the replica is made with: the given ones (read live: a rules document that is replaced is seen), their policy behind the guard. */

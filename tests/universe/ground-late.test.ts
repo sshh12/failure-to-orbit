@@ -15,21 +15,20 @@ import { slowGround, type SlowGround } from './slowGround';
 
 const PASS_S = 1 / 30;
 
-/** `ann`'s craft over the Moon at `height` metres, `along` metres a second over the ground, and `bob` in Earth orbit, on a host whose passes wait for nothing. */
-async function scene(height: number, along: number, delayMs: number, change: (defs: DefLibrary) => void = () => undefined): Promise<{ rg: HostRig; ground: SlowGround; fly(seconds: number, each?: () => void, passS?: number): Promise<void> }> {
+/** `ann`'s craft over the Moon (or `bodyId`) at `height` metres, `along` metres a second over the ground and `up` away from it, and `bob` in Earth orbit, on a host whose passes wait for nothing. */
+async function scene(height: number, along: number, delayMs: number, { change = () => undefined, up = 0, bodyId = 'moon' }: { change?: (defs: DefLibrary) => void; up?: number; bodyId?: string } = {}): Promise<{ rg: HostRig; ground: SlowGround; fly(seconds: number, each?: () => void, passS?: number): Promise<void> }> {
   const defs = structuredClone(await loadLibrary());
   change(defs);
-  const ground = slowGround(defs, 'moon');
+  const ground = slowGround(defs, bodyId);
   ground.delayMs = delayMs;
   const rg = await hostRig(undefined, { terrain: ground.terrain }, { defs, system: createBodySystem(defs), epochTick: EPOCH });
   await ground.arrive(rg.time.upMs());
-  const moon = rg.defs.bodies['moon']!;
   const vessel = orbiter(rg.defs, 'ann-ship', 7, 1, 1);
-  vessel.r = { x: moon.radius + height, y: 0, z: 0 };
-  vessel.v = v3.add(v3.cross(rg.system.spin('moon'), vessel.r), { x: 0, y: along, z: 0 });
+  vessel.r = { x: rg.defs.bodies[bodyId]!.radius + height, y: 0, z: 0 };
+  vessel.v = v3.add(v3.cross(rg.system.spin(bodyId), vessel.r), { x: up, y: along, z: 0 });
   for (const c of vessel.crafts) c.ownerId = 'ann';
   rg.u.account('ann');
-  rg.host.enter(vessel, 'moon', rg.u.liveTick());
+  rg.host.enter(vessel, bodyId, rg.u.liveTick());
   rg.seat('ann', 'ann-ship');
   rg.ship('bob-ship', 'bob');
   rg.seat('bob', 'bob-ship');
@@ -98,7 +97,7 @@ describe('ground that is late', () => {
     };
     const flights: Map<number, string>[] = [];
     for (const delayMs of [0, 300, 3000, 12000]) {
-      const s = await scene(9.5, 70, delayMs, sled);
+      const s = await scene(9.5, 70, delayMs, { change: sled });
       const path = new Map<number, string>();
       await s.fly(45, () => {
         const island = s.rg.island('ann-ship');
@@ -132,7 +131,12 @@ describe('ground that is late', () => {
     expect(s.rg.island('ann-ship')!.tick).toBeGreaterThanOrEqual(s.rg.u.liveTick() - 8);
     await s.fly(15);
     const stood = s.rg.island('ann-ship')!.tick;
+    // Whoever watches the counts and the log sees the outage while it lasts.
+    expect(s.rg.host.terrainWaits).toMatchObject({ standing: 1, behind: 1 });
+    expect(s.rg.host.takeTerrainWaits().filter((w) => w.behind)).toMatchObject([{ vesselIds: ['ann-ship'], over: false }]);
+    const counted = s.rg.host.terrainWaits.ms;
     await s.fly(1);
+    expect(s.rg.host.terrainWaits.ms).toBeGreaterThan(counted + 900);
     expect(s.rg.island('ann-ship')!.tick).toBe(stood);
     expect(clockOf(s.rg, 'ann')).not.toBe('live');
     expect(clockOf(s.rg, 'bob')).toBe('live');
@@ -142,7 +146,39 @@ describe('ground that is late', () => {
     s.ground.away = false;
     await s.fly(1);
     expect(s.rg.island('ann-ship')!.tick).toBeGreaterThan(stood + 60);
-    expect(s.rg.host.terrainWaits.behind).toBe(1);
+    expect(s.rg.host.terrainWaits).toMatchObject({ standing: 0, behind: 1 });
+    const [told] = s.rg.host.takeTerrainWaits();
+    expect(told).toMatchObject({ vesselIds: ['ann-ship'], behind: true, over: true });
+    expect(told!.ms).toBeGreaterThan(5000);
+  }, 60_000);
+
+  it('a wait whose pilot gives up is over, and its island is not counted as standing for ever', async () => {
+    const s = await scene(400, 250, 20);
+    await s.fly(2);
+    s.ground.away = true;
+    await s.fly(15);
+    expect(s.rg.host.terrainWaits.standing).toBe(1);
+    s.rg.u.remove('ann-ship', 'destroyed', true);
+    await s.fly(0.5);
+    expect(s.rg.host.terrainWaits.standing).toBe(0);
+    expect(s.rg.host.takeTerrainWaits().at(-1)).toMatchObject({ behind: true, over: true });
+  }, 60_000);
+
+  it('a craft high above ground that is not in flies on, also after its state was put back and after a restart', async () => {
+    // (Coming down through the air: every tick of it is stepped.)
+    const s = await scene(6000, 50, 1e12, { bodyId: 'earth' });
+    const flies = async (what: string): Promise<void> => {
+      const from = s.rg.island('ann-ship')!.tick;
+      await s.fly(3);
+      expect(s.rg.island('ann-ship')!.tick - from, what).toBeGreaterThan(300);
+    };
+    await flies('from the start');
+    const island = s.rg.island('ann-ship')!;
+    island.restoreState(island.saveState());
+    await flies('a state that was put back, as a page does at a correction');
+    await s.rg.restore();
+    await flies('a server that was started again');
+    expect(s.rg.host.terrainWaits.behind).toBe(0);
   }, 60_000);
 
   it('a wait shorter than half a second is made good on the clock everybody shares', async () => {
@@ -157,5 +193,46 @@ describe('ground that is late', () => {
     expect(s.rg.island('ann-ship')!.tick).toBeGreaterThanOrEqual(s.rg.u.liveTick() - 8);
     expect(clockOf(s.rg, 'ann')).toBe('live');
     expect(s.rg.host.terrainWaits).toMatchObject({ behind: 0 });
+  }, 60_000);
+});
+
+describe('landing ground that somebody booked by name', () => {
+  /** The scene with an authority that keeps bookings. */
+  const booking = async (height: number, up: number, along: number) => {
+    const s = await scene(height, along, 20, { up });
+    const held = new Set<string>();
+    s.ground.terrain.book = (owner) => (held.add(owner), { ok: true });
+    s.ground.terrain.unbook = (owner) => void held.delete(owner);
+    return { ...s, held };
+  };
+
+  it('stays booked from low over the ground through the climb and the coast of a hop', async () => {
+    const s = await booking(400, 150, 250);
+    await s.fly(1);
+    expect(s.rg.host.bookLanding('ann-ship', 'moon').ok).toBe(true);
+    for (let k = 0; k < 40; k++) {
+      await s.fly(1);
+      expect(s.held.size, `after ${k + 1} s`).toBe(1);
+    }
+    expect(s.rg.host.policy.stateOf('vessel:ann-ship'), 'it has left the low ground').toBeNull();
+    s.rg.host.unbookLanding('ann-ship');
+    expect(s.held.size).toBe(0);
+  }, 60_000);
+
+  it('is over with the landing; one that is asked for on the ground waits for the next; none outlives the vessel', async () => {
+    const s = await booking(9.5, 0, 0);
+    expect(s.rg.host.bookLanding('ann-ship', 'moon').ok).toBe(true);
+    await s.fly(1);
+    expect(s.held.size).toBe(1);
+    await s.fly(40);
+    expect(s.rg.island('ann-ship')!.member('ann-ship')!.vessel.hold).not.toBeNull();
+    expect(s.held.size).toBe(0);
+    expect(s.rg.host.bookLanding('ann-ship', 'moon').ok).toBe(true);
+    await s.fly(5);
+    expect(s.held.size).toBe(1);
+    s.rg.u.remove('ann-ship', 'destroyed', true);
+    await s.fly(0.5);
+    expect(s.held.size).toBe(0);
+    expect(s.rg.host.bookLanding('ann-ship', 'moon').ok).toBe(false);
   }, 60_000);
 });

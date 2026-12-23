@@ -16,12 +16,14 @@
  * ASK EARLY, KEEP THE OLD, WAIT LATE. `follow` asks for a disc that reaches from the vessel to where it will be in
  * GROUND_LEAD seconds, and asks for the next one while it still flies over the last: by time to the edge, not by distance
  * flown. The disc that is in stays pinned under a second name of the slot until its successor is in, so a slow read
- * leaves the vessel on ground it has. The coarser levels of the track a minute ahead are fetched as well: a tile set is
+ * leaves the vessel on ground it has. A disc that does not fit the authority's memory is asked for again as small as a disc
+ * may be. The coarser levels of the track a minute ahead are fetched as well, once the disc itself is in: a tile set is
  * read from the coarse to the fine, and what is left to read when the vessel comes near is the finest levels alone.
  * Nobody waits for that, and it is never final ground. Who has to wait is the owner's to decide, by `isFinalAt`.
  *
- * LANDING GROUND IS BOOKED BY BYTES (`book`): the authority promises the slot the memory of a landing disc before the
- * vessel comes down, so a descent that was given its booking is not refused its ground half-way.
+ * LANDING GROUND IS BOOKED BY BYTES (`book`): the authority promises the slot the memory of the largest disc `follow` asks
+ * for, with the last one beside it, before the vessel comes down and until it has landed: a descent that was given its
+ * booking is not refused its ground half-way.
  *
  * Every request is a `loadBody` or a `loadDisc` of the terrain authority; `pending()` is non-null while any of
  * them is in flight. A request is never in within the call that makes it (the authority answers through a
@@ -91,6 +93,8 @@ const FOLLOW_MAX_RADIUS = 3000;
 export const GROUND_LEAD = 8;
 /** What a followed disc reaches beyond the vessel and its lead when it is asked for, m: it is asked again after that much flight. */
 const FOLLOW_SLACK = 1000;
+/** What is booked for a descent, m: the largest disc and, one slack behind it, the disc it follows lie in one of this radius. */
+const BOOKED_RADIUS = FOLLOW_MAX_RADIUS + FOLLOW_SLACK / 2;
 /** The coarse levels of the track are fetched this far ahead, s, up to this radius, m, in samples no finer than this, m. */
 const TRACK_LEAD = 60;
 const TRACK_MAX_RADIUS = 30000;
@@ -138,6 +142,8 @@ interface Booking {
   state: 'loading' | 'in' | 'refused';
   /** Asked for by name (an executor before its burn), not because the path comes down: it stands until it is taken back. */
   asked: boolean;
+  /** The vessel has been seen in flight since: the next time it rests on the ground is the landing this was for. */
+  flew: boolean;
   polls: number;
   refusal: TerrainRefusal | null;
 }
@@ -146,6 +152,8 @@ interface Hold {
   bodyId: string;
   /** The disc the slot pins, or null: the body alone. */
   disc: Disc | null;
+  /** A followed disc that was asked for as small as it may be, because a larger one was refused. */
+  small: boolean;
   mark: Mark;
   state: TerrainHoldState;
   /** The simulation needs this slot: while it is refused its owner holds, and `refusal()` is its refusal (false: a hint's). */
@@ -307,7 +315,7 @@ export class TerrainPolicy {
     this.terrain.release(this.providerSlot(slot, old.mark));
   }
 
-  private put(slot: string, bodyId: string, disc: Hold['disc'], blocking: boolean, keep = false): Promise<TerrainLoadResult> {
+  private put(slot: string, bodyId: string, disc: Hold['disc'], blocking: boolean, keep = false, small = false): Promise<TerrainLoadResult> {
     const old = this.slots.get(slot);
     let mark: Mark = old?.mark ?? '';
     if (keep && old && old.disc !== null && old.state === 'in') {
@@ -316,7 +324,7 @@ export class TerrainPolicy {
     } else if (!keep) this.letGoOfOld(slot);
     // (Entered as answered: `issue` counts it in flight. The request it replaces is counted out after that, so that
     // nobody who awaits is let go between the two.)
-    const h: Hold = { bodyId, disc, mark, state: 'failed', blocking, serial: 0, refusal: null, polls: 0, every: RETRY_EVERY };
+    const h: Hold = { bodyId, disc, small, mark, state: 'failed', blocking, serial: 0, refusal: null, polls: 0, every: RETRY_EVERY };
     this.slots.set(slot, h);
     const p = this.issue(slot, h);
     if (old) this.load(-loads(old));
@@ -359,38 +367,46 @@ export class TerrainPolicy {
   /**
    * THE GROUND OF A VESSEL (the module comment, ASK EARLY): it is at `dir` and at `ahead` in GROUND_LEAD seconds, and reads
    * the ground `reach` metres around it. Nothing is asked while the slot's disc reaches both; a disc that is still being read
-   * is waited for as long as it is under the vessel.
+   * is waited for as long as it is under the vessel. One that was refused is asked for again at once at the smallest radius,
+   * and the next after that at its full size again.
    */
   follow(slot: string, bodyId: string, bodyRadius: number, dir: Vec3, ahead: Vec3, reach = 0): void {
     const cur = this.slots.get(slot);
     const same = cur && cur.disc && cur.bodyId === bodyId ? cur : null;
     const lead = v3.len(v3.sub(ahead, dir)) * bodyRadius;
-    this.fetchTrack(slot, bodyId, bodyRadius, dir, ahead, lead);
-    // (Very fast: as far ahead as the largest disc reaches.)
     const beyond = FOLLOW_SLACK + DISC_MARGIN + reach;
-    const share = Math.min(1, (2 * (FOLLOW_MAX_RADIUS - beyond)) / Math.max(lead, 1));
-    const to = share < 1 ? v3.normalize(v3.lerp(dir, ahead, share)) : ahead;
+    // (Very fast: as far ahead as the largest disc reaches.)
+    const within = (most: number): { to: Vec3; radius: number } => {
+      const share = Math.max(0, Math.min(1, (2 * (most - beyond)) / Math.max(lead, 1)));
+      return { to: share < 1 ? v3.normalize(v3.lerp(dir, ahead, share)) : ahead, radius: Math.max(VESSEL_DISC_RADIUS, (lead * share) / 2 + beyond) };
+    };
+    let aim = within(same?.small ? VESSEL_DISC_RADIUS : FOLLOW_MAX_RADIUS);
+    let small = false;
     if (same) {
       // Its next ground did not fit beside the last, and it has left the last: that one makes room.
       const old = same.state === 'refused' ? this.kept.get(slot) : undefined;
       const room = old !== undefined && !covers(old, dir, reach);
       if (room) this.letGoOfOld(slot);
-      if (covers(same.disc!, dir, reach) && (same.state === 'loading' || covers(same.disc!, to, reach))) {
+      small = same.state === 'refused' && !same.small && same.disc!.radius > VESSEL_DISC_RADIUS;
+      if (!small && covers(same.disc!, dir, reach) && (same.state === 'loading' || covers(same.disc!, aim.to, reach))) {
         this.retry(slot, room);
+        // (After the disc: what the vessel can come to stand for is read first.)
+        if (same.state === 'in') this.fetchTrack(slot, bodyId, bodyRadius, dir, ahead, lead);
         return;
       }
+      if (small || same.small) aim = within(small ? VESSEL_DISC_RADIUS : FOLLOW_MAX_RADIUS);
     }
-    const radius = Math.min(FOLLOW_MAX_RADIUS, Math.max(VESSEL_DISC_RADIUS, (lead * share) / 2 + beyond));
     this.requests++;
-    void this.put(slot, bodyId, { bodyRadius, dir: v3.normalize(v3.lerp(dir, to, 0.5)), radius }, true, true).catch(() => undefined);
+    void this.put(slot, bodyId, { bodyRadius, dir: v3.normalize(v3.lerp(dir, aim.to, 0.5)), radius: aim.radius }, true, true, small).catch(() => undefined);
   }
 
-  /** The coarse levels along the track of a vessel that is fast enough to leave its disc within TRACK_LEAD. Refused or failed, nobody misses them. */
+  /** The coarse levels along the track of a vessel that is fast enough to leave its disc within TRACK_LEAD, given back when it is so no more. Refused or failed, nobody misses them. */
   private fetchTrack(slot: string, bodyId: string, bodyRadius: number, dir: Vec3, ahead: Vec3, lead: number): void {
     const half = (lead * TRACK_LEAD) / GROUND_LEAD / 2;
     const cur = this.tracks.get(slot);
     if (half < FOLLOW_MAX_RADIUS) {
-      if (cur && cur.bodyId !== bodyId) this.dropTrack(slot);
+      // (Not at the very speed they are asked for at: a vessel that keeps it would ask and give back by turns.)
+      if (cur && (cur.bodyId !== bodyId || half < FOLLOW_MAX_RADIUS / 2)) this.dropTrack(slot);
       return;
     }
     const radius = Math.min(TRACK_MAX_RADIUS, half);
@@ -405,8 +421,9 @@ export class TerrainPolicy {
   }
 
   /**
-   * Promise the slot the memory of a landing disc on `bodyId` (the body is loaded for it and held). Asked again it is a look: a
-   * refusal is asked again at every RETRY_EVERY-th, and at once by who asks for it by name (`asked`).
+   * Promise the slot the memory of a descent on `bodyId` (the body is loaded for it, and held while the booking stands). Asked
+   * again it is a look: a refusal is asked again at every RETRY_EVERY-th, and at once by who asks for it by name (`asked`),
+   * whose booking no path of the vessel towards another body replaces.
    */
   book(slot: string, bodyId: string, asked = false): { state: Booking['state']; refusal: TerrainRefusal | null } {
     const cur = this.bookings.get(slot);
@@ -414,18 +431,27 @@ export class TerrainPolicy {
       cur.asked ||= asked;
       if (cur.state !== 'refused' || (!asked && ++cur.polls < RETRY_EVERY)) return cur;
     }
-    if (cur && cur.bodyId !== bodyId) this.unbook(slot);
-    const b: Booking = { bodyId, state: 'loading', asked: asked || cur?.asked === true, polls: 0, refusal: null };
+    if (cur && cur.bodyId !== bodyId) {
+      if (cur.asked && !asked) return cur;
+      this.unbook(slot);
+    }
+    const b: Booking = { bodyId, state: 'loading', asked: asked || cur?.asked === true, flew: cur?.bodyId === bodyId && cur.flew, polls: 0, refusal: null };
     this.bookings.set(slot, b);
     const take = (r: TerrainLoadResult): void => {
       if (this.bookings.get(slot) !== b) return;
       b.state = r.ok ? 'in' : 'refused';
       b.refusal = !r.ok && r.reason === 'overBudget' ? r : null;
+      // (What was refused holds nothing: two that wait would else keep each other out.)
+      if (!r.ok) this.terrain.release(this.providerSlot(slot, '='));
     };
-    const promise = (): TerrainLoadResult => this.terrain.book?.(this.providerSlot(slot), bodyId, VESSEL_DISC_RADIUS, [this.providerSlot(slot), this.providerSlot(slot, '+')]) ?? { ok: true };
-    if (this.terrain.bodyLoaded(bodyId)) take(promise());
-    else
-      this.terrain.loadBody(bodyId, this.providerSlot(slot, '=')).then(
+    const promise = (): TerrainLoadResult => this.terrain.book?.(this.providerSlot(slot), bodyId, BOOKED_RADIUS, [this.providerSlot(slot), this.providerSlot(slot, '+')]) ?? { ok: true };
+    const here = this.terrain.bodyLoaded(bodyId);
+    const held = this.terrain.loadBody(bodyId, this.providerSlot(slot, '='));
+    if (here) {
+      held.catch(() => undefined);
+      take(promise());
+    } else
+      held.then(
         (r) => {
           if (this.bookings.get(slot) === b) take(r.ok ? promise() : r);
         },
@@ -441,6 +467,17 @@ export class TerrainPolicy {
     this.bookings.delete(slot);
     this.terrain.unbook?.(this.providerSlot(slot));
     this.terrain.release(this.providerSlot(slot, '='));
+  }
+
+  /**
+   * The vessel of the slot was seen about `bodyId`, at rest on the ground or in flight. The landing a booking was for ends
+   * it; one that is asked for on the ground, before a hop, waits for the next.
+   */
+  seen(slot: string, bodyId: string, resting: boolean): void {
+    const b = this.bookings.get(slot);
+    if (!b || b.bodyId !== bodyId) return;
+    if (!resting) b.flew = true;
+    else if (b.flew || !b.asked) this.unbook(slot);
   }
 
   /** Where the slot's booking stands; null = none. */
@@ -506,10 +543,11 @@ export class TerrainPolicy {
 
   /**
    * Let go of a slot: its request is forgotten and what it held is given back to the authority (a lazily served
-   * body no slot holds any more is released there). Memory came free: the refused slots are asked again.
+   * body no slot holds any more is released there). Memory came free: the refused slots are asked again. A booking somebody
+   * asked for by name stands: who asked takes it back, or the landing, or the end of the vessel (`unbook`).
    */
   drop(slot: string): void {
-    this.unbook(slot);
+    this.unbook(slot, true);
     this.dropTrack(slot);
     const h = this.slots.get(slot);
     if (!h) return;
@@ -523,7 +561,10 @@ export class TerrainPolicy {
 
   /** Let go of everything: the owner ends, and the authority's budget is free for the next over it. */
   dropAll(): void {
-    for (const slot of new Set([...this.slots.keys(), ...this.bookings.keys()])) this.drop(slot);
+    for (const slot of new Set([...this.slots.keys(), ...this.bookings.keys()])) {
+      this.unbook(slot);
+      this.drop(slot);
+    }
   }
 
   /** True when the full-detail surface at the point is built from final data. */

@@ -6,8 +6,10 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { latLonToDir } from '@/core/geo/cubeSphere';
 import type { Vec3 } from '@/core/math/vec3';
 import { v3 } from '@/core/math/vec3';
+import { GROUND_LEAD, TerrainPolicy } from '@/sim/island/terrainPolicy';
 import { createTerrainProvider } from '@/terrain';
 import { createFsTileSource } from '@/terrain/fsTileSource';
 import { loadLibrary } from '../session/fixtures';
@@ -59,5 +61,27 @@ describe.skipIf(!hasTiles('moon'))('the elastic tile store', () => {
     tp.unbook!('ann');
     tp.release('ann');
     expect(await tp.loadDisc('moon', place(others), 3000, `other:${others}`)).toEqual({ ok: true });
+  }, 120_000);
+
+  it.each([60, 250, 1000])('a descent that was booked has its ground the whole way at %i m/s, in a store others have filled', async (speed) => {
+    const tp = await provider(105 * MIB);
+    const radius = defs.bodies['moon']!.radius;
+    const ann = new TerrainPolicy(tp);
+    expect(ann.book('vessel:ann', 'moon', true).state).toBe('in');
+    let others = 0;
+    while (others < 60 && (await tp.loadDisc('moon', place(others), 3000, `other:${others}`)).ok) others++;
+    expect(others, 'the store is full').toBeLessThan(60);
+    // Over Tranquility, where the Moon's data is finest: the ground of three discs one after the other.
+    const start = latLonToDir(0.0106, 0.4087);
+    const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, start));
+    const at = (metres: number): Vec3 => v3.normalize(v3.addScaled(start, east, metres / radius));
+    for (let x = 0; x < 4000; x += speed / 30) {
+      ann.follow('vessel:ann', 'moon', radius, at(x), at(x + speed * GROUND_LEAD), 30);
+      await ann.pending();
+      expect(ann.stateOf('vessel:ann'), `${x.toFixed(0)} m along`).toBe('in');
+      expect(ann.isFinalAround('moon', radius, at(x), 30)).toBe(true);
+    }
+    expect(ann.requests).toBeGreaterThan(2);
+    ann.dropAll();
   }, 120_000);
 });

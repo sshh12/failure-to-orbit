@@ -324,7 +324,7 @@ export interface TerrainProvider {
    */
   loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string, spacing?: number): Promise<TerrainLoadResult>;
   /**
-   * Promise `owner` the memory a disc of `radius` metres takes where the body's data is finest, for what `slots` come
+   * Promise `owner` the memory a disc of `radius` metres takes at the most, wherever on the body it lies, for what `slots` come
    * to pin: within it they are not refused, whatever others ask for. Decided at once; a refusal changes nothing. The
    * body is loaded. Absent: the provider is not bounded.
    */

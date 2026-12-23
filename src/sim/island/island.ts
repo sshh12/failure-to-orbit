@@ -170,7 +170,7 @@ export interface Rec {
   controllable: boolean;
   thresholdWatch: boolean;
   terrainRegime: boolean;
-  /** Below this altitude, m above the mean radius, a step reads the full-detail ground (`regimeOf`); NaN = not looked at yet. Not state: the member's state says it. */
+  /** Below this altitude, m above the mean radius, a step reads the full-detail ground (`regimeAt`); NaN = not looked at since it came or was restored. Not state: the member's state says it. */
   fineBelow: number;
   previous: { r: Vec3; v: Vec3; q: Quat } | null;
   trackHold: boolean;
@@ -1037,8 +1037,12 @@ export class IslandImpl implements Island {
     const base = this.frames.base(this.bodyId);
     const r = this.posOf(rec, this.ut);
     const rl = v3.len(r);
-    if (rec.vessel.hold === null && rl - base.info.radius >= rec.fineBelow) return false;
     if (!base.home && !this.memberHasGround(rec, this.ut)) return false;
+    if (rec.vessel.hold === null) {
+      // (An island that stands makes no step that would look: one that was just restored looks here.)
+      if (Number.isNaN(rec.fineBelow)) rec.fineBelow = this.regimeAt(rec).fineBelow;
+      if (rl - base.info.radius >= rec.fineBelow) return false;
+    }
     const dir = quat.rotateInv(this.frames.orientAt(this.bodyId, this.ut), v3.scale(r, 1 / rl));
     return !this.policy.isFinalAround(this.bodyId, base.info.radius, dir, this.groundReach(rec, v3.len(this.groundVelocity(rec, r))));
   }
@@ -3624,18 +3628,14 @@ export class IslandImpl implements Island {
     }
   }
 
-  /** The terrain regime of one member at the island's tick, the disc under it, and the warming of where a piloted one comes down. */
-  private regimeOf(rec: Rec): void {
+  /** What a member's state at the island's tick says of its ground: whether it is in the terrain regime, and from which altitude down a step reads the full detail (`Rec.fineBelow`). A read. */
+  private regimeAt(rec: Rec): { regime: boolean; soon: number | null; fineBelow: number; grounded: boolean; dirFixed: Vec3 | null; radar: number; climbing: boolean } {
     const base = this.frames.base(this.bodyId);
     const terrain = this.deps.rules.terrain;
     const ut = this.ut;
-    rec.fineBelow = -Infinity;
-    if (!base.hasTerrain) {
-      rec.terrainRegime = false;
-      return;
-    }
+    let fineBelow = -Infinity;
+    if (!base.hasTerrain) return { regime: false, soon: null, fineBelow, grounded: false, dirFixed: null, radar: Infinity, climbing: false };
     const v = rec.vessel;
-    const slot = `vessel:${v.id}`;
     /** Seconds until the regime begins, where the member comes down into it within the lead; null = it does not. */
     let soon: number | null = null;
     const r = this.posOf(rec, ut);
@@ -3678,17 +3678,26 @@ export class IslandImpl implements Island {
         const from = regimeAltitude(base, terrain.requestRadarAltitude, band, dirFixed);
         regime = radar < from || (alt < terrain.requestAltitude && ground < terrain.requestSpeed);
         // (Where a step first reads the regime's own surface, with what the member comes down and the ground rises until the next look.)
-        rec.fineBelow = surface + HAND_OVER_FROM * from + Math.max(from * (1 - HAND_OVER_FROM) * 0.5, 2 * CONTROL_TICKS * PHYSICS_DT * ground);
-        if (base.def.ocean) rec.fineBelow = Math.max(rec.fineBelow, SURFACE_KIND_CEILING);
+        fineBelow = surface + HAND_OVER_FROM * from + Math.max(from * (1 - HAND_OVER_FROM) * 0.5, 2 * CONTROL_TICKS * PHYSICS_DT * ground);
+        if (base.def.ocean) fineBelow = Math.max(fineBelow, SURFACE_KIND_CEILING);
         if (!regime && up < 0 && (radar - from) / -up < GROUND_LEAD) soon = (radar - from) / -up;
       }
     }
+    return { regime, soon, fineBelow, grounded, dirFixed, radar, climbing };
+  }
+
+  /** The terrain regime of one member at the island's tick, the disc under it, and the warming of where a piloted one comes down. */
+  private regimeOf(rec: Rec): void {
+    const { regime, soon, fineBelow, grounded, dirFixed, radar, climbing } = this.regimeAt(rec);
+    const v = rec.vessel;
+    const slot = `vessel:${v.id}`;
+    rec.fineBelow = fineBelow;
     rec.terrainRegime = regime;
     // Every member in the regime has its disc, commanded or not: what its step meets there is complete data.
     if (regime || soon !== null) this.followGround(rec, soon ?? 0);
-    // Out of the regime the disc is given back (on an away body it holds the body), and a booking with it unless the path comes down.
+    // Out of the regime the disc is given back (on an away body it holds the body).
     else if (this.policy.stateOf(slot) !== null) this.policy.drop(slot);
-    this.bookLanding(rec, slot, grounded && !regime);
+    this.bookLanding(rec, slot, regime, grounded);
     // (A member that climbs is not coming down: nothing is warmed under a launch. The warming is a cache of heights
     // the step makes itself where it meets the ground cold: what a contact answers does not depend on it.)
     if (this.seatFor(rec) && regime && dirFixed && v.hold === null && !climbing && radar < PREWARM_RADAR_ALTITUDE) {
@@ -3698,17 +3707,16 @@ export class IslandImpl implements Island {
 
   /**
    * A piloted member whose path comes down to the ground has its landing ground BOOKED at the authority while it is still
-   * high (`TerrainPolicy.book`), until its disc is in. A refusal holds nobody here: it is asked again on the way down.
+   * high (`TerrainPolicy.book`), until it rests on the ground or no longer comes down. A refusal holds nobody here: it is asked
+   * again on the way down.
    */
-  private bookLanding(rec: Rec, slot: string, high: boolean): void {
+  private bookLanding(rec: Rec, slot: string, regime: boolean, grounded: boolean): void {
     if (this.mode !== 'authoritative') return;
-    if (!high) {
-      if (this.policy.stateOf(slot) === 'in') this.policy.unbook(slot);
-      return;
-    }
+    this.policy.seen(slot, this.bodyId, rec.vessel.hold !== null);
+    if (regime) return;
     const r = this.posOf(rec, this.ut);
     const v = this.velOf(rec, this.ut);
-    if (this.seatFor(rec) !== null && v3.dot(r, v) < 0 && this.frames.withinReach(this.bodyId, r, v, rec.orbit, this.gateAltitude())) this.policy.book(slot, this.bodyId);
+    if (grounded && this.seatFor(rec) !== null && v3.dot(r, v) < 0 && this.frames.withinReach(this.bodyId, r, v, rec.orbit, this.gateAltitude())) this.policy.book(slot, this.bodyId);
     else this.policy.unbook(slot, true);
   }
 

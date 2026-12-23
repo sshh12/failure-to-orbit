@@ -53,6 +53,7 @@ export class BodyTerrain implements EvalBody {
   /** Band limit (log2 m) of the collision surface: the geometry band of maxRenderLevel tiles. */
   readonly collisionLog2Lambda: number;
   readonly residentLevel: number;
+  private readonly mostByRadius = new Map<number, readonly TileRequest[]>();
   readonly seaLevel: number | null;
   readonly services: BodyServices;
   /** Evaluator for public point queries. */
@@ -217,10 +218,32 @@ export class BodyTerrain implements EvalBody {
     return Math.max(0, Math.floor(Math.log2(this.tileSize(0) / (HEIGHT_TILE_CELLS * spacing))));
   }
 
-  /** A direction in the middle of the finest data the body has: where a disc of any radius takes the most tiles. */
-  finestPlace(): Vec3 {
+  /**
+   * What a disc of `radius` metres pins at the most beyond the resident levels, wherever it lies: at every level as many
+   * tiles as meet it where it lies worst on their grid, as if each level had its data there. A stand-in for a sum of bytes,
+   * not a list to load.
+   */
+  mostOfDisc(radius: number): readonly TileRequest[] {
+    const known = this.mostByRadius.get(radius);
+    if (known) return known;
     const at = this.heightCov.someTile(this.heightCov.maxLevel);
-    return tileUvToDir({ face: at.face, level: this.heightCov.maxLevel, x: at.x, y: at.y }, 0.5, 0.5);
+    const place = tileUvToDir({ face: at.face, level: this.heightCov.maxLevel, x: at.x, y: at.y }, 0.5, 0.5);
+    const out: TileRequest[] = [];
+    const layers: [LayerRef, LayerCoverage, (l: number) => number][] = [[this.heightRef, this.heightCov, (l) => this.heightReach(l)]];
+    if (this.lcRef && this.lcCov) layers.push([this.lcRef, this.lcCov, (l) => this.landcoverReach(l)]);
+    for (const [ref, cov, reach] of layers) {
+      for (let level = this.residentLevel + 1; level <= cov.maxLevel; level++) {
+        const tile = dirToTile(place, level).key;
+        let most: TileRequest[] = [];
+        for (const [u, v] of [[0.5, 0.5], [0, 0.5], [0.5, 0], [0, 0]] as const) {
+          const here = tilesInDisc(tileUvToDir(tile, u, v), radius + reach(level), level, this.radius, () => true);
+          if (here.length > most.length) most = here.map((k) => ({ ref, level, face: k.face, x: k.x, y: k.y }));
+        }
+        out.push(...most);
+      }
+    }
+    this.mostByRadius.set(radius, out);
+    return out;
   }
 
   /**

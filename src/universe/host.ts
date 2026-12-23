@@ -212,7 +212,7 @@ export interface RunOptions {
 
 /** Half a second: what an island makes good on its own clock when its ground comes in. */
 const TERRAIN_GRACE_TICKS = 60;
-const ENDED_WAITS_KEPT = 64;
+const WAIT_NEWS_KEPT = 64;
 
 /** An island stood for ground (`UniverseHost.takeTerrainWaits`). */
 export interface TerrainWait {
@@ -221,13 +221,17 @@ export interface TerrainWait {
   ms: number;
   /** It fell behind for it (U18). */
   behind: boolean;
+  /** The wait has ended: its ground is in, or the island is gone. False: it has just fallen behind and stands on. */
+  over: boolean;
 }
 
 /** What ground has cost the islands of a host since it was made. */
 export interface TerrainWaitCounts {
   /** Islands left standing by a pass of the executor, over all passes. */
   passes: number;
-  /** Waits that ended, how many of them put their island behind, their length together and the longest, ms. */
+  /** Islands that stand now. */
+  standing: number;
+  /** Waits so far, those that last among them; how many of them put their island behind, their length together and the longest, ms. */
   waits: number;
   behind: number;
   ms: number;
@@ -584,8 +588,8 @@ export interface HostedIsland {
   upkeepTick: number;
   /** The executor left it waiting for the ground of a body (its own, or of an object of its clock) in its last pass. */
   terrainWait?: boolean;
-  /** The caller's up-time at which it began to stand for ground, ms; unset while it does not. Transient. */
-  terrainSince?: number;
+  /** Its wait for ground: the caller's up-time when it began and when it was last looked at, ms, and whether it is counted behind for it; unset while it does not stand. Transient. */
+  standing?: { since: number; seen: number; behind: boolean };
   /** It is behind because it is held for terrain (U18), and the refusal its pilots were told of, if any. */
   terrainHold?: boolean;
   terrainText?: string | null;
@@ -644,9 +648,9 @@ export class UniverseHost {
   protect: (vessel: Vessel) => boolean = () => false;
   /** How many passes of the executor ended an island at the bound of its landings (`PASS_LANDINGS`), and the last one in words. */
   guardedPasses = 0;
-  /** What ground has cost the islands since the host was made, and the waits that ended and nobody has taken (`takeTerrainWaits`). */
-  readonly terrainWaits: TerrainWaitCounts = { passes: 0, waits: 0, behind: 0, ms: 0, longestMs: 0 };
-  private readonly endedWaits: TerrainWait[] = [];
+  /** What ground has cost the islands since the host was made, and the news of waits that nobody has taken (`takeTerrainWaits`). */
+  readonly terrainWaits: TerrainWaitCounts = { passes: 0, standing: 0, waits: 0, behind: 0, ms: 0, longestMs: 0 };
+  private readonly waitNews: TerrainWait[] = [];
   guardedLast: string | null = null;
   /** Births of an island the directory refused because their id was issued before (`refusedBirth`), and the last one in words. */
   refusedBirths = 0;
@@ -1855,6 +1859,7 @@ export class UniverseHost {
       case 'islandClosed': {
         const h = this.islands.get(e.islandId);
         if (!h) return;
+        this.endWait(h, null);
         // What is still in it are copies whose release the dissolved island was not told of: they go back as they came.
         for (const m of h.island.members.slice()) this.giveBack(h, m.vessel.id);
         // (The island's queue goes with the island: what it still holds of its pilots' inputs is never applied.)
@@ -2115,6 +2120,7 @@ export class UniverseHost {
     this.putCarried(vesselId);
     // (Its place in the order of arrivals goes with it from a host that writes it ahead: an id is never issued again.)
     if (this.cadence !== null && this.orders.delete(vesselId)) this.put('host', `order/${vesselId}`, null);
+    this.unbookLanding(vesselId);
     this.policy.drop(`vessel:${vesselId}`);
     this.tell('gone', fate);
   }
@@ -3295,6 +3301,7 @@ export class UniverseHost {
     this.home.delete(vesselId);
     if (this.carried.delete(vesselId)) this.putCarried(vesselId);
     if (this.cadence !== null && this.orders.delete(vesselId)) this.put('host', `order/${vesselId}`, null);
+    this.unbookLanding(vesselId);
     this.policy.drop(`vessel:${vesselId}`);
     h.replan.delete(vesselId);
     this.cloneOf(h.id, vesselId, false);
@@ -4238,6 +4245,7 @@ export class UniverseHost {
       if (h.tail && !this.replayTail(h)) {
         const refusal = h.island.terrainRefusal();
         if (refusal !== null && plan.lane !== 'deferred') this.holdForTerrain(h, refusalText(refusal));
+        this.countWait(h, budget.upMs);
         this.settle();
         continue;
       }
@@ -4377,19 +4385,20 @@ export class UniverseHost {
       // Held for the ground of a body (U18): not an overload. A wait that outlasts the grace, or a refusal, puts the
       // island behind (in the second pass that finds it where it stands: the first asked).
       const waiting = this.waitsForTerrain(h);
-      this.countWait(h, budget.upMs, waiting);
       if (waiting) {
         const refusal = h.island.terrainRefusal();
         const grace = options.terrainGraceTicks ?? TERRAIN_GRACE_TICKS;
         const stood = grace === 0 || (h.terrainWait === true && h.island.tick === from);
         if (plan.lane !== 'deferred' && ((stood && (plan.targetTick ?? 0) - h.island.tick > grace) || refusal !== null)) this.holdForTerrain(h, refusal !== null ? refusalText(refusal) : null);
         h.terrainWait = true;
+        this.countWait(h, budget.upMs);
         // (What it was given to do in this pass is given again: it makes the ticks good when its ground is in.)
         if (h.work && gaveAt !== null && h.island.tick === from) h.work.at = gaveAt;
         this.settle();
         continue;
       }
       h.terrainWait = false;
+      this.endWait(h, budget.upMs);
       if (plan.lane === 'deferred') continue;
       if (h.terrainHold) {
         // The ground is in: its clock runs again from where it stood (it stays behind until its pilots rejoin).
@@ -4508,31 +4517,51 @@ export class UniverseHost {
     return this.movingIn.size > 0 && this.awaitsMoveIn(h);
   }
 
-  /** The island stands for ground in this pass, or no longer does: counted, and a wait that ended is told (`takeTerrainWaits`). */
-  private countWait(h: HostedIsland, upMs: number, waits: boolean): void {
-    if (waits) {
-      this.terrainWaits.passes++;
-      h.terrainSince ??= upMs;
-      return;
+  /** The island stands for ground in this pass. Counted while it lasts: an outage is seen by whoever watches the counts, not when it is over. */
+  private countWait(h: HostedIsland, upMs: number): void {
+    const counts = this.terrainWaits;
+    counts.passes++;
+    if (h.standing === undefined) {
+      h.standing = { since: upMs, seen: upMs, behind: false };
+      counts.waits++;
+      counts.standing++;
     }
-    if (h.terrainSince === undefined) return;
-    const ms = Math.max(0, upMs - h.terrainSince);
-    h.terrainSince = undefined;
-    const behind = h.terrainHold === true;
-    this.terrainWaits.waits++;
-    this.terrainWaits.ms += ms;
-    this.terrainWaits.longestMs = Math.max(this.terrainWaits.longestMs, ms);
-    if (behind) this.terrainWaits.behind++;
-    this.endedWaits.push({ islandId: h.id, vesselIds: h.island.members.map((m) => m.vessel.id), ms, behind });
-    if (this.endedWaits.length > ENDED_WAITS_KEPT) this.endedWaits.shift();
+    this.lengthen(h.standing, upMs);
+    if (h.terrainHold !== true || h.standing.behind) return;
+    h.standing.behind = true;
+    counts.behind++;
+    this.newsOfWait(h, h.standing, false);
+  }
+
+  /** It stands no more: its ground is in (`upMs`), or the island is gone. */
+  private endWait(h: HostedIsland, upMs: number | null): void {
+    const wait = h.standing;
+    if (wait === undefined) return;
+    if (upMs !== null) this.lengthen(wait, upMs);
+    h.standing = undefined;
+    this.terrainWaits.standing--;
+    this.newsOfWait(h, wait, true);
+  }
+
+  private lengthen(wait: { since: number; seen: number }, upMs: number): void {
+    this.terrainWaits.ms += Math.max(0, upMs - wait.seen);
+    wait.seen = Math.max(wait.seen, upMs);
+    this.terrainWaits.longestMs = Math.max(this.terrainWaits.longestMs, wait.seen - wait.since);
+  }
+
+  private newsOfWait(h: HostedIsland, wait: { since: number; seen: number; behind: boolean }, over: boolean): void {
+    this.waitNews.push({ islandId: h.id, vesselIds: h.island.members.map((m) => m.vessel.id), ms: wait.seen - wait.since, behind: wait.behind, over });
+    if (this.waitNews.length > WAIT_NEWS_KEPT) this.waitNews.shift();
   }
 
   /**
    * THE GROUND OF A LANDING IS BOOKED BEFORE THE BURN (`TerrainPolicy.book`): who flies a vessel down asks until the answer is
-   * `ok`, and does not begin the descent before it. The booking stands until the vessel's disc is in, the vessel leaves its
-   * island, or it is taken back. `refusal`: the authority's sentence; null while the body is being read.
+   * `ok`, and does not begin the descent before it. The booking stands until the vessel has landed on that body, is gone, or
+   * it is taken back; before a hop it is asked for on the ground. It is memory, not state: after a restart it is asked for
+   * again. `refusal`: the authority's sentence; null while the body is being read.
    */
   bookLanding(vesselId: string, bodyId: string): { ok: boolean; refusal: string | null } {
+    if (!this.u.vessels.has(vesselId)) return { ok: false, refusal: `There is no vessel ${vesselId}` };
     const b = this.policy.book(`vessel:${vesselId}`, bodyId, true);
     return { ok: b.state === 'in', refusal: b.refusal === null ? null : refusalText(b.refusal) };
   }
@@ -4541,9 +4570,9 @@ export class UniverseHost {
     this.policy.unbook(`vessel:${vesselId}`);
   }
 
-  /** The waits for ground that ended since the last call (the newest `ENDED_WAITS_KEPT`), for the caller's log. */
+  /** The waits for ground that put an island behind or ended since the last call (the newest `WAIT_NEWS_KEPT`), for the caller's log. */
   takeTerrainWaits(): TerrainWait[] {
-    return this.endedWaits.splice(0);
+    return this.waitNews.splice(0);
   }
 
   /** U18: an island held for terrain leaves onto a clock of its own that stands; its pilots are told, with the provider's refusal when that is why. */
