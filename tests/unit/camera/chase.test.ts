@@ -27,13 +27,14 @@ import {
   viewForward,
   viewUp,
 } from '@/camera';
-import type { DefLibrary } from '@/core/contracts/defs';
+import type { DefLibrary, PadDef } from '@/core/contracts/defs';
 import type { CameraInput, CameraState } from '@/core/contracts/render';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { TerrainNotLoadedError, type TerrainProvider } from '@/core/contracts/terrain';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
-import { padOf } from '@/core/defs/sites';
+import { padLocationOf, padOf, padsOf } from '@/core/defs/sites';
+import { latLonToDir } from '@/core/geo/cubeSphere';
 import { createFakeSim, type FakeScene } from '@/core/fakes/fakeSim';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
@@ -275,6 +276,11 @@ describe('the default view at a launch pad with a flame trench (request vfx-11)'
     return { rad: Math.atan2(e, n), share: Math.hypot(e, n) };
   };
   const wrap = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+  /** Compass bearing of the tower that serves the craft of a pad; null: it has none. */
+  const towerOf = (pad: PadDef): number | null => {
+    const tower = pad.structures.find((x) => x.params?.['vehicleDistance'] !== undefined);
+    return tower ? Math.atan2(tower.offsetEnu[0], tower.offsetEnu[1]) : null;
+  };
   const siteTrenchDeg = (): number => {
     // The first pad of the site, as the scenario start stands on it (`padOf`).
     return padOf(Object.values(defs.sites)[0]!).structures.find((x) => CHASE_TRENCH_MODELS.includes(x.model))!.headingDeg;
@@ -300,10 +306,9 @@ describe('the default view at a launch pad with a flame trench (request vfx-11)'
     // Off the axis (either end of it) by the offset.
     const offAxis = Math.min(Math.abs(wrap(eye.rad - trench)), Math.abs(wrap(eye.rad - trench - Math.PI)));
     expect(offAxis / DEG).toBeCloseTo(CHASE_TRENCH_OFFSET / DEG, 6);
-    // Not on the side of the umbilical tower (the vessel's ventral side).
-    const ventral = bearing(s, v, quat.rotate(v.q, v3.new(0, 0, -1)));
-    expect(ventral.share).toBeGreaterThan(0.9);
-    expect(Math.abs(wrap(eye.rad - ventral.rad))).toBeGreaterThanOrEqual(CHASE_TOWER_CLEAR);
+    // Not on the side of the umbilical tower.
+    const tower = towerOf(padOf(Object.values(defs.sites)[0]!))!;
+    expect(Math.abs(wrap(eye.rad - tower))).toBeGreaterThanOrEqual(CHASE_TOWER_CLEAR);
     // Of the places off the axis that are clear of the tower, none has the sun further behind the camera
     // (the rig leans a twentieth towards the vessel's starboard side where the sun does not decide).
     const sun = bearing(s, v, s.bodies.find((b) => b.id === v.bodyId)!.sunDir);
@@ -311,7 +316,7 @@ describe('the default view at a launch pad with a flame trench (request vfx-11)'
     for (const axis of [trench, trench + Math.PI]) {
       for (const side of [-1, 1]) {
         const b = axis + side * CHASE_TRENCH_OFFSET;
-        if (Math.abs(wrap(b - ventral.rad)) < CHASE_TOWER_CLEAR) continue;
+        if (Math.abs(wrap(b - tower)) < CHASE_TOWER_CLEAR) continue;
         expect(behind(eye.rad)).toBeGreaterThanOrEqual(behind(b) - 0.11);
       }
     }
@@ -322,6 +327,39 @@ describe('the default view at a launch pad with a flame trench (request vfx-11)'
     for (let i = 0; i < 400; i++) rig.update(s, IDLE, DT);
     const back = rig.update(s, IDLE, DT);
     expect(Math.abs(wrap(bearing(s, v, v3.sub(back.positionRoot, vesselComRoot(v))).rad - eye.rad))).toBeLessThan(1e-6);
+  });
+
+  it('never looks at a craft through the tower that serves it, whichever pad it stands on and wherever the sun is', () => {
+    const start = snapshot('pad');
+    const v = vesselOf(start);
+    const body = start.bodies.find((b) => b.id === v.bodyId)!;
+    let pads = 0;
+    for (const site of Object.values(defs.sites)) {
+      if (site.bodyId !== v.bodyId) continue;
+      for (const pad of padsOf(site)) {
+        const tower = towerOf(pad);
+        if (tower === null) continue;
+        pads++;
+        const at = padLocationOf(site, pad.id);
+        const up = latLonToDir(at.latDeg * DEG, at.lonDeg * DEG);
+        const r = quat.rotate(body.qFixedToRoot, v3.scale(up, v3.len(v.r)));
+        // The craft stands as every craft does: its nose up, its ventral side to the pad's azimuth.
+        const east = v3.normalize(v3.cross(v3.unitZ(), up));
+        const north = v3.cross(up, east);
+        const ventral = v3.addScaled(v3.scale(north, Math.cos(pad.azimuthDeg * DEG)), east, Math.sin(pad.azimuthDeg * DEG));
+        const q = quat.mul(body.qFixedToRoot, quat.fromBasis(v3.cross(ventral, up), up, v3.neg(ventral)));
+        for (const [e, n] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const sunDir = quat.rotate(body.qFixedToRoot, v3.normalize(v3.addScaled(v3.addScaled(v3.scale(up, 0.4), east, e), north, n)));
+          const s: SimSnapshot = { ...start, bodies: start.bodies.map((b) => (b.id === body.id ? { ...b, sunDir } : b)), vessels: start.vessels.map((x) => (x.id === v.id ? { ...x, r, q } : x)) };
+          const rig = createChaseRig({ defs });
+          rig.activate(null, s);
+          const craft = vesselOf(s);
+          const eye = bearing(s, craft, v3.sub(rig.update(s, IDLE, DT).positionRoot, vesselComRoot(craft)));
+          expect(Math.abs(wrap(eye.rad - tower)) / DEG, `${site.id} ${pad.id}`).toBeGreaterThan(45);
+        }
+      }
+    }
+    expect(pads).toBeGreaterThan(8);
   });
 
   it('frameBody: false keeps the view from the starboard side of the vessel on the pad', () => {
