@@ -738,6 +738,8 @@ export interface HeldStepCounters {
    * tier, which a step does not visit; nor a rails advance (it steps no member).
    */
   heldSteps: number;
+  /** What the modules of the vessels stepped weigh beside a vessel step (`ModuleKind.work`), summed over the steps: thousandths of the rules' unit of work. */
+  moduleWork: number;
 }
 
 /**

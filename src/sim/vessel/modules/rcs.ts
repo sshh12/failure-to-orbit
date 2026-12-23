@@ -1,0 +1,187 @@
+/**
+ * Reaction control thrusters: a level per thruster from the torque command and the translation command, propellant from the
+ * stage group's tanks. They join a torque axis only where the other actuators are weak (`Authority.useReserve`).
+ */
+import { G0 } from '@/core/math/scalar';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { partDir, partPoint } from '../geometry';
+import { eventPartId } from '../ids';
+import type { Structure } from '../structure';
+import type { Vessel } from '../types';
+import type { Authority, ModuleKind, ModuleStep, Wrench } from './kind';
+
+declare module '../types' {
+  interface ModuleRuntimes {
+    rcs: {
+      type: 'rcs';
+      /** Seconds until the next rcsPulse event may be emitted. */
+      pulseCooldown: number;
+      firing: boolean;
+    };
+  }
+}
+
+/** Thruster levels below this are suppressed (chatter and propellant waste). */
+export const RCS_DEADBAND = 0.05;
+const RCS_PULSE_EVENT_INTERVAL = 0.25;
+
+function tankAmount(vessel: Vessel, tanks: { part: number; res: number }[]): number {
+  let a = 0;
+  for (let i = 0; i < tanks.length; i++) a += vessel.parts[tanks[i]!.part]!.resources[tanks[i]!.res]!;
+  return a;
+}
+
+/** The largest torque of one thruster at full level about each axis, N m, of the thrusters that can fire in this step. */
+const maxArm: [number, number, number] = [0, 0, 0];
+
+/** The torque the thrusters can give both ways about each axis: each at the level its place earns it. */
+function thrusterAuthority(vessel: Vessel, st: Structure, out: Authority): void {
+  maxArm[0] = maxArm[1] = maxArm[2] = 0;
+  if (vessel.hold !== null || !vessel.rcsEnabled) return;
+  const com = vessel.mp.com;
+  const pos = [0, 0, 0];
+  const neg = [0, 0, 0];
+  for (let i = 0; i < st.rcs.length; i++) {
+    const r = st.rcs[i]!;
+    if (!r.state.enabled || tankAmount(vessel, r.tanks) <= 0) continue;
+    const n = r.def.thrusters.length;
+    for (let t = 0; t < n; t++) {
+      const o = t * 3;
+      const T = r.def.thrusters[t]!.thrust;
+      const lx = r.pos[o]! - com.x;
+      const ly = r.pos[o + 1]! - com.y;
+      const lz = r.pos[o + 2]! - com.z;
+      const fx = r.force[o]! * T;
+      const fy = r.force[o + 1]! * T;
+      const fz = r.force[o + 2]! * T;
+      const ax = ly * fz - lz * fy;
+      const ay = lz * fx - lx * fz;
+      const az = lx * fy - ly * fx;
+      r.arm[o] = ax;
+      r.arm[o + 1] = ay;
+      r.arm[o + 2] = az;
+      if (Math.abs(ax) > maxArm[0]) maxArm[0] = Math.abs(ax);
+      if (Math.abs(ay) > maxArm[1]) maxArm[1] = Math.abs(ay);
+      if (Math.abs(az) > maxArm[2]) maxArm[2] = Math.abs(az);
+    }
+  }
+  for (let i = 0; i < st.rcs.length; i++) {
+    const r = st.rcs[i]!;
+    if (!r.state.enabled || tankAmount(vessel, r.tanks) <= 0) continue;
+    const n = r.def.thrusters.length;
+    for (let t = 0; t < n; t++) {
+      for (let k = 0; k < 3; k++) {
+        const a = r.arm[t * 3 + k]!;
+        const m = maxArm[k]!;
+        if (m <= 0) continue;
+        if (a > 0) pos[k] = pos[k]! + (a * a) / m;
+        else neg[k] = neg[k]! + (a * a) / m;
+      }
+    }
+  }
+  for (let k = 0; k < 3; k++) out.reserve[k]! += Math.min(pos[k]!, neg[k]!);
+}
+
+function fireThrusters(vessel: Vessel, st: Structure, u: Vec3, translate: Vec3, authority: Authority, step: ModuleStep, out: Wrench): void {
+  const { dt, ut, events } = step;
+  const controllable = vessel.hold === null;
+  const rx = authority.useReserve[0] && maxArm[0] > 0 ? u.x / maxArm[0] : 0;
+  const ry = authority.useReserve[1] && maxArm[1] > 0 ? u.y / maxArm[1] : 0;
+  const rz = authority.useReserve[2] && maxArm[2] > 0 ? u.z / maxArm[2] : 0;
+  for (let i = 0; i < st.rcs.length; i++) {
+    const r = st.rcs[i]!;
+    const levels = r.state.levels;
+    const n = r.def.thrusters.length;
+    const amount = tankAmount(vessel, r.tanks);
+    const live = controllable && vessel.rcsEnabled && r.state.enabled && amount > 0;
+    if (r.rt.pulseCooldown > 0) r.rt.pulseCooldown -= dt;
+    if (!live) {
+      for (let t = 0; t < n; t++) levels[t] = 0;
+      r.rt.firing = false;
+      continue;
+    }
+    let flow = 0;
+    let any = false;
+    for (let t = 0; t < n; t++) {
+      const o = t * 3;
+      let level = r.arm[o]! * rx + r.arm[o + 1]! * ry + r.arm[o + 2]! * rz + (r.force[o]! * translate.x + r.force[o + 1]! * translate.y + r.force[o + 2]! * translate.z);
+      if (level < RCS_DEADBAND) level = 0;
+      else if (level > 1) level = 1;
+      levels[t] = level;
+      if (level > 0) {
+        any = true;
+        const T = level * r.def.thrusters[t]!.thrust;
+        flow += T;
+        out.fx += r.force[o]! * T;
+        out.fy += r.force[o + 1]! * T;
+        out.fz += r.force[o + 2]! * T;
+        out.tx += level * r.arm[o]!;
+        out.ty += level * r.arm[o + 1]!;
+        out.tz += level * r.arm[o + 2]!;
+        out.thrust += T;
+      }
+    }
+    if (any) {
+      // Propellant: drawn from the stage group's tanks in proportion to their content.
+      const use = Math.min(amount, (flow / (r.def.isp * G0)) * dt);
+      const frac = use / amount;
+      for (let k = 0; k < r.tanks.length; k++) {
+        const tk = r.tanks[k]!;
+        const res = vessel.parts[tk.part]!.resources;
+        res[tk.res] = res[tk.res]! * (1 - frac);
+      }
+      if (!r.rt.firing && r.rt.pulseCooldown <= 0) {
+        events.push({ type: 'rcsPulse', ut, vesselId: vessel.id, partId: eventPartId(vessel, vessel.parts[r.part]!) });
+        r.rt.pulseCooldown = RCS_PULSE_EVENT_INTERVAL;
+      }
+    }
+    r.rt.firing = any;
+  }
+}
+
+/** True when an RCS translation command would actually fire a thruster. */
+export function rcsTranslationActive(vessel: Vessel, translate: Vec3): boolean {
+  if (!vessel.rcsEnabled || vessel.hold === 'clamps' || vessel.hold === 'ground') return false;
+  if (translate.x === 0 && translate.y === 0 && translate.z === 0) return false;
+  for (const p of vessel.parts) for (const m of p.modules) if (m.type === 'rcs' && m.enabled) return true;
+  return false;
+}
+
+export const rcs: ModuleKind<'rcs'> = {
+  kind: 'rcs',
+  create: (def) => ({ type: 'rcs', enabled: false, levels: def.thrusters.map(() => 0) }),
+  createRuntime: () => ({ type: 'rcs', pulseCooldown: 0, firing: false }),
+  copy: (s) => ({ ...s, levels: s.levels.slice() }),
+  write(_b, a, n, s, rt) {
+    a[n++] = s.enabled ? 1 : 0;
+    for (let i = 0; i < s.levels.length; i++) a[n++] = s.levels[i]!;
+    a[n++] = rt.pulseCooldown;
+    a[n++] = rt.firing ? 1 : 0;
+    return n;
+  },
+  read(_b, a, n, s, rt) {
+    s.enabled = a[n++] !== 0;
+    for (let i = 0; i < s.levels.length; i++) s.levels[i] = a[n++]!;
+    rt.pulseCooldown = a[n++]!;
+    rt.firing = a[n++] !== 0;
+    return n;
+  },
+  work: 0,
+  fit(s, at, part) {
+    const pos: number[] = [];
+    const force: number[] = [];
+    for (const t of at.def.thrusters) {
+      const pp = partPoint(at.p, t.pos);
+      const dd = v3.normalize(partDir(at.p, t.dir));
+      pos.push(pp.x, pp.y, pp.z);
+      force.push(-dd.x, -dd.y, -dd.z);
+    }
+    s.rcs.push({ part: at.part, mod: at.mod, def: at.def, state: at.state, rt: at.rt, pos, force, tanks: part.tanks(at.def.resource), arm: new Array<number>(pos.length).fill(0) });
+  },
+  authority: thrusterAuthority,
+  actuate: fireThrusters,
+  wakes: (vessel, _st, controls) => rcsTranslationActive(vessel, controls.translate),
+  answers: (vessel, controls) => (rcsTranslationActive(vessel, controls.translate) ? 'thrusters' : null),
+  acts: { cause: 'thrusters', asked: 'free', now: (vessel) => rcsTranslationActive(vessel, vessel.appliedControls.translate) },
+  turns: (vessel, state) => vessel.rcsEnabled && state.enabled,
+};

@@ -5,84 +5,20 @@
  */
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import { rememberStages } from '@/core/defs/stageWords';
-import type { DefLibrary, DockingPortModuleDef, ModuleDef, PartDef, VehicleDef, VehiclePartPlacement } from '@/core/contracts/defs';
+import type { DefLibrary, PartDef, VehicleDef, VehiclePartPlacement } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type LendPolicy } from '@/core/contracts/net';
-import type { ModuleState } from '@/core/contracts/sim';
 import { quat, type Quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { INITIAL_PART_TEMP, type CommandRuntime, type CraftRuntime, type ModuleRt, type PartRuntime, type Vessel } from './types';
+import { INITIAL_PART_TEMP, type CraftRuntime, type PartRuntime, type Vessel } from './types';
 import { assemblyId, assertIssuedId, assertLaunchName, type CraftIdSource } from './ids';
-import { initialPortState } from './modules/dockingPortState';
+import { cloneModuleState, createModuleRt, createModuleState, placeModules } from './modules/registry';
 import { settleStored } from './structure';
 
 export class VesselAssemblyError extends Error {
   constructor(vehicleId: string, message: string) {
     super(`vehicles/${vehicleId}.json: ${message}`);
     this.name = 'VesselAssemblyError';
-  }
-}
-
-export function createModuleState(def: ModuleDef): ModuleState {
-  switch (def.type) {
-    // A docking port: its state is DockingPortState (modules/dockingPortState.ts), a member of ModuleState
-    // since the join of request fleet-data-1.
-    case 'dockingPort':
-      return initialPortState();
-    case 'command':
-      return { type: 'command', crew: 0, crewAlive: true };
-    case 'engine':
-      return {
-        type: 'engine',
-        active: false,
-        throttleActual: 0,
-        thrust: 0,
-        massFlow: 0,
-        ambientPressure: 0,
-        pressureRatio: 1e6,
-        gimbal: [0, 0],
-        ignitionAge: -1,
-        shutdownAge: -1,
-        ignitionsLeft: def.maxIgnitions,
-        flameout: false,
-      };
-    case 'rcs':
-      return { type: 'rcs', enabled: false, levels: def.thrusters.map(() => 0) };
-    case 'reactionWheel':
-      return { type: 'reactionWheel', torque: v3.zero() };
-    case 'decoupler':
-      return { type: 'decoupler', fired: false };
-    case 'fairing':
-      return { type: 'fairing', jettisoned: false };
-    case 'launchClamp':
-      return { type: 'launchClamp', released: false };
-    case 'les':
-      return { type: 'les', fired: false, jettisoned: false };
-    case 'legs':
-      return { type: 'legs', deploy: 0, compression: def.legs.map(() => 0), broken: def.legs.map(() => false), contact: def.legs.map(() => false) };
-    case 'parachute':
-      return { type: 'parachute', state: 'stowed', inflation: 0, deployAge: -1, envelope: 'safe', lineDir: { x: 0, y: 1, z: 0 } };
-    case 'heatShield':
-      return { type: 'heatShield', ablatorFraction: 1, surfaceTemp: INITIAL_PART_TEMP };
-    case 'light':
-      return { type: 'light', on: false };
-    case 'antenna':
-      return { type: 'antenna', deployed: false };
-  }
-}
-
-export function createModuleRt(def: ModuleDef): ModuleRt {
-  switch (def.type) {
-    case 'engine':
-      return { type: 'engine', lit: false, burnLeft: def.fixedBurn ? def.fixedBurn.duration : 0, started: false, cmdX: 0, cmdZ: 0 };
-    case 'rcs':
-      return { type: 'rcs', pulseCooldown: 0, firing: false };
-    case 'legs':
-      return { type: 'legs', target: 0 };
-    case 'parachute':
-      return { type: 'parachute', canopies: def.count };
-    default:
-      return { type: 'none' };
   }
 }
 
@@ -260,22 +196,6 @@ export function createPart(instanceId: string, def: PartDef, stageGroup: string)
   };
 }
 
-/** What the vehicle says about the command part `instanceId` whose command module is `md` (module index `module`). */
-export function commandRuntime(vehicle: VehicleDef, instanceId: string, md: Extract<ModuleDef, { type: 'command' }>, module: number): CommandRuntime {
-  // `cameras.cockpit` is an authoring convenience that an uncrewed vehicle does not have.
-  const camera = vehicle.cameras.cockpit as VehicleDef['cameras']['cockpit'] | undefined;
-  const here = camera !== undefined && camera.part === instanceId;
-  return {
-    module,
-    crew: vehicle.crew.filter((c) => md.seats.some((s) => s.id === c.seat)).map((c) => ({ seat: c.seat, name: c.name })),
-    cockpit: md.cockpit !== undefined ? md.cockpit : here ? vehicle.cockpit : null,
-    cameraSeat: here ? camera.seat : null,
-    sensorCamera: md.sensorCamera ?? null,
-    remote: md.remote ?? false,
-    gDose: 0,
-  };
-}
-
 /**
  * Roll of port part `b` about the docking axis relative to port part `a`: the angle from the part +X axis of
  * `a` to that of `b`, both projected onto the plane normal to the axis (unit, VES), measured right-handed about it.
@@ -358,20 +278,7 @@ export function buildVehicle(defs: DefLibrary, vehicleId: string, identity: Craf
         vessel.links.push({ a: pi, b: vessel.parts.length, roll: linkRoll(parent, part, axis) });
       } else part.parent = pi;
     }
-    // The command part carries the crew whose seats it has, the cockpit and the cameras the vehicle names for it.
-    for (let m = 0; m < def.modules.length; m++) {
-      const md = def.modules[m]!;
-      const ms = part.modules[m]!;
-      if (md.type === 'command' && ms.type === 'command') {
-        part.command = commandRuntime(vehicle, pl.id, md, m);
-        ms.crew = part.command.crew.length;
-      }
-      if (md.type === 'heatShield' && ms.type === 'heatShield') {
-        const k = (def.resources ?? []).findIndex((r) => r.resource === md.ablatorResource);
-        const cap = k >= 0 ? def.resources![k]!.capacity : 0;
-        ms.ablatorFraction = cap > 0 ? part.resources[k]! / cap : 0;
-      }
-    }
+    placeModules(part, vessel.parts.length, vehicle);
     vessel.parts.push(part);
   }
   // Every tree that a dock link joins to another is its own craft.
@@ -472,21 +379,4 @@ export function cloneVessel(src: Vessel): Vessel {
     struct: null,
   };
   return out;
-}
-
-export function cloneModuleState(m: ModuleState): ModuleState {
-  switch (m.type) {
-    case 'engine':
-      return { ...m, gimbal: [m.gimbal[0], m.gimbal[1]] };
-    case 'rcs':
-      return { ...m, levels: m.levels.slice() };
-    case 'reactionWheel':
-      return { ...m, torque: v3.clone(m.torque) };
-    case 'legs':
-      return { ...m, compression: m.compression.slice(), broken: m.broken.slice(), contact: m.contact.slice() };
-    case 'parachute':
-      return { ...m, lineDir: v3.clone(m.lineDir) };
-    default:
-      return { ...m };
-  }
 }

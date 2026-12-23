@@ -3,14 +3,15 @@
  * or removed (staging, failures) - actuator lists with VES-frame geometry, propellant flow groups, exposed
  * aerodynamic elements, contact probes, buoyancy spheres, thermal surfaces.
  */
-import { refreshPortStates } from './modules/dockingPortState';
 import type { ContactPointDef, MachTable, PartDef } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { freeProbe, newProbe, partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
+import type { PartFit } from './modules/kind';
+import { fitModules, settleModules, shieldedBy } from './modules/registry';
 import type {
   CarriedState,
-  CommandDef,
   EngineDef,
   EngineState,
   HeatShieldDef,
@@ -24,8 +25,13 @@ import type {
   ProbeState,
   RcsDef,
   RcsState,
+  ReactionWheelDef,
+  ReactionWheelState,
   Vessel,
 } from './types';
+
+export { partDir, partPoint, STRUCTURAL_CRASH_TOLERANCE } from './geometry';
+export { legFootLocal } from './modules/legs';
 
 export interface TankRef {
   part: number;
@@ -207,7 +213,7 @@ export interface Structure {
   legs: LegsRef[];
   /** Summed |torque| of all reaction wheels per VES axis, N m. */
   wheel: [number, number, number];
-  wheelParts: { part: number; mod: number }[];
+  wheels: { def: ReactionWheelDef; state: ReactionWheelState }[];
   aero: AeroElem[];
   thermal: ThermalRef[];
   probes: Probe[];
@@ -238,15 +244,6 @@ export interface Structure {
 
 const Y_AXIS: Vec3 = { x: 0, y: 1, z: 0 };
 
-export function partPoint(p: PartRuntime, t: readonly [number, number, number]): Vec3 {
-  const r = quat.rotate(p.rot, { x: t[0], y: t[1], z: t[2] });
-  return { x: r.x + p.pos.x, y: r.y + p.pos.y, z: r.z + p.pos.z };
-}
-
-export function partDir(p: PartRuntime, t: readonly [number, number, number]): Vec3 {
-  return quat.rotate(p.rot, { x: t[0], y: t[1], z: t[2] });
-}
-
 /** Azimuth (rad) of the centre of fairing panel `index` of `count`, measured about +Y from +Z toward +X. */
 export function panelAzimuth(index: number, count: number): number {
   return ((index + 0.5) * 2 * Math.PI) / count;
@@ -266,13 +263,7 @@ export function panelCentroid(def: PartDef, index: number, count: number): Vec3 
   return { x: rad.x * rc, y: (def.bounds.yMin + def.bounds.yMax) / 2, z: rad.z * rc };
 }
 
-/**
- * Crash tolerance of probes the engine synthesises (bounds-derived probes, leg hinges, fairing panels), m/s. (What is left
- * of a collapsed leg is judged by its pad's own tolerance: dynamics/contact.ts.)
- */
-export const STRUCTURAL_CRASH_TOLERANCE = 6;
 const DEFAULT_PROBE_RADIUS = 0.05;
-const LEG_HINGE_PROBE_RADIUS = 0.15;
 
 /** An end face counts as covered by the authored probes when one lies within this fraction of the part's length (at least 0.5 m) of it. */
 const END_COVER_FRACTION = 0.25;
@@ -305,17 +296,8 @@ function contactPointsOf(def: PartDef): ContactPointDef[] {
 }
 
 function isShieldedBy(parts: PartRuntime[], target: PartRuntime): boolean {
-  for (const p of parts) {
-    // A fairing names what it shields by instance id or definition id within its own craft.
-    if (p === target || p.panel || p.craft !== target.craft) continue;
-    for (let m = 0; m < p.def.modules.length; m++) {
-      const md = p.def.modules[m]!;
-      const ms = p.modules[m]!;
-      if (md.type === 'fairing' && ms.type === 'fairing' && !ms.jettisoned) {
-        if (md.shields.includes(target.instanceId) || md.shields.includes(target.def.id)) return true;
-      }
-    }
-  }
+  // (A fairing names what it shields within its own craft; one of its panels flying alone shields nothing.)
+  for (const p of parts) if (p !== target && !p.panel && p.craft === target.craft && shieldedBy(p, target)) return true;
   return false;
 }
 
@@ -357,31 +339,6 @@ function coverFraction(parts: PartRuntime[], i: number, sign: number): number {
   }
   return best;
 }
-
-function newProbe(part: number, pos: Vec3, radius: number, k: number, c: number, mu: number, crash: number, crashWater: number): Probe {
-  return {
-    part,
-    x: pos.x,
-    y: pos.y,
-    z: pos.z,
-    radius,
-    k,
-    c,
-    mu,
-    crash,
-    crashWater,
-    legs: null,
-    leg: -1,
-    near: false,
-    s: freeProbe(),
-    nx: 0,
-    ny: 0,
-    nz: 0,
-    hasNormal: false,
-  };
-}
-
-const freeProbe = (): ProbeState => ({ inContact: false, wet: false, hasAnchor: false, ax: 0, ay: 0, az: 0 });
 
 /**
  * Mark the structure cache stale after a change of the part set (a split, a weld, a dock, a destroyed
@@ -437,15 +394,7 @@ export function adoptCarried(vessel: Vessel, s: Structure): void {
 export function settleStored(vessel: Vessel): void {
   const parts = vessel.parts;
   for (const p of parts) p.shielded = isShieldedBy(parts, p);
-  // The stored state of every docking port follows the part set (a stage, a split, a jettisoned fairing, a merge, a dock).
-  refreshPortStates(vessel);
-  // Antennas unfold once their part is out in the open (not inside a closed fairing or on the pad).
-  for (const p of parts) {
-    for (let m = 0; m < p.def.modules.length; m++) {
-      const ms = p.modules[m]!;
-      if (p.def.modules[m]!.type === 'antenna' && ms.type === 'antenna') ms.deployed = !p.shielded && vessel.hold !== 'clamps';
-    }
-  }
+  settleModules(vessel);
 }
 
 export function rebuildStructure(vessel: Vessel): Structure {
@@ -461,7 +410,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
     chutes: [],
     legs: [],
     wheel: [0, 0, 0],
-    wheelParts: [],
+    wheels: [],
     aero: [],
     thermal: [],
     probes: [],
@@ -472,7 +421,7 @@ export function rebuildStructure(vessel: Vessel): Structure {
     boundingRadius: 0,
     baseY: Infinity,
     sasAvailable: false,
-    maxRate: 10 * DEG,
+    maxRate: 0,
     crew: 0,
     seats: [],
     buried: false,
@@ -483,7 +432,6 @@ export function rebuildStructure(vessel: Vessel): Structure {
     lumpMaxTemp: Infinity,
     lumpEmissivity: 0.8,
   };
-  let maxRate = 0;
 
   for (let i = 0; i < n; i++) {
     const p = parts[i]!;
@@ -497,94 +445,10 @@ export function rebuildStructure(vessel: Vessel): Structure {
       if (def.joint.maxAccelG < s.minJointG) s.minJointG = def.joint.maxAccelG;
       if (def.joint.maxQAlpha !== undefined) s.anyQAlpha = true;
     }
-    let hasLegs = false;
-    let isClamp = false;
+    const fit: PartFit = { tanks: (resource) => tanksFor(parts, p.craft, p.stageGroup, resource), ownProbes: false, standsOnBase: false, shield: null };
+    fitModules(s, p, i, fit);
 
-    for (let m = 0; m < def.modules.length; m++) {
-      const md = def.modules[m]!;
-      const ms = p.modules[m]!;
-      const rt = p.rt[m]!;
-      if (md.type === 'engine' && ms.type === 'engine' && rt.type === 'engine') {
-        const nozzlePos: number[] = [];
-        const nozzleDir: number[] = [];
-        for (const nz of md.nozzles) {
-          const pp = partPoint(p, nz.pos);
-          const dd = v3.normalize(partDir(p, nz.dir));
-          nozzlePos.push(pp.x, pp.y, pp.z);
-          nozzleDir.push(dd.x, dd.y, dd.z);
-        }
-        s.engines.push({
-          part: i,
-          mod: m,
-          def: md,
-          state: ms,
-          rt,
-          nozzlePos,
-          nozzleDir,
-          axisX: quat.rotate(p.rot, { x: 1, y: 0, z: 0 }),
-          axisZ: quat.rotate(p.rot, { x: 0, y: 0, z: 1 }),
-          tanks: md.propellants.map((pr) => tanksFor(parts, p.craft, p.stageGroup, pr.resource)),
-          mdotMax: md.thrustVac / (md.ispVac * 9.80665),
-          gimbalRange: md.gimbal ? md.gimbal.rangeDeg * DEG : 0,
-          gimbalRate: md.gimbal ? md.gimbal.rateDegPerS * DEG : 0,
-          wX: [0, 0, 0],
-          wZ: [0, 0, 0],
-        });
-      } else if (md.type === 'rcs' && ms.type === 'rcs' && rt.type === 'rcs') {
-        const pos: number[] = [];
-        const force: number[] = [];
-        for (const t of md.thrusters) {
-          const pp = partPoint(p, t.pos);
-          const dd = v3.normalize(partDir(p, t.dir));
-          pos.push(pp.x, pp.y, pp.z);
-          force.push(-dd.x, -dd.y, -dd.z);
-        }
-        s.rcs.push({ part: i, mod: m, def: md, state: ms, rt, pos, force, tanks: tanksFor(parts, p.craft, p.stageGroup, md.resource), arm: new Array<number>(pos.length).fill(0) });
-      } else if (md.type === 'reactionWheel') {
-        const t = partDir(p, md.torque);
-        s.wheel[0] += Math.abs(t.x);
-        s.wheel[1] += Math.abs(t.y);
-        s.wheel[2] += Math.abs(t.z);
-        s.wheelParts.push({ part: i, mod: m });
-      } else if (md.type === 'parachute' && ms.type === 'parachute' && rt.type === 'parachute') {
-        s.chutes.push({ part: i, mod: m, def: md, state: ms, rt, attach: partPoint(p, md.attach) });
-      } else if (md.type === 'legs' && ms.type === 'legs' && rt.type === 'legs') {
-        hasLegs = true;
-        const ref: LegsRef = { part: i, mod: m, def: md, state: ms, rt, probes: [], strut: [] };
-        for (let l = 0; l < md.legs.length; l++) {
-          const leg = md.legs[l]!;
-          const pad = def.contactPoints?.[l];
-          const foot = partPoint(p, leg.footDeployed);
-          const hinge = partPoint(p, leg.hinge);
-          ref.strut.push(v3.normalize(v3.sub(hinge, foot)));
-          const pr = newProbe(i, foot, pad?.radius ?? 0.3, leg.k, leg.c, pad?.mu ?? 0.9, pad?.crashTolerance ?? 4, pad?.crashToleranceWater ?? pad?.crashTolerance ?? 4);
-          pr.legs = ref;
-          pr.leg = l;
-          ref.probes.push(pr);
-          // The hinge fitting is a structural probe that is always active, so a gear assembly with stowed or
-          // collapsed legs (or one flying alone after a break-up) still meets the ground.
-          s.probes.push(newProbe(i, hinge, LEG_HINGE_PROBE_RADIUS, NaN, NaN, NaN, STRUCTURAL_CRASH_TOLERANCE, STRUCTURAL_CRASH_TOLERANCE));
-          s.baseY = Math.min(s.baseY, hinge.y - LEG_HINGE_PROBE_RADIUS);
-        }
-        s.legs.push(ref);
-      } else if (md.type === 'command' && ms.type === 'command') {
-        const cmd: CommandDef = md;
-        if (cmd.sas) s.sasAvailable = true;
-        maxRate = Math.max(maxRate, cmd.maxRateDegPerS * DEG);
-        if (ms.crewAlive) {
-          s.crew += ms.crew;
-          for (let k = 0; k < ms.crew && k < cmd.seats.length; k++) {
-            const seat = partPoint(p, cmd.seats[k]!.pos);
-            s.seats.push(seat.x, seat.y, seat.z);
-          }
-        }
-      } else if (md.type === 'launchClamp') {
-        isClamp = true;
-      }
-    }
-
-    // Contact probes (leg parts use their contactPoints as foot-pad descriptors and their hinges as structure).
-    if (!hasLegs) {
+    if (!fit.ownProbes) {
       const pts = p.panel ? [] : contactPointsOf(def);
       for (const c of pts) {
         const pos = partPoint(p, c.pos);
@@ -600,14 +464,14 @@ export function rebuildStructure(vessel: Vessel): Structure {
             c.crashToleranceWater ?? c.crashTolerance,
           ),
         );
-        if (!isClamp) s.baseY = Math.min(s.baseY, pos.y - c.radius);
+        if (!fit.standsOnBase) s.baseY = Math.min(s.baseY, pos.y - c.radius);
       }
       if (p.panel) {
         const c = panelCentroid(def, p.panel.index, p.panel.count);
         s.probes.push(newProbe(i, partPoint(p, [c.x, c.y, c.z]), 0.3, NaN, NaN, NaN, 6, 6));
       }
     }
-    if (isClamp) s.baseY = Math.min(s.baseY, partPoint(p, [0, b.yMin, 0]).y);
+    if (fit.standsOnBase) s.baseY = Math.min(s.baseY, partPoint(p, [0, b.yMin, 0]).y);
 
     for (const bs of p.panel ? [] : (def.buoyancy ?? [])) {
       const pos = partPoint(p, bs.pos);
@@ -646,18 +510,9 @@ export function rebuildStructure(vessel: Vessel): Structure {
         s.lumpEmissivity = sd.emissivity;
       }
     }
-    let shield: ThermalRef['shield'] = null;
-    for (let m = 0; m < def.modules.length; m++) {
-      const md = def.modules[m]!;
-      const ms = p.modules[m]!;
-      if (md.type === 'heatShield' && ms.type === 'heatShield') {
-        const res = (def.resources ?? []).findIndex((r) => r.resource === md.ablatorResource);
-        shield = { def: md, state: ms, res };
-      }
-    }
-    s.thermal.push({ part: i, cx: centre.x, cy: centre.y, cz: centre.z, radius: b.radius, surfaces, shield, hasFlat });
+    s.thermal.push({ part: i, cx: centre.x, cy: centre.y, cz: centre.z, radius: b.radius, surfaces, shield: fit.shield, hasFlat });
   }
-  if (maxRate > 0) s.maxRate = maxRate;
+  if (!(s.maxRate > 0)) s.maxRate = 10 * DEG;
   if (!Number.isFinite(s.baseY)) {
     for (const p of parts) s.baseY = Math.min(s.baseY, partPoint(p, [0, p.def.bounds.yMin, 0]).y);
   }
@@ -819,15 +674,4 @@ export function vesselBaseY(vessel: Vessel): number {
     }
   }
   return base;
-}
-
-/** Pose of leg foot `l` in the part frame for a deployment fraction (smooth-stepped swing from stowed to deployed). */
-export function legFootLocal(def: LegsDef, l: number, deploy: number): [number, number, number] {
-  const leg = def.legs[l]!;
-  const t = deploy * deploy * (3 - 2 * deploy);
-  return [
-    leg.footStowed[0] + (leg.footDeployed[0] - leg.footStowed[0]) * t,
-    leg.footStowed[1] + (leg.footDeployed[1] - leg.footStowed[1]) * t,
-    leg.footStowed[2] + (leg.footDeployed[2] - leg.footStowed[2]) * t,
-  ];
 }

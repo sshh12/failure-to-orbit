@@ -16,7 +16,10 @@
  */
 import type { SwellComponent } from '../geo/oceanSwell';
 import type { Vec3Tuple } from '../math/vec3';
+import type { ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
+
+export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
 
 export type BodyId = string;
 export type PartDefId = string;
@@ -631,140 +634,6 @@ export type StageAction =
 
 export type TimedStageAction = StageAction & { delay?: number };
 
-export type ModuleDef =
-  | {
-      type: 'command';
-      crewCapacity: number;
-      sas: boolean;
-      maxRateDegPerS: number;
-      seats: { id: string; pos: Vec3Tuple; lookDir: Vec3Tuple; upDir: Vec3Tuple }[];
-      /** Hatch for future EVA: position and outward direction in the part frame. */
-      hatch?: { pos: Vec3Tuple; dir: Vec3Tuple };
-      /** v2: command authority with no crew aboard (uncrewed craft). Absent = false. */
-      remote?: boolean;
-      /**
-       * v2: cockpit interior layout id of THIS command part (src/render/cockpit registry); null or absent = no
-       * cabin, the first-person view is the sensor camera. `VehicleDef.cockpit` remains as an authoring
-       * convenience that the assembler copies here; consumers read the command part.
-       */
-      cockpit?: string | null;
-      /** v2: where the sensor camera sits on a command part without a cabin (part frame). Absent = derived from the part's nose. */
-      sensorCamera?: { pos: Vec3Tuple; lookDir: Vec3Tuple; upDir: Vec3Tuple };
-    }
-  | {
-      type: 'engine';
-      thrustVac: number;
-      ispVac: number;
-      ispSL: number;
-      /** Fraction of full thrust at the lowest stable throttle (ignored when throttleable = false). */
-      minThrottle: number;
-      throttleable: boolean;
-      spoolUp: number;
-      spoolDown: number;
-      maxIgnitions: number | null;
-      propellants: { resource: ResourceId; ratio: number }[];
-      nozzles: NozzleDef[];
-      gimbal?: { rangeDeg: number; rateDegPerS: number };
-      /** Solid / fixed-duration motors (LES, separation, ullage). */
-      fixedBurn?: { duration: number };
-      /** Chamber pressure, Pa (plume shock-cell model). */
-      chamberPressure: number;
-      /** Plume look id (data/defs/visuals/plumes.json) and sound profile id (data/defs/audio/engines.json). */
-      plume: string;
-      sound: string;
-    }
-  | {
-      type: 'rcs';
-      /**
-       * `dir` = unit EXHAUST direction in the part frame; the thrust (N) acts opposite, at `pos`. Same
-       * meaning as `NozzleDef.dir`, so plumes are drawn along `dir` for engines and thrusters alike.
-       */
-      thrusters: { pos: Vec3Tuple; dir: Vec3Tuple; thrust: number }[];
-      isp: number;
-      resource: ResourceId;
-    }
-  | { type: 'reactionWheel'; torque: Vec3Tuple }
-  | {
-      type: 'decoupler';
-      /**
-       * Separation impulse, N s. When the part is decoupled (`StageAction` 'decouple' / 'jettisonLES') the
-       * joint between this part and its PARENT is cut; the impulse acts along this part's Y axis, equal and
-       * opposite on the two sides.
-       */
-      impulse: number;
-      /** Height (y in this part's frame, m) of the plane the two sides part at. */
-      separationPlaneY: number;
-    }
-  | {
-      type: 'fairing';
-      panels: number;
-      /** Separation impulse per panel, N s. */
-      impulse: number;
-      /** Parts the closed fairing shields from the airflow: each entry matches a part's instance id OR its def id. */
-      shields: string[];
-    }
-  | { type: 'launchClamp' }
-  | { type: 'les' }
-  | {
-      type: 'legs';
-      /**
-       * Pad radius, friction and crash tolerance of leg `i` are `PartDef.contactPoints[i]` (see
-       * `ContactPointDef`); `stroke` (m), `k` (N/m), `c` (N s/m) and `preload` (N) describe the strut.
-       */
-      legs: { hinge: Vec3Tuple; footDeployed: Vec3Tuple; footStowed: Vec3Tuple; stroke: number; k: number; c: number; preload: number }[];
-      deployTime: number;
-    }
-  | {
-      type: 'parachute';
-      mode: 'drogue' | 'main';
-      count: number;
-      /** Drag area Cd*A of ONE canopy fully open, m^2. */
-      cdAFull: number;
-      reefStages: { fraction: number; duration: number }[];
-      fullInflateTime: number;
-      safe: ParachuteEnvelope;
-      destroy: ParachuteEnvelope;
-      attach: Vec3Tuple;
-      lineLength: number;
-      canopyDiameter: number;
-    }
-  | { type: 'heatShield'; ablatorResource: ResourceId; area: number; qThreshold: number; heff: number; conductFraction: number }
-  | { type: 'light'; params: Record<string, number> }
-  | { type: 'antenna'; params: Record<string, number> }
-  /** v2: a docking port; a member since the first port parts exist (2026-11-24). */
-  | DockingPortModuleDef;
-
-/**
- * v2: a docking port. The part carries an attach node of kind 'dock'.
- *
- * A member of `ModuleDef` since 2026-11-24 (the first port parts are written), as
- * `DockingPortState` is of `ModuleState` (sim.ts): the assembler creates one module state per module of a
- * part, and a switch over the module types has a `dockingPort` case.
- */
-export type DockingPortModuleDef = {
-  type: 'dockingPort';
-  /** Id of the attach node (kind 'dock') that is the mating face. */
-  node: string;
-  /** Ports mate only with the same type (an adapter part joins two types). */
-  portType: string;
-  gender: 'androgynous' | 'active' | 'passive';
-  /**
-   * Capture envelope, measured between the two port frames when the faces come within `range` (m):
-   * lateral offset (m), misalignment and roll to the nearest step (deg; `rollStepDeg` 0 = any roll),
-   * closing speed band (m/s), lateral speed (m/s), relative rate (deg/s).
-   */
-  capture: { range: number; maxLateral: number; maxAngleDeg: number; maxRollDeg: number; rollStepDeg: number; minClosing: number; maxClosing: number; maxLateralSpeed: number; maxRateDegPerS: number };
-  /** Soft capture: a compliant six-axis constraint (natural frequency Hz, damping ratio), clamped at these loads (N, N m), retracting at `retractRate` m/s, given up after `timeout` s. */
-  soft: { frequencyHz: number; damping: number; maxForce: number; maxTorque: number; retractRate: number; timeout: number };
-  /** Strength of the docked joint, N and N m. */
-  hard: { maxForce: number; maxTorque: number };
-  /** Spring impulse at undock, N s, equal and opposite on the two sides. */
-  undockImpulse: number;
-  /** What may pass through the docked port: crew, the listed resources, at most `maxRate` kg/s. */
-  transfer: { crew: boolean; resources: ResourceId[]; maxRate: number };
-};
-
-export type ModuleType = ModuleDef['type'];
 
 /**
  * Outer mould line and openings of a crew capsule, shared by the simulation part (bounds, seats, hatch),

@@ -20,12 +20,11 @@ import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { DEG, G0 } from '@/core/math/scalar';
-import { applyActuators, computeAuthority, rcsTranslationActive } from '../control/allocation';
+import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { computeMassProps } from '../vessel/massProps';
-import { updateEngines } from '../vessel/modules/engine';
-import { legsMoving, updateLegs } from '../vessel/modules/legs';
-import { updateParachutes } from '../vessel/modules/parachute';
+import { legsMoving } from '../vessel/modules/legs';
+import { leversWake, moduleStep, pushModules, updateModules } from '../vessel/modules/registry';
 import { eventPartId } from '../vessel/ids';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
@@ -527,15 +526,6 @@ export function holdOnGround(vessel: Vessel, env: VesselEnvironment, kind: 'asle
   rideBody(vessel, env, 0);
 }
 
-function wantsThrust(vessel: Vessel, st: Structure, controls: ControlInputs): boolean {
-  for (let i = 0; i < st.engines.length; i++) {
-    const e = st.engines[i]!;
-    if (e.rt.lit || e.state.throttleActual > 0) return true;
-    if (e.state.active && !e.state.flameout && (e.def.fixedBurn ? e.rt.started && e.rt.burnLeft > 0 : controls.throttle > 0)) return true;
-  }
-  return rcsTranslationActive(vessel, controls.translate);
-}
-
 export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: ControlInputs, dt: number, opts?: StepOptions): StepResult {
   const predict = opts !== undefined && opts.mode === 'predict';
   const ctx: StepContext = { ut: env.ut, env, instant: false, events: [], spawned: [], path: 'none', probeNear: false };
@@ -558,7 +548,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   // THE WAKE, ON BOTH SIDES: what it reads - the levers (inputs both apply at one tick) and the
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
   // tick on - is the server's to the bit on every replica; the server's island tells it at its tick all the same (`awake`).
-  if (vessel.hold === 'asleep' && wantsThrust(vessel, st, controls)) {
+  if (vessel.hold === 'asleep' && leversWake(vessel, st, controls)) {
     vessel.hold = null;
     vessel.anchor = null;
     vessel.restTimer = 0;
@@ -632,12 +622,25 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   if (inAir) refreshAeroCoefficients(st, mach);
 
   // ------------------------------------------------------------------ modules, control, actuators
-  if (st.legs.length > 0) updateLegs(vessel, st, dt);
-  if (st.chutes.length > 0) updateParachutes(vessel, st, altitude, mach, speed, qDyn, hx, hy, hz, dt, env.ut, ctx.events, predict);
+  const step = moduleStep;
+  step.dt = dt;
+  step.ut = env.ut;
+  step.events = ctx.events;
+  step.predict = predict;
+  step.altitude = altitude;
+  step.mach = mach;
+  step.speed = speed;
+  step.q = qDyn;
+  step.hx = hx;
+  step.hy = hy;
+  step.hz = hz;
+  step.pressure = atm.pressure;
+  step.lever = lever;
+  updateModules(vessel, st, step);
   computeAuthority(vessel, st);
   sasUpdate(vessel, st, controls, rho, qDyn, vax, vay, vaz, dt);
-  const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, dt, env.ut, ctx.events);
-  const eng = updateEngines(vessel, st, lever, atm.pressure, dt, env.ut, ctx.events);
+  const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, step);
+  const eng = pushModules(vessel, st, step);
   vessel.thrust = eng.thrust + act.thrust;
   // Body-fixed force (VES) and torque about the CoM, held over the step.
   const bfx = eng.fx + act.fx;

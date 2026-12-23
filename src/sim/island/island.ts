@@ -58,7 +58,7 @@ export class IslandImpl implements Island {
   mergeTick: number | null = null;
   /** THE JUMP IN FORCE (`Island.jumpTo`; the `jump` input): let go when the island stands at or past it. */
   jumpTo: number | null = null;
-  readonly counters: IslandCounters & HeldStepCounters & PairWorkCounters & { readonly inputs: InputCounters } = { steps: 0, railsAdvances: 0, freeSteps: 0, heldSteps: 0, probeSubsteps: 0, pairSubsteps: 0, contactPairs: 0, armedTests: 0, armedSweeps: 0, debrisDuePosition: 0, debrisDueVelocity: 0, debrisDueStill: 0, debrisDueApart: 0, pairSweeps: 0, pairAdvances: 0, pieceTests: 0, pieceMeasures: 0, contactPoints: 0, inputs: { rebound: 0, refusedAtStamp: 0 } };
+  readonly counters: IslandCounters & HeldStepCounters & PairWorkCounters & { readonly inputs: InputCounters } = { steps: 0, railsAdvances: 0, freeSteps: 0, heldSteps: 0, moduleWork: 0, probeSubsteps: 0, pairSubsteps: 0, contactPairs: 0, armedTests: 0, armedSweeps: 0, debrisDuePosition: 0, debrisDueVelocity: 0, debrisDueStill: 0, debrisDueApart: 0, pairSweeps: 0, pairAdvances: 0, pieceTests: 0, pieceMeasures: 0, contactPoints: 0, inputs: { rebound: 0, refusedAtStamp: 0 } };
   readonly frames: BodyFrames;
   readonly policy: TerrainPolicy;
   readonly recs: Rec[] = [];

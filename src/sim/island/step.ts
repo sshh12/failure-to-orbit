@@ -8,6 +8,7 @@ import { belowFloor, floorAltitude } from '../bodies/shape';
 import { CONTROL_TICKS, SUN_SAMPLE_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { StepOptions } from '../dynamics/integrator';
 import { isControllable, needsIntegration as vesselNeedsIntegration, type StepResult, stepVessel, structureOf, type Vessel } from '../vessel';
+import { moduleWork } from '../vessel/modules/registry';
 import { collidersOf, queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
@@ -263,6 +264,7 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
   if (v.id !== pre.id || res.spawned.length > 0) issue(island, rec, pre.id, res.spawned, res.events, res.records);
   const env = pre.env;
   const must = pre.must;
+  if (res.path !== 'none') island.counters.moduleWork += moduleWork(v);
   if (res.path === 'free') island.counters.freeSteps++;
   // (A member held on the body - asleep, in its clamps - visited and not integrated: `HeldStepCounters`.)
   else if (res.path === 'held') island.counters.heldSteps++;

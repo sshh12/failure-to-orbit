@@ -4,20 +4,20 @@
  */
 import { hasCommandAuthority } from './modules/remoteCommand';
 import type { TimedStageAction } from '@/core/contracts/defs';
-import type { ChuteEnvelope, CraftSnapshot, FidelityTier, ModuleState, PartSnapshot, Readouts, StageInfo, VesselSituation, VesselSnapshot } from '@/core/contracts/sim';
+import type { ChuteEnvelope, CraftSnapshot, FidelityTier, PartSnapshot, Readouts, StageInfo, VesselSituation, VesselSnapshot } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import { quat } from '@/core/math/quat';
 import { describeStages, rememberedStages, type StageWords } from '@/core/defs/stageWords';
 import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { rcsTranslationActive } from '../control/allocation';
 import { partSkinTemperature } from '../dynamics/thermal';
-import { cloneModuleState } from './assemble';
 import { stateHash } from './codec';
 import { fairingOfPanel, partKeyOf } from './ids';
 import { computeMassProps, isGroundFixed, partDryMass } from './massProps';
-import { anyEngineBurning, ispAt } from './modules/engine';
-import { anyChuteDeployed, chuteEnvelope } from './modules/parachute';
+import { ispAt } from './modules/engine';
+import type { ModuleCause } from './modules/kind';
+import { chuteEnvelope } from './modules/parachute';
+import { moduleActing, moduleView } from './modules/registry';
 import { anyPending, helmCraft, legsDeployed, nextLiveStage } from './staging';
 import { structureOf } from './structure';
 import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
@@ -35,11 +35,6 @@ import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
  */
 export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[] {
   structureOf(vessel);
-  const stated = (m: ModuleState): ModuleState => {
-    const copy = cloneModuleState(m);
-    if (!inAir && copy.type === 'parachute') copy.envelope = null;
-    return copy;
-  };
   return vessel.parts.map((p) => {
     const [temp, maxTemp] = partSkinTemperature(p.temps, p.def.thermal.surfaces);
     const resources: Record<string, number> = {};
@@ -59,7 +54,7 @@ export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[
       tempSkin: temp,
       maxTemp,
       resources,
-      modules: p.modules.map(stated),
+      modules: p.modules.map((m) => moduleView(m, inAir)),
       shielded: p.shielded,
       // A jettisoned fairing petal says which one it is and of which fairing (nothing reads its id for that).
       panel: p.panel ? { index: p.panel.index, count: p.panel.count, of: fairingOfPanel(p) ?? p.instanceId } : null,
@@ -806,19 +801,21 @@ export function needsIntegration(vessel: Vessel, env: VesselEnvironment): boolea
 }
 
 /** Why a vessel must be integrated (the rules of `needsIntegration`, the first that holds). */
-export type VesselIntegrationCause = 'staging' | 'engine' | 'thrusters' | 'contact' | 'chute' | 'atmosphere' | 'terrain';
+export type VesselIntegrationCause = ModuleCause | 'staging' | 'contact' | 'atmosphere' | 'terrain';
 
 /** The rule of `needsIntegration` that holds for the vessel, in the order they are looked at; null = none: it may coast. */
 export function integrationCause(vessel: Vessel, env: VesselEnvironment): VesselIntegrationCause | null {
   if (vessel.destroyed || vessel.parts.length === 0) return null;
   if (anyPending(vessel) || vessel.crafts.some((c) => c.stageLockout > 0)) return 'staging';
-  if (anyEngineBurning(vessel)) return 'engine';
-  if (vessel.hold === 'ground') return null;
+  const burning = moduleActing(vessel, 'always');
+  if (burning !== null) return burning;
   if (vessel.hold !== null) return null;
-  if (rcsTranslationActive(vessel, vessel.appliedControls.translate)) return 'thrusters';
+  const driven = moduleActing(vessel, 'free');
+  if (driven !== null) return driven;
   if (vessel.crafts.some((c) => c.sinceStaging < POST_STAGING_TIME)) return 'staging';
   if (vessel.contact.anyContact || vessel.contact.waterSubmersion > 0) return 'contact';
-  if (anyChuteDeployed(vessel)) return 'chute';
+  const open = moduleActing(vessel, 'last');
+  if (open !== null) return open;
   const rl = v3.len(vessel.r);
   if (!(rl > 0)) return null;
   const alt = rl - env.radius;

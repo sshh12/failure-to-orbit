@@ -5,8 +5,8 @@
 import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { canTurnCoasting, rcsTranslationActive } from '../control/allocation';
-import { integrationCause as vesselIntegrationCause, needsIntegration as vesselNeedsIntegration, type Vessel } from '../vessel';
+import { integrationCause as vesselIntegrationCause, needsIntegration as vesselNeedsIntegration } from '../vessel';
+import { canTurnCoasting, leversAnswered } from '../vessel/modules/registry';
 import { SAS_TRACK_ERROR } from './advance';
 import type { IntegrationCause } from './api';
 import { IslandEnv } from './environment';
@@ -24,28 +24,12 @@ const SETTLED_DIRECTION_RATE = 0.2 * DEG;
 /** The same for a stability hold: the turn has stopped, rad/s. */
 const SETTLED_RATE = 0.05 * DEG;
 
-function hasArmedEngine(v: Vessel): boolean {
-  for (const p of v.parts) {
-    for (let m = 0; m < p.modules.length; m++) {
-      const ms = p.modules[m]!;
-      const md = p.def.modules[m]!;
-      if (ms.type === 'engine' && md.type === 'engine' && !md.fixedBurn && ms.active && !ms.flameout) return true;
-    }
-  }
-  return false;
-}
-
 export function memberMustIntegrate(island: IslandImpl, rec: Rec, env: IslandEnv, ut: number): boolean {
   const v = rec.vessel;
   if (rec.forceIntegrate || rec.nearOther) return true;
   if (inBci(island, rec, ut, () => vesselNeedsIntegration(v, env))) return true;
   const seat = seatFor(island, rec);
-  if (seat && v.hold !== 'clamps' && v.hold !== 'ground') {
-    const c = seat.controls;
-    if (c.throttle > 0 && hasArmedEngine(v)) return true;
-    if (rcsTranslationActive(v, c.translate)) return true;
-  }
-  return false;
+  return seat !== null && v.hold !== 'clamps' && v.hold !== 'ground' && leversAnswered(v, seat.controls) !== null;
 }
 
 export function integrationCause(island: IslandImpl, vesselId: string): IntegrationCause | null {
@@ -60,11 +44,7 @@ export function integrationCause(island: IslandImpl, vesselId: string): Integrat
   if (rec.nearOther) return 'margin';
   if (rec.forceIntegrate) return 'entry';
   const seat = seatFor(island, rec);
-  if (seat && v.hold !== 'clamps' && v.hold !== 'ground') {
-    if (seat.controls.throttle > 0 && hasArmedEngine(v)) return 'engine';
-    if (rcsTranslationActive(v, seat.controls.translate)) return 'thrusters';
-  }
-  return null;
+  return seat !== null && v.hold !== 'clamps' && v.hold !== 'ground' ? leversAnswered(v, seat.controls) : null;
 }
 
 export function mustIntegrate(island: IslandImpl): boolean {
