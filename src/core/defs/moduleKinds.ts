@@ -72,6 +72,24 @@ type ModuleKindDef<K extends ModuleType, D = ModuleKinds[K]['def']> = {
 const camera = record({ pos: vector, lookDir: direction, upDir: direction });
 const envelope = record({ maxAlt: optional(number), maxMach: optional(positive), maxSpeed: optional(positive), maxQ: positive });
 
+const pair = holds((x) => Array.isArray(x) && x.length === 2 && x.every(isNumber), 'two finite numbers');
+const share = holds((x) => isNumber(x) && x >= -1 && x <= 1, 'a number from -1 to 1');
+const table = listOf(pair);
+/** Every value of an object is this. */
+const mapOf =
+  (check: Check): Check =>
+  (x) => {
+    if (!isObject(x)) return 'an object';
+    for (const [k, v] of Object.entries(x)) {
+      const words = check(v);
+      if (words !== null) return words.startsWith('"') ? `"${k}.${words.slice(1)}` : `an object whose "${k}" is ${words}`;
+    }
+    return null;
+  };
+const base = { id: optional(text), bind: optional(mapOf(record({ channel: text, gain: optional(number), offset: optional(number) }))) };
+const needs = oneOf('oxygen', 'charge');
+const zones = holds((x) => Array.isArray(x) && x.length === 2 && x.every((z) => typeof z === 'string'), 'two zones');
+
 const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   command: {
     fields: {
@@ -165,8 +183,116 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
       hard: record({ maxForce: positive, maxTorque: positive }),
       undockImpulse: from0,
       transfer: record({ crew: flag, resources: listOf(text, 0), maxRate: from0 }),
+      flex: optional(record({ min: from0, max: positive, offset: from0, angleDeg: from0 })),
     },
   },
+  wheels: {
+    fields: {
+      ...base,
+      tyre: text,
+      wheels: listOf(
+        record({
+          id: text,
+          on: optional(text),
+          at: vector,
+          up: direction,
+          spring: positive,
+          stroke: positive,
+          compress: from0,
+          rebound: from0,
+          pair: optional(text),
+          antiRoll: optional(from0),
+          steer: share,
+          drive: flag,
+          brake: from0,
+          park: flag,
+        }),
+      ),
+      drive: optional(record({ power: positive, force: positive, topSpeed: positive, eta: fraction, mode: oneOf('open', 'locked', 'hub'), needs, burn: from0 })),
+      steer: optional(record({ max: positive, rate: positive, crab: optional(flag) })),
+      lateral: positive,
+    },
+    whole: (m) => {
+      const ids = new Set(m.wheels.map((w) => w.id));
+      if (ids.size < m.wheels.length) return 'two of its wheels have one id';
+      const lone = m.wheels.find((w) => w.pair !== undefined && !ids.has(w.pair));
+      return lone ? `wheel "${lone.id}" is paired with "${lone.pair}", which it does not have` : null;
+    },
+  },
+  surface: { fields: { ...base, channel: text, rate: positive } },
+  airEngine: {
+    fields: {
+      ...base,
+      cycle: oneOf('jet', 'shaft'),
+      at: optional(vector),
+      dir: optional(direction),
+      mil: positive,
+      max: positive,
+      idle: from0,
+      milAt: fraction,
+      TR: positive,
+      tau: positive,
+      sfc: from0,
+      needs,
+      fuel: optional(text),
+      reverse: optional(fraction),
+    },
+    whole: (m) => {
+      if (m.cycle === 'jet' && !(m.at && m.dir)) return 'a jet needs "at" and "dir"';
+      return m.sfc > 0 && m.fuel === undefined ? 'it burns something ("sfc") and names no "fuel"' : null;
+    },
+  },
+  disc: { fields: { ...base, at: vector, axis: direction, radius: positive, driven: text, eta: fraction, fom: fraction, ctMax: positive, revs: positive } },
+  hull: {
+    fields: {
+      ...base,
+      waterline: record({ length: positive, beam: positive, draught: positive, depth: positive, cwp: fraction }),
+      gm: positive,
+      kg: number,
+      period: record({ heave: positive, pitch: positive, roll: positive }),
+      damping: record({ heave: from0, pitch: from0, roll: from0, rollWithSpeed: from0, rollQuadratic: from0 }),
+      addedMass: record({ surge: from0, sway: from0, yaw: from0 }),
+      yawRadius: positive,
+      hullForce: record({ Yb: number, Yr: number, Nb: number, Nr: number, crossFlowCd: from0 }),
+      wetted: positive,
+      residuary: table,
+      windArea: record({ front: from0, side: from0 }),
+      columns: holds((x) => Array.isArray(x) && x.length === 2 && x.every((n) => Number.isInteger(n) && (n as number) > 0), 'two whole numbers from 1'),
+    },
+  },
+  screw: {
+    fields: { ...base, at: vector, diameter: positive, kt0: positive, kt1: from0, revsAhead: positive, revsAstern: positive, spool: positive, wake: fraction, deduction: fraction, astern: fraction, power: positive },
+  },
+  rudder: { fields: { ...base, at: vector, area: positive, aspect: positive, inSlipstream: fraction, screw: optional(text), maxDeg: positive, rateDeg: positive } },
+  fender: { fields: { ...base, from: text, to: text, count, k: positive, damping: from0, max: positive } },
+  line: { fields: { ...base, at: text, length: positive, k: positive, max: positive } },
+  hook: { fields: { ...base, at: vector, pivot: vector, speed: pair, offCentre: positive } },
+  wire: { fields: { ...base, from: text, to: text, runout: positive, maxForce: positive, maxEnergy: positive, reset: from0, height: positive } },
+  catapult: {
+    fields: { ...base, from: text, to: text, maxAccel: positive, endSpeed: pair, maxEnergy: positive, jerkTime: positive, capture: record({ distance: positive, angleDeg: positive }), reset: from0 },
+  },
+  launchBar: { fields: { ...base, at: vector } },
+  drive: {
+    fields: {
+      ...base,
+      joint: text,
+      rate: positive,
+      soft: positive,
+      load: optional(positive),
+      stop: optional(oneOf('person')),
+      needs: optional(oneOf('charge')),
+      power: optional(from0),
+      presets: optional(numbers),
+      waits: optional(record({ equal: optional(zones), below: optional(positive), shut: optional(listOf(text)) })),
+    },
+  },
+  latch: { fields: { ...base, at: text, on: optional(text), cls: text, reach: record({ distance: positive, angleDeg: positive, speed: positive }), load: positive } },
+  stand: { fields: { ...base, gear: text, count } },
+  battery: { fields: { ...base, kWh: positive } },
+  generator: { fields: { ...base, source: oneOf('sun', 'steady'), kW: positive, cable: optional(flag) } },
+  load: { fields: { ...base, kW: positive, shed: oneOf('garden', 'work', 'comfort', 'locks', 'light'), cable: optional(flag) } },
+  air: { fields: { ...base, zone: text, supply: from0, own: from0 } },
+  valve: { fields: { ...base, joint: text } },
 };
 
 const isModuleType = (x: unknown): x is ModuleType => typeof x === 'string' && Object.hasOwn(MODULE_KIND_DEFS, x);
