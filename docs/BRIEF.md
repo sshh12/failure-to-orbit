@@ -42,6 +42,11 @@ The newest section wins where they differ.
 > but all built and shipped over with auto pilot. We prob need to allow these structures/parked things to persist much
 > longer on log out.
 
+Then, on testing devices and on hosting:
+
+> yeah emulate as best you can but ok if it's approximate . I'm ok with beefy server just as long as cost scales with usage,
+> we can't expand base cost with zero users. also if it auto scales dynamically that's great. you have both railway and modal
+
 ## 2026-12-21: the pivot to an MVP
 
 > - for now lets focus on getting the game e2e playable multiplayer and hosted (less/pause on planet set, minor graphics
@@ -61,8 +66,9 @@ The newest section wins where they differ.
 
 ## Standing decisions
 
-- Hosting is Railway, with Modal for offline jobs. About $50 a month at about 5 players, about $30 idle. Stay on the
-  Hobby plan; tell the owner before Pro or any rise in standing spend.
+- Hosting is Railway and Modal. Cost follows use: a large server is fine while people play, and scaling by itself is
+  welcome, but the cost with nobody online must not rise above what it is now (about $7 a month with the plan, measured
+  2026-12-23). Stay on the Hobby plan; tell the owner before Pro or any rise in standing spend.
 - The whole game must also run locally, end to end, with one command.
 - Identity is anonymous by default, with room for other sign-ins later. No alerting yet.
 - No more real-world tile datasets: everything new is procedural.
