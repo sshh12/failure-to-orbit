@@ -31,6 +31,7 @@ export const FRAME_FIELDS = [
   ['body2', 1],
   ['px', 1], // picture size and one over it
   ['misc', 1], // exposure; stars' gain; lights; bloom
+  ['page', 1], // the canvas's pixels to one of the display's; a cabin's reach round the eye, metres (0: seen from outside)
   ['lights', LITE_LIGHTS * 3],
 ] as const;
 
@@ -98,8 +99,11 @@ fn cloudCover(b: vec3f, lod: f32) -> f32 { return textureSampleLevel(coverTex, s
 fn ambient(n: vec3f) -> vec3f { let k = dot(n, F.vert.xyz); return mix(F.ambHor.rgb, select(F.ambDown.rgb, F.ambUp.rgb, k > 0.0), abs(k)) + vec3f(F.ambUp.w); }
 fn lamps(rel: vec3f, n: vec3f) -> vec3f {
   var sum = vec3f(0.0); let count = i32(F.misc.z);
+  // (What burns outside a cabin does not light its inside: its walls cast no shadow here.)
+  let inside = dot(rel, rel) < F.page.y * F.page.y;
   for (var i = 0; i < count; i++) {
-    let p = F.lights[i * 3]; let c = F.lights[i * 3 + 1]; let k = F.lights[i * 3 + 2]; var at = p.xyz;
+    let p = F.lights[i * 3]; if (inside && length(p.xyz) > F.page.y) { continue; }
+    let c = F.lights[i * 3 + 1]; let k = F.lights[i * 3 + 2]; var at = p.xyz;
     if (k.w > 1.5) { let s = k.xyz - p.xyz; at = p.xyz + s * clamp(dot(rel - p.xyz, s) / max(dot(s, s), 1e-4), 0.0, 1.0); }
     let to = at - rel; let d2 = dot(to, to); let l = to / sqrt(max(d2, 1e-4)); let fade = clamp(1.0 - d2 / (p.w * p.w), 0.0, 1.0);
     var beam = 1.0; if (k.w <= 1.0 && k.w > -1.0) { beam = smoothstep(k.w, mix(k.w, 1.0, 0.45), dot(-l, k.xyz)); }
@@ -343,7 +347,7 @@ fn agx(x: vec3f) -> vec3f {
   let e = 1.0 / vec2f(textureDimensions(src)); let c = dec(textureSampleLevel(src, clampS, t.uv, 0.0).rgb);
   let n = dec(textureSampleLevel(src, clampS, t.uv + vec2f(0.0, -e.y), 0.0).rgb) + dec(textureSampleLevel(src, clampS, t.uv + vec2f(0.0, e.y), 0.0).rgb) + dec(textureSampleLevel(src, clampS, t.uv + vec2f(-e.x, 0.0), 0.0).rgb) + dec(textureSampleLevel(src, clampS, t.uv + vec2f(e.x, 0.0), 0.0).rgb);
   let g = dec(textureSampleLevel(glow, clampS, t.uv, 0.0).rgb); var o = mix(clamp(c + (c - n * 0.25) * 0.35, c * 0.7, c * 1.35), g, F.misc.w); let back = dec(textureSampleLevel(wide, clampS, t.uv, 0.0).rgb);
-  for (var i = 0; i < i32(S.n.x); i++) { let r = S.r[i * 2]; let k = S.r[i * 2 + 1]; let half = (r.zw - r.xy) * 0.5; let round = min(k.x, min(half.x, half.y)); let q = abs(t.p.xy - (r.xy + r.zw) * 0.5) - half + round; let sd = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - round; o = mix(o, back * k.z, clamp(0.5 - sd, 0.0, 1.0) * k.w); }
+  for (var i = 0; i < i32(S.n.x); i++) { let r = S.r[i * 2] * F.page.x; let k = S.r[i * 2 + 1]; let half = (r.zw - r.xy) * 0.5; let round = min(k.x * F.page.x, min(half.x, half.y)); let q = abs(t.p.xy - (r.xy + r.zw) * 0.5) - half + round; let sd = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - round; o = mix(o, back * k.z, clamp(0.5 - sd, 0.0, 1.0) * k.w); }
   let d = fract(52.9829189 * fract(dot(t.p.xy, vec2f(0.06711056, 0.00583715)))) - 0.5; return vec4f(agx(o) + vec3f(d / 255.0), 1.0);
 }`,
   /** One mip level of one layer from the level above it (the layer is the instance). */

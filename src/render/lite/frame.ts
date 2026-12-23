@@ -30,6 +30,8 @@ const FRAME_BODIES = 8;
 const DARKEST_LUX = 0.12;
 /** A sunlit white surface lies this far under the display's white. */
 const HEADROOM = 0.52;
+/** Metres round an eye in a cabin that are the cabin. */
+const CABIN_REACH = 3.5;
 /** Seconds of the eye's getting used to more and to less light. */
 const ADAPT_BRIGHTER = 0.25;
 const ADAPT_DARKER = 0.9;
@@ -64,6 +66,8 @@ export class LiteFrames {
   /** EV the frame heads for; the difference to the one in force says whether the exposure has settled. */
   target = 14;
   ev = 14;
+  /** The canvas's pixels to one of the display's: the panels' places are said in the display's. */
+  canvasScale = 1;
   private lampLux = 0;
   private previous: { snapshot: SimSnapshot; camera: CameraState; viewProj: Mat4; key: string; altitude: number } | null = null;
   private readonly airs = new Map<string, Air>();
@@ -274,6 +278,7 @@ export class LiteFrames {
     F.set([u.x, u.y, u.z], OFFSET.upv);
     F.set([f.x, f.y, f.z], OFFSET.fwd);
     F.set([w, h, 1 / w, 1 / h], OFFSET.px);
+    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0], OFFSET.page);
     const pixel = (2 * tan) / h;
     F.set([frame.exposure, frame.exposure / (pixel * pixel * 0.9 * STAR_PIXELS * STAR_PIXELS), 0, 0.055], OFFSET.misc);
     this.view.forward = forward;

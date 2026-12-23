@@ -574,6 +574,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     },
     resize(width, height) {
       const k = Math.min(1, Math.sqrt(CANVAS_PIXELS / Math.max(width * height, 1)));
+      frames.canvasScale = k;
       display = [Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k))];
     },
     render,
