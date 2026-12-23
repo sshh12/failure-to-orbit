@@ -6,6 +6,7 @@
 import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS } from '@/core/contracts/defs';
 import type { TimeLimitKind, TimeView } from '@/core/contracts/net';
 import type { Patch, SimSnapshot } from '@/core/contracts/sim';
+import { TERRAIN_LOADING } from '@/core/contracts/terrain';
 import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyDef } from '@/core/contracts/defs';
@@ -51,7 +52,7 @@ export const ROTATION_WARP_LIMIT = 0.5 * DEG;
 const RAILS_REFUSED = 'Cannot warp on rails while under acceleration, in an atmosphere or near terrain';
 const ROTATING_REFUSED = 'Cannot warp while rotating';
 /** What a clock says that waits for ground on its way from the tiles (the terrain rule below 300 m; a held clock without a refusal). */
-export const TERRAIN_LOADING = 'Terrain data loading';
+export { TERRAIN_LOADING };
 /** What a vessel is doing that holds the pilot's clock, in the words of the refusal that names it. */
 export const HOLDS_THE_CLOCK: Record<IntegrationCause, string> = {
   staging: 'is in a stage sequence',

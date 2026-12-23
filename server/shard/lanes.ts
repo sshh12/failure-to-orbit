@@ -2,10 +2,10 @@
  * THE LANES' EXECUTOR OF A SHARD: WHEN the islands are stepped. What is stepped, how
  * far it may go and what an input stamped for a tick becomes are the universe's (`Universe.plan`, the scheduler
  * interface: the caller says how much up-time it has, the universe answers each island's lane, target, limit,
- * due tick and commit lag; `UniverseHost.runAwaited`, the one loop every lane runs). NO RULE IS HERE: this file
+ * due tick and commit lag; `UniverseHost.run`, the one loop every lane runs). NO RULE IS HERE: this file
  * chooses the up-time a pass hands that loop.
  *
- *   REAL TIME   every island to its clock at the pass's up-time (`runAwaited({ upMs: now })`): the lane of every
+ *   REAL TIME   every island to its clock at the pass's up-time (`run({ upMs: now })`): the lane of every
  *               island while `rules.time.lagCap` is 0, which is the default, and then this file adds nothing to
  *               a pass but one comparison.
  *   TRAILING    (single-owner islands once `lagCap` > 0) tick k may be stepped any time before wall(k) + L, IN
@@ -23,8 +23,12 @@
  * The saving for a host of mixed lanes needs the universe's loop to take a budget per island (said in the
  * hand-off; not asked for while `lagCap` is 0).
  *
+ * NO PASS AWAITS GROUND: an island whose next step has none stands, and falls behind alone if that lasts
+ * (src/universe/host.ts). The pilots of every other island have their messages on time.
+ *
  * A FREEZE (a drain, a lost database) brings every island to its clock first (`flush`): the frozen universe is
- * the one the real-time lane would have left (decision 3.10: every island at its clock).
+ * the one the real-time lane would have left (decision 3.10: every island at its clock; one that stands for ground
+ * is put on its own clock where it stands).
  */
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { UniverseHost } from '@/universe/host';
@@ -53,10 +57,10 @@ export class LaneExecutor {
   }
 
   /** One pass at up-time `upMs`. `flush`: every island to its clock, whatever its lane. */
-  async pass(upMs: number, flush = false): Promise<void> {
+  pass(upMs: number, flush = false): void {
     if (flush || this.u.rules.time.lagCap <= 0) {
       this.counts.realTime++;
-      await this.host.runAwaited({ upMs });
+      this.host.run({ upMs }, flush ? { terrainGraceTicks: 0 } : {});
       return;
     }
     const plans = this.u.plan({ upMs }, (id) => this.host.factsOf(id));
@@ -75,7 +79,7 @@ export class LaneExecutor {
     if (!Number.isFinite(minLag) || minLag <= 0) {
       // No island, or one that must be at its clock now: the real-time lane's pass for everybody.
       this.counts.realTime++;
-      await this.host.runAwaited({ upMs });
+      this.host.run({ upMs });
       return;
     }
     if (!due) {
@@ -88,7 +92,7 @@ export class LaneExecutor {
     for (const h of this.host.islands.values()) before.set(h.id, h.island.tick);
     // The islands land a batch past the shortest lag's due tick, never past their clock.
     const behind = Math.max(0, minLag - this.batch);
-    await this.host.runAwaited({ upMs: upMs - (behind * 1000) / TICKS_PER_SECOND });
+    this.host.run({ upMs: upMs - (behind * 1000) / TICKS_PER_SECOND });
     this.counts.batches++;
     // (The ticks stepped by the islands that stand before and after: one that split off or merged in this batch is not counted.)
     for (const h of this.host.islands.values()) {

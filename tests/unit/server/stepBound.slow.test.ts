@@ -79,8 +79,8 @@ async function flight(): Promise<Flown> {
   let bobVessel = '';
   // THE SHARD'S PASS, SEEN WHERE IT CALLS THE HOST: the islands' ticks, work and steps around each call, and the plans it worked from.
   const calls: Call[] = [];
-  const runAwaited = host.runAwaited.bind(host);
-  host.runAwaited = async (budget, options) => {
+  const run = host.run.bind(host);
+  host.run = (budget, options) => {
     const islandOf = (vesselId: string): string | null => (vesselId === '' ? null : (host.vesselOf(vesselId)?.islandId ?? null));
     const pileId = islandOf(annVessel);
     const ph = pileId === null ? null : host.islands.get(pileId)!;
@@ -89,7 +89,7 @@ async function flight(): Promise<Flown> {
     const steps0 = ph ? ph.island.counters.steps : 0;
     const before = ph ? ph.island.tick : 0;
     const t0 = performance.now();
-    const plans: IslandPlan[] = await runAwaited(budget, options);
+    const plans: IslandPlan[] = run(budget, options);
     const ms = performance.now() - t0;
     const due = (id: string | null): number => plans.find((p) => p.islandId === id)?.dueTick ?? Number.NaN;
     const ph2 = pileId === null ? undefined : host.islands.get(pileId);

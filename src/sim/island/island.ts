@@ -101,7 +101,7 @@ import {
 } from './api';
 import { COMMAND_AUTHORITY, INPUT_REPLICATION, ISLAND_CALL_ACCOUNT, POSE_CORRECTION_MAX_ANGLE, POSE_CORRECTION_MAX_DISTANCE, POSE_CORRECTION_MAX_RATE, POSE_CORRECTION_MAX_SPEED } from './api';
 import { ArmedTier, type ArmedModel } from './armed';
-import { GROUND_GATE_MARGIN, groundGate, IslandEnv, regimeAltitude, stableHeight } from './environment';
+import { GROUND_GATE_MARGIN, groundGate, HAND_OVER_FROM, IslandEnv, regimeAltitude, stableHeight, SURFACE_KIND_CEILING } from './environment';
 import { BodyFrames, comStateOf, setFromCom } from './frames';
 import { encodeIsland, encodeMember, encodeStateOutcome, encodeVesselBlob, islandHash, memberVessel } from './codec';
 import { isDebris } from './far';
@@ -109,7 +109,7 @@ import { afterUndocked, dockingHead, dockingMemberGone, dockingRenamed, dockingS
 import { applyIslandOp, checksumOfVessel, decodeBlob, executeIslandOp, IslandOpError, opFromRecord, sameOperation } from './ops';
 import { computeRailsEvent, crossSoi, orbitOf, railsEventOf, railsStateAt, resolveTerrainEvent, shifted, type RailsEvent } from './rails';
 import { IslandStateError, restoreIslandState, SavedState, saveIslandState } from './state';
-import { IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, TerrainPolicy, VESSEL_DISC_RADIUS, VESSEL_REFRESH_DISTANCE, type TerrainRefusal } from './terrainPolicy';
+import { GROUND_LEAD, IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, TerrainPolicy, type TerrainRefusal } from './terrainPolicy';
 
 /** Inertial body rate above which a vessel keeps turning through a rails advance instead of being frozen, rad/s. */
 export const ROTATION_WARP_LIMIT = 0.5 * DEG;
@@ -132,6 +132,9 @@ export const PREWARM_CLIMB_SPEED = 0.5;
 export const LINK_GRID_FROM = 48;
 /** `linkedTo`: members whose reach is within this factor of the smallest are in the grid; one beyond it is tried against every member. */
 export const LINK_REACH_SPREAD = 8;
+
+/** What a step reads of the ground beyond the vessel itself (the baseline of a normal, a cell of the collision surface), m. */
+const STEP_GROUND_MARGIN = 10;
 
 /** The pilot's seat: what the island latches for one account. */
 export interface Seat {
@@ -167,6 +170,8 @@ export interface Rec {
   controllable: boolean;
   thresholdWatch: boolean;
   terrainRegime: boolean;
+  /** Below this altitude, m above the mean radius, a step reads the full-detail ground (`regimeOf`); NaN = not looked at yet. Not state: the member's state says it. */
+  fineBelow: number;
   previous: { r: Vec3; v: Vec3; q: Quat } | null;
   trackHold: boolean;
   /** Seconds without any force while integrated. */
@@ -988,8 +993,9 @@ export class IslandImpl implements Island {
 
   /**
    * The ground rule at the island's tick: what is needed is asked for, what is not is let go, and the answer is
-   * whether the island MAY MOVE: false while a body it needs, or the disc under a member in the terrain regime
-   * that was refused or could not be read, is not in (it is asked again here). It changes no state.
+   * whether the island MAY MOVE: false while a body it needs is not in, or the next step of a member would read
+   * full-detail ground outside every disc that is in (`standsWithout`). A disc that is late, refused or could not be
+   * read (it is asked again here) holds nobody before that. It changes no state.
    */
   private groundGate(): boolean {
     const base = this.frames.base(this.bodyId);
@@ -1016,14 +1022,45 @@ export class IslandImpl implements Island {
     }
     // About an away body: a member that is not in the terrain regime is looked at at every look (`regimeLook`).
     if (free && !base.home) this.regimeLook();
-    // (Nothing was ever refused or failed: no slot to look at.)
-    if (this.policy.refused + this.policy.failures === 0) return free;
+    if (!free) return false;
     for (const rec of this.active) {
-      const slot = `vessel:${rec.vessel.id}`;
-      const state = this.policy.stateOf(slot);
-      if (rec.terrainRegime && (state === 'refused' || state === 'failed') && !this.slotIn(slot)) free = false;
+      if (!rec.terrainRegime || !this.standsWithout(rec)) continue;
+      // (Asked for here, or a look at a request that was refused or failed.)
+      this.followGround(rec, 0);
+      free = false;
     }
     return free;
+  }
+
+  /** The next step of a member in the terrain regime would read full-detail ground that no disc has: the island stands. A read. */
+  private standsWithout(rec: Rec): boolean {
+    const base = this.frames.base(this.bodyId);
+    const r = this.posOf(rec, this.ut);
+    const rl = v3.len(r);
+    if (rec.vessel.hold === null && rl - base.info.radius >= rec.fineBelow) return false;
+    if (!base.home && !this.memberHasGround(rec, this.ut)) return false;
+    const dir = quat.rotateInv(this.frames.orientAt(this.bodyId, this.ut), v3.scale(r, 1 / rl));
+    return !this.policy.isFinalAround(this.bodyId, base.info.radius, dir, this.groundReach(rec, v3.len(this.groundVelocity(rec, r))));
+  }
+
+  /** Velocity over the ground, in the inertial axes. */
+  private groundVelocity(rec: Rec, r: Vec3): Vec3 {
+    return rec.vessel.hold !== null ? v3.zero() : v3.sub(this.velOf(rec, this.ut), v3.cross(this.frames.base(this.bodyId).info.spin, r));
+  }
+
+  /** How far around its place a member's next step reads the ground, m. */
+  private groundReach(rec: Rec, speed: number): number {
+    return structureOf(rec.vessel).boundingRadius + 2 * PHYSICS_DT * speed + STEP_GROUND_MARGIN;
+  }
+
+  /** Ask for the ground the member flies over, from where it will be in `after` seconds (`TerrainPolicy.follow`). */
+  private followGround(rec: Rec, after: number): void {
+    const base = this.frames.base(this.bodyId);
+    const r = this.posOf(rec, this.ut);
+    const g = this.groundVelocity(rec, r);
+    const q = this.frames.orientAt(this.bodyId, this.ut);
+    const at = (t: number): Vec3 => quat.rotateInv(q, v3.normalize(v3.addScaled(r, g, t)));
+    this.policy.follow(`vessel:${rec.vessel.id}`, this.bodyId, base.info.radius, at(after), at(after + GROUND_LEAD), this.groundReach(rec, v3.len(g)));
   }
 
   terrainHeld(): boolean {
@@ -1033,7 +1070,11 @@ export class IslandImpl implements Island {
   terrainRefusal(): TerrainRefusal | null {
     if (this.policy.refused === 0) return null;
     for (const { slot, refusal, blocking } of this.policy.refusals()) {
-      if (blocking && (slot === this.bodySlot || (slot.startsWith('vessel:') && this.byVesselId.has(slot.slice(7))))) return refusal;
+      if (!blocking) continue;
+      if (slot === this.bodySlot) return refusal;
+      // (A disc that was refused holds the island only once its vessel has come to the end of the ground it has.)
+      const rec = slot.startsWith('vessel:') ? this.byVesselId.get(slot.slice(7)) : undefined;
+      if (rec && rec.terrainRegime && this.standsWithout(rec)) return refusal;
     }
     return null;
   }
@@ -1230,6 +1271,7 @@ export class IslandImpl implements Island {
       controllable: isControllable(vessel),
       thresholdWatch: false,
       terrainRegime: false,
+      fineBelow: NaN,
       previous: null,
       trackHold: false,
       coastTime: 0,
@@ -2464,10 +2506,14 @@ export class IslandImpl implements Island {
         if (rec.coastTime >= this.deps.rules.time.coastTimeToRails) this.toRails(rec, utNew);
       }
     }
-    // Terrain data accounting: contact probes ran, or the vessel is in the terrain regime.
+    // Terrain data accounting: contact probes ran, or the vessel is where a step reads the full-detail ground.
     if (v.hold === null && this.frames.base(this.bodyId).hasTerrain) {
       const st = structureOf(v);
-      if (rec.terrainRegime || v.groundClearance < 10 + 2 * st.boundingRadius) {
+      // (Where the step began: the gate let it go from there. What it came down in it the next look sees.)
+      const r = this.posOf(rec, utNew);
+      const sank = Math.max(0, -v3.dot(this.velOf(rec, utNew), r) / v3.len(r)) * PHYSICS_DT;
+      const low = rec.terrainRegime && v3.len(r) + sank - this.frames.base(this.bodyId).info.radius < rec.fineBelow - 1e-3;
+      if (low || v.groundClearance < 10 + 2 * st.boundingRadius) {
         const dirFixed = quat.rotateInv(env.qFixedToInertial, v3.normalize(this.posOf(rec, utNew)));
         if (!this.policy.isFinalAt(this.bodyId, dirFixed)) return true;
       }
@@ -3574,10 +3620,7 @@ export class IslandImpl implements Island {
     if (!base.hasTerrain) return;
     for (const rec of this.active) {
       if (!rec.terrainRegime) this.regimeOf(rec);
-      else if (this.policy.stateOf(`vessel:${rec.vessel.id}`) === null && this.memberHasGround(rec, this.ut)) {
-        const r = this.posOf(rec, this.ut);
-        this.policy.track(`vessel:${rec.vessel.id}`, this.bodyId, base.info.radius, quat.rotateInv(this.frames.orientAt(this.bodyId, this.ut), v3.normalize(r)), VESSEL_DISC_RADIUS, VESSEL_REFRESH_DISTANCE);
-      }
+      else if (this.policy.stateOf(`vessel:${rec.vessel.id}`) === null && this.memberHasGround(rec, this.ut)) this.followGround(rec, 0);
     }
   }
 
@@ -3586,11 +3629,15 @@ export class IslandImpl implements Island {
     const base = this.frames.base(this.bodyId);
     const terrain = this.deps.rules.terrain;
     const ut = this.ut;
+    rec.fineBelow = -Infinity;
     if (!base.hasTerrain) {
       rec.terrainRegime = false;
       return;
     }
     const v = rec.vessel;
+    const slot = `vessel:${v.id}`;
+    /** Seconds until the regime begins, where the member comes down into it within the lead; null = it does not. */
+    let soon: number | null = null;
     const r = this.posOf(rec, ut);
     const rl = v3.len(r);
     const alt = rl - base.info.radius;
@@ -3619,7 +3666,8 @@ export class IslandImpl implements Island {
         const gy = vel.y - (sp.z * r.x - sp.x * r.z);
         const gz = vel.z - (sp.x * r.y - sp.y * r.x);
         const ground = Math.hypot(gx, gy, gz);
-        climbing = (gx * r.x + gy * r.y + gz * r.z) / rl > PREWARM_CLIMB_SPEED;
+        const up = (gx * r.x + gy * r.y + gz * r.z) / rl;
+        climbing = up > PREWARM_CLIMB_SPEED;
         // The regime is a function of the member's state: the altitude is taken above the stable surface (it does not
         // depend on the terrain cache), and it is the altitude at which the read-outs go over to the step's surface.
         let surface = stableHeight(this.deps.terrain, this.bodyId, dirFixed, band);
@@ -3627,22 +3675,41 @@ export class IslandImpl implements Island {
         radar = alt - surface;
         // THE TRIGGER BY PLACE: the bound of the ground above the stable surface at the member's own sub-point (the
         // authority's `stableSurfaceBoundAt`, continuous in the direction), on every body, the home bodies included.
-        regime = radar < regimeAltitude(base, terrain.requestRadarAltitude, band, dirFixed) || (alt < terrain.requestAltitude && ground < terrain.requestSpeed);
+        const from = regimeAltitude(base, terrain.requestRadarAltitude, band, dirFixed);
+        regime = radar < from || (alt < terrain.requestAltitude && ground < terrain.requestSpeed);
+        // (Where a step first reads the regime's own surface, with what the member comes down and the ground rises until the next look.)
+        rec.fineBelow = surface + HAND_OVER_FROM * from + Math.max(from * (1 - HAND_OVER_FROM) * 0.5, 2 * CONTROL_TICKS * PHYSICS_DT * ground);
+        if (base.def.ocean) rec.fineBelow = Math.max(rec.fineBelow, SURFACE_KIND_CEILING);
+        if (!regime && up < 0 && (radar - from) / -up < GROUND_LEAD) soon = (radar - from) / -up;
       }
     }
     rec.terrainRegime = regime;
     // Every member in the regime has its disc, commanded or not: what its step meets there is complete data.
-    if (regime && dirFixed) {
-      this.policy.track(`vessel:${v.id}`, this.bodyId, base.info.radius, dirFixed, VESSEL_DISC_RADIUS, VESSEL_REFRESH_DISTANCE);
-    } else if (!base.home) {
-      // Out of the regime on an away body: the disc is given back (it holds the body; a home body's stays until the vessel is gone, as it did).
-      this.policy.drop(`vessel:${v.id}`);
-    }
+    if (regime || soon !== null) this.followGround(rec, soon ?? 0);
+    // Out of the regime the disc is given back (on an away body it holds the body), and a booking with it unless the path comes down.
+    else if (this.policy.stateOf(slot) !== null) this.policy.drop(slot);
+    this.bookLanding(rec, slot, grounded && !regime);
     // (A member that climbs is not coming down: nothing is warmed under a launch. The warming is a cache of heights
     // the step makes itself where it meets the ground cold: what a contact answers does not depend on it.)
     if (this.seatFor(rec) && regime && dirFixed && v.hold === null && !climbing && radar < PREWARM_RADAR_ALTITUDE) {
       this.deps.terrain.prewarmCollision(this.bodyId, this.touchdownPoint(rec, dirFixed, radar), Math.min(40, 12 + 0.02 * radar), PREWARM_BUDGET);
     }
+  }
+
+  /**
+   * A piloted member whose path comes down to the ground has its landing ground BOOKED at the authority while it is still
+   * high (`TerrainPolicy.book`), until its disc is in. A refusal holds nobody here: it is asked again on the way down.
+   */
+  private bookLanding(rec: Rec, slot: string, high: boolean): void {
+    if (this.mode !== 'authoritative') return;
+    if (!high) {
+      if (this.policy.stateOf(slot) === 'in') this.policy.unbook(slot);
+      return;
+    }
+    const r = this.posOf(rec, this.ut);
+    const v = this.velOf(rec, this.ut);
+    if (this.seatFor(rec) !== null && v3.dot(r, v) < 0 && this.frames.withinReach(this.bodyId, r, v, rec.orbit, this.gateAltitude())) this.policy.book(slot, this.bodyId);
+    else this.policy.unbook(slot, true);
   }
 
   /** Body-fixed direction of where a member is heading for the ground (short ballistic look-ahead). */

@@ -5,7 +5,7 @@
 import type { BodyDef, LaunchSiteDef } from '../core/contracts/defs';
 import type { TileLayerManifest, TileManifest, TileRect } from '../core/contracts/terrain';
 import { LANDCOVER_CLASS } from '../core/contracts/terrain';
-import { CUBE_FACES, dirToTile, type FaceId } from '../core/geo/cubeSphere';
+import { CUBE_FACES, dirToTile, tileUvToDir, type FaceId } from '../core/geo/cubeSphere';
 import { HEIGHT_TILE_CELLS, IMAGE_TILE_SIZE } from '../core/geo/tileCodec';
 import type { Vec3 } from '../core/math/vec3';
 import { createAmplificationModel } from './amplification/registry';
@@ -210,6 +210,17 @@ export class BodyTerrain implements EvalBody {
       }
     }
     return out;
+  }
+
+  /** The deepest level whose samples stand `spacing` metres apart or more. */
+  levelOfSpacing(spacing: number): number {
+    return Math.max(0, Math.floor(Math.log2(this.tileSize(0) / (HEIGHT_TILE_CELLS * spacing))));
+  }
+
+  /** A direction in the middle of the finest data the body has: where a disc of any radius takes the most tiles. */
+  finestPlace(): Vec3 {
+    const at = this.heightCov.someTile(this.heightCov.maxLevel);
+    return tileUvToDir({ face: at.face, level: this.heightCov.maxLevel, x: at.x, y: at.y }, 0.5, 0.5);
   }
 
   /**

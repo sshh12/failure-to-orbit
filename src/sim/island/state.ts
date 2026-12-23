@@ -400,6 +400,7 @@ export function restoreIslandState(island: IslandImpl, s: SavedState, kept: bool
       rec.revision = a[n++]!;
       rec.thresholdWatch = a[n++] !== 0;
       rec.terrainRegime = a[n++] !== 0;
+      rec.fineBelow = NaN;
       rec.trackHold = a[n++] !== 0;
       rec.coastTime = a[n++]!;
       rec.forceIntegrate = a[n++] !== 0;

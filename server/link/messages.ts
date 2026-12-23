@@ -11,6 +11,7 @@
 import type { CensusDocument, ClockState, FeedEvent, PadState, PresenceSummary, ResumedSeat, TimeOffer, UniverseRules } from '@/core/contracts/net';
 import type { SeatResult } from '@/core/contracts/session';
 import type { StoredUniverse } from '@/core/contracts/universe';
+import type { TerrainWaitCounts } from '@/universe/host';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { DecodeSweepReport } from '../shard/decodeSweep';
 import type { SetAsideRow } from '../shard/setAside';
@@ -195,8 +196,9 @@ export interface ShardMetrics {
    * the collision memos charged to the cap, bytes, and per body its state and its bytes (the launch bodies'
    * pyramids alone while the shard rests).
    */
-  ground: { awake: boolean; sites: string[]; wakes: number; rests: number; lastWakeMs: number; lastRestMs: number; lastSiteMs: number; sitesRefused: number; waiting: number };
-  terrain: { tiles: number; bytes: number; charged: number; budget: number; memoBytes: number; bodies: Record<string, { state: string; bytes: number }> } | null;
+  ground: { awake: boolean; sites: string[]; wakes: number; rests: number; lastWakeMs: number; lastRestMs: number; lastSiteMs: number; sitesRefused: number; waiting: number; waits: TerrainWaitCounts };
+  /** `budget`: what the store keeps; `ceiling`: how far it grows for what is pinned; `booked`: promised to landings and not pinned yet, bytes. */
+  terrain: { tiles: number; bytes: number; charged: number; booked: number; budget: number; ceiling: number; memoBytes: number; bodies: Record<string, { state: string; bytes: number }> } | null;
   /** What the shard keeps per account (review 2's finding 9: each bounded by the reconnect grace past the account's last session): accounts with a map of lever samples, of commands, and accounts whose last session ended within the grace. */
   kept: { hostSeqs: number; hostCmds: number; accountsGone: number };
 }
@@ -242,7 +244,7 @@ export type FromShard =
   | { t: 'answer'; id: number; data: unknown }
   /** The isolate has its library and the ground of the launch bodies: it can take the universe over at once (said once, before any `start` is answered). */
   | { t: 'prepared'; ms: number }
-  /** The isolate's pass waits for tiles that are on their way, for this long: said once a second meanwhile. Its thread is alive. */
+  /** A read of tiles has been under way for this long: said once a second meanwhile. The isolate's thread is alive (its start and its wake stand for the ground they need; a pass does not). */
   | { t: 'waiting'; forMs: number }
   /** The shard cannot go on (an error of its pass): the process logs it and exits without draining. */
   | { t: 'fatal'; error: string };

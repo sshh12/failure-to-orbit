@@ -59,7 +59,8 @@ export type AltitudeMode = 'auto' | 'asl' | 'radar';
  */
 export function altitudeSource(s: SimSnapshot, mode: AltitudeMode = 'auto'): 'radar' | 'asl' {
   if (mode !== 'auto') return mode;
-  return s.readouts.altitudeRadar < RADAR_ALTITUDE_SWITCH ? 'radar' : 'asl';
+  // (Over ground whose data is not in there is no radar altitude to show: it would be the height over a coarse surface.)
+  return s.readouts.altitudeRadar < RADAR_ALTITUDE_SWITCH && s.terrain.complete ? 'radar' : 'asl';
 }
 
 /**

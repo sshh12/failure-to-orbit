@@ -184,11 +184,16 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
     const islandId = lb.fly('alpha', 'ann', 'iapetus', { x: r0, y: 0, z: 0 }, { x: 0, y: Math.sqrt(info.mu / r0), z: 0 });
     const h = lb.host.islands.get(islandId)!;
     const tick = h.island.tick;
-    // The executor, never awaiting: the island does not move, and nothing spins.
-    for (let k = 0; k < 3; k++) {
-      lb.time.advance(100);
-      lb.host.run({ upMs: lb.time.upMs() });
-    }
+    // The executor, never awaiting: the island does not move, and nothing spins. A wait of under half a second is hers to make good.
+    const passes = (n: number): void => {
+      for (let k = 0; k < n; k++) {
+        lb.time.advance(100);
+        lb.host.run({ upMs: lb.time.upMs() });
+      }
+    };
+    passes(4);
+    expect(lb.u.pilots.get('ann')!.clockId).toBe('live');
+    passes(3);
     expect(h.island.tick).toBe(tick);
     expect(lb.host.terrainPending()).not.toBeNull();
     expect(lb.host.terrainRefusals()).toEqual([]);
@@ -199,7 +204,7 @@ describe.skipIf(!hasTiles('iapetus', 'mimas'))('the ground of an away body under
     expect(h.island.tick).toBe(tick);
     expect(lb.host.journalOf(islandId).filter((r) => r.kind === 'step' || r.kind === 'advance')).toHaveLength(0);
     expect(lb.host.journalOf(islandId).length).toBe(rows);
-    // The wait outlasted a pass of the executor: the island is behind, held for terrain, on a clock of its own that stands.
+    // The wait lasted longer than that: the island is behind, held for terrain, on a clock of its own that stands.
     const pilot = lb.u.pilots.get('ann')!;
     const own = lb.u.clocks.get(pilot.clockId!)!;
     expect(own.id).not.toBe('live');

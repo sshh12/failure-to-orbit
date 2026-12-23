@@ -26,7 +26,7 @@ import { MAX_PHYSICS_WARP_INDEX, WARP_LEVELS, type DefLibrary } from '@/core/con
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, WIRE_CONSTANTS, type ClientMessage, type ClockMessage, type ClockState, type FeedEvent, type IslandEnterMessage, type LinkState, type ServerMessage, type TargetRef, type TimeRequest, type TimeView, type UniverseRules, type WireCommand, type WireControls } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, LaunchQueueEntry, SeatResult, SpawnRequest, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import { CONTROL_TICK_STEPS, type SimEvent, type SimSnapshot, type SurfaceTarget } from '@/core/contracts/sim';
-import { terrainRefusalText, type TerrainLoadResult, type TerrainProvider, type TerrainRefusal } from '@/core/contracts/terrain';
+import { TERRAIN_LOADING, terrainRefusalText, type TerrainProvider, type TerrainRefusal } from '@/core/contracts/terrain';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientDriver, ClientSession, deltaMatchesKey, dequantizePose, encodeMessage, initialLead, leadParams, makePose, nextLead, RateWindow, type LeadParams, type Scheduler, type Transport } from '@/net';
@@ -325,39 +325,6 @@ const DISPOSED = 'the session was disposed';
 /** What the link store says of the picture while the link is being made again (`NetSession.linkChanged`; the cause follows in brackets). */
 const LEVERS_WAIT = 'The picture is held where the ship was last seen; your controls act when the link is back';
 
-/**
- * The session's terrain policy: it knows the slots it holds, so that a session that ends lets go of every one
- * of them (`NetSession.dispose`: the island's, the far set's, the seat's impact hint), and the authority's
- * budget is free for the next session over the same provider.
- */
-class SessionPolicy extends TerrainPolicy {
-  private readonly held = new Set<string>();
-
-  override hold(slot: string, bodyId: string, blocking = true): void {
-    this.held.add(slot);
-    super.hold(slot, bodyId, blocking);
-  }
-
-  override request(slot: string, bodyId: string, bodyRadius: number, dir: Vec3, radius: number, blocking = true): Promise<TerrainLoadResult> {
-    this.held.add(slot);
-    return super.request(slot, bodyId, bodyRadius, dir, radius, blocking);
-  }
-
-  override track(slot: string, bodyId: string, bodyRadius: number, dir: Vec3, radius: number, refreshDistance: number, blocking = true): void {
-    this.held.add(slot);
-    super.track(slot, bodyId, bodyRadius, dir, radius, refreshDistance, blocking);
-  }
-
-  override drop(slot: string): void {
-    this.held.delete(slot);
-    super.drop(slot);
-  }
-
-  dropAll(): void {
-    for (const slot of [...this.held]) this.drop(slot);
-  }
-}
-
 /** A command of the seat that was sent: its input in the replica (null: none), whether it was shown before the answer, and its wire form when it is a setting. */
 interface SentCommand {
   own: string | null;
@@ -424,7 +391,6 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   stateSerial = 0;
 
   private readonly net: NetStores;
-  private readonly ownPolicy: SessionPolicy;
   private disposed = false;
   private readonly scheduler: Scheduler;
   private readonly deps: IslandDeps;
@@ -665,8 +631,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.census = opts.census ?? new ClientCensus();
     this.system = createBodySystem(opts.defs);
     this.frames = new BodyFrames(this.system, opts.terrain, {}, this.rules.expiry.lostDistance);
-    this.ownPolicy = new SessionPolicy(opts.terrain);
-    this.policy = this.ownPolicy;
+    this.policy = new TerrainPolicy(opts.terrain);
     this.deps = { defs: opts.defs, system: this.system, terrain: opts.terrain, rules: this.rules, policy: this.policy };
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
@@ -768,7 +733,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.planning.dispose();
     this.replica.dispose();
     this.near.clear();
-    this.ownPolicy.dropAll();
+    this.policy.dropAll();
     this.inputOwn.clear();
     this.commandOwn.clear();
     this.commandAnswered.clear();
@@ -911,7 +876,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     const refusal = this.terrainRefusal();
     // (A clock that stands with its start stated is the restart's: flights in progress wait for their pilots.)
     const wait = clock && clock.rate === 0 && clock.pending ? Math.max(1, Math.ceil((clock.pending.upMs - this.upNow()) / 1000)) : null;
-    const held = this.heldFlag && refusal ? terrainRefusalText(refusal) : wait !== null ? `Waiting for the other pilots: ${wait} s at most` : null;
+    const held = this.heldFlag ? (refusal ? terrainRefusalText(refusal) : TERRAIN_LOADING) : wait !== null ? `Waiting for the other pilots: ${wait} s at most` : null;
     const limit = held !== null ? { kind: 'held' as const, text: held, vesselIds: [], accountIds: [] } : (clock?.limitedBy ?? null);
     const time: TimeView = {
       myTick,

@@ -21,14 +21,15 @@ import { TERRAIN_QUERY_CEILING } from '../dynamics/contact';
 
 /** Altitude above which `surfaceKind` is decided from the band-limited surface instead of the collision surface, m. */
 const SURFACE_KIND_COLLISION_CEILING = 3000;
+/** The same and what a vessel travels between two looks at it: a step that begins above it asks no full-detail water. */
+export const SURFACE_KIND_CEILING = SURFACE_KIND_COLLISION_CEILING + 100;
 
 const NO_ATMOSPHERE = (): AtmosphereSample => VACUUM;
 
 /**
  * Where a query goes over from the stable surface to the surface of the terrain regime, as shares of the radar
- * altitude at which the regime begins (`regimeAltitude`): none of the regime's surface above the first (the
- * request of the disc under the vessel, made at the regime's control tick, has been awaited by then: a tenth of
- * the altitude is more than any craft falls in a control tick), all of it under the second.
+ * altitude at which the regime begins (`regimeAltitude`): none of the regime's surface above the first (from there on
+ * the island stands unless the disc under the vessel is in: `Island.standsWithout`), all of it under the second.
  */
 export const HAND_OVER_FROM = 0.9;
 export const HAND_OVER_TO = 0.65;

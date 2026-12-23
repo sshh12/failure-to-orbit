@@ -1148,9 +1148,9 @@ export interface Island {
    */
   terrainPending(): Promise<void> | null;
   /**
-   * True while the island may not move: it needs ground that is not in (an away body a member is within reach
-   * of, or the disc under a member in the terrain regime that the authority refused). `step` and `advanceTo`
-   * then do nothing (`AdvanceReport.held`). The call asks for what is needed, and is a LOOK at a refused
+   * True while the island may not move: an away body a member is within reach of is not in, or the next step of a
+   * member would read full-detail ground that no disc has (a request that is late or was refused holds nobody while
+   * the disc before it still reaches: `TerrainPolicy.follow`). `step` and `advanceTo` then do nothing (`AdvanceReport.held`). The call asks for what is needed, and is a LOOK at a refused
    * request: `TerrainPolicy` says at which looks it is asked again (at the first after a body its refusal named
    * was released, at every 120th otherwise; `terrainPending`, `step` and `advanceTo` look once each as well).
    */

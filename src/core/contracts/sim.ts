@@ -978,8 +978,8 @@ export interface SimSnapshot {
   /**
    * Terrain data status for the active vessel. `complete`: final-resolution data is resident under it.
    * `pending`: a load requested by the sim has not finished (Sim.terrainPending() is non-null).
-   * `incompleteQueries`: number of physics steps so far in which a contact probe or a radar-altitude query
-   * below 50 km ran on data that was not final. Mission proofs require 0.
+   * `incompleteQueries`: number of physics steps so far in which a contact probe or a query of the
+   * full-detail ground ran on data that was not final. Mission proofs require 0.
    */
   terrain: { complete: boolean; pending: boolean; incompleteQueries: number };
   bodies: BodySnapshot[];

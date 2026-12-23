@@ -58,6 +58,13 @@ export class LayerCoverage {
     return false;
   }
 
+  /** The tile in the middle of the level's first rectangle (of the first face, for a level that covers the body). */
+  someTile(level: number): { face: FaceId; x: number; y: number } {
+    const r = this.rectsByLevel[level]?.[0];
+    const mid = 2 ** level >> 1;
+    return r ? { face: r.face, x: (r.x0 + r.x1) >> 1, y: (r.y0 + r.y1) >> 1 } : { face: 0, x: mid, y: mid };
+  }
+
   /** True when `level` has sparse coverage (a level above globalMaxLevel with at least one rect). */
   isSparse(level: number): boolean {
     return level > this.globalMaxLevel && this.rectsByLevel[level] !== undefined;

@@ -13,7 +13,7 @@
  * (`Island`'s constructor) and was then told nothing of the drop would never ask for it again.
  *
  * THE RULE: the holds are the LIVE island's. Every other island object of the replica is SCRATCH: whatever it
- * asks of the policy while it is made, read, stepped or disposed (`hold`, `request`, `track`, `drop`, `retry`)
+ * asks of the policy while it is made, read, stepped or disposed (`hold`, `request`, `track`, `follow`, `drop`, `retry`)
  * is LEFT OUT, and what it reads (`stateOf`, `bodyOf`, `holds`, `isFinalAt`, `refusals`, `pending`) is the live
  * island's, by the same names. The replica says which is which by where the call stands: scratch work runs
  * inside `SlotGuard.scratch`, and nothing in it is asynchronous. An island that a restore or an `islandEnter`
@@ -24,7 +24,7 @@ import type { IslandDeps } from '@/sim/island';
 import { TerrainPolicy } from '@/sim/island';
 
 /** What an island asks of its policy that changes what the authority holds. */
-const ASKS: ReadonlySet<string> = new Set(['hold', 'request', 'track', 'drop', 'retry']);
+const ASKS: ReadonlySet<string> = new Set(['hold', 'request', 'track', 'follow', 'book', 'unbook', 'drop', 'retry']);
 
 export interface SlotGuard {
   /** The deps every island of the replica is made with: the given ones (read live: a rules document that is replaced is seen), their policy behind the guard. */
