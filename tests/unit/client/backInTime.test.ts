@@ -67,16 +67,23 @@ describe('a pilot who goes to an earlier time', () => {
     s.dispose();
   }, 60_000);
 
-  it('she goes home with the ship she is in: on her page the live clock is there at once, the ship where its orbit has it now, and her levers work', async () => {
+  it.each(['saw it lift off', 'has its lift-off from the record'])('she goes home with the ship she is in: on her page, which %s, the live clock is there at once, the ship where its orbit has it now, the mission time goes on, and her levers work', async (how) => {
     const world = await World.on({ scenario: 'qa-leo', defs: await library() }, makeShardRig);
     const { server } = world;
     await server.start();
     const { vesselId } = await server.addScenarioCraft('qa-leo', 'ann', { seated: false });
     const orbit = server.host.farObject(vesselId)!.object.orbit!;
+    // She has flown for a quarter of an hour.
+    const FLOWN = 900;
+    const recorded = how !== 'saw it lift off';
+    const left = server.u.liveTick() - FLOWN * TICKS_PER_SECOND;
+    if (recorded) server.u.vessel(vesselId)!.liftoffTick = left;
     const bot = world.addBot('ann', profileOf('rtt50', 5));
     await world.seat(bot, vesselId);
+    if (!recorded) bot.session.setFlight({ surfaceTargets: [], liftoffUt: left / TICKS_PER_SECOND });
     await world.run(1);
     const s = bot.session;
+    const met: number[] = [];
     const ahead = (): number => s.peek().time!.myTick - server.u.liveTick();
     const roll = async (x: number): Promise<void> => {
       bot.pilot = () => ({ ...NEUTRAL_CONTROLS, roll: x, translate: { ...NEUTRAL_CONTROLS.translate } });
@@ -86,10 +93,19 @@ describe('a pilot who goes to an earlier time', () => {
     expect(s.commands.jump!({ tick: server.u.liveTick() + 30 * HOUR }).ok).toBe(true);
     await world.run(2);
     expect(ahead()).toBeGreaterThan(30 * HOUR - TICKS_PER_SECOND);
+    // (The thirty hours she passed over are hers: the ship's own time ran through them.)
+    const flown = s.peek().readouts!.met;
+    expect(flown).toBeGreaterThan(FLOWN + 30 * 3600);
 
     expect(s.commands.home!()).toMatchObject({ ok: true });
-    await world.run(1);
+    for (let k = 0; k < 60; k++) {
+      await world.run(1 / 60);
+      met.push(s.peek().readouts!.met);
+    }
     expect(server.u.pilots.get('ann')).toMatchObject({ clockId: server.u.live.id, vesselId });
+    // Not a picture between says another mission time.
+    expect(Math.min(...met)).toBeGreaterThan(flown - 1);
+    expect(Math.max(...met)).toBeLessThan(flown + 5);
     expect(ahead()).toBeGreaterThanOrEqual(0);
     expect(ahead()).toBeLessThan(TICKS_PER_SECOND / 2);
     const row = server.u.vessel(vesselId)!;

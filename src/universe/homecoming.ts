@@ -7,12 +7,14 @@
  * the live clock: the island of the later time closes there and a new one opens here. The head of a row decreases by this and
  * by nothing else (U1), only from ahead of the live clock and only to exactly its tick.
  *
- * NOBODY IS PUSHED ASIDE FOR IT. An arrival beside a ship in orbit is screened as a jump's is; on the ground, which no
- * screening looks at, the places are compared, with those of vessels that stand there at a later time too: they are solid
- * there when the live clock arrives. What is in the way refuses the home-coming, and she stays where she is.
+ * NOBODY IS PUSHED ASIDE FOR IT. An arrival beside a ship in orbit is screened as a jump's is, but for ships of the same
+ * company: those were left close together on purpose, and only have to be clear of each other. On the ground, which no
+ * screening looks at, the footprints are compared, with those of vessels that stand there at a later time too: they are
+ * solid there when the live clock arrives. What is in the way refuses the home-coming, and she stays where she is.
  *
  * BY ITSELF it happens to what a pilot leaves behind ahead of the live clock, as soon as nobody of hers is ahead of it any
- * more: a parked lander is part of everybody's present again, not a hole in it until the live clock gets there.
+ * more: a parked lander is part of everybody's present again, not a hole in it until the live clock gets there. What is
+ * kept there by something in its way is tried again, ever more rarely, for as long as she is online.
  */
 import type { Vec3 } from '@/core/math/vec3';
 import { makeOrbit, propagate } from '@/sim/orbit';
@@ -22,6 +24,7 @@ import { dropCopies } from './claims';
 import { arrivalConcerns, dropClockIfEmpty, linkedBoth, localState, mayLeave, planClock, rebind, settle, shipText } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
+import { groundBetween, roomBetween } from './footprint';
 import { appeared, handOver, joinDistance, toPassive } from './islands';
 import { TPS, VesselRec, ticksOf, type ClockRec, type PilotRec, type TimeAnswer } from './records';
 import { screenAgainstClock } from './screening';
@@ -47,11 +50,15 @@ function homeOf(u: UniverseCore, rec: VesselRec, tick: number): Home | null {
   return { coast: { r: { ...then.r }, v: { ...then.v } } };
 }
 
-/** Where a row at rest stands, fixed to its body. */
-function standsAt(u: UniverseCore, rec: VesselRec): Vec3 {
-  const q = u.system.body(rec.bodyId).radius + rec.z;
-  return { x: q * Math.cos(rec.x) * Math.cos(rec.y), y: q * Math.cos(rec.x) * Math.sin(rec.y), z: q * Math.sin(rec.x) };
+/** Two vessels stand beside each other in one island, contact on: whatever is measured of them, they fit. */
+function standTogether(u: UniverseCore, rec: VesselRec, other: VesselRec): boolean {
+  const island = rec.islandId !== null ? u.islands.get(rec.islandId) : undefined;
+  if (!island || !(island.vessels.has(other.id) || island.copies.get(other.id)?.reservation === 'granted')) return false;
+  return ![...island.clearing.values()].some((pair) => (pair.a === rec.id && pair.b === other.id) || (pair.a === other.id && pair.b === rec.id));
 }
+
+/** `accountId` is one of `company`, or linked with one of them. */
+const ofCompany = (u: UniverseCore, company: readonly string[], accountId: string): boolean => company.some((a) => a === accountId || linkedBoth(u, a, accountId));
 
 /**
  * The parked ships near `probe` over [fromTick, toTick] that an island has hold of. No screening counts them, and they are here
@@ -69,12 +76,13 @@ function lentOut(u: UniverseCore, rec: VesselRec, probe: VesselRec, fromTick: nu
   return screenChain(u.system, { chain, radius: probe.radius }, objects.sort((a, b) => (a.id < b.id ? -1 : 1)), fromTick, toTick, u.rules.time.jumpArrivalClearance).hits;
 }
 
-/** What is in the way of `rec` at the live tick, as a sentence, or null. `aboard`: the pilots who come with it. Nothing is changed. */
-function inTheWay(u: UniverseCore, rec: VesselRec, home: Home, bodyId: string, aboard: readonly string[]): string | null {
+/** What is in the way of `rec` at the live tick, as a sentence, or null. `company`: the pilots who come with it, or whose ship it is. Nothing is changed. */
+function inTheWay(u: UniverseCore, rec: VesselRec, home: Home, bodyId: string, company: readonly string[]): string | null {
   const live = u.liveTick();
   // (A row of its own at the live tick, under the vessel's id; what is kept of the vessel's coast is put back.)
   const probe = new VesselRec(rec.id, rec.kind, rec.crafts, live, bodyId, rec.radius, rec.massKg);
   probe.landed = home.coast === null;
+  probe.foot = rec.foot;
   const at = home.coast?.r ?? { x: rec.x, y: rec.y, z: rec.z };
   probe.x = at.x;
   probe.y = at.y;
@@ -86,27 +94,32 @@ function inTheWay(u: UniverseCore, rec: VesselRec, home: Home, bodyId: string, a
   u.chains.delete(rec.id);
   try {
     if (home.coast === null) {
-      const mine = standsAt(u, probe);
+      const ground = u.system.body(bodyId).radius;
       for (const other of [...u.vessels.values()]) {
         if (other === rec || other.status === 'tombstone' || other.bodyId !== bodyId) continue;
-        let apart = Infinity;
+        let room = Infinity;
         if (other.landed) {
-          const there = standsAt(u, other);
-          apart = Math.hypot(there.x - mine.x, there.y - mine.y, there.z - mine.z);
-        } else if (other.clockId === u.live.id && other.status !== 'passive') apart = u.separation(probe, other, Math.max(live, other.headTick))?.distance ?? Infinity;
-        if (apart < rec.radius + other.radius) return `${shipText(u, other.id)} stands in this place: move a few metres away first`;
+          if (!standTogether(u, rec, other)) room = groundBetween(ground, probe, other);
+        } else if (other.clockId === u.live.id && other.status !== 'passive') room = roomBetween(u, probe, other, Math.max(live, other.headTick)) ?? Infinity;
+        if (room < 0) return `${shipText(u, other.id)} ${other.landed ? 'stands' : 'is'} in this place: ${Math.ceil(-room)} m more between the two are needed`;
       }
       return null;
     }
     const t = u.rules.time;
     const end = live + ticksOf(t.jumpArrivalLookahead);
-    const hit = screenAgainstClock(u, probe, u.live, new Set(), live, end, t.jumpArrivalClearance).hits.find((h) => h.id !== rec.id) ?? lentOut(u, rec, probe, live, end)[0];
+    const tooClose = (h: ScreenHit): boolean => {
+      const other = u.vessels.get(h.id);
+      if (!other || other === rec) return false;
+      const owners = u.ownersOf(other);
+      return owners.length === 0 || !owners.every((o) => ofCompany(u, company, o)) || h.distance < rec.radius + other.radius + u.rules.claim.materialiseClearance;
+    };
+    const hit = screenAgainstClock(u, probe, u.live, new Set(), live, end, t.jumpArrivalClearance).hits.find(tooClose) ?? lentOut(u, rec, probe, live, end).find(tooClose);
     if (hit) return `${shipText(u, hit.id)} is too close to where you would be: wait a little, or change your orbit`;
     // (As a jump: not right beside a pilot she is not linked with.)
     for (const id of [...u.live.vessels].sort()) {
       const other = u.vessels.get(id);
       if (!other || other === rec || other.status !== 'attended') continue;
-      if (u.pilotsAboard(id).every((p) => aboard.some((a) => linkedBoth(u, a, p.accountId)))) continue;
+      if (u.pilotsAboard(id).every((p) => ofCompany(u, company, p.accountId))) continue;
       const sep = u.separation(probe, other, Math.max(live, other.headTick));
       if (sep && sep.distance - rec.radius - other.radius <= joinDistance(u, sep.closingSpeed)) return `You would arrive right beside ${shipText(u, id)}: wait a little, or change your orbit`;
     }
@@ -118,14 +131,14 @@ function inTheWay(u: UniverseCore, rec: VesselRec, home: Home, bodyId: string, a
 }
 
 /** Why `rec`, at `tick` on its clock or parked there, cannot be at the live tick; null when it can. */
-function homeRefusal(u: UniverseCore, rec: VesselRec, tick: number, aboard: readonly string[]): string | null {
+function homeRefusal(u: UniverseCore, rec: VesselRec, tick: number, company: readonly string[]): string | null {
   if (rec.pad !== null) return 'On the pad: launch first';
   if (rec.integrated || rec.inContact || rec.softCapture) return 'Only a ship that stands still on the ground or coasts in orbit can come home';
   if (rec.reservation !== null || u.busy.has(rec.id)) return 'Another ship has hold of yours: undock or move away first';
   const s = rec.landed ? null : localState(u, rec, tick);
   const home = homeOf(u, rec, tick);
   if (!home) return 'Only from a stable orbit or from the ground: this path meets air, ground or another body';
-  return inTheWay(u, rec, home, s?.bodyId ?? rec.bodyId, aboard);
+  return inTheWay(u, rec, home, s?.bodyId ?? rec.bodyId, company);
 }
 
 /** An account's wait after its last arrival from an orbit, ms of up-time (`time.homeInterval`). */
@@ -244,32 +257,37 @@ function leftAhead(u: UniverseCore, accountId: string): VesselRec[] {
 
 /** What the account left ahead of the live clock comes home before the directory does anything later. */
 export function sendHome(u: UniverseCore, accountId: string): void {
-  if (leftAhead(u, accountId).length > 0) u.arm(`home:${accountId}`, u.up, SEND_HOME, accountId, null);
+  if (leftAhead(u, accountId).length > 0) u.arm(`home:${accountId}`, u.up, SEND_HOME, accountId, null, u.rules.time.homeInterval * 1000);
 }
+
+/** The longest wait before what could not come home is tried again, ms. */
+const RETRY_AT_MOST = 600_000;
 
 /**
  * All that stands on the ground at once, then one ship in orbit per `time.homeInterval`, by id (`after`: the last one looked
- * at). What cannot come stays where it is, and is tried again when its owner is back.
+ * at). What cannot come stays where it is. While its owner is online a round that left something behind is followed by
+ * another after `waitMs`, twice as long after every round; and it is tried when she is back.
  */
-const SEND_HOME = timerKind('sendHome', (u, accountId: string, after: string | null) => {
+const SEND_HOME = timerKind('sendHome', (u, accountId: string, after: string | null, waitMs: number) => {
   const came: VesselRec[] = [];
   const left = leftAhead(u, accountId);
-  const bring = (rec: VesselRec): void => {
-    if (homeRefusal(u, rec, rec.headTick, []) !== null) return;
+  const bring = (rec: VesselRec): boolean => {
+    if (homeRefusal(u, rec, rec.headTick, u.ownersOf(rec)) !== null) return false;
     bringHome(u, rec);
     came.push(rec);
+    return true;
   };
   if (after === null) for (const rec of left) if (rec.landed) bring(rec);
-  const orbiting = left.filter((r) => !r.landed && (after === null || r.id > after));
+  // (Of a path that has no way home nothing is asked: it does not change while it is parked.)
+  const orbiting = left.filter((r) => !r.landed && (after === null || r.id > after) && homeOf(u, r, r.headTick) !== null);
   const next = orbiting[0];
-  if (next) {
-    const wait = orbitWait(u, accountId);
-    if (wait > 0) u.arm(`home:${accountId}`, u.up + wait, SEND_HOME, accountId, after ?? '');
-    else {
-      bring(next);
-      cameFromOrbit(u, accountId);
-      if (orbiting.length > 1) u.arm(`home:${accountId}`, u.up + u.rules.time.homeInterval * 1000, SEND_HOME, accountId, next.id);
-    }
+  const again = (inMs: number, from: string | null, thenMs: number): void => u.arm(`home:${accountId}`, u.up + inMs, SEND_HOME, accountId, from, thenMs);
+  const wait = next ? orbitWait(u, accountId) : 0;
+  if (next && wait > 0) again(wait, after ?? '', waitMs);
+  else {
+    if (next && bring(next)) cameFromOrbit(u, accountId);
+    if (orbiting.length > 1) again(u.rules.time.homeInterval * 1000, next!.id, waitMs);
+    else if (u.pilots.get(accountId)?.connected && leftAhead(u, accountId).some((r) => homeOf(u, r, r.headTick) !== null)) again(waitMs, null, Math.min(2 * waitMs, RETRY_AT_MOST));
   }
   for (const owner of new Set(came.flatMap((rec) => u.ownersOf(rec)))) {
     if (!u.pilots.get(owner)?.connected) continue;

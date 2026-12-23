@@ -20,8 +20,8 @@ const HOME = { kind: 'home' } as const;
 const rules = rulesWith({ expiry: { craftRetention: 1e9 } });
 const rigged = (): Promise<HostRig> => hostRig(rules, { shared: true });
 
-/** A vessel of `owner` at rest on the Moon, `east` metres from a place near its south pole. */
-function landed(rg: HostRig, id: string, owner: string, east: number, tick: number, stages = CAPSULE): Vessel {
+/** A vessel of `owner` at rest on the Moon, `east` metres from a place near its south pole. `upright`: on its base, else as it fell. */
+function landed(rg: HostRig, id: string, owner: string, east: number, tick: number, stages = CAPSULE, upright = false): Vessel {
   const b = rg.system.body(rg.moon);
   const vessel = orbiter(rg.defs, id, stages, b.mu, b.radius + 10);
   const lat = -1.4;
@@ -29,6 +29,7 @@ function landed(rg: HostRig, id: string, owner: string, east: number, tick: numb
   const ut = tick / TPS;
   vessel.r = quat.rotate(rg.system.orientation(rg.moon, ut), v3.scale({ x: Math.cos(lat) * Math.cos(lon), y: Math.cos(lat) * Math.sin(lon), z: Math.sin(lat) }, b.radius + 2));
   vessel.v = v3.cross(b.spin, vessel.r);
+  if (upright) vessel.q = quat.fromTo({ x: 0, y: 1, z: 0 }, v3.normalize(vessel.r));
   holdOnGround(vessel, rg.host.frames.aim(new IslandEnv(rg.host.terrain, null), rg.moon, vessel.r, ut));
   for (const c of vessel.crafts) c.ownerId = owner;
   rg.u.account(owner);
@@ -225,7 +226,7 @@ describe('nobody is pushed aside for a home-coming', () => {
       rg.seat(`ann${i}`, `a${i}`);
       const no = ask(rg, `ann${i}`, HOME);
       expect(no.ok, `a ship ${days} days ahead stands there`).toBe(false);
-      expect(no.reason).toMatch(/stands in this place/);
+      expect(no.reason).toMatch(/stands in this place: \d m more between the two are needed/);
       expect(ahead(rg, `a${i}`) / DAY).toBeCloseTo(3, 2);
       expect(rg.u.vessel(`x${i}`)!.status).toBe('passive');
     }
@@ -235,6 +236,27 @@ describe('nobody is pushed aside for a home-coming', () => {
     rg.seat('cy', 'c');
     expect(ask(rg, 'cy', HOME).ok).toBe(true);
     expect(clockOf(rg, 'cy')).toBe('live');
+  });
+
+  it('on the ground: two tall ships with two metres of air between them do not block each other, now or later, in whatever company', async () => {
+    const rg = await rigged();
+    const L = rg.u.liveTick();
+    landed(rg, 'a', 'ann', 0, L + 3 * DAY, FERRY, true);
+    landed(rg, 'b', 'ann', 16.5, L + 3 * DAY, FERRY, true);
+    landed(rg, 'c', 'bob', 33, L, FERRY, true);
+    // (Their spheres reach into each other: nearly fifteen metres each.)
+    expect(rg.u.vessel('a')!.radius).toBeGreaterThan(14);
+    rg.seat('bob', 'c');
+    rg.seat('ann', 'a');
+    await rg.fly(1);
+    expect(ask(rg, 'ann', HOME)).toMatchObject({ ok: true });
+    await rg.fly(rules.claim.clearingTimeout + 5);
+    // (The parked one stands in the present and is nobody's to move: its row's own tick may be behind.)
+    for (const id of ['a', 'b', 'c']) expect(ahead(rg, id), id).toBeLessThan(TPS);
+    expect(told(rg, 'ann')).not.toContain('RANGE: CLEARING');
+    expect([...rg.host.islands.values()].map((h) => h.island.members.map((m) => m.vessel.id).sort())).toEqual([['a', 'b', 'c']]);
+    expect(rg.seen.filter((e) => e.kind === 'removed' || e.kind === 'clearing')).toEqual([]);
+    expect(lost(rg)).toEqual([]);
   });
 
   it('ten people who built side by side at ten different times stand together in the present, in one island', async () => {
@@ -374,6 +396,38 @@ describe('what a pilot leaves behind ahead of the live clock comes home by itsel
     expect(clockOf(rg, 'ann')).toBe('live');
   });
 
+  it('her station in orbit, a few hundred metres or a few lengths from the ship she flies home', async () => {
+    for (const gap of [60, 400]) {
+      const rg = await rigged();
+      const H = rg.u.liveTick() + DAY;
+      rg.parked('a', 'ann', 0, H, FERRY);
+      rg.parked('station', 'ann', gap, H, FERRY);
+      rg.seat('ann', 'a');
+      rg.run(1);
+      expect(ask(rg, 'ann', HOME).ok).toBe(true);
+      rg.run(rules.time.homeInterval + 1);
+      expect(Math.abs(ahead(rg, 'station')), `${gap} m off`).toBeLessThan(2 * rules.time.homeInterval * TPS);
+      const sep = rg.u.separation(rg.u.vessel('a')!, rg.u.vessel('station')!, rg.u.liveTick())!;
+      expect(sep.distance).toBeGreaterThan(gap - 10);
+      expect(sep.distance).toBeLessThan(gap + 10);
+      expect(told(rg, 'ann')).not.toContain('RANGE: CLEARING');
+      expect(lost(rg)).toEqual([]);
+    }
+  });
+
+  it('her base, when the ship she flew there is lost', async () => {
+    const rg = await rigged();
+    const H = rg.u.liveTick() + 3 * DAY;
+    landed(rg, 'a', 'ann', 0, H);
+    landed(rg, 'base', 'ann', 100, H);
+    rg.seat('ann', 'a');
+    await rg.fly(1);
+    rg.u.remove('a', 'destroyed', true);
+    await rg.fly(0.3);
+    expect(Math.abs(ahead(rg, 'base'))).toBeLessThan(TPS);
+    expect(lost(rg)).toEqual([]);
+  });
+
   it('ships in orbit one after another, not all at once', async () => {
     const rg = await rigged();
     const H = rg.u.liveTick() + DAY;
@@ -403,6 +457,20 @@ describe('what a pilot leaves behind ahead of the live clock comes home by itsel
     rg.u.leave('bob');
     await rg.fly(0.5);
     for (const id of ['a', 'b']) expect(Math.abs(ahead(rg, id)), id).toBeLessThan(TPS);
+  });
+
+  it('what was in the way and has gone: her ship comes while she is online, without a word from her', async () => {
+    const rg = await rigged();
+    const L = rg.u.liveTick();
+    landed(rg, 'x', 'bob', 1.3, L);
+    landed(rg, 'a', 'ann', 0, L + 3 * DAY);
+    rg.seat('ann', 'a');
+    rg.u.leave('ann');
+    await rg.fly(1);
+    expect(ahead(rg, 'a')).toBeGreaterThan(2 * DAY);
+    rg.u.remove('x', 'expired');
+    rg.run(rules.time.homeInterval + 1);
+    expect(ahead(rg, 'a')).toBeLessThan(TPS);
   });
 
   it('what is in the way keeps it ahead, and it is tried again when she is back', async () => {

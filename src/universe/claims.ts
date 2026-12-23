@@ -23,6 +23,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainStateAt, type ForecastChain } from '@/sim/orbit/conjunction';
 import type { UniverseCore } from './core';
 import { applyDeferred, removeVessel } from './expiry';
+import { roomBetween } from './footprint';
 import { appeared, armedMargin, handOver, islandInput, islandPilots, joinDistance, refusedCall, stamp } from './islands';
 import { TPS, byId, byVessel, ticksOf, type CopyRec, type IslandRec, type VesselRec } from './records';
 import { guardTick, partyOf, solidWindow } from './solid';
@@ -103,9 +104,11 @@ export function hangsTogether(u: UniverseCore, island: IslandRec): Set<string> {
 /** True when the two would overlap now or within `seconds` on their coasts (sampled each second). */
 function reachesBallistically(u: UniverseCore, a: VesselRec, b: VesselRec, tick: number, seconds: number): boolean {
   for (let s = 0; s <= seconds; s++) {
-    const sep = u.separation(a, b, tick + s * TPS);
-    if (!sep) return false;
-    if (sep.distance < a.radius + b.radius) return true;
+    const room = roomBetween(u, a, b, tick + s * TPS);
+    if (room === null) return false;
+    if (room < 0) return true;
+    // (Two that stand do not move.)
+    if (a.landed && b.landed) return false;
   }
   return false;
 }
@@ -212,8 +215,7 @@ export function beginClearing(u: UniverseCore, island: IslandRec, a: VesselRec, 
   const laterId = laterArrival(a, b, byCommit, tied);
   const key = pairKey(a.id, b.id);
   const [first, second] = a.id < b.id ? [a, b] : [b, a];
-  const sep = u.separation(a, b, island.tick);
-  const need = a.radius + b.radius + u.rules.claim.materialiseClearance - (sep ? sep.distance : 0);
+  const need = u.rules.claim.materialiseClearance - (roomBetween(u, a, b, island.tick) ?? -(a.radius + b.radius));
   const t = u.rules.claim.clearingTime;
   // Sized to cover the distance to clearance in `clearingTime` from rest, capped.
   const accel = Math.min(u.rules.claim.clearingAccelMax, Math.max(0, (2 * need) / (t * t)));
@@ -241,14 +243,15 @@ export function tickClearing(u: UniverseCore, island: IslandRec): void {
       island.clearing.delete(key);
       continue;
     }
-    const sep = u.separation(a, b, island.tick);
+    const room = roomBetween(u, a, b, island.tick);
     // "UNTIL THE TWO HAVE FIRST BEEN Ra + Rb + 5 m APART" IS SAID OF A PAIR THAT HAS MET (the island fuzzer's seed
     // 294). U5 opens a pair also for a vessel the newcomer "would reach ballistically within 30 s": those two ARE
     // that far apart when the pair begins. Read at the next report, the clearance ended the pair before the two
     // met: contact was live again, and 5.6 s later a piloted ship was inside the ship that had appeared 35 m
     // ahead of it. A pair ends by clearance when the two are that far apart AND no longer reach each other within
     // `materialiseReachTime`: what opened it has passed.
-    const apart = sep !== null && sep.distance >= a.radius + b.radius + u.rules.claim.materialiseClearance;
+    // (Two that stand come no nearer to each other: they are apart as soon as they are not in one place.)
+    const apart = room !== null && room >= (a.landed && b.landed ? 0 : u.rules.claim.materialiseClearance);
     if (apart && !reachesBallistically(u, a, b, island.tick, u.rules.claim.materialiseReachTime)) {
       island.clearing.delete(key);
       u.effect({ kind: 'clearing', islandId: island.id, a: pair.a, b: pair.b, later: pair.later, on: false, accel: 0, tick: island.tick });
@@ -260,7 +263,7 @@ export function tickClearing(u: UniverseCore, island: IslandRec): void {
     const later = laterArrival(a, b, pair.laterByCommit, pair.tied === true);
     if (later !== pair.later) {
       pair.later = later;
-      const need = a.radius + b.radius + u.rules.claim.materialiseClearance - (sep ? sep.distance : 0);
+      const need = u.rules.claim.materialiseClearance - (room ?? -(a.radius + b.radius));
       const t = u.rules.claim.clearingTime;
       u.effect({ kind: 'clearing', islandId: island.id, a: pair.a, b: pair.b, later, on: true, accel: Math.min(u.rules.claim.clearingAccelMax, Math.max(0, (2 * need) / (t * t))), tick: pair.sinceTick });
     }
@@ -554,7 +557,7 @@ export function commit(u: UniverseCore, islandId: string, epoch: number, vesselI
     u.write({ kind: 'worldline', row: { vesselId, kind: 'conic', bodyId: rec.bodyId, fromTick: rec.headTick, toTick: island.tick, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz }, samples: null } });
     u.setState(rec, island.tick, s.bodyId, false, s.r, s.v);
   } else {
-    u.setState(rec, island.tick, rec.bodyId, true, { x: rec.x, y: rec.y, z: rec.z }, { x: 0, y: 0, z: 0 });
+    u.setState(rec, island.tick, rec.bodyId, true, { x: rec.x, y: rec.y, z: rec.z }, { x: 0, y: 0, z: 0 }, rec.foot);
   }
   // The reservation has done its work: from here the vessel is the island's like any other member.
   rec.reservation = null;
@@ -587,8 +590,8 @@ export function commit(u: UniverseCore, islandId: string, epoch: number, vesselI
   for (const copyId of [...island.copies.keys()].sort()) {
     if (together !== null && together.has(copyId)) continue;
     const other = u.vessels.get(copyId);
-    const sep = other ? u.separation(rec, other, island.tick) : null;
-    if (other && sep && sep.distance < rec.radius + other.radius) beginClearing(u, island, rec, other);
+    const room = other ? roomBetween(u, rec, other, island.tick) : null;
+    if (other && room !== null && room < 0) beginClearing(u, island, rec, other);
   }
   return { ok: true };
 }

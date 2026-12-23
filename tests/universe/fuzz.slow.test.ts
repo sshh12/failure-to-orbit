@@ -56,8 +56,8 @@ interface Model {
   ever: Set<string>;
   n: number;
   reqId: number;
-  /** A jump that was accepted: the vessel and the tick it arrived at, to check the arrival rule against. */
-  arrivals: { vesselId: string; tick: number }[];
+  /** A jump that was accepted: the vessel and the tick it arrived at, to check the arrival rule against. `home`: it came home, where ships of its own company may be nearer. */
+  arrivals: { vesselId: string; tick: number; home?: true }[];
   /** What a player sees of the pads (./padView.ts): looked at after every operation, its faults counted, not thrown. */
   pads: PadWatch;
   seed: number;
@@ -392,7 +392,7 @@ const HOME_OPERATIONS: typeof OPERATIONS = [...OPERATIONS, ['home', 6, (m) => {
   if (a.proposalId) for (const other of ACCOUNTS) if (m.rg.u.pilots.has(other) && m.next() < 0.8) m.rg.u.timeRequest(other, 0, { kind: 'reply', proposalId: a.proposalId, accept: m.next() < 0.8 });
   const came = vesselId !== null && m.rg.u.vessels.get(vesselId)?.clockId === 'live' && clock.kind !== 'live';
   if (a.ok && !a.proposalId && (!came || m.rg.u.vessels.get(vesselId)!.headTick !== live)) throw new Error(`${account} came home and ${vesselId} is not at the live tick`);
-  if (came) m.arrivals.push({ vesselId, tick: live });
+  if (came) m.arrivals.push({ vesselId, tick: live, home: true });
   m.log.push(`home ${account} -> ${came ? 'ok' : a.ok ? 'proposed' : a.reason}`);
 }]];
 
@@ -558,13 +558,14 @@ function invariants(m: Model): void {
       const owners = u.ownersOf(other);
       const strangers = owners.length > 0 && !owners.every((o) => u.pilotsAboard(rec.id).some((p) => p.accountId === o || u.accounts.get(p.accountId)?.links.has(o)));
       if (strangers && arrival.tick > live + u.rules.time.advanceLimitDefault * TPS) continue;
+      const clearance = arrival.home && owners.length > 0 && !strangers ? u.rules.claim.materialiseClearance - 0.5 : u.rules.time.jumpArrivalClearance - 5;
       for (let s = 0; s <= u.rules.time.jumpArrivalLookahead * 4; s++) {
         const tick = arrival.tick + s * 30;
         const a = stateOf(m.rg, rec.id, tick);
         const b = stateOf(m.rg, other.id, tick);
         if (!a || !b) break;
         const d = v3.dist(a.r, b.r);
-        if (d < rec.radius + other.radius + u.rules.time.jumpArrivalClearance - 5) {
+        if (d < rec.radius + other.radius + clearance) {
           const w = solidWindow(u, other, new Set(u.pilotsAboard(rec.id).map((p) => p.accountId)), tick);
           if (tick <= w.toTick) fail(`a jump of ${rec.id} arrived ${d.toFixed(1)} m from ${other.id}, ${s / 4} s after the arrival`);
         }

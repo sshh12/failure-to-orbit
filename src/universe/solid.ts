@@ -6,6 +6,7 @@ import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
 import type { UniverseCore } from './core';
+import { craftText } from './pilotList';
 import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
 
 /** Why a solid window ends where it ends. */
@@ -177,6 +178,22 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
   // The vessels and the owners that hold the limit, BY ID: the answer (and the text made of it) does not depend
   // on the order the vessels came onto the clock (review 1, finding 3's list of decisions by insertion order).
   return least === null ? null : { tick: Math.min(least, guardTick(u)), vesselIds: vesselIds.sort(), accountIds: accountIds.sort() };
+}
+
+/** The crafts of `rec` whose owner is among `accountIds`, as another pilot is told of them. */
+const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && accountIds.includes(c.ownerId) && c.parent === null).map((c) => craftText(u, c));
+
+/**
+ * Why a clock goes no further ahead with what it carries, and what helps: whose craft it is, and that she lets go of it first.
+ * `limit`: the vessels that hold it, and the accounts that have not agreed.
+ */
+export function carryText(u: UniverseCore, limit: { vesselIds: readonly string[]; accountIds: readonly string[] }): string {
+  const recs = limit.vesselIds.map((id) => u.vessels.get(id));
+  const names = recs.flatMap((rec) => craftsOf(u, rec, limit.accountIds));
+  const docked = recs.some((rec) => rec !== undefined && u.pilotsAboard(rec.id).length > 0);
+  const what = names.length > 0 ? names.join(' and ') : 'Another ship';
+  const many = names.length > 1;
+  return docked ? `${what} ${many ? 'are' : 'is'} docked to you and stay${many ? '' : 's'} in the present unless the owner${many ? 's agree' : ' agrees'}: undock first` : `${what} ${many ? 'stay' : 'stays'} in the present unless the owner${many ? 's agree' : ' agrees'}: move away from ${many ? 'them' : 'it'} first`;
 }
 
 /** How a vessel exists for a viewer, with the label and the one action that makes it reachable (5.4). */

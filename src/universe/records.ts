@@ -287,6 +287,9 @@ export class VesselRec {
     this.massKg = massKg;
   }
 
+  /** How far it reaches over the ground it stands on, m, in eight directions from east through north (./footprint.ts); null: not at rest, or not measured yet. */
+  foot: readonly number[] | null = null;
+
   get holder(): HolderRef {
     return this.islandId === null ? { kind: 'directory' } : { kind: 'island', islandId: this.islandId };
   }

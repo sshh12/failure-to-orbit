@@ -815,12 +815,14 @@ const LENT_RULES = { ...RULES, time: { ...RULES.time, advanceLimitDefault: LENT.
 // (rules-u6-u11.test.ts, `U8.leftBehind`); 2497, an island left held for a copy that was removed
 // (rules-u1-u5.test.ts, `U4.removed.hold`); 2946, the lane's own: it did not know that a party is not limited, U2.)
 const FOUND = [75, 105, 129, 162, 200, 238, 255, 1001, 2124, 2321, 2497, 2946];
+/** Those that found one among ships that come home. */
+const FOUND_AT_HOME = [48];
 
 describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second lane)', () => {
   const shared = { denials: new Map<string, number>(), counts: new Map<string, number>(), pads: padWatch(), notAsked: new Set<string>() };
 
   it(`${SEQUENCES} seeded sequences of ${OPS} operations through UniverseHost, and the ${FOUND.length} that found a fault, hold every invariant after every operation and every second, the overlap invariant among them`, async () => {
-    const seeds = [...new Set([...Array.from({ length: SEQUENCES }, (_, k) => FROM + k), ...(process.env.FUZZ_ISLAND_FROM ? [] : FOUND)])];
+    const seeds = [...new Set([...Array.from({ length: SEQUENCES }, (_, k) => FROM + k), ...(process.env.FUZZ_ISLAND_FROM ? [] : [...FOUND, ...FOUND_AT_HOME])])];
     // (`FUZZ_ISLAND_KEEP_GOING=1`, the gate's way: a sequence that fails is written down, with its seed and
     // operation, and the run goes on to the next seed; the test fails at the end with all of them. `FUZZ_REPORT=<file>`
     // takes each failure as it happens and a line of progress every hundred sequences. `FUZZ_SEED_LOG=<file>`: a line a

@@ -563,10 +563,10 @@ export class Universe extends UniverseCore {
    * ahead of `holder.toPassive`): where it is at the island's tick when its head is not past it, no forecast of
    * before, nothing acting on it, and nobody can command it when the vessel is not controllable.
    */
-  rowSettled(vesselId: string, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, controllable: boolean): void {
+  rowSettled(vesselId: string, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, foot: readonly number[] | null, controllable: boolean): void {
     const row = this.vessels.get(vesselId);
     if (!row) return;
-    if (row.headTick <= tick) this.setState(row, tick, bodyId, landed, r, v);
+    if (row.headTick <= tick) this.setState(row, tick, bodyId, landed, r, v, foot);
     this.chains.delete(vesselId);
     row.integrated = false;
     row.inContact = false;

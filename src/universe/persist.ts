@@ -60,7 +60,7 @@ export function docOf(u: UniverseCore, table: DirectoryTable, key: string): Stor
     case 'mirror': {
       // As a list, in the order of `MIRROR` (it is written at every control tick of an island for every member it reports: no member names).
       const rec = u.vessels.get(key);
-      return rec ? [rec.headTick, rec.bodyId, rec.landed, rec.x, rec.y, rec.z, rec.vx, rec.vy, rec.vz, rec.radius, rec.massKg, rec.integrated, rec.inContact, rec.softCapture, rec.committedUpMs, rec.revision, rec.toldUpMs, rec.restSinceTick, rec.clearedTick, rec.liftoffTick] : null;
+      return rec ? [rec.headTick, rec.bodyId, rec.landed, rec.x, rec.y, rec.z, rec.vx, rec.vy, rec.vz, rec.radius, rec.massKg, rec.integrated, rec.inContact, rec.softCapture, rec.committedUpMs, rec.revision, rec.toldUpMs, rec.restSinceTick, rec.clearedTick, rec.liftoffTick, rec.foot === null ? null : [...rec.foot]] : null;
     }
     case 'chain': {
       const chain = u.chains.get(key);
@@ -309,6 +309,7 @@ function stateInto(rec: VesselRec, live: VesselLive): void {
   }
   rec.radius = live.radius;
   rec.massKg = live.massKg;
+  rec.foot = live.foot;
   rec.integrated = live.integrated;
   rec.inContact = live.inContact;
   rec.softCapture = live.softCapture;
@@ -342,6 +343,7 @@ function mirrorInto(rec: VesselRec, m: readonly StoredValue[]): void {
   rec.restSinceTick = m[17] as number | null;
   rec.clearedTick = m[18] as number | null;
   rec.liftoffTick = m[19] as number | null;
+  rec.foot = m[20] as number[] | null;
 }
 
 /** A row of the store as the record it was. A row written before `live` existed (no restart needs one of those: a store begins with this contract) has its index columns alone. */

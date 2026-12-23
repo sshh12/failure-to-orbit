@@ -8,11 +8,12 @@
  */
 import type { Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
-import { releaseCopy, tickClaims, tickClearing } from './claims';
+import { beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './expiry';
 import { watchFate } from './fates';
+import { sameFoot } from './footprint';
 import { sendHome } from './homecoming';
 import { DIRECTORY_ACCOUNT, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type VesselRec } from './records';
 import { rescreenAgainst } from './screening';
@@ -33,6 +34,8 @@ export interface VesselReport {
   replan: boolean;
   radius?: number;
   massKg?: number;
+  /** Its footprint while it is at rest (./footprint.ts). */
+  foot?: readonly number[] | null;
   /**
    * The island does not integrate it: it is on its conic (on rails; the island says `replan` whenever it goes on
    * rails or leaves them, so the row holds a state of that conic) or at rest where it rests. A host says so; a
@@ -184,9 +187,9 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
     // (Only for a vessel that is ALONE in its island: where an island holds more, the rules that measure its vessels
     // and copies against each other at its reports read the rows as of the report: `tickClearing`, `tickClaims`.
     // Found by the island fuzzer's gate, seed 196: a U5 pair judged on a row that stood at an older tick.)
-    const same = r.still === true && island.vessels.size === 1 && island.copies.size === 0 && !moved && rec.integrated === r.integrated && rec.inContact === r.inContact && rec.softCapture === r.softCapture && (r.radius === undefined || r.radius === rec.radius) && (r.massKg === undefined || r.massKg === rec.massKg) && tick >= rec.headTick;
+    const same = r.still === true && island.vessels.size === 1 && island.copies.size === 0 && !moved && rec.integrated === r.integrated && rec.inContact === r.inContact && rec.softCapture === r.softCapture && (r.radius === undefined || r.radius === rec.radius) && (r.massKg === undefined || r.massKg === rec.massKg) && sameFoot(r.foot ?? null, rec.foot) && tick >= rec.headTick;
     if (same) continue;
-    u.setState(rec, tick, r.bodyId, r.landed, r.r, r.v);
+    u.setState(rec, tick, r.bodyId, r.landed, r.r, r.v, r.foot);
     u.touchLive(rec);
     if (due) {
       rec.toldUpMs = u.up;
@@ -359,10 +362,10 @@ export function toReduced(u: UniverseCore, vesselId: string, measuredDebris = fa
  * air on a coast, or come to rest (`landed`): it is PASSIVE from that tick, at its head, with the clock that
  * paced it watching its next fate.
  */
-export function reportReduced(u: UniverseCore, vesselId: string, tick: number, state: { bodyId: string; landed: boolean; r: Vec3; v: Vec3 }, coasting: boolean): boolean {
+export function reportReduced(u: UniverseCore, vesselId: string, tick: number, state: { bodyId: string; landed: boolean; r: Vec3; v: Vec3; foot?: readonly number[] | null }, coasting: boolean): boolean {
   const rec = u.vessels.get(vesselId);
   if (!rec || rec.status !== 'reduced' || tick < rec.headTick) return false;
-  u.setState(rec, tick, state.bodyId, state.landed, state.r, state.v);
+  u.setState(rec, tick, state.bodyId, state.landed, state.r, state.v, state.foot);
   u.chains.delete(rec.id);
   if (!coasting) return true;
   const pacing = rec.clockId;
@@ -495,6 +498,7 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
     }
   }
   gone.copies.clear();
+  const pairs = [...gone.clearing.keys()].sort().map((key) => gone.clearing.get(key)!);
   for (const [key, pair] of gone.clearing) keep.clearing.set(key, pair);
   keep.mergeTick = null;
   keep.mergeWith = null;
@@ -508,6 +512,11 @@ export function completeMerge(u: UniverseCore, aId: string, bId: string): Island
   for (const { copy, held } of came) {
     if (!held) u.effect({ kind: 'admit', islandId: keep.id, vesselId: copy.vesselId, tick, admittedFromHead: copy.admittedFromHead });
     if (copy.reservation === 'granted') islandInput(u, keep, { ...stamp(keep), kind: 'reservation', vesselId: copy.vesselId, state: 'granted' });
+  }
+  // (Every pair that came stands in the kept island's record: the island itself is told, or it has contact on between the two.)
+  for (const pair of pairs) {
+    const [first, second] = [u.vessels.get(pair.a), u.vessels.get(pair.b)];
+    if (first && second) beginClearing(u, keep, first, second);
   }
   return keep;
 }

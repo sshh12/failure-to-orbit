@@ -322,6 +322,12 @@ export class DirectoryCore implements DirectoryDoor {
   /** What the directory decided for the sessions: the stream of the host that carries an effect out says it here (`StreamOptions.told`). */
   effect(e: Effect, at: number): void {
     this.docs!.effect(e, at);
+    // (The record of a ship that came home states its times: its owners are told it with their next, not at the interval.)
+    const home = e.kind === 'home' ? this.u.vessels.get(e.vesselId) : undefined;
+    if (home) {
+      const owners = this.u.ownersOf(home);
+      for (const s of this.seats.values()) if (owners.includes(s.accountId)) s.shipsDue = true;
+    }
   }
 
   say(m: FromShard): void {

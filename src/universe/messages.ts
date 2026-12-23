@@ -2115,6 +2115,7 @@ export class IslandStream implements HostListener {
       case 'padReleased':
       case 'spawnQueued':
       case 'seatResult':
+      case 'home':
         this.told(e, ++this.sequence);
         return;
       default:

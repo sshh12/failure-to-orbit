@@ -318,4 +318,21 @@ describe('the warp key of a docked pair on the live clock', () => {
     rg.wait(rg.u.rules.time.readyCheckTime + 1);
     expect(clockOf(rg, 'bob')).toBe(rg.u.live);
   });
+
+  it('whose pilot has left the ship: neither a warp nor a jump takes it ahead, and what she reads says whose ship it is and what helps', async () => {
+    const rg = await rig(undefined, undefined, undefined, null, true);
+    const s = circular(rg.mu, 12_000_000);
+    ship(rg, 'kestrel', 'ann', s);
+    ship(rg, 'heron', 'bob', { r: { ...s.r, x: s.r.x + 1000 }, v: s.v });
+    fly(rg, 'ann', 'kestrel');
+    fly(rg, 'bob', 'heron');
+    dock(rg);
+    rg.u.leave('bob');
+    rg.wait(1);
+    const words = /^BOB's .+ is docked to you and stays in the present unless the owner agrees: undock first$/;
+    expect(ask(rg, 'ann', { kind: 'jumpToTick', tick: rg.u.liveTick() + 3600 * TPS })).toMatchObject({ ok: false, reason: expect.stringMatching(words) });
+    warp(rg, 'ann', 50);
+    rg.wait(20);
+    expect(clockOf(rg, 'ann').limitedBy?.text).toMatch(words);
+  });
 });

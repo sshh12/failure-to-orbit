@@ -316,7 +316,7 @@ describe('the vacant helm of a docked parked ship is no way round the carry limi
     expect(advanceLimitTicks(rg.u, assembly, new Set(['mal']))).toBe(t.advanceLimitDefault * TPS);
     // A JUMP past it is refused with the tick the limit allows, and nothing moves.
     const at = rg.u.tickOf(clock);
-    expect(rg.u.timeRequest('mal', at, { kind: 'jumpToTick', tick: rg.u.liveTick() + 40 * DAY })).toMatchObject({ ok: false, reason: 'Past the carry limit: an owner aboard has not agreed', alternativeTick: rg.u.liveTick() + t.advanceLimitDefault * TPS });
+    expect(rg.u.timeRequest('mal', at, { kind: 'jumpToTick', tick: rg.u.liveTick() + 40 * DAY })).toMatchObject({ ok: false, reason: expect.stringMatching(/^bob's ferry is docked to you and stays in the present unless the owner agrees: undock first$/), alternativeTick: rg.u.liveTick() + t.advanceLimitDefault * TPS });
     expect(rg.u.tickOf(clock)).toBe(at);
     expect(assembly.headTick).toBeLessThanOrEqual(at);
     // THE MAXIMUM RATE: granted (the craft is the stranger's to fly), and the clock is planned to stop at the limit.

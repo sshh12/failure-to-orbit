@@ -16,12 +16,12 @@ import { askedBy, scheduleTick } from './clock';
 import { arrivalConcerns, dropClockIfEmpty, forkVessel, mayLeave, moveVesselToClock, ownSituation, planClock, rebind, settle, shipText, slowTo, touchClock, withdraw } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
-import { comeHome, mayComeHome } from './homecoming';
+import { comeHome, mayComeHome, sendHome } from './homecoming';
 import { joinDistance, toPassive } from './islands';
 import { padHolds } from './pads';
 import { TPS, byAccount, byVessel, msOf, ticksOf, type ClockRec, type PendingPrompt, type PilotRec, type ProposalRec, type TimeAnswer, type VesselRec } from './records';
 import { screenAgainstClock, screenVessel } from './screening';
-import { carryLimit, joinWait, partyOf } from './solid';
+import { carryLimit, carryText, joinWait, partyOf } from './solid';
 import { atLevers, forkLostMembers, handsOn, hasHands, seatPilot, strikeAcceptance } from './sessions';
 import { timerKind } from './timers';
 
@@ -611,8 +611,8 @@ export function dockedWith(u: UniverseCore, rec: VesselRec, accountIds: readonly
   return u.pilotsAboard(rec.id).filter((p) => p.connected && !accountIds.includes(p.accountId) && !accountIds.includes(u.accountRec(p.accountId)?.follow ?? ''));
 }
 
-/** A check of a jump of one coasting vessel from `fromTick` to `toTick` (U8): the reason it is refused and the latest clean tick, or null. */
-export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonly string[], fromTick: number, toTick: number): TimeAnswer | null {
+/** A check of a jump of one coasting vessel from `fromTick` to `toTick` (U8): the reason it is refused and the latest clean tick, or null. `carries` false: whose craft go along is judged by the caller. */
+export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonly string[], fromTick: number, toTick: number, carries = true): TimeAnswer | null {
   const t = u.rules.time;
   if (rec.integrated || rec.inContact || rec.softCapture) return refuse('Only a coasting vessel can jump');
   const cap = u.liveTick() + ticksOf(t.leadCap);
@@ -626,12 +626,14 @@ export function jumpRefusal(u: UniverseCore, rec: VesselRec, accountIds: readonl
   const docked = dockedWith(u, rec, accountIds).map((p) => u.callsignOf(p.accountId));
   if (docked.length > 0) return refuse(`${docked.join(' and ')} ${docked.length > 1 ? 'are' : 'is'} docked to you: undock first`);
   let carry: number | null = null;
-  for (const c of rec.crafts) {
+  const unasked: string[] = [];
+  for (const c of carries ? rec.crafts : []) {
     if (c.ownerId === null || accepting.has(c.ownerId)) continue;
     const at = u.liveTick() + u.advancePolicyTicks(c);
+    if (toTick > at) unasked.push(c.ownerId);
     if (carry === null || at < carry) carry = at;
   }
-  if (carry !== null && toTick > carry) return refuse('Past the carry limit: an owner aboard has not agreed', Math.max(fromTick, carry));
+  if (carry !== null && toTick > carry) return refuse(carryText(u, { vesselIds: [rec.id], accountIds: unasked }), Math.max(fromTick, carry));
   if (rec.landed) return null;
   const lookahead = ticksOf(t.jumpArrivalLookahead);
   const chain = u.chainOf(rec, toTick + lookahead);
@@ -1055,6 +1057,9 @@ function unlink(u: UniverseCore, pilot: PilotRec, other: string): TimeAnswer {
     if (their) unfollowed(u, their, null);
     theirs.follow = null;
   }
+  // (What the one parked ahead waited there for the other to come to: it does so no longer.)
+  sendHome(u, pilot.accountId);
+  sendHome(u, other);
   const clock = pilot.clockId !== null ? u.clockOf(pilot.clockId) : null;
   if (clock) {
     rebind(u, clock);
@@ -1139,8 +1144,8 @@ function askAdvance(u: UniverseCore, pilot: PilotRec, clock: ClockRec, tick: num
     const rec = u.vessels.get(id);
     if (!rec || rec.status === 'passive' || rec.status === 'tombstone') continue;
     if (rec.integrated || rec.inContact || rec.softCapture) return refuseNow(`${id} is not coasting`);
-    const refusal = jumpRefusal(u, rec, members, groupTick, tick);
-    if (refusal && !/carry limit/.test(refusal.reason ?? '')) return refuseNow(refusal.reason ?? 'The way is not clean', refusal.alternativeTick);
+    const refusal = jumpRefusal(u, rec, members, groupTick, tick, false);
+    if (refusal) return refuseNow(refusal.reason ?? 'The way is not clean', refusal.alternativeTick);
   }
   // Within the group's carry limit, counting as accepted only those who could accept: the bound pilots who are not idle.
   const couldAccept = new Set<string>(members.filter((m) => group.members.get(m)!.bound || group.hostAccountId === m).filter((m) => !u.isIdle(m)));
@@ -1211,8 +1216,8 @@ function finishAdvance(u: UniverseCore, group: ClockRec, proposal: ProposalRec, 
   for (const id of [...group.vessels].sort()) {
     const rec = u.vessels.get(id);
     if (!rec || rec.status === 'passive' || rec.status === 'tombstone') continue;
-    const refusal = jumpRefusal(u, rec, [...members, ...proposal.accepted], groupTick, toTick);
-    if (refusal && !/carry limit/.test(refusal.reason ?? '')) return fail(refusal.reason ?? 'The way is not clean');
+    const refusal = jumpRefusal(u, rec, [...members, ...proposal.accepted], groupTick, toTick, false);
+    if (refusal) return fail(refusal.reason ?? 'The way is not clean');
   }
   // (Guests were not asked: they stay at the time they are in.)
   const kept = shedGuests(u, group, group.hostAccountId ?? '', groupTick, group.rate);
