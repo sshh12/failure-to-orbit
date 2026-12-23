@@ -86,7 +86,7 @@ import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { CREW_LOST_BY } from '@/sim/dynamics/failure';
 import { anyPending, cloneVessel, decodeVessel, encodeVessel, isControllable, launchedCraftId, libraryResolver, structureOf, type DefResolver, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
-import type { NewVessel } from './core';
+import { RecordMap, type NewVessel } from './core';
 import type { VesselReport } from './islands';
 import type { BornVessel, Piece, ShipBreak } from './lineage';
 import { clearOfPad, threatensPad } from './pads';
@@ -423,6 +423,11 @@ export function rowRadius(vessel: Vessel): number {
 /** The extent last computed for a structure, with the centre of mass it was computed about (`rowRadius`). */
 const extents = new WeakMap<object, { x: number; y: number; z: number; radius: number }>();
 
+/** Objects of one far set from two lists of it, in the set's order. */
+function inOrder(moving: readonly FarObject[], resting: readonly FarObject[] | undefined): readonly FarObject[] {
+  return resting === undefined || resting.length === 0 ? moving : [...moving, ...resting].sort((a, b) => a.order - b.order);
+}
+
 /** A conic as the five values that make it (`makeOrbit`): what a journal row and a `far` document hold of one. */
 function orbitDoc(o: Orbit): StoredValue {
   return [o.bodyId, o.mu, o.r0.x, o.r0.y, o.r0.z, o.v0.x, o.v0.y, o.v0.z, o.t0];
@@ -643,7 +648,7 @@ export class UniverseHost {
   private readonly ownerOf: ((vessel: Vessel, craftId: string) => string | null) | null;
   private readonly fars = new Map<string, FarSet>();
   /** The clock whose far set holds a vessel the directory holds. */
-  private readonly home = new Map<string, string>();
+  private readonly home = new RecordMap<string>().watched((id) => void this.farTouched.add(id));
   /** The order the vessels came into being (the order of a far set and of a session's roster). */
   private readonly orders = new Map<string, number>();
   private arrivals = 0;
@@ -704,7 +709,9 @@ export class UniverseHost {
   private readonly unwrittenFars = new Set<string>();
   /** What the store holds of every vessel the host keeps outside its islands, by vessel id; and how many of them as on their way to an island (`arriving`). */
   private readonly farWritten = new Map<string, FarWritten>();
-  private arrivingWritten = 0;
+  private readonly arrivingWritten = new Set<string>();
+  /** The vessels that came under a far set, left one or changed theirs since they were last looked at for a batch (`writeFars`). */
+  private readonly farTouched = new Set<string>();
   /** Members of an island that are copies (`clones`), by island: the WeakSet cannot be listed. */
   private readonly cloneIds = new Map<string, Set<string>>();
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
@@ -777,7 +784,7 @@ export class UniverseHost {
         event: (e) => void (this.restoring || this.deferredCalls.push(() => this.farEvent(clockId, e))),
         removed: (o, reason, ut) => void (this.restoring || this.farGone(o, reason, ut)),
         needsRun: (o, tick) => void (this.restoring || this.deferredCalls.push(() => void this.u.fateBegan(o.vessel.id, tick))),
-      }, { policy: this.policy, id: clockId });
+      }, { policy: this.policy, id: clockId, changed: (id) => void this.farTouched.add(id) });
       far.protect = (vessel) => this.protects(vessel);
       this.fars.set(clockId, far);
     }
@@ -988,10 +995,11 @@ export class UniverseHost {
     }
     if (this.cadence === null) {
       this.unwrittenFars.clear();
+      this.farTouched.clear();
       return;
     }
     // (Nothing to look at while no far set was touched and no vessel is, or was written as, on its way to an island.)
-    if (this.unwrittenFars.size > 0 || this.arriving.size > 0 || this.arrivingWritten > 0) this.writeFars();
+    if (this.unwrittenFars.size > 0 || this.arriving.size > 0 || this.arrivingWritten.size > 0) this.writeFars();
   }
 
   /** What a far object is to the store: its kind (tier, or waiting for its run). */
@@ -1004,7 +1012,8 @@ export class UniverseHost {
    * object that is new, or whose tier changed, is written whole (`dyn` and `far/<id>`); one whose conic, event,
    * body or clock changed, its document; a Reduced piece that was stepped, the tick it stands at
    * (`host/tick/<id>`: its state is its stored state stepped to there by its own model). A vessel the host no
-   * longer holds outside an island has all three deleted.
+   * longer holds outside an island has all three deleted. AN OBJECT AT REST IS LOOKED AT WHEN IT WAS TOUCHED and at no
+   * other batch: nothing of it changes by itself.
    */
   private writeFars(): void {
     const seen = new Set<string>();
@@ -1035,13 +1044,23 @@ export class UniverseHost {
       const stateTick = same && kind === 'reduced' ? w.tick : tick;
       this.put('far', id, [clockId, bodyId, kind, stateTick, bornTick, revision, order, orbit ? orbitDoc(orbit) : null, eventDoc(event), extra]);
       this.put('host', `tick/${id}`, stateTick === tick ? null : tick);
-      this.arrivingWritten += (kind === 'arriving' ? 1 : 0) - (w?.kind === 'arriving' ? 1 : 0);
+      if (kind === 'arriving') this.arrivingWritten.add(id);
+      else this.arrivingWritten.delete(id);
       this.farWritten.set(id, { object, clockId, bodyId, kind, tick: stateTick, steppedTick: tick, revision, orbit, event });
     };
+    const touched = new Map<string, FarObject[]>();
+    for (const id of this.farTouched) {
+      const clockId = this.home.get(id);
+      const o = clockId !== undefined ? this.fars.get(clockId)?.find(id) : null;
+      if (clockId === undefined || !o?.resting) continue;
+      const list = touched.get(clockId);
+      if (list) list.push(o);
+      else touched.set(clockId, [o]);
+    }
     for (const clockId of [...this.unwrittenFars].sort(byId)) {
       const far = this.fars.get(clockId);
       if (!far) continue;
-      for (const o of far.objects) {
+      for (const o of inOrder(far.moving, touched.get(clockId))) {
         if (o.removed) continue;
         const id = o.vessel.id;
         // (A copy made for an island of another clock is not here: the vessel itself is, once.)
@@ -1054,15 +1073,18 @@ export class UniverseHost {
     }
     // What the store holds of a vessel that is no longer held outside an island: gone with this batch.
     const gone: string[] = [];
-    for (const [id, w] of this.farWritten) {
-      if (seen.has(id)) continue;
-      // (Of a far set that was not looked at, the vessel is where it was.)
-      if (w.kind !== 'arriving' && !this.unwrittenFars.has(w.clockId) && this.home.get(id) === w.clockId) continue;
-      gone.push(id);
+    for (const id of new Set([...this.farTouched, ...this.arrivingWritten])) {
+      const w = this.farWritten.get(id);
+      const home = this.home.get(id);
+      // (Of a far set that was not looked at, the vessel is where it was: it is looked at with the set.)
+      if (home !== undefined && !this.unwrittenFars.has(home)) {
+        if (w?.kind !== 'arriving' && (!w || w.clockId === home)) continue;
+      } else this.farTouched.delete(id);
+      if (w && !seen.has(id)) gone.push(id);
     }
     // (By vessel id: the order the vessels came to be held in is not state.)
     for (const id of gone.sort(byId)) {
-      if (this.farWritten.get(id)?.kind === 'arriving') this.arrivingWritten--;
+      this.arrivingWritten.delete(id);
       this.farWritten.delete(id);
       this.u.write({ kind: 'dyn', vesselId: id, bytes: null });
       this.put('far', id, null);
@@ -1211,6 +1233,7 @@ export class UniverseHost {
       }
       this.unwrittenIslands.clear();
       this.unwrittenFars.clear();
+      this.farTouched.clear();
     } finally {
       this.restoring = false;
     }
@@ -1328,7 +1351,7 @@ export class UniverseHost {
       const a: Arriving = { vessel, bodyId, tick, ...(x.member !== null ? { member: addOptionsOf(x.member) } : {}), ...(x.seats !== null ? { seats: x.seats.map(seatOfDoc) } : {}) };
       this.arriving.set(id, a);
       this.farWritten.set(id, { object: a, clockId: '', bodyId, kind, tick, steppedTick: tick, revision: 0, orbit: null, event: null });
-      this.arrivingWritten++;
+      this.arrivingWritten.add(id);
       return null;
     }
     const far = this.far(clockId);
@@ -1363,6 +1386,10 @@ export class UniverseHost {
       const s = railsStateAt(o.orbit, ut);
       setFromCom(v, s.r, s.v);
       return this.fateOf(v, o.bodyId, v.r, reason, ut);
+    }
+    if (o.resting) {
+      const clock = this.u.clocks.get(at.clockId);
+      at.far.sync(o, tick ?? (clock ? this.u.tickOf(clock) : o.reducedTick));
     }
     return this.fateOf(v, o.bodyId, v.r, reason, (o.tier === 'reduced' ? o.reducedTick : tick ?? o.reducedTick) / TPS);
   }
@@ -2119,14 +2146,12 @@ export class UniverseHost {
       // (two holders of one body: the body is not given back in between, nor read again).
       to.adopt(o.vessel, o.bodyId, { tier: o.tier, waiting: o.waiting, orbit: o.orbit, railsEvent: o.railsEvent, reducedTick: o.reducedTick, bornTick: o.bornTick, revision: o.revision, order: o.order });
       at.far.discard(o);
-      at.far.objects.splice(at.far.objects.indexOf(o), 1);
+      at.far.withdraw(o);
       this.home.set(vesselId, clockId);
       return;
     }
-    at.far.objects.splice(at.far.objects.indexOf(o), 1);
-    let i = to.objects.length;
-    while (i > 0 && to.objects[i - 1]!.order > o.order) i--;
-    to.objects.splice(i, 0, o);
+    at.far.withdraw(o);
+    to.accept(o);
     this.home.set(vesselId, clockId);
   }
 
@@ -2424,7 +2449,7 @@ export class UniverseHost {
     this.cloneOf(h.id, vesselId, false);
     this.touched(h);
     const at = this.farObject(vesselId);
-    if (at) at.object.removed = true;
+    if (at) at.far.discard(at.object);
     this.home.delete(vesselId);
   }
 
@@ -3362,7 +3387,7 @@ export class UniverseHost {
     };
     const far = this.fars.get(h.clockId);
     if (far) {
-      for (const o of far.objects) {
+      for (const o of [...far.moving, ...this.restingBy(far, h.clockId, island, horizon / TPS)]) {
         if (o.removed || o.waiting || o.bodyId !== island.bodyId) continue;
         const at = this.farStateAt(far, o, tick);
         look(at.r, at.v, structureOf(o.vessel).boundingRadius);
@@ -3576,7 +3601,8 @@ export class UniverseHost {
     // (An object outside the islands is as old as the island's tick says, by the far set's own rule (`FarSet.stampAges`):
     // the age its vessel was last stamped with is of whichever island of the clock stepped last.)
     const tick = h.island.tick;
-    for (const o of this.far(h.clockId).objects) if (!o.removed && !o.controllable && over(o.vessel, ((o.waiting ? o.reducedTick : tick) - o.bornTick) / TPS)) gone.push(o.vessel.id);
+    const far = this.far(h.clockId);
+    for (const o of inOrder(far.moving, far.lighterAtRest(c.fragmentMassLimit))) if (!o.removed && !o.controllable && over(o.vessel, ((o.waiting ? o.reducedTick : tick) - o.bornTick) / TPS)) gone.push(o.vessel.id);
     for (const id of gone) this.u.remove(id, 'expired', true);
     if (gone.length > 0) this.drain();
   }
@@ -3617,10 +3643,14 @@ export class UniverseHost {
         if (!this.islands.has(h.id)) return;
       }
     }
-    // Joining: every object of the clock is brought to the tick; one about the island's body inside the join
-    // distance of a member enters it, in the far set's order, each seeing the members that joined before it.
+    // Joining: every object of the clock that moves by itself, and every one at rest that a member could be near, is
+    // brought to the tick; one about the island's body inside the join distance of a member enters it, in the far
+    // set's order, each seeing the members that joined before it.
     const tick = island.tick;
-    for (const o of far.objects.slice()) {
+    const moving = far.moving.slice();
+    let judged = inOrder(moving, this.restingBy(far, h.clockId, island, 0));
+    for (let i = 0; i < judged.length; i++) {
+      const o = judged[i]!;
       if (o.removed) continue;
       far.sync(o, tick);
       if (o.removed || o.waiting || o.bodyId !== island.bodyId) continue;
@@ -3638,12 +3668,62 @@ export class UniverseHost {
       if (!ok) continue;
       this.drain();
       changed = true;
+      // (The island reaches further from here: what rests near the member that joined is judged too, in its turn.)
+      judged = inOrder(moving, this.restingBy(far, h.clockId, island, 0)).filter((x) => x.order > o.order);
+      i = -1;
     }
     if (this.islands.has(h.id) && this.strangers(h)) changed = true;
     if (changed && this.islands.has(h.id)) {
       island.refreshMargins();
       this.row(h, 'margins', island.tick, null);
     }
+  }
+
+  /**
+   * The objects at rest in a far set that could come inside the join distance of a member of the island within
+   * `seconds` (0: that may be inside it now), in no order; it may name others beside them. Asked of the directory's
+   * index of what rests; the few that rest with a pilot aboard are no passive rows and are asked of their clock.
+   */
+  private restingBy(far: FarSet, clockId: string, island: Island, seconds: number): FarObject[] {
+    const ids = new Set<string>();
+    const { members, bodyId } = island;
+    const first = members[0] ? island.stateOf(members[0].vessel.id) : null;
+    if (first && this.u.resting.on(bodyId) > 0) {
+      let extent = 0;
+      let speed = 0;
+      for (const m of members) {
+        const s = island.stateOf(m.vessel.id)!;
+        extent = Math.max(extent, v3.dist(s.r, first.r) + structureOf(m.vessel).boundingRadius);
+        speed = Math.max(speed, this.overGround(bodyId, s.r, s.v));
+      }
+      for (const id of this.u.resting.near(bodyId, first.r, island.tick, this.reachAtRest(bodyId, extent, speed, seconds))) ids.add(id);
+    }
+    for (const id of this.u.clocks.get(clockId)?.vessels ?? []) if (this.u.vessels.get(id)?.landed) ids.add(id);
+    const out: FarObject[] = [];
+    for (const id of ids) {
+      const o = far.find(id);
+      if (o?.resting) out.push(o);
+    }
+    return out;
+  }
+
+  /** Speed over the turning ground of `bodyId`, m/s: what closes on a thing at rest there. */
+  private overGround(bodyId: string, r: Vec3, v: Vec3): number {
+    return v3.dist(v, v3.cross(this.u.system.spin(bodyId), r));
+  }
+
+  /**
+   * How far from a point of an island a thing at rest can stand and still come inside the join distance of a member
+   * within `seconds`, m: the members lie within `extent` of the point and cross the ground at `speed` at most. A thing
+   * further off is carried by the body at another speed, by the turn of the body over the distance.
+   */
+  private reachAtRest(bodyId: string, extent: number, speed: number, seconds: number): number {
+    const c = this.u.rules.claim;
+    const closing = seconds + c.joinClosingTime;
+    const turn = 1 - closing * v3.len(this.u.system.spin(bodyId));
+    // (The radius of a row is about its centre of mass, that of a vessel about its origin: twice the row's bounds both.)
+    const reach = extent + 2 * this.u.resting.widestOn(bodyId) + c.joinDistanceBase + closing * speed + 0.5 * c.reachAcceleration * seconds * seconds;
+    return turn > 0.1 ? (reach / turn) * (1 + 1e-6) : Infinity;
   }
 
   /**
@@ -3780,6 +3860,10 @@ export class UniverseHost {
     }
     for (const id of grid.ahead) look(id, true);
     for (const id of u.wanderers) look(id, false);
+    if (u.resting.on(island.bodyId) > 0) {
+      const reach = this.reachAtRest(island.bodyId, extent, this.overGround(island.bodyId, anchor.r, anchor.v), seconds);
+      for (const id of u.resting.near(island.bodyId, anchor.r, tick, reach)) look(id, false);
+    }
     return out.sort();
   }
 
@@ -4425,7 +4509,7 @@ export class UniverseHost {
       }
       // (Or whose islands all rest: what moves outside them does not wait for their next landing.)
       if ([...this.islands.values()].some((x) => x.clockId === clockId && !resting.has(x)) || far.terrainHeld()) continue;
-      if (!far.objects.some((o) => !o.removed && (o.tier === 'reduced' || o.railsEvent !== null))) continue;
+      if (!far.moving.some((o) => !o.removed && (o.tier === 'reduced' || o.railsEvent !== null))) continue;
       const tick = clock.unpaced ? this.farTick(far) + deferred : this.u.tickOf(clock);
       this.unwrittenFars.add(clockId);
       far.advanceTo(tick);

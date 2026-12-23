@@ -190,6 +190,7 @@ export function reportIsland(u: UniverseCore, islandId: string, epoch: number, t
     if (due) {
       rec.toldUpMs = u.up;
       rec.revision++;
+      u.rowsChanged.add(rec.id);
       u.effect({ kind: 'census', vesselId: rec.id });
     }
     rec.integrated = r.integrated;

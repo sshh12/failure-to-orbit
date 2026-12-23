@@ -21,6 +21,7 @@ import { committedTick, newClock, scheduleTick } from './clock';
 import { assertIssuedId, type CraftIdSource } from '@/sim/vessel';
 import { changedBeyondState, collectState, loadState } from './persist';
 import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
+import { RestingIndex } from './resting';
 import { timerDue, type TimerArg } from './timers';
 
 /** Entries of `shellLog` kept (a cache bound, not a rule: a kept screening that is older is made again). */
@@ -53,6 +54,27 @@ export class RecordMap<V> extends Map<string, V> {
   override clear(): void {
     if (this.mark) for (const key of this.keys()) this.mark(key);
     super.clear();
+  }
+}
+
+/** Changed rows kept for a reader that does not come back; past it the reader looks at every row again. */
+const CHANGED_ROWS_KEPT = 16_384;
+
+/** Which rows changed since a reader last took them. Nothing is kept before the first reader, nor for one that stays away. */
+export class ChangedRows {
+  private ids: Set<string> | null = null;
+
+  add(id: string): void {
+    if (this.ids === null) return;
+    this.ids.add(id);
+    if (this.ids.size > CHANGED_ROWS_KEPT) this.ids = null;
+  }
+
+  /** The ids of the rows that changed (or are gone) since the last call; null: every row has to be looked at. */
+  take(): ReadonlySet<string> | null {
+    const ids = this.ids;
+    this.ids = new Set();
+    return ids;
   }
 }
 
@@ -312,8 +334,12 @@ export class UniverseCore {
   shellSeq = 0;
   /** What the screenings have cost so far, counted (a measure for an operator and the suites; no rule reads it): rows of a shell whose band and path were asked. */
   readonly screenWork = { rowsAsked: 0 };
-  /** Passive vessels whose chain can leave its first conic (a sphere of influence, a horizon), and landed ones. */
+  /** Passive vessels whose chain can leave its first conic (a sphere of influence, a horizon). */
   readonly wanderers = new Set<string>();
+  /** Passive vessels at rest on a body, by body and place, whatever clock paces them (./resting.ts). */
+  readonly resting: RestingIndex;
+  /** The rows a reader of the whole directory has to look at again (the public census): empty until one asks. */
+  readonly rowsChanged = new ChangedRows();
   /** Passive vessels with a pacing clock and a horizon to watch (U13), by pacing clock id. */
   readonly fateWatch = new Map<string, Set<string>>();
   /** A removal, a fate or an attach of a vessel is in progress: no reservation is granted meanwhile (U4). */
@@ -402,6 +428,7 @@ export class UniverseCore {
   constructor(deps: UniverseDeps, stored: StoredUniverse | null = null) {
     this.defs = deps.defs;
     this.system = deps.system;
+    this.resting = new RestingIndex(deps.system);
     this.rules = deps.rules;
     this.time = deps.time;
     this.storage = deps.storage;
@@ -909,6 +936,10 @@ export class UniverseCore {
   setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
     if (tick < rec.headTick) throw new Error(`universe: head of "${rec.id}" would decrease from ${rec.headTick} to ${tick} (U1)`);
     this.changed.mirrors.add(rec.id);
+    // (A row stated under the passive index stays in the part of it that fits where it is.)
+    const indexed = this.resting.has(rec.id) || (landed && (this.wanderers.has(rec.id) || this.shells.get(rec.bodyId)?.has(rec.id) === true));
+    if (indexed) this.unindexPassive(rec);
+    if (rec.bodyId !== bodyId) this.rowsChanged.add(rec.id);
     rec.headTick = tick;
     rec.bodyId = bodyId;
     rec.landed = landed;
@@ -918,6 +949,7 @@ export class UniverseCore {
     rec.vx = v.x;
     rec.vy = v.y;
     rec.vz = v.z;
+    if (indexed) this.indexPassive(rec);
   }
 
   /** The row as it is written ahead. */
@@ -993,6 +1025,7 @@ export class UniverseCore {
   writeRow(rec: VesselRec): void {
     rec.revision++;
     this.changed.rows.add(rec.id);
+    this.rowsChanged.add(rec.id);
     this.effect({ kind: 'census', vesselId: rec.id });
   }
 
@@ -1025,6 +1058,7 @@ export class UniverseCore {
     this.leaveClock(rec);
     this.unindexOwners(rec);
     this.vessels.delete(rec.id);
+    this.rowsChanged.add(rec.id);
     this.goneIds.add(rec.id);
     this.chains.delete(rec.id);
     this.coasts.delete(rec.id);
@@ -1105,13 +1139,14 @@ export class UniverseCore {
 
   /** True when the row coasts on a closed orbit that is clear for ever (a member of its body's shell set). */
   private clearOrbit(rec: VesselRec): boolean {
-    if (rec.landed) return false;
     const body = this.system.body(rec.bodyId);
     return orbitClearForEver(this.system, makeOrbit(rec.bodyId, body.mu, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz }, rec.headTick / TPS));
   }
 
   indexPassive(rec: VesselRec): void {
-    if (this.clearOrbit(rec)) {
+    this.rowsChanged.add(rec.id);
+    if (rec.landed) this.resting.add(rec);
+    else if (this.clearOrbit(rec)) {
       let set = this.shells.get(rec.bodyId);
       if (!set) this.shells.set(rec.bodyId, (set = new Set()));
       set.add(rec.id);
@@ -1121,6 +1156,8 @@ export class UniverseCore {
   }
 
   unindexPassive(rec: VesselRec): void {
+    this.rowsChanged.add(rec.id);
+    this.resting.delete(rec.id);
     this.shells.get(rec.bodyId)?.delete(rec.id);
     this.wanderers.delete(rec.id);
   }

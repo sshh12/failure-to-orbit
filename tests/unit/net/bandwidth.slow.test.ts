@@ -760,7 +760,7 @@ describe('the budget against real frames, per scenario', () => {
     }
     // The public census of one sphere: 10,000 coasting ships in one snapshot document (its own string table).
     const entries = Array.from({ length: 10_000 }, (_, i) => coastingEntry(i, 1_000_000_000));
-    const doc = encodeDocument({ type: 'censusSnapshot', soi: 'earth', seq: 1, wallMs: 1_763_000_000_000, tick: 1_000_000_000, pollAfterS: 30, entries });
+    const doc = encodeDocument({ type: 'censusSnapshot', soi: 'earth', seq: 1, wallMs: 1_763_000_000_000, tick: 1_000_000_000, pollAfterS: 30, entries, unlisted: null });
     console.log(`ten docking vessels, all steering: worst ${worst} B, mean ${(sum / n).toFixed(1)} B; census of 10,000 objects: ${(doc.length / 1000).toFixed(0)} kB (${(doc.length / 10_000).toFixed(1)} B per object)`);
     expect(worst).toBeLessThanOrEqual(300);
     // ARCHITECTURE 14 plans 840 kB: met since names and callsigns left the documents (lead decision, 2026-11-17).

@@ -177,7 +177,10 @@ export function settle(u: UniverseCore, rec: VesselRec, tick: number): void {
   const all = (): boolean => [...island!.vessels].every((id) => id === rec.id || (u.vessels.get(id)?.headTick ?? tick) >= tick);
   if (island && island.tick < tick && (island.mergeTick === null || tick <= island.mergeTick) && all()) island.tick = tick;
   if (tick <= rec.headTick || rec.landed) {
-    if (rec.landed && tick > rec.headTick) rec.headTick = tick;
+    if (rec.landed && tick > rec.headTick) {
+      rec.headTick = tick;
+      if (u.resting.has(rec.id)) u.resting.add(rec);
+    }
     return;
   }
   const s = localState(u, rec, tick);

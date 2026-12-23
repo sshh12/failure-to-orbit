@@ -321,6 +321,7 @@ function atTimeout(u: UniverseCore, island: IslandRec, key: string, pair: Cleari
     later.committedUpMs = u.up;
     later.toldUpMs = u.up;
     later.revision++;
+    u.rowsChanged.add(later.id);
     u.effect({ kind: 'relocate', islandId: island.id, vesselId: later.id, awayFrom: earlier.id, dr: place.dr, dv: place.dv, distance: place.distance, tick: island.tick });
     u.effect({ kind: 'census', vesselId: later.id });
     const pilots = u.pilotsAboard(later.id).map((p) => p.accountId);

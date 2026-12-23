@@ -302,7 +302,7 @@ export class NearSet extends FarSet {
   }
 
   private objectOf(vessel: Vessel, bodyId: string, tick: number): FarObject {
-    return { vessel, bodyId, tier: 'reduced', orbit: null, railsEvent: null, reducedTick: tick, bornTick: tick - Math.round(vessel.age * TICKS_PER_SECOND), revision: 0, controllable: false, env: new IslandEnv(this.nearFrames.terrain, null), removed: false, waiting: false, order: this.order++, ground: false };
+    return { vessel, bodyId, tier: 'reduced', orbit: null, railsEvent: null, reducedTick: tick, bornTick: tick - Math.round(vessel.age * TICKS_PER_SECOND), revision: 0, controllable: false, env: new IslandEnv(this.nearFrames.terrain, null), removed: false, waiting: false, order: this.order++, resting: false, ground: false };
   }
 
   // ------------------------------------------------------------------------------------- the structure

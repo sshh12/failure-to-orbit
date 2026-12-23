@@ -126,14 +126,17 @@ function insideKeepOut(u: UniverseCore, pad: PadRec, rec: VesselRec): boolean {
 /**
  * EVERYTHING AT REST INSIDE A KEEP-OUT, ATTENDED OR NOT (lead decision F15; review 1, finding 15: a landed
  * craft with its pilot aboard on a pad's centre was neither recovered nor a reason to close the pad, and a
- * launch was seated on it). The landed rows that stand on no pad of their own: the passive ones (`wanderers`)
- * AND THE LANDED VESSELS OF THE ISLANDS, whoever is aboard, by id.
+ * launch was seated on it). The landed rows that stand on no pad of their own: the passive ones near any of
+ * `pads` (`UniverseCore.resting`; those that carry a time of the range wherever they stand) AND THE LANDED
+ * VESSELS OF THE ISLANDS, whoever is aboard, by id.
  */
-function restingRows(u: UniverseCore): VesselRec[] {
+function restingRows(u: UniverseCore, pads: Iterable<PadRec>): VesselRec[] {
+  const near = new Set<string>(u.resting.timed);
+  for (const pad of pads) for (const id of u.resting.around(pad.bodyId, pad.latitude, pad.longitude, pad.keepOutRadius)) near.add(id);
   const out: VesselRec[] = [];
-  for (const id of u.wanderers) {
+  for (const id of near) {
     const rec = u.vessels.get(id);
-    if (rec && rec.landed && rec.pad === null) out.push(rec);
+    if (rec && rec.pad === null) out.push(rec);
   }
   // (By island and vessel id: who is told and recovered first does not follow the order things were made in.)
   for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
@@ -148,7 +151,7 @@ function restingRows(u: UniverseCore): VesselRec[] {
 }
 
 /** How long the pad's keep-out stays closed by what rests in it, ticks: until the range recovers the last of it (`restRecoveryTime` from when it came to rest), and a safing at least while anything is there; 0 when it is clear. */
-function keepOutWait(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u)): number {
+function keepOutWait(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u, [pad])): number {
   const after = ticksOf(u.rules.pads.restRecoveryTime);
   let wait = 0;
   for (const rec of resting) {
@@ -162,7 +165,7 @@ function keepOutWait(u: UniverseCore, pad: PadRec, tick: number, resting: readon
 
 /** True when anything is at rest inside the pad's keep-out radius at `tick` (9.4: the pad is not free then: no spawn, not offered, the timetable waits). */
 function keepOutBlocked(u: UniverseCore, pad: PadRec, tick: number): boolean {
-  for (const rec of restingRows(u)) if (rec.headTick <= tick && insideKeepOut(u, pad, rec)) return true;
+  for (const rec of restingRows(u, [pad])) if (rec.headTick <= tick && insideKeepOut(u, pad, rec)) return true;
   return false;
 }
 
@@ -295,8 +298,9 @@ export function queuePlan(u: UniverseCore, siteId: string, clockId: string): Map
   for (const c of CLASS_ORDER) left.filter((q) => q.padClass === c).forEach((q, i) => position.set(q, i + 1));
   // (What delays a pad delays every request planned behind the vehicle that stands on it.)
   // (What rests inside the keep-outs is read once for the plan, not once a pad: `padPlan` with `resting`.)
-  const resting = restingRows(u);
-  const pads = [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn).map((p) => {
+  const open = [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn);
+  const resting = restingRows(u, open);
+  const pads = open.map((p) => {
     const plan = padPlan(u, p, now, resting);
     return { pad: p, free: plan.tick, delay: plan.delay, current: p.timetable.at(now) };
   });
@@ -1169,7 +1173,7 @@ function safe(u: UniverseCore, pad: PadRec, tick: number): void {
   // stages a launch leaves on its pad are members of the launcher's island until that lets them go: with the
   // keep-out closed by ANY vessel at rest, lead decision F15, they would hold the pad a rest-recovery time longer).
   // A craft with its pilot aboard is no wreckage: the range tells its pilot and recovers it by `recoverResting`.
-  for (const rec of restingRows(u)) {
+  for (const rec of restingRows(u, [pad])) {
     if (rec.headTick > tick || !insideKeepOut(u, pad, rec) || u.pilotsAboard(rec.id, true).length > 0) continue;
     if (rec.reservation !== null) {
       const list = u.deferred.get(rec.id) ?? [];
@@ -1187,7 +1191,7 @@ export function recoverResting(u: UniverseCore): string[] {
   const out: string[] = [];
   const after = ticksOf(u.rules.pads.restRecoveryTime);
   const pads = [...padsOf(u).values()];
-  for (const rec of restingRows(u)) {
+  for (const rec of restingRows(u, pads)) {
     const pad = pads.find((p) => insideKeepOut(u, p, rec));
     if (!pad) {
       rec.restSinceTick = null;

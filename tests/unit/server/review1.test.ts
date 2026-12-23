@@ -73,13 +73,13 @@ describe('review 1, finding 7: the census build is bounded', () => {
     let now = Date.UTC(2026, 11, 3, 12, 0, 0);
     let asked = 0;
     let encoded = 0;
-    const snapshot = (): CensusDocument => ({ type: 'censusSnapshot', soi: 'earth', seq: 100, wallMs: Math.floor(now / 1000) * 1000, tick: 1, pollAfterS: 0, entries: [] });
+    const snapshot = (): CensusDocument => ({ type: 'censusSnapshot', soi: 'earth', seq: 100, wallMs: Math.floor(now / 1000) * 1000, tick: 1, pollAfterS: 0, entries: [], unlisted: null });
     const source: DocumentSource = {
       live: () => Promise.reject(new Error('not asked here')),
       status: () => Promise.reject(new Error('not asked here')),
       census: (_soi, since) => {
         asked++;
-        const document: CensusDocument = since !== null && since >= 36 && since <= 100 ? { type: 'censusDelta', soi: 'earth', seq: 100, baseSeq: since, wallMs: now, tick: 1, pollAfterS: 0, changed: [], removed: [] } : snapshot();
+        const document: CensusDocument = since !== null && since >= 36 && since <= 100 ? { type: 'censusDelta', soi: 'earth', seq: 100, baseSeq: since, wallMs: now, tick: 1, pollAfterS: 0, changed: [], removed: [], unlisted: null } : snapshot();
         return Promise.resolve({ document, kept: { from: 36, to: 100 } });
       },
     };

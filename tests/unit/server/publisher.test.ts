@@ -26,7 +26,7 @@ function rig(over: Partial<PublisherSettings> = {}, sessions: string[] = []) {
     census: (soi, since) => {
       asked.census++;
       if (soi !== 'earth') return Promise.resolve({ document: null });
-      const document: CensusDocument = since === 3 ? { type: 'censusDelta', soi, seq: 4, baseSeq: 3, wallMs: now, tick: 1000, pollAfterS: 0, changed: [], removed: ['v-1'] } : { type: 'censusSnapshot', soi, seq: 4, wallMs: now, tick: 1000, pollAfterS: 0, entries: [] };
+      const document: CensusDocument = since === 3 ? { type: 'censusDelta', soi, seq: 4, baseSeq: 3, wallMs: now, tick: 1000, pollAfterS: 0, changed: [], removed: ['v-1'], unlisted: null } : { type: 'censusSnapshot', soi, seq: 4, wallMs: now, tick: 1000, pollAfterS: 0, entries: [], unlisted: null };
       return Promise.resolve({ document });
     },
   };

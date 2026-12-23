@@ -746,9 +746,8 @@ export class DirectoryCore implements DirectoryDoor {
   // -------------------------------------------------------------------------- documents and the operator
 
   /**
-   * THE CENSUS OF A SPHERE, AT A BOUNDED COST TO THE THREAD THAT BUILDS IT (review 1, finding 7: a build walks the
-   * rows of its sphere, and one was made for every distinct base a reader named: at the lobby's object cap 75 ms
-   * each, 2.3 ms at 2,000 rows, by the review's bench of the universe's `CensusBook` on this host).
+   * THE CENSUS OF A SPHERE, AT A BOUNDED COST TO THE THREAD THAT BUILDS IT. The book looks at the rows that changed
+   * since its last build and names a bounded number of them (`CensusBook`); what is asked of it is bounded here:
    *
    *   - ONE SNAPSHOT A SECOND PER SPHERE, whatever is asked: the snapshot of the second is kept, and a request
    *     without a base, with a base the book no longer keeps, or beyond the pass's budget is answered by it (a
@@ -756,10 +755,6 @@ export class DirectoryCore implements DirectoryDoor {
    *   - A DELTA of a base is built once a second per sphere and base;
    *   - AT MOST ONE BUILD A PASS (a control tick): a request that needs a second one, with no snapshot of the
    *     second to answer it, waits for the next pass (null here: the caller asks again then).
-   *
-   * So THE WORST FRAME a census can cause is one snapshot build: 75 ms at the object cap in ONE sphere, once a
-   * second per sphere somebody asks for; a delta's look at the cap is 10 ms, at most one a control tick. Shorter
-   * needs the book itself to keep its sphere between looks: the universe's (said in the hand-off).
    */
   census(soi: string, since: number | null, frozen: boolean): CensusAnswer | null {
     // (The expiry sweep before the first document, then the census at its bounded cost.)

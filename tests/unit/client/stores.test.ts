@@ -94,11 +94,11 @@ describe('the census of a client: the relevant set of the socket and the documen
 
   it('a document is taken by its sequence number; an entry of the relevant set wins over the document, which carries no name', () => {
     const c = new ClientCensus();
-    const doc = (seq: number, ids: string[]) => ({ type: 'censusSnapshot' as const, soi: 'home', seq, wallMs: 0, tick: 0, pollAfterS: 1, entries: ids.map((id) => entry({ vesselId: id, name: '' })) });
+    const doc = (seq: number, ids: string[]) => ({ type: 'censusSnapshot' as const, soi: 'home', seq, wallMs: 0, tick: 0, pollAfterS: 1, entries: ids.map((id) => entry({ vesselId: id, name: '' })), unlisted: null });
     expect(c.document(doc(5, ['a', 'b']))).toBe('applied');
     expect(c.document(doc(5, ['a']))).toBe('stale');
-    expect(c.document({ type: 'censusDelta', soi: 'home', seq: 9, baseSeq: 7, wallMs: 0, tick: 0, pollAfterS: 1, changed: [], removed: [] })).toBe('needSnapshot');
-    expect(c.document({ type: 'censusDelta', soi: 'home', seq: 6, baseSeq: 5, wallMs: 0, tick: 0, pollAfterS: 1, changed: [entry({ vesselId: 'c', name: '' })], removed: ['b'] })).toBe('applied');
+    expect(c.document({ type: 'censusDelta', soi: 'home', seq: 9, baseSeq: 7, wallMs: 0, tick: 0, pollAfterS: 1, changed: [], removed: [], unlisted: null })).toBe('needSnapshot');
+    expect(c.document({ type: 'censusDelta', soi: 'home', seq: 6, baseSeq: 5, wallMs: 0, tick: 0, pollAfterS: 1, changed: [entry({ vesselId: 'c', name: '' })], removed: ['b'], unlisted: null })).toBe('applied');
     expect([...c.get().keys()].sort()).toEqual(['a', 'c']);
     expect(c.seqOf('home')).toBe(6);
     c.full({ type: 'relevantFull', seq: 1, tick: 0, entries: [entry({ vesselId: 'a', name: 'Alpha' })] });

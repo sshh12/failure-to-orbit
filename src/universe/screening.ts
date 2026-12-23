@@ -5,7 +5,7 @@
  *
  * Candidates. The per-body passive index (`shells`: closed orbits clear for ever, by body) is filtered by
  * radial band before any chain is built; `wanderers` (everything whose coast can leave its first conic)
- * are always looked at. A passive vessel is screened only inside its solid window for the viewer.
+ * are always looked at; a vessel at rest is no candidate (`resting`). A passive vessel is screened only inside its solid window for the viewer.
  */
 import { conicFromState } from '@/core/math/conic';
 import { propagate } from '@/sim/orbit';

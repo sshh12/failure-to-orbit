@@ -1526,8 +1526,9 @@ export interface CapabilityReport {
  * 12: the pilot list states ship, place, site and clock; `invite`; the helm request is gone. `RemovedShip.reason` says how
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
+ * 15: a census document names a bounded number of objects and counts the rest (`CensusUnlisted`).
  */
-export const WIRE_PROTOCOL_VERSION = 14;
+export const WIRE_PROTOCOL_VERSION = 15;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -2670,6 +2671,24 @@ export interface NameInfoMessage {
 
 // ----------------------------------------------------------------------------------- public census (HTTP)
 
+/** The edge of a cell of `CensusUnlisted.atRest`, degrees of latitude and of longitude. */
+export const CENSUS_CELL_DEG = 10;
+
+/**
+ * What a sphere holds that its census does not name. A DOCUMENT IS BOUNDED WHATEVER THE UNIVERSE HOLDS: craft on a
+ * clock and stations are always named; the other coasting objects, and the other objects at rest, are named while
+ * there are few enough of them and counted from there.
+ */
+export interface CensusUnlisted {
+  /** Coasting objects that are not named; 0 when every one is. */
+  coasting: number;
+  /**
+   * Objects at rest that are not named, by the cell of the body they stand in: `cell` counts cells of `CENSUS_CELL_DEG`
+   * eastward from 180 W, row by row from the south pole. Only cells that hold any, by `cell`. Empty when every one is named.
+   */
+  atRest: { cell: number; count: number }[];
+}
+
 /** The public census of one sphere of influence (14 tier C2): identical for every viewer, served by the publisher. */
 export interface CensusSnapshotDocument {
   type: 'censusSnapshot';
@@ -2682,6 +2701,8 @@ export interface CensusSnapshotDocument {
   /** When to poll again, s (13.1). */
   pollAfterS: number;
   entries: CensusEntry[];
+  /** Null when `entries` is everything there is. */
+  unlisted: CensusUnlisted | null;
 }
 
 /** The changes from the census at `baseSeq` to `seq`; a client without `baseSeq` fetches the snapshot. */
@@ -2694,7 +2715,10 @@ export interface CensusDeltaDocument {
   tick: number;
   pollAfterS: number;
   changed: CensusEntry[];
+  /** Ids that are named no longer: gone, elsewhere, or counted in `unlisted` from now on. */
   removed: string[];
+  /** As it stands at `seq`. */
+  unlisted: CensusUnlisted | null;
 }
 
 export type CensusDocument = CensusSnapshotDocument | CensusDeltaDocument;

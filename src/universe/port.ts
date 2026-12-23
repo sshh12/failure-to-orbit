@@ -11,6 +11,7 @@ import type { UniverseRules } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import type { ClockRec, IslandRec, PilotRec, VesselRec } from './records';
+import type { RestingRows } from './resting';
 import { Universe, type HeldUniverse, type HolderCalls } from './universe';
 
 /** A record as a host reads it: read-only to any depth. What a host has to say of one is a call of the port. */
@@ -84,9 +85,10 @@ interface DirectoryPortFields {
   readonly pilots: ReadonlyMap<string, PortPilot>;
   /** The live clock. */
   readonly live: PortClock;
-  /** The passive index a neighbour scan walks (7.3): by body the rows on an orbit that is clear for ever, the rows that are not, and the count of entries to the shells. */
+  /** The passive index a neighbour scan walks (7.3): by body the rows on an orbit that is clear for ever, the coasting rows that are not, the rows at rest, and the count of entries to the shells. */
   readonly shells: ReadonlyMap<string, ReadonlySet<string>>;
   readonly wanderers: ReadonlySet<string>;
+  readonly resting: RestingRows;
   readonly shellSeq: number;
   /** What the directory decided and has not handed out (a host asks only whether there is any). */
   readonly effects: { readonly length: number };
