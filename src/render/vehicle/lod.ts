@@ -73,8 +73,12 @@ export class LodSelector {
     const cx = origin.x + vx + q.w * tx + (q.y * tz - q.z * ty);
     const cy = origin.y + vy + q.w * ty + (q.z * tx - q.x * tz);
     const cz = origin.z + vz + q.w * tz + (q.x * ty - q.y * tx);
-    const dist = Math.max(Math.hypot(cx, cy, cz), 1e-3);
-    return ((radius * scale) / dist) * this.pxScale;
+    return this.sizePxAt(cx, cy, cz, radius * scale);
+  }
+
+  /** The same for a sphere of radius `radius` whose centre is at (x, y, z), camera-relative. */
+  sizePxAt(x: number, y: number, z: number, radius: number): number {
+    return (radius / Math.max(Math.hypot(x, y, z), 1e-3)) * this.pxScale;
   }
 
   /**

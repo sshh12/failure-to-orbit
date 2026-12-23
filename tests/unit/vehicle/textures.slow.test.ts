@@ -97,6 +97,9 @@ function recordingStore() {
       add(model: { requestTextures(): Promise<void> }) {
         void model.requestTextures();
       },
+      addRows(model: { requestTextures(): Promise<void> }) {
+        void model.requestTextures();
+      },
       finish() {},
       drawGBuffer() {},
       drawShadow() {},
@@ -169,6 +172,8 @@ function frameOf(snapshot: SimSnapshot, eye: Vec3, index: number): FrameContext 
     bodies: buildBodyPoses(snapshot, snapshot, camera, camera, defs),
     vessels,
     vesselPose: (id: string) => vessels.find((v) => v.id === id),
+    bodyPose: (id: string) => buildBodyPoses(snapshot, snapshot, camera, camera, defs).find((b) => b.id === id)!,
+    sun: { dirRoot: v3.new(1, 0, 0) },
     lights: [],
     animate: true,
   } as unknown as FrameContext;

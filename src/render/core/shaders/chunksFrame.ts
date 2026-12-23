@@ -6,15 +6,10 @@
 import { HDR_MAX, MATERIAL_ID, NEAR_PLANE, WATER_DEPTH_ENCODE_MAX } from '@/core/contracts/render';
 
 export const MAX_BODIES = 4;
-/**
- * THE FRAME'S CAP OF LOCAL LIGHTS: 16 (said with its reason in round picture-stability 3). The frame uniform carries
- * them (LIGHT_UNIFORM_FLOATS, 64 bytes, each), and the deferred lighting, the forward water and the effects' lit
- * volumes loop over every one of them AT EVERY PIXEL - there are no tiles or clusters - so each light costs a share
- * of the whole frame's lighting, whatever it reaches. Sixteen hold a night pad (twelve floodlights) with a flame
- * (four of its lines and ground points) or a cabin's lamps. The features share them in their order, each taking
- * what is left (the effects choose theirs with a memory: src/render/vfx/lightChoice.ts).
- */
-export const MAX_LIGHTS = 16;
+/** Local lights a frame can hold (frame/lightGrid.ts chooses them when a scene has more in view). A multiple of 32. */
+export const MAX_LIGHTS = 256;
+/** The light grid: tiles over the picture, and slices of depth from `nearest` m, `slicesPerOctave` to a doubling. */
+export const LIGHT_GRID = { tilesX: 32, tilesY: 18, slices: 64, slicesPerOctave: 4.5, nearest: 0.5 } as const;
 /** Planetshine receivers: one per frame body plus one for "free space at the camera". */
 export const SHINE_RECEIVERS = MAX_BODIES + 1;
 export const SHINE_PER_RECEIVER = 2;
@@ -44,7 +39,6 @@ const TWO_PI = 6.28318530717959;
 const HDR_MAX = ${HDR_MAX.toFixed(1)};
 const NEAR_PLANE = ${NEAR_PLANE};
 const MAX_BODIES = ${MAX_BODIES}u;
-const MAX_LIGHTS = ${MAX_LIGHTS}u;
 const BODY_FLAG_STAR = ${BODY_FLAG.star}u;
 const BODY_FLAG_ATMOSPHERE = ${BODY_FLAG.atmosphere}u;
 const BODY_FLAG_OCEAN = ${BODY_FLAG.ocean}u;
@@ -69,13 +63,6 @@ struct BodyUniform {
   misc: vec4f,          // absorbing layer's half width (m), ground albedo, cloud bottom radius, cloud top radius (0 = no clouds)
   shape: vec4f,         // a body with BodyDef.shape: x = R / a, y = R / c (its SPHERE SPACE, bodyToSphere), z = 1; all 0 for a sphere
   rings: vec4f,         // a body with rings: BodyDef.rings[0]'s inner and outer radius (m), its optical depth scale, w = 1; all 0 without
-}
-
-struct LightUniform {
-  posRange: vec4f,      // xyz = camera-relative position, w = influence radius (m)
-  endKind: vec4f,       // xyz = second end point (capsule; the position itself for point and spot), w = 0 point / 1 capsule / 2 spot
-  intensity: vec4f,     // rgb = linear-sRGB luminous intensity (cd; on the beam axis for a spot), a = source radius (m)
-  shape: vec4f,         // xy = octahedral-encoded unit beam axis (spot), z = cos(inner half angle), w = cos(outer half angle)
 }
 
 struct ShineLight {
@@ -103,14 +90,13 @@ struct FrameUniforms {
   sunDir: vec4f,               // xyz = unit direction to the star at the camera (ROOT axes), w = angular radius (rad)
   sunIlluminance: vec4f,       // rgb = colour * illuminance at the camera (lux, no occlusion), a = illuminance (lux)
   misc: vec4f,                 // x = map fill light fraction, y = sun visibility at the camera (0..1), zw = blue-noise offset (texels)
-  counts: vec4u,               // x = body count, y = light count, z = frame index, w = star body index (or 0xffffffff)
+  counts: vec4u,               // x = body count, y = light count (chunk local_lights), z = frame index, w = star body index (or 0xffffffff)
   cloudNear0: vec4f,           // xyz = cloud shadow map origin relative to the camera, w = half extent (m, 0 = no map)
   cloudNear1: vec4f,           // xyz = unit U axis (ROOT), w = body index
   cloudNear2: vec4f,           // xyz = unit V axis (ROOT), w = optical depth scale
   cloudFar: vec4f,             // x = body index (-1 none), y = layer radius (m), z = optical depth at coverage 1, w = longitude offset (rad)
   bodies: array<BodyUniform, ${MAX_BODIES}>,
   shine: array<ShineLight, ${SHINE_RECEIVERS * SHINE_PER_RECEIVER}>,   // receiver r (body index, or MAX_BODIES for free space) owns [2r, 2r+1]
-  lights: array<LightUniform, ${MAX_LIGHTS}>,
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;

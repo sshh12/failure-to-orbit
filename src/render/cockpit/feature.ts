@@ -940,7 +940,7 @@ export function createCockpitFeature(ctx0: RenderContext, opts: CockpitFeatureOp
         const r = mat3.fromQuat(q);
         const rel = (p: Vec3): Vec3 => ({ x: r[0] * p.x + r[1] * p.y + r[2] * p.z + origin.x, y: r[3] * p.x + r[4] * p.y + r[5] * p.z + origin.y, z: r[6] * p.x + r[7] * p.y + r[8] * p.z + origin.z });
         model.windows.forEach((w, i) => {
-          if (covered[i] || frame.lights.length >= 15) return;
+          if (covered[i]) return;
           const I = cabinL * w.area;
           // In the well: its walls. Then a weaker point a hand's width outside the pane: the glow on the hull
           // plate round the window, falling off over a metre, so the lit window sits in a silhouette.

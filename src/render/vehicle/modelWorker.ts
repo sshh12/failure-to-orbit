@@ -5,6 +5,7 @@
  * transferred. The page ends the worker when nothing is outstanding.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
+import { buildFarModel } from './farModel';
 import { buildModels, modelsTransfer, type ModelAnswer, type ModelMessage } from './modelBuild';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -18,9 +19,10 @@ scope.onmessage = (ev: MessageEvent<ModelMessage>): void => {
   let answer: ModelAnswer;
   try {
     if (!defs) throw new Error('the definitions were not sent');
-    answer = { id: m.id, ok: true, models: buildModels(defs, m.request) };
+    answer = m.t === 'far' ? { id: m.id, ok: true, far: buildFarModel(m.items) } : { id: m.id, ok: true, models: buildModels(defs, m.request) };
   } catch (e) {
     answer = { id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) };
   }
-  scope.postMessage(answer, answer.ok ? modelsTransfer(answer.models) : []);
+  const built = !answer.ok ? {} : 'models' in answer ? answer.models : answer.far ? { far: answer.far } : {};
+  scope.postMessage(answer, modelsTransfer(built));
 };

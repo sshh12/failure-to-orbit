@@ -3,6 +3,8 @@
  * sun shadow sampling, transparency helper, depth-aware upsample. Signatures are documented in
  * docs/RENDER_API.md and are part of the public API.
  */
+import { LIGHT_GRID, MAX_LIGHTS } from './chunksFrame';
+
 export const SHADOW_MAX_CASCADES = 8;
 
 export const BRDF_WGSL = /* wgsl */ `
@@ -351,9 +353,74 @@ fn shineVisibility(posRelCam: vec3f, sh: ShineLight) -> f32 {
 
 export const LOCAL_LIGHTS_WGSL = /* wgsl */ `
 #include "frame"
-/// Local light i (frame.lights) at a camera-relative point with unit normal n:
+struct LightUniform {
+  posRange: vec4f,      // xyz = camera-relative position, w = influence radius (m)
+  endKind: vec4f,       // xyz = second end point (capsule; the position itself for point and spot), w = 0 point / 1 capsule / 2 spot / 3 + k spot with shadow map k
+  intensity: vec4f,     // rgb = linear-sRGB luminous intensity (cd; on the beam axis for a spot), a = source radius (m)
+  shape: vec4f,         // xy = octahedral-encoded unit beam axis (spot), z = cos(inner half angle), w = cos(outer half angle)
+}
+// Masks of ${MAX_LIGHTS} bits, two vec4u each: bit i = light i may reach something in that slice of depth / tile of the picture.
+struct LightGrid {
+  slices: array<vec4u, ${LIGHT_GRID.slices * 2}>,
+  tiles: array<vec4u, ${LIGHT_GRID.tilesX * LIGHT_GRID.tilesY * 2}>,
+  lights: array<LightUniform, ${MAX_LIGHTS}>,
+}
+@group(0) @binding(7) var<uniform> lightGrid: LightGrid;
+const NO_LIGHT = 0xffffffffu;
+
+/// The lights that may reach a camera-relative point, in their order:
+///   var near = lightsNear(pos);
+///   for (var i = nextLight(&near); i != NO_LIGHT; i = nextLight(&near)) { ... lightGrid.lights[i] ... }
+/// A point outside the picture (a volume's, a puff's middle) has no tile: it is given every light of the frame.
+struct LightsNear {
+  slice: u32,
+  tile: u32,
+  word: u32,
+  bits: u32,
+}
+fn lightSliceOf(depth: f32) -> u32 {
+  return min(u32(log2(max(depth, ${LIGHT_GRID.nearest}) / ${LIGHT_GRID.nearest}) * ${LIGHT_GRID.slicesPerOctave}), ${LIGHT_GRID.slices - 1}u);
+}
+fn lightWord(near: LightsNear) -> u32 {
+  let at = near.word >> 2u;
+  let lane = near.word & 3u;
+  if (near.tile == NO_LIGHT) {
+    let left = frame.counts.y - near.word * 32u;
+    return select((1u << (left & 31u)) - 1u, 0xffffffffu, left >= 32u);
+  }
+  return lightGrid.slices[near.slice * 2u + at][lane] & lightGrid.tiles[near.tile * 2u + at][lane];
+}
+fn lightsNear(posRelCam: vec3f) -> LightsNear {
+  var near = LightsNear(0u, NO_LIGHT, 0u, 0u);
+  if (frame.counts.y == 0u) { return near; }
+  let depth = dot(posRelCam, frame.cameraForward.xyz);
+  if (depth > 0.0) {
+    let ndc = vec2f(dot(posRelCam, frame.cameraRight.xyz) / frame.cameraRight.w, dot(posRelCam, frame.cameraUp.xyz) / frame.cameraUp.w) / depth + frame.lensShift.xy;
+    let at = floor((ndc * 0.5 + 0.5) * vec2f(${LIGHT_GRID.tilesX}.0, ${LIGHT_GRID.tilesY}.0));
+    if (all(at >= vec2f(0.0)) && all(at < vec2f(${LIGHT_GRID.tilesX}.0, ${LIGHT_GRID.tilesY}.0))) {
+      near.tile = u32(at.y) * ${LIGHT_GRID.tilesX}u + u32(at.x);
+      near.slice = lightSliceOf(depth);
+    }
+  }
+  near.bits = lightWord(near);
+  return near;
+}
+fn nextLight(near: ptr<function, LightsNear>) -> u32 {
+  loop {
+    if ((*near).bits != 0u) {
+      let i = (*near).word * 32u + countTrailingZeros((*near).bits);
+      (*near).bits &= (*near).bits - 1u;
+      return i;
+    }
+    (*near).word++;
+    if ((*near).word * 32u >= frame.counts.y) { return NO_LIGHT; }
+    (*near).bits = lightWord(*near);
+  }
+}
+
+/// Local light i at a camera-relative point with unit normal n:
 /// xyz = the unit direction to hand to the BRDF, w = the factor so that
-///   lit += brdfDirect(s, l.xyz) * frame.lights[i].intensity.rgb * l.w.
+///   lit += brdfDirect(s, l.xyz) * lightGrid.lights[i].intensity.rgb * l.w.
 /// Point, capsule (nearest point of the segment) and spot (smoothstep in the cosine between the outer and
 /// the inner half angle, about the beam axis) lights; inverse square with a smooth window at the influence
 /// radius. A source with a radius R floors the falloff at 1 / R^2 (never brighter than its own surface) and
@@ -369,7 +436,7 @@ fn lightAxisDecode(e: vec2f) -> vec3f {
   return normalize(a);
 }
 fn localLightSample(i: u32, posRelCam: vec3f, n: vec3f) -> vec4f {
-  let L = frame.lights[i];
+  let L = lightGrid.lights[i];
   let kind = L.endKind.w;
   var toL = L.posRange.xyz - posRelCam;
   if (kind > 0.5 && kind < 1.5) {
@@ -529,7 +596,7 @@ struct ShadowCascade {
   params: vec4f,       // x = world size of one texel along u (m), y = world length of the clip z range (m), z = blend weight 0..1, w = world size of one texel along v (m; smaller than x in a cascade fitted to its receivers)
   lightDir: vec4f,     // xyz = unit direction towards the sun of this cascade (ROOT axes), w = half extent along u (m)
   axisU: vec4f,        // xyz = world direction of +u in the shadow map (unit), w = layer of 'shadow.cascades' holding this cascade
-  axisV: vec4f,        // xyz = world direction of +v (texture y, down), w = flags: 1 = re-rendered every frame, 2 = fitted to a whole body
+  axisV: vec4f,        // xyz = world direction of +v (texture y, down), w = flags: 1 = holds a craft (re-rendered every frame, or in turn while the craft rests), 2 = fitted to a whole body
 }
 struct ShadowUniforms {
   count: vec4u,        // x = cascades in use
@@ -583,7 +650,7 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   let texelMax = max(texel.x, texel.y);
   let zRange = cas.params.y;
   let layer = i32(cas.axisU.w);
-  let staggered = (u32(cas.axisV.w) & 1u) == 0u;
+  let ground = (u32(cas.axisV.w) & 1u) == 0u;
   let l = cas.lightDir.xyz;
   let NoL = dot(n, l);
   if (NoL <= 0.0) { return 1.0; }   // back faces are dark through the BRDF; avoids acne at the terminator
@@ -603,7 +670,7 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   let minAlong = SHADOW_MIN_KERNEL * length(alongDir * texel);
   let minAcross0 = SHADOW_MIN_KERNEL * length(acrossDir * texel);
   var minAcross = minAcross0;
-  if (staggered) { minAcross = max(minAcross0, min(minAlong / max(NoL, 1e-3), minAcross0 * SHADOW_STRETCH_MAX)); }
+  if (ground) { minAcross = max(minAcross0, min(minAlong / max(NoL, 1e-3), minAcross0 * SHADOW_STRETCH_MAX)); }
   // Pixels per texel at the receiver (the finer texel axis against the pixel footprint at that distance).
   let pixelM = length(p) * 2.0 * frame.cameraUp.w * frame.renderSize.w;
   let perTexel = min(texel.x, texel.y) / max(pixelM, 1e-9);

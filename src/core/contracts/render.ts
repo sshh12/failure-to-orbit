@@ -564,6 +564,8 @@ export interface VesselPose {
   q: Quat;
   prevOriginRelCam: Vec3;
   prevQ: Quat;
+  /** The vessel has stood still on its body for a few frames: a body-fixed shadow caster. Absent = it moves. */
+  atRest?: boolean;
 }
 
 export interface LocalLight {
@@ -769,6 +771,8 @@ export interface RenderFeature {
    * 'gbuffer.albedo' / 'gbuffer.normal' / 'gbuffer.material', which are not attachments of this pass.
    */
   drawWater?(frame: FrameContext, pass: GPURenderPassEncoder): void;
+  /** Whether `drawWater` has anything to draw this frame (asked after `prepare`; the core skips the pass when no feature has). Absent = always. */
+  hasWater?(): boolean;
   /** Sky background where depth == 0 (stars, star disc, distant bodies). HDR target; depth read-only, compare 'equal'. */
   drawBackground?(frame: FrameContext, pass: GPURenderPassEncoder): void;
   /**

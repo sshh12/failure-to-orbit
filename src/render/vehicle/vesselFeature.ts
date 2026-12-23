@@ -15,9 +15,14 @@
  *    vessel still fading out holds is forgotten when the set of drawn parts changes.
  *  - The engines a part carries (their soot stains it) come from the part list (mounts.ts), never from a
  *    vehicle definition.
- *  - Every vessel instance is a MOVING shadow caster: it is drawn only into cascades that are re-rendered
- *    every frame. `stats.staggeredSubmissions` counts the staggered cascades into which
- *    a shadow draw of this feature put any triangle (measured on the mesh batches), and stays 0.
+ *  - A craft whose body and shadow are both out of the picture is not posed (`viewCull.ts`); its lamps and
+ *    the state of its parts are kept.
+ *  - A craft AT REST on its body (`VesselPose.atRest`) is posed once and placed from that until a part of it
+ *    looks different (parts/types.ts `POSED_STATE`), and is a body-fixed shadow caster like a structure. One that
+ *    moves is a MOVING caster: it is drawn only into cascades that are captured every frame.
+ *  - A craft some forty pixels across is ONE model (farModel.ts), made of its own parts in a worker, one for all
+ *    the craft of a design in the same pose. Its lit lamps and hot walls are still drawn for themselves, and a
+ *    craft that glows with heat keeps its parts.
  *  - Every LOD of a model is a single-LOD model of its own and the feature picks which to draw (lod.ts):
  *    by projected size with hysteresis, and a switch is a quarter-second cross-fade in time, so no part is
  *    left half-dithered because of where the camera happens to stand.
@@ -28,15 +33,16 @@
  *    vessel that docked is not: the vessel that absorbed it draws its parts from that snapshot on.
  */
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
-import type { FrameContext, RenderContext, RenderFeature, ShadowCascadeView } from '@/core/contracts/render';
-import type { ModuleState, PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import type { FrameContext, ModelData, RenderContext, RenderFeature, ShadowCascadeView } from '@/core/contracts/render';
+import type { CraftSnapshot, ModuleState, PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import { observeFrame, rebaseHeldAt } from '@/core/access/frameAccess';
 import { isPresentableVessel, partHasVisual, presentableVehicles } from '@/core/access/presentable';
 import { craftIdOf, craftOf, partKeyOf } from '@/core/access/snapshotAccess';
 import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
 import { quat, v3, type Quat, type Vec3 } from '@/core/math';
-import { coreOf, type MeshBatch, type MeshInstance, type ModelHandle, type TemporalFeature } from '@/render/core';
-import { composeItem, newItemPose } from './instancePose';
+import { CASCADE_RADII, coreOf, instanceRows, type InstanceLook, type MeshBatch, type ModelHandle, type TemporalFeature } from '@/render/core';
+import type { FarItem, Tint } from './farModel';
+import { composeItem, newItemPose, type PosePair } from './instancePose';
 import { DEFAULT_LOD_PIXELS, LodSelector, newLodState, type LodState } from './lod';
 import { registerCoarseTextures } from './materials';
 import { hollowPart, type BuiltModels } from './modelBuild';
@@ -44,7 +50,8 @@ import { sharedModelSource, type ModelSource } from './modelSource';
 import { engineMounts } from './mounts';
 import { nozzleEquilibrium, stepNozzleTemp } from './nozzleHeat';
 import { PartHistory } from './partHistory';
-import type { PartAnim, PartVisual, PoseInput, PoseOpts } from './parts/types';
+import { posedAlike, type PartAnim, type PartVisual, type PoseInput, type PoseOpts, type PoseSink } from './parts/types';
+import { ViewCull } from './viewCull';
 
 export interface VesselVisualOptions {
   /**
@@ -57,10 +64,10 @@ export interface VesselVisualOptions {
    * held positions in the new frame when the origin of ROOT positions is replaced. Default false.
    */
   debugNoGhostRebase?: boolean;
+  /** The livery of a craft: linear rgb over its paint, and how much of it (absent or null: the materials' own colours). */
+  livery?: (craft: CraftSnapshot) => Tint | null;
   /** Seconds a removed (expired) vessel takes to fade out (default 1.2). */
   fadeSeconds?: number;
-  /** Most local lights this feature registers per frame (default 4 of the core's 16). */
-  maxLights?: number;
   /**
    * Where the parts' geometry is built (modelSource.ts). Default: the page's worker, shared with the site
    * feature (`sharedModelSource`); a unit test or a headless count passes `directModelSource(defs)`.
@@ -70,15 +77,15 @@ export interface VesselVisualOptions {
 
 export interface VesselVisualStats {
   vessels: number;
+  /** Vessels of the last frame that were not posed: neither they nor their shadow can be in the picture. */
+  culled: number;
+  /** Vessels drawn as one far model, and vessels at rest placed from the items posed before. */
+  far: number;
+  resting: number;
   instances: number;
   /** Triangles submitted to the G-buffer / to shadow cascades in the last frame. */
   triangles: number;
   shadowTriangles: number;
-  /** drawShadow calls for staggered cascades and for every-frame cascades since the feature started. */
-  staggeredCascades: number;
-  everyFrameCascades: number;
-  /** Staggered cascades into which a shadow draw of this feature put triangles (measured): must stay 0. */
-  staggeredSubmissions: number;
   ghosts: number;
   lights: number;
   /**
@@ -161,6 +168,29 @@ interface BuildingPart {
  * cascades, 1 to 6 cm texels), coarser ones from LOD 2 (0.3 m texels and up).
  */
 const FINE_CASTER_TEXEL = 0.1;
+/** Nothing further than this from the line of sunlight through the eye casts into those cascades, m (the corner of the largest, and its drift). */
+const FINE_CASTER_REACH = CASCADE_RADII[1]! * 1.6;
+
+/** Projected diameter under which a craft is its far model, px. */
+const FAR_PIXELS: readonly number[] = [36];
+/** The far model is made ready from this much above the switch, so that it is there when it is due. */
+const FAR_AHEAD = 1.5;
+/** Frames between two looks at whether a craft drawn far still is what its far model shows. */
+const FAR_CHECK_FRAMES = 32;
+/** Craft posed in one frame to find the far model that shows them: the others are looked at in the frames after. */
+const FAR_POSES_A_FRAME = 4;
+/** Far models kept: beyond this the one unused for longest goes. */
+const FAR_MODELS = 64;
+/** A part hotter than this glows for itself, K (the mesh shader adds the glow from 500 K up). */
+const GLOW_TEMPERATURE = 500;
+
+/** A craft out of the picture by less than this is still posed, m: a lamp near it may throw its shadow into the picture. */
+const FOREIGN_SPOT_REACH = 100;
+/** How far under a craft's level its shadow can still land, m, and the sine of the sun's elevation (3 degrees) under which its length is unbounded. */
+const SHADOW_DROP = 500;
+const LOW_SUN_SIN = 0.052;
+/** A craft's bounds hold its parts as they were posed first; what unfolds later stays within this factor. */
+const BOUNDS_SLACK = 1.3;
 
 interface PartEntry {
   /** The part of the snapshot this entry draws: its craft and its instance id within that craft. */
@@ -177,6 +207,41 @@ interface PartEntry {
   panel: number | null;
   input: PoseInput;
   seen: boolean;
+  /** The part of this frame's snapshot (null: the vessel no longer states it). */
+  part: PartSnapshot | null;
+  tint: Tint | null;
+  /** The part poses something that shines or glows by itself: drawn beside the far model. */
+  shines: boolean;
+}
+
+/** A posed item of a craft at rest: where it is in the vessel and what it looks like. */
+interface RestItem {
+  entry: PartEntry;
+  model: string;
+  state: LodState;
+  /** Model -> vessel, 3x4 row by row, and the largest scale in it. */
+  rows: Float64Array;
+  scale: number;
+  opts: PoseOpts;
+}
+
+/** What a craft was posed from: while its parts are like this, what was made of the pose shows it. */
+interface PosedFrom {
+  glass: boolean;
+  parts: { modules: PoseInput['modules']; pos: Vec3; rot: Quat; anim: PartAnim; tint: Tint | null }[];
+}
+
+/** The items of a craft at rest. */
+interface Rest {
+  items: RestItem[];
+  from: PosedFrom;
+}
+
+/** A far model, one for all the craft that are the same thing in the same pose. */
+interface FarModel {
+  handle: ModelHandle | null;
+  built: ModelData | null;
+  usedAt: number;
 }
 
 interface VesselPlan {
@@ -184,6 +249,16 @@ interface VesselPlan {
   entries: PartEntry[];
   /** False for a vessel that is not presentable (a part of it has no visual definition): it is not drawn. */
   shown: boolean;
+  /** A sphere round the craft: its centre from its first part, vessel axes (a centre of mass that moves moves neither). */
+  centre: Vec3;
+  radius: number;
+  /** One livery for the whole vessel; null when it has none, or when its craft do not share one (then each part's own). */
+  tint: Tint | null;
+  mixedTint: boolean;
+  culled: boolean;
+  rest: Rest | null;
+  /** `model` is drawn; `next` shows the craft as it was at `from` and takes its place when it is written. */
+  far: { model: FarModel | null; next: FarModel | null; from: PosedFrom | null; lod: LodState; checkAt: number };
 }
 
 /** What the feature was given and does not draw (`VesselVisualFeature.status`). */
@@ -259,10 +334,38 @@ function ease(cur: number, target: number, seconds: number, dt: number): number 
   return target > cur ? Math.min(target, cur + step) : Math.max(target, cur - step);
 }
 
+/** Whether a part is where it was in its vessel, to within what shows (a millimetre; as much at the end of a ten-metre part). */
+const samePlace = (p: Vec3, q: Vec3, a: Quat, b: Quat): boolean =>
+  Math.abs(p.x - q.x) < 1e-3 && Math.abs(p.y - q.y) < 1e-3 && Math.abs(p.z - q.z) < 1e-3 && Math.abs(a.x - b.x) < 5e-5 && Math.abs(a.y - b.y) < 5e-5 && Math.abs(a.z - b.z) < 5e-5 && Math.abs(a.w - b.w) < 5e-5;
+
+/** Whether two presentation states pose and look the same (a wall that cools by less than a kelvin does). */
+const sameAnim = (a: PartAnim, b: PartAnim): boolean =>
+  Math.abs(a.nozzleTemp - b.nozzleTemp) < 1 && Math.abs(a.soot - b.soot) < 0.002 && Math.abs(a.frost - b.frost) < 0.002 && a.clamp === b.clamp && a.antenna === b.antenna && a.lamp === b.lamp;
+
+const sameTint = (a: Tint | null, b: Tint | null): boolean => a === b || (a !== null && b !== null && a.every((c, i) => c === b[i]));
+
+const largest = (s: PoseOpts['scale']): number => (s ? Math.max(Math.abs(s[0]), Math.abs(s[1]), Math.abs(s[2])) : 1);
+
+const NO_OPTS: PoseOpts = {};
+/** The vessel in its own axes: an item composed with it is where it is in the vessel. */
+const AT_VESSEL: PosePair = { originRelCam: v3.zero(), q: { x: 0, y: 0, z: 0, w: 1 }, prevOriginRelCam: v3.zero(), prevQ: { x: 0, y: 0, z: 0, w: 1 } };
+
+/** out = a * b, both 3x4 row by row. */
+function rowsMul(out: Float64Array, a: Float64Array, b: Float64Array): void {
+  for (let r = 0; r < 12; r += 4) {
+    const x = a[r]!;
+    const y = a[r + 1]!;
+    const z = a[r + 2]!;
+    out[r] = x * b[0]! + y * b[4]! + z * b[8]!;
+    out[r + 1] = x * b[1]! + y * b[5]! + z * b[9]!;
+    out[r + 2] = x * b[2]! + y * b[6]! + z * b[10]!;
+    out[r + 3] = x * b[3]! + y * b[7]! + z * b[11]! + a[r + 3]!;
+  }
+}
+
 export function createVesselVisualFeature(options: VesselVisualOptions = {}): VesselVisualFeature {
   const exteriorGlass = options.exteriorGlass ?? true;
   const fadeSeconds = options.fadeSeconds ?? 1.2;
-  const maxLights = options.maxLights ?? 4;
 
   let ctx: RenderContext;
   let defs: DefLibrary;
@@ -291,6 +394,13 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   /** The snapshot of the last frame, null before the first: `anim` resolves a craft it has not drawn against it. */
   let latest: SimSnapshot | null = null;
   const plans = new Map<string, VesselPlan>();
+  /** The far models, by what they show; those whose arrays are on their way or not written yet (`farDue`). */
+  const farModels = new Map<string, FarModel>();
+  const farDue = new Set<FarModel>();
+  /** Craft that may still be posed this frame to find their far model, and whether one with none was left for the next. */
+  let farPoses = 0;
+  let farPutOff = false;
+  const viewCull = new ViewCull();
   /** Vehicles of vessels that were given and are not drawn, with the parts that have no visual (status()). */
   const notPresentable = new Map<string, Set<string>>();
   let ghosts: Ghost[] = [];
@@ -306,12 +416,12 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
   let elapsed = 0;
   const stats: VesselVisualStats = {
     vessels: 0,
+    culled: 0,
+    far: 0,
+    resting: 0,
     instances: 0,
     triangles: 0,
     shadowTriangles: 0,
-    staggeredCascades: 0,
-    everyFrameCascades: 0,
-    staggeredSubmissions: 0,
     ghosts: 0,
     lights: 0,
     fading: 0,
@@ -414,6 +524,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     return `${parts.length}|${craftIdOf(vessel, first)}/${first.instanceId}|${craftIdOf(vessel, last)}/${last.instanceId}`;
   };
 
+  const newPlan = (key: string, entries: PartEntry[], shown: boolean): VesselPlan => ({ key, entries, shown, centre: v3.zero(), radius: -1, tint: null, mixedTint: false, culled: false, rest: null, far: { model: null, next: null, from: null, lod: newLodState(), checkAt: 0 } });
+
   /** The plan of a vessel, or null while the geometry of one of its parts is on its way (asked for here: a craft is drawn whole or not at all). */
   const buildPlan = (snapshot: SimSnapshot, vessel: VesselSnapshot): VesselPlan | null => {
     const parts = vessel.parts;
@@ -429,7 +541,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
         if (!noted) notPresentable.set(vehicleId, (noted = new Set()));
         noted.add(part.def);
       }
-      return { key: planKey(vessel), entries: [], shown: false };
+      return newPlan(planKey(vessel), [], false);
     }
     // Every part must be in. One that is not is asked for (all of the vessel's at once), with its textures:
     // the craft is in the scene. A part that could not be built leaves the vessel undrawn, as one without a
@@ -441,7 +553,7 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const onItsWay = building.get(part.def);
       if (onItsWay) onItsWay.textures = true;
     }
-    if (!whole) return parts.some((p) => unbuilt.has(p.def)) ? { key: planKey(vessel), entries: [], shown: false } : null;
+    if (!whole) return parts.some((p) => unbuilt.has(p.def)) ? newPlan(planKey(vessel), [], false) : null;
     const mounts = engineMounts(defs, parts, (part) => craftIdOf(vessel, part));
     const entries: PartEntry[] = [];
     for (let i = 0; i < parts.length; i++) {
@@ -452,9 +564,9 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const anim = history.of(snapshot, vessel, part);
       const engineAnims = (mounts.get(i) ?? []).map((e) => history.of(snapshot, vessel, parts[e]!));
       const panel = fairingPanelOf(part);
-      entries.push({ craftId: craftIdOf(vessel, part), instanceId: part.instanceId, def, models: v, visual: v.visual, anim, lodStates: [], engineAnims, panel, input: { def, modules: part.modules, panel, anim }, seen: false });
+      entries.push({ craftId: craftIdOf(vessel, part), instanceId: part.instanceId, def, models: v, visual: v.visual, anim, lodStates: [], engineAnims, panel, input: { def, modules: part.modules, panel, anim }, seen: false, part: null, tint: null, shines: false });
     }
-    return { key: planKey(vessel), entries, shown: true };
+    return newPlan(planKey(vessel), entries, true);
   };
 
   /** Advance the presentation state of one part from its module states. */
@@ -524,79 +636,360 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     if (lamp !== null) a.lamp = ease(a.lamp, lamp ? 1 : 0, 0.2, dt);
   };
 
-  /** The one instance handed to the batches, written anew for every item (its place: `itemPose`). */
+  /** Where the item at hand is (written anew for every item), and the rows of it that the batches take. */
   const itemPose = newItemPose();
-  const itemInstance: MeshInstance = { originRelCam: itemPose.originRelCam, q: itemPose.q, prevOriginRelCam: itemPose.prevOriginRelCam, prevQ: itemPose.prevQ, bodyFixed: false };
-  const lightBudget = { n: 0 };
+  const rows = new Float64Array(12);
+  const prevRows = new Float64Array(12);
+  const vesselRows = new Float64Array(12);
+  const prevVesselRows = new Float64Array(12);
+  const look: InstanceLook & { fade: number } = { bodyFixed: false, fade: 1 };
   const lodSelector = new LodSelector();
 
-  const drawVessel = (frame: FrameContext, vessel: VesselSnapshot, plan: VesselPlan, parent: { originRelCam: Vec3; q: Quat; prevOriginRelCam: Vec3; prevQ: Quat }, fade: number, dt: number, live: boolean): void => {
-    const showGlass = exteriorGlass && frame.camera.insideVesselId !== vessel.id;
+  /** This frame's parts of a vessel, in the plan's order, with their states advanced; their liveries. */
+  const advance = (vessel: VesselSnapshot, plan: VesselPlan, dt: number, live: boolean): void => {
     const parts = vessel.parts;
     let pi = 0;
     for (const e of plan.entries) {
       // Entries skip parts without a visual; find this entry's snapshot part (an instance id repeats between
       // two craft of one vehicle, so the craft is part of the match).
       while (pi < parts.length && (parts[pi]!.instanceId !== e.instanceId || craftIdOf(vessel, parts[pi]!) !== e.craftId)) pi++;
-      const part = parts[pi];
-      if (!part) break;
+      const part = parts[pi] ?? null;
+      e.part = part;
+      if (!part) continue;
       pi++;
       e.input.modules = part.modules;
       if (live) updateAnim(e, part, vessel, dt);
-      const a = e.anim;
-      const localPos = part.localPos;
-      const localRot = part.localRot;
-      let item = 0;
-      e.visual.pose(e.input, (model, pos, rot, opts?: PoseOpts) => {
-        const state = (e.lodStates[item++] ??= newLodState());
-        if (model === 'glass' && !showGlass) return;
-        const itemFade = opts?.fade === undefined ? fade : fade * opts.fade;
-        if (itemFade <= 0.01) return;
-        const lods = e.models.lods[model];
-        if (!lods) throw new Error(`vehicle: part "${e.def.id}" posed an unknown model "${model}"`);
-        // Where the item is: written into the one instance this feature keeps (instancePose.ts: the same
-        // arithmetic as before, and no object an item; a batch copies what it is handed).
-        composeItem(itemPose, parent, localPos, localRot, pos, rot);
-        const inst = itemInstance;
-        inst.temperature = opts?.cold ? 0 : Math.max(part.tempSkin, opts?.temperature ?? 0);
-        inst.soot = opts?.soot ?? a.soot;
-        inst.frost = opts?.frost ?? Math.max(0, a.frost);
-        inst.fade = itemFade;
-        inst.emissiveScale = opts?.emissive;
-        inst.scale = opts?.scale;
-        // The camera's copy casts nothing; the same instance is added to the two caster batches.
-        inst.castShadow = false;
-        const h0 = lods[0]!;
-        const scale = opts?.scale ? Math.max(Math.abs(opts.scale[0]), Math.abs(opts.scale[1]), Math.abs(opts.scale[2])) : 1;
-        const draw = lodSelector.pick(state, lodSelector.sizePx(inst.originRelCam, inst.q, h0.boundsCenter, h0.boundsRadius, scale), e.models.lodPixels[model]!, lods.length);
-        batch.add(lods[draw.solid]!, inst);
-        if (itemFade < 1 || draw.fading >= 0) stats.fading++;
-        if (draw.fading >= 0 && draw.fade > 0.01) {
-          inst.fade = itemFade * draw.fade;
-          batch.add(lods[draw.fading]!, inst);
-          inst.fade = itemFade;
-        }
-        if (opts?.castShadow !== false) {
-          inst.castShadow = true;
-          fineBatch.add(e.models.fineCasters[model]!, inst);
-          coarseBatch.add(e.models.coarseCasters[model]!, inst);
-        }
-        stats.instances++;
-      });
-      if (live && e.visual.lights && lightBudget.n < maxLights) {
-        for (const l of e.visual.lights(e.input)) {
-          if (lightBudget.n >= maxLights) break;
-          const pVes = v3.add(localPos, quat.rotate(localRot, v3.fromTuple(l.pos)));
-          const posRelCam = v3.add(parent.originRelCam, quat.rotate(parent.q, pVes));
-          const radius = l.radius ?? 0;
-          if (l.dir) {
-            const dirRelCam = v3.normalize(quat.rotate(parent.q, quat.rotate(localRot, v3.fromTuple(l.dir))));
-            frame.lights.push({ kind: 'spot', posRelCam, dirRelCam, cone: l.cone ?? [0, Math.PI / 4], intensity: l.intensity, range: l.range, radius, ...(l.castShadow ? { castShadow: true } : {}) });
-          } else frame.lights.push({ kind: 'point', posRelCam, intensity: l.intensity, range: l.range, radius });
-          lightBudget.n++;
-        }
+      if (options.livery) {
+        const craft = craftOf(vessel, e.craftId);
+        e.tint = craft ? options.livery(craft) : null;
       }
     }
+    plan.mixedTint = plan.entries.some((e) => !sameTint(e.tint, plan.entries[0]!.tint));
+    plan.tint = plan.mixedTint ? null : (plan.entries[0]?.tint ?? null);
+  };
+
+  /** Every item the craft poses now. */
+  const poseItems = (plan: VesselPlan, sink: (e: PartEntry, part: PartSnapshot, item: number, ...posed: Parameters<PoseSink>) => void): void => {
+    for (const e of plan.entries) {
+      const part = e.part;
+      if (!part) continue;
+      let item = 0;
+      e.visual.pose(e.input, (model, pos, rot, opts) => sink(e, part, item++, model, pos, rot, opts));
+    }
+  };
+
+  /** `rows` := the item in its vessel. */
+  const placeInVessel = (part: PartSnapshot, pos: Parameters<PoseSink>[1], rot: Parameters<PoseSink>[2], opts: PoseOpts): void => {
+    composeItem(itemPose, AT_VESSEL, part.localPos, part.localRot, pos, rot);
+    const s = opts.scale;
+    instanceRows(rows, itemPose.originRelCam, itemPose.q, s ? s[0] : 1, s ? s[1] : 1, s ? s[2] : 1);
+  };
+
+  /** The sphere round the craft as it is posed now. */
+  const measure = (plan: VesselPlan): void => {
+    const spheres: { c: Vec3; r: number }[] = [];
+    poseItems(plan, (e, part, _item, model, pos, rot, opts = NO_OPTS) => {
+      placeInVessel(part, pos, rot, opts);
+      const h = e.models.lods[model]![0]!;
+      const [x, y, z] = h.boundsCenter;
+      spheres.push({ c: { x: rows[0]! * x + rows[1]! * y + rows[2]! * z + rows[3]!, y: rows[4]! * x + rows[5]! * y + rows[6]! * z + rows[7]!, z: rows[8]! * x + rows[9]! * y + rows[10]! * z + rows[11]! }, r: h.boundsRadius * largest(opts.scale) });
+    });
+    const lo: Vec3 = { x: Infinity, y: Infinity, z: Infinity };
+    const hi: Vec3 = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (const { c, r } of spheres) {
+      for (const a of ['x', 'y', 'z'] as const) {
+        lo[a] = Math.min(lo[a], c[a] - r);
+        hi[a] = Math.max(hi[a], c[a] + r);
+      }
+    }
+    if (spheres.length === 0) {
+      plan.radius = 0;
+      return;
+    }
+    const centre = v3.scale(v3.add(lo, hi), 0.5);
+    plan.radius = Math.max(...spheres.map(({ c, r }) => v3.dist(c, centre) + r));
+    plan.centre = v3.sub(centre, anchorOf(plan));
+  };
+
+  /** The place of the plan's first part in the vessel: what the craft's bounds and its far model are stated from. */
+  const anchorOf = (plan: VesselPlan): Vec3 => plan.entries[0]?.part?.localPos ?? v3.zero();
+
+  /** Can the craft, its shadow, or a shadow a lamp throws of it be in the picture? */
+  const inPicture = (frame: FrameContext, vessel: VesselSnapshot, plan: VesselPlan, centre: Vec3): boolean => {
+    const reach = plan.radius * BOUNDS_SLACK + FOREIGN_SPOT_REACH;
+    const body = frame.bodyPose(vessel.bodyId);
+    const fromBody = v3.sub(centre, body.centerRelCam);
+    const r = Math.max(v3.len(fromBody), 1);
+    const height = Math.max(0, r - defs.bodies[vessel.bodyId]!.radius);
+    const sinEl = v3.dot(fromBody, body.sunDir) / r;
+    return viewCull.visible(centre, reach, v3.neg(body.sunDir), sinEl > LOW_SUN_SIN ? (height + reach + SHADOW_DROP) / sinEl : Infinity);
+  };
+
+  /** Add the item whose place `rows` and `prevRows` hold (camera-relative) to the batches: the LOD the camera sees, and its casters. */
+  const addItem = (e: PartEntry, part: PartSnapshot, model: string, state: LodState, scale: number, opts: PoseOpts, fade: number, casts: boolean, fineCasts: boolean): void => {
+    const lods = e.models.lods[model];
+    if (!lods) throw new Error(`vehicle: part "${e.def.id}" posed an unknown model "${model}"`);
+    const itemFade = opts.fade === undefined ? fade : fade * opts.fade;
+    if (itemFade <= 0.01) return;
+    look.temperature = opts.cold ? 0 : Math.max(part.tempSkin, opts.temperature ?? 0);
+    look.soot = opts.soot ?? e.anim.soot;
+    look.frost = opts.frost ?? Math.max(0, e.anim.frost);
+    look.fade = itemFade;
+    look.emissiveScale = opts.emissive;
+    look.tint = e.tint;
+    // The camera's copy casts nothing; the same instance is added to the caster batches.
+    look.castShadow = false;
+    const [x, y, z] = lods[0]!.boundsCenter;
+    const size = lodSelector.sizePxAt(rows[0]! * x + rows[1]! * y + rows[2]! * z + rows[3]!, rows[4]! * x + rows[5]! * y + rows[6]! * z + rows[7]!, rows[8]! * x + rows[9]! * y + rows[10]! * z + rows[11]!, lods[0]!.boundsRadius * scale);
+    const draw = lodSelector.pick(state, size, e.models.lodPixels[model]!, lods.length);
+    batch.addRows(lods[draw.solid]!, rows, prevRows, scale, look);
+    if (itemFade < 1 || draw.fading >= 0) stats.fading++;
+    if (draw.fading >= 0 && draw.fade > 0.01) {
+      look.fade = itemFade * draw.fade;
+      batch.addRows(lods[draw.fading]!, rows, prevRows, scale, look);
+      look.fade = itemFade;
+    }
+    if (casts && opts.castShadow !== false) {
+      look.castShadow = true;
+      if (fineCasts) fineBatch.addRows(e.models.fineCasters[model]!, rows, prevRows, scale, look);
+      coarseBatch.addRows(e.models.coarseCasters[model]!, rows, prevRows, scale, look);
+    }
+    stats.instances++;
+  };
+
+  /** What shines or glows by itself: the far model does not. */
+  const shining = (opts: PoseOpts): boolean => (opts.emissive ?? 0) > 0 || (opts.temperature ?? 0) > GLOW_TEMPERATURE;
+
+  /** The craft from its parts, posed now (`only` the items that shine: what is drawn beside a far model). */
+  const drawPosed = (plan: VesselPlan, parent: PosePair, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, onlyShining: boolean): void => {
+    for (const e of plan.entries) {
+      const part = e.part;
+      if (!part || (onlyShining && !e.shines)) continue;
+      let item = 0;
+      e.visual.pose(e.input, (model, pos, rot, opts = NO_OPTS) => {
+        const state = (e.lodStates[item++] ??= newLodState());
+        if ((model === 'glass' && !glass) || (onlyShining && !shining(opts))) return;
+        composeItem(itemPose, parent, part.localPos, part.localRot, pos, rot);
+        const s = opts.scale;
+        const sx = s ? s[0] : 1;
+        const sy = s ? s[1] : 1;
+        const sz = s ? s[2] : 1;
+        instanceRows(rows, itemPose.originRelCam, itemPose.q, sx, sy, sz);
+        instanceRows(prevRows, itemPose.prevOriginRelCam, itemPose.prevQ, sx, sy, sz);
+        addItem(e, part, model, state, largest(s), opts, fade, casts, fineCasts);
+      });
+    }
+  };
+
+  /** What the craft is posed from now. */
+  const posedFrom = (plan: VesselPlan, glass: boolean): PosedFrom => ({
+    glass,
+    parts: plan.entries.map((e) => ({ modules: e.input.modules, pos: e.part?.localPos ?? v3.zero(), rot: e.part?.localRot ?? AT_VESSEL.q, anim: { ...e.anim }, tint: e.tint })),
+  });
+
+  /** Whether the craft still looks as it did when it was posed from `from`. */
+  const looksLike = (plan: VesselPlan, from: PosedFrom, glass: boolean): boolean => {
+    if (from.glass !== glass) return false;
+    for (let i = 0; i < plan.entries.length; i++) {
+      const e = plan.entries[i]!;
+      const f = from.parts[i]!;
+      const p = e.part;
+      if (!p || !sameAnim(f.anim, e.anim) || !samePlace(f.pos, p.localPos, f.rot, p.localRot) || !sameTint(f.tint, e.tint) || !posedAlike(f.modules, p.modules)) return false;
+    }
+    return true;
+  };
+
+  /** The items of a craft at rest: those of the frame before while nothing of it changed. */
+  const restOf = (plan: VesselPlan, glass: boolean): Rest => {
+    if (plan.rest && looksLike(plan, plan.rest.from, glass)) return plan.rest;
+    const items: RestItem[] = [];
+    poseItems(plan, (entry, part, item, model, pos, rot, opts = NO_OPTS) => {
+      const state = (entry.lodStates[item] ??= newLodState());
+      if (model === 'glass' && !glass) return;
+      placeInVessel(part, pos, rot, opts);
+      items.push({ entry, model, state, rows: rows.slice(), scale: largest(opts.scale), opts: { ...opts } });
+    });
+    return (plan.rest = { items, from: posedFrom(plan, glass) });
+  };
+
+  const drawResting = (rest: Rest, parent: PosePair, casts: boolean, fineCasts: boolean, fade: number): void => {
+    instanceRows(vesselRows, parent.originRelCam, parent.q, 1, 1, 1);
+    instanceRows(prevVesselRows, parent.prevOriginRelCam, parent.prevQ, 1, 1, 1);
+    for (const it of rest.items) {
+      const part = it.entry.part;
+      if (!part) continue;
+      rowsMul(rows, vesselRows, it.rows);
+      rowsMul(prevRows, prevVesselRows, it.rows);
+      addItem(it.entry, part, it.model, it.state, it.scale, it.opts, fade, casts, fineCasts);
+    }
+  };
+
+  /** The arrays of a mesh that a far model is made from, one object a mesh (a craft poses many a mesh several times). */
+  const farMeshes = new WeakMap<object, FarItem['mesh']>();
+  /** The far model that shows the craft as it is posed now: asked for when no craft was like this before. */
+  const farOf = (plan: VesselPlan, glass: boolean, frameIndex: number): FarModel | null => {
+    const items: FarItem[] = [];
+    const anchor = anchorOf(plan);
+    let key = '';
+    for (const e of plan.entries) e.shines = false;
+    poseItems(plan, (e, part, _item, model, pos, rot, opts = NO_OPTS) => {
+      if (opts.emissive !== undefined || opts.temperature !== undefined) e.shines = true;
+      if ((model === 'glass' && !glass) || (opts.fade ?? 1) < 0.5) return;
+      placeInVessel(part, pos, rot, opts);
+      rows[3]! -= anchor.x;
+      rows[7]! -= anchor.y;
+      rows[11]! -= anchor.z;
+      const soot = Math.round(4 * Math.min(1, opts.soot ?? e.anim.soot)) / 4;
+      const frost = Math.round(4 * Math.max(0, Math.min(1, opts.frost ?? e.anim.frost))) / 4;
+      const tint = plan.mixedTint ? e.tint : null;
+      // A quarter of a metre and an eighth of a turn's sine are under a pixel at this size.
+      key += `${e.def.id}/${e.panel ?? ''}/${model}/${soot}/${frost}/${tint ?? ''}`;
+      for (let i = 0; i < 12; i++) key += `,${Math.round(rows[i]! * (i % 4 === 3 ? 4 : 8))}`;
+      const lods = e.visual.models[model]!.lods;
+      const built = lods[lods.length - 1]!;
+      let mesh = farMeshes.get(built);
+      if (!mesh) {
+        const { positions, normals, masks, indices, groups, materialIds } = built;
+        farMeshes.set(built, (mesh = { positions, normals, ...(masks ? { masks } : {}), indices, groups, materialIds }));
+      }
+      items.push({ mesh, rows: rows.slice(), soot, frost, tint });
+    });
+    const hit = farModels.get(key);
+    if (hit) return hit;
+    if (items.length === 0) return null;
+    const far: FarModel = { handle: null, built: null, usedAt: frameIndex };
+    farModels.set(key, far);
+    farDue.add(far);
+    source.buildFar(items).then(
+      (model) => {
+        far.built = model;
+        if (!model) farDue.delete(far);
+      },
+      (e: unknown) => {
+        farDue.delete(far);
+        coreOf(ctx).reportError(`vehicle: a craft's far model: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+    return far;
+  };
+
+  /** Write the far models that are in, in the frame's share of steps, and let the ones no craft uses go. */
+  const stepFar = (frameIndex: number): void => {
+    for (const far of farDue) {
+      const built = far.built;
+      if (!built) continue;
+      if (!source.step(frameIndex, () => {
+        far.handle = coreOf(ctx).meshes.createModel(built);
+        far.built = null;
+        farDue.delete(far);
+      })) return;
+    }
+    if (farModels.size <= FAR_MODELS) return;
+    const used = new Set([...plans.values(), ...ghosts.map((g) => g.plan)].flatMap((p) => [p.far.model, p.far.next]));
+    const idle = [...farModels].filter(([, f]) => f.handle && !used.has(f)).sort(([, a], [, b]) => a.usedAt - b.usedAt);
+    for (const [key, far] of idle.slice(0, farModels.size - FAR_MODELS)) {
+      far.handle!.destroy();
+      farModels.delete(key);
+    }
+  };
+
+  const drawFar = (far: FarModel, plan: VesselPlan, parent: PosePair, glass: boolean, fade: number, casts: boolean, fineCasts: boolean, frameIndex: number): void => {
+    const handle = far.handle!;
+    far.usedAt = frameIndex;
+    const anchor = anchorOf(plan);
+    composeItem(itemPose, parent, anchor, AT_VESSEL.q, null, null);
+    instanceRows(rows, itemPose.originRelCam, itemPose.q, 1, 1, 1);
+    instanceRows(prevRows, itemPose.prevOriginRelCam, itemPose.prevQ, 1, 1, 1);
+    look.temperature = 0;
+    // (The far model holds the soot and the frost of its parts in its vertices.)
+    look.soot = 1;
+    look.frost = 1;
+    look.fade = fade;
+    look.emissiveScale = undefined;
+    look.tint = plan.tint;
+    look.castShadow = false;
+    batch.addRows(handle, rows, prevRows, 1, look);
+    if (fade < 1) stats.fading++;
+    if (casts) {
+      look.castShadow = true;
+      if (fineCasts) fineBatch.addRows(handle, rows, prevRows, 1, look);
+      coarseBatch.addRows(handle, rows, prevRows, 1, look);
+    }
+    stats.instances++;
+    stats.far++;
+    drawPosed(plan, parent, glass, fade, false, false, true);
+  };
+
+  /** One craft into the batches: its far model, its parts, or for a moment one dithered over the other. */
+  const drawVessel = (frame: FrameContext, vessel: VesselSnapshot, plan: VesselPlan, parent: PosePair, centre: Vec3, fade: number, atRest: boolean): void => {
+    const glass = exteriorGlass && frame.camera.insideVesselId !== vessel.id;
+    look.bodyFixed = atRest;
+    const sun = frame.sun.dirRoot;
+    const fineCasts = v3.len(v3.addScaled(centre, sun, -v3.dot(centre, sun))) - plan.radius * BOUNDS_SLACK < FINE_CASTER_REACH;
+    // ---- far or not
+    const far = plan.far;
+    const size = lodSelector.sizePxAt(centre.x, centre.y, centre.z, plan.radius);
+    const inside = frame.camera.insideVesselId === vessel.id;
+    if (!inside && size < FAR_PIXELS[0]! * FAR_AHEAD) {
+      if (frame.frameIndex >= far.checkAt) {
+        const same = far.from !== null && looksLike(plan, far.from, glass);
+        if (!same && farPoses > 0) {
+          farPoses--;
+          far.next = farOf(plan, glass, frame.frameIndex);
+          far.from = posedFrom(plan, glass);
+          far.checkAt = frame.frameIndex + FAR_CHECK_FRAMES;
+        } else if (same) far.checkAt = frame.frameIndex + FAR_CHECK_FRAMES;
+      }
+      if (far.next?.handle || !far.model) far.model = far.next;
+      if (!far.from) farPutOff = true;
+    }
+    const glows = plan.entries.some((e) => (e.part?.tempSkin ?? 0) > GLOW_TEMPERATURE);
+    const level = lodSelector.pick(far.lod, size, FAR_PIXELS, far.model?.handle && !glows && !inside ? 2 : 1);
+    const { solid, fading } = level;
+    const over = fade * level.fade;
+    const at = (lod: number, coverage: number, casts: boolean): void => {
+      if (lod === 1) drawFar(far.model!, plan, parent, glass, coverage, casts, fineCasts, frame.frameIndex);
+      else if (atRest) {
+        drawResting(restOf(plan, glass), parent, casts, fineCasts, coverage);
+        stats.resting++;
+      } else {
+        plan.rest = null;
+        drawPosed(plan, parent, glass, coverage, casts, fineCasts, false);
+      }
+    };
+    at(solid, fade, true);
+    if (fading >= 0 && over > 0.01) at(fading, over, false);
+  };
+
+  /** The lamps of a craft: also of one that is out of the picture, whose light may be in it. */
+  const lightVessel = (frame: FrameContext, plan: VesselPlan, parent: PosePair): void => {
+    for (const e of plan.entries) {
+      const part = e.part;
+      if (!part || !e.visual.lights) continue;
+      for (const l of e.visual.lights(e.input)) {
+        const pVes = v3.add(part.localPos, quat.rotate(part.localRot, v3.fromTuple(l.pos)));
+        const posRelCam = v3.add(parent.originRelCam, quat.rotate(parent.q, pVes));
+        const radius = l.radius ?? 0;
+        stats.lights++;
+        if (l.dir) {
+          const dirRelCam = v3.normalize(quat.rotate(parent.q, quat.rotate(part.localRot, v3.fromTuple(l.dir))));
+          frame.lights.push({ kind: 'spot', posRelCam, dirRelCam, cone: l.cone ?? [0, Math.PI / 4], intensity: l.intensity, range: l.range, radius, ...(l.castShadow ? { castShadow: true } : {}) });
+        } else frame.lights.push({ kind: 'point', posRelCam, intensity: l.intensity, range: l.range, radius });
+      }
+    }
+  };
+
+  /** The middle of a craft, camera-relative. */
+  const centreOf = (plan: VesselPlan, parent: PosePair): Vec3 => {
+    if (plan.radius < 0) measure(plan);
+    return v3.add(parent.originRelCam, quat.rotate(parent.q, v3.add(anchorOf(plan), plan.centre)));
+  };
+
+  const forgetLods = (plan: VesselPlan): void => {
+    for (const e of plan.entries) e.lodStates.length = 0;
+    plan.rest = null;
+    plan.far.lod = newLodState();
+    plan.far.checkAt = 0;
   };
 
   const collectGhosts = (frame: FrameContext, snapshot: SimSnapshot): void => {
@@ -663,18 +1056,25 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       const dt = Math.min(3600, elapsed);
       lastUt = snapshot.ut;
       lodSelector.begin(frame);
+      viewCull.begin(frame);
       batch.begin(frame);
       fineBatch.begin(frame);
       coarseBatch.begin(frame);
       stats.instances = 0;
       stats.fading = 0;
       stats.vessels = 0;
+      stats.culled = 0;
+      stats.far = 0;
+      stats.resting = 0;
+      stats.lights = 0;
       stats.notShown = 0;
       stats.waiting = 0;
       stepBuilding(frame.frameIndex);
+      stepFar(frame.frameIndex);
+      farPoses = FAR_POSES_A_FRAME;
+      farPutOff = false;
       stats.building = building.size;
       stats.shadowTriangles = 0;
-      lightBudget.n = 0;
       // A ghost holds the ROOT position and velocity its vessel had when it left the snapshot. When the origin
       // is replaced they are read in the new frame, as of the time they were taken (the ghost coasts on where it
       // was going); a frame that cannot be reached from theirs leaves no ghost. (The ghosts of this frame come
@@ -708,8 +1108,21 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
           stats.notShown++;
           continue;
         }
-        drawVessel(frame, vessel, plan, pose, 1, dt, true);
         stats.vessels++;
+        advance(vessel, plan, dt, true);
+        lightVessel(frame, plan, pose);
+        const centre = centreOf(plan, pose);
+        if (!inPicture(frame, vessel, plan, centre)) {
+          stats.culled++;
+          if (!plan.culled) {
+            // Seen again, it stands as a craft seen for the first time: every LOD picked afresh, none fading.
+            plan.culled = true;
+            forgetLods(plan);
+          }
+          continue;
+        }
+        plan.culled = false;
+        drawVessel(frame, vessel, plan, pose, centre, 1, pose.atRest === true);
       }
       // Expired vessels coast on their last velocity while they dither out.
       if (ghosts.length > 0) {
@@ -722,7 +1135,8 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
           const pos = v3.addScaled(g.vessel.rRoot, g.vessel.vRoot, age);
           const prevPos = v3.addScaled(g.vessel.rRoot, g.vessel.vRoot, age - dt);
           const parent = { originRelCam: v3.sub(pos, eye), q: g.vessel.q, prevOriginRelCam: v3.sub(prevPos, prevEye), prevQ: g.vessel.q };
-          drawVessel(frame, g.vessel, g.plan, parent, 1 - (frame.realTime - g.t0) / fadeSeconds, 0, false);
+          advance(g.vessel, g.plan, 0, false);
+          drawVessel(frame, g.vessel, g.plan, parent, centreOf(g.plan, parent), 1 - (frame.realTime - g.t0) / fadeSeconds, false);
           ghostPlaces.push({ vesselId: g.vessel.id, originRelCam: parent.originRelCam });
         }
       } else ghostPlaces.length = 0;
@@ -741,7 +1155,6 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       fineBatch.finish();
       coarseBatch.finish();
       stats.ghosts = ghosts.length;
-      stats.lights = lightBudget.n;
       ctx.perf.cpuEnd('vehicle.instances');
       stats.updateMs = performance.now() - t0;
       ctx.perf.counter('vehicle.instances', stats.instances);
@@ -754,30 +1167,21 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
     },
 
     drawShadow(_frame, pass, cascade: ShadowCascadeView) {
-      // Every instance is a moving caster, which the mesh batch keeps out of staggered cascades. The draw is
-      // issued for every cascade and what it put there is measured, so the counter below is evidence.
       const casters = cascade.texelSize <= FINE_CASTER_TEXEL ? fineBatch : coarseBatch;
       const before = casters.stats.shadowTriangles;
       casters.drawShadow(pass, cascade);
-      const drawn = casters.stats.shadowTriangles - before;
-      if (cascade.everyFrame) stats.everyFrameCascades++;
-      else {
-        stats.staggeredCascades++;
-        if (drawn > 0) stats.staggeredSubmissions++;
-      }
-      stats.shadowTriangles += drawn;
-    },
+      stats.shadowTriangles += casters.stats.shadowTriangles - before;    },
 
     // (Busy while a part that was asked for is on its way: a picture is not taken of a scene whose craft is not in.)
-    isIdle: () => building.size === 0 && coreOf(ctx).meshes.isIdle(),
+    isIdle: () => building.size === 0 && farDue.size === 0 && !farPutOff && coreOf(ctx).meshes.isIdle(),
 
     /**
      * Frame-exact capture: every LOD is chosen afresh from where the camera stands, without
      * the hysteresis of where it stood before and without a cross-fade in progress.
      */
     resetTemporal() {
-      for (const plan of plans.values()) for (const e of plan.entries) e.lodStates.length = 0;
-      for (const g of ghosts) for (const e of g.plan.entries) e.lodStates.length = 0;
+      for (const plan of plans.values()) forgetLods(plan);
+      for (const g of ghosts) forgetLods(g.plan);
     },
 
     dispose() {
@@ -786,6 +1190,9 @@ export function createVesselVisualFeature(options: VesselVisualOptions = {}): Ve
       coarseBatch.destroy();
       for (const v of visuals.values()) for (const list of Object.values(v.lods)) for (const h of list) h.destroy();
       visuals.clear();
+      for (const f of farModels.values()) f.handle?.destroy();
+      farModels.clear();
+      farDue.clear();
       plans.clear();
       history.clear();
       latest = null;

@@ -106,34 +106,33 @@ export function createSolidTexture(
 
 export const mipCount = (width: number, height: number): number => Math.floor(Math.log2(Math.max(width, height))) + 1;
 
+const MIPGEN_WGSL = /* wgsl */ `
+struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+  let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return V(vec4f(q * 2.0 - 1.0, 0.0, 1.0), vec2f(q.x, 1.0 - q.y));
+}
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@fragment fn fs(v: V) -> @location(0) vec4f { return textureSampleLevel(src, smp, v.uv, 0.0); }`;
+
 /** Render-based mip chain generation (box filter through a linear sampler), for 2D textures and array layers. */
 export class MipGenerator {
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private readonly sampler: GPUSampler;
-  private readonly module: GPUShaderModule;
 
   constructor(private readonly device: GPUDevice) {
     this.sampler = device.createSampler({ label: 'mipgen', minFilter: 'linear', magFilter: 'linear' });
-    this.module = device.createShaderModule({
-      label: 'mipgen',
-      code: /* wgsl */ `
-        struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
-        @vertex fn vs(@builtin(vertex_index) i: u32) -> V {
-          let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-          return V(vec4f(q * 2.0 - 1.0, 0.0, 1.0), vec2f(q.x, 1.0 - q.y));
-        }
-        @group(0) @binding(0) var src: texture_2d<f32>;
-        @group(0) @binding(1) var smp: sampler;
-        @fragment fn fs(v: V) -> @location(0) vec4f { return textureSampleLevel(src, smp, v.uv, 0.0); }`,
-    });
   }
 
   private descriptor(format: GPUTextureFormat): GPURenderPipelineDescriptor {
+    // (Made for the creation and let go: a module that is kept costs its memory for the page's life.)
+    const module = this.device.createShaderModule({ label: 'mipgen', code: MIPGEN_WGSL });
     return {
       label: `mipgen.${format}`,
       layout: 'auto',
-      vertex: { module: this.module, entryPoint: 'vs' },
-      fragment: { module: this.module, entryPoint: 'fs', targets: [{ format }] },
+      vertex: { module, entryPoint: 'vs' },
+      fragment: { module, entryPoint: 'fs', targets: [{ format }] },
     };
   }
 

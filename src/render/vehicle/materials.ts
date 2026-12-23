@@ -248,6 +248,77 @@ export function materialDef(id: MatId): PbrMaterialDef {
   return def;
 }
 
+/**
+ * The mean of every map of colour (linear) and of every ORM map (occlusion, roughness, metalness) that a craft's
+ * materials name: what a map is to a craft too far away to show it (./farModel.ts).
+ */
+export const MAP_MEANS: Readonly<Record<string, Vec3Tuple>> = {
+  paint_orm: [1, 0.922, 1],
+  skin_albedo: [0.778, 0.763, 0.746],
+  skin_orm: [1, 0.837, 1],
+  brushed_orm: [1, 0.787, 1],
+  cast_orm: [0.972, 0.91, 0.948],
+  heat_albedo: [0.196, 0.174, 0.162],
+  galv_albedo: [0.396, 0.409, 0.423],
+  galv_orm: [1, 0.937, 0.949],
+  grate_albedo: [0.091, 0.094, 0.097],
+  grate_orm: [0.449, 0.902, 0.265],
+  chainlink_albedo: [0.077, 0.08, 0.082],
+  carbon_albedo: [0.048, 0.048, 0.051],
+  carbon_orm: [0.975, 0.95, 1],
+  foam_albedo: [0.448, 0.187, 0.047],
+  foam_orm: [0.957, 0.95, 1],
+  foamwhite_albedo: [0.74, 0.718, 0.653],
+  cork_albedo: [0.407, 0.302, 0.19],
+  cork_orm: [0.838, 1, 1],
+  shield_albedo: [0.144, 0.125, 0.098],
+  shield_orm: [0.967, 0.95, 1],
+  shieldchar_albedo: [0.025, 0.02, 0.016],
+  shieldchar_orm: [0.957, 0.915, 1],
+  shell_albedo: [0.535, 0.574, 0.604],
+  shell_orm: [0.992, 0.88, 0.993],
+  mligold_albedo: [0.755, 0.313, 0.052],
+  mli_orm: [0.999, 0.856, 1],
+  quilt_orm: [0.994, 0.94, 1],
+  basepanel_albedo: [0.25, 0.231, 0.21],
+  basepanel_orm: [0.996, 0.855, 0.478],
+  frost_albedo: [0.819, 0.848, 0.867],
+  frost_orm: [0.974, 0.931, 1],
+  concrete_albedo: [0.281, 0.272, 0.251],
+  concrete_orm: [0.991, 0.93, 1],
+  tile_albedo: [0.656, 0.631, 0.592],
+  tile_orm: [0.994, 0.893, 1],
+  gravel_albedo: [0.235, 0.194, 0.144],
+  gravel_orm: [0.959, 1, 1],
+  asphalt_albedo: [0.056, 0.055, 0.053],
+  asphalt_orm: [0.956, 0.918, 1],
+  deck_albedo: [0.1, 0.101, 0.104],
+  deck_orm: [0.983, 0.778, 1],
+};
+
+const means = new Map<MatId, PbrMaterialDef>();
+
+/** A library material without its maps: their means in its numbers. It emits nothing (a lit lens is drawn for itself). */
+export function meanMaterialDef(id: MatId): PbrMaterialDef {
+  let def = means.get(id);
+  if (def) return def;
+  const s: Spec = SPECS[id];
+  const albedo = s.tex?.a ? MAP_MEANS[s.tex.a] : ([1, 1, 1] as const);
+  const orm = s.tex?.o ? MAP_MEANS[s.tex.o] : ([1, 1, 1] as const);
+  if (!albedo || !orm) throw new Error(`vehicle materials: no mean of a map of "${id}"`);
+  def = {
+    name: `${id}.mean`,
+    shading: s.shading ?? 'standard',
+    baseColor: [s.color[0] * albedo[0], s.color[1] * albedo[1], s.color[2] * albedo[2]],
+    roughness: s.roughness * orm[1],
+    metallic: s.metallic * orm[2],
+    ...(s.clearcoat !== undefined ? { clearcoat: s.clearcoat, clearcoatRoughness: s.clearcoatRoughness ?? 0.1 } : {}),
+    ...(s.doubleSided ? { doubleSided: true } : {}),
+  };
+  means.set(id, def);
+  return def;
+}
+
 /** Texture tiles per metre along u for a material (1 for untextured and decal materials). */
 export function uTilesPerMetre(id: MatId): number {
   const s: Spec = SPECS[id];

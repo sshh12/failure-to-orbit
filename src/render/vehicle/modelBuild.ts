@@ -12,7 +12,9 @@
  * worker's arrays to the bytes generated on the spot and the hollow run's functions to the whole run's.
  */
 import type { DefLibrary, LaunchSiteDef, PadDef } from '@/core/contracts/defs';
+import type { ModelData } from '@/core/contracts/render';
 import { padsOf } from '@/core/defs/sites';
+import type { FarItem } from './farModel';
 import { withoutGeometry } from './geom/builder';
 import { generatePart, type PartModel, type PartVisual } from './parts';
 import { generateStructure, type SiteVisual } from './site';
@@ -27,11 +29,11 @@ export type ModelRequest = { kind: 'part'; defId: string } | { kind: 'structure'
 /** A generator's models: every LOD's arrays, the materials, the LOD switch sizes. */
 export type BuiltModels = Record<string, PartModel>;
 
-/** The worker's answer to request `id`. */
-export type ModelAnswer = { id: number; ok: true; models: BuiltModels } | { id: number; ok: false; error: string };
+/** The worker's answer to request `id`: a generator's models, or a craft's far model (null: nothing of it can be seen). */
+export type ModelAnswer = { id: number; ok: true; models: BuiltModels } | { id: number; ok: true; far: ModelData | null } | { id: number; ok: false; error: string };
 
 /** What the worker is sent: the definitions once, then requests. */
-export type ModelMessage = { t: 'defs'; defs: DefLibrary } | { t: 'build'; id: number; request: ModelRequest };
+export type ModelMessage = { t: 'defs'; defs: DefLibrary } | { t: 'build'; id: number; request: ModelRequest } | { t: 'far'; id: number; items: FarItem[] };
 
 function structureOf(defs: DefLibrary, req: Extract<ModelRequest, { kind: 'structure' }>): { site: LaunchSiteDef; pad: PadDef; structure: PadDef['structures'][number] } {
   const site = defs.sites[req.siteId];
@@ -60,7 +62,7 @@ export function buildModels(defs: DefLibrary, request: ModelRequest): BuiltModel
 }
 
 /** Every array of a generator's models, once each, for the message's transfer list: they move, none is copied. */
-export function modelsTransfer(models: BuiltModels): ArrayBuffer[] {
+export function modelsTransfer(models: Record<string, Pick<ModelData, 'lods'>>): ArrayBuffer[] {
   const buffers = new Set<ArrayBuffer>();
   const walk = (value: unknown): void => {
     if (ArrayBuffer.isView(value)) buffers.add(value.buffer as ArrayBuffer);

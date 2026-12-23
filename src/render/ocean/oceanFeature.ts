@@ -1376,6 +1376,8 @@ export function createOceanFeature(options: { id?: string; order?: number } = {}
       }
     },
 
+    hasWater: () => active !== null && patchCount > 0,
+
     drawWater(_frame, pass) {
       const a = active;
       if (!a || patchCount === 0) return;

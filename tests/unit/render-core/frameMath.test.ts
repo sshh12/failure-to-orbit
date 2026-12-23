@@ -404,14 +404,11 @@ describe('shader library and utilities', () => {
       if (!m) continue;
       const t = m[1]!;
       const arr = /^array<(\w+),\s*(\d+)>$/.exec(t);
-      const size = (name: string): number => ({ mat4x4f: 16, vec4f: 4, vec4u: 4, BodyUniform: 64, ShineLight: 8, LightUniform: 16 })[name] ?? NaN;
+      const size = (name: string): number => ({ mat4x4f: 16, vec4f: 4, vec4u: 4, BodyUniform: 64, ShineLight: 8 })[name] ?? NaN;
       floats += arr ? size(arr[1]!) * Number(arr[2]) : size(t);
     }
     expect(floats).toBe(FRAME_UNIFORM_FLOATS);
     expect(OFFSET.bodies).toBe(168);
-    // 2768 bytes until the LightUniform gained its shape vector; 3024 until the
-    // lens shift (sub-wave 3.2).
-    expect(FRAME_UNIFORM_FLOATS * 4).toBe(3040);
     expect(OFFSET.lensShift).toBe(OFFSET.jitter + 4);
   });
   it('packs local lights: spots keep their position in endKind (old copies of the loop see a point), axis octahedral, radius in intensity.a (requests vfx-5, vehicle-pad-2)', () => {
