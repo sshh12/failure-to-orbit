@@ -30,6 +30,11 @@ async function losesAndFliesAgain(p: Player, watcher: Player): Promise<void> {
   const { page } = p;
   const lost = p.vesselId;
   await climbs(watcher, p);
+  // The key that would end the flight is asked about once; the engines burn on until it is pressed again.
+  await page.keyboard.press('x');
+  await expect(page.locator('.hud:not(.hud-warm) .toasts')).toContainText(/fall back to the ground\. Press X once more/);
+  expect(await page.evaluate(() => window.__test!.state()!.readouts.throttle)).toBe(1);
+  await saveScreenshot(page, SHOTS, `${p.callsign}-asked-before-the-cut`);
   await page.keyboard.press('x');
   const card = page.locator('.hud .failed');
   await expect(card).toBeVisible({ timeout: 120_000 });
