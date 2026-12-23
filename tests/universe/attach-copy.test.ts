@@ -19,7 +19,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { hostRig, type HostRig } from './hostRig';
-import { TPS } from './fixtures';
+import { TPS, LENT } from './fixtures';
 
 /** The host against the directory, island by island: what the directory counts in an island is in it, and the other way round. */
 function held(rg: HostRig): string[] {
@@ -61,7 +61,7 @@ describe('an owner takes the seat of her parked ship while islands hold its copy
   }, 120_000);
 
   it('an island of ANOTHER clock holds a copy of it by value as well: THE VESSEL ITSELF goes to the seat\'s island (not looked for in the island that holds the clone, which the host happens to hold first), every copy of it leaves the records and the islands IN THE CALL OF THE SEAT, the seat\'s island merges into its neighbour of the live clock, and the pilot is at the helm of a member', async () => {
-    const rg = await hostRig(undefined, { padDuties: false });
+    const rg = await hostRig(LENT, { padDuties: false });
     const live = rg.u.liveTick();
     // Bob 600 m ahead of where the ship will be parked, on a clock of his own, 110 s ahead (his island is the one the
     // host holds first); Ann on the live clock, 216 m behind it.

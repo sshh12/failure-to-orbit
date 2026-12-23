@@ -81,11 +81,11 @@ describe('protocol 7', () => {
    * and `time.rateChangeLead`, request lead-20: eight float64s more, 1,534 bytes for the default document; the other
    * twenty of contact and the sender's two are still not carried: protocol11.test.ts.)
    */
-  it('THE RULE FIELDS THAT ARE STATED AND NOT CARRIED: the sender\'s two limits and the twenty-one numbers of contact of the island are not in the `rules` message (1,622 bytes for the default document); a server\'s document that states others arrives with the default\'s values of them and its own of every carried field', () => {
+  it('THE RULE FIELDS THAT ARE STATED AND NOT CARRIED: the sender\'s two limits and the twenty-one numbers of contact of the island are not in the `rules` message (1,630 bytes for the default document); a server\'s document that states others arrives with the default\'s values of them and its own of every carried field', () => {
     const NOT_CARRIED = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'impactTime', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'collisionEventInterval', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const;
     const d = DEFAULT_UNIVERSE_RULES;
     const plain = encodeMessage({ type: 'rules', rules: d });
-    expect(plain.length).toBe(1622);
+    expect(plain.length).toBe(1630);
     // A rehearsal's document: every field that is not carried stated otherwise, and one carried field of each block.
     const contact = { ...d.contact, friction: 0.75 };
     for (const k of NOT_CARRIED) contact[k] = d.contact[k] * 3 + 1;

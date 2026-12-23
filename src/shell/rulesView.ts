@@ -211,7 +211,9 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
           line('time.launchRangeRadius', `Within ${reach(t.launchRangeRadius)} of a launch site and below ${reach(t.launchRangeAltitude)} there is no warp.`),
           line('time.readyCheckTime', `Warp among several players is a proposal: everyone has ${span(t.readyCheckTime)} to agree.`),
           line('time.encounterLeadTime', `Warp ends ${span(t.encounterLeadTime)} before you would pass within ${metres(t.encounterMargin)} of another craft.`),
-          line('time.advanceLimitDefault', `Alone you may run up to ${span(t.advanceLimitDefault)} ahead of everyone else (${span(t.advanceLimitStation)} for a station part), and never more than ${span(t.leadCap)}.`),
+          line('time.leadCap', `Alone you may run ahead of the live clock, never more than ${span(t.leadCap)}. Landed or in a stable orbit you can come home to it.`),
+          line('time.homeInterval', `From orbit you can come home once every ${span(t.homeInterval)}.`),
+          line('time.advanceLimitDefault', t.advanceLimitDefault > 0 ? `You may take another pilot's parked ship up to ${span(t.advanceLimitDefault)} ahead with you, a station part up to ${span(t.advanceLimitStation)}, unless its owner says otherwise.` : `Ahead of the live clock other pilots' parked ships are not touched: they stay in the present.`),
         ],
       },
       {

@@ -30,7 +30,7 @@ import { craftText } from './pilotList';
 import { TPS, byId, ticksOf, type ClockRec, type MemberRec, type PilotRec, type ProposalRec, type VesselRec } from './records';
 import { screenAgainstClock, screenClock, screenVessel } from './screening';
 import { atLevers } from './sessions';
-import { carryLimit, partyOf } from './solid';
+import { carryLimit, carryText, partyOf } from './solid';
 import { checkMeet } from './timeRules';
 import { timerKind } from './timers';
 
@@ -572,7 +572,7 @@ export function planClock(u: UniverseCore, clock: ClockRec, atTick?: number, lea
     } else if (cap - now <= near && limitedBy === null) limitedBy = limit('leadCap', 'The lead cap is reached');
     const carry = carryLimit(u, clock);
     if (carry) {
-      const l = limit('carryLimit', `Cannot carry ${carry.vesselIds.join(', ')} further: its owner has not agreed`, carry.vesselIds, carry.accountIds);
+      const l = limit('carryLimit', carryText(u, carry), carry.vesselIds, carry.accountIds);
       if (rate > 1) {
         if (carry.tick <= now) {
           rate = 1;
@@ -852,6 +852,8 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
     }
     return;
   }
+  // (Who is a guest imposes no carry limit: the binding decides it.)
+  u.carryLooks.add(clock.id);
   const members = [...clock.members.values()];
   const ran = requested(clock);
   let bound = 0;

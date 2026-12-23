@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainHorizon, chainPatchAt, chainStateAt } from '@/sim/orbit/conjunction';
 import { solidWindow, viewOf } from '@/universe/solid';
-import { DAY, TPS, YEAR, aboutBody, beside, debris, fly, rig, rulesWith, ship, type Rig } from './fixtures';
+import { DAY, TPS, YEAR, aboutBody, beside, debris, fly, rig, rulesWith, ship, type Rig, LENT } from './fixtures';
 
 /**
  * A state at `tick` at a low periapsis on an ellipse whose apoapsis is `over` times as far as the root body's
@@ -40,7 +40,7 @@ function aimed(rg: Rig, tick: number, over: number, lead = 0): { r: Vec3; v: Vec
 describe('a debris piece on a free-return orbit, viewed and claimed ten days ahead (28.2; U2, U4, U14)', () => {
   it('the chain crosses two spheres of influence and is extended to what each viewer needs and no further (at most 16 patches); the horizon is searched over it; a viewer past its end sees "not computed this far ahead"; the claim ten days ahead is inside its owner\'s limit, and one 31 days ahead is not',
     async () => {
-      const rg = await rig();
+      const rg = await rig(LENT);
       const t = rg.u.rules.time;
       const now = rg.u.liveTick();
       // A spent stage of own's launch (debris: nobody can command it; it is attributed to its launcher, whose limit is the default 30 days).

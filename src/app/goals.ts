@@ -82,13 +82,14 @@ function changeUntil(there: (dv: number) => boolean, most: number): number {
 /**
  * The ship the player is on the way to in the shared universe, where faster time takes the player into the future alone and
  * the other ship goes out of view (`lost`): one with a pilot (`flown`) comes along when that one is invited, one that nobody
- * flies is there again when the player is close to it. `ut`: when the player is to be there, s; `ahead`: it was the player who left.
+ * flies is there again when the player is close to it, unless it is another pilot's (`kept`): that one is in the present only. `ut`: when the player is to be there, s; `ahead`: it was the player who left.
  */
 export interface Rendezvous {
   vesselId: string;
   craftId: string;
   name: string;
   flown: boolean;
+  kept: boolean;
   ut: number;
   ahead: boolean;
   lost: boolean;
@@ -464,7 +465,7 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const t = r.target;
   const it = targetOf(s);
   const stays = s.time.clockId !== null;
-  if (it && stays) trip.with = { vesselId: it.id, craftId: it.helm.craftId, name: shipTitle(it, v.helm.accountId), flown: it.helm.accountId !== null, ut: s.simUt, ahead: false, lost: false };
+  if (it && stays) trip.with = { vesselId: it.id, craftId: it.helm.craftId, name: shipTitle(it, v.helm.accountId), flown: it.helm.accountId !== null, kept: it.crafts.some((c) => c.ownerId !== null && c.ownerId !== v.helm.accountId), ut: s.simUt, ahead: false, lost: false };
   else if (t !== null || (trip.with !== null && s.simUt > trip.with.ut + MISSED)) trip.with = null;
   if (!it && trip.with) {
     const w = trip.with;
@@ -477,16 +478,17 @@ export function nextGoals(defs: DefLibrary, s: SimSnapshot, keyFor: (action: Goa
   const gone = it ? null : trip.with;
   const pass = (until: number, why: string, there = false): GuideGoalStep[] => {
     if (!stays) return [step(why), ...(ride(until - s.simUt) ?? [])];
-    const { flown, name } = trip.with!;
+    const { flown, kept, name } = trip.with!;
     trip.with!.ut = until;
     if (until - s.simUt < SOON) return [step(why), s.warp.index > 0 ? step('Slow time down to normal.', 'warpStop') : step('Wait until this line changes.')];
-    if (!flown && !there) return [step(`${why} Do not speed time up: ${name} would go out of view.`), step('Wait until this line changes.')];
+    if (!flown && (kept || !there)) return [step(`${why} Do not speed time up: ${name} would go out of view.`), step('Wait until this line changes.')];
     return [step(`${why} You go there alone: ${flown ? `${name} is out of view until you invite them to your time, and this card says when` : `${name} is in view again when you are close to it`}.`), ...(ride(until - s.simUt) ?? [])];
   };
   /** On with a ship that went out of view. */
-  const regain = ({ vesselId, flown, name: who, ut, ahead: mine }: Rendezvous): GuideGoalStep[] => {
+  const regain = ({ vesselId, flown, kept, name: who, ut, ahead: mine }: Rendezvous): GuideGoalStep[] => {
     if (s.vessels.some((x) => x.id === vesselId)) return [step(`${who} is in view again. Press until it is your target.`, 'cycleTarget')];
     if (!mine) return [step(`${who} is out of view now. Open the list of pilots: at another time than yours, the button beside the name brings you together.`, 'toggleRoster')];
+    if (!flown && kept) return [step(`${who} belongs to another pilot and is only there on the live clock. Slow time down to normal, then press Back to live beside the clock.`, ...(s.warp.index > 0 ? (['warpStop'] as const) : []))];
     return [
       ...(ride(ut - s.simUt) ?? [flown ? step(`You are ahead of ${who} now. Open the list of pilots and press Invite beside the name: ${who} then comes to your time.`, 'toggleRoster') : step(`${who} is in view again when you are close to it. Wait until this line changes.`)]),
       step(`This card goes on when ${who} is there.`),

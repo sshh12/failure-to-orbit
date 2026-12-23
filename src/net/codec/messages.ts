@@ -328,6 +328,7 @@ const timeRequest = union<import('@/core/contracts/net').TimeRequest, 'kind'>('k
   reply: { proposalId: id, accept: bool },
   askAdvance: { vesselId: id },
   invite: { accountId: id },
+  home: {},
 });
 
 const THRESHOLD_OUTCOMES = exhaustive<WireThresholdOutcome>()(['partDestroyed', 'jointBroken', 'crewLost', 'chuteFailed', 'touchdown', 'splash', 'splashed', 'asleep', 'awake'] as const);
@@ -746,7 +747,7 @@ add('seatResult', 36, 'server', 'reliable', fieldsOf('seatResult', { reqId: uint
 add('spawnQueued', 37, 'server', 'reliable', fieldsOf('spawnQueued', { reqId: uint, position: uint, etaSeconds: f64, serverMs: f64, padClass, reason: opt(nullable(launchDelay)) }));
 add('handles', 38, 'server', 'reliable', fieldsOf('handles', { entries: array(struct<{ handle: number; id: string }>({ handle: uint, id: text }), 1_000_000) }));
 add('clock', 39, 'server', 'reliable', fieldsOf('clock', { role: enumOf(['own', 'live'] as const), clock: clockState, maxRate: f64, offers: array(timeOffer, 64) }));
-add('islandEnter', 40, 'server', 'reliable', fieldsOf('islandEnter', { island: uint, islandId: id, epoch: uint, tick, members: array(id, 65536), state: wireBlob }));
+add('islandEnter', 40, 'server', 'reliable', fieldsOf('islandEnter', { island: uint, islandId: id, clockId: id, epoch: uint, tick, members: array(id, 65536), state: wireBlob }));
 // Reliable. An `outcome` is the one operation a gateway's budget may drop: a later `outcome` of the same member
 // takes the place of one still waiting (`operationRole`, src/net/session/budget.ts); every other operation is
 // sent, in order, ahead of everything.

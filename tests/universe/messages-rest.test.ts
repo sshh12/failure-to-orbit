@@ -13,7 +13,7 @@ import { decodeIsland } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { assemblyOf, assemblyViewOf, commandResultOf, farSetNumber, islandNumber, slowValuesOf, timeResultOf, worldlineOf, type NearOptions } from '@/universe/messages';
 import { controls } from '../unit/sim-island/helpers';
-import { TPS, rulesWith } from './fixtures';
+import { LENT, TPS, rulesWith } from './fixtures';
 import { FERRY } from './hostRig';
 import { overTheWire, rigWithMessages } from './replica';
 
@@ -344,7 +344,7 @@ describe('the messages that complete the set, each through the wire\'s codec', (
   });
 
   it('worldline, assembly, feed, commandResult: from the store\'s rows, the directory\'s row, the island\'s events and the host\'s answers', async () => {
-    const { rg, feed } = await rigWithMessages();
+    const { rg, feed } = await rigWithMessages(LENT);
     rg.ship('alpha', 'ann', v3.zero(), v3.zero(), FERRY);
     rg.ship('beta', 'bob', { x: 0, y: 60, z: 0 }, v3.zero(), FERRY);
     rg.seat('ann', 'alpha');

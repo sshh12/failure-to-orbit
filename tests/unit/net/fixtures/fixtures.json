@@ -46,12 +46,12 @@
   "entry-breakup": {
     "file": "entry-breakup.fspw",
     "frames": 188,
-    "bytes": 91996,
+    "bytes": 105776,
     "messages": {
       "islandEnter": 1,
-      "islandKey": 35,
+      "islandKey": 34,
       "islandDelta": 141,
-      "islandOp": 45
+      "islandOp": 53
     },
     "scenario": "island: the stack of 42 parts (stages gone 4) thrown at the air, seed 3",
     "seconds": 16

@@ -135,8 +135,9 @@ function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): boolea
   if (u.vessels.get(rec.id) !== rec || rec.reservation !== null) return false;
   const distance = distanceFrom(u, { bodyId: pad.bodyId, latitude: rec.x, longitude: rec.y }, to.latitude, to.longitude);
   u.unindexPassive(rec);
-  // (The pad's ground is level: the height over the reference sphere stays, and the host that holds the vessel states it exactly.)
-  u.setState(rec, Math.max(rec.headTick, tick), rec.bodyId, true, { x: to.latitude, y: to.longitude, z: rec.z }, { x: 0, y: 0, z: 0 });
+  // (The pad's ground is level: the height over the reference sphere stays, and the host that holds the vessel states it exactly.
+  // It is not turned: its footprint stays.)
+  u.setState(rec, Math.max(rec.headTick, tick), rec.bodyId, true, { x: to.latitude, y: to.longitude, z: rec.z }, { x: 0, y: 0, z: 0 }, rec.foot);
   rec.restSinceTick = null;
   u.chains.delete(rec.id);
   u.indexPassive(rec);

@@ -357,7 +357,7 @@ describe('the leave line and the leave guard', () => {
     // Warped ahead: where it is, is where others find it later. Its own clock ends with its pilot, so nothing "holds".
     const ship = createFakeSession(defs, { scene: 'lowOrbit' }).snapshot();
     const ahead = leaveOutcome({ ...ship, time: { ...ship.time, clockKind: 'private', relation: 'ahead' } }, rules, fmtLeave)!;
-    expect(ahead.lines.join(' ')).toContain('once the live clock has caught up');
+    expect(ahead.lines.join(' ')).toContain('the ship goes home to it');
     expect(ahead.lines.join(' ')).not.toContain('holds');
     // Falling: nothing promises that there will be a ship to come back to.
     const falling = leaveOutcome({ ...ship, vessels: ship.vessels.map((v) => ({ ...v, situation: 'suborbital' as const })) }, rules, fmtLeave)!;

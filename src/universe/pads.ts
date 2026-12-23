@@ -38,6 +38,7 @@ import { upMsAtTick } from './clock';
 import { cohortClock, planClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
 import { capAllowsLaunch, removeVessel, slotRefusal, sweep, sweepDue } from './expiry';
+import { uprightFoot } from './footprint';
 import { fliesFromPad, kindOf } from './kinds';
 import { armPrepared, preparedDue, pressPrepared, readyUntil, standingLater, staysPrepared } from './prepared';
 import { clearForLaunch, clearWreckage, inKeepOut, mountBlocked, mountWait, recoverResting, restingRows } from './range';
@@ -507,6 +508,7 @@ export function standOnPad(u: UniverseCore, pad: PadRec, tick: number, ownerId: 
     v: { x: 0, y: 0, z: 0 },
     radius: facts.radius,
     massKg: facts.massKg,
+    foot: uprightFoot(facts.diameter),
   });
   rec.pad = pad.key;
   rec.underRange = true;

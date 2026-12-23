@@ -97,6 +97,9 @@ export function rulesWith(over: { [K in keyof UniverseRules]?: Partial<UniverseR
   return base as unknown as UniverseRules;
 }
 
+/** Owners who let others take their parked ships ahead with them: 30 days, and 6 years for a station part. (The default lends nothing.) */
+export const LENT = rulesWith({ time: { advanceLimitDefault: 30 * 86400, advanceLimitStation: 6 * 365.25 * 86400 } });
+
 /** `storage`: the store of the rig (a measurement of the DIRECTORY's memory hands in one that keeps no state: `new MemoryStorage(n)`). */
 export async function rig(rules: UniverseRules = DEFAULT_UNIVERSE_RULES, wallMs = 1_900_000_000_000, storage = new MemoryStorage(), given: { defs: DefLibrary; system: BodySystem; epochTick: number } | null = null, shared = false, warmsPads = false): Promise<Rig> {
   // (`given`: another world than the suites' library: the staged, Sun-rooted one of the away bodies.)

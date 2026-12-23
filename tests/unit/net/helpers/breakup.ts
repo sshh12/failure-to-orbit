@@ -50,7 +50,7 @@ export function startBreakup(s: Setup, stages: number, seed: number, islandNumbe
   island.recordOps = true;
   island.add(orbiter(s.defs, SCENE_CRAFT, stages, EARTH_MU, 6_371_000 + 35_000 + 25_000 * rng.next(), v3.zero(), { x: -2500 - 3500 * rng.next(), y: -4000 * rng.next(), z: 0 }), { pilot: PILOT, attended: true });
   const state = island.encode();
-  const enter: IslandEnterMessage = { type: 'islandEnter', island: islandNumber, islandId: island.id, epoch: 1, tick: island.tick, members: island.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: state.length, bytes: state } };
+  const enter: IslandEnterMessage = { type: 'islandEnter', island: islandNumber, islandId: island.id, clockId: 'live', epoch: 1, tick: island.tick, members: island.members.map((m) => m.vessel.id), state: { encoding: 'raw', rawLength: state.length, bytes: state } };
   const inputs: Flight['inputs'] = [];
   if (options.pilot) {
     const p = new Prng(seed * 7919);

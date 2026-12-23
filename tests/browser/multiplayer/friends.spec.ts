@@ -148,7 +148,7 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await expect(hud(bob.page, 'time-chip')).toHaveText('LIVE');
   await tap(bob, '.');
   // (The server may still hold the ships of pilots who left a moment ago: they are named with her.)
-  await expect(bob.page.locator('.hud .toasts')).toContainText(/Warping takes you ahead of [^.]*MIRA[^.]*\. They can join you later, you cannot go back\./);
+  await expect(bob.page.locator('.hud .toasts')).toContainText(/Warping takes you ahead of [^.]*MIRA[^.]*\. They can join you later, and you can come back once you are landed or in a stable orbit\./);
   await picture(bob, 'friends-warp-warning');
   for (let i = 0; i < 4; i++) {
     await tap(bob, '.');

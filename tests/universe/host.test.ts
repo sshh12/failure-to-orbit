@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
 import { replayJournal } from '@/universe/host';
 import { controls } from '../unit/sim-island/helpers';
-import { aboutBody, EPOCH, pick, rulesWith, TPS } from './fixtures';
+import { aboutBody, EPOCH, pick, rulesWith, TPS, LENT } from './fixtures';
 import { FERRY, hostRig } from './hostRig';
 
 describe('UniverseHost: the island lifecycle behind the effects (6.1)', () => {
@@ -247,7 +247,7 @@ describe('UniverseHost: a jump (U8) on real islands', () => {
   // island where it WAS under the window of the tick it was GOING to (a grant and a release per control tick,
   // 146,000 journal rows in the first 140 s of the ten minutes; days ahead it did not end).
   it('the island lands at the tick of the jump on rails, in one advance, before it is reported or formed: nothing is admitted, reserved or stepped in between', async () => {
-    const rg = await hostRig();
+    const rg = await hostRig(LENT);
     rg.parked('mal-1', 'mal', 0);
     rg.parked('p1', 'own1', 150);
     rg.parked('p2', 'own2', -150);
@@ -377,7 +377,7 @@ describe('UniverseHost: a jump (U8) on real islands', () => {
   // The host gave her the COPY (made by value for that island, at that island's tick) as her vessel, and the
   // vessel itself stayed where the live clock keeps it: two of one ship.
   it('an owner who takes the seat of her parked ship flies THE ship, not the copy an island of another clock holds of it (U4: copies are by value)', async () => {
-    const rg = await hostRig();
+    const rg = await hostRig(LENT);
     const hers = rg.parked('ann-1', 'ann', 600);
     // A visitor a minute ahead on a clock of his own, 600 m from her ship: inside the join distance, outside the armed margin.
     rg.parked('bob-1', 'bob', 0, EPOCH + 60 * TPS);

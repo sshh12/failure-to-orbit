@@ -339,7 +339,7 @@ describe('the carry limit holds through every event that changes what a clock ca
     limitedAgain(s, 30);
   });
 
-  it('N1, by following: Bob, linked with Ann and following her, is accepted without being asked when she makes a request; he STOPS FOLLOWING: an acceptance that was given only by following ends with it, and the clock stops at his limit; an acceptance that is his own (he took his seat) is not struck by it', async () => {
+  it('N1, by following: Bob, linked with Ann and following her, is accepted without being asked when she makes a request; he STOPS FOLLOWING: an acceptance that was given only by following ends with it, and the link still says that she may take his craft along; he ENDS THE LINK, and the clock stops at his limit; an acceptance that is his own (he took his seat) is not struck by it', async () => {
     const s = await assemblyOfTwo();
     aboard(s);
     const { rg, clock } = s;
@@ -362,9 +362,12 @@ describe('the carry limit holds through every event that changes what a clock ca
     expect([...clock.acceptedBy].sort()).toEqual(['ann', 'bob']);
     expect(clock.members.get('bob')).toMatchObject({ accepted: true, byFollow: true });
     expect(carryLimit(rg.u, clock)).toBeNull();
-    // THE EVENT: he stops following.
+    // He stops following: the link alone lets her take his craft along.
     expect(rg.u.timeRequest('bob', now(), { kind: 'follow', accountId: null }).ok).toBe(true);
     expect(clock.members.get('bob')).toMatchObject({ accepted: false });
+    expect(carryLimit(rg.u, clock)).toBeNull();
+    // THE EVENT: he ends the link.
+    expect(rg.u.timeRequest('bob', now(), { kind: 'unlink', accountId: 'ann' }).ok).toBe(true);
     limitedAgain(s, 30);
   });
 
