@@ -57,7 +57,12 @@ export interface FlightResult {
   corrections: number;
   beyondTolerance: number;
   largest: number;
-  /** Corrections beyond tolerance that came more than a second after the last stall ended (with no stall in the profile: all of them), and the largest of those, m. */
+  /**
+   * Corrections beyond tolerance that came more than a second after the last stall ended (with no stall in the profile: all
+   * of them), and the largest of those, m: in the second after the craft went onto or came off the rails, and at any other time.
+   */
+  atTimeChange: number;
+  largestAtTimeChange: number;
   outsideStalls: number;
   largestOutsideStalls: number;
   resynced: number;
@@ -125,7 +130,13 @@ export async function fly(defs: DefLibrary, flight: FlightKind, profile: Profile
     if (phases[phases.length - 1] !== pilot.phase) phases.push(pilot.phase);
     return controls;
   };
+  const timeChanges: number[] = [];
+  let onRails = false;
   bot.onFrame = (snapshot) => {
+    if (snapshot.time.rate > world.rules.time.physicsWarpMax !== onRails) {
+      onRails = !onRails;
+      timeChanges.push(world.scheduler.now());
+    }
     for (const e of snapshot.events) shown.add(e.type);
     if (!arrived && plan.arrived(pilot.phase, shown)) arrived = true;
   };
@@ -145,11 +156,18 @@ export async function fly(defs: DefLibrary, flight: FlightKind, profile: Profile
   let beyond = 0;
   let outside = 0;
   let largestOutside = 0;
+  let atChange = 0;
+  let largestAtChange = 0;
   for (const c of bot.session.correctionLog) {
     if (c.size <= TOLERANCE.position) continue;
     beyond++;
     const near = stallEnds.some((t) => c.atMs >= t - 20 && c.atMs <= t + 1000);
     if (near) continue;
+    if (timeChanges.some((t) => c.atMs >= t - 20 && c.atMs <= t + 1000)) {
+      atChange++;
+      largestAtChange = Math.max(largestAtChange, c.size);
+      continue;
+    }
     outside++;
     largestOutside = Math.max(largestOutside, c.size);
   }
@@ -164,6 +182,8 @@ export async function fly(defs: DefLibrary, flight: FlightKind, profile: Profile
     corrections: stats.corrections.count,
     beyondTolerance: beyond,
     largest: stats.corrections.maxSize,
+    atTimeChange: atChange,
+    largestAtTimeChange: largestAtChange,
     outsideStalls: outside,
     largestOutsideStalls: largestOutside,
     resynced: stats.corrections.resynced,
@@ -197,5 +217,5 @@ export async function fly(defs: DefLibrary, flight: FlightKind, profile: Profile
 }
 
 export function lineOf(r: FlightResult): string {
-  return `${r.flight} at ${r.profile}: ${r.completed ? 'COMPLETED' : `NOT COMPLETED (${r.failure})`} in ${r.simSeconds.toFixed(0)} s of flight (phases ${r.phases.join(' > ')}); ${r.corrections} corrections, ${r.beyondTolerance} beyond tolerance, largest ${(r.largest * 1000).toFixed(2)} mm; ${r.outsideStalls} of them more than a second after a stall (largest ${(r.largestOutsideStalls * 1000).toFixed(2)} mm; ${r.stalls} units stalled); ${r.resynced} above 5 m; ${r.retimed} re-timed, ${r.inputsLost} levers lost; hashes: of ${r.hashesCompared} settled ticks (equal ${r.hashesEqual ?? '?'}) ${r.hashesDifferent} differ unexplained${r.hashesFirst && r.hashesFirst.length > 0 ? ` [${r.hashesFirst.join(' | ')}]` : ''}, kinds ${JSON.stringify(r.hashesKinds ?? null)}, unjudged ${r.hashesUnjudged ?? '?'}, unsettled ${r.hashesUnsettled ?? '?'}; own craft drawn within ${(r.drawnOwn * 1000).toFixed(3)} mm; reversals ${r.reversals} ${JSON.stringify(r.reversalKeys)}; ${r.enters} islandEnter, ${r.resyncsAsked} resyncs ${JSON.stringify(r.resyncReasons)}; ${r.timeRequests} time requests; ended at ${(r.altitude / 1000).toFixed(1)} km, periapsis ${(r.periapsisAltitude / 1000).toFixed(1)} km, ${r.speedSurface.toFixed(1)} m/s over ground; ${(r.wallMs / 1000).toFixed(0)} s of one core (${TICKS_PER_SECOND} ticks a second)`;
+  return `${r.flight} at ${r.profile}: ${r.completed ? 'COMPLETED' : `NOT COMPLETED (${r.failure})`} in ${r.simSeconds.toFixed(0)} s of flight (phases ${r.phases.join(' > ')}); ${r.corrections} corrections, ${r.beyondTolerance} beyond tolerance, largest ${(r.largest * 1000).toFixed(2)} mm; ${r.atTimeChange} of them at a change of time (largest ${(r.largestAtTimeChange * 1000).toFixed(2)} mm), ${r.outsideStalls} else more than a second after a stall (largest ${(r.largestOutsideStalls * 1000).toFixed(2)} mm; ${r.stalls} units stalled); ${r.resynced} above 5 m; ${r.retimed} re-timed, ${r.inputsLost} levers lost; hashes: of ${r.hashesCompared} settled ticks (equal ${r.hashesEqual ?? '?'}) ${r.hashesDifferent} differ unexplained${r.hashesFirst && r.hashesFirst.length > 0 ? ` [${r.hashesFirst.join(' | ')}]` : ''}, kinds ${JSON.stringify(r.hashesKinds ?? null)}, unjudged ${r.hashesUnjudged ?? '?'}, unsettled ${r.hashesUnsettled ?? '?'}; own craft drawn within ${(r.drawnOwn * 1000).toFixed(3)} mm; reversals ${r.reversals} ${JSON.stringify(r.reversalKeys)}; ${r.enters} islandEnter, ${r.resyncsAsked} resyncs ${JSON.stringify(r.resyncReasons)}; ${r.timeRequests} time requests; ended at ${(r.altitude / 1000).toFixed(1)} km, periapsis ${(r.periapsisAltitude / 1000).toFixed(1)} km, ${r.speedSurface.toFixed(1)} m/s over ground; ${(r.wallMs / 1000).toFixed(0)} s of one core (${TICKS_PER_SECOND} ticks a second)`;
 }

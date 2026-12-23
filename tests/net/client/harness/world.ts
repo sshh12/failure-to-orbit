@@ -64,6 +64,8 @@ export interface WorldServer {
   /** What the islands did to their pieces (a member that gained parts, a vessel that ceased to be a member), and the hard docks. */
   readonly welded: readonly { vesselId: string; tick: number; parts: number }[];
   readonly ended: readonly { vesselId: string; tick: number }[];
+  /** What the server's islands said happened, by the tick it happened at. */
+  readonly events: readonly { tick: number; event: SimEvent }[];
   readonly merges: readonly { islandId: string; vesselId: string; tick: number; afterContact: boolean }[];
   /** The tick the island of the account's pilot's vessel stands at; -Infinity while the pilot has no vessel in an island. */
   pilotIslandTick(accountId: string): number;
@@ -206,7 +208,8 @@ export class Bot {
    *   `partsDoubled` frames that drew MORE PARTS IN ALL than the server's island held at that tick and at every
    *                  tick of the second before it: parts drawn twice (a weld's `replace` shown with the welded
    *                  piece still there). A part the server destroyed within that second and the picture has
-   *                  not heard of is the link's lateness, not this.
+   *                  not heard of is the link's lateness, not this, also where the server's island gained as many
+   *                  meanwhile (the stage that opens the fairing knocks a clamp to pieces at the same tick).
    * A WELD IS ONE EVENT IN THE PICTURE (its two operations, the welded piece's `remove` and the other's `replace`,
    * at one tick): no frame between the two, which would be one of `partsMissing` or one of `partsDoubled`.
    * Judged in `compare`, when the server has stood at the frame's tick; a tick the server never stood at is not.
@@ -475,9 +478,10 @@ export class Bot {
             const n = server.islandParts.get(`${p.islandId}@${t}`);
             if (n !== undefined && n > most) most = n;
           }
-          if (p.parts > most) {
+          const destroyed = p.parts > most ? server.events.filter((e) => e.event.type === 'partDestroyed' && e.tick <= p.tick && e.tick >= p.tick - PARTS_LATE_TICKS).length : 0;
+          if (p.parts > Math.max(most, theirs + destroyed)) {
             this.partsDoubled++;
-            note(`the frame of tick ${p.tick} drew ${p.parts} parts in all, the server's island holds ${theirs} there and held no more than ${most} in the second before`);
+            note(`the frame of tick ${p.tick} drew ${p.parts} parts in all, the server's island holds ${theirs} there and held no more than ${most} in the second before, in which ${destroyed} were destroyed`);
           }
         }
       }

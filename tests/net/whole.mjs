@@ -27,8 +27,9 @@ const PARTS = {
   documents: { rules: 'default', game: { ACCOUNTS_PER_ADDRESS_HOUR: 1000, PUB_BYTES_PER_DAY: 8_000_000, PUB_PER_ADDRESS_BYTES_PER_DAY: 300_000, TRUSTED_PROXIES: 'edge' }, files: ['server/pub'] },
   production: { rules: 'default', game: { OPERATOR_SWITCH: 'off', ADMISSION_CAP: 2 }, files: ['server/switch'] },
   observed: { files: ['client/observed'] },
-  reversals: { files: ['client/reversals'] },
-  client: { files: ['client/flights', 'client/landings', 'client/cost', 'client/shardRig'] },
+  ...Object.fromEntries(['ascent', 'entry', 'touchdown'].map((flight) => [flight, { env: { FLIGHTS: flight }, files: ['client/flights'] }])),
+  ...Object.fromEntries([0, 250, 500, 750].map((seed) => [`reversals${seed}`, { env: { REVERSAL_FROM: seed, REVERSAL_COUNT: 250 }, files: ['client/reversals'] }])),
+  client: { files: ['client/landings', 'client/cost', 'client/shardRig'] },
 };
 
 const fileOf = (name) => `tests/net/${name}.test.ts`;
@@ -69,7 +70,7 @@ function run(name) {
     child.on('exit', (code) => {
       fs.closeSync(out);
       const said = fs.readFileSync(log, 'utf8').split(/\r?\n/);
-      console.log(`${code === 0 ? 'passed' : 'FAILED'}  ${name.padEnd(10)} ${((Date.now() - t0) / 60_000).toFixed(1).padStart(5)} min  ${said.find((l) => /^\s+Tests\s/.test(l))?.trim() ?? 'no tests ran'}`);
+      console.log(`${code === 0 ? 'passed' : 'FAILED'}  ${name.padEnd(12)} ${((Date.now() - t0) / 60_000).toFixed(1).padStart(5)} min  ${said.find((l) => /^\s+Tests\s/.test(l))?.trim() ?? 'no tests ran'}`);
       if (code !== 0) console.log(`        ${path.relative(repoRoot, log)}\n${said.filter((l) => /^\s*(FAIL|\w*Error:)/.test(l)).slice(0, 12).map((l) => `        ${l.trim().slice(0, 300)}`).join('\n')}`);
       resolve(code === 0);
     });
