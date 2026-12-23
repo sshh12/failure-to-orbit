@@ -101,7 +101,7 @@ export function sasUpdate(vessel: Vessel, st: Structure, controls: ControlInputs
   // Resting on the ground or floating with the engines out, the SAS lets go: it must not push against the
   // surface (and keep thrusters firing) for an attitude error it cannot remove.
   let engineLit = false;
-  for (let i = 0; i < st.engines.length; i++) if (st.engines[i]!.rt.lit) engineLit = true;
+  for (let i = 0; i < st.fitted.engine.length; i++) if (st.fitted.engine[i]!.rt.lit) engineLit = true;
   const resting = (vessel.surface === 'landed' || vessel.surface === 'splashed' || vessel.contact.waterSubmersion > 0) && !engineLit;
   const active = sas.enabled && st.sasAvailable && vessel.hold === null && vessel.crewAlive && !resting;
   if (!active) {

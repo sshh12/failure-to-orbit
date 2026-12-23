@@ -25,7 +25,8 @@
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Quat } from '@/core/math/quat';
-import { LEG_BOTTOM_STIFFNESS, LEG_LOCKED, LEG_OVERSTROKE, LEG_REBOUND_DAMPING_FACTOR } from '../vessel/modules/legs';
+import { LEG_BOTTOM_STIFFNESS, LEG_OVERSTROKE, LEG_REBOUND_DAMPING_FACTOR } from '../vessel/modules/legs';
+import { moduleFeet, modulesAloft, touchModules } from '../vessel/modules/registry';
 import { eventPartId } from '../vessel/ids';
 import { wearOf } from './crush';
 import type { Probe, Structure } from '../vessel/structure';
@@ -198,14 +199,8 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
     if (gap < minGap) minGap = gap;
   };
   for (let i = 0; i < st.probes.length; i++) visit(st.probes[i]!, -1);
-  for (let i = 0; i < st.legs.length; i++) {
-    const lg = st.legs[i]!;
-    for (let l = 0; l < lg.probes.length; l++) {
-      // A pad takes load only on a locked leg; a collapsed leg's at its crushed length.
-      if (lg.state.deploy < LEG_LOCKED) lg.probes[l]!.near = false;
-      else visit(lg.probes[l]!, lg.state.broken[l] ? lg.state.compression[l]! : -1);
-    }
-  }
+  for (let i = 0; i < st.feet.length; i++) st.feet[i]!.near = false;
+  moduleFeet(st, visit);
   if (st.waterHere && env.ocean !== null) {
     for (let i = 0; i < st.buoy.length; i++) {
       const b = st.buoy[i]!;
@@ -230,27 +225,17 @@ export function contactBroadphase(vessel: Vessel, st: Structure, env: VesselEnvi
   return any;
 }
 
+function leave(p: Probe): void {
+  p.near = false;
+  p.s.inContact = false;
+  p.s.hasAnchor = false;
+  p.s.wet = false;
+}
+
 function clearNear(st: Structure): void {
-  for (let i = 0; i < st.probes.length; i++) {
-    const p = st.probes[i]!;
-    p.near = false;
-    p.s.inContact = false;
-    p.s.hasAnchor = false;
-    p.s.wet = false;
-  }
-  for (let i = 0; i < st.legs.length; i++) {
-    const lg = st.legs[i]!;
-    for (let l = 0; l < lg.probes.length; l++) {
-      const p = lg.probes[l]!;
-      p.near = false;
-      p.s.inContact = false;
-      p.s.hasAnchor = false;
-      p.s.wet = false;
-      lg.state.contact[l] = false;
-      // A collapsed leg keeps the length it was crushed by.
-      if (!lg.state.broken[l]) lg.state.compression[l] = 0;
-    }
-  }
+  for (let i = 0; i < st.probes.length; i++) leave(st.probes[i]!);
+  for (let i = 0; i < st.feet.length; i++) leave(st.feet[i]!);
+  modulesAloft(st);
   for (let i = 0; i < st.buoy.length; i++) st.carried.buoyWet[i] = false;
 }
 
@@ -491,16 +476,8 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
   };
 
   for (let i = 0; i < st.probes.length; i++) doProbe(st.probes[i]!, -1);
-  for (let i = 0; i < st.legs.length; i++) {
-    const lg = st.legs[i]!;
-    // A pad takes load only on a locked leg; a collapsed leg's at its crushed length (in the step of its collapse, the
-    // length it gave way at).
-    if (lg.state.deploy < LEG_LOCKED) continue;
-    for (let l = 0; l < lg.probes.length; l++) {
-      const pr = lg.probes[l]!;
-      doProbe(pr, lg.state.broken[l] ? lg.state.compression[l]! : crushedInStep(out, pr));
-    }
-  }
+  // (In the step of its collapse a leg's pad is at the length it gave way at.)
+  touchModules(vessel, st, { env, body: b, qf, ut, h, events, touch: (pr, crushed) => doProbe(pr, crushed < 0 ? crushedInStep(out, pr) : crushed) }, out);
 
   // Buoyancy and slam drag.
   if (st.waterHere && env.ocean !== null && st.buoy.length > 0) {

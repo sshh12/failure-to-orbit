@@ -36,9 +36,9 @@
  * sun sample that changed).
  */
 import type { PartDef } from '@/core/contracts/defs';
-import type { ModuleState } from '@/core/contracts/sim';
 import { identKey } from './ident';
-import type { CarriedState, ModuleRt, PendingAction, ProbeState, Vessel } from './types';
+import { readModuleState, writeModuleState } from './modules/registry';
+import type { CarriedState, PendingAction, ProbeState, Vessel } from './types';
 
 /** What a state copy of a vessel is valid for: the ids, the part set and where each part is. Two vessels of one shape take each other's numbers. */
 export interface VesselShape {
@@ -140,225 +140,6 @@ export class StateBuffer {
 
 /** A layout that does not read as it was written: a fault of this module or a copy given to a vessel of another shape. */
 export class VesselStateError extends Error {}
-
-function writeModule(a: Float64Array, n: number, b: StateBuffer, ms: ModuleState): number {
-  switch (ms.type) {
-    case 'command':
-      a[n++] = ms.crew;
-      a[n++] = ms.crewAlive ? 1 : 0;
-      return n;
-    case 'engine':
-      a[n++] = ms.active ? 1 : 0;
-      a[n++] = ms.throttleActual;
-      a[n++] = ms.thrust;
-      a[n++] = ms.massFlow;
-      a[n++] = ms.ambientPressure;
-      a[n++] = ms.pressureRatio;
-      a[n++] = ms.gimbal[0];
-      a[n++] = ms.gimbal[1];
-      a[n++] = ms.ignitionAge;
-      a[n++] = ms.shutdownAge;
-      a[n++] = ms.ignitionsLeft === null ? 0 : 1;
-      a[n++] = ms.ignitionsLeft === null ? 0 : ms.ignitionsLeft;
-      a[n++] = ms.flameout ? 1 : 0;
-      return n;
-    case 'rcs': {
-      a[n++] = ms.enabled ? 1 : 0;
-      const l = ms.levels;
-      for (let i = 0; i < l.length; i++) a[n++] = l[i]!;
-      return n;
-    }
-    case 'reactionWheel':
-      a[n++] = ms.torque.x;
-      a[n++] = ms.torque.y;
-      a[n++] = ms.torque.z;
-      return n;
-    case 'decoupler':
-      a[n++] = ms.fired ? 1 : 0;
-      return n;
-    case 'fairing':
-      a[n++] = ms.jettisoned ? 1 : 0;
-      return n;
-    case 'launchClamp':
-      a[n++] = ms.released ? 1 : 0;
-      return n;
-    case 'les':
-      a[n++] = ms.fired ? 1 : 0;
-      a[n++] = ms.jettisoned ? 1 : 0;
-      return n;
-    case 'legs': {
-      a[n++] = ms.deploy;
-      const c = ms.compression;
-      for (let i = 0; i < c.length; i++) a[n++] = c[i]!;
-      const br = ms.broken;
-      for (let i = 0; i < br.length; i++) a[n++] = br[i] ? 1 : 0;
-      const ct = ms.contact;
-      for (let i = 0; i < ct.length; i++) a[n++] = ct[i] ? 1 : 0;
-      return n;
-    }
-    case 'parachute':
-      a[n++] = ms.inflation;
-      a[n++] = ms.deployAge;
-      a[n++] = ms.lineDir.x;
-      a[n++] = ms.lineDir.y;
-      a[n++] = ms.lineDir.z;
-      b.refs[b.r++] = ms.state;
-      b.refs[b.r++] = ms.envelope;
-      return n;
-    case 'heatShield':
-      a[n++] = ms.ablatorFraction;
-      a[n++] = ms.surfaceTemp;
-      return n;
-    case 'light':
-      a[n++] = ms.on ? 1 : 0;
-      return n;
-    case 'antenna':
-      a[n++] = ms.deployed ? 1 : 0;
-      return n;
-    case 'dockingPort':
-      a[n++] = ms.armed ? 1 : 0;
-      a[n++] = ms.progress;
-      b.refs[b.r++] = ms.state;
-      b.refs[b.r++] = ms.peer === null ? null : ms.peer.vesselId;
-      b.refs[b.r++] = ms.peer === null ? null : ms.peer.partKey;
-      return n;
-  }
-}
-
-function readModule(a: Float64Array, n: number, b: StateBuffer, ms: ModuleState): number {
-  switch (ms.type) {
-    case 'command':
-      ms.crew = a[n++]!;
-      ms.crewAlive = a[n++] !== 0;
-      return n;
-    case 'engine':
-      ms.active = a[n++] !== 0;
-      ms.throttleActual = a[n++]!;
-      ms.thrust = a[n++]!;
-      ms.massFlow = a[n++]!;
-      ms.ambientPressure = a[n++]!;
-      ms.pressureRatio = a[n++]!;
-      ms.gimbal[0] = a[n++]!;
-      ms.gimbal[1] = a[n++]!;
-      ms.ignitionAge = a[n++]!;
-      ms.shutdownAge = a[n++]!;
-      ms.ignitionsLeft = a[n] !== 0 ? a[n + 1]! : null;
-      n += 2;
-      ms.flameout = a[n++] !== 0;
-      return n;
-    case 'rcs': {
-      ms.enabled = a[n++] !== 0;
-      const l = ms.levels;
-      for (let i = 0; i < l.length; i++) l[i] = a[n++]!;
-      return n;
-    }
-    case 'reactionWheel':
-      ms.torque.x = a[n++]!;
-      ms.torque.y = a[n++]!;
-      ms.torque.z = a[n++]!;
-      return n;
-    case 'decoupler':
-      ms.fired = a[n++] !== 0;
-      return n;
-    case 'fairing':
-      ms.jettisoned = a[n++] !== 0;
-      return n;
-    case 'launchClamp':
-      ms.released = a[n++] !== 0;
-      return n;
-    case 'les':
-      ms.fired = a[n++] !== 0;
-      ms.jettisoned = a[n++] !== 0;
-      return n;
-    case 'legs': {
-      ms.deploy = a[n++]!;
-      const c = ms.compression;
-      for (let i = 0; i < c.length; i++) c[i] = a[n++]!;
-      const br = ms.broken;
-      for (let i = 0; i < br.length; i++) br[i] = a[n++] !== 0;
-      const ct = ms.contact;
-      for (let i = 0; i < ct.length; i++) ct[i] = a[n++] !== 0;
-      return n;
-    }
-    case 'parachute':
-      ms.inflation = a[n++]!;
-      ms.deployAge = a[n++]!;
-      ms.lineDir.x = a[n++]!;
-      ms.lineDir.y = a[n++]!;
-      ms.lineDir.z = a[n++]!;
-      ms.state = b.refs[b.r++] as typeof ms.state;
-      ms.envelope = b.refs[b.r++] as typeof ms.envelope;
-      return n;
-    case 'heatShield':
-      ms.ablatorFraction = a[n++]!;
-      ms.surfaceTemp = a[n++]!;
-      return n;
-    case 'light':
-      ms.on = a[n++] !== 0;
-      return n;
-    case 'antenna':
-      ms.deployed = a[n++] !== 0;
-      return n;
-    case 'dockingPort': {
-      ms.armed = a[n++] !== 0;
-      ms.progress = a[n++]!;
-      ms.state = b.refs[b.r++] as typeof ms.state;
-      const vesselId = b.refs[b.r++] as string | null;
-      const partKey = b.refs[b.r++] as string | null;
-      if (vesselId === null || partKey === null) ms.peer = null;
-      else if (ms.peer === null || ms.peer.vesselId !== vesselId || ms.peer.partKey !== partKey) ms.peer = { vesselId, partKey };
-      return n;
-    }
-  }
-}
-
-function writeRt(a: Float64Array, n: number, rt: ModuleRt): number {
-  switch (rt.type) {
-    case 'engine':
-      a[n++] = rt.lit ? 1 : 0;
-      a[n++] = rt.burnLeft;
-      a[n++] = rt.started ? 1 : 0;
-      a[n++] = rt.cmdX;
-      a[n++] = rt.cmdZ;
-      return n;
-    case 'rcs':
-      a[n++] = rt.pulseCooldown;
-      a[n++] = rt.firing ? 1 : 0;
-      return n;
-    case 'legs':
-      a[n++] = rt.target;
-      return n;
-    case 'parachute':
-      a[n++] = rt.canopies;
-      return n;
-    case 'none':
-      return n;
-  }
-}
-
-function readRt(a: Float64Array, n: number, rt: ModuleRt): number {
-  switch (rt.type) {
-    case 'engine':
-      rt.lit = a[n++] !== 0;
-      rt.burnLeft = a[n++]!;
-      rt.started = a[n++] !== 0;
-      rt.cmdX = a[n++]!;
-      rt.cmdZ = a[n++]!;
-      return n;
-    case 'rcs':
-      rt.pulseCooldown = a[n++]!;
-      rt.firing = a[n++] !== 0;
-      return n;
-    case 'legs':
-      rt.target = a[n++]!;
-      return n;
-    case 'parachute':
-      rt.canopies = a[n++]!;
-      return n;
-    case 'none':
-      return n;
-  }
-}
 
 /**
  * Append the state of a vessel to the buffer. The first two numbers of the unit are how many numbers and how
@@ -524,8 +305,7 @@ export function writeVesselState(b: StateBuffer, v: Vessel): void {
     const modules = p.modules;
     const rt = p.rt;
     for (let m = 0; m < modules.length; m++) {
-      n = writeModule(a, n, b, modules[m]!);
-      n = writeRt(a, n, rt[m]!);
+      n = writeModuleState(b, a, n, modules[m]!, rt[m]!);
     }
   }
 
@@ -734,8 +514,7 @@ export function readVesselState(b: StateBuffer, v: Vessel): boolean {
     const modules = p.modules;
     const rt = p.rt;
     for (let m = 0; m < modules.length; m++) {
-      n = readModule(a, n, b, modules[m]!);
-      n = readRt(a, n, rt[m]!);
+      n = readModuleState(b, a, n, modules[m]!, rt[m]!);
     }
   }
 

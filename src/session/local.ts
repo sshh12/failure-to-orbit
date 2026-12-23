@@ -62,7 +62,7 @@ import { DebrisLog, type DebrisFate } from './debrisLog';
 import { FramePacer, type PacedClock } from './pacing';
 import { createPlanningService } from './planning';
 import { sessionStateHash } from './stateHash';
-import { HOLDS_THE_CLOCK, TERRAIN_LOADING, WarpLadder } from './warpLadder';
+import { holdsTheClock, TERRAIN_LOADING, WarpLadder } from './warpLadder';
 import { assemblyOf, censusEntryOf, feedEventOf, practicePad, SessionStore, shipRecordOf } from './stores';
 
 export interface LocalSessionOptions {
@@ -1490,7 +1490,7 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         const cause = o.island.integrationCause(m.vessel.id);
         if (cause === null) continue;
         this.ladder.max = Math.min(this.ladder.max, MAX_PHYSICS_WARP_INDEX);
-        this.ladder.limitedBy = `Cannot warp on rails: ${m.vessel.name} ${HOLDS_THE_CLOCK[cause]} (about ${this.frames.info(o.island.bodyId).def.name})`;
+        this.ladder.limitedBy = `Cannot warp on rails: ${m.vessel.name} ${holdsTheClock(cause)} (about ${this.frames.info(o.island.bodyId).def.name})`;
         this.ladder.limitKind = 'physics';
         this.ladder.limitVessels = [m.vessel.id];
         this.ladder.event = null;

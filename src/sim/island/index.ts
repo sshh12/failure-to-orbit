@@ -18,7 +18,10 @@ export { IslandStateError, sameIslandShape } from './state';
 export { ArmedAuditError } from './armed';
 export { cutStride, followSchedule, joinRuns, landingsBetween, nextControlTick, nextGridTick, ScheduleError, steppedAt, type FollowOptions, type JumpRecord, type RateRecord, type ScheduleLog } from './schedule';
 export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, wireControlsOf } from './wire';
-export { pairReach, reachTime, underThresholdWatch, ROTATION_WARP_LIMIT, SAS_TRACK_ERROR, type Seat } from './island';
+export { ROTATION_WARP_LIMIT, SAS_TRACK_ERROR } from './advance';
+export { pairReach, reachTime } from './links';
+export type { Seat } from './seats';
+export { underThresholdWatch } from './step';
 
 /** A new, empty island at a tick about a body. */
 export function createIsland(deps: IslandDeps, init: IslandInit): Island {

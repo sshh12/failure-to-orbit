@@ -46,6 +46,7 @@ import type {
 import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../contracts/net';
 import { AssemblyError, checkAssemblyShape, flattenVehicle } from './assemblies';
 import { checkEarthworks, checkGround, surfaceLibrary } from './earthworks';
+import { moduleProblem } from './moduleKinds';
 import { padsOf } from './sites';
 import { structuralIssues } from './vehicleStructure';
 
@@ -508,12 +509,8 @@ export function validateLibrary(lib: DefLibrary): void {
       if (!(isFiniteNumber(r.capacity) && r.capacity >= 0)) throw new DefError(file, `the capacity of "${r.resource}" must be a number of kg from 0, got ${String(r.capacity)}`);
     }
     for (const m of p.modules ?? []) {
-      if (m.type !== 'engine') continue;
-      if (!(isFiniteNumber(m.thrustVac) && m.thrustVac > 0)) throw new DefError(file, `an engine's "thrustVac" must be a positive number of N, got ${String(m.thrustVac)}`);
-      if (!(isFiniteNumber(m.ispVac) && m.ispVac > 0)) throw new DefError(file, `an engine's "ispVac" must be a positive number of s, got ${String(m.ispVac)}`);
-      if (!(isFiniteNumber(m.ispSL) && m.ispSL >= 0 && m.ispSL <= m.ispVac)) throw new DefError(file, `an engine's "ispSL" must be from 0 to its ispVac ${m.ispVac}, got ${String(m.ispSL)}`);
-      const sum = m.propellants.reduce((s, x) => s + x.ratio, 0);
-      if (m.propellants.length === 0 || m.propellants.some((x) => !(isFiniteNumber(x.ratio) && x.ratio > 0)) || Math.abs(sum - 1) > 1e-6) throw new DefError(file, `an engine's propellant ratios must be positive and sum to 1, got ${m.propellants.map((x) => x.ratio).join(' + ')}`);
+      const problem = moduleProblem(m);
+      if (problem !== null) throw new DefError(file, problem);
     }
   }
   for (const site of Object.values(lib.sites)) {

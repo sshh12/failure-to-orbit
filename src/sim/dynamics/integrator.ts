@@ -3,7 +3,7 @@
  *
  *   1. delayed stage actions; controls -> SAS -> actuator commands; engine spool, gimbal servo, RCS
  *   2. mass properties
- *   3. RK4 on the CoM with gravity + thrust + aerodynamics + parachutes (thrust and attitude held, aero
+ *   3. RK4 on the CoM with gravity + thrust + aerodynamics (thrust and attitude held, aero
  *      re-evaluated at every stage)
  *   4. attitude with the semi-implicit rigid-body update
  *   5. instead of 3-4, when any probe is within 5 m of ground or water: 4 sub-steps of semi-implicit
@@ -21,13 +21,10 @@ import { mat3 } from '@/core/math/mat';
 import { quat, type Quat } from '@/core/math/quat';
 import { DEG, G0 } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
-import { applyActuators, computeAuthority, rcsTranslationActive } from '../control/allocation';
+import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { keepMassProps } from '../vessel/massProps';
-import { updateEngines } from '../vessel/modules/engine';
-import { legsMoving, updateLegs } from '../vessel/modules/legs';
-import { updateParachutes } from '../vessel/modules/parachute';
-import { eventPartId } from '../vessel/ids';
+import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, restModules, updateModules } from '../vessel/modules/registry';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
 import type { StepContext, StepResult, Vessel } from '../vessel/types';
@@ -91,7 +88,7 @@ export interface StepOptions {
   pairFree?: boolean;
   /**
    * The vessel leans on others and they on it: whether it may fall asleep is decided for all of them when each has
-   * finished its step (`IslandImpl.restGroup`, `fallAsleep`). The step only counts its rest.
+   * finished its step (`restGroup` of src/sim/island/rest.ts, `fallAsleep`). The step only counts its rest.
    */
   groupRest?: boolean;
   /**
@@ -386,7 +383,7 @@ export function substepIntegrate(run: SubstepRun, i: number): void {
     // moved so together, and nothing between them saw it (the integrator rule); but a replica steps a member in
     // contact alone, on the free path, and was 0.2 mm from the server in three ticks whatever the contact did.
     // With the second-order sub-step a pair in the contact regime stays on its free path to 1e-11 m a tick, and
-    // what a replica must be told of it is what the contact itself does (`IslandImpl.contactOutcomes`).
+    // what a replica must be told of it is what the contact itself does (`contactOutcomes` of ../island/outcomes.ts).
     // (The forces of the sub-step, the pair's among them, kick WHERE THEY WERE EVALUATED, at the sub-step's start: a
     // contact's or a capture's equal and opposite impulses act at one point of the frame there, and the angular
     // momentum of the pair about any fixed point is kept exactly. Kicked at the half drift they left a moment of
@@ -542,37 +539,6 @@ export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): 
   vessel.anchor = { rFixed: quat.rotateInv(qfEnd, vessel.r), qFixed: quat.normalize(quat.mul(quat.conj(qfEnd), vessel.q)) };
 }
 
-function wantsThrust(vessel: Vessel, st: Structure, controls: ControlInputs): boolean {
-  for (let i = 0; i < st.engines.length; i++) {
-    const e = st.engines[i]!;
-    if (e.rt.lit || e.state.throttleActual > 0) return true;
-    if (e.state.active && !e.state.flameout && (e.def.fixedBurn ? e.rt.started && e.rt.burnLeft > 0 : controls.throttle > 0)) return true;
-  }
-  return rcsTranslationActive(vessel, controls.translate);
-}
-
-/**
- * Nothing of the vessel's actuators moves or will: no engine burns, spools, swings or is asked to, no thruster fires, and
- * each reads what a step at rest leaves in it. A function of the state and the lever alone, so that a server and a replica
- * leave out the same steps.
- */
-function actuatorsRest(vessel: Vessel, st: Structure, lever: number, pressure: number): boolean {
-  for (let i = 0; i < st.engines.length; i++) {
-    const e = st.engines[i]!;
-    const s = e.state;
-    const rt = e.rt;
-    if (rt.lit || s.throttleActual !== 0 || s.thrust !== 0 || s.massFlow !== 0 || s.ambientPressure !== pressure || s.pressureRatio !== 1e6) return false;
-    if (s.active && !s.flameout && (e.def.fixedBurn ? rt.started && rt.burnLeft > 0 : lever > 0)) return false;
-    if (e.gimbalRange > 0 && (s.gimbal[0] !== 0 || s.gimbal[1] !== 0 || rt.cmdX !== 0 || rt.cmdZ !== 0)) return false;
-  }
-  for (let i = 0; i < st.rcs.length; i++) if (st.rcs[i]!.rt.firing || st.rcs[i]!.rt.pulseCooldown > 0) return false;
-  for (let i = 0; i < st.wheelParts.length; i++) {
-    const ms = vessel.parts[st.wheelParts[i]!.part]!.modules[st.wheelParts[i]!.mod]!;
-    if (ms.type === 'reactionWheel' && (ms.torque.x !== 0 || ms.torque.y !== 0 || ms.torque.z !== 0)) return false;
-  }
-  return vessel.authority[0] === 0 && vessel.authority[1] === 0 && vessel.authority[2] === 0;
-}
-
 /**
  * A step of a vessel held on the body: it rides, and its modules run on. Its air and its weight are taken from the pose it
  * is held in, not from the one the body has turned it to: they are the same to the bit at every step, and what rests costs
@@ -598,17 +564,25 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
   aero.heatFlux = 0;
   aero.plasmaIntensity = 0;
 
-  if (st.legs.length > 0) updateLegs(vessel, st, dt);
-  if (st.chutes.length > 0) updateParachutes(vessel, st, altitude, 0, 0, 0, 0, 0, 0, dt, env.ut, ctx.events, predict);
+  const step = moduleStep;
+  step.dt = dt;
+  step.ut = env.ut;
+  step.events = ctx.events;
+  step.predict = predict;
+  step.altitude = altitude;
+  step.mach = step.speed = step.q = step.hx = step.hy = step.hz = 0;
+  step.pressure = atm.pressure;
+  step.lever = lever;
+  updateModules(vessel, st, step);
   // (The SAS lets go of a held vessel: the call hands the sticks on and no more.)
   sasUpdate(vessel, st, controls, 0, 0, 0, 0, 0, dt);
-  if (actuatorsRest(vessel, st, lever, atm.pressure)) {
-    for (let i = 0; i < st.engines.length; i++) if (st.engines[i]!.state.shutdownAge >= 0) st.engines[i]!.state.shutdownAge += dt;
+  if (vessel.authority[0] === 0 && vessel.authority[1] === 0 && vessel.authority[2] === 0 && modulesIdle(vessel, st, step)) {
+    restModules(st, dt);
     vessel.thrust = 0;
   } else {
     computeAuthority(vessel, st);
-    const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, dt, env.ut, ctx.events);
-    vessel.thrust = updateEngines(vessel, st, lever, atm.pressure, dt, env.ut, ctx.events).thrust + act.thrust;
+    const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, step);
+    vessel.thrust = pushModules(vessel, st, step).thrust + act.thrust;
   }
 
   rideBody(vessel, env, dt);
@@ -650,7 +624,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   // THE WAKE, ON BOTH SIDES: what it reads - the levers (inputs both apply at one tick) and the
   // engines' switches of a vessel held on the ground, which no contact moves and a replica holds to the bit from the sleep's
   // tick on - is the server's to the bit on every replica; the server's island tells it at its tick all the same (`awake`).
-  if (vessel.hold === 'asleep' && wantsThrust(vessel, st, controls)) {
+  if (vessel.hold === 'asleep' && leversWake(vessel, st, controls)) {
     vessel.hold = null;
     vessel.anchor = null;
     vessel.restTimer = 0;
@@ -727,12 +701,25 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   if (inAir) refreshAeroCoefficients(st, mach);
 
   // ------------------------------------------------------------------ modules, control, actuators
-  if (st.legs.length > 0) updateLegs(vessel, st, dt);
-  if (st.chutes.length > 0) updateParachutes(vessel, st, altitude, mach, speed, qDyn, hx, hy, hz, dt, env.ut, ctx.events, predict);
+  const step = moduleStep;
+  step.dt = dt;
+  step.ut = env.ut;
+  step.events = ctx.events;
+  step.predict = predict;
+  step.altitude = altitude;
+  step.mach = mach;
+  step.speed = speed;
+  step.q = qDyn;
+  step.hx = hx;
+  step.hy = hy;
+  step.hz = hz;
+  step.pressure = atm.pressure;
+  step.lever = lever;
+  updateModules(vessel, st, step);
   computeAuthority(vessel, st);
   sasUpdate(vessel, st, controls, rho, qDyn, vax, vay, vaz, dt);
-  const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, dt, env.ut, ctx.events);
-  const eng = updateEngines(vessel, st, lever, atm.pressure, dt, env.ut, ctx.events);
+  const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, step);
+  const eng = pushModules(vessel, st, step);
   vessel.thrust = eng.thrust + act.thrust;
   // Body-fixed force (VES) and torque about the CoM, held over the step.
   const bfx = eng.fx + act.fx;
@@ -1016,15 +1003,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     // Predict mode: the splashdown is confirmed by the server's state, never here.
     if (!predict && vessel.splashTimer >= SPLASH_TIME && vessel.surface !== 'splashed') {
       vessel.surface = 'splashed';
-      // Parachutes are released once the capsule is down.
-      for (let i = 0; i < st.chutes.length; i++) {
-        const c = st.chutes[i]!;
-        if (c.state.state === 'reefed' || c.state.state === 'full') {
-          c.state.state = 'cut';
-          c.state.inflation = 0;
-          ctx.events.push({ type: 'chuteCut', ut: env.ut, vesselId: vessel.id, partId: eventPartId(vessel, vessel.parts[c.part]!) });
-        }
-      }
+      modulesAfloat(vessel, st, env.ut, ctx.events);
     }
   } else {
     vessel.splashTimer = 0;
@@ -1066,7 +1045,7 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     const wrx = w.x - (n[0]! * sp.x + n[3]! * sp.y + n[6]! * sp.z);
     const wry = w.y - (n[1]! * sp.x + n[4]! * sp.y + n[7]! * sp.z);
     const wrz = w.z - (n[2]! * sp.x + n[5]! * sp.y + n[8]! * sp.z);
-    if (groundSpeed < SLEEP_SPEED && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < SLEEP_RATE && !legsMoving(vessel)) {
+    if (groundSpeed < SLEEP_SPEED && Math.sqrt(wrx * wrx + wry * wry + wrz * wrz) < SLEEP_RATE && !modulesMoving(st)) {
       vessel.restTimer += dt;
       if (!predict && vessel.restTimer >= SLEEP_TIME && !(opts !== undefined && opts.groupRest === true)) fallAsleep(vessel, env, dt);
     } else {

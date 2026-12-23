@@ -63,8 +63,13 @@ import { derivedPortState } from '../vessel/modules/dockingPortState';
 import { structureOf } from '../vessel/structure';
 import type { StepContext, Vessel } from '../vessel/types';
 import type { AppliedOp, CaptureConstraint, IslandOp } from './api';
-import type { IslandImpl, Rec } from './island';
+import { absorbed as memberAbsorbed, divided as memberDivided } from './divisions';
+import type { IslandImpl } from './island';
+import { fresh, type Rec } from './members';
 import { IslandOpError } from './ops';
+import { exempt } from './pairs';
+import { envAt } from './reference';
+import { pushEvents, pushOp } from './report';
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const utf8 = new TextEncoder();
@@ -134,8 +139,8 @@ function endsOf(island: IslandImpl, c: CaptureConstraint): Ends | null {
   const a = island.rec(c.a);
   const b = island.rec(c.b);
   if (!a || !b) return null;
-  island.dockAccess.fresh(a);
-  island.dockAccess.fresh(b);
+  fresh(island, a);
+  fresh(island, b);
   const state = decodeCaptureState(c.state);
   const pa = portAt(a.vessel, c.aPort, state.aModule);
   const pb = portAt(b.vessel, c.bPort, state.bModule);
@@ -293,7 +298,7 @@ function slotOp(island: IslandImpl, c: CaptureConstraint): AppliedOp {
 }
 
 function report(island: IslandImpl, c: CaptureConstraint): void {
-  if (island.recordOps) island.dockAccess.pushOp(slotOp(island, c));
+  if (island.recordOps) pushOp(island, slotOp(island, c));
 }
 
 function reportRelease(island: IslandImpl, c: CaptureConstraint): void {
@@ -301,7 +306,7 @@ function reportRelease(island: IslandImpl, c: CaptureConstraint): void {
   const a = island.rec(c.a);
   const b = island.rec(c.b);
   if (!a || !b) return;
-  island.dockAccess.pushOp({ tick: island.tick, vesselId: c.a, body: { op: 'release', a: a.slot, aPort: c.aPort, b: b.slot, bPort: c.bPort }, checksum: island.checksumOf(c.a) });
+  pushOp(island, { tick: island.tick, vesselId: c.a, body: { op: 'release', a: a.slot, aPort: c.aPort, b: b.slot, bPort: c.bPort }, checksum: island.checksumOf(c.a) });
 }
 
 function makeSlot(a: Rec, b: Rec, pa: PortRef, pb: PortRef, phase: CapturePhase, rollStep: number, gap: number): CaptureConstraint {
@@ -368,7 +373,7 @@ export function dockingHead(island: IslandImpl): void {
       const sa = structureOf(a.vessel);
       const sb = structureOf(b.vessel);
       if (v3.dist(a.vessel.r, b.vessel.r) > sa.boundingRadius + sb.boundingRadius + 1) continue;
-      if (island.dockAccess.exempt(a.vessel.id, b.vessel.id) || slotIndex(island, a.vessel.id, b.vessel.id) >= 0) continue;
+      if (exempt(island, a.vessel.id, b.vessel.id) || slotIndex(island, a.vessel.id, b.vessel.id) >= 0) continue;
       judge: for (const pa of portsA) {
         if (pa.state.state !== 'ready' && pa.state.state !== 'soft') continue;
         for (const pb of portsB) {
@@ -388,7 +393,7 @@ export function dockingHead(island: IslandImpl): void {
             const events: SimEvent[] = [];
             if (to !== 'b') events.push({ type: 'captureLost', ut, vesselId: a.vessel.id, partId: keyA, otherVesselId: b.vessel.id, reason, ...extra });
             if (to !== 'a') events.push({ type: 'captureLost', ut, vesselId: b.vessel.id, partId: keyB, otherVesselId: a.vessel.id, reason, ...extra });
-            island.dockAccess.pushEvents(events);
+            pushEvents(island, events);
             coolDown(island, a, b, pa, pb, true);
           };
           // The port is taken by another craft's capture (this step's, or one under way): the one that came second is told so.
@@ -411,7 +416,7 @@ export function dockingHead(island: IslandImpl): void {
           setPort(pb, 'soft', a.vessel, pa.part);
           const c = makeSlot(a, b, pa, pb, 'soft', m.rollStep, Math.max(0, m.axial));
           putSlot(island, c);
-          island.dockAccess.pushEvents([
+          pushEvents(island, [
             { type: 'dockCapture', ut, vesselId: a.vessel.id, partId: keyA, otherVesselId: b.vessel.id, otherPartId: keyB },
             { type: 'dockCapture', ut, vesselId: b.vessel.id, partId: keyB, otherVesselId: a.vessel.id, otherPartId: keyA },
           ]);
@@ -459,7 +464,7 @@ export function dockingTail(island: IslandImpl, clamped: (a: string, b: string) 
     const reason = c.clampTicks > ticksOf(rules.softCaptureClampTime) ? 'clamped' : c.ageTicks > ticksOf(timeout) ? 'timeout' : null;
     if (reason !== null) {
       // The latches let go: both parties are told, both ports cool down.
-      island.dockAccess.pushEvents([
+      pushEvents(island, [
         { type: 'captureLost', ut, vesselId: e.a.vessel.id, partId: keyA, otherVesselId: e.b.vessel.id, reason },
         { type: 'captureLost', ut, vesselId: e.b.vessel.id, partId: keyB, otherVesselId: e.a.vessel.id, reason },
       ]);
@@ -534,11 +539,11 @@ function hardDock(island: IslandImpl, c: CaptureConstraint, e: Ends, tell: boole
   // (The roll is measured from port A to port B about A's axis, and is the same seen from B: `measurePorts`.)
   dockMerge(base.vessel, other.vessel, pBase.part, pOther.part, island.tick, matedPose(base.vessel, fBase, other.vessel, fOther, step > 0 ? e.state.rollStep * step : null));
   if (hers !== null) base.vessel.helm = hers;
-  island.dockAccess.absorbed(base, other, idBefore, absorbed);
-  island.dockAccess.pushEvents([{ type: 'docked', ut: island.ut, vesselId: base.vessel.id, partId: keyBase, otherPartId: keyOther, absorbedVesselId: absorbed }]);
+  memberAbsorbed(island, base, other, idBefore, absorbed);
+  pushEvents(island, [{ type: 'docked', ut: island.ut, vesselId: base.vessel.id, partId: keyBase, otherPartId: keyOther, absorbedVesselId: absorbed }]);
   if (tell && island.recordOps) {
     op.checksum = island.checksumOf(base.vessel.id);
-    island.dockAccess.pushOp(op);
+    pushOp(island, op);
   }
 }
 
@@ -584,13 +589,13 @@ export function undockPort(island: IslandImpl, rec: Rec, part: number, impulse =
   const idBefore = v.id;
   // (The strain counts of the vessel's links are of the part list as it was: they begin again on the pieces.)
   for (const c of island.captures.slice()) if (c.a === idBefore && c.b === idBefore) dropSlot(island, c);
-  const ctx: StepContext = { ut: island.ut, env: island.dockAccess.envOf(rec), instant: false, events: [], spawned: [] };
+  const ctx: StepContext = { ut: island.ut, env: envAt(island, rec, island.ut), instant: false, events: [], spawned: [] };
   // (The part the helm is flown from, by its key: the helm's pilot goes with the piece that holds it, `divided`.)
   const controlKey = v.helm.controlPart >= 0 && v.helm.controlPart < v.parts.length ? partKeyOf(v, v.helm.controlPart) : null;
   // The spring of the port that was commanded (the two of a pair have one value).
   undock(v, k, impulse ? undockImpulseOf(v, part) : 0, ctx);
-  island.dockAccess.divided(rec, idBefore, ctx.spawned, ctx.events, controlKey);
-  island.dockAccess.pushEvents(ctx.events);
+  memberDivided(island, rec, idBefore, ctx.spawned, ctx.events, controlKey);
+  pushEvents(island, ctx.events);
   if (ctx.spawned.length > 0) afterUndocked(island, keyA, keyB);
   return null;
 }
@@ -648,8 +653,8 @@ export function strainOf(island: IslandImpl, rec: Rec): void {
   if (broke === null) return;
   const l = v.links[broke]!;
   const op: IslandOp = { op: 'release', a: rec.slot, aPort: l.a, b: rec.slot, bPort: l.b };
-  island.dockAccess.pushEvents([{ type: 'jointBroken', ut: island.ut, vesselId: id, partId: partKeyOf(v, l.a) }]);
-  if (island.recordOps) island.dockAccess.pushOp({ tick: island.tick, vesselId: id, body: op, checksum: null });
+  pushEvents(island, [{ type: 'jointBroken', ut: island.ut, vesselId: id, partId: partKeyOf(v, l.a) }]);
+  if (island.recordOps) pushOp(island, { tick: island.tick, vesselId: id, body: op, checksum: null });
   undockPort(island, rec, l.a, false);
 }
 
@@ -692,7 +697,7 @@ export function applyReleaseOp(island: IslandImpl, op: Extract<IslandOp, { op: '
   if (op.a === op.b) {
     const k = a.vessel.links.findIndex((l) => (l.a === op.aPort && l.b === op.bPort) || (l.a === op.bPort && l.b === op.aPort));
     if (k < 0) throw new IslandOpError('slot', `"${a.vessel.id}" has no docked link between parts ${op.aPort} and ${op.bPort}`);
-    island.dockAccess.pushEvents([{ type: 'jointBroken', ut: island.ut, vesselId: a.vessel.id, partId: partKeyOf(a.vessel, a.vessel.links[k]!.a) }]);
+    pushEvents(island, [{ type: 'jointBroken', ut: island.ut, vesselId: a.vessel.id, partId: partKeyOf(a.vessel, a.vessel.links[k]!.a) }]);
     undockPort(island, a, op.aPort, false);
     return;
   }

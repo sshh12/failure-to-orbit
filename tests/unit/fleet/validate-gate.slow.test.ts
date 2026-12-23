@@ -115,6 +115,14 @@ describe('the loader refuses nonsense in a part', () => {
   ])('wren-1 with %s', async (_name, change, message) => {
     await expect(loadDefs(withPart('wren-1', change as (p: PartDef) => void))).rejects.toThrow(message);
   });
+  it.each([
+    ['a kind of module the game does not have', (p: PartDef) => p.modules.push({ type: 'warpCoil' } as never), /parts\/wren-1\.json.*warpCoil/],
+    ['a required figure left out', (p: PartDef) => delete (engine(p) as Partial<ReturnType<typeof engine>>).spoolUp, /parts\/wren-1\.json.*"spoolUp" must be/],
+    ['an optional field with a slip in its name', (p: PartDef) => Object.assign(engine(p), { gimball: { rangeDeg: 5, rateDegPerS: 10 } }), /parts\/wren-1\.json.*"gimball" is not a field/],
+    ['a figure inside a list that is text', (p: PartDef) => Object.assign(engine(p).nozzles[0]!, { exitDiameter: '0.5' }), /parts\/wren-1\.json.*nozzles\.0\.exitDiameter" must be a positive number/],
+  ])('a module with %s, by the file and the field', async (_name, change, message) => {
+    await expect(loadDefs(withPart('wren-1', change as (p: PartDef) => void))).rejects.toThrow(message);
+  });
   it('a negative tank capacity', async () => {
     await expect(loadDefs(withPart('azimuth-s1', (p) => (p.resources![0]!.capacity = -1)))).rejects.toThrow(/capacity of "LOX" must be a number of kg from 0/);
   });

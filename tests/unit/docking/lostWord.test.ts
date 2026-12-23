@@ -1,7 +1,7 @@
 /**
  * THE WORD ABOUT A MEMBER IN THE ARMED TIER (the review of 791e4a8d, finding 4; the lead's first item of the fix
  * round). An Armed member is not stepped: its vessel stands at the tick it was last looked at until somebody asks
- * (`IslandImpl.fresh`). Until this round an outcome written of such a member was that old state under the
+ * (`fresh` of src/sim/island/members.ts). Until this round an outcome written of such a member was that old state under the
  * island's stamp - a blob EVERY replica refuses (`IslandOpError` 'tick') - in two places:
  *
  *  1. `Island.outcomeLost` (A SENDER DID NOT DELIVER AN OUTCOME: the server's dropped-form path calls it, and the

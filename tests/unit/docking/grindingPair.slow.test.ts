@@ -1,5 +1,5 @@
 /**
- * THE GRINDING PAIR (the lead's order of 2026-12-03; `IslandImpl.contactDue`, `Island.contactTolerance`): a piece
+ * THE GRINDING PAIR (the lead's order of 2026-12-03; `contactDue` of src/sim/island/outcomes.ts, `Island.contactTolerance`): a piece
  * of DEBRIS that grinds in a lasting contact is told when it has left the rules' debris tolerances (0.25 m and
  * 1 m/s) against what a replica predicts of it from its last outcome, not at every control tick; and once
  * more when what stands between the two has stopped changing, or when it has stayed out of contact for the

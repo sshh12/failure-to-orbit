@@ -72,6 +72,7 @@ export {
   type WorldSideSnapshotFields,
 } from './facade';
 export { vesselClearance, vesselClearanceDetail, type ClearanceResult } from './clearance';
+export { drivingWords } from './modules/registry';
 export { ispAt, thrustAt, throttleTarget } from './modules/engine';
 export { chuteEnvelope, inflationAt } from './modules/parachute';
 export { stepVessel, rideBody, holdOnGround } from '../dynamics/integrator';
