@@ -23,12 +23,13 @@ import { otherGround } from '@/client/ground';
 import type { PlanningProvider } from '@/client/planning';
 import { PublicPoller } from '@/client/poll';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { TICKS_PER_SECOND, type FeedEvent, type LinkState, type StatusDocument } from '@/core/contracts/net';
+import type { FeedEvent, LinkState, StatusDocument } from '@/core/contracts/net';
 import type { ClientStores, FlightSession, SeatResult, Subscriptions, UniverseCommands } from '@/core/contracts/session';
 import { terrainRefusalText, type TerrainProvider } from '@/core/contracts/terrain';
 import { hashLibrary } from '@/core/defs/hash';
 import { decodeDocument, type Scheduler, type Transport } from '@/net';
 import type { FlightEnd, IdentityHost } from '@/shell';
+import { nearestTick, utOfTick } from '@/sim/clock';
 import { CALLSIGN_WORDS, callsignProblem, suggestCallsign } from './callsign';
 
 /** What the link needs of the platform (the browser's: universePlatform.ts; a test's own). */
@@ -64,7 +65,7 @@ export interface UniverseLink {
   readonly identity: IdentityHost;
   /** The height authority exists: a session can be opened from here on. */
   terrainReady(terrain: TerrainProvider): void;
-  /** The live clock's time now, s since J2000, as the server last stated it; null before it has. */
+  /** The live clock's time now, s since J2000, as the server last stated it: a whole tick, for a session starts at no other time; null before it has. */
   liveUt(): number | null;
   /** The session that flies `vesselId`, once its island and the ground it asks for are here and it holds the pilot's seat; null while it is on its way. A seat that will never be is the flight's end. */
   seatedIn(vesselId: string): FlightSession | null;
@@ -502,7 +503,8 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
     },
     liveUt() {
       if (!status) return null;
-      return status.doc.liveTick / TICKS_PER_SECOND + (status.doc.state === 'open' ? (scheduler.now() - status.atMs) / 1000 : 0);
+      const since = status.doc.state === 'open' ? (scheduler.now() - status.atMs) / 1000 : 0;
+      return utOfTick(status.doc.liveTick + nearestTick(since));
     },
     seatedIn(vesselId) {
       if (!net) return null;
