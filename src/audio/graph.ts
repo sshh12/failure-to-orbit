@@ -21,7 +21,7 @@ import type { AudioConfig, BusId, MixConfig } from './config';
 import { BUS_NAMES } from './config';
 import { compressorMakeupDb, dbToGain } from './mapping';
 import { ambienceAssetIds, type AeroTarget, type AmbienceTarget, type CabinTarget, type EngineStandby, type EngineVoiceTarget, type ModelOutput, type OneShotRequest, type ReentryTarget, type SourcePaths } from './model';
-import { CRACKLE_LEVELS, crackleWeights, noiseBank, noiseSource, slowModulator, startSource, type NoiseBank, type StartAt } from './noise';
+import { CRACKLE_LEVELS, crackleWeights, noiseBank, noiseSource, slowModulator, type NoiseBank, type StartAt } from './noise';
 
 export type PathName = 'air' | 'body' | 'direct';
 export type TapName = 'master' | BusId | `${BusId}.${PathName}`;

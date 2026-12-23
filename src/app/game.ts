@@ -29,7 +29,7 @@
  * title's picture is drawn with - terrain, ocean, sky, atmosphere - start before the first frame, side by side,
  * and the first frame waits for the pipelines that picture draws with alone (the core's, the terrain's, the sky's,
  * the air's: `renderer.warm({ first })`; the ocean begins its near sea after its first frame); the craft, the
- * pads, the effects, the cabin and the map start behind it, one at a time with a frame between two, and the title's key waits for all of them. The
+ * pads, the effects, the cabin and the map start behind it, one at a time with a frame between two, and a ship waits for all of them. The
  * direct path starts every feature before its first frame, one after the other, as its pages were recorded.
  *
  * Two test facilities live in the loop and write no simulation state: picture stops (pictureStops.ts: the
@@ -556,7 +556,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // a transit holds (the frame loop sets it: `textureBudgetHeld`).
   core.meshes.setTextureUploadBudget(WATCHED_TEXTURE_UPLOAD_MS);
   let textureBudgetHeld = false;
-  // (The shader modules created and still compiling, at each change, until the key is offered.)
+  // (The shader modules created and still compiling, at each change, until the picture is final.)
   const sampleCompilations = (): void => {
     const c = core.shaders.compilations();
     const last = bootTimeline.compilations[bootTimeline.compilations.length - 1];
@@ -995,7 +995,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // THE MENU PATH'S FIRST FRAME WAITS FOR ITS OWN PICTURE'S PIPELINES ALONE: the core's
   // and those of the packages the title draws with (startStages.ts `TITLE_PICTURE_PIPELINES`), by the labels of
   // their descriptors. The near sea's, the effects' and the cabin's go on behind it; `isIdle()` stays false while
-  // anything is being created, so the title's key and every capture still wait for everything. The direct path
+  // anything is being created, so every capture still waits for everything. The direct path
   // waits for every creation begun, as its pages were recorded.
   if (deps.menu) await renderer.warm({ first: titlePicturePipeline });
   else await renderer.warm();
@@ -1160,7 +1160,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
     loading.begin('atmosphere');
     // (Menu path: the cloud layer draws from a map's reduced cover while the full map is on its way - `coverage.
-    // refining`, and `isIdle()` false meanwhile; the key waits for the tables, the noise and a map to draw from.)
+    // refining`, and `isIdle()` false meanwhile; the picture waits for the tables, the noise and a map to draw from.)
     const air = features.atmosphere.status();
     const airForTheKey = menuPath && air.tablesReady && air.noiseReady && air.coverage.loaded >= air.coverage.total;
     if ((idle(features.atmosphere) || airForTheKey) && (menuPath || idle(features.ocean))) loading.finish('atmosphere', airForTheKey && air.coverage.refining > 0 ? { detail: 'scattering tables, cloud noise, the cloud cover; the full cloud map is still arriving' } : undefined);
@@ -1478,7 +1478,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const functionMs = performance.now() - functionFrom;
     noteFrameEnd(functionMs);
     // The launch's rehearsal takes a slice in a frame that has the room for one (launchRehearsal.ts): behind the
-    // title's key, with the menu's view at rest or - its light phase - in a transit; never in a flight.
+    // title's picture, with the menu's view at rest or - its light phase - in a transit; never in a flight.
     rehearsal?.frame(!menu || loading.active || !menu.owns ? 'elsewhere' : menu.inTransit ? 'transit' : 'menu', functionMs);
     frames++;
     // (A start behind the first frame waits for a frame between itself and the one before it.)

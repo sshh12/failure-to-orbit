@@ -159,8 +159,20 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 
 - A cold server reads about 107 MB of ground; on Railway it is healthy after 3 to 4 s and serves after 6. A deploy under two pilots
   at full thrust cost them 2 to 3 s of connection and nothing of their flight.
-- The live page over a home connection: a first visit has the menu after 13 s and, clicked through without a pause, a ship on its
-  pad 24 s later; a return visit has the menu after 8 s.
+- The start of the page, measured on the local production build with an emulated link and one run each (the live site adds its own
+  distance). A script presses every key at once, so a player's own pauses take the wait off the last step. "Before" is the page
+  that loaded everything ahead of its key.
+
+  | First visit | 50 Mbit/s, 20 ms: before | now | 4G, 9 Mbit/s, 70 ms: before | now |
+  |---|---|---|---|---|
+  | The title's key can be used | 18.8 s, 81 MB | 2.2 s, 2 MB | 75.1 s, 73 MB | 3.9 s, 1.7 MB |
+  | The launch is asked for | 22 s, 101 MB | 4.1 s, 15 MB | 76.8 s, 74 MB | 5.8 s, 2 MB |
+  | The ship answers its pilot | 31.8 s, 161 MB | 18.1 s, 95 MB | 129.9 s, 135 MB | 34.4 s, 32 MB |
+  | A return visit's key | 13.2 s | 3 s | 21.9 s | 1.7 s |
+
+  Again: `START_RUN=<name> npm run stack -- --page=build --fresh -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test
+  tests/browser/app/start.perf.spec.ts --project=perf`; it writes `out/start/<name>-*.json`. The stack builds the last commit, not
+  the working tree. What is asked for when, and its size, is the table in `src/app/arrivalTable.ts`.
 - Prices: $10 per GB-month of memory, $20 per vCPU-month, $0.05 per GB sent, volume $0.15 and bucket $0.015 per GB-month.
   Bucket reads are free, which is why tiles come from the bucket and why its CORS rule must name the page's origin.
 - Estimates, a month: idle $7 to $13; five players round the clock $14 to $18; fourteen $28 to $32. Hobby includes $5.
@@ -203,5 +215,5 @@ downloads), run under `node tools/dev/heavy.mjs --class=bake --`, and each write
 | Height bounds | After any change of heights: `tools/bodies/terrain-bounds-home.ts` (Earth, Moon), `terrain-bounds.ts` (the rest) |
 | Pads | `tools/vehicle/pad-layout.ts`, `site-ground.ts survey`, then `verify` |
 | Decals | `bake-decals.ts`, always then `decal-coverage.ts`, then `coarse.ts` |
-| Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg) |
+| Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg with libopus): Opus in WebM |
 | Packs | `npx tsx tools/pack/cli.ts tiles`, `files`, `check`, then `boot --build=data/stack/client/<hash>` |

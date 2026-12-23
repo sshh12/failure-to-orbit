@@ -188,15 +188,14 @@ export interface MenuDeps {
   /** The gates of the transit that are the scene's: the simulation has the ground under the craft; the craft's models can be drawn; the near sea can (else the far one stands in). */
   gates(): { ground: boolean; models: boolean; sea: boolean };
   /**
-   * A transit's camera flight begins, to a pad of a site on `bodyId`: what its arrival will show is asked for now,
-   * ahead of the camera (the destination's material set, the pad's structures and maps, the craft's).
+   * A transit's camera flight begins: what its arrival will show is asked for now, ahead of the camera (the pad's
+   * ground, structures and maps, the craft's).
    */
-  transitBegins?(request: SpawnRequest, bodyId: string): void;
+  transitBegins?(request: SpawnRequest): void;
   /**
    * THE SHELL'S FOCUS MOVED (every `frame` intent: the craft, the site and the pad its screen is about - the craft
    * "Choose a craft" opens on or the player moves to, the pad "Choose a pad" recommends or the player picks): their
-   * data is asked for now, so that a launch of them finds it on its way (the lead's word of 2026-12-08: the ask at
-   * the key aimed at the home pad lc-1 while the list opens on the beginner's craft, whose pad is another).
+   * data is asked for now, so that a launch of them finds it in or on its way.
    */
   focusMoved?(vehicleId: string | null, siteId: string | null, padId: string | null): void;
   /**
@@ -276,8 +275,7 @@ export interface MenuHost {
   /**
    * WHAT THE MENU WILL OPEN ON, by the shell's own functions (src/shell `offeredVehicles`, `recommendedPad`): the
    * craft "Choose a craft" opens on and the pad "Choose a pad" recommends for it now. The page asks ahead for
-   * their data at the title's key (the lead's word of 2026-12-08: the ask was aimed at the home pad lc-1 while the
-   * list opens on the beginner's craft, whose pad is another). Null when no craft is offered or no pad takes it.
+   * their data. Null when no craft is offered or no pad takes it.
    */
   openingChoice(): { vehicleId: string; site: string; pad: string } | null;
   /**
@@ -299,11 +297,6 @@ export interface MenuHost {
    * what is drawn until `afterRender` says the stage changed (stageFade.ts `hold`).
    */
   stageHeld(): boolean;
-  /**
-   * True once the turntable's craft has been drawn whole on its ground on this page (game.ts: what the page asks
-   * behind the hero - the home bodies' heights, the full maps - waits for it, or for a flight).
-   */
-  readonly heroArrived: boolean;
   /** After the frame is drawn: true when it changed what the stage draws in one step (no glide carried it) - the kept frame is to be blended away over it. */
   afterRender(): boolean;
   /** After the frame: the shell's own update, and the flight menu's key. */
@@ -621,7 +614,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const stageSeen = new Set<string>();
   /** The cover was shown over the last frame (its end is a change of the stage: `afterRender`). */
   let coverShown = false;
-  /** The turntable's craft was drawn whole on its ground (`MenuHost.heroArrived`). */
+  /** The turntable's craft was drawn whole on its ground (the hooks). */
   let heroArrived = false;
   /** Covers ended with the stage whole, and left (the hero changed first), for the hooks. */
   const coverCounts = { whole: 0, left: 0 };
@@ -868,7 +861,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     lastTransit = null;
     glide = null;
     settleGlide();
-    deps.transitBegins?.(request, s.bodyId);
+    deps.transitBegins?.(request);
   };
   /** The view leaves the lost craft for the menu's orbit, where a transit is planned from. */
   const leaveWreck = (): void => {
@@ -1332,9 +1325,6 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     },
     stageHeld() {
       return owns && transit === null && cover !== null && cover.phase === 'held';
-    },
-    get heroArrived() {
-      return heroArrived;
     },
     afterRender() {
       const now = stageKey(drawnStage());

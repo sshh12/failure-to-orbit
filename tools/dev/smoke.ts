@@ -26,7 +26,6 @@ import { parseEndpointDocument, type EndpointDocument } from '@/client/endpoints
 import { otherGround } from '@/client/ground';
 import { ClientDriver, ClientSession, connectWebSocket, initialLead, leadParams, RealScheduler, stampTick } from '@/net';
 import { clockTickAt } from '@/core/contracts/universe';
-import { createPackTileSource } from '@/terrain/packSource';
 
 const VEHICLE = 'azimuth-pathfinder';
 const THRUST_S = 8;
