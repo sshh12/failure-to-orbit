@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fitSmallScreen } from '@/app/smallScreen';
 import { graphicsTier, storeTier, withoutTier } from '@/app/tier';
 import { withTiers } from '@/app/tierSettings';
 import type { GraphicsHost, GraphicsView } from '@/shell';
@@ -50,5 +51,30 @@ describe('the graphics settings across both renderers', () => {
   it('a lite page offers the full renderer only where the device can run it', () => {
     expect(withTiers(host([]), 'lite', 'full', () => undefined).presets).toEqual(['lite', 'full']);
     expect(withTiers(host([]), 'lite', 'lite', () => undefined).presets).toEqual(['lite']);
+  });
+});
+
+describe('the menu on a small screen', () => {
+  const page = (width: number, height: number, coarse = true) => {
+    const meta = { content: 'width=device-width' };
+    const heard: (() => void)[] = [];
+    const w = { innerWidth: width, innerHeight: height, screen: { width: Math.min(width, height), height: Math.max(width, height) }, matchMedia: () => ({ matches: coarse }), document: { querySelector: () => meta }, addEventListener: (_: string, f: () => void) => heard.push(f) };
+    const asked = (): number => Number(/^width=(\d+)$/.exec(meta.content)?.[1] ?? NaN);
+    return { w, meta, asked, turn: (a: number, b: number) => ((w.innerWidth = a), (w.innerHeight = b), heard.forEach((f) => f())) };
+  };
+  it('a phone lays it out large enough for its panels, held either way', () => {
+    const p = page(844, 390);
+    fitSmallScreen(p.w as unknown as Window);
+    expect(p.asked()).toBeGreaterThanOrEqual(1024);
+    expect((p.asked() * 390) / 844).toBeGreaterThanOrEqual(600);
+    p.turn(p.asked(), (p.asked() * 844) / 390);
+    expect(p.asked()).toBeGreaterThanOrEqual(1024);
+    expect(p.asked()).toBeLessThan(1100);
+  });
+  it('a large tablet and a window with a mouse are left as they are', () => {
+    for (const p of [page(1366, 1024), page(800, 400, false)]) {
+      fitSmallScreen(p.w as unknown as Window);
+      expect(p.meta.content).toBe('width=device-width');
+    }
   });
 });

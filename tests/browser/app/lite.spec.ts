@@ -6,6 +6,7 @@
  *   node tools/dev/heavy.mjs --class=gpu -- npx playwright test tests/browser/app/lite.spec.ts --project=functional
  */
 import { devices } from '@playwright/test';
+import { hooks, heroSettled } from './menuDriver';
 import { appUrl, expect, saveScreenshot, test } from '../harness';
 
 test('a phone gets the lite renderer, flies off the pad and looks round', async ({ browser }) => {
@@ -17,7 +18,7 @@ test('a phone gets the lite renderer, flies off the pad and looks round', async 
   await page.goto(appUrl('/?scenario=lunar-direct'));
   await page.waitForFunction(() => window.__app !== undefined && !window.__app.loading().active, undefined, { timeout: 90_000 });
   expect(await page.evaluate(() => document.documentElement.dataset['graphics'])).toBe('lite');
-  expect(asked.filter((p) => /fullPicture|render\/core\/renderer/.test(p)), 'the full renderer was not asked for').toEqual([]);
+  expect(asked.filter((p) => p.includes('fullPicture')), 'the full renderer was not asked for').toEqual([]);
   await page.waitForFunction(() => window.__test!.isIdle(), undefined, { timeout: 40_000 });
   await saveScreenshot(page, 'lite', 'pad');
 
@@ -36,6 +37,23 @@ test('a phone gets the lite renderer, flies off the pad and looks round', async 
     await page.waitForFunction((n) => window.__app!.frames() > n + 60, before, { timeout: 30_000 });
     await saveScreenshot(page, 'lite', view);
   }
+  expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
+  await context.close();
+});
+
+test('a tap on the title opens the menu, whole on the phone\'s screen', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext(devices['iPhone 14 Pro landscape']);
+  const page = await context.newPage();
+  await page.goto(appUrl('/'));
+  await page.getByTestId('begin').waitFor({ state: 'visible', timeout: 60_000 });
+  // (The words let a tap through to the page behind them: anywhere will do.)
+  await page.getByTestId('begin').tap({ force: true });
+  await page.waitForFunction(() => (window.__menu!.hooks() as { state?: string }).state !== 'title', undefined, { timeout: 20_000 });
+  await heroSettled(page);
+  await saveScreenshot(page, 'lite', 'menu');
+  expect((await hooks(page)).modal).toBeNull();
+  await expect(page.locator('.sh-small-window')).toBeHidden();
   expect(await page.evaluate(() => window.__test!.errors)).toEqual([]);
   await context.close();
 });

@@ -207,8 +207,9 @@ fn put(i: Tile, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.m
   return V(F.viewProj * vec4f(w, 1.0), w, vec4f(i.img.xy + uv * i.img.z, i.nit.xy + uv * i.nit.z), w - i.c.xyz, vec4f(i.det.xy + uv * i.det.z, hw), vec4f(i.img.w, i.det.w, i.nit.w, i.c.w), i.ta.xyz, i.tb.xyz, i.s, uv);
 }
 fn bump(p: vec2f, lod: f32) -> vec2f { let e = exp2(max(lod, 0.0)) / 128.0; let c = noise(p, lod); return vec2f(noise(p + vec2f(e, 0.0), lod) - c, noise(p + vec2f(0.0, e), lod) - c) * (1.0 - smoothstep(3.0, 6.0, lod)); }
-// (Waves by lattices turned against each other, so that no row of the noise's period shows. In 64ths: the detail's place wraps at 64.)
-fn swell(q: vec2f, turn: vec2f, drift: f32, lod: f32) -> vec2f { let m = turn / 64.0; let l = length(m); let g = bump(vec2f(m.x * q.x + m.y * q.y, m.x * q.y - m.y * q.x) + drift, lod + log2(l)); return vec2f(m.x * g.x - m.y * g.y, m.y * g.x + m.x * g.y) / l; }
+// (Waves by lattices turned against each other, so that no row of the noise's period shows. In 64ths: the detail's place wraps at 64.
+// They fade before their period is small on the screen; from there on the roughness stands for them.)
+fn swell(q: vec2f, turn: vec2f, drift: f32, lod: f32) -> vec2f { let m = turn / 64.0; let l = length(m); let k = lod + log2(l); let g = bump(vec2f(m.x * q.x + m.y * q.y, m.x * q.y - m.y * q.x) + drift, k) * (1.0 - smoothstep(0.0, 3.0, k)); return vec2f(m.x * g.x - m.y * g.y, m.y * g.x + m.x * g.y) / l; }
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let raw = textureSample(albT, samp, v.uv.xy, i32(v.ly.x)).rgb; let nt = textureSample(norT, clampS, v.t, i32(v.ly.y)); let ax = textureSample(auxT, clampS, v.uv.xy, i32(max(v.ly.x, 0.0))).r; let nightL = textureSample(nightT, clampS, v.uv.zw, i32(max(v.ly.z, 0.0))).r;
   let foot = max(length(dpdx(v.k.xy)), length(dpdy(v.k.xy))); let lod = log2(max(foot * 128.0, 1e-4)); let d = length(v.rel); let dir = v.rel / d; let up = normalize(v.up); let L = F.sun.xyz; let air = v.ly.w; let far = F.vert.w;
@@ -251,7 +252,7 @@ fn density(b: vec3f, lod: f32) -> f32 {
   let rel = dir * d; let n = normalize(F.zen.xyz * r + rel); let slant = max(abs(dot(n, dir)), 0.02); let lod = log2(max(d * length(F.upv.xyz) * 2.0 * F.px.w / sqrt(slant) * 2048.0 / (6.2832 * R), 1e-6)); let f = fixedDir(n); let dens = density(f, max(lod, -8.0)); if (dens <= 0.002) { discard; }
   let mus = dot(n, F.sun.xyz); let L = fixedDir(F.sun.xyz - n * mus); let thick = dens * dens; let behind = density(normalize(f + L * (1500.0 / R)), max(lod, -8.0)); let sunT = sunThrough(H, mus) * F.sunLit.w; let sky = F.sunLit.w * vec3f(0.06, 0.085, 0.12) * smoothstep(-0.1, 0.35, mus) + vec3f(F.ambUp.w);
   var c: vec3f; if (below) { let m = max(dot(dir, F.sun.xyz), 0.0); c = sunT * (0.62 * exp(-thick * 1.5) * exp(-behind * 0.7) + 0.5 * pow(m, 24.0) * (1.0 - thick)) + F.ambUp.rgb * 0.9 + F.ambHor.rgb * 0.25; }
-  else { c = sunT * 0.8 * (max(mus * 0.85 + 0.15, 0.0)) * (0.55 + 0.3 * dens + 0.3 * exp(-(behind - dens) * 3.0 - behind * 0.5)) + sky; }
+  else { c = sunT * 0.8 * (max(mus * 0.85 + 0.15, 0.0)) * (0.55 + 0.3 * dens + 0.3 * exp(-(behind - dens) * 1.7 - behind * 0.5)) + sky; }
   let A = aerialFar(rel, n, H); let a = (1.0 - exp(-dens * 4.5)) * select(0.98, 0.92 * smoothstep(0.015, 0.09, abs(mu)), below) * smoothstep(0.0, 900.0, abs(H - h)); let at = F.viewProj * vec4f(rel, 1.0); return O(vec4f(enc(c * A.T + A.L) * a, a), at.z / at.w);
 }`,
   /** Every solid thing: craft, structures, cloth, cabins. One draw a mesh, its places from a vertex buffer. */

@@ -181,7 +181,7 @@ test('where no script runs the boot screen says what the game needs after 12 s',
   const opacity = (): Promise<string> => page.evaluate(() => getComputedStyle(document.querySelector('#boot-splash > p')!).opacity);
   expect(await opacity()).toBe('0');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#boot-splash > p')!).opacity === '1', undefined, { timeout: 25_000 });
-  await expect(page.locator('#boot-splash > p')).toContainText('up-to-date desktop Chrome or Edge');
+  await expect(page.locator('#boot-splash > p')).toContainText('up-to-date browser with WebGPU');
   await expect(page.locator('#boot-splash > p a')).toHaveAttribute('href', '');
   await saveScreenshot(page, 'capability-settings', 'gate-boot-help');
   await context.close();

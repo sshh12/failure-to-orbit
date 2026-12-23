@@ -20,6 +20,7 @@ import { deliveryAhead, servedByDevServer } from './deliveryAhead';
 import { createLoadingScreen, type LoadingReport, type LoadingScreen } from './loading';
 import type { PictureModule } from './picture';
 import { isDirectPath, readSettings } from './settings';
+import { fitSmallScreen } from './smallScreen';
 import { graphicsTier } from './tier';
 
 declare global {
@@ -35,6 +36,7 @@ const testApi = installTestApi({ kind: 'app', name: 'main', scenarioId: settings
 const bootProgress = direct ? null : createBootProgress();
 const loading: LoadingScreen = bootProgress ?? createLoadingScreen(document.body);
 window.__boot = () => loading.report();
+fitSmallScreen(window);
 document.documentElement.dataset['path'] = direct ? 'direct' : 'menu';
 
 let tab: Storage | null = null;

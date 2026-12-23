@@ -18,6 +18,7 @@ import { Canopies } from './canopies';
 const MAX_PUFFS = 420;
 /** A flame's pre-exposed light is held under this: past it a pixel is white whatever comes. */
 const BRIGHTEST = 14;
+const SHEATH_BRIGHTEST = 5;
 /** Seconds between two puffs of one source. */
 const PUFF_EVERY = 0.06;
 /** A craft is followed by smoke while the air carries it, Pa. */
@@ -203,7 +204,8 @@ export function createLiteEffectsFeature(renderer: LiteRenderer, options: Effect
     const proxy = reentryProxy(ctx.defs, vessel, quat.rotateInv(pose.q, wind));
     const colour = plasmaColor(data.reentry, speed);
     const luminance = plasmaLuminance(data.reentry, heatFlux, k);
-    const level = Math.min(luminance * frame.exposure, BRIGHTEST * 0.5);
+    // (No brighter than leaves its colour and the shape of what is in it.)
+    const level = Math.min(luminance * frame.exposure, SHEATH_BRIGHTEST);
     const centre = v3.add(pose.originRelCam, quat.rotate(pose.q, proxy.centreVes));
     const R = proxy.radius;
     const flicker = 0.9 + 0.1 * Math.sin(frame.realTime * 31) * Math.sin(frame.realTime * 17.3);
