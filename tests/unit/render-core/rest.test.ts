@@ -33,8 +33,8 @@ describe('a craft at rest', () => {
     expect(resting).toBeLessThan(10);
   });
 
-  it('asks for no cascade every frame that a moving craft in its place asks for; the nearest two stay', () => {
-    const at = (atRest: boolean): string[] => {
+  it('asks for no cascade every frame but the nearest two; the ones a moving craft would have captured every frame keep their footprint (its shadow does not change as it lifts off)', () => {
+    const at = (atRest: boolean) => {
       const craft: PlanVessel = { id: 'c', originRelCam: { x: 0, y: 200, z: 0 }, q: quat.identity(), boundingRadius: 30, atRest };
       const input: PlanInput = {
         frame: 0,
@@ -46,9 +46,14 @@ describe('a craft at rest', () => {
         mapSize: 2048,
         sunDirRoot: { x: 1, y: 0, z: 0 },
       };
-      return planCascades(input).filter((c) => c.everyFrame).map((c) => c.key);
+      const plan = planCascades(input);
+      return { everyFrame: plan.filter((c) => c.everyFrame).map((c) => c.key), onCraft: plan.filter((c) => c.onCraft).map((c) => c.key) };
     };
-    expect(at(true)).toEqual(['cam:0', 'cam:1']);
-    expect(at(false).length).toBeGreaterThan(2);
+    const resting = at(true);
+    const moving = at(false);
+    expect(resting.everyFrame).toEqual(['cam:0', 'cam:1']);
+    expect(moving.everyFrame.length).toBeGreaterThan(2);
+    expect([...resting.everyFrame, ...resting.onCraft]).toEqual(moving.everyFrame);
+    expect(moving.onCraft).toEqual([]);
   });
 });

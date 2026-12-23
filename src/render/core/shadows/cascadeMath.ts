@@ -275,6 +275,8 @@ export interface DesiredCascade {
   anchor: AnchorRef;
   radius: number;
   everyFrame: boolean;
+  /** Captured in turn and holding a craft at rest: the craft is a receiver too, so footprint and filter stay what they are round a moving one. */
+  onCraft: boolean;
   /** 0..1 cross-fade weight (body-fitted cascades fade in/out; camera cascades are 1). */
   weight: number;
   /** Far distance from the camera (Infinity for body-fitted). */
@@ -312,6 +314,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
 
   const cam: DesiredCascade[] = [];
   let everyFrameCount = 0;
+  let onCraftCount = 0;
   const interiorVessel = input.insideVesselId !== null && input.vessels.some((v) => v.id === input.insideVesselId);
   const radiusOf = (i: number): number => (i === 0 && interiorVessel ? INTERIOR_CASCADE_RADIUS : CASCADE_RADII[i]!);
   for (let i = 0; i < CASCADE_RADII.length; i++) {
@@ -320,6 +323,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
     const reachesGround = r > hMin;
     let holdsVessel = false;
     let needsEveryFrame = i < ALWAYS_EVERY_FRAME;
+    let holdsResting = false;
     for (const v of input.vessels) {
       const d = v3.len(v.originRelCam);
       if (d - v.boundingRadius >= r) continue;
@@ -327,15 +331,20 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
       // A moving caster needs this cascade every frame unless it and the room for its shadow sit wholly
       // inside the finer cascade, or it is smaller than a few texels here.
       const insideFiner = i > 0 && d + 4 * v.boundingRadius < prevR;
-      if (!v.atRest && !insideFiner && texelOf(r) <= v.boundingRadius / 4) needsEveryFrame = true;
+      if (insideFiner || texelOf(r) > v.boundingRadius / 4) continue;
+      if (v.atRest) holdsResting = true;
+      else needsEveryFrame = true;
     }
     let active: boolean;
     if (i < ALWAYS_EVERY_FRAME) active = true;
     else if (i < 4) active = holdsVessel || (reachesGround && prevR < horizon);
     else active = reachesGround && prevR < horizon;
     if (!active) continue;
+    const place = everyFrameCount + onCraftCount < MAX_EVERY_FRAME;
     const everyFrame = needsEveryFrame && everyFrameCount < MAX_EVERY_FRAME;
+    const onCraft = !everyFrame && holdsResting && place;
     if (everyFrame) everyFrameCount++;
+    if (onCraft) onCraftCount++;
     const vesselAnchored = i === 0 && interiorVessel;
     cam.push({
       key: `cam:${i}`,
@@ -343,6 +352,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
       anchor: vesselAnchored ? { kind: 'vessel', id: input.insideVesselId! } : { kind: 'body', id: nearest.id },
       radius: r,
       everyFrame,
+      onCraft,
       weight: 1,
       farDistance: r,
       reach: Math.min(r, horizon),
@@ -371,6 +381,7 @@ export function planCascades(input: PlanInput): DesiredCascade[] {
       anchor: { kind: 'body', id: b.id },
       radius: (b.radius + b.maxElevation) * 1.1,
       everyFrame: false,
+      onCraft: false,
       weight,
       farDistance: Infinity,
       reach: Infinity,
@@ -507,10 +518,10 @@ export class CascadeScheduler {
       let render = false;
       const cap = entry.capture;
       const sameAnchor = cap !== null && cap.anchor.kind === d.anchor.kind && cap.anchor.id === d.anchor.id;
-      // Staggered camera cascades hold body-fixed casters only, so their receivers are the ground: fit the
+      // Staggered camera cascades without a craft hold structures only, so their receivers are the ground: fit the
       // footprint to it (a band along v) instead of a square around the camera.
       let fit: ReceiverFit = { shape: null, changed: false };
-      const fitBody = d.fit === 'camera' && !d.everyFrame && d.anchor.kind === 'body' ? bodyById.get(d.anchor.id) : undefined;
+      const fitBody = d.fit === 'camera' && !d.everyFrame && !d.onCraft && d.anchor.kind === 'body' ? bodyById.get(d.anchor.id) : undefined;
       if (fitBody) fit = fitReceivers(d, fitBody, focus, sunAnchor, sameAnchor && cap.radius === d.radius ? cap : null);
       if (!cap || !sameAnchor || cap.radius !== d.radius) render = true;
       else if (d.everyFrame) render = true;

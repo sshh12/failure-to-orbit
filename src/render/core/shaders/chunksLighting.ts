@@ -596,7 +596,7 @@ struct ShadowCascade {
   params: vec4f,       // x = world size of one texel along u (m), y = world length of the clip z range (m), z = blend weight 0..1, w = world size of one texel along v (m; smaller than x in a cascade fitted to its receivers)
   lightDir: vec4f,     // xyz = unit direction towards the sun of this cascade (ROOT axes), w = half extent along u (m)
   axisU: vec4f,        // xyz = world direction of +u in the shadow map (unit), w = layer of 'shadow.cascades' holding this cascade
-  axisV: vec4f,        // xyz = world direction of +v (texture y, down), w = flags: 1 = re-rendered every frame, 2 = fitted to a whole body
+  axisV: vec4f,        // xyz = world direction of +v (texture y, down), w = flags: 1 = holds a craft (re-rendered every frame, or in turn while the craft rests), 2 = fitted to a whole body
 }
 struct ShadowUniforms {
   count: vec4u,        // x = cascades in use
@@ -650,7 +650,7 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   let texelMax = max(texel.x, texel.y);
   let zRange = cas.params.y;
   let layer = i32(cas.axisU.w);
-  let staggered = (u32(cas.axisV.w) & 1u) == 0u;
+  let ground = (u32(cas.axisV.w) & 1u) == 0u;
   let l = cas.lightDir.xyz;
   let NoL = dot(n, l);
   if (NoL <= 0.0) { return 1.0; }   // back faces are dark through the BRDF; avoids acne at the terminator
@@ -670,7 +670,7 @@ fn shadowSampleCascade(i: u32, p: vec3f, n: vec3f, noise: vec4f, softRadius: f32
   let minAlong = SHADOW_MIN_KERNEL * length(alongDir * texel);
   let minAcross0 = SHADOW_MIN_KERNEL * length(acrossDir * texel);
   var minAcross = minAcross0;
-  if (staggered) { minAcross = max(minAcross0, min(minAlong / max(NoL, 1e-3), minAcross0 * SHADOW_STRETCH_MAX)); }
+  if (ground) { minAcross = max(minAcross0, min(minAlong / max(NoL, 1e-3), minAcross0 * SHADOW_STRETCH_MAX)); }
   // Pixels per texel at the receiver (the finer texel axis against the pixel footprint at that distance).
   let pixelM = length(p) * 2.0 * frame.cameraUp.w * frame.renderSize.w;
   let perTexel = min(texel.x, texel.y) / max(pixelM, 1e-9);
