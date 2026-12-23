@@ -11,7 +11,7 @@ npm install
 npx tsx tools/pack/cli.ts pull                   # terrain, sky and boot pack from the hosted game into data/packs: about 17 GB
 npm run stack -- --page=build                    # page, server, Postgres and a stand-in for the bucket; http://127.0.0.1:47202
 npm run stack -- --page=build -- <command>       # the same around a command; then everything stops
-npm run stack -- status | down
+npm run stack -- status [name] | down [name | --all]
 ```
 
 - `pull` needs no credential, checks every object against its hash, resumes, and refuses to replace a set packed here
@@ -19,6 +19,26 @@ npm run stack -- status | down
 - `npm run dev` is offline practice on **plain** tiles (`data/tiles`, `data/sky`), which only a machine that baked them has.
 - The server reads its ground from the same packs its clients do. `TILES_DIR=<dir>` stands it on a directory instead; it
   refuses one of another bake than the packs it hands out.
+- **Several stacks side by side**: `STACK_NAME=<name> HEAVY_CAP_STACK=<n> npm run stack -- --page=dev -- <command>`, up to n on
+  the machine at a time, about 1 GB each, in one checkout or in several. State, logs, server bundle and lock are under
+  `data/stack/<name>`; the ports are a block of a hundred by the stack's slot (47200, 47300, ...), so read them from `STACK_URL`
+  and `STACK_ENDPOINTS`. `--page=dev` builds no page.
+
+**Headless players** (`bots/`) fly on any server by the address of its page, at the pace of the clock everybody shares:
+
+```sh
+npm run stack -- --page=dev -- npx tsx bots/run.ts launch         # ten launch at once and reach orbit: about 11 minutes
+npm run stack -- --page=dev -- npx tsx bots/run.ts dock           # two launch, meet and dock
+npx tsx bots/run.ts dock --base=<page> --run=<name> --leave-standing
+npx tsx bots/observe.ts <page> [--names] [--bodies=all] [--json]  # what is where, from the public documents
+```
+
+- `out/bots/<run>` holds the record (`log.jsonl`), what is done (`progress.json`) and the players' keys, which are the only way
+  into their accounts: never print or commit them. The same command again goes on where the run was broken off.
+- A run ends by giving every ship up and deleting every account, unless it is told `--leave-standing`. One that failed leaves
+  them for its next start.
+- Definitions and ground come from the server; the program is this checkout's. Against a hosted server run them from the
+  commit it was deployed from. One address may hold 8 sessions there and make 30 accounts an hour.
 
 ## 2. What is hosted
 

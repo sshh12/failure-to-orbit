@@ -716,7 +716,7 @@ async function run(opts: Options, command: string[]): Promise<number> {
     const shellVersion = (await (await fetch(`${urls.shell}/version.json`)).json()) as { clientBuild: string | null };
     fs.writeFileSync(
       endpointsFile,
-      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild, gate: [gate], api: [game], pub: [game], bootPack: { url: `${urls.shell}/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
+      `${JSON.stringify({ v: 1, build: shellVersion.clientBuild ?? 'dev', gate: [gate], api: [game], pub: [game], bootPack: { url: `${urls.shell}/boot/${boot.hash}.pack`, hash: boot.hash, bytes: boot.bytes }, ...(boot.candidate ? { bootPackIs: boot.candidate } : {}) }, null, 1)}\n`,
     );
     if (opts.page === 'dev') {
       const out = fs.openSync(path.join(logsDir, 'page.log'), 'a');

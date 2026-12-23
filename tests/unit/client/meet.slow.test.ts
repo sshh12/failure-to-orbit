@@ -50,9 +50,9 @@ afterAll(() => {
 
 describe('two friends meet in orbit', () => {
   it('one flies in by her instruments and docks to the other: both are told of one capture and one dock, and sit in one ship', async () => {
-    const flight = fliesIn(defs, ann, bob);
-    ann.bot.pilot = flight.bot;
-    bob.bot.pilot = waits(bob, ann);
+    const flight = fliesIn(defs, ann.port, bob.port);
+    ann.bot.pilot = flight.hand;
+    bob.bot.pilot = waits(bob.port, ann.port);
     await m.world.run(300, () => flight.pilot.done || flight.pilot.failure !== null);
     expect(flight.pilot.failure).toBeNull();
     expect(flight.pilot.report).toMatchObject({ captures: 1, docks: 1, lost: [] });

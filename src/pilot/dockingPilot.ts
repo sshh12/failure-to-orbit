@@ -195,7 +195,7 @@ class Pilot extends PilotCore implements DockingPilot {
 
   constructor(
     defs: DefLibrary,
-    scenario: ScenarioDef,
+    scenario: Pick<ScenarioDef, 'milestones'>,
     private readonly o: DockingPilotOptions,
   ) {
     super(defs, scenario);
@@ -672,6 +672,6 @@ class Pilot extends PilotCore implements DockingPilot {
 }
 
 /** A docking pilot for the craft the snapshots are of. `scenario`: the session's (the pilot reads its milestones as every pilot does; a docking flight has none). */
-export function createDockingPilot(defs: DefLibrary, scenario: ScenarioDef, options: DockingPilotOptions): DockingPilot {
+export function createDockingPilot(defs: DefLibrary, scenario: Pick<ScenarioDef, 'milestones'>, options: DockingPilotOptions): DockingPilot {
   return new Pilot(defs, scenario, options);
 }
