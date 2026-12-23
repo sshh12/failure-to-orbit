@@ -54,7 +54,8 @@ export interface AnalysisOptions {
   depotPropellants?: readonly string[];
   /**
    * What reaching a body costs from low orbit of the launch body, passing it ('flyby') and captured about it
-   * ('orbit'), m/s; efuelled: departing from the depot's high orbit with full tanks. Without it the ladder is
+   * ('orbit'), m/s; 
+efuelled: departing from the depot's high orbit with full tanks. Without it the ladder is
    * empty: the costs are solar-system-sim's deltaVToOrbit (src/sim/nav), which src/sim/vessel may not import;
    * the caller passes it.
    */
@@ -415,6 +416,7 @@ export function analyzeVehicle(defs: DefLibrary, vehicle: VehicleDef, options: A
       ports.push({ part: p.instanceId, portType: module.portType, freeAtLaunch: c.occupiedBy === null && c.link === null });
     }
   });
+  const weakest = Math.min(...pad.parts.map((p) => p.def.joint.maxQAlpha ?? Infinity));
   const has = (type: string): boolean => pad.parts.some((p) => p.def.modules.some((m) => m.type === type));
   // What the craft's ports carry and its tanks hold.
   const carried = new Set<string>();
@@ -449,6 +451,7 @@ export function analyzeVehicle(defs: DefLibrary, vehicle: VehicleDef, options: A
     entrySpeedLimit: entrySpeedLimit(body, entryCraft),
     parachutes: has('parachute'),
     legs: has('legs'),
+    airLoadLimit: weakest < Infinity ? weakest : null,
     transferable,
     reach,
   };

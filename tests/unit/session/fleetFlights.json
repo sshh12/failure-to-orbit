@@ -1,9 +1,9 @@
 {
  "fleet-azimuth-pathfinder": {
-  "hash": "8fb2776cf77792dd",
+  "hash": "a8562b0c9ee567c3",
   "reason": "done",
-  "ticks": 15906,
-  "steps": 63623,
+  "ticks": 13166,
+  "steps": 52663,
   "railsAdvances": 0,
   "vessels": [
    "azimuth-pathfinder orbiting full",
@@ -15,15 +15,15 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.3666667",
-   "MAX_Q@938240895.7666667",
-   "ORBIT@938241312.1333333"
+   "MAX_Q@938240896.1416667",
+   "ORBIT@938241220.9333333"
   ]
  },
  "fleet-solstice-kestrel": {
-  "hash": "c9120c23276f8f0e",
+  "hash": "1166066cbd881a4a",
   "reason": "done",
-  "ticks": 18325,
-  "steps": 73299,
+  "ticks": 16029,
+  "steps": 64115,
   "railsAdvances": 0,
   "vessels": [
    "solstice-kestrel orbiting full",
@@ -37,15 +37,15 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240901.3083333",
-   "ORBIT@938241392.9"
+   "MAX_Q@938240901.35",
+   "ORBIT@938241316.4"
   ]
  },
  "fleet-solstice-atoll": {
-  "hash": "fddc6c59f713d2e6",
+  "hash": "61196e1eabe91852",
   "reason": "done",
-  "ticks": 19192,
-  "steps": 76767,
+  "ticks": 17128,
+  "steps": 68511,
   "railsAdvances": 0,
   "vessels": [
    "solstice-atoll orbiting full",
@@ -57,15 +57,15 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240902.3583333",
-   "ORBIT@938241421.8"
+   "MAX_Q@938240902.3916667",
+   "ORBIT@938241353.0333333"
   ]
  },
  "fleet-solstice-pelican": {
-  "hash": "2d03c8cccffff486",
+  "hash": "f4b09716d48f5626",
   "reason": "done",
-  "ticks": 19287,
-  "steps": 77147,
+  "ticks": 17219,
+  "steps": 68875,
   "railsAdvances": 0,
   "vessels": [
    "solstice-pelican orbiting full",
@@ -77,15 +77,15 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240902.5416666",
-   "ORBIT@938241424.9666667"
+   "MAX_Q@938240902.5583333",
+   "ORBIT@938241356.0666667"
   ]
  },
  "fleet-meridian-egret": {
-  "hash": "6a3d906331b76094",
+  "hash": "5fecfb134ba30328",
   "reason": "done",
-  "ticks": 20427,
-  "steps": 81707,
+  "ticks": 18286,
+  "steps": 73143,
   "railsAdvances": 0,
   "vessels": [
    "meridian-egret orbiting full",
@@ -96,33 +96,34 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240901.2666667",
-   "ORBIT@938241462.9666667"
+   "MAX_Q@938240901.2916666",
+   "ORBIT@938241391.6333333"
   ]
  },
  "fleet-meridian-albatross": {
-  "hash": "4968f7b5977251a7",
+  "hash": "7f95e46e7927a6a2",
   "reason": "done",
-  "ticks": 22615,
-  "steps": 90459,
+  "ticks": 18701,
+  "steps": 74803,
   "railsAdvances": 0,
   "vessels": [
    "meridian-albatross orbiting full",
    "meridian-albatross~core-clamp-1 landed rails",
    "meridian-albatross~sc-nose-cap#panel0 flying reduced",
    "meridian-albatross~sc-nose-cap#panel1 flying reduced",
-   "meridian-albatross~sc-adapter suborbital rails"
+   "meridian-albatross~sc-adapter orbiting full"
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240902.4416667"
+   "MAX_Q@938240902.45",
+   "ORBIT@938241405.4666667"
   ]
  },
  "fleet-meridian-pelican-heavy": {
-  "hash": "f28b3bd57b5f2fd6",
+  "hash": "49a62e57ab1ed3f4",
   "reason": "done",
-  "ticks": 20474,
-  "steps": 81895,
+  "ticks": 18334,
+  "steps": 73335,
   "railsAdvances": 0,
   "vessels": [
    "meridian-pelican-heavy orbiting full",
@@ -133,8 +134,8 @@
   ],
   "milestones": [
    "LIFTOFF@938240821.8666667",
-   "MAX_Q@938240901.5583333",
-   "ORBIT@938241464.5333333"
+   "MAX_Q@938240901.5833334",
+   "ORBIT@938241393.2333333"
   ]
  },
  "fleet-kestrel-entry": {
@@ -153,17 +154,17 @@
   ]
  },
  "fleet-egret-lunar": {
-  "hash": "320687e68ff17a55",
+  "hash": "0984c1b092b56c5a",
   "reason": "done",
-  "ticks": 28243,
-  "steps": 112971,
+  "ticks": 27928,
+  "steps": 111711,
   "railsAdvances": 0,
   "vessels": [
    "meridian-egret orbiting full"
   ],
   "milestones": [
    "TOUCHDOWN@938241581.1416667",
-   "LUNAR_LIFTOFF@938241602.9833333"
+   "LUNAR_LIFTOFF@938241603.0333333"
   ]
  },
  "fleet-albatross-departure": {

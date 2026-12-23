@@ -82,6 +82,8 @@ export interface VehicleCapabilities {
   entrySpeedLimit: number | null;
   parachutes: boolean;
   legs: boolean;
+  /** Air load (dynamic pressure times angle of attack) the weakest joint of the stack takes, Pa rad; null when no part states one. */
+  airLoadLimit: number | null;
   /** Resources the craft can give or take through its ports. */
   transferable: ResourceId[];
   /** The "can reach" ladder, nearest first, from the bodies' data. */

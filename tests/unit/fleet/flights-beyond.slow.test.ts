@@ -39,7 +39,7 @@ describe('beyond the ascent', () => {
   }, 300_000);
 
   it('the Egret, from low lunar orbit, lands and returns to orbit', async () => {
-    const pilot = new LanderPilot(analyzeVehicle(defs, defs.vehicles['meridian-egret']!), { targetAltitude: 30000, cutoffPeriapsis: 18000, maxG: 3 });
+    const pilot = new LanderPilot(analyzeVehicle(defs, defs.vehicles['meridian-egret']!), { orbit: { periapsis: 18000, apoapsis: 30000 }, maxG: 3 });
     const rec = await fly(defs, 'fleet-egret-lunar', pilot, { maxSimTime: 7200 });
     expect(rec.result.failure).toBeNull();
     expect(rec.result.reason).toBe('done');

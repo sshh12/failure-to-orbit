@@ -88,6 +88,6 @@ describe("fleet-data's ten flights on the session, each against its recorded sta
     pinned(`fleet-${id}`, () => createAscentPilot(analyzeVehicle(defs, defs.vehicles[id]!), { separateInOrbit: true }), 2400);
   }
   pinned('fleet-kestrel-entry', () => new EntryPilot(analyzeVehicle(defs, defs.vehicles['solstice-kestrel']!)), 7200);
-  pinned('fleet-egret-lunar', () => new LanderPilot(analyzeVehicle(defs, defs.vehicles['meridian-egret']!), { targetAltitude: 30000, cutoffPeriapsis: 18000, maxG: 3 }), 7200);
+  pinned('fleet-egret-lunar', () => new LanderPilot(analyzeVehicle(defs, defs.vehicles['meridian-egret']!), { orbit: { periapsis: 18000, apoapsis: 30000 }, maxG: 3 }), 7200);
   pinned('fleet-albatross-departure', () => new DeparturePilot(analyzeVehicle(defs, defs.vehicles['meridian-albatross']!)), 3600);
 });

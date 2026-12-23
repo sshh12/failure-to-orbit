@@ -18,7 +18,7 @@ const lib = await loadDefs(fsDefSource());
 const what = process.argv[2] ?? 'solstice-pelican';
 const special: Record<string, { vehicle: string; scenario: string; make: (caps: ReturnType<typeof analyzeVehicle>) => GenericPilot; maxSimTime: number }> = {
   entry: { vehicle: 'solstice-kestrel', scenario: 'fleet-kestrel-entry', make: (c) => new EntryPilot(c), maxSimTime: 7200 },
-  lunar: { vehicle: 'meridian-egret', scenario: 'fleet-egret-lunar', make: (c) => new LanderPilot(c, { targetAltitude: 30000, cutoffPeriapsis: 18000, maxG: 3 }), maxSimTime: 7200 },
+  lunar: { vehicle: 'meridian-egret', scenario: 'fleet-egret-lunar', make: (c) => new LanderPilot(c, { orbit: { periapsis: 18000, apoapsis: 30000 }, maxG: 3 }), maxSimTime: 7200 },
   departure: { vehicle: 'meridian-albatross', scenario: 'fleet-albatross-departure', make: (c) => new DeparturePilot(c), maxSimTime: 3600 },
 };
 const job = special[what];

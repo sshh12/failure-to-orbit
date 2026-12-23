@@ -1,73 +1,167 @@
 /**
- * The generic ascent pilot (fleet-data scope D; the base of bots): flies ANY vehicle from a pad into a low orbit
- * of 185-250 km using only the vehicle's capabilities (data) and the snapshot, staging by hand through
- * PlayerCommands, as a player does.
+ * The ascent pilot: flies ANY vehicle to an orbit, from its pad or from whatever state it is handed, with the vehicle's
+ * capabilities (data) and the snapshot, through the controls and commands a player has.
  *
- *   'pad'         throttle up, SAS on, fire the first stage (ignition; the clamps let go when the thrust is enough)
- *   'vertical'    straight up until clear of the pad
- *   'turn'        the lift-off stage flies a pitch programme by height (the mission pilot's nominal programme)
- *                 along the horizontal velocity, never more than a couple of degrees off the airflow while the
- *                 dynamic pressure is high, the throttle held under `maxG`
- *   'upper'       every later stage flies closed loop: the pitch that brings the vertical speed to the climb that
- *                 reaches the target altitude (ascentSinPitch), until the periapsis is up
- *   'orbit'       engines off; optionally fire the next separation (the payload leaves the launcher) and watch
- *                 it go; done
- * Staging: a stage that burns out (no thrust some seconds after it was lit) is followed by the next one; a stage
- * the capabilities show without delta-v (a fairing, a tower, a nose cap) is fired early, once the air is thin.
+ * It keeps no plan. At every tick what to do follows from what the ship is and does:
+ *   in the air      the nose goes where the height asks for it and never further from the airflow than the weakest joint
+ *                   takes at this dynamic pressure; a ship that sinks raises it
+ *   above the air   one steady elevation over all the burns that are left ends the climb level, at the speed of the orbit
+ *                   that is asked for (`steadyPitch`), turned into its plane; a ship that is high enough already coasts to
+ *                   the top of its path and burns there
+ *   staging         a stage that has nothing left to give is dropped, but not in thick air: the ship first coasts out of it.
+ *                   One that still burns is dropped only when orbit is in reach without it and not with it
+ *   giving up       when all that is left does not reach orbit, for certain, a crew under parachutes is brought down: with
+ *                   the engines first where the fall would be too hard for them, then in the capsule. Every other ship ends
+ *                   with the reason.
+ * `phase` names what it does now for the player and the log; nothing is decided by it.
  */
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
-import { v3 } from '@/core/math/vec3';
-import { circularisationDeltaV, insertionPitch, NOMINAL_PITCH_PROGRAMME, programmePitch } from '../guidance';
-import { above, deg, GenericPilot, horizontalOf } from './common';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { airRoom, burnsLeft, climbOf, crewOf, DEFAULT_AIR_LOAD, DOUBT, fallIsSurvivable, fallNow, hasTower, laterPropulsive, mayPart, PARTING_Q, propulsive, softeningBurn, stagesLeft, steersToOrbit, THIN_AIR_Q, thinAir, withinAirflow } from '../ascentLaw';
+import { NOMINAL_PITCH_PROGRAMME, outlook, programmePitch, steadyPitch, type Burn, type Climb } from '../guidance';
+import { LaunchGuide } from '../launchGuide';
+import { headingFor, launchWindow } from '../launchPlane';
+import { above, deg, engineReady, enginesThrust, G0, GenericPilot, horizontalOf } from './common';
+
+/** The orbit a climb ends in: its apsides over the body's reference radius, m, and its plane (`launchPlane.ts`; null: whichever the climb is in). */
+export interface TargetOrbit {
+  periapsis: number;
+  apoapsis: number;
+  normal?: Vec3 | null;
+}
 
 export interface AscentOptions {
-  /** Altitude the trajectory is steered to, m (default 205 km). */
-  targetAltitude?: number;
-  /** Engines off once the periapsis is at least this, m (default 185 km). */
-  cutoffPeriapsis?: number;
+  /** The orbit asked for. Without one the climb ends in the first low orbit that stays up. */
+  orbit?: TargetOrbit;
+  /** Stay on the pad until it crosses the plane of `orbit` (default false: lift off at once). */
+  awaitPlane?: boolean;
   /** Largest acceleration flown, in g (default 4). */
   maxG?: number;
   /** In orbit, fire the next stage when it is a separation without delta-v of its own or the payload's first burn (default false). */
   separateInOrbit?: boolean;
   /** Seconds to watch after the separation in orbit (default 35). */
   watchAfterSeparation?: number;
-  /**
-   * Lift off from the ground of an airless body with the engines that are lit (nothing to stage first): straight
-   * up, then the closed loop at once (default false: a pad start through the atmosphere).
-   */
+  /** Lift off from the ground of an airless body with the engines that are lit (default false: a start from a pad). */
   fromSurface?: boolean;
+  /** Bring the crew down from here instead of climbing on, for this reason (told at the end). */
+  comeHome?: string;
+  /** Height of the air of every body that has any, m (none: nobody can be brought down under parachutes). */
+  air?: Readonly<Record<string, number>>;
 }
 
-/** A stage is burnt out when there is no thrust this long after it was fired (its engines light after their delays). */
-const BURNOUT_GRACE = 7;
-/** Pure jettisons wait for thin air: dynamic pressure under this (Pa) and above this altitude (m). */
-const JETTISON_Q = 400;
-const JETTISON_ALTITUDE = 55000;
+/** The first low orbit that stays up, m, and the altitude a higher one is entered from: the climb there costs least. */
+export const LOW_ORBIT: TargetOrbit = { periapsis: 185_000, apoapsis: 205_000 };
+/** A target orbit is met within this, m; its lower side is aimed at no closer under its upper one. */
+const APSIS_BAND = 12_000;
+/** A ship that sinks on its way to orbit is caught over this share of the air's height, or it burns. */
+const CATCH_SHARE = 0.87;
+/** The climb may end this far over the altitude it is aimed at, m. */
+const OVER = 15_000;
+
+/** Seconds a stage's engines may take from the press to thrust (separation, delays, spool-up). */
+const LIGHTING_TIME = 7;
 /** A stage press the ship does not show after this long, s, was refused. */
 const STAGE_ANSWER_TIME = 3;
 /** A gap this long between two looks at the ship, s: it flew without this pilot meanwhile. */
 const AWAY_TIME = 2;
-/** Above this dynamic pressure (Pa) the nose stays within MAX_AOA of the airflow. */
-const HIGH_Q = 6000;
-const MAX_AOA = deg(2);
-/** From the ground of an airless body: straight up this high (m) before the closed loop steers. */
+/** A pad that has just left the plane of the orbit, by less than this, rad, is still under it: the climb takes out the rest. */
+const ON_PLANE = deg(0.2);
+/** The clamps let go within this long, s, or the engines are too weak for the ship. */
+const PAD_TIME = 60;
+
+/** The share of the air load of the weakest joint that steering may spend. */
+const LOAD_SHARE = 0.45;
+/** The load that is in sight this long ahead counts, s: a ship that falls meets thicker air every second. */
+const LOAD_AHEAD = 4;
+/** The air's height in which it thins by e is taken as no more than this, m. */
+const SCALE_HEIGHT = 7500;
+/** From this dynamic pressure the throttle is eased, and at the second it is at its least, Pa. */
+const EASE_Q = 40_000;
+const LEAST_Q = 50_000;
+/** Slower than this against the air, m/s, a ship has no path yet that the nose could be compared with. */
+const SLOW = 80;
+/** A path this much under the pitch of the climb is answered by raising the nose, by at most the second, rad. */
+const LAG = deg(6);
+const RAISE = deg(40);
+/** From the ground of an airless body: straight up this high, m, before the closed loop steers. */
 const SURFACE_CLEAR_HEIGHT = 150;
-/** A coast to the apoapsis is taken above this altitude (m) and when the apoapsis is at least this far ahead (s). */
-const COAST_ALTITUDE = 80000;
+
+/** A coast to the apoapsis is taken above this altitude, m, and when the apoapsis is at least this far ahead, s. */
+const COAST_ALTITUDE = 80_000;
 const COAST_MIN_TIME = 60;
-/** The circularisation burns only with the nose within this of the horizon (rad). */
+/** A burn at an apsis begins this long before its half, s, for the engines to light; one that is late still counts within this share of a turn. */
+const LIGHT_LEAD = 4;
+const NEAR_APSIS = 0.05;
+/** A path whose lowest point is over this share of the air's height (or of the target, where there is none) lasts another turn. */
+const LASTS_SHARE = 0.9;
+/** A burn at an apsis runs only with the nose within this of its way, rad; within the second the engine may help it round. */
 const ALIGNED = deg(4);
-/** Within this of the horizon (rad) the engine may help the nose round. */
 const TURNS_ON_ENGINE = deg(40);
+/** A burn at an apsis gives the speed that is missing in no less than this, s. */
+const APSIS_EASE = 5;
+/** Above this altitude, m, a nose further off its way than this, rad, is turned before the engine pushes hard. */
+const HIGH = 90_000;
+const ASTRAY = deg(50);
+const TURN_LEVER = 0.1;
+/** A nose that has not come nearer than that after so long, s, is not turned by what the ship has now. */
+const STUCK_TIME = 25;
+const CALMER = 0.8;
+/** A ship that sinks faster than this, m/s, and would be on the ground within this long, s, may be past holding. */
+const SINKS = 3;
+const GROUND_TIME = 60;
+/** The ship is at rest below this rate, rad/s; the engines stay lit for so long, s, to bring it there. */
+const REST_SPIN = 0.015;
+const REST_TIME = 5;
+
+/** Seconds between two looks ahead, and how long they must agree, s, before a ship is given up. */
+const LOOK_PERIOD = 1;
+const CERTAIN = 5;
+/** The look ahead is worth nothing under this height, m, where the climb has hardly begun. */
+const LOOK_HEIGHT = 1000;
+/** A piece that turns faster than this, rad/s, for this long in the air, s, is not caught any more. */
+const LOST_SPIN = 1.2;
+const LOST_TIME = 8;
+/** A nose that leaves the airflow and has spent this share of what the joints take, for this long, s, is not brought back any more. */
+const LOST_LOAD = 0.75;
+const LOST_HOLD = 0.4;
+/** Past what they take, joints hold for a moment only, s. */
+const BREAK_HOLD = 0.05;
+/** A burn that softens a fall ends at the latest at this share of the air's height. */
+const SOFTEN_FLOOR = 0.68;
+/** A burn this short, s, softens no fall. */
+const LAST_DROPS = 8;
+/** Engines run down within this long, s. */
+const ENGINES_STOP = 6;
+/** Seconds between two presses on the way down. */
+const PRESS_PERIOD = 1.5;
+
+const metres = (x: number): string => (Math.round(x / 10) * 10).toLocaleString('en-US');
 
 export class AscentPilot extends GenericPilot {
+  private readonly goal: TargetOrbit;
+  /** Where the powered climb ends level, m. */
+  private readonly entry: number;
+  private readonly exact: boolean;
+  private readonly maxAccel: number;
+  private readonly loadLimit: number;
+  private readonly air: Readonly<Record<string, number>>;
   private h0 = 0;
-  private readonly targetAltitude: number;
-  private readonly cutoffPeriapsis: number;
-  private readonly maxG: number;
-  private readonly separateInOrbit: boolean;
-  private readonly watch: number;
-  private readonly fromSurface: boolean;
+  private flownUt = Infinity;
+  private pressUt = -Infinity;
+  /** How long the lever has been open without thrust, s. */
+  private dry = 0;
+  private coasting = false;
+  private settles = false;
+  private look = { due: -Infinity, badSince: Infinity, short: 0 };
+  private spinSince = Infinity;
+  private astrayFor = 0;
+  private astraySpin = 0;
+  private pushesSince = Infinity;
+  private load = { value: 0, risesFor: 0 };
+  private guide: LaunchGuide | null = null;
+  private let = false;
+  private soften: { due: number; hard: boolean; way: number | null } = { due: -Infinity, hard: false, way: null };
+  private softenedFor = 0;
   /** The highest dynamic pressure seen, Pa, and the largest q x angle of attack, Pa rad. */
   maxQ = 0;
   maxQAlpha = 0;
@@ -75,251 +169,476 @@ export class AscentPilot extends GenericPilot {
   readonly firings: { stage: number; ut: number; label: string }[] = [];
   orbitUt: number | null = null;
   separationUt: number | null = null;
+  /** Why the climb was given up, for the player; null while it was not. */
+  reason: string | null = null;
+  /** Seconds until the pad crosses the plane that is waited for; null when nothing is. */
+  launchIn: number | null = null;
 
-  constructor(caps: VehicleCapabilities, options: AscentOptions = {}) {
+  constructor(caps: VehicleCapabilities, private readonly options: AscentOptions = {}) {
     super(caps);
-    this.targetAltitude = options.targetAltitude ?? 205000;
-    this.cutoffPeriapsis = options.cutoffPeriapsis ?? 185000;
-    this.maxG = options.maxG ?? 4;
-    this.separateInOrbit = options.separateInOrbit ?? false;
-    this.watch = options.watchAfterSeparation ?? 35;
-    this.fromSurface = options.fromSurface ?? false;
+    const asked = options.orbit ?? LOW_ORBIT;
+    this.exact = options.orbit !== undefined;
+    this.goal = { ...asked, periapsis: Math.min(asked.periapsis, asked.apoapsis - APSIS_BAND) };
+    this.entry = Math.min(asked.apoapsis, Math.max(asked.periapsis, LOW_ORBIT.apoapsis));
+    this.maxAccel = (options.maxG ?? 4) * G0;
+    this.loadLimit = caps.airLoadLimit ?? DEFAULT_AIR_LOAD;
+    this.air = options.air ?? {};
   }
 
   protected start(): void {
-    this.staged = this.craftStage();
-    if (this.v.situation === 'landed' || this.v.situation === 'splashed') {
-      if (!this.fromSurface) return this.fail('the ship stands on the ground, not on its pad');
-    }
-    if (this.fromSurface || this.v.situation === 'prelaunch') {
-      this.h0 = this.rd.altitudeAsl;
-      if (this.fromSurface) this.go('vertical', 120);
-      else this.go('pad', 60);
-      return;
-    }
-    // Taken over in flight. The engines may have been off, so a burn-out is judged only after they had time to light.
-    this.lastStageUt = this.ut;
-    if (this.rd.altitudeAsl > JETTISON_ALTITUDE || this.staged > 1) this.go('upper', 1800);
-    else if (this.rd.altitudeAsl < NOMINAL_PITCH_PROGRAMME.startHeight) this.go('vertical', 120);
-    else this.go('turn', 600);
-  }
-
-  /** The next stage as the ship itself counts it. */
-  private craftStage(): number {
-    return (this.v.crafts.find((c) => c.id === this.v.helm.craftId) ?? this.v.crafts[0])?.staging.nextStage ?? 0;
-  }
-
-  /**
-   * The pilot's count of stages against the ship's. The ship's is ahead when somebody else fired one, and behind for
-   * longer than an answer takes when the press was refused after all (a networked ship answers later).
-   */
-  private syncStages(): void {
-    const own = this.craftStage();
-    if (own > this.staged || (own < this.staged && this.sinceStaging > STAGE_ANSWER_TIME)) this.staged = own;
-  }
-
-  private stage(why: string): boolean {
-    const i = this.staged;
-    const ok = this.fireStage(why);
-    if (ok) this.firings.push({ stage: i, ut: this.ut, label: this.stageCap(i)?.label ?? '' });
-    return ok;
-  }
-
-  /** True when the next stage is a jettison (no delta-v of its own) with more stages after it. */
-  private nextIsJettison(): boolean {
-    const next = this.stageCap(this.staged);
-    return next !== null && next.deltaVVac === 0 && this.stageCap(this.staged + 1) !== null;
-  }
-
-  /** When this pilot last looked at the ship. */
-  private flownUt = Infinity;
-
-  private burntOut(): boolean {
-    return this.sinceStaging > BURNOUT_GRACE && this.rd.thrust <= 0;
-  }
-
-  /** The next stage that makes thrust (index), or -1. */
-  private nextPropulsive(): number {
-    for (let i = this.staged; i < this.caps.stages.length; i++) if (this.caps.stages[i]!.deltaVVac > 0) return i;
-    return -1;
+    this.staged = this.s.staging.nextStage;
+    if (this.v.situation === 'prelaunch') this.h0 = this.rd.altitudeAsl;
+    else if (this.options.fromSurface) this.h0 = this.rd.altitudeAsl;
+    this.phase = 'climb';
+    if (this.options.comeHome !== undefined) this.beyondHelp(this.options.comeHome, 0);
   }
 
   protected tick(): void {
-    this.syncStages();
-    // Nobody flew for a while (the link was lost): the engines may have been shut meanwhile, as at a take-over in flight.
-    if (this.ut - this.flownUt > AWAY_TIME) this.lastStageUt = this.ut;
+    if (this.failure !== null) return;
+    this.watch();
+    if (this.guide) return this.comeHome();
+    const { situation } = this.v;
+    if (situation === 'prelaunch') return this.onPad();
+    if ((situation === 'landed' || situation === 'splashed') && !this.options.fromSurface) return this.giveUp('The ship stands on the ground, not on its pad.');
+    if (this.orbitUt !== null || this.arrived()) return this.inOrbit();
+    this.climb();
+  }
+
+  /** What has happened since the last look: the ship's own count of its stages, a gap, the loads. */
+  private watch(): void {
+    const own = this.s.staging.nextStage;
+    if (own > this.staged) this.lastStageUt = this.ut;
+    if (own !== this.staged && (own > this.staged || this.ut - this.pressUt > STAGE_ANSWER_TIME)) this.staged = own;
+    if (this.ut - this.flownUt > AWAY_TIME) this.dry = 0;
     this.flownUt = this.ut;
+    this.pushesSince = enginesThrust(this.v) > 0 ? Math.min(this.pushesSince, this.ut) : Infinity;
+    this.dry = this.rd.throttle > 0 && enginesThrust(this.v) <= 0 ? this.dry + this.dt : 0;
     const q = this.rd.dynamicPressure;
     this.maxQ = Math.max(this.maxQ, q);
     this.maxQAlpha = Math.max(this.maxQAlpha, q * Math.abs(this.rd.angleOfAttack));
+  }
+
+  private show(phase: string): void {
+    if (phase !== this.phase) this.go(phase);
+  }
+
+  private press(why: string): boolean {
+    const i = this.staged;
+    if (this.ut - this.pressUt < STAGE_ANSWER_TIME && this.s.staging.nextStage < this.staged) return false;
+    if (!this.fireStage(why)) return false;
+    this.pressUt = this.ut;
+    this.dry = 0;
+    this.firings.push({ stage: i, ut: this.ut, label: this.stageCap(i)?.label ?? '' });
+    return true;
+  }
+
+  // ------------------------------------------------------------------------------------------- the pad
+
+  private onPad(): void {
     const { up } = this.horizon();
-    const heading = horizontalOf(this.v.v, up, this.horizon().east);
-    switch (this.phase) {
-      case 'pad': {
-        this.ensureSas(true);
-        this.out.throttle = 1;
-        if (this.staged === 0) this.stage('lift-off');
-        this.pointAt(up, { dorsal: above(Math.PI / 2 + Math.PI / 2, heading, up) });
-        if (this.v.situation !== 'prelaunch') this.go('vertical', 120);
+    const { normal } = this.goal;
+    if (this.options.awaitPlane && normal && this.staged === 0) {
+      const { spinRoot } = this.body;
+      const pad = v3.normalize(this.v.r);
+      const beside = Math.asin(Math.max(-1, Math.min(1, v3.dot(pad, normal))));
+      const leaves = v3.dot(v3.cross(spinRoot, pad), normal) * beside >= 0;
+      if (!leaves || Math.abs(beside) > ON_PLANE) {
+        this.show('window');
+        const { wait, offset } = launchWindow({ r: this.v.r, pole: this.pole(), rate: v3.dot(spinRoot, this.pole()), normal, speed: 1 });
+        if (offset > ON_PLANE) return this.giveUp('That orbit never passes over this pad: its plane is tilted less than the pad lies from the equator.');
+        this.launchIn = wait;
         return;
       }
-      case 'vertical': {
-        this.out.throttle = this.limitedLever(this.maxG);
-        this.pointAt(up, { dorsal: v3.neg(heading) });
-        if (this.fromSurface) {
-          this.out.throttle = 1;
-          if (this.rd.altitudeAsl - this.h0 > SURFACE_CLEAR_HEIGHT) this.go('upper', 1800);
-        } else if (this.rd.altitudeAsl - this.h0 > NOMINAL_PITCH_PROGRAMME.startHeight && this.rd.verticalSpeed > 20) this.go('turn', 600);
-        return;
-      }
-      case 'turn': {
-        this.out.throttle = this.limitedLever(this.maxG);
-        const pitch = programmePitch(NOMINAL_PITCH_PROGRAMME, this.rd.altitudeAsl - this.h0);
-        let dir = above(pitch, heading, up);
-        if (q > HIGH_Q) dir = this.withinAirflow(dir);
-        this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up) });
-        if (this.nextIsJettison() && q < JETTISON_Q && this.rd.altitudeAsl > JETTISON_ALTITUDE) this.stage('jettison in thin air');
-        else if (this.burntOut()) {
-          if (this.nextPropulsive() < 0) return this.fail('the lift-off stage burnt out and no stage makes thrust');
-          this.out.throttle = 0;
-          this.stage('burn-out');
-          this.go('upper', 1800);
-        }
-        return;
-      }
-      case 'upper': {
-        this.upper(heading, up);
-        return;
-      }
-      case 'orbit': {
-        this.out.throttle = 0;
-        this.ensureSas(true);
-        if (this.separationUt !== null) {
-          if (this.ut - this.separationUt >= this.watch) this.finish('separated and watched');
-          return;
-        }
-        if (this.separateInOrbit && this.stageCap(this.staged) !== null && this.phaseTime > 3) {
-          if (this.stage('separation in orbit')) this.separationUt = this.ut;
-          return;
-        }
-        // Nothing to separate (or not asked to): done.
-        if (!this.separateInOrbit || this.stageCap(this.staged) === null) this.finish(`in orbit: periapsis ${(this.rd.periapsisAltitude / 1000).toFixed(1)} km, apoapsis ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`);
-        return;
-      }
-      case 'coast': {
-        // Engines off to the apoapsis, nose along the horizon; light them when half the circularisation burn is left before it.
-        this.out.throttle = 0;
-        this.ensureRcs(true);
-        const pro = horizontalOf(this.v.v, up, heading);
-        this.pointAt(pro, { dorsal: up });
-        const burn = this.circularisationTime();
-        const tta = this.rd.timeToApoapsis ?? 0;
-        if (tta <= 0.5 * burn + 2 || this.rd.verticalSpeed < 0) this.go('circularise', 900, `circularise: ${this.circularisationDeltaV().toFixed(0)} m/s in about ${burn.toFixed(0)} s`);
-        return;
-      }
-      case 'circularise': {
-        const pro = horizontalOf(this.v.v, up, heading);
-        const err = this.pointAt(pro, { dorsal: up });
-        // The lever that gives the speed still missing in about 5 s, under the g limit (a nearly empty stage has much thrust).
-        const full = this.rd.throttle > 0.05 && this.thrustAccel() > 0 ? this.thrustAccel() / this.rd.throttle : this.lastAccel;
-        // (An engine that was not asked for thrust has not burnt out.)
-        if (err > ALIGNED) this.lastStageUt = this.ut;
-        // (Nothing until the nose is on the horizon: a burn off it would raise the far side of the orbit. A stage without
-        // thrusters turns by its engine alone, lit low for the last of the way.)
-        this.out.throttle = err > ALIGNED ? (err < TURNS_ON_ENGINE ? 0.01 : 0) : Math.max(0.05, Math.min(this.periapsisLever(), this.circularisationDeltaV() / (Math.max(full, 0.05) * 5)));
-        if (this.rd.periapsisAltitude >= this.cutoffPeriapsis) {
-          this.out.throttle = 0;
-          this.orbitUt = this.ut;
-          this.go('orbit', 600, `orbit: periapsis ${(this.rd.periapsisAltitude / 1000).toFixed(1)} km, apoapsis ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`);
-        } else if (this.phaseTime > BURNOUT_GRACE && this.burntOut()) {
-          // (The engines relight at the start of the burn: no thrust for its first seconds is not a burn-out.)
-          if (this.nextPropulsive() < 0) return this.fail(`out of stages before orbit (periapsis ${(this.rd.periapsisAltitude / 1000).toFixed(1)} km)`);
-          this.out.throttle = 0;
-          this.stage('burn-out');
-        }
-        return;
-      }
+      this.launchIn = null;
     }
+    this.show('pad');
+    this.ensureSas(true);
+    this.out.throttle = 1;
+    if (this.staged === 0) this.press('lift-off');
+    this.pointAt(up, { dorsal: v3.neg(this.heading(up)) });
+    if (this.phaseTime > PAD_TIME) this.giveUp('The engines are too weak to lift this ship off its pad.');
   }
 
-  /** Last acceleration seen with the engines making thrust, m/s^2 (for the circularisation's burn time). */
-  private lastAccel = 1;
+  // ----------------------------------------------------------------------------------------- the climb
 
-  /** Speed missing at the apoapsis for a circular orbit there, m/s (vis-viva on the read-outs' apsides). */
-  private circularisationDeltaV(): number {
-    return circularisationDeltaV(this.muOfBody(), v3.len(this.v.r) - this.rd.altitudeAsl, this.rd.apoapsisAltitude, this.rd.periapsisAltitude);
+  /** Way along the horizon the thrust goes: the one the ship has, or into the plane that is asked for. */
+  private heading(up: Vec3): Vec3 {
+    return this.goal.normal ? headingFor(this.goal.normal, this.v.r, this.v.v) : horizontalOf(this.v.v, up, this.horizon().east);
   }
 
-  /** How long the burn that closes the orbit takes, s. */
-  private circularisationTime(): number {
-    return this.circularisationDeltaV() / Math.max(0.05, this.lastAccel);
+  private climb(): void {
+    const { up } = this.horizon();
+    const heading = this.heading(up);
+    const burns = burnsLeft(stagesLeft(this.s));
+    if (!this.coasting) this.ensureSas(true);
+    if (this.lookAhead(burns)) return this.guide ? this.comeHome() : undefined;
+    const aloft = this.options.fromSurface || steersToOrbit(this.s);
+    if (aloft) this.ensureRcs(true);
+    const full = burns[0]?.accel ?? 0;
+    this.out.throttle = full > 0 ? Math.min(1, this.maxAccel / full) : 1;
+    if (this.options.fromSurface && this.rd.altitudeAsl - this.h0 < SURFACE_CLEAR_HEIGHT) {
+      this.show('vertical');
+      this.pointAt(up, { dorsal: v3.neg(heading) });
+    } else if (aloft) this.toOrbit(heading, up, burns);
+    else this.throughAir(heading, up);
+    this.staging(burns);
   }
 
-  /** The throttle near the end of an insertion: gentle as the periapsis comes close (it rises fast at orbital speed). */
-  private periapsisLever(): number {
-    const short = this.cutoffPeriapsis - this.rd.periapsisAltitude;
-    const near = short < 60000 ? Math.max(0.25, short / 60000) : 1;
-    return Math.min(this.limitedLever(this.maxG), near);
-  }
-
-  /** The nose no further than MAX_AOA from the airflow. */
-  private withinAirflow(dir: ReturnType<typeof above>): ReturnType<typeof above> {
+  /** Through the thick air: by the height, within what the joints take. */
+  private throughAir(heading: Vec3, up: Vec3): void {
+    const { altitudeAsl, verticalSpeed, dynamicPressure: q } = this.rd;
     const air = this.surfaceVelocity();
-    if (v3.len(air) < 50) return dir;
-    const pro = v3.normalize(air);
-    const angle = v3.angle(dir, pro);
-    if (angle <= MAX_AOA) return dir;
-    const axis = v3.normalize(v3.reject(dir, pro));
-    return v3.normalize(v3.add(v3.scale(pro, Math.cos(MAX_AOA)), v3.scale(axis, Math.sin(MAX_AOA))));
+    const speed = v3.len(air);
+    let pitch = programmePitch(NOMINAL_PITCH_PROGRAMME, altitudeAsl - this.h0);
+    this.show(pitch >= Math.PI / 2 ? 'vertical' : 'turn');
+    if (speed > SLOW) {
+      const path = Math.asin(Math.max(-1, Math.min(1, verticalSpeed / speed)));
+      pitch = Math.min(Math.PI / 2, pitch + Math.max(0, Math.min(RAISE, pitch - path - LAG)));
+    }
+    this.out.throttle *= Math.max(0.3, Math.min(1, (LEAST_Q - q) / (LEAST_Q - EASE_Q)));
+    const want = above(pitch, heading, up);
+    const dir = this.fliesInto(want, air);
+    // (A dive is not to be made faster.)
+    if (dir !== want && verticalSpeed < -0.7 * speed) this.out.throttle = 0;
+    this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up), trim: true });
   }
 
-  private upper(heading: ReturnType<typeof above>, up: ReturnType<typeof above>): void {
-    if (this.thrustAccel() > 0) this.lastAccel = this.thrustAccel();
-    // A stage with thrust to spare puts the apoapsis on the target out of the air, coasts to it and circularises. (Not when
-    // so much speed is missing that the burn there takes longer than the way there; nor past it: the next apoapsis is an
-    // orbit away.)
-    const coast = this.rd.verticalSpeed > 0 && (this.rd.timeToApoapsis ?? 0) > Math.max(COAST_MIN_TIME, this.circularisationTime());
-    if (this.caps.rcs && this.rd.apoapsisAltitude >= this.targetAltitude && this.rd.altitudeAsl > COAST_ALTITUDE && coast && this.rd.periapsisAltitude < this.cutoffPeriapsis) {
-      this.out.throttle = 0;
-      this.go('coast', Infinity, `coast to the apoapsis at ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`);
-      return;
-    }
-    if (this.rd.periapsisAltitude >= this.cutoffPeriapsis) {
-      this.out.throttle = 0;
-      this.orbitUt = this.ut;
-      this.go('orbit', 600, `orbit: periapsis ${(this.rd.periapsisAltitude / 1000).toFixed(1)} km, apoapsis ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`);
-      return;
-    }
-    const q = this.rd.dynamicPressure;
+  /** The way nearest to `want` on which the air does not break the ship. */
+  private fliesInto(want: Vec3, air: Vec3): Vec3 {
+    const { dynamicPressure: q, verticalSpeed } = this.rd;
+    const ahead = q * Math.exp((LOAD_AHEAD * Math.max(0, -verticalSpeed)) / SCALE_HEIGHT);
+    const room = airRoom(ahead, this.loadLimit, LOAD_SHARE);
+    if (v3.len(air) < 1 || v3.angle(want, air) <= room || (verticalSpeed < 0 && this.brakes())) return want;
+    return withinAirflow(want, air, room);
+  }
+
+  /** A ship that falls tail first on its engines: whether they stop it before the air on its side would break it. */
+  private brakes(): boolean {
+    const { aero } = this.v;
     const r = v3.len(this.v.r);
-    const mu = this.muOfBody();
-    const pitch = insertionPitch({ mu, r, altitude: this.rd.altitudeAsl, apoapsis: this.rd.apoapsisAltitude, verticalSpeed: this.rd.verticalSpeed, horizontalSpeed: this.rd.horizontalSpeed, thrustAccel: this.thrustAccel(), target: this.targetAltitude });
-    let dir = above(pitch, heading, up);
-    if (q > HIGH_Q) dir = this.withinAirflow(dir);
-    this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up) });
-    // Close to the orbit, gently: the periapsis rises fast at orbital speed.
-    const short = this.cutoffPeriapsis - this.rd.periapsisAltitude;
-    const near = this.rd.altitudeAsl > 0.6 * this.targetAltitude && short < 60000 ? Math.max(0.25, short / 60000) : 1;
-    this.out.throttle = Math.min(this.limitedLever(this.maxG), near);
-    if (this.nextIsJettison() && q < JETTISON_Q && this.rd.altitudeAsl > JETTISON_ALTITUDE) {
-      this.stage('jettison in thin air');
+    const gravity = this.mu() / (r * r);
+    const push = Math.min(this.maxAccel, burnsLeft(stagesLeft(this.s))[0]?.accel ?? 0) - gravity;
+    if (push <= 0 || !engineReady(this.v)) return false;
+    let speed = -this.rd.verticalSpeed;
+    let density = aero.airDensity;
+    let peak = 0;
+    for (let t = 0; t < 200 && speed > 0; t++) {
+      peak = Math.max(peak, 0.5 * density * speed * speed);
+      density *= Math.exp(speed / SCALE_HEIGHT);
+      speed -= push;
+    }
+    return peak * Math.PI < 0.9 * this.loadLimit;
+  }
+
+  /** Above the thick air: level into the orbit, or by way of the top of the path where that is high enough already. */
+  private toOrbit(heading: Vec3, up: Vec3, burns: readonly Burn[]): void {
+    const { apoapsisAltitude: apoapsis, periapsisAltitude: periapsis, verticalSpeed } = this.rd;
+    const { goal } = this;
+    const apsis = this.apsisBurn(burns);
+    if (apsis !== null) {
+      const { wait, past, time, deltaV } = apsis;
+      // (Not when so much speed is missing that the burn there takes longer than the way there. A burn that has begun goes on
+      // while the ship is anywhere near the apsis: engines take their time to light.)
+      const early = 0.5 * time + LIGHT_LEAD;
+      const near = (this.coasting ? 0 : NEAR_APSIS) * (this.rd.period ?? 0);
+      this.coasting = this.lasts() ? wait > Math.max(early, near) && past > Math.max(early, NEAR_APSIS * (this.rd.period ?? 0)) : wait > (this.coasting ? early : Math.max(time, COAST_MIN_TIME, this.rd.periapsisAltitude > 0 ? near : 0));
+      const along = v3.scale(v3.normalize(v3.reject(heading, up)), Math.sign(deltaV));
+      if (this.coasting) {
+        const spin = v3.len(this.v.w);
+        if (this.phase !== 'coast') this.settles = spin > REST_SPIN;
+        this.show('coast');
+        this.dry = 0;
+        // (A spin that is left over when the engines go out stays for the whole coast on a stage without thrusters.)
+        this.settles &&= enginesThrust(this.v) > 0 && spin > REST_SPIN && this.phaseTime < REST_TIME;
+        if (this.settles) {
+          this.out.throttle = 0.01;
+          this.pointAt(this.nose(), { trim: true });
+          return;
+        }
+        this.out.throttle = 0;
+        this.waitsAlong(along, deltaV < 0 ? 'retrograde' : 'prograde', up);
+        return;
+      }
+      if (this.lasts()) {
+        this.show('circularise');
+        const error = this.pointAt(along, { dorsal: up, trim: true });
+        // (Nothing until the nose is on its way: a burn off it would raise the wrong side of the orbit. A stage without
+        // thrusters turns by its engine alone, lit low for the last of the way.)
+        if (error > ALIGNED) this.dry = 0;
+        const stuck = this.astray(error) > STUCK_TIME && v3.len(this.v.w) < REST_SPIN;
+        this.out.throttle = error > ALIGNED ? (error < TURNS_ON_ENGINE || stuck ? 0.01 : 0) : Math.min(this.out.throttle, Math.max(0.02, Math.abs(deltaV) / (Math.max(burns[0]?.accel ?? 1, 0.05) * APSIS_EASE)));
+        return;
+      }
+    } else this.coasting = false;
+    this.show('upper');
+    const pitch = steadyPitch({ ...this.path(burns), apoapsis: goal.apoapsis });
+    const dir = this.fliesInto(above(pitch, heading, up), this.surfaceVelocity());
+    const error = this.pointAt(dir, { dorsal: above(pitch + Math.PI / 2, heading, up), trim: true });
+    // Close to the orbit, gently: its far side rises fast at orbital speed.
+    const short = Math.max(goal.periapsis - periapsis, 0.5 * (goal.apoapsis - apoapsis));
+    if (this.rd.altitudeAsl > 0.6 * this.entry && short < 60_000) this.out.throttle = Math.min(this.out.throttle, Math.max(0.25, short / 60_000));
+    this.dropsWild(error);
+    if (error > ASTRAY && this.rd.altitudeAsl > HIGH && (verticalSpeed > 0 || periapsis > 0)) this.out.throttle = Math.min(this.out.throttle, TURN_LEVER);
+  }
+
+  /**
+   * The nose waits where the next burn wants it. Without its engines a heavy ship turns so weakly that only its own hold, which
+   * knows how weakly, brings it to rest there.
+   */
+  private waitsAlong(along: Vec3, mode: 'prograde' | 'retrograde', up: Vec3): void {
+    this.attitude.reset();
+    if (!this.rd.sasModesAvailable.includes(mode)) this.pointAt(along, { dorsal: up });
+    else this.ensureSas(true, mode);
+  }
+
+  /** For how long the nose has been far off its way, s; a moment on it in a tumble takes little of that back. */
+  private astray(error: number): number {
+    if (this.astrayFor === 0) this.astraySpin = v3.len(this.v.w);
+    this.astrayFor = Math.max(0, this.astrayFor + (error > ASTRAY ? this.dt : -0.5 * this.dt));
+    return this.astrayFor;
+  }
+
+  /** A stage whose engines push so far beside its middle that nothing holds it against them is worth less than none. */
+  private dropsWild(error: number): void {
+    if (this.astray(error) < STUCK_TIME || this.ut - this.pushesSince < STUCK_TIME || this.sinceStaging < 2 * STUCK_TIME) return;
+    if (!laterPropulsive(this.s.staging.stages, this.s.staging.nextStage - 1) || !mayPart(this.s)) return;
+    this.astrayFor = 0;
+    // (A tumble that grows calmer is being caught.)
+    if (v3.len(this.v.w) > CALMER * this.astraySpin) this.press('this stage cannot be steered');
+  }
+
+  /** The climb under way, for the look ahead and the steering. */
+  private path(burns: readonly Burn[]): Climb {
+    const air = this.air[this.v.bodyId] ?? 0;
+    return { ...climbOf(this.s, this.v, this.entry, burns), over: OVER, maxAccel: this.maxAccel, catchAt: (this.rd.altitudeAsl > (CATCH_SHARE + 0.02) * air ? CATCH_SHARE * air : 0.75 * this.rd.altitudeAsl) };
+  }
+
+  /** The path does not come down into the air on this turn. */
+  private lasts(): boolean {
+    const air = this.air[this.v.bodyId];
+    return this.rd.periapsisAltitude > LASTS_SHARE * (air ?? Math.min(this.goal.periapsis, LOW_ORBIT.periapsis));
+  }
+
+  /**
+   * The burn at an end of the path that mends its other end: `wait` s from now and `past` s after the last time there, for
+   * about `time` s, `deltaV` m/s ahead (negative: back). Null when there is none to wait for: the climb goes on under power.
+   */
+  private apsisBurn(burns: readonly Burn[]): { wait: number; past: number; time: number; deltaV: number } | null {
+    const { apoapsisAltitude: apoapsis, periapsisAltitude: periapsis, timeToApoapsis, timeToPeriapsis, altitudeAsl, verticalSpeed } = this.rd;
+    const { goal } = this;
+    if (!Number.isFinite(apoapsis) || !(this.caps.rcs || this.lasts())) return null;
+    const speedAt = (here: number, there: number): number => {
+      const [a, b] = [this.radius() + here, this.radius() + there];
+      return Math.sqrt(Math.max(0, this.mu() * (2 / a - 2 / (a + b))));
+    };
+    const burn = (at: number, from: number, to: number, wait: number | null): { wait: number; past: number; time: number; deltaV: number } => {
+      const deltaV = speedAt(at, to) - speedAt(at, from);
+      const time = Math.abs(deltaV) / Math.max(0.05, Math.min(burns[0]?.accel ?? 1, this.maxAccel));
+      return { wait: wait ?? 0, past: (this.rd.period ?? Infinity) - (wait ?? 0), time, deltaV };
+    };
+    const high = apoapsis >= goal.apoapsis - (this.exact ? APSIS_BAND : 0);
+    if (periapsis < goal.periapsis) {
+      if (!high) return null;
+      if (!this.lasts() && (altitudeAsl < COAST_ALTITUDE || verticalSpeed <= 0)) return null;
+      return burn(apoapsis, periapsis, goal.periapsis + 0.25 * APSIS_BAND, timeToApoapsis);
+    }
+    return burn(periapsis, apoapsis, goal.apoapsis, timeToPeriapsis);
+  }
+
+  private arrived(): boolean {
+    const { apoapsisAltitude: apoapsis, periapsisAltitude: periapsis } = this.rd;
+    if (!(periapsis >= this.goal.periapsis) || !Number.isFinite(apoapsis)) return false;
+    return !this.exact || Math.abs(apoapsis - this.goal.apoapsis) <= APSIS_BAND;
+  }
+
+  private inOrbit(): void {
+    this.out.throttle = 0;
+    this.ensureSas(true);
+    if (this.orbitUt === null) {
+      this.orbitUt = this.ut;
+      this.go('orbit', Infinity, this.orbitText());
+    }
+    if (this.separationUt !== null) {
+      if (this.ut - this.separationUt >= (this.options.watchAfterSeparation ?? 35)) this.finish('separated and watched');
       return;
     }
-    if (this.burntOut()) {
-      if (this.nextPropulsive() < 0) return this.fail(`out of stages before orbit (periapsis ${(this.rd.periapsisAltitude / 1000).toFixed(1)} km)`);
-      this.out.throttle = 0;
-      this.stage('burn-out');
+    if (!this.options.separateInOrbit || this.stageCap(this.staged) === null) return this.finish(this.orbitText());
+    if (this.phaseTime > 3 && this.press('separation in orbit')) this.separationUt = this.ut;
+  }
+
+  private orbitText(): string {
+    return `orbit: periapsis ${(this.rd.periapsisAltitude / 1000).toFixed(1)} km, apoapsis ${(this.rd.apoapsisAltitude / 1000).toFixed(1)} km`;
+  }
+
+  // ----------------------------------------------------------------------------------------- the stages
+
+  private staging(burns: readonly Burn[]): void {
+    const { stages, nextStage } = this.s.staging;
+    if (nextStage < this.staged) return;
+    const next = stages[nextStage];
+    const spent = this.spent();
+    if (!spent) {
+      // A shell is dead weight once the air is gone, unless the ship is on its way back into it.
+      const shell = next !== undefined && !propulsive(next) && next.actionKinds.some((k) => k === 'decouple' || k.startsWith('jettison'));
+      if (shell && !this.coasting && thinAir(this.s) && (this.rd.verticalSpeed > 0 || this.rd.altitudeAsl > HIGH) && laterPropulsive(stages, nextStage)) this.press('jettison in thin air');
+      return;
     }
+    if (!laterPropulsive(stages, nextStage - 1)) return this.beyondHelp('There is no engine left that could reach orbit', Math.max(this.look.short, this.missing()));
+    this.out.throttle = 0;
+    if (mayPart(this.s)) this.press('burn-out');
+    else {
+      this.show('rise');
+      this.pointAt(v3.normalize(this.surfaceVelocity()));
+    }
+    if (burns.length === 0) this.dry = 0;
+  }
+
+  /** The stage in use has nothing left to give, or its engines are dead. */
+  private spent(): boolean {
+    const { stages, nextStage } = this.s.staging;
+    const inUse = stages.slice(0, nextStage).findLast((x) => x.thrustVac > 0);
+    if (enginesThrust(this.v) > 0) return false;
+    return inUse === undefined || inUse.deltaVVac < 0.5 || this.dry > LIGHTING_TIME;
+  }
+
+  /** Speed missing for a circle at this height, m/s. */
+  private missing(): number {
+    return Math.max(0, Math.sqrt(this.mu() / v3.len(this.v.r)) - Math.sqrt(Math.max(0, this.rd.speedOrbital ** 2 - this.rd.verticalSpeed ** 2)));
+  }
+
+  // --------------------------------------------------------------------------------------- giving it up
+
+  /** Whether orbit is still in reach; a stage that stands in its way is dropped. True when the climb was given up. */
+  private lookAhead(burns: readonly Burn[]): boolean {
+    const { altitudeAsl, dynamicPressure } = this.rd;
+    const spin = v3.len(this.v.w);
+    if (spin < LOST_SPIN || dynamicPressure < 100) this.spinSince = Infinity;
+    else this.spinSince = Math.min(this.spinSince, this.ut);
+    if (this.ut - this.spinSince > LOST_TIME) {
+      this.beyondHelp('The ship tumbles in thick air and cannot be caught', 0);
+      return true;
+    }
+    // (Only the escape of a crew is so quick: a ship that is let go breaks for certain.)
+    const load = dynamicPressure * Math.abs(this.rd.angleOfAttack);
+    this.load = { value: load, risesFor: load > LOST_LOAD * this.loadLimit && load > this.load.value && dynamicPressure > PARTING_Q ? this.load.risesFor + this.dt : 0 };
+    if (this.load.risesFor > (load > this.loadLimit ? BREAK_HOLD : LOST_HOLD) && hasTower(this.v)) {
+      this.beyondHelp('The ship turned across the airflow, which was about to break it', 0);
+      return true;
+    }
+    if (this.hitsGround(burns) && hasTower(this.v)) {
+      this.beyondHelp('The engines cannot hold the ship up any more', 0);
+      return true;
+    }
+    if (this.options.fromSurface || this.ut < this.look.due || altitudeAsl - this.h0 < LOOK_HEIGHT || burns.length === 0 || this.coasting) return false;
+    this.look.due = this.ut + LOOK_PERIOD;
+    const floor = altitudeAsl > 60_000 ? 55_000 : 0;
+    const ahead = (left: readonly Burn[]): ReturnType<typeof outlook> => outlook({ ...this.path(left), floor });
+    const now = ahead(burns);
+    if (now.reaches) {
+      this.look.badSince = Infinity;
+      return false;
+    }
+    if (burns.length > 1 && !this.spent() && mayPart(this.s) && this.ut - this.lastStageUt > LIGHTING_TIME && ahead(burns.slice(1)).reaches) {
+      this.press('orbit is in reach only without this stage');
+      return false;
+    }
+    this.look.badSince = Math.min(this.look.badSince, this.ut);
+    this.look.short = now.short;
+    if (this.ut - this.look.badSince < CERTAIN || now.short < DOUBT) return false;
+    this.beyondHelp('Orbit is out of reach with what is left', now.short);
+    return true;
+  }
+
+  /** The ship sinks to the ground, and the engines it has cannot stop it above that. */
+  private hitsGround(burns: readonly Burn[]): boolean {
+    const sinks = -this.rd.verticalSpeed;
+    const height = this.rd.altitudeAsl - this.h0;
+    if (sinks < SINKS || height > sinks * GROUND_TIME) return false;
+    const lift = Math.max(0, ...burns.slice(0, 1).map((b) => b.accel)) - this.mu() / v3.len(this.v.r) ** 2;
+    return lift <= 0 || sinks ** 2 / (2 * lift) > height;
+  }
+
+  /** The end of a climb that cannot be won: with parachutes on board the crew comes down, any other ship ends here with the reason. */
+  private beyondHelp(what: string, short: number): void {
+    const reason = short >= DOUBT ? `${what}: about ${metres(short)} m/s are missing.` : `${what}.`;
+    const canopies = this.s.staging.stages.slice(this.staged).some((x) => x.actionKinds.includes('deployParachute'));
+    if (this.air[this.v.bodyId] === undefined || !canopies || crewOf(this.v) === 0) return this.giveUp(reason);
+    this.reason = reason;
+    this.guide = new LaunchGuide({ airLoadLimit: this.loadLimit, air: this.air });
+    this.go('home', Infinity, reason);
+  }
+
+  private giveUp(reason: string): void {
+    this.reason = reason;
+    this.fail(reason);
+  }
+
+  /** The crew's way down: the engines soften a fall they would not live through, then the capsule leaves the rest and comes down by itself. */
+  private comeHome(): void {
+    this.out.throttle = 0;
+    const { situation } = this.v;
+    if (situation === 'landed' || situation === 'splashed') return this.giveUp(`${this.reason} The crew is down safely.`);
+    if (!this.let) {
+      if (this.softens()) return;
+      // (An engine that still pushes as its load leaves it tears the rest of the ship into pieces that are in the way.)
+      if (enginesThrust(this.v) > 0 && this.rd.dynamicPressure < THIN_AIR_Q && this.phaseTime < ENGINES_STOP + this.softenedFor) return;
+      this.let = true;
+      const { ok } = this.cmd.abort();
+      this.note(ok ? 'abort: the capsule leaves the ship' : 'no abort sequence: down to the capsule stage by stage');
+      return;
+    }
+    const act = this.guide!.update(this.s, true)?.act;
+    if (!act) return;
+    if (act.kind === 'roll') this.out.roll = 0.5 * act.way;
+    if (this.ut - this.pressUt < PRESS_PERIOD) return;
+    this.pressUt = this.ut;
+    if (act.kind === 'stage') this.cmd.stage();
+    else if (act.kind === 'sas') this.ensureSas(true, act.mode);
+    else if (act.kind === 'sasOn') this.ensureSas(true);
+    else if (act.kind === 'rcsOn') this.ensureRcs(true);
+  }
+
+  /** The engines at work on a fall that would be too hard; false when it is not, or they cannot help any more. */
+  private softens(): boolean {
+    const air = this.air[this.v.bodyId]!;
+    const fall = fallNow(this.s, this.v, air);
+    if (!fall || this.rd.altitudeAsl < SOFTEN_FLOOR * air) return false;
+    const { stages, nextStage } = this.s.staging;
+    const burn = burnsLeft(stagesLeft(this.s))[0];
+    if (this.ut >= this.soften.due) {
+      this.soften.due = this.ut + LOOK_PERIOD;
+      this.soften.hard = !fallIsSurvivable(fall);
+      this.soften.way = this.soften.hard && burn ? softeningBurn(fall, burn, SOFTEN_FLOOR * air, this.soften.way) : null;
+    }
+    if (!this.soften.hard) return false;
+    // A stage that is empty, or as good as empty, makes room for the engine above it, and a tower that is in the way of that goes too.
+    if (this.spent() || (burn !== undefined && burn.time < LAST_DROPS && laterPropulsive(stages, nextStage - 1))) {
+      if (!laterPropulsive(stages, nextStage - 1) || !mayPart(this.s)) return false;
+      if (enginesThrust(this.v) <= 0) this.press('its engine is needed on the way down');
+      return true;
+    }
+    if (hasTower(this.v) && thinAir(this.s) && stages[nextStage]?.actionKinds.includes('jettisonLES')) this.press('no use for the tower out here');
+    if (this.soften.way === null || !burn) return this.ut - this.lastStageUt < LIGHTING_TIME;
+    this.softenedFor = this.phaseTime;
+    const { up } = this.horizon();
+    const ahead = horizontalOf(this.surfaceVelocity(), up, this.horizon().east);
+    this.ensureSas(true);
+    this.ensureRcs(true);
+    const error = this.pointAt(above(this.soften.way, ahead, up), { trim: true });
+    this.out.throttle = error < ASTRAY ? Math.min(1, this.maxAccel / burn.accel) : TURN_LEVER;
+    this.dropsWild(error);
+    return true;
+  }
+
+  // --------------------------------------------------------------------------------------- instruments
+
+  private radius(): number {
+    return v3.len(this.v.r) - this.rd.altitudeAsl;
   }
 
   /** The SOI body's gravitational parameter: the conic of the vessel's current trajectory carries it. */
-  private muOfBody(): number {
-    const patch = this.s.patches.current[0];
-    if (!patch) {
-      this.fail('the snapshot has no current trajectory');
-      return 0;
-    }
-    return patch.conic.mu;
+  private mu(): number {
+    return this.s.patches.current[0]?.conic.mu ?? 0;
   }
 }
 

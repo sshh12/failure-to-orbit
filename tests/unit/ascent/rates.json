@@ -1,0 +1,98 @@
+{
+ "azimuth-pathfinder": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOOOOOOOOOO-OOOOO",
+  "falling": "OO-OOOOOO-OOOOOOOOOO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OO-OOOOOO-OOOOOOOO-O",
+  "tumbling": "-OOOOOOOOOOOOO-OO--O",
+  "stageLost": "OEL--OOOEO-E-OLLO-E-",
+  "engineOut": "OOOOOOOOOOOOOOOOOOOO"
+ },
+ "meridian-albatross": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOO-O-OOOOOOOOOOOOOO",
+  "falling": "OO-OOOO-OOOOOOOOOOOO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOOOOOOOOOOOOOO--OOO",
+  "tumbling": "O-OOOOOOOOO-OOOO-OOO",
+  "stageLost": "OEEEOEEEEEEEOEOEOEEO",
+  "engineOut": "OOEOOOOOEOOOEOOOOEOO"
+ },
+ "meridian-egret": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOO-OOOOOOOOOOOOOOO",
+  "falling": "OOO-OOOOOOEOOOOOOOOO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOOOOOOOOOOOOO-OOOOO",
+  "tumbling": "OOOOOOOOOOOOOOOOOOOO",
+  "stageLost": "OOOOOOOOOOOOOOOOOOOO",
+  "engineOut": "OOOOOOOEOOOOOOOOOEOO"
+ },
+ "meridian-lunar": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOOOOOOOOO-OOOOOO",
+  "falling": "OO-OOOOOO-OOOOOOOO--",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOO-OOOOO-OOOOOOOOOO",
+  "tumbling": "O-O-OOOOOOOOOOO-OOO-",
+  "stageLost": "OSOOOOOOOOSOOOOOOSOO",
+  "engineOut": "OOOOOOOOOOOOOOOOOOOO"
+ },
+ "meridian-pelican-heavy": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOOOOOOOOOOOOOO-O",
+  "falling": "-OOOOOOOOOE-OOOOOOOO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOOOOOOOO-OOOOOOOOOO",
+  "tumbling": "OO-OOOOOOOO-OOOOOOOO",
+  "stageLost": "EEOOEOEEOOEEEEEEEEEE",
+  "engineOut": "OEEEOOOOOOEOOEOOOOOO"
+ },
+ "solstice-atoll": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOO-OO-O-OOOOOOOO",
+  "falling": "-OOOOOOOO-OOOOOOOO-O",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OO-OOOOOOOOOO-OOOOOO",
+  "tumbling": "OO-OEOOOOOOOOOOOO-OO",
+  "stageLost": "EEELEEEEEL--EEEEEEEE",
+  "engineOut": "OOLOOOEEOOOOLOOOEEOE"
+ },
+ "solstice-kestrel": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOO-OOOO-OOOOOOOOO",
+  "falling": "OOOOOOOOOOOOOOOOOOOL",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "-OOOOO--OOO--O--OO-O",
+  "tumbling": "-OOLOOOOOOOO-OOOO-OO",
+  "stageLost": "LOLLOSSOOSSOSOLSOSOO",
+  "engineOut": "OOOOOSOOOSOSOOOOOOSO"
+ },
+ "solstice-pelican": {
+  "pad": "OOOOOOOOOOOOOOOOOOOO",
+  "climb": "OOOOOOOOOOOOOOOOOOOO",
+  "offPath": "OOOOOOOOOOOOOOOOOOOO",
+  "cut": "OOOOOOOOOOOOOOOO-OOO",
+  "falling": "--OOOOOOOOOOO-OOOOOO",
+  "handsOff": "OOOOOOOOOOOOOOOOOOOO",
+  "thrown": "OOOOOOO-OOOOOOOOOOO-",
+  "tumbling": "OOOOOOOO-OO-O--OO-OO",
+  "stageLost": "OOOO-OOE--OOOOOOOOOE",
+  "engineOut": "OOOOOOOOLOOOOOEOOOEE"
+ }
+}
