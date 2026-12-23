@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { v3 } from '@/core/math/vec3';
-import { homeTerrainBodies, holdHomeHeights } from '@/app/homeHeights';
+import { createHomeHeights, homeTerrainBodies } from '@/app/homeHeights';
 import { menuScenario } from '@/app/settings';
 import { createSession } from '@/session';
 import type { TerrainAuthority } from '@/terrain';
@@ -22,7 +22,7 @@ let defs: DefLibrary;
 let terrain: TerrainAuthority;
 beforeAll(async () => {
   defs = await loadLibrary();
-  terrain = await createRealTerrain(defs, { preload: [] });
+  terrain = await createRealTerrain(defs, { preload: [], regional: homeTerrainBodies(defs).slice(0, 1) });
 });
 
 describe.skipIf(!hasTiles('earth', 'moon'))('the menu on lazy heights', () => {
@@ -47,15 +47,16 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the menu on lazy heights', () => {
     for (const id of home) expect(terrain.bodyLoaded(id), id).toBe(false);
     expect(terrain.diagnostics().unloadedQueries).toEqual({});
 
-    // What the app does behind the first frame: the sites' body first (Play waits for it), then the rest.
-    const held = holdHomeHeights(terrain, home);
-    expect(held.ready()).toBe(false);
-    await held.first;
+    // What the app does: the sites' body's coarse levels, the whole of it before practice launches, then the others.
+    const refusals: string[] = [];
+    const held = createHomeHeights(terrain, home, (m) => refusals.push(m));
+    expect(held.ready).toBe(false);
+    await held.hold(home[0]!);
     expect(terrain.bodyLoaded(home[0]!)).toBe(true);
-    held.rest();
-    await held.all;
-    expect(held.ready()).toBe(true);
-    expect(held.failed()).toBeNull();
+    expect(held.ready).toBe(true);
+    await held.whole();
+    for (const id of home.slice(1)) await held.hold(id);
+    expect(refusals).toEqual([]);
     for (const id of home) expect(terrain.bodyLoaded(id), id).toBe(true);
 
     // A launch to the home pad of the first mission: seated, and it climbs.

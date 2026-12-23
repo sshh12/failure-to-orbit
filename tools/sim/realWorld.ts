@@ -78,6 +78,8 @@ export interface RealTerrainOptions {
   preload?: 'launchSystems' | 'all' | readonly string[];
   /** The bodies to serve (`TerrainProviderOptions.bodies`). Default: every body of the library with terrain, each of which must be baked. */
   bodies?: readonly string[];
+  /** The bodies held whole only in their coarsest levels, as a page holds the one its pads stand on (`TerrainProviderOptions.regional`). */
+  regional?: readonly string[];
 }
 
 export async function createRealTerrain(defs: DefLibrary, opts: RealTerrainOptions = {}): Promise<TerrainAuthority> {
@@ -87,7 +89,7 @@ export async function createRealTerrain(defs: DefLibrary, opts: RealTerrainOptio
   const source = opts.wrapSource ? opts.wrapSource(base) : base;
   // 'launchSystems': the bodies of the launch sites' systems are resident from the start, every other body is loaded by its first
   // request (on the staged library 27 resident pyramids do not fit the cache budget); the same as 'all' on the shipped library.
-  return createTerrainProvider(defs, source, { preload: opts.preload ?? 'launchSystems', ...(opts.bodies ? { bodies: opts.bodies } : {}), ...(opts.cacheBytes !== undefined ? { cacheBytes: opts.cacheBytes } : {}) });
+  return createTerrainProvider(defs, source, { preload: opts.preload ?? 'launchSystems', ...(opts.bodies ? { bodies: opts.bodies } : {}), ...(opts.regional ? { regional: opts.regional } : {}), ...(opts.cacheBytes !== undefined ? { cacheBytes: opts.cacheBytes } : {}) });
 }
 
 /**

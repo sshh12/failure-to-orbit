@@ -15,7 +15,7 @@
  *     seconds without pictures;
  *   - (builder 7) THE ARRIVAL UNDER COVER (menu.ts `cover`): what it waited for and when (the craft's parts, maps not
  *     on screen, the ground of the view, the exposure), the pack reader's megabytes meanwhile (a worker's: not in the
- *     page's network events), when what waits behind the hero was asked for, and a picture of what the cover hides.
+ *     page's network events), when each row of the page's table was asked for, and a picture of what the cover hides.
  *
  * `HERO_CRAFT=<vehicle id>`: the craft is chosen by name on "Choose a craft" (menuDriver.ts `focusCraft`) and the
  * seconds run from that move; without it, the craft the list opens on. `HERO_LINK_MBIT` (default 50) puts the cold
@@ -101,7 +101,12 @@ async function linkLog(page: Page): Promise<{ cdp: CDPSession; done: { t: number
 /** One visit: from the title to the craft drawn on "Choose a craft". `pictures`: the four of the cold visit. */
 async function visit(page: Page, done: { t: number; bytes: number; path: string }[], pictures: boolean, label: string): Promise<Record<string, unknown>> {
   await key(page, 'Enter', 'hub/play');
-  await key(page, 'Enter', 'deploy/vehicle');
+  await key(page, 'Enter');
+  // (A page with a game server asks a new player for a callsign first.)
+  const callsign = page.locator('[data-focus="callsign-confirm"]:visible');
+  await expect.poll(async () => (await hooks(page)).state === 'deploy/vehicle' || (await callsign.count()) > 0, { timeout: 30_000 }).toBe(true);
+  if ((await hooks(page)).state !== 'deploy/vehicle') await callsign.click();
+  await waitState(page, 'deploy/vehicle', 30_000);
   const shownWall = Date.now();
   const shownAt = await page.evaluate(() => performance.now());
   if (CRAFT) await focusCraft(page, CRAFT);
@@ -185,8 +190,8 @@ async function visit(page: Page, done: { t: number; bytes: number; path: string 
   const w = await page.evaluate(() => (window as unknown as { __heroWatch: { from: number; groundAt: number | null; drawnAt: number | null; keysWhileNotDrawn: number; frames: number; fadeAt: number | null; lastArriving: unknown } }).__heroWatch);
   const fade = await page.evaluate(() => (window.__menu!.hooks() as { stageFade?: unknown }).stageFade ?? null);
   const readerAtDrawn = await readerMB();
-  // When what waits behind the hero (the home bodies' heights, the full maps) was asked for, on the same clock.
-  const behind = await page.evaluate(() => (window as unknown as { __app?: { behindHero?: () => { at: number; why: string } | null } }).__app?.behindHero?.() ?? null);
+  // What the page's table asked for meanwhile, on the same clock.
+  const table = await page.evaluate(() => window.__app!.arrivals());
   if (pictures) await saveScreenshot(page, SHOTS, shot(`${label}-4-arrived`));
   const s = (x: number | null): number | null => (x === null ? null : Number(((x - askedAt) / 1000).toFixed(2)));
   const drawnWall = askedWall + (w.drawnAt! - askedAt);
@@ -204,10 +209,10 @@ async function visit(page: Page, done: { t: number; bytes: number; path: string 
     linkMB: byKind(done, shownWall, drawnWall),
     readerMB: Number((readerAtDrawn - readerAtShown).toFixed(2)),
     coverWaits: Object.fromEntries(waits),
-    behindHero: behind ? { atS: Number(((behind.at - askedAt) / 1000).toFixed(2)), why: behind.why } : null,
+    arrivals: table.filter((r) => r.askedAt !== null).map((r) => ({ what: r.what, askedS: s(r.askedAt), inS: s(r.inAt) })),
   };
   console.log(`hero (${label}): THE CRAFT DRAWN ${row.drawnS} s after it was asked (its ground in at ${row.groundS} s: the stage left the planet; the fade begun at ${row.fadeS} s); frames of the wait with the craft's keys offered: ${row.keysWhileNotDrawn}; the link meanwhile (MB): ${JSON.stringify(row.linkMB)}, the pack reader's ${row.readerMB} MB; the stage's fades ${JSON.stringify(fade)}`);
-  console.log(`hero (${label}): the cover waited for (s, first and last seen) ${JSON.stringify(row.coverWaits)}; behind the hero: ${JSON.stringify(row.behindHero)}`);
+  console.log(`hero (${label}): the cover waited for (s, first and last seen) ${JSON.stringify(row.coverWaits)}; the page's table: ${JSON.stringify(row.arrivals)}`);
   for (const line of timeline) console.log(`hero (${label}) under cover at ${line}`);
   return row;
 }
@@ -223,7 +228,7 @@ test('"Choose a craft" on a cold page and a warm one: the seconds to the turntab
     rows.push(await visit(page, done, true, 'cold'));
     // THE SECOND VISIT: the page reloaded in the same browser (its HTTP cache and its pack cache warm).
     await page.reload();
-    await page.waitForFunction(() => (window.__menu?.hooks() as { state?: string } | undefined)?.state === 'title' && (window as unknown as { __boot?: () => { playReady?: boolean; active?: boolean } }).__boot?.().active === false, undefined, { timeout: 600_000, polling: 250 });
+    await page.waitForFunction(() => (window.__menu?.hooks() as { state?: string } | undefined)?.state === 'title' && (window as unknown as { __boot?: () => { active?: boolean } }).__boot?.().active === false, undefined, { timeout: 600_000, polling: 250 });
     await waitState(page, 'title', 60_000);
     rows.push(await visit(page, done, false, 'warm'));
   });

@@ -1,11 +1,10 @@
 /**
  * The boot's progress on the MENU path ("there is never a loading screen"): the same steps the
  * loading screen of the direct path shows (loading.ts), kept without a screen. The title's status line reports
- * them in the player's words (`steps()`, the shell's `BootProgress`), and Play opens when the last one is done.
+ * them in the player's words (`steps()`, the shell's `BootProgress`) beside its key, until the picture is final.
  *
- * It is a `LoadingScreen` to the game (game.ts reports its steps to either), so the frames before the title's
- * view is final are the same frames on both paths: the simulation held, the keys ignored, the terrain's upload
- * budget lifted. Nothing fades here: `reveal` ends it at once.
+ * It is a `LoadingScreen` to the game (game.ts reports its steps to either). Nothing is held under it and nothing
+ * fades here: `reveal` ends it at once.
  */
 import type { BootStep } from '@/shell';
 import { LOAD_STEPS, type LoadingReport, type LoadingScreen, type LoadStepId, type LoadStepReport, type RevealRecord, type StepProgress } from './loading';

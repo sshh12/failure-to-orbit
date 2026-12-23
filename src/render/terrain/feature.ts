@@ -218,14 +218,14 @@ export interface TerrainFeature extends RenderFeature, TemporalFeature {
   readonly cover: RenderFeature | null;
   /**
    * A VIEW OF A BODY'S GROUND IS COMING (the menu's transit to a pad, a launch, a seat on a landed craft): ask
-   * for the whole of its material set now, ahead of the camera. The feature starts with a set's `set.json`
+   * for its material set now, ahead of the camera: the whole of it, or its `scales` coarsest detail scales. The feature starts with a set's `set.json`
    * alone and reads its layers (12 and 17 MB for the two bodies of the game) by scale, coarse first, when the
    * camera comes within the distance at which a scale begins to show; without this call a cut to the ground
-   * finds the feature busy (`isIdle()` false) until they are in. Resolves when everything of the set is in its
+   * finds the feature busy (`isIdle()` false) until they are in. Resolves when what was asked for is in its
    * textures and shown; frames must be running (layers go into their arrays a few a frame). Rejects when a
    * file of the set cannot be read, or for a body the feature does not draw.
    */
-  requestMaterials(bodyId: string): Promise<void>;
+  requestMaterials(bodyId: string, scales?: number): Promise<void>;
   /**
    * The camera goes down to a craft whose pilot waits for it (true from frame to frame while it does): the view is asked
    * for several levels at once, not one per round trip, and the ground by the craft before everything else.
@@ -670,10 +670,10 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
   const materialScale = new Float32Array(1);
   /** Frames in a row in which a material set's layers waited for a frame without tile uploads (settleMaterials). */
   let materialWait = 0;
-  const materialWaiters: { body: BodyState; resolve: () => void; reject: (e: Error) => void }[] = [];
+  const materialWaiters: { body: BodyState; scales: number; resolve: () => void; reject: (e: Error) => void }[] = [];
   const failedSets = new Set<string>();
-  /** Everything of a body's set that a view of its ground reads is in and shown. */
-  const materialsWhole = (b: BodyState): boolean => b.scalesShown >= DETAIL_SCALES && b.leaves !== 'waiting' && b.leaves !== 'asked';
+  /** The `scales` coarsest detail scales of a body's set, and the leaf atlas that goes with the far layers, are in and shown. */
+  const materialsShown = (b: BodyState, scales: number): boolean => b.scalesShown >= scales && (scales < 2 || (b.leaves !== 'waiting' && b.leaves !== 'asked'));
 
   /** Ask for the `scales` coarsest detail scales of a body's set (and, from the far layers on, its leaf atlas). */
   const askMaterials = (b: BodyState, scales: number): void => {
@@ -733,7 +733,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
     for (let i = materialWaiters.length - 1; i >= 0; i--) {
       const w = materialWaiters[i]!;
       const failure = w.body.set.failure;
-      if (!failure && !materialsWhole(w.body)) continue;
+      if (!failure && !materialsShown(w.body, w.scales)) continue;
       materialWaiters.splice(i, 1);
       if (failure) w.reject(new Error(failure));
       else w.resolve();
@@ -1675,12 +1675,12 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       );
     },
 
-    requestMaterials(bodyId: string): Promise<void> {
+    requestMaterials(bodyId: string, scales = DETAIL_SCALES): Promise<void> {
       const b = bodies.find((x) => x.id === bodyId);
       if (!b) return Promise.reject(new Error(`terrain: no body "${bodyId}" is drawn`));
-      askMaterials(b, DETAIL_SCALES);
-      if (materialsWhole(b)) return Promise.resolve();
-      return new Promise<void>((resolve, reject) => materialWaiters.push({ body: b, resolve, reject }));
+      askMaterials(b, scales);
+      if (materialsShown(b, scales)) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => materialWaiters.push({ body: b, scales, resolve, reject }));
     },
 
     setArriving(on: boolean): void {

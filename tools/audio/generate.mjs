@@ -50,10 +50,10 @@ function promptHash(sound, model, influence) {
 
 function processedOutputsExist(sound) {
   if (sound.kind === 'multi') {
-    for (let i = 1; i <= sound.split.count; i++) if (!fs.existsSync(path.join(assetsDir, `${sound.id}-${i}.flac`))) return false;
+    for (let i = 1; i <= sound.split.count; i++) if (!fs.existsSync(path.join(assetsDir, `${sound.id}-${i}.webm`))) return false;
     return true;
   }
-  return fs.existsSync(path.join(assetsDir, `${sound.id}.flac`));
+  return fs.existsSync(path.join(assetsDir, `${sound.id}.webm`));
 }
 
 function rawPathFor(id) {

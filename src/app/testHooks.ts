@@ -11,6 +11,7 @@ import { v3 } from '@/core/math/vec3';
 import type { TestApiController } from '@/core/testing/testApi';
 import { coreOf, type ExposureInfo, type GovernorReport } from '@/render/core';
 import type { ResolutionProfile } from '@/render/core/quality';
+import type { ArrivalReport } from './arrivals';
 import { BALLAST_PASS } from './ballast';
 import type { AppGraphics } from './graphics';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
@@ -22,6 +23,7 @@ import type { IntakeStats } from '@/terrain/intake';
 import type { BootTimeline, Game, LongInterval } from './game';
 import type { LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport } from './loading';
+import type { MenuHost } from './menu';
 import type { FrameBreakdown, FrameStage, FrameTrace, WindowStats } from './timing';
 
 /** What the app's own specs read besides window.__test. */
@@ -99,6 +101,8 @@ export interface AppDebug {
   featureInitMs(): Record<string, number>;
   /** The boot on the page's clock, by step and by feature (game.ts `BootTimeline`). */
   bootTimeline(): BootTimeline;
+  /** The page's table: what was asked for, when, and when it was in (arrivals.ts). */
+  arrivals(): ArrivalReport[];
   exposure(): ExposureInfo;
   viewMode(): string;
   viewBlending(): boolean;
@@ -369,6 +373,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     loading: () => game.loadingReport(),
     featureInitMs: () => ({ ...game.featureInitMs }),
     bootTimeline: () => game.bootTimeline(),
+    arrivals: () => game.arrivals(),
     exposure: () => game.renderer.exposureInfo(),
     viewMode: () => game.views.mode,
     viewBlending: () => game.views.blending,
@@ -462,6 +467,9 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
   const ballast = game.ballast;
   if (ballast) window.__ballast = { iterations: () => ballast.iterations(), set: (n) => ballast.setIterations(n), ms: () => game.renderer.passStats()[BALLAST_PASS]?.p50 ?? null };
   // The menu path: the shell's state, what the menu's camera frames, the transit (tests/browser/app/menu.spec.ts).
-  const menu = game.menu;
-  if (menu) window.__menu = { hooks: () => menu.hooks(), action: (action) => menu.shell.action(action), endFlight: (end) => menu.endFlight(end) };
+}
+
+/** The menu's own hooks, from the moment the menu is on the page: long before the game behind it. */
+export function installMenuTestHooks(menu: MenuHost): void {
+  window.__menu = { hooks: () => menu.hooks(), action: (action) => menu.shell.action(action), endFlight: (end) => menu.endFlight(end) };
 }

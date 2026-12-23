@@ -13,7 +13,7 @@
  *
  * WHAT IS NOT DECIDED HERE: the order in which the core runs the features' hooks (featureTiming.ts states the
  * registration order in `order`, whenever a start ends), and what the page offers while a feature has not
- * started (game.ts: the title's key waits for every start).
+ * started (game.ts: a ship waits for every start).
  *
  * A start that fails: in the first stage `first` rejects with its error (the boot fails with that word, as it
  * did); behind the first frame `behind()` rejects and no later start is begun.

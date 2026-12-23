@@ -306,22 +306,3 @@ export function fft(re, im) {
     }
   }
 }
-
-/** Float -> int16 little-endian with TPDF dither from a seeded xorshift generator (deterministic output). */
-export function toInt16(x, seed = 1) {
-  let s = seed >>> 0 || 1;
-  const rnd = () => {
-    s ^= s << 13;
-    s >>>= 0;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    s >>>= 0;
-    return s / 4294967296;
-  };
-  const buf = Buffer.alloc(x.length * 2);
-  for (let i = 0; i < x.length; i++) {
-    const v = Math.round(x[i] * 32767 + (rnd() - rnd()));
-    buf.writeInt16LE(Math.max(-32768, Math.min(32767, v)), i * 2);
-  }
-  return buf;
-}

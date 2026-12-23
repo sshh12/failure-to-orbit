@@ -8,13 +8,15 @@
  * first stage took. The link meanwhile carried the definitions' last files and little else.
  *
  * Here the entry (main.ts, the small chunk) asks AT ONCE, before the definitions' files and beside the program's
- * download: the endpoint document; and when that answers, the pack list of its first API candidate. THE BOOT
+ * download: the endpoint document; and when that answers, the pack list of its first API candidate and the server's
+ * status of its first publisher (what the page's link needs before its socket). THE BOOT
  * PACK IS ASKED FOR WHEN THE PROGRAM HAS ARRIVED (`programArrived()`: the entry calls it when the program's
  * chunk is in): asked for with the document (run c14) its 8 MB shared the link with the program's 4 MB - the
  * program ran at 2.02 s where it ran at 1.32 s, the title on black stood at 3.72 s and 14.2 MB where it stood at
  * 3.5 s and 5.1 MB, and the pack was with the reader 0.3 s sooner. `fetch` is what `resolveDelivery` is handed in
- * place of the platform's: it answers those three addresses from the requests made ahead - each once, with the
- * answer they got, a failure included - and everything else from the platform. The delivery's own checks (the
+ * place of the platform's: it answers those addresses from the requests made ahead - each once, with the
+ * answer they got, a failure included; the document twice, for the delivery and for the link - and everything else from
+ * the platform. The delivery's own checks (the
  * document's shape, the pack's length and hash) are what they were: this module reads only the two addresses
  * it needs out of the document and decides nothing.
  *
@@ -63,16 +65,16 @@ function hrefOf(input: RequestInfo | URL, pageUrl: string): string | null {
 
 export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** False: the page reads plain files and asks for no document (the dev server's page). */ askEndpoints: boolean; /** False: no boot pack (`&bootpack=0`). */ bootPack: boolean }): DeliveryAhead {
   if (!opts.askEndpoints) return { fetch: platform, issued: Promise.resolve(), programArrived: () => undefined };
-  /** Address -> the answer asked for ahead; taken once. */
-  const ahead = new Map<string, Promise<Response>>();
+  /** Address -> the answer asked for ahead, and how many readers it is for. */
+  const ahead = new Map<string, { answer: Promise<Response>; readers: number }>();
   /** Addresses that were asked of the platform through `fetch` below: nothing is asked for ahead that the delivery has already asked for itself. */
   const passed = new Set<string>();
   let arrive: () => void = () => undefined;
   const arrived = new Promise<void>((resolve) => (arrive = resolve));
-  const keep = (href: string, answer: Promise<Response>): void => {
+  const keep = (href: string, answer: Promise<Response>, readers = 1): void => {
     // (Awaited by the delivery when it asks; a failure nobody has asked about yet must not be unhandled.)
     answer.catch(() => undefined);
-    ahead.set(href, answer);
+    ahead.set(href, { answer, readers });
   };
   /** A request of this module as a user-timing measure, `app.boot.<what>` (the cold-start spec reads them into its record). */
   const measured = <T>(what: string, work: Promise<T>): Promise<T> => {
@@ -83,16 +85,22 @@ export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** Fa
   };
   const documentUrl = new URL(ENDPOINTS_URL, pageUrl).href;
   const document = measured('the endpoint document (asked for by the entry)', platform(documentUrl, { cache: 'no-cache' }));
-  // (The delivery reads the document's body itself: it gets a copy that nobody has read.)
-  keep(documentUrl, document.then((res) => res.clone()));
+  // (The delivery and the link each read the document's body themselves: each gets a copy that nobody has read.)
+  keep(documentUrl, document.then((res) => res.clone()), 2);
   const issued = document
     .then(async (res) => {
       if (!res.ok) return;
-      const doc = (await res.json()) as { api?: unknown; bootPack?: { url?: unknown } } | null;
+      const doc = (await res.json()) as { api?: unknown; pub?: unknown; bootPack?: { url?: unknown } } | null;
       const api = Array.isArray(doc?.api) ? doc.api[0] : undefined;
       if (typeof api === 'string') {
         const listUrl = new URL('/packs.json', new URL(api, pageUrl)).href;
         keep(listUrl, measured('the pack list (asked for by the entry)', platform(listUrl, { cache: 'no-cache' })));
+      }
+      const pub = Array.isArray(doc?.pub) ? doc.pub[0] : undefined;
+      if (typeof pub === 'string') {
+        // (The address as the link writes it: src/client/endpoints.)
+        const statusUrl = new URL(`${pub}/status.json`, pageUrl).href;
+        keep(statusUrl, measured("the server's status (asked for by the entry)", platform(statusUrl)));
       }
       const pack = doc?.bootPack?.url;
       if (opts.bootPack && typeof pack === 'string') {
@@ -119,10 +127,11 @@ export function deliveryAhead(platform: FetchFn, pageUrl: string, opts: { /** Fa
     fetch(input, init) {
       const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
       const href = method === 'GET' ? hrefOf(input, pageUrl) : null;
-      const answer = href !== null ? ahead.get(href) : undefined;
-      if (href !== null && answer) {
+      const kept = href !== null ? ahead.get(href) : undefined;
+      if (href !== null && kept) {
+        if (--kept.readers > 0) return kept.answer.then((res) => res.clone());
         ahead.delete(href);
-        return answer;
+        return kept.answer;
       }
       if (href !== null) passed.add(href);
       return platform(input, init);

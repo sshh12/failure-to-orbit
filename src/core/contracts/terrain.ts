@@ -325,10 +325,12 @@ export interface TerrainProvider {
    * of the point, at all contributing levels, so that the full-detail surface there is final; the slot then
    * holds the body as `loadBody` does (a body that is not loaded is loaded first). A moving vessel names the
    * same slot again and replaces its own disc instead of accumulating discs. Results as `loadBody`: an
-   * over-budget disc leaves the slot holding what it held before the call. `spacing`: only the levels whose
-   * samples stand at least that many metres apart. The surface there is then good to metres and NOT final.
+   * over-budget disc leaves the slot holding what it held before the call. `only`: a part of the levels, and the
+   * full-detail surface there is NOT final then. A number: those whose samples stand at least that many metres apart
+   * (a surface good to metres). 'stable': those the stable surface is made of (a wide disc of them is a few tiles, one
+   * of half the body's circumference the whole body).
    */
-  loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string, spacing?: number): Promise<TerrainLoadResult>;
+  loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string, only?: number | 'stable'): Promise<TerrainLoadResult>;
   /**
    * Promise `owner` the memory a disc of `radius` metres takes at the most, wherever on the body it lies, for what `slots` come
    * to pin: within it they are not refused, whatever others ask for. Decided at once; a refusal changes nothing. The
@@ -336,6 +338,12 @@ export interface TerrainProvider {
    */
   book?(owner: string, bodyId: string, radius: number, slots: readonly string[]): TerrainLoadResult;
   unbook?(owner: string): void;
+  /**
+   * True for a body this provider holds whole only in its coarsest levels: its stable surface is the one every other
+   * provider has only inside the discs that are in (`loadDisc`), and a coarser one elsewhere. Never so on a server.
+   * Absent: of no body.
+   */
+  regional?(bodyId: string): boolean;
   /**
    * Let go of a slot: the tiles it pinned become evictable, and a lazily served body that no slot holds any
    * more is RELEASED (every tile of it and its collision memo dropped; its synchronous queries throw again

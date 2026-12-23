@@ -2,8 +2,9 @@
  * The live AudioEngine (contract: src/core/contracts/audio.ts).
  *
  * Life cycle: init() parses and validates the audio sections of the DefLibrary, creates the AudioContext
- * and immediately holds it suspended (even where the browser's autoplay policy would let it run), decodes
- * every asset and builds the graph; resume() - called from the first real user gesture - starts sound.
+ * and immediately holds it suspended (even where the browser's autoplay policy would let it run) and builds the
+ * graph; resume() - called from the first real user gesture - starts sound. A sound is loaded when it is first
+ * wanted, or with the others by loadRest(); one that cannot be had is reported and stays silent alone.
  * A device that is slow to open is waited for (never abandoned). A machine without an audio output device
  * is tolerated: when creating the context or opening the device fails, or the device reports an error,
  * the context renders to `sinkId: { type: 'none' }` so the graph keeps running and probes keep working,
@@ -14,9 +15,9 @@
 import type { AudioBusName, AudioEngine, AudioFrame, AudioProbe } from '@/core/contracts/audio';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { levelsFromAnalyser, SILENT_LEVELS, type Levels } from './analysis';
-import { loadAssetBank } from './assets';
+import { createSoundAssets, type SoundAssets } from './assets';
 import { BUS_NAMES, parseAudioConfig, type AudioConfig } from './config';
-import { createAudioGraph, type AssetBank, type AudioGraph, type AudioGraphStats } from './graph';
+import { createAudioGraph, type AudioGraph, type AudioGraphStats } from './graph';
 import { SoundModel } from './model';
 
 export interface AudioEngineOptions {
@@ -35,7 +36,9 @@ export interface AudioEngineStatus {
 /** The engine plus read-only handles that labs and offline renders reuse (config, decoded assets). */
 export interface GameAudioEngine extends AudioEngine {
   readonly config: AudioConfig | null;
-  readonly bank: AssetBank | null;
+  readonly bank: SoundAssets | null;
+  /** Load every sound that was not wanted yet. Resolves when each is here or has failed. */
+  loadRest(): Promise<void>;
   readonly defs: DefLibrary | null;
   readonly status: AudioEngineStatus;
   /** The live context once init() has run (null when none could be created). */
@@ -60,12 +63,10 @@ export function createAudioEngine(options: AudioEngineOptions = {}): GameAudioEn
   let ctx: AudioContext | null = null;
   let config: AudioConfig | null = null;
   let defsRef: DefLibrary | null = null;
-  let bank: AssetBank | null = null;
+  let bank: SoundAssets | null = null;
   let graph: AudioGraph | null = null;
   let model: SoundModel | null = null;
   let analysers: Partial<Record<AudioBusName, AnalyserNode>> = {};
-  let assetsLoaded = 0;
-  let assetsTotal = 0;
   let resumeWanted = false;
   let volume = 1;
   let disposed = false;
@@ -159,7 +160,6 @@ export function createAudioEngine(options: AudioEngineOptions = {}): GameAudioEn
       if (config) throw new Error('AudioEngine.init called twice');
       config = parseAudioConfig(defs);
       defsRef = defs;
-      assetsTotal = Object.keys(config.assets).length;
       ctx = createContext();
       if (ctx && ctx.state === 'running' && !resumeWanted) await ctx.suspend();
       // The device failed while running: keep rendering on the null sink and try the device again later.
@@ -167,11 +167,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): GameAudioEn
         if (ctx) void toNullSink(ctx, 'audio device error');
       });
       mediaDevices?.addEventListener('devicechange', onDeviceChange);
-      const decodeCtx: BaseAudioContext = ctx ?? new OfflineAudioContext({ numberOfChannels: 2, length: 1, sampleRate: 48000 });
-      bank = await loadAssetBank(decodeCtx, config, assetsUrl, (p) => {
-        assetsLoaded = p.loaded;
-      });
       if (disposed || !ctx) return;
+      bank = createSoundAssets(ctx, config, assetsUrl, (m) => options.onError?.(`audio: ${m}`));
       graph = createAudioGraph(ctx, bank, config, { onProblem: (m) => options.onError?.(`audio: ${m}`) });
       graph.output.connect(ctx.destination);
       analysers = {};
@@ -184,6 +181,10 @@ export function createAudioEngine(options: AudioEngineOptions = {}): GameAudioEn
       model = new SoundModel(config, defs);
       // A gesture that arrived during init: start sound now (without blocking init on a slow device).
       if (resumeWanted) void engine.resume();
+    },
+
+    async loadRest() {
+      await bank?.rest();
     },
 
     async resume() {
@@ -233,8 +234,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): GameAudioEn
         state: ctx ? ctx.state : config ? 'closed' : 'uninitialised',
         sampleRate: ctx?.sampleRate ?? 0,
         buses,
-        assetsLoaded,
-        assetsTotal,
+        assetsLoaded: bank?.counts().here ?? 0,
+        assetsTotal: bank?.counts().total ?? 0,
         activeVoices: graph?.activeVoices() ?? 0,
       };
     },

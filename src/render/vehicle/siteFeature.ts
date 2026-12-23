@@ -114,9 +114,11 @@ export interface SiteFeature extends RenderFeature, TemporalFeature {
    * Ask AHEAD for the textures of the structures of a site's pads (`padId` absent = of every pad of the site;
    * no argument = of every site). Without it a pad's textures are asked for when the pad is first within the
    * draw distance of the camera or of a vessel of the snapshot (a craft on the pad is in the scene, and so is
-   * the pad, while the camera is still far). The page is not idle until what was asked for is in.
+   * the pad, while the camera is still far). The page is not idle until what was asked for is in. Resolves when the pads
+   * can be seen: their structures placed and every map on screen, as its reduced copy where it has one (or reported as
+   * not to be had).
    */
-  askTextures(siteId?: string, padId?: string): void;
+  askTextures(siteId?: string, padId?: string): Promise<void>;
 }
 
 /**
@@ -245,8 +247,11 @@ interface SiteRuntime {
   target: { arms: number; crewArm: number };
   seen: boolean;
   override: Partial<SiteState> | null;
-  /** The textures of the pad's structures have been asked for (the pad is in the scene). */
-  texturesAsked: boolean;
+  /** The textures of the pad's structures have been asked for (the pad is in the scene): when it can be seen. */
+  texturesSeen: Promise<unknown> | null;
+  /** Its structures are placed, or could not be built. */
+  over: Promise<void>;
+  end(): void;
   /** The camera's distance from the pad's centre this frame, m (Infinity: its body is not in the frame). */
   distance: number;
   /**
@@ -317,7 +322,9 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
     const north = v3.cross(up, east);
     const padHeight = elevationOf(site, pad);
     const centre = v3.scale(up, body.radius + padHeight);
-    return { site, pad, centre, up, east, north, padHeight, placed: null, structures: 'none', building: new Map(), state: { night: 0, arms: 1, crewArm: 1 }, target: { arms: 1, crewArm: 1 }, seen: false, override: null, texturesAsked: false, distance: Infinity, radius: 0, lampRadius: 0, pendingLods: 0, culled: false };
+    let end: () => void = () => undefined;
+    const over = new Promise<void>((resolve) => (end = resolve));
+    return { site, pad, centre, up, east, north, padHeight, placed: null, structures: 'none', building: new Map(), state: { night: 0, arms: 1, crewArm: 1 }, target: { arms: 1, crewArm: 1 }, seen: false, override: null, texturesSeen: null, over, end, distance: Infinity, radius: 0, lampRadius: 0, pendingLods: 0, culled: false };
   };
 
   /** (A structure is built on the ground where it stands: the placement is part of what it is. Two alike are one.) */
@@ -387,6 +394,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
   const failed = (rt: SiteRuntime, e: unknown): void => {
     if (rt.structures !== 'building') return;
     rt.structures = 'failed';
+    rt.end();
     coreOf(ctx).reportError(`site "${rt.site.id}", pad "${rt.pad.id}": ${e instanceof Error ? e.message : String(e)}`);
   };
 
@@ -459,7 +467,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
             if (!source.step(frameIndex, () => {
               if (!take(meshBytes(model.lods[lod]!), `site.${model.name}.lod${lod}`)) return;
               const h = write(model, lod, rt);
-              if (rt.texturesAsked) h.requestTextures();
+              if (rt.texturesSeen) void h.requestTextures();
               m.lods[name]![lod] = h;
               m.pending.delete(key);
               rt.pendingLods--;
@@ -549,12 +557,11 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
       }
     }
     rt.structures = 'ready';
-    if (rt.texturesAsked) requestTextures(rt);
+    if (rt.texturesSeen) void requestTextures(rt);
+    rt.end();
   };
 
-  const requestTextures = (rt: SiteRuntime): void => {
-    for (const pl of rt.placed ?? []) for (const h of Object.values(pl.models.lods).flat()) h?.requestTextures();
-  };
+  const requestTextures = (rt: SiteRuntime): Promise<unknown> => Promise.all((rt.placed ?? []).flatMap((pl) => Object.values(pl.models.lods).flat().map((h) => h?.requestTextures())));
 
   /**
    * The pad is in the scene (or is asked for ahead): its structures' geometry is asked for, and the textures of
@@ -562,11 +569,12 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
    * is touched at the feature's start (request vehicle-pad-14 for the textures, cold-start for the geometry:
    * from the menu's orbit no pad is in the scene, and nothing is asked for).
    */
-  const askTextures = (rt: SiteRuntime): void => {
-    if (rt.texturesAsked) return;
-    rt.texturesAsked = true;
-    askStructures(rt);
-    requestTextures(rt);
+  const askTextures = (rt: SiteRuntime): Promise<unknown> => {
+    if (!rt.texturesSeen) {
+      rt.texturesSeen = rt.over.then(() => requestTextures(rt));
+      askStructures(rt);
+    }
+    return rt.texturesSeen;
   };
 
   /**
@@ -618,8 +626,8 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
       if (pads.length === 0) throw new Error(padId === undefined ? `site feature: unknown site "${id}"` : `site feature: unknown pad "${padId}" of site "${id}"`);
       for (const rt of pads) rt.override = patch;
     },
-    askTextures(id, padId) {
-      for (const rt of sites) if ((id === undefined || rt.site.id === id) && (padId === undefined || rt.pad.id === padId)) askTextures(rt);
+    async askTextures(id, padId) {
+      await Promise.all(sites.filter((rt) => (id === undefined || rt.site.id === id) && (padId === undefined || rt.pad.id === padId)).map(askTextures));
     },
 
     init(c) {
@@ -686,7 +694,7 @@ export function createSiteFeature(options: SiteFeatureOptions = {}): SiteFeature
         if (!pose) continue;
         const drawn = v3.dist(pose.cameraFixed, rt.centre) <= drawDistance;
         // In the scene: in the camera's reach, or a vessel is at it while the camera is still on its way.
-        if (!rt.texturesAsked && (drawn || vesselNear(rt, snapshot, vesselsFixed))) askTextures(rt);
+        if (!rt.texturesSeen && (drawn || vesselNear(rt, snapshot, vesselsFixed))) void askTextures(rt);
         // (A pad whose structures are not all in yet is not drawn: whole or not at all.)
         if (!drawn || !rt.placed) continue;
         // ---- the pad's cull, once for the whole pad: can it, its shadow or its lamps' light be in the view?

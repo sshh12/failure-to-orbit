@@ -28,7 +28,6 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
 import { homeBodyId } from '@/core/defs/home';
 import { padLocationOf, padOf, padsOf } from '@/core/defs/sites';
-import type { GpuHandle } from '@/core/gpu/device';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import {
@@ -152,7 +151,6 @@ export interface MenuDeps {
   canvas: HTMLCanvasElement;
   uiRoot: HTMLElement;
   defs: DefLibrary;
-  gpu: GpuHandle;
   /** The shared universe: its stores and its commands, whether or not a server answers. */
   lobby: ShellSession;
   /** The page's own universe, or what stands for it until its session is made (pendingSession.ts: the title is on the page before the height authority). */
@@ -175,8 +173,9 @@ export interface MenuDeps {
   terrain(): TerrainProvider | null;
   /**
    * The renderer, once it exists: the shell is made BEFORE it, so that the title's wordmark and status line stand
-   * while the scene is built (the page shows real progress from its first moment). Until then
-   * no frame is asked of this host and the scrim rectangles wait.
+   * while the scene is built and the player may already choose. UNTIL THE FIRST `frame` this host asks nothing of the
+   * scene: only the stores, `takeSeat`, `leaveSeat` and `focusMoved` are used before it, and a launch chosen by then
+   * begins its flight down with that frame.
    */
   renderer(): CoreRenderer | null;
   input: InputSystem;
@@ -189,15 +188,14 @@ export interface MenuDeps {
   /** The gates of the transit that are the scene's: the simulation has the ground under the craft; the craft's models can be drawn; the near sea can (else the far one stands in). */
   gates(): { ground: boolean; models: boolean; sea: boolean };
   /**
-   * A transit's camera flight begins, to a pad of a site on `bodyId`: what its arrival will show is asked for now,
-   * ahead of the camera (the destination's material set, the pad's structures and maps, the craft's).
+   * A transit's camera flight begins: what its arrival will show is asked for now, ahead of the camera (the pad's
+   * ground, structures and maps, the craft's).
    */
-  transitBegins?(request: SpawnRequest, bodyId: string): void;
+  transitBegins?(request: SpawnRequest): void;
   /**
    * THE SHELL'S FOCUS MOVED (every `frame` intent: the craft, the site and the pad its screen is about - the craft
    * "Choose a craft" opens on or the player moves to, the pad "Choose a pad" recommends or the player picks): their
-   * data is asked for now, so that a launch of them finds it on its way (the lead's word of 2026-12-08: the ask at
-   * the key aimed at the home pad lc-1 while the list opens on the beginner's craft, whose pad is another).
+   * data is asked for now, so that a launch of them finds it in or on its way.
    */
   focusMoved?(vehicleId: string | null, siteId: string | null, padId: string | null): void;
   /**
@@ -241,6 +239,8 @@ export interface MenuHost {
   readonly owns: boolean;
   /** True once the opening move is over: the view has looked along the home pad's bearing and come round to the menu's framing. */
   readonly opened: boolean;
+  /** True once the player has gone on from the title: nobody looks at its picture any more. */
+  readonly leftTitle: boolean;
   /** True while the flight menu stands over the live flight (the flight's own panels make room for it). */
   readonly flightMenuOpen: boolean;
   /** The view at the present bearing is final (game.ts, under the boot): the opening move goes on. */
@@ -256,7 +256,9 @@ export interface MenuHost {
    * of its own, 20 to 30 ms of one task); null when the menu has not analysed that vehicle.
    */
   vehicleFacts(vehicle: VehicleDef): { massWet: number; diameter: number; height: number } | null;
-  /** True while a transit's camera flight is on (the launch key to the hand-over). */
+  /** True while a player waits for a ship: a transit, or a seat being taken again. */
+  readonly joining: boolean;
+  /** True from the launch key to the hand-over (a transit's camera flight, or the wait for the scene before it). */
   readonly inTransit: boolean;
   /** Where the craft of a running transit will stand (ROOT), until it is in the picture itself: its ground is due before it is. Else null. */
   readonly awaitedAt: Vec3 | null;
@@ -273,8 +275,7 @@ export interface MenuHost {
   /**
    * WHAT THE MENU WILL OPEN ON, by the shell's own functions (src/shell `offeredVehicles`, `recommendedPad`): the
    * craft "Choose a craft" opens on and the pad "Choose a pad" recommends for it now. The page asks ahead for
-   * their data at the title's key (the lead's word of 2026-12-08: the ask was aimed at the home pad lc-1 while the
-   * list opens on the beginner's craft, whose pad is another). Null when no craft is offered or no pad takes it.
+   * their data. Null when no craft is offered or no pad takes it.
    */
   openingChoice(): { vehicleId: string; site: string; pad: string } | null;
   /**
@@ -296,11 +297,6 @@ export interface MenuHost {
    * what is drawn until `afterRender` says the stage changed (stageFade.ts `hold`).
    */
   stageHeld(): boolean;
-  /**
-   * True once the turntable's craft has been drawn whole on its ground on this page (game.ts: what the page asks
-   * behind the hero - the home bodies' heights, the full maps - waits for it, or for a flight).
-   */
-  readonly heroArrived: boolean;
   /** After the frame is drawn: true when it changed what the stage draws in one step (no glide carried it) - the kept frame is to be blended away over it. */
   afterRender(): boolean;
   /** After the frame: the shell's own update, and the flight menu's key. */
@@ -378,6 +374,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const opening: { phase: 'warm' | 'settle' | 'done'; k: number } = { phase: 'warm', k: 1 };
   const turntable = { yaw: 2.2, zoom: 1, drift: 0 };
   let transit: TransitRun | null = null;
+  /** A launch asked for before the scene's first frame: its flight down begins with that frame. */
+  let asked: { request: SpawnRequest; startView: StartView; vesselId: string | null; autopilot: boolean } | null = null;
   let lastTransit: (TransitRun & { handOverEv: number; handOverTarget: number; handOverAt: number }) | null = null;
 
   const ev = (): number => core().exposureInfo().ev100;
@@ -616,7 +614,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   const stageSeen = new Set<string>();
   /** The cover was shown over the last frame (its end is a change of the stage: `afterRender`). */
   let coverShown = false;
-  /** The turntable's craft was drawn whole on its ground (`MenuHost.heroArrived`). */
+  /** The turntable's craft was drawn whole on its ground (the hooks). */
   let heroArrived = false;
   /** Covers ended with the stage whole, and left (the hero changed first), for the hooks. */
   const coverCounts = { whole: 0, left: 0 };
@@ -655,7 +653,8 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
 
   const drawnStage = (): HeroShown => {
     const none = { vehicleId: null, siteId: null, padId: null };
-    if (!owns || transit) return { subject: 'flight', ...none, arriving: null };
+    if (!owns || transit || asked) return { subject: 'flight', ...none, arriving: null };
+    if (!snap) return { subject: 'earth', ...none, arriving: { unit: 'pieces', done: 0, total: null } };
     const a = deps.stageArrival();
     const ground: HeroShown['arriving'] = { unit: 'pieces', done: a.heightsAnswered, total: a.heightsAsked > 0 ? a.heightsAsked : null };
     // (A site whose pads all state their elevation needs no height of its body: its ground is the terrain's tiles.)
@@ -862,7 +861,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     lastTransit = null;
     glide = null;
     settleGlide();
-    deps.transitBegins?.(request, s.bodyId);
+    deps.transitBegins?.(request);
   };
   /** The view leaves the lost craft for the menu's orbit, where a transit is planned from. */
   const leaveWreck = (): void => {
@@ -923,7 +922,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   /** The rectangles the shell published while no renderer existed: handed over with the first frame. */
   let scrimWaiting: readonly ScrimRect[] | null = null;
   const publishScrim = (rects: readonly ScrimRect[]): void => {
-    const renderer = deps.renderer();
+    const renderer = snap ? deps.renderer() : null;
     if (!renderer) {
       scrimWaiting = rects;
       return;
@@ -933,8 +932,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       renderer.resources.reset('ui.scrimRects');
       return;
     }
-    scrimBuffer ??= deps.gpu.device.createBuffer({ label: 'menu.scrimRects', size: UI_SCRIM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    writeScrimRects(deps.gpu.device, scrimBuffer, rects);
+    const { device } = renderer.context;
+    scrimBuffer ??= device.createBuffer({ label: 'menu.scrimRects', size: UI_SCRIM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    writeScrimRects(device, scrimBuffer, rects);
     renderer.resources.publish('ui.scrimRects', scrimBuffer);
   };
 
@@ -1003,7 +1003,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     intent(i) {
       switch (i.kind) {
         case 'frame': {
-          if (transit || !owns) return;
+          if (transit || asked || !owns) return;
           deps.focusMoved?.(i.vehicleId !== null && presentable.has(i.vehicleId) ? i.vehicleId : null, i.siteId, i.padId);
           // The turntable shows the display craft of the vehicle on a pad of the home site that nobody has, or the
           // craft the view follows when it is of that vehicle; a vehicle with neither is listed over the planet.
@@ -1026,6 +1026,11 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           // (A transit begun under the turntable's cover sets off from the pose of the frame the cover holds.)
           leaveCover();
           seatIn = i.practice ? deps.practice : deps.lobby;
+          if (!snap) {
+            asked = { request: i.request, startView: startViewOf(i), vesselId: null, autopilot: false };
+            deps.focusMoved?.(i.request.vehicleId, i.request.site, i.request.pad);
+            return;
+          }
           if (i.again) {
             leaveWreck();
             deps.leaveSeat();
@@ -1041,6 +1046,10 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           return;
         case 'spawnAcknowledged':
           acknowledged.push(i.vesselId);
+          if (asked) {
+            asked.vesselId = i.vesselId;
+            if (seatIn === deps.lobby) deps.takeSeat(i.vesselId, asked.request.name);
+          }
           if (transit) {
             transit.acknowledged = true;
             transit.vesselId = i.vesselId;
@@ -1049,7 +1058,13 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           return;
         case 'riseBack':
           if (transit && i.reason === 'skip') transit.speed = 4;
-          else if (transit) {
+          else if (asked) {
+            if (i.reason === 'skip') return;
+            const seat = asked.vesselId;
+            asked = null;
+            deps.leaveSeat();
+            if (seat !== null) void leaveSeat(seatIn.universe, (m) => deps.reportError(`menu: ${m}`));
+          } else if (transit) {
             // A transit turned round: the seat it was flying to, landed and never flown, is left by the Leave's own
             // command (seatLeaving.ts; B33: the pad then stood "Taken · by a briefing" for a craft nobody flew to).
             const seat = seatToLeave(i, snap?.activeVesselId ?? null, transit.vesselId);
@@ -1064,6 +1079,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
           return;
         case 'autopilot':
           if (transit) transit.autopilot = !transit.autopilot;
+          else if (asked) asked.autopilot = !asked.autopilot;
           return;
         case 'leave':
           riseToMenu();
@@ -1093,6 +1109,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
   });
 
   shellMade = shell;
+  const leftTitle = (): boolean => !['boot', 'gate', 'title'].includes(shell.machine.state().main);
 
   // (The server's rules arrive with the session: the crafts are judged under them a piece a frame, not in a key's handler.)
   const offRules = deps.lobby.stores.rules.subscribe(() => void warmAnalyses.push(...warmUnder(deps.lobby)));
@@ -1283,6 +1300,9 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     get flightMenuOpen() {
       return shell.machine.state().main === 'flightMenu';
     },
+    get leftTitle() {
+      return leftTitle();
+    },
     viewSettled() {
       if (opening.phase === 'warm') opening.phase = 'settle';
     },
@@ -1295,16 +1315,16 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       return fixedToRoot(bodyOf(transit.site), padFrame(transit.site, transit.request.pad).position);
     },
     get inTransit() {
-      return transit !== null;
+      return transit !== null || asked !== null;
+    },
+    get joining() {
+      return transit !== null || asked !== null || resuming !== null;
     },
     stageMayChange() {
       return owns && transit === null && glide === null && lastStage !== '' && lastStage !== askedKey();
     },
     stageHeld() {
       return owns && transit === null && cover !== null && cover.phase === 'held';
-    },
-    get heroArrived() {
-      return heroArrived;
     },
     afterRender() {
       const now = stageKey(drawnStage());
@@ -1387,6 +1407,12 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       snap = snapshot;
       if (scrimWaiting) publishScrim(scrimWaiting);
       if (!owns) return null;
+      if (asked) {
+        const { request, startView, vesselId, autopilot } = asked;
+        asked = null;
+        startTransit(request, startView);
+        Object.assign(transit!, { acknowledged: vesselId !== null, vesselId, autopilot });
+      }
       orbitT += realDt;
       if (opening.phase === 'settle') {
         // Less motion: the view is on the menu's framing at once (the warm look has done its work).
@@ -1408,6 +1434,12 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       if (flightMenuPressed && shell.hooks().main === 'flight') shell.openFlightMenu();
       // One piece of the analyses a frame, from the shell's first frame on (the boot's frames, behind the title).
       warmAnalyses.shift()?.();
+      if (!snap && (asked || resuming !== null)) {
+        const words = resuming !== null ? 'Joining your ship' : asked!.vesselId === null ? 'Securing the range · waiting for the launch to be confirmed' : 'The craft is on its pad · preparing the view';
+        shell.transitStatus(asked?.autopilot ? `${words} · The autopilot flies from the pad` : words, true);
+      }
+      // (The look along the first dive's bearing is the title's: a player who has left it is shown the menu's own framing.)
+      if (opening.phase === 'warm' && snap && leftTitle()) opening.phase = 'settle';
       shell.update(realDt);
       if (deps.comeBack.flight !== null) takeUpAgain(deps.comeBack.flight, realDt);
       const seat = !owns && snap ? snap.vessels.find((v) => v.id === snap!.activeVesselId) : undefined;
@@ -1442,7 +1474,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
       homePad: homePad.id,
       transit: transit ? { u: transit.u, holding: transit.holding, acknowledged: transit.acknowledged, site: transit.request.site, pad: transit.request.pad } : null,
       lastTransit: lastTransit ? { steps: lastTransit.steps.slice(), bounds: lastTransit.bounds.slice(), frameMs: lastTransit.frameMs.slice(), handOverEv: lastTransit.handOverEv, handOverTarget: lastTransit.handOverTarget, secondsSince: (performance.now() - lastTransit.handOverAt) / 1000, evNow: ev(), site: lastTransit.request.site, pad: lastTransit.request.pad, startView: lastTransit.startView, ground: lastTransit.ground } : null,
-      sun: { elevationDeg: sunElevation(site), night: isNight(site) },
+      sun: snap ? { elevationDeg: sunElevation(site), night: isNight(site) } : null,
       context: input.context,
     }),
     dispose() {

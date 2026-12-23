@@ -41,6 +41,9 @@ function recordingStore() {
   const asked = new Set<string>();
   const coarse = new Map<string, string>();
   let models = 0;
+  /** The maps' reduced copies are on screen: all at once, when the test says so. */
+  let show: () => void = () => undefined;
+  const shown = new Promise<void>((resolve) => (show = resolve));
   // THE FRAME'S ONE BUDGET OF BYTES, kept as the render core keeps it: the store's own maps
   // written in bands at the frame's beginning (`uploadFrame`, before the features' `prepare`; here when a batch
   // begins a frame of a new index) and every feature's own writes taken from what they left (`takeUploadBytes`).
@@ -79,9 +82,9 @@ function recordingStore() {
         boundsRadius: 1,
         triangles: data.lods.map((l) => l.indices.length / 3),
         requestTextures() {
-          if (done) return;
+          if (!done) for (const m of data.materials) for (const f of Object.values(m.textures ?? {})) if (f) asked.add(f);
           done = true;
-          for (const m of data.materials) for (const f of Object.values(m.textures ?? {})) if (f) asked.add(f);
+          return shown;
         },
         destroy() {},
       };
@@ -91,8 +94,8 @@ function recordingStore() {
       begin(frame: FrameContext) {
         beginFrame(frame.frameIndex);
       },
-      add(model: { requestTextures(): void }) {
-        model.requestTextures();
+      add(model: { requestTextures(): Promise<void> }) {
+        void model.requestTextures();
       },
       finish() {},
       drawGBuffer() {},
@@ -107,7 +110,7 @@ function recordingStore() {
   };
   /** A map of 2048 x 2048 asked of the store's loads (written in bands under the frame's budget, then its mips); resolves when it is shown whole. */
   const loadMap = (url: string): Promise<void> => new Promise((resolve) => loads.request(url, null, false, () => resolve()));
-  return { meshes, asked, coarse, models: () => models, loads, loadMap };
+  return { meshes, asked, coarse, models: () => models, loads, loadMap, show: () => show() };
 }
 
 /**
@@ -256,7 +259,8 @@ describe('when the vehicle feature asks for textures', () => {
     const vehicles = presentableVehicles(defs);
     const empty = { ...pad, vessels: [] };
     const eye = overPad(pad, Object.keys(defs.sites)[0]!, padsOf(Object.values(defs.sites)[0]!)[0]!.id, 800_000);
-    feature.askTextures(vehicles[0]!.id);
+    let seen = false;
+    const ahead = feature.askTextures(vehicles[0]!.id).then(() => (seen = true));
     // (Asked: busy until the parts are in; their maps are asked for as each part comes in.)
     expect([store.models(), feature.isIdle!()]).toEqual([0, false]);
     let next = await framesUntilIdle(feature, (i) => frameOf(empty, eye, i), 0);
@@ -264,18 +268,23 @@ describe('when the vehicle feature asks for textures', () => {
     const oneModels = store.models();
     expect([one > 0, oneModels > 0]).toEqual([true, true]);
     for (const p of vehicles[0]!.parts) expect(feature.partVisual(p.def), `the part ${p.def} is in`).toBeDefined();
-    feature.askTextures();
+    // It answers when the craft can be seen: the parts in AND their maps on screen, not when both are asked for.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toBe(false);
+    store.show();
+    await ahead;
+    void feature.askTextures();
     next = await framesUntilIdle(feature, (i) => frameOf(empty, eye, i), next);
     expect(store.asked.size).toBeGreaterThanOrEqual(one);
     expect(store.models()).toBeGreaterThanOrEqual(oneModels);
     // Asking again asks for nothing.
-    feature.askTextures();
+    void feature.askTextures();
     expect(feature.isIdle!()).toBe(true);
     for (const v of vehicles) {
       const s = recordingStore();
       const f = createVesselVisualFeature({ models: directModelSource(defs) });
       f.init!(contextFor(s));
-      f.askTextures(v.id);
+      void f.askTextures(v.id);
       await framesUntilIdle(f, (i) => frameOf(empty, eye, i), 0);
       console.log(`  vehicle "${v.id}": ${s.asked.size} maps, ${mb(s.asked, coarseTextureFile).toFixed(2)} MB reduced, ${mb(s.asked).toFixed(2)} MB full`);
     }
@@ -418,9 +427,14 @@ describe('when the site feature asks for textures', () => {
     const store = recordingStore();
     const feature = createSiteFeature({ padElevation: () => 0, models: directModelSource(defs), materialSet });
     feature.init!(contextFor(store));
-    feature.askTextures(Object.keys(defs.sites)[0]!);
+    let seen = false;
+    const ahead = feature.askTextures(Object.keys(defs.sites)[0]!).then(() => (seen = true));
     expect([store.models(), feature.isIdle!()]).toEqual([0, false]);
     await framesUntilIdle(feature, (i) => frameOf({ ...pad, vessels: [] }, overPad(pad, Object.keys(defs.sites)[0]!, padsOf(Object.values(defs.sites)[0]!)[0]!.id, 800_000), i), 0);
     expect([store.models() > 0, store.asked.size > 0]).toEqual([true, true]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toBe(false);
+    store.show();
+    await ahead;
   }, 120_000);
 });

@@ -94,7 +94,7 @@ class SocketLink implements PlayerLink {
     const known = new Promise<void>((resolve, reject) => ([opened, refused] = [resolve, reject]));
     this.inner = createUniverseLink({
       defs,
-      ground: { sets, source: tiles },
+      ground: { sets, bakeOf: async (set) => (await tiles.manifest(set)).contentHash },
       platform: {
         fetch: server.fetch,
         endpointsUrl: server.endpointsUrl,

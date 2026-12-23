@@ -29,7 +29,7 @@
  * title's picture is drawn with - terrain, ocean, sky, atmosphere - start before the first frame, side by side,
  * and the first frame waits for the pipelines that picture draws with alone (the core's, the terrain's, the sky's,
  * the air's: `renderer.warm({ first })`; the ocean begins its near sea after its first frame); the craft, the
- * pads, the effects, the cabin and the map start behind it, one at a time with a frame between two, and the title's key waits for all of them. The
+ * pads, the effects, the cabin and the map start behind it, one at a time with a frame between two, and a ship waits for all of them. The
  * direct path starts every feature before its first frame, one after the other, as its pages were recorded.
  *
  * Two test facilities live in the loop and write no simulation state: picture stops (pictureStops.ts: the
@@ -46,9 +46,6 @@ import type { MapUpdateResult } from '@/core/contracts/ui';
 import type { GpuHandle } from '@/core/gpu/device';
 import { createAudioEngine, type GameAudioEngine } from '@/audio';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
-import { padLocationOf } from '@/core/defs/sites';
-import { latLonToDir } from '@/core/geo/cubeSphere';
-import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import { buildAudioListener, buildLodObservers, createCameraInputMapper, createChaseRig, createCockpitRig, createMapRig, createPortRig, createViewManager, smoothBlend, vesselComRoot, type ChaseRig, type CockpitRig, type ViewFrame, type ViewManager } from '@/camera';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Quat } from '@/core/math/quat';
@@ -59,7 +56,6 @@ import { spanText } from '@/core/spans';
 import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
 import { createFlightController, createInputSystem, DEFAULT_BINDINGS, DEFERRED_ACTIONS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
-import { cockpitLayouts } from '@/render/cockpit';
 import { coreOf, createRenderer, type CoreRenderer, type TextureUploadFrame } from '@/render/core';
 import { createSession, rehearse } from '@/session';
 import { DEFAULT_STREAMER_OPTIONS } from '@/render/terrain';
@@ -78,7 +74,9 @@ import { createGpuBallast, type GpuBallast } from './ballast';
 import { prepareAppGraphics, startAppGraphics, type AppGraphics } from './graphics';
 import { createStageFade } from './stageFade';
 import { handOverPresented } from './handOverView';
-import { holdHomeHeights, homeTerrainBodies, type HomeHeights } from './homeHeights';
+import type { ArrivalReport, Arrivals } from './arrivals';
+import { groundOf, pageRows, placeRows, wholeGround, type ArrivalSources, type Place } from './arrivalTable';
+import { createHomeHeights, homeTerrainBodies, type HomeHeights } from './homeHeights';
 import { joinLink } from './joinLink';
 import { createLaunchRehearsal, type LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport, LoadingScreen, StepProgress } from './loading';
@@ -161,9 +159,10 @@ const count = (n: number): string => Math.round(n).toLocaleString('en-US');
  * still compiling when it was over; the boot pack (asked for, with the reader); the graphics profile (the table
  * and the canvas's settle begun at `from`, beside the starts; the canvas settled; the profile applied by `to`);
  * the wait for the pipelines made ahead of the first frame (`renderer.warm()` of what has started by then); the
- * first frame; the starts behind it from the first to the last; the moment the key is offered; the shader
- * modules created and compiling at each change (`[ms, created, compiling]`); and THE DISPLAY'S FRAME INTERVALS
- * from the first frame until FRAMES_AFTER_KEY_MS after the key is offered (`[the frame's time, its interval]`).
+ * first frame; the starts behind it from the first to the last; the moment the key is offered, and the moment the
+ * picture is final; the shader modules created and compiling at each change (`[ms, created, compiling]`); and THE
+ * DISPLAY'S FRAME INTERVALS from the first frame until FRAMES_AFTER_PICTURE_MS after the picture is final (`[the
+ * frame's time, its interval]`).
  */
 export interface BootTimeline {
   core: { from: number; to: number; shaderModules: number };
@@ -174,11 +173,12 @@ export interface BootTimeline {
   firstFrame: number | null;
   behind: { from: number; to: number } | null;
   play: number | null;
+  picture: number | null;
   compilations: [number, number, number][];
   frames: [number, number][];
 }
-/** How long after the key is offered the boot's timeline keeps the display's frame intervals, ms (the home bodies' heights are asked for at the offer). */
-const FRAMES_AFTER_KEY_MS = 6000;
+/** How long after the picture is final the boot's timeline keeps the display's frame intervals, ms. */
+const FRAMES_AFTER_PICTURE_MS = 6000;
 
 /** A display interval counts as long from here, ms (two periods of a 60 Hz display: a frame the display showed twice). */
 export const LONG_INTERVAL_MS = 33;
@@ -223,7 +223,10 @@ export interface LongInterval {
 export interface GameDeps {
   canvas: HTMLCanvasElement;
   uiRoot: HTMLElement;
-  gpu: GpuHandle;
+  /** The graphics device, on its way: the page's link and its title do not wait for it. */
+  gpu: Promise<GpuHandle>;
+  /** What this page asks for and when (arrivals.ts); the game adds the rows of the menu path. */
+  arrivals: Arrivals;
   defs: DefLibrary;
   scenarioId: string;
   settings: AppSettings;
@@ -254,8 +257,10 @@ export interface GameDeps {
   menu?: {
     /** The platform of the shared universe (universePlatform.ts), given how the page reloads itself; null: this page has no game server. */
     universe: ((reload: () => void) => UniversePlatform) | null;
-    /** The boot's steps as the title's status line reports them (bootProgress.ts), and whether Play may open. */
+    /** The boot's steps as the title's status line reports them (bootProgress.ts), and whether its key may be used. */
     boot(): BootProgress;
+    /** The menu is on the page, long before the scene behind it. */
+    made(menu: MenuHost): void;
     /** The settings the menu hosts beside its own (graphics.ts fills `graphics` when the model is built). */
     settings: SettingsHost;
     /** The cards' pictures, `id -> URL`. */
@@ -305,8 +310,8 @@ export interface Game {
   busyFeatures(): string[];
   /** The launch's rehearsal (menu path; launchRehearsal.ts): its state, its slices by phase and their time; null on the direct path. */
   rehearsal(): LaunchRehearsalReport | null;
-  /** When (ms, the page's clock) and why what waits behind the turntable's craft was asked for (the home bodies' heights, the full maps); null before. */
-  behindHero(): { at: number; why: string } | null;
+  /** The page's table as it stands: what was asked for, when, and when it was in. */
+  arrivals(): ArrivalReport[];
   /** The frames that came late, the latest 512 (`LongInterval`). */
   longIntervals(): LongInterval[];
   /** Latest presented snapshot and camera. */
@@ -324,7 +329,7 @@ export interface Game {
   setCinema(options: CinemaOptions): CinemaState;
   /** Frames presented since the loop started (the frames under the loading screen included). */
   readonly frames: number;
-  /** True until the loading screen has gone: the simulation is held and the controls are ignored. */
+  /** True until the picture at the start is final. Under the loading screen (the direct path) the simulation is held and the controls are ignored; a menu is used meanwhile. */
   readonly loading: boolean;
   /** Resolves when the view at the start position is final and the loading screen has faded. */
   readonly revealed: Promise<void>;
@@ -375,7 +380,7 @@ export async function createGame(deps: GameDeps): Promise<Game> {
 }
 
 async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void }) => void): Promise<Game> {
-  const { canvas, uiRoot, gpu, defs, scenarioId, settings, reportError, loading } = deps;
+  const { canvas, uiRoot, defs, scenarioId, settings, reportError, loading, arrivals } = deps;
 
   // ---------------------------------------------------------------------------------------------- input
   // Windowed and uncaptured unless asked for (`?capture=1`): every binding works without the keyboard lock (they
@@ -426,7 +431,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
             leaving = true;
             location.reload();
           }),
-          ground: { sets: homeTerrainBodies(defs).map((id) => defs.bodies[id]!.terrain!.tileset), source: deps.delivery.files },
+          ground: { sets: homeTerrainBodies(defs).map((id) => defs.bodies[id]!.terrain!.tileset), bakeOf: (set) => deps.delivery.bakeOf(set) },
           reportError,
           onFlightEnd: (end) => menu?.endFlight(end),
         })
@@ -438,8 +443,33 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   let leaving = false;
   /** A craft of the shared universe the pilot has the seat of: its session is shown as soon as it holds the seat. */
   let seatOf: { vesselId: string; name: string } | null = null;
+  const homeBodies = deps.menu ? homeTerrainBodies(defs) : [];
+  /** The rest of the game exists and frames are drawn: what the menu's host may use of it (menu.ts `MenuDeps.renderer`). */
+  let sceneUp = false;
+  // WHAT THE PAGE ASKS FOR, AND WHEN: the one table (arrivals.ts, arrivalTable.ts).
+  let haveGround: (g: { terrain: TerrainAuthority; heights: HomeHeights }) => void = () => undefined;
+  const sources: ArrivalSources = {
+    defs,
+    delivery: deps.delivery,
+    ground: new Promise((resolve) => (haveGround = resolve)),
+    homeBodies,
+    slots: new Set(),
+    features: () => features,
+    sounds: () => audio.loadRest(),
+    reportError,
+  };
+  const goingTo = (place: Place): void => arrivals.add(...placeRows(sources, place));
+  if (deps.menu) arrivals.add(...pageRows(sources));
   makeMenu();
-  if (deps.menu) bootStep('the shell (the title is on the page)', gameFrom);
+  const playFrom = performance.now();
+  if (deps.menu && menu) {
+    // THE TITLE HAS ITS KEY NOW: every screen behind it is the page's own, the server is asked for beside them, and
+    // what needs the scene says that it is on its way.
+    menu.shell.booted();
+    menu.shell.gatePassed();
+    deps.menu.made(menu);
+    bootStep('the shell (the title is on the page, with its key)', gameFrom);
+  }
   /** The graphics profile and the Settings screen's model (menu path; graphics.ts). */
   let graphics: AppGraphics | null = null;
   // THE BOOT PACK: asked for by the boot as soon as the page knows where its
@@ -456,18 +486,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // --------------------------------------------------------------------------------------- height authority
   // THE DIRECT PATH: started here and awaited below the renderer; its pinned pyramids (levels 0 to the resident
   // level of the launch system's bodies: the largest read of the boot) cross the network while the render core
-  // is made. THE MENU PATH READS NOTHING AT THE AUTHORITY'S CREATION
-  // (`preload: []`; those pyramids were 99.66 MB before the session and the features could be made): the session
-  // and the features are made at once, and the home bodies are asked for beside the features' starts and held
-  // for the page's life (homeHeights.ts). THE FIRST FRAME OF THE SCENE WAITS FOR NO HEIGHT: the terrain feature
-  // draws a body the authority does not hold from its tiles (terrain-render's
-  // 62082888: before it the page stopped in its first frame with the authority's own word, the cold-start
-  // builder's run s1). The sites' body is waited for only by what stands on it at the natural height of the
-  // ground (a turntable on a pad that states no elevation: menu.ts `displayCraft`), a launch (the session's own
-  // request for the pad's disc, the transit's gate), the ground cover and the rocks about the camera. The
-  // step counts the tiles and files the authority has asked of its source against those it has been answered.
-  const homeBodies = deps.menu ? homeTerrainBodies(defs) : [];
-  let homeHeights: HomeHeights | null = null;
+  // is made. THE MENU PATH READS NOTHING AT THE AUTHORITY'S CREATION, holds the sites' own body whole only in its
+  // coarsest levels, and asks for its heights by the table: the link's socket opens at once (a session is made over a
+  // height authority), and a seat waits for the ground round its craft alone. THE FIRST FRAME OF THE SCENE WAITS FOR NO
+  // HEIGHT: the terrain feature draws a body the authority does not hold from its tiles.
+  // The step counts the tiles and files the authority has asked of its source against those it has been answered.
   loading.begin('sim', { detail: 'height authority, vehicle, scenario' });
   loading.watch('sim', () => {
     const h = deps.delivery.heights;
@@ -484,20 +507,30 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const { source } = deps.delivery;
   const later = new Set(homeBodies.slice(1).map((id) => defs.bodies[id]!.terrain!.tileset));
   const flownFrom: TileSource = { ...source, tile: (set, layer, key) => source.tile(set, layer, key, !later.has(set)) };
-  const terrainMade = createTerrainProvider(defs, flownFrom, { ...(deps.menu ? { preload: [] } : {}), yieldTurn: turn }).catch((e: unknown) => {
+  const terrainMade = createTerrainProvider(defs, flownFrom, { ...(deps.menu ? { preload: [], regional: homeBodies.slice(0, 1) } : {}), yieldTurn: turn }).catch((e: unknown) => {
     // A page that reads plain files because its endpoint document names no pack list says so in the same word.
     const why = deps.delivery.kind === 'fetch' && deps.delivery.endpoints ? ` (this page reads plain tile files: ${deps.delivery.reason})` : '';
     throw new Error(`${e instanceof Error ? e.message : String(e)}${why}`);
   });
   // (Awaited below; a failure of the renderer's creation before that must not leave this one unhandled.)
   terrainMade.catch(() => undefined);
+  let homeHeights: HomeHeights | null = null;
+  if (deps.menu) {
+    const terrain = await terrainMade;
+    terrainOrNull = terrain;
+    homeHeights = createHomeHeights(terrain, homeBodies, reportError);
+    haveGround({ terrain, heights: homeHeights });
+    link?.terrainReady(terrain);
+    bootStep('the height authority (it reads nothing at its creation)', gameFrom);
+  }
+  const gpu = await deps.gpu;
 
   // --------------------------------------------------------------------------------------------- renderer
   loading.begin('pipelines', { detail: 'render core' });
   // THE BOOT'S TIMELINE (`Game.bootTimeline()`, `window.__app.bootTimeline()`): the page's own work before the
   // first frame, by step and by feature, on the page's clock (ms since the navigation). The cold-start spec
   // writes it into its record with what the device made in each window (tests/browser/app/coldstart.spec.ts).
-  const bootTimeline: BootTimeline = { core: { from: performance.now(), to: 0, shaderModules: 0 }, features: [], bootPack: null, graphics: null, warm: null, firstFrame: null, behind: null, play: null, compilations: [], frames: [] };
+  const bootTimeline: BootTimeline = { core: { from: performance.now(), to: 0, shaderModules: 0 }, features: [], bootPack: null, graphics: null, warm: null, firstFrame: null, behind: null, play: deps.menu ? playFrom : null, picture: null, compilations: [], frames: [] };
   void bootPackIn.then(
     () => {
       // (A page that takes no pack has none in its timeline. The request began with the boot: its own time says when.)
@@ -523,7 +556,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // a transit holds (the frame loop sets it: `textureBudgetHeld`).
   core.meshes.setTextureUploadBudget(WATCHED_TEXTURE_UPLOAD_MS);
   let textureBudgetHeld = false;
-  // (The shader modules created and still compiling, at each change, until the key is offered.)
+  // (The shader modules created and still compiling, at each change, until the picture is final.)
   const sampleCompilations = (): void => {
     const c = core.shaders.compilations();
     const last = bootTimeline.compilations[bootTimeline.compilations.length - 1];
@@ -553,7 +586,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // --------------------------------------------------------------------------------------------- simulation
   const terrain = await terrainMade;
   terrainOrNull = terrain;
-  bootStep(deps.menu ? 'the height authority (it reads nothing at its creation)' : 'the height authority (the launch systems\' pyramids)', gameFrom);
+  if (!deps.menu) bootStep("the height authority (the launch systems' pyramids)", gameFrom);
   const sessionFrom = performance.now();
   // On the menu path a launch is answered IN SLICES, one per `advance` (round 3):
   // in one piece it held the launch key's task for 527 ms. The frame loop advances
@@ -570,23 +603,14 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       home.dispose();
     },
   });
-  // Practice's stores and commands are the session's from here.
-  pendingSession?.follow(home);
-  link?.terrainReady(terrain);
+  // Practice's stores and commands are the session's from here. It is its own server: a launch waits for the whole of the
+  // body its craft may come down on.
+  pendingSession?.follow(home, async () => {
+    arrivals.add(wholeGround(sources, 'controllable'));
+    await homeHeights?.whole();
+  });
   const sim = createFlightSwitch(home);
   loading.update('sim', { detail: 'ground under the vehicle for the physics' });
-  // (Menu path: asked for when the title's key is offered, not here: at the authority's creation they would cross the
-  // link beside what the key waits for.)
-  const startHomeHeights = (): void => {
-    if (!deps.menu || homeHeights) return;
-    const held = holdHomeHeights(terrain, homeBodies);
-    homeHeights = held;
-    // A refusal is said; that body is then loaded by the flight that first names it.
-    void held.all.then(() => {
-      const why = held.failed();
-      if (why !== null) reportError(`terrain: ${why}`);
-    });
-  };
   const simReady = home.ready.then(() => {
     loading.finish('sim', { detail: 'ready' });
     bootStep('the session (made and ready)', sessionFrom);
@@ -603,7 +627,6 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       canvas,
       uiRoot,
       defs,
-      gpu,
       // (A page without a game server has no shared universe: the card says so and offers Practice.)
       lobby: link ?? noUniverse(),
       practice: pendingSession,
@@ -612,15 +635,14 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       takeBack: () => link?.takeBack(),
       comeBack: deps.comeBack,
       takeSeat(vesselId, name) {
-        // (Every craft of the shared universe may come into view, those on the ground too: the home bodies' heights are due.)
-        releaseBehindHero('a craft of the shared universe');
         seatOf = { vesselId, name };
         link?.fly(seatOf);
       },
-      seated: (vesselId) => seatOf?.vesselId === vesselId && sim.active !== home,
+      seated: (vesselId) => sceneUp && seatOf?.vesselId === vesselId && sim.active !== home,
       leaveSeat() {
         seatOf = null;
         link?.fly(null);
+        if (!sceneUp) return;
         sim.use(home);
         link?.shown(null);
       },
@@ -641,20 +663,14 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       gates: () => ({
         // (What still flies elsewhere, a wreck on its way down, goes on asking for ground of its own.)
         ground: !sim.held,
-        models: core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
+        models: drawable() && core.meshes.loads().unseen === 0 && features.vessels.stats.waiting === 0 && features.vessels.stats.building === 0 && features.site.stats.building === 0,
         sea: features.ocean.isIdle?.() !== false,
       }),
-      // What the arrival will show is asked for when the camera sets off (it is in already on the home site, asked
-      // behind the title's key; a launch to another site or of another craft finds it on its way).
-      transitBegins(request, bodyId) {
-        features.terrain.requestMaterials(bodyId).catch((e: unknown) => reportError(`terrain: the material set of ${bodyId}: ${e instanceof Error ? e.message : String(e)}`));
-        features.site.askTextures(request.site, request.pad);
-        features.vessels.askTextures(request.vehicleId);
-        askPadGround(request.site, request.pad);
-      },
+      // What the arrival will show, asked for when the camera sets off (in already where the shell's focus was on it).
+      transitBegins: (request) => goingTo({ vehicleId: request.vehicleId, site: request.site, pad: request.pad }),
       // What the stage's data has come to, after a frame (menu.ts `heroShown`): the
       // vessels not drawn yet and their parts on the way, the pads' structures being built, the height reads.
-      stageArrival: () => ({ vesselsWaiting: features.vessels.stats.waiting, partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen, seaIn: features.ocean.isIdle?.() !== false }),
+      stageArrival: () => ({ vesselsWaiting: Math.max(features.vessels.stats.waiting, drawable() ? 0 : 1), partsBuilding: features.vessels.stats.building, siteBuilding: features.site.stats.building, heightsAsked: deps.delivery.heights.asked, heightsAnswered: deps.delivery.heights.answered, mapsUnseen: core.meshes.loads().unseen, seaIn: features.ocean.isIdle?.() !== false }),
       // The ground of the camera's view, for the turntable's arrival under cover and a transit above its pad.
       viewGround(bodyId, at) {
         const debug = features.terrain.debug;
@@ -665,16 +681,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         return { wanted, resident, settled: at.map((dir) => debug.settledAt(bodyId, dir)), scalesShown: m?.shown ?? 0, scalesNeeded: m?.needed ?? 0 };
       },
       fadeStats: () => stageFade?.stats() ?? null,
-      // The craft and the pad the shell's screen is about, asked for when its focus is on them (menu.ts
-      // `focusMoved`): a later launch of them finds their data on its way, whatever the shell offered first.
-      focusMoved(vehicleId, siteId, padId) {
-        if (vehicleId !== null) features.vessels.askTextures(vehicleId);
-        if (siteId !== null && padId !== null) {
-          features.site.askTextures(siteId, padId);
-          askPadGround(siteId, padId);
-        }
-      },
-      flightCamera: () => views.camera,
+      // The craft and the pad the shell's screen is about: a launch of them finds their data in, or on its way.
+      focusMoved: (vehicleId, site, pad) => goingTo({ vehicleId, site, pad }),
+      flightCamera: () => (sceneUp ? views.camera : null),
       handOver(from, seconds, arrived, missionId, startView) {
         // (Where the view goes is the vessel it follows: the seat's craft from the frame the seat is taken.)
         const v = followedVesselOf(snapshot);
@@ -924,24 +933,22 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const p = audio.probe();
     return { detail: 'sound assets decoded', done: p.assetsLoaded, total: p.assetsTotal };
   });
-  // The direct path asks for the sound at once and waits for it before its first frame (the reveal is the start
-  // of a flight). On the menu path the title's picture needs none of it: it is asked for WHEN THE SCENE IS DRAWN
-  // (below, where the shell leaves its boot state: its 11 MB do not cross the link beside what the first frame
-  // waits for - run c9 had them there, asked for when the features had started), the first frames are drawn
-  // while it arrives and decodes, and Play opens when it is in (`viewPending` names it until then).
-  const startAudio = (): Promise<void> => {
+  // THE SOUND NEVER HOLDS THE MENU: its graph is made here and each sound is loaded when it is first wanted, the others
+  // by the table; one that is not in is silent until it is. The direct path has every sound before its reveal: that is
+  // the start of a flight.
+  const startAudio = async (): Promise<void> => {
     loading.begin('audio');
-    return audio.init(defs, '/assets/audio').then(() => loading.finish('audio'));
-  };
-  const audioInit = deps.menu ? null : startAudio();
-  const startMenuAudio = (): void => {
-    startAudio().catch((e: unknown) => {
-      // The game is silent then, and says so in the errors; the title does not wait for a sound that will not come.
+    try {
+      await audio.init(defs, '/assets/audio');
+      if (!deps.menu) await audio.loadRest();
+    } catch (e) {
+      // The game is silent then, and says so in the errors.
       reportError(`audio: ${e instanceof Error ? e.message : String(e)}`);
-      loading.finish('audio', { detail: 'no sound' });
-    });
+    }
+    loading.finish('audio');
   };
-  await Promise.all(audioInit ? [featureInit, audioInit, simReady] : [featureInit, simReady]);
+  const audioInit = startAudio();
+  await Promise.all([featureInit, audioInit, simReady]);
   // Everything the core and the features of the first stage started ahead (`shaders.warm`: created on the
   // browser's worker threads, several at a time) exists before the first frame, which then compiles none of it:
   // the wait for the pipelines is here, counted on the loading screen's row, not in frames that stand still
@@ -982,7 +989,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // THE MENU PATH'S FIRST FRAME WAITS FOR ITS OWN PICTURE'S PIPELINES ALONE: the core's
   // and those of the packages the title draws with (startStages.ts `TITLE_PICTURE_PIPELINES`), by the labels of
   // their descriptors. The near sea's, the effects' and the cabin's go on behind it; `isIdle()` stays false while
-  // anything is being created, so the title's key and every capture still wait for everything. The direct path
+  // anything is being created, so every capture still waits for everything. The direct path
   // waits for every creation begun, as its pages were recorded.
   if (deps.menu) await renderer.warm({ first: titlePicturePipeline });
   else await renderer.warm();
@@ -1039,14 +1046,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const inFlight = (): boolean => !leaving && shouldGuardUnload(snapshot);
   const removeGuard = installUnloadGuard(inFlight);
 
-  if (menu) {
-    // The scene exists: the shell leaves its boot state for the title, whose status line reports the steps
-    // that are left; the shell's frames are the loop's from here.
-    shellTicking = false;
-    menu.shell.booted();
-    menu.shell.gatePassed();
-    startMenuAudio();
-  }
+  // The shell's frames are the loop's from here.
+  shellTicking = false;
 
   // The status line shows PAUSED for as long as it lasts (a toast would fade while the game stays paused).
   const setPaused = (p: boolean): void => {
@@ -1126,9 +1127,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // (A feature that has not started yet is not idle, and is not asked.)
     const idle = (f: { id: string; isIdle?(): boolean }): boolean => starts.started(f.id) && (f.isIdle === undefined || f.isIdle());
     const out: string[] = [];
-    // THE MENU PATH OFFERS ITS KEY WHEN THE MENU'S DATA IS IN, not when every
-    // feature is idle: the title's picture and the hub need the shaders, the star catalogue and the light probe,
-    // the air, the clouds and the sea, the tiles the view from the menu's orbit wants and the sound. NOT the
+    // THE TITLE'S PICTURE IS FINAL WHEN THE MENU'S DATA IS IN, not when every feature is idle (its key is offered long
+    // before): the shaders, the star catalogue and the light probe,
+    // the air, the clouds, the tiles the view from the menu's orbit wants. NOT the
     // home bodies' heights (what stands on a body waits for them itself), NOT the Milky Way's faces (134.5 MB; nothing of them shows on the sunlit planet), not the
     // craft's, the pads' and the cockpit's textures (the turntable and the transit have their own gates), not the
     // level the terrain loads ahead of the view, not the other home bodies. What is still arriving then is in
@@ -1136,8 +1137,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const menuPath = menu !== null;
     const compiling = menuPath ? core.shaders.compilingOnly(keyPipeline) : core.shaders.pendingCompilations() > 0;
 
-    // THE KEY WAITS FOR EVERY START (menu path): the hub's first choice is the craft on its pad, and a flight needs
-    // the effects, the cabin and the map - what starts behind the first frame is in before anything is offered.
+    // (Every start is part of it: the page is quiet then.)
     const notStarted = starts.starting();
     if (notStarted.length > 0) out.push(`the start of ${notStarted.map((id) => nameOf({ id })).filter((name, i, all) => all.indexOf(name) === i).join(', ')}`);
     else if (!compiling) loading.finish('pipelines', { detail: `render core and ${steps - 1} features · shader modules compiled` });
@@ -1154,7 +1154,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
     loading.begin('atmosphere');
     // (Menu path: the cloud layer draws from a map's reduced cover while the full map is on its way - `coverage.
-    // refining`, and `isIdle()` false meanwhile; the key waits for the tables, the noise and a map to draw from.)
+    // refining`, and `isIdle()` false meanwhile; the picture waits for the tables, the noise and a map to draw from.)
     const air = features.atmosphere.status();
     const airForTheKey = menuPath && air.tablesReady && air.noiseReady && air.coverage.loaded >= air.coverage.total;
     if ((idle(features.atmosphere) || airForTheKey) && (menuPath || idle(features.ocean))) loading.finish('atmosphere', airForTheKey && air.coverage.refining > 0 ? { detail: 'scattering tables, cloud noise, the cloud cover; the full cloud map is still arriving' } : undefined);
@@ -1196,8 +1196,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       loading.update('view', { detail: pending.length === 0 ? 'consecutive frames with nothing pending' : `waiting for ${pending.join(', ')}`, done: Math.min(settled, SETTLE_FRAMES), total: SETTLE_FRAMES });
     }
     loading.refresh();
-    if (settled < SETTLE_FRAMES) return;
-    if (menu && !menu.opened) {
+    // (A player who has gone on from the title: its picture is nobody's any more, and what the page did for it alone ends.)
+    const left = menu?.leftTitle ?? false;
+    if (settled < SETTLE_FRAMES && !left) return;
+    if (menu && !menu.opened && !left) {
       // The menu's opening move: the view at the home pad's bearing is final, so it comes round to the menu's
       // framing; the title's view is final when the scene has settled there as well.
       menu.viewSettled();
@@ -1206,8 +1208,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     }
     const e = renderer.exposureInfo();
     features.terrain.debug.setUploadBudget(DEFAULT_STREAMER_OPTIONS.uploadTiles, DEFAULT_STREAMER_OPTIONS.uploadMs);
-    // (Menu path: the key is offered on the menu's data. A step whose rest arrives behind it is over as a step of
-    // the boot; what it still loads is `arriving()`.)
+    // (Menu path: a step whose rest arrives behind the picture is over as a step of the boot; what it still loads is `arriving()`.)
     if (menu) loading.finish('models', { detail: core.meshes.isIdle() ? 'textures loaded' : 'the craft and the pads are still arriving' });
     loading.finish('view', { detail: 'the view is final' });
     loading.reveal({
@@ -1218,79 +1219,31 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       targetEv100: e.targetEv100,
       settledFrames: settled,
     });
-    // THE KEY IS OFFERED: what waited behind it has the link now, in the order a player needs it - the craft's, the
-    // pad's and the cabin's data (their models and the reduced copies of their maps first) and the heights of the
-    // sites' body, without which no flight is joined; the full maps (`releaseBehindHero`); the rest (`releaseRest`).
-    bootTimeline.play = performance.now();
+    bootTimeline.picture = performance.now();
     sampleCompilations();
     clearInterval(compilationsTimer);
-    if (menu) {
-      // THE CRAFT'S, THE PAD'S AND THE CABIN'S DATA ARE ASKED FOR NOW, AT THE KEY (the lead's word on the legs of
-      // run l1): the turntable's craft and its pad are the hub's first picture below the planet, and a flight
-      // shows the cabin. A part's and a structure's geometry is generated in a worker and its maps arrive reduced
-      // copies first (`askTextures` asks for both); a cabin's geometry is built in a worker when a cabin of its
-      // layout is first in the scene or asked for (not before the title's first
-      // frame, where the worker would take a core from the terrain's tiles). Asked for only when the sites'
-      // body's heights were in, as before, they arrived 5.8 s INTO a quick player's transit on a 50 Mbit/s link:
-      // one step of the cabin's upload and a 2048-square map held three frames there, 33, 183 and 317 ms. A cabin
-      // that cannot be built is reported by the feature itself, once.
-      // AIMED AT WHAT THE MENU WILL OPEN ON (menu.ts `openingChoice`, by the shell's own `offeredVehicles` and
-      // `recommendedPad`; the lead's word of 2026-12-08): since the whole fleet is offered the list opens on the
-      // beginner's craft and recommends its pad, not the home pad lc-1 and every craft. What the player moves to
-      // afterwards is asked for when the shell's focus is on it (`focusMoved`).
+  };
+
+  /** The features' starts are over and what a craft and its pad are drawn with is compiled (once so, it stays so). */
+  let compiled = false;
+  function drawable(): boolean {
+    compiled ||= starts.complete && starts.starting().length === 0 && !core.shaders.compilingOnly(keyPipeline);
+    return compiled;
+  }
+  /** The table's turn: the craft and the pads the menu opens on, once the scene can take them; the rest in the table's order. */
+  let openingAsked = false;
+  const askWhatIsDue = (): void => {
+    if (!menu) return;
+    const scene = starts.starting().length === 0;
+    if (scene && !openingAsked) {
+      openingAsked = true;
+      // (A player who has gone on has chosen, or is about to: what the shell's focus is on comes first then.)
+      const moment = menu.leftTitle ? 'better' : 'controllable';
       const opening = menu.openingChoice();
-      if (opening) {
-        features.site.askTextures(opening.site, opening.pad);
-        features.vessels.askTextures(opening.vehicleId);
-      }
-      for (const id of Object.keys(cockpitLayouts(defs))) void features.cockpit.askCabin(id).catch(() => undefined);
-      startHomeHeights();
-      if (opening) askPadGround(opening.site, opening.pad);
+      if (opening) arrivals.add(...placeRows(sources, { vehicleId: opening.vehicleId, site: opening.site, pad: opening.pad }, moment));
+      menu.turntablePads().forEach((t, i) => arrivals.add(...placeRows(sources, { vehicleId: null, ...t }, i === 0 ? moment : 'better')));
     }
-    // (A page with no craft to stand on the turntable has no hero to wait for.)
-    if (!menu || menu.openingChoice() === null) releaseBehindHero(menu ? 'no craft for the turntable' : 'the direct path');
-  };
-
-  /** Why and when what waits behind the hero was asked for (null before; `window.__app.behindHero()`). */
-  let behindHero: { at: number; why: string } | null = null;
-  let mapsAsked = false;
-  /** The pad whose ground was asked for last, and when that is answered. */
-  let padAsked = '';
-  let padGround: Promise<unknown> = Promise.resolve();
-  /** The full maps and the sites' body's material set: behind the turntable's craft, and behind the ground a craft is joined on. */
-  const releaseBehindHero = (why: string): void => {
-    if (behindHero) return;
-    behindHero = { at: performance.now(), why };
-    startHomeHeights();
-    const held = homeHeights as HomeHeights | null;
-    void (held ? held.first.then(() => padGround) : Promise.resolve()).then(() => {
-      mapsAsked = true;
-      // (The terrain feature loads a set's layers when the camera comes within their range: asked for only then, a
-      // transit's dive to another pad finds the terrain busy for the whole set.)
-      const sitesBody = homeBodies[0];
-      if (menu && sitesBody !== undefined) features.terrain.requestMaterials(sitesBody).catch((e: unknown) => reportError(`terrain: the material set of ${sitesBody}: ${e instanceof Error ? e.message : String(e)}`));
-    });
-  };
-  let restReleased = false;
-  /**
-   * What nobody waits for, some 170 MB: the other home bodies' heights and what the page held back (the Milky Way).
-   * They take the link when the maps are in and no flight is being joined: in front of a pad's own ground they were
-   * seconds of a player's launch.
-   */
-  const releaseRest = (): void => {
-    if (restReleased || !mapsAsked || menu?.inTransit || sim.held || !core.meshes.isIdle()) return;
-    restReleased = true;
-    (homeHeights as HomeHeights | null)?.rest();
-    deps.delivery.release();
-  };
-
-  /** The ground a craft on this pad stands on, asked for as soon as the pad is known: the seat's session finds it in. */
-  const askPadGround = (siteId: string, padId: string): void => {
-    const site = defs.sites[siteId];
-    if (!site || !homeHeights || padAsked === `${siteId}/${padId}`) return;
-    padAsked = `${siteId}/${padId}`;
-    const at = padLocationOf(site, padId);
-    padGround = terrain.loadDisc(site.bodyId, latLonToDir((at.latDeg * Math.PI) / 180, (at.lonDeg * Math.PI) / 180), VESSEL_DISC_RADIUS, 'app.pad').catch((e: unknown) => reportError(`terrain: the ground of ${siteId}/${padId}: ${e instanceof Error ? e.message : String(e)}`));
+    arrivals.step({ scene, calm: !loading.active && !menu.joining && !sim.held });
   };
 
   /** What the nameplates keep clear of (read a few times a second: it is a layout). */
@@ -1323,7 +1276,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
     // Input, then the map view sees the pointer against the frame that is on screen.
     // Under the loading screen the keys do nothing (a Space pressed while waiting must not fire a stage).
-    const held = loading.active;
+    const held = loading.active && !menu;
     const sampled = input.sample();
     const awake = held ? { ...sampled, pressed: new Set<ButtonAction>(), ui: new Set<never>() } : sampled;
     const f = !menu || !menu.owns ? friends.input(awake, snapshot, now / 1000) : awake;
@@ -1399,8 +1352,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
 
     const advancing = !paused && !held && pictureStop === null;
     // The craft of the shared universe has arrived with its pilot in the seat: that session flies from this frame on.
-    const heights = homeHeights as HomeHeights | null;
-    const joining = seatOf !== null && heights !== null && (heights.ready() || heights.failed() !== null);
+    const joining = seatOf !== null && homeHeights !== null && homeHeights.ready;
     if (joining && advancing) link?.advance(realDt);
     const seated = joining ? (link?.seatedIn(seatOf!.vesselId) ?? null) : null;
     if (seated !== null && seated !== sim.active) {
@@ -1499,11 +1451,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       else if (menu.stageMayChange() || homing === 'asked') stageFade.keep();
       else stageFade.idle();
     }
-    // THE HERO FIRST ON THE LINE: what waits behind the turntable's craft goes once it is drawn on its ground, or once
-    // a flight has the view. Not on the way to a pad: the ground there needs the link, and the reduced maps are drawn.
-    deps.delivery.fullMaps(mapsAsked && !menu?.inTransit);
-    releaseRest();
-    if (menu && !held && behindHero === null && ((menu.heroArrived && !menu.inTransit) || !menu.owns)) releaseBehindHero(menu.owns ? 'the turntable\'s craft drawn on its ground' : 'a flight');
+    askWhatIsDue();
     timings.mark('render');
     // The shell's own frame (its screens read the stores), inside the CPU line.
     if (menu) menu.update(realDt, flightMenuPressed && !held);
@@ -1511,7 +1459,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     timings.mark('shell');
     timings.end(frames, frameNote);
     ctx.perf.cpuEnd('frame');
-    if (held) {
+    if (loading.active) {
       if (loading.fading) loading.frame(now);
       else whileLoading(realDt);
       // The game begins with the first frame after the screen has gone (on the menu path: the title; the
@@ -1526,8 +1474,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const functionMs = performance.now() - functionFrom;
     noteFrameEnd(functionMs);
     // The launch's rehearsal takes a slice in a frame that has the room for one (launchRehearsal.ts): behind the
-    // title's key, with the menu's view at rest or - its light phase - in a transit; never in a flight.
-    rehearsal?.frame(!menu || held || !menu.owns ? 'elsewhere' : menu.inTransit ? 'transit' : 'menu', functionMs);
+    // title's picture, with the menu's view at rest or - its light phase - in a transit; never in a flight.
+    rehearsal?.frame(!menu || loading.active || !menu.owns ? 'elsewhere' : menu.inTransit ? 'transit' : 'menu', functionMs);
     frames++;
     // (A start behind the first frame waits for a frame between itself and the one before it.)
     if (frameWaiters.length > 0) for (const drawn of frameWaiters.splice(0)) drawn();
@@ -1540,7 +1488,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   /** The menu's screen as the shell's machine states it, and the frame it was first seen in. */
   const screen = { main: '', tab: '', step: '', overlay: null as string | null, lock: null as string | null, since: 0 };
   const lateFrames: LongInterval[] = [];
-  /** Frame intervals the boot's timeline keeps at most (a page that never offers its key keeps no more). */
+  /** Frame intervals the boot's timeline keeps at most (a page whose picture is never final keeps no more). */
   const BOOT_FRAMES_MAX = 20_000;
   const noteFrameEnd = (functionMs: number): void => {
     const h = deps.delivery.heights;
@@ -1572,7 +1520,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     const slice = rehearsal?.takeLast() ?? null;
     // (The first frame's "interval" began when the loop was made: it is no display interval.)
     if (frames === 0) return;
-    if (bootTimeline.frames.length < BOOT_FRAMES_MAX && (bootTimeline.play === null || now - bootTimeline.play <= FRAMES_AFTER_KEY_MS)) bootTimeline.frames.push([now, ms]);
+    if (bootTimeline.frames.length < BOOT_FRAMES_MAX && (bootTimeline.picture === null || now - bootTimeline.picture <= FRAMES_AFTER_PICTURE_MS)) bootTimeline.frames.push([now, ms]);
     if (ms < LONG_INTERVAL_MS) return;
     const h = deps.delivery.heights;
     const t = core.meshes.loads();
@@ -1650,38 +1598,9 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   /**
    * BEHIND THE FIRST FRAME (menu path; stagedStart.ts): the features the title's picture does not show - the
    * craft, the pads, the effects, the cabin, the map - start one at a time, a frame drawn between two, then the
-   * ballast of a page that asked for one. The title's key waits for all of them (`viewPending`). A start that
+   * ballast of a page that asked for one. A ship and the turntable's craft wait for them (`drawable`). A start that
    * fails stops the game with its word, as a start before the first frame fails the boot.
    */
-  /**
-   * THE HERO'S DATA ASKED BEHIND THE TITLE'S FIRST FRAME (builder 7, the lead's item 1 (b): "what could be asked behind
-   * the title's first frame"): once the starts behind it are over, the turntable's first stage is asked for - the
-   * craft "Choose a craft" opens on (its models and the reduced copies of its maps: the full ones wait in the bridge
-   * for the hero, delivery.ts `HELD_FOR_HERO`), the turntable's pad and the pad the list recommends (their
-   * structures' reduced maps), and the home body's material set (12.1 MB: the detail of the ground at the turntable).
-   * Measured with them in run q1 of builder 7 (pages of 12b20a83, asked at the key and by the camera): 3.9 MB of
-   * reduced maps and the 12.1 MB of the set crossed the line from "Choose a craft" on, and the reduced maps were on
-   * screen 4.7 s after it. The title's key waits for none of them (`viewPending`); what they cost the key is the
-   * cold start's number (coldstart.spec.ts).
-   */
-  let heroAskedAhead = false;
-  const askHeroAhead = (): void => {
-    if (!menu || heroAskedAhead) return;
-    heroAskedAhead = true;
-    const opening = menu.openingChoice();
-    if (opening) {
-      features.vessels.askTextures(opening.vehicleId);
-      features.site.askTextures(opening.site, opening.pad);
-    }
-    // (The pads the turntable stands the offered crafts on: one of each class, request app-integration-42.)
-    for (const t of menu.turntablePads()) features.site.askTextures(t.site, t.pad);
-    // Then every other craft the list offers, the player's next move on "Choose a craft" (run q2 of builder 7, pages
-    // of 1577f12d: the lunar stack's reduced maps, 4.41 MB asked when the focus came to it, were on screen 2.8 to 2.9 s
-    // after "Choose a craft", and its arrival 2.95 to 3.13 s). Their full maps wait for the hero as the others'.
-    features.vessels.askTextures();
-    const sitesBody = homeBodies[0];
-    if (sitesBody !== undefined) features.terrain.requestMaterials(sitesBody).catch((e: unknown) => reportError(`terrain: the material set of ${sitesBody}: ${e instanceof Error ? e.message : String(e)}`));
-  };
   const startBehindFirstFrame = (): void => {
     if (starts.complete) return;
     const from = performance.now();
@@ -1691,7 +1610,6 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       .then(
         () => {
           bootTimeline.behind = { from, to: performance.now() };
-          askHeroAhead();
         },
         (e: unknown) => fail(`start: ${e instanceof Error ? e.message : String(e)}`, true),
       );
@@ -1702,8 +1620,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
    * THE LAUNCH'S REHEARSAL (menu path; launchRehearsal.ts): a scratch session launches
    * the craft of the definitions' first mission from its pad on the page's own height authority, fires its first
    * stage and flies it past the clamps' release, a slice a frame in frames that have the room - so that the
-   * player's own launch and ignition are not the first run of their code. It begins behind the title's key when
-   * the sites' body's heights are in (the scratch launch reads the pad's ground from the page's authority, as
+   * player's own launch and ignition are not the first run of their code. It begins behind the title's picture when
+   * the ground of its pad is in (the scratch launch reads it from the page's authority, as
    * the flight's will), is given the same slices and the same analysis of the craft as the flight's launch, and
    * is given up when a flight begins first.
    */
@@ -1711,11 +1629,15 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const rehearsal = deps.menu
     ? createLaunchRehearsal({
         begin() {
-          const heights = homeHeights as HomeHeights | null;
-          if (nothingToRehearse || !menu || loading.active || !heights || !heights.ready()) return null;
+          if (nothingToRehearse || !menu || loading.active) return null;
           const launch = menu.rehearsalLaunch();
           if (!launch) {
             nothingToRehearse = true;
+            return null;
+          }
+          const ground = groundOf(launch.site, launch.pad);
+          if (!arrivals.isIn(ground)) {
+            arrivals.add(...placeRows(sources, { vehicleId: null, site: launch.site, pad: launch.pad }, 'better').filter((row) => row.what === ground));
             return null;
           }
           return rehearse(defs, scenarioId, { terrain, launchSliceVertices: LAUNCH_SLICE_VERTICES, vehicleFacts: (vehicle) => menu?.vehicleFacts(vehicle) ?? null, launch, presses: 1 });
@@ -1797,6 +1719,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     }
     requestAnimationFrame(loop);
   };
+  sceneUp = true;
   requestAnimationFrame(loop);
 
   return {
@@ -1826,12 +1749,12 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     },
     ballast,
     arriving() {
-      const h = homeHeights?.progress();
+      const h = homeHeights?.progress() ?? null;
       return [...starts.starting().map((id) => `starting ${id}`), ...busyFeatures(), ...(core.meshes.isIdle() ? [] : ['models']), ...(h && h.done < h.total ? [`ground heights ${h.done} of ${h.total}`] : [])];
     },
     starting: () => starts.starting(),
     rehearsal: () => rehearsal?.report() ?? null,
-    behindHero: () => (behindHero ? { ...behindHero } : null),
+    arrivals: () => arrivals.report(),
     busyFeatures,
     longIntervals: () => lateFrames.map((l) => structuredClone(l)),
     snapshot: () => snapshot,
@@ -1895,7 +1818,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       graphics?.calibration.runner.end();
       graphics?.dispose();
       homeHeights?.release();
-      terrain.release('app.pad');
+      for (const slot of sources.slots) terrain.release(slot);
       input.dispose();
       hud.dispose();
       audio.dispose();

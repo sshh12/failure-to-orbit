@@ -102,14 +102,14 @@ export function padRows(sites: readonly LaunchSiteDef[], states: readonly PadSta
 
 /**
  * The pad a craft of class `cls` (and `fit`) is offered among `sites`, in their order: a free pad of the craft's own
- * size (a larger pad's slot is another size's too), else any free pad that takes it, else the first that takes it; null
- * when none does. "Choose a pad" opens on it, and the host asks ahead for its data.
+ * size (a larger pad's slot is another size's too), else any free pad that takes it, else (none is free, or no word of
+ * the pads has come yet) the first of its own size, or that takes it; null when none does. "Choose a pad" opens on it, and the host asks ahead for its data.
  */
 export function recommendedPad(sites: readonly LaunchSiteDef[], states: readonly PadState[], cls: PadClass, liveTick: number, fit?: VehicleFit): { site: string; pad: string; free: boolean } | null {
   let best: { site: string; pad: string; free: boolean; rank: number } | null = null;
   for (const r of padRows(sites, states, cls, liveTick, fit)) {
     if (!r.usable) continue;
-    const rank = r.free && r.class === cls ? 0 : r.free ? 1 : 2;
+    const rank = (r.free ? 0 : 2) + (r.class === cls ? 0 : 1);
     if (!best || rank < best.rank) best = { site: r.siteId, pad: r.padId, free: r.free, rank };
   }
   return best && { site: best.site, pad: best.pad, free: best.free };

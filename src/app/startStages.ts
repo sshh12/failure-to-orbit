@@ -40,7 +40,7 @@ export const startsBeforeFirstFrame = (pkg: string): boolean => TITLE_PICTURE_PA
 export const TITLE_PICTURE_PIPELINES: readonly string[] = ['terrain.', 'sky.', 'atmosphere.'];
 
 /**
- * True for a pipeline label the title's key waits for: all but the near sea's, which nothing of the menu's orbit draws
+ * True for a pipeline label the title's final picture and a ship wait for: all but the near sea's, which nothing of the menu's orbit draws
  * and which take a browser some ten seconds to make. What does draw it waits for it: the turntable's stage and the
  * transit to a pad.
  */

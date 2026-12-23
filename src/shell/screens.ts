@@ -377,8 +377,8 @@ export function titleScreen(ctx: ScreenCtx): ScreenView {
     const total = boot.steps.length;
     const done = boot.steps.reduce((a, s) => a + (s.finished ? 1 : s.total > 0 ? Math.min(0.99, s.done / s.total) : 0), 0);
     const current = boot.steps.find((s) => !s.finished);
-    load.hidden = boot.playReady;
-    begin.hidden = !boot.playReady;
+    load.hidden = boot.pictureFinal;
+    begin.hidden = !boot.mayClick;
     if (current) setText(loadLabel, `${current.label} · ${Math.floor((100 * done) / Math.max(1, total))} %`);
     loadFill.style.transform = `scaleX(${total > 0 ? done / total : 0})`;
     const link = deps.lobby.stores.link.get().state;
@@ -1071,11 +1071,12 @@ export function padScreen(ctx: ScreenCtx): ScreenView {
       if (map && c.site.id === site?.id) setMapLook(map, solar ? solar.sunElevationDeg : null);
       const free = rowsOf(c.site).filter((r) => r.usable && r.free).length;
       const can = rowsOf(c.site).filter((r) => r.usable).length;
+      const told = rowsOf(c.site).some((r) => r.state !== null);
       // Local solar time and the sun's elevation (whole degrees; negative under the horizon: the night; review 2, N16).
       // Short enough for one line of a card at 1280 x 720 ("02:14 local · sun −55°").
       const sun = solar ? Math.round(solar.sunElevationDeg) : 0;
       setText(c.parts.kicker, solar ? `${formatSolarClock(solar.localSolarHours)} local · sun ${sun < 0 ? '−' : ''}${num(ctx, Math.abs(sun))}°` : '');
-      setText(c.parts.text, can === 0 ? 'No pad for this craft' : free === 0 ? `${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'}, none free now` : `${num(ctx, free)} of ${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'} free`);
+      setText(c.parts.text, can === 0 ? 'No pad for this craft' : free === 0 ? `${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'}${told ? ', none free now' : ''}` : `${num(ctx, free)} of ${num(ctx, can)} ${can === 1 ? 'pad' : 'pads'} free`);
     }
     if (site) {
       const now = rowsOf(site);

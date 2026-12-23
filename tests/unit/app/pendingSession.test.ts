@@ -1,13 +1,16 @@
 /**
  * What the shell holds as its session before the session exists (src/app/pendingSession.ts): stores that state
- * an empty local universe and then ARE the session's, with their listeners kept; commands that are refused with
- * the reason until then, a subscription change excepted, which is kept and made.
+ * an empty local universe and then ARE the session's, with their listeners kept; commands that
+ * wait for it; and a launch that also waits for its ground, and can be called off meanwhile.
  */
 import { describe, expect, it } from 'vitest';
 import { createPendingSession, followingStore, localRules } from '@/app/pendingSession';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
 import type { ClientStores, Store, UniverseCommands } from '@/core/contracts/session';
+import { createLocalSession } from '@/session';
+import { createSpawnFlow } from '@/shell/spawnFlow';
+import { flatTerrain, loadLibrary } from '../session/fixtures';
 
 /** A store a test changes by hand. */
 function handStore<T>(value: T): Store<T> & { set(v: T): void } {
@@ -63,10 +66,9 @@ describe('the session the shell holds before the session', () => {
     expect(p.stores.presence.get().summary.online).toBe(0);
   });
 
-  it('refuses a command with the reason, keeps a subscription change, and hands both to the session when it is there', async () => {
+  it('keeps the commands of a player who is quicker than the session, and gives them to it in order when it is there', async () => {
     const p = createPendingSession(defs);
-    await expect(p.universe.spawn({ vehicleId: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'n' })).rejects.toThrow('launch: the universe of this page is still being made');
-    await expect(p.universe.detach()).rejects.toThrow('leave');
+    const early = p.universe.spawn({ vehicleId: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'Early' });
     p.universe.subscribe({ padSites: ['ka-lae'] } as Parameters<UniverseCommands['subscribe']>[0]);
 
     const calls: string[] = [];
@@ -86,13 +88,74 @@ describe('the session the shell holds before the session', () => {
     // (A session that states no `removedShips` leaves the empty list standing; so does every store this one leaves out.)
     p.follow({ stores: { pads } as unknown as ClientStores, universe });
     expect(p.following).toBe(true);
-    expect(calls).toEqual(['subscribe {"padSites":["ka-lae"]}']);
+    expect(await early).toEqual({ ok: true });
+    expect(calls.splice(0)).toEqual(['spawn Early', 'subscribe {"padSites":["ka-lae"]}']);
     await p.universe.spawn({ vehicleId: 'v', site: 's', pad: 'p', slot: { kind: 'live' }, name: 'Ada' });
     await p.universe.attach('craft-1');
-    expect(calls.slice(1)).toEqual(['spawn Ada', 'attach craft-1']);
+    expect(calls).toEqual(['spawn Ada', 'attach craft-1']);
     pads.set([{} as ReturnType<ClientStores['pads']['get']>[number]]);
     expect(told).toEqual([0, 1]);
     expect(p.stores.removedShips?.get()).toEqual([]);
     expect(() => p.follow({ stores: p.stores, universe })).toThrow('handed in already');
+  });
+});
+
+/** A player in Practice whose launch waits: the shell's one flow over the real session, the ground arriving when the test says so. */
+async function practice() {
+  const defs = await loadLibrary();
+  const home = createLocalSession(defs, 'local-universe', { terrain: flatTerrain(defs, { earth: 21.62, moon: -1900 }) });
+  await home.ready;
+  const p = createPendingSession(defs);
+  const flow = createSpawnFlow(p.universe, p.stores);
+  let arrive: () => void = () => undefined;
+  const ground = new Promise<void>((resolve) => (arrive = resolve));
+  return {
+    p,
+    flow,
+    begin: () => p.follow(home, () => ground),
+    arrive,
+    launch: () => flow.spawn({ vehicleId: 'azimuth-pathfinder', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'Ada' }),
+    async frames(n = 30) {
+      for (let i = 0; i < n; i++) {
+        home.advance(1 / 60);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    },
+    seat: () => home.peek().activeVesselId,
+    vessels: () => home.peek().vessels.length,
+  };
+}
+
+describe('a practice launch that waits for its ground', () => {
+  it('begins when the ground is in', async () => {
+    const x = await practice();
+    const asked = x.launch();
+    x.begin();
+    await x.frames();
+    expect([x.flow.phase().kind, x.seat()]).toEqual(['requesting', null]);
+    x.arrive();
+    await x.frames();
+    const seat = await asked;
+    expect(seat.ok && seat.vesselId).toBe(x.seat());
+    expect(x.seat()).not.toBeNull();
+  });
+
+  it.each(['before the session exists', 'while the ground is on its way'])('is called off %s: at once, and nobody is seated when the ground arrives', async (when) => {
+    const x = await practice();
+    if (when.startsWith('while')) x.begin();
+    const asked = x.launch();
+    await x.frames(3);
+    expect(await x.flow.cancel()).toEqual({ ok: true });
+    expect((await asked).ok).toBe(false);
+    expect(x.flow.phase()).toMatchObject({ kind: 'refused', cause: 'left' });
+    if (when.startsWith('before')) x.begin();
+    x.arrive();
+    await x.frames();
+    expect([x.seat(), x.vessels()]).toEqual([null, 0]);
+    // The next launch is one of its own.
+    const next = x.launch();
+    await x.frames();
+    expect((await next).ok).toBe(true);
+    expect(x.vessels()).toBe(1);
   });
 });

@@ -29,6 +29,8 @@ export interface ProceduralTexture {
 export interface TextureRef {
   view: GPUTextureView;
   version: number;
+  /** Something of the image is shown (its reduced copy first), or it cannot be had; absent where nothing is waited for. */
+  seen?: Promise<void>;
   /** The texture `view` is of once an image is shown (a reduced copy, then the full map), for test readbacks; absent while the neutral texture stands in. */
   texture?: GPUTexture;
 }
@@ -134,7 +136,7 @@ export class TextureManager {
     return this.loads.started();
   }
 
-  /** Textures asked for of which nothing is on screen yet (neither the reduced copy nor the full map). */
+  /** Textures asked for whose first stage (the reduced copy where there is one) is still on its way. */
   unseenLoads(): number {
     return this.loads.unseen();
   }
@@ -184,7 +186,7 @@ export class TextureManager {
       return ref;
     }
     const coarse = this.coarseFirst ? this.coarse.get(idOrUrl) : undefined;
-    this.loads.request(this.urlOf(idOrUrl), coarse === undefined ? null : this.urlOf(coarse), srgb, (t) => {
+    ref.seen = this.loads.request(this.urlOf(idOrUrl), coarse === undefined ? null : this.urlOf(coarse), srgb, (t) => {
       ref.view = t.view;
       ref.texture = t.texture;
       ref.version++;

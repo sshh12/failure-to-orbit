@@ -35,12 +35,14 @@ import { utOfTick } from '@/sim/clock';
 import { BodyFrames, COMMAND_AUTHORITY, FarSet, TerrainPolicy, type Departure, type InputReceipt, type Island, type IslandDeps, type IslandInput } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { PATCH_REFRESH_STEPS, Planning } from '@/sim/view/planning';
+import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { Presenter, type HostBlocks, type PresentedHost } from '@/sim/view/presenter';
 import { PilotSeat, type SeatHost } from '@/sim/view/seat';
 import { comOf } from '@/sim/view/snapshot';
 import { padLocationOf } from '@/core/defs/sites';
 import { createClientPlanning, inProcessProvider, type ClientPlanning, type PlanningProvider, type PlanningSource } from '../planning';
 import { ClientCensus } from './census';
+import { GroundRegions, REGION_CEILING } from './groundRegions';
 import { NearSet, type NearStats } from './near';
 import { PredictingReplica, type Correction, type IslandCopier, type OwnInput } from './replica';
 import { applyStoreMessage, createNetStores, FEED_LINES, type NetStores } from './stores';
@@ -391,6 +393,8 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   stateSerial = 0;
 
   private readonly net: NetStores;
+  /** The ground this page holds round its craft, on a body it does not hold whole. */
+  private readonly regions: GroundRegions;
   private disposed = false;
   private readonly scheduler: Scheduler;
   private readonly deps: IslandDeps;
@@ -638,6 +642,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.system = createBodySystem(opts.defs);
     this.frames = new BodyFrames(this.system, opts.terrain, {}, this.rules.expiry.lostDistance);
     this.policy = new TerrainPolicy(opts.terrain);
+    this.regions = new GroundRegions(opts.terrain, (id) => this.frames.info(id).radius);
     this.deps = { defs: opts.defs, system: this.system, terrain: opts.terrain, rules: this.rules, policy: this.policy };
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
@@ -740,6 +745,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     this.replica.dispose();
     this.near.clear();
     this.policy.dropAll();
+    this.regions.dispose();
     this.inputOwn.clear();
     this.commandOwn.clear();
     this.commandAnswered.clear();
@@ -860,7 +866,18 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
   }
 
   terrainPending(): Promise<void> | null {
-    return this.replica.terrainPending();
+    this.keepGround();
+    return this.replica.terrainPending() ?? this.regions.pending('craft');
+  }
+
+  /** The ground round the craft that is flown and round where it is predicted to come down. */
+  private keepGround(): void {
+    if (this.view.empty || !this.replica.island) return;
+    const s = this.view.subject();
+    const near = s.present && v3.len(s.r) < this.frames.info(s.bodyId).radius + REGION_CEILING;
+    this.regions.keep('craft', near ? { bodyId: s.bodyId, dir: quat.rotateInv(this.frames.orientAt(s.bodyId, s.ut), v3.normalize(s.r)) } : null);
+    const impact = s.present ? this.plan.impactMarker() : null;
+    this.regions.keep('impact', impact && { bodyId: impact.bodyId, dir: dirFromLatLon(impact.latitude, impact.longitude) });
   }
 
   terrainRefusal(): TerrainRefusal | null {
@@ -1222,6 +1239,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       const onTime = this.onTime(before, goalF);
       if ((control || !integrating) && onTime) {
         this.controlTick(onControlTick);
+        this.keepGround();
         // (A request for a lower rate made in this turn holds the display where it was stamped, U7: this frame goes no further.)
         if (this.stopAt && this.stopAt.tick < goalF) {
           goalF = Math.max(before, this.stopAt.tick);

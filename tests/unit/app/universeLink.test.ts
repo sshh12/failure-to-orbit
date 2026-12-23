@@ -7,13 +7,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createUniverseLink, noUniverse, type UniverseLink, type UniversePlatform } from '@/app/universeLink';
 import type { HttpResponse } from '@/client/endpoints';
 import { DeviceIdentity, memoryStorage, type IdentityStorage } from '@/client/identity';
-import { DEFAULT_UNIVERSE_RULES, type StatusDocument } from '@/core/contracts/net';
-import type { TileManifest } from '@/core/contracts/terrain';
+import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, type StatusDocument } from '@/core/contracts/net';
 import { hashLibrary } from '@/core/defs/hash';
 import { createLoopbackPair, type Transport } from '@/net';
+import { createSession } from '@/session';
 import type { FlightEnd } from '@/shell';
 import { library, seeded, World } from '../../net/client/harness/world';
 import { AccountService } from '../client/accountService';
+import { flatTerrain, loadLibrary } from '../session/fixtures';
 
 const SCENARIO = 'qa-powered-descent';
 
@@ -91,7 +92,7 @@ class Site {
       tab: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => void tab.set(k, v) },
       reload: () => void reloads++,
     };
-    const link = createUniverseLink({ defs: this.world.defs, platform, ground: { sets: ['earth'], source: { manifest: (set) => Promise.resolve({ contentHash: this.pageGround[set] } as TileManifest) } }, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
+    const link = createUniverseLink({ defs: this.world.defs, platform, ground: { sets: ['earth'], bakeOf: (set) => Promise.resolve(this.pageGround[set] ?? null) }, reportError: (m) => errors.push(m), onFlightEnd: (e) => ends.push(e) });
     link.terrainReady(this.world.clientTerrain());
     this.links.push(link);
     return { link, ends, errors, reloads: () => reloads };
@@ -158,6 +159,22 @@ async function inFlight(storage: IdentityStorage = memoryStorage()): Promise<Ret
 }
 
 describe('a server that answers or does not', () => {
+  it('THE PAGE STARTS AT THE HOUR THE SERVER STATES, whatever moment after the answer its own session is made', async () => {
+    site = await Site.open();
+    const { link } = site.page();
+    expect(await site.run(5, () => state(link) === 'online')).toBe(true);
+    const defs = await loadLibrary();
+    const terrain = flatTerrain(defs);
+    const local = defs.scenarios['local-universe']!;
+    for (let i = 0; i < 5; i++) {
+      await site.world.run(0.0137);
+      const startUt = link.liveUt()!;
+      const own = createSession({ ...defs, scenarios: { ...defs.scenarios, [local.id]: { ...local, startUt } } }, local.id, { terrain });
+      expect(own.peek().simUt).toBe(startUt);
+      expect(Math.abs(startUt - site.world.server.u.liveTick() / TICKS_PER_SECOND)).toBeLessThan(0.1);
+    }
+  });
+
   it('A PAGE TURNED AWAY BY A LIMIT says which and until when, not that the server does not answer, and gets in when it ends', async () => {
     site = await Site.open();
     const why = 'Your network address has been sent all it may be in a day. This opens again at 00:00 UTC, in 5 h.';

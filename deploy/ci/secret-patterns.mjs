@@ -39,7 +39,7 @@ function entropy(s) {
 const files = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: repoRoot, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 })
   .stdout.toString('utf8')
   .split('\0')
-  .filter((f) => f && !/\.(png|jpe?g|webp|ktx2|ogg|opus|mp3|wav|bin|hgt|u8|f32|rgb9e5|pack|idx|woff2?|ico|glb)$/i.test(f) && !/(^|\/)package-lock\.json$/.test(f));
+  .filter((f) => f && !/\.(png|jpe?g|webp|ktx2|ogg|opus|webm|mp3|wav|bin|hgt|u8|f32|rgb9e5|pack|idx|woff2?|ico|glb)$/i.test(f) && !/(^|\/)package-lock\.json$/.test(f));
 const findings = [];
 for (const f of files) {
   const abs = path.join(repoRoot, f);

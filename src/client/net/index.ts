@@ -8,5 +8,6 @@ export { PredictingReplica, TOLERANCE, type Correction, type OwnInput, type Repl
 export { applyStoreMessage, createNetStores, MutableStore, FEED_LINES, OFFLINE_LINK, type NetStores } from './stores';
 export { ClientCensus, classify, patchAt, type CensusViewer, type Classified, type DocumentOutcome, type EchoReason } from './census';
 export { KEEP_ALIVE_WORKER_SOURCE, workerScheduler, type WorkerLike } from './keepAlive';
+export { REGION_RADIUS } from './groundRegions';
 export { NearSet, NEAR_BLEND_MS, nearLostMs, type NearStats } from './near';
 export { controlsOfWire, inputOfCommandEvent, inputsOfControlState, sameHold, sameWireControls, wireHold, wireOfControls } from './wire';

@@ -13,7 +13,9 @@
  *   oneshot  silence trim with short fades, maximum momentary loudness normalised to
  *            targets.oneshotLufs, peak cap
  *   multi    split at silences into <id>-1..n, each processed as a one-shot
- * Output: 48 kHz 16-bit FLAC, mono (stereo for loops marked channels: 2) (TPDF dither), decodable by every browser's decodeAudioData.
+ * Output: Opus in WebM, 48 kHz, mono (stereo for loops marked channels: 2): decodeAudioData reads it in every browser
+ * with WebGPU. A codec has no samples before the first and after the last, so a loop is written with WRAP_S of itself on
+ * both sides, and data/defs/audio/assets.json says which part of the file is played.
  * Idempotent: an output is rebuilt only when its raw file's sha256 or the processing parameters change.
  */
 import { spawnSync } from 'node:child_process';
@@ -33,14 +35,19 @@ import {
   scale,
   spectralCentroid,
   splitAtSilence,
-  toInt16,
   trimOneShot,
 } from './dsp.mjs';
 
-const PROCESS_VERSION = 5;
+const PROCESS_VERSION = 6;
+const EXT = 'webm';
+/** A loop's margin on both sides, s: longer than what a codec's frames and its start-up smear. */
+const WRAP_S = 0.1;
+const BITRATE = { 1: '64k', 2: '96k' };
 const prompts = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'audio', 'prompts.json'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'audio', 'manifest.json'), 'utf8'));
 const outDir = path.join(repoRoot, 'public', 'assets', 'audio');
+const defsFile = path.join(repoRoot, 'data', 'defs', 'audio', 'assets.json');
+const defs = JSON.parse(fs.readFileSync(defsFile, 'utf8'));
 const reportFile = path.join(repoRoot, 'tools', 'audio', 'assets-report.json');
 const all = process.argv.includes('--all');
 const report = fs.existsSync(reportFile) ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : { assets: {} };
@@ -107,18 +114,17 @@ function normalise(x, targetLufs, measure) {
   return { y: scale(x, g), gainDb: 20 * Math.log10(g), sourceLufs: lufs, peakLimited: limited };
 }
 
-/** Encode one or two channels (Float64Array each) to 16-bit FLAC. */
-function encodeFlac(channels, file, seed) {
+/** Encode one or two channels (Float64Array each), with `wrap` samples of the loop before its start and after its end. */
+function encodeOpus(channels, file, wrap) {
   const n = channels[0].length;
-  const inter = new Float64Array(n * channels.length);
-  for (let c = 0; c < channels.length; c++) for (let i = 0; i < n; i++) inter[i * channels.length + c] = channels[c][i];
-  const pcm = toInt16(inter, seed);
+  const inter = new Float32Array((n + 2 * wrap) * channels.length);
+  for (let c = 0; c < channels.length; c++) for (let i = 0; i < n + 2 * wrap; i++) inter[i * channels.length + c] = channels[c][(i - wrap + n) % n];
   const res = spawnSync(
     'ffmpeg',
-    ['-v', 'error', '-y', '-f', 's16le', '-ar', String(SAMPLE_RATE), '-ac', String(channels.length), '-i', '-', '-c:a', 'flac', '-compression_level', '12', '-map_metadata', '-1', file],
-    { input: pcm, maxBuffer: 1 << 28 },
+    ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(SAMPLE_RATE), '-ac', String(channels.length), '-i', '-', '-c:a', 'libopus', '-b:a', BITRATE[channels.length], '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', file],
+    { input: Buffer.from(inter.buffer), maxBuffer: 1 << 28 },
   );
-  if (res.status !== 0) throw new Error(`ffmpeg flac encode of ${file} failed: ${res.stderr}`);
+  if (res.status !== 0) throw new Error(`ffmpeg opus encode of ${file} failed: ${res.stderr}`);
 }
 
 function stats(y, extra) {
@@ -146,7 +152,7 @@ for (const sound of prompts.sounds) {
     .digest('hex')
     .slice(0, 16);
   const outIds = sound.kind === 'multi' ? Array.from({ length: sound.split.count }, (_, i) => `${sound.id}-${i + 1}`) : [sound.id];
-  const upToDate = outIds.every((id) => report.assets[id]?.paramHash === paramHash && fs.existsSync(path.join(outDir, `${id}.flac`)));
+  const upToDate = outIds.every((id) => report.assets[id]?.paramHash === paramHash && fs.existsSync(path.join(outDir, `${id}.${EXT}`)));
   if (upToDate && !all) {
     skipped++;
     continue;
@@ -180,11 +186,13 @@ for (const sound of prompts.sounds) {
   } else throw new Error(`${sound.id}: unknown kind ${sound.kind}`);
   for (const r of results) r.extra.sourceStereoCorrelation = +corr.toFixed(3);
   for (const r of results) {
-    const file = path.join(outDir, `${r.id}.flac`);
-    encodeFlac(r.chans, file, parseInt(take.rawSha256.slice(0, 8), 16));
+    const file = path.join(outDir, `${r.id}.${EXT}`);
+    const loop = r.extra.kind === 'loop';
+    encodeOpus(r.chans, file, loop ? Math.round(WRAP_S * SAMPLE_RATE) : 0);
+    defs.assets[r.id] = { file: path.basename(file), ...(loop && { loop: { from: WRAP_S, seconds: r.chans[0].length / SAMPLE_RATE } }) };
     const bytes = fs.statSync(file).size;
     report.assets[r.id] = {
-      file: `${r.id}.flac`,
+      file: `${r.id}.${EXT}`,
       source: sound.id,
       prompt: take.prompt,
       rawSha256: take.rawSha256,
@@ -197,17 +205,18 @@ for (const sound of prompts.sounds) {
   }
 }
 
-const files = fs.readdirSync(outDir).filter((f) => f.endsWith('.flac'));
+const files = fs.readdirSync(outDir).filter((f) => f.endsWith(`.${EXT}`));
 const known = new Set(Object.values(report.assets).map((a) => a.file));
 for (const f of files) if (!known.has(f)) console.warn(`  note: ${f} in public/assets/audio is not produced by this pipeline`);
 const totalBytes = files.reduce((s, f) => s + fs.statSync(path.join(outDir, f)).size, 0);
 report.totalBytes = totalBytes;
 report.totalMiB = +(totalBytes / 1048576).toFixed(2);
-report.format = 'FLAC, 48 kHz, 16-bit (TPDF dither); mono except loops marked channels: 2';
+report.format = 'Opus in WebM, 48 kHz, 64 kbit/s mono, 96 kbit/s stereo (loops marked channels: 2)';
 report.licence =
   'Generated with the ElevenLabs sound-effects API (eleven_text_to_sound_v2) on a paid plan; ElevenLabs terms grant the subscriber commercial use of generated sound effects. No third-party recordings are included.';
 report.assets = Object.fromEntries(Object.entries(report.assets).sort(([a], [b]) => a.localeCompare(b)));
 fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
+fs.writeFileSync(defsFile, `${JSON.stringify(defs, null, 2)}\n`);
 console.log(`process: ${built} asset(s) built, ${skipped} source(s) up to date, total ${report.totalMiB} MiB in ${files.length} files`);
 if (totalBytes > 40 * 1048576) {
   console.error('process: total asset size exceeds the 40 MB budget');
