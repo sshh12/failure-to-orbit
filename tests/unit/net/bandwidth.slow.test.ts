@@ -510,7 +510,7 @@ describe('the budget against real frames, per scenario', () => {
 
     it('through the gateway, with the burst allowance and with the ORDINARY burst spent: every operation that is no outcome at once and in order, an outcome before the operation that names its member, the pinned outcomes paid from the structure reserve, and the near members at 10 Hz or more in every second', () => {
       const lines: string[] = [];
-      const WARM = 150;
+      const WARM = 240;
       const reserve = limits.downstreamBurstStructureShare * limits.downstreamBurstSeconds * (limits.downstreamBurstBytesPerSecond - RATE);
       const NO_RESERVE: BudgetOptions = { ...budgetOptionsOf(limits), burstStructureShare: 0 };
       for (const [name, steps] of [

@@ -86,7 +86,7 @@ async function observe(profile: ProfileName, reach: number): Promise<Observed> {
   const lines = [
     `${profile}, reach ${reach / 1000} km, ${(world.scheduler.now() / 1000).toFixed(0)} s, the pilot at ${pilot.phase}${pilot.failure ? ` FAILED: ${pilot.failure}` : ''}`,
     ...tierLines(watch),
-    `engines in the tier: ${engines.map((c) => `${c.what} ${c.shownAfterMs === null ? 'NEVER' : c.shownAfterMs.toFixed(0) + ' ms'}`).join(', ')}`,
+    `engines in the tier: ${engines.map((c) => `${c.what}${c.far ? ' (beyond 20 km)' : ''} ${c.shownAfterMs === null ? 'NEVER' : c.shownAfterMs.toFixed(0) + ' ms'}`).join(', ')}`,
     `stages: the server fired ${serverStages.map((s) => `${s.key}${s.inTier ? '' : ' (out of the tier)'}`).join(', ')}; shown ${[...watch.stagesShown].map(([k, n]) => `${k} x${n}`).join(', ')}`,
     ...[...watch.pieces.values()].map((p) => `${p.vesselId}: drawn ${((p.lastMs - p.firstMs) / 1000).toFixed(1)} s from ${(p.firstMs / 1000).toFixed(1)} s, ${p.frames} frames, ${p.missing} missing, largest step ${p.maxStep.toFixed(3)} m${p.fateMs !== null ? `, gone on the server at ${(p.fateMs / 1000).toFixed(1)} s, last drawn ${((p.lastMs - p.fateMs) / 1000).toFixed(2)} s after` : ', still there at the end'}`),
   ].join('\n');
@@ -129,10 +129,12 @@ function hold(o: Observed, profile: ProfileName): void {
   expect(due.length, o.lines).toBeGreaterThanOrEqual(3);
   expect([...w.stagesShown.keys()].sort(), o.lines).toEqual([...due].sort());
   for (const n of w.stagesShown.values()) expect(n, o.lines).toBe(1);
-  // THROTTLE AND IGNITION WITHIN 150 ms AND THE ROUND TRIP.
+  // THROTTLE, IGNITION AND SHUTDOWN WITHIN A SAMPLE OF THE CRAFT'S BAND, 50 ms AND THE ROUND TRIP: 150 ms and the round
+  // trip within 20 km. Beyond, a craft is told of `nearFarRate` times a second, and one with a pilot is followed to any distance.
   const engines = w.engineChanges.filter((c) => c.inTier);
   expect(engines.length, o.lines).toBeGreaterThan(0);
-  for (const c of engines) expect(c.shownAfterMs, o.lines).toBeLessThanOrEqual(150 + rttOf(profile) + (profile.endsWith('-stalls') ? 200 : 0));
+  const { nearRate, nearFarRate } = DEFAULT_UNIVERSE_RULES.limits;
+  for (const c of engines) expect(c.shownAfterMs, o.lines).toBeLessThanOrEqual(1000 / (c.far ? nearFarRate : nearRate) + 50 + rttOf(profile) + (profile.endsWith('-stalls') ? 200 : 0));
   // EVERY VESSEL IN EVERY FRAME from its first to its last, and its place never steps (a blend of two conics that differ by what half a second of thrust makes).
   expect(w.pieces.size, o.lines).toBeGreaterThanOrEqual(8);
   for (const p of w.pieces.values()) {

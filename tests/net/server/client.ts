@@ -24,6 +24,8 @@ export class WireClient {
   readonly kept: ServerMessage[] = [];
   readonly counts = new Map<string, number>();
   readonly newest = new Map<string, ServerMessage>();
+  /** Every message as it arrives, for a suite that measures the stream. */
+  onMessage: ((m: ServerMessage) => void) | null = null;
   /** Inputs the server applied later than they were stamped for. */
   lateInputs = 0;
   /** Each of them: the client's number of the sample and the tick it was applied at. */
@@ -147,6 +149,7 @@ export class WireClient {
   private heard(m: ServerMessage): void {
     this.counts.set(m.type, (this.counts.get(m.type) ?? 0) + 1);
     this.newest.set(m.type, m);
+    this.onMessage?.(m);
     if (m.type === 'clock') {
       if (m.role === 'own') this.ownClock = m.clock;
       else this.liveClock = m.clock;
