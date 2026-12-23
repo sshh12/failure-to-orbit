@@ -14,7 +14,7 @@ import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
 import { TPS, type VesselRec } from './records';
 
-/** The edges of the grids' cells, m: a question is asked of the finest grid whose cells are no smaller than its distance (a pad's surroundings, a flight past at orbital speed, a map's neighbourhood). */
+/** The edges of the grids' cells, m: a question is asked of the finest grid whose cells are no smaller than its distance, a longer one of the last (a pad's surroundings, a flight past at orbital speed, a map's neighbourhood). */
 const CELLS = [2_048, 16_384, 131_072, 1_048_576] as const;
 /** Cells an axis is counted in before it wraps: two cells of one key only add rows that the distance then leaves out. */
 const WRAP = 0x1ffff;
@@ -163,12 +163,14 @@ export class RestingIndex implements RestingRows {
         if (dx * dx + dy * dy + dz * dz <= reach * reach && o.headTick <= tick) out.push(o.id);
       }
     };
-    const level = CELLS.findIndex((size) => size >= reach);
-    if (level < 0 || body.rows.size <= 27) {
+    const fits = CELLS.findIndex((size) => size >= reach);
+    const level = fits < 0 ? CELLS.length - 1 : fits;
+    const size = CELLS[level]!;
+    // (More cells to look in than rows: the rows.)
+    if ((2 * Math.ceil(reach / size) + 1) ** 3 >= body.rows.size) {
       take(body.rows.values());
       return out;
     }
-    const size = CELLS[level]!;
     const grid = body.grids[level]!;
     for (let ix = Math.floor((x - reach) / size); ix <= Math.floor((x + reach) / size); ix++) {
       for (let iy = Math.floor((y - reach) / size); iy <= Math.floor((y + reach) / size); iy++) {
