@@ -506,7 +506,7 @@ export function playScreen(ctx: ScreenCtx): ScreenView {
     if (friend && callsign !== null) {
       // (Who is online is told to a pilot with a callsign only.)
       const known = deps.identity?.callsign() != null;
-      const words = known ? friendWords(callsign, findFriend(deps.lobby.stores.roster.get(), callsign), deps.defs) : { where: `${callsign} invited you`, what: 'Choose a callsign and a craft: you launch next to them.' };
+      const words = known ? friendWords(callsign, findFriend(deps.lobby.stores.roster.get(), callsign), deps.defs) : { where: `${callsign} invited you`, what: 'Choose a callsign and a craft. If they are online, you launch next to them.' };
       setText(friend.kicker, words.where);
       if (friend.root.getAttribute('aria-disabled') !== 'true') setText(friend.text, words.what);
     }

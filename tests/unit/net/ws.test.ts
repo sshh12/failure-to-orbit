@@ -155,12 +155,15 @@ describe('a real ws server with WS_SERVER_OPTIONS', () => {
 
   it('closes a pre-auth flood on the upstream bucket, answering no ping before the welcome', async () => {
     const g = await gateway();
+    const opened = performance.now();
     const c = await client(g.url);
     for (let i = 0; i < 400; i++) c.send([{ type: 'ping', seq: i }]);
     const how = await c.closed;
     expect(how.code).toBe(CLOSE.refused);
     expect(c.got.filter((m) => m.type === 'pong')).toHaveLength(0);
-    expect(g.framesIn).toBeLessThanOrEqual(120 + 2);
+    // (The bucket fills again while a slow machine sends.)
+    const { upstreamBurstFrames, upstreamFramesPerSecond } = DEFAULT_UNIVERSE_RULES.limits;
+    expect(g.framesIn).toBeLessThanOrEqual(upstreamBurstFrames + 1 + (upstreamFramesPerSecond * (performance.now() - opened)) / 1000);
   });
 });
 
