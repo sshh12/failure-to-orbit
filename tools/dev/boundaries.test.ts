@@ -188,8 +188,8 @@ const BANS: { area: string; never: string[]; note: string }[] = [
   { area: 'src/client', never: ['src/universe', 'src/session', 'server'], note: 'src/client never imports src/universe, src/session or server/' },
 ];
 
-/** Entry modules of the client bundle (index.html loads src/app/main.ts; the gate is inlined beside it). */
-const CLIENT_ENTRIES = ['src/app/main.ts'];
+/** Entry modules of the client bundle (index.html loads src/app/main.ts, probe.html src/probe/main.ts; the gate is inlined beside the first). */
+const CLIENT_ENTRIES = ['src/app/main.ts', 'src/probe/main.ts'];
 
 function ruleFor(rel: string): (typeof RULES)[number] | null {
   let best: (typeof RULES)[number] | null = null;

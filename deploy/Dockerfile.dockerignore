@@ -4,6 +4,7 @@
 !package.json
 !package-lock.json
 !index.html
+!probe.html
 !vite.config.ts
 !tsconfig.json
 !src/**

@@ -7,7 +7,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Headless tests (Node, no GPU), beside the code or in tests/unit and tests/universe. The file name decides the tier:
+ * Headless tests (Node, no GPU), beside the code or in tests/unit, tests/universe and tests/render. The file name decides the tier:
  *
  *   *.test.ts        fast   npm test            every commit and CI; a file that takes more than about 5 s is slow
  *   *.slow.test.ts   slow   npm run test:slow   before a deploy
@@ -16,7 +16,7 @@ const repoRoot = path.dirname(fileURLToPath(import.meta.url));
  * Node and stand behind a switch their npm scripts set: MISSION=1 (npm run test:mission, the whole flight) and
  * NET=1 (npm run test:net, real processes inside a local stack).
  */
-const UNIT = ['src/**/', 'server/**/', 'tools/**/', 'tests/unit/**/', 'tests/universe/**/'];
+const UNIT = ['src/**/', 'server/**/', 'tools/**/', 'tests/unit/**/', 'tests/universe/**/', 'tests/render/**/'];
 const tier = (name: string, include: string[], exclude: string[] = []) => ({ extends: true as const, test: { name, include, exclude: [...configDefaults.exclude, ...exclude] } });
 
 const suite = process.env.MISSION ? 'mission' : process.env.NET ? 'net' : 'unit';

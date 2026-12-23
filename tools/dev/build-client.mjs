@@ -8,9 +8,10 @@
  *   npm run build             this with --target=ci, then the server bundle; `npm run check` and CI end with it
  *       The same build into out/ci/client/, for the image.
  *
- * Both use vite.config.ts unchanged; only the output directory differs.
+ * Both use vite.config.ts unchanged; only the output directory differs. The probe's page is built beside the game's
+ * (tools/server/probeConfig.ts).
  *
- * The source hash covers everything the bundle is made from: index.html, src/ (without tests), public/,
+ * The source hash covers everything the bundle is made from: index.html, probe.html, src/ (without tests), public/,
  * data/defs/ (the definitions and their render assets ship with the build), the names of the baked tile sets (the build emits their
  * listing), the Vite and TypeScript configuration, the plugins it loads and the lockfile.
  *
@@ -79,7 +80,7 @@ function walk(dir, keep) {
 
 function clientSourceHash() {
   const files = [
-    ...['index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json'].filter((f) => fs.existsSync(path.join(repoRoot, f))),
+    ...['index.html', 'probe.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json'].filter((f) => fs.existsSync(path.join(repoRoot, f))),
     ...walk('src', (f) => !/\.test\.ts$/.test(f)),
     ...walk('public', () => true),
     // (Every file: the JSON definitions and the render assets the build ships beside them, request lead-19.)
@@ -242,6 +243,7 @@ await build({
   // image build has none and no sourceMappingURL comment (lead decision, platform-delivery fix round item 1).
   build: { outDir: tmpDir, emptyOutDir: true, sourcemap: target === 'stack' },
 });
+await build({ root: repoRoot, configFile: path.join(repoRoot, 'tools/server/probeConfig.ts'), logLevel: 'warn', build: { outDir: tmpDir, emptyOutDir: false, sourcemap: target === 'stack' } });
 const text = writeCompressedForms(tmpDir);
 const stats = dirStats(tmpDir);
 const seconds = (Date.now() - t0) / 1000;
