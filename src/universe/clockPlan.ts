@@ -849,6 +849,8 @@ export function rebind(u: UniverseCore, clock: ClockRec): void {
     }
     return;
   }
+  // (Who is a guest imposes no carry limit: the binding decides it.)
+  u.carryLooks.add(clock.id);
   const members = [...clock.members.values()];
   const ran = requested(clock);
   let bound = 0;

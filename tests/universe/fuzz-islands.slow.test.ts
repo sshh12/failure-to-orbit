@@ -48,7 +48,7 @@ import { localDirectory } from '@/universe/port';
 import type { VesselRec } from '@/universe/records';
 import { isSolidFor } from '@/universe/solid';
 import { controls } from '../unit/sim-island/helpers';
-import { DAY, TPS, pick, rulesWith } from './fixtures';
+import { DAY, LENT, TPS, pick, rulesWith } from './fixtures';
 import { report } from './hostRestore';
 import { FERRY, hostRig, type HostRig } from './hostRig';
 import { lookAtPads, padFaults, padWatch, type PadWatch } from './padView';
@@ -77,6 +77,8 @@ interface Model {
   /** Where each vessel was put on the orbit (m ahead of the reference point) and whether it keeps that place (no speed of its own, no burn). */
   spots: Map<string, { ahead: number; still: boolean }>;
   heads: Map<string, number>;
+  /** The live tick of the last look at them. */
+  live: number;
   /** Who sat in each vessel at the last look. */
   aboard: Map<string, string[]>;
   ever: Set<string>;
@@ -380,7 +382,24 @@ const OPERATIONS: [string, number, (m: Model) => void][] = [
     m.log.push(`crash ${rec.id}`);
   }],
 ];
-const TOTAL = OPERATIONS.reduce((n, o) => n + o[1], 0);
+
+/** The same with the way back to the live clock, asked for in any state; whoever else sits in the ship answers. */
+const HOME_OPERATIONS: typeof OPERATIONS = [...OPERATIONS, ['home', 6, (m) => {
+  // (Mostly somebody who is ahead of it.)
+  const ahead = PILOTS.filter((a) => (clockOfPilot(m, a)?.kind ?? 'live') !== 'live');
+  const account = pickOf(m, m.next() < 0.8 && ahead.length > 0 ? ahead : PILOTS)!;
+  const clock = clockOfPilot(m, account);
+  if (!clock) return;
+  const { vesselId } = m.rg.u.pilots.get(account)!;
+  const a = m.rg.u.timeRequest(account, m.rg.u.tickOf(clock), { kind: 'home' });
+  settled(m, `home of ${account}`);
+  if (a.proposalId) for (const other of PILOTS) if (m.rg.u.pilots.has(other) && m.next() < 0.8) m.rg.u.timeRequest(other, 0, { kind: 'reply', proposalId: a.proposalId, accept: m.next() < 0.8 });
+  settled(m, `the answers to ${account}`);
+  const came = clock.kind !== 'live' && clockOfPilot(m, account)?.kind === 'live';
+  if (a.ok && !a.proposalId && (!came || m.rg.u.vessels.get(vesselId!)?.headTick !== m.rg.u.liveTick())) throw new Error(`${account} came home and ${vesselId} is not at the live tick`);
+  if (came) count(m.counts, 'came home');
+  m.log.push(`home ${account} -> ${came ? 'ok' : a.ok ? 'proposed' : a.reason}`);
+}]];
 
 function invariants(m: Model): void {
   const { rg } = m;
@@ -404,7 +423,8 @@ function invariants(m: Model): void {
   let passive = 0;
   for (const [id, rec] of u.vessels) {
     const before = m.heads.get(id);
-    if (before !== undefined && rec.headTick < before) fail(`the head of ${id} went back from ${before} to ${rec.headTick}`);
+    // (A head never decreases, but from ahead of the live clock to where it stood since the last look.)
+    if (before !== undefined && rec.headTick < before && (before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
     // NO HEAD GOES PAST liveTick + advanceLimit OF A CRAFT WHOSE OWNER IS NEITHER ABOARD NOR ACCEPTING (5.2, U2).
     if (before !== undefined && rec.headTick > before) {
       const clock = rec.clockId !== null ? u.clocks.get(rec.clockId) : null;
@@ -445,6 +465,7 @@ function invariants(m: Model): void {
       if (!clock || !clock.vessels.has(id)) fail(`${id} (${rec.status}) is on no clock that lists it`);
     }
   }
+  m.live = live;
   if (passive !== u.passiveCount) fail(`the passive count is ${u.passiveCount}, there are ${passive} passive rows`);
   for (const id of m.ever) if (!u.issuedIds.has(id)) fail(`${id} was live and is not in the issued ids`);
   for (const clock of u.clocks.values()) {
@@ -661,8 +682,9 @@ const text = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x in
  * directory, a new host: `HostRig.restore`), again and again; a run that is never stopped writes its pending
  * batch at the same places and goes on. `trace`: what the run leaves to be compared.
  */
-async function sequence(seed: number, rg: HostRig, shared: Pick<Model, 'denials' | 'counts' | 'pads' | 'notAsked'>, kill: { every: number; restore: boolean } | null = null, trace: Trace | null = null, each: ((i: number) => void) | null = null): Promise<Model> {
-  const m: Model = { rg, seed, next: rng(seed), log: [], n: 0, spots: new Map(), heads: new Map(), aboard: new Map(), ever: new Set(), apart: new Set(), met: new Set(), overlaps: new Map(), laters: new Set(), parked: new Set(), claimedBeside: new Set(), unreserved: new Set(), seenEffects: 0, ...shared, ordered: kill !== null };
+async function sequence(seed: number, rg: HostRig, shared: Pick<Model, 'denials' | 'counts' | 'pads' | 'notAsked'>, kill: { every: number; restore: boolean } | null = null, trace: Trace | null = null, each: ((i: number) => void) | null = null, operations = OPERATIONS): Promise<Model> {
+  const total = operations.reduce((n, o) => n + o[1], 0);
+  const m: Model = { rg, seed, next: rng(seed), log: [], n: 0, spots: new Map(), heads: new Map(), live: rg.u.liveTick(), aboard: new Map(), ever: new Set(), apart: new Set(), met: new Set(), overlaps: new Map(), laters: new Set(), parked: new Set(), claimedBeside: new Set(), unreserved: new Set(), seenEffects: 0, ...shared, ordered: kill !== null };
   // Every refusal the directory makes is counted by kind: the host's own asks (admit, reserve) and the pilots'.
   const counting = (): void => {
     const u = rg.u as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -711,10 +733,10 @@ async function sequence(seed: number, rg: HostRig, shared: Pick<Model, 'denials'
   counting();
   const told = { log: 0, seen: 0, events: 0, fates: 0, acks: 0 };
   for (let i = 0; i < OPS; i++) {
-    let roll = m.next() * TOTAL;
-    let op = OPERATIONS[0]!;
+    let roll = m.next() * total;
+    let op = operations[0]!;
     if (i > 0) {
-      for (const candidate of OPERATIONS) {
+      for (const candidate of operations) {
         roll -= candidate[1];
         if (roll < 0) {
           op = candidate;
@@ -781,6 +803,11 @@ async function sequence(seed: number, rg: HostRig, shared: Pick<Model, 'denials'
   return m;
 }
 
+/** Lifetimes of minutes, as in the first lane, so that expiry happens inside a sequence; nobody lends a parked ship to who is ahead (the default). */
+const RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+/** The same among owners who do lend them: the seeds that found a fault found it among these. */
+const LENT_RULES = { ...RULES, time: { ...RULES.time, advanceLimitDefault: LENT.time.advanceLimitDefault, advanceLimitStation: LENT.time.advanceLimitStation } };
+
 /** The seeds that found a fault of src/universe (each fixed with a test of its own; hand-off 0.0): run with every run of the lane. */
 // (Builder F6, from the gate's third thousand and from the gate re-run after the commit order of review 2's N2: 2124
 // and 2818, a seat taken in a ship that cruises (cruising-seat.test.ts); 2321 and 2430, a jump out of and into a
@@ -793,8 +820,6 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   const shared = { denials: new Map<string, number>(), counts: new Map<string, number>(), pads: padWatch(), notAsked: new Set<string>() };
 
   it(`${SEQUENCES} seeded sequences of ${OPS} operations through UniverseHost, and the ${FOUND.length} that found a fault, hold every invariant after every operation and every second, the overlap invariant among them`, async () => {
-    // Lifetimes of minutes, as in the first lane, so that expiry happens inside a sequence.
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
     const seeds = [...new Set([...Array.from({ length: SEQUENCES }, (_, k) => FROM + k), ...(process.env.FUZZ_ISLAND_FROM ? [] : FOUND)])];
     // (`FUZZ_ISLAND_KEEP_GOING=1`, the gate's way: a sequence that fails is written down, with its seed and
     // operation, and the run goes on to the next seed; the test fails at the end with all of them. `FUZZ_REPORT=<file>`
@@ -806,7 +831,9 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
     for (const seed of seeds) {
       const was = new Map(shared.counts);
       try {
-        await sequence(seed, await hostRig(rules), shared);
+        // (A seed that found a fault runs as it did then; the others come home as well, every other one among lenders.)
+        const found = !process.env.FUZZ_ISLAND_FROM && FOUND.includes(seed);
+        await sequence(seed, await hostRig(found || seed % 2 === 1 ? LENT_RULES : RULES), shared, null, null, null, found ? OPERATIONS : HOME_OPERATIONS);
         if (process.env.FUZZ_SEED_LOG) appendFileSync(process.env.FUZZ_SEED_LOG, `${seed} ${[...shared.counts].sort().map(([k, v]) => `${k}=${v - (was.get(k) ?? 0)}`).filter((x) => !x.endsWith('=0')).join(',')}\n`);
       } catch (error) {
         if (!process.env.FUZZ_ISLAND_KEEP_GOING) throw error;
@@ -852,13 +879,11 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // with no pair. A pair ends by clearance when the two are that far apart AND no longer reach each other within
   // `materialiseReachTime` (the rule test is in rules-u1-u5).
   it('seed 294 holds every invariant ("in one island, and no U5 pair")', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-    await sequence(294, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+    await sequence(294, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   it('seed 255 holds every invariant', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-    await sequence(255, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+    await sequence(255, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   // THE RESTORE LANE (review 1, finding 3; builder F3): each sequence twice from one seed, once never stopped
@@ -874,18 +899,17 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // `HostOptions.renew`, is gone. EVERY RESTORE OF EVERY SUITE NOW REFUSES AN INEXACT REPLAY: `HostRig.restore`
   // throws when `UniverseHost.restoredInexact` names an island.)
   const RESTORES = Number(process.env.FUZZ_ISLAND_RESTORE_SEQUENCES ?? 12);
-  const LANE_RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
   /**
    * Rules under which the lane's piles of seven or eight craft fall behind (the default allowance carries them): a
    * vessel step weighs one, a pair in the contact regime one a solver iteration, against 69 a tick. The seeds below
    * were found under them.
    */
   const TIGHT_RULES = {
-    ...LANE_RULES,
-    contact: { ...LANE_RULES.contact, islandWorkPerTick: 69, workPerStep: 0, workPerFreeStep: 1, workPerProbeSubstep: 1, workPerPairSubstep: 1, workPerContactPair: LANE_RULES.contact.subSteps * LANE_RULES.contact.solverIterations, workPerPairPass: 0 },
+    ...LENT_RULES,
+    contact: { ...LENT_RULES.contact, islandWorkPerTick: 69, workPerStep: 0, workPerFreeStep: 1, workPerProbeSubstep: 1, workPerPairSubstep: 1, workPerContactPair: LENT_RULES.contact.subSteps * LENT_RULES.contact.solverIterations, workPerPairPass: 0 },
   };
   /** One seed of the lane: the first difference between the run that was killed and restored and the one that never stopped ('' when there is none), and how many restores it held. */
-  async function restoreLane(seed: number, shared?: boolean, rules = LANE_RULES): Promise<{ difference: string; kills: number; operations: number }> {
+  async function restoreLane(seed: number, shared?: boolean, rules = LENT_RULES, operations = OPERATIONS): Promise<{ difference: string; kills: number; operations: number }> {
     const fresh = (): Pick<Model, 'denials' | 'counts' | 'pads' | 'notAsked'> => ({ denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
     const every = 3 + (seed % 9);
     const stayed: Trace = { lines: [], batches: [], restores: 0 };
@@ -893,7 +917,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
     // (A seed that fails an invariant of the lane, which is the lane's own finding, must fail both runs at the same place.)
     const failure = async (trace: Trace, restore: boolean): Promise<string> => {
       try {
-        await sequence(seed, await hostRig(rules, shared === undefined ? {} : { shared }), fresh(), { every, restore }, trace);
+        await sequence(seed, await hostRig(rules, shared === undefined ? {} : { shared }), fresh(), { every, restore }, trace, null, operations);
         return '';
       } catch (error) {
         return (error as Error).message.split('\n')[0]!;
@@ -918,7 +942,7 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
     let compared = 0;
     const differences: string[] = [];
     for (let seed = FROM; seed < FROM + RESTORES; seed++) {
-      const r = await restoreLane(seed);
+      const r = await restoreLane(seed, undefined, RULES, HOME_OPERATIONS);
       kills += r.kills;
       compared += r.operations;
       if (r.difference !== '') differences.push(r.difference);
@@ -1014,18 +1038,15 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   //   stay together (`Model.met`). And the lane compared the island's distance between origins with the ROWS'
   //   radii; it measures two members of one island as the island does, by its own radii.
   it('seed 446 holds every invariant (a ship entered 22 m ahead of a ferry: the rows\' spheres contain the island\'s, and the pair is opened)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-    await sequence(446, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+    await sequence(446, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   it('seed 747 holds every invariant (two committed ships that close on each other at 1.3 m/s are contact\'s business at every look, not at the first alone)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-    await sequence(747, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+    await sequence(747, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   it('seed 931 holds every invariant (a capsule that drifts back onto a parked ferry after a burn came there by its own motion)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-    await sequence(931, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+    await sequence(931, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 
   // SEEDS 1268 AND 1842, found by the gate's second thousand at builder F5's stop (operation 15 and operation 24, both
@@ -1044,13 +1065,11 @@ describe('the model-based fuzzer on REAL ISLANDS (ARCHITECTURE 28.2; the second 
   // invariant that names it at the call where it happens.
   for (const seed of [1268, 1842]) {
     it(`seed ${seed} holds every invariant (an owner's seat in a ship of which two islands hold copies, one of them a copy by value for another clock)`, async () => {
-      const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-      await sequence(seed, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+      await sequence(seed, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
     });
   }
 
   it('seed 345 holds every invariant (a merge hands the copies of the island that goes to the island that is kept)', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
-    await sequence(345, await hostRig(rules), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
+    await sequence(345, await hostRig(LENT_RULES), { denials: new Map(), counts: new Map(), pads: padWatch(), notAsked: new Set() });
   });
 });

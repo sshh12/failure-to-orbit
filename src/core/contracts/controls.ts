@@ -158,6 +158,8 @@ export interface PlayerCommands {
   jump?(to: { tick: number } | { clockId: string }): CommandResult;
   /** Hold (rate 0: the pilot stays seated while the vessel is passive) or leave hold (seated by U8b). */
   hold?(on: boolean): CommandResult;
+  /** Take a vessel that stands ahead of the live clock back to it, from the ground or from a closed orbit. */
+  home?(): CommandResult;
   /** Form or leave a party with another pilot (a shared clock at any distance). */
   link?(accountId: string): CommandResult;
   unlink?(accountId: string): CommandResult;

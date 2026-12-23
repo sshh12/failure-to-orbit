@@ -7,7 +7,7 @@ import { WARP_LEVELS } from '@/core/contracts/defs';
 import { scheduleTick } from '@/universe/clock';
 import { planChainedJump } from '@/universe/timeRules';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { DAY, TPS, at, beside, circular, coast, coastIsland, crossing, debris, fly, pick, rig, rulesWith, ship, type Rig } from './fixtures';
+import { DAY, TPS, at, beside, circular, coast, coastIsland, crossing, debris, fly, pick, rig, rulesWith, ship, type Rig, LENT } from './fixtures';
 
 const level = (factor: number): number => WARP_LEVELS.indexOf(factor as (typeof WARP_LEVELS)[number]);
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
@@ -205,9 +205,9 @@ describe('U6: rate', () => {
     rg.u.noteInput('ann', rg.u.tickOf(clock));
     rg.u.timeRequest('ann', rg.u.tickOf(clock), { kind: 'setRate', warpIndex: level(100) });
     expect(clock.rate).toBe(100);
-    // ... but such acceptance is valid only up to the carry limit: his craft has not accepted.
+    // He has not accepted; the link is his word, and his craft does not hold her clock back.
     expect(clock.acceptedBy.has('bob')).toBe(false);
-    expect(clock.untilTick!).toBeLessThanOrEqual(rg.u.liveTick() + rg.u.rules.time.advanceLimitDefault * TPS);
+    expect(clock.limitedBy?.kind).not.toBe('carryLimit');
   });
 });
 
@@ -353,7 +353,7 @@ describe('U8: jump, hold, meet', () => {
   // releases the reservation, and the clock lands inside the ship it had been holding.)
   it('a jump of a clock is screened against what it LEAVES BEHIND, a ship its island has claimed (nobody aboard) and a ship its island has only reserved: 6 m from the jumper: "an encounter lies on the way"; 40 m: no encounter, but the arrival beside it is too close; 800 m: the jump is made, and the ship stays behind, passive at the tick the clock left, reserved by nobody', async () => {
     for (const [gap, refusal, committed] of [[6, /An encounter with bob's b lies on the way/, true], [40, /The arrival would pass bob's b too closely/, true], [800, null, true], [6, /An encounter with bob's b lies on the way/, false], [40, /The arrival would pass bob's b too closely/, false], [800, null, false]] as const) {
-      const rg = await solo();
+      const rg = await solo(undefined, LENT);
       expect(rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) }).ok).toBe(true);
       const clock = clockOf(rg, 'ann');
       expect(clock).toMatchObject({ kind: 'private', hostAccountId: 'ann' });
@@ -550,7 +550,7 @@ describe('U8b: where a pilot resumes', () => {
 
 describe('U9: advance for a visitor', () => {
   async function visitorAhead(): Promise<Rig> {
-    const rg = await rig();
+    const rg = await rig(LENT);
     ship(rg, 'st', 'sam', circular(rg.mu, 30_000_000));
     ship(rg, 'v', 'vic', circular(rg.mu, 33_000_000, 1.2, 2));
     fly(rg, 'sam', 'st');
@@ -595,7 +595,7 @@ describe('U9: advance for a visitor', () => {
   });
 
   it('an idle occupied group is not advanced past its carry limit: refused with the tick the limit allows; its owner at the keys may accept it', async () => {
-    const rg = await rig();
+    const rg = await rig(LENT);
     ship(rg, 'st', 'sam', circular(rg.mu, 30_000_000));
     ship(rg, 'v', 'vic', circular(rg.mu, 33_000_000, 1.2, 2));
     fly(rg, 'sam', 'st');

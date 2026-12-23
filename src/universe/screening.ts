@@ -175,16 +175,19 @@ function shortInterval(u: UniverseCore, mover: VesselRec, patch: ChainPatch, nea
 /**
  * The objects a chain is screened against over [fromTick, toTick] for a viewer: every passive vessel that
  * is not reserved by another clock, with the ticks between which it is solid, and the other coasting
- * vessels of `clock`. `margin` widens the band filter by the largest threshold in play.
+ * vessels of `clock`. `margin` widens the band filter by the largest threshold in play. `realTime`: the interval is
+ * passed at the pace of the live clock, which an owner's limit is anchored to (U2): who may be met when it begins may be
+ * met until it ends.
  */
-export function screenObjects(u: UniverseCore, mover: VesselRec, chain: ForecastChain, clock: ClockRec | null, viewer: Viewer, fromTick: number, toTick: number, margin: number): ScreenObject[] {
+export function screenObjects(u: UniverseCore, mover: VesselRec, chain: ForecastChain, clock: ClockRec | null, viewer: Viewer, fromTick: number, toTick: number, margin: number, realTime = false): ScreenObject[] {
   const out: ScreenObject[] = [];
   const push = (rec: VesselRec): void => {
     if (rec === mover || rec.status !== 'passive' || rec.landed) return;
     if (rec.reservation !== null && (!clock || rec.reservation.clockId !== clock.id)) return;
     if (rec.headTick > toTick) return;
-    const w = solidWindow(u, rec, viewer, toTick);
+    let w = solidWindow(u, rec, viewer, toTick);
     if (w.toTick < fromTick) return;
+    if (realTime && (w.endsBy === 'limit' || w.endsBy === 'guard')) w = solidWindow(u, rec, viewer, toTick, toTick - fromTick);
     const c = u.chainOf(rec, Math.min(toTick, w.toTick));
     if (!c) return;
     out.push({ id: rec.id, radius: rec.radius, chain: c, fromTick: rec.headTick, toTick: w.toTick });
@@ -216,10 +219,10 @@ export interface Screening {
 }
 
 /** Screen one coasting vessel over [fromTick, toTick] with `margin` (U10: `encounterMargin`; U8 arrival: `jumpArrivalClearance`). */
-export function screenVessel(u: UniverseCore, mover: VesselRec, clock: ClockRec | null, viewer: Viewer, fromTick: number, toTick: number, margin: number, counters?: ScreenCounters): Screening {
+export function screenVessel(u: UniverseCore, mover: VesselRec, clock: ClockRec | null, viewer: Viewer, fromTick: number, toTick: number, margin: number, counters?: ScreenCounters, realTime = false): Screening {
   const chain = u.chainOf(mover, toTick);
   if (!chain) return { hits: [], computedTo: toTick };
-  const objects = screenObjects(u, mover, chain, clock, viewer, fromTick, toTick, margin);
+  const objects = screenObjects(u, mover, chain, clock, viewer, fromTick, toTick, margin, realTime);
   return screenChain(u.system, { chain, radius: mover.radius }, objects, fromTick, toTick, margin, counters);
 }
 
@@ -237,7 +240,7 @@ export function screenVessel(u: UniverseCore, mover: VesselRec, clock: ClockRec 
 export function screenAgainstClock(u: UniverseCore, mover: VesselRec, clock: ClockRec, viewer: Viewer, fromTick: number, toTick: number, margin: number): Screening {
   const chain = u.chainOf(mover, toTick);
   if (!chain) return { hits: [], computedTo: toTick };
-  const objects = screenObjects(u, mover, chain, null, viewer, fromTick, toTick, margin);
+  const objects = screenObjects(u, mover, chain, null, viewer, fromTick, toTick, margin, true);
   const at = u.stateAt(mover, Math.max(fromTick, mover.headTick));
   const seconds = (toTick - fromTick) / TPS;
   for (const id of [...clock.vessels].sort()) {

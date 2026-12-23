@@ -13,6 +13,7 @@ import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './expiry';
 import { watchFate } from './fates';
+import { sendHome } from './homecoming';
 import { DIRECTORY_ACCOUNT, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type VesselRec } from './records';
 import { rescreenAgainst } from './screening';
 
@@ -291,6 +292,8 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   // her next seating as at this one. (Before, leaving the seat made her the later arrival for good.)
   appeared(u, rec, pacing, false);
   if (island.vessels.size === 0) dissolveIsland(u, island);
+  // (A run that nobody flies has come to rest ahead of the live clock, its owner gone before it ended.)
+  if (!allowAttended && rec.status === 'passive' && rec.headTick > u.liveTick()) for (const owner of u.ownersOf(rec)) sendHome(u, owner);
   return true;
 }
 

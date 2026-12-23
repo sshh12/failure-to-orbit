@@ -357,7 +357,7 @@ export const clockMember: Codec<ClockMember> = struct<ClockMember>({
 
 export const timeProposal: Codec<TimeProposal> = struct<TimeProposal>({
   id,
-  kind: enumOf(['rate', 'advance'] as const),
+  kind: enumOf(['rate', 'advance', 'home'] as const),
   fromAccountId: id,
   fromCallsign: id,
   rate: nullable(f64),
@@ -767,6 +767,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     departureNoticeTime: f64,
     forecastMaxPatches: f64,
     joinCooldown: f64,
+    homeInterval: f64,
     resumeWindow: f64,
     resumeWindowBuildChange: f64,
     cohortBucket: f64,

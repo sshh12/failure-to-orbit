@@ -114,7 +114,10 @@ class ClockMap extends RecordMap<ClockRec> {
     if (!(clock.members instanceof RecordMap)) {
       const members = new RecordMap<MemberRec>();
       for (const [accountId, m] of clock.members) members.set(accountId, m);
-      clock.members = members.watched((accountId) => this.touch('member', memberKey(id, accountId)));
+      clock.members = members.watched((accountId) => {
+        this.touch('member', memberKey(id, accountId));
+        this.carried(id);
+      });
       for (const accountId of members.keys()) this.touch('member', memberKey(id, accountId));
     }
     if (!(clock.acceptedBy instanceof RecordSet)) {
@@ -905,7 +908,7 @@ export class UniverseCore {
     return rec;
   }
 
-  /** Set the state of a row at a tick. U1: a head never decreases. */
+  /** Set the state of a row at a tick. U1: a head never decreases (`headHome` is the one way back). */
   setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
     if (tick < rec.headTick) throw new Error(`universe: head of "${rec.id}" would decrease from ${rec.headTick} to ${tick} (U1)`);
     this.changed.mirrors.add(rec.id);
@@ -918,6 +921,40 @@ export class UniverseCore {
     rec.vx = v.x;
     rec.vy = v.y;
     rec.vz = v.z;
+  }
+
+  /**
+   * U1's ONE EXCEPTION: THE HEAD OF A PARKED ROW THAT STANDS AHEAD OF THE LIVE CLOCK GOES BACK, TO EXACTLY THE LIVE TICK
+   * (`homecoming.bringHome` alone says when). `coast`: its state there on the orbit it is on; null for a row at rest, whose
+   * place on its body holds at any tick. Every tick stored with the vessel goes back by as much, so that what it counts from
+   * them - its age, its mission time, the seniority of its craft - is its own time still.
+   */
+  headHome(rec: VesselRec, coast: { r: Vec3; v: Vec3 } | null): void {
+    const live = this.liveTick();
+    const back = rec.headTick - live;
+    if (rec.status !== 'passive' || back <= 0 || rec.landed !== (coast === null)) throw new Error(`universe: "${rec.id}" (${rec.status}, head ${rec.headTick}) cannot come home to ${live} (U1)`);
+    this.changed.mirrors.add(rec.id);
+    rec.headTick = live;
+    if (coast) {
+      rec.x = coast.r.x;
+      rec.y = coast.r.y;
+      rec.z = coast.r.z;
+      rec.vx = coast.v.x;
+      rec.vy = coast.v.y;
+      rec.vz = coast.v.z;
+    }
+    rec.crafts = rec.crafts.map((c) => ({ ...c, joinedTick: c.joinedTick - back }));
+    if (rec.restSinceTick !== null) rec.restSinceTick -= back;
+    if (rec.clearedTick !== null) rec.clearedTick -= back;
+    if (rec.liftoffTick !== null) rec.liftoffTick -= back;
+    // (The rows its craft had before they docked: a craft that parts from it now takes up its own again, at this time.)
+    const aboard = new Set(rec.crafts.map((c) => c.craftId));
+    for (const [id, old] of this.vessels) {
+      if (old.status !== 'tombstone' || old.headTick <= live || !(aboard.has(id) || this.vessel(id) === rec)) continue;
+      old.headTick = live;
+      if (old.lineageTick !== null) old.lineageTick = Math.min(old.lineageTick, live);
+      this.writeRow(old);
+    }
   }
 
   /** The row as it is written ahead. */

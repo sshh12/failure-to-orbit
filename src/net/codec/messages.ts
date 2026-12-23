@@ -314,6 +314,7 @@ const timeRequest = union<import('@/core/contracts/net').TimeRequest, 'kind'>('k
   reply: { proposalId: id, accept: bool },
   askAdvance: { vesselId: id },
   invite: { accountId: id },
+  home: {},
 });
 
 const THRESHOLD_OUTCOMES = exhaustive<WireThresholdOutcome>()(['partDestroyed', 'jointBroken', 'crewLost', 'chuteFailed', 'touchdown', 'splash', 'splashed', 'asleep', 'awake'] as const);

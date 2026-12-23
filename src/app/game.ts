@@ -728,6 +728,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     onList: (open) => friends.openList(open),
     onTarget: (id) => friends.aimAt(id),
     onMeet: (id) => friends.meet(id),
+    onHome: () => friends.goHome(),
     onInviteLink: () => friends.copyLink(),
     onAnswer: (id, accept) => friends.answer(id, accept),
     onPhrase: (index) => friends.say(index),
@@ -1490,10 +1491,12 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     // frame is kept - copied now, while it is the canvas's current picture (a copy taken before the next frame is
     // drawn reads an empty canvas: the short flight of heroArrival.perf.spec.ts read a mean luma of 0).
     // (The turntable's arrival under cover, menu.ts `cover`: the frame kept before the camera went is held over it.)
+    // (The step back to the live clock is blended the same way: the sun and the ground jump with it.)
     if (stageFade && menu) {
-      if (menu.afterRender()) stageFade.begin();
-      else if (menu.stageHeld()) stageFade.hold();
-      else if (menu.stageMayChange()) stageFade.keep();
+      const homing = inMenu ? null : friends.homing;
+      if (menu.afterRender() || homing === 'arrived') stageFade.begin();
+      else if (menu.stageHeld() || homing === 'away') stageFade.hold();
+      else if (menu.stageMayChange() || homing === 'asked') stageFade.keep();
       else stageFade.idle();
     }
     // THE HERO FIRST ON THE LINE: what waits behind the turntable's craft goes once it is drawn on its ground, or once

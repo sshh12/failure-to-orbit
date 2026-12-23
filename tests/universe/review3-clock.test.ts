@@ -13,12 +13,12 @@
 import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math/vec3';
 import { controls } from '../unit/sim-island/helpers';
-import { DAY, TPS, beside, circular, fly, pick, rig, ship, type Rig } from './fixtures';
+import { DAY, TPS, beside, circular, fly, pick, rig, ship, type Rig, LENT } from './fixtures';
 import { FERRY, hostRig } from './hostRig';
 
 /** Vic (who warped 2x once and is back at 1x on a private clock) and Vis, 20 days ahead; Vic away from her keys for 121 s. */
 async function strangers(link: boolean): Promise<{ rg: Rig; visClock: string; vicClock: string; before: number }> {
-  const rg = await rig();
+  const rg = await rig(LENT);
   ship(rg, 'vic', 'vic', circular(rg.mu, 7_000_000));
   ship(rg, 'vis', 'vis', circular(rg.mu, 9_000_000, 1.0, 1.0, 2.0));
   fly(rg, 'vic', 'vic');
@@ -64,7 +64,7 @@ describe('review 3, finding 5: a pilot\'s clock moves only by her own word (requ
   });
 
   it("BOB's PARKED SHIP RESERVED, UNTOUCHED, BY A STRANGER's ISLAND 20 DAYS AHEAD: his attach releases the reservation and seats him at his ship's own time - on the live clock, his ship's head where he left it", async () => {
-    const rg = await rig();
+    const rg = await rig(LENT);
     const s = circular(rg.mu, 7_000_000);
     const along = { x: 0, y: 150 * Math.cos(0.5), z: 150 * Math.sin(0.5) };
     ship(rg, 'bob-ship', 'bob', s);
@@ -84,7 +84,7 @@ describe('review 3, finding 5: a pilot\'s clock moves only by her own word (requ
   });
 
   it('A SEAT AHEAD OF THE LIVE CLOCK IS TOLD WITH THE DISTANCE: Ann left her ship a day ahead of the live clock; her attach seats her there (U8b iv) and says so', async () => {
-    const rg = await rig();
+    const rg = await rig(LENT);
     ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
     fly(rg, 'ann', 'a');
     expect(rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'jumpToTick', tick: rg.u.liveTick() + DAY })).toMatchObject({ ok: true });
@@ -93,6 +93,6 @@ describe('review 3, finding 5: a pilot\'s clock moves only by her own word (requ
     const seat = rg.u.attach('ann', 'a');
     expect(seat).toMatchObject({ ok: true });
     const told = pick(rg.effects(), 'notice').filter((n) => n.accountIds.includes('ann')).map((n) => n.text);
-    expect(told, 'what Ann is told with her seat').toContain('You are seated 24.0 hours ahead of the live clock: nobody on it can meet you until it gets there, and nobody can go back');
+    expect(told, 'what Ann is told with her seat').toContain('You are seated 24.0 hours ahead of the live clock: nobody on it can meet you until it gets there, or you go home to it');
   });
 });

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { promptsOf } from '@/universe/messages';
 import { isSolidFor } from '@/universe/solid';
-import { circular, fly, pick, rig, ship, TPS, type Rig } from './fixtures';
+import { circular, fly, pick, rig, ship, TPS, type Rig, LENT } from './fixtures';
 
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
 const ask = (rg: Rig, accountId: string, request: Parameters<Rig['u']['timeRequest']>[2]) => rg.u.timeRequest(accountId, rg.u.tickOf(clockOf(rg, accountId)), request);
@@ -18,7 +18,7 @@ const answer = (rg: Rig, accountId: string, accept: boolean) => ask(rg, accountI
 
 /** Ann and Bob a kilometre apart in a high orbit; Cat in another one. `docked`: Ann's ship and Bob's are one. */
 async function friends(docked = true): Promise<Rig> {
-  const rg = await rig(undefined, undefined, undefined, null, true);
+  const rg = await rig(LENT, undefined, undefined, null, true);
   const s = circular(rg.mu, 12_000_000);
   ship(rg, 'kestrel', 'ann', s);
   ship(rg, 'heron', 'bob', { r: { ...s.r, x: s.r.x + 1000 }, v: s.v });
@@ -200,6 +200,23 @@ describe('a pair that docks and parts', () => {
     expect([clockOf(rg, 'ann'), clockOf(rg, 'bob'), clockOf(rg, 'cat'), own.rate]).toEqual([own, own, own, 1]);
     answer(rg, 'bob', true);
     expect([clockOf(rg, 'ann').rate, clockOf(rg, 'bob').rate, clockOf(rg, 'cat').rate]).toEqual([50, 50, 1]);
+  });
+
+  it('a pair that docked ahead of the live clock goes home as one ship and parts there: each flies on in the present', async () => {
+    const rg = await friends(false);
+    expect(ask(rg, 'ann', { kind: 'jumpToTick', tick: rg.u.liveTick() + 24 * 3600 * TPS })).toMatchObject({ ok: true });
+    expect(ask(rg, 'bob', { kind: 'jumpToClock', clockId: clockOf(rg, 'ann').id })).toMatchObject({ ok: true });
+    dock(rg);
+    expect(ask(rg, 'ann', { kind: 'home' })).toMatchObject({ ok: true });
+    expect(answer(rg, 'bob', true)).toMatchObject({ ok: true });
+    expect([lead(rg, 'ann'), lead(rg, 'bob')]).toEqual([0, 0]);
+    undock(rg);
+    for (const [who, id] of [['ann', 'kestrel'], ['bob', 'heron']] as const) {
+      expect(rg.u.pilots.get(who)).toMatchObject({ vesselId: id, clockId: 'live' });
+      expect(rg.u.vessel(id)).toMatchObject({ id, status: 'attended', headTick: rg.u.liveTick() });
+    }
+    rg.wait(5);
+    expect([lead(rg, 'ann'), lead(rg, 'bob')]).toEqual([0, 0]);
   });
 
   it('a group that goes ahead for a visitor leaves its guests, who were not asked, at their time', async () => {

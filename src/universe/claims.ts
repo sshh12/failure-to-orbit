@@ -517,6 +517,7 @@ export function requestReservation(u: UniverseCore, islandId: string, epoch: num
     let set = u.denied.get(vesselId);
     if (!set) u.denied.set(vesselId, (set = new Set()));
     set.add(islandId);
+    u.touch('denied', vesselId);
     offerByRelation(u, island, rec);
   }
   refreshHold(u, island);

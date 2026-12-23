@@ -18,7 +18,7 @@ import { v3 } from '@/core/math/vec3';
 import { comStateOf } from '@/sim/island';
 import { replayJournal, type HostListener } from '@/universe/host';
 import { controls, orbiter } from '../unit/sim-island/helpers';
-import { at, beside, circular, coast, fly, rig, ship, TPS } from './fixtures';
+import { at, beside, circular, coast, fly, LENT, rig, ship, TPS } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
 
 /** The islands the host opened and dropped, as it said so. */
@@ -450,7 +450,7 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
 // island is fenced, the reservation ends, and the fate that waited for it begins: the ship is run.
 describe('a far ship that waits for its run when the universe is killed is run after the restart: the same fate at the same tick as in the universe that never stopped (15.4, U13, U4)', () => {
   async function flight(kill: boolean): Promise<{ fate: { reason: string; ut: number; latitude: number | null; longitude: number | null; from: string }; openedAt: number; steps: number }> {
-    const rg = await hostRig();
+    const rg = await hostRig(LENT);
     const seen = islandsOf(rg);
     // Ann sinks toward the air in her capsule, ON A CLOCK OF HER OWN two seconds ahead of the live clock (she
     // warped at 2x for two seconds, and is back at 1x).

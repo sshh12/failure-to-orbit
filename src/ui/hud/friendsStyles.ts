@@ -6,6 +6,7 @@ export const FRIENDS_CSS = /* css */ `
 .hud .fr-dot { width: 0.6em; height: 0.6em; border-radius: 50%; background: var(--caution); }
 .hud .fr-time[data-live="true"] .fr-dot { background: var(--good); }
 .hud .fr-time[data-live="false"] .fr-chip { border-color: rgba(255, 187, 77, 0.7); }
+.hud .fr-home { background: var(--bg-strong); color: var(--accent); box-shadow: var(--edge); white-space: nowrap; }
 .hud .fr-online { background: var(--bg-strong); box-shadow: var(--edge); }
 .hud .fr-online .kbd { margin-left: 0.2em; }
 .hud .fr-why { position: absolute; right: 0; top: calc(100% + var(--u) * 0.8); width: calc(var(--u) * 33); padding: calc(var(--u) * 1) calc(var(--u) * 1.4); visibility: hidden; z-index: 3; }

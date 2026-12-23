@@ -1354,7 +1354,7 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
     apart.hidden = !away;
     const pilots = deps.keys.pilotList !== null ? `Press ${deps.keys.label(deps.keys.pilotList)} in flight for the pilot list` : 'Open the pilot list in flight';
     setText(apartLabel, `You are ${spanText(ahead)} ${ahead < 0 ? 'behind' : 'ahead of'} the live clock`);
-    setText(apartWay, ahead < 0 ? `Whoever flies at the live clock does not see you. ${pilots} and choose Join: you jump ahead to that pilot's time.` : `Whoever flies at the live clock does not see you, and you cannot go back. ${pilots} and choose Invite: that pilot jumps ahead to your time.`);
+    setText(apartWay, ahead < 0 ? `Whoever flies at the live clock does not see you. ${pilots} and choose Join: you jump ahead to that pilot's time.` : `Whoever flies at the live clock does not see you. Landed or in a stable orbit, choose Back to live in flight: your ship goes home to the live clock. ${pilots} and choose Invite: that pilot jumps ahead to your time.`);
     setText(status, outcome?.status ?? '');
     status.className = `sh-label${outcome?.tone === 'caution' ? ' sh-warn' : ''}`;
     status.hidden = !outcome || outcome.status === '';

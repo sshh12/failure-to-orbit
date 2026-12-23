@@ -89,9 +89,9 @@ export interface UniverseRules {
     leadCap: number;
     /** U2: a claim never carries another owner's craft past `liveTick + leadCap - advanceGuardBand`. Default 20 years. */
     advanceGuardBand: number;
-    /** U2: how far ahead of the live clock a visitor may take an owned craft by default. Default 30 days. */
+    /** U2: how far ahead of the live clock a visitor may take an owned craft by default: at 0 it is solid to strangers on the live clock only, and nobody takes it out of the present. Default 0. */
     advanceLimitDefault: number;
-    /** U2: the same for a craft its owner has marked as a station module. Default 6 years. */
+    /** U2: the same for a craft its owner has marked as a station module. Default 0. */
     advanceLimitStation: number;
     /** U6: highest warp while anything on the clock is integrated (load-aware; an index-free factor). Default 4. */
     physicsWarpMax: number;
@@ -130,6 +130,8 @@ export interface UniverseRules {
     forecastMaxPatches: number;
     /** Cooldown before an account may join an attended clock again without a link or an invitation. Default 60 s. */
     joinCooldown: number;
+    /** An account brings a ship home to the live clock from an orbit at most once in this long (its arrival is screened against everything about the body). Default 10 s. */
+    homeInterval: number;
     /**
      * How long the live clock is held at most after a restart for pilots whose flights were under way (not at all when
      * there is none), on the same build and when the build changed and their pages load anew. Defaults 10 s, 30 s.
@@ -708,8 +710,8 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
   time: {
     leadCap: 250 * YEAR,
     advanceGuardBand: 20 * YEAR,
-    advanceLimitDefault: 30 * DAY,
-    advanceLimitStation: 6 * YEAR,
+    advanceLimitDefault: 0,
+    advanceLimitStation: 0,
     physicsWarpMax: 4,
     launchRangeRadius: 150_000,
     launchRangeAltitude: 100_000,
@@ -734,6 +736,7 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     departureNoticeTime: 10,
     forecastMaxPatches: 16,
     joinCooldown: 60,
+    homeInterval: 10,
     resumeWindow: 10,
     resumeWindowBuildChange: 30,
     cohortBucket: 5 * 60,
@@ -965,6 +968,7 @@ export const UNIVERSE_RULE_TIMERS: Readonly<Record<string, TimerBase>> = {
   'time.advanceRetryInterval': 'upTime',
   'time.departureNoticeTime': 'upTime',
   'time.joinCooldown': 'upTime',
+  'time.homeInterval': 'upTime',
   'time.resumeWindow': 'upTime',
   'time.resumeWindowBuildChange': 'upTime',
   'time.cohortOfferWait': 'upTime',
@@ -1079,10 +1083,10 @@ export interface ClockMember {
   idle: boolean;
 }
 
-/** An open warp proposal (U6) or ask-to-advance (U9) on a clock. */
+/** An open warp proposal (U6), ask-to-advance (U9) or question to come home to the live clock together, on a clock. */
 export interface TimeProposal {
   id: string;
-  kind: 'rate' | 'advance';
+  kind: 'rate' | 'advance' | 'home';
   fromAccountId: string;
   fromCallsign: string;
   /** Proposed rate (kind 'rate') or the tick to advance to (kind 'advance'). */
@@ -1914,6 +1918,8 @@ export type TimeRequest =
   | { kind: 'jumpToTick'; tick: number }
   | { kind: 'jumpToClock'; clockId: string }
   | { kind: 'hold'; on: boolean }
+  /** Come home to the live clock with the ship as it is: at rest on the ground, or on a stable orbit. */
+  | { kind: 'home' }
   | { kind: 'link'; accountId: string }
   | { kind: 'unlink'; accountId: string }
   | { kind: 'follow'; accountId: string | null }

@@ -572,6 +572,8 @@ export type Effect =
   | { kind: 'reduced'; vesselId: string; clockId: string; tick: number; from: string | null }
   /** The clock that paces a passive vessel's fate changed (5.1): its host steps it with that clock's objects from here; null = nothing paces it (a clear orbit, at rest). */
   | { kind: 'paced'; vesselId: string; clockId: string | null }
+  /** A parked vessel came home from `fromTick` to `tick`, the live clock's: its host holds it at the state of its row there, its own time (age, craft) as it was. */
+  | { kind: 'home'; vesselId: string; fromTick: number; tick: number }
   /** An object of the Reduced tier, or a passive vessel a clock paces, entered an island of that clock as a member (6.2: "admitted to that island and stepped in the Full tier there"). */
   | { kind: 'absorbed'; islandId: string; vesselId: string; tick: number }
   /** U5: contact and capture between a pair are off (`on`), the later arrival is inhibited and pushed clear with `accel` m/s^2 along the line of centres; or the pair is clear again. */

@@ -66,4 +66,43 @@ describe('a pilot who goes to an earlier time', () => {
     expect(bot.hashes.different).toBe(0);
     s.dispose();
   }, 60_000);
+
+  it('she goes home with the ship she is in: on her page the live clock is there at once, the ship where its orbit has it now, and her levers work', async () => {
+    const world = await World.on({ scenario: 'qa-leo', defs: await library() }, makeShardRig);
+    const { server } = world;
+    await server.start();
+    const { vesselId } = await server.addScenarioCraft('qa-leo', 'ann', { seated: false });
+    const orbit = server.host.farObject(vesselId)!.object.orbit!;
+    const bot = world.addBot('ann', profileOf('rtt50', 5));
+    await world.seat(bot, vesselId);
+    await world.run(1);
+    const s = bot.session;
+    const ahead = (): number => s.peek().time!.myTick - server.u.liveTick();
+    const roll = async (x: number): Promise<void> => {
+      bot.pilot = () => ({ ...NEUTRAL_CONTROLS, roll: x, translate: { ...NEUTRAL_CONTROLS.translate } });
+      await world.run(1.5);
+    };
+    const applied = (): number | null => server.host.islandOfMember(vesselId)?.island.seatOf('ann')?.controls.roll ?? null;
+    expect(s.commands.jump!({ tick: server.u.liveTick() + 30 * HOUR }).ok).toBe(true);
+    await world.run(2);
+    expect(ahead()).toBeGreaterThan(30 * HOUR - TICKS_PER_SECOND);
+
+    expect(s.commands.home!()).toMatchObject({ ok: true });
+    await world.run(1);
+    expect(server.u.pilots.get('ann')).toMatchObject({ clockId: server.u.live.id, vesselId });
+    expect(ahead()).toBeGreaterThanOrEqual(0);
+    expect(ahead()).toBeLessThan(TICKS_PER_SECOND / 2);
+    const row = server.u.vessel(vesselId)!;
+    const place = propagate(orbit, row.headTick / TICKS_PER_SECOND).r;
+    expect(Math.hypot(row.x - place.x, row.y - place.y, row.z - place.z)).toBeLessThan(200);
+    await roll(0.5);
+    expect(applied()).toBeCloseTo(0.5, 1);
+    await roll(-0.5);
+    expect(applied()).toBeCloseTo(-0.5, 1);
+    expect(bot.stats.corrections.maxSize).toBe(0);
+    expect(bot.stats.resyncsAsked).toBe(0);
+    world.finish();
+    expect(bot.hashes.different).toBe(0);
+    s.dispose();
+  }, 60_000);
 });

@@ -762,7 +762,7 @@ export function promptsOf(u: Universe, accountId: string): PromptsMessage {
       if (p.accepted.has(accountId) || p.declined.has(accountId) || p.fromAccountId === accountId) continue;
       const visitor = p.forVesselId !== null;
       if (!askedBy(clock, p).includes(member) && !(visitor && clock.hostAccountId === accountId)) continue;
-      const text = visitor ? `${p.fromCallsign} asks you to advance to their time` : `${p.fromCallsign} asks you to warp together, ${p.toTick !== null ? `${spanText((p.toTick - u.tickOf(clock)) / TPS)} ahead` : `at ${p.rate}x`}`;
+      const text = visitor ? `${p.fromCallsign} asks you to advance to their time` : p.kind === 'home' ? `${p.fromCallsign} asks you to go home to the live clock together` : `${p.fromCallsign} asks you to warp together, ${p.toTick !== null ? `${spanText((p.toTick - u.tickOf(clock)) / TPS)} ahead` : `at ${p.rate}x`}`;
       prompts.push({ id: p.id, kind: visitor ? 'advanceRequest' : 'warpProposal', fromCallsign: p.fromCallsign, text, expiresUpMs: p.expiresUpMs, onExpire: 'decline' });
     }
   }

@@ -1885,6 +1885,10 @@ export class UniverseHost {
         if (e.clockId !== null) this.rehome(e.vesselId, e.clockId);
         return;
       }
+      case 'home': {
+        this.bringHome(e.vesselId, e.fromTick, e.tick);
+        return;
+      }
       case 'islandInput': {
         const h = this.islands.get(e.islandId);
         if (!h) return;
@@ -2128,6 +2132,30 @@ export class UniverseHost {
     while (i > 0 && to.objects[i - 1]!.order > o.order) i--;
     to.objects.splice(i, 0, o);
     this.home.set(vesselId, clockId);
+  }
+
+  /**
+   * A parked vessel is held at the live clock's tick again, `fromTick - tick` earlier than it stood. One held on its body goes
+   * where the ground was; one on an orbit is set on its row's state, the same conic earlier. What it counts in its own time
+   * (its age, the ticks its craft joined at) stays what it was.
+   */
+  private bringHome(vesselId: string, fromTick: number, tick: number): void {
+    const rec = this.u.vessels.get(vesselId);
+    const held = this.farObject(vesselId);
+    const at = held ?? (rec ? this.load(rec) : null);
+    if (!rec || !at) return;
+    const o = at.object;
+    const { vessel, bodyId } = o;
+    for (const c of vessel.crafts) c.joinedTick = rec.crafts.find((x) => x.craftId === c.craftId)?.joinedTick ?? c.joinedTick;
+    if (vessel.hold === null) setFromCom(vessel, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz });
+    // (One the host held nowhere was made at its row's head, which is the live tick already: `load`.)
+    const bornTick = held ? o.bornTick - (fromTick - tick) : o.bornTick;
+    // (Held here before it is let go there: the ground of an away body is not given back in between.)
+    const now = this.hold(vessel, bodyId, tick, this.u.live.id, { bornTick, revision: o.revision + 1 });
+    at.far.discard(o);
+    at.far.objects.splice(at.far.objects.indexOf(o), 1);
+    vessel.age = (tick - bornTick) / TPS;
+    this.far(this.u.live.id).sync(now, tick);
   }
 
   /** A vessel the directory handed to an island enters it by value, from the island or the far set that held it. */

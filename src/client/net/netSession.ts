@@ -2848,6 +2848,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       warpTo: (tick) => this.timeRequest({ kind: 'warpTo', tick }),
       jump: (to) => this.timeRequest('tick' in to ? { kind: 'jumpToTick', tick: to.tick } : { kind: 'jumpToClock', clockId: to.clockId }),
       hold: (on) => this.timeRequest({ kind: 'hold', on }),
+      home: () => this.timeRequest({ kind: 'home' }),
       link: (accountId) => this.timeRequest({ kind: 'link', accountId }),
       unlink: (accountId) => this.timeRequest({ kind: 'unlink', accountId }),
       follow: (accountId) => this.timeRequest({ kind: 'follow', accountId }),
