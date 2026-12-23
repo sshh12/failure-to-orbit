@@ -2,16 +2,18 @@
  * THE GROUND UNDER AN ISLAND: which body's surface it needs and holds, whether it may move without it, the terrain regime of
  * each member and what is loaded and warmed for it.
  */
+import { PHYSICS_DT } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { CONTROL_TICKS } from '../clock';
 import { dirFromLatLon } from '../frames/bodyFrames';
-import { GROUND_GATE_MARGIN, groundGate, regimeAltitude, stableHeight } from './environment';
+import { structureOf } from '../vessel';
+import { GROUND_GATE_MARGIN, groundGate, HAND_OVER_FROM, regimeAltitude, stableHeight, SURFACE_KIND_CEILING } from './environment';
 import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { posOf, velOf } from './reference';
 import { seatFor } from './seats';
-import { IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, type TerrainRefusal, VESSEL_DISC_RADIUS, VESSEL_REFRESH_DISTANCE } from './terrainPolicy';
+import { GROUND_LEAD, IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, type TerrainRefusal } from './terrainPolicy';
 
 /** Collision vertices warmed per control tick around the predicted touchdown point of a piloted member. */
 export const PREWARM_BUDGET = 48;
@@ -21,6 +23,9 @@ export const PREWARM_RADAR_ALTITUDE = 1500;
 
 /** Vertical speed over the ground above which a member is climbing and no touchdown area is warmed for it, m/s. */
 export const PREWARM_CLIMB_SPEED = 0.5;
+
+/** What a step reads of the ground beyond the vessel itself (the baseline of a normal, a cell of the collision surface), m. */
+const STEP_GROUND_MARGIN = 10;
 
 /**
  * THE GROUND OF AN AWAY BODY (invariant 12; src/core/contracts/terrain.ts: an
@@ -108,8 +113,9 @@ function slotIn(island: IslandImpl, slot: string): boolean {
 
 /**
  * The ground rule at the island's tick: what is needed is asked for, what is not is let go, and the answer is
- * whether the island MAY MOVE: false while a body it needs, or the disc under a member in the terrain regime
- * that was refused or could not be read, is not in (it is asked again here). It changes no state.
+ * whether the island MAY MOVE: false while a body it needs is not in, or the next step of a member would read
+ * full-detail ground outside every disc that is in (`standsWithout`). A disc that is late, refused or could not be
+ * read (it is asked again here) holds nobody before that. It changes no state.
  */
 export function groundReady(island: IslandImpl): boolean {
   const base = island.frames.base(island.bodyId);
@@ -136,14 +142,49 @@ export function groundReady(island: IslandImpl): boolean {
   }
   // About an away body: a member that is not in the terrain regime is looked at at every look (`regimeLook`).
   if (free && !base.home) regimeLook(island);
-  // (Nothing was ever refused or failed: no slot to look at.)
-  if (island.policy.refused + island.policy.failures === 0) return free;
+  if (!free) return false;
   for (const rec of island.active) {
-    const slot = `vessel:${rec.vessel.id}`;
-    const state = island.policy.stateOf(slot);
-    if (rec.terrainRegime && (state === 'refused' || state === 'failed') && !slotIn(island, slot)) free = false;
+    if (!rec.terrainRegime || !standsWithout(island, rec)) continue;
+    // (Asked for here, or a look at a request that was refused or failed.)
+    followGround(island, rec, 0);
+    free = false;
   }
   return free;
+}
+
+/** The next step of a member in the terrain regime would read full-detail ground that no disc has: the island stands. A read. */
+function standsWithout(island: IslandImpl, rec: Rec): boolean {
+  const base = island.frames.base(island.bodyId);
+  const r = posOf(island, rec, island.ut);
+  const rl = v3.len(r);
+  if (!base.home && !memberHasGround(island, rec, island.ut)) return false;
+  if (rec.vessel.hold === null) {
+    // (An island that stands makes no step that would look: one that was just restored looks here.)
+    if (Number.isNaN(rec.fineBelow)) rec.fineBelow = regimeAt(island, rec).fineBelow;
+    if (rl - base.info.radius >= rec.fineBelow) return false;
+  }
+  const dir = quat.rotateInv(island.frames.orientAt(island.bodyId, island.ut), v3.scale(r, 1 / rl));
+  return !island.policy.isFinalAround(island.bodyId, base.info.radius, dir, groundReach(rec, v3.len(groundVelocity(island, rec, r))));
+}
+
+/** Velocity over the ground, in the inertial axes. */
+function groundVelocity(island: IslandImpl, rec: Rec, r: Vec3): Vec3 {
+  return rec.vessel.hold !== null ? v3.zero() : v3.sub(velOf(island, rec, island.ut), v3.cross(island.frames.base(island.bodyId).info.spin, r));
+}
+
+/** How far around its place a member's next step reads the ground, m. */
+function groundReach(rec: Rec, speed: number): number {
+  return structureOf(rec.vessel).boundingRadius + 2 * PHYSICS_DT * speed + STEP_GROUND_MARGIN;
+}
+
+/** Ask for the ground the member flies over, from where it will be in `after` seconds (`TerrainPolicy.follow`). */
+function followGround(island: IslandImpl, rec: Rec, after: number): void {
+  const base = island.frames.base(island.bodyId);
+  const r = posOf(island, rec, island.ut);
+  const g = groundVelocity(island, rec, r);
+  const q = island.frames.orientAt(island.bodyId, island.ut);
+  const at = (t: number): Vec3 => quat.rotateInv(q, v3.normalize(v3.addScaled(r, g, t)));
+  island.policy.follow(`vessel:${rec.vessel.id}`, island.bodyId, base.info.radius, at(after), at(after + GROUND_LEAD), groundReach(rec, v3.len(g)));
 }
 
 export function terrainHeld(island: IslandImpl): boolean {
@@ -153,7 +194,11 @@ export function terrainHeld(island: IslandImpl): boolean {
 export function terrainRefusal(island: IslandImpl): TerrainRefusal | null {
   if (island.policy.refused === 0) return null;
   for (const { slot, refusal, blocking } of island.policy.refusals()) {
-    if (blocking && (slot === bodySlot(island) || (slot.startsWith('vessel:') && island.byVesselId.has(slot.slice(7))))) return refusal;
+    if (!blocking) continue;
+    if (slot === bodySlot(island)) return refusal;
+    // (A disc that was refused holds the island only once its vessel has come to the end of the ground it has.)
+    const rec = slot.startsWith('vessel:') ? island.byVesselId.get(slot.slice(7)) : undefined;
+    if (rec && rec.terrainRegime && standsWithout(island, rec)) return refusal;
   }
   return null;
 }
@@ -218,23 +263,20 @@ function regimeLook(island: IslandImpl): void {
   if (!base.hasTerrain) return;
   for (const rec of island.active) {
     if (!rec.terrainRegime) regimeOf(island, rec);
-    else if (island.policy.stateOf(`vessel:${rec.vessel.id}`) === null && memberHasGround(island, rec, island.ut)) {
-      const r = posOf(island, rec, island.ut);
-      island.policy.track(`vessel:${rec.vessel.id}`, island.bodyId, base.info.radius, quat.rotateInv(island.frames.orientAt(island.bodyId, island.ut), v3.normalize(r)), VESSEL_DISC_RADIUS, VESSEL_REFRESH_DISTANCE);
-    }
+    else if (island.policy.stateOf(`vessel:${rec.vessel.id}`) === null && memberHasGround(island, rec, island.ut)) followGround(island, rec, 0);
   }
 }
 
-/** The terrain regime of one member at the island's tick, the disc under it, and the warming of where a piloted one comes down. */
-function regimeOf(island: IslandImpl, rec: Rec): void {
+/** What a member's state at the island's tick says of its ground: whether it is in the terrain regime, and from which altitude down a step reads the full detail (`Rec.fineBelow`). A read. */
+function regimeAt(island: IslandImpl, rec: Rec): { regime: boolean; soon: number | null; fineBelow: number; grounded: boolean; dirFixed: Vec3 | null; radar: number; climbing: boolean } {
   const base = island.frames.base(island.bodyId);
   const terrain = island.deps.rules.terrain;
   const ut = island.ut;
-  if (!base.hasTerrain) {
-    rec.terrainRegime = false;
-    return;
-  }
+  let fineBelow = -Infinity;
+  if (!base.hasTerrain) return { regime: false, soon: null, fineBelow, grounded: false, dirFixed: null, radar: Infinity, climbing: false };
   const v = rec.vessel;
+  /** Seconds until the regime begins, where the member comes down into it within the lead; null = it does not. */
+  let soon: number | null = null;
   const r = posOf(island, rec, ut);
   const rl = v3.len(r);
   const alt = rl - base.info.radius;
@@ -263,7 +305,8 @@ function regimeOf(island: IslandImpl, rec: Rec): void {
       const gy = vel.y - (sp.z * r.x - sp.x * r.z);
       const gz = vel.z - (sp.x * r.y - sp.y * r.x);
       const ground = Math.hypot(gx, gy, gz);
-      climbing = (gx * r.x + gy * r.y + gz * r.z) / rl > PREWARM_CLIMB_SPEED;
+      const up = (gx * r.x + gy * r.y + gz * r.z) / rl;
+      climbing = up > PREWARM_CLIMB_SPEED;
       // The regime is a function of the member's state: the altitude is taken above the stable surface (it does not
       // depend on the terrain cache), and it is the altitude at which the read-outs go over to the step's surface.
       let surface = stableHeight(island.deps.terrain, island.bodyId, dirFixed, band);
@@ -271,22 +314,49 @@ function regimeOf(island: IslandImpl, rec: Rec): void {
       radar = alt - surface;
       // THE TRIGGER BY PLACE: the bound of the ground above the stable surface at the member's own sub-point (the
       // authority's `stableSurfaceBoundAt`, continuous in the direction), on every body, the home bodies included.
-      regime = radar < regimeAltitude(base, terrain.requestRadarAltitude, band, dirFixed) || (alt < terrain.requestAltitude && ground < terrain.requestSpeed);
+      const from = regimeAltitude(base, terrain.requestRadarAltitude, band, dirFixed);
+      regime = radar < from || (alt < terrain.requestAltitude && ground < terrain.requestSpeed);
+      // (Where a step first reads the regime's own surface, with what the member comes down and the ground rises until the next look.)
+      fineBelow = surface + HAND_OVER_FROM * from + Math.max(from * (1 - HAND_OVER_FROM) * 0.5, 2 * CONTROL_TICKS * PHYSICS_DT * ground);
+      if (base.def.ocean) fineBelow = Math.max(fineBelow, SURFACE_KIND_CEILING);
+      if (!regime && up < 0 && (radar - from) / -up < GROUND_LEAD) soon = (radar - from) / -up;
     }
   }
+  return { regime, soon, fineBelow, grounded, dirFixed, radar, climbing };
+}
+
+/** The terrain regime of one member at the island's tick, the disc under it, and the warming of where a piloted one comes down. */
+function regimeOf(island: IslandImpl, rec: Rec): void {
+  const { regime, soon, fineBelow, grounded, dirFixed, radar, climbing } = regimeAt(island, rec);
+  const v = rec.vessel;
+  const slot = `vessel:${v.id}`;
+  rec.fineBelow = fineBelow;
   rec.terrainRegime = regime;
   // Every member in the regime has its disc, commanded or not: what its step meets there is complete data.
-  if (regime && dirFixed) {
-    island.policy.track(`vessel:${v.id}`, island.bodyId, base.info.radius, dirFixed, VESSEL_DISC_RADIUS, VESSEL_REFRESH_DISTANCE);
-  } else if (!base.home) {
-    // Out of the regime on an away body: the disc is given back (it holds the body; a home body's stays until the vessel is gone, as it did).
-    island.policy.drop(`vessel:${v.id}`);
-  }
+  if (regime || soon !== null) followGround(island, rec, soon ?? 0);
+  // Out of the regime the disc is given back (on an away body it holds the body).
+  else if (island.policy.stateOf(slot) !== null) island.policy.drop(slot);
+  bookLanding(island, rec, slot, regime, grounded);
   // (A member that climbs is not coming down: nothing is warmed under a launch. The warming is a cache of heights
   // the step makes itself where it meets the ground cold: what a contact answers does not depend on it.)
   if (seatFor(island, rec) && regime && dirFixed && v.hold === null && !climbing && radar < PREWARM_RADAR_ALTITUDE) {
     island.deps.terrain.prewarmCollision(island.bodyId, touchdownPoint(island, rec, dirFixed, radar), Math.min(40, 12 + 0.02 * radar), PREWARM_BUDGET);
   }
+}
+
+/**
+ * A piloted member whose path comes down to the ground has its landing ground BOOKED at the authority while it is still
+ * high (`TerrainPolicy.book`), until it rests on the ground or no longer comes down. A refusal holds nobody here: it is asked
+ * again on the way down.
+ */
+function bookLanding(island: IslandImpl, rec: Rec, slot: string, regime: boolean, grounded: boolean): void {
+  if (island.mode !== 'authoritative') return;
+  island.policy.seen(slot, island.bodyId, rec.vessel.hold !== null);
+  if (regime) return;
+  const r = posOf(island, rec, island.ut);
+  const v = velOf(island, rec, island.ut);
+  if (grounded && seatFor(island, rec) !== null && v3.dot(r, v) < 0 && island.frames.withinReach(island.bodyId, r, v, rec.orbit, gateAltitude(island))) island.policy.book(slot, island.bodyId);
+  else island.policy.unbook(slot, true);
 }
 
 /** Body-fixed direction of where a member is heading for the ground (short ballistic look-ahead). */

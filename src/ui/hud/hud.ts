@@ -1250,8 +1250,8 @@ export function createHud(opts: HudOptions): HudImpl {
     nodeShow.set(nb !== null);
     // (The pulse of the last ten seconds before the start: describeNodeBurn's `imminent`.)
     nodeImminent.set(burnPhase === 'coasting' && tBurn !== null && tBurn >= 0 && tBurn < 10);
-    // The terrain notice once the work has been pending TERRAIN_NOTICE_DELAY (no single-frame flashes: B19).
-    terrainPending = terrainPendingFor(terrainPending, s.terrain.pending && r.altitudeRadar < RADAR_ALTITUDE_SWITCH, dt);
+    // The terrain notice once the craft has been over ground that is not in for TERRAIN_NOTICE_DELAY (ground ahead is asked for all the time, and is no news).
+    terrainPending = terrainPendingFor(terrainPending, s.terrain.pending && !s.terrain.complete && r.altitudeRadar < RADAR_ALTITUDE_SWITCH, dt);
     noticeShow.set(terrainPending >= TERRAIN_NOTICE_DELAY);
     failedShow.set(loss !== null);
     failedClass.set(loss !== null);

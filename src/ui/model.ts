@@ -59,8 +59,14 @@ export type AltitudeMode = 'auto' | 'asl' | 'radar';
  */
 export function altitudeSource(s: SimSnapshot, mode: AltitudeMode = 'auto'): 'radar' | 'asl' {
   if (mode !== 'auto') return mode;
-  return s.readouts.altitudeRadar < RADAR_ALTITUDE_SWITCH ? 'radar' : 'asl';
+  return s.readouts.altitudeRadar < RADAR_ALTITUDE_SWITCH && radarReads(s) ? 'radar' : 'asl';
 }
+
+/** What the radar altimeter shows where it has no reading. */
+export const NO_RADAR = 'no radar';
+
+/** Near the ground the radar reads only over ground whose data is in: anything else would be the height over a coarse surface. */
+export const radarReads = (s: SimSnapshot): boolean => s.terrain.complete || s.readouts.altitudeRadar >= RADAR_ALTITUDE_SWITCH;
 
 /**
  * The altitude an altimeter source reads: the radar altitude of the craft's lowest point over what is under it, never
@@ -184,7 +190,7 @@ export function describeFlight(s: SimSnapshot, mode: AltitudeMode = 'auto', defs
   const speedMode = s.navball.mode;
   return {
     altitudeSource: src,
-    altitude: formatAltitude(altitudeValue(s, src, defs)),
+    altitude: src === 'radar' && !radarReads(s) ? NO_RADAR : formatAltitude(altitudeValue(s, src, defs)),
     verticalSpeed: formatVerticalSpeed(r.verticalSpeed),
     verticalTrend: verticalTrend(r.verticalSpeed),
     horizontalSpeed: formatSpeed(speedMode === 'surface' ? r.horizontalSpeed : orbitalHorizontalSpeed(r.speedOrbital, r.verticalSpeed)),

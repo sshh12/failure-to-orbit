@@ -29,6 +29,7 @@ export interface IsolateInit {
   defsDir: string;
   tiles: TileSupply;
   tileStoreBytes: number;
+  tileStoreMaxBytes: number;
   rules: string;
   rulesFile: string | null;
   epochTick: number;
@@ -45,7 +46,7 @@ export interface IsolateInit {
 
 /** The slot a launch body is held under from the preparation until the shard's own hold of it stands. */
 const preparedSlot = (bodyId: string): string => `shard/prepared:${bodyId}`;
-/** How often a shard whose pass waits for tiles says that it waits, ms (the process ends one that says nothing: `ISOLATE_SILENCE_MS`). */
+/** How often a shard with a slow read of tiles under way says so, ms (the process ends one that says nothing: `ISOLATE_SILENCE_MS`). */
 const WAITING_EVERY_MS = 1000;
 
 /** The lobby's rule set by a shard's start settings: a set of the library by name, or a rehearsal's document outside the library (`rulesFile`), completed against the defaults like the library's own. */
@@ -76,12 +77,12 @@ export async function runIsolate(): Promise<void> {
     const defs = await loadDefs(fsDefSource(path.resolve(init.defsDir)));
     const rules = lobbyRules(init, log);
     const tiles = shardTiles(init.tiles, log);
-    const terrain = await createTerrainProvider(defs, tiles.source, shardTerrainOptions(init.tileStoreBytes));
+    const terrain = await createTerrainProvider(defs, tiles.source, shardTerrainOptions(init.tileStoreBytes, init.tileStoreMaxBytes));
     const t0 = performance.now();
     const launch = homeGround(new BodyFrames(createBodySystem(defs), terrain)).launch;
     for (const id of launch) {
       const r = await terrain.loadBody(id, preparedSlot(id));
-      if (!r.ok) throw new Error(`shard: the ground of the launch body "${id}" does not fit the tile store (TILE_STORE_MB)`);
+      if (!r.ok) throw new Error(`shard: the ground of the launch body "${id}" does not fit the tile store (TILE_STORE_MAX_MB)`);
     }
     link.send([{ t: 'prepared', ms: performance.now() - t0 }]);
     setInterval(() => {

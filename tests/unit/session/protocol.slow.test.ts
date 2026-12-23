@@ -4,7 +4,7 @@
  *
  *  - a run that awaits `terrainPending()` ends in the same state whether the tile I/O answers at once or
  *    late and out of order;
- *  - a run that does not await is DETECTED (`terrain.incompleteQueries`, the warp clamp), never a crash;
+ *  - a run that does not await STANDS where its next step would read ground that is not in, and says so;
  *  - feeding the recorded input log to a fresh Sim reproduces the state hash.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import type { SimSnapshot } from '@/core/contracts/sim';
 import { createMissionPilot, replayHeadless, runHeadless, type RunResult } from '@/pilot';
 import { openSession, type DiagnosedSession } from '../../../tools/sim/realWorld';
 import { createRealTerrain, delayedSource } from '../../../tools/sim/realWorld';
-import { active, controls, loadLibrary, stepUntil } from './fixtures';
+import { active, loadLibrary, stepUntil } from './fixtures';
 import { hasAllTiles } from '../sim-island/lazyGround';
 
 let defs: DefLibrary;
@@ -90,45 +90,25 @@ describe.skipIf(!hasAllTiles())('terrain protocol', () => {
     expect(late.hash).toBe(prompt.hash);
   }, 120_000);
 
-  it('a run that does not await the terrain is detected - counted queries, the warp clamp -, not crashed', async () => {
-    // Nothing ever yields to the tile I/O: the data for the descent never arrives. Down to 450 m above the ground.
-    const leg = await flyLeg('qa-powered-descent', (s) => active(s).bodyId === 'moon' && active(s).situation !== 'landed' && s.readouts.altitudeRadar < 450, { awaitTerrain: false, maxSimTime: 2400 });
+  it('a run that does not await the terrain stands where the ground is not in, says why, and flies on once it is', async () => {
+    // Nothing ever yields to the tile I/O: the ground for the descent never arrives.
+    const leg = await flyLeg('qa-powered-descent', (s) => s.time.limitedBy?.kind === 'held', { awaitTerrain: false, maxSimTime: 2400 });
     expect(leg.run.reason).toBe('until');
     const sim = leg.sim;
-    const s = leg.run.last;
-    // Detected: the queries on unfinished data were counted, and the snapshot says the data is not final.
-    expect(s.terrain.incompleteQueries).toBeGreaterThan(0);
-    expect(s.terrain.complete).toBe(false);
-    expect(s.terrain.pending).toBe(true);
-    const v = active(s);
-    for (const x of [v.r.x, v.r.y, v.r.z, v.v.x, v.v.y, v.v.z, v.q.w, s.readouts.altitudeRadar, s.readouts.altitudeAsl]) expect(Number.isFinite(x)).toBe(true);
-    // Physics warp is still to be had above 300 m ...
-    sim.setControls(controls());
-    sim.commands.setWarpLevel(2);
-    expect(sim.peek().warp.index).toBe(2);
-    expect(sim.stats().terrainWarpClamps).toBe(0);
-    // ... and is taken away on the way down through 300 m, because the ground below is not final.
-    expect(stepUntil(sim, (x) => x.readouts.altitudeRadar < 298, 120 * 120)).toBeGreaterThan(0);
-    let w = sim.peek().warp;
-    expect(w.index).toBe(0);
-    expect(w.maxIndex).toBe(0);
-    expect(w.limitedBy).toBe('Terrain data loading');
-    expect(sim.stats().terrainWarpClamps).toBe(1);
-    sim.commands.setWarpLevel(1);
-    expect(sim.peek().warp.index).toBe(0);
-    expect(sim.peek().events.some((e) => e.type === 'warpChanged' && e.index === 0 && e.reason === 'Terrain data loading')).toBe(true);
-    // Under the protocol again: once awaited, the data is final and the clamp is gone.
+    const stood = leg.run.last;
+    expect(stood.time.limitedBy?.text).toBe('Terrain data loading');
+    expect(stood.terrain.pending).toBe(true);
+    // It stands high enough that no step has read ground that is not final, and no step is made however often it is asked.
+    expect(active(stood).situation).not.toBe('landed');
+    expect(stood.terrain.incompleteQueries).toBe(0);
+    for (let k = 0; k < 600; k++) sim.step();
+    expect(sim.peek().simUt).toBe(stood.simUt);
+    expect(active(sim.peek()).r).toEqual(active(stood).r);
     for (let p = sim.terrainPending(); p !== null; p = sim.terrainPending()) await p;
-    sim.step();
-    for (let p = sim.terrainPending(); p !== null; p = sim.terrainPending()) await p;
+    expect(stepUntil(sim, (x) => x.simUt > stood.simUt + 1, 10 * 120)).toBeGreaterThan(0);
     const after = sim.peek();
+    expect(after.time.limitedBy?.kind).not.toBe('held');
     expect(after.terrain.complete).toBe(true);
-    expect(after.terrain.pending).toBe(false);
-    expect(after.readouts.altitudeRadar).toBeGreaterThan(100);
-    sim.commands.setWarpLevel(1);
-    w = sim.peek().warp;
-    expect(w.index).toBe(1);
-    expect(w.limitedBy).not.toBe('Terrain data loading');
   }, 120_000);
 });
 

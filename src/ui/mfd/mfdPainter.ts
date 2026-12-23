@@ -283,7 +283,7 @@ export function buildMfdPage(page: MfdPage, s: SimSnapshot, defs: DefLibrary): M
         { label: 'Horizontal', value: f.horizontalSpeedSurface, tone: r.horizontalSpeed > 2 && r.altitudeRadar < 100 ? 'caution' : 'normal' },
         { label: 'Tilt', value: formatRadAsDeg(r.tiltFromVertical), tone: r.tiltFromVertical > (12 * Math.PI) / 180 ? 'caution' : 'normal' },
         { label: 'Gear', value: r.legsDeployed === null ? 'no gear' : r.legsDeployed ? 'DOWN' : 'UP', tone: r.legsDeployed === null ? 'dim' : r.legsDeployed ? 'good' : r.altitudeRadar < 1000 ? 'caution' : 'normal' },
-        { label: 'Terrain', value: s.terrain.pending ? 'LOADING' : s.terrain.complete ? 'FINAL' : 'COARSE', tone: s.terrain.pending ? 'caution' : 'normal' },
+        { label: 'Terrain', value: s.terrain.complete ? 'FINAL' : s.terrain.pending ? 'LOADING' : 'COARSE', tone: s.terrain.complete ? 'normal' : 'caution' },
       ];
       return { page, title: TITLE[page], rows, section: ltSection, status };
     }

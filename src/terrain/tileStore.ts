@@ -7,6 +7,10 @@
  *    therefore depends only on the sequence of calls, identically on the main thread and in a worker.
  *  - Pins: permanent tiles (the resident pyramid levels) and per-slot pins (`ensure(..., slot)`); a new
  *    request for a slot replaces that slot's previous pin set.
+ *  - ELASTIC: with a `ceilingBytes` above the budget, pinned tiles may fill the store up to it. What nobody pins is kept
+ *    only within the budget, so the store shrinks back as soon as the pins that raised it are let go.
+ *  - BOOKINGS: bytes promised to the slots of an owner before they ask (`book`). What those slots do not pin yet counts as
+ *    used for everybody else, so an owner that was given its booking is never refused within it.
  *  - Lookups are synchronous; loading is asynchronous through a TileSource.
  *  - A store that was given an intake (intake.ts: a host that draws frames hands its turn in) takes up what the
  *    source or the shared store answers in the intake's slices: an answer is never decoded or placed in the task
@@ -131,7 +135,10 @@ export class TileStore {
   private readonly charges = new Map<string, number>();
   private seq = 0;
   private readonly slots = new Map<string, TileEntry[]>();
+  private readonly bookings = new Map<string, { bytes: number; slots: readonly string[] }>();
   private readonly all = new Set<TileEntry>();
+  /** The most the store may hold, pinned tiles, charges and bookings together; `budgetBytes` where it is not elastic. */
+  readonly ceilingBytes: number;
 
   constructor(
     private readonly source: TileSource,
@@ -140,7 +147,10 @@ export class TileStore {
     private readonly shared: SharedTileStore | null = null,
     /** Where the answers wait and are taken up in slices (intake.ts); null: each is taken up where it arrives. */
     private readonly intake: TileIntake | null = null,
-  ) {}
+    ceilingBytes = budgetBytes,
+  ) {
+    this.ceilingBytes = Math.max(budgetBytes, ceilingBytes);
+  }
 
   /** What the intake has taken up so far, and what waits; null without an intake. */
   intakeStats(): IntakeStats | null {
@@ -184,14 +194,14 @@ export class TileStore {
   }
 
   /** Number of entries and their bytes (resident + pending). */
-  stats(): { tiles: number; resident: number; pending: number; bytes: number; budget: number; charged: number } {
+  stats(): { tiles: number; resident: number; pending: number; bytes: number; budget: number; ceiling: number; charged: number; booked: number } {
     let resident = 0;
     let pending = 0;
     for (const e of this.all) {
       if (e.state === 'resident') resident++;
       else pending++;
     }
-    return { tiles: this.all.size, resident, pending, bytes: this.bytesUsed, budget: this.budgetBytes, charged: this.chargedBytes };
+    return { tiles: this.all.size, resident, pending, bytes: this.bytesUsed, budget: this.budgetBytes, ceiling: this.ceilingBytes, charged: this.chargedBytes, booked: this.unspent() };
   }
 
   /** Keys of all cached tiles in a canonical order (for determinism tests). */
@@ -256,14 +266,14 @@ export class TileStore {
     let need = charging ? charge.bytes : 0;
     for (const e of fresh) need += this.cost(e);
     const used = this.bytesUsed + this.chargedBytes;
-    if (used + need > this.budgetBytes) {
-      const victims: TileEntry[] = [];
-      for (const e of this.all) if (e.pins === 0 && !e.permanent && !seen.has(e)) victims.push(e);
-      victims.sort((a, b) => a.lastUse - b.lastUse || a.seq - b.seq);
+    // (The slot's own booking is less by what it pins now: `slots` holds the new set already.)
+    const booked = this.unspent();
+    if (used + need > this.budgetBytes || used + booked + need > this.ceilingBytes) {
+      const victims = this.evictable(seen);
       let freed = 0;
       let k = 0;
-      while (used - freed + need > this.budgetBytes && k < victims.length) freed += this.cost(victims[k++]!);
-      if (used - freed + need > this.budgetBytes) {
+      while ((used - freed + need > this.budgetBytes || used + booked - freed + need > this.ceilingBytes) && k < victims.length) freed += this.cost(victims[k++]!);
+      if (used + booked - freed + need > this.ceilingBytes) {
         // Undo the pin change and refuse: the caller asked for more than the budget can hold.
         if (slot !== null) {
           for (const e of previous) e.pins++;
@@ -271,7 +281,7 @@ export class TileStore {
           if (previous.length > 0) this.slots.set(slot, previous);
           else this.slots.delete(slot);
         }
-        return new TileBudgetError(need, this.budgetBytes, used, freed);
+        return new TileBudgetError(need, this.ceilingBytes, used + booked, freed);
       }
       for (let i = 0; i < k; i++) this.remove(victims[i]!);
     }
@@ -285,6 +295,7 @@ export class TileStore {
       this.bytesUsed += this.cost(e);
       e.promise = this.load(e);
     }
+    this.shrink();
     return Promise.all(wanted.map((e) => e.promise!)).then(() => undefined);
   }
 
@@ -296,6 +307,72 @@ export class TileStore {
     if (!previous) return;
     for (const e of previous) e.pins--;
     this.slots.delete(slot);
+    this.shrink();
+  }
+
+  /** What nobody pins, the least recently used first. */
+  private evictable(but: ReadonlySet<TileEntry> | null = null): TileEntry[] {
+    const out: TileEntry[] = [];
+    for (const e of this.all) if (e.pins === 0 && !e.permanent && !but?.has(e)) out.push(e);
+    return out.sort((a, b) => a.lastUse - b.lastUse || a.seq - b.seq);
+  }
+
+  /** An elastic store above its budget gives back what nobody pins. */
+  private shrink(): void {
+    if (this.ceilingBytes === this.budgetBytes || this.bytesUsed + this.chargedBytes <= this.budgetBytes) return;
+    for (const e of this.evictable()) {
+      if (this.bytesUsed + this.chargedBytes <= this.budgetBytes) return;
+      this.remove(e);
+    }
+  }
+
+  /** Bytes booked and not pinned yet by the slots they were booked for. */
+  private unspent(): number {
+    let n = 0;
+    for (const b of this.bookings.values()) {
+      const held = new Set<TileEntry>();
+      for (const slot of b.slots) for (const e of this.slots.get(slot) ?? []) held.add(e);
+      let bytes = b.bytes;
+      // (What is held for good was not promised.)
+      for (const e of held) if (!e.permanent) bytes -= this.cost(e);
+      if (bytes > 0) n += bytes;
+    }
+    return n;
+  }
+
+  /**
+   * Promise `owner` that `slots` may come to pin `bytes` in all (and charge `charge`, unless its owner is charged
+   * already), or the refusal, with nothing changed. A booking of the same owner is replaced.
+   */
+  book(owner: string, bytes: number, slots: readonly string[], charge: BudgetCharge | null = null): TileBudgetError | null {
+    const before = this.bookings.get(owner);
+    this.bookings.delete(owner);
+    const used = this.bytesUsed + this.chargedBytes + this.unspent();
+    this.bookings.set(owner, { bytes, slots });
+    const extra = charge !== null && !this.charges.has(charge.owner) ? charge.bytes : 0;
+    const need = this.bytesUsed + this.chargedBytes + this.unspent() - used + extra;
+    if (used + need > this.ceilingBytes) {
+      let evictable = 0;
+      for (const e of this.evictable()) evictable += this.cost(e);
+      if (used + need - evictable > this.ceilingBytes) {
+        if (before) this.bookings.set(owner, before);
+        else this.bookings.delete(owner);
+        return new TileBudgetError(need, this.ceilingBytes, used, evictable);
+      }
+    }
+    if (extra > 0) this.chargeNow(charge!.owner, extra);
+    return null;
+  }
+
+  unbook(owner: string): void {
+    this.bookings.delete(owner);
+  }
+
+  /** Bytes the tiles of a request cost, whether they are here or not. */
+  costOf(requests: readonly TileRequest[]): number {
+    let n = 0;
+    for (const r of requests) n += this.shared ? ENTRY_OVERHEAD : r.ref.bytesPerTile;
+    return n;
   }
 
   /** Charge `bytes` under `owner` WITHOUT a budget test (memory that is allocated already); nothing when the owner is charged. */

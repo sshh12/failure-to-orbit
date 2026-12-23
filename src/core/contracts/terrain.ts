@@ -325,9 +325,17 @@ export interface TerrainProvider {
    * of the point, at all contributing levels, so that the full-detail surface there is final; the slot then
    * holds the body as `loadBody` does (a body that is not loaded is loaded first). A moving vessel names the
    * same slot again and replaces its own disc instead of accumulating discs. Results as `loadBody`: an
-   * over-budget disc leaves the slot holding what it held before the call.
+   * over-budget disc leaves the slot holding what it held before the call. `spacing`: only the levels whose
+   * samples stand at least that many metres apart. The surface there is then good to metres and NOT final.
    */
-  loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string): Promise<TerrainLoadResult>;
+  loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string, spacing?: number): Promise<TerrainLoadResult>;
+  /**
+   * Promise `owner` the memory a disc of `radius` metres takes at the most, wherever on the body it lies, for what `slots` come
+   * to pin: within it they are not refused, whatever others ask for. Decided at once; a refusal changes nothing. The
+   * body is loaded. Absent: the provider is not bounded.
+   */
+  book?(owner: string, bodyId: string, radius: number, slots: readonly string[]): TerrainLoadResult;
+  unbook?(owner: string): void;
   /**
    * Let go of a slot: the tiles it pinned become evictable, and a lazily served body that no slot holds any
    * more is RELEASED (every tile of it and its collision memo dropped; its synchronous queries throw again
@@ -460,6 +468,9 @@ export type TerrainLoadResult =
  * session.ts): the body, what the load needed, the budget, and what is held and by whom.
  */
 export type TerrainRefusal = Extract<TerrainLoadResult, { ok: false; reason: 'overBudget' }>;
+
+/** What a session says that stands for ground which is on its way. */
+export const TERRAIN_LOADING = 'Terrain data loading';
 
 const MIB = 1024 * 1024;
 

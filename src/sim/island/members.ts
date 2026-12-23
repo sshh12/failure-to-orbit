@@ -41,6 +41,8 @@ export interface Rec {
   controllable: boolean;
   thresholdWatch: boolean;
   terrainRegime: boolean;
+  /** Below this altitude, m above the mean radius, a step reads the full-detail ground (`regimeAt`); NaN = not looked at since it came or was restored. Not state: the member's state says it. */
+  fineBelow: number;
   previous: { r: Vec3; v: Vec3; q: Quat } | null;
   trackHold: boolean;
   /** Seconds without any force while integrated. */
@@ -94,6 +96,7 @@ export function newRec(island: IslandImpl, vessel: Vessel, o: AddOptions): Rec {
     controllable: isControllable(vessel),
     thresholdWatch: false,
     terrainRegime: false,
+    fineBelow: NaN,
     previous: null,
     trackHold: false,
     coastTime: 0,

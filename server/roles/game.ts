@@ -418,7 +418,7 @@ const gameRole = {
     const tileOrigin: TileOrigin = settings.tilesDir !== null ? { kind: 'dir', root: settings.tilesDir } : { kind: 'packs', list: handedOut!, cacheDir: settings.tileCacheDir, cacheBytes: settings.tileCacheBytes };
     const tiles = await tilesInForce(tileOrigin, handedOut);
 
-    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
+    const shardInit: ShardInit = { name: ctx.name, defsDir: settings.defsDir, tiles: tileOrigin, tileStoreBytes: settings.tileStoreBytes, tileStoreMaxBytes: settings.tileStoreMaxBytes, rules: settings.rules, rulesFile: settings.rulesFile, epochTick: settings.epochTick, cadence: settings.cadence, idleHeartbeatS: settings.idleHeartbeatS, idleReleaseS: settings.idleReleaseS, readyAheadS: settings.readyAheadS, trailingBatchTicks: settings.trailingBatchTicks, shipsEveryS: settings.shipsEveryS, padGroundMarginM: settings.padGroundMarginM, compactOutcomes: settings.compactOutcomes, withholdPoses: settings.withholdPoses };
     const shardExit = (code: number): void => {
       if (state !== 'draining' && state !== 'stopped') die('the shard isolate ended', { code });
     };
@@ -489,9 +489,9 @@ const gameRole = {
           void acquire();
           return;
         case 'waiting':
-          // (Alive, and its pass stands for ground on its way: not the silence `watchIsolate` ends a process for.)
+          // (Its thread is alive: not the silence `watchIsolate` ends a process for, where its start or its wake stands for this read.)
           metricsAt = performance.now();
-          log.warn('shard-waits-for-tiles', { forMs: Math.round(m.forMs) });
+          log.warn('tiles-slow', { forMs: Math.round(m.forMs) });
           return;
         case 'setAside': {
           store.setAside(m.row);
@@ -757,6 +757,9 @@ const gameRole = {
             { name: 'fto_main_thread_ms_per_s', help: 'Milliseconds a second of the main thread by section.', type: 'gauge', samples: Object.entries(rate.msPerS).map(([section, value]) => ({ labels: { section }, value })) },
             { name: 'fto_shard_busy', help: 'The isolate\'s share of its time in passes over the last second.', type: 'gauge', samples: one(metrics?.busy ?? null) },
             { name: 'fto_shard_pass_p99_ms', help: 'The 99th percentile of a pass, ms.', type: 'gauge', samples: one(metrics?.passP99 ?? null) },
+            { name: 'fto_terrain_standing', help: 'Islands that stand now for ground that is not in.', type: 'gauge', samples: one(metrics?.ground.waits.standing ?? null) },
+            { name: 'fto_terrain_wait_ms_total', help: 'Time islands stood for ground that was not in, ms.', type: 'counter', samples: one(metrics?.ground.waits.ms ?? null) },
+            { name: 'fto_terrain_waits_total', help: 'Waits of an island for ground, and those that put it behind.', type: 'counter', samples: [{ labels: { behind: 'all' }, value: metrics?.ground.waits.waits ?? null }, { labels: { behind: 'yes' }, value: metrics?.ground.waits.behind ?? null }] },
             { name: 'fto_memory_bytes', help: 'Memory: billed (the cgroup\'s memory.current where there is one, else the resident set), resident, heaps.', type: 'gauge', samples: [{ labels: { kind: 'billed', source: usage.memorySource }, value: usage.lastMemoryBytes }, { labels: { kind: 'rss' }, value: mem.rss }, { labels: { kind: 'main_heap' }, value: mem.heapUsed }, { labels: { kind: 'isolate_heap' }, value: metrics?.heapUsedBytes ?? null }, { labels: { kind: 'tile_store' }, value: metrics?.terrain?.bytes ?? null }] },
             { name: 'fto_cpu_seconds_total', help: 'CPU seconds of the process, every thread.', type: 'counter', samples: one(cpuSeconds()) },
             { name: 'fto_egress_bytes_total', help: 'Bytes sent by route since the start.', type: 'counter', samples: Object.entries(egressBytes).map(([route, value]) => ({ labels: { route }, value })) },

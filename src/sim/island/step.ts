@@ -27,7 +27,7 @@ import { adopt, depart, type Rec } from './members';
 import { applyOp } from './ops';
 import { contactOutcomes, legCollapsed, OUTCOME_ORDER, thresholdOutcomes, TOLD_AT_TICK, writeOutcome } from './outcomes';
 import { clearNascent, exempt, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
-import { envAt, frameUp, inBci, posOf, rebase, refreshSun } from './reference';
+import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './reference';
 import { begin, end, reportRecords } from './report';
 import { wakeUnsupported } from './rest';
 import { controlsOf, helmFollowsLife, reseat, seatFor, updateSasHold } from './seats';
@@ -333,10 +333,14 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
       if (rec.coastTime >= island.deps.rules.time.coastTimeToRails) toRails(island, rec, utNew);
     }
   }
-  // Terrain data accounting: contact probes ran, or the vessel is in the terrain regime.
+  // Terrain data accounting: contact probes ran, or the vessel is where a step reads the full-detail ground.
   if (v.hold === null && island.frames.base(island.bodyId).hasTerrain) {
     const st = structureOf(v);
-    if (rec.terrainRegime || v.groundClearance < 10 + 2 * st.boundingRadius) {
+    // (Where the step began: the gate let it go from there. What it came down in it the next look sees.)
+    const r = posOf(island, rec, utNew);
+    const sank = Math.max(0, -v3.dot(velOf(island, rec, utNew), r) / v3.len(r)) * PHYSICS_DT;
+    const low = rec.terrainRegime && v3.len(r) + sank - island.frames.base(island.bodyId).info.radius < rec.fineBelow - 1e-3;
+    if (low || v.groundClearance < 10 + 2 * st.boundingRadius) {
       const dirFixed = quat.rotateInv(env.qFixedToInertial, v3.normalize(posOf(island, rec, utNew)));
       if (!island.policy.isFinalAt(island.bodyId, dirFixed)) return true;
     }

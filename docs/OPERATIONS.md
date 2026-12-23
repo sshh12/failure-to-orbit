@@ -119,7 +119,7 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 |---|---|
 | Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
 | Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of stored format, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal`. On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `fault-exit`, `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
 | State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
 | Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
@@ -162,7 +162,7 @@ tell the player instead.
 | `TRUSTED_PROXIES=edge` | game, shell | The client's address is Railway's `X-Real-IP`; per-address limits count on it |
 | `OPS_TOKEN` | game | The operator's door, at least 16 characters |
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
-| `TILE_CACHE_MB`, `TILE_STORE_MB` | game | Pack bytes on disk (1024) and decoded tiles in memory (256) |
+| `TILE_CACHE_MB`, `TILE_STORE_MB`, `TILE_STORE_MAX_MB` | game | Pack bytes on disk (1024), decoded tiles kept in memory (256), and how far that may grow while many land at once (768); it is given back when they are done. A landing on a moon nobody else is at takes about 27 MB |
 | `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |
 | `EGRESS_CLIENT_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…`, `EGRESS_BOOT_…` | shell | Daily limits of the build, the packs mirror, the page itself and the boot pack: 10, 4, 2 and 1 GB, then refusal (the boot pack comes from the bucket) |
 | `EGRESS_CLIENT_PER_ADDRESS_BYTES_PER_DAY`, `EGRESS_MIRROR_…`, `EGRESS_PUBLIC_…` | shell | What one address may take of them: 2, 1.5 and 0.05 GB |

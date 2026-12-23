@@ -84,6 +84,11 @@ export interface TerrainProviderOptions {
    * bodies, default 384 MiB (the module comment: THE BUDGET).
    */
   cacheBytes?: number;
+  /**
+   * How far the store may grow while more than `cacheBytes` is pinned, bytes; it shrinks back to `cacheBytes` as soon as
+   * the pins go (tileStore.ts, ELASTIC). Default: it does not grow.
+   */
+  cacheMaxBytes?: number;
   /** Capacity of the collision-vertex memo in max-level tiles (21 KB each), default 1024 for a home body and AWAY_COLLISION_TILES for another. */
   collisionCacheTiles?: number;
   /** Bodies to serve (default: every body with a terrain definition). */
@@ -161,8 +166,8 @@ export interface TerrainDiagnostics {
   prewarm: Record<string, { radius: number; clamped: boolean } | null>;
   /** Shared height samples rewritten by seam reconciliation (tiles quantised with different scales), per body. */
   seamWrites: Record<string, number>;
-  /** `bytes`: decoded tiles, resident and in flight; `charged`: the collision memos of lazy bodies; the two together stay within `budget`. */
-  cache: { tiles: number; resident: number; pending: number; bytes: number; budget: number; charged: number };
+  /** `bytes`: decoded tiles, resident and in flight; `charged`: the collision memos of lazy bodies; the two together stay within `budget`, or `ceiling` while that much is pinned; `booked`: promised and not pinned yet. */
+  cache: { tiles: number; resident: number; pending: number; bytes: number; budget: number; ceiling: number; charged: number; booked: number };
   /** The intake's slices so far (intake.ts): how many, what they took up, the most one took, and what waits now; null for a provider that was given no `yieldTurn`. */
   intake: IntakeStats | null;
   /**
@@ -301,7 +306,7 @@ const memoOwner = (bodyId: string): string => `memo:${bodyId}`;
 export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSource, opts: TerrainProviderOptions = {}): Promise<TerrainAuthority> {
   if (opts.intakeSliceBytes !== undefined && !opts.yieldTurn) throw new Error('createTerrainProvider: intakeSliceBytes is the size of the slices between two turns of the host; it needs yieldTurn');
   // The intake exists only for a host that gave its turn; without one the store takes every answer up where it arrives.
-  const store = new TileStore(tileSource, opts.cacheBytes ?? DEFAULT_CACHE_BYTES, opts.sharedStore ?? null, opts.yieldTurn ? new TileIntake(opts.yieldTurn, opts.intakeSliceBytes) : null);
+  const store = new TileStore(tileSource, opts.cacheBytes ?? DEFAULT_CACHE_BYTES, opts.sharedStore ?? null, opts.yieldTurn ? new TileIntake(opts.yieldTurn, opts.intakeSliceBytes) : null, opts.cacheMaxBytes);
   const sites = Object.values(defs.sites);
   const ids = (opts.bodies ?? Object.keys(defs.bodies).filter((id) => defs.bodies[id]!.terrain !== null)).slice().sort();
   for (const id of ids) {
@@ -672,11 +677,25 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
       return request(bodyId, slot, null, false);
     },
 
-    loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string): Promise<TerrainLoadResult> {
+    loadDisc(bodyId: string, dir: Vec3, radius: number, slot: string, spacing?: number): Promise<TerrainLoadResult> {
       store.tick++;
       const d = unit(dir);
       const r = Math.max(0, radius);
-      return request(bodyId, slot, (b) => b.terrain.discRequests(d, r), true);
+      if (spacing === undefined) return request(bodyId, slot, (b) => b.terrain.discRequests(d, r), true);
+      return request(bodyId, slot, (b) => b.terrain.discRequests(d, r, b.terrain.levelOfSpacing(spacing)), false);
+    },
+
+    book(owner: string, bodyId: string, radius: number, slots: readonly string[]): TerrainLoadResult {
+      const b = loaded(bodyId, 'book');
+      const most = store.costOf(b.terrain.mostOfDisc(radius));
+      const refused = store.book(owner, most, slots, b.memoUncharged ? { owner: memoOwner(bodyId), bytes: b.collision.slabBytes } : null);
+      if (refused) return overBudget(bodyId, owner, refused);
+      b.memoUncharged = false;
+      return LOADED;
+    },
+
+    unbook(owner: string): void {
+      store.unbook(owner);
     },
 
     release(slot: string): void {

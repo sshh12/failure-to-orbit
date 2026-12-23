@@ -30,6 +30,8 @@ export interface ServerSettings {
   tileCacheBytes: number;
   /** The decoded-tile store's cap, bytes (10.5: 256 MB at stage 0). */
   tileStoreBytes: number;
+  /** How far the tile store may grow while several landings pin more than `tileStoreBytes`; it shrinks back after them. */
+  tileStoreMaxBytes: number;
   /**
    * A port of its own for the gateway, only where it is stated (`GATE_PORT`): the gateway accepts sockets on the
    * process's one port through the entry's upgrade hook (16.1), and on this one as well when it is set.
@@ -244,6 +246,7 @@ export function settingsFromEnv(env: Env): ServerSettings {
     tileCacheDir: env.TILE_CACHE_DIR ?? path.join(os.tmpdir(), 'fto-tiles'),
     tileCacheBytes: numberOf(env, 'TILE_CACHE_MB', 1024) * 1024 * 1024,
     tileStoreBytes: numberOf(env, 'TILE_STORE_MB', 256) * 1024 * 1024,
+    tileStoreMaxBytes: numberOf(env, 'TILE_STORE_MAX_MB', 768) * 1024 * 1024,
     gatePort: env.GATE_PORT === undefined || env.GATE_PORT === '' ? null : numberOf(env, 'GATE_PORT', 0),
     host: env.HOST ?? '0.0.0.0',
     batchMs: numberOf(env, 'BATCH_MS', 250),

@@ -66,18 +66,19 @@ export function homeGround(frames: BodyFrames): { home: string[]; launch: string
 
 /**
  * THE SETTINGS A SHARD MAKES ITS TERRAIN AUTHORITY WITH (the isolate, and every test that says "the server's
- * provider"): nothing preloaded (this file holds what must be held, so that it can also be let go), the cap of
- * the decoded-tile store. The levels are the authority's own: the resident level of a body is what its stable
+ * provider"): nothing preloaded (this file holds what must be held, so that it can also be let go), the
+ * decoded-tile store: `tileStoreBytes` is what it keeps, `tileStoreMaxBytes` how far it grows while more is pinned (several
+ * landings at once, each perhaps on a body of its own). The levels are the authority's own: the resident level of a body is what its stable
  * surface IS, and every host of one universe has the same.
  */
-export function shardTerrainOptions(tileStoreBytes: number): { preload: readonly string[]; cacheBytes: number; collisionCacheTiles: number } {
+export function shardTerrainOptions(tileStoreBytes: number, tileStoreMaxBytes = tileStoreBytes): { preload: readonly string[]; cacheBytes: number; cacheMaxBytes: number; collisionCacheTiles: number } {
   // THE COLLISION MEMO of every body has the capacity the authority gives an away body (512 max-level tiles,
   // 10.3 MiB; its own default for a home body is twice that). A memo is a cache of vertices: its size changes
   // no height (the mission's flight is the golden flight at 1,024, 512 and 128 tiles: tests/unit/server/
   // serverTerrain.test.ts) and 512 is the smallest at which the warm-up before a touchdown is never clamped
   // (src/terrain/provider.ts, AWAY_COLLISION_TILES). A lazily served body's memo is charged to the cap, so on a
   // shard its size decides how many bodies fit.
-  return { preload: [], cacheBytes: tileStoreBytes, collisionCacheTiles: AWAY_COLLISION_TILES };
+  return { preload: [], cacheBytes: tileStoreBytes, cacheMaxBytes: tileStoreMaxBytes, collisionCacheTiles: AWAY_COLLISION_TILES };
 }
 
 export class ShardGround {
@@ -98,7 +99,7 @@ export class ShardGround {
   private async hold(bodyId: string): Promise<void> {
     const r = await this.deps.terrain.loadBody(bodyId, this.slotOf(bodyId));
     if (r.ok) return;
-    if (r.reason === 'overBudget') throw new Error(`shard: the tile store's cap (${r.budgetBytes} bytes, ${r.usedBytes} in use) does not hold the home body "${bodyId}" (${r.neededBytes} more bytes): TILE_STORE_MB is smaller than what the simulation is promised`);
+    if (r.reason === 'overBudget') throw new Error(`shard: the tile store's cap (${r.budgetBytes} bytes, ${r.usedBytes} in use) does not hold the home body "${bodyId}" (${r.neededBytes} more bytes): TILE_STORE_MAX_MB is smaller than what the simulation is promised`);
     throw new Error(`shard: the hold of the home body "${bodyId}" was released under its own request`);
   }
 

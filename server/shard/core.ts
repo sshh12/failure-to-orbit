@@ -14,8 +14,8 @@
  * a shard what the store held and is handed every batch.
  *
  * A PASS (`pass`): what arrived is carried out in the order it arrived; up-time is read once and stands for
- * the pass; `host.runAwaited` brings every island to its plan at that up-time (it awaits ground that is on its
- * way and never a refusal: a held island holds itself only); every session is handed what it must be sent
+ * the pass; `host.run` brings every island to its plan at that up-time (an island that needs ground which is not in
+ * stands, alone: no pass awaits a tile); every session is handed what it must be sent
  * (`IslandStream.take` joined with `DirectoryDocuments.take`: written, then told), a delta of its island, and a
  * key once a second; the batches the directory made go out with it. Between passes the caller SLEEPS to the next
  * control-tick boundary, or, when nothing flies and nobody is connected, to the directory's earliest timer (the
@@ -151,6 +151,8 @@ const CONTROL_MS = (CONTROL_TICK_STEPS * 1000) / TICKS_PER_SECOND;
 const SLOW_VALUES = 24;
 /** How many long or late passes the metrics keep. */
 const SLOW_PASSES_KEPT = 32;
+/** A wait of an island for ground is logged from this long, ms (a shorter one is a few frames of one flight). */
+const WAIT_WORTH_A_LINE_MS = 100;
 /** How many vessel names a session's gateway is remembered to have been told are debris. */
 const DEBRIS_TOLD_KEPT = 4096;
 /** How many of an account's newest lever samples are remembered by the host's number (five seconds of sixty a second: the input buffer's span). */
@@ -279,7 +281,7 @@ export class ShardCore {
   private readonly withdrawn = new Set<string>();
   private readonly acksTold = new Map<number, Set<number>>();
   private readonly resyncs = { done: 0, stale: 0 };
-  /** The isolate's time in its passes since it started, ms: in all, in the universe's stepping (`runAwaited`) and in what the sessions are handed (`tell`: the take, the key or the delta, the slow and the second's messages, their encoding). */
+  /** The isolate's time in its passes since it started, ms: in all, in the universe's stepping (`host.run`) and in what the sessions are handed (`tell`: the take, the key or the delta, the slow and the second's messages, their encoding). */
   private readonly totals = { busyMs: 0, stepMs: 0, tellMs: 0 };
   /** Sweeps the shard ran in a pass because a session was open and one was due (6.2). */
   private readonly sweeps = { inPass: 0 };
@@ -1203,12 +1205,12 @@ export class ShardCore {
 
   /** What the terrain authority says of itself, where it does (the baked authority; a stand-in has no account). */
   private terrainAccount(): ShardMetrics['terrain'] {
-    const terrain = this.deps.terrain as TerrainProvider & { diagnostics?: () => { cache: { tiles: number; bytes: number; charged: number; budget: number }; collisionMemoBytes: Record<string, number>; residency: Record<string, { state: string; bytes: number }> } };
+    const terrain = this.deps.terrain as TerrainProvider & { diagnostics?: () => { cache: { tiles: number; bytes: number; charged: number; booked: number; budget: number; ceiling: number }; collisionMemoBytes: Record<string, number>; residency: Record<string, { state: string; bytes: number }> } };
     if (typeof terrain.diagnostics !== 'function') return null;
     const d = terrain.diagnostics();
     const bodies: Record<string, { state: string; bytes: number }> = {};
     for (const [id, r] of Object.entries(d.residency)) if (r.state !== 'unloaded') bodies[id] = { state: r.state, bytes: r.bytes };
-    return { tiles: d.cache.tiles, bytes: d.cache.bytes, charged: d.cache.charged, budget: d.cache.budget, memoBytes: Object.values(d.collisionMemoBytes).reduce((a, b) => a + b, 0), bodies };
+    return { tiles: d.cache.tiles, bytes: d.cache.bytes, charged: d.cache.charged, booked: d.cache.booked, budget: d.cache.budget, ceiling: d.cache.ceiling, memoBytes: Object.values(d.collisionMemoBytes).reduce((a, b) => a + b, 0), bodies };
   }
 
   /**
@@ -1270,7 +1272,8 @@ export class ShardCore {
       // `HostOptions` has no word for it yet).
       if (this.deps.settings.compactOutcomes) for (const h of this.host.islands.values()) if (!h.island.compactOutcomes) h.island.compactOutcomes = true;
       // (The lanes' executor: every island to its clock while `lagCap` is 0; a freeze that was asked brings them there in any lane.)
-      await this.lanes.pass(up, this.freezeAsked !== null);
+      this.lanes.pass(up, this.freezeAsked !== null);
+      for (const w of this.host.takeTerrainWaits()) if (w.behind || w.ms >= WAIT_WORTH_A_LINE_MS) this.deps.log('terrain-wait', { island: w.islandId, vessels: w.vesselIds.slice(0, 8), ms: Math.round(w.ms), behind: w.behind, over: w.over });
       // THE EXPIRY SWEEP WHILE A SESSION IS OPEN (6.2: it "is skipped while no session is open and no public document
       // is requested"): the universe runs it after an island's step, at a connect, a spawn and a census; a pilot in
       // the menu with nothing in the air is none of those, and what was past its date stood in My Ships until
@@ -1420,7 +1423,7 @@ export class ShardCore {
       inputs: { applied: this.inputCounts.applied, refused: this.inputsRefused, noSession: this.inputCounts.noSession, noSeat: this.inputCounts.noSeat, acksTold: this.inputCounts.acksTold, acksWaiting: this.gate.waiting, droppedQueued: this.inputCounts.droppedQueued, ackedThenDropped: this.inputCounts.ackedThenDropped, droppedCommands: this.inputCounts.droppedCommands },
       resyncs: { ...this.resyncs },
       totals: { ...this.totals, passes: this.passes },
-      ground: { awake: this.ground.awake, sites: this.ground.heldSites(), wakes: this.ground.counts.wakes, rests: this.ground.counts.rests, lastWakeMs: this.ground.counts.lastWakeMs, lastRestMs: this.ground.counts.lastRestMs, lastSiteMs: this.ground.counts.lastSiteMs, sitesRefused: this.ground.counts.sitesRefused, waiting: this.groundWaits },
+      ground: { awake: this.ground.awake, sites: this.ground.heldSites(), wakes: this.ground.counts.wakes, rests: this.ground.counts.rests, lastWakeMs: this.ground.counts.lastWakeMs, lastRestMs: this.ground.counts.lastRestMs, lastSiteMs: this.ground.counts.lastSiteMs, sitesRefused: this.ground.counts.sitesRefused, waiting: this.groundWaits, waits: { ...this.host.terrainWaits } },
       terrain: this.terrainAccount(),
       kept: { hostSeqs: this.hostSeqs.size, hostCmds: this.hostCmds.size, accountsGone: this.accountsGone.size },
     };
