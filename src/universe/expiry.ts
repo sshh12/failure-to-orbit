@@ -92,7 +92,7 @@ export function expiryOf(u: UniverseCore, rec: VesselRec): ExpiryView {
       protector = c.ownerId;
     }
   }
-  if (protector === null) return { atWallMs: null, rule, reasonText: 'Nobody owns it: whoever boards it first has it', protectedBy: null };
+  if (protector === null) return { atWallMs: null, rule, reasonText: 'Nobody owns it', protectedBy: null };
   const assembly = rec.crafts.length > 1;
   const protectedBy = assembly ? u.callsignOf(protector) : null;
   // No date that passes while the owner is here: the entry says why it is kept.

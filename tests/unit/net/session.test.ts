@@ -610,7 +610,7 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     s.setClock(live);
     s.drain();
     const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'destroyed'];
-    const ship = (i: number, agoS: number): RemovedShip => ({ craftId: `c${i}`, vesselId: `v${i}`, name: `Ship ${i}`, vehicleId: 'meridian-lunar', reason: REASONS[i % REASONS.length]!, removedWallMs: WALL - agoS * 1000 });
+    const ship = (i: number, agoS: number): RemovedShip => ({ craftId: `c${i}`, vesselId: `v${i}`, name: `Ship ${i}`, vehicleId: 'meridian-lunar', reason: REASONS[i % REASONS.length]!, removedWallMs: WALL - agoS * 1000, boardable: i % 9 === 0 });
     // 70 craft removed within the retention (handed newest first), 5 removed before it.
     const young = Array.from({ length: 70 }, (_, i) => ship(i, i + 1));
     const old = Array.from({ length: 5 }, (_, i) => ship(100 + i, RETENTION + 1 + i));
@@ -631,7 +631,7 @@ describe('request universe-directory-7 (protocol 5): why a launch-queue estimate
     expect(only(s, 'ships')[0]!.removed).toEqual([]);
     // The codec itself: 64 at most; and the largest list there can be (ids and names at their caps) is under 30 kB.
     expect(() => encodeMessage({ type: 'ships', ships: [], removed: young.slice(0, cap + 1) })).toThrow(WireEncodeError);
-    const widest = (i: number): RemovedShip => ({ craftId: `${i}`.padEnd(128, 'c'), vesselId: `${i}`.padEnd(128, 'v'), name: `${i}`.padEnd(64, 'n'), vehicleId: `${i}`.padEnd(128, 'h'), reason: 'destroyed', removedWallMs: WALL });
+    const widest = (i: number): RemovedShip => ({ craftId: `${i}`.padEnd(128, 'c'), vesselId: `${i}`.padEnd(128, 'v'), name: `${i}`.padEnd(64, 'n'), vehicleId: `${i}`.padEnd(128, 'h'), reason: 'destroyed', removedWallMs: WALL, boardable: false });
     const largest = encodeMessage({ type: 'ships', ships: [], removed: Array.from({ length: cap }, (_, i) => widest(i)) });
     expect(largest.length).toBeLessThan(30_000);
     expect(() => encodeMessage({ type: 'ships', ships: [], removed: [{ ...widest(0), name: 'n'.repeat(65) }] })).toThrow(WireEncodeError);

@@ -1130,7 +1130,7 @@ export function padAction(u: UniverseCore, vesselId: string, tick: number, armed
     interval.hotTick = hot;
     u.touch('interval', `${pad.key}@${intervalName(interval)}`);
   }
-  if (count !== null && (begins || (again && rec.landed))) clearForLaunch(u, pad, rec, tick, begins);
+  if (count !== null && (begins || (again && rec.landed))) clearForLaunch(u, pad, rec, interval.clockId, tick, begins);
 }
 
 /** The clamps of a vehicle on its pad let go at `tick`. */

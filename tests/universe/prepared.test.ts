@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardAccess } from '@/core/contracts/net';
 import { MemoryStorage } from '@/universe/memory';
-import { padsOf } from '@/universe/pads';
+import { padsOf, withdrawPad } from '@/universe/pads';
 import type { VehicleFacts } from '@/universe/records';
 import { restoreUniverse, Universe } from '@/universe/universe';
 import { EPOCH, HEAVY_FACTS, LIGHT_FACTS, pick, rig, rulesWith, type Rig } from './fixtures';
@@ -173,6 +173,50 @@ describe('a vehicle ordered to stand ready', () => {
     rg.wait(rg.u.rules.pads.reservationHold + 1);
     expect(rg.u.vessels.has(ids[0]!)).toBe(false);
     expect(stateOf(rg, heavy[0]!)).toMatchObject({ state: 'reserved', accountId: 'zoe' });
+  });
+
+  it('is not kept from a launch that waits by pilots who step out and in again', async () => {
+    const rg = await rig();
+    const p = rg.u.rules.pads;
+    const heavy = padsFor(rg, 'heavy');
+    const crew = heavy.map((pad, i) => ({ pilot: `p${i}`, id: seated(rg, `p${i}`, pad, HEAVY_FACTS) }));
+    expect(launch(rg, 'zoe', heavy[0]!, HEAVY_FACTS).state).toBe('queued');
+    let waited = 0;
+    for (; waited < 2 * p.maxStay && rg.u.pilots.get('zoe')!.vesselId === null; waited += 40) {
+      rg.wait(40);
+      for (const { pilot, id } of crew) if (rg.u.leave(pilot).ok) rg.u.attach(pilot, id);
+    }
+    expect(rg.u.pilots.get('zoe')!.vesselId).not.toBeNull();
+    expect(waited).toBeLessThanOrEqual(p.maxStay + 40);
+    // An ordered one has its notice and one stay, whoever sits in it meanwhile.
+    const own = await rig();
+    const ready = order(own, 'ann', 'owner', null, HEAVY_FACTS);
+    if (!ready.ok) throw new Error(ready.reason);
+    for (const pad of heavy) if (pad !== ready.padId) withdrawPad(own.u, SITE, pad);
+    expect(launch(own, 'zoe', ready.padId, HEAVY_FACTS).state).toBe('queued');
+    for (waited = 0; waited < 4000 && own.u.pilots.get('zoe')!.vesselId === null; waited += 100) {
+      own.wait(100);
+      own.u.leave('ann');
+      own.u.attach('ann', ready.vesselId);
+    }
+    expect(own.u.pilots.get('zoe')!.vesselId).not.toBeNull();
+    expect(waited).toBeLessThanOrEqual(p.preparedNotice + p.maxStay + 100);
+  });
+
+  it('where pilots have left one on every pad of a class, the first of them makes way for a launch at once', async () => {
+    const rg = await rig();
+    const heavy = padsFor(rg, 'heavy');
+    const ids = heavy.map((pad, i) => seated(rg, `p${i}`, pad, HEAVY_FACTS));
+    heavy.forEach((_, i) => {
+      rg.u.leave(`p${i}`);
+      rg.wait(1);
+    });
+    // Nobody asks for a pad: each of them stays for its pilot.
+    expect(heavy.map((pad) => stateOf(rg, pad).state)).toEqual(heavy.map(() => 'prepared'));
+    expect(launch(rg, 'zoe', heavy[1]!, HEAVY_FACTS).state).toBe('queued');
+    rg.wait(1);
+    expect(rg.u.pilots.get('zoe')!.vesselId).not.toBeNull();
+    expect(ids.map((id) => rg.u.vessels.has(id))).toEqual(ids.map((_, i) => i > 0));
   });
 
   it('stands there after a restart of the server, for the same pilots and the same time', async () => {

@@ -60,7 +60,7 @@ export interface RemovedWords {
 }
 
 /** What was removed while the owner was away: when and why (a removal is shown as such, with its reason). */
-export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, nowWallMs: number, rules: UniverseRules, fmt: Fmt): RemovedWords {
+export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs' | 'boardable'>, nowWallMs: number, rules: UniverseRules, fmt: Fmt): RemovedWords {
   const span = spans(fmt);
   const e = rules.expiry;
   const p = rules.pads;
@@ -68,8 +68,8 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs'>, n
   const ago = agoWords(r.removedWallMs, nowWallMs, fmt);
   switch (r.reason) {
     case 'expired': {
-      if (isNever(e.craftRetention)) return { ago, label: 'Not visited in time', why: 'Its time in this universe ran out.' };
-      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)} (${span(e.structureRetention)} for a structure), and from then on it was no longer yours. It stays where it was, and whoever boards it first owns it: you, too.` };
+      if (isNever(e.craftRetention)) return { ago, label: 'Not visited in time', why: `Its time in this universe ran out.${r.boardable ? ' Nobody has it: board it, and it is yours again.' : ''}` };
+      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)} (${span(e.structureRetention)} for a structure), and from then on it was no longer yours. ${r.boardable ? 'It is still where you left it and nobody has it: board it, and it is yours again.' : 'It cannot be boarded now: another pilot has it, it is docked to another ship, or it is gone.'}` };
     }
     case 'pressure':
       return { ago, label: 'Removed for space', why: `The universe was nearly full. Above ${fmt.number(e.pressureStart * 100)}${NBSP}% of its ${fmt.number(e.lobbyObjectCap)} stored objects, the ships of pilots who have been away longest go first.` };

@@ -893,7 +893,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     // (A seat still to be let go is let go now: at the end of the glide it would be this one.)
     settleGlide();
     seatIn = deps.lobby;
-    const name = seatIn.stores.ships.get().find((s) => s.vesselId === vesselId)?.name ?? null;
+    const name = [...seatIn.stores.ships.get(), ...(seatIn.stores.removedShips?.get() ?? [])].find((s) => s.vesselId === vesselId)?.name ?? null;
     const refused = (reason: string): void => {
       resuming = null;
       shell.flightEnded({ cause: 'resumeRefused', craftName: name, reason });

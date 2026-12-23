@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { LinkState, PadState } from '@/core/contracts/net';
 import { createFakeSession } from '@/core/fakes/fakeSession';
-import { leaveOutcome, standsOnItsPad } from '@/shell/leaveOutcome';
+import { leaveOutcome, standingReady, standsOnItsPad } from '@/shell/leaveOutcome';
 import { LINK_DOT_CLASS, linkReachable, linkTone, linkWords } from '@/shell/link';
 import { formatSpan, retentionSentence } from '@/shell/rulesView';
 import { formatApsis, formatDuration, formatNumber } from '@/ui/format';
@@ -97,6 +97,11 @@ describe('leaving on the pad says what will happen, by the craft\'s state (c)', 
     expect(lines(live)).toContain('stands ready on its pad: come back to it within');
     expect(lines(live)).not.toContain('nothing is added to My Ships');
     expect(leaveOutcome(live, rules, fmt, false, true)!.tone).toBe('calm');
+    // Another vehicle of the player's stands ready already: the server keeps no second one.
+    const ship = (vesselId: string, rule: string, sessionState: 'idle' | 'flownHere' = 'idle') => ({ vesselId, sessionState, expiry: { atWallMs: null, rule, reasonText: '', protectedBy: null } });
+    const beside = (ships: ReturnType<typeof ship>[]): string => leaveOutcome(live, rules, fmt, false, true, false, standingReady(ships, live.activeVesselId))!.lines.join(' ');
+    expect(beside([ship('other', 'pads'), ship(live.activeVesselId!, 'attended', 'flownHere')])).toContain('goes back to the hangar and the pad is released');
+    expect(beside([ship('parked', 'craftRetention'), ship(live.activeVesselId!, 'attended', 'flownHere')])).toContain('stands ready on its pad');
     expect(lines({ ...live, readouts: { ...live.readouts, throttle: 1, thrust: 3.4e7 } })).toContain('goes back to the hangar and the pad is released');
     expect(lines({ ...live, time: { ...live.time, relation: 'ahead' } })).toContain('goes back to the hangar and the pad is released');
   });

@@ -8,7 +8,7 @@
  * Also the page's leave-guard rule (`shouldGuardUnload`): only a flight under way arms the browser's "leave
  * this page?" question; a session without an active vessel (the menu, a lobby) never does.
  */
-import type { PadState, UniverseRules } from '@/core/contracts/net';
+import type { PadState, ShipRecord, UniverseRules } from '@/core/contracts/net';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { NumberFormat } from './format';
 import { retentionSentence } from './rulesView';
@@ -44,17 +44,23 @@ export function standsOnItsPad(pads: readonly Pick<PadState, 'vesselId' | 'state
   return pads.some((p) => p.vesselId === vesselId && (p.state === 'reserved' || p.state === 'occupied')) ? true : null;
 }
 
+/** How many vehicles of the player stand ready on their pads with nobody aboard, besides `vesselId`: the directory says so of each ship (`ExpiryView.rule`). */
+export function standingReady(ships: readonly Pick<ShipRecord, 'vesselId' | 'sessionState' | 'expiry'>[], vesselId: string | null): number {
+  return ships.filter((s) => s.vesselId !== vesselId && s.sessionState === 'idle' && s.expiry.rule === 'pads').length;
+}
+
 /**
  * `practice`: a LocalSession (offline): nothing of it is kept, and the lines say so instead of the retention rule.
  * `onItsPad`: whether the craft still stands on its pad (`standsOnItsPad`); null or absent = not stated.
  *
  * A CRAFT THAT HAS NOT CLEARED ITS PAD is no ship to keep. On a shared universe one that still stands there with its
- * engines out, at everybody's time, stands ready for its pilot's return (`pads.preparedStay`); any other goes back to the
+ * engines out, at everybody's time, stands ready for its pilot's return (`pads.preparedStay`), unless as many of the pilot's
+ * as may do so already (`standing`: `standingReady`); any other goes back to the
  * hangar and its pad is free: `situation` 'prelaunch' says it stands there, and off its clamps, where the situation alone
  * would say "flies on unattended" or "stays where it is", the pads store does (`onItsPad`). The page's own universe
  * (`ownUniverse`, and Practice) has one pilot and pads of its own: always the hangar.
  */
-export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<NumberFormat, 'apsis' | 'duration' | 'number'>, practice = false, onItsPad: true | null = null, ownUniverse = false): LeaveOutcome | null {
+export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<NumberFormat, 'apsis' | 'duration' | 'number'>, practice = false, onItsPad: true | null = null, ownUniverse = false, standing = 0): LeaveOutcome | null {
   const formatApsis = fmt.apsis;
   const formatDuration = fmt.duration;
   const v = activeOf(s);
@@ -71,7 +77,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
 
   if (v.situation === 'prelaunch' || onItsPad === true) {
     statusParts.unshift(situationWord(v.situation, r, formatApsis));
-    const stands = v.situation === 'prelaunch' && !powered && s.time.relation === 'live';
+    const stands = v.situation === 'prelaunch' && !powered && s.time.relation === 'live' && standing < rules.pads.preparedPerAccount;
     lines.push(!practice && !ownUniverse && stands ? `${name} stands ready on its pad: come back to it within ${formatDuration(rules.pads.preparedStay)}. If a launch waits for the pad it goes back to the hangar. Nothing is lost.` : practice ? `${name} goes back to the hangar. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
     return { status: statusParts.join(' · '), lines, tone: 'calm' };
   }

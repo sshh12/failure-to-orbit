@@ -275,8 +275,8 @@ describe('the rules screen', () => {
     const all = ships.lines.map((l) => l.text).join(' ');
     expect(all).toContain('never removed alone');
     expect(line('expiry.structureRetention')).toContain(span(r.expiry.structureRetention));
-    // What is nobody's any more is not deleted: it is the first pilot's who boards it.
-    expect(all).toContain('The first pilot who boards it owns it.');
+    // What is nobody's any more is not deleted: its last owner can have it back from My Ships.
+    expect(all).toContain('you can board again from My Ships');
     expect(line('expiry.shipSlots')).toContain(formatNumber(r.expiry.structureSlots));
     // Which clock.
     expect(line('expiry.outageExtensionThreshold')).toContain('real time');

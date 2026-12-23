@@ -2025,6 +2025,8 @@ export class UniverseHost {
           at.far.sync(at.object, e.tick);
           const s = this.rowState(v, at.object.bodyId, v.r, v.v, e.tick);
           this.u.towSettled(e.vesselId, e.tick, s.r);
+          // (Moved in place: the store holds it where it stood until it is written again as if it were new.)
+          this.farWritten.delete(e.vesselId);
         }
         this.tell('effect', e);
         return;

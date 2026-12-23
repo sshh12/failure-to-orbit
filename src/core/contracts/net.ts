@@ -2594,6 +2594,8 @@ export interface RemovedShip {
   reason: 'expired' | 'limit' | 'pressure' | 'rolledBack' | 'recovered' | 'lost' | 'burnedUp' | 'impact' | 'collision' | 'crewLost' | 'destroyed' | 'unreadable';
   /** Wall time it ended, or stopped being the player's ('expired'), ms since the Unix epoch. */
   removedWallMs: number;
+  /** It is still there, nobody's, and can be flown: whoever attaches to `vesselId` owns it. */
+  boardable: boolean;
 }
 
 /**

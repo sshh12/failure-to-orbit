@@ -150,7 +150,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
         field: 'expiry.craftRetention',
         label: 'Your ships are kept',
         value: never ? 'For ever' : span(e.craftRetention),
-        caption: never ? 'Nothing here expires.' : 'after your last visit ends. Any visit renews every ship you own; after that whoever boards one has it.',
+        caption: never ? 'Nothing here expires.' : 'after your last visit ends. Any visit renews every ship you own; after that a ship stays where it is and is nobody\'s.',
       },
       {
         id: 'pressure',
@@ -189,7 +189,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
           line('expiry.structureRetention', isNever(e.structureRetention) ? 'Stations and structures are kept for ever.' : `Stations and structures, and what is docked to one, are kept for ${span(e.structureRetention)} after the last visit of any owner aboard.`),
           line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. A ship you abandon while it is docked still counts until its station is gone. One launch more than that asks which ship to give up.`),
           line('', "A docked ship is never removed alone: one whose owner's time ran out stays attached, unowned."),
-          line('', "A ship that is nobody's any more, because you abandoned it or its time ran out, stays where it is. The first pilot who boards it owns it."),
+          line('', "A ship that is nobody's any more, because you abandoned it or its time ran out, stays where it is. One whose time ran out you can board again from My Ships, and it is yours again, as long as nobody else has it."),
           line(
             'expiry.pressureStart',
             never

@@ -8,7 +8,7 @@ import type { PadClass } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { classOf, earliestCohortSlot, liveWait, padsOf, plannedFree, queuePlan, usablePads, withdrawPad } from '@/universe/pads';
 import { recoverResting } from '@/universe/range';
-import type { VehicleFacts } from '@/universe/records';
+import type { PadRec, VehicleFacts } from '@/universe/records';
 import { PadTimetable } from '@/universe/timetable';
 import { TPS, pick, rig, rulesWith, type Rig } from './fixtures';
 
@@ -294,11 +294,13 @@ describe('a spawn is a pad and a tick', () => {
     expect(look(1000, true, own)).toBe(false);
     expect(look(rg.u.rules.pads.rangeSafetyAltitude + 1, true, other)).toBe(false);
     expect(warnings()).toEqual([]);
-    // On its way up it is warned and left alone.
+    // On its way up its impact point sweeps over the pad: it is left alone and told nothing.
     expect(look(1000, false, other)).toBe(false);
-    expect(warnings()).toEqual([expect.objectContaining({ accountIds: ['ann'] })]);
     rg.wait(rg.u.rules.pads.rangeWarning + 1);
     expect(look(1000, false, other)).toBe(false);
+    expect(warnings()).toEqual([]);
+    expect(look(1000, true, other)).toBe(false);
+    expect(warnings()).toEqual([expect.objectContaining({ accountIds: ['ann'] })]);
     // It turns away in time: the next warning is a new one, with its own time.
     expect(look(1000, true, own)).toBe(false);
     expect(look(1000, true, other)).toBe(false);
@@ -313,6 +315,53 @@ describe('a spawn is a pad and a tick', () => {
     expect(pick(fx, 'notice')[0]).toMatchObject({ notice: 'range', accountIds: ['ann'] });
     rg.u.flush();
     expect(rg.storage.writes('journal').some((w) => (w.row.input as { kind: string }).kind === 'destruct')).toBe(true);
+  });
+});
+
+describe('a craft parked by a pad', () => {
+  const RADIUS = 6_371_000;
+  const park = (rg: Rig, pad: PadRec, id: string, north: number, radius = 3) =>
+    rg.u.addPassive({ id, kind: 'ship', crafts: [{ craftId: id, parent: null, ownerId: 'own', vehicleId: 'jeep-test', name: id, command: true, station: false, advanceLimit: 0, abandonedBy: null, joinedTick: 0 }], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude + north / RADIUS, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, radius, massKg: 900 });
+  const apart = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, (a.y - b.y) * Math.cos(a.x)) * RADIUS;
+
+  it('is towed by a launch that counts on the live clock, and stays in its place and its time for one that counts days ahead', async () => {
+    const rg = await rig();
+    const { siteId, byClass } = siteOf(rg);
+    const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
+    rg.u.connect('own');
+    const jeep = park(rg, pad, 'jeep', 30);
+    const from = { x: jeep.x, y: jeep.y };
+    const ahead = launch(rg, 'ann', siteId, pad.padId, 'light', { kind: 'cohort', tick: rg.u.liveTick() + 10 * 86400 * TPS });
+    if (ahead.state !== 'seated') throw new Error('not seated');
+    rg.u.flownTo('ann');
+    rg.effects();
+    const tick = rg.u.tickOf(rg.u.clocks.get(ahead.clockId)!);
+    rg.u.padAction(ahead.vesselId, tick, true, false, false);
+    rg.u.padAction(ahead.vesselId, tick + TPS, true, false, true);
+    expect(apart(jeep, from)).toBe(0);
+    expect(jeep.headTick).toBeLessThanOrEqual(rg.u.liveTick());
+    expect(rg.u.attach('own', 'jeep')).toMatchObject({ ok: true, clockId: 'live' });
+    expect(pick(rg.effects(), 'notice')).toEqual([]);
+    rg.u.leave('own');
+    const now = launch(rg, 'bob', siteId, pad.padId);
+    if (now.state !== 'seated') throw new Error('not seated');
+    rg.u.flownTo('bob');
+    rg.u.padAction(now.vesselId, rg.u.liveTick(), true, false, false);
+    expect(apart(jeep, { x: pad.latitude, y: pad.longitude })).toBeGreaterThan(pad.towRadius);
+    expect(jeep.headTick).toBeLessThanOrEqual(rg.u.liveTick());
+  });
+
+  it('wide ones are parked clear of each other', async () => {
+    const rg = await rig();
+    const { siteId, byClass } = siteOf(rg);
+    const pad = padsOf(rg.u).get(`${siteId}/${byClass.heavy[0]}`)!;
+    const wide = [park(rg, pad, 'a', 10, 20), park(rg, pad, 'b', -35, 20), park(rg, pad, 'c', 30, 3), park(rg, pad, 'd', 35, 31)];
+    rg.wait(rg.u.rules.pads.restRecoveryTime + 1);
+    expect(rg.u.recoverResting().sort()).toEqual(['a', 'b', 'c', 'd']);
+    for (const [i, one] of wide.entries()) {
+      expect(apart(one, { x: pad.latitude, y: pad.longitude })).toBeGreaterThan(pad.towRadius);
+      for (const other of wide.slice(i + 1)) expect(apart(one, other)).toBeGreaterThan(one.radius + other.radius);
+    }
   });
 });
 

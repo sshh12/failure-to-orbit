@@ -463,8 +463,8 @@ export interface AccountRec {
    * last session, and at least the notice after the sweep that decided it. Null = not shortened. Any session ends it.
    */
   pressureAtWallMs: number | null;
-  /** The ships of the account that ended, or lapsed, while its pilot was not aboard, oldest first (`Universe.removedWhileAway`). Emptied when the session that was told ends. */
-  removedShips: import('@/core/contracts/net').RemovedShip[];
+  /** The ships of the account that ended, or lapsed, while its pilot was not aboard, oldest first (`Universe.removedWhileAway`). When the session that was told ends, only those stay that can still be boarded. */
+  removedShips: Omit<import('@/core/contracts/net').RemovedShip, 'boardable'>[];
   /** The craft of the account that the range MOVED while it had no session (U5 at the timeout), oldest first (`Universe.movedWhileAway`). Emptied like `removedShips`. Absent: none. */
   movedShips?: MovedShip[];
 }

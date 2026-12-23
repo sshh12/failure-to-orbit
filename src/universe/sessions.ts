@@ -37,7 +37,7 @@ import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPri
 import type { UniverseCore } from './core';
 import { renew, sweep, sweepDue } from './expiry';
 import { padGivenUp, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
-import { boarded, claim } from './prepared';
+import { boarded, claim, isBoardable } from './prepared';
 import { repaceFrom } from './fates';
 import { appeared, islandInput, islandPilots, openIsland, reclockIsland, stamp, toPassive } from './islands';
 import { TPS, byAccount, type ClockRec, type IslandRec, type MemberRec, type PilotRec, type VesselRec } from './records';
@@ -350,7 +350,8 @@ function leaveSeat(u: UniverseCore, accountId: string, explicit: boolean): { ok:
       // The session that was told what had gone while its owner was away has ended: the next one is told what went
       // since this one began (`PilotRec.removedTold`; after a restart, everything the graces of the restart took).
       const account = u.accountRec(accountId);
-      if (account) account.removedShips = account.removedShips.slice(pilot.removedTold);
+      // (One that lapsed and is still nobody's stays in the list: from there its last owner can board it again.)
+      if (account) account.removedShips = account.removedShips.filter((r, i) => i >= pilot.removedTold || isBoardable(u, r));
       if (account?.movedShips) account.movedShips = account.movedShips.slice(pilot.movedTold ?? account.movedShips.length);
     }
   };

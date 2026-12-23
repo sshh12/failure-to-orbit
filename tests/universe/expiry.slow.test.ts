@@ -46,12 +46,28 @@ describe('the expiry table', () => {
     // Nothing removes it for its age.
     expect(expiryOf(rg.u, rec)).toMatchObject({ atWallMs: null });
     expect(later(rg, 200 * DAYMS).removed).toEqual([]);
+    // Its last owner is offered it for as long as nobody has it, session after session.
+    const offered = () => rg.u.removedWhileAway('ann').map((r) => [r.craftId, r.boardable]);
+    for (let session = 0; session < 3; session++) {
+      rg.u.connect('ann');
+      expect(offered()).toEqual([['a', true]]);
+      rg.u.socketLost('ann');
+      rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+    }
+    rg.u.connect('ann');
+    expect(rg.u.attach('ann', 'a').ok).toBe(true);
+    expect(offered()).toEqual([]);
+    rg.u.leave('ann');
+    rg.u.socketLost('ann');
+    rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+    expect(later(rg, e.craftRetention * 1000 + HOUR).lapsed).toContain('a');
     // Whoever boards it first has it, and it counts as theirs.
     rg.u.connect('bob');
     expect(rg.u.attach('bob', 'a').ok).toBe(true);
     expect(rec.crafts[0]!.ownerId).toBe('bob');
     expect(slotsUsed(rg.u, 'bob')).toBe(1);
     rg.u.connect('ann');
+    expect(offered()).toEqual([['a', false]]);
     expect(rg.u.attach('ann', 'a').ok).toBe(false);
   });
 

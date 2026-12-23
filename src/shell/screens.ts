@@ -16,7 +16,7 @@ import { presentableVehicleIds } from '@/core/access/presentable';
 import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { spanText } from '@/core/spans';
 import { clipText, el, focusable, keyCap, playerText, scrollBox, setText, svgEl, withUnit } from './dom/kit';
-import { leaveOutcome, standsOnItsPad } from './leaveOutcome';
+import { leaveOutcome, standingReady, standsOnItsPad } from './leaveOutcome';
 import type { HubTab, ShellEvent, ShellState } from './machine';
 import { delayWords } from './notices';
 import { findFriend, friendPad, friendSlot, friendWhen, friendWords, sitesIn } from './friend';
@@ -1400,7 +1400,7 @@ export function flightMenuScreen(ctx: ScreenCtx, open: (what: 'controls' | 'rule
   const live = (): void => {
     const snap = deps.snapshot();
     // (Off its clamps it is the pads store that says it still stands on its pad.)
-    const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId), ctx.session.stores.link.get().state === 'local') : null;
+    const outcome = snap ? leaveOutcome(snap, rules, deps.format, ctx.practice, standsOnItsPad(ctx.session.stores.pads.get(), snap.activeVesselId), ctx.session.stores.link.get().state === 'local', standingReady(ctx.session.stores.ships.get(), snap.activeVesselId)) : null;
     const vessel = snap && snap.activeVesselId !== null ? snap.vessels.find((v) => v.id === snap.activeVesselId) : undefined;
     // No pause exists: say what the craft does meanwhile, as it is (it does not "keep flying" on the pad).
     const doing = vessel?.situation === 'prelaunch' ? 'Your craft stands on the pad' : vessel?.situation === 'landed' || vessel?.situation === 'splashed' ? 'Your craft is at rest' : 'Nothing is paused: your craft keeps flying';

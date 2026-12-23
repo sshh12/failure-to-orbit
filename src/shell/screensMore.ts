@@ -82,13 +82,13 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       ? 'It goes back to the hangar and its pad is free. Nothing is lost.'
       : s.isAssembly
         ? `It stays docked to its station, unowned, and keeps counting against your ${deps.format.number(rules.expiry.shipSlots)} ships until the station is gone.`
-        : 'It becomes unowned at once and stays where it is.';
+        : 'It becomes unowned at once and stays where it is. You cannot take it back.';
     ctx.modal({
       name: 'abandon',
       tone: 'warn',
       irreversible: true,
       title: 'Abandon this ship?',
-      body: [el('p', 'sh-body', playerText(s.name, NAME_MAX), ` · ${where(s, ctx)}`), effect, ...(standing ? [] : ['The first pilot who boards it owns it.'])],
+      body: [el('p', 'sh-body', playerText(s.name, NAME_MAX), ` · ${where(s, ctx)}`), effect],
       primary: {
         text: 'Abandon it',
         run: async () => {
@@ -117,7 +117,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   const facts = el('p', 'sh-body sh-dim', '');
   // "Show on the map" is offered only where a host answers it (review 2, N14: a button and a key that did nothing).
   const canTrack = deps.spectate?.ship === true;
-  const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up: whoever boards it first then owns it.');
+  const says = el('p', 'sh-body sh-dim', 'Abandon gives the ship up: it stays where it is and is no longer yours.');
   const actions = el('div', 'sh-btns', button('ship-rename', 'Rename', () => void rename(), deps.keys.label('KeyR')), button('ship-abandon', 'Abandon ship', () => void abandon(), deps.keys.label('Delete')), ...(canTrack ? [button('ship-track', 'Show on the map', () => void track(), deps.keys.label('KeyF'))] : []));
   const track = (): boolean => {
     const s = selected();
@@ -131,19 +131,26 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   detail.append(harm, detailLabel, why, facts, block, actions, says);
   const go = primary('ship-resume', 'Fly this ship', '', () => {
     const s = selected();
-    if (s && goneId === null) resume(s);
+    const g = goneSelected();
+    if (g) boardAgain(g);
+    else if (s && goneId === null) resume(s);
   }, deps.keys.label('Enter'));
 
-  // The ships that ended, or stopped being the player's, while she was not aboard, each with its reason, newest first. A line takes the focus and explains itself; it offers nothing to do: the craft is gone.
+  // The ships that ended, or stopped being the player's, while she was not aboard, each with its reason, newest first. A line takes the focus and explains itself; it offers something to do only where the craft is still there and nobody's.
   const removedNow = (): RemovedShip[] => newestFirst(deps.lobby.stores.removedShips?.get() ?? []);
   const removed = removedNow();
   /** The removed craft the focus is on, or null while it is on a ship or elsewhere. */
   let goneId: string | null = ships.length === 0 ? (removed[0]?.craftId ?? null) : null;
   const goneSelected = (): RemovedShip | undefined => (goneId === null ? undefined : removedNow().find((r) => r.craftId === goneId));
+  /** Why a ship that is no longer the player's cannot be boarded from here, or null when it can. */
+  const boardBlock = (r: RemovedShip): string | null => (!r.boardable ? 'You no longer have it' : !ctx.linkUp() ? 'The universe cannot be reached now' : !offered.has(r.vehicleId) ? 'Its craft cannot be drawn yet' : null);
+  const boardAgain = (r: RemovedShip): void => {
+    if (boardBlock(r) === null) ctx.resume(r.vesselId, r.name);
+  };
   const goneList = el('div', 'sh-list');
   const goneParts = removed.map((r) => {
-    const p = row(`gone-${r.craftId}`, 'sh-none', playerText(r.name, NAME_MAX), '', '', 'ended', () => choose(`gone-${r.craftId}`));
-    p.row.classList.add('sh-static');
+    const p = row(`gone-${r.craftId}`, 'sh-none', playerText(r.name, NAME_MAX), '', '', r.boardable ? 'unowned' : 'ended', () => (goneId === r.craftId ? boardAgain(r) : choose(`gone-${r.craftId}`)));
+    if (!r.boardable) p.row.classList.add('sh-static');
     goneList.append(p.row);
     return { id: r.craftId, parts: p };
   });
@@ -194,11 +201,17 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
       const vehicle = deps.defs.vehicles[g.vehicleId];
       setText(facts, `${vehicle ? `${vehicleTitle(ctx, vehicle)} · ` : ''}yours until ${w.ago}`);
       block.hidden = true;
-      go.root.setAttribute('aria-disabled', 'true');
-      go.sub.dataset['v'] = 'gone';
-      setText(go.sub, 'You no longer have it');
+      const no = boardBlock(g);
+      setText(go.text, g.boardable ? 'Board it again' : 'Fly this ship');
+      go.root.setAttribute('aria-disabled', String(no !== null));
+      const under = `gone:${g.craftId}:${no ?? ''}`;
+      if (go.sub.dataset['v'] !== under) {
+        go.sub.dataset['v'] = under;
+        go.sub.replaceChildren(no ?? playerText(g.name, NAME_MAX));
+      }
       return;
     }
+    setText(go.text, 'Fly this ship');
     why.dataset['gone'] = '';
     const s = selected();
     if (!s) return;
@@ -232,12 +245,14 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
   live();
   return {
     main,
-    foot: ships.length > 0 ? go.root : null,
+    foot: ships.length > 0 || removed.some((r) => r.boardable) ? go.root : null,
     chrome: 'frame',
     bar: 'tabs',
     prompts: () => {
       const s = selected();
-      // A removed craft offers nothing but the way back.
+      const g = goneSelected();
+      if (g && boardBlock(g) === null) return [{ action: 'menu:activate', text: 'Board' }, { action: 'menu:back', text: 'Back' }];
+      // A craft that is gone offers nothing but the way back.
       if (!s || goneId !== null) return [{ action: 'menu:back', text: 'Back' }];
       const can = resumeBlock(s, offered.has(s.vehicleId), ctx.linkUp()) === null;
       return [...(can ? [{ action: 'menu:activate', text: 'Fly' }] : []), ...(ctx.linkUp() ? [{ action: 'menu:edit', text: 'Rename' }, { action: 'menu:remove', text: 'Abandon' }] : []), ...(canTrack ? [{ action: 'menu:secondary', text: 'Map' }] : []), { action: 'menu:back', text: 'Back' }];
@@ -246,7 +261,7 @@ export function shipsScreen(ctx: ScreenCtx): ScreenView {
     actions: { 'menu:secondary': () => canTrack && goneId === null && track(), 'menu:edit': () => goneId === null && rename(), 'menu:remove': () => goneId === null && abandon() },
     focus: ctx.sel.shipId ? `ship-${ctx.sel.shipId}` : removed[0] ? `gone-${removed[0].craftId}` : undefined,
     hero: () => ({ subject: 'earth' }),
-    key: () => `${shipsNow().map((s) => `${s.vesselId}:${s.name}`).join('|')}#${removedNow().map((r) => r.craftId).join('|')}`,
+    key: () => `${shipsNow().map((s) => `${s.vesselId}:${s.name}`).join('|')}#${removedNow().map((r) => `${r.craftId}:${r.boardable}`).join('|')}`,
     live,
     onFocus: (id, picked) => picked && choose(id),
   };

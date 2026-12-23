@@ -41,7 +41,7 @@ describe('what was removed while the owner was away', () => {
   const reasons: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'collision', 'crewLost', 'destroyed', 'unreadable'];
 
   it('has a label and a sentence for every reason of the wire, each different', () => {
-    const words = reasons.map((reason) => removedWords({ reason, removedWallMs: NOW - 3 * 86400_000 }, NOW, rules, fmt));
+    const words = reasons.map((reason) => removedWords({ reason, removedWallMs: NOW - 3 * 86400_000, boardable: false }, NOW, rules, fmt));
     expect(new Set(words.map((w) => w.label)).size).toBe(reasons.length);
     expect(new Set(words.map((w) => w.why)).size).toBe(reasons.length);
     for (const w of words) {
@@ -51,7 +51,7 @@ describe('what was removed while the owner was away', () => {
   });
 
   it('a reason of a newer wire has a label and a sentence too: a default, never a throw (review 2, N8)', () => {
-    const w = removedWords({ reason: 'towedAway' as RemovedShip['reason'], removedWallMs: NOW - 3 * 86400_000 }, NOW, rules, fmt);
+    const w = removedWords({ reason: 'towedAway' as RemovedShip['reason'], removedWallMs: NOW - 3 * 86400_000, boardable: false }, NOW, rules, fmt);
     expect(w.label).toBe('Removed');
     expect(w.why).toMatch(/\.$/);
     expect(plain(w.ago)).toBe('3 days ago');
@@ -59,7 +59,7 @@ describe('what was removed while the owner was away', () => {
 
   it('states the rule values of the document in force, never a number of its own', () => {
     const fast: UniverseRules = { ...rules, expiry: { ...rules.expiry, craftRetention: 3 * 86400, lostDistance: 2 * 149_597_870_700, pressureStart: 0.5, lobbyObjectCap: 1200 }, pads: { ...rules.pads, maxStay: 90, restRecoveryTime: 30 } };
-    const at = { removedWallMs: NOW - 3600_000 };
+    const at = { removedWallMs: NOW - 3600_000, boardable: false };
     expect(plain(removedWords({ reason: 'expired', ...at }, NOW, rules, fmt).why)).toContain('for 180 days');
     expect(plain(removedWords({ reason: 'expired', ...at }, NOW, fast, fmt).why)).toContain('for 3 days');
     expect(plain(removedWords({ reason: 'lost', ...at }, NOW, rules, fmt).why)).toContain('100 AU');
@@ -75,9 +75,10 @@ describe('what was removed while the owner was away', () => {
     expect(plain(removedWords({ reason: 'limit', ...at }, NOW, rules, fmt).why)).toContain('24 pieces of debris a pilot, 5 000 unowned objects');
   });
 
-  it('a ship whose time ran out is nobody\'s and still there: the sentence says who may have it', () => {
-    const why = plain(removedWords({ reason: 'expired', removedWallMs: NOW - 3600_000 }, NOW, rules, fmt).why);
-    expect(why).toContain('no longer yours. It stays where it was, and whoever boards it first owns it');
+  it('a ship whose time ran out is nobody\'s and still there: the sentence offers it back only while it can be boarded', () => {
+    const why = (boardable: boolean) => plain(removedWords({ reason: 'expired', removedWallMs: NOW - 3600_000, boardable }, NOW, rules, fmt).why);
+    expect(why(true)).toContain('nobody has it: board it, and it is yours again');
+    expect(why(false)).toContain('It cannot be boarded now');
   });
 
   it('says what broke a ship that can still be flown, and when', () => {

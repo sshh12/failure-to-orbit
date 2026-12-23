@@ -10,7 +10,7 @@
 import type { PadState, RemovedShip, TimeOffer, TimeRequest, UniverseRules } from '@/core/contracts/net';
 import type { SpawnRequest } from '@/core/contracts/session';
 import { cancelSpawn, flownTo, liftedOff, lookAtRange, padCleared, padStates, padVehicleGone, padWarm, padsOf, intervalOf, padAction, rulesChanged, settlePads, spawn, tellWarming, withdrawPad, type SpawnAnswer } from './pads';
-import { prepare, sendBack, tendStanding, type PrepareAnswer, type PrepareRequest } from './prepared';
+import { isBoardable, prepare, sendBack, tendStanding, type PrepareAnswer, type PrepareRequest } from './prepared';
 import { rangeSafety } from './range';
 import type { DirectoryWrite, InputAcceptance, IslandFacts, IslandPlan, RemovalReason, ShipEnd, StepBudget, StoredUniverse } from '@/core/contracts/universe';
 import { timerKind } from './timers';
@@ -302,10 +302,13 @@ export class Universe extends UniverseCore {
   /**
    * THE SHIPS THAT ENDED, OR STOPPED BEING THE ACCOUNT'S, WHILE ITS PILOT WAS NOT ABOARD (15.5: removal "is shown as
    * such, with its reason"), with the reason and the wall time, NEWEST FIRST. Kept until the session that began with
-   * it stated ends (a resume states it again); at most `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. `ShipsMessage.removed`.
+   * it stated ends (a resume states it again), and one that lapsed and is still nobody's for as long as it is; at most
+   * `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. One the account boarded again is its own, and not in the list.
+   * `ShipsMessage.removed`.
    */
   removedWhileAway(accountId: string): RemovedShip[] {
-    return [...(this.accounts.get(accountId)?.removedShips ?? [])].reverse();
+    const list = this.accounts.get(accountId)?.removedShips ?? [];
+    return list.filter((r) => r.reason !== 'expired' || !this.vessels.get(r.vesselId)?.crafts.some((c) => c.craftId === r.craftId && c.ownerId === accountId)).map((r) => ({ ...r, boardable: isBoardable(this, r) })).reverse();
   }
 
   /**

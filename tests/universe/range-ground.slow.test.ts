@@ -143,6 +143,41 @@ describe('a vehicle parked near a pad', () => {
     expect(rg.u.vessels.get('lander')!.crafts[0]!.ownerId).toBe('bob');
     expect(stateOf(rg).state).toBe('free');
   }, 120_000);
+
+  it('a towed one is where it was towed to after a restart of the server, when its owner boards it, and the next launch has the pad for itself', async () => {
+    const { rg, pad, facts } = await range();
+    capsule(rg, pad, 'lander', 'bob', 30, 0.01);
+    await rg.fly(12);
+    expect(rg.u.leave('bob').ok).toBe(true);
+    rg.host.settle();
+    rg.u.flush(true);
+    rg.wait(rg.u.rules.pads.restRecoveryTime + 5);
+    expect(rg.u.recoverResting()).toEqual(['lander']);
+    rg.host.settle();
+    const towed = away(rg, pad, 'lander');
+    expect(towed).toBeGreaterThan(pad.towRadius);
+    rg.wait(5);
+    rg.u.flush(true);
+    await rg.restore();
+    await rg.host.policy.request('pad', pad.bodyId, rg.host.frames.info(pad.bodyId).radius, dirFromLatLon(pad.latitude, pad.longitude), 9000);
+    await settleRequests(rg.host.policy, 'the range');
+    rg.u.restarted(false);
+    rg.host.settle();
+    rg.u.connect('bob', 'BOB');
+    expect(rg.u.attach('bob', 'lander').ok).toBe(true);
+    rg.host.settle();
+    await rg.fly(3);
+    const island = rg.island('lander')!;
+    const flat = quat.rotateInv(rg.host.frames.orientAt(pad.bodyId, island.ut), island.stateOf('lander')!.r);
+    const stands = v3.dist(v3.normalize(flat), dirFromLatLon(pad.latitude, pad.longitude)) * rg.host.frames.info(pad.bodyId).radius;
+    expect(Math.abs(stands - towed)).toBeLessThan(3);
+    expect(Math.abs(away(rg, pad, 'lander') - towed)).toBeLessThan(3);
+    rg.u.connect('ann', 'ANN');
+    expect(rg.u.spawn('ann', 1, { vehicleId: VEHICLE, site: SITE, pad: PAD, slot: { kind: 'live' }, name: 'A' }, facts)).toMatchObject({ state: 'seated', padId: PAD });
+    rg.host.settle();
+    await rg.fly(3);
+    expect(rg.fates).toEqual([]);
+  }, 120_000);
 });
 
 describe('range safety with real vehicles', () => {

@@ -95,18 +95,25 @@ export function clearWreckage(u: UniverseCore, pad: PadRec, tick: number): void 
   }
 }
 
-/** The first free stand of the pad's parking row; a full row goes on in its direction. Null when the pad has none. */
+/** The first stand of the pad's parking row with room for the craft beside what is parked, and off every mount; a full row goes on in its direction. Null when the pad has none. */
 function freeStand(u: UniverseCore, pad: PadRec, rec: VesselRec): { latitude: number; longitude: number } | null {
   const row = pad.parking;
   if (!row) return null;
   const metre = 1 / u.system.body(pad.bodyId).radius;
   const parked = [...u.vessels.values()].filter((o) => o !== rec && o.status !== 'tombstone' && o.landed && o.bodyId === pad.bodyId);
+  const pads = [...padsOf(u).values()].filter((p) => p.bodyId === pad.bodyId);
   const along = (row.rowDeg * Math.PI) / 180;
-  for (let k = 0; k <= parked.length; k++) {
+  // Two craft stand clear of each other's bounds, however wide, and no closer than the row is laid out for.
+  const gap = (o: VesselRec): number => Math.max(row.spacing * 0.8, rec.radius + o.radius + row.spacing * 0.2);
+  // (What keeps the row from a stand reaches so many of them at most: past the last of these one is free.)
+  const reach = (metres: number): number => Math.ceil((2 * metres) / row.spacing) + 1;
+  const stands = parked.reduce((n, o) => n + reach(gap(o)), 0) + pads.reduce((n, p) => n + reach(p.mountRadius + rec.radius), 0);
+  for (let k = 0; k <= stands; k++) {
     const east = row.offsetEnu[0] + Math.sin(along) * row.spacing * k;
     const north = row.offsetEnu[1] + Math.cos(along) * row.spacing * k;
     const at = { latitude: pad.latitude + north * metre, longitude: pad.longitude + (east * metre) / Math.cos(pad.latitude) };
-    if (!parked.some((o) => distanceFrom(u, { bodyId: pad.bodyId, ...at }, o.x, o.y) < row.spacing * 0.8)) return at;
+    const from = { bodyId: pad.bodyId, ...at };
+    if (!parked.some((o) => distanceFrom(u, from, o.x, o.y) < gap(o)) && !pads.some((p) => distanceFrom(u, from, p.latitude, p.longitude) < p.mountRadius + rec.radius)) return at;
   }
   return null;
 }
@@ -141,14 +148,19 @@ function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): boolea
   return true;
 }
 
-/** The count of a pad has begun: what stands unattended within its tow radius is towed, and the pilots inside its keep-out are told once. */
-export function clearForLaunch(u: UniverseCore, pad: PadRec, launcher: VesselRec, tick: number, tell: boolean): void {
+/**
+ * The count of a pad has begun, on the clock `clockId`: the pilots of that clock inside its keep-out are told once, and
+ * what stands unattended within its tow radius is towed. A LAUNCH AT ANOTHER TIME THAN THE LIVE CLOCK'S MOVES NOTHING: a
+ * tow is stamped with a tick, and would take what strangers have parked there along into that time.
+ */
+export function clearForLaunch(u: UniverseCore, pad: PadRec, launcher: VesselRec, clockId: string, tick: number, tell: boolean): void {
   const near: string[] = [];
+  const live = clockId === u.live.id;
   for (const rec of restingRows(u)) {
     if (rec.id === launcher.id || rec.headTick > tick || !standsWithin(u, pad, rec, pad.keepOutRadius)) continue;
     const aboard = u.pilotsAboard(rec.id, true);
-    for (const p of aboard) near.push(p.accountId);
-    if (aboard.length === 0 && hasCraft(u, rec) && standsWithin(u, pad, rec, pad.towRadius)) tow(u, rec, pad, tick);
+    for (const p of aboard) if (p.clockId === clockId) near.push(p.accountId);
+    if (live && aboard.length === 0 && hasCraft(u, rec) && standsWithin(u, pad, rec, pad.towRadius)) tow(u, rec, pad, tick);
   }
   if (tell && near.length > 0) u.effect({ kind: 'notice', accountIds: near.sort(), notice: 'range', text: `RANGE: a launch from pad ${pad.padId} is about to begin: stand clear`, vesselIds: [launcher.id], untilUpMs: null });
 }
@@ -222,13 +234,14 @@ function threatenedPad(u: UniverseCore, rec: VesselRec, tick: number, impact: { 
 /**
  * RANGE SAFETY, at a look of the host of the vessel's island. `altitude` over the reference sphere; `falling`: it comes
  * down; `impact`: where it would come down if nothing acted on it from here on. True when it was destroyed: a journaled
- * `destruct` input of its island, and a notice that says so.
+ * `destruct` input of its island, and a notice that says so. While it climbs nothing is said: the impact point of a
+ * launch that goes well sweeps over the pads beside its own.
  */
 export function rangeSafety(u: UniverseCore, vesselId: string, altitude: number, falling: boolean, impact: { latitude: number; longitude: number } | null): boolean {
   const rec = u.vessels.get(vesselId);
   const island = rec?.islandId ? u.islandRec(rec.islandId) : null;
   if (!rec || !island || !rec.underRange || altitude >= u.rules.pads.rangeSafetyAltitude) return false;
-  const pad = impact ? threatenedPad(u, rec, island.tick, impact) : null;
+  const pad = impact && falling ? threatenedPad(u, rec, island.tick, impact) : null;
   if (!pad) {
     rec.rangeWarnedTick = null;
     return false;
@@ -238,7 +251,7 @@ export function rangeSafety(u: UniverseCore, vesselId: string, altitude: number,
     rec.rangeWarnedTick = island.tick;
     if (pilots.length > 0) u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE: you fall toward pad ${pad.padId}, where another vehicle stands: turn away, or the range destroys the craft`, vesselIds: [vesselId], untilUpMs: null });
   }
-  if (!falling || island.tick - rec.rangeWarnedTick < ticksOf(u.rules.pads.rangeWarning)) return false;
+  if (island.tick - rec.rangeWarnedTick < ticksOf(u.rules.pads.rangeWarning)) return false;
   islandInput(u, island, { ...stamp(island), kind: 'destruct', vesselId });
   u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE SAFETY: destroyed, it was falling on the vehicle that stands on pad ${pad.padId}`, vesselIds: [vesselId], untilUpMs: null });
   u.effect({ kind: 'log', what: 'rangeSafety', detail: `${vesselId} over ${pad.key}` });
