@@ -4,15 +4,8 @@
  * docs/RENDER_API.md; change all three together.
  */
 import { HDR_MAX, MATERIAL_ID, NEAR_PLANE, WATER_DEPTH_ENCODE_MAX } from '@/core/contracts/render';
+import { MAX_BODIES, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '../frame/limits';
 
-export const MAX_BODIES = 4;
-/** Local lights a frame can hold (frame/lightGrid.ts chooses them when a scene has more in view). A multiple of 32. */
-export const MAX_LIGHTS = 256;
-/** The light grid: tiles over the picture, and slices of depth from `nearest` m, `slicesPerOctave` to a doubling. */
-export const LIGHT_GRID = { tilesX: 32, tilesY: 18, slices: 64, slicesPerOctave: 4.5, nearest: 0.5 } as const;
-/** Planetshine receivers: one per frame body plus one for "free space at the camera". */
-export const SHINE_RECEIVERS = MAX_BODIES + 1;
-export const SHINE_PER_RECEIVER = 2;
 export const BLUE_NOISE_SIZE = 64;
 
 export const BODY_FLAG = { star: 1, atmosphere: 2, ocean: 4, hapke: 8, terrain: 16 } as const;

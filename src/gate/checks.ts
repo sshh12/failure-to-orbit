@@ -1,15 +1,16 @@
 /**
  * The ordered checks of ARCHITECTURE 24 / frontend-ux 9.1, over an environment that the page reads from the
- * browser and the unit tests build from fakes (tests/unit/bench/gate.test.ts). In order: mobile or tablet,
- * WebGPU present, an adapter, not a fallback adapter, required features, required limits, device creation,
- * support APIs. The first failure is the reason; everything read up to it is in the report. The device the
+ * browser and the unit tests build from fakes (tests/unit/bench/gate.test.ts). In order: WebGPU
+ * present, an adapter, not a fallback adapter, device creation, support APIs. The first failure is the reason;
+ * everything read up to it is in the report. A phone, and an adapter without what the full renderer needs, are no
+ * failure: they pass with the tier `lite`. The device the
  * gate creates is destroyed at once (the app acquires its own: src/core/gpu/device.ts).
  *
  * THE GATE NEVER WAITS FOR GOOD: each of its two awaits (`requestAdapter`, `requestDevice`) races
  * `GATE_TIMEOUT_MS`. A GPU process that does not answer (a driver that hangs, a browser that lost its GPU
  * process) ends in the `deviceFailed` page with Reload, never on the boot screen.
  */
-import { adapterKeyOf, adapterTraitsOf, browserOf, FEATURE_WORDS, GATE_MIN_LIMITS, GATE_REQUIRED_FEATURES, gateClassify, isMobile, LIMIT_WORDS, needsKeyboard, type GateReason, type GateReport, type MobileSignals } from './report';
+import { adapterKeyOf, adapterTraitsOf, browserOf, GATE_MIN_LIMITS, GATE_REQUIRED_FEATURES, gateClassify, isMobile, needsKeyboard, type GateReason, type GateReport, type MobileSignals } from './report';
 
 /** The slice of a GPUAdapter the gate reads. */
 export interface GateAdapter {
@@ -42,7 +43,7 @@ export interface GateEnv {
 /** What the gate decided, with what the page shows beside the game when it passes. */
 export interface GateResult {
   report: GateReport;
-  /** Missing features or limits (machine names), for the block page's list. */
+  /** The support APIs the browser lacks. */
   missing: string[];
   /** Non-blocking findings: a small window, no audio, a browser that is not tested, no keyboard. */
   warnings: string[];
@@ -72,6 +73,8 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
     pass: false,
     reason: null,
     reasonText: null,
+    tier: null,
+    lacks: [],
     vendor: '',
     architecture: '',
     adapterClass: 'unknown',
@@ -92,6 +95,7 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
   const done = (reason: GateReason | null, text: string | null): GateResult => {
     report.pass = reason === null;
     report.reason = reason;
+    if (reason !== null) report.tier = null;
     report.reasonText = text;
     report.fingerprint = adapterKeyOf(key);
     return { report, missing, warnings, insecure: !env.secureContext, traits };
@@ -117,11 +121,16 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
   const seconds = `${Math.round(timeoutMs / 100) / 10} seconds`;
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-  if (report.mobile) return done('mobile', 'Phones and tablets are not supported: this needs a desktop computer with a graphics card.');
   if (!env.gpu) return done('noWebGpu', env.secureContext ? 'This browser has no WebGPU.' : 'This page was opened over an insecure connection (http), where browsers offer no WebGPU.');
   let adapter: GateAdapter | null = null;
+  let compatibility = false;
   try {
     adapter = await race(env.gpu.requestAdapter({ powerPreference: 'high-performance' }));
+    if (!adapter) {
+      // (Older phones and computers have an adapter of WebGPU's compatibility mode only: enough for the lite renderer.)
+      adapter = await race(env.gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' }));
+      compatibility = true;
+    }
   } catch (e) {
     if (e instanceof GateTimeout) return done('deviceFailed', `The browser did not answer the request for a graphics adapter within ${seconds}.`);
     return done('noAdapter', `The browser refused a graphics adapter (${why(e)}).`);
@@ -145,28 +154,27 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
   }
   if (info.isFallbackAdapter === true || adapter.isFallbackAdapter === true) return done('fallbackAdapter', 'The browser offers only a software graphics adapter.');
 
-  for (const f of GATE_REQUIRED_FEATURES) if (!adapter.features.has(f)) missing.push(f);
-  if (missing.length > 0) return done('missingFeature', `The graphics adapter lacks: ${missing.map((f) => FEATURE_WORDS[f] || f).join('; ')}.`);
   // A limit the browser does not name is not judged (acquireGpu does the same: src/core/gpu/device.ts).
-  const low: string[] = [];
+  if (report.mobile) report.lacks.push('mobile');
+  // Whatever features and limits such an adapter names: the full renderer is given a device of core WebGPU only.
+  if (compatibility) report.lacks.push('core');
+  for (const f of GATE_REQUIRED_FEATURES) if (!adapter.features.has(f)) report.lacks.push(f);
   for (const name of Object.keys(GATE_MIN_LIMITS)) {
     const have = limitValue(adapter.limits, name);
-    const need = GATE_MIN_LIMITS[name]!;
-    if (have !== undefined && have < need) {
-      missing.push(name);
-      low.push(`${LIMIT_WORDS[name] || name} (${name}: ${have}, needs ${need})`);
-    }
+    if (have !== undefined && have < GATE_MIN_LIMITS[name]!) report.lacks.push(name);
   }
-  if (low.length > 0) return done('lowLimits', `The graphics adapter is below the minimum for: ${low.join('; ')}.`);
+  report.tier = report.lacks.length === 0 ? 'full' : 'lite';
 
   try {
     const requiredLimits: Record<string, number> = {};
-    for (const name of Object.keys(GATE_MIN_LIMITS)) {
-      const have = limitValue(adapter.limits, name);
-      if (have !== undefined) requiredLimits[name] = have;
+    if (report.tier === 'full') {
+      for (const name of Object.keys(GATE_MIN_LIMITS)) {
+        const have = limitValue(adapter.limits, name);
+        if (have !== undefined) requiredLimits[name] = have;
+      }
     }
     // A device that arrives after the timeout is destroyed as well: the gate keeps none.
-    const device = await race(adapter.requestDevice({ label: 'gate', requiredFeatures: [...GATE_REQUIRED_FEATURES], requiredLimits }), (d) => d.destroy());
+    const device = await race(adapter.requestDevice({ label: 'gate', requiredFeatures: report.tier === 'full' ? [...GATE_REQUIRED_FEATURES] : [], requiredLimits }), (d) => d.destroy());
     device.destroy();
   } catch (e) {
     if (e instanceof GateTimeout) return done('deviceFailed', `The graphics device was not created within ${seconds}: the browser's graphics process does not answer.`);
@@ -183,7 +191,7 @@ export async function runGate(env: GateEnv): Promise<GateResult> {
   }
   if (needsKeyboard(env.mobile)) warnings.push('The game is flown with a keyboard and a mouse: attach them (a touch screen alone cannot fly it).');
   if (!env.apis.audio) warnings.push('This browser has no Web Audio: the game will be silent.');
-  if (env.windowCss[0] < MIN_WINDOW_CSS[0] || env.windowCss[1] < MIN_WINDOW_CSS[1]) warnings.push(`The window is ${env.windowCss[0]} x ${env.windowCss[1]}; the game is laid out for at least ${MIN_WINDOW_CSS[0]} x ${MIN_WINDOW_CSS[1]}. Enlarge it or go full screen.`);
+  if (!report.mobile && (env.windowCss[0] < MIN_WINDOW_CSS[0] || env.windowCss[1] < MIN_WINDOW_CSS[1])) warnings.push(`The window is ${env.windowCss[0]} x ${env.windowCss[1]}; the game is laid out for at least ${MIN_WINDOW_CSS[0]} x ${MIN_WINDOW_CSS[1]}. Enlarge it or go full screen.`);
   if (report.untestedBrowser) warnings.push(`Not tested on this browser (${report.browser}). The game is built for desktop Chrome and Edge.`);
   return done(null, null);
 }

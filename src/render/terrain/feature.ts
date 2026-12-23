@@ -28,7 +28,8 @@ import { BODY_UNIFORM_BYTES, MAX_OBSERVERS, RECORD_BYTES, RECORD_FLOATS, TERRAIN
 import { regolithBrdfWgsl, TERRAIN_BRDF_WGSL } from './shaders/lighting';
 import { EdgeLights } from './edgeLights';
 import { GroundPaint, PAINT_BYTES } from './paint';
-import { DETAIL_SCALES, MATERIAL_UNIFORM_FLOATS, TERRAIN_GBUFFER_WGSL, TERRAIN_WATER_WGSL } from './shaders/surface';
+import { DETAIL_SCALES } from './scales';
+import { MATERIAL_UNIFORM_FLOATS, TERRAIN_GBUFFER_WGSL, TERRAIN_WATER_WGSL } from './shaders/surface';
 import { DEFAULT_STREAMER_OPTIONS, TileStreamer, type PoolDemand, type StreamBody, type StreamerOptions, type StreamStats } from './streamer';
 import { fetchTileSourceSpec, listTileSets } from './tileSourceSpec';
 import type { BoundSphere } from './tileMath';

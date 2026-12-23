@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RenderContext } from '@/core/contracts/render';
 import { registerCore, type CoreApi } from '@/render/core/coreApi';
 import { ASK_AHEAD, loadMaterialSet, MATERIAL_SCALES_FLOAT, buildMaterialUniform, materialScalesFor, type MaterialFiles, type SurfaceParams } from '@/render/terrain/materials';
-import { DETAIL_SCALES } from '@/render/terrain/shaders/surface';
+import { DETAIL_SCALES } from '@/render/terrain/scales';
 
 const ASSETS = path.join(process.cwd(), 'public', 'assets', 'terrain');
 const SETS = ['earth-volcanic-coast', 'lunar-regolith'];

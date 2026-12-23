@@ -29,7 +29,7 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { v3, type Vec3 } from '@/core/math';
-import { MAX_BODIES } from '../shaders/chunksFrame';
+import { MAX_BODIES } from './limits';
 
 /** The ids of the focus system of a snapshot (see the header): every body that qualifies, without the frame's limit. */
 export function focusSystem(snapshot: SimSnapshot, defs: DefLibrary): ReadonlySet<string> {

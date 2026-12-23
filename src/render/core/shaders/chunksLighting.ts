@@ -3,7 +3,7 @@
  * sun shadow sampling, transparency helper, depth-aware upsample. Signatures are documented in
  * docs/RENDER_API.md and are part of the public API.
  */
-import { LIGHT_GRID, MAX_LIGHTS } from './chunksFrame';
+import { LIGHT_GRID, MAX_LIGHTS } from '../frame/limits';
 
 export const SHADOW_MAX_CASCADES = 8;
 
@@ -771,8 +771,25 @@ fn shadowCascadeIndex(posRelCam: vec3f) -> i32 {
 }
 `;
 
+/** Not every device filters 32-bit float textures: what lives in one is read through this. */
+export const LOAD_LINEAR_WGSL = /* wgsl */ `
+/// Bilinear lookup in level 0 of a texture that no sampler may filter, clamped at its edges.
+fn loadLinear(t: texture_2d<f32>, uv: vec2f) -> vec4f {
+  let last = vec2i(textureDimensions(t)) - 1;
+  let st = uv * vec2f(last + 1) - 0.5;
+  let f = fract(st);
+  let a = clamp(vec2i(floor(st)), vec2i(0), last);
+  let b = clamp(vec2i(floor(st)) + 1, vec2i(0), last);
+  return mix(
+    mix(textureLoad(t, a, 0), textureLoad(t, vec2i(b.x, a.y), 0), f.x),
+    mix(textureLoad(t, vec2i(a.x, b.y), 0), textureLoad(t, b, 0), f.x),
+    f.y);
+}
+`;
+
 export const CLOUD_SHADOW_WGSL = /* wgsl */ `
 #include "frame"
+#include "load_linear"
 // Requires the including module to declare (see sceneBindings 'cloudShadow'):
 //   cloudShadowMapTex: texture_2d<f32>     ('clouds.shadowMap')
 //   cloudCoverageMapTex: texture_2d<f32>   ('clouds.coverageMap')
@@ -815,7 +832,7 @@ fn cloudLight(pos: vec3f, bodyIndex: i32, up: vec3f, r: f32, sunDir: vec3f) -> v
       let s = dot(rel, cross(frame.cloudNear1.xyz, frame.cloudNear2.xyz));
       // r = optical depth of the whole layer on this line, g = where the cloud begins on the sun side
       // (distance along the projection direction from the map plane), b = mean extinction behind that point.
-      let m = textureSampleLevel(cloudShadowMapTex, linearClamp, q * 0.5 + 0.5, 0.0);
+      let m = loadLinear(cloudShadowMapTex, q * 0.5 + 0.5);
       let tau = clamp((m.g - s) * m.b, 0.0, m.r) * frame.cloudNear2.w / muS;
       return mix(far, vec2f(exp(-tau * max(m.a, 1.0)), exp(-tau)), saturate(edge * 8.0));
     }
@@ -832,6 +849,7 @@ fn cloudShadow(pos: vec3f, bodyIndex: i32, up: vec3f, r: f32, sunDir: vec3f) -> 
 
 export const TRANSPARENCY_WGSL = /* wgsl */ `
 #include "frame"
+#include "load_linear"
 #include "atmosphere_common"
 // Requires the including module to declare (see sceneBindings 'transparency'):
 //   aerialPerspectiveTex: texture_3d<f32>   ('atmosphere.aerialPerspective')
@@ -856,7 +874,7 @@ fn applyAtmosphere(uv: vec2f, distance: f32, colour: vec3f, alpha: f32) -> vec4f
   let apT = textureSampleLevel(aerialTransmittanceTex, linearClamp, vec3f(uv, slice / AERIAL_SLICES), 0.0);
   let trans = vec3f(1.0) + (select(vec3f(ap.a), apT.rgb, apT.a > 0.5) - 1.0) * nearFade;
   let c = colour * trans + ap.rgb * (nearFade * frame.exposure.x * alpha);
-  let span = textureSampleLevel(cloudsDepthTex, linearClamp, uv, 0.0).rg;
+  let span = loadLinear(cloudsDepthTex, uv).rg;
   let cloudTrans = textureSampleLevel(cloudsScreenTex, linearClamp, uv, 0.0).a;
   // (A span of no depth, or a publisher that wrote the begin alone, is a step at the begin.)
   let behind = smoothstep(span.r, max(span.g, span.r * 1.0001), distance);

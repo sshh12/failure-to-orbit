@@ -5,9 +5,8 @@
  */
 import { PAINT_CELLS, PAINT_INDEX_ROW, PAINT_ROWS, PAINT_SEGMENT_ROW, PAINT_SEGMENT_ROWS } from '../paint';
 
-export const TERRAIN_PAINT_WGSL = /* wgsl */ `
-@group(2) @binding(5) var<storage, read> paintRows: array<vec4u>;
-
+/** The paint of a tile, for a shader that has `paintRow(i)`: where the rows lie is its renderer's own. */
+export const PAINT_WGSL = /* wgsl */ `
 struct Paint {
   shares: vec4f,       // of the pixel: concrete, asphalt, gravel, packed soil
   rock: f32,           // broken rock
@@ -96,15 +95,15 @@ fn paintAt(slot: u32, local: vec3f, dlx: vec3f, dly: vec3f, footprint: f32, ragg
   var o: Paint;
   o.kerb = 1e6;
   let base = slot * ${PAINT_ROWS}u;
-  let east = bitcast<vec4f>(paintRows[base]).xyz;
-  let north = bitcast<vec4f>(paintRows[base + 1u]).xyz;
-  let grid = bitcast<vec4f>(paintRows[base + 2u]);
+  let east = bitcast<vec4f>(paintRow(base)).xyz;
+  let north = bitcast<vec4f>(paintRow(base + 1u)).xyz;
+  let grid = bitcast<vec4f>(paintRow(base + 2u));
   let at = vec2f(dot(local, east), dot(local, north));
   let px = vec2f(dot(dlx, east), dot(dlx, north));
   let py = vec2f(dot(dly, east), dot(dly, north));
   let c = vec2u(clamp(floor((at - grid.xy) * grid.zw), vec2f(0.0), vec2f(${PAINT_CELLS - 1}.0)));
   let cell = c.y * ${PAINT_CELLS}u + c.x;
-  let head = paintRows[base + 3u + cell / 4u][cell % 4u];
+  let head = paintRow(base + 3u + cell / 4u)[cell % 4u];
   var paved = vec4f(0.0);
   var pavedRock = 0.0;
   var loose = vec4f(0.0);
@@ -112,15 +111,15 @@ fn paintAt(slot: u32, local: vec3f, dlx: vec3f, dly: vec3f, footprint: f32, ragg
   let w = max(0.02, 0.75 * footprint);
   for (var i = 0u; i < (head & 255u); i++) {
     let entry = (head >> 8u) + i;
-    let row = base + ${PAINT_SEGMENT_ROW}u + ${PAINT_SEGMENT_ROWS}u * paintRows[base + ${PAINT_INDEX_ROW}u + entry / 4u][entry % 4u];
-    let ends = bitcast<vec4f>(paintRows[row]);
-    let planes = bitcast<vec4f>(paintRows[row + 1u]);
-    let code = paintRows[row + 3u].x;
+    let row = base + ${PAINT_SEGMENT_ROW}u + ${PAINT_SEGMENT_ROWS}u * paintRow(base + ${PAINT_INDEX_ROW}u + entry / 4u)[entry % 4u];
+    let ends = bitcast<vec4f>(paintRow(row));
+    let planes = bitcast<vec4f>(paintRow(row + 1u));
+    let code = paintRow(row + 3u).x;
     let da = dot(at - ends.xy, planes.xy);
     let db = dot(ends.zw - at, planes.zw);
     // (A hair of overlap between segments: they share their planes only to the rounding.)
     if ((da < -1e-3 && (code & 0x1000u) == 0u) || (db < -1e-3 && (code & 0x2000u) == 0u) || da + db <= 0.0) { continue; }
-    let size = bitcast<vec4f>(paintRows[row + 2u]);
+    let size = bitcast<vec4f>(paintRow(row + 2u));
     let dir = normalize(ends.zw - ends.xy);
     let across = (at.y - ends.y) * dir.x - (at.x - ends.x) * dir.y;
     let over = max(max(-da, -db), 0.0);
@@ -146,7 +145,7 @@ fn paintAt(slot: u32, local: vec3f, dlx: vec3f, dly: vec3f, footprint: f32, ragg
       paved = mix(paved, one, a);
       pavedRock = mix(pavedRock, select(0.0, 1.0, surface == 5u), a);
       let along = mix(size.x, size.y, saturate(da / (da + db)));
-      let whole = bitcast<f32>(paintRows[row + 3u].y);
+      let whole = bitcast<f32>(paintRow(row + 3u).y);
       let kind = (code >> 8u) & 15u;
       if (hard && (a > 0.5 || outPaved < o.kerb)) {
         o.kerb = outPaved;
@@ -157,7 +156,7 @@ fn paintAt(slot: u32, local: vec3f, dlx: vec3f, dly: vec3f, footprint: f32, ragg
         var m = vec4f(0.0);
         if (kind > 0u && kind < 4u) {
           let f = max(vec2f(abs(dot(px, vec2f(-dir.y, dir.x))) + abs(dot(py, vec2f(-dir.y, dir.x))), abs(dot(px, dir)) + abs(dot(py, dir))), vec2f(1e-3));
-          m = markingAt(kind, across, along, size.z, whole, paintRows[row + 3u].z, f);
+          m = markingAt(kind, across, along, size.z, whole, paintRow(row + 3u).z, f);
         }
         o.mark = vec4f(select(o.mark.rgb, m.rgb, m.a > 0.0), mix(o.mark.a, m.a, a));
       }
@@ -169,3 +168,8 @@ fn paintAt(slot: u32, local: vec3f, dlx: vec3f, dly: vec3f, footprint: f32, ragg
   return o;
 }
 `;
+
+export const TERRAIN_PAINT_WGSL = /* wgsl */ `
+@group(2) @binding(5) var<storage, read> paintRows: array<vec4u>;
+fn paintRow(i: u32) -> vec4u { return paintRows[i]; }
+${PAINT_WGSL}`;

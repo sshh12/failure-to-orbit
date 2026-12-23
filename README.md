@@ -39,7 +39,8 @@ This is an early build, not a finished game.
   as many players. Expect faults, and expect the universe to be wiped between versions.
 - The simulation knows 32 bodies. Only the Earth, the Moon, the Sun and the four giant planets are drawn properly so far.
 
-**You need** desktop Chrome or Edge with WebGPU; a dedicated graphics card is advised. A device that cannot run the game gets a
+**You need** a browser with WebGPU. Desktop Chrome or Edge with a dedicated graphics card shows the full picture; a phone, a
+tablet or a small graphics chip gets the lite one, and flying needs a keyboard. A device that cannot run the game gets a
 page that says why.
 
 ## First flight

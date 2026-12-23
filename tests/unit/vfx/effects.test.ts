@@ -13,7 +13,7 @@ import { v3 } from '@/core/math/vec3';
 import { loadVfxData, type VfxData } from '@/render/vfx';
 import { buildCanopyMesh, buildProfileTable, canopyProfile, canopyRadius, clusterAngle, PANEL_COLS, PANEL_ROWS, PROFILE_LEVELS, PROFILE_SAMPLES, profileLevelCoord, profileLevelInflation } from '@/render/vfx/canopyModel';
 import { applyRebase, EffectDomain, SURFACE_REBASE } from '@/render/vfx/domain';
-import { capHeight, plasmaColor, plasmaLuminance, plasmaWindowRadiance, reentryProxy } from '@/render/vfx/plasma';
+import { capHeight, plasmaColor, plasmaLuminance, plasmaWindowRadiance, reentryProxy } from '@/render/vfx/plasmaModel';
 import { crownHeight } from '@/render/vfx/splash';
 import { contrailFactor, trailRadius, trailState, type TrailNode } from '@/render/vfx/trail';
 import { assembleVessel, vesselPartSnapshots } from '@/sim/vessel/public';

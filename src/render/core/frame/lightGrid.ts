@@ -12,7 +12,7 @@
  */
 import type { LocalLight } from '@/core/contracts/render';
 import type { Mat4 } from '@/core/math';
-import { LIGHT_GRID, MAX_LIGHTS } from '../shaders/chunksFrame';
+import { LIGHT_GRID, MAX_LIGHTS } from './limits';
 import type { Projection } from './math';
 import { octEncodeUnit } from './uniforms';
 

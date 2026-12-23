@@ -1,20 +1,26 @@
 /**
  * The capability gate's pure part (frontend-ux 9.1-9.2): the report, the adapter class, the
  * mobile rule, the browser family, the operating system and the two keys of the stored graphics settings.
- * The gate runs before the main bundle, so it imports NOTHING (tools/dev/boundaries.test.ts): the required
+ * The gate runs before the main bundle, so it imports NOTHING (tools/dev/boundaries.test.ts): the full renderer's
  * features and limits and the class table are copies of src/core/gpu/device.ts, and
  * tests/unit/bench/gate.test.ts holds the two equal, and this report assignable to the contract's
  * `CapabilityReport` (src/core/contracts/net.ts).
  */
 
 /** Why the gate blocks (the contract's `CapabilityReport.reason`). */
-export type GateReason = 'mobile' | 'noWebGpu' | 'noAdapter' | 'fallbackAdapter' | 'missingFeature' | 'lowLimits' | 'deviceFailed' | 'missingApi';
+export type GateReason = 'noWebGpu' | 'noAdapter' | 'fallbackAdapter' | 'deviceFailed' | 'missingApi';
+
+/** The renderer a device can run at best (GraphicsTier of src/core/gpu/device.ts). */
+export type GateTier = 'full' | 'lite';
 
 /** Structurally the contract's `CapabilityReport` (net.ts). Only vendor, architecture, browser and the reason may leave the client. */
 export interface GateReport {
   pass: boolean;
   reason: GateReason | null;
   reasonText: string | null;
+  tier: GateTier | null;
+  /** What keeps the device from the full renderer: features and limits by their names, 'mobile', 'core' (an adapter of WebGPU's compatibility mode only). */
+  lacks: string[];
   vendor: string;
   architecture: string;
   adapterClass: 'discrete' | 'integrated' | 'unknown';
@@ -31,38 +37,20 @@ export interface GateReport {
   fingerprint: string;
 }
 
-/** Copy of REQUIRED_FEATURES (src/core/gpu/device.ts). */
-export const GATE_REQUIRED_FEATURES = ['float32-filterable', 'depth-clip-control', 'texture-compression-bc'] as const;
+/** What the full renderer needs, copy of REQUIRED_FEATURES (src/core/gpu/device.ts); a device without it gets the lite one. */
+export const GATE_REQUIRED_FEATURES = ['depth-clip-control'] as const;
 
 /** Copy of MIN_LIMITS (src/core/gpu/device.ts). */
 export const GATE_MIN_LIMITS: Readonly<Record<string, number>> = {
   maxTextureDimension2D: 8192,
   maxTextureArrayLayers: 2048,
-  maxBufferSize: 1 << 30,
-  maxStorageBufferBindingSize: 1 << 30,
+  maxBufferSize: 1 << 27,
+  maxStorageBufferBindingSize: 1 << 27,
   maxSampledTexturesPerShaderStage: 32,
   maxStorageBuffersPerShaderStage: 10,
   maxStorageTexturesPerShaderStage: 8,
   maxColorAttachmentBytesPerSample: 64,
   maxBindGroups: 4,
-};
-
-/** Plain words for the block page (frontend-ux 9.7: "the list, in plain words"). */
-export const FEATURE_WORDS: Readonly<Record<string, string>> = {
-  'float32-filterable': 'filtered 32-bit float textures (float32-filterable)',
-  'depth-clip-control': 'depth clip control (depth-clip-control)',
-  'texture-compression-bc': 'the compressed texture format BC (texture-compression-bc)',
-};
-export const LIMIT_WORDS: Readonly<Record<string, string>> = {
-  maxTextureDimension2D: 'large textures',
-  maxTextureArrayLayers: 'texture arrays with many layers',
-  maxBufferSize: 'large GPU buffers',
-  maxStorageBufferBindingSize: 'large storage buffers',
-  maxSampledTexturesPerShaderStage: 'many textures per shader',
-  maxStorageBuffersPerShaderStage: 'many storage buffers per shader',
-  maxStorageTexturesPerShaderStage: 'many storage textures per shader',
-  maxColorAttachmentBytesPerSample: 'wide render targets',
-  maxBindGroups: 'enough bind groups',
 };
 
 // ------------------------------------------------------------------------------------- the adapter class

@@ -2,8 +2,9 @@
  * WebGPU adapter/device acquisition shared by the app and every lab page.
  *
  * Facts this encodes:
- *  - The HARD failures stay errors: no WebGPU, no adapter, a fallback (software) adapter, a missing required
- *    feature or limit. Whether an integrated GPU, an older card or a laptop is enough is NOT decided here:
+ *  - The HARD failures stay errors: no WebGPU, no adapter, a fallback (software) adapter, and for the full renderer
+ *    a missing feature or limit. The lite renderer (`tier`) asks for nothing an adapter may lack, and takes one that has
+ *    only WebGPU's compatibility mode. Whether an integrated GPU, an older card or a laptop is enough is NOT decided here:
  * `adapterClass` is a hint from the vendor and architecture tables, and the calibration
  *    on the real renderer decides (src/bench). Production Chrome leaves `adapter.info.description` empty, so
  *    a name test classed every Intel adapter, Arc included, as integrated; the description is used only when
@@ -29,8 +30,14 @@ export class GpuUnavailableError extends Error {
   }
 }
 
-/** Features the engine cannot run without. */
-export const REQUIRED_FEATURES: GPUFeatureName[] = ['float32-filterable', 'depth-clip-control', 'texture-compression-bc'];
+/** Which of the two renderers a device is for: `full` (src/render/core), or `lite` (src/render/lite), which every WebGPU device can run. */
+export type GraphicsTier = 'full' | 'lite';
+
+/** Features the full renderer cannot run without. */
+export const REQUIRED_FEATURES: GPUFeatureName[] = ['depth-clip-control'];
+
+/** What the lite renderer uses where the device has it. */
+const LITE_FEATURES: GPUFeatureName[] = ['rg11b10ufloat-renderable', 'timestamp-query'];
 
 /** Features used when present (all are present on the target GPU). */
 export const OPTIONAL_FEATURES: GPUFeatureName[] = [
@@ -45,12 +52,12 @@ export const OPTIONAL_FEATURES: GPUFeatureName[] = [
   'bgra8unorm-storage',
 ];
 
-/** Minimum limits the engine is designed around; the device is created with max(adapter, these). */
+/** Minimum limits the full renderer is designed around; the device is created with max(adapter, these). */
 export const MIN_LIMITS: Partial<Record<keyof GPUSupportedLimits, number>> = {
   maxTextureDimension2D: 8192,
   maxTextureArrayLayers: 2048,
-  maxBufferSize: 1 << 30,
-  maxStorageBufferBindingSize: 1 << 30,
+  maxBufferSize: 1 << 27,
+  maxStorageBufferBindingSize: 1 << 27,
   maxSampledTexturesPerShaderStage: 32,
   maxStorageBuffersPerShaderStage: 10,
   maxStorageTexturesPerShaderStage: 8,
@@ -69,9 +76,14 @@ export interface GpuHandle {
   hasFeature(name: GPUFeatureName): boolean;
 }
 
+/** What makes textures and buffers: the device, or an owner of memory that counts them. */
+export type GpuMaker = Pick<GPUDevice, 'createTexture' | 'createBuffer'>;
+
 export interface AcquireOptions {
   /** Called for uncaptured GPU errors and device loss. */
   onError?: (message: string) => void;
+  /** The renderer the device is for (default `full`). */
+  tier?: GraphicsTier;
 }
 
 function describeAdapter(adapter: GPUAdapter, device: GPUDevice | null): AdapterReport {
@@ -151,9 +163,12 @@ export function classifyAdapter(report: Pick<AdapterReport, 'vendor' | 'architec
 
 export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> {
   if (!('gpu' in navigator) || !navigator.gpu) {
-    throw new GpuUnavailableError('WebGPU is not available. This simulator needs desktop Chrome or Edge with WebGPU on a dedicated GPU.');
+    throw new GpuUnavailableError('WebGPU is not available in this browser.');
   }
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  const lite = opts.tier === 'lite';
+  const adapter =
+    (await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) ??
+    (lite ? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' } as GPURequestAdapterOptions) : null);
   if (!adapter) throw new GpuUnavailableError('No WebGPU adapter was returned by the browser.');
 
   const pre = describeAdapter(adapter, null);
@@ -164,32 +179,31 @@ export async function acquireGpu(opts: AcquireOptions = {}): Promise<GpuHandle> 
     );
   }
 
-  const missing = REQUIRED_FEATURES.filter((f) => !adapter.features.has(f));
+  const missing = lite ? [] : REQUIRED_FEATURES.filter((f) => !adapter.features.has(f));
   if (missing.length > 0) throw new GpuUnavailableError(`The GPU adapter lacks required WebGPU features: ${missing.join(', ')}`);
 
   const requiredLimits: Record<string, number> = {};
   const adapterLimits = adapter.limits as unknown as Record<string, number>;
-  for (const [name, min] of Object.entries(MIN_LIMITS)) {
+  for (const [name, min] of Object.entries(lite ? {} : MIN_LIMITS)) {
     const have = adapterLimits[name];
     if (have === undefined) continue;
     if (have < min) throw new GpuUnavailableError(`The GPU adapter limit ${name} = ${have} is below the required ${min}.`);
     requiredLimits[name] = have;
   }
   // Take the adapter maximum for a few more limits the tile pools and compute passes benefit from.
-  for (const name of ['maxTextureDimension3D', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxUniformBufferBindingSize']) {
+  for (const name of lite ? [] : ['maxTextureDimension3D', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxUniformBufferBindingSize']) {
     const have = adapterLimits[name];
     if (have !== undefined) requiredLimits[name] = have;
   }
 
-  const requiredFeatures = [...REQUIRED_FEATURES, ...OPTIONAL_FEATURES.filter((f) => adapter.features.has(f))];
+  const requiredFeatures = [...(lite ? [] : REQUIRED_FEATURES), ...(lite ? LITE_FEATURES : OPTIONAL_FEATURES).filter((f) => adapter.features.has(f))];
   const device = await adapter.requestDevice({ label: 'fto-main', requiredFeatures, requiredLimits });
 
   device.addEventListener('uncapturederror', (ev) => {
     opts.onError?.(`GPU uncaptured error: ${(ev as GPUUncapturedErrorEvent).error.message}`);
   });
-  void device.lost.then((info) => {
-    if (info.reason !== 'destroyed') opts.onError?.(`GPU device lost (${info.reason}): ${info.message}`);
-  });
+  // (Whatever the reason: no page lets go of its device, and Safari says 'destroyed' of one the system took.)
+  void device.lost.then((info) => opts.onError?.(`GPU device lost (${info.reason}): ${info.message}`));
 
   const report = describeAdapter(adapter, device);
   return {

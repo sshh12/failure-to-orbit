@@ -37,10 +37,13 @@ async function checkBlockPage(page: Page, requests: string[], reason: string, he
   expect(shot.stats.maxLuma).toBeGreaterThan(150);
 }
 
-test('a phone gets the mobile block page and never the main bundle', async ({ browser }) => {
+test('a phone without WebGPU is offered the link for a computer and never the main bundle', async ({ browser }) => {
   const context = await browser.newContext({ ...devices['Pixel 7'] });
-  const { page, requests } = await openBlocked(context, 'mobile');
-  await checkBlockPage(page, requests, 'mobile', /desktop computer/i);
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+  });
+  const { page, requests } = await openBlocked(context, 'noWebGpu');
+  await checkBlockPage(page, requests, 'noWebGpu', /no WebGPU/i);
   await expect(page.locator('#fto-gate a', { hasText: 'E-mail me the link' })).toHaveAttribute('href', /^mailto:/);
   await context.close();
 });
@@ -52,24 +55,6 @@ test('a browser without WebGPU gets the noWebGpu block page', async ({ browser }
   });
   const { page, requests } = await openBlocked(context, 'noWebGpu');
   await checkBlockPage(page, requests, 'noWebGpu', /no WebGPU/i);
-  await context.close();
-});
-
-test('an adapter without texture-compression-bc gets the missingFeature block page', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-  await context.addInitScript(() => {
-    const gpu = navigator.gpu;
-    const real = gpu.requestAdapter.bind(gpu);
-    gpu.requestAdapter = async (opts?: GPURequestAdapterOptions) => {
-      const a = await real(opts);
-      if (!a) return a;
-      const features = new Set([...a.features].filter((f) => f !== 'texture-compression-bc'));
-      return { features, limits: a.limits, info: a.info, requestDevice: (d?: GPUDeviceDescriptor) => a.requestDevice(d) } as unknown as GPUAdapter;
-    };
-  });
-  const { page, requests } = await openBlocked(context, 'missingFeature');
-  await checkBlockPage(page, requests, 'missingFeature', /missing something/i);
-  await expect(page.locator('#fto-gate')).toContainText('texture-compression-bc');
   await context.close();
 });
 
@@ -196,7 +181,7 @@ test('where no script runs the boot screen says what the game needs after 12 s',
   const opacity = (): Promise<string> => page.evaluate(() => getComputedStyle(document.querySelector('#boot-splash > p')!).opacity);
   expect(await opacity()).toBe('0');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#boot-splash > p')!).opacity === '1', undefined, { timeout: 25_000 });
-  await expect(page.locator('#boot-splash > p')).toContainText('up-to-date desktop Chrome or Edge');
+  await expect(page.locator('#boot-splash > p')).toContainText('up-to-date browser with WebGPU');
   await expect(page.locator('#boot-splash > p a')).toHaveAttribute('href', '');
   await saveScreenshot(page, 'capability-settings', 'gate-boot-help');
   await context.close();

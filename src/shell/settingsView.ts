@@ -168,8 +168,10 @@ export interface ProfileWords {
 }
 
 /** What the screen says about the graphics profile: chosen for THIS machine, when, and what has changed since. */
-export function profileWords(view: GraphicsView, host: Pick<GraphicsHost, 'adapter' | 'origin' | 'stale' | 'overrides'>, formatWallDate: (wallMs: number) => string): ProfileWords {
+export function profileWords(view: GraphicsView, host: Pick<GraphicsHost, 'adapter' | 'origin' | 'stale' | 'overrides'> & Partial<Pick<GraphicsHost, 'calibration'>>, formatWallDate: (wallMs: number) => string): ProfileWords {
   const origin = host.origin();
+  // A renderer that has nothing to measure.
+  if (host.calibration?.shots.length === 0) return { kicker: 'One setting for every device', headline: cap(view.preset), line: host.adapter, notices: [] };
   const own = host.overrides().length;
   const kicker = own > 0 ? 'Your own choice, over the calibration' : origin === 'calibration' ? 'Chosen for this machine' : origin === 'probe' ? 'From a one-second look at this machine' : origin === 'failed' ? 'Safe values: the calibration did not finish' : 'Starting values for this kind of graphics card';
   const when = origin === 'calibration' && view.calibratedWallMs !== null ? `calibrated ${formatWallDate(view.calibratedWallMs)}` : origin === 'probe' && view.calibratedWallMs !== null ? `looked at ${formatWallDate(view.calibratedWallMs)}` : 'not calibrated yet';

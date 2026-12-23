@@ -16,6 +16,7 @@ import { loadDefs } from '@/core/defs/loader';
 import { padLocationOf, padOf } from '@/core/defs/sites';
 import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
+import { createMapView } from '@/map';
 import { createLabApp } from '@/render/core/lab';
 import { createSession, presentationVessel } from '@/session';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
@@ -150,6 +151,7 @@ async function boot(): Promise<void> {
     navball,
     mfdPainter: createMfdPainter(),
     uiRoot: document.getElementById('ui-root')!,
+    createMapView,
   });
   for (const f of [...features.list, lamps]) await app.renderer.addFeature(f);
   await app.renderer.warm();

@@ -7,6 +7,7 @@
  */
 import { TERRAIN_PAINT_WGSL } from './paint';
 import { TERRAIN_COMMON_WGSL } from './common';
+import { DETAIL_SCALES } from '../scales';
 
 /** Period of the orbital noise volume in lattice cells, and the range its stored gradient is scaled by. */
 export const NOISE_PERIOD = 16;
@@ -14,8 +15,6 @@ export const NOISE_GRADIENT_RANGE = 4;
 
 export const MAX_MATERIALS = 8;
 export const MAX_CLASSES = 16;
-/** Texture layers of a material: one per detail scale (near, mid, far, aerial), each with its own content. */
-export const DETAIL_SCALES = 4;
 /**
  * Period of the hexagon pattern that breaks the repetition of the detail layers, in tiling lengths: every
  * hexagon shows the layer at its own random offset and rotation, and the pattern itself repeats only after

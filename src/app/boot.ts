@@ -24,7 +24,7 @@
  */
 import type { DefSource } from '@/core/defs/loader';
 import { loadDefs } from '@/core/defs/loader';
-import { acquireGpu } from '@/core/gpu/device';
+import { acquireGpu, type GraphicsTier } from '@/core/gpu/device';
 import type { TestApiController } from '@/core/testing/testApi';
 import { loadShellFonts, pageStorage, type SettingsHost } from '@/shell';
 import type { BootProgressTracker } from './bootProgress';
@@ -34,6 +34,7 @@ import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery'
 import { createArrivals } from './arrivals';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
+import type { PictureModule } from './picture';
 import { menuScenario, resolveScenario, type AppSettings } from './settings';
 import { createSoundSettings } from './sound';
 import { installGameTestHooks, installMenuTestHooks } from './testHooks';
@@ -55,6 +56,9 @@ export interface BootDeps {
   testApi: TestApiController;
   /** Where the boot's steps are reported: the loading screen (direct path) or the boot's progress without a screen (menu path). */
   loading: LoadingScreen;
+  /** The renderer this page draws with (tier.ts), and its chunk, asked for by the entry. */
+  tier: GraphicsTier;
+  picture: Promise<PictureModule>;
   /** The menu path's progress (the same object as `loading` there); null on the direct path. */
   bootProgress: BootProgressTracker | null;
   /**
@@ -127,7 +131,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
   const arrivals = createArrivals(() => performance.now());
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
-  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError })).then((got) => {
+  const gpu = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, tier: deps.tier })).then((got) => {
     testApi.setAdapter(got.report);
     loading.finish('gpu', { detail: got.report.description || `${got.report.vendor} ${got.report.architecture}`.trim() });
     return got;
@@ -193,6 +197,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     uiRoot,
     gpu,
     arrivals,
+    picture: deps.picture,
     defs,
     scenarioId,
     settings,

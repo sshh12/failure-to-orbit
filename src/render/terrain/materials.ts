@@ -9,7 +9,8 @@ import { CUBE_FACES, dirToFaceSt, latLonToDir, type FaceId } from '@/core/geo/cu
 import { DEG, hash4, hashToUnit, type Vec3 } from '@/core/math';
 import { coreOf, mipCount } from '@/render/core';
 import type { CoverDef } from './cover';
-import { DETAIL_SCALES, MATERIAL_UNIFORM_FLOATS, MAX_CLASSES, MAX_MATERIALS, MAX_REGIONS, NOISE_GRADIENT_RANGE, NOISE_PERIOD, REGION_TABLE_VEC4S } from './shaders/surface';
+import { DETAIL_SCALES } from './scales';
+import { MATERIAL_UNIFORM_FLOATS, MAX_CLASSES, MAX_MATERIALS, MAX_REGIONS, NOISE_GRADIENT_RANGE, NOISE_PERIOD, REGION_TABLE_VEC4S } from './shaders/surface';
 import { IMAGE_DECODE_OPTIONS } from './workerProtocol';
 
 /** One texture layer of a material: its content at one detail scale. */

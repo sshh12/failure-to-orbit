@@ -19,7 +19,10 @@ import { createComeBack, notStartedScreen, type LastScreen } from './comeBack';
 import { definitionsAhead } from './defsAhead';
 import { deliveryAhead, servedByDevServer } from './deliveryAhead';
 import { createLoadingScreen, type LoadingReport, type LoadingScreen } from './loading';
+import type { PictureModule } from './picture';
 import { isDirectPath, readSettings } from './settings';
+import { fitSmallScreen } from './smallScreen';
+import { graphicsTier } from './tier';
 
 declare global {
   interface Window {
@@ -34,6 +37,7 @@ const testApi = installTestApi({ kind: 'app', name: 'main', scenarioId: settings
 const bootProgress = direct ? null : createBootProgress();
 const loading: LoadingScreen = bootProgress ?? createLoadingScreen(document.body);
 window.__boot = () => loading.report();
+fitSmallScreen(window);
 document.documentElement.dataset['path'] = direct ? 'direct' : 'menu';
 
 let tab: Storage | null = null;
@@ -76,13 +80,25 @@ const entryAt = performance.now();
 const askEndpoints = settings.endpoints ?? !servedByDevServer();
 const ahead = deliveryAhead(window.fetch.bind(window), location.href, { askEndpoints, bootPack: settings.bootPack });
 const definitions = bundledDefinitions() ?? definitionsAhead('/defs', ahead.issued);
+// THE RENDERER beside the program: the one of the two this page draws with.
+let kept: Storage | null = null;
+try {
+  kept = window.localStorage;
+} catch {
+  // This browser keeps nothing.
+}
+const tier = graphicsTier(settings.graphics, window.__ftoGate?.report.tier ?? null, kept);
+document.documentElement.dataset['graphics'] = tier;
+const picture: Promise<PictureModule> = tier === 'lite' ? import('./litePicture') : import('./fullPicture');
+// (Awaited by the game; a program that does not arrive must not leave this one unhandled.)
+picture.catch(() => undefined);
 import('./boot')
   .then((program) => {
     // THE PROGRAM HAS ARRIVED: the boot pack's megabytes cross the link from here on, not beside the program's.
     ahead.programArrived();
     // (The boot's steps as user-timing measures, `app.boot.<step>`: the cold-start spec reads them into its record.)
     performance.measure('app.boot.program (requested by the entry, loaded and run)', { start: entryAt, end: performance.now() });
-    return program.bootGame({ settings, direct, testApi, loading, bootProgress, definitions, askEndpoints, fetch: ahead.fetch, comeBack, onFatal: showLast });
+    return program.bootGame({ settings, direct, testApi, loading, bootProgress, tier, picture, definitions, askEndpoints, fetch: ahead.fetch, comeBack, onFatal: showLast });
   })
   .then(
     () => testApi.markReady(testApi.api.errors.length === 0),

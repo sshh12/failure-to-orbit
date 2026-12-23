@@ -8,7 +8,10 @@
  * histograms into a target EV100.
  */
 import type { ViewKind } from '@/core/contracts/render';
+import { EXPOSURE_K, exposureFromEv100 } from './exposureScale';
 import { DEFAULT_LOOK } from './tonemap';
+
+export { EXPOSURE_K, exposureFromEv100 };
 
 export const HISTOGRAM_BINS = 256;
 /** log2(cd/m^2) of the lower edge of bin 0 and the span covered by the histogram (8 bins per EV). */
@@ -26,8 +29,6 @@ export const LIT_RANGE_EV = 10;
 /** Geometry nearer than this (m) is "interior" for CameraState.kind === 'interior'. */
 export const INTERIOR_RANGE = 8;
 export const MID_GREY = 0.18;
-/** exposure = 1 / (EXPOSURE_K * 2^EV100). */
-export const EXPOSURE_K = 1.2;
 /** Lower bound of EV100 after exposure compensation: one stop of room under the dark floor. */
 export const EV_MIN = -7;
 export const EV_MAX = 16.5;
@@ -332,7 +333,6 @@ export const ADAPT_DOWN = 0.8;
 export const CUT_ADAPT_SECONDS = 0.75;
 export const CUT_ADAPT_TAU = 0.06;
 
-export const exposureFromEv100 = (ev100: number): number => 1 / (EXPOSURE_K * 2 ** ev100);
 /** EV100 that renders luminance L (cd/m^2) at mid-grey. */
 export const ev100ForMidGrey = (luminance: number): number => Math.log2(Math.max(luminance, 1e-9) / (MID_GREY * EXPOSURE_K));
 /**

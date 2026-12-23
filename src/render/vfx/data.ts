@@ -260,7 +260,7 @@ export interface VfxData {
      * THE GAS SATURATES (round 3 of 2026-12-15, the lead's law: an emitting volume is never brighter seen from inside than
      * its brightest part seen from outside): the optical depth, in its own lines, of each part of the gas (the shock
      * layer, the skirt, the wake's core) straight across its HOTTEST gas - the part's source brightness is what that gas
-     * shows across as a thin glow over this depth (plasma.ts `plasmaSources`), its depth goes with its emission, and its
+     * shows across as a thin glow over this depth (plasmaModel.ts `plasmaSources`), its depth goes with its emission, and its
      * radiance along any longer path (the layer's limb, the skirt's ring, the wake seen from inside it) saturates at that
      * source. `lineShare`: the share of the visible band its lines take, so what lies behind the gas (the capsule seen
      * through its own wake) is hidden as e^(-lineShare x the depth in the lines).

@@ -6,6 +6,7 @@
  * Two channels: R = glyph coverage, G = coverage of a thin dark halo that separates the letters from whatever
  * is behind them.
  */
+import type { GpuMaker } from '@/core/gpu/device';
 import { FONT_PX, LABEL_LINE_PX, NARROW_SPACE_EM } from '../constants';
 import type { TextMetricsLike } from '../drawList';
 import { LABEL_CHARSET } from '../format';
@@ -33,7 +34,7 @@ export class GlyphAtlas {
   private readonly extra = new Map<number, GlyphCell>();
   private readonly fallback: GlyphCell;
 
-  constructor(device: GPUDevice, pxScale: number) {
+  constructor(device: GPUDevice, pxScale: number, memory: GpuMaker = device) {
     this.pxScale = pxScale;
     const fontPx = Math.round(FONT_PX * pxScale);
     const font = `${MAP_FONT_WEIGHT} ${fontPx}px ${MAP_FONT_FAMILY}`;
@@ -101,7 +102,7 @@ export class GlyphAtlas {
     });
     this.fallback = this.ascii['?'.charCodeAt(0)]!;
     this.metrics = { lineHeight, advance: (code) => this.cell(code).advance };
-    this.texture = device.createTexture({
+    this.texture = memory.createTexture({
       label: 'map.glyphAtlas',
       size: { width, height },
       format: 'rg8unorm',

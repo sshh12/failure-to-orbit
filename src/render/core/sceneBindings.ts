@@ -43,7 +43,7 @@ const SETS: Record<SceneBindingSet, { prelude?: string; slots: Slot[] }> = {
     slots: [
       { key: 'atmosphere.aerialPerspective', decl: 'var aerialPerspectiveTex: texture_3d<f32>;', layout: tex('float', '3d') },
       { key: 'clouds.screen', decl: 'var cloudsScreenTex: texture_2d<f32>;', layout: tex('float') },
-      { key: 'clouds.depth', decl: 'var cloudsDepthTex: texture_2d<f32>;', layout: tex('float') },
+      { key: 'clouds.depth', decl: 'var cloudsDepthTex: texture_2d<f32>;', layout: tex('unfilterable-float') },
       // Last, so that nothing a feature binds after this set moves.
       { key: 'atmosphere.aerialTransmittance', decl: 'var aerialTransmittanceTex: texture_3d<f32>;', layout: tex('float', '3d') },
       // The shell's in-scatter for a transparent behind a body's limb, after the
@@ -74,7 +74,7 @@ const SETS: Record<SceneBindingSet, { prelude?: string; slots: Slot[] }> = {
   },
   cloudShadow: {
     slots: [
-      { key: 'clouds.shadowMap', decl: 'var cloudShadowMapTex: texture_2d<f32>;', layout: tex('float') },
+      { key: 'clouds.shadowMap', decl: 'var cloudShadowMapTex: texture_2d<f32>;', layout: tex('unfilterable-float') },
       { key: 'clouds.coverageMap', decl: 'var cloudCoverageMapTex: texture_2d<f32>;', layout: tex('float') },
     ],
   },

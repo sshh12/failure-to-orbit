@@ -24,7 +24,7 @@ import { GRID_VERTS } from './lod';
 import { BodyQuadtree, NIGHT_DARK, quadrantRanges, TILE_EMPTY, TILE_LOADING, TILE_QUEUED, TILE_READY, TILE_UPLOADING, type TileNode } from './quadtree';
 import { NIGHT_SIZE } from './nightImage';
 import { KEEP_FRAMES, neededNow, pickEviction, STALE_FRAMES } from './poolPolicy';
-import { ownsData } from './records';
+import { ownsData } from './owners';
 import { sharedPackReader } from './sharedReader';
 import { absoluteTileSourceSpec, fetchTileSourceSpec } from './tileSourceSpec';
 import type { TileJob, TileResult, WorkerInit, WorkerResponse } from './workerProtocol';

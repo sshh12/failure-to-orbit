@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { LocalLight } from '@/core/contracts/render';
 import { quat, v3, type Vec3 } from '@/core/math';
 import { buildProjection, LIGHT_GRID_FLOATS, LIGHT_GRID_OFFSET, LIGHT_MASK_WORDS, chooseLights, lightSlice, MAX_LIGHTS, packLightGrid, type GridLight, type LightView } from '@/render/core';
-import { LIGHT_GRID } from '@/render/core/shaders/chunksFrame';
+import { LIGHT_GRID } from '@/render/core/frame/limits';
 
 let seed = 1;
 const rnd = (): number => {

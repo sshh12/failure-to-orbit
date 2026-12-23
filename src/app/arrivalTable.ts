@@ -7,14 +7,14 @@ import { REGION_RADIUS } from '@/client/net';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { padLocationOf } from '@/core/defs/sites';
 import { latLonToDir } from '@/core/geo/cubeSphere';
-import { cockpitLayouts } from '@/render/cockpit';
-import { DETAIL_SCALES } from '@/render/terrain';
+import { cockpitLayouts } from '@/render/cockpit/layout';
+import { DETAIL_SCALES } from '@/render/terrain/scales';
 import { VESSEL_DISC_RADIUS } from '@/sim/island/terrainPolicy';
 import type { TerrainAuthority } from '@/terrain';
 import type { Arrival } from './arrivals';
 import type { Delivery } from './delivery';
-import type { GameFeatures } from './features';
 import type { HomeHeights } from './homeHeights';
+import type { PictureFeatures } from './picture';
 
 export interface ArrivalSources {
   defs: DefLibrary;
@@ -25,7 +25,7 @@ export interface ArrivalSources {
   /** The terrain slots the rows hold, for the page's end. */
   slots: Set<string>;
   /** The render features (asked only by rows that need the scene). */
-  features(): GameFeatures;
+  features(): PictureFeatures;
   sounds(): Promise<void>;
   reportError(message: string): void;
 }

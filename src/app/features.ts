@@ -13,7 +13,7 @@ import type { TileSourceSpec } from '@/core/contracts/terrain';
 import type { TerrainAuthority } from '@/terrain';
 import type { CockpitControls, MfdPainter, NavballRenderer } from '@/core/contracts/ui';
 import type { GpuHandle } from '@/core/gpu/device';
-import { createMapView, type MapViewApi } from '@/map';
+import type { createMapView, MapViewApi } from '@/map';
 import { createAtmosphereFeature, type AtmosphereFeature } from '@/render/atmosphere';
 import { createCockpitFeature, type CockpitFeature } from '@/render/cockpit';
 import { createGiantsFeature, type GiantsFeature } from '@/render/giants';
@@ -91,6 +91,7 @@ export interface FeatureDeps {
   mfdPainter: MfdPainter;
   /** Element over the canvas whose CSS pixels are the canvas's (the HUD container): the map's node panel. */
   uiRoot: HTMLElement;
+  createMapView: typeof createMapView;
 }
 
 export function createGameFeatures(deps: FeatureDeps): GameFeatures {
@@ -110,7 +111,7 @@ export function createGameFeatures(deps: FeatureDeps): GameFeatures {
   const atmosphere = createAtmosphereFeature();
   const vfx = createVfxFeature(ctx);
   const cockpit = createCockpitFeature(ctx, { navball: deps.navball, mfdPainter: deps.mfdPainter });
-  const map = createMapView(gpu, defs, { uiRoot: deps.uiRoot });
+  const map = deps.createMapView(gpu, defs, { uiRoot: deps.uiRoot });
 
   const entries: [string, RenderFeature][] = [
     ['terrain', terrain],

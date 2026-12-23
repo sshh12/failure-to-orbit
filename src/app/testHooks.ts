@@ -9,10 +9,10 @@ import type { TestApi } from '@/core/contracts/testApi';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import type { TestApiController } from '@/core/testing/testApi';
-import { coreOf, type ExposureInfo, type GovernorReport } from '@/render/core';
+import type { CoreRenderer, ExposureInfo, GovernorReport } from '@/render/core';
+import { coreOf } from '@/render/core/coreApi';
 import type { ResolutionProfile } from '@/render/core/quality';
 import type { ArrivalReport } from './arrivals';
-import { BALLAST_PASS } from './ballast';
 import type { AppGraphics } from './graphics';
 import { followedVesselOf } from '@/core/access/snapshotAccess';
 import { diagnosticsOf } from '@/session';
@@ -20,6 +20,7 @@ import type { FlightEnd } from '@/shell';
 import { bodyAngularRadius, discInFrame, projectToFrame } from './framing';
 import type { PictureStop, PictureStopHit } from './pictureStops';
 import type { IntakeStats } from '@/terrain/intake';
+import type { GameFeatures } from './features';
 import type { BootTimeline, Game, LongInterval } from './game';
 import type { LaunchRehearsalReport } from './launchRehearsal';
 import type { LoadingReport } from './loading';
@@ -210,6 +211,12 @@ declare global {
 }
 
 export function installGameTestHooks(testApi: TestApiController, game: Game): void {
+  /** For what only the full renderer can say. */
+  const full = (): { renderer: CoreRenderer; features: GameFeatures } => {
+    const features = game.full?.features;
+    if (!game.full || !features) throw new Error('This page draws with the lite renderer: it has no such reading.');
+    return { renderer: game.full.renderer, features };
+  };
   const pilot: NonNullable<TestApi['pilot']> = {
     start: () => game.pilot.start(),
     stop: () => {
@@ -283,7 +290,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     cameraRest: () => game.cameraRest(),
     rafIntervals: () => game.timings.intervals(),
     exactInfo: () => {
-      const e = game.renderer.exactInfo();
+      const e = full().renderer.exactInfo();
       return e ? { busyBefore: [...e.busyBefore], busyAfter: [...e.busyAfter], rounds: e.rounds, busyLeadIn: [...e.busyLeadIn] } : null;
     },
     groundSamples: async (distances, bearings) => {
@@ -362,7 +369,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
       return { wanted: r.wanted.reduce((a, n) => a + n, 0), resident: r.resident.reduce((a, n) => a + n, 0), wantedLevel: r.wantedLevel, residentLevel: r.residentLevel };
     },
     renderLoads: () => {
-      const core = coreOf(game.renderer.context);
+      const core = game.work;
       const a = game.features.atmosphere.status();
       return {
         shaders: core.shaders.compilations(),
@@ -374,7 +381,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     featureInitMs: () => ({ ...game.featureInitMs }),
     bootTimeline: () => game.bootTimeline(),
     arrivals: () => game.arrivals(),
-    exposure: () => game.renderer.exposureInfo(),
+    exposure: () => full().renderer.exposureInfo(),
     viewMode: () => game.views.mode,
     viewBlending: () => game.views.blending,
     hudVisible: () => game.hud.visible,
@@ -390,14 +397,14 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     pilotReport: () => (game.pilot.pilot ? { ...game.pilot.pilot.report } : null),
     mfdPages: () => Array.from({ length: game.features.cockpitControls.displayCount }, (_, i) => game.features.cockpitControls.page(i)),
     mfdPaintStats: (reset = false) => {
-      const d = game.features.cockpit.displays;
+      const d = full().features.cockpit.displays;
       if (!d) return null;
       const s = { ...d.stats };
       if (reset) d.resetStats();
       return s;
     },
     cockpitFrame: () => {
-      const s = game.features.cockpit.stats();
+      const s = full().features.cockpit.stats();
       return { active: s.active, lod: s.lod, inside: s.inside };
     },
     brief: () => {
@@ -443,7 +450,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     terrainIntake: () => game.terrain.diagnostics().intake,
     rehearsal: () => game.rehearsal(),
     terrainStats: () => {
-      const t = game.features.terrain.debug.stats();
+      const t = full().features.terrain.debug.stats();
       return {
         stream: { ...t.stream } as unknown as Record<string, number>,
         bodies: Object.fromEntries(Object.entries(t.bodies).map(([id, b]) => [id, { fading: b.fading, deepestLevel: b.deepestLevel, nodes: b.nodes }])),
@@ -456,8 +463,9 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
   // The graphics profile (menu path): what the start found, and THE PROFILE THE RENDERER HAS IN FORCE, read back from the render core.
   window.__graphics = () => {
     const g = game.graphics;
-    const core = coreOf(game.renderer.context);
-    return { started: g !== null, state: g ? g.state() : null, applied: structuredClone(core.quality.profile()), governor: { ...game.renderer.governorState() } };
+    const { renderer } = full();
+    const core = coreOf(renderer.context);
+    return { started: g !== null, state: g ? g.state() : null, applied: structuredClone(core.quality.profile()), governor: { ...renderer.governorState() } };
   };
   window.__calibration = () => {
     const c = game.graphics?.calibration;
@@ -465,7 +473,7 @@ export function installGameTestHooks(testApi: TestApiController, game: Game): vo
     return { running: c.running(), shot: c.runner.scene()?.shotId ?? null, resident: c.runner.resident(), needs: c.runner.needs(), last: c.last(), progress: c.progress(), idleLog: c.runner.idleLog.map((x) => ({ ...x })) };
   };
   const ballast = game.ballast;
-  if (ballast) window.__ballast = { iterations: () => ballast.iterations(), set: (n) => ballast.setIterations(n), ms: () => game.renderer.passStats()[BALLAST_PASS]?.p50 ?? null };
+  if (ballast) window.__ballast = { iterations: () => ballast.iterations(), set: (n) => ballast.setIterations(n), ms: () => full().renderer.passStats()[ballast.pass]?.p50 ?? null };
   // The menu path: the shell's state, what the menu's camera frames, the transit (tests/browser/app/menu.spec.ts).
 }
 

@@ -156,6 +156,8 @@ function emptyReport(): GateReport {
     pass: false,
     reason: null,
     reasonText: null,
+    tier: null,
+    lacks: [],
     vendor: '',
     architecture: '',
     adapterClass: 'unknown',

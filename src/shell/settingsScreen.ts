@@ -117,7 +117,7 @@ function listScreen(ctx: ScreenCtx, x: SettingsExtras): ScreenView {
       const w = profileWords(g.view(), g, x.formatWallDate);
       setText(graphics.sub, w.kicker);
       setText(graphics.value, w.headline);
-      setText(graphics.caption, g.overrides().length > 0 ? 'your own' : g.origin() === 'calibration' ? 'calibrated' : 'not calibrated');
+      setText(graphics.caption, g.overrides().length > 0 ? 'your own' : g.origin() === 'calibration' ? 'calibrated' : g.calibration.shots.length > 0 ? 'not calibrated' : '');
     }
     setText(display.value, `${Math.round(ctx.scale * 100)} %`);
     setText(sound.value, deps.settings ? soundWords(deps.settings.sound) : '');
@@ -163,6 +163,11 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
 
   const apply = (change: GraphicsChange | null): void => {
     if (!change || isCurrent(g.view(), change)) return;
+    const page = g.newPage?.(change) ?? null;
+    if (page) {
+      ctx.modal({ name: 'newPage', title: page.title, body: page.body, primary: { text: 'Load the page again', run: () => () => void g.apply(change) }, secondary: { text: 'Stay as it is' } });
+      return;
+    }
     const restarts = restartsView(g.view(), g.preview(change));
     // One restart of the view at a time: a held key does not queue a row of one-second fades.
     if (restarts && busy > 0) return;
@@ -184,8 +189,10 @@ function graphicsScreen(ctx: ScreenCtx, x: SettingsExtras, g: GraphicsHost): Scr
     repaint();
   };
   const step = (rowId: string, dir: -1 | 1): void => apply(stepChange(g.view(), g.presets, rowId, dir));
+  /** The presets of this page's renderer. */
+  const here = g.presets.filter((preset) => !g.newPage?.({ preset }));
   /** Enter on a value: one step up; from the top, back to the lowest. */
-  const cycle = (rowId: string): void => apply(stepChange(g.view(), g.presets, rowId, 1) ?? lowestChange(g.view(), g.presets, rowId));
+  const cycle = (rowId: string): void => apply(stepChange(g.view(), g.presets, rowId, 1) ?? lowestChange(g.view(), here, rowId));
 
   for (const r of graphicsRows(g.view(), g, fmt)) {
     const p = valueRow(`set-${r.id}`, r.label, (dir) => step(r.id, dir), () => cycle(r.id));

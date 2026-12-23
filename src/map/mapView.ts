@@ -13,8 +13,11 @@
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { FrameContext, RenderContext, RenderFeature } from '@/core/contracts/render';
 import type { MapView } from '@/core/contracts/ui';
-import type { GpuHandle } from '@/core/gpu/device';
-import { coreOf, PipelineSet, type CoreApi } from '@/render/core';
+import type { GpuHandle, GpuMaker } from '@/core/gpu/device';
+// (From their files, not the core's index: a page on the lite renderer loads the map without the full one.)
+import { coreOf, type CoreApi } from '@/render/core/coreApi';
+import { createShaderLibrary } from '@/render/core/shaders/library';
+import { PipelineSet } from '@/render/core/shaders/pipelineSet';
 import { defaultTextMetrics, MapController, type MapStats, type ScreenRect } from './controller';
 import { OverlayRenderer, type OverlayCounts } from './gpu/overlayRenderer';
 import { NodePanel } from './panel';
@@ -32,9 +35,13 @@ export interface MapViewOptions {
    * The shader library the overlay's pipelines are made through, and where a build that fails is reported.
    * Default: the render core's of the context the feature is started with (`coreOf(ctx)`), which is right
    * wherever the feature is added to a renderer. A page that drives the feature without a renderer (the map
-   * lab) names a library of its own.
+   * lab) names a library of its own; a renderer that has none leaves it out, and the map makes one.
    */
-  pipelineHost?: Pick<CoreApi, 'shaders' | 'reportError'>;
+  pipelineHost?: Partial<Pick<CoreApi, 'shaders'>> & Pick<CoreApi, 'reportError'>;
+  /** Make the overlay's pipelines when the map is first looked at, not with the feature's start. */
+  onDemand?: boolean;
+  /** Who makes its textures and buffers (default: the device). */
+  memory?: GpuMaker;
 }
 
 export interface MapViewApi extends MapView {
@@ -103,11 +110,11 @@ export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOpt
     order: 100,
     init(ctx: RenderContext): void {
       const host = opts.pipelineHost ?? coreOf(ctx);
-      pipes = new PipelineSet(host.shaders, 'map', host.reportError);
-      renderer = new OverlayRenderer(gpu.device, ctx.canvasFormat, pipes.add);
+      pipes = new PipelineSet(host.shaders ?? createShaderLibrary(gpu.device, host.reportError), 'map', host.reportError);
+      renderer = new OverlayRenderer(gpu.device, ctx.canvasFormat, pipes.add, opts.memory);
       // From here on the four pipelines are being created, off the main thread (not awaited: the other
       // features start beside it; `renderer.warm()` and the boot's status line wait for them).
-      pipes.ready();
+      if (!opts.onDemand) pipes.ready();
     },
     prepare(frame: FrameContext): void {
       drawn = false;
@@ -133,7 +140,7 @@ export function createMapView(gpu: GpuHandle, defs: DefLibrary, opts: MapViewOpt
     },
     // Busy until the overlay's pipelines exist (or a build has failed and been reported): no frame-exact
     // capture of a map that draws its panel and no lines.
-    isIdle: () => pipes === null || pipes.settled(),
+    isIdle: () => pipes === null || (opts.onDemand === true && !controller.isActive) || pipes.settled(),
     dispose(): void {
       renderer?.dispose();
       renderer = null;

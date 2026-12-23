@@ -14,7 +14,7 @@
  * The shared texture carries soft shading only (the cockpit relights it as the albedo of its instrument ball);
  * `renderTo` with `instrument: true` draws the HUD's lit instrument look (navballShader.ts).
  */
-import type { GpuHandle } from '@/core/gpu/device';
+import type { GpuHandle, GpuMaker } from '@/core/gpu/device';
 import type { PerfRecorder } from '@/core/contracts/render';
 import type { NavballMarkers, NavballState, SimSnapshot } from '@/core/contracts/sim';
 import type { NavballRenderer } from '@/core/contracts/ui';
@@ -64,6 +64,14 @@ export function markerInstances(markers: NavballMarkers): MarkerInstance[] {
 export interface NavballRendererOptions {
   /** GPU timestamps: passes 'ui.navball' (the shared texture) and 'ui.navball.hud' (renderTo). */
   perf?: Pick<PerfRecorder, 'gpuPass'>;
+  /** Format of the shared texture (default NAVBALL_FORMAT). The HUD canvas's own makes both drawings share their pipelines. */
+  format?: GPUTextureFormat;
+  /** Create the pipelines off the main thread; a ball asked for before they exist is not drawn. */
+  asyncPipelines?: boolean;
+  /** Who makes its textures and buffers (default: the device). */
+  memory?: GpuMaker;
+  /** The painted ball at a fraction of BALL_TEXTURE_SIZE (default 1): half of it is a quarter of the memory. */
+  textureScale?: number;
 }
 
 export interface NavballRendererImpl extends NavballRenderer {
@@ -96,16 +104,19 @@ interface Pipelines {
 
 export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptions = {}): NavballRendererImpl {
   const device = gpu.device;
+  const memory = opts.memory ?? device;
+  const sharedFormat = opts.format ?? NAVBALL_FORMAT;
   const module = device.createShaderModule({ label: 'ui.navball', code: NAVBALL_WGSL });
 
   // Ball textures (equirectangular, full mip chains drawn on the CPU once): the painted ball and the same ball
   // with its lettering; the shader shows the lettering per label (navballShader.ts).
-  const ballTextures = drawBallTextures();
+  const ballSize = BALL_TEXTURE_SIZE.map((n) => n * (opts.textureScale ?? 1)) as [number, number];
+  const ballTextures = drawBallTextures(...ballSize);
   const upload = (canvas: OffscreenCanvas, label: string): GPUTexture => {
     const levels = buildMipChain(canvas);
-    const tex = device.createTexture({
+    const tex = memory.createTexture({
       label,
-      size: BALL_TEXTURE_SIZE,
+      size: ballSize,
       mipLevelCount: levels.length,
       format: 'rgba8unorm-srgb',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
@@ -118,7 +129,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
   const labelLayout = ballTextures.layout;
 
   const atlasLevels = drawMarkerAtlas();
-  const atlasTex = device.createTexture({
+  const atlasTex = memory.createTexture({
     label: 'ui.navball.markerAtlas',
     size: ATLAS_SIZE,
     mipLevelCount: atlasLevels.length,
@@ -139,10 +150,10 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
     maxAnisotropy: 8,
   });
 
-  const target = device.createTexture({
+  const target = memory.createTexture({
     label: 'ui.navball',
     size: [NAVBALL_TEXTURE_SIZE, NAVBALL_TEXTURE_SIZE],
-    format: NAVBALL_FORMAT,
+    format: sharedFormat,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
   });
   const view = target.createView();
@@ -162,7 +173,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
 
   const BALL_BYTES = 80;
   const MARKER_BYTES = 16 + MAX_MARKERS * 32;
-  const markerBuf = device.createBuffer({ label: 'ui.navball.markers', size: MARKER_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const markerBuf = memory.createBuffer({ label: 'ui.navball.markers', size: MARKER_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const markerData = new ArrayBuffer(MARKER_BYTES);
   const markerF32 = new Float32Array(markerData);
   const markerU32 = new Uint32Array(markerData);
@@ -176,7 +187,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
     valid: boolean;
   }
   const makeSlot = (label: string): Slot => {
-    const buf = device.createBuffer({ label, size: BALL_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const buf = memory.createBuffer({ label, size: BALL_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const bind = device.createBindGroup({
       label,
       layout,
@@ -194,34 +205,43 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
   const shared = makeSlot('ui.navball.uniforms');
   const hudSlot = makeSlot('ui.navball.hud.uniforms');
 
-  const pipelines = new Map<GPUTextureFormat, Pipelines>();
-  const pipelinesFor = (format: GPUTextureFormat): Pipelines => {
-    let p = pipelines.get(format);
-    if (p) return p;
+  const pipelines = new Map<GPUTextureFormat, Pipelines | null>();
+  /** Null while they are being created. */
+  const pipelinesFor = (format: GPUTextureFormat): Pipelines | null => {
+    const made = pipelines.get(format);
+    if (made !== undefined) return made;
     const blend: GPUBlendState = {
       color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
       alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
     };
-    p = {
-      ball: device.createRenderPipeline({
-        label: `ui.navball.ball.${format}`,
-        layout: pipelineLayout,
-        vertex: { module, entryPoint: 'vsBall' },
-        fragment: { module, entryPoint: 'fsBall', targets: [{ format }] },
-        primitive: { topology: 'triangle-list' },
-      }),
-      marker: device.createRenderPipeline({
-        label: `ui.navball.marker.${format}`,
-        layout: pipelineLayout,
-        vertex: { module, entryPoint: 'vsMarker' },
-        fragment: { module, entryPoint: 'fsMarker', targets: [{ format, blend }] },
-        primitive: { topology: 'triangle-list' },
-      }),
+    const ball: GPURenderPipelineDescriptor = {
+      label: `ui.navball.ball.${format}`,
+      layout: pipelineLayout,
+      vertex: { module, entryPoint: 'vsBall' },
+      fragment: { module, entryPoint: 'fsBall', targets: [{ format }] },
+      primitive: { topology: 'triangle-list' },
     };
+    const marker: GPURenderPipelineDescriptor = {
+      label: `ui.navball.marker.${format}`,
+      layout: pipelineLayout,
+      vertex: { module, entryPoint: 'vsMarker' },
+      fragment: { module, entryPoint: 'fsMarker', targets: [{ format, blend }] },
+      primitive: { topology: 'triangle-list' },
+    };
+    if (opts.asyncPipelines) {
+      pipelines.set(format, null);
+      // (A creation that fails is reported by the device; the ball is then not drawn.)
+      void Promise.all([device.createRenderPipelineAsync(ball), device.createRenderPipelineAsync(marker)]).then(
+        ([b, m]) => pipelines.set(format, { ball: b, marker: m }),
+        () => undefined,
+      );
+      return null;
+    }
+    const p = { ball: device.createRenderPipeline(ball), marker: device.createRenderPipeline(marker) };
     pipelines.set(format, p);
     return p;
   };
-  pipelinesFor(NAVBALL_FORMAT);
+  pipelinesFor(sharedFormat);
 
   // Per-frame work is kept to plain float writes: no strings, no temporary arrays, each marker set processed once
   // per NavballState.markers object (render + renderTo of one state share it), and a uniform buffer is only
@@ -307,6 +327,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
 
   const draw = (encoder: GPUCommandEncoder, slot: Slot, count: number, targetView: GPUTextureView, format: GPUTextureFormat, passName: string): void => {
     const p = pipelinesFor(format);
+    if (!p) return;
     const timestampWrites = opts.perf?.gpuPass(passName) as GPURenderPassTimestampWrites | undefined;
     const pass = encoder.beginRenderPass({
       label: passName,
@@ -323,7 +344,7 @@ export function createNavballRenderer(gpu: GpuHandle, opts: NavballRendererOptio
 
   const renderState = (encoder: GPUCommandEncoder, state: NavballState): void => {
     const count = writeState(shared, state, NAVBALL_TEXTURE_SIZE);
-    draw(encoder, shared, count, view, NAVBALL_FORMAT, 'ui.navball');
+    draw(encoder, shared, count, view, sharedFormat, 'ui.navball');
   };
 
   return {

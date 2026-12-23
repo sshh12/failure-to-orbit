@@ -60,7 +60,7 @@ fn canopyPoint(I: CanopyInst, s: f32, gc: f32) -> vec3f {
   let seed = I.prevOrigin.w;
   let gain = I.prevY.w;
   let uv = vec2f((s * ${PROFILE_SAMPLES - 1}.0 + 0.5) / ${PROFILE_SAMPLES}.0, (sqrt(saturate(infl)) * ${PROFILE_LEVELS - 1}.0 + 0.5) / ${PROFILE_LEVELS}.0);
-  let pr = textureSampleLevel(profileTex, linearClamp, uv, 0.0).rg;
+  let pr = loadLinear(profileTex, uv).rg;
   let theta = gc / style.params.x * TWO_PI;
   let u = fract(gc);
   let taut = smoothstep(0.02, 0.4, infl);
@@ -93,6 +93,7 @@ fn canopyWorld(I: CanopyInst, p: vec3f) -> vec3f { return I.origin.xyz + I.axisX
 
 const GBUFFER_WGSL = /* wgsl */ `
 #include "frame"
+#include "load_linear"
 #include "gbuffer"
 ${canopyWgsl(1)}
 struct VOut {
@@ -182,6 +183,7 @@ fn hash2(a: f32, b: f32) -> f32 { return fract(sin(a * 12.9898 + b * 78.233) * 4
 
 const SHADOW_WGSL = /* wgsl */ `
 #include "frame"
+#include "load_linear"
 #include "shadow_pass"
 ${canopyWgsl(2)}
 @vertex fn vs(@location(0) a: vec3f, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {
@@ -325,7 +327,7 @@ export class ChuteSystem {
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
-        { binding: 2, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'unfilterable-float' } },
       ],
     });
     const mkStyle = (name: StyleName): StyleGpu => {

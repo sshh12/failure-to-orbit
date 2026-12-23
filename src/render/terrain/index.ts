@@ -12,5 +12,4 @@ export { WALK_WHY } from './rest';
 export { DEFAULT_STREAMER_OPTIONS } from './streamer';
 export type { StreamerOptions, StreamStats } from './streamer';
 export { SURFACE_PARAM_KEYS } from './materials';
-export { DETAIL_SCALES } from './shaders/surface';
 export type { MaterialSetManifest, SurfaceParamKey, SurfaceParams } from './materials';

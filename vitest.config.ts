@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
@@ -23,6 +24,14 @@ const TIMEOUT = { mission: 900_000, net: 600_000, unit: 30_000 }[suite];
 
 if (!existsSync(path.join(repoRoot, 'data/tiles/earth/manifest.json'))) {
   console.log('data/tiles is absent: the tests that fly over the baked planets skip themselves.');
+}
+
+if (!process.env.DAWN_NODE) {
+  try {
+    createRequire(import.meta.url).resolve('webgpu');
+  } catch {
+    console.log('the package webgpu is not installed (npm install): the tests that draw with the lite renderer on a phone\'s device skip themselves.');
+  }
 }
 
 export default defineConfig({

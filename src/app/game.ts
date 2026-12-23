@@ -53,12 +53,12 @@ import type { TileSource } from '@/core/contracts/terrain';
 import { refusalWords } from '@/gate/refusal';
 import { FlightLossWatch } from '@/pilot/flightLoss';
 import { spanText } from '@/core/spans';
-import { pageStorage, shouldGuardUnload, type BootProgress, type SettingsHost } from '@/shell';
+import { pageStorage, shouldGuardUnload, type BootProgress, type GraphicsHost, type SettingsHost } from '@/shell';
 import type { CinemaOptions, CinemaState, ExactFrame } from '@/core/contracts/testApi';
 import { createFlightController, createInputSystem, DEFAULT_BINDINGS, DEFERRED_ACTIONS, installUnloadGuard, keyHelpEntries, type FlightController, type InputSystem, type UiAction } from '@/input';
-import { coreOf, createRenderer, type CoreRenderer, type TextureUploadFrame } from '@/render/core';
+import type { TextureUploadFrame } from '@/render/core';
+import { createMapView } from '@/map';
 import { createSession, rehearse } from '@/session';
-import { DEFAULT_STREAMER_OPTIONS } from '@/render/terrain';
 import { createTerrainProvider, type TerrainAuthority } from '@/terrain';
 import type { IntakeStats } from '@/terrain/intake';
 import { createDockingCard, createFriendsHud, createGuideCard, createHud, createMfdPainter, createNavballRenderer, HUD_OBSTACLE_SELECTOR, type HudImpl, type NavballRendererImpl } from '@/ui';
@@ -68,10 +68,10 @@ import { createCinema } from './cinema';
 import type { Delivery } from './delivery';
 import { createDocking } from './docking';
 import { rankedOrder, timedFeature } from './featureTiming';
-import { createGameFeatures, type GameFeatures } from './features';
 import { createFriends, TIME_RULES } from './friends';
-import { createGpuBallast, type GpuBallast } from './ballast';
-import { prepareAppGraphics, startAppGraphics, type AppGraphics } from './graphics';
+import type { GpuBallast } from './ballast';
+import type { AppGraphics } from './graphics';
+import type { FullPicture, PictureFeatures, PictureModule, PictureRenderer, PictureWork } from './picture';
 import { createStageFade } from './stageFade';
 import { handOverPresented } from './handOverView';
 import type { ArrivalReport, Arrivals } from './arrivals';
@@ -98,6 +98,8 @@ import { stageStarts, type StartStage } from './stagedStart';
 import { keyPipeline, titlePicturePipeline } from './startStages';
 import { createStatusLine } from './statusLine';
 import { taskTurn } from './taskTurn';
+import { storeTier, withoutTier } from './tier';
+import { withTiers } from './tierSettings';
 import { createFrameTimings, type FrameTimings } from './timing';
 
 /** Longest frame step handed to the simulation and the presentation, s. */
@@ -227,6 +229,8 @@ export interface GameDeps {
   gpu: Promise<GpuHandle>;
   /** What this page asks for and when (arrivals.ts); the game adds the rows of the menu path. */
   arrivals: Arrivals;
+  /** The renderer's chunk (picture.ts), asked for by the page's entry. */
+  picture: Promise<PictureModule>;
   defs: DefLibrary;
   scenarioId: string;
   settings: AppSettings;
@@ -282,8 +286,11 @@ export interface Game {
   /** The link to the shared universe; null on the direct path and on a page without a game server. */
   readonly link: UniverseLink | null;
   readonly terrain: TerrainAuthority;
-  readonly renderer: CoreRenderer;
-  readonly features: GameFeatures;
+  readonly renderer: PictureRenderer;
+  readonly features: PictureFeatures;
+  readonly work: PictureWork;
+  /** The full renderer with what only a measurement of it reads; null on a page that draws with the lite one. */
+  readonly full: FullPicture | null;
   readonly views: ViewManager;
   /** The chase rig (its framing: `offsets`, `autoAzimuth`, `roll`, `resetView()`). */
   readonly chase: ChaseRig;
@@ -389,7 +396,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // served; created BEFORE the shell so that its key listener runs first (the Esc that closes the flight menu is
   // still the menu's when the shell sees it).
   const input = createInputSystem(canvas, { captureKeyboard: settings.captureKeyboard, served: { actions: DEFERRED_ACTIONS, ...(deps.menu ? { flightMenu: true } : {}) } });
-  let rendererOrNull: CoreRenderer | null = null;
+  let rendererOrNull: PictureRenderer | null = null;
   /** The height authority, once its pinned pyramids are in (the shell is on the page before). */
   let terrainOrNull: TerrainAuthority | null = null;
   /**
@@ -539,15 +546,11 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     },
     () => undefined,
   );
-  const renderer = await createRenderer(canvas, gpu, defs, {
-    onError: reportError,
-    perfFeatures: settings.perfFeatures,
-    quality: settings.renderScale !== null ? { renderScaleMin: settings.renderScale, renderScaleMax: settings.renderScale } : {},
-    governor: settings.governorOff ? { qualityMin: 1 } : {},
-  });
+  const picture = await (await deps.picture).createPicture({ canvas, gpu, defs, settings, tileSource: deps.delivery.spec, readerReady: bootPackIn, reportError });
+  const { renderer } = picture;
   rendererOrNull = renderer;
   const ctx = renderer.context;
-  const core = coreOf(ctx);
+  const core = picture.work;
   bootTimeline.core.to = performance.now();
   bootTimeline.core.shaderModules = core.shaders.compilations().total;
   bootStep('the render core', bootTimeline.core.from);
@@ -576,10 +579,10 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // size, so the half second it must stand before a profile is solved for it runs beside the features' starts,
   // and the quality table is asked for with it. The profile itself is applied when the starts are over (below).
   // A page that pins the renderer for a measurement (`&governor=off`, `&scale=`) takes none.
-  const graphicsPrepared = deps.menu && !settings.governorOff && settings.renderScale === null ? prepareAppGraphics(canvas) : null;
+  const graphicsPrepared = deps.menu && !settings.governorOff && settings.renderScale === null ? (picture.full?.prepareGraphics(canvas) ?? null) : null;
 
   // The navball texture: the HUD renders it every update; the cockpit's instrument shows the same texture.
-  const navball = createNavballRenderer(gpu, { perf: ctx.perf });
+  const navball = createNavballRenderer(gpu, picture.navball);
   ctx.resources.publish('ui.navball', navball.view);
   const mfdPainter = createMfdPainter();
 
@@ -827,7 +830,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   const mapper = createCameraInputMapper();
 
   // ------------------------------------------------------------------------------------- render features
-  const features = createGameFeatures({ ctx, gpu, defs, terrain, navball, mfdPainter, uiRoot, tileSource: deps.delivery.spec, readerReady: bootPackIn });
+  const features = picture.features({ gpu, defs, terrain, navball, mfdPainter, uiRoot, tileSource: deps.delivery.spec, readerReady: bootPackIn, createMapView });
   // THE FEATURE OBJECTS FOR MEASUREMENTS: only with `coredebug=1` in the page's address,
   // as the core's own `__core`, the objects of `features.list` by id - the ones registered below, not their timing
   // wrappers - so that a measure can switch a feature's own parts (the sky's `parts`) between two captures. The game
@@ -866,7 +869,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   });
   /** How long each feature's start-up took, ms (the loading timeline of the hand-off). */
   const featureInitMs: Record<string, number> = {};
-  const ballast = settings.ballast > 0 ? createGpuBallast(settings.ballast) : null;
+  const ballast = settings.ballast > 0 ? (picture.full?.createBallast(settings.ballast) ?? null) : null;
   // THE STAGED START (stagedStart.ts; the lead's decision on run c10). THE MENU PATH: the features the title's
   // picture is drawn with (features.ts `titlePicture`: terrain, ocean, sky, atmosphere) start before the first
   // frame, SIDE BY SIDE - none waits for another's start, and only the terrain's waits for the boot pack; every
@@ -960,13 +963,21 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
   // over (a start reads its level and registers its rebuild in its own time: a profile set while one is under
   // way could fall between the two), before the pipelines are warmed and before the title, with every feature's
   // settings declared (above). Its own waits - the table, the canvas's settle - have run beside the starts.
+  /** Settings > Graphics with the page's other renderer in it. */
+  const tiered = (host: GraphicsHost): GraphicsHost =>
+    withTiers(host, picture.kind, window.__ftoGate?.report.tier ?? 'full', (tier) => {
+      storeTier(tier, pageStorage());
+      deps.comeBack.remember(flightNow());
+      leaving = true;
+      location.replace(withoutTier(location.href));
+    });
+  if (deps.menu && picture.settings) deps.menu.settings.graphics = tiered(picture.settings);
   if (deps.menu && graphicsPrepared) {
     const applyFrom = performance.now();
     try {
-      graphics = await startAppGraphics({
+      graphics = await picture.full!.startGraphics({
         gpu,
         canvas,
-        renderer,
         prepared: graphicsPrepared,
         reportError,
         // The calibration's shots: a session of each shot's scenario on the page's own height authority, the
@@ -975,7 +986,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
         // A calibration flies its own short flights in place of the scene: not over a flight that is on.
         cannotCalibrate: () => (snapshot.activeVesselId !== null || menu?.owns === false ? 'A flight is on: leave it first, then run the calibration from the menu.' : null),
       });
-      deps.menu.settings.graphics = graphics.host;
+      deps.menu.settings.graphics = tiered(graphics.host);
     } catch (e) {
       reportError(`graphics: the profile could not be started: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -1207,7 +1218,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
       return;
     }
     const e = renderer.exposureInfo();
-    features.terrain.debug.setUploadBudget(DEFAULT_STREAMER_OPTIONS.uploadTiles, DEFAULT_STREAMER_OPTIONS.uploadMs);
+    features.terrain.debug.setUploadBudget(picture.uploadBudget.tiles, picture.uploadBudget.ms);
     // (Menu path: a step whose rest arrives behind the picture is over as a step of the boot; what it still loads is `arriving()`.)
     if (menu) loading.finish('models', { detail: core.meshes.isIdle() ? 'textures loaded' : 'the craft and the pads are still arriving' });
     loading.finish('view', { detail: 'the view is final' });
@@ -1686,9 +1697,7 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     return `${view.camera.kind} thr ${snapshot.appliedControls.throttle.toFixed(2)} thrust ${(r.thrust / 1000).toFixed(0)} kN warp ${snapshot.warp.factor} alt ${(r.altitudeAsl / 1000).toFixed(1)} km vessels ${snapshot.vessels.length}`;
   };
 
-  void gpu.device.lost.then((info) => {
-    if (info.reason !== 'destroyed') fail(`the graphics device was lost: ${info.message}`);
-  });
+  void gpu.device.lost.then((info) => fail(`the graphics device was lost: ${info.message}`));
 
   const loop = (now: number): void => {
     if (!running) return;
@@ -1731,6 +1740,8 @@ async function buildGame(deps: GameDeps, onSession: (session: { dispose(): void 
     terrain,
     renderer,
     features,
+    work: core,
+    full: picture.full,
     views,
     chase,
     cockpitRig,

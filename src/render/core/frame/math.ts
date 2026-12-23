@@ -7,7 +7,7 @@ import type { BodyPose, CameraState, VesselPose } from '@/core/contracts/render'
 import { NEAR_PLANE } from '@/core/contracts/render';
 import type { BodySnapshot, SimSnapshot } from '@/core/contracts/sim';
 import { mat4, quat, v3, type Mat4, type Vec3, type Vec3Tuple } from '@/core/math';
-import { MAX_BODIES, SHINE_RECEIVERS } from '../shaders/chunksFrame';
+import { MAX_BODIES, SHINE_RECEIVERS } from './limits';
 import { focusSystem } from './bodies';
 
 /** Radical inverse of `index` (1-based) in `base`. */
