@@ -791,18 +791,19 @@ describe('the pressure notice at release scale (15.5; decision D38): the DEFAULT
 });
 
 describe('churn (ARCHITECTURE 28.2)', () => {
-  it('50,000 distinct accounts launch once each and never return, on staging rules: the passive count plateaus under the cap and no spawn is refused for the cap', async () => {
+  it('8,000 distinct accounts launch once each and never return, on staging rules: their ships become nobody\'s and the oldest of those go, so the passive count plateaus under the cap and no spawn is refused for the cap', async () => {
     const defs = await loadDefs(fsDefSource());
     const staging = defs.rules!.staging!;
     expect(staging.id).toBe('staging');
-    const rg = await rig(staging);
+    // (A fifth of the default limit of what is nobody's around one body: the plateau comes sooner.)
+    const rg = await rig({ ...staging, expiry: { ...staging.expiry, unownedPerSoi: 1000 } });
     const pads = [...padsOf(rg.u).values()].length;
     // The complex at its sustained rate: one launch every cycle / pads seconds.
     const every = (staging.pads.meanCycle * 1000) / pads;
     let refused = 0;
     let peak = 0;
     const counts: number[] = [];
-    for (let i = 0; i < 50_000; i++) {
+    for (let i = 0; i < 8_000; i++) {
       rg.time.advance(every);
       rg.u.sweepIfDue();
       if (!admitLaunch(rg.u).ok) refused++;
@@ -814,7 +815,7 @@ describe('churn (ARCHITECTURE 28.2)', () => {
       debris(rg, `stage${i}a`, circular(rg.mu, 6_800_000 + (i % 300) * 1000, 0.5, i * 2), rg.u.liveTick(), account, null);
       debris(rg, `stage${i}b`, circular(rg.mu, 6_900_000 + (i % 300) * 1000, 0.7, i * 3), rg.u.liveTick(), account, null);
       if (rg.u.passiveCount > peak) peak = rg.u.passiveCount;
-      if (i % 5000 === 4999) counts.push(rg.u.passiveCount);
+      if (i % 1000 === 999) counts.push(rg.u.passiveCount);
       if (i % 64 === 0) rg.effects();
       if (i % 512 === 0) {
         rg.u.flush();
@@ -827,6 +828,6 @@ describe('churn (ARCHITECTURE 28.2)', () => {
     const last = counts.at(-1)!;
     const mid = counts[Math.floor(counts.length / 2)]!;
     expect(Math.abs(last - mid)).toBeLessThan(0.05 * mid + 3 * pads);
-    console.log(`churn: 50,000 launches at one per ${(every / 1000).toFixed(1)} s on staging rules; passive count by 5,000 launches ${counts.join(', ')}; peak ${peak} of a cap of ${staging.expiry.lobbyObjectCap}`);
+    console.log(`churn: 8,000 launches at one per ${(every / 1000).toFixed(1)} s on staging rules; passive count by 1,000 launches ${counts.join(', ')}; peak ${peak} of a cap of ${staging.expiry.lobbyObjectCap}`);
   }, 300_000);
 });

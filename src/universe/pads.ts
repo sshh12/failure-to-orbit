@@ -79,6 +79,7 @@ export function padsOf(u: Pick<UniverseCore, 'pads' | 'defs' | 'rules' | 'touch'
         latitude: where.latDeg * DEG,
         longitude: where.lonDeg * DEG,
         altitude: typeof where.padElevation === 'number' ? where.padElevation : 0,
+        mountHeight: pad.mountHeight,
         timetable: new PadTimetable((interval) => u.touch('interval', `${key}@${intervalName(interval)}`)),
         withdrawn: false,
       });
@@ -499,7 +500,7 @@ export function standOnPad(u: UniverseCore, pad: PadRec, tick: number, ownerId: 
     tick,
     bodyId: pad.bodyId,
     landed: true,
-    r: { x: pad.latitude, y: pad.longitude, z: pad.altitude },
+    r: { x: pad.latitude, y: pad.longitude, z: pad.altitude + (facts.originHeight === undefined ? 0 : pad.mountHeight + facts.originHeight) },
     v: { x: 0, y: 0, z: 0 },
     radius: facts.radius,
     massKg: facts.massKg,

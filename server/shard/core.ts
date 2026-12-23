@@ -38,7 +38,7 @@ import { dirFromLatLon } from '@/sim/frames/bodyFrames';
 import { ISLAND_CODEC_VERSION, type IslandCommand } from '@/sim/island';
 import { BodyFrames } from '@/sim/island/frames';
 import { placeStart, warmStartSurface } from '@/sim/island/start';
-import { structureOf, type Vessel } from '@/sim/vessel';
+import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/vessel';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
@@ -243,8 +243,11 @@ export class ShardCore {
   private readonly vehicleFacts = new Map<string, VehicleFacts>();
   /** The collision disc under a craft of a vehicle on a pad (`padDisc`), by `<vehicle>@<site>/<pad>`; null: nothing to build there (no terrain). Made once. */
   private readonly padDiscs = new Map<string, PadDisc | null>();
-  /** The attaches that wait for the surface under their craft's pad (`awaitPadSurface`), in arrival order. */
-  private readonly padWaits: { key: string; disc: PadDisc; s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> }[] = [];
+  /**
+   * What waits for the surface under a pad, in arrival order: an attach (`awaitPadSurface`), or no request (`ask` null)
+   * for a craft that stands there with nobody aboard and is about to be shown (`materialise`).
+   */
+  private readonly padWaits: { key: string; disc: PadDisc; ask: { s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> } | null }[] = [];
   /** The sites whose ground a booked pad asked for and that is not in yet (`warmPadGround`). */
   private readonly padSitesAsked = new Set<string>();
   /** The vehicle each account last asked to launch (`spawn`; replaced by its next, gone with its cancel or an answer that is no wait): what a booked pad is warmed for (`bookedDisc`). */
@@ -406,12 +409,13 @@ export class ShardCore {
    * it). (A spawn waited here too until request universe-directory-45: its pad is booked and warmed before the seat
    * now, `warmPadGround`.)
    */
-  private awaitPadSurface(s: Session, m: Extract<ClientMessage, { type: 'spawn' | 'attach' }>, vehicleId: string, siteId: string, padId: string): boolean {
+  private awaitPadSurface(ask: { s: Session; m: Extract<ClientMessage, { type: 'spawn' | 'attach' }> } | null, vehicleId: string, siteId: string, padId: string): boolean {
     const disc = this.padDisc(vehicleId, siteId, padId);
     if (disc === null) return false;
     const key = `${vehicleId}@${siteId}/${padId}`;
-    if (!this.padWaits.some((w) => w.key === key) && this.host.frames.terrain.prewarmCollision(disc.bodyId, disc.dir, disc.radius, 0) === 0) return false;
-    this.padWaits.push({ key, disc, s, m });
+    const waits = this.padWaits.some((w) => w.key === key);
+    if (!waits && this.host.frames.terrain.prewarmCollision(disc.bodyId, disc.dir, disc.radius, 0) === 0) return false;
+    if (ask !== null || !waits) this.padWaits.push({ key, disc, ask });
     return true;
   }
 
@@ -482,7 +486,7 @@ export class ShardCore {
     const rest = this.padWaits.filter((w) => w.key !== first.key);
     this.padWaits.length = 0;
     this.padWaits.push(...rest);
-    for (const w of go) if (this.sessions.get(w.s.n) === w.s) this.client(w.s, w.m);
+    for (const { ask } of go) if (ask !== null && this.sessions.get(ask.s.n) === ask.s) this.client(ask.s, ask.m);
   }
 
   /**
@@ -498,10 +502,14 @@ export class ShardCore {
     const padId = rec.pad.slice(slash + 1);
     const site = own(this.deps.defs.sites, siteId);
     if (!site || !own(this.deps.defs.vehicles, craft.vehicleId)) return null;
-    if (!this.ground.siteIn(siteId) && this.port.pilotsAboard(rec.id).length === 0) {
-      // (It stands there with nobody aboard, and somebody comes near: it is shown when the ground under it is in.)
-      this.askSite(siteId);
-      return null;
+    if (this.port.pilotsAboard(rec.id).length === 0) {
+      // (It stands there with nobody aboard, and somebody comes near: it is shown when the ground under it is in, and
+      // the surface under it is made a slice a pass like that of any pad.)
+      if (!this.ground.siteIn(siteId)) {
+        this.askSite(siteId);
+        return null;
+      }
+      if (this.awaitPadSurface(null, craft.vehicleId, siteId, padId)) return null;
     }
     // (Never a height that is not the pad's: a path that seats a craft on a site nobody waited for is a fault that names itself.)
     if (!this.ground.siteIn(siteId)) throw new Error(`shard: a craft is seated on ${rec.pad} and the ground under the pads of "${siteId}" is not in`);
@@ -715,7 +723,8 @@ export class ShardCore {
     let facts = this.vehicleFacts.get(key);
     if (!facts) {
       const caps = analyzeVehicle(this.deps.defs, vehicle, { rules: this.rules, launchBodyId: site.bodyId });
-      facts = { vehicleId: vehicle.id, massKg: caps.massWet, diameter: caps.diameter, radius: Math.max(caps.height, caps.diameter) / 2, command: true };
+      const built = assembleVessel(this.deps.defs, vehicle.id, { craft: { craftId: 'facts', joinedTick: 0, ids: { next: (v: string) => `facts~${v}` } } });
+      facts = { vehicleId: vehicle.id, massKg: caps.massWet, diameter: caps.diameter, radius: Math.max(caps.height, caps.diameter) / 2, originHeight: -vesselBaseY(built), command: true };
       this.vehicleFacts.set(key, facts);
     }
     return facts;
@@ -893,7 +902,7 @@ export class ShardCore {
         const row = u.vessels.get(m.vesselId);
         const pad = row?.pad ?? null;
         if (pad !== null && this.awaitGround(s, m, pad.slice(0, pad.indexOf('/')))) return;
-        if (pad !== null && row!.crafts.length === 1 && this.awaitPadSurface(s, m, row!.crafts[0]!.vehicleId, pad.slice(0, pad.indexOf('/')), pad.slice(pad.indexOf('/') + 1))) return;
+        if (pad !== null && row!.crafts.length === 1 && this.awaitPadSurface({ s, m }, row!.crafts[0]!.vehicleId, pad.slice(0, pad.indexOf('/')), pad.slice(pad.indexOf('/') + 1))) return;
         this.carried.add('attach');
         const a = this.dir.attach(s.accountId, m.vesselId, m.clockId);
         this.host.settle();

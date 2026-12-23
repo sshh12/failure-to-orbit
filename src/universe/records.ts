@@ -543,6 +543,8 @@ export interface PadRec {
   latitude: number;
   longitude: number;
   altitude: number;
+  /** The mount's top over the pad's point, m. */
+  mountHeight: number;
   timetable: import('./timetable').PadTimetable;
   /** Withdrawn by the operator: no new slot is given on it. */
   withdrawn: boolean;
@@ -653,5 +655,11 @@ export interface VehicleFacts {
   massKg: number;
   diameter: number;
   radius: number;
+  /**
+   * The height of the vehicle's origin over the mount it stands on, m. Given for a vehicle that may stand on a pad without
+   * any host having built it (its row is all that is shown of it from afar); without it the row is at the pad's point
+   * until its host states it.
+   */
+  originHeight?: number;
   command: boolean;
 }
