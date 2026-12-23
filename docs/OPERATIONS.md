@@ -160,7 +160,7 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 - A cold server reads about 107 MB of ground; on Railway it is healthy after 3 to 4 s and serves after 6. A deploy under two pilots
   at full thrust cost them 2 to 3 s of connection and nothing of their flight.
 - The start of the page, measured on the local production build with an emulated link, one run each before and three now (the
-  slower is given; the live site adds its own distance). A script presses every key at once, so a player's own pauses take the
+  slowest is given; the live site adds its own distance). A script presses every key at once, so a player's own pauses take the
   wait off the last step. "Before" is the page that loaded everything ahead of its key.
 
   | First visit | 50 Mbit/s, 20 ms: before | now | 4G, 9 Mbit/s, 70 ms: before | now |
