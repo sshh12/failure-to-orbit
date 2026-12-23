@@ -10,7 +10,7 @@
  * rates, the age, SAS, the switches, the controls applied, the hold with its anchor, the surface state, the
  * mass properties, the air, the loads, the sun sample, the contact summary and its timers; of each craft the
  * owner, the stage stack's place, its timers, the lend policy and the pending actions; of each part the
- * resources, the temperatures, the shielding, the joint's stress, the crew's dose, every module's state and
+ * resources, the temperatures, the shielding, the joint's stress, the wear, the crew's dose, every module's state and
  * runtime; and the state that is ordered like the structure (probes, wet spheres, wakes).
  *
  * WHAT IS THE SHAPE, and so not in it: the vessel's id; of each part the instance id, the definition, the
@@ -519,6 +519,7 @@ export function writeVesselState(b: StateBuffer, v: Vessel): void {
     for (let i = 0; i < temps.length; i++) a[n++] = temps[i]!;
     a[n++] = p.shielded ? 1 : 0;
     a[n++] = p.stress;
+    a[n++] = p.wear;
     if (p.command !== null) a[n++] = p.command.gDose;
     const modules = p.modules;
     const rt = p.rt;
@@ -728,6 +729,7 @@ export function readVesselState(b: StateBuffer, v: Vessel): boolean {
     for (let i = 0; i < temps.length; i++) temps[i] = a[n++]!;
     p.shielded = a[n++] !== 0;
     p.stress = a[n++]!;
+    p.wear = a[n++]!;
     if (p.command !== null) p.command.gDose = a[n++]!;
     const modules = p.modules;
     const rt = p.rt;

@@ -4,7 +4,7 @@
  */
 import type { PartDef } from '@/core/contracts/defs';
 import { mat3, type Mat3 } from '@/core/math/mat';
-import type { PartRuntime, Vessel } from './types';
+import type { MassProps, PartRuntime, Vessel } from './types';
 import { panelCentroid } from './structure';
 
 /** Principal moments (about the shape's own CoM) per unit mass: [Ixx, Iyy (axial), Izz]. */
@@ -241,6 +241,58 @@ export function computeMassProps(vessel: Vessel): void {
   inv[3] = c01 * id;
   inv[4] = c02 * id;
   inv[5] = (d * e - a * f) * id;
+}
+
+interface MassCache {
+  /** The amounts of every part's resources, in part order, and what `computeMassProps` made of them. */
+  amounts: Float64Array;
+  clamped: boolean;
+  made: MassProps;
+}
+const massCache = new WeakMap<object, MassCache>();
+
+const sameMassProps = (a: MassProps, b: MassProps): boolean => {
+  if (a.mass !== b.mass || a.com.x !== b.com.x || a.com.y !== b.com.y || a.com.z !== b.com.z) return false;
+  for (let i = 0; i < 6; i++) if (a.i[i] !== b.i[i] || a.inv[i] !== b.inv[i]) return false;
+  return true;
+};
+
+/**
+ * `computeMassProps`, left out while the tanks hold what they held when it last ran: the same numbers to the bit. `st` is
+ * the vessel's structure cache, which every other change of its mass (its parts and where they are) replaces.
+ */
+export function keepMassProps(vessel: Vessel, st: object): void {
+  const parts = vessel.parts;
+  const clamped = vessel.hold === 'clamps';
+  let c = massCache.get(st);
+  let same = c !== undefined && c.clamped === clamped && sameMassProps(c.made, vessel.mp);
+  if (c === undefined) {
+    let n = 0;
+    for (let i = 0; i < parts.length; i++) n += parts[i]!.resources.length;
+    c = { amounts: new Float64Array(n), clamped, made: { mass: NaN, com: { x: 0, y: 0, z: 0 }, i: [0, 0, 0, 0, 0, 0], inv: [0, 0, 0, 0, 0, 0] } };
+    massCache.set(st, c);
+  }
+  const a = c.amounts;
+  for (let i = 0, k = 0; i < parts.length; i++) {
+    const res = parts[i]!.resources;
+    for (let r = 0; r < res.length; r++, k++) {
+      if (a[k] === res[r]) continue;
+      a[k] = res[r]!;
+      same = false;
+    }
+  }
+  if (same) return;
+  computeMassProps(vessel);
+  const mp = vessel.mp;
+  c.clamped = clamped;
+  c.made.mass = mp.mass;
+  c.made.com.x = mp.com.x;
+  c.made.com.y = mp.com.y;
+  c.made.com.z = mp.com.z;
+  for (let i = 0; i < 6; i++) {
+    c.made.i[i] = mp.i[i]!;
+    c.made.inv[i] = mp.inv[i]!;
+  }
 }
 
 /** Flight mass of a vessel without recomputing the tensor. */

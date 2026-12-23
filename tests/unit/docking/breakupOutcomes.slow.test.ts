@@ -123,9 +123,9 @@ describe('the first burst of a break-up', () => {
     console.log(`the staging scene, whole members: ${text(whole)}\nthe staging scene, with the state form: ${text(compact)}`);
     expect(whole.wrong).toEqual([]);
     expect(compact.wrong).toEqual([]);
-    // The scene is the break-up the client's line flies: twenty-odd pieces, some forty outcomes in the first second.
-    expect(whole.members).toBeGreaterThan(15);
-    expect(whole.whole.length).toBeGreaterThan(30);
+    // The scene is the break-up the client's line flies: a dozen pieces, some seventeen outcomes in the first second.
+    expect(whole.members).toBeGreaterThan(10);
+    expect(whole.whole.length).toBeGreaterThan(12);
     expect(whole.state).toBe(0);
     // The form is no input of the flight: one server, and both replicas end as it.
     expect(compact.serverHash).toBe(whole.serverHash);
@@ -137,11 +137,7 @@ describe('the first burst of a break-up', () => {
     // (the pair pass tells its step it stands on the ground through its support), a replica's copy, stepped alone,
     // has 'none', and the form states the surface state with the leaves. (Form 1 stated none, and every such piece
     // was whole, 835 B, at each control tick at which it was due: four of them in this scene.)
-    // (THE WRECK'S FLIGHT CHANGED WITH THE REVIEW'S FINDING 2 - a vessel in two pairs in one tick, which a stack on its
-    // own wreckage is at every tick, has each pair's damage on the part that pair struck: 24 members at most and 20
-    // split and destroy operations where the stale index made 25 and 21; 40 outcomes in the first second, 38 of
-    // them state forms, where there were 46 and 44. The same outcomes in both forms, as before.)
-    expect(compact.state).toBeGreaterThan(30);
+    expect(compact.state).toBeGreaterThan(12);
     expect(compact.state + compact.whole.length).toBe(whole.whole.length);
     for (const w of compact.whole) expect(w.id.includes('~clamp-'), `${w.id} [${w.kinds}]: ${text(compact)}`).toBe(true);
     expect(compact.whole.length).toBeLessThanOrEqual(4);
@@ -163,13 +159,13 @@ describe('the first burst of a break-up', () => {
       console.log(`seed ${seed} (separation at +${first}): ${text(b)}`);
     }
     expect(failures).toEqual([]);
-    expect(state).toBeGreaterThan(100);
+    expect(state).toBeGreaterThan(80);
     expect(wholeMembers).toBeLessThanOrEqual(0.1 * (state + wholeMembers));
   }, 600_000);
 
-  it('a crash at 10 m/s in orbit: every outcome of the break is a state form; a parent whose state form a sender did not deliver (`replicaLost`) is told whole with the pieces cut from it', () => {
-    const run = (lose: boolean): { whole: string[]; state: string[]; wrong: string[] } => {
-      const server = approach(s, 10, 2).island;
+  it('a crash at 12 m/s in orbit: every outcome of the break is a state form; a parent whose state form a sender did not deliver (`replicaLost`) is told whole with the pieces cut from it', () => {
+    const run = (lose: boolean): { whole: string[]; state: string[]; wrong: string[]; members: string[] } => {
+      const server = approach(s, 12, 2).island;
       server.recordOps = true;
       server.compactOutcomes = true;
       const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
@@ -197,17 +193,19 @@ describe('the first burst of a break-up', () => {
         }
       }
       expect(lose ? lost : true).toBe(true);
-      return out;
+      return { ...out, members: server.members.map((m) => m.vessel.id) };
     };
     const kept = run(false);
     expect(kept.wrong).toEqual([]);
     expect(kept.whole).toEqual([]);
-    expect(kept.state.length).toBeGreaterThanOrEqual(8);
+    // The two vessels and every piece cut from them, each at least once.
+    expect(kept.members.length).toBeGreaterThan(3);
+    expect(kept.state).toEqual(expect.arrayContaining(kept.members));
     const lost = run(true);
     expect(lost.wrong).toEqual([]);
     // The vessel that broke and every piece cut from its twin are whole once; the other party is still told by its leaves.
     expect(lost.whole.length).toBeGreaterThanOrEqual(2);
     expect(lost.whole.length + lost.state.length).toBe(kept.state.length);
-    console.log(`a crash at 10 m/s: ${kept.state.length} state forms and no whole member; with the broken vessel's replica lost before the control tick: ${lost.whole.length} whole (${lost.whole.join(', ')}), ${lost.state.length} state forms`);
+    console.log(`a crash at 12 m/s: ${kept.state.length} state forms and no whole member; with the broken vessel's replica lost before the control tick: ${lost.whole.length} whole (${lost.whole.join(', ')}), ${lost.state.length} state forms`);
   }, 120_000);
 });

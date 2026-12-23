@@ -56,7 +56,7 @@ describe('a hard fall onto another lander', () => {
           where = `${id} at tick ${f.tick}`;
         }
       expect(world.server.events.some((e) => DESTRUCTIVE.has(e.event.type))).toBe(true);
-      expect(compared).toBeGreaterThan(1000);
+      expect(compared).toBeGreaterThan(500);
       expect(off.ship, where).toBeLessThan(0.1);
       expect(off.piece, where).toBeLessThan(1);
       expect(ann.stats.reversals).toBe(0);

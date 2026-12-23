@@ -716,7 +716,7 @@ function statedLimits(layout: Codec<LimitsOnTheWire>): Codec<R['limits']> {
  * the host's bound of an island's work - `islandWorkPerTick`, not carried before, and its weights: request lead-22, by the
  * lead's word "the rules travel on the wire" - and none of these: the lead's step names three things.)
  */
-const UNSENT_CONTACT_KEYS = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'impactTime', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const satisfies readonly (keyof R['contact'])[];
+const UNSENT_CONTACT_KEYS = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const satisfies readonly (keyof R['contact'])[];
 type UnsentContactKey = (typeof UNSENT_CONTACT_KEYS)[number];
 type ContactOnTheWire = Omit<R['contact'], UnsentContactKey>;
 /** The default document's values of the contact numbers that are not carried: what every receiver's `rules.contact` holds of them. */

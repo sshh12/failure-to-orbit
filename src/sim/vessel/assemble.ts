@@ -256,6 +256,7 @@ export function createPart(instanceId: string, def: PartDef, stageGroup: string)
     shielded: false,
     panel: null,
     stress: 0,
+    wear: 0,
     command: null,
   };
 }

@@ -328,8 +328,6 @@ export interface UniverseRules {
     penetrationSlop: number;
     correctionFraction: number;
     correctionMaxSpeed: number;
-    /** A collision's velocity change is taken over this long when it is held against a joint's g limit. Default 0.05 s. */
-    impactTime: number;
     /** A hypervelocity impactor removes its own mass times (speed over this) squared from the target. Default 1,000 m/s. */
     hypervelocityReferenceSpeed: number;
     /** A blast reaches another vessel of the island when it changes its velocity by at least this. Default 0.001 m/s. */
@@ -807,7 +805,6 @@ export const DEFAULT_UNIVERSE_RULES: UniverseRules = {
     penetrationSlop: 0.005,
     correctionFraction: 0.2,
     correctionMaxSpeed: 0.5,
-    impactTime: 0.05,
     hypervelocityReferenceSpeed: 1000,
     explosionReachMinDeltaV: 0.001,
     restRollingTime: 0.25,
@@ -1527,7 +1524,7 @@ export interface CapabilityReport {
  * a flight ended ('burnedUp', 'impact', 'collision', 'crewLost') and `ShipRecord.damaged` what broke a ship that is still
  * its owner's.
  */
-export const WIRE_PROTOCOL_VERSION = 14;
+export const WIRE_PROTOCOL_VERSION = 15;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one

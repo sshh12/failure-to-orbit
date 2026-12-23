@@ -60,7 +60,7 @@ describe('protocol 7', () => {
     // `stepped` record, tests/unit/net/protocol9.test.ts; 10 since the `input` operation, tests/unit/net/protocol10.test.ts;
     // 11 since the input's route, the rules' new fields and the clock's pending change, tests/unit/net/protocol11.test.ts;
     // everything of protocol 7 stands.)
-    expect(WIRE_PROTOCOL_VERSION).toBe(14);
+    expect(WIRE_PROTOCOL_VERSION).toBe(15);
     const rules = decodeOne(encodeMessage({ type: 'rules', rules: DEFAULT_UNIVERSE_RULES })) as Extract<ServerMessage, { type: 'rules' }>;
     expect(rules.rules.limits).toMatchObject({ nearReach: 300_000, nearBand: 20_000, nearRate: 10, nearFarRate: 2, nearWarmTau: 60, relevantDistance: 2_000_000 });
     expect(rules.rules).toEqual(DEFAULT_UNIVERSE_RULES);
@@ -82,7 +82,7 @@ describe('protocol 7', () => {
    * twenty of contact and the sender's two are still not carried: protocol11.test.ts.)
    */
   it('THE RULE FIELDS THAT ARE STATED AND NOT CARRIED: the sender\'s two limits and the twenty numbers of contact of the island are not in the `rules` message (1,518 bytes for the default document); a server\'s document that states others arrives with the default\'s values of them and its own of every carried field', () => {
-    const NOT_CARRIED = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'impactTime', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const;
+    const NOT_CARRIED = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const;
     const d = DEFAULT_UNIVERSE_RULES;
     const plain = encodeMessage({ type: 'rules', rules: d });
     expect(plain.length).toBe(1518);

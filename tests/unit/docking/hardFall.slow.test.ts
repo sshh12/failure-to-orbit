@@ -77,7 +77,7 @@ describe("the client's case (tests/unit/client/slots.test.ts: the scenario lande
 });
 
 /**
- * THE LAW BY THE WHOLE SPEED: a part that meets the surface - sideways, on a slope, on water - faster
+ * THE LAW ON ANY SURFACE: a part that is driven into the surface - on the level, on a slope, on water - faster
  * than its tolerance is destroyed or breaks off. Every flight goes on to rest or for 100 s (a craft on a steep slope may slide on
  * for good); on land nothing falls through (1 m: the depth's own bound is the flat drops'; on the sea a craft floats in it).
  */
@@ -101,6 +101,22 @@ describe("SIDEWAYS: a craft meets the Moon's flat ground at its equator (the gro
       }
     }
   }
+});
+
+describe('WHAT A SLIDE COSTS: drift alone breaks nothing a craft stands on; at orbital speed the ground takes what touches it', () => {
+  const lost = (r: FallResult): string[] => r.parts.filter((p) => p.destroyed !== null).map((p) => p.part);
+  it('a capsule put down at 1 m/s while it drifts at 20, over twice its tolerance, comes to rest whole; a lander does at 3', () => {
+    for (const d of [{ craft: 'capsule', lateral: 20 }, { craft: 'touchdown lander', lateral: 3 }] as const) {
+      const r = flown(meet({ body: 'moon', sink: 1, equator: true, ...d }));
+      expect(lost(r), tableOf(r)).toEqual([]);
+      expect(r.legEvents, tableOf(r)).toEqual([]);
+      for (const e of r.end) expect(e.hold, tableOf(r)).toBe('asleep');
+    }
+  });
+  it('a lander put down at 1 m/s while it flies at 1,600 loses its gear and its engine to the ground', () => {
+    const r = flown(meet({ body: 'moon', craft: 'touchdown lander', sink: 1, lateral: 1600, equator: true }));
+    expect(lost(r), tableOf(r)).toEqual(expect.arrayContaining(['landing-legs', 'lyra-d']));
+  });
 });
 
 describe('SLOPES: a craft comes straight down onto a plane of 10, 30 and 45 degrees (the Moon, at the pole)', () => {

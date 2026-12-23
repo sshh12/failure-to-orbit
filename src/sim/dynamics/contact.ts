@@ -7,6 +7,11 @@
  * and damper pull the probe toward it, and the anchor slides when the force would exceed mu * Fn. A
  * resting vessel therefore truly stops instead of creeping.
  *
+ * THE CRASH LAW judges how fast a part is driven INTO the surface: the speed of its point along the normal at the first
+ * contact, against its crash tolerance. What it does along the surface is friction's: a fast slide brakes the vessel, tips
+ * it over (and what then comes down is judged in its turn) and WEARS the part that slides, which is destroyed when it is
+ * worn through (`wearOf`, ./crush.ts). In water the slide is the drag's, and its load the joints' and the crew's.
+ *
  * A LEG THAT COLLAPSES (its pad met the ground faster than the pad's crash tolerance, or its strut was pushed past its
  * stroke and `LEG_OVERSTROKE`) STILL MEETS THE GROUND: from the sub-step of its collapse, what
  * is left of it is a rigid structural contact at the length its strut had when it collapsed - its pad moved up the strut
@@ -22,6 +27,7 @@ import type { VesselEnvironment } from '@/core/contracts/simInternal';
 import type { Quat } from '@/core/math/quat';
 import { LEG_BOTTOM_STIFFNESS, LEG_LOCKED, LEG_OVERSTROKE, LEG_REBOUND_DAMPING_FACTOR } from '../vessel/modules/legs';
 import { eventPartId } from '../vessel/ids';
+import { wearOf } from './crush';
 import type { Probe, Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 
@@ -252,11 +258,11 @@ const nrm = [0, 0, 0];
 const anc = [0, 0, 0];
 
 /**
- * Contact and buoyancy forces for the rigid-body state `b`. `qf` is BCBF -> BCI at the evaluation time.
- * First-contact crash checks append to out.crashedParts / out.collapsedLegs and emit touchdown / splash
- * events.
+ * Contact and buoyancy forces for the rigid-body state `b`. `qf` is BCBF -> BCI at the evaluation time, `h` the length of
+ * the sub-step the forces act for, s (the wear of what slides). First-contact crash checks append to out.crashedParts /
+ * out.collapsedLegs and emit touchdown / splash events.
  */
-export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironment, b: BodyState, qf: Quat, ut: number, events: SimEvent[], out: ContactOut): void {
+export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironment, b: BodyState, qf: Quat, ut: number, h: number, events: SimEvent[], out: ContactOut): void {
   out.fx = out.fy = out.fz = out.tx = out.ty = out.tz = 0;
   out.maxForce = 0;
   out.anyContact = false;
@@ -307,15 +313,10 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     const vy = b.vy + m[3]! * cxv + m[4]! * cyv + m[5]! * czv - (sp.z * px - sp.x * pz);
     const vz = b.vz + m[6]! * cxv + m[7]! * cyv + m[8]! * czv - (sp.x * py - sp.y * px);
 
-    // THE SPEED AT WHICH THE PROBE MEETS THE SURFACE: its point's whole velocity against the turning ground (or the water
-    // on it), normal and tangential (the ground is of no finite mass: its frame is the frame of
-    // the meeting).
-    const meet = Math.sqrt(vx * vx + vy * vy + vz * vz);
-
     // Water entry (crash check only; buoyancy comes from the spheres).
     if (st.waterHere) {
       const wet = pl - env.radius - st.waterHeight < 0;
-      if (wet && !pr.s.wet && meet > pr.crashWater) addCrash(pr, out);
+      if (wet && !pr.s.wet && -(vx * upx + vy * upy + vz * upz) > pr.crashWater) addCrash(pr, out);
       pr.s.wet = wet;
     }
 
@@ -356,16 +357,13 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
     const tvz = vz - vn * nz;
 
     if (!pr.s.inContact) {
-      // First contact: the touchdown event, then THE CRASH LAW: A PART IS DESTROYED OR BREAKS
-      // OFF WHEN THE SPEED AT WHICH IT MEETS WHAT IT HITS IS OVER ITS CRASH TOLERANCE - the whole speed of its point against
-      // the ground, whatever share of it is along the normal. A leg pad's leg collapses; any other probe's part is destroyed.
-      // No other factor: a part that may meet the ground faster by design says so in its definition. A contact that goes on
-      // (sliding, rolling, resting) is not judged again.
+      // First contact: the touchdown event, then the crash law (a contact that goes on is not judged again). A leg pad's
+      // leg collapses; any other probe's part is destroyed.
       if (vessel.airborneTime > 0.5 && !out.anyContact && !vessel.contact.anyContact) {
-        events.push({ type: 'touchdown', ut, vesselId: vessel.id, speed: meet, surface: 'land', partId: eventPartId(vessel, vessel.parts[pr.part]!) });
+        events.push({ type: 'touchdown', ut, vesselId: vessel.id, speed: Math.sqrt(vx * vx + vy * vy + vz * vz), surface: 'land', partId: eventPartId(vessel, vessel.parts[pr.part]!) });
         vessel.airborneTime = 0;
       }
-      if (meet > pr.crash) {
+      if (-vn > pr.crash) {
         if (lg !== null && crushed < 0) collapse(pr, Math.max(0, strutCompression(pr, dn, nx, ny, nz)));
         // (What is left of a collapsed leg is judged by its pad's own tolerance: a leg that gave way because its pad met
         // the ground faster than that meets it at the same speed in the same sub-step, and the gear part is destroyed.)
@@ -452,6 +450,10 @@ export function evalContact(vessel: Vessel, st: Structure, env: VesselEnvironmen
       pr.s.ax = anc[0]!;
       pr.s.ay = anc[1]!;
       pr.s.az = anc[2]!;
+      // What slides is worn. (A replica holds it at worn through: the part's end is the server's to say.)
+      const part = vessel.parts[pr.part]!;
+      part.wear = Math.min(1, part.wear + wearOf(part, pr.crash, cap * Math.sqrt(tvx * tvx + tvy * tvy + tvz * tvz) * h));
+      if (part.wear === 1) addCrash(pr, out);
     }
     const fx = fn * nx + ftx;
     const fy = fn * ny + fty;

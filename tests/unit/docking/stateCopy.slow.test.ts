@@ -7,7 +7,7 @@
  * the state form on: what the island follows of its replicas is dropped by a restore as by a decode, and the
  * outcomes the two then write are the same) and in the predict mode (a replica fed the server's operations).
  *  - a ferry that comes to rest against a station's wall (the pair pass's record of a tick, the rest);
- *  - a crash at 10 m/s (parts destroyed, pieces born: states of several shapes in one ring);
+ *  - a crash at 15 m/s (parts destroyed, pieces born: states of several shapes in one ring);
  *  - a soft capture to its hard dock, the docked assembly, the undock and the cooldown (the capture item's
  *    timers, the ports' states and peers; a merge and an undock are other shapes).
  */
@@ -46,18 +46,18 @@ describe('the state copy in a contact', () => {
     console.log(`the state copy, a ferry coming to rest: ${proof.rollbacks} rollbacks (all in place), ${proof.ticks} ticks flown again beside the decoded island`);
   });
 
-  it('a crash at 10 m/s, authoritative: across the tick that destroys parts and makes pieces a state is put back through the bytes of its shape', () => {
-    const { island } = approach(s, 10, 0.4);
+  it('a crash at 15 m/s, authoritative: across the tick that destroys parts and makes pieces a state is put back through the bytes of its shape', () => {
+    const { island } = approach(s, 15, 0.4);
     const proof = ringProof({ deps: s.deps, mode: 'authoritative', island: serving(island), dress: serving, ticks: 240, seed: 5, chance: 0.4, tick: (i) => told(i, i.step()) });
     expect(proof.failures).toEqual([]);
     expect(proof.island.members.length).toBeGreaterThan(2);
     expect(proof.decoded).toBeGreaterThan(0);
     expect(proof.inPlace).toBeGreaterThan(proof.decoded);
-    console.log(`the state copy, a crash at 10 m/s: ${proof.rollbacks} rollbacks (${proof.inPlace} in place, ${proof.decoded} through the bytes of the state's shape), ${proof.ticks} ticks flown again; ${proof.island.members.length} members at the end`);
+    console.log(`the state copy, a crash at 15 m/s: ${proof.rollbacks} rollbacks (${proof.inPlace} in place, ${proof.decoded} through the bytes of the state's shape), ${proof.ticks} ticks flown again; ${proof.island.members.length} members at the end`);
   });
 
   it('the same crash as a replica sees it, the predict mode: the server\'s splits, destroys and outcomes taken again at their stamps', () => {
-    const { island: server } = approach(s, 10, 0.4);
+    const { island: server } = approach(s, 15, 0.4);
     serving(server);
     const replica = decodeIsland(s.deps, server.encode(), { mode: 'predict' });
     const before: AppliedOp[][] = [];

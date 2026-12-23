@@ -23,7 +23,7 @@ import { loadLibrary } from '../sim-island/helpers';
 import { craft, FERRY, lowOrbit, STATION } from './scenes';
 
 const rules = DEFAULT_UNIVERSE_RULES;
-const { hypervelocityReferenceSpeed: HYPERVELOCITY_REFERENCE_SPEED, impactTime: IMPACT_TIME } = contactTuning(rules);
+const { hypervelocityReferenceSpeed: HYPERVELOCITY_REFERENCE_SPEED } = contactTuning(rules);
 const cr = rules.contact;
 let defs: DefLibrary;
 let ferry: Vessel;
@@ -46,6 +46,15 @@ const impacts = (list: { a: string; b: string; speed: number }[], impulse = 0, r
 });
 /** The relative speed at which a part of the ferry (`side` 'a') or of the station ('b') meets the other at `tol`. */
 const atTol = (side: 'a' | 'b', tol: number): number => (tol * (ferry.mp.mass + station.mp.mass)) / (side === 'a' ? station.mp.mass : ferry.mp.mass);
+
+/** The time the ferry's capsule and the station's core stop each other in below their tolerances: each a spring that gives a twentieth of its size at its tolerance, the two in a row. */
+const stop = (): number => {
+  const [a, b] = [ferry.parts[index(ferry, 'sc-capsule')]!, station.parts[index(station, 'sc-core')]!].map((p) => {
+    const box = p.def.bounds;
+    return ((Math.PI / 2) * 0.05 * Math.cbrt((2 * box.radius) ** 2 * (box.yMax - box.yMin))) / crashToleranceOf(p, rules);
+  });
+  return Math.hypot(a!, b!);
+};
 
 describe('the regimes of a collision', () => {
   it('reads the tolerance from the part, then from its contact points, then from the rules', () => {
@@ -77,8 +86,8 @@ describe('the regimes of a collision', () => {
     expect(plan.destroyB).toEqual([]);
     expect(plan.cutA).toEqual([]);
     expect(plan.crewA).toEqual([]);
-    // 13,200 N s on 11.15 t over 0.05 s is 2.4 g: no joint of either craft is that weak.
-    expect(plan.gA).toBeCloseTo((5500 * 2 * 1.2) / ferry.mp.mass / IMPACT_TIME / G0, 9);
+    // 13,200 N s on 11.15 t over the time the two hulls give is a g or two: no joint of either craft is that weak.
+    expect(plan.gA).toBeCloseTo((5500 * 2 * 1.2) / ferry.mp.mass / stop() / G0, 9);
     expect(plan.gA).toBeLessThan(Math.min(...ferry.parts.filter((p) => p.parent >= 0).map((p) => p.def.joint.maxAccelG)));
   });
 
@@ -118,7 +127,7 @@ describe('the regimes of a collision', () => {
     const limits = [...new Set(ferry.parts.filter((p) => p.parent >= 0).map((p) => p.def.joint.maxAccelG))].sort((x, y) => x - y);
     for (const limit of limits) {
       for (const k of [0.99, 1.01]) {
-        const impulse = limit * k * G0 * IMPACT_TIME * ferry.mp.mass;
+        const impulse = limit * k * G0 * stop() * ferry.mp.mass;
         const plan = planCollision(rules, ferry, station, impacts([{ a: 'sc-capsule', b: 'sc-core', speed: 1 }], impulse));
         const want = ferry.parts.map((p, i) => (p.parent >= 0 && p.def.joint.maxAccelG < limit * k ? i : -1)).filter((i) => i >= 0);
         expect(plan.cutA).toEqual(want);
@@ -135,6 +144,18 @@ describe('the regimes of a collision', () => {
       expect(hard.destroyA).not.toContain(i);
       expect(hard.destroyA).not.toContain(ferry.parts[i]!.parent);
     }
+  });
+
+  it('THE STOP: what crushes deep stops what it carries gently; a blow that would crush a part further than its own size is the harder for it', () => {
+    const i = index(ferry, 'sc-capsule');
+    const capsule = ferry.parts[i]!;
+    const gentle = { ...ferry, parts: ferry.parts.map((p, k) => (k === i ? { ...p, def: { ...p.def, crushDepth: 1 } } : p)) } as Vessel;
+    const g = (v: Vessel, speed: number, impulse: number): number => planCollision(rules, v, station, impacts([{ a: 'sc-capsule', b: 'sc-core', speed }], impulse)).gA;
+    expect(g(gentle, 2, 1e4)).toBeLessThan(0.7 * g(ferry, 2, 1e4));
+    // Twice the blow is twice the g while the parts give in proportion, and four times when they are crushed flat.
+    expect(g(ferry, 2, 2e4) / g(ferry, 1, 1e4)).toBeCloseTo(2, 9);
+    const flat = 100 * crashToleranceOf(capsule, rules);
+    expect(g(ferry, 2 * flat, 2e6) / g(ferry, flat, 1e6)).toBeCloseTo(4, 9);
   });
 
   it("THE CREW'S BLOW: a crewed command part that is not destroyed loses its crew when its vessel meets the other over the part's crewBlowLimit", () => {

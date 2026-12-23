@@ -59,7 +59,7 @@ describe('UniverseRules: the default document', () => {
     // The authoritative island's eighteen: the pair pass, the damage regimes, the law of a contact's outcomes, fragment merging, the cost backstop.
     expect([r.contact.speculativeMargin, r.contact.sweepSlack, r.contact.contactReach, r.contact.impactTolerance]).toEqual([0.01, 0.05, 0.005, 0.002]);
     expect([r.contact.penetrationSlop, r.contact.correctionFraction, r.contact.correctionMaxSpeed]).toEqual([0.005, 0.2, 0.5]);
-    expect([r.contact.impactTime, r.contact.hypervelocityReferenceSpeed, r.contact.explosionReachMinDeltaV, r.contact.restRollingTime]).toEqual([0.05, 1000, 0.001, 0.25]);
+    expect([r.contact.hypervelocityReferenceSpeed, r.contact.explosionReachMinDeltaV, r.contact.restRollingTime]).toEqual([1000, 0.001, 0.25]);
     expect([r.contact.outcomePositionTolerance, r.contact.outcomeVelocityTolerance, r.contact.outcomeAngleTolerance, r.contact.outcomeFollowTime]).toEqual([0.0002, 0.0002, 0.00002, 1]);
     expect([r.contact.fragmentMergeMass, r.contact.fragmentMergeDistance, r.contact.contactPairBudget]).toEqual([5000, 5, 8]);
     // The tolerance of a piece of debris in a lasting contact: m, m/s.
@@ -69,7 +69,7 @@ describe('UniverseRules: the default document', () => {
     expect(r.contact.islandWorkPerTick).toBe(833);
     // Its weights (protocol 11): units of a microsecond of a step on the development core - a step, a free vessel step, a probe sub-step, a pair sub-step, a pair in the contact regime, the pair pass's own work (0 until counted).
     expect([r.contact.workPerStep, r.contact.workPerFreeStep, r.contact.workPerProbeSubstep, r.contact.workPerPairSubstep, r.contact.workPerContactPair, r.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 18.372, 0, 3.968]);
-    expect(Object.keys(r.contact)).toHaveLength(41);
+    expect(Object.keys(r.contact)).toHaveLength(40);
     // The lead of a change of rate on a shared clock (protocol 11): s of up-time - the news's way out at a
     // 300 ms round trip (26 ticks) and a replica's draw-ahead (18 ticks), restated from 0.25 on 2026-12-15.
     expect(r.time.rateChangeLead).toBe(0.4);

@@ -197,9 +197,16 @@ export function replicaAgrees(server: Island, replica: Island, excused: Readonly
     const bb = replica.replicatedMember(a.id)!;
     if (ba.length !== bb.length || ba.some((x, k) => x !== bb[k])) return `"${a.id}" is not in contact and its blob in the replicated form differs from the server's (the pose and the checksum agree: a leaf of the vessel or an item of the island about it)`;
   }
-  const nascent = (i: Island): string => i.nascentPairs.map((p) => `${p.a} ${p.b} ${p.origin}`).join(',');
-  if (nascent(server) !== nascent(replica)) return `the nascent pairs differ: [${nascent(server)}] on the server, [${nascent(replica)}] on the replica`;
-  return followed > 0 ? null : 'the hashes differ and the server follows no member through a contact';
+  const text = (p: { a: string; b: string; origin: string }): string => `${p.a} ${p.b} ${p.origin}`;
+  const held = new Set(replica.nascentPairs.map(text));
+  // (Pieces of a separation are let go when they stand clear of each other. Of debris in contact the replica holds a pose
+  // within a quarter of a metre, and by that pose it may let two of them go sooner than the server: it solves no contact, so
+  // nothing it shows depends on it. What it holds beside the server's, and a pair of an undock it lost, is a fault.)
+  const letGo = server.nascentPairs.filter((p) => p.origin === 'separation' && !held.has(text(p))).map(text);
+  const kept = server.nascentPairs.map(text).filter((p) => !letGo.includes(p)).join(',');
+  const own = replica.nascentPairs.map(text).join(',');
+  if (kept !== own) return `the nascent pairs differ: [${kept}] on the server, [${own}] on the replica`;
+  return followed > 0 || letGo.length > 0 ? null : 'the hashes differ and the server follows no member through a contact';
 }
 
 /** A vessel blob as an operation carries it. */

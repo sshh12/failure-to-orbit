@@ -576,8 +576,8 @@ export interface ThermalSurfaceDef {
  * A contact probe of a part (part frame). On a part with a `legs` module, `PartDef.contactPoints[i]`
  * describes the FOOT PAD of leg `i` (`radius`, `mu`, `crashTolerance`; `pos` repeats that leg's
  * `footDeployed`) and is not a structural probe: the engine adds one probe at each leg hinge itself. A
- * foot pad has no sideways limit of its own: it is judged by the one crash law (the whole speed at which it
- * meets the ground; request contact-docking-15, 2026-12-08). On every other part the points are
+ * foot pad has no sideways limit of its own: it is judged by the one crash law (how fast it is driven into
+ * the ground) and worn by sliding like every part. On every other part the points are
  * structural probes; where they are missing, empty, or leave an end face of `PartDef.bounds` uncovered, the
  * engine derives probes from `bounds` there.
  */
@@ -588,8 +588,9 @@ export interface ContactPointDef {
   c?: number;
   mu?: number;
   /**
-   * m/s: the WHOLE speed (normal and tangential) at which the point meets the ground or the sea at its first
-   * contact, the surface's own motion taken off, above which the part is destroyed.
+   * m/s: the speed along the surface's normal at which the point meets the ground or the sea at its first contact,
+   * the surface's own motion taken off, above which the part is destroyed. It is also how well the part stands
+   * sliding: the friction work that wears it through goes with its square.
    */
   crashTolerance: number;
   /** Separate tolerance for water entry, m/s. */
@@ -841,6 +842,8 @@ export interface PartDef {
   crossfeed?: boolean;
   /** v2: the speed (m/s) at which the part meets another vessel above which the contact destroys it: its own vessel's change of velocity in an inelastic meeting, |v_rel| x m_other / (m_own + m_other), |v_rel| the whole relative speed of the two contact points. Absent = the lowest `crashTolerance` of its contact points; a part with neither takes the rules' `contact.defaultCrashTolerance`. */
   crashTolerance?: number;
+  /** How deep the part has crushed when it is struck at its crash tolerance, m: what decides how gently it stops what it carries. Absent = a twentieth of its size. */
+  crushDepth?: number;
   /** Tanks. v2: `transferable` (absent = true) is false for resources that cannot be pumped (ablator, solid propellant). */
   resources?: { resource: ResourceId; capacity: number; tankBottomY: number; tankHeight: number; transferable?: boolean }[];
   aero?: AeroElementDef[];

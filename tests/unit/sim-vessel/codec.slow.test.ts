@@ -99,6 +99,7 @@ describe('round trip', () => {
       v.r.x = x;
       v.aero.heatFlux = x;
       part.stress = x;
+      part.wear = x;
       if (part.resources.length > 0) part.resources[0] = x;
       const loaded = decode(encode(v)).vessel;
       const back = loaded.parts[i % v.parts.length]!;
@@ -108,6 +109,7 @@ describe('round trip', () => {
         [loaded.r.x, x],
         [loaded.aero.heatFlux, x],
         [back.stress, x],
+        [back.wear, x],
         [back.resources.length > 0 ? back.resources[0] : x, x],
       ] as const) {
         expect(Object.is(a, b), `${String(x)} came back as ${String(a)}`).toBe(true);

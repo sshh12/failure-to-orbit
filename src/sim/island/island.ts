@@ -20,9 +20,10 @@ import { nextGridTick } from './schedule';
 import { nextRadiusCrossing } from '../orbit/events';
 import { canTurnCoasting, rcsTranslationActive } from '../control/allocation';
 import { collidersOf, queryCounters } from '../vessel/collide/colliders';
-import { planCollision, type CollisionPlan } from '../contact/damage';
+import { crashToleranceOf, planCollision, type CollisionPlan } from '../contact/damage';
 import { BLOW_LEVER, makePairPass, motionBound, type PairPass } from '../contact/pass';
 import { contactTuning, debrisOutcomeTolerance, type ContactTuning, type DebrisOutcomeTolerance } from '../contact/tuning';
+import { stoppingTime } from '../dynamics/crush';
 import { destroyParts, EXPLOSION_ENERGY_PER_KG, EXPLOSION_MAX_DELTA_V, loseCrewToBlow, presentedArea } from '../dynamics/failure';
 import { SLEEP_SPEED, substepForces, substepIntegrate, type StepOptions, type SubstepRun } from '../dynamics/integrator';
 import { eventPartId, findPartByKey, findPartOfLineage, partKeyOf } from '../vessel/ids';
@@ -2826,8 +2827,13 @@ export class IslandImpl implements Island {
     const lockstep = (): void => {
       let count = 0;
       for (const run of runs) if (run) count = run.count;
+      const carried: number[] = [];
+      for (let k = 0; k < group.length; k++) if (runs[k] === null && group[k]!.vessel.hold !== null) carried.push(k);
       for (let i = 0; i < count; i++) {
         for (const run of runs) if (run) substepForces(run, i);
+        // (A member held on the body has finished its step: it is put where the body carries it at this sub-step, as the
+        // ground under the others is. Left at the tick's end it stands a tick of the body's turning ahead of them.)
+        for (const k of carried) rideBody(group[k]!.vessel, pres[k]!.env, (i * dt) / count);
         for (const [a, b] of pairs) {
           const ia = group.indexOf(a);
           const ib = group.indexOf(b);
@@ -2835,6 +2841,7 @@ export class IslandImpl implements Island {
         }
         for (const run of runs) if (run) substepIntegrate(run, i);
       }
+      for (const k of carried) rideBody(group[k]!.vessel, pres[k]!.env, dt);
     };
     // Each vessel's step is entered in turn and stays open while the others enter theirs; the sub-steps of
     // all run inside the innermost, and every step then finishes with its own vessel.
@@ -3093,8 +3100,8 @@ export class IslandImpl implements Island {
    * where the parts were destroyed) gives every other free member the share of its impulse that the member's
    * presented area cuts out of the sphere at its distance, capped like a piece's, when that changes its
    * velocity by at least the reach threshold. Members in slot order; a member on a conic leaves it. The
-   * velocity change, taken over the nominal impact time, is an acceleration: every joint of the member that is
-   * weaker breaks (the rule of a collision's joints). The blasts of a step are made when every member has been
+   * velocity change, taken over the time in which a joint's part gives way under it, is an acceleration: every joint
+   * of the member that is weaker breaks (the rule of a collision's joints). The blasts of a step are made when every member has been
    * stepped (`queueBlast`): on states of the new tick, in the order their explosions happened.
    *
    * WHO MAKES IT. The authoritative island: for the explosions of a step when the step is over; for those of an
@@ -3150,9 +3157,12 @@ export class IslandImpl implements Island {
         this.report.replan.push(v.id);
         if (inStep && this.recordOps && !this.outcomes.has(other)) this.outcomes.set(other, []);
         if (this.mode !== 'authoritative') continue;
-        const g = push / v.mp.mass / this.tuning.impactTime / G0;
+        const dv = push / v.mp.mass;
         const cut: number[] = [];
-        for (let i = 0; i < v.parts.length; i++) if (v.parts[i]!.parent >= 0 && g > v.parts[i]!.def.joint.maxAccelG) cut.push(i);
+        for (let i = 0; i < v.parts.length; i++) {
+          const p = v.parts[i]!;
+          if (p.parent >= 0 && dv / stoppingTime(p, crashToleranceOf(p, this.deps.rules), dv) / G0 > p.def.joint.maxAccelG) cut.push(i);
+        }
         if (cut.length > 0) this.breakJoints(other, cut, inStep);
       }
     }

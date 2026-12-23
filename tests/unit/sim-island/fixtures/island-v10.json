@@ -2,22 +2,22 @@
  "what": "Island blobs of codec version 10 under the frozen definitions of island-defs.json (tests/unit/sim-island/fixture.test.ts).",
  "scenes": {
   "inputs": {
-   "bytes": 19808,
+   "bytes": 19855,
    "at": {
     "tick": 112588900035,
     "members": {
-     "alpha": "4eb9367475021adf",
-     "beta": "08b4096a2d569bb8",
-     "wreck-0~apex-cover": "d9d4c0ad4c58e2db",
-     "wreck-1~apex-cover": "1ed2dd2ef72f74ea",
-     "wreck-2~apex-cover": "84bdb60f04334579",
-     "wreck-3~apex-cover": "34d89874eb3bf761",
-     "wreck-4~apex-cover": "1c3b86049935f2e4",
-     "wreck-5~apex-cover": "4000939489ea68e8",
-     "wreck-6~apex-cover": "0fe52a0cc03b7215",
-     "wreck-7~apex-cover": "8111728ca15d5cbe",
-     "wreck-8~les": "d3f9b7f39110fa5a",
-     "wreck-9~fairing#panel0": "f6abd955889c6351"
+     "alpha": "df253e0d509d9c59",
+     "beta": "6a60f2afbb9977a0",
+     "wreck-0~apex-cover": "f35da21cf57ef5e3",
+     "wreck-1~apex-cover": "fa170681e2193fd1",
+     "wreck-2~apex-cover": "7ac238eb1d582f1b",
+     "wreck-3~apex-cover": "d76216a9224976ed",
+     "wreck-4~apex-cover": "2e07b0856dc16308",
+     "wreck-5~apex-cover": "a7051ff96d371279",
+     "wreck-6~apex-cover": "68d38c217bae0f2c",
+     "wreck-7~apex-cover": "9470638ca399bdde",
+     "wreck-8~les": "f2bac92cba3591fa",
+     "wreck-9~fairing#panel0": "a2a6c4d1ab99bd0d"
     },
     "queued": [
      "add@+15",
@@ -46,28 +46,28 @@
      "vesselRemoved@+17"
     ],
     "members": {
-     "alpha": "2800abc9bb87e570",
-     "beta": "b7799f1b8eff54fd",
-     "delta": "bb736175a347211f",
-     "wreck-0~apex-cover": "4396a040ba693252",
-     "wreck-1~apex-cover": "0fe683bc2c1b5d2e",
-     "wreck-2~apex-cover": "2a3d4486845774f2",
-     "wreck-3~apex-cover": "23af4eefddc565bb",
-     "wreck-4~apex-cover": "11f46a405fd2cc71",
-     "wreck-5~apex-cover": "1fa2d90f50adb563",
-     "wreck-6~apex-cover": "7b996d054f50dfd2",
-     "wreck-7~apex-cover": "a24accc13d53715e"
+     "alpha": "fcb9b81e92502310",
+     "beta": "69c9ed4841d09802",
+     "delta": "16a1ef6ba72fd999",
+     "wreck-0~apex-cover": "a0466f0e07396e4b",
+     "wreck-1~apex-cover": "28307cbd6bdbb5a4",
+     "wreck-2~apex-cover": "29d5eeba668a35fa",
+     "wreck-3~apex-cover": "2666e1617688157a",
+     "wreck-4~apex-cover": "e71199d0d3a0135c",
+     "wreck-5~apex-cover": "08a95c69c332fd4e",
+     "wreck-6~apex-cover": "00a73e341a275eb4",
+     "wreck-7~apex-cover": "7fc4da472cad75c5"
     }
    }
   },
   "identity": {
-   "bytes": 4128,
+   "bytes": 4135,
    "at": {
     "tick": 112588900014,
     "members": {
-     "alpha~les": "19cff66192330a8c",
-     "delta~les": "e33fc3dfca2765f8",
-     "gamma~apex-cover~2": "1b108cdab96b01bc"
+     "alpha~les": "184f5b29ca258dd5",
+     "delta~les": "c31d04182dea73c6",
+     "gamma~apex-cover~2": "da99b8a78fe20d07"
     },
     "queued": [
      "destruct@+10"
@@ -81,18 +81,18 @@
      "vesselRemoved@+11"
     ],
     "members": {
-     "alpha~les": "97e2c032e1537e52",
-     "delta~les": "ae6712356fb7daa5"
+     "alpha~les": "7463495a5837d7ca",
+     "delta~les": "6a5f245d52c656d5"
     }
    }
   },
   "seats": {
-   "bytes": 4772,
+   "bytes": 4782,
    "at": {
     "tick": 112588900017,
     "members": {
-     "alpha": "90e556551e145993",
-     "bravo": "6a1a6e6df81b2461"
+     "alpha": "df75812863f6831f",
+     "bravo": "5e1dae074fd1c900"
     },
     "queued": [
      "timer@+12",
@@ -109,18 +109,18 @@
     "tick": 112588900257,
     "events": [],
     "members": {
-     "alpha": "459dca90dadb98da",
-     "bravo": "a8660bc5d6396ee9"
+     "alpha": "a8c5b636e19db76d",
+     "bravo": "f831fa4ff9b4a62d"
     }
    }
   },
   "jump": {
-   "bytes": 4528,
+   "bytes": 4538,
    "at": {
     "tick": 112588904000,
     "members": {
-     "alpha": "0e3d27f8acab9e44",
-     "beta": "28e18b355fc7a3cf"
+     "alpha": "5ef41e3b7a430002",
+     "beta": "dbb5e1a490a9ceab"
     },
     "queued": [
      "jump@+144000",
@@ -134,8 +134,8 @@
     "tick": 112589556020,
     "events": [],
     "members": {
-     "alpha": "450091748ae6f8d1",
-     "beta": "52e84345f0743d6d"
+     "alpha": "cfa10ecaf7bbe77e",
+     "beta": "775b8602c239d663"
     }
    }
   }

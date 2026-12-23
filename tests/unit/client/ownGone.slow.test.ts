@@ -49,9 +49,9 @@ interface Gone {
   ownId: string;
   /** Every frame's snapshot threw nothing; the last one. */
   last: SimSnapshot;
-  /** The server's own count: operations it made of the pilot's craft, and those of them the replica was handed. */
+  /** The server's own count: operations it made of the pilot's craft, and those of them the replica was told by neither the operation nor a whole island of its tick or a later one (which holds everything before it). */
   made: number;
-  heard: number;
+  untold: number;
   /** Vessels the server told were removed. */
   removed: Set<string>;
   /** Frames after the server said the pilot's craft was removed in which something of it with parts was drawn, or the snapshot named it active. */
@@ -65,25 +65,31 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
   const scenario = scene === 'alone' ? ALONE : STACK;
   const world = await World.create({ scenario, defs, followOut });
   const removed = new Set<string>();
-  let made = 0;
+  const made: number[] = [];
   let ownId = '';
   world.server.host.taps.push({
     events: (_source, events) => {
       for (const e of events) if (e.type === 'vesselRemoved') removed.add(e.vesselId);
     },
     // (The operations of the pilot's own craft: the island goes on with what is left of a break-up after the session has been let go.)
-    ops: (_islandId, ops) => void (made += ops.filter((o) => o.vesselId === ownId).length),
+    ops: (_islandId, ops) => void made.push(...ops.filter((o) => o.vesselId === ownId).map((o) => o.tick)),
     gone: (fate) => void removed.add(fate.vesselId),
   });
   const craft = await world.server.addScenarioCraft(scenario, 'ann', scene === 'alone' ? { seated: false } : {});
   ownId = craft.vesselId;
   const bot = world.addBot('ann', profileOf('rtt150', 3));
   await world.seat(bot, craft.vesselId);
-  let heard = 0;
+  const heard: number[] = [];
+  let entered = -Infinity;
   const op = bot.session.replica.op.bind(bot.session.replica);
   bot.session.replica.op = (m) => {
-    if (m.vesselId === ownId) heard++;
+    if (m.vesselId === ownId) heard.push(m.tick);
     op(m);
+  };
+  const enter = bot.session.replica.enter.bind(bot.session.replica);
+  bot.session.replica.enter = (m, ...rest) => {
+    entered = Math.max(entered, m.tick);
+    return enter(m, ...rest);
   };
   let k = 0;
   let staged = false;
@@ -97,7 +103,7 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
     }
     return levers(k < 12 + 30 * 4 ? 1 : 0);
   };
-  const g: Gone = { world, bot, ownId: craft.vesselId, last: bot.session.peek(), made: 0, heard: 0, removed, drawnAfter: 0, activeAfter: 0, metAtLoss: 0 };
+  const g: Gone = { world, bot, ownId: craft.vesselId, last: bot.session.peek(), made: 0, untold: 0, removed, drawnAfter: 0, activeAfter: 0, metAtLoss: 0 };
   let toldAtFrame = -1;
   bot.onFrame = (snap) => {
     g.last = snap;
@@ -112,8 +118,8 @@ async function fly(scene: 'alone' | 'breakup', followOut: boolean): Promise<Gone
   await world.run(scene === 'alone' ? 12 : 60, pilotGone);
   if (!pilotGone()) throw new Error(`the ${scene} scene did not end the pilot's craft`);
   await world.run(6);
-  g.made = made;
-  g.heard = heard;
+  g.made = made.length;
+  g.untold = made.filter((t) => t > entered && !heard.includes(t)).length;
   return g;
 }
 
@@ -129,17 +135,17 @@ for (const scene of ['alone', 'breakup'] as const) {
         const s = g.bot.session;
         const island = s.replica.island!;
         const count = (type: string): number => g.bot.events.filter((e) => e.event.type === type && e.event.vesselId === g.ownId).length;
-        const line = `the server made ${g.made} operations of the pilot's craft, the replica was handed ${g.heard}; resyncs asked ${s.netStats().resyncsAsked}; the replica's island holds ${island.members.map((m) => `${m.vessel.id}(${m.vessel.parts.length})`).join(', ') || 'no member'}; the snapshot: ${g.last.vessels.map((v) => `${v.id}(${v.parts.length})`).join(', ') || 'nothing'}, active ${g.last.activeVesselId}, followed ${(g.last as SimSnapshot & { followedVesselId?: string | null }).followedVesselId}; seated ${s.seated}; vesselRemoved of the craft told ${count('vesselRemoved')}x, crewLost ${count('crewLost')}x; frames after it with the craft drawn ${g.drawnAfter}, with an active vessel ${g.activeAfter}; vessels the server removed ${g.removed.size}`;
+        const line = `the server made ${g.made} operations of the pilot's craft, of which the replica was not told ${g.untold}; resyncs asked ${s.netStats().resyncsAsked}; the replica's island holds ${island.members.map((m) => `${m.vessel.id}(${m.vessel.parts.length})`).join(', ') || 'no member'}; the snapshot: ${g.last.vessels.map((v) => `${v.id}(${v.parts.length})`).join(', ') || 'nothing'}, active ${g.last.activeVesselId}, followed ${(g.last as SimSnapshot & { followedVesselId?: string | null }).followedVesselId}; seated ${s.seated}; vesselRemoved of the craft told ${count('vesselRemoved')}x, crewLost ${count('crewLost')}x; frames after it with the craft drawn ${g.drawnAfter}, with an active vessel ${g.activeAfter}; vessels the server removed ${g.removed.size}`;
         console.log(`[ownGone] ${scene}, followOut ${followOut}: ${line}`);
         // The scene is one: the server ended the craft and said so.
         expect(g.removed.has(g.ownId), line).toBe(true);
-        // The stream: with the cure every operation of the craft is handed, the one that ended it too, and the replica no
+        // The stream: with the cure the replica is told of every operation of the craft, the one that ended it too, and no
         // longer holds it; without it the last is not (the case the client must stand: its replica keeps what is left).
         if (followOut) {
-          expect(g.heard, line).toBe(g.made);
+          expect(g.untold, line).toBe(0);
           expect(island.member(g.ownId), line).toBeNull();
         } else {
-          expect(g.heard, line).toBeLessThan(g.made);
+          expect(g.untold, line).toBeGreaterThan(0);
           expect(island.member(g.ownId), line).not.toBeNull();
         }
         // THE SEAT.
