@@ -108,17 +108,17 @@ describe('no height of an unloaded body under src/sim', () => {
     const rails = text('island/rails.ts');
     expect(rails).toMatch(/if \(frames\.asksGround\(bodyId, orbit, t\)\) return \{ ut: t, kind: 'terrain'/);
     expect(rails).not.toMatch(/coarseHeight/);
-    expect(having(/computeRailsEvent\(/).filter((f) => !['island/rails.ts', 'island/island.ts', 'island/far.ts', 'island/index.ts'].includes(f))).toEqual([]);
+    expect(having(/computeRailsEvent\(/).filter((f) => !['island/rails.ts', 'island/conics.ts', 'island/far.ts', 'island/index.ts'].includes(f))).toEqual([]);
     // terrainWork (the radar altitude that decides the regime and the disc request): only for a member that has its ground.
-    const island = text('island/island.ts');
-    const work = island.slice(island.indexOf('  terrainWork(): void {'), island.indexOf('  /** Body-fixed direction of where a member is heading'));
-    expect(work).toMatch(/const grounded = base\.home \|\| this\.memberHasGround\(rec, ut\);/);
+    const ground = text('island/ground.ts');
+    const work = ground.slice(ground.indexOf('export function terrainWork('), ground.indexOf('/** Body-fixed direction of where a member is heading'));
+    expect(work).toMatch(/const grounded = base\.home \|\| memberHasGround\(island, rec, ut\);/);
     expect(work).toMatch(/if \(grounded && alt < /);
     expect(work.match(/stableHeight\(/g)).toHaveLength(1);
     // The gates: the island moves only with the ground it needs.
-    expect(island.match(/if \(!this\.groundGate\(\)\) \{/g)).toHaveLength(2);
+    expect(having(/if \(!groundReady\(island\)\) \{/)).toEqual(['island/advance.ts', 'island/step.ts']);
     // The stable surface is named in these modules and no other (each behind `ground`, `grounded` or a held body).
-    expect(having(/\bstableHeight\(/)).toEqual(['island/environment.ts', 'island/frames.ts', 'island/island.ts', 'island/start.ts']);
+    expect(having(/\bstableHeight\(/)).toEqual(['island/environment.ts', 'island/frames.ts', 'island/ground.ts', 'island/start.ts']);
     expect(text('island/start.ts')).toMatch(/base\.home && terrain\.bodyLoaded\(id\) \? stableHeight\(terrain, id, dir, IMPACT_PREDICTION_LAMBDA\) : base\.top/);
     // The ceiling of the ground queries is the body's.
     expect(having(/groundCeiling/).filter((f) => f.startsWith('dynamics/') || f.startsWith('vessel/'))).toEqual(['dynamics/contact.ts', 'dynamics/reduced.ts', 'vessel/facade.ts']);

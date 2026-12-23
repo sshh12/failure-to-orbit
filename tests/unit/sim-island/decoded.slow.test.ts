@@ -940,7 +940,7 @@ describe('an island decoded from its codec answers every call as the island that
   // ------------------------------------------------------------------------------ a wreck above its vessel budget
 
   /**
-   * FRAGMENT MERGING IN THE SEQUENCES (contact-docking: `IslandImpl.mergeFragments`; no configuration above is over
+   * FRAGMENT MERGING IN THE SEQUENCES (contact-docking: `mergeFragments` of src/sim/island/welds.ts; no configuration above is over
    * its vessel budget, so none of them welds): the piloted stack and, 150 m from it, seven apex covers of other
    * wrecks 4 m apart and at rest to each other (in reach of each other for a weld, never in contact), under rules
    * with a vessel budget of FOUR. The first control tick welds the covers down to the budget; every vessel the

@@ -42,11 +42,6 @@ export function portStateAt(part: PartRuntime, index: number): DockingPortState 
   return s;
 }
 
-/** The state a port module starts with: disarmed and free (refreshPortStates fills in what the vessel says). */
-export function initialPortState(): DockingPortState {
-  return { type: 'dockingPort', state: 'disabled', armed: false, peer: null, progress: 0 };
-}
-
 /** A point of a part's frame in the vessel frame. */
 function pointOf(p: PartRuntime, local: readonly [number, number, number]): Vec3 {
   return v3.add(p.pos, quat.rotate(p.rot, v3.fromTuple(local)));

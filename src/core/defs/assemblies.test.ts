@@ -13,7 +13,7 @@ const part = (id: string, more: Partial<PartDef> & Record<string, unknown> = {})
 const PARTS: Record<string, PartDef> = {
   pod: part('pod', { modules: [{ type: 'command', crewCapacity: 0, sas: true, maxRateDegPerS: 10, seats: [], remote: true }] }),
   tank: part('tank', { resources: [{ resource: 'LOX', capacity: 1000, tankBottomY: 0, tankHeight: 1 }], attachNodes: [node('top', 1, 1, 2), node('bottom', 0, -1, 2), node('engine', 0.2, -1, 1, 'mount')] }),
-  engine: part('engine', { attachNodes: [node('top', 0, 1, 1)], modules: [{ type: 'engine', thrustVac: 1000, ispVac: 300, ispSL: 250, minThrottle: 0.5, throttleable: true, spoolUp: 0.5, spoolDown: 0.3, maxIgnitions: 1, propellants: [{ resource: 'LOX', ratio: 1 }], nozzles: [], chamberPressure: 1e6, plume: 'p', sound: 's' }] }),
+  engine: part('engine', { attachNodes: [node('top', 0, 1, 1)], modules: [{ type: 'engine', thrustVac: 1000, ispVac: 300, ispSL: 250, minThrottle: 0.5, throttleable: true, spoolUp: 0.5, spoolDown: 0.3, maxIgnitions: 1, propellants: [{ resource: 'LOX', ratio: 1 }], nozzles: [{ pos: [0, -1, 0], dir: [0, -1, 0], exitDiameter: 1, exitPressure: 50000 }], chamberPressure: 1e6, plume: 'p', sound: 's' }] }),
   sep: part('sep', { category: 'decoupler', modules: [{ type: 'decoupler', impulse: 100, separationPlaneY: 1 }] }),
   port: part('port', { category: 'dock', attachNodes: [node('bottom', 0, -1, 1), node('face', 0.5, 1, 1.55, 'dock')] }),
 };
@@ -182,6 +182,8 @@ describe('the loader reads assemblies and refuses a broken vehicle by file', () 
   it('a structural defect or a bad use fails the load, naming the vehicle file', async () => {
     const broken = composed({ stages: [{ label: 'Bad', icon: 'engine', actions: [{ kind: 'releaseClamps', parts: ['sc-pod'] }] }] });
     await expect(loadDefs(memory(files(broken)))).rejects.toThrow(/vehicles\/stack\.json: stage 2: "releaseClamps" names "sc-pod" \(pod\), which has no launch clamp/);
+    const unheard = composed({ stages: [{ label: 'Bad', icon: 'engine', actions: [{ kind: 'igniteEngine' as 'igniteEngines', parts: ['lv-engine'] }] }] });
+    await expect(loadDefs(memory(files(unheard)))).rejects.toThrow(/vehicles\/stack\.json: stage 2: there is no action "igniteEngine"/);
     await expect(loadDefs(memory(files(composed({ uses: [{ assembly: 'zz', prefix: 'z', parent: null }] }))))).rejects.toThrow(DefError);
     const { stages: _s, ...noStages } = composed();
     await expect(loadDefs(memory(files(noStages)))).rejects.toThrow(/vehicles\/stack\.json: "stages" must be an array/);

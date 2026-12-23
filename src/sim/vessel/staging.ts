@@ -1,8 +1,10 @@
 /**
- * Staging: the stage stack, the abort sequence, delayed actions and the execution of every StageAction
- * kind (sim-design section 11). Decoupling convention: a `decouple` / `jettisonLES` action names a part
- * with a `decoupler` module; the joint between that part and its PARENT is cut, so the named part stays
- * with its own subtree (interstages stay on the lower stage because the tree is rooted at the capsule).
+ * Staging: the stage stack, the abort sequence, delayed actions and the execution of a stage's actions (sim-design section
+ * 11): those that take the vessel apart here, those of the modules by their kinds (./modules/).
+ *
+ * Decoupling convention: a `decouple` / `jettisonLES` action names a part with a `decoupler` module; the joint between that
+ * part and its PARENT is cut, so the named part stays with its own subtree (interstages stay on the lower stage because the
+ * tree is rooted at the capsule).
  *
  * The stage stack, the abort sequence, the lockout and the queue of delayed actions belong to a CRAFT:
  * a press acts on one craft's stack and only on that craft's parts, so two craft of the
@@ -17,6 +19,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { undock } from './dock';
 import { eventPartId, findCraftPart } from './ids';
 import { computeMassProps, vesselMass } from './massProps';
+import { canOperate, operateModules } from './modules/registry';
 import { actionParts, applyImpulse, jettisonPanels, mergeVessels, separateVessel } from './split';
 import { invalidateStructure, partPoint, settleStored, structureOf } from './structure';
 import { STAGE_LOCKOUT, type CraftRuntime, type PartRuntime, type StepContext, type Vessel } from './types';
@@ -101,42 +104,6 @@ function currentThrust(vessel: Vessel): number {
   return t;
 }
 
-function igniteModules(vessel: Vessel, part: PartRuntime, fixedOnly: boolean, ctx: StepContext): void {
-  for (let m = 0; m < part.def.modules.length; m++) {
-    const md = part.def.modules[m]!;
-    const ms = part.modules[m]!;
-    const rt = part.rt[m]!;
-    if (md.type === 'engine' && ms.type === 'engine' && rt.type === 'engine') {
-      if (fixedOnly && !md.fixedBurn) continue;
-      if (md.fixedBurn) {
-        if (rt.started) continue;
-        rt.started = true;
-        if (ctx.instant) {
-          // Spent: remove the propellant the burn consumes from the part's own tanks.
-          const burn = (md.thrustVac / (md.ispVac * 9.80665)) * md.fixedBurn.duration;
-          rt.burnLeft = 0;
-          for (const pr of md.propellants) {
-            const k = (part.def.resources ?? []).findIndex((r) => r.resource === pr.resource);
-            if (k >= 0) {
-              const take = Math.min(part.resources[k]!, burn * pr.ratio);
-              part.resources[k] = part.resources[k]! - take;
-            }
-          }
-          ms.active = false;
-          continue;
-        }
-      }
-      ms.active = true;
-    }
-  }
-  for (const ms of part.modules) {
-    if (ms.type === 'les' && !ms.fired && !fixedOnly) {
-      ms.fired = true;
-      ctx.events.push({ type: 'lesFired', ut: ctx.ut, vesselId: vessel.id, partId: eventPartId(vessel, part) });
-    }
-  }
-}
-
 /**
  * Execute one stage action of `craft` now. Parts of that craft that are no longer on this vessel are
  * skipped; so is the whole action when the craft itself has left the vessel.
@@ -148,27 +115,6 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
   wake(vessel);
   craft.sinceStaging = 0;
   switch (action.kind) {
-    case 'igniteEngines':
-    case 'fireSeparationMotors': {
-      for (const id of action.parts) {
-        const i = findPart(vessel, id);
-        if (i >= 0) igniteModules(vessel, vessel.parts[i]!, action.kind === 'fireSeparationMotors', ctx);
-      }
-      break;
-    }
-    case 'shutdownEngines': {
-      for (const id of action.parts) {
-        const i = findPart(vessel, id);
-        if (i < 0) continue;
-        const part = vessel.parts[i]!;
-        for (let m = 0; m < part.def.modules.length; m++) {
-          const md = part.def.modules[m]!;
-          const ms = part.modules[m]!;
-          if (md.type === 'engine' && ms.type === 'engine' && !md.fixedBurn) ms.active = false;
-        }
-      }
-      break;
-    }
     case 'releaseClamps': {
       const clampIdx = action.parts.map((id) => findPart(vessel, id)).filter((i) => i >= 0);
       if (clampIdx.length === 0) break;
@@ -262,76 +208,6 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
       }
       break;
     }
-    case 'deployParachute': {
-      for (const id of action.parts) {
-        const i = findPart(vessel, id);
-        if (i < 0) continue;
-        const part = vessel.parts[i]!;
-        for (let m = 0; m < part.def.modules.length; m++) {
-          const md = part.def.modules[m]!;
-          const ms = part.modules[m]!;
-          if (md.type === 'parachute' && ms.type === 'parachute' && md.mode === action.mode && ms.state === 'stowed') {
-            if (ctx.instant) {
-              ms.state = 'full';
-              ms.inflation = 1;
-              ms.deployAge = 1e3;
-            } else {
-              ms.state = 'reefed';
-              ms.inflation = 0;
-              ms.deployAge = 0;
-            }
-            ctx.events.push({ type: 'chuteDeployed', ut: ctx.ut, vesselId: vessel.id, partId: eventPartId(vessel, part), mode: md.mode });
-          }
-        }
-      }
-      break;
-    }
-    case 'cutParachute': {
-      for (const id of action.parts) {
-        const i = findPart(vessel, id);
-        if (i < 0) continue;
-        for (const ms of vessel.parts[i]!.modules) {
-          if (ms.type === 'parachute' && (ms.state === 'reefed' || ms.state === 'full')) {
-            ms.state = 'cut';
-            ms.inflation = 0;
-            ctx.events.push({ type: 'chuteCut', ut: ctx.ut, vesselId: vessel.id, partId: eventPartId(vessel, vessel.parts[i]!) });
-          }
-        }
-      }
-      break;
-    }
-    case 'deployLegs': {
-      let any = false;
-      for (const id of action.parts) {
-        const i = findPart(vessel, id);
-        if (i < 0) continue;
-        const part = vessel.parts[i]!;
-        for (let m = 0; m < part.modules.length; m++) {
-          const ms = part.modules[m]!;
-          const rt = part.rt[m]!;
-          if (ms.type === 'legs' && rt.type === 'legs') {
-            if (rt.target !== 1) any = true;
-            rt.target = 1;
-            if (ctx.instant) ms.deploy = 1;
-          }
-        }
-      }
-      if (any) ctx.events.push({ type: 'legsToggled', ut: ctx.ut, vesselId: vessel.id, deployed: true });
-      break;
-    }
-    case 'enableRcs': {
-      for (const id of action.parts) {
-        const i = findPart(vessel, id);
-        if (i < 0) continue;
-        for (const ms of vessel.parts[i]!.modules) {
-          if (ms.type === 'rcs') {
-            ms.enabled = true;
-            vessel.rcsEnabled = true;
-          }
-        }
-      }
-      break;
-    }
     case 'undock': {
       // Release the docked joint of the named port part: every link it holds (a pre-mated pair has one).
       const i = findPart(vessel, action.part);
@@ -346,6 +222,8 @@ export function executeAction(vessel: Vessel, craft: CraftRuntime, action: Stage
       }
       break;
     }
+    default:
+      operateModules(vessel, action.parts.map((id) => findPart(vessel, id)).filter((i) => i >= 0), action, ctx);
   }
 }
 
@@ -368,13 +246,6 @@ function actionIsLive(vessel: Vessel, craft: number, action: StageAction): boole
     if (i < 0) continue;
     const part = vessel.parts[i]!;
     switch (action.kind) {
-      case 'igniteEngines':
-      case 'fireSeparationMotors':
-      case 'shutdownEngines':
-      case 'deployLegs':
-        // Engines and gear stay pressable while their parts are aboard (the gear stage after `G` is a
-        // harmless press, never a silent skip to the stage behind it).
-        return true;
       case 'releaseClamps':
         if (part.modules.some((m) => m.type === 'launchClamp' && !m.released)) return true;
         break;
@@ -385,22 +256,11 @@ function actionIsLive(vessel: Vessel, craft: number, action: StageAction): boole
       case 'jettisonFairing':
         if (part.modules.some((m) => m.type === 'fairing' && !m.jettisoned)) return true;
         break;
-      case 'deployParachute':
-        for (let m = 0; m < part.def.modules.length; m++) {
-          const md = part.def.modules[m]!;
-          const ms = part.modules[m]!;
-          if (md.type === 'parachute' && ms.type === 'parachute' && md.mode === action.mode && ms.state === 'stowed') return true;
-        }
-        break;
-      case 'cutParachute':
-        if (part.modules.some((m) => m.type === 'parachute' && (m.state === 'reefed' || m.state === 'full'))) return true;
-        break;
-      case 'enableRcs':
-        if (part.modules.some((m) => m.type === 'rcs' && !m.enabled)) return true;
-        break;
       case 'undock':
         if (vessel.links.some((l) => l.a === i || l.b === i)) return true;
         break;
+      default:
+        if (canOperate(vessel, [i], action)) return true;
     }
   }
   return false;

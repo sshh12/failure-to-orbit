@@ -23,7 +23,7 @@
  *    is stepped in its place.
  *  - WHAT IT HOLDS: every member no contact follows (no outcome pending) to the bit at every tick both stand at
  *    (tests/unit/docking/schedule.test.ts).
- * A REFUSED INPUT FORCES NO STEP (`IslandImpl.dueInputMayStep`): the levers and the navball's reference of an account
+ * A REFUSED INPUT FORCES NO STEP (`dueInputMayStep` of ./inputs.ts): the levers and the navball's reference of an account
  * that is not at the helm are refused by a rails advance as by a step, and the island coasts on.
  * The island's state does not change by any of this: the schedule is in the log, not in the island's bytes.
  *

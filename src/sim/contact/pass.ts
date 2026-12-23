@@ -32,7 +32,7 @@
  * than the slop (their gaps are taken again at each sub-step), the record of the tick's impacts per pair (`take`), from
  * which the island applies the damage rules (./damage.ts) once the vessels of the group have finished their steps, and
  * the pairs it solved with what each carried (`solved`: the island's cost backstop and its rule of rest read it). A
- * PREDICTING ISLAND DOES NOT ASK THE PASS (the reason is at `IslandImpl.pairGroups`): contact is the authoritative
+ * PREDICTING ISLAND DOES NOT ASK THE PASS (the reason is at `pairGroups` of src/sim/island/pairs.ts): contact is the authoritative
  * island's, and reaches a replica as the state of every member that was in it.
  *
  * A vessel that does not move in the step (held on the body) is an immovable body to the pass.
@@ -81,7 +81,7 @@ export interface PairImpacts {
 
 /**
  * A pair `solve` took in a tick, and what it carried in it (`PairPass.solved`): what the island's cost backstop
- * counts and reads (`IslandImpl.weldTouching`). Made by the step from the state of the tick, like everything the
+ * counts and reads (`weldTouching` of src/sim/island/welds.ts). Made by the step from the state of the tick, like everything the
  * pass holds of a tick: an island decoded at that tick and stepped has the same record.
  */
 export interface SolvedPair {
@@ -148,7 +148,7 @@ export interface PairPass {
   /**
    * `nascent`: the two vessels are A NASCENT PAIR BORN OF AN UNDOCK (a docked link between their ports was let go and
    * they have not been clear of each other since: `IslandImpl.nascentPairs`; a pair born of a separation of one craft's
-   * hardware or of a break is never asked about, `IslandImpl.pairGroups` says why), and the number is the depth D their
+   * hardware or of a break is never asked about, `pairGroups` says why), and the number is the depth D their
    * parts may stand in each other (the rules' `nascentClearance`). THE RULE OF SUCH A PAIR, by pairs of pieces, made
    * again from the tick's state like everything the pass holds (it needs no memory of the parting):
    *  - a pair of pieces is NO CONTACT while it stands anywhere between apart and D inside each other (the parts
@@ -237,14 +237,14 @@ const UNEVEN_SWEEPS = 2;
  * multiple of (1 + restitution): the blow gives the struck piece at most (1 + restitution) times the closing speed
  * at the struck point, and the turn an eccentric blow gives a slender piece moves its far end up to three times as
  * fast again (a uniform rod struck square at one end: 1 + 3 (L/2)^2 m / (m L^2 / 12) = 4). A bound of geometry,
- * not a number of the rules (`IslandImpl.pairGroups`, the nascent pair beside a blow).
+ * not a number of the rules (`pairGroups`, the nascent pair beside a blow).
  */
 export const BLOW_LEVER = 4;
 
 /**
  * The fastest two vessels' points can move against each other, m/s, from their states: the speed between the
  * centres of mass and each vessel's turn about its own at the reach of its colliders. What `regime` and `solve`
- * bound a pair's travel in a tick by; `IslandImpl.pairGroups` judges a third body's blow by it.
+ * bound a pair's travel in a tick by; `pairGroups` judges a third body's blow by it.
  */
 export function motionBound(va: Vessel, vb: Vessel): number {
   bodyOfHeld(va, boundA);
@@ -278,7 +278,7 @@ const v3len = (u: { x: number; y: number; z: number }): number => Math.sqrt(u.x 
  * closes cannot cross the band in a step unseen (it was a contact at the tick before, having reached the depth within
  * it, or it is one now by this test). LOAD COULD: a held pair that something much heavier drives on through a third may
  * sink for a moment, and past the band it would be dropped - so a nascent pair that a third body's blow reaches is no
- * longer nascent when nothing of it stands deeper than the depth (`IslandImpl.pairGroups`), and holds as every ordinary
+ * longer nascent when nothing of it stands deeper than the depth (`pairGroups`), and holds as every ordinary
  * pair does.
  * `gap` < 0 is an overlap, `closing` > 0 a closing speed, m and m/s.
  */

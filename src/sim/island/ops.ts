@@ -18,7 +18,16 @@ import type { AppliedOp, IslandErrorInfo, IslandOp } from './api';
 import { POSE_CORRECTION_MAX_ANGLE, POSE_CORRECTION_MAX_DISTANCE, POSE_CORRECTION_MAX_RATE, POSE_CORRECTION_MAX_SPEED } from './api';
 import { restoreMemberBytes } from './codec';
 import { applyCaptureOp, applyMergeOp, applyReleaseOp } from './docking';
-import type { IslandImpl, Rec } from './island';
+import { blast } from './breakage';
+import { issue } from './divisions';
+import type { IslandImpl } from './island';
+import { adopt, afterStructureChange, depart, fresh, posed, wake, type Rec } from './members';
+import { envAt, holdsReference, rebaseTo } from './reference';
+import { pushEvents, pushOp } from './report';
+import { wakeUnsupported } from './rest';
+import { reseat } from './seats';
+import { settled } from './step';
+import { voidShadows } from './twins';
 
 /** Thrown by `applyOp`, `applyReported` and `decodeIsland`: the data does not fit the state or the codec. */
 export class IslandOpError extends Error {
@@ -118,7 +127,7 @@ function memberAt(island: IslandImpl, slot: number, vesselId: string | undefined
   const rec = vesselId === undefined ? island.recs[slot] : (island.rec(vesselId) ?? undefined);
   if (!rec) throw new IslandOpError('slot', vesselId === undefined ? `no member at slot ${slot} (the island has ${island.recs.length})` : `no member "${vesselId}"`);
   // An Armed member's own state is evaluated when it is read: an operation reads it at the island's tick.
-  island.opAccess.fresh(rec);
+  fresh(island, rec);
   return rec;
 }
 
@@ -126,6 +135,11 @@ function sameIds(got: readonly Vessel[], stated: readonly string[]): boolean {
   if (got.length !== stated.length) return false;
   for (let i = 0; i < got.length; i++) if (got[i]!.id !== stated[i]) return false;
   return true;
+}
+
+/** An operation divided a member: a seat goes with its craft, as at every division the island makes itself. */
+function seatPieces(island: IslandImpl, rec: Rec, pieces: readonly Rec[]): void {
+  if (pieces.length > 0 && island.seats.size > 0) reseat(island, rec, pieces, null);
 }
 
 /**
@@ -136,64 +150,63 @@ export function applyIslandOp(island: IslandImpl, op: IslandOp, vesselId?: strin
   const checksum = executeIslandOp(island, op, vesselId);
   // An operation applied on a control tick changes what the island's upkeep derived there from its members (the
   // armed margins, the pairs still overlapping, the watch flags): they are derived again from what it left.
-  island.opAccess.settled();
+  settled(island);
   return checksum;
 }
 
 /** Execute one operation WITHOUT deriving the island's margins, pairs and watch flags again: for the island's own upkeep, which derives them itself when it has made all its operations (fragment merging). */
 export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: string | undefined): IslandOpChecksum | null {
-  const access = island.opAccess;
   const tick = island.tick;
   switch (op.op) {
     case 'split': {
       const rec = memberAt(island, op.slot, vesselId);
-      access.wake(rec);
+      wake(island, rec);
       const v = rec.vessel;
       const id = v.id;
       for (const i of op.cutJoints) {
         if (!Number.isInteger(i) || i < 0 || i >= v.parts.length) throw new IslandOpError('joint', `vessel "${v.id}" has no part ${i}`);
         if (v.parts[i]!.parent < 0) throw new IslandOpError('joint', `part ${i} of vessel "${v.id}" is a root: there is no joint to its parent`);
       }
-      const ctx: StepContext = { ut: island.ut, env: access.envOf(rec), instant: false, events: [], spawned: [] };
+      const ctx: StepContext = { ut: island.ut, env: envAt(island, rec, island.ut), instant: false, events: [], spawned: [] };
       const created = separateVessel(v, op.cutJoints, [], ctx);
       // The island issues the ids of the pieces (and the member's own, when it is one craft now) BEFORE they are held against the operation's.
-      access.issue(rec, id, created, ctx.events);
+      issue(island, rec, id, created, ctx.events, undefined);
       if (!sameIds(created, op.newVesselIds)) throw new IslandOpError('ids', `the split of "${id}" made [${created.map((x) => x.id).join(', ')}], the operation states [${op.newVesselIds.join(', ')}]`);
-      access.pushEvents(ctx.events);
-      access.reseat(rec, created.map((s) => access.adopt(s, rec)));
-      access.afterStructureChange(rec);
+      pushEvents(island, ctx.events);
+      seatPieces(island, rec, created.map((s) => adopt(island, s, rec)));
+      afterStructureChange(island, rec);
       const checksum = checksumOfVessel(v);
-      access.pushOp({ tick, vesselId: id, body: op, checksum });
+      pushOp(island, { tick, vesselId: id, body: op, checksum });
       return checksum;
     }
     case 'destroy': {
       const rec = memberAt(island, op.slot, vesselId);
-      access.wake(rec);
+      wake(island, rec);
       const v = rec.vessel;
       const id = v.id;
       for (const i of op.parts) if (!Number.isInteger(i) || i < 0 || i >= v.parts.length) throw new IslandOpError('joint', `vessel "${v.id}" has no part ${i}`);
-      const ctx: StepContext = { ut: island.ut, env: access.envOf(rec), instant: false, events: [], spawned: [] };
+      const ctx: StepContext = { ut: island.ut, env: envAt(island, rec, island.ut), instant: false, events: [], spawned: [] };
       destroyParts(v, op.parts, op.cause, ctx);
-      access.issue(rec, id, ctx.spawned, ctx.events);
-      access.pushEvents(ctx.events);
-      access.reseat(rec, ctx.spawned.map((s) => access.adopt(s, rec)));
+      issue(island, rec, id, ctx.spawned, ctx.events, undefined);
+      pushEvents(island, ctx.events);
+      seatPieces(island, rec, ctx.spawned.map((s) => adopt(island, s, rec)));
       const gone = v.destroyed || v.parts.length === 0;
       const checksum = gone ? null : checksumOfVessel(v);
-      access.pushOp({ tick, vesselId: id, body: op, checksum });
+      pushOp(island, { tick, vesselId: id, body: op, checksum });
       // An exploding tank reaches the other members: made by every holder of the island from the state the
       // operation is applied to (a joint it breaks is the authoritative island's next operation).
-      access.blast(rec, ctx.events, ctx.spawned);
-      if (gone) access.depart(rec, 'destroyed');
-      else access.afterStructureChange(rec);
+      blast(island, rec, ctx.events, ctx.spawned, false);
+      if (gone) depart(island, rec, 'destroyed', island.ut);
+      else afterStructureChange(island, rec);
       return checksum;
     }
     case 'add': {
       const vessel = decodeBlob(island, op.vessel.bytes, op.vessel.encoding);
       if (vessel.id !== op.vesselId) throw new IslandOpError('ids', `the blob holds vessel "${vessel.id}", the operation states "${op.vesselId}"`);
       island.add(vessel);
-      access.arrive(vessel.id);
+      island.report.arrivals.push({ vesselId: vessel.id, fromVesselId: vessel.id });
       const checksum = checksumOfVessel(vessel);
-      access.pushOp({ tick, vesselId: vessel.id, body: op, checksum });
+      pushOp(island, { tick, vesselId: vessel.id, body: op, checksum });
       return checksum;
     }
     case 'capture': {
@@ -201,7 +214,7 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       const a = memberAt(island, op.a, vesselId);
       applyCaptureOp(island, op, a);
       const checksum = checksumOfVessel(a.vessel);
-      access.pushOp({ tick, vesselId: a.vessel.id, body: op, checksum });
+      pushOp(island, { tick, vesselId: a.vessel.id, body: op, checksum });
       return checksum;
     }
     case 'release': {
@@ -209,22 +222,22 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       const id = a.vessel.id;
       applyReleaseOp(island, op, a);
       const checksum = a.removed ? null : checksumOfVessel(a.vessel);
-      access.pushOp({ tick, vesselId: id, body: op, checksum });
+      pushOp(island, { tick, vesselId: id, body: op, checksum });
       return checksum;
     }
     case 'merge': {
       const base = memberAt(island, op.base, vesselId);
       const id = base.vessel.id;
-      access.wake(base);
+      wake(island, base);
       applyMergeOp(island, op, base);
       const checksum = checksumOfVessel(base.vessel);
-      access.pushOp({ tick, vesselId: id, body: op, checksum });
+      pushOp(island, { tick, vesselId: id, body: op, checksum });
       return checksum;
     }
     case 'remove': {
       const rec = memberAt(island, op.slot, vesselId);
-      access.pushOp({ tick, vesselId: rec.vessel.id, body: op, checksum: null });
-      access.depart(rec, op.reason === 'destroyed' ? 'destroyed' : op.reason === 'removed' ? 'removed' : 'left');
+      pushOp(island, { tick, vesselId: rec.vessel.id, body: op, checksum: null });
+      depart(island, rec, op.reason === 'destroyed' ? 'destroyed' : op.reason === 'removed' ? 'removed' : 'left', island.ut);
       return null;
     }
     case 'rebase': {
@@ -233,12 +246,12 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       if (!v3.isFinite(op.r) || !v3.isFinite(op.v) || !Number.isInteger(op.tick)) throw new IslandOpError('frame', 'the reference state is not finite, or its epoch is no whole tick');
       // The orbit is the one through r, v AT ITS EPOCH. A replica that holds it already (it rebased by the same rule)
       // has nothing to do, at whatever tick it stands; one that does not takes it at the epoch's tick and at no other.
-      if (!access.holdsReference(op.r, op.v, op.tick)) {
+      if (!holdsReference(island, op.r, op.v, op.tick)) {
         if (op.tick !== tick) throw new IslandOpError('tick', `the reference orbit is of tick ${op.tick}, the island stands at ${tick}`, op.tick);
-        access.rebaseTo({ r: op.r, v: op.v }, anchor);
+        rebaseTo(island, { r: op.r, v: op.v }, anchor);
       }
       const checksum = checksumOfVessel(anchor.vessel);
-      access.pushOp({ tick, vesselId: anchor.vessel.id, body: op, checksum });
+      pushOp(island, { tick, vesselId: anchor.vessel.id, body: op, checksum });
       return checksum;
     }
     case 'outcome': {
@@ -247,12 +260,12 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       restoreMemberBytes(island, rec, op.member);
       rec.controllable = isControllable(rec.vessel);
       const checksum = checksumOfVessel(rec.vessel);
-      access.pushOp({ tick, vesselId: rec.vessel.id, body: op, checksum });
+      pushOp(island, { tick, vesselId: rec.vessel.id, body: op, checksum });
       return checksum;
     }
     case 'pose': {
       const rec = memberAt(island, op.slot, vesselId);
-      access.wake(rec);
+      wake(island, rec);
       const v = rec.vessel;
       if (!v3.isFinite(op.r) || !v3.isFinite(op.v) || !v3.isFinite(op.w) || ![op.q.x, op.q.y, op.q.z, op.q.w].every(Number.isFinite)) throw new IslandOpError('bound', 'the pose is not finite');
       const q = quat.normalize(op.q);
@@ -265,9 +278,9 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       v.v = v3.clone(op.v);
       v.q = { x: op.q.x, y: op.q.y, z: op.q.z, w: op.q.w };
       v.w = v3.clone(op.w);
-      access.posed(rec, moved);
+      posed(island, rec, moved);
       const checksum = checksumOfVessel(v);
-      access.pushOp({ tick, vesselId: v.id, body: op, checksum });
+      pushOp(island, { tick, vesselId: v.id, body: op, checksum });
       return checksum;
     }
     case 'replace': {
@@ -275,8 +288,9 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       const vessel = decodeBlob(island, op.vessel.bytes, op.vessel.encoding);
       if (vessel.id !== rec.vessel.id) throw new IslandOpError('ids', `the blob holds vessel "${vessel.id}", ${vesselId === undefined ? `slot ${op.slot} holds` : 'the operation names'} "${rec.vessel.id}"`);
       // The record stays (its seat, its tick of birth, its place in every pair list): the vessel's whole state is the blob's.
-      access.wake(rec);
-      access.dropOutcome(rec);
+      wake(island, rec);
+      // (The member's whole state is sent this way: its `outcome` operation is not written.)
+      island.outcomes.delete(rec);
       rec.vessel = vessel;
       // (A weld is a `remove` and this `replace`: the welded vessel's bytes state its parts' origins and counts, and nothing
       // else of the weld is anyone's to remember - src/sim/vessel/ident.ts.)
@@ -285,9 +299,9 @@ export function executeIslandOp(island: IslandImpl, op: IslandOp, vesselId: stri
       rec.railsEvent = null;
       rec.mode = rec.vessel.hold !== null ? 'landed' : 'integrated';
       rec.coastTime = 0;
-      access.afterStructureChange(rec);
+      afterStructureChange(island, rec);
       const checksum = checksumOfVessel(rec.vessel);
-      access.pushOp({ tick, vesselId: vessel.id, body: op, checksum });
+      pushOp(island, { tick, vesselId: vessel.id, body: op, checksum });
       return checksum;
     }
   }
@@ -302,4 +316,35 @@ export function decodeBlob(island: IslandImpl, bytes: Uint8Array, encoding: 'raw
     if (e instanceof IslandOpError) throw e;
     throw new IslandOpError('vessel', e instanceof Error ? e.message : String(e));
   }
+}
+
+// ---- the operations an island is given (`Island.applyOp`, `applyReported`)
+
+export function applyOp(island: IslandImpl, op: IslandOp): IslandOpChecksum | null {
+  voidShadows(island);
+  const checksum = applyIslandOp(island, op);
+  wakeUnsupported(island);
+  return checksum;
+}
+
+export function applyReported(island: IslandImpl, op: AppliedOp): IslandOpChecksum | null {
+  if (op.tick !== island.tick) throw new IslandOpError('tick', `the operation "${op.body.op}" on "${op.vesselId}" is stamped ${op.tick}, the island stands at ${island.tick}`, op.tick);
+  // Its own copy: the operation this island made itself in the step that brought it here.
+  const mine = island.own.findIndex((x) => sameOperation(x, op));
+  if (mine >= 0) return island.own.splice(mine, 1)[0]!.checksum;
+  // An island restored from its bytes does not remember its last step: when the vessels a split states it makes
+  // are members already, the separation has been made here.
+  const b = op.body;
+  if (b.op === 'split' && b.newVesselIds.length > 0 && b.newVesselIds.every((id) => island.byVesselId.has(id))) return checksumOf(island, op.vesselId);
+  island.applyingReported = true;
+  try {
+    return applyIslandOp(island, b, op.vesselId);
+  } finally {
+    island.applyingReported = false;
+  }
+}
+
+export function checksumOf(island: IslandImpl, vesselId: string): IslandOpChecksum | null {
+  const rec = island.member(vesselId) as Rec | null;
+  return rec ? checksumOfVessel(rec.vessel) : null;
 }

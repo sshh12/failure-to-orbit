@@ -1,6 +1,6 @@
 /**
  * FRAGMENT MERGING UNDER THE ISLAND'S VESSEL BUDGET (the lead's note of 2026-12-01; the simulation's half:
- * `weldDebris` of src/sim/vessel/weld.ts, `IslandImpl.mergeFragments`, `Island.protect`).
+ * `weldDebris` of src/sim/vessel/weld.ts, `mergeFragments` of src/sim/island/welds.ts, `Island.protect`).
  *
  *  - THE WELD: two free pieces with a relative velocity and their own spins become one rigid object: the mass,
  *    the centre of mass, the linear momentum and the angular momentum about the common centre of mass are the

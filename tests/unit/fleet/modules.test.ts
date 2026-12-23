@@ -14,7 +14,7 @@ import { armPort, portConditions, portModulesOf, portStateAt, refreshPortStates 
 import { givesCommandAuthority, hasCommandAuthority, isRemoteCapable } from '@/sim/vessel/modules/remoteCommand';
 import { structureOf } from '@/sim/vessel/structure';
 import type { Vessel } from '@/sim/vessel/types';
-import { updateEngines } from '@/sim/vessel/modules/engine';
+import { moduleStep, pushModules } from '@/sim/vessel/modules/registry';
 
 let defs: DefLibrary;
 beforeAll(async () => {
@@ -53,7 +53,7 @@ describe('a stage that turns on its thrusters', () => {
     v.rcsEnabled = true;
     computeAuthority(v, st);
     for (const [pitch, yaw] of [[1, 1], [1, -1], [-1, 1]] as const) {
-      const { tx, ty, tz } = applyActuators(v, st, pitch, 0, yaw, { x: 0, y: 0, z: 0 }, 0, 0, []);
+      const { tx, ty, tz } = applyActuators(v, st, pitch, 0, yaw, { x: 0, y: 0, z: 0 }, { ...moduleStep, events: [] });
       expect(Math.sign(tx)).toBe(pitch);
       expect(Math.sign(tz)).toBe(yaw);
       expect(Math.abs(ty)).toBeLessThan(0.02 * Math.abs(tx));
@@ -65,12 +65,12 @@ describe('the nuclear engine spools slowly', () => {
   it('Canopus-N: about 95 % of full thrust 20 s after the lever opens, under 5 % 30 s after it closes', () => {
     const v = assembleVessel(defs, 'meridian-albatross', { stagesAlreadyFired: 4 });
     const st = structureOf(v);
-    const ntr = st.engines.filter((e) => e.def.propellants.length === 1 && e.def.propellants[0]!.resource === 'LH2');
+    const ntr = st.fitted.engine.filter((e) => e.def.propellants.length === 1 && e.def.propellants[0]!.resource === 'LH2');
     expect(ntr).toHaveLength(3);
     const full = ntr.reduce((s, e) => s + e.def.thrustVac, 0);
     const run = (lever: number, seconds: number): number => {
       let out = 0;
-      for (let t = 0; t < seconds * 120; t++) out = updateEngines(v, st, lever, 0, 1 / 120, t / 120, []).thrust;
+      for (let t = 0; t < seconds * 120; t++) out = pushModules(v, st, { ...moduleStep, lever, dt: 1 / 120, ut: t / 120, events: [] }).thrust;
       return out;
     };
     expect(run(1, 1) / full).toBeLessThan(0.2);

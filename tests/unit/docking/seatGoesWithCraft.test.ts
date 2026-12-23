@@ -1,5 +1,5 @@
 /**
- * A SEAT GOES WITH ITS CRAFT (the lead's rule of 2026-12-08 on review 2's finding 1; `IslandImpl.reseat`): at EVERY
+ * A SEAT GOES WITH ITS CRAFT (the lead's rule of 2026-12-08 on review 2's finding 1; `reseat` of src/sim/island/seats.ts): at EVERY
  * division of a vessel - an undock, a staging, a decoupling, a break - every seat that was in it is recorded in the
  * piece that holds HER CRAFT'S COMMAND PART, at the helm there if that piece has nobody at its helm; and the vessel she
  * left has no lever of hers: nobody's levers reach a vessel whose helm has gone (closed).

@@ -92,7 +92,7 @@ describe('four containers one on another', () => {
     const island = heldHull(s, 'earth');
     const ids = stackOn(s, 'earth', island, FOUR);
     run(island, 1);
-    expect((island as IslandImpl).contactMemory().length).toBeGreaterThanOrEqual(4);
+    expect((island as IslandImpl).pass.memory().length).toBeGreaterThanOrEqual(4);
     const copy = decodeIsland(s.deps, island.encode());
     expect(copy.hash()).toBe(island.hash());
     for (let i = 0; i < 4 * 120; i++) {
