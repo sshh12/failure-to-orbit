@@ -1182,7 +1182,7 @@ export interface NearOptions {
   nearBand?: number;
   /** An island whose reach time to another owner's vessel is at most this is warm: its pilots' controls are sent, s (7.3). Absent: `limits.nearWarmTau`. */
   warmTau?: number;
-  /** False: the far band is not due, and nothing of it is looked at or stated. */
+  /** False: the far band is not due, and nothing that it states is looked at. */
   far?: boolean;
   attitude: NearAttitude;
 }
@@ -2507,7 +2507,7 @@ export class IslandStream implements HostListener {
       if (!at) origins.set(origin, (at = origin.tick === tick ? { r: origin.r, v: origin.v } : propagate(makeOrbit(bodyId, mu, origin.r, origin.v, origin.tick / TPS), tick / TPS)));
       return at;
     };
-    const place = (island: number, own: NearOrigin | null, vessel: Vessel, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null, piloted: boolean): void => {
+    const place = (island: number, own: NearOrigin | null, vessel: Vessel, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null, piloted: boolean, resting = false): void => {
       const distance = v3.dist(s.r, me.r);
       if (distance > reach && !piloted && vessel.id !== pilot!.target) return;
       const coarse = distance > nearBand;
@@ -2524,7 +2524,7 @@ export class IslandStream implements HostListener {
         out.origins.push({ type: 'nearOrigin', island, bodyId, tick: origin.tick, r: { ...origin.r }, v: { ...origin.v } });
       }
       used.add(island);
-      (coarse ? far : near).push(nearVesselOf(vessel, island, s, at, coarse, controls, o.attitude));
+      (coarse || resting ? far : near).push(nearVesselOf(vessel, island, s, at, coarse, controls, o.attitude));
     };
     for (const other of this.host.islands.values()) {
       if (other.id === h.id || other.clockId !== h.clockId || other.island.bodyId !== bodyId) continue;
@@ -2536,17 +2536,18 @@ export class IslandStream implements HostListener {
       for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), warm && m.pilot !== null ? wireControlsOf(other.island, m) : null, m.pilot !== null);
     }
     const outside = this.host.far(h.clockId);
-    // (Of what rests out there: what stands within reach, and what is followed wherever it is.)
+    // WHAT RESTS IS STATED AT THE FAR BAND'S RATE HOWEVER NEAR IT STANDS, on the grid of its distance: it does not move
+    // between two samples. (What stands within reach, and what is followed wherever it is.)
     const shown = new Set<FarObject>();
-    const followed = [pilot!.target, ...(clock?.vessels ?? [])];
-    for (const id of [...u.resting.near(bodyId, me.r, tick, (farDue ? reach : Math.min(reach, nearBand)) + 2 * u.resting.widestOn(bodyId)), ...followed]) {
+    const followed = farDue ? [pilot!.target, ...(clock?.vessels ?? [])] : [];
+    for (const id of [...(farDue ? u.resting.near(bodyId, me.r, tick, reach + 2 * u.resting.widestOn(bodyId)) : []), ...followed]) {
       const obj = id !== null ? outside.find(id) : null;
       if (obj?.resting) shown.add(obj);
     }
     for (const obj of shown.size > 0 ? [...outside.moving, ...shown].sort((a, b) => a.order - b.order) : outside.moving) {
       if (obj.removed || obj.bodyId !== bodyId) continue;
       // (On its conic at this tick, wherever the far set last brought it to.)
-      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null, u.pilotsAboard(obj.vessel.id).length > 0);
+      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null, u.pilotsAboard(obj.vessel.id).length > 0, obj.resting);
     }
     // (Which orbits are still used is known when both bands were looked at.)
     if (farDue) for (const island of [...f.nearOrigins.keys()]) if (!used.has(island)) f.nearOrigins.delete(island);

@@ -2453,7 +2453,8 @@ export interface NearVessel {
 }
 
 /**
- * Server -> client, 10 Hz within 20 km (`band: 'near'`) and 2 Hz beyond (`'far'`): the near tier (14, tier B).
+ * Server -> client, 10 Hz within 20 km (`band: 'near'`) and 2 Hz beyond (`'far'`): the near tier (14, tier B). What stands
+ * at rest outside every island is in the `far` band's message at any distance (each vessel says its own grid, `coarse`).
  * The two bands are separate messages, each superseding only its own band. (`band` is an addition to 13.3.)
  */
 export interface NearMessage {

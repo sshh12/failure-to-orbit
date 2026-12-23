@@ -92,17 +92,16 @@ describe('a field of parked ships', () => {
     const within = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 9_000; });
     expect(within.length).toBeGreaterThan(3);
     expect(within.length).toBeLessThan(ids.length);
-    expect(tier.near!.vessels.map((v) => v.vesselId).sort()).toEqual([...within, 'mark'].sort());
-    // Between two samples of the far band only what stands close is stated; the far band states the others when it is due.
+    expect([...(tier.near?.vessels ?? []), ...tier.far!.vessels].map((v) => v.vesselId).sort()).toEqual([...within, 'mark'].sort());
+    // A parked ship does not move between two samples: it is stated when the slow band is due, to the millimetre while it stands close.
     const feed = new HostMessages(rg.host);
     const close = ids.filter((id) => { const at = rg.host.farObject(id)!; return v3.dist(rg.host.farStateAt(at.far, at.object, tick).r, me) <= 5_000; });
     const options = { reach: 9_000, nearBand: 5_000, attitude: nearAttitude };
-    const between = feed.near('ann', { ...options, far: false });
-    expect(between.near!.vessels.map((v) => v.vesselId).sort()).toEqual([...close].sort());
-    expect(between.far).toBeNull();
+    expect(feed.near('ann', { ...options, far: false })).toEqual({ origins: [], near: null, far: null });
     const due = feed.near('ann', { ...options, far: true });
-    expect(due.near!.vessels.map((v) => v.vesselId).sort()).toEqual([...close].sort());
-    expect(due.far!.vessels.map((v) => v.vesselId).sort()).toEqual([...within.filter((id) => !close.includes(id)), 'mark'].sort());
+    expect(close.length).toBeGreaterThan(1);
+    expect(due.far!.vessels.filter((v) => !v.coarse).map((v) => v.vesselId).sort()).toEqual([...close].sort());
+    expect(due.far!.vessels.map((v) => v.vesselId).sort()).toEqual([...within, 'mark'].sort());
   });
 
   it('is not looked at by those who fly elsewhere, nor by a universe with nobody in it', async () => {
