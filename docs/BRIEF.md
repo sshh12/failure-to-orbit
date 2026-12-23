@@ -2,6 +2,46 @@
 
 The newest section wins where they differ.
 
+## 2026-12-23: vehicles, colonies, any device
+
+> For this next pass build and test this with a large workflow(s). If architecture doesn't support these cleanly refactor
+> as you go. avoid overfitting privatives as we'll surely expand the game to be even more real and immersive. You have many
+> credits to work in parallel.
+>
+> - auto pilot should be non mission specific and let you pick a target, e.g. orbit height, some body in the solar system,
+>   landing on a specific body, a ship to dock with. tell you the odds and then take you through step by step controlling
+>   your own staging, thrust, waypoints, etc. it can be disengaged and re-engaged and autopilot works around what it can
+>   work with/current state.
+> - loading should take around <10s to first ~playable/clickable on any modern device (gaming pc to like a recent
+>   iphone/pixel, we should prob test a grid of devices and network configs, for mobile minimally it should prob work as a
+>   installable pwa). it should look good and then get better as things load in as needed. even better if we can lean on
+>   server-side where feasible to simplify and really wow factory. if the device supports it, still expect AAA photorealism
+>   sometime after starting. we should support mobile in the same universe/server and really think the right game controls
+>   that work for those devices.
+> - we should support air / water / ground vehicles to the level of quality, photo, animation, and physics realism as if
+>   that was the main game. they should function for all the various environments possible in the game. For now can keep
+>   models simple so we can loop iterate to refine them to hyper real in a future pass. we should also support standing
+>   structures and space stations, e.g. build a full colony on the moon with a garage of ridable vehicles. when we build
+>   the crafts we should study real ones, sound designs, collision behaviors, etc. also think through the right space craft
+>   shapes to actually support bringing them over and how unloading/piloting/driving mechanics work. in the future we might
+>   even support mining/built launch pads/etc level of gameplay as well as EVAs/walking around. We may also allow
+>   building/customizing vehicles/crafts in some way.
+>
+> as an e2e test we should be able to autopilot several parallel missions (as if we were a player doing it) on the main prod
+> server that ship and assemble a space station in orbit and a plausible colony on the moon. then i can like fly there in
+> some god/observer mode to inspect it.
+>
+> another e2e: walk along the deck of an aircraft carrier controlled by another player going in the sea. Take and fly an
+> aircraft from the deck and land onto another carrier unmanned, take it over and steer it to a dock, walk from dock to a
+> jeep, then drive to airfield, take plane to land near a rocket pad, then get into that rocket (actually climb the ladder
+> etc on the pad), and dock with a friends fuel resupply in low orbit, refuel, then go and land on the moon. No loading
+> screens or menus in between.
+>
+> another e2e: a team of 10 players builds a full little town colony on the moon all from launches from earth. The pods
+> interconnect so you can walk within airlock for a garden, solar, lunar craft pad, etc. almost feels star citizen level
+> but all built and shipped over with auto pilot. We prob need to allow these structures/parked things to persist much
+> longer on log out.
+
 ## 2026-12-21: the pivot to an MVP
 
 > - for now lets focus on getting the game e2e playable multiplayer and hosted (less/pause on planet set, minor graphics
