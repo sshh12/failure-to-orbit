@@ -159,7 +159,7 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 
 - A cold server reads about 107 MB of ground; on Railway it is healthy after 3 to 4 s and serves after 6. A deploy under two pilots
   at full thrust cost them 2 to 3 s of connection and nothing of their flight.
-- The start of the page, measured on the local production build with an emulated link, one run each before and two now (the
+- The start of the page, measured on the local production build with an emulated link, one run each before and three now (the
   slower is given; the live site adds its own distance). A script presses every key at once, so a player's own pauses take the
   wait off the last step. "Before" is the page that loaded everything ahead of its key.
 
@@ -167,7 +167,7 @@ Measured on a development PC with real clients at full throttle; Railway's proce
   |---|---|---|---|---|
   | The title's key can be used | 18.8 s, 81 MB | 2.9 s, 2 MB | 75.1 s, 73 MB | 4.3 s, 1.8 MB |
   | The launch is asked for | 22 s, 101 MB | 5.6 s, 20 MB | 76.8 s, 74 MB | 6.8 s, 2 MB |
-  | The ship answers its pilot | 31.8 s, 161 MB | 21.3 s, 94 MB | 129.9 s, 135 MB | 34.6 s, 32 MB |
+  | The ship answers its pilot | 31.8 s, 161 MB | 21.3 s, 94 MB | 129.9 s, 135 MB | 36.4 s, 37 MB |
   | A return visit's key | 13.2 s | 1.8 s | 21.9 s | 2.2 s |
 
   Again: `START_RUN=<name> npm run stack -- --page=build --fresh -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test
