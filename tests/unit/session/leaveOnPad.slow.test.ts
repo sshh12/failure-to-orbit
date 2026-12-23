@@ -152,6 +152,7 @@ describe("THE LINE IS THE PAD'S CLEARANCE (the rules' pads.clearAltitude and pad
     let descending = false;
     let lever = 1;
     let steps = 0;
+    let standing = 0;
     for (; steps < 120 * 120; steps++) {
       const s = sim.peek();
       const r = s.readouts;
@@ -159,10 +160,11 @@ describe("THE LINE IS THE PAD'S CLEARANCE (the rules' pads.clearAltitude and pad
       top = Math.max(top, h);
       if (!descending) full = Math.max(full, r.twr);
       if (!descending && h > 6) descending = true;
-      // Down: in contact with the ground again.
-      if (descending && s.vessels.find((v) => v.id === id)?.situation === 'landed') break;
+      // Down: it has stood for half a second (it slides along its clamps on its way down between them: contact is not enough).
+      standing = descending && s.vessels.find((v) => v.id === id)?.situation === 'landed' && Math.abs(r.verticalSpeed) < 0.02 ? standing + 1 : 0;
+      if (standing > 60) break;
       if (descending) {
-        const wanted = h > 3 ? -1.2 : -0.4;
+        const wanted = h > 3 ? -1.2 : -0.8;
         // The share of full thrust that gives the wanted acceleration, and the lever that asks for it (least share 0.5).
         const share = (1 + (wanted - r.verticalSpeed) / 9.81) / full;
         lever = share >= 0.5 ? Math.min(1, 2 * share - 1 + 1e-3) : share > 0.3 ? 1e-3 : 0;
@@ -172,8 +174,7 @@ describe("THE LINE IS THE PAD'S CLEARANCE (the rules' pads.clearAltitude and pad
     }
     expect(descending, 'it climbed').toBe(true);
     expect(top).toBeGreaterThan(6);
-    // Down on its pad again where it stood (on what its clamps left there, a metre or two over its place in them): the
-    // engines shut down, ten seconds on the ground.
+    // Down on its pad again where it stood, between its clamps: the engines shut down, ten seconds on the ground.
     sim.setControls(controls());
     for (let k = 0; k < 120 * 10; k++) sim.step();
     const now = sim.peek();
@@ -182,7 +183,7 @@ describe("THE LINE IS THE PAD'S CLEARANCE (the rules' pads.clearAltitude and pad
     const radius = defs.bodies[back.bodyId]!.radius;
     const away = radius * Math.hypot(now.readouts.latitude - start.latitude, Math.cos(start.latitude) * (now.readouts.longitude - start.longitude));
     expect(away, 'metres from where it stood').toBeLessThan(5);
-    expect(now.readouts.altitudeRadar - h0, 'metres over where it stood').toBeLessThan(3);
+    expect(Math.abs(now.readouts.altitudeRadar - h0), 'metres from the height it stood at').toBeLessThan(1);
     expect(Math.abs(now.readouts.verticalSpeed)).toBeLessThan(0.5);
     expect(shipOf(sim, id)!.liftoffTick, 'it lifted off').not.toBeNull();
     expect(padOf(sim, pad), 'it never cleared its pad: the pad is its').toMatchObject({ state: 'occupied', vesselId: id });
