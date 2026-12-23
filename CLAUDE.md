@@ -27,4 +27,6 @@ structural; `docs/ROADMAP.md` says what must stay possible; `docs/OPERATIONS.md`
 ## Data
 
 `data/tiles`, `data/packs` and `data/sky` are git-ignored, large, and the only local master copies. Never run a script that
-walks or edits `data/` without excluding them, and never delete a directory that contains a link into them.
+walks or edits `data/` without excluding them, and never delete a directory that contains a link into them. Worktrees are
+made and removed with `node tools/dev/worktree.mjs add|remove <name>`; **never call `git worktree remove`**: it empties the
+masters through the links.

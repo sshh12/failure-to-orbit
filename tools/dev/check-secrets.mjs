@@ -11,13 +11,12 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mainCheckout, repoRoot } from './mainCheckout.mjs';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const MAX_BYTES = 64 * 1024 * 1024;
 
 function readSecrets() {
-  const envPath = path.join(repoRoot, '.env');
+  const envPath = path.join(mainCheckout(), '.env');
   if (!fs.existsSync(envPath)) return [];
   const out = [];
   for (const raw of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
