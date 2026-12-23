@@ -101,6 +101,12 @@ for (const [w, h] of SIZES) {
       await look('hub-settings-display');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => window.__shell!.hooks().settings === 'list');
+      await press(page, 'ArrowDown', undefined, 'sec-sound');
+      await press(page, 'Enter');
+      await page.waitForFunction(() => window.__shell!.hooks().settings === 'sound');
+      await look('hub-settings-sound');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => window.__shell!.hooks().settings === 'list');
       await press(page, 'ArrowDown', undefined, 'sec-controls');
       await press(page, 'ArrowDown', undefined, 'sec-callsign');
       await press(page, 'Enter');

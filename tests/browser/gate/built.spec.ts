@@ -173,7 +173,7 @@ async function session(browser: import('@playwright/test').Browser, policy: Poli
   const t0 = Date.now();
   let flew = false;
   try {
-    await page.goto(appUrl('/?pilot=1&governor=off&mute=1&capturepill=0&pilotlabel=0'));
+    await page.goto(appUrl('/?scenario=lunar-direct&pilot=1&governor=off&mute=1&capturepill=0&pilotlabel=0'));
     await page.waitForFunction(() => window.__app !== undefined && window.__app.brief().throttle > 0.5 && window.__app.brief().verticalSpeed > 1, undefined, { timeout: 300_000 });
     flew = true;
     await page.waitForTimeout(5000);

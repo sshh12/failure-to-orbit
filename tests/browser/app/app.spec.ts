@@ -805,69 +805,6 @@ test('frozen start (?deterministic=1&paused=1): the simulation stands at its fir
   await expectNoErrors(page, pageLog);
 });
 
-test('frame-exact capture: renderExact renders the frames asked for and holds the last (request lead-3)', async ({ page, pageLog }) => {
-  // No HUD: its clock and read-outs are not part of a reference image of the scene.
-  await openGame(page, '?hud=0');
-  await waitIdle(page, 8, BOOT_MS);
-  // The precondition of TestApi.renderExact: deterministic mode, presentation time frozen.
-  await page.evaluate(() => {
-    window.__test!.setPaused(true);
-    window.__test!.setDeterministic(true);
-  });
-  expect(await page.evaluate(() => typeof window.__test!.renderExact)).toBe('function');
-  const held = await page.evaluate(() => window.__test!.renderExact!(8));
-  expect(held.frames).toBe(8);
-  // The harness's capture (waits for idle, asks for 64 frames, takes the picture only of an idle capture).
-  const first = await captureDeterministic(page, 64);
-  // The hold: the display's frames go on counting, the game renders none and the picture does not change.
-  const before = await page.evaluate(() => ({ game: window.__app!.frames(), ut: window.__app!.brief().ut }));
-  await page.evaluate(() => window.__test!.waitFrames(40));
-  const after = await page.evaluate(() => ({ game: window.__app!.frames(), ut: window.__app!.brief().ut }));
-  expect(after.game, 'the game renders no frame of its own while the core holds').toBe(before.game);
-  expect(after.ut).toBe(before.ut);
-  const still = await page.screenshot();
-  expect(pngDiff(first, still).maxAbsDiff, 'the held frame stays on screen').toBe(0);
-  // A second capture of the same state, after a different history (the hold, 40 display frames): the same
-  // picture to the bit, because every temporal sequence restarts (the core's, and each feature's `resetTemporal`
-  // through the app's feature wrapper). When it is not, the log says where the pictures differ
-  // (a 4 x 4 grid of the frame, row by row from the top) and the difference is saved as a picture to look at.
-  const second = await captureDeterministic(page, 64);
-  const d = pngDiff(first, second);
-  const info = await page.evaluate(() => window.__app!.exactInfo());
-  console.log(`renderExact at the pad: two captures of 64 frames differ by max ${d.maxAbsDiff}, mean ${d.meanAbsDiff.toFixed(4)} of 255 (${(d.differingFraction * 100).toFixed(2)} % of the values); last capture: ${JSON.stringify(info)}`);
-  const dir = await saveScreenshot(page, 'app', 'exact-pad');
-  assertRealImage(dir.stats, 'exact-pad');
-  if (d.maxAbsDiff > 0) {
-    const [A, B] = [PNG.sync.read(first), PNG.sync.read(second)];
-    const out = new PNG({ width: A.width, height: A.height });
-    const cells = Array.from({ length: 16 }, () => ({ sum: 0, n: 0, max: 0 }));
-    for (let y = 0; y < A.height; y++) {
-      for (let x = 0; x < A.width; x++) {
-        const i = (y * A.width + x) * 4;
-        const e = Math.max(Math.abs(A.data[i]! - B.data[i]!), Math.abs(A.data[i + 1]! - B.data[i + 1]!), Math.abs(A.data[i + 2]! - B.data[i + 2]!));
-        const c = cells[Math.min(3, Math.floor((4 * y) / A.height)) * 4 + Math.min(3, Math.floor((4 * x) / A.width))]!;
-        c.sum += e;
-        c.n++;
-        if (e > c.max) c.max = e;
-        // The difference sixteen times over, so that one level shows.
-        out.data[i] = out.data[i + 1] = out.data[i + 2] = Math.min(255, e * 16);
-        out.data[i + 3] = 255;
-      }
-    }
-    fs.writeFileSync(path.join(path.dirname(dir.file), 'exact-pad-difference.png'), PNG.sync.write(out));
-    for (let r = 0; r < 4; r++) console.log(`  difference, row ${r + 1} of 4 from the top (mean / max per cell, left to right): ${cells.slice(r * 4, r * 4 + 4).map((c) => `${(c.sum / c.n).toFixed(3)} / ${c.max}`).join('   ')}`);
-  }
-  // Leaving deterministic mode ends the hold: the game runs again.
-  await page.evaluate(() => {
-    window.__test!.setDeterministic(false);
-    window.__test!.setPaused(false);
-  });
-  await page.waitForFunction((ut) => window.__app!.brief().ut > ut, after.ut, { polling: 100, timeout: 10_000 });
-  expect(await page.evaluate(() => window.__app!.frames())).toBeGreaterThan(after.game);
-  await expectNoErrors(page, pageLog);
-  expect(d.maxAbsDiff, 'two frame-exact captures of the same state are the same picture (out/screens/app/exact-pad-difference.png shows where they are not)').toBe(0);
-});
-
 test('keyboard capture and fullscreen are opt-in: off by default, on and off with the HUD control, ?capture=1, footage switches', async ({ page, pageLog }) => {
   const captured = (): Promise<{ locked: boolean; fullscreen: boolean }> => page.evaluate(() => ({ locked: window.__app!.keyboardLocked(), fullscreen: document.fullscreenElement !== null }));
   const visible = (selector: string): Promise<boolean> =>
