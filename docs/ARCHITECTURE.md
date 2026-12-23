@@ -183,7 +183,7 @@ A read the network failed is asked again for as long as it takes: nobody behind 
 |---|---|---|
 | Types, boundaries, fast units | `npm run check` | every commit, and CI |
 | All units, including slow ones | `npm run test:slow` | before a deploy |
-| Real server processes and Postgres | `npm run stack -- -- npm run test:net` | changes to server, net or client |
+| Real server processes and Postgres | `npm run test:net` | changes to server, net or client |
 | Two browsers against the stack | `npm run e2e:multiplayer` | changes to the player's path |
 | Full Earth-Moon-Earth flight | `npm run test:mission` | changes to the simulation |
 
