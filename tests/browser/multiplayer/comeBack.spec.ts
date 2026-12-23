@@ -6,8 +6,8 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
-import { hooks, key, settle, waitState } from '../app/menuDriver';
-import { arrive, BOOT_MS, choosesCallsign, inFlight, leave, ops, press, SHOTS, type Player } from './players';
+import { key, settle, waitState } from '../app/menuDriver';
+import { arrive, BOOT_MS, choosesCallsign, fliesShip, inFlight, leave, openShips, ops, press, SHOTS, type Player } from './players';
 
 const last = (page: Page) => page.locator('#fatal.visible');
 const ground = (page: Page) => page.evaluate(() => window.__app!.terrainResidency()!);
@@ -75,10 +75,8 @@ test('a player gets over ground that does not load, a lost graphics card and a f
   const orbit = { bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 40 };
   const { made } = await ops<{ made: { vesselId: string }[] }>('/ops/seed', { seeds: [{ form: 'vehicles', orbit, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId, name: 'Curlew' }] }] });
   const ship = made[0]!.vesselId;
-  for (let i = 0; i < 6 && (await hooks(page)).state !== 'hub/ships'; i++) await key(page, 'KeyE');
-  await press(page, `ship-${ship}`);
-  await inFlight(p);
-  expect(p.vesselId).toBe(ship);
+  await openShips(p);
+  await fliesShip(p, ship);
 
   // THE GRAPHICS CARD IS LOST: the page is loaded anew and she sits in her ship again.
   let loads = 0;

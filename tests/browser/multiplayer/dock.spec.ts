@@ -7,8 +7,8 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
-import { hooks, key, settle } from '../app/menuDriver';
-import { arrive, control, flight, inFlight, launch, leave, ops, press, SHOTS, type Player } from './players';
+import { key, settle } from '../app/menuDriver';
+import { arrive, control, fliesShip, flight, launch, leave, openShips, ops, SHOTS, takesShip, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
 
@@ -30,14 +30,6 @@ const aboard = (p: Player): Promise<{ id: string; owners: (string | null)[]; hel
     return { id: v.id, owners: v.crafts.map((c) => c.ownerCallsign).sort(), helm: v.helm.callsign };
   });
 
-/** Out of the ship they fly and into another of theirs. */
-async function takesShip(p: Player, vesselId: string): Promise<void> {
-  const { page } = p;
-  await leaves(p);
-  for (let i = 0; i < 6 && (await hooks(page)).state !== 'hub/ships'; i++) await key(page, 'KeyE');
-  await press(page, `ship-${vesselId}`);
-  await inFlight(p);
-}
 async function leaves(p: Player): Promise<void> {
   await p.page.bringToFront();
   await key(p.page, 'Escape', 'flightMenu');
@@ -129,10 +121,9 @@ test('two friends dock, share a ship through a change of the helm and a restart,
   await expect(card(ann)).toContainText('You have the helm.', { timeout: 15_000 });
   await picture(ann, 'dock-helm-passed');
   await bob.page.bringToFront();
-  for (let i = 0; i < 6 && (await hooks(bob.page)).state !== 'hub/ships'; i++) await key(bob.page, 'KeyE');
+  await openShips(bob);
   await saveScreenshot(bob.page, SHOTS, 'dock-my-ships-docked');
-  await press(bob.page, `ship-${shared.id}`);
-  await inFlight(bob);
+  await fliesShip(bob, shared.id);
   await expect(card(bob)).toContainText('ANNA has the helm.');
   await tap(bob, '=');
   await expect(card(bob)).toContainText('Press again to undock');

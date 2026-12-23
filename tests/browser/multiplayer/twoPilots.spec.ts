@@ -8,7 +8,7 @@
  */
 import { expect, openPage, saveScreenshot, test } from '../harness';
 import { heroSettled, hooks, key, settle, waitState } from '../app/menuDriver';
-import { arrive, BOOT_MS, control, flight, inFlight, launch, leave, press, sees, SHOTS, type Player } from './players';
+import { arrive, BOOT_MS, control, fliesShip, flight, inFlight, launch, leave, openShips, press, sees, SHOTS, type Player } from './players';
 
 /** `b`'s ship as `a` sees it: its distance from the body's centre, m. */
 const heightOf = async (a: Player, b: Player): Promise<number> => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.height ?? NaN;
@@ -128,13 +128,11 @@ test('two players launch side by side, see each other, survive a reload and a re
   await key(b.page, 'Escape', 'flightMenu');
   await expect(b.page.locator('[data-shell]')).toContainText('If it survives, it is saved in My Ships.');
   await leave(b);
-  for (let i = 0; i < 6 && (await hooks(b.page)).state !== 'hub/ships'; i++) await key(b.page, 'KeyE');
+  await openShips(b);
   await expect(b.page.locator(`[data-focus="ship-${b.vesselId}"]`)).toBeVisible({ timeout: 30_000 });
   await saveScreenshot(b.page, SHOTS, 'b-my-ships');
   const left = b.vesselId;
-  await press(b.page, `ship-${left}`);
-  await inFlight(b);
-  expect(b.vesselId, 'the ship that was left').toBe(left);
+  await fliesShip(b, left);
   await saveScreenshot(b.page, SHOTS, 'b-resumed');
   await sees(a, b);
 

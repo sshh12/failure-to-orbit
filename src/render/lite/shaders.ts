@@ -75,11 +75,14 @@ fn skyAt(dir: vec3f) -> vec3f {
 }
 struct Air { T: vec3f, L: vec3f }
 fn column(h0: f32, h1: f32, H: f32) -> f32 { let a = exp(-max(h0, 0.0) / H); let b = exp(-max(h1, 0.0) / H); let d = h1 - h0; if (abs(d) < 1.0) { return a; } return (a - b) * H / d; }
+fn through(rel: vec3f) -> vec3f {
+  let d = max(length(rel), 1e-3); let h0 = F.upv.w; let mu = dot(rel, F.zen.xyz) / d; let h1 = h0 + d * mu + 0.5 * d * d * (1.0 - mu * mu) / (F.fwd.w + h0);
+  return exp(-(F.rayleigh.rgb * (column(h0, h1, F.rayleigh.w) * d) + vec3f(F.mie.y * column(h0, h1, F.mie.z) * d)));
+}
 fn aerial(rel: vec3f) -> Air {
   if (F.zen.w == 0.0) { return Air(vec3f(1.0), vec3f(0.0)); }
   let d = max(length(rel), 1e-3); let dir = rel / d; let h0 = F.upv.w; let mu = dot(dir, F.zen.xyz);
-  let h1 = h0 + d * mu + 0.5 * d * d * (1.0 - mu * mu) / (F.fwd.w + h0);
-  let T = exp(-(F.rayleigh.rgb * (column(h0, h1, F.rayleigh.w) * d) + vec3f(F.mie.y * column(h0, h1, F.mie.z) * d)));
+  let T = through(rel);
   let D = max(select(60000.0, min(h0 / max(-mu, 1e-4), 200000.0), mu < 0.0), d); let h2 = h0 + D * mu;
   let whole = F.rayleigh.rgb * (column(h0, h2, F.rayleigh.w) * D) + vec3f(F.mie.y * column(h0, h2, F.mie.z) * D);
   return Air(T, skyAt(dir) * min((vec3f(1.0) - T) / max(vec3f(1.0) - exp(-whole), vec3f(1e-4)), vec3f(1.0)));
@@ -220,7 +223,7 @@ fn bump(p: vec2f, lod: f32) -> vec2f { let e = exp2(max(lod, 0.0)) / 128.0; let 
 // They fade before their period is small on the screen; from there on the roughness stands for them.)
 fn swell(q: vec2f, turn: vec2f, drift: f32, lod: f32) -> vec2f { let m = turn / 64.0; let l = length(m); let k = lod + log2(l); let g = bump(vec2f(m.x * q.x + m.y * q.y, m.x * q.y - m.y * q.x) + drift, k) * (1.0 - smoothstep(0.0, 3.0, k)); return vec2f(m.x * g.x - m.y * g.y, m.y * g.x + m.x * g.y) / l; }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  let dlx = dpdx(v.at); let dly = dpdy(v.at); let raw = textureSample(albT, samp, v.uv.xy, i32(v.ly.x)).rgb; let nt = textureSample(norT, clampS, v.t, i32(v.ly.y)); let ax = textureSample(auxT, clampS, v.uv.xy, i32(max(v.ly.x, 0.0))).r; let nightL = textureSample(nightT, clampS, v.uv.zw, i32(max(v.ly.z, 0.0))).r;
+  let dlx = dpdx(v.at); let dly = dpdy(v.at); let raw = textureSample(albT, clampS, v.uv.xy, i32(v.ly.x)).rgb; let nt = textureSample(norT, clampS, v.t, i32(v.ly.y)); let ax = textureSample(auxT, clampS, v.uv.xy, i32(max(v.ly.x, 0.0))).r; let nightL = textureSample(nightT, clampS, v.uv.zw, i32(max(v.ly.z, 0.0))).r;
   let foot = max(length(dpdx(v.k.xy)), length(dpdy(v.k.xy))); let lod = log2(max(foot * 128.0, 1e-4)); let d = length(v.rel); let dir = v.rel / d; let up = normalize(v.up); let L = F.sun.xyz; let air = v.ly.w; let far = F.vert.w;
   let T = normalize(v.ta - up * dot(v.ta, up)); let B = normalize(v.tb - up * dot(v.tb, up)); let slope = atanh(clamp(nt.rg * 2.0 - 1.0, vec2f(-0.996), vec2f(0.996))) * v.s.x;
   let mu = dot(up, L); let h = v.k.z; var sunT = vec3f(smoothstep(-0.004, 0.006, mu)); if (air > 0.5) { sunT = trans(max(h, 0.0), mu); }
@@ -277,14 +280,17 @@ struct Mat { c: vec4f, k: vec4f, e: vec4f, t: vec4f }
 @group(1) @binding(0) var<uniform> mats: array<Mat, ${LITE_MATERIALS}>;
 @group(1) @binding(1) var alb: texture_2d_array<f32>;
 @group(1) @binding(2) var nor: texture_2d_array<f32>;
-struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) n: vec4f, @location(2) uv: vec2f, @location(3) @interpolate(flat, either) m: f32, @location(4) @interpolate(flat, either) x: vec4f }
-@vertex fn vs(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) uv: vec2f, i: Inst) -> V { let w = place(i, i.box.xyz + p.xyz * i.box.w); return V(F.viewProj * vec4f(w, 1.0), w, vec4f(turn(i, n.xyz), n.w), uv, floor(p.w * 65535.0 + 0.5), i.x); }
+struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) n: vec4f, @location(2) uv: vec2f, @location(3) @interpolate(flat, either) m: f32, @location(4) @interpolate(flat, either) x: vec4f, @location(5) wear: vec2f }
+@vertex fn vs(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) uv: vec2f, i: Inst) -> V {
+  let w = place(i, i.box.xyz + p.xyz * i.box.w); let k = u32(p.w * 65535.0 + 0.5); // the material's row, and in the bits over it the soot and the frost the vertex takes
+  return V(F.viewProj * vec4f(w, 1.0), w, vec4f(turn(i, n.xyz), n.w), uv, f32(k & 255u), i.x, vec2f(f32((k >> 8u) & 15u), f32(k >> 12u)) / 15.0);
+}
 @fragment fn fs(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let m = mats[u32(v.m)]; let uv = v.uv * m.t.x; let a = textureSample(alb, samp, uv, i32(max(m.k.x, 0.0))); let t = textureSample(nor, samp, uv, i32(max(m.k.y, 0.0))); let p1 = dpdx(v.rel); let p2 = dpdy(v.rel); let u1 = dpdx(uv); let u2 = dpdy(uv);
   let hash = fract(52.9829189 * fract(dot(v.p.xy, vec2f(0.06711056, 0.00583715)))); if (hash >= v.x.y || (m.k.x >= 0.0 && a.a < m.e.w)) { discard; }
   let N = normalize(v.n.xyz) * select(-1.0, 1.0, front); var n = N; let c1 = cross(p2, n); let c2 = cross(n, p1); let T = c1 * u1.x + c2 * u2.x; let B = c1 * u1.y + c2 * u2.y; let s = 1.0 / sqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
   let bumpy = m.k.y >= 0.0; if (bumpy) { n = normalize(n + (T * (t.r - 0.502) + B * (t.g - 0.502)) * s * 1.8); }
-  let wear = select(vec2f(1.0), v.uv, m.t.y > 0.5); let frost = fract(v.x.w) * wear.y; let soot = floor(v.x.w) / 16.0 * wear.x; var c = m.c.rgb * select(vec3f(1.0), a.rgb, m.k.x >= 0.0); c = mix(c, vec3f(0.85, 0.88, 0.9), frost * 0.6) * (1.0 - 0.7 * soot); let rough = clamp(m.k.z * select(1.0, t.b, bumpy), 0.05, 1.0);
+  let frost = fract(v.x.w) * v.wear.y; let soot = floor(v.x.w) / 16.0 * v.wear.x; var c = m.c.rgb * select(vec3f(1.0), a.rgb, m.k.x >= 0.0); c = mix(c, vec3f(0.85, 0.88, 0.9), frost * 0.6) * (1.0 - 0.7 * soot); let rough = clamp(m.k.z * select(1.0, t.b, bumpy), 0.05, 1.0);
   let ao = clamp(v.n.w, 0.0, 1.0) * select(1.0, mix(1.0, t.a, 0.7), bumpy); let sun = shadowAt(v.rel, max(dot(N, F.sun.xyz), 0.0)); var o = shade(v.rel, n, c, m.c.a * (1.0 - frost), rough, ao * ao, sun); let V = -normalize(v.rel); let nv = max(dot(n, V), 0.0); let R = reflect(-V, n);
   let coat = m.k.w * (1.0 - frost); if (coat > 0.0) { o = o * (1.0 - 0.04 * coat) + coat * (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * select(F.ambDown.rgb, skyAt(R), dot(R, F.vert.xyz) > 0.0) * ao * 0.7; }
   o += vec3f(1.0, 0.3, 0.07) * v.x.x + m.e.rgb * v.x.z; let A = aerial(v.rel); return vec4f(enc(o * A.T + A.L), 1.0);
@@ -311,7 +317,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @in
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) c: vec4f, @location(2) k: vec4f) -> V {
   let q = vec2f(f32(i & 1u), f32((i >> 1u) & 1u)) * 2.0 - 1.0;
   if (k.x < 0.5) { let p = F.viewProj * vec4f(a.xyz, 0.0); var T = 1.0; if (F.zen.w > 0.0 && F.upv.w < F.ozone.w) { T = trans(F.upv.w, dot(a.xyz, F.zen.xyz)).g; } return V(vec4f(p.xy + q * F.px.zw * 2.0 * p.w * a.w, 0.0, p.w), q, vec4f(c.rgb, c.a * F.misc.y * T), k, a.xyz); }
-  let R = normalize(F.right.xyz); let U = normalize(F.upv.xyz); let s = sin(k.y); let t = cos(k.y); let o = vec2f(q.x * t - q.y * s, q.x * s + q.y * t); let w = a.xyz + (R * o.x + U * o.y) * a.w; return V(F.viewProj * vec4f(w, 1.0), q, c, k, w);
+  let R = normalize(F.right.xyz); let U = normalize(F.upv.xyz); let s = sin(k.y); let t = cos(k.y); let o = vec2f(q.x * t - q.y * s, q.x * s + q.y * t); let w = a.xyz + (R * o.x + U * o.y) * a.w; var l = c; if (k.x > 1.5 && F.zen.w > 0.0) { l = vec4f(c.rgb * through(a.xyz), c.a); } return V(F.viewProj * vec4f(w, 1.0), q, l, k, w);
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let r2 = dot(v.uv, v.uv); if (r2 > 1.0) { discard; }

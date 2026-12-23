@@ -1,14 +1,14 @@
 /**
  * Two friends who want to fly together, on the whole local stack: one opens the other's link and launches beside them;
  * in orbit one aims at the other, warps away, invites them, and both are at one time again; they talk in phrases; a
- * third follows a link into the future.
+ * third follows a link into the future, and the one who went ahead steps home to the live clock.
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
 import type { Browser, Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
-import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
-import { arrive, choosesCallsign, flight, inFlight, launch, leave, ops, press, sees, SHOTS, type Player } from './players';
+import { heroSettled, key, settle, waitMain, waitState } from '../app/menuDriver';
+import { arrive, choosesCallsign, flight, inFlight, launch, ops, press, sees, SHOTS, takesShip, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
 
@@ -60,18 +60,6 @@ async function followsLink(browser: Browser, callsign: string, friend: Player, l
   await press(page, 'launch-commit');
   await inFlight(p);
   return p;
-}
-
-/** Out of the ship on the pad and into the one that waits in orbit. */
-async function takesShip(p: Player, vesselId: string): Promise<void> {
-  const { page } = p;
-  await page.bringToFront();
-  await key(page, 'Escape', 'flightMenu');
-  await leave(p);
-  for (let i = 0; i < 6 && (await hooks(page)).state !== 'hub/ships'; i++) await key(page, 'KeyE');
-  await press(page, `ship-${vesselId}`);
-  await inFlight(p);
-  expect(p.vesselId).toBe(vesselId);
 }
 
 test('two friends find each other by link, in the list and in time, and talk', async ({ browser }) => {
@@ -204,5 +192,23 @@ test('two friends find each other by link, in the list and in time, and talk', a
   await expect.poll(async () => (await time(ivo)).clockId).toBe((await time(bob)).clockId);
   await expect(hud(ivo.page, 'time-chip')).toContainText('ahead of live');
   await picture(ivo, 'friends-ivo-at-his-time');
+
+  // From a stable orbit BOB steps home: the same ship, at everyone's time, over the same orbit.
+  await bob.page.bringToFront();
+  const home = bob.page.locator('.hud:not(.hud-warm) .fr-home');
+  await expect(home).toBeVisible();
+  const before = await flight(bob.page);
+  await picture(bob, 'friends-before-home');
+  await home.click();
+  await saveScreenshot(bob.page, SHOTS, 'friends-step-home');
+  await expect(hud(bob.page, 'time-chip')).toHaveText('LIVE', { timeout: 60_000 });
+  await expect(bob.page.locator('.hud .toasts')).toContainText('You are on the live clock again');
+  await expect(home).toBeHidden();
+  const after = await flight(bob.page);
+  expect(after.mine).toBe(before.mine);
+  expect(before.simUt - after.simUt, 'he left minutes of the future behind, s').toBeGreaterThan(60);
+  const heightOf = (f: typeof before): number => f.vessels.find((v) => v.id === f.mine)!.height;
+  expect(Math.abs(heightOf(after) - heightOf(before)), 'still on his orbit, m').toBeLessThan(20_000);
+  await picture(bob, 'friends-home');
   expect([...mira.errors, ...bob.errors, ...ivo.errors]).toEqual([]);
 });
