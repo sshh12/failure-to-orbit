@@ -93,6 +93,20 @@ export function cylinderRegion(origin: Vec3, axis: Vec3, side1: Vec3, side2: Vec
   return boxRegion(corners, view, proj);
 }
 
+/** What is nearer to the eye's plane than this is not in front of it, m. */
+const NEAREST_SEEN = 0.1;
+
+/** The stretch of a line from `origin` along `axis` (relative to the eye, ROOT axes) that lies in front of the eye, m along it; null: none does. */
+export function aheadOfEye(origin: Vec3, axis: Vec3, length: number, view: ArrayLike<number>): { from: number; to: number } | null {
+  const depth = (p: Vec3): number => -(view[2]! * p.x + view[6]! * p.y + view[10]! * p.z);
+  const start = depth(origin) - NEAREST_SEEN;
+  const slope = depth(axis);
+  if (start + Math.max(0, slope * length) <= 0) return null;
+  const crossing = -start / slope;
+  if (start < 0) return { from: crossing, to: length };
+  return { from: 0, to: start + slope * length < 0 ? crossing : length };
+}
+
 export interface VolumeItem {
   /** Distance from the eye, m (items are drawn far to near). */
   distance: number;

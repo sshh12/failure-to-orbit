@@ -7,7 +7,7 @@
  */
 import type { Browser, Page } from '@playwright/test';
 import { expect, saveScreenshot, test } from '../harness';
-import { heroSettled, key, settle, waitMain, waitState } from '../app/menuDriver';
+import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 import { arrive, choosesCallsign, flight, inFlight, launch, ops, press, sees, SHOTS, takesShip, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
@@ -74,12 +74,8 @@ test('two friends find each other by link, in the list and in time, and talk', a
   const bob = await followsLink(browser, 'BOB', mira, link);
   await sees(bob, mira);
   await sees(mira, bob);
-  const near = await bob.page.evaluate(() => {
-    const s = window.__test!.state()!;
-    const [me, other] = [s.vessels.find((v) => v.id === s.activeVesselId)!, s.vessels.find((v) => v.crafts[0]?.ownerCallsign === 'MIRA')!];
-    return Math.hypot(me.r.x - other.r.x, me.r.y - other.r.y, me.r.z - other.r.z);
-  });
-  expect(near, 'a pad of the same site, m').toBeLessThan(20_000);
+  const siteOf = async (p: Player): Promise<string> => (await hooks(p.page)).lastTransit!.site;
+  expect(await siteOf(bob), 'a pad of the same site').toBe(await siteOf(mira));
   await picture(bob, 'friends-bob-on-the-pad');
 
   // Who is online, from the key the card names.
