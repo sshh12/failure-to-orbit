@@ -26,6 +26,14 @@ export function surfaceLibrary(raw: unknown, bad: Bad): SurfaceLibrary {
     if (classes[id]) bad(`duplicate class "${id}"`);
     if (typeof c['name'] !== 'string') bad(`class "${id}" needs a "name"`);
     for (const k of ['friction', 'rollingResistance']) if (!(isNumber(c[k]) && c[k] > 0)) bad(`class "${id}": "${k}" must be a positive number`);
+    for (const k of ['frictionWet', 'slide']) if (!(isNumber(c[k]) && c[k] > 0 && c[k] <= 1)) bad(`class "${id}": "${k}" must be a number over 0 and at most 1`);
+    if (typeof c['sound'] !== 'string' || c['sound'] === '') bad(`class "${id}" needs a "sound"`);
+    const dust = c['dust'];
+    if (dust !== null && !(isObject(dust) && Array.isArray(dust['colour']) && dust['colour'].length === 3 && dust['colour'].every(isNumber) && isNumber(dust['amount']) && isNumber(dust['grain']) && dust['grain'] > 0)) {
+      bad(`class "${id}": "dust" must be null or a colour of three numbers, an amount and a grain`);
+    }
+    const soft = c['soft'];
+    if (soft !== undefined && !(isObject(soft) && ['c', 'phi', 'k', 'kEq'].every((k) => isNumber(soft[k]) && soft[k] > 0))) bad(`class "${id}": "soft" needs positive c, phi, k and kEq`);
     if (!LOOKS.includes(c['look'] as string)) bad(`class "${id}": "look" must be one of ${LOOKS.join(', ')}`);
     classes[id] = c as unknown as SurfaceDef;
   }
