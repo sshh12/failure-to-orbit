@@ -51,6 +51,8 @@ export interface FarObject {
   waiting: boolean;
   /** Place in the order the objects are advanced in (the host's: the order its vessels came into being). */
   order: number;
+  /** Held on its body on rails: nothing of it moves but with the body, and no advance looks at it. Decided when it enters the set. */
+  resting: boolean;
   /** The object is within reach of the ground of its (away) body and the set holds the body for it (`FarSet`, THE GROUND). Not state: its conic and its tier say it. */
   ground: boolean;
 }
@@ -65,6 +67,8 @@ export interface FarOptions {
    * its slots under a name of its own (`TerrainPolicy.providerSlot`), whatever its sets are called.
    */
   id?: string;
+  /** Told of every object that entered the set, left it, is gone, or was moved in time: what a host that writes its objects ahead has to look at again beside those that move by themselves. */
+  changed?: (vesselId: string) => void;
 }
 
 /**
@@ -93,12 +97,23 @@ export interface FarSink {
 }
 
 export class FarSet {
-  readonly objects: FarObject[] = [];
+  /** Every object in the host's order. An advance never walks it: what is at rest costs nothing between two questions about it. */
+  readonly objects: readonly FarObject[] = [];
+  /** The objects that are not at rest, in the same order: all that an advance, an event or a fate can concern. */
+  readonly moving: readonly FarObject[] = [];
+  /** The objects at rest that nobody can command, the lightest first. */
+  private readonly litter: FarObject[] = [];
+  private readonly byId = new Map<string, FarObject>();
+  /** Objects are gone that `compact` has not dropped yet. */
+  private stale = false;
+  /** The tick the ages were last stamped at. */
+  private agedAt = -Infinity;
   /** The host's own reasons to keep a vessel out of the Reduced tier (it is targeted, selected, owned by a session). */
   protect: (vessel: Vessel) => boolean = () => false;
 
   readonly policy: TerrainPolicy;
   private readonly slotId: string;
+  private readonly changed: (vesselId: string) => void;
   /** Per away body: how many objects need its ground (the set holds the body while any does). */
   private readonly holds = new Map<string, number>();
 
@@ -109,6 +124,7 @@ export class FarSet {
   ) {
     this.policy = options.policy ?? new TerrainPolicy(frames.terrain);
     this.slotId = options.id ?? 'far';
+    this.changed = options.changed ?? ((): void => undefined);
   }
 
   /** The Reduced tier may fly this vessel. */
@@ -212,8 +228,25 @@ export class FarSet {
 
   /** An object is gone by the host's own rule (an expiry): out of the set at the next `compact`, and what it held is let go. */
   discard(o: FarObject): void {
-    o.removed = true;
+    this.end(o);
     this.forget(o);
+  }
+
+  private end(o: FarObject): void {
+    o.removed = true;
+    this.stale = true;
+    this.changed(o.vessel.id);
+  }
+
+  /** The object goes to another set as it is: out of this one at once, with what it held of an away body let go. */
+  withdraw(o: FarObject): void {
+    this.drop(o);
+    this.forget(o);
+  }
+
+  /** An object another set gave up (`withdraw`) goes on in this one. */
+  accept(o: FarObject): void {
+    this.insert(o);
   }
 
   /** Everything the set holds of the terrain authority is given back (the host lets go of the set). */
@@ -258,7 +291,7 @@ export class FarSet {
   /** That tick with the vessel that meets the air at it (a host that cannot coast past it says whose entry it is); null = none. */
   nextRun(): { tick: number; object: FarObject } | null {
     let first: { tick: number; object: FarObject } | null = null;
-    for (const o of this.objects) {
+    for (const o of this.moving) {
       const ev = o.railsEvent;
       if (o.removed || o.waiting || !ev || ev.kind !== 'atmosphere' || this.reducible(o.vessel)) continue;
       const tick = ceilTick(ev.ut);
@@ -275,10 +308,10 @@ export class FarSet {
    */
   runsInto(island: Island, tick: number): number {
     let entered = 0;
-    for (const o of this.objects.slice()) {
+    for (const o of this.moving.slice()) {
       if (o.removed || !o.waiting) continue;
       if (o.bodyId === island.bodyId) {
-        this.objects.splice(this.objects.indexOf(o), 1);
+        this.drop(o);
         this.forget(o);
         island.add(o.vessel, { bornTick: o.bornTick, revision: o.revision, entering: true });
         entered++;
@@ -289,7 +322,10 @@ export class FarSet {
   }
 
   find(vesselId: string): FarObject | null {
-    return this.objects.find((o) => o.vessel.id === vesselId && !o.removed) ?? null;
+    const o = this.byId.get(vesselId);
+    if (!o || o.removed) return null;
+    this.age(o);
+    return o;
   }
 
   /**
@@ -300,7 +336,7 @@ export class FarSet {
    */
   add(vessel: Vessel, bodyId: string, tick: number, from: { bornTick: number; revision: number; orbit: Orbit | null; railsEvent: RailsEvent | null; order: number }): FarObject {
     if (!(vessel.mp.mass > 0)) structureOf(vessel);
-    const o: FarObject = { vessel, bodyId, tier: 'rails', orbit: null, railsEvent: null, reducedTick: tick, bornTick: from.bornTick, revision: from.revision, controllable: isControllable(vessel), env: new IslandEnv(this.frames.terrain, null), removed: false, waiting: false, order: from.order, ground: false };
+    const o: FarObject = { vessel, bodyId, tier: 'rails', orbit: null, railsEvent: null, reducedTick: tick, bornTick: from.bornTick, revision: from.revision, controllable: isControllable(vessel), env: new IslandEnv(this.frames.terrain, null), removed: false, waiting: false, order: from.order, resting: vessel.hold !== null, ground: false };
     o.env.sunDir = vessel.sun.dir;
     o.env.sunVisibility = vessel.sun.visibility;
     if (vessel.hold === null) {
@@ -344,7 +380,7 @@ export class FarSet {
     if (state.tier === 'reduced' && state.waiting) refuse('a Reduced piece does not wait');
     if (free && state.tier === 'rails' && !state.waiting && state.orbit === null) refuse('a free vessel on rails has a conic, or waits');
     if (!(vessel.mp.mass > 0)) structureOf(vessel);
-    const o: FarObject = { vessel, bodyId, tier: state.tier, orbit: state.orbit, railsEvent: state.railsEvent, reducedTick: state.reducedTick, bornTick: state.bornTick, revision: state.revision, controllable: isControllable(vessel), env: new IslandEnv(this.frames.terrain, null), removed: false, waiting: state.waiting, order: state.order, ground: false };
+    const o: FarObject = { vessel, bodyId, tier: state.tier, orbit: state.orbit, railsEvent: state.railsEvent, reducedTick: state.reducedTick, bornTick: state.bornTick, revision: state.revision, controllable: isControllable(vessel), env: new IslandEnv(this.frames.terrain, null), removed: false, waiting: state.waiting, order: state.order, resting: !free, ground: false };
     o.env.sunDir = vessel.sun.dir;
     o.env.sunVisibility = vessel.sun.visibility;
     this.insert(o);
@@ -354,9 +390,36 @@ export class FarSet {
 
   /** Objects are advanced in the host's order, whatever the order they came in: the events of one advance come out in it. */
   private insert(o: FarObject): void {
-    let at = this.objects.length;
-    while (at > 0 && this.objects[at - 1]!.order > o.order) at--;
-    this.objects.splice(at, 0, o);
+    const place = (list: FarObject[], after: (x: FarObject) => boolean): void => {
+      let at = list.length;
+      while (at > 0 && after(list[at - 1]!)) at--;
+      list.splice(at, 0, o);
+    };
+    place(this.objects as FarObject[], (x) => x.order > o.order);
+    if (!o.resting) place(this.moving as FarObject[], (x) => x.order > o.order);
+    else if (!o.controllable) place(this.litter, (x) => x.vessel.mp.mass > o.vessel.mp.mass);
+    this.byId.set(o.vessel.id, o);
+    this.changed(o.vessel.id);
+  }
+
+  /** Out of every list of the set. */
+  private drop(o: FarObject): void {
+    for (const list of [this.objects as FarObject[], this.moving as FarObject[], this.litter]) {
+      const at = list.indexOf(o);
+      if (at >= 0) list.splice(at, 1);
+    }
+    if (this.byId.get(o.vessel.id) === o) this.byId.delete(o.vessel.id);
+    this.changed(o.vessel.id);
+  }
+
+  /** What rests here that nobody can command and that is lighter than `massKg`. */
+  lighterAtRest(massKg: number): FarObject[] {
+    const out: FarObject[] = [];
+    for (const o of this.litter) {
+      if (!(o.vessel.mp.mass < massKg)) break;
+      if (!o.removed) out.push(o);
+    }
+    return out;
   }
 
   /**
@@ -369,7 +432,7 @@ export class FarSet {
     this.sync(o, tick);
     // (One that waits for its body is not at the tick: it stays until the body is in.)
     if (o.removed || this.lagging(o) || !this.finishReduced(o, tick)) return null;
-    this.objects.splice(this.objects.indexOf(o), 1);
+    this.drop(o);
     this.forget(o);
     return o;
   }
@@ -424,18 +487,19 @@ export class FarSet {
 
   /** Drop the objects that are gone. */
   compact(): void {
-    for (let i = this.objects.length - 1; i >= 0; i--) {
-      if (!this.objects[i]!.removed) continue;
-      this.forget(this.objects[i]!);
-      this.objects.splice(i, 1);
+    if (!this.stale) return;
+    this.stale = false;
+    for (const o of this.objects.filter((x) => x.removed)) {
+      this.forget(o);
+      this.drop(o);
     }
   }
 
   /** One tick of the clock for every object: the reduced tier steps when a whole step fits, a coasting object only at its events. `host`: the island that takes the vessels that then need a run (`runsInto`). */
   step(tickNew: number, host?: Island): void {
     const utNew = utOfTick(tickNew);
-    for (let k = 0; k < this.objects.length; k++) {
-      const o = this.objects[k]!;
+    for (let k = 0; k < this.moving.length; k++) {
+      const o = this.moving[k]!;
       if (o.removed || o.waiting) continue;
       if (o.tier === 'reduced') this.advanceReduced(o, utNew);
       else if (o.railsEvent && o.railsEvent.ut <= utNew) this.advanceOnRails(o, utNew);
@@ -446,11 +510,11 @@ export class FarSet {
   /** A rails advance of the clock to `tick`: the reduced tier and the objects with an event on the way. */
   advanceTo(tick: number, host?: Island): void {
     const target = utOfTick(tick);
-    for (let k = 0; k < this.objects.length; k++) {
-      const o = this.objects[k]!;
+    for (let k = 0; k < this.moving.length; k++) {
+      const o = this.moving[k]!;
       if (o.removed || o.waiting) continue;
       if (o.tier === 'reduced') this.advanceReduced(o, target);
-      else if (o.vessel.hold === null && o.railsEvent && o.railsEvent.ut <= target) this.advanceOnRails(o, target);
+      else if (o.railsEvent && o.railsEvent.ut <= target) this.advanceOnRails(o, target);
     }
     if (host) this.runsInto(host, tick);
   }
@@ -460,17 +524,25 @@ export class FarSet {
     if (o.removed || o.waiting) return;
     const ut = utOfTick(tick);
     if (o.tier === 'reduced') this.advanceReduced(o, ut);
-    else if (o.vessel.hold !== null) rideBody(o.vessel, this.envOf(o, ut), 0);
-    else this.advanceOnRails(o, ut);
+    else if (o.resting) {
+      rideBody(o.vessel, this.envOf(o, ut), 0);
+      this.age(o);
+    } else this.advanceOnRails(o, ut);
   }
 
   /**
    * Age of every object at `tick` (they are not stepped: the vessel package only counts the steps it is given).
    * A vessel that waits for its run stands at the state of the tick it began to wait at, its age with it: time
-   * does not pass for it until an island takes it (the age is the island's from there).
+   * does not pass for it until an island takes it (the age is the island's from there). One at rest is stamped when
+   * somebody looks at it (`find`, `sync`).
    */
   stampAges(tick: number): void {
-    for (const o of this.objects) o.vessel.age = ((o.waiting ? o.reducedTick : tick) - o.bornTick) / TICKS_PER_SECOND;
+    this.agedAt = tick;
+    for (const o of this.moving) o.vessel.age = ((o.waiting ? o.reducedTick : tick) - o.bornTick) / TICKS_PER_SECOND;
+  }
+
+  private age(o: FarObject): void {
+    if (o.resting && this.agedAt >= o.reducedTick) o.vessel.age = (this.agedAt - o.bornTick) / TICKS_PER_SECOND;
   }
 
   /** A time shift of the whole clock by `shiftTicks` to the instant `to` (the host's debug jump): orbits are re-made at the new epoch. */
@@ -484,6 +556,7 @@ export class FarSet {
       }
       o.reducedTick += shiftTicks;
       o.bornTick += shiftTicks;
+      this.changed(o.vessel.id);
     }
   }
 
@@ -601,7 +674,7 @@ export class FarSet {
 
   private remove(o: FarObject, reason: 'burnedUp' | 'impact', ut: number): void {
     if (o.removed) return;
-    o.removed = true;
+    this.end(o);
     this.forget(o);
     this.sink.removed(o, reason, ut);
   }

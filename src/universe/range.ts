@@ -38,14 +38,17 @@ export function inKeepOut(u: Pick<UniverseCore, 'system'>, pad: Pick<PadRec, 'bo
 }
 
 /**
- * Everything at rest on the ground that stands on no pad of its own, by id: the passive rows and the landed vessels of
- * the islands, whoever is aboard.
+ * What rests on the ground near any of `pads` and stands on no pad of its own, by id: the passive rows that may lie
+ * within the named radius of one (who asks measures each), those that carry a time of the range wherever they are, and
+ * the landed vessels of the islands, whoever is aboard.
  */
-export function restingRows(u: UniverseCore): VesselRec[] {
+export function restingRows(u: UniverseCore, pads: Iterable<PadRec>, within: 'mountRadius' | 'keepOutRadius' = 'mountRadius'): VesselRec[] {
+  const near = new Set<string>(u.resting.timed);
+  for (const pad of pads) for (const id of u.resting.around(pad.bodyId, pad.latitude, pad.longitude, Math.max(pad.mountRadius, pad[within]))) near.add(id);
   const out: VesselRec[] = [];
-  for (const id of u.wanderers) {
+  for (const id of near) {
     const rec = u.vessels.get(id);
-    if (rec && rec.landed && rec.pad === null) out.push(rec);
+    if (rec && rec.pad === null) out.push(rec);
   }
   for (const island of u.islands.values()) {
     if (island.dissolved) continue;
@@ -59,7 +62,7 @@ export function restingRows(u: UniverseCore): VesselRec[] {
 }
 
 /** How long what stands on the pad's mount still blocks it, ticks: until the range takes the last of it away, and a safing at least while anything is there; 0 when it is clear. */
-export function mountWait(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u)): number {
+export function mountWait(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u, [pad])): number {
   const after = ticksOf(u.rules.pads.restRecoveryTime);
   let wait = 0;
   for (const rec of resting) {
@@ -72,7 +75,7 @@ export function mountWait(u: UniverseCore, pad: PadRec, tick: number, resting: r
 }
 
 /** True when anything stands on the pad's mount at `tick`: the pad takes no vehicle then. */
-export function mountBlocked(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u)): boolean {
+export function mountBlocked(u: UniverseCore, pad: PadRec, tick: number, resting: readonly VesselRec[] = restingRows(u, [pad])): boolean {
   return resting.some((rec) => rec.headTick <= tick && onMount(u, pad, rec));
 }
 
@@ -89,7 +92,7 @@ function clearAway(u: UniverseCore, rec: VesselRec): boolean {
 
 /** The safing of a pad: the wreckage at rest inside its keep-out goes. Craft stay where they stand. */
 export function clearWreckage(u: UniverseCore, pad: PadRec, tick: number): void {
-  for (const rec of restingRows(u)) {
+  for (const rec of restingRows(u, [pad], 'keepOutRadius')) {
     if (rec.headTick > tick || !standsWithin(u, pad, rec, pad.keepOutRadius) || hasCraft(u, rec) || u.pilotsAboard(rec.id, true).length > 0) continue;
     clearAway(u, rec);
   }
@@ -157,7 +160,7 @@ function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): boolea
 export function clearForLaunch(u: UniverseCore, pad: PadRec, launcher: VesselRec, clockId: string, tick: number, tell: boolean): void {
   const near: string[] = [];
   const live = clockId === u.live.id;
-  for (const rec of restingRows(u)) {
+  for (const rec of restingRows(u, [pad], 'keepOutRadius')) {
     if (rec.id === launcher.id || rec.headTick > tick || !standsWithin(u, pad, rec, pad.keepOutRadius)) continue;
     const aboard = u.pilotsAboard(rec.id, true);
     for (const p of aboard) if (p.clockId === clockId) near.push(p.accountId);
@@ -175,11 +178,12 @@ export function recoverResting(u: UniverseCore): string[] {
   const out: string[] = [];
   const after = ticksOf(u.rules.pads.restRecoveryTime);
   const pads = [...padsOf(u).values()];
-  for (const rec of restingRows(u)) {
+  for (const rec of restingRows(u, pads, 'keepOutRadius')) {
     const craft = hasCraft(u, rec);
     const pad = pads.find((p) => standsWithin(u, p, rec, craft ? p.mountRadius : p.keepOutRadius));
     if (!pad) {
       rec.restSinceTick = null;
+      u.resting.mark(rec);
       continue;
     }
     // When it came to rest there, on the clock it is on: a passive row at its head; a vessel of an island at the tick

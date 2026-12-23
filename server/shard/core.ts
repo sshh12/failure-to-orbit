@@ -1154,7 +1154,7 @@ export class ShardCore {
       const farDue = up - s.farAt >= 1000 / tier.nearFarRate;
       if ((nearDue || farDue) && pilot?.vesselId) {
         // (The tier's reach, band and warm-up are the rules', read by the stream itself: request server-persistence-10.)
-        const n = this.stream.near(s.accountId, { attitude: nearAttitude });
+        const n = this.stream.near(s.accountId, { attitude: nearAttitude, far: farDue });
         for (const o of n.origins) part.near.push(o);
         if (nearDue) {
           s.nearAt = up;
@@ -1199,7 +1199,11 @@ export class ShardCore {
 
   /** A vessel is on a clock or paced by one (a piece in the air outside any island, a passive vessel whose fate a clock paces): its ground may be asked. */
   private onClock(): boolean {
-    for (const rec of this.port.vessels.values()) if (rec.clockId !== null) return true;
+    // (Asked every pass of a shard that is about to rest: of what can have a clock, not of all that is parked.)
+    const { clocks, vessels, wanderers } = this.port;
+    const has = (id: string): boolean => (vessels.get(id)?.clockId ?? null) !== null;
+    for (const clock of clocks.values()) for (const id of clock.vessels) if (has(id)) return true;
+    for (const id of wanderers) if (has(id)) return true;
     return false;
   }
 

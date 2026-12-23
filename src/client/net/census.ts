@@ -17,7 +17,7 @@
  * A SOLID VESSEL IS NEVER CHAINED ON THE CLIENT: its patches are the entry's, as the server computed them
  * (`patchAt`); the client evaluates a conic and never extends a chain.
  */
-import { CENSUS_FOR_EVER_TICKS, type CensusDocument, type CensusEntry, type CensusPatch, type OsculatingElements, type Presence, type RelevantDeltaMessage, type RelevantFullMessage } from '@/core/contracts/net';
+import { CENSUS_FOR_EVER_TICKS, type CensusDocument, type CensusEntry, type CensusPatch, type CensusUnlisted, type OsculatingElements, type Presence, type RelevantDeltaMessage, type RelevantFullMessage } from '@/core/contracts/net';
 
 /** Who looks: the tick of the viewer's clock and its id (null: no clock yet, the menu's map on the live clock). */
 export interface CensusViewer {
@@ -104,7 +104,7 @@ export class ClientCensus {
   private relevantSeq: number | null = null;
   private readonly elements = new Map<string, OsculatingElements>();
   /** Per sphere of influence: the document state held. */
-  private readonly spheres = new Map<string, { seq: number; tick: number; wallMs: number; entries: Map<string, CensusEntry> }>();
+  private readonly spheres = new Map<string, { seq: number; tick: number; wallMs: number; entries: Map<string, CensusEntry>; unlisted: CensusUnlisted | null }>();
   private merged: ReadonlyMap<string, CensusEntry> = new Map();
   /** The callsigns the entries have stated, by account: they outlive the entry (a wreck keeps its owner's name). */
   private readonly callsigns = new Map<string, string>();
@@ -190,12 +190,17 @@ export class ClientCensus {
     return this.spheres.get(soi)?.seq ?? null;
   }
 
+  /** What the sphere's census counts and does not name; null: every object there is named, or no census of it is held. */
+  unlistedOf(soi: string): CensusUnlisted | null {
+    return this.spheres.get(soi)?.unlisted ?? null;
+  }
+
   /** A document of the public census (the poller's). */
   document(d: CensusDocument): DocumentOutcome {
     const held = this.spheres.get(d.soi);
     if (d.type === 'censusSnapshot') {
       if (held && d.seq <= held.seq) return 'stale';
-      this.spheres.set(d.soi, { seq: d.seq, tick: d.tick, wallMs: d.wallMs, entries: new Map(d.entries.map((e) => [e.vesselId, e])) });
+      this.spheres.set(d.soi, { seq: d.seq, tick: d.tick, wallMs: d.wallMs, entries: new Map(d.entries.map((e) => [e.vesselId, e])), unlisted: d.unlisted });
       this.dirty = true;
       return 'applied';
     }
@@ -207,6 +212,7 @@ export class ClientCensus {
     held.seq = d.seq;
     held.tick = d.tick;
     held.wallMs = d.wallMs;
+    held.unlisted = d.unlisted;
     if (d.removed.length > 0 || d.changed.length > 0) this.dirty = true;
     return 'applied';
   }

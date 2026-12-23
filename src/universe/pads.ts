@@ -127,7 +127,7 @@ function freePad(u: UniverseCore, request: SpawnRequest, facts: VehicleFacts, ti
   const pads = usablePads(u, request.site, facts);
   const asked = pads.find((p) => p.padId === request.pad);
   const order = asked ? [asked, ...pads.filter((p) => p !== asked)] : pads;
-  const resting = restingRows(u);
+  const resting = restingRows(u, order);
   for (const pad of order) if (pad.timetable.isFree(tick, cycleTicks(u)) && !mountBlocked(u, pad, tick, resting)) return pad;
   return null;
 }
@@ -207,8 +207,9 @@ function rangeState(u: UniverseCore, now: PadInterval | null): Pick<PadState, 'r
 export function padStates(u: UniverseCore, siteId: string, facts: VehicleFacts | null = null, range = true): PadState[] {
   const live = u.liveTick();
   const out: PadState[] = [];
-  const resting = range ? restingRows(u) : [];
-  for (const pad of [...padsOf(u).values()].filter((p) => p.siteId === siteId)) {
+  const pads = [...padsOf(u).values()].filter((p) => p.siteId === siteId);
+  const resting = range ? restingRows(u, pads) : [];
+  for (const pad of pads) {
     const now = pad.timetable.at(live);
     // (`range`: the range closes a pad while anything stands on its mount, and tows it away; a universe without one does neither.)
     // (A pad booked while its ground is made ready, 'warming', is reserved: the same word, a launch held for its account.)
@@ -269,9 +270,10 @@ export function queuePlan(u: UniverseCore, siteId: string, clockId: string): Map
   const position = new Map<QueueEntry, number>();
   for (const c of CLASS_ORDER) left.filter((q) => q.padClass === c).forEach((q, i) => position.set(q, i + 1));
   // (What delays a pad delays every request planned behind the vehicle that stands on it.)
-  // (What rests inside the keep-outs is read once for the plan, not once a pad: `padPlan` with `resting`.)
-  const resting = restingRows(u);
-  const pads = [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn).map((p) => {
+  // (What rests on the mounts is read once for the plan, not once a pad: `padPlan` with `resting`.)
+  const open = [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn);
+  const resting = restingRows(u, open);
+  const pads = open.map((p) => {
     const plan = padPlan(u, p, now, resting);
     return { pad: p, free: plan.tick, delay: plan.delay, current: p.timetable.at(now) };
   });
@@ -426,9 +428,10 @@ export function serveQueue(u: UniverseCore, siteId: string, clockId: string): vo
     const left = waiting(u, siteId, clockId).filter((q) => !absent(u, q));
     if (left.length === 0) break;
     let seated = false;
-    const resting = restingRows(u);
+    const pads = [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn).sort((a, b) => rank(a.class) - rank(b.class) || (a.padId < b.padId ? -1 : 1));
+    const resting = restingRows(u, pads);
     // Each free pad, the smallest class first, takes the first request of the largest class it may serve.
-    for (const pad of [...padsOf(u).values()].filter((p) => p.siteId === siteId && !p.withdrawn).sort((a, b) => rank(a.class) - rank(b.class) || (a.padId < b.padId ? -1 : 1))) {
+    for (const pad of pads) {
       if (!pad.timetable.isFree(tick, cycleTicks(u)) || mountBlocked(u, pad, tick, resting)) continue;
       let pick: QueueEntry | null = null;
       for (const r of classesServed(pad.class)) pick ??= firstWaiting(left, (q) => rank(q.padClass) === r && fits(pad, q.facts));

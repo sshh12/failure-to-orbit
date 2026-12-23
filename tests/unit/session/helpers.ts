@@ -64,7 +64,7 @@ export function inconsistencies(s: LocalUniverseSession): string[] {
       if (!host.farObject(id) && !host.islandOfMember(id)) out.push(`${id} (${rec.status}) is the directory's and the host holds no vessel for it`);
     }
     if (rec.status === 'passive') {
-      const indexed = (u.shells.get(rec.bodyId)?.has(id) ?? false) || u.wanderers.has(id);
+      const indexed = (u.shells.get(rec.bodyId)?.has(id) ?? false) || u.wanderers.has(id) || u.resting.has(id);
       if (!indexed) out.push(`passive ${id} is in neither index of its body`);
       if (rec.clockId !== null && !u.fateWatch.get(rec.clockId)?.has(id)) out.push(`passive ${id} names the clock ${rec.clockId} that does not watch it`);
     } else {

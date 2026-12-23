@@ -47,6 +47,7 @@ import type {
   CensusEntry,
   CensusPatch,
   CensusSnapshotDocument,
+  CensusUnlisted,
   ClockMessage,
   CommandResultMessage,
   Conjunction,
@@ -87,14 +88,14 @@ import type {
   WorldlineMessage,
   WorldlineSegment,
 } from '@/core/contracts/net';
-import { CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
+import { CENSUS_CELL_DEG, CENSUS_FOR_EVER_TICKS } from '@/core/contracts/net';
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { InputAcceptance, JournalRow, ShipEnd, WorldlineRow } from '@/core/contracts/universe';
 import type { Quat } from '@/core/math/quat';
 import { quat } from '@/core/math/quat';
 import { spanText } from '@/core/spans';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
+import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type FarObject, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
@@ -527,25 +528,150 @@ export function nameInfoOf(u: Universe, vesselIds: readonly string[], accountIds
   return { type: 'nameInfo', vessels, accounts };
 }
 
+/** How many coasting objects, and how many objects at rest, a sphere's census names beside craft on a clock and stations; the others are counted (`CensusUnlisted`). */
+export interface CensusBounds {
+  coasting: number;
+  atRest: number;
+}
+
+/** (An entry is some 60 to 80 bytes on the wire: a document of both classes at their bounds is about 150 kB.) */
+const CENSUS_BOUNDS: CensusBounds = { coasting: 1000, atRest: 1000 };
+
+/** Changes kept of a sphere nobody asks for; past it the next build looks at the whole sphere. */
+const SPHERE_CHANGES_KEPT = 4096;
+
+/** Who is named first where not all are: a craft somebody owns, a craft nobody owns, wreckage. */
+const CENSUS_RANKS = 3;
+const censusRankOf = (u: Universe, rec: VesselRec): number => {
+  let rank = CENSUS_RANKS - 1;
+  for (const c of rec.crafts) if (isCraft(u, c)) rank = Math.min(rank, c.ownerId !== null ? 0 : 1);
+  return rank;
+};
+
+/** The objects of a sphere of one class and rank. Who has a name keeps it for as long as there is room for it. */
+interface BookGroup {
+  named: Set<string>;
+  counted: Set<string>;
+}
+
+/** What the book holds of a row: where it is entered. */
+interface BookRow {
+  soi: BodyId;
+  /** Always named (on a clock, or a station), or one of a class of which a bounded number is named. */
+  as: 'always' | 'coasting' | 'atRest';
+  rank: number;
+  cell: number;
+}
+
+interface BookSphere {
+  seq: number;
+  always: Set<string>;
+  /** By rank. */
+  coasting: BookGroup[];
+  atRest: BookGroup[];
+  /** The objects at rest that are counted, by cell. */
+  cells: Map<number, number>;
+  /** What the last build named, with the revision it was named at, and what it counted. */
+  listed: Map<string, number>;
+  counts: string;
+  /** Rows to look at in the next build; null: all of them. */
+  changed: Set<string> | null;
+  log: { seq: number; changed: string[]; removed: string[] }[];
+}
+
 /**
  * The public census of the spheres of influence (tier C2): a snapshot and sequence-numbered deltas, the same
- * for every viewer. `build` is O(rows of the sphere); a delta is answered from the changes kept since
- * `keep` builds ago, else the client fetches the snapshot.
+ * for every viewer. BOUNDED IN SIZE AND IN COST: a document names every craft on a clock and every station, and of
+ * the rest as many as `bounds` allows, by rank (`CensusUnlisted` counts the others). The first build of a book reads
+ * every row; from there a build looks at the rows that changed since. A delta is answered from the changes of the last
+ * `keep` builds, else the client fetches the snapshot. A universe has one book: it takes the changed rows as it reads them.
  */
 export class CensusBook {
-  private readonly spheres = new Map<BodyId, { seq: number; revisions: Map<string, number>; log: { seq: number; changed: string[]; removed: string[] }[] }>();
+  private readonly rows = new Map<string, BookRow>();
+  private readonly spheres = new Map<BodyId, BookSphere>();
+  /** Every row was read once. */
+  private begun = false;
 
   constructor(
     private readonly u: Universe,
     /** When a client polls again, s (the publisher's setting, 13.1), and how many builds of changes are kept for deltas. */
     private readonly pollAfterS: number,
     private readonly keep: number,
+    private readonly bounds: CensusBounds = CENSUS_BOUNDS,
   ) {}
 
-  private rows(soi: BodyId): VesselRec[] {
-    const out: VesselRec[] = [];
-    for (const rec of this.u.vessels.values()) if (rec.status !== 'tombstone' && rec.bodyId === soi) out.push(rec);
-    return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  private sphere(soi: BodyId): BookSphere {
+    let s = this.spheres.get(soi);
+    const groups = (): BookGroup[] => Array.from({ length: CENSUS_RANKS }, () => ({ named: new Set<string>(), counted: new Set<string>() }));
+    if (!s) this.spheres.set(soi, (s = { seq: 0, always: new Set(), coasting: groups(), atRest: groups(), cells: new Map(), listed: new Map(), counts: '', changed: null, log: [] }));
+    return s;
+  }
+
+  /** The row `id` is entered where it is now. */
+  private enter(id: string): void {
+    const was = this.rows.get(id);
+    const rec = this.u.vessels.get(id);
+    const row: BookRow | null = rec && rec.status !== 'tombstone' ? { soi: rec.bodyId, as: rec.status !== 'passive' || rec.crafts.some((c) => c.station) ? 'always' : rec.landed ? 'atRest' : 'coasting', rank: censusRankOf(this.u, rec), cell: rec.landed ? censusCellOf(rec.x, rec.y) : 0 } : null;
+    if (was) this.sphere(was.soi).changed?.add(id);
+    // (What stays in its place keeps its name.)
+    if (was && row && was.soi === row.soi && was.as === row.as && was.rank === row.rank && was.cell === row.cell) return;
+    if (was) {
+      const s = this.sphere(was.soi);
+      if (was.as === 'always') s.always.delete(id);
+      else {
+        const g = s[was.as][was.rank]!;
+        g.named.delete(id);
+        if (g.counted.delete(id)) this.count(s, was, -1);
+      }
+      this.rows.delete(id);
+    }
+    if (!row) return;
+    const s = this.sphere(row.soi);
+    if (row.as === 'always') s.always.add(id);
+    else {
+      s[row.as][row.rank]!.counted.add(id);
+      this.count(s, row, 1);
+    }
+    s.changed?.add(id);
+    this.rows.set(id, row);
+  }
+
+  private count(s: BookSphere, row: BookRow, by: number): void {
+    if (row.as !== 'atRest') return;
+    const n = (s.cells.get(row.cell) ?? 0) + by;
+    if (n > 0) s.cells.set(row.cell, n);
+    else s.cells.delete(row.cell);
+  }
+
+  /** Names go to the first ranks of a class, as many as there is room for. */
+  private assign(s: BookSphere, as: 'coasting' | 'atRest'): void {
+    let room = this.bounds[as];
+    for (const g of s[as]) {
+      const most = Math.min(room, g.named.size + g.counted.size);
+      room -= most;
+      for (const id of g.named.size > most ? [...g.named].slice(most) : []) {
+        g.named.delete(id);
+        g.counted.add(id);
+        this.count(s, this.rows.get(id)!, 1);
+        s.changed?.add(id);
+      }
+      for (const id of g.counted) {
+        if (g.named.size >= most) break;
+        g.counted.delete(id);
+        g.named.add(id);
+        this.count(s, this.rows.get(id)!, -1);
+        s.changed?.add(id);
+      }
+    }
+  }
+
+  /** The rows that changed since the last look are entered where they are. */
+  private refresh(): void {
+    const changed = this.u.rowsChanged.take();
+    if (changed && this.begun) for (const id of changed) this.enter(id);
+    else for (const id of new Set([...this.rows.keys(), ...this.u.vessels.keys()])) this.enter(id);
+    this.begun = true;
+    for (const s of this.spheres.values()) if (s.changed && s.changed.size > SPHERE_CHANGES_KEPT) s.changed = null;
   }
 
   /** Look at the sphere again: a new sequence number when anything changed since the last look. */
@@ -553,40 +679,56 @@ export class CensusBook {
     // 6.2: the sweep "runs first, before the answer, when the next request arrives" (review 1, finding 19): with
     // every pilot in the menu and no island nothing else runs it, and a document showed objects past their date.
     if (sweepDue(this.u)) sweep(this.u);
-    let s = this.spheres.get(soi);
-    if (!s) this.spheres.set(soi, (s = { seq: 0, revisions: new Map(), log: [] }));
+    this.refresh();
+    const s = this.sphere(soi);
+    this.assign(s, 'coasting');
+    this.assign(s, 'atRest');
+    const names = (id: string): boolean => {
+      const row = this.rows.get(id);
+      return row !== undefined && row.soi === soi && (row.as === 'always' || s[row.as][row.rank]!.named.has(id));
+    };
+    const look = s.changed ?? new Set([...s.listed.keys(), ...s.always, ...[...s.coasting, ...s.atRest].flatMap((g) => [...g.named])]);
+    s.changed = new Set();
     const changed: string[] = [];
-    const seen = new Set<string>();
-    for (const rec of this.rows(soi)) {
-      seen.add(rec.id);
-      if (s.revisions.get(rec.id) !== rec.revision) {
-        s.revisions.set(rec.id, rec.revision);
-        changed.push(rec.id);
-      }
-    }
     const removed: string[] = [];
-    for (const id of [...s.revisions.keys()]) {
-      if (seen.has(id)) continue;
-      s.revisions.delete(id);
-      removed.push(id);
+    for (const id of look) {
+      const revision = names(id) ? this.u.vessels.get(id)!.revision : null;
+      if (revision !== null) {
+        if (s.listed.get(id) === revision) continue;
+        s.listed.set(id, revision);
+        changed.push(id);
+      } else if (s.listed.delete(id)) removed.push(id);
     }
-    if (changed.length > 0 || removed.length > 0 || s.seq === 0) {
+    const counts = JSON.stringify(this.unlisted(s));
+    if (changed.length > 0 || removed.length > 0 || counts !== s.counts || s.seq === 0) {
+      s.counts = counts;
       s.seq++;
-      s.log.push({ seq: s.seq, changed, removed: removed.sort() });
+      s.log.push({ seq: s.seq, changed, removed });
       if (s.log.length > this.keep) s.log.splice(0, s.log.length - this.keep);
     }
     return s.seq;
   }
 
-  snapshot(soi: BodyId): CensusSnapshotDocument {
-    const seq = this.build(soi);
-    return { type: 'censusSnapshot', soi, seq, wallMs: Math.round(this.u.wall), tick: this.u.liveTick(), pollAfterS: this.pollAfterS, entries: this.rows(soi).map((r) => documentEntryOf(censusEntryOf(this.u, r))) };
+  private unlisted(s: BookSphere): CensusUnlisted | null {
+    const coasting = s.coasting.reduce((n, g) => n + g.counted.size, 0);
+    if (coasting === 0 && s.cells.size === 0) return null;
+    return { coasting, atRest: [...s.cells].map(([cell, count]) => ({ cell, count })).sort((a, b) => a.cell - b.cell) };
   }
 
-  /** The changes from `baseSeq` to now; null when that base is no longer kept (or was never built): the snapshot is the answer. */
+  snapshot(soi: BodyId): CensusSnapshotDocument {
+    const seq = this.build(soi);
+    const s = this.sphere(soi);
+    return { type: 'censusSnapshot', soi, seq, wallMs: Math.round(this.u.wall), tick: this.u.liveTick(), pollAfterS: this.pollAfterS, entries: this.entriesOf(s.listed.keys()), unlisted: this.unlisted(s) };
+  }
+
+  private entriesOf(ids: Iterable<string>): CensusEntry[] {
+    return [...ids].sort().map((id) => documentEntryOf(censusEntryOf(this.u, this.u.vessels.get(id)!)));
+  }
+
+  /** The changes from `baseSeq` to now; null when that base is no longer kept (or was never built), and when they are more than the sphere itself: the snapshot is the answer. */
   delta(soi: BodyId, baseSeq: number): CensusDeltaDocument | null {
     const seq = this.build(soi);
-    const s = this.spheres.get(soi)!;
+    const s = this.sphere(soi);
     if (baseSeq > seq || baseSeq < 1) return null;
     const first = s.log[0];
     if (baseSeq < seq && (!first || first.seq > baseSeq + 1)) return null;
@@ -603,13 +745,17 @@ export class CensusBook {
         changed.delete(id);
       }
     }
-    const entries: CensusEntry[] = [];
-    for (const id of [...changed].sort()) {
-      const rec = this.u.vessels.get(id);
-      if (rec && rec.status !== 'tombstone' && rec.bodyId === soi) entries.push(documentEntryOf(censusEntryOf(this.u, rec)));
-    }
-    return { type: 'censusDelta', soi, seq, baseSeq, wallMs: Math.round(this.u.wall), tick: this.u.liveTick(), pollAfterS: this.pollAfterS, changed: entries, removed: [...removed].sort() };
+    if (removed.size > this.bounds.coasting + this.bounds.atRest) return null;
+    return { type: 'censusDelta', soi, seq, baseSeq, wallMs: Math.round(this.u.wall), tick: this.u.liveTick(), pollAfterS: this.pollAfterS, changed: this.entriesOf(changed), removed: [...removed].sort(), unlisted: this.unlisted(s) };
   }
+}
+
+/** The cell of `CensusUnlisted.atRest` a place lies in (radians). */
+function censusCellOf(latitude: number, longitude: number): number {
+  const row = Math.min(180 / CENSUS_CELL_DEG - 1, Math.max(0, Math.floor(((latitude / Math.PI) * 180 + 90) / CENSUS_CELL_DEG)));
+  const columns = 360 / CENSUS_CELL_DEG;
+  const east = (((longitude / Math.PI) * 180 + 180) % 360 + 360) % 360;
+  return row * columns + Math.min(columns - 1, Math.floor(east / CENSUS_CELL_DEG));
 }
 
 /**
@@ -643,6 +789,9 @@ function coastAt(u: Universe, rec: VesselRec, bodyId: string, tick: number): { r
   return s && s.bodyId === bodyId ? { r: s.r, v: s.v } : null;
 }
 
+/** How far inside a distance the index of what rests must place a row for it to be there by any measure, m. */
+const INDEX_MARGIN = 10;
+
 /**
  * The ids of a pilot's RELEVANT SET (tier C1): its own ships, its target, the vessels of its party, stations,
  * every ship another pilot flies about its body, and every vessel there within `distance` of its own (the
@@ -665,15 +814,29 @@ export function relevantIdsOf(u: Universe, accountId: string, distance: number):
   const clock = pilot?.clockId ? u.clocks.get(pilot.clockId) : null;
   const tick = clock ? u.tickOf(clock) : null;
   const me = own && tick !== null ? coastAt(u, own, own.bodyId, tick) : null;
-  for (const rec of u.vessels.values()) {
-    if (rec.status === 'tombstone' || out.has(rec.id)) continue;
+  const look = (id: string): void => {
+    const rec = u.vessels.get(id);
+    if (!rec || rec.status === 'tombstone' || out.has(rec.id)) return;
     if (rec.crafts.some((c) => c.station)) {
       out.add(rec.id);
-      continue;
+      return;
     }
-    if (!me || !own || tick === null || rec.bodyId !== own.bodyId) continue;
+    if (!me || !own || tick === null || rec.bodyId !== own.bodyId) return;
     const s = coastAt(u, rec, own.bodyId, tick);
     if (s && v3.dist(s.r, me.r) <= distance) out.add(rec.id);
+  };
+  // (What moves is looked at one by one; of what rests, what stands near and the stations.)
+  for (const c of u.clocks.values()) for (const id of c.vessels) look(id);
+  for (const shell of u.shells.values()) for (const id of shell) look(id);
+  for (const id of u.wanderers) look(id);
+  for (const id of u.resting.stations) look(id);
+  if (me && own && tick !== null) {
+    // (What the index places well inside the distance is; the rest of its answer is measured.)
+    const inside = new Set(distance > INDEX_MARGIN ? u.resting.near(own.bodyId, me.r, tick, distance - INDEX_MARGIN) : []);
+    for (const id of u.resting.near(own.bodyId, me.r, tick, distance)) {
+      if (inside.has(id) && u.vessels.get(id)!.headTick <= tick) out.add(id);
+      else look(id);
+    }
   }
   return [...out].filter((id) => u.vessels.get(id)?.status !== 'tombstone').sort();
 }
@@ -1019,10 +1182,12 @@ export interface NearOptions {
   nearBand?: number;
   /** An island whose reach time to another owner's vessel is at most this is warm: its pilots' controls are sent, s (7.3). Absent: `limits.nearWarmTau`. */
   warmTau?: number;
+  /** False: the far band is not due, and nothing that it states is looked at. */
+  far?: boolean;
   attitude: NearAttitude;
 }
 
-/** The near tier of one session: the reference orbits that are new to it, and its two bands (null when a band is empty). */
+/** The near tier of one session: the reference orbits that are new to it, and its two bands (null when a band is empty, or not asked for). */
 export interface NearTier {
   origins: NearOriginMessage[];
   near: NearMessage | null;
@@ -2334,11 +2499,21 @@ export class IslandStream implements HostListener {
     const nearBand = o.nearBand ?? limits.nearBand;
     const warmTau = o.warmTau ?? limits.nearWarmTau;
     // (A ship with a pilot and the target are followed wherever they are about the body: a rendezvous begins an orbit apart.)
-    const place = (island: number, own: NearOrigin | null, vessel: Vessel, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null, piloted: boolean): void => {
+    const farDue = o.far !== false;
+    /** Where a reference orbit is at this tick: most of a crowd shares one. */
+    const origins = new Map<NearOrigin, { r: Vec3; v: Vec3 }>();
+    const originAt = (origin: NearOrigin): { r: Vec3; v: Vec3 } => {
+      let at = origins.get(origin);
+      if (!at) origins.set(origin, (at = origin.tick === tick ? { r: origin.r, v: origin.v } : propagate(makeOrbit(bodyId, mu, origin.r, origin.v, origin.tick / TPS), tick / TPS)));
+      return at;
+    };
+    const place = (island: number, own: NearOrigin | null, vessel: Vessel, s: { r: Vec3; v: Vec3; q?: Quat }, controls: WireControlState | null, piloted: boolean, resting = false): void => {
       const distance = v3.dist(s.r, me.r);
       if (distance > reach && !piloted && vessel.id !== pilot!.target) return;
+      const coarse = distance > nearBand;
+      if (coarse && !farDue) return;
       let origin = own ?? f.nearOrigins.get(island) ?? null;
-      let at = origin && origin.bodyId === bodyId ? (origin.tick === tick ? { r: origin.r, v: origin.v } : propagate(makeOrbit(bodyId, mu, origin.r, origin.v, origin.tick / TPS), tick / TPS)) : null;
+      let at = origin && origin.bodyId === bodyId ? originAt(origin) : null;
       if (!origin || !at || (own === null && v3.dist(s.r, at.r) > reach)) {
         origin = { bodyId, tick, r: { ...s.r }, v: { ...s.v } };
         at = { r: origin.r, v: origin.v };
@@ -2349,8 +2524,7 @@ export class IslandStream implements HostListener {
         out.origins.push({ type: 'nearOrigin', island, bodyId, tick: origin.tick, r: { ...origin.r }, v: { ...origin.v } });
       }
       used.add(island);
-      const coarse = distance > nearBand;
-      (coarse ? far : near).push(nearVesselOf(vessel, island, s, at, coarse, controls, o.attitude));
+      (coarse || resting ? far : near).push(nearVesselOf(vessel, island, s, at, coarse, controls, o.attitude));
     };
     for (const other of this.host.islands.values()) {
       if (other.id === h.id || other.clockId !== h.clockId || other.island.bodyId !== bodyId) continue;
@@ -2362,12 +2536,21 @@ export class IslandStream implements HostListener {
       for (const m of other.island.members) place(islandNumber(other.id), own, m.vessel, this.host.memberShownAt(other, m, tick), warm && m.pilot !== null ? wireControlsOf(other.island, m) : null, m.pilot !== null);
     }
     const outside = this.host.far(h.clockId);
-    for (const obj of outside.objects) {
+    // WHAT RESTS IS STATED AT THE FAR BAND'S RATE HOWEVER NEAR IT STANDS, on the grid of its distance: it does not move
+    // between two samples. (What stands within reach, and what is followed wherever it is.)
+    const shown = new Set<FarObject>();
+    const followed = farDue ? [pilot!.target, ...(clock?.vessels ?? [])] : [];
+    for (const id of [...(farDue ? u.resting.near(bodyId, me.r, tick, reach + 2 * u.resting.widestOn(bodyId)) : []), ...followed]) {
+      const obj = id !== null ? outside.find(id) : null;
+      if (obj?.resting) shown.add(obj);
+    }
+    for (const obj of shown.size > 0 ? [...outside.moving, ...shown].sort((a, b) => a.order - b.order) : outside.moving) {
       if (obj.removed || obj.bodyId !== bodyId) continue;
       // (On its conic at this tick, wherever the far set last brought it to.)
-      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null, u.pilotsAboard(obj.vessel.id).length > 0);
+      place(farSetNumber(h.clockId), null, obj.vessel, this.host.farStateAt(outside, obj, tick), null, u.pilotsAboard(obj.vessel.id).length > 0, obj.resting);
     }
-    for (const island of [...f.nearOrigins.keys()]) if (!used.has(island)) f.nearOrigins.delete(island);
+    // (Which orbits are still used is known when both bands were looked at.)
+    if (farDue) for (const island of [...f.nearOrigins.keys()]) if (!used.has(island)) f.nearOrigins.delete(island);
     if (near.length > 0) out.near = { type: 'near', band: 'near', tick, vessels: near };
     if (far.length > 0) out.far = { type: 'near', band: 'far', tick, vessels: far };
     return out;

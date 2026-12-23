@@ -79,7 +79,7 @@ describe('message sizes with framing', () => {
     line('relevantDelta with one changed entry, framed (handles known)', assembleFrame([single]).length, '(reported)');
     const handles = table.takePending()!;
     line('  ...the handles message of those 100 entries (sent once)', encodeMessage(handles).length, '(reported)');
-    const doc = encodeDocument({ type: 'censusSnapshot', soi: 'earth', seq: 1, wallMs: 1.9e12, tick: base, pollAfterS: 4, entries });
+    const doc = encodeDocument({ type: 'censusSnapshot', soi: 'earth', seq: 1, wallMs: 1.9e12, tick: base, pollAfterS: 4, entries, unlisted: null });
     line('public census document, per entry, strings included', Math.ceil(doc.length / 100), '(reported)');
     expect(perEntry).toBeLessThanOrEqual(90);
   });

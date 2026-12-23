@@ -12,6 +12,7 @@
 import type {
   CensusDeltaDocument,
   CensusSnapshotDocument,
+  CensusUnlisted,
   RelevantDeltaMessage,
   RelevantFullMessage,
   WireMessage,
@@ -52,7 +53,7 @@ import { DocumentStrings } from './handles';
 import { inputAckCodec, inputCodec, islandDeltaCodec, islandKeyCodec, islandSlowCodec, nearCodec, type HotCodec } from './island';
 import { array, blob, bool, enumOf, f64, id, name as clientName, nullable, opt, ranged, str, struct, text, tick, uint, union, varUint, type Codec, type Fields, type Gen } from './schema';
 import { WARP_LEVELS } from '@/core/contracts/defs';
-import { MAX_ISLAND_INPUT_BYTES, MAX_OUTCOME_MEMBER_BYTES, WIRE_CONSTANTS, WIRE_RANGES, type InputDropReason, type IslandDeltaMessage, type WireThresholdOutcome } from '@/core/contracts/net';
+import { CENSUS_CELL_DEG, MAX_ISLAND_INPUT_BYTES, MAX_OUTCOME_MEMBER_BYTES, WIRE_CONSTANTS, WIRE_RANGES, type InputDropReason, type IslandDeltaMessage, type WireThresholdOutcome } from '@/core/contracts/net';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 
@@ -201,6 +202,8 @@ function readDocStrings(r: ByteReader): DocumentStrings {
   return strings;
 }
 
+const unlisted = nullable(struct<CensusUnlisted>({ coasting: uint, atRest: array(struct<CensusUnlisted['atRest'][number]>({ cell: uint, count: uint }), (180 / CENSUS_CELL_DEG) * (360 / CENSUS_CELL_DEG)) }));
+
 const censusSnapshot: Codec<Omit<CensusSnapshotDocument, 'type'>> = {
   min: 30,
   write(w, v) {
@@ -209,7 +212,12 @@ const censusSnapshot: Codec<Omit<CensusSnapshotDocument, 'type'>> = {
     f64.write(w, v.wallMs);
     tick.write(w, v.tick);
     f64.write(w, v.pollAfterS);
-    writeDocBody(w, (sw) => writeWithFrames(sw, scratch, false, (s2, frames) => writeEntryList(s2, v.entries, { baseTick: v.tick, frames, names: false })));
+    writeDocBody(w, (sw) =>
+      writeWithFrames(sw, scratch, false, (s2, frames) => {
+        writeEntryList(s2, v.entries, { baseTick: v.tick, frames, names: false });
+        unlisted.write(s2, v.unlisted);
+      }),
+    );
   },
   read(r) {
     const soi = id.read(r);
@@ -221,12 +229,13 @@ const censusSnapshot: Codec<Omit<CensusSnapshotDocument, 'type'>> = {
     r.table = readDocStrings(r);
     const frames = readFrames(r, false);
     const entries = readEntryList(r, { baseTick: t, frames, names: false });
+    const rest = unlisted.read(r);
     r.table = outer;
-    return { soi, seq, wallMs, tick: t, pollAfterS, entries };
+    return { soi, seq, wallMs, tick: t, pollAfterS, entries, unlisted: rest };
   },
   random(g) {
     const t = tick.random(g) % 2 ** 51;
-    return { soi: g.id(6), seq: g.safeInt(1e9), wallMs: g.f64(), tick: t, pollAfterS: g.f64(), entries: Array.from({ length: g.int(0, 3) }, () => documentEntry(randomEntry(g, t))) };
+    return { soi: g.id(6), seq: g.safeInt(1e9), wallMs: g.f64(), tick: t, pollAfterS: g.f64(), entries: Array.from({ length: g.int(0, 3) }, () => documentEntry(randomEntry(g, t))), unlisted: unlisted.random(g) };
   },
 };
 
@@ -243,6 +252,7 @@ const censusDelta: Codec<Omit<CensusDeltaDocument, 'type'>> = {
       writeWithFrames(sw, scratch, false, (s2, frames) => {
         writeEntryList(s2, v.changed, { baseTick: v.tick, frames, names: false });
         array(handle, 1_000_000).write(s2, v.removed);
+        unlisted.write(s2, v.unlisted);
       }),
     );
   },
@@ -258,8 +268,9 @@ const censusDelta: Codec<Omit<CensusDeltaDocument, 'type'>> = {
     const frames = readFrames(r, false);
     const changed = readEntryList(r, { baseTick: t, frames, names: false });
     const removed = array(handle, 1_000_000).read(r);
+    const rest = unlisted.read(r);
     r.table = outer;
-    return { soi, seq, baseSeq, wallMs, tick: t, pollAfterS, changed, removed };
+    return { soi, seq, baseSeq, wallMs, tick: t, pollAfterS, changed, removed, unlisted: rest };
   },
   random(g) {
     const t = tick.random(g) % 2 ** 51;
@@ -272,6 +283,7 @@ const censusDelta: Codec<Omit<CensusDeltaDocument, 'type'>> = {
       pollAfterS: g.f64(),
       changed: Array.from({ length: g.int(0, 2) }, () => documentEntry(randomEntry(g, t))),
       removed: Array.from({ length: g.int(0, 2) }, () => g.id(8)),
+      unlisted: unlisted.random(g),
     };
   },
 };
