@@ -94,7 +94,7 @@ describe('leaving on the pad says what will happen, by the craft\'s state (c)', 
     const snap = createFakeSession(defs, { scene: 'pad' }).snapshot();
     const live = { ...snap, time: { ...snap.time, relation: 'live' as const } };
     const lines = (s: typeof snap): string => leaveOutcome(s, rules, fmt, false, true)!.lines.join(' ');
-    expect(lines(live)).toContain('stands ready on its pad: come back to it within');
+    expect(lines(live)).toMatch(/stands ready on its pad: come back to it within 2\sh\./);
     expect(lines(live)).not.toContain('nothing is added to My Ships');
     expect(leaveOutcome(live, rules, fmt, false, true)!.tone).toBe('calm');
     // Another vehicle of the player's stands ready already: the server keeps no second one.

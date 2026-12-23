@@ -11,7 +11,7 @@
 import type { PadState, ShipRecord, UniverseRules } from '@/core/contracts/net';
 import type { SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
 import type { NumberFormat } from './format';
-import { retentionSentence } from './rulesView';
+import { formatSpan, retentionSentence } from './rulesView';
 
 export interface LeaveOutcome {
   /** The craft's state in one line ("ENGINES FIRING 64 % · SAS PROGRADE"), for the menu's header. */
@@ -78,7 +78,7 @@ export function leaveOutcome(s: SimSnapshot, rules: UniverseRules, fmt: Pick<Num
   if (v.situation === 'prelaunch' || onItsPad === true) {
     statusParts.unshift(situationWord(v.situation, r, formatApsis));
     const stands = v.situation === 'prelaunch' && !powered && s.time.relation === 'live' && standing < rules.pads.preparedPerAccount;
-    lines.push(!practice && !ownUniverse && stands ? `${name} stands ready on its pad: come back to it within ${formatDuration(rules.pads.preparedStay)}. If a launch waits for the pad it goes back to the hangar. Nothing is lost.` : practice ? `${name} goes back to the hangar. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
+    lines.push(!practice && !ownUniverse && stands ? `${name} stands ready on its pad: come back to it within ${formatSpan(rules.pads.preparedStay, (x, d = 0) => fmt.number(x, d))}. If a launch waits for the pad it goes back to the hangar. Nothing is lost.` : practice ? `${name} goes back to the hangar. Practice keeps nothing.` : `${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`);
     return { status: statusParts.join(' · '), lines, tone: 'calm' };
   }
   if (powered) {

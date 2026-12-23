@@ -857,9 +857,8 @@ function padStateWords(ctx: ScreenCtx, r: PadRow): { mark: string; value: string
       return { mark: 'sh-busy', value: 'In use', caption: wait ?? 'no free slot in sight' };
     }
     case 'prepared': {
-      const vehicle = r.state.vehicleId !== null ? ctx.deps.defs.vehicles[r.state.vehicleId] : undefined;
-      const name = vehicle ? clipText(vehicle.name, 24) : 'A craft';
-      return readyToBoard(r.state, ctx.deps.identity?.callsign() ?? null) ? { mark: 'sh-free', value: 'Board', caption: `${name} stands ready` } : { mark: 'sh-busy', value: 'Taken', caption: `${name} stands ready` };
+      // (No vehicle's name here: it would leave no room for the pad's. The card that asks before boarding has it.)
+      return readyToBoard(r.state, ctx.deps.identity?.callsign() ?? null) ? { mark: 'sh-free', value: 'Board', caption: 'stands ready' } : { mark: 'sh-busy', value: 'Taken', caption: 'stands ready' };
     }
     case 'safing':
       return { mark: 'sh-busy', value: 'Being made safe', caption: wait ?? 'soon' };
