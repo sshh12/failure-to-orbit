@@ -118,7 +118,7 @@ universe: after a restore the flights that were in progress go on from the momen
 
 **Restore.** `railway down --service game`; `ops wipe lobby`; `ops restore` for the newest copy, or `ops restore <key>`; read the
 log; `ops-delete`; `deploy game`. Both jobs refuse while a game process holds the universe. A copy of another stored version
-needs the commit that wrote it. Try it once before it is needed.
+needs the commit that wrote it. Tried on the live universe: every ship and callsign was back, 8 minutes after the game was stopped.
 
 **`row-set-aside` in the log.** The starting game could not read a stored row, moved it with all that was stored of its ships to
 the table `set_aside`, and opened without them; My Ships tells the owner. The line and `/ops` (`setAside`) name the row, the error
@@ -157,13 +157,15 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 | 5 | 0.18 | 0.5 GB | 28 kB/s |
 | 14 | 0.28 | 0.7 GB | 101 kB/s |
 
-- A cold server reads about 107 MB of ground, is healthy after 2 to 5 s and serves after 3 to 8 s (the longer times: over a home
-  connection from the deployed mirror; from beside the bucket it is not measured).
+- A cold server reads about 107 MB of ground; on Railway it is healthy after 3 to 4 s and serves after 6. A deploy under two pilots
+  at full thrust cost them 2 to 3 s of connection and nothing of their flight.
+- The live page over a home connection: a first visit has the menu after 13 s and, clicked through without a pause, a ship on its
+  pad 24 s later; a return visit has the menu after 8 s.
 - Prices: $10 per GB-month of memory, $20 per vCPU-month, $0.05 per GB sent, volume $0.15 and bucket $0.015 per GB-month.
   Bucket reads are free, which is why tiles come from the bucket and why its CORS rule must name the page's origin.
 - Estimates, a month: idle $7 to $13; five players round the clock $14 to $18; fourteen $28 to $32. Hobby includes $5.
-- Visitors cost more than players: a build is 175 MB (`assets/vehicle` alone 100 MB) and `shell` sends it, so the limit of
-  10 GB a day is at least 57 first visits. Past it a new visitor gets no game until 00:00 UTC, and is told so. A later visit
+- Visitors cost more than players: a build is 175 MB (`assets/vehicle` alone 100 MB) and `shell` sends it (135 MB to one who
+  launches one ship), so the limit of 10 GB a day is at least 57 first visits. Past it a new visitor gets no game until 00:00 UTC, and is told so. A later visit
   fetches only the files a deploy changed: at least the program, 7.5 MB.
 - One address may take 2 GB of it: eight players behind one router, each with a whole build and four returns after deploys, take
   8 x (175 + 4 x 7.5) MB = 1.64 GB. So five addresses that download for its own sake can close the build to new visitors for the
