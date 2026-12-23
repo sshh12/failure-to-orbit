@@ -31,6 +31,7 @@ const FLOWN: ContactTuning = {
   hypervelocityReferenceSpeed: 1000,
   explosionReachMinDeltaV: 0.001,
   restRollingTime: 0.25,
+  collisionEventInterval: 1,
   outcomePositionTolerance: 2e-4,
   outcomeVelocityTolerance: 2e-4,
   outcomeAngleTolerance: 2e-5,

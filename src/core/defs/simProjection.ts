@@ -13,7 +13,7 @@
  *     built (`CraftSnapshot.cockpit`, the stage labels, the crew names, the chase distances).
  *
  * OUT of the projection, and nothing else:
- *   VehicleDef   `name`; `cameras` (the cockpit camera's part and seat, the chase distances); `cockpit`
+ *   VehicleDef   `name`; `kind`; `cameras` (the cockpit camera's part and seat, the chase distances); `cockpit`
  *                (the interior's id); the `label` of a stage group; the `label` and `icon` of a stage; the
  *                `name` of a crew member.
  *   ModuleDef    command: `cockpit`, `sensorCamera`, and of each seat `lookDir` and `upDir` (where the camera
@@ -50,7 +50,7 @@ export function partSimProjection(def: PartDef): unknown {
 
 /** What the simulation reads of a vehicle. */
 export function vehicleSimProjection(vehicle: VehicleDef): unknown {
-  const { name: _name, cameras: _cameras, cockpit: _cockpit, stageGroups, stages, crew, ...simulated } = vehicle;
+  const { name: _name, kind: _kind, cameras: _cameras, cockpit: _cockpit, stageGroups, stages, crew, ...simulated } = vehicle;
   return {
     ...simulated,
     stageGroups: stageGroups.map((g) => g.id),

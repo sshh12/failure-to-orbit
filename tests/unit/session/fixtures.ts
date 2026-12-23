@@ -39,6 +39,7 @@ export function flatTerrain(defs: DefLibrary, heights: Record<string, number> = 
       const ocean = defs.bodies[bodyId]?.ocean;
       return ocean && (heights[bodyId] ?? 0) < ocean.seaLevel ? 'water' : 'land';
     },
+    surfaceAt: () => defs.surfaces.classes[defs.surfaces.default]!,
     ensureLoaded: (_bodyId: string, _dir: Vec3, _radius: number, slot?: string): Promise<void> => {
       requests.push(slot ?? 'default');
       return Promise.resolve();

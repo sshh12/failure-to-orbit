@@ -27,7 +27,7 @@
  *
  *  CONTACT   no part is over its tolerance: the impulses of the pass were the whole of it.
  *  CRASH     the pass's solve stands (the vessels bounced or stopped); the parts the law names are destroyed. JOINTS: the
- *            velocity change of each vessel, (sum of the normal impulses) / mass, taken over the time in which the two
+ *            velocity change of each vessel, (`PairImpacts.impulse`) / mass, taken over the time in which the two
  *            parts of the hardest impact, and what they are mounted on once they are crushed, stop the vessels against each
  *            other (src/sim/dynamics/crush.ts: two springs in a row), is an acceleration; every joint whose `maxAccelG`
  *            is below it breaks. THE CREW: a crewed command part that is not

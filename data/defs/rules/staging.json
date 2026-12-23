@@ -1,19 +1,18 @@
 {
-  "$comment": "Staging: lifetimes of minutes. Every wall-clock timer, the sweep included, is its default with a day shortened to a minute, and no lifetime is under two sweeps. Staging identities do not outlive a session: an account without ships is deleted after 90 minutes. Derived by tools/sim/writeRules.ts.",
+  "$comment": "Staging: lifetimes of minutes. Every wall-clock timer, the sweep included, is its default with a day shortened to a minute, and no lifetime is under two sweeps. Staging identities do not outlive a day: an account without ships is deleted after 400 minutes. Derived by tools/sim/writeRules.ts.",
   "id": "staging",
   "version": 1,
   "expiry": {
-    "accountRetention": 5400,
+    "accountRetention": 24000,
     "arcRetention": 60,
-    "craftRetention": 840,
+    "craftRetention": 10800,
     "debrisRetention": 5,
     "outageExtensionThreshold": 2.5,
     "pressureFloor": 180,
     "pressureFloorSingleSession": 60,
     "pressureNotice": 2.5,
+    "structureRetention": 21900,
     "sweepInterval": 0.04166666666666667,
-    "unownedAssemblyRetention": 120,
-    "unownedCraftRetention": 120,
     "wreckRetention": 5
   }
 }

@@ -502,10 +502,11 @@ function proofOf(f: Flight, to = Infinity): Proof {
     if (j !== got.length) faults.push(`${id}: ${got.length - j} outcome(s) given that are not the reported ones in their order`);
     // THE LAST OUTCOME OF THE MEMBER IS GIVEN, unless an operation that is no outcome (a `destroy`, a `remove`) was
     // given of the vessel at that tick or after it: what the outcome stated is then no member any more.
-    // (Its last outcome held by an island sent whole: the replica holds what it stated.)
+    // (Its last outcome held by an island sent whole, or still waiting when a later one was sent whole: the replica holds
+    // what it stated, or newer.)
     const last = mine[mine.length - 1]!;
     const ended = f.heard.some((o) => o.op !== 'outcome' && o.vesselId === id && o.tick >= last.tick && upTo(o));
-    if (!held(last) && !ended && (got.length === 0 || !same(got[got.length - 1]!, last))) faults.push(`${id}: its LAST outcome (tick ${last.tick}, ${last.form}) was not given`);
+    if (!held(last) && !f.enterTicks.some((t) => t >= last.tick) && !ended && (got.length === 0 || !same(got[got.length - 1]!, last))) faults.push(`${id}: its LAST outcome (tick ${last.tick}, ${last.form}) was not given`);
   }
   const structural = f.reported.filter((o) => o.op !== 'outcome' && inSpan(o));
   const heard = f.heard.filter((o) => o.op !== 'outcome' && upTo(o));
@@ -707,7 +708,7 @@ describe('a wreck through the session layer to a predicting replica: the same fl
       expect(p.skippedState).toBe(0);
       expect(p.unheard).toEqual([]);
       expect(f.stats.stateOutcomesLost).toBe(0);
-      expect(f.enterTicks).toHaveLength(1);
+      expect(f.enterTicks.filter((t) => t < ownGoneTick)).toHaveLength(1);
       expect(f.resyncsAsked).toBe(0);
       const before = comparisons(f, 0, f.firstBreakMs);
       expect(before.compared).toBeGreaterThan(100);
@@ -730,17 +731,21 @@ describe('a wreck through the session layer to a predicting replica: the same fl
     for (const f of [none, loan]) {
       expect(f.pilotHasAVessel).toBe(false);
       // EVERYTHING THE ISLAND REPORTED, the `destroy` of the pilot's own craft included: given in the island's order, nothing unheard.
+      // (What is left of the wreck can touch wreckage lying by it at the control tick after her end: the host puts it into
+      // the island, a call the wire has no carrier for, and the island is sent whole with those last operations in it.)
       const p = proofOf(f, ownGoneTick);
+      const inIsland = new Set(proofOf(f).inEnter);
       expect(p.unheard.map((o) => `${o.op} ${o.vesselId}`)).toEqual([]);
       expect(p.faults).toEqual([]);
-      expect(f.heard.filter((o) => o.op === 'destroy' && o.vesselId === f.ownId && o.tick === ownGoneTick)).toHaveLength(1);
+      const ends = (o: Told): boolean => o.op === 'destroy' && o.vesselId === f.ownId && o.tick === ownGoneTick;
+      expect(f.heard.filter(ends).length + f.reported.filter((o) => ends(o) && inIsland.has(o)).length).toBe(1);
       // AFTER IT: what the island still reported up to its control tick (the outcomes of the pieces that were
       // left), in its order; and THE REMOVAL OF WHAT WAS LEFT WHEN THE ISLAND ENDED (the stream's own word, no
       // report of the island: of members that are not the pilot's craft, each once, after everything else).
       const line = (o: Told): string => `${o.tick} ${o.vesselId} ${o.op} ${o.form}`;
       const after = f.heard.filter((o) => o.tick > ownGoneTick);
       const removed = after.filter((o) => o.op === 'remove');
-      expect(after.filter((o) => o.op !== 'remove').map(line)).toEqual(f.reported.filter((o) => o.tick > ownGoneTick).map(line));
+      expect(after.filter((o) => o.op !== 'remove').map(line)).toEqual(f.reported.filter((o) => o.tick > ownGoneTick && !inIsland.has(o)).map(line));
       expect(removed.length).toBeGreaterThan(0);
       expect(after.slice(after.length - removed.length)).toEqual(removed);
       expect(removed.some((o) => o.vesselId === f.ownId)).toBe(false);
@@ -748,8 +753,9 @@ describe('a wreck through the session layer to a predicting replica: the same fl
       // THE REPLICA ENDS AS THE SERVER'S ISLAND DOES: the server holds no island of the craft, the replica no member.
       expect(f.serverMembersAtEnd).toBeNull();
       expect(f.replicaMembersAtEnd ?? 0).toBe(0);
-      // And it was no island sent again and no resync: the log's tail, in order.
-      expect(f.enterTicks).toHaveLength(1);
+      // And no resync: the log's tail, in order, and the island whole at most once after her end.
+      expect(f.enterTicks.filter((t) => t < ownGoneTick)).toHaveLength(1);
+      expect(f.enterTicks.length).toBeLessThanOrEqual(2);
       expect(f.resyncsAsked).toBe(0);
     }
   }, 240_000);
@@ -866,10 +872,10 @@ describe('a wreck through the session layer to a predicting replica: the same fl
     // THE LAW OF THE FORM HOLDS: no state form after a gap, the last outcome of every member, every other operation in order.
     expect(p.faults).toEqual([]);
     expect(p.unheard).toEqual([]);
-    // WHAT THE PILOT SEES IS A CORRECTION, NOT A REVERSAL: none counted, no resync asked, the island entered once.
+    // WHAT THE PILOT SEES IS A CORRECTION, NOT A REVERSAL: none counted, no resync asked, the island entered once while she has a craft.
     expect(f.reversals).toBe(0);
     expect(f.resyncsAsked).toBe(0);
-    expect(f.enterTicks).toHaveLength(1);
+    expect(f.enterTicks.filter((t) => t < ownGoneTick)).toHaveLength(1);
   }, 240_000);
 
   /**

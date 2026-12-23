@@ -14,7 +14,7 @@ import type { ConicElements } from '../math/conic';
 import type { Vec3 } from '../math/vec3';
 import type { ControlInputs, CommandResult, PlayerCommands } from './controls';
 import type { BodyId, DefLibrary, ScenarioDef, SiteId, VehicleId } from './defs';
-import type { AssemblyView, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, ShipRecord, TargetRef, UniverseRules } from './net';
+import type { AssemblyView, BoardAccess, CensusEntry, FeedEvent, LaunchDelay, LinkState, LobbySummary, MovedShip, PadClass, PadState, PresenceSummary, Prompt, RemovedShip, RosterEntry, ShipRecord, TargetRef, UniverseRules } from './net';
 import type { Marker, Patch, SimSnapshot } from './sim';
 import type { TerrainRefusal } from './terrain';
 
@@ -198,6 +198,15 @@ export interface Subscriptions {
   worldlineOf?: string | null;
 }
 
+/** A vehicle to stand ready (`UniverseCommands.prepare`). */
+export interface PrepareVehicleRequest {
+  vehicleId: string;
+  site: SiteId;
+  pad: string | null;
+  name: string;
+  access: BoardAccess;
+}
+
 /**
  * Everything a player does to the universe from outside the seat: spawn, attach,
  * detach, subscriptions, rename, abandon. What a pilot does from the seat is `PlayerCommands`.
@@ -241,6 +250,12 @@ export interface UniverseCommands {
   rename(craftId: string, name: string): Promise<CommandResult>;
   /** Give up ownership of a craft (it becomes unowned; a docked craft stays part of its assembly). */
   abandon(craftId: string): Promise<CommandResult>;
+  /**
+   * Have a vehicle stood ready on a pad with nobody aboard, for whoever `access` names; `pad` null: whichever is free. It
+   * is taken with `attach`, and sent back to the hangar with `abandon`. How many and for how long: `UniverseRules.pads`,
+   * the `prepared…` values.
+   */
+  prepare(request: PrepareVehicleRequest): Promise<CommandResult>;
   /** Say one of `QUICK_PHRASES` to a pilot, or to everybody (null). The sender hears it too, as a line of the feed: that is how it knows it was said. */
   quick(phrase: string, toAccountId: string | null): void;
 }

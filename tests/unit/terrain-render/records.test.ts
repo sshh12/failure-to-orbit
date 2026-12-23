@@ -38,7 +38,7 @@ describe('tile records', () => {
   it('a camera cut onto resident tiles: children drawn before their parent still blend towards the parent image', () => {
     const tree = residentTree(2, 2);
     tree.select(cut(tree, 2));
-    const ctx: RecordContext = { tree, detailScales: [2, 14, 110, 900], orbitalWavelength: 640, pads: [], albedoLayer: layer(2), nightLayer: undefined };
+    const ctx: RecordContext = { tree, detailScales: [2, 14, 110, 900], orbitalWavelength: 640, albedoLayer: layer(2), nightLayer: undefined };
     // Records in the order of the draw items, as the feature builds them. Children come before the
     // quadrants their parent keeps, and a parent that is refined everywhere is never drawn at all.
     let built = 0;
@@ -46,7 +46,7 @@ describe('tile records', () => {
     for (const it of tree.items) {
       const n = it.node;
       if (n.constants) continue;
-      n.constants = buildRecordConstants(n, ctx);
+      n.constants = buildRecordConstants(n, ctx, false);
       expect(n.constants.length).toBe(RECORD_FLOATS);
       if (n.level === 0) continue;
       built++;
@@ -65,12 +65,12 @@ describe('tile records', () => {
   it('tiles below the deepest image level share their ancestor image with their parent', () => {
     const tree = residentTree(2, 1);
     tree.select(cut(tree, 2));
-    const ctx: RecordContext = { tree, detailScales: [2, 14, 110, 900], orbitalWavelength: 640, pads: [], albedoLayer: layer(1), nightLayer: layer(0) };
+    const ctx: RecordContext = { tree, detailScales: [2, 14, 110, 900], orbitalWavelength: 640, albedoLayer: layer(1), nightLayer: layer(0) };
     let level2 = 0;
     for (const it of tree.items) {
       const n = it.node;
       if (n.level !== 2 || n.constants) continue;
-      n.constants = buildRecordConstants(n, ctx);
+      n.constants = buildRecordConstants(n, ctx, false);
       level2++;
       const ints = new Int32Array(n.constants.buffer);
       expect(ints[RECORD_FLAGS_AT]! & RECORD_FLAG_PARENT_IMAGE).toBe(0);

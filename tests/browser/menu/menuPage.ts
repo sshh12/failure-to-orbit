@@ -76,7 +76,7 @@ declare global {
         /** The waiting request's estimate grows by `seconds` for `kind` (`LaunchDelay`), stated until the queue next moves up. */
         delayQueue(reason: { kind: 'padOccupied' | 'stayExtended' | 'padWithdrawn'; seconds: number }): void;
         /** What was removed while the account had no session (`RemovedShip`), as the session states it. */
-        removedShips: { get(): { craftId: string; vesselId: string; name: string; vehicleId: string; reason: string; removedWallMs: number }[]; set(value: unknown[]): void };
+        removedShips: { get(): { craftId: string; vesselId: string; name: string; vehicleId: string; reason: string; removedWallMs: number; boardable: boolean }[]; set(value: unknown[]): void };
         requests: { site: string; pad: string }[];
         stores: { launchQueue: { get(): unknown }; ships: { get(): { name: string }[] }; rules: { get(): { pads: { reservationHold: number; maxStay: number } } } };
       };

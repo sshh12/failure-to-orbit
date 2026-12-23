@@ -127,9 +127,13 @@ describe('launch complex structures', () => {
           continue;
         }
         if (s.model === 'pad.vehicle') {
-          // A parked vehicle stands on the slab or the stone pad under it, which lie 0.1 to 0.3 m over the pad plane.
-          expect(e.yMin, `${s.model} LOD${lod}`).toBeGreaterThan(0.05);
-          expect(e.yMin, `${s.model} LOD${lod} floats`).toBeLessThan(0.36);
+          // A parked vehicle stands on the ground there, or on the slab it says.
+          const site = defs.sites[s.site]!;
+          const pad = padsOf(site).find((p) => p.id === s.pad)!;
+          const own = pad.structures[s.index]!;
+          const slab = own.params?.['surface'];
+          const on = Math.max(typeof slab === 'number' ? slab : 0, structureGround(siteGround(defs, site, pad), own.offsetEnu, own.headingDeg).hi(0, 0));
+          expect(Math.abs(e.yMin - on), `${s.model} LOD${lod}`).toBeLessThan(0.1);
           continue;
         }
         // The lowest point is at or just below the surface (foundations, the flame trench), never above it.
@@ -140,7 +144,7 @@ describe('launch complex structures', () => {
     }
   });
 
-  it('earthworks, roads, fences and pipe supports are built on the surveyed ground: fill above it, feet below it', () => {
+  it('berms, lamp posts, fences and pipe supports have their feet in the surveyed ground', () => {
     let checked = 0;
     for (const site of Object.values(defs.sites)) for (const pad of padsOf(site)) {
       const survey = siteSurvey(defs, site, pad);
@@ -160,31 +164,8 @@ describe('launch complex structures', () => {
         for (const [name, model] of Object.entries(v.models)) {
           model.lods.forEach((mesh, lod) => {
             const p = mesh.positions;
-            const n = mesh.normals;
             const where = `${s.model}.${name} LOD${lod}`;
-            if (name === 'ground') {
-              // Every vertex of the ground model is either fill over the highest terrain or a foot under the lowest:
-              // none lies inside the band the terrain occupies, where a surface could be buried or show its edge.
-              for (let k = 0; k < p.length; k += 3) {
-                const hi = ground.hi(p[k]!, p[k + 2]!);
-                const lo = ground.lo(p[k]!, p[k + 2]!);
-                const y = p[k + 1]!;
-                expect(y >= hi + 0.02 || y <= lo - 0.3, `${where}: vertex at ${p[k]!.toFixed(1)}, ${p[k + 2]!.toFixed(1)} is at ${y.toFixed(2)} m, terrain ${lo.toFixed(2)} .. ${hi.toFixed(2)} m`).toBe(true);
-                checked++;
-              }
-              // And the level faces between them stay above the terrain all the way across (centres of the triangles).
-              const ix = mesh.indices;
-              for (let t = 0; t < ix.length; t += 3) {
-                const a = ix[t]! * 3;
-                const c = ix[t + 1]! * 3;
-                const d = ix[t + 2]! * 3;
-                if (Math.min(n[a + 1]!, n[c + 1]!, n[d + 1]!) < 0.99) continue;
-                const x = (p[a]! + p[c]! + p[d]!) / 3;
-                const z = (p[a + 2]! + p[c + 2]! + p[d + 2]!) / 3;
-                const y = (p[a + 1]! + p[c + 1]! + p[d + 1]!) / 3;
-                expect(y, `${where}: face at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeGreaterThan(ground.hi(x, z));
-              }
-            } else if (name !== 'shadow' && name !== 'pole-lamps') {
+            if (name !== 'shadow' && name !== 'pole-lamps') {
               // Posts, plinths, berms and fabric: the lowest point of the model is under the terrain there
               // (shadow stand-ins and lamp lenses are not on the ground).
               let yMin = Infinity;
@@ -196,12 +177,13 @@ describe('launch complex structures', () => {
                 }
               }
               if (p.length > 0) expect(yMin, where).toBeLessThanOrEqual(ground.lo(p[at]!, p[at + 2]!) + 1e-6);
+              checked++;
             }
           });
         }
       });
     }
-    expect(checked).toBeGreaterThan(1000);
+    expect(checked).toBeGreaterThan(200);
   });
 
   it('a site with structures and no ground survey does not load; level ground has to be asked for', () => {

@@ -1,19 +1,11 @@
 /**
- * A PAD IS OCCUPIED BY WHAT RESTS ON IT, NOT BY ITS HISTORY (the lead's ruling of 2026-12-08 on the leave round's miss
- * 2). In a LocalSession a craft of hers AT REST inside a pad's keep-out - whichever pad it
- * left - makes the pad read 'occupied', named (src/session/local.ts `restingInKeepOut`: the directory's own word for at
- * rest, a row `landed`, and its range's keep-out measure, the great-circle distance against the pad's `keepOutRadius`);
- * a launch to that pad RECOVERS it first, as the shared range recovers a craft resting in a keep-out (to the hangar
- * without debris, `vesselRemoved` 'recovered', the pad made safe in the same turn, `padReleased` 'safed', and the feed
- * says so), so that nothing of hers is under the new craft; a launch to another pad leaves it resting, a ship of hers.
- * The Moon lander of landedShip.test.ts rests on no pad, and no launch touches it.
+ * A PAD IS OCCUPIED BY WHAT RESTS ON ITS MOUNT, NOT BY ITS HISTORY. In a LocalSession a craft of hers at rest on a pad's
+ * mount, whichever pad it left, makes the pad read 'occupied', named; a launch to that pad recovers it to the hangar
+ * first and says so, so that nothing of hers is under the new craft; a launch to another pad leaves it resting. What
+ * stands beside the mount is in nobody's way: the pad stays free, and a launch from it leaves the craft where it is.
  *
- * HOW THE CRAFT COMES TO REST BY A PAD: it flies past its pad's clearance (the pads store frees the pad), and is then SET
- * DOWN by the session's debug placement, moving with the ground, 60 m from the pad's point. The stack cannot fly itself
- * down (flown and seen: its engines cut, it falls tail first and breaks up; its engines lit, once its tank is light its
- * least thrust lifts it - out/scratch/session-switch/leave-round/far2-a.log, far3-a.log). (A scenario start of the
- * capsule landed at Ka Lae was tried for "a craft that never launched from that pad": the start is refused, "the vessel
- * broke up while being set down" - not this package's to read.)
+ * How the craft comes to rest by a pad: it flies past its pad's clearance, and is then set down by the session's debug
+ * placement, moving with the ground (the stack cannot fly itself down).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -59,8 +51,8 @@ const padOf = (sim: LocalUniverseSession, pad: string) => sim.stores.pads.get().
 const told = (events: readonly SimEvent[], vesselId: string): string[] =>
   events.flatMap((e) => (e.vesselId !== vesselId ? [] : e.type === 'padReleased' ? [`padReleased ${e.padId} ${e.reason}`] : e.type === 'vesselRemoved' ? [`vesselRemoved ${e.reason}`] : [])).sort();
 
-/** The stack 'Hopper' from pad `from`, up past its clearance, then set down at rest 60 m from the point of pad `beside` (see the header): its id. */
-async function hopAndSetDown(sim: LocalUniverseSession, from: string, beside: string): Promise<string> {
+/** The stack 'Hopper' from pad `from`, up past its clearance, then set down at rest `metres` from the point of pad `beside`: its id. */
+async function hopAndSetDown(sim: LocalUniverseSession, from: string, beside: string, metres = 25): Promise<string> {
   const id = await launch(sim, from, 'Hopper');
   rest(sim, 10);
   const s0 = sim.peek();
@@ -79,7 +71,7 @@ async function hopAndSetDown(sim: LocalUniverseSession, from: string, beside: st
   const point = sim.directory.padPoints().get(`${SITE}/${beside}`)!;
   const up = dirFromLatLon(point.latitude, point.longitude);
   const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, up));
-  const spot = v3.scale(v3.normalize(v3.add(v3.scale(up, setRadius), v3.scale(east, 60))), setRadius);
+  const spot = v3.scale(v3.normalize(v3.add(v3.scale(up, setRadius), v3.scale(east, metres))), setRadius);
   const ut = sim.peek().simUt;
   const inertial = (t: number) => quat.rotate(sim.frames.orientAt(v0.bodyId, t), spot);
   sim.debug.setVesselState(id, v0.bodyId, inertial(ut), v3.scale(v3.sub(inertial(ut + 1), inertial(ut - 1)), 0.5));
@@ -98,8 +90,8 @@ function standsWhole(sim: LocalUniverseSession, id: string): void {
   expect([now.situation, now.parts.length]).toEqual(['prelaunch', parts]);
 }
 
-describe("a craft of hers at rest inside a pad's keep-out occupies the pad; a launch to it recovers the craft first", () => {
-  it('a craft that flew past its pad\'s clearance and came to rest again 60 m from where it stood: the pad reads occupied by it; left there it is kept (it cleared its pad); a launch to another pad leaves it resting; a launch to its pad recovers it, and nothing of hers is under the new craft', async () => {
+describe("a craft of hers at rest on a pad's mount occupies the pad; a launch to it recovers the craft first", () => {
+  it('a craft that flew past its pad\'s clearance and came to rest again 25 m from where it stood: the pad reads occupied by it; left there it is kept (it cleared its pad); a launch to another pad leaves it resting; a launch to its pad recovers it, and nothing of hers is under the new craft', async () => {
     const sim = await universe();
     const id = await hopAndSetDown(sim, 'lc-1', 'lc-1');
     expect(padOf(sim, 'lc-1'), 'occupied by what rests on it').toMatchObject({ state: 'occupied', vesselId: id });
@@ -108,7 +100,7 @@ describe("a craft of hers at rest inside a pad's keep-out occupies the pad; a la
     expect(await sim.universe.detach()).toEqual({ ok: true });
     expect(sim.directory.vessels.has(id)).toBe(true);
     expect(padOf(sim, 'lc-1')).toMatchObject({ state: 'occupied', vesselId: id });
-    // A LAUNCH TO ANOTHER PAD (4 km off, beyond either keep-out) leaves it resting.
+    // A LAUNCH TO ANOTHER PAD (4 km off) leaves it resting.
     const elsewhere = await launch(sim, 'lc-2', 'Elsewhere');
     let events = sim.snapshot().events;
     expect(told(events, id)).toEqual([]);
@@ -136,7 +128,7 @@ describe("a craft of hers at rest inside a pad's keep-out occupies the pad; a la
     sim.dispose();
   });
 
-  it('a craft of hers at rest by a pad it never launched from: that pad reads occupied by it, the pad it left free; a launch to another pad leaves it resting; a launch to that pad recovers it first', async () => {
+  it('a craft of hers at rest on a pad it never launched from: that pad reads occupied by it, the pad it left free; a launch to another pad leaves it resting; a launch to that pad recovers it first', async () => {
     const sim = await universe();
     const id = await hopAndSetDown(sim, 'lc-1', 'lc-2');
     expect([padOf(sim, 'lc-1'), padOf(sim, 'lc-2')]).toMatchObject([
@@ -160,6 +152,19 @@ describe("a craft of hers at rest inside a pad's keep-out occupies the pad; a la
     expect(told(events, id)).toEqual(['padReleased lc-2 safed', 'vesselRemoved recovered']);
     expect(padOf(sim, 'lc-2')).toMatchObject({ state: 'reserved', vesselId: over });
     standsWhole(sim, over);
+    expect(inconsistencies(sim)).toEqual([]);
+    sim.dispose();
+  });
+
+  it('a craft of hers at rest beside a pad is in nobody\'s way: the pad is free, and a launch from it leaves the craft where it stands', async () => {
+    const sim = await universe();
+    const id = await hopAndSetDown(sim, 'lc-1', 'lc-1', 120);
+    expect(padOf(sim, 'lc-1')).toMatchObject({ state: 'free', vesselId: null });
+    const next = await launch(sim, 'lc-1', 'Next');
+    expect(told(sim.snapshot().events, id)).toEqual([]);
+    expect(sim.directory.vessels.get(id)).toMatchObject({ landed: true });
+    expect(padOf(sim, 'lc-1')).toMatchObject({ state: 'reserved', vesselId: next });
+    standsWhole(sim, next);
     expect(inconsistencies(sim)).toEqual([]);
     sim.dispose();
   });

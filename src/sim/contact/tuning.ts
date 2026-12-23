@@ -24,8 +24,9 @@ export const CONTACT_TUNING_FIELDS = [
   // The damage regimes: the speed a hypervelocity impactor's removed mass is measured by, the least velocity change by which a blast reaches a vessel.
   'hypervelocityReferenceSpeed',
   'explosionReachMinDeltaV',
-  // The rolling resistance of a vessel that rests on one held on the body.
+  // The rolling resistance of a contact that rests; how long a pair's collisions are one that was told.
   'restRollingTime',
+  'collisionEventInterval',
   // THE LAW OF A CONTACT'S OUTCOMES: a member in contact is told when it differs by more than these (m, m/s, rad)
   // from what a replica that steps it alone since its last outcome holds; and how long the island follows a
   // replica's copy after a threshold outcome or a break (`IslandImpl.followOps`: the form of an outcome only).

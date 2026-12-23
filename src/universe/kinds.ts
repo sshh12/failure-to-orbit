@@ -1,0 +1,36 @@
+/**
+ * What a craft of the directory is, for the rules that treat them differently (pads, retention, quotas). A craft is a
+ * thing somebody owns and keeps; wreckage is what no longer is one: spent stages, broken-off pieces, a craft whose
+ * command part or crew is lost.
+ */
+import type { VehicleKind } from '@/core/contracts/defs';
+import { launchedCraftId } from '@/sim/vessel';
+import type { UniverseCore } from './core';
+import type { Craft, VesselRec } from './records';
+
+type Defs = Pick<UniverseCore, 'defs'>;
+
+/** Whether a vehicle is made without a command part (a module, a container, a trailer): it is whole all the same. */
+function commandless(u: Defs, vehicleId: string): boolean {
+  const def = u.defs.vehicles[vehicleId];
+  return def !== undefined && !def.parts.some((p) => u.defs.parts[p.def]?.modules.some((m) => m.type === 'command'));
+}
+
+/** True for a craft, false for wreckage. A piece that broke off a craft made without a command part is named after it and is none. */
+export function isCraft(u: Defs, c: Pick<Craft, 'command' | 'craftId' | 'vehicleId'>): boolean {
+  return c.command || (launchedCraftId(c.craftId) === c.craftId && commandless(u, c.vehicleId));
+}
+
+/** True when a vessel is, or carries, a craft. */
+export const hasCraft = (u: Defs, rec: Pick<VesselRec, 'crafts'>): boolean => rec.crafts.some((c) => isCraft(u, c));
+
+export const kindOf = (u: Defs, vehicleId: string): VehicleKind | null => u.defs.vehicles[vehicleId]?.kind ?? null;
+
+/** A craft that is built to stay: it has its own retention and quota. */
+export const isStructure = (u: Defs, c: Craft): boolean => kindOf(u, c.vehicleId) === 'structure' && isCraft(u, c);
+
+/** A vessel with a structure in it is one, with everything docked to it. */
+export const hasStructure = (u: Defs, rec: Pick<VesselRec, 'crafts'>): boolean => rec.crafts.some((c) => isStructure(u, c));
+
+/** The kinds that stand on a launch pad and fly from it. The others start where they are kept. */
+export const fliesFromPad = (kind: VehicleKind | null): boolean => kind === null || kind === 'launcher' || kind === 'spacecraft' || kind === 'structure';

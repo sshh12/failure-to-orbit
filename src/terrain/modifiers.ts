@@ -5,9 +5,8 @@
  * deprecated single pad only has that one disc.
  *
  *   H = mix(H_natural, elevation, w(d)),  w = 1 for d <= flatRadius, smoothstep back to 0 at blendRadius,
- * d = great-circle distance on the datum sphere. Discs are applied in definition order (body modifiers
- * first, then sites sorted by id, the pads of a site in their order). Amplification and rocks are thereby suppressed on the pad, so it is flat
- * for physics and rendering alike. 'sample' / 'terrain' elevation = the natural DATA height at the centre
+ * d = great-circle distance on the datum sphere. groundWorks.ts lays the discs and the earthworks in their order.
+ * Amplification and rocks are thereby suppressed on the pad, so it is flat for physics and rendering alike. 'sample' / 'terrain' elevation = the natural DATA height at the centre
  * (final data, no procedural detail), resolved once when the provider is created.
  *
  * A site with `pad.shape` is levelled by its shape instead of one disc: exactly
@@ -112,6 +111,7 @@ export function buildFlattenDiscs(body: BodyDef, sites: readonly LaunchSiteDef[]
   };
   const terrain = body.terrain!;
   terrain.modifiers.forEach((m, i) => {
+    if (m.kind === 'earthworks') return;
     if (m.kind !== 'flattenDisc') throw new Error(`bodies/${body.id}.json: terrain modifier ${i} has unknown kind "${(m as { kind: string }).kind}"`);
     add(m.latDeg, m.lonDeg, m.flatRadius, m.blendRadius, m.elevation, `bodies/${body.id}.json terrain.modifiers[${i}]`);
   });
@@ -193,25 +193,4 @@ export function discWeight(d: FlattenDisc, x: number, y: number, z: number, R: n
     if (w >= 1) return 1;
   }
   return w;
-}
-
-/** Combined suppression weight 1 - prod(1 - w_i) (0 = natural terrain). */
-export function flattenWeight(discs: readonly FlattenDisc[], x: number, y: number, z: number, R: number): number {
-  let keep = 1;
-  for (let i = 0; i < discs.length; i++) {
-    const w = discWeight(discs[i]!, x, y, z, R);
-    if (w > 0) keep *= 1 - w;
-  }
-  return 1 - keep;
-}
-
-/** Apply every disc to a natural height at unit direction (x, y, z). */
-export function applyDiscs(discs: readonly FlattenDisc[], h: number, x: number, y: number, z: number, R: number): number {
-  for (let i = 0; i < discs.length; i++) {
-    const d = discs[i]!;
-    const w = discWeight(d, x, y, z, R);
-    if (w === 0) continue;
-    h = w === 1 ? d.elevation : h + w * (d.elevation - h);
-  }
-  return h;
 }

@@ -67,9 +67,9 @@ describe('UniverseRules: the default document', () => {
     // The host's bound of an island's work (requests universe-directory-36 and -49 C, lead-22): units of a microsecond of a step
     // on the development core, a tick of real time - a quarter of a 120 Hz tick on the reference class.
     expect(r.contact.islandWorkPerTick).toBe(833);
-    // Its weights (protocol 11): units of a microsecond of a step on the development core - a step, a free vessel step, a probe sub-step, a pair sub-step, a pair in the contact regime, the pair pass's own work (0 until counted).
-    expect([r.contact.workPerStep, r.contact.workPerFreeStep, r.contact.workPerProbeSubstep, r.contact.workPerPairSubstep, r.contact.workPerContactPair, r.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 18.372, 0, 3.968]);
-    expect(Object.keys(r.contact)).toHaveLength(40);
+    // Its weights (protocol 11): units of a microsecond of a step on the development core - a step, a free vessel step, a probe sub-step, a pair sub-step, a contact point, a measure of two pieces.
+    expect([r.contact.workPerStep, r.contact.workPerFreeStep, r.contact.workPerProbeSubstep, r.contact.workPerPairSubstep, r.contact.workPerContactPoint, r.contact.workPerPairPass]).toEqual([8.977, 1.836, 0, 15.878, 0.878, 3.924]);
+    expect(Object.keys(r.contact)).toHaveLength(41);
     // The lead of a change of rate on a shared clock (protocol 11): s of up-time - the news's way out at a
     // 300 ms round trip (26 ticks) and a replica's draw-ahead (18 ticks), restated from 0.25 on 2026-12-15.
     expect(r.time.rateChangeLead).toBe(0.4);
@@ -84,11 +84,16 @@ describe('UniverseRules: the default document', () => {
     expect([r.pads.reservationHold, r.pads.maxStay, r.pads.stayExtension, r.pads.maxStayUpTime, r.pads.disconnectGrace]).toEqual([90, 300, 120, 600, 60]);
     expect([r.pads.clearAltitude, r.pads.clearDistance, r.pads.safingTime, r.pads.restRecoveryTime, r.pads.rangeSafetyAltitude]).toEqual([1500, 1000, 20, 60, 5000]);
     expect(r.pads.keepOutRadius).toEqual({ light: 300, medium: 450, heavy: 600 });
+    // What blocks a pad is smaller than what is towed for a launch, and that lies inside the keep-out.
+    for (const c of ['light', 'medium', 'heavy'] as const) {
+      expect(r.pads.mountRadius[c], c).toBeLessThan(r.pads.towRadius[c]);
+      expect(r.pads.towRadius[c], c).toBeLessThan(r.pads.keepOutRadius[c]);
+    }
     // 15.5
-    expect([r.expiry.craftRetention, r.expiry.shipSlots, r.expiry.unownedAssemblyRetention, r.expiry.unownedCraftRetention]).toEqual([14 * DAY, 10, 48 * 3600, 48 * 3600]);
+    expect([r.expiry.craftRetention, r.expiry.structureRetention, r.expiry.shipSlots, r.expiry.structureSlots]).toEqual([180 * DAY, 365 * DAY, 30, 200]);
     expect([r.expiry.debrisRetention, r.expiry.debrisPerAccount, r.expiry.unownedPerSoi, r.expiry.wreckRetention]).toEqual([2 * 3600, 24, 5000, 2 * 3600]);
     expect(r.expiry.lostDistance).toBe(100 * 149_597_870_700);
-    expect([r.expiry.arcRetention, r.expiry.accountRetention, r.expiry.lobbyObjectCap]).toEqual([24 * 3600, 90 * DAY, 50_000]);
+    expect([r.expiry.arcRetention, r.expiry.accountRetention, r.expiry.lobbyObjectCap]).toEqual([24 * 3600, 400 * DAY, 50_000]);
     expect([r.expiry.pressureStart, r.expiry.pressureFloorSingleSession, r.expiry.pressureFloor, r.expiry.sweepInterval, r.expiry.outageExtensionThreshold]).toEqual([0.7, 24 * 3600, 72 * 3600, 60, 3600]);
     // 26
     expect([r.limits.inputsPerSecond, r.limits.commandsPerSecond, r.limits.timeMessages, r.limits.timeMessageWindow]).toEqual([60, 20, 6, 10]);

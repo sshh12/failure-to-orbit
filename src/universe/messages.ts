@@ -104,6 +104,7 @@ import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { headOfRow, vesselOfRows } from './core';
 import { anchorCraft, expiryOf, sweep, sweepDue } from './expiry';
+import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
 import { TPS, type Effect, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
@@ -929,7 +930,7 @@ export function shipsOf(where: UniverseHost | Universe, accountId: string, given
     const flownHere = pilot?.vesselId === rec.id;
     const flownBy = flownHere || aboard.length === 0 ? null : aboard.includes(accountId) ? { callsign: u.callsignOf(accountId), state: 'flownElsewhere' as const } : { callsign: u.callsignOf(aboard[0]!), state: 'flownByOther' as const };
     for (const c of rec.crafts) {
-      if (c.ownerId !== accountId || !c.command) continue;
+      if (c.ownerId !== accountId || !isCraft(u, c)) continue;
       ships.push(
         shipRecordOf(u, rec, c.craftId, accountId, {
           name: c.name,

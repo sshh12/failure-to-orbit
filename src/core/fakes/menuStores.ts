@@ -211,6 +211,10 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
           freeAtTick: taken ? liveTick + freeIn : null,
           nextLiveTick: padLoad === 'full' ? null : taken ? liveTick + freeIn : liveTick,
           nextCohortTick: padLoad === 'full' ? null : liveTick + Math.round(rules.time.cohortBucket * TICKS_PER_SECOND),
+          range: 'open',
+          rangeFromTick: null,
+          vehicleId: null,
+          access: null,
         };
       }),
     );
@@ -383,6 +387,11 @@ export function createMenuFixture(defs: DefLibrary, opts: MenuStoresOptions = {}
         stores.ships.set(list);
         return null;
       }),
+    prepare: (request) =>
+      command(() => {
+        const free = padStates().find((p) => p.siteId === request.site && (request.pad === null || p.padId === request.pad) && p.state === 'free');
+        return free ? null : 'Every pad of this site is taken';
+      }),
     abandon: (craftId) =>
       command(() => {
         const list = ships();
@@ -519,9 +528,9 @@ export function menuRemovedFixture(defs: DefLibrary, nowWallMs: number): Removed
   const vehicleId = presentableVehicleIds(defs)[0] ?? Object.keys(defs.vehicles).sort()[0] ?? '';
   const day = 86400_000;
   return [
-    { craftId: 'gone-1', vesselId: 'gone-1', name: 'Meridian 1', vehicleId, reason: 'expired', removedWallMs: nowWallMs - 9 * day },
-    { craftId: 'gone-2', vesselId: 'gone-2', name: 'Kite 1', vehicleId, reason: 'burnedUp', removedWallMs: nowWallMs - 3 * day - 5 * 3600_000 },
-    { craftId: 'gone-3', vesselId: 'gone-3', name: 'Meridian 2', vehicleId, reason: 'rolledBack', removedWallMs: nowWallMs - 26 * 3600_000 },
+    { craftId: 'gone-1', vesselId: 'gone-1', name: 'Meridian 1', vehicleId, reason: 'expired', removedWallMs: nowWallMs - 9 * day, boardable: true },
+    { craftId: 'gone-2', vesselId: 'gone-2', name: 'Kite 1', vehicleId, reason: 'burnedUp', removedWallMs: nowWallMs - 3 * day - 5 * 3600_000, boardable: false },
+    { craftId: 'gone-3', vesselId: 'gone-3', name: 'Meridian 2', vehicleId, reason: 'rolledBack', removedWallMs: nowWallMs - 26 * 3600_000, boardable: false },
   ];
 }
 

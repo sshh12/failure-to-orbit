@@ -506,6 +506,7 @@ describe('chase rig', () => {
     release: () => undefined,
     normalAt: (_b, dir) => dir,
     surfaceKind: () => 'land',
+    surfaceAt: () => ({ id: 'ground', name: 'Ground', friction: 0.8, rollingResistance: 0.05, look: 'natural' }),
     ensureLoaded: () => Promise.resolve(),
     prewarmCollision: () => 0,
     residency: () => ({ availableLevel: 0, finalLevel: 0, complete: true }) as unknown as ReturnType<TerrainProvider['residency']>,

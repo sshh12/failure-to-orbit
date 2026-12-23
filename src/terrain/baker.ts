@@ -28,10 +28,10 @@ import { CUBE_FACES } from '../core/geo/cubeSphere';
 import { HEIGHT_TILE_CELLS, HEIGHT_TILE_STORED } from '../core/geo/tileCodec';
 import type { BandRasterJob } from './amplification/types';
 import { sampleRange } from './bicubic';
-import { faceStDir, GEOMETRY_BAND_DIVISOR, GEOMETRY_GRID, NORMAL_BAND_DIVISOR, NORMAL_MAP_SIZE, type BodyTerrain } from './body';
+import { faceStDir, GEOMETRY_BAND_DIVISOR, GEOMETRY_GRID, GEOMETRY_QUADS, NORMAL_BAND_DIVISOR, NORMAL_MAP_SIZE, type BodyTerrain } from './body';
+import type { Vec3 } from '../core/math/vec3';
 import { vertexFaceCoord } from './collision';
 import { weightFromMask } from './coverage';
-import { applyDiscs } from './modifiers';
 import { seamMaskOfRange } from './seams';
 import { shellCellsInCap } from './shellCells';
 import { POW2, smootherstep01, tileNumber } from './util';
@@ -284,13 +284,10 @@ export class TileBaker {
       H[o] = dat[o]! + H[o]! + band[o]!;
       if (matBand[o]! > mat[o]!) mat[o] = matBand[o]!;
     }
-    const discs = b.discs;
-    if (discs.length > 0) {
+    const works = b.works;
+    if (works.near(tileMiddle(key), b.tileSize(key.level))) {
       if (M === 0) this.positions(key, n, R);
-      const near = discs.filter((d) => discNearTile(d, this.px, this.py, this.pz, R));
-      if (near.length > 0) {
-        for (let o = 0; o < NSS; o++) H[o] = applyDiscs(near, H[o]!, this.px[o]! / R, this.py[o]! / R, this.pz[o]! / R, R);
-      }
+      for (let o = 0; o < NSS; o++) if (works.aim(this.px[o]! / R, this.py[o]! / R, this.pz[o]! / R)) H[o] = works.level(H[o]!);
     }
 
     // Coarse concavity (height above the mean of the 4 coarse neighbours, m), bilinear to texels below.
@@ -557,7 +554,7 @@ export class TileBaker {
   /**
    * Conservative height range of render tile `key` at its geometry band limit, without baking it: hull of
    * the resident data samples covering the tile at every contributing level (+30 % Catmull-Rom overshoot),
-   * widened by the model's amplitude bound and including any flatten-disc elevation that reaches the tile.
+   * widened by the model's amplitude bound and including the level of any earthwork that reaches the tile.
    */
   tileBounds(key: TileKey): { hMin: number; hMax: number } {
     const b = this.body;
@@ -589,28 +586,16 @@ export class TileBaker {
     const amp = b.model.modulatorCount > 0 ? b.model.amplitudeBound(Math.log2(b.tileSize(key.level) / GEOMETRY_BAND_DIVISOR), b.g) : 0;
     lo -= amp;
     hi += amp;
-    for (const disc of b.discs) {
-      const R = b.radius;
-      const c = faceStDir(key.face, vertexFaceCoord(key.x, 32, key.level), vertexFaceCoord(key.y, 32, key.level));
-      const dist = R * Math.acos(Math.max(-1, Math.min(1, c.x * disc.cx + c.y * disc.cy + c.z * disc.cz)));
-      if (dist < disc.blendRadius + b.tileSize(key.level)) {
-        lo = Math.min(lo, disc.elevation);
-        hi = Math.max(hi, disc.elevation);
-      }
+    const levels = b.works.levelsNear(tileMiddle(key), b.tileSize(key.level));
+    if (levels) {
+      lo = Math.min(lo, levels.min);
+      hi = Math.max(hi, levels.max);
     }
     return { hMin: lo, hMax: hi };
   }
 }
 
-/** Does any sample of the grid lie within the blend radius of disc d? (cheap test on the 4 corners + centre). */
-function discNearTile(d: { cx: number; cy: number; cz: number; blendRadius: number }, px: Float64Array, py: Float64Array, pz: Float64Array, R: number): boolean {
-  const idx = [0, NS - 1, (NS - 1) * NS, NSS - 1];
-  let maxChord = 0;
-  for (const a of idx) for (const c of idx) maxChord = Math.max(maxChord, Math.hypot(px[a]! - px[c]!, py[a]! - py[c]!, pz[a]! - pz[c]!));
-  const ci = (NS >> 1) * NS + (NS >> 1);
-  const dist = Math.hypot(px[ci]! / R - d.cx, py[ci]! / R - d.cy, pz[ci]! / R - d.cz) * R;
-  return dist < d.blendRadius + maxChord;
-}
+const tileMiddle = (key: TileKey): Vec3 => faceStDir(key.face, vertexFaceCoord(key.x, GEOMETRY_QUADS / 2, key.level), vertexFaceCoord(key.y, GEOMETRY_QUADS / 2, key.level));
 
 /** Catmull-Rom cell index and weights of tile-local coordinate u for a bordered height tile. */
 function crSetup(u: number, idx: Int32Array, w: Float64Array, k: number): void {

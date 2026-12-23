@@ -24,11 +24,11 @@ import { decodeFrt1 } from '@/core/geo/tileCodec';
 import { DEG, hash4, hashToUnit, mat3, quat, v3, type Mat3, type Vec3 } from '@/core/math';
 import { coreOf, mipCount, PipelineSet, type AddPipeline, type Tracked } from '@/render/core';
 import type { TerrainAuthority } from '@/terrain';
+import { CLEARANCE_M, type GroundWorks } from '@/terrain/groundWorks';
 import { buildCoverMesh, COVER_LODS, COVER_SHAPES, COVER_VARIANTS, COVER_VERTEX_FLOATS, FOLIAGE_CELLS, type CoverMeshData, type CoverShape } from './coverMesh';
 import { groundUnder } from './ground';
 import { regionShareAt, type GroundTable } from './materials';
 import type { ViewFrustum } from './quadtree';
-import { siteGround, type SitePlan } from './sitePlan';
 import { tileId } from './tileMath';
 import { IMAGE_DECODE_OPTIONS } from './workerProtocol';
 
@@ -96,21 +96,14 @@ export interface CoverOptions {
 /** Shapes of wood and leaves (their middle levels: `woodyMiddlePixels`, `woodyShadowMiddleTexels`). */
 const SHAPE_WOODY: Record<CoverShape, boolean> = { tuft: false, bush: true, tree: true, grove: true, stone: false };
 
-export interface CoverSite {
-  /** Pad centre (body-fixed, m), east and north unit vectors there, and the site's ground plan. */
-  centre: Vec3;
-  east: Vec3;
-  north: Vec3;
-  plan: SitePlan;
-}
-
 export interface CoverBodyInfo {
   id: string;
   def: BodyDef;
   cover: CoverDef;
   tileset: string;
   landcover: TileLayerManifest;
-  sites: CoverSite[];
+  /** The works of the body: nothing grows on paving and little beside it. */
+  works: GroundWorks;
   /** Sea level above the reference radius, m, or null without an ocean. */
   seaLevel: number | null;
   /** The set's leaf atlas (loadLeafAtlas). */
@@ -1133,29 +1126,15 @@ export class CoverRenderer {
         density *= DRIFT_MIN + (DRIFT_MAX - DRIFT_MIN) * d * d * (3 - 2 * d);
       }
       if (hashToUnit(hash4(i, seed, 3, 0)) * ceiling >= density) continue;
-      // Nothing grows or lies on a launch site's concrete and gravel, and little beside it.
-      let blocked = false;
-      for (const site of info.sites) {
-        const dx = px - site.centre.x;
-        const dy = py - site.centre.y;
-        const dz = pz - site.centre.z;
-        const e = dx * site.east.x + dy * site.east.y + dz * site.east.z;
-        const n = dx * site.north.x + dy * site.north.y + dz * site.north.z;
-        if (Math.hypot(e, n) > site.plan.reach + 10) continue;
-        const g = siteGround(site.plan, e, n).gravel;
-        // (The gravel's ragged edge reaches 0.7 shoulder widths beyond its nominal line.)
-        if (g < 0.7 * site.plan.shoulder + 0.5 || hashToUnit(hash4(i, seed, 4, 0)) > (g - 0.7 * site.plan.shoulder) / 12) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
       const u1 = hashToUnit(hash4(i, seed, 5, 0));
       const u2 = hashToUnit(hash4(i, seed, 6, 0));
       const u3 = hashToUnit(hash4(i, seed, 7, 0));
       const u4 = hashToUnit(hash4(i, seed, 8, 0));
       // Small ones are the many.
       const radius = r0 * Math.pow(r1 / r0, u1 * u1);
+      // Nothing grows or lies on paving or its shoulders or reaches over them, and little stands beside them.
+      const clear = info.works.clearance(dir.x, dir.y, dir.z);
+      if (clear < Math.min(CLEARANCE_M, 0.5 + radius) || hashToUnit(hash4(i, seed, 4, 0)) > clear / CLEARANCE_M) continue;
       const height = this.provider.heightAt(id, dir, Math.max(0.4, radius));
       if (sea !== null && height < sea + 0.6) continue;
       const tall = radius * (kind.heightPerRadius[0] + (kind.heightPerRadius[1] - kind.heightPerRadius[0]) * u2);

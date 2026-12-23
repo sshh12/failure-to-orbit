@@ -21,6 +21,7 @@ import type {
   MovedShip,
   PadClass,
   PadState,
+  BoardAccess,
   Prompt,
   RemovedShip,
   PilotPlace,
@@ -442,11 +443,17 @@ export const conjunction: Codec<Conjunction> = struct<Conjunction>({
 export const PAD_CLASSES = exhaustive<PadClass>()(['light', 'medium', 'heavy'] as const);
 export const padClass = enumOf<PadClass>(PAD_CLASSES);
 
+export const boardAccess = enumOf(exhaustive<BoardAccess>()(['owner', 'crew', 'anyone'] as const));
+
 export const padState: Codec<PadState> = struct<PadState>({
   siteId: id,
   padId: id,
   class: padClass,
-  state: enumOf(['free', 'reserved', 'occupied', 'safing', 'closed'] as const),
+  state: enumOf(['free', 'reserved', 'occupied', 'prepared', 'safing', 'closed'] as const),
+  range: enumOf(['open', 'count', 'hot', 'safing'] as const),
+  rangeFromTick: nullable(tick),
+  vehicleId: nullable(id),
+  access: nullable(boardAccess),
   accountId: nullable(id),
   callsign: nullable(id),
   vesselId: nullable(id),
@@ -491,7 +498,7 @@ const LAUNCH_DELAY_KINDS = exhaustive<LaunchDelay['kind']>()(['padOccupied', 'st
 export const launchDelay: Codec<LaunchDelay> = struct<LaunchDelay>({ kind: enumOf(LAUNCH_DELAY_KINDS), seconds: ranged(0, Number.MAX_VALUE) });
 
 const REMOVED_REASONS = exhaustive<RemovedShip['reason']>()(['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'collision', 'crewLost', 'destroyed', 'unreadable'] as const);
-/** A craft removed while its owner was away: three ids, the owner's name for it (at most `WIRE_RANGES.maxNameBytes`), the reason (1 byte), the wall time. */
+/** A craft removed while its owner was away: three ids, the owner's name for it (at most `WIRE_RANGES.maxNameBytes`), the reason (1 byte), the wall time, whether it can be boarded. */
 export const removedShip: Codec<RemovedShip> = struct<RemovedShip>({
   craftId: id,
   vesselId: id,
@@ -499,6 +506,7 @@ export const removedShip: Codec<RemovedShip> = struct<RemovedShip>({
   vehicleId: id,
   reason: enumOf(REMOVED_REASONS),
   removedWallMs: f64,
+  boardable: bool,
 });
 
 /** A craft the range moved while its owner was away (protocol 6): four ids, the owner's name for it, how far it was moved (a finite float64, not negative), the wall time. */
@@ -716,7 +724,7 @@ function statedLimits(layout: Codec<LimitsOnTheWire>): Codec<R['limits']> {
  * the host's bound of an island's work - `islandWorkPerTick`, not carried before, and its weights: request lead-22, by the
  * lead's word "the rules travel on the wire" - and none of these: the lead's step names three things.)
  */
-const UNSENT_CONTACT_KEYS = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const satisfies readonly (keyof R['contact'])[];
+const UNSENT_CONTACT_KEYS = ['speculativeMargin', 'sweepSlack', 'contactReach', 'impactTolerance', 'penetrationSlop', 'correctionFraction', 'correctionMaxSpeed', 'hypervelocityReferenceSpeed', 'explosionReachMinDeltaV', 'restRollingTime', 'collisionEventInterval', 'outcomePositionTolerance', 'outcomeVelocityTolerance', 'outcomeAngleTolerance', 'outcomeFollowTime', 'fragmentMergeMass', 'fragmentMergeDistance', 'contactPairBudget', 'debrisOutcomePositionTolerance', 'debrisOutcomeVelocityTolerance'] as const satisfies readonly (keyof R['contact'])[];
 type UnsentContactKey = (typeof UNSENT_CONTACT_KEYS)[number];
 type ContactOnTheWire = Omit<R['contact'], UnsentContactKey>;
 /** The default document's values of the contact numbers that are not carried: what every receiver's `rules.contact` holds of them. */
@@ -841,7 +849,7 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     workPerFreeStep: f64,
     workPerProbeSubstep: f64,
     workPerPairSubstep: f64,
-    workPerContactPair: f64,
+    workPerContactPoint: f64,
     workPerPairPass: f64,
     }),
   ),
@@ -874,12 +882,21 @@ export const universeRules: Codec<UniverseRules> = struct<R>({
     classLimits: perClassLimits,
     restRecoveryTime: f64,
     rangeSafetyAltitude: f64,
+    rangeTop: f64,
+    rangeWarning: f64,
+    mountRadius: perClassNumber,
+    towRadius: perClassNumber,
+    preparedStay: f64,
+    preparedNotice: f64,
+    preparedPerAccount: f64,
+    preparedShare: f64,
+    rollOutTime: f64,
   }),
   expiry: struct<R['expiry']>({
     craftRetention: f64,
+    structureRetention: f64,
     shipSlots: f64,
-    unownedAssemblyRetention: f64,
-    unownedCraftRetention: f64,
+    structureSlots: f64,
     debrisRetention: f64,
     debrisPerAccount: f64,
     unownedPerSoi: f64,

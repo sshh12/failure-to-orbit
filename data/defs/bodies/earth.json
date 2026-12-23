@@ -116,6 +116,11 @@
     "minElevation": -10930,
     "maxRenderLevel": 20,
     "modifiers": [],
+    "ground": {
+      "default": "soil",
+      "seaFloor": "sea-floor",
+      "landcover": { "bareRock": "rock", "sand": "sand", "sparseScrub": "soil", "grass": "grass", "shrub": "grass", "trees": "soil", "crop": "soil", "builtUp": "packed-soil", "snowIce": "ice", "wetland": "sea-floor" }
+    },
     "surfaceFriction": 0.8,
     "amplification": {
       "$ref": "../terrain/earth.amplification.json"

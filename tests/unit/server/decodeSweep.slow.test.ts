@@ -19,7 +19,7 @@ import { unpack } from '../../../server/pack';
 import { decodeSweep } from '../../../server/shard/decodeSweep';
 import { flatTerrain, loadLibrary } from '../session/fixtures';
 import { fixtureLibrary } from '../sim-island/fixtureDefs';
-import { makeRig, type Rig } from './rig';
+import { makeRig, type Rig, type ShardState } from './rig';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sim-island', 'fixtures');
 const orbit = (nu: number): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
@@ -50,6 +50,9 @@ async function parked(more: Seed[] = [], fly = true): Promise<{ a: Rig; ferries:
 /** What a start set aside: [table, key, the ships that went with it]. */
 const asideOf = (r: Rig): { table: string; key: string; error: string; vessels: string[]; data: Uint8Array }[] => r.said.flatMap((m) => (m.t === 'setAside' ? [m.row] : []));
 
+/** The rows that stand on no pad (the vehicles the sites keep standing do). */
+const parkedRows = (st: ShardState): ShardState['rows'] => st.rows.filter((r) => r.pad === null);
+
 describe('a start on what the store holds', () => {
   it('a store of this build opens; a vessel of another codec version is set aside, named with its version, and the others are there', async () => {
     const { a, ferries } = await parked([], false);
@@ -61,7 +64,7 @@ describe('a start on what the store holds', () => {
     same.tell({ t: 'open', session: 1, accountId: 'acc-9', callsign: 'NEW', token: 'tok-9', resume: false });
     await same.run(0.3);
     expect(same.last('opened')).toMatchObject({ ok: true });
-    expect((await same.ask<{ lobby: { passive: number } }>('status')).lobby.passive).toBe(3);
+    expect(parkedRows(await same.state())).toHaveLength(3);
 
     const bytes = old.dyn.get(ferries[1])!.slice();
     bytes[4] = CODEC_VERSION - 1;
@@ -70,7 +73,7 @@ describe('a start on what the store holds', () => {
     expect(b.last('ready')).toMatchObject({ restored: true, sweep: { vessels: 2 } });
     expect(asideOf(b).map((r) => [r.table, r.key, r.vessels])).toEqual([['vessel_dyn', ferries[1], [ferries[1]]]]);
     expect(asideOf(b)[0]!.error).toContain(`codec version ${CODEC_VERSION - 1} and this build reads version ${CODEC_VERSION} only`);
-    expect((await b.state()).rows.map((r) => r.id).sort()).toEqual([ferries[0], ferries[2]].sort());
+    expect(parkedRows(await b.state()).map((r) => r.id).sort()).toEqual([ferries[0], ferries[2]].sort());
   });
 
   it('a deploy that changed a part definition: the vessels with that part are set aside, each by its part, and the universe opens without them', async () => {
@@ -84,7 +87,7 @@ describe('a start on what the store holds', () => {
     expect(c.last('ready')!.sweep).toMatchObject({ vessels: 0, checkpoints: 0 });
     expect(asideOf(c).map((r) => [r.table, r.key, r.vessels])).toEqual([...ferries].sort().map((id) => ['vessel_dyn', id, [id]]));
     for (const r of asideOf(c)) expect(r.error).toMatch(/definition "kestrel-capsule" was [0-9a-f]{16} when this was written and is [0-9a-f]{16} now/);
-    expect((await c.state()).rows).toEqual([]);
+    expect(parkedRows(await c.state())).toEqual([]);
   });
 
   it('a vessel cut short and a damaged island are set aside with everything the store held of them; the universe opens, the other ships are there, the pad is free, the owner is told why, and the next start finds nothing wrong', async () => {
@@ -168,7 +171,7 @@ describe('a start on what the store holds', () => {
     // The recorded island (tests/unit/sim-island/fixtures) names its frozen vehicles, so the sweep runs on those.
     const defs = fixtureLibrary(await loadLibrary());
     const deps = { defs, system: createBodySystem(defs), terrain: flatTerrain(defs), rules: DEFAULT_UNIVERSE_RULES };
-    const bytes = new Uint8Array(fs.readFileSync(path.join(fixtures, 'island-v10-inputs.bin')));
+    const bytes = new Uint8Array(fs.readFileSync(path.join(fixtures, 'island-v11-inputs.bin')));
     const written = decodeIsland(deps, bytes);
     const sweepOf = (checkpoint: Uint8Array): ReturnType<typeof decodeSweep> => {
       const stored: StoredUniverse = emptyStored();

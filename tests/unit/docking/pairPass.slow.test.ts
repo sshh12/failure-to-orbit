@@ -310,7 +310,7 @@ describe('state', () => {
       // The replica destroys nothing by itself.
       if (both.own.events.some((e) => e.type === 'partDestroyed' || e.type === 'collision')) destroyedOnReplicaFirst++;
       if (server.tick % 4 === 0) {
-        expect(replica.hash(), `control tick ${server.tick - TICK0}`).toBe(server.hash());
+        expect(replica.replicatedHash(), `control tick ${server.tick - TICK0}`).toBe(server.replicatedHash());
         compared++;
       }
     }
@@ -393,7 +393,7 @@ describe('state', () => {
         if (i === 240) sunk = drawn(18);
       } else if (i > asleepAt + 4) after += written.length;
       // (The control tick after it fell asleep carries its last outcome, the one that says 'asleep'.)
-      if (server.tick % 4 === 0) expect(replica.hash(), `control tick ${server.tick - TICK0}`).toBe(server.hash());
+      if (server.tick % 4 === 0) expect(replica.replicatedHash(), `control tick ${server.tick - TICK0}`).toBe(server.replicatedHash());
     }
     // It lies still within seconds (the rolling resistance of its support takes its rocking) and sleeps two seconds later.
     expect(asleepAt).toBeGreaterThan(240);

@@ -4,13 +4,20 @@
  * BCI of its body, or offsets from its reference point); only their difference is used.
  */
 import { mat3 } from '@/core/math/mat';
+import { quat, type Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 import type { Vessel } from '../types';
-import { closestPair, collidersOf, newPairHit, newRelPose, relPoseOf, type RelPose } from './colliders';
+import { closestPair, collidersOf, newPairHit, newRelPose, relPoseOf, walkPairs, type RelPose } from './colliders';
 
 /** The pose of `b`'s VES in `a`'s. */
 export function poseBetween(a: Vessel, b: Vessel, out: RelPose = newRelPose()): RelPose {
   return relPoseOf(mat3.fromQuat(a.q), mat3.fromQuat(b.q), b.r.x - a.r.x, b.r.y - a.r.y, b.r.z - a.r.z, out);
+}
+
+/** Where a vessel's origin is, and how it lies. */
+export interface Place {
+  r: Vec3;
+  q: Quat;
 }
 
 export interface VesselDistance {
@@ -48,4 +55,13 @@ export function vesselDistance(a: Vessel, b: Vessel, limit = Infinity): VesselDi
     pointA: toFrame(hit.ax, hit.ay, hit.az),
     pointB: toFrame(hit.bx, hit.by, hit.bz),
   };
+}
+
+/** Every pair of colliders of two vessels closer than `limit` with the two at the given places: the normal from the first toward the second, in the places' axes. */
+export function eachTouch(a: Vessel, b: Vessel, atA: Place, atB: Place, limit: number, visit: (normal: Vec3) => void): void {
+  relPoseOf(mat3.fromQuat(atA.q), mat3.fromQuat(atB.q), atB.r.x - atA.r.x, atB.r.y - atA.r.y, atB.r.z - atA.r.z, pose);
+  walkPairs(collidersOf(a), collidersOf(b), pose, limit, (h) => {
+    visit(quat.rotate(atA.q, { x: h.nx, y: h.ny, z: h.nz }));
+    return limit;
+  });
 }

@@ -57,7 +57,7 @@ const lights = (): IslandInput => ({ kind: 'command', vesselId: 'alpha', command
 
 describe('protocol 10', () => {
   it('an `input` operation of every kind it carries travels as it is, its bytes are the island\'s own encoding of the input, and what each costs is stated', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(15);
+    expect(WIRE_PROTOCOL_VERSION).toBe(17);
     // THE BOUND: the largest input is an `add`, the vessel's bytes at most a wire blob's and 512 B of its own.
     expect(MAX_ISLAND_INPUT_BYTES).toBe(MAX_BLOB_BYTES + 512);
     const sizes: string[] = [];

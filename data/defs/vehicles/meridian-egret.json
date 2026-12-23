@@ -1,6 +1,7 @@
 {
   "id": "meridian-egret",
   "name": "Meridian / Egret lunar ferry",
+  "kind": "launcher",
   "uses": [
     {
       "assembly": "meridian-core",

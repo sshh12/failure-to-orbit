@@ -36,7 +36,7 @@ import type { TerrainProvider } from '@/core/contracts/terrain';
 import type { Quat } from '@/core/math/quat';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '../bodies/bodySystem';
-import type { SubstepRun } from '../dynamics/integrator';
+import type { PairGroup } from '../contact/pass';
 import type { Orbit } from '../orbit/kepler';
 import type { DefResolver, Vessel, VesselIntegrationCause, VesselShape } from '../vessel';
 import type { GroundOptions } from './frames';
@@ -703,7 +703,7 @@ export interface IslandCounters {
  * spends its time on: the distance queries between members that stand within each other's reach, in the contact regime or not;
  * contact-docking hand-off 29.2 has the measure and the fit). Counted since the island was made, as `IslandCounters` (not state:
  * not encoded, not hashed; an island decoded from bytes begins at nought), and DETERMINISTIC: a function of the island's states
- * and the code alone - the same on every machine and in every replay of the same ticks (the pass keeps nothing between ticks).
+ * and the code alone - the same on every machine and in every replay of the same ticks (what the pass keeps between ticks is state of the island).
  * A type of its own beside `IslandCounters` (`Island.counters` has both): a literal of the older fields stays one.
  */
 export interface PairWorkCounters {
@@ -719,7 +719,7 @@ export interface PairWorkCounters {
   pieceTests: number;
   /** Of them, the pairs measured (the distance or the overlap of the two hulls), not parted by the pre-test's separating axis. */
   pieceMeasures: number;
-  /** Contact points the pass's solver took, summed over the pairs and the sub-steps (each solved `solverIterations` times). */
+  /** Contact points the pass's solver took, summed over the sub-steps (each solved `solverIterations` times; one of a pile that takes twice the sweeps counts twice). */
   contactPoints: number;
 }
 
@@ -834,8 +834,8 @@ export interface CaptureConstraint extends PairRef {
  * The pair pass. The island calls `regime` for every pair of Full-tier members at each
  * tick BEFORE stepping; a pair it answers 'contact' for takes the sub-stepped path TOGETHER in that tick,
  * both vessels, whatever their own probes say, and leaves it together at the first tick it answers 'free'.
- * `solve` is called once per sub-step for each such pair, after the per-vessel force evaluation of EVERY
- * vessel of the group and before any of them is integrated: it reads and changes the two runs (the bodies'
+ * `solve` is called once per sub-step for each group such pairs connect, after the per-vessel force evaluation of EVERY
+ * vessel of the group and before any of them is integrated: it reads and changes the runs (the bodies'
  * sub-states and the force and torque totals; src/sim/dynamics/integrator.ts, `SubstepRun`). A run is null
  * for a vessel that does not move in the step (held on the body, or gone).
  *
@@ -846,7 +846,7 @@ export interface CaptureConstraint extends PairRef {
  */
 export interface PairHook {
   regime(a: IslandMember, b: IslandMember, tick: number): 'free' | 'contact';
-  solve(a: IslandMember, b: IslandMember, runA: SubstepRun | null, runB: SubstepRun | null, tick: number, subStep: number): void;
+  solve(group: PairGroup, tick: number, subStep: number): void;
 }
 
 // ---------------------------------------------------------------------------------------- state copy

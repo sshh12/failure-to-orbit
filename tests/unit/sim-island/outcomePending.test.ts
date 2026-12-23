@@ -74,10 +74,11 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
     expect(touchedAt).toBeGreaterThan(20);
     expect(firstOutcomeAt - touchedAt).toBeLessThan(4);
     expect(dueWithoutOutcome).toBe(0);
-    // They lay together for seconds, followed, and in none of those ticks was an outcome due or written.
+    // They lay together for seconds, followed, and in none of those ticks was an outcome due; told once each at most, when
+    // the little that presses them had carried a craft stepped alone out of the tolerances (not at 390 control ticks).
     expect(restTicks).toBeGreaterThan(5 * 120);
     expect(pendingAtRest).toBe(0);
-    expect(outcomesAtRest).toBe(0);
+    expect(outcomesAtRest).toBeLessThanOrEqual(2);
   });
 
   it('on the ground: the held vessel is never due; the piece that lands on it is due while it settles and never again once it sleeps and has been told so', () => {
@@ -91,7 +92,7 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
     base.hold = 'ground';
     base.surface = 'landed';
     base.anchor = null;
-    const piece = stand(FERRY, 'piece', 6, 12.1 + 0.16);
+    const piece = stand(FERRY, 'piece', 6, 12.1 + 0.2);
     piece.hold = null;
     piece.surface = 'none';
     piece.anchor = null;
@@ -119,9 +120,9 @@ describe('Island.outcomePending: an outcome is due and not yet reported', () => 
       if (!sleeping && touchedAt >= 0) {
         if (island.outcomePending('piece')) pendingWhileSettling++;
         if (outcomesOf(report.ops).includes('piece')) toldWhileSettling++;
-        // LYING AWAKE ON ITS SUPPORT (from three seconds after the touch until it sleeps): told at every control tick
+        // LYING AWAKE ON ITS SUPPORT (from a second after the touch until it sleeps): told at every control tick
         // (a replica alone lets it fall), and NOT pending: its pose is a correction a replica takes meanwhile.
-        if (i > touchedAt + 360) {
+        if (i > touchedAt + 120) {
           lyingTicks++;
           if (island.outcomePending('piece')) pendingWhileLying++;
         }

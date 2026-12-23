@@ -149,7 +149,7 @@ describe('an island of two across a sphere of influence', () => {
 
   describe('a pair in the contact regime (forced by the hook)', () => {
     const solved: { tick: number; both: boolean }[] = [];
-    const hook: PairHook = { regime: () => 'contact', solve: (_a, _b, runA, runB, tick, sub) => void (sub === 0 && solved.push({ tick, both: runA !== null && runB !== null })) };
+    const hook: PairHook = { regime: () => 'contact', solve: ({ runs }, tick, sub) => void (sub === 0 && solved.push({ tick, both: runs.every((run) => run !== null) })) };
 
     function pair(along: number): Island {
       const island = islandAt(s, 'earth');

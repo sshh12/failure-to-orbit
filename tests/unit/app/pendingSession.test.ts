@@ -78,6 +78,7 @@ describe('the session the shell holds before the session', () => {
       subscribe: (c: unknown) => void calls.push(`subscribe ${JSON.stringify(c)}`),
       rename: () => Promise.resolve({ ok: true }),
       abandon: () => Promise.resolve({ ok: true }),
+      prepare: () => Promise.resolve({ ok: true }),
     } as unknown as UniverseCommands;
     const pads = handStore<ReturnType<ClientStores['pads']['get']>>([]);
     const told: number[] = [];
