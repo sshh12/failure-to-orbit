@@ -185,8 +185,8 @@ export class Player implements AtTheControls {
 
   /** Out of the seat, and every ship of the player is nobody's from now on. */
   async giveUpShips(): Promise<void> {
-    this.hand = still;
-    this.link.sits(null);
+    // (Whose ship is gone has no seat to leave.)
+    await this.leaveSeat().catch(() => undefined);
     for (const ship of [...this.fleet]) {
       const r = await this.link.universe.abandon(ship.craftId);
       if (!r.ok) throw new Error(`${this.callsign} cannot give up ${ship.name}: ${r.reason}`);
