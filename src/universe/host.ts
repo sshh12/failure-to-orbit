@@ -95,6 +95,7 @@ import { clearOfPad, threatensPad } from './pads';
 import { bandOf } from './screening';
 import { DIRECTORY_ACCOUNT, TPS, type Craft, type Effect, type VesselRec } from './records';
 import { dilationOf } from './scheduler';
+import { footprintOf } from './footprint';
 import type { DirectoryPort, PortVessel } from './port';
 
 /** An input of a pilot's seat without its stamp (the host stamps it): controls, the velocity reference, a command. */
@@ -1400,14 +1401,18 @@ export class UniverseHost {
   }
 
   /** The state of a vessel given in BCI of `bodyId` at `tick`, as a row holds it: at rest (latitude, longitude, altitude) or the centre of mass on its coast. */
-  private rowState(vessel: Vessel, bodyId: string, r: Vec3, v: Vec3, tick: number): { landed: boolean; r: Vec3; v: Vec3 } {
+  private rowState(vessel: Vessel, bodyId: string, r: Vec3, v: Vec3, tick: number): { landed: boolean; r: Vec3; v: Vec3; foot: readonly number[] | null } {
     if (vessel.hold !== null) {
-      const fixed = quat.rotateInv(this.frames.orientAt(bodyId, tick / TPS), r);
+      const turned = this.frames.orientAt(bodyId, tick / TPS);
+      const fixed = quat.rotateInv(turned, r);
       const radius = v3.len(fixed);
-      return { landed: true, r: { x: Math.asin(fixed.z / radius), y: Math.atan2(fixed.y, fixed.x), z: radius - this.frames.info(bodyId).radius }, v: { x: 0, y: 0, z: 0 } };
+      const lat = Math.asin(fixed.z / radius);
+      const lon = Math.atan2(fixed.y, fixed.x);
+      const foot = footprintOf(vessel, vessel.anchor?.qFixed ?? quat.mul(quat.conj(turned), vessel.q), lat, lon);
+      return { landed: true, r: { x: lat, y: lon, z: radius - this.frames.info(bodyId).radius }, v: { x: 0, y: 0, z: 0 }, foot };
     }
     const com = comStateOf(vessel);
-    return { landed: false, r: v3.add(r, v3.sub(com.r, vessel.r)), v: v3.add(v, v3.sub(com.v, vessel.v)) };
+    return { landed: false, r: v3.add(r, v3.sub(com.r, vessel.r)), v: v3.add(v, v3.sub(com.v, vessel.v)), foot: null };
   }
 
   private kindOf(vessel: Vessel, crafts: readonly Craft[]): NewVessel['kind'] {
@@ -1426,7 +1431,7 @@ export class UniverseHost {
     // (`seated`: the craft a session is about to be seated in is its pilot's whether or not it has authority yet.)
     if (options.seated && !crafts.some((c) => c.command)) crafts[0]!.command = true;
     const s = this.rowState(vessel, bodyId, vessel.r, vessel.v, tick);
-    const rec = this.u.addPassive({ id: vessel.id, kind: this.kindOf(vessel, crafts), crafts, tick, bodyId, landed: s.landed, r: s.r, v: s.v, radius: rowRadius(vessel), massKg: vessel.mp.mass }, clockId);
+    const rec = this.u.addPassive({ id: vessel.id, kind: this.kindOf(vessel, crafts), crafts, tick, bodyId, landed: s.landed, r: s.r, v: s.v, radius: rowRadius(vessel), massKg: vessel.mp.mass, foot: s.foot }, clockId);
     this.orderOf(vessel.id);
     // `seated`: the vessel goes into the island of the seat exactly as it was given (no far set touches it between).
     if (options.seated) this.arriving.set(vessel.id, { vessel, bodyId, tick });
@@ -1886,6 +1891,10 @@ export class UniverseHost {
         if (e.clockId !== null) this.rehome(e.vesselId, e.clockId);
         return;
       }
+      case 'home': {
+        this.bringHome(e.vesselId, e.fromTick, e.tick);
+        return;
+      }
       case 'islandInput': {
         const h = this.islands.get(e.islandId);
         if (!h) return;
@@ -2012,7 +2021,7 @@ export class UniverseHost {
           v.anchor = { rFixed: v3.scale(to, this.groundRadius(at.object.bodyId, to) + height), qFixed: quat.normalize(quat.mul(turn, v.anchor!.qFixed)) };
           at.far.sync(at.object, e.tick);
           const s = this.rowState(v, at.object.bodyId, v.r, v.v, e.tick);
-          this.u.towSettled(e.vesselId, e.tick, s.r);
+          this.u.towSettled(e.vesselId, e.tick, s.r, s.foot);
           // (Moved in place: the store holds it where it stood until it is written again as if it were new.)
           this.farWritten.delete(e.vesselId);
         }
@@ -2150,6 +2159,30 @@ export class UniverseHost {
     while (i > 0 && to.objects[i - 1]!.order > o.order) i--;
     to.objects.splice(i, 0, o);
     this.home.set(vesselId, clockId);
+  }
+
+  /**
+   * A parked vessel is held at the live clock's tick again, `fromTick - tick` earlier than it stood. One held on its body goes
+   * where the ground was; one on an orbit is set on its row's state, the same conic earlier. What it counts in its own time
+   * (its age, the ticks its craft joined at) stays what it was.
+   */
+  private bringHome(vesselId: string, fromTick: number, tick: number): void {
+    const rec = this.u.vessels.get(vesselId);
+    const held = this.farObject(vesselId);
+    const at = held ?? (rec ? this.load(rec) : null);
+    if (!rec || !at) return;
+    const o = at.object;
+    const { vessel, bodyId } = o;
+    for (const c of vessel.crafts) c.joinedTick = rec.crafts.find((x) => x.craftId === c.craftId)?.joinedTick ?? c.joinedTick;
+    if (vessel.hold === null) setFromCom(vessel, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz });
+    // (One the host held nowhere was made at its row's head, which is the live tick already: `load`.)
+    const bornTick = held ? o.bornTick - (fromTick - tick) : o.bornTick;
+    // (Held here before it is let go there: the ground of an away body is not given back in between.)
+    const now = this.hold(vessel, bodyId, tick, this.u.live.id, { bornTick, revision: o.revision + 1 });
+    at.far.discard(o);
+    at.far.objects.splice(at.far.objects.indexOf(o), 1);
+    vessel.age = (tick - bornTick) / TPS;
+    this.far(this.u.live.id).sync(now, tick);
   }
 
   /** A vessel the directory handed to an island enters it by value, from the island or the far set that held it. */
@@ -3158,11 +3191,11 @@ export class UniverseHost {
     if (members.length === 1 && members[0]!.vessel.id === wholeId && whole.crafts.every((w) => members[0]!.vessel.crafts.some((c) => c.craftId === w.craftId))) return;
     const pieces: (Piece & { vesselId: string })[] = members.map((m) => {
       const born = this.bornOf(island, m);
-      return { craftIds: born.crafts.map((c) => c.craftId), crafts: born.crafts, bodyId: born.bodyId, landed: born.landed, r: born.r, v: born.v, radius: born.radius, massKg: born.massKg, vesselId: m.vessel.id };
+      return { craftIds: born.crafts.map((c) => c.craftId), crafts: born.crafts, bodyId: born.bodyId, landed: born.landed, r: born.r, v: born.v, radius: born.radius, massKg: born.massKg, foot: born.foot, vesselId: m.vessel.id };
     });
     for (const d of report.departures) {
       if (d.vesselId === wholeId || !ENDS.has(d.reason) || !holds(d.vessel)) continue;
-      pieces.push({ craftIds: d.vessel.crafts.map((c) => c.craftId), crafts: this.craftsOf(d.vessel), bodyId: whole.bodyId, landed: whole.landed, r: { x: whole.x, y: whole.y, z: whole.z }, v: { x: whole.vx, y: whole.vy, z: whole.vz }, radius: whole.radius, massKg: whole.massKg, vesselId: d.vesselId });
+      pieces.push({ craftIds: d.vessel.crafts.map((c) => c.craftId), crafts: this.craftsOf(d.vessel), bodyId: whole.bodyId, landed: whole.landed, r: { x: whole.x, y: whole.y, z: whole.z }, v: { x: whole.vx, y: whole.vy, z: whole.vz }, radius: whole.radius, massKg: whole.massKg, foot: whole.foot, vesselId: d.vesselId });
     }
     if (pieces.length === 0) return;
     for (const p of pieces) if (p.craftIds.length === 1) p.singleVesselId = p.vesselId;
@@ -3308,7 +3341,7 @@ export class UniverseHost {
     // craft it came off. (The vessel's own `age` counts from the separation too.)
     const crafts = this.craftsOf(v).map((c) => ({ ...c, joinedTick: island.tick }));
     const state = this.rowState(v, island.bodyId, s.r, s.v, island.tick);
-    return { id: v.id, kind: this.kindOf(v, crafts), crafts, bodyId: island.bodyId, landed: state.landed, r: state.r, v: state.v, radius: rowRadius(v), massKg: v.mp.mass };
+    return { id: v.id, kind: this.kindOf(v, crafts), crafts, bodyId: island.bodyId, landed: state.landed, r: state.r, v: state.v, radius: rowRadius(v), massKg: v.mp.mass, foot: state.foot };
   }
 
   /** What the directory is told of a member at the island's tick. */
@@ -3322,7 +3355,7 @@ export class UniverseHost {
     // (What integrates it, by the island's own names: nothing, or only who is near, or a run that was asked for.)
     const cause = island.integrationCause(v.id);
     const coasts = !integrated && (cause === null || cause === 'margin' || cause === 'entry');
-    return { vesselId: v.id, bodyId: island.bodyId, landed: state.landed, r: state.r, v: state.v, integrated, inContact: free && v.contact.anyContact, softCapture: island.captures.some((c) => c.a === v.id || c.b === v.id), replan, radius: rowRadius(v), massKg: v.mp.mass, still: this.cadence !== null && m.mode !== 'integrated', coasts };
+    return { vesselId: v.id, bodyId: island.bodyId, landed: state.landed, r: state.r, v: state.v, integrated, inContact: free && v.contact.anyContact, softCapture: island.captures.some((c) => c.a === v.id || c.b === v.id), replan, radius: rowRadius(v), massKg: v.mp.mass, foot: state.foot, still: this.cadence !== null && m.mode !== 'integrated', coasts };
   }
 
   /** Tell the directory where the island stands (its members that are not Armed: an Armed member is on the conic its row holds). */
@@ -3986,7 +4019,7 @@ export class UniverseHost {
     // and that nothing acts on it (the island's own rule let it go: nothing pending, nothing burning).
     const s = island.stateOf(id)!;
     const state = this.rowState(v, island.bodyId, s.r, s.v, island.tick);
-    const settleRow = (): void => u.rowSettled(id, island.tick, island.bodyId, state.landed, state.r, state.v, canBeFlown(v));
+    const settleRow = (): void => u.rowSettled(id, island.tick, island.bodyId, state.landed, state.r, state.v, state.foot, canBeFlown(v));
     const epoch = this.epochOf(h.id);
     if (v.hold !== null) {
       settleRow();

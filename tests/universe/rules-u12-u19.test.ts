@@ -8,7 +8,7 @@ import { UNIVERSE_RULE_TIMERS } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
 import { expiryOf } from '@/universe/expiry';
 import { solidWindow, viewOf } from '@/universe/solid';
-import { DAY, TPS, at, beside, circular, coast, debris, fly, pick, rig, rulesWith, ship, towardMoon, type Rig } from './fixtures';
+import { DAY, TPS, at, beside, circular, coast, debris, fly, pick, rig, rulesWith, ship, towardMoon, type Rig, LENT } from './fixtures';
 
 const level = (factor: number): number => WARP_LEVELS.indexOf(factor as (typeof WARP_LEVELS)[number]);
 const clockOf = (rg: Rig, accountId: string) => rg.u.clocks.get(rg.u.pilots.get(accountId)!.clockId!)!;
@@ -397,7 +397,7 @@ describe('U16: disconnect and logout', () => {
 
   // ADVERSARIAL CASE of 28.2: "logout 130 s before a live-clock impact".
   it('logging out 130 s before the ship meets the air on the live clock does not save it: after a lost socket it is flown for the grace, passive for the 10 s that are left, and its fate begins at its horizon; an explicit leave makes it passive at once, with the same fate at the same tick', async () => {
-    const rg = await rig();
+    const rg = await rig(LENT);
     const grace = rg.u.rules.disconnect.reconnectGrace;
     const lead = grace + 10;
     const a = ship(rg, 'a', 'ann', falling(rg));
@@ -428,7 +428,7 @@ describe('U16: disconnect and logout', () => {
     expect(pick(rg.effects(), 'islandOpen')).toEqual([expect.objectContaining({ clockId: 'live', tick: horizon, vesselIds: ['a'], reason: 'fate' })]);
     expect(rg.u.vessels.has('a')).toBe(true);
     // The explicit leave: no grace. The coasting ship is passive at the leave tick and its fate is the same.
-    const rg2 = await rig();
+    const rg2 = await rig(LENT);
     const b = ship(rg2, 'b', 'bob', falling(rg2));
     const horizon2 = rg2.u.chains.get('b')!.horizonTick!;
     expect(horizon2).toBe(horizon);

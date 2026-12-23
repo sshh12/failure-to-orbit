@@ -44,6 +44,8 @@ export interface MeetOptions {
   gap?: number;
   /** Instead of `gap`: their orbits cross, and they meet there this many seconds after they are placed, at this speed, m/s. */
   crossing?: { speed: number; seconds: number };
+  /** Bob's ship is Ann's, and nobody sits in it. */
+  annsBoth?: boolean;
   link?: ProfileName;
   rules?: UniverseRules;
 }
@@ -62,7 +64,7 @@ export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKi
   for (const id of ['ann', 'bob']) world.server.u.account(id);
   const answer = await world.server.seed(
     { form: 'vehicles', orbit: annsOrbit, crafts: [{ vehicleId: ships.ann.vehicleId, stagesAlreadyFired: ships.ann.stagesAlreadyFired, ownerId: 'ann', name: 'Heron' }] },
-    { form: 'vehicles', orbit: bobsOrbit, crafts: [{ vehicleId: ships.bob.vehicleId, stagesAlreadyFired: ships.bob.stagesAlreadyFired, ownerId: 'bob', name: 'Tern' }] },
+    { form: 'vehicles', orbit: bobsOrbit, crafts: [{ vehicleId: ships.bob.vehicleId, stagesAlreadyFired: ships.bob.stagesAlreadyFired, ownerId: o.annsBoth ? 'ann' : 'bob', name: 'Tern' }] },
   );
   const friends = answer.made.map((m, i) => {
     if (!m.ok) throw new Error(m.error);
@@ -71,6 +73,6 @@ export async function meet(defs: DefLibrary, ships: { ann: ShipKind; bob: ShipKi
   const ann = { bot: world.addBot('ann', profileOf(o.link ?? 'rtt150', 3)), ...friends[0]! };
   const bob = { bot: world.addBot('bob', profileOf(o.link ?? 'rtt150', 4)), ...friends[1]! };
   await world.seat(ann.bot, ann.vesselId);
-  await world.seat(bob.bot, bob.vesselId);
+  if (!o.annsBoth) await world.seat(bob.bot, bob.vesselId);
   return { world, ann, bob };
 }

@@ -39,7 +39,7 @@ async function bad(kind: (typeof KINDS)[number], bot: Bot): Promise<IslandEnterM
       : kind === 'a blob that inflates to bytes that are no island'
         ? { encoding: 'deflate-raw', rawLength: 64, bytes: await deflateRaw(new Uint8Array(64).fill(7)) }
         : { encoding: 'raw', rawLength: 64, bytes: new Uint8Array(64).fill(7) };
-  return { type: 'islandEnter', island: r.islandNumber!, islandId: r.islandId!, epoch: r.epoch, tick: r.tick, members: [], state };
+  return { type: 'islandEnter', island: r.islandNumber!, islandId: r.islandId!, clockId: bot.session.peek().time!.clockId!, epoch: r.epoch, tick: r.tick, members: [], state };
 }
 
 /** A lander on a low orbit with its main engine open (the island is integrated: a frame of the server thirty times a second). */

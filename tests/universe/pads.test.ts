@@ -320,8 +320,8 @@ describe('a spawn is a pad and a tick', () => {
 
 describe('a craft parked by a pad', () => {
   const RADIUS = 6_371_000;
-  const park = (rg: Rig, pad: PadRec, id: string, north: number, radius = 3) =>
-    rg.u.addPassive({ id, kind: 'ship', crafts: [{ craftId: id, parent: null, ownerId: 'own', vehicleId: 'jeep-test', name: id, command: true, station: false, advanceLimit: 0, abandonedBy: null, joinedTick: 0 }], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude + north / RADIUS, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, radius, massKg: 900 });
+  const park = (rg: Rig, pad: PadRec, id: string, north: number, radius = 3, over: { tick?: number; foot?: number[] } = {}) =>
+    rg.u.addPassive({ id, kind: 'ship', crafts: [{ craftId: id, parent: null, ownerId: 'own', vehicleId: 'jeep-test', name: id, command: true, station: false, advanceLimit: 0, abandonedBy: null, joinedTick: 0 }], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude + north / RADIUS, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, radius, massKg: 900, ...over });
   const apart = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, (a.y - b.y) * Math.cos(a.x)) * RADIUS;
 
   it('is towed by a launch that counts on the live clock, and stays in its place and its time for one that counts days ahead', async () => {
@@ -362,6 +362,34 @@ describe('a craft parked by a pad', () => {
       expect(apart(one, { x: pad.latitude, y: pad.longitude })).toBeGreaterThan(pad.towRadius);
       for (const other of wide.slice(i + 1)) expect(apart(one, other)).toBeGreaterThan(one.radius + other.radius);
     }
+  });
+
+  it('three days ahead it comes home to its place beside a tall vehicle that stands on the pad, and not into the vehicle itself', async () => {
+    const rg = await rig();
+    const { siteId, byClass } = siteOf(rg);
+    const pad = padsOf(rg.u).get(`${siteId}/${byClass.heavy[0]}`)!;
+    expect(launch(rg, 'ann', siteId, pad.padId, 'heavy').state).toBe('seated');
+    const later = rg.u.liveTick() + 3 * 86400 * TPS;
+    const beside = park(rg, pad, 'beside', 45, 3, { tick: later });
+    const inside = park(rg, pad, 'inside', 5, 3, { tick: later });
+    rg.u.connect('own');
+    rg.wait(1);
+    expect(beside.headTick).toBeLessThanOrEqual(rg.u.liveTick());
+    expect(inside.headTick).toBe(later);
+  });
+
+  it('a tall one that was towed takes no more of the parking row than it covers: another comes home right beside it', async () => {
+    const rg = await rig();
+    const { siteId, byClass } = siteOf(rg);
+    const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
+    const tall = park(rg, pad, 'tall', 5, 20, { foot: new Array<number>(8).fill(3) });
+    rg.wait(rg.u.rules.pads.restRecoveryTime + 1);
+    expect(rg.u.recoverResting()).toEqual(['tall']);
+    const next = park(rg, pad, 'next', (tall.x - pad.latitude) * RADIUS + 10, 3, { tick: rg.u.liveTick() + 3 * 86400 * TPS });
+    next.y = tall.y;
+    rg.u.connect('own');
+    rg.wait(1);
+    expect(next.headTick).toBeLessThanOrEqual(rg.u.liveTick());
   });
 });
 

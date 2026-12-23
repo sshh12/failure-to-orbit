@@ -19,6 +19,7 @@ import { chainStateAt } from '@/sim/orbit/conjunction';
 import { refreshHold, removeThroughHolder } from './claims';
 import type { UniverseCore } from './core';
 import { startFate, watchFate } from './fates';
+import { sendHome } from './homecoming';
 import { dissolveIsland, islandInput, stamp } from './islands';
 import { hasCraft, hasStructure, isCraft, isStructure, kindOf } from './kinds';
 import { TPS, byId as recordsById, type AccountRec, type Craft, type VesselRec } from './records';
@@ -148,6 +149,7 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
     }
   }
   const seen = new Set<string>();
+  const unseated = u.pilotsAboard(rec.id, true).map((p) => p.accountId);
   for (const p of u.pilotsAboard(rec.id, true)) {
     // (A ship that cannot be read back goes while the server starts: who was connected when it stopped saw nothing of it.)
     if (p.connected && reason !== 'unreadable') seen.add(p.accountId);
@@ -164,6 +166,8 @@ export function removeVessel(u: UniverseCore, rec: VesselRec, reason: RemovalRea
   u.busy.delete(rec.id);
   u.denied.delete(rec.id);
   u.deleteRow(rec, reason, tick, seen);
+  // (With her ship she left the time it was at: what else she parked there comes home, as when she leaves a seat.)
+  for (const accountId of unseated) sendHome(u, accountId);
   return 'removed';
 }
 

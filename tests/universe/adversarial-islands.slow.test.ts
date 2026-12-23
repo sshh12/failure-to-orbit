@@ -11,7 +11,7 @@ import type { Vessel } from '@/sim/vessel';
 import { replayJournal } from '@/universe/host';
 import { viewOf } from '@/universe/solid';
 import { controls, orbiter } from '../unit/sim-island/helpers';
-import { EPOCH, pick, rulesWith, TPS } from './fixtures';
+import { EPOCH, pick, rulesWith, TPS, LENT } from './fixtures';
 import { CAPSULE, hostRig, type HostRig } from './hostRig';
 
 /** A capsule of `owner` that stands `behind` metres behind the station on its orbit AT `tick` and closes on it at `speed`, entered with its head at that tick. */
@@ -40,7 +40,7 @@ interface Race {
  * islands through their armed margins: two requests for one reservation at one up-time.
  */
 async function race(first: 'ann' | 'bob', speed: number, behind: number, seconds: number): Promise<Race> {
-  const rg = await hostRig();
+  const rg = await hostRig(LENT);
   const lead = 60;
   const station = rg.ship('hub', 'own');
   const s0 = { r: v3.clone(station.vessel.r), v: v3.clone(station.vessel.v) };

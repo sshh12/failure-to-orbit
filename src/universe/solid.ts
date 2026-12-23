@@ -6,6 +6,7 @@ import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
 import type { UniverseCore } from './core';
+import { craftText } from './pilotList';
 import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
 
 /** Why a solid window ends where it ends. */
@@ -68,9 +69,10 @@ export function limitTickFor(u: UniverseCore, rec: VesselRec, viewer: Viewer): n
 /**
  * The solid window of a PASSIVE vessel for a viewer (U2): `head <= t <= min(horizon, limit, chainEnd)`. The
  * chain is extended up to `needTick` first (a viewer or a screening needs it that far, U14); where the
- * chain cannot be computed that far the window ends at its end ("not computed this far ahead").
+ * chain cannot be computed that far the window ends at its end ("not computed this far ahead"). `later`: the
+ * window as it will be when the live clock, which the limit moves with, has run so many ticks on.
  */
-export function solidWindow(u: UniverseCore, rec: VesselRec, viewer: Viewer, needTick: number): SolidWindow {
+export function solidWindow(u: UniverseCore, rec: VesselRec, viewer: Viewer, needTick: number, later = 0): SolidWindow {
   let toTick = TICK_FOR_EVER;
   let endsBy: WindowEnd = null;
   if (!rec.landed) {
@@ -87,8 +89,8 @@ export function solidWindow(u: UniverseCore, rec: VesselRec, viewer: Viewer, nee
     }
   }
   const lim = limitTickFor(u, rec, viewer);
-  if (lim !== null && lim < toTick) {
-    toTick = lim;
+  if (lim !== null && lim + later < toTick) {
+    toTick = lim + later;
     endsBy = lim === guardTick(u) ? 'guard' : 'limit';
   }
   return { fromTick: rec.headTick, toTick, endsBy };
@@ -130,15 +132,25 @@ export function mayInteract(u: UniverseCore, a: VesselRec, b: VesselRec): boolea
  * by one of its islands whose owner has not explicitly accepted the request in force, of
  * `liveTick + advanceLimit(craft)`; null when no craft limits it. `accepting` adds accounts that accept the
  * request being judged (its author, those who answered its prompt, those who follow the author).
+ *
+ * A GUEST imposes none: she came onto the clock by her own word, and stays behind when it changes its rate or jumps. An owner
+ * who is LINKED with a pilot on the clock has agreed by the link, as for contact (`partyOf`): who is away from the
+ * keys, or drops out of a docked pair, does not pin a friend to real time. And of the request in force (no `accepting`) what
+ * belongs to the only pilot of a clock imposes none: nobody else takes it along while the connection is down.
  */
-export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: ReadonlySet<string> = clock.acceptedBy): { tick: number; vesselIds: string[]; accountIds: string[] } | null {
+export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: ReadonlySet<string> | null = null): { tick: number; vesselIds: string[]; accountIds: string[] } | null {
   const live = u.liveTick();
   let least: number | null = null;
   const vesselIds: string[] = [];
   const accountIds: string[] = [];
+  const party = new Set<string>();
+  for (const m of clock.members.values()) {
+    const guest = !m.bound && m.accountId !== clock.hostAccountId;
+    for (const id of partyOf(u, m.accountId)) if (id !== m.accountId || guest || (accepting === null && clock.members.size === 1)) party.add(id);
+  }
   const consider = (rec: VesselRec): void => {
     for (const c of rec.crafts) {
-      if (c.ownerId === null || accepting.has(c.ownerId)) continue;
+      if (c.ownerId === null || (accepting ?? clock.acceptedBy).has(c.ownerId) || party.has(c.ownerId)) continue;
       const t = live + u.advancePolicyTicks(c);
       if (least === null || t < least) {
         least = t;
@@ -166,6 +178,22 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
   // The vessels and the owners that hold the limit, BY ID: the answer (and the text made of it) does not depend
   // on the order the vessels came onto the clock (review 1, finding 3's list of decisions by insertion order).
   return least === null ? null : { tick: Math.min(least, guardTick(u)), vesselIds: vesselIds.sort(), accountIds: accountIds.sort() };
+}
+
+/** The crafts of `rec` whose owner is among `accountIds`, as another pilot is told of them. */
+const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && accountIds.includes(c.ownerId) && c.parent === null).map((c) => craftText(u, c));
+
+/**
+ * Why a clock goes no further ahead with what it carries, and what helps: whose craft it is, and that she lets go of it first.
+ * `limit`: the vessels that hold it, and the accounts that have not agreed.
+ */
+export function carryText(u: UniverseCore, limit: { vesselIds: readonly string[]; accountIds: readonly string[] }): string {
+  const recs = limit.vesselIds.map((id) => u.vessels.get(id));
+  const names = recs.flatMap((rec) => craftsOf(u, rec, limit.accountIds));
+  const docked = recs.some((rec) => rec !== undefined && u.pilotsAboard(rec.id).length > 0);
+  const what = names.length > 0 ? names.join(' and ') : 'Another ship';
+  const many = names.length > 1;
+  return docked ? `${what} ${many ? 'are' : 'is'} docked to you and stay${many ? '' : 's'} in the present unless the owner${many ? 's agree' : ' agrees'}: undock first` : `${what} ${many ? 'stay' : 'stays'} in the present unless the owner${many ? 's agree' : ' agrees'}: move away from ${many ? 'them' : 'it'} first`;
 }
 
 /** How a vessel exists for a viewer, with the label and the one action that makes it reachable (5.4). */

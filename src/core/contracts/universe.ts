@@ -189,6 +189,8 @@ export interface VesselLive {
   state: RowState;
   radius: number;
   massKg: number;
+  /** The footprint of a vessel at rest: how far it reaches over the ground, m, in eight directions from east through north; null when it is not at rest. */
+  foot: number[] | null;
   /** Not coasting; in contact; in soft capture (the island's last report). */
   integrated: boolean;
   inContact: boolean;

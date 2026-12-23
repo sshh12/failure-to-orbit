@@ -34,6 +34,7 @@ export interface BornVessel {
   v: Vec3;
   radius: number;
   massKg: number;
+  foot?: readonly number[] | null;
 }
 
 /** What an advance of an island did to one of its ships. */
@@ -98,8 +99,8 @@ export function bornInIsland(u: UniverseCore, islandId: string, v: BornVessel): 
   }
   const rec =
     existing && existing.status === 'tombstone'
-      ? u.reopen(v.id, { kind: v.kind, crafts: v.crafts, tick: Math.max(island.tick, existing.headTick), bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg })
-      : u.addVessel({ id: v.id, kind: v.kind, crafts: v.crafts, tick: island.tick, bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg });
+      ? u.reopen(v.id, { kind: v.kind, crafts: v.crafts, tick: Math.max(island.tick, existing.headTick), bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg, foot: v.foot })
+      : u.addVessel({ id: v.id, kind: v.kind, crafts: v.crafts, tick: island.tick, bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg, foot: v.foot });
   enterIsland(u, island, rec, false);
   rec.integrated = true;
   inheritRange(u, rec);
@@ -197,6 +198,7 @@ export function dock(u: UniverseCore, baseId: string, otherId: string, at: numbe
   keep.crafts = keep === base || keep === other ? (keep === base ? crafts : [...other.crafts, ...base.crafts.map((c) => ({ ...c, joinedTick: tick }))]) : crafts;
   keep.kind = 'assembly';
   keep.radius = Math.max(keep.radius, base.radius + other.radius);
+  keep.foot = null;
   keep.massKg = base.massKg + other.massKg;
   keep.integrated = base.integrated || other.integrated;
   if (flying.length > 0) keep.status = 'attended';
@@ -278,6 +280,7 @@ export interface Piece {
   v: Vec3;
   radius: number;
   massKg: number;
+  foot?: readonly number[] | null;
   /** The single-craft vessel id of a piece craft (a derived id); a launched craft's is its craft id. */
   singleVesselId?: string;
   /**
@@ -343,13 +346,13 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
       rec = whole;
       rec.kind = kind;
       rec.crafts = crafts;
-      u.setState(rec, tick, p.bodyId, p.landed, p.r, p.v);
+      u.setState(rec, tick, p.bodyId, p.landed, p.r, p.v, p.foot);
       rec.radius = p.radius;
       rec.massKg = p.massKg;
       u.indexOwners(rec);
     } else {
       const id = p.vesselId ?? (crafts.length > 1 ? assemblyId([...p.craftIds].sort()[0]!, [...p.craftIds].sort()[0]!, tick) : p.singleVesselId ?? p.craftIds[0]!);
-      const body = { kind, crafts: crafts.map((c) => (crafts.length === 1 ? { ...c, abandonedBy: null } : c)), tick, bodyId: p.bodyId, landed: p.landed, r: p.r, v: p.v, radius: p.radius, massKg: p.massKg };
+      const body = { kind, crafts: crafts.map((c) => (crafts.length === 1 ? { ...c, abandonedBy: null } : c)), tick, bodyId: p.bodyId, landed: p.landed, r: p.r, v: p.v, radius: p.radius, massKg: p.massKg, foot: p.foot };
       const old = u.vessels.get(id);
       if (old && old.status === 'tombstone') rec = u.reopen(id, { ...body, tick: Math.max(tick, old.headTick) });
       else rec = u.addVessel({ id, ...body });

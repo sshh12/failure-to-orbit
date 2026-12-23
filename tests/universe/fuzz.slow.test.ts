@@ -23,7 +23,7 @@ import { carryLimit, mayInteract, solidWindow } from '@/universe/solid';
 import { encodeDoc } from '@/universe/stored';
 import type { Universe } from '@/universe/universe';
 import { restoredFrom } from './restore-audit';
-import { TPS, aboutBody, at, beside, circular, coast, craft, rig, rulesWith, type Rig } from './fixtures';
+import { TPS, aboutBody, at, beside, circular, coast, craft, LENT, rig, rulesWith, type Rig } from './fixtures';
 import { lookAtPads, padFaults, padWatch, padWatchReset, type PadWatch } from './padView';
 
 const SEQUENCES = Number(process.env.FUZZ_SEQUENCES ?? 10_000);
@@ -51,11 +51,13 @@ interface Model {
   next: () => number;
   log: string[];
   heads: Map<string, number>;
+  /** The live tick of the last look at them. */
+  live: number;
   ever: Set<string>;
   n: number;
   reqId: number;
-  /** A jump that was accepted: the vessel and the tick it arrived at, to check the arrival rule against. */
-  arrivals: { vesselId: string; tick: number }[];
+  /** A jump that was accepted: the vessel and the tick it arrived at, to check the arrival rule against. `home`: it came home, where ships of its own company may be nearer. */
+  arrivals: { vesselId: string; tick: number; home?: true }[];
   /** What a player sees of the pads (./padView.ts): looked at after every operation, its faults counted, not thrown. */
   pads: PadWatch;
   seed: number;
@@ -378,6 +380,22 @@ const OPERATIONS: [string, number, (m: Model) => void][] = [
   }],
 ];
 
+/** The same with the way back to the live clock, asked for in any state; whoever else sits in the ship answers. */
+const HOME_OPERATIONS: typeof OPERATIONS = [...OPERATIONS, ['home', 6, (m) => {
+  const account = pickOf(m, ACCOUNTS)!;
+  const p = m.rg.u.pilots.get(account);
+  const clock = p?.clockId ? m.rg.u.clocks.get(p.clockId) : null;
+  if (!p || !clock) return;
+  const vesselId = p.vesselId;
+  const live = m.rg.u.liveTick();
+  const a = timed(m, account, m.rg.u.tickOf(clock), { kind: 'home' });
+  if (a.proposalId) for (const other of ACCOUNTS) if (m.rg.u.pilots.has(other) && m.next() < 0.8) m.rg.u.timeRequest(other, 0, { kind: 'reply', proposalId: a.proposalId, accept: m.next() < 0.8 });
+  const came = vesselId !== null && m.rg.u.vessels.get(vesselId)?.clockId === 'live' && clock.kind !== 'live';
+  if (a.ok && !a.proposalId && (!came || m.rg.u.vessels.get(vesselId)!.headTick !== live)) throw new Error(`${account} came home and ${vesselId} is not at the live tick`);
+  if (came) m.arrivals.push({ vesselId, tick: live, home: true });
+  m.log.push(`home ${account} -> ${came ? 'ok' : a.ok ? 'proposed' : a.reason}`);
+}]];
+
 /**
  * THE PAD CROWD (review 1, finding 20 (a): "four accounts and 120 operations a sequence make two clocks on one
  * pad rare"). Eight accounts on three pads, live and cohort slots mixed, sessions that fly to their craft and
@@ -449,9 +467,9 @@ function invariants(m: Model): void {
   const live = u.liveTick();
   for (const [id, rec] of u.vessels) {
     if (rec.id !== id) fail(`row ${id} carries the id ${rec.id}`);
-    // Heads never decrease.
+    // Heads never decrease, but from ahead of the live clock to where it stood since the last look.
     const before = m.heads.get(id);
-    if (before !== undefined && rec.headTick < before) fail(`the head of ${id} went back from ${before} to ${rec.headTick}`);
+    if (before !== undefined && rec.headTick < before && (before <= m.live || rec.headTick < m.live)) fail(`the head of ${id} went back from ${before} to ${rec.headTick}, the live clock stands at ${live}`);
     m.heads.set(id, rec.headTick);
     m.ever.add(id);
     if (!u.issuedIds.has(id)) fail(`${id} lives without having been issued`);
@@ -525,6 +543,7 @@ function invariants(m: Model): void {
       if (p.clockId === null) fail(`${p.accountId} is seated in ${p.vesselId}${p.holding ? ' at hold' : ''} and on no clock`);
     }
   }
+  m.live = live;
   for (const pad of u.pads.values()) if (!pad.timetable.consistent()) fail(`the timetable of ${pad.key} overlaps`);
   // What a player SEES of a pad: two vehicles on one pad on one clock, a seat unflown past its hold, a stay past
   // its cap. COUNTED, not thrown: review 1 (findings 1 and 9) says they fail today, and the tests below say so.
@@ -539,13 +558,14 @@ function invariants(m: Model): void {
       const owners = u.ownersOf(other);
       const strangers = owners.length > 0 && !owners.every((o) => u.pilotsAboard(rec.id).some((p) => p.accountId === o || u.accounts.get(p.accountId)?.links.has(o)));
       if (strangers && arrival.tick > live + u.rules.time.advanceLimitDefault * TPS) continue;
+      const clearance = arrival.home && owners.length > 0 && !strangers ? u.rules.claim.materialiseClearance - 0.5 : u.rules.time.jumpArrivalClearance - 5;
       for (let s = 0; s <= u.rules.time.jumpArrivalLookahead * 4; s++) {
         const tick = arrival.tick + s * 30;
         const a = stateOf(m.rg, rec.id, tick);
         const b = stateOf(m.rg, other.id, tick);
         if (!a || !b) break;
         const d = v3.dist(a.r, b.r);
-        if (d < rec.radius + other.radius + u.rules.time.jumpArrivalClearance - 5) {
+        if (d < rec.radius + other.radius + clearance) {
           const w = solidWindow(u, other, new Set(u.pilotsAboard(rec.id).map((p) => p.accountId)), tick);
           if (tick <= w.toTick) fail(`a jump of ${rec.id} arrived ${d.toFixed(1)} m from ${other.id}, ${s / 4} s after the arrival`);
         }
@@ -569,7 +589,7 @@ interface RestoreLane {
 
 function sequence(seed: number, rg: Rig, pads: PadWatch, operations: [string, number, (m: Model) => void][] = OPERATIONS, count = OPS, lane: RestoreLane | null = null): Model {
   padWatchReset(pads);
-  const m: Model = { rg, next: rng(seed), log: [], heads: new Map(), ever: new Set(), n: 0, reqId: 1, arrivals: [], pads, seed, ordered: lane !== null };
+  const m: Model = { rg, next: rng(seed), log: [], heads: new Map(), live: rg.u.liveTick(), ever: new Set(), n: 0, reqId: 1, arrivals: [], pads, seed, ordered: lane !== null };
   const total = operations.reduce((n, o) => n + o[1], 0);
   let batches = rg.storage.batches.length;
   for (let i = 0; i < count; i++) {
@@ -623,6 +643,8 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
   it(`${SEQUENCES} random sequences of ${OPS} operations hold every invariant after every operation`, async () => {
     // Lifetimes of minutes (the staging values), so that expiry happens inside a sequence.
     const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
+    // (Every other sequence among owners who lend their parked ships to whoever is ahead: by default nobody does.)
+    const lent = { ...rules, time: { ...rules.time, advanceLimitDefault: LENT.time.advanceLimitDefault, advanceLimitStation: LENT.time.advanceLimitStation } };
     let operations = 0;
     let vessels = 0;
     let grants = 0;
@@ -631,9 +653,9 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
     let slowest = { seed: 0, ms: 0 };
     const pads = padWatch();
     for (let seed = FROM; seed < FROM + SEQUENCES; seed++) {
-      const rg = await rig(rules);
+      const rg = await rig(seed % 2 === 0 ? rules : lent);
       const started = performance.now();
-      const m = sequence(seed, rg, pads);
+      const m = sequence(seed, rg, pads, HOME_OPERATIONS);
       const took = performance.now() - started;
       if (took > slowest.ms) slowest = { seed, ms: took };
       // A sequence is a few hundred microseconds of rules: one that takes seconds has found a loop that does not end by itself.
@@ -669,7 +691,7 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
   // and the first sequences that go red with either rule of the limit removed (seed 20, operation 81, without the
   // stop at the limit; seed 89, operation 93, without the plan made again). The invariant is the lane's own.
   it('the carry limit holds through the sequences that found it open (seeds 549, 146, 20 and 89): no clock runs faster than real time on a plan that passes the limit of a craft whose owner has not accepted', async () => {
-    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } });
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { ...LENT.time, cohortHorizon: 1800 } });
     const faults: string[] = [];
     for (const seed of [549, 146, 20, 89]) {
       try {
@@ -679,6 +701,17 @@ describe('the model-based fuzzer (ARCHITECTURE 28.2)', () => {
       }
     }
     expect(faults).toEqual([]);
+  });
+});
+
+describe('home-comings that found a fault', () => {
+  it.each([
+    [515, 'two that docked ahead of the live clock part in the present'],
+    [23253, 'a pilot at hold in a ship that another flies home stays on her own clock'],
+    [26381, 'a parked ship that the island of a later time had reserved is in the way like any other'],
+  ])('seed %i holds every invariant: %s', async (seed) => {
+    const rules = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { ...LENT.time, cohortHorizon: 1800 } });
+    sequence(seed, await rig(rules), padWatch(), HOME_OPERATIONS);
   });
 });
 
@@ -752,7 +785,7 @@ describe('a directory killed and restored from its store goes on as the one that
   }
 
   it(`the first lane: ${RESTORE_SEQUENCES} sequences, each also killed and restored every 5 to 17 operations: every answer, effect, write and timer equal`, async () => {
-    await lane('the first lane', rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } }), OPERATIONS);
+    await lane('the first lane', rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 }, time: { cohortHorizon: 1800 } }), HOME_OPERATIONS);
   }, 1_800_000);
 
   it(`the pad crowd: ${RESTORE_SEQUENCES} sequences, each also killed and restored every 5 to 17 operations: every answer, effect, write and timer equal`, async () => {

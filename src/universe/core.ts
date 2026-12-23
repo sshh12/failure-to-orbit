@@ -115,7 +115,10 @@ class ClockMap extends RecordMap<ClockRec> {
     if (!(clock.members instanceof RecordMap)) {
       const members = new RecordMap<MemberRec>();
       for (const [accountId, m] of clock.members) members.set(accountId, m);
-      clock.members = members.watched((accountId) => this.touch('member', memberKey(id, accountId)));
+      clock.members = members.watched((accountId) => {
+        this.touch('member', memberKey(id, accountId));
+        this.carried(id);
+      });
       for (const accountId of members.keys()) this.touch('member', memberKey(id, accountId));
     }
     if (!(clock.acceptedBy instanceof RecordSet)) {
@@ -263,6 +266,7 @@ export interface NewVessel {
   v: Vec3;
   radius: number;
   massKg: number;
+  foot?: readonly number[] | null;
 }
 
 export class UniverseCore {
@@ -847,6 +851,7 @@ export class UniverseCore {
     const rec = new VesselRec(v.id, v.kind, v.crafts, v.tick, v.bodyId, v.radius, v.massKg);
     rec.watch = this.rowWatch;
     rec.landed = v.landed;
+    rec.foot = v.foot ?? null;
     rec.x = v.r.x;
     rec.y = v.r.y;
     rec.z = v.r.z;
@@ -901,7 +906,7 @@ export class UniverseCore {
     rec.mergedInto = null;
     rec.splitInto = null;
     rec.lineageTick = null;
-    this.setState(rec, v.tick, v.bodyId, v.landed, v.r, v.v);
+    this.setState(rec, v.tick, v.bodyId, v.landed, v.r, v.v, v.foot);
     rec.radius = v.radius;
     rec.massKg = v.massKg;
     this.passiveCount++;
@@ -910,8 +915,8 @@ export class UniverseCore {
     return rec;
   }
 
-  /** Set the state of a row at a tick. U1: a head never decreases. */
-  setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3): void {
+  /** Set the state of a row at a tick (`foot`: its footprint, when it is at rest and measured). U1: a head never decreases (`headHome` is the one way back). */
+  setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, foot: readonly number[] | null = null): void {
     if (tick < rec.headTick) throw new Error(`universe: head of "${rec.id}" would decrease from ${rec.headTick} to ${tick} (U1)`);
     this.changed.mirrors.add(rec.id);
     // (Standing on its pad before lift-off is no landing: the launch is still ahead.)
@@ -922,12 +927,48 @@ export class UniverseCore {
     rec.headTick = tick;
     rec.bodyId = bodyId;
     rec.landed = landed;
+    rec.foot = foot;
     rec.x = r.x;
     rec.y = r.y;
     rec.z = r.z;
     rec.vx = v.x;
     rec.vy = v.y;
     rec.vz = v.z;
+  }
+
+  /**
+   * U1's ONE EXCEPTION: THE HEAD OF A PARKED ROW THAT STANDS AHEAD OF THE LIVE CLOCK GOES BACK, TO EXACTLY THE LIVE TICK
+   * (`homecoming.bringHome` alone says when). `coast`: its state there on the orbit it is on; null for a row at rest, whose
+   * place on its body holds at any tick. Every tick stored with the vessel goes back by as much, so that what it counts from
+   * them - its age, its mission time, the seniority of its craft - is its own time still.
+   */
+  headHome(rec: VesselRec, coast: { r: Vec3; v: Vec3 } | null): void {
+    const live = this.liveTick();
+    const back = rec.headTick - live;
+    if (rec.status !== 'passive' || back <= 0 || rec.landed !== (coast === null)) throw new Error(`universe: "${rec.id}" (${rec.status}, head ${rec.headTick}) cannot come home to ${live} (U1)`);
+    this.changed.mirrors.add(rec.id);
+    rec.headTick = live;
+    if (coast) {
+      rec.x = coast.r.x;
+      rec.y = coast.r.y;
+      rec.z = coast.r.z;
+      rec.vx = coast.v.x;
+      rec.vy = coast.v.y;
+      rec.vz = coast.v.z;
+    }
+    rec.crafts = rec.crafts.map((c) => ({ ...c, joinedTick: c.joinedTick - back }));
+    if (rec.restSinceTick !== null) rec.restSinceTick -= back;
+    if (rec.clearedTick !== null) rec.clearedTick -= back;
+    if (rec.liftoffTick !== null) rec.liftoffTick -= back;
+    if (rec.rangeWarnedTick !== null) rec.rangeWarnedTick -= back;
+    // (The rows its craft had before they docked: a craft that parts from it now takes up its own again, at this time.)
+    const aboard = new Set(rec.crafts.map((c) => c.craftId));
+    for (const [id, old] of this.vessels) {
+      if (old.status !== 'tombstone' || old.headTick <= live || !(aboard.has(id) || this.vessel(id) === rec)) continue;
+      old.headTick = live;
+      if (old.lineageTick !== null) old.lineageTick = Math.min(old.lineageTick, live);
+      this.writeRow(old);
+    }
   }
 
   /** The row as it is written ahead. */
@@ -959,6 +1000,7 @@ export class UniverseCore {
       pad: rec.pad,
       fate: rec.clockId !== null && (this.fateWatch.get(rec.clockId)?.has(rec.id) ?? false),
       live: {
+        foot: rec.foot === null ? null : [...rec.foot],
         integrated: rec.integrated,
         inContact: rec.inContact,
         softCapture: rec.softCapture,
@@ -986,6 +1028,7 @@ export class UniverseCore {
         : { kind: 'conic', bodyId: rec.bodyId, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } },
       radius: rec.radius,
       massKg: rec.massKg,
+      foot: rec.foot === null ? null : [...rec.foot],
       integrated: rec.integrated,
       inContact: rec.inContact,
       softCapture: rec.softCapture,

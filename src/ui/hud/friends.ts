@@ -8,6 +8,8 @@ import { AttrSlot, el, hiddenFlag, hudButton, INTERACTIVE_ATTR, TextSlot, type F
 export interface TimeChipView {
   live: boolean;
   label: string;
+  /** The ship stands ahead of the live clock: the way back to it is offered. */
+  home: boolean;
 }
 
 export interface PilotRowView {
@@ -98,6 +100,7 @@ export interface FriendsHudOptions {
   onList(open: boolean): void;
   onTarget(id: string): void;
   onMeet(id: string): void;
+  onHome(): void;
   onInviteLink(): void;
   onAnswer(id: string, accept: boolean): void;
   onPhrase(index: number): void;
@@ -155,6 +158,9 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   const pinned = new AttrSlot(chipBox, 'data-open');
   const live = new AttrSlot(chipBox, 'data-live');
   const chipShow = hiddenFlag(chipBox);
+  const home = hudButton([el('b', '', ['Back to live'])], 'pill fr-home', 'Take your ship back to the live clock, from the ground or from a stable orbit', () => o.onHome());
+  home.dataset['testid'] = 'go-home';
+  const homeShow = hiddenFlag(home);
 
   const online = new TextSlot('');
   let listOpen = false;
@@ -276,13 +282,14 @@ export function createFriendsHud(o: FriendsHudOptions): FriendsHud {
   platesShow.set(false);
 
   return {
-    right: [chipBox, pilotsButton],
+    right: [home, chipBox, pilotsButton],
     centre: prompt,
     left: target,
     over: [feed, list],
     plates,
     show(v) {
       chipShow.set(v.time !== null);
+      homeShow.set(v.time?.home === true);
       if (v.time) {
         timeLabel.set(v.time.label);
         live.set(String(v.time.live));
