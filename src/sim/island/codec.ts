@@ -413,7 +413,7 @@ export type IslandForm = 'authoritative' | 'replicated';
 /**
  * WHAT OF A MEMBER'S RECORD IS THE AUTHORITATIVE ISLAND'S ALONE, IN THIS ONE PLACE, with the value the replicated form
  * writes for it:
- *  - `thresholdWatch` (false): derived at every control tick (`watchThresholds` of ./step.ts) from the members' states, a
+ *  - `thresholdWatch` (false): derived at every control tick (`watchThresholds` of ./watch.ts) from the members' states, a
  *    COLLISION AHEAD among them; the other member of such a pair may be one the server FOLLOWS through a contact, which a
  *    replica holds within the tolerances and not to the bit, so a replica cannot derive it for a member no contact
  *    follows. It decides which followed members the server keeps shadows of (`stepShadows`) and what its host reports

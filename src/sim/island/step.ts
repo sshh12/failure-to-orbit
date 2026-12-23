@@ -9,16 +9,18 @@ import { CONTROL_TICKS, SUN_SAMPLE_TICKS, TICKS_PER_SECOND, utOfTick } from '../
 import type { StepOptions } from '../dynamics/integrator';
 import { isControllable, needsIntegration as vesselNeedsIntegration, type StepResult, stepVessel, structureOf, type Vessel } from '../vessel';
 import { moduleWork } from '../vessel/modules/registry';
-import { collidersOf, queryCounters } from '../vessel/collide/colliders';
+import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';
 import type { AdvanceReport } from './api';
 import { blast, queueBlast } from './breakage';
+import { carriersFirst, handLoads, layTracks } from './carriers';
 import { encodeMember } from './codec';
 import { advanceOnRails, checkSoiIntegrated, climbingAway, handOverAtTick, leaveRails, toRails } from './conics';
 import { divided, issue, originOf } from './divisions';
 import { afterUndocked, dockingHead, dockingStructureChanged, dockingTail, strainOf } from './docking';
 import { IslandEnv } from './environment';
+import { fixturesNear, meetFixtures } from './fixtures';
 import { groundReady, terrainWork } from './ground';
 import { applyQueued } from './inputs';
 import { memberMustIntegrate } from './integration';
@@ -26,12 +28,15 @@ import type { IslandImpl } from './island';
 import { adopt, depart, type Rec } from './members';
 import { applyOp } from './ops';
 import { contactOutcomes, legCollapsed, OUTCOME_ORDER, thresholdOutcomes, TOLD_AT_TICK, writeOutcome } from './outcomes';
-import { clearNascent, exempt, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
+import { clearNascent, pairGroups, refreshMargins, settleNascent, stepGroup } from './pairs';
+import { stepPersons } from './persons';
 import { envAt, frameUp, inBci, posOf, rebase, refreshSun, velOf } from './reference';
 import { begin, end, reportRecords } from './report';
 import { wakeUnsupported } from './rest';
+import { keepForRewind } from './rewind';
 import { controlsOf, helmFollowsLife, reseat, seatFor, updateSasHold } from './seats';
 import { following, followOps, shadowFrom, stepShadows } from './twins';
+import { watchThresholds } from './watch';
 import { mergeFragments, weldTouching } from './welds';
 
 /** What a member's step starts from (taken before it, compared after it). */
@@ -86,8 +91,9 @@ export function step(island: IslandImpl): AdvanceReport {
   }
   const groups = pairGroups(island);
   if (groups !== null) island.counters.contactPairs += groups.pairs.length;
-  // Members in id order; vessels a step brings into being are stepped once in the same tick, after them.
-  const turn = island.active.slice();
+  // Members in id order, what carries another before what it carries; vessels a step brings into being are stepped once in the same tick, after them.
+  layTracks(island);
+  const turn = carriersFirst(island, island.active.slice());
   const born: Rec[] = [];
   let incomplete = false;
   island.midStep = true;
@@ -102,6 +108,7 @@ export function step(island: IslandImpl): AdvanceReport {
     const rec = born[k]!;
     if (!rec.removed && stepMember(island, rec, ut0, utNew, dt, born)) incomplete = true;
   }
+  handLoads(island);
   // The explosions of the step reach the other members now that each of them is at the new tick.
   for (let k = 0; k < island.blasts.length; k++) blast(island, island.blasts[k]!.source, island.blasts[k]!.events, island.blasts[k]!.pieces, true);
   island.blasts.length = 0;
@@ -132,7 +139,12 @@ export function step(island: IslandImpl): AdvanceReport {
   // Docking, on the states of the new tick: the items' timers, the hard dock, the strength of docked links (./docking.ts).
   if (island.captures.length > 0) dockingTail(island, (a, b) => island.hook === island.pass && island.pass.softClamped(a, b));
   for (const rec of island.active.slice()) if (!rec.removed && rec.vessel.links.length > 0) strainOf(island, rec);
-  if (island.tick % CONTROL_TICKS === 0) upkeep(island);
+  // People go by what every vessel has done since the last control tick.
+  if (island.tick % CONTROL_TICKS === 0) {
+    stepPersons(island);
+    upkeep(island);
+    keepForRewind(island);
+  }
   wakeUnsupported(island);
   // The twins take the step's operations as a replica takes them at this tick: after its own step, in the report's order.
   if (follow) followOps(island, opMark);
@@ -256,7 +268,7 @@ export function stepOptions(island: IslandImpl, extra?: Partial<StepOptions>): S
 /** One physics step of a member. Returns true when a terrain query ran on data that was not final. */
 function stepMember(island: IslandImpl, rec: Rec, ut0: number, utNew: number, dt: number, born: Rec[]): boolean {
   const pre = preStep(island, rec, ut0);
-  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island));
+  const res = stepVessel(rec.vessel, pre.env, controlsOf(island, rec), dt, stepOptions(island, meetFixtures(island, rec, pre.env)));
   return postStep(island, rec, pre, res, ut0, utNew, dt, born);
 }
 
@@ -351,6 +363,7 @@ export function postStep(island: IslandImpl, rec: Rec, pre: PreStep, res: StepRe
 /** Control-tick cadence, after the step: the floor of a body without a surface, the hand-over of an integrated anchor, the armed margins. */
 export function upkeep(island: IslandImpl): void {
   checkFloor(island);
+  fixturesNear(island);
   checkSoiIntegrated(island);
   island.checkReference();
   // The two budgets of a wreck (the server's alone: a replica is sent each weld): the step's pairs in contact first
@@ -379,64 +392,6 @@ function checkFloor(island: IslandImpl): void {
     if (rec.removed || !belowFloor(def, quat.rotateInv(q, posOf(island, rec, island.ut)))) continue;
     applyOp(island, { op: 'destroy', slot: rec.slot, parts: rec.vessel.parts.map((_, i) => i), cause: 'overstress' });
   }
-}
-
-/** Fractions of the threshold watch: within 10 % of a temperature limit, above 80 % of a joint limit, a probe within 2 s of the ground. */
-export const WATCH_TEMPERATURE_FRACTION = 0.9;
-
-export const WATCH_JOINT_FRACTION = 0.8;
-
-export const WATCH_GROUND_TIME = 2;
-
-/** True when a vessel is close to a threshold outcome ("threshold watch"). */
-export function underThresholdWatch(v: Vessel): boolean {
-  const st = structureOf(v);
-  if (v.gLoad > WATCH_JOINT_FRACTION * st.minJointG) return true;
-  for (const p of v.parts) {
-    if (p.stress > 0) return true;
-    const surfaces = p.def.thermal?.surfaces;
-    if (surfaces) for (let k = 0; k < surfaces.length; k++) if (p.temps[k]! > WATCH_TEMPERATURE_FRACTION * surfaces[k]!.maxTemp) return true;
-    for (const m of p.modules) if (m.type === 'parachute' && (m.state === 'reefed' || m.state === 'full') && m.envelope !== null && m.envelope !== 'safe') return true;
-  }
-  if (Number.isFinite(v.groundClearance)) {
-    // Descent rate from the last step's clearance is not kept: the vessel's speed bounds it.
-    const speed = v3.len(v.aero.airVelocity);
-    if (v.groundClearance < WATCH_GROUND_TIME * Math.max(speed, 1)) return true;
-  }
-  return false;
-}
-
-function watchThresholds(island: IslandImpl): void {
-  for (const rec of island.active) rec.thresholdWatch = rec.mode === 'integrated' && underThresholdWatch(rec.vessel);
-  // A COLLISION AHEAD is a threshold too: two members whose bounding spheres meet within the
-  // watch time (`time.watchGroundTime`, as a probe within that time of the ground), closing along their line of
-  // centres faster than a contact can rest (`contact.restitutionMinSpeed`: a docking approach is slower and is not
-  // watched). Both are flagged: what the contact destroys is the server's to say, of either.
-  const within = island.deps.rules.time.watchGroundTime;
-  const least = island.deps.rules.contact.restitutionMinSpeed;
-  for (let i = 0; i < island.active.length; i++) {
-    const a = island.active[i]!;
-    for (let j = i + 1; j < island.active.length; j++) {
-      const b = island.active[j]!;
-      if ((a.thresholdWatch && b.thresholdWatch) || (a.vessel.hold !== null && b.vessel.hold !== null)) continue;
-      const px = b.vessel.r.x - a.vessel.r.x;
-      const py = b.vessel.r.y - a.vessel.r.y;
-      const pz = b.vessel.r.z - a.vessel.r.z;
-      const d = Math.sqrt(px * px + py * py + pz * pz);
-      if (!(d > 0)) continue;
-      const closing = -(px * (b.vessel.v.x - a.vessel.v.x) + py * (b.vessel.v.y - a.vessel.v.y) + pz * (b.vessel.v.z - a.vessel.v.z)) / d;
-      if (!(closing > least)) continue;
-      // (The radii last: most pairs are not closing.)
-      if (d - collidersOf(a.vessel).radius - collidersOf(b.vessel).radius > closing * within || exempt(island, a.vessel.id, b.vessel.id)) continue;
-      a.thresholdWatch = true;
-      b.thresholdWatch = true;
-    }
-  }
-}
-
-export function thresholdWatch(island: IslandImpl): boolean {
-  for (const rec of island.active) if (rec.thresholdWatch) return true;
-  return false;
 }
 
 /** After the operations of a step that ended on a control tick: what the island's upkeep derives from the members' states, derived again from the states the operations left. */

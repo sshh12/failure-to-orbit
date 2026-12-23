@@ -141,6 +141,9 @@ const files: SourceFile[] = SCAN_ROOTS.flatMap((root) => walk(path.join(repoRoot
 
 // ------------------------------------------------------------------------------------------- the rules
 
+/** What moves a vessel: its parts, forces and laws, and the kernels they are made of; no island, no settlement, no person. */
+const VESSEL_SEES = ['src/core', 'src/sim/vessel', 'src/sim/dynamics', 'src/sim/control', 'src/sim/support', 'src/sim/frames', 'src/sim/modules', 'src/sim/ground', 'src/sim/hull', 'src/sim/air', 'src/sim/assembly', 'src/sim/contact'];
+
 /**
  * Allowed import targets per source area (prefixes; a file may always import inside its own area). The most
  * specific area wins. `src/app` has no rule: only it knows every client subsystem.
@@ -153,23 +156,28 @@ const RULES: { area: string; allow: string[]; note: string }[] = [
   { area: 'src/sim/frames', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },
   { area: 'src/sim/bodies', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },
   { area: 'src/sim/nav', allow: ['src/core', 'src/sim/orbit', 'src/sim/frames', 'src/sim/bodies', 'src/sim/nav'], note: 'orbital mechanics import src/core and each other only' },
-  { area: 'src/sim/vessel', allow: ['src/core', 'src/sim/vessel', 'src/sim/dynamics', 'src/sim/control'], note: 'vessel dynamics see the world only through VesselEnvironment' },
-  { area: 'src/sim/dynamics', allow: ['src/core', 'src/sim/vessel', 'src/sim/dynamics', 'src/sim/control'], note: 'vessel dynamics see the world only through VesselEnvironment' },
-  { area: 'src/sim/control', allow: ['src/core', 'src/sim/vessel', 'src/sim/dynamics', 'src/sim/control'], note: 'vessel dynamics see the world only through VesselEnvironment' },
+  { area: 'src/sim/vessel', allow: VESSEL_SEES, note: 'vessel dynamics see the world only through VesselEnvironment and SupportWorld' },
+  { area: 'src/sim/dynamics', allow: VESSEL_SEES, note: 'vessel dynamics see the world only through VesselEnvironment and SupportWorld' },
+  { area: 'src/sim/control', allow: VESSEL_SEES, note: 'vessel dynamics see the world only through VesselEnvironment and SupportWorld' },
   { area: 'src/sim', allow: ['src/core', 'src/sim'], note: 'src/sim reaches terrain only through the TerrainProvider contract in src/core, and never imports src/universe, src/session or src/client' },
   { area: 'src/universe', allow: ['src/core', 'src/sim'], note: 'src/universe imports src/core and the public APIs of src/sim; time and storage are injected' },
-  { area: 'src/session', allow: ['src/core', 'src/sim', 'src/universe'], note: 'src/session imports src/core, src/sim and src/universe only' },
+  { area: 'src/plan', allow: ['src/core', 'src/sim'], note: 'src/plan imports src/core and src/sim only: the world is an argument (PlanWorld)' },
+  { area: 'src/session', allow: ['src/core', 'src/sim', 'src/universe', 'src/plan'], note: 'src/session imports src/core, src/sim, src/universe and src/plan only' },
   { area: 'src/net', allow: ['src/core'], note: 'src/net imports src/core only' },
   { area: 'src/client', allow: ['src/core', 'src/sim', 'src/net'], note: 'src/client imports src/core, src/sim and src/net; never src/universe, src/session or server/' },
+  { area: 'src/client/planning', allow: ['src/client', 'src/core', 'src/sim', 'src/net', 'src/plan'], note: 'the planning worker runs src/plan; the rest of src/client does not' },
+  { area: 'src/client/link', allow: ['src/core', 'src/net'], note: 'the link to the server is loaded before the simulation: src/core and src/net only' },
   { area: 'src/pilot', allow: ['src/core'], note: 'the pilot reaches a session only through the FlightSession contract in src/core' },
-  { area: 'src/render/core', allow: ['src/core'], note: 'the render core imports src/core only' },
-  { area: 'src/render/terrain', allow: ['src/core', 'src/render/core', 'src/terrain'], note: 'render packages never import each other' },
-  { area: 'src/render/atmosphere', allow: ['src/core', 'src/render/core'], note: 'render packages never import each other' },
-  { area: 'src/render/sky', allow: ['src/core', 'src/render/core'], note: 'render packages never import each other' },
-  { area: 'src/render/ocean', allow: ['src/core', 'src/render/core'], note: 'render packages never import each other' },
-  { area: 'src/render/vehicle', allow: ['src/core', 'src/render/core'], note: 'render packages never import each other (labs may use src/sim/vessel/public.ts)' },
-  { area: 'src/render/cockpit', allow: ['src/core', 'src/render/core', 'src/ui'], note: 'the cockpit may use the navball/MFD factories of src/ui' },
-  { area: 'src/render/vfx', allow: ['src/core', 'src/render/core'], note: 'render packages never import each other (labs may use src/sim/vessel/public.ts)' },
+  { area: 'src/render/core', allow: ['src/core', 'src/render/shared'], note: 'the render core imports src/core and src/render/shared only' },
+  { area: 'src/render/shared', allow: ['src/core'], note: 'what both renderers think with imports src/core only' },
+  { area: 'src/render/terrain', allow: ['src/core', 'src/render/core', 'src/render/shared', 'src/terrain'], note: 'render packages never import each other' },
+  { area: 'src/render/atmosphere', allow: ['src/core', 'src/render/core', 'src/render/shared'], note: 'render packages never import each other' },
+  { area: 'src/render/sky', allow: ['src/core', 'src/render/core', 'src/render/shared'], note: 'render packages never import each other' },
+  { area: 'src/render/ocean', allow: ['src/core', 'src/render/core', 'src/render/shared'], note: 'render packages never import each other' },
+  { area: 'src/render/vehicle', allow: ['src/core', 'src/render/core', 'src/render/shared'], note: 'render packages never import each other (labs may use src/sim/vessel/public.ts)' },
+  { area: 'src/render/cockpit', allow: ['src/core', 'src/render/core', 'src/render/shared', 'src/ui'], note: 'the cockpit may use the navball/MFD factories of src/ui' },
+  { area: 'src/render/vfx', allow: ['src/core', 'src/render/core', 'src/render/shared'], note: 'render packages never import each other (labs may use src/sim/vessel/public.ts)' },
+  { area: 'src/render/lite', allow: ['src/core', 'src/render', 'src/terrain'], note: 'the lite renderer draws with src/core, src/terrain and what the render packages compute' },
   { area: 'src/input', allow: ['src/core'], note: 'src/input imports src/core only' },
   { area: 'src/camera', allow: ['src/core'], note: 'src/camera imports src/core only' },
   { area: 'src/ui', allow: ['src/core', 'src/render/core'], note: 'src/ui imports src/core (+ render-core helpers)' },
@@ -177,7 +185,7 @@ const RULES: { area: string; allow: string[]; note: string }[] = [
   { area: 'src/audio', allow: ['src/core'], note: 'src/audio imports src/core only' },
   { area: 'src/shell', allow: ['src/core', 'src/render/core', 'src/sim/vessel/public'], note: 'src/shell imports src/core (+ render-core helpers and the frozen vessel facade for the turntable); planning comes through PlanningService' },
   { area: 'src/bench', allow: ['src/core', 'src/render/core'], note: 'src/bench imports src/core (+ render-core helpers)' },
-  { area: 'server', allow: ['src/core', 'src/sim', 'src/terrain', 'src/universe', 'src/net'], note: 'server/ imports src/core, src/sim, src/terrain, src/universe and src/net; never the client, the presentation or deploy/' },
+  { area: 'server', allow: ['src/core', 'src/sim', 'src/terrain', 'src/universe', 'src/net', 'src/plan'], note: 'server/ imports src/core, src/sim, src/terrain, src/universe, src/net and src/plan; never the client, the presentation or deploy/' },
 ];
 
 /** Areas that may import anything EXCEPT these (a ban-list where the architecture gives one). */
@@ -259,7 +267,7 @@ const BANNED_IO: [RegExp, string][] = [
   [/\b(sessionStorage|indexedDB|caches)\b\s*[.([]/, 'storage'],
   [/\bnavigator\s*\.\s*storage\b/, 'storage'],
 ];
-const HEADLESS = ['src/sim', 'src/terrain', 'src/pilot', 'src/universe', 'src/session'];
+const HEADLESS = ['src/sim', 'src/terrain', 'src/pilot', 'src/universe', 'src/session', 'src/plan'];
 /**
  * The modules of src/terrain whose whole purpose is tile I/O (fetch, packs, the OPFS cache, the file system).
  * They may fetch and may open the origin-private file system (`navigator.storage`); everything else of the
@@ -461,6 +469,14 @@ describe('each rule fails on a planted violation', () => {
     ['src/sim imports src/universe', importing('src/sim/island/api.ts', '@/universe/rules')],
     ['src/sim imports src/session', importing('src/sim/view/readouts.ts', '@/session/index')],
     ['src/sim imports src/client', importing('src/sim/orbit/kepler.ts', '@/client/planning')],
+    ['src/plan imports src/universe', importing('src/plan/plan.ts', '@/universe/host')],
+    ['src/universe imports src/plan', importing('src/universe/host.ts', '@/plan/plan')],
+    ['src/sim imports src/plan', importing('src/sim/island/step.ts', '@/plan/legs')],
+    ['src/client outside its planning worker imports src/plan', importing('src/client/net/netSession.ts', '@/plan/plan')],
+    ['src/client/link imports src/sim', importing('src/client/link/socket.ts', '@/sim/island/api')],
+    ['src/sim/vessel imports src/sim/island', importing('src/sim/vessel/step.ts', '../island/island')],
+    ['src/render/shared imports src/render/core', importing('src/render/shared/looks.ts', '../core/public')],
+    ['src/render/lite imports src/sim', importing('src/render/lite/scene.ts', '@/sim/vessel/public')],
     ['server imports src/render', importing('server/roles/shard.ts', '../../src/render/core/renderer')],
     ['server imports src/client', importing('server/gateway/index.ts', '../../src/client/net/netSession')],
     ['server imports deploy/', importing('server/roles/api.ts', '../../deploy/roles/shell')],
@@ -496,6 +512,13 @@ describe('each rule fails on a planted violation', () => {
       importing('src/gate/gate.ts', './blockPage'),
       importing('server/roles/shard.ts', '../../src/sim/island/api', '../../src/universe/host', '../../src/terrain', '../../src/net/session', 'pg', 'node:worker_threads'),
       importing('bots/fleet/bot.ts', '../../src/client/net/netSession', '../../src/pilot', 'ws'),
+      importing('src/plan/legs/coast.ts', '@/core/contracts/plan', '@/sim/orbit'),
+      importing('server/shard/planner.ts', '../../src/plan/plan'),
+      importing('src/session/practice.ts', '@/plan/plan'),
+      importing('src/client/planning/worker.ts', '@/plan/plan', '../net/stores'),
+      importing('src/client/link/socket.ts', '@/net/codec', '@/core/contracts/wire'),
+      importing('src/sim/vessel/step.ts', '../support/types', '../ground/tyre'),
+      importing('src/render/vfx/dust.ts', '../shared/dust'),
     ];
     expect(layerViolations(allowed)).toEqual([]);
     expect(banViolations(allowed)).toEqual([]);
@@ -512,6 +535,7 @@ describe('each rule fails on a planted violation', () => {
     ['src/universe uses storage', code('src/universe/store.ts', "localStorage.setItem('k', v);")],
     ['src/universe uses IndexedDB', code('src/universe/store.ts', "const r = indexedDB.open('u');")],
     ['src/sim fetches', code('src/sim/orbit/ephemeris.ts', 'const r = await fetch(url);')],
+    ['src/plan reads the clock', code('src/plan/plan.ts', 'const t = performance.now();')],
     ['src/pilot opens a socket', code('src/pilot/generic/common.ts', 'new WebSocket(u);')],
     ['src/terrain provider uses a socket', code('src/terrain/provider.ts', 'new WebSocket(u);')],
     ['src/universe draws a random id', code('src/universe/ids.ts', 'const id = crypto.randomUUID();')],
