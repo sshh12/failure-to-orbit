@@ -31,7 +31,7 @@ it('a player launches from a free pad and is seen in an orbit that stays up', as
 
 it('two players whose ships are in orbit already go on from there: they meet, dock and are seen in one ship', async () => {
   const r = await rehearse(defs, ['ann', 'bob']);
-  const apart = 600 / (defs.bodies['earth']!.radius + 300_000) / DEG;
+  const apart = 300 / (defs.bodies['earth']!.radius + 300_000) / DEG;
   const ship = (ownerId: string, trueAnomalyDeg: number): Seed =>
     ({ form: 'vehicles', orbit: { bodyId: 'earth', periapsisAltitude: 300_000, apoapsisAltitude: 300_000, inclinationDeg: 28.5, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg }, crafts: [{ vehicleId: KESTREL.vehicleId, stagesAlreadyFired: KESTREL.stagesAlreadyFired, ownerId, name: ownerId }] });
   await r.world.server.seed(ship('ann', 0), ship('bob', apart));

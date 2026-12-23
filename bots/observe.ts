@@ -100,6 +100,8 @@ export function documentsOf(server: GameServer): PublicDocuments {
   };
 }
 
+const ANSWER_MS = 6_000;
+
 export interface Names {
   vessels: Map<string, string>;
   accounts: Map<string, string>;
@@ -109,48 +111,67 @@ export interface Names {
 /** Online for a moment, to be told what the documents leave out. */
 export async function askNames(server: GameServer, status: StatusDocument, keyFile: string, seen: readonly Sighting[]): Promise<Names> {
   const device = await DeviceIdentity.open({ storage: fileIdentity(keyFile), api: httpIdentityApi(server.endpoints), subtle: webcrypto.subtle as SubtleCrypto });
-  if (device.accountId === null) {
+  const account = async (): Promise<void> => {
     const made = await device.create(`OBSERVER-${100 + Math.floor(Math.random() * 900)}`);
     if (!made.ok) throw new Error(`no account to look with: ${made.reason}`);
-  }
-  const { accountId, sign } = device.sessionIdentity();
+  };
+  if (device.accountId === null) await account();
   const vessels = new Set(seen.map((s) => s.vesselId));
   const accounts = new Set(seen.flatMap((s) => s.ownerIds.filter((x) => x !== null)));
-  const names: Names = { vessels: new Map(), accounts: new Map(), online: [] };
   const gate = server.endpoints.current!.gate[0]!;
-  const session = new ClientSession({ build: status.build, defsHash: status.defsHash, cpuScore: null, accountId, random: Math.random });
-  await new Promise<void>((resolve, reject) => {
-    let asked = false;
-    const driver: ClientDriver = new ClientDriver({
-      session,
-      scheduler: new RealScheduler(),
-      connect: () => connectWebSocket(gate),
-      sign: (nonce, serverId, build) => sign(nonce, serverId, build),
-      onError: (e) => end(e instanceof Error ? e : new Error(String(e))),
-      onMessage: (m) => {
-        if (m.type === 'refused') end(new Error(`the gate refused the observer: ${m.reason}`));
-        else if (m.type === 'roster') names.online = m.entries;
-        else if (m.type === 'nameInfo') {
-          for (const x of m.vessels) names.vessels.set(x.id, x.name);
-          for (const x of m.accounts) names.accounts.set(x.id, x.callsign);
-        }
-        if (!asked && session.phase === 'online') {
-          asked = true;
-          driver.enter((s) => s.lookupNames([...vessels], [...accounts]));
-        }
-      },
+  const names = await ask();
+  if (names) return names;
+  // (The server does not know the account of last time: its universe was wiped.)
+  await device.forget();
+  await account();
+  const again = await ask();
+  if (!again) throw new Error('the server does not know the account it has just made');
+  return again;
+
+  /** Null: the server does not know the account. */
+  async function ask(): Promise<Names | null> {
+    const { accountId, sign } = device.sessionIdentity();
+    const names: Names = { vessels: new Map(), accounts: new Map(), online: [] };
+    let known = true;
+    const session = new ClientSession({ build: status.build, defsHash: status.defsHash, cpuScore: null, accountId, random: Math.random });
+    await new Promise<void>((resolve, reject) => {
+      let asked = false;
+      const driver: ClientDriver = new ClientDriver({
+        session,
+        scheduler: new RealScheduler(),
+        connect: () => connectWebSocket(gate),
+        sign: (nonce, serverId, build) => sign(nonce, serverId, build),
+        onError: (e) => end(e instanceof Error ? e : new Error(String(e))),
+        onLink: () => {
+          const { refusal } = session;
+          if (!refusal) return;
+          known = refusal.reason !== 'auth';
+          end(known ? new Error(`the gate refused the observer: ${refusal.text}`) : null);
+        },
+        onMessage: (m) => {
+          if (m.type === 'roster') names.online = m.entries;
+          else if (m.type === 'nameInfo') {
+            for (const x of m.vessels) names.vessels.set(x.id, x.name);
+            for (const x of m.accounts) names.accounts.set(x.id, x.callsign);
+          }
+          if (!asked && session.phase === 'online') {
+            asked = true;
+            driver.enter((s) => s.lookupNames([...vessels], [...accounts]));
+          }
+        },
+      });
+      // (Who has gone since is left out of the answers: the time is what ends the wait then.)
+      const patience = setTimeout(() => end(asked ? null : new Error(`no session within ${ANSWER_MS / 1000} s`)), ANSWER_MS);
+      const end = (e: Error | null): void => {
+        clearTimeout(patience);
+        driver.stop();
+        if (e) reject(e);
+        else resolve();
+      };
+      driver.start();
     });
-    // (Who has gone since is left out of the answers: the time is what ends the wait then.)
-    const patience = setTimeout(() => end(null), 6_000);
-    const end = (e: Error | null): void => {
-      clearTimeout(patience);
-      driver.stop();
-      if (e) reject(e);
-      else resolve();
-    };
-    driver.start();
-  });
-  return names;
+    return known ? names : null;
+  }
 }
 
 const km = (m: number): string => (Number.isFinite(m) ? `${(m / 1000).toFixed(1)} km` : 'away');
