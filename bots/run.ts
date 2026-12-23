@@ -10,8 +10,8 @@
  *                   back into them. Without it every ship is given up and every account deleted at the end.
  *
  * When the players are done, a second client that took no part looks for the result in the public documents. Exit code 0:
- * it is there, and what was to be cleaned up is. What is given up belongs to nobody then, and the server removes it when its
- * rules say (`expiry`): nothing a player can do takes a ship out of the sky at once.
+ * it is there, and what was to be given up is. A ship that is given up belongs to nobody and stays where it is, for whoever
+ * boards it, until the universe is full (`expiry`): nothing a player can do takes a ship out of the sky.
  */
 import fs from 'node:fs';
 import path from 'node:path';

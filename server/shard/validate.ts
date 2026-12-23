@@ -21,6 +21,7 @@
  */
 import type { DefLibrary } from '@/core/contracts/defs';
 import { QUICK_PHRASES, type ClientMessage, type WireCommand } from '@/core/contracts/net';
+import { padsOf } from '@/core/defs/sites';
 import { shipNameRefusal } from '../gate/callsign';
 
 /** THE ONE LOOKUP BY A NAME THAT CAME OVER THE WIRE: the table's own entry, never one of its prototype's. */
@@ -101,6 +102,13 @@ function commandRefusal(c: WireCommand, defs: DefLibrary): string | null {
       return Number.isFinite(c.seconds) && c.seconds >= 0 ? null : 'The limit names no time';
     case 'rename':
       return shipNameRefusal(c.name);
+    case 'prepare': {
+      if (!own(defs.vehicles, c.vehicleId)) return `No such vehicle: ${c.vehicleId}`;
+      const site = own(defs.sites, c.site);
+      if (!site) return `No such site: ${c.site}`;
+      if (c.pad !== null && !padsOf(site).some((p) => p.id === c.pad)) return `No such pad: ${c.pad}`;
+      return shipNameRefusal(c.name);
+    }
     default:
       return null;
   }

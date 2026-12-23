@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { LinkState, PadState } from '@/core/contracts/net';
 import { createFakeSession } from '@/core/fakes/fakeSession';
-import { leaveOutcome, standsOnItsPad } from '@/shell/leaveOutcome';
+import { leaveOutcome, standingReady, standsOnItsPad } from '@/shell/leaveOutcome';
 import { LINK_DOT_CLASS, linkReachable, linkTone, linkWords } from '@/shell/link';
 import { formatSpan, retentionSentence } from '@/shell/rulesView';
 import { formatApsis, formatDuration, formatNumber } from '@/ui/format';
@@ -70,15 +70,15 @@ describe('leaving on the pad says what will happen, by the craft\'s state (c)', 
     expect(standsOnItsPad([pad('a', 'reserved')], null)).toBeNull();
   });
 
-  it('a craft in its clamps goes back to the hangar, whatever the store says, and nothing is added to My Ships (request session-switch-14: a flown one "stayed on its pad" and was kept)', () => {
+  it('on the page\'s own universe a craft in its clamps goes back to the hangar, whatever the store says, and nothing is added to My Ships', () => {
     const rules = defs.rules!['local']!;
     const snap = createFakeSession(defs, { scene: 'pad' }).snapshot();
-    const said = leaveOutcome(snap, rules, fmt, false, true)!;
+    const said = leaveOutcome(snap, rules, fmt, false, true, true)!;
     expect(said.status).toContain('ON THE PAD');
     expect(said.lines.join(' ')).toContain('goes back to the hangar');
     expect(said.lines.join(' ')).toContain('nothing is added to My Ships');
     // Not stated by the store: the same lines (in its clamps it cannot have cleared its pad).
-    expect(leaveOutcome(snap, rules, fmt)).toEqual(said);
+    expect(leaveOutcome(snap, rules, fmt, false, null, true)).toEqual(said);
     expect(said.lines.join(' ')).not.toContain('stays on its pad');
     // No retention sentence: nothing of it is kept, on the local rules as on a server's.
     expect(said.lines.join(' ')).not.toContain(retentionSentence(rules, fmt));
@@ -89,18 +89,21 @@ describe('leaving on the pad says what will happen, by the craft\'s state (c)', 
     expect(leaveOutcome(snap, rules, fmt, true, true)!.lines.join(' ')).toContain('Practice keeps nothing');
   });
 
-  it("a craft that has not cleared its pad is rolled back AT THE LEAVE on every universe, the page's own included (requests shell-menu-13 and session-switch-14): one sentence, which says the pad is released and nothing of a next launch", () => {
+  it('on a shared universe a craft in its clamps with its engines out stands ready for its pilot; under power, or at another time than everybody\'s, it goes back to the hangar', () => {
+    const rules = defs.rules!['default']!;
     const snap = createFakeSession(defs, { scene: 'pad' }).snapshot();
-    const name = snap.vessels.find((v) => v.id === snap.activeVesselId)!.name;
-    // The page's own rules ('local') and a server's ('default'): the link does not enter the sentence.
-    for (const rules of [defs.rules!['local']!, defs.rules!['default']!]) {
-      for (const onItsPad of [true, null] as const) {
-        const said = leaveOutcome(snap, rules, fmt, false, onItsPad)!;
-        expect(said.lines, `on its pad: ${onItsPad}`).toEqual([`${name} goes back to the hangar and the pad is released. Nothing is lost, and nothing is added to My Ships.`]);
-        expect(said.tone).toBe('calm');
-        expect(said.lines[0]).not.toContain('until you launch again');
-      }
-    }
+    const live = { ...snap, time: { ...snap.time, relation: 'live' as const } };
+    const lines = (s: typeof snap): string => leaveOutcome(s, rules, fmt, false, true)!.lines.join(' ');
+    expect(lines(live)).toMatch(/stands ready on its pad: come back to it within 2\sh\./);
+    expect(lines(live)).not.toContain('nothing is added to My Ships');
+    expect(leaveOutcome(live, rules, fmt, false, true)!.tone).toBe('calm');
+    // Another vehicle of the player's stands ready already: the server keeps no second one.
+    const ship = (vesselId: string, rule: string, sessionState: 'idle' | 'flownHere' = 'idle') => ({ vesselId, sessionState, expiry: { atWallMs: null, rule, reasonText: '', protectedBy: null } });
+    const beside = (ships: ReturnType<typeof ship>[]): string => leaveOutcome(live, rules, fmt, false, true, false, standingReady(ships, live.activeVesselId))!.lines.join(' ');
+    expect(beside([ship('other', 'pads'), ship(live.activeVesselId!, 'attended', 'flownHere')])).toContain('goes back to the hangar and the pad is released');
+    expect(beside([ship('parked', 'craftRetention'), ship(live.activeVesselId!, 'attended', 'flownHere')])).toContain('stands ready on its pad');
+    expect(lines({ ...live, readouts: { ...live.readouts, throttle: 1, thrust: 3.4e7 } })).toContain('goes back to the hangar and the pad is released');
+    expect(lines({ ...live, time: { ...live.time, relation: 'ahead' } })).toContain('goes back to the hangar and the pad is released');
   });
 
   it('OFF ITS CLAMPS AND NOT YET CLEAR - 50 m up under power, or hopped and down on its pad again - the same sentence, true there too; once clear, the sentences of where it is (the lead\'s ruling (b))', () => {

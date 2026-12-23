@@ -23,7 +23,7 @@ import { expectSame, fly, flyCut, holdTo, newFlight, pickPoints, report, restore
 import { CAPSULE, FERRY, hostRig } from './hostRig';
 import { Replica, sameIsland, ServerHashes, wireExact } from './replica';
 
-const RULES = rulesWith({ expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 600, sweepInterval: 1 } });
+const RULES = rulesWith({ expiry: { craftRetention: 7200, debrisRetention: 600, sweepInterval: 1 } });
 
 function rng(seed: number): () => number {
   let s = (seed * 2654435761) >>> 0;
@@ -282,7 +282,7 @@ function airScenario(seed: number): Scenario {
 
 /** Rules of a small universe under pressure: debris of minutes, a cap of a few rows, a short reconnect grace. */
 const LONG_RULES = rulesWith({
-  expiry: { craftRetention: 7200, unownedCraftRetention: 1800, unownedAssemblyRetention: 1800, debrisRetention: 45, wreckRetention: 45, sweepInterval: 1, lobbyObjectCap: 16, pressureStart: 0.5, pressureFloor: 20, pressureFloorSingleSession: 20, pressureNotice: 5 },
+  expiry: { craftRetention: 7200, debrisRetention: 45, wreckRetention: 45, sweepInterval: 1, lobbyObjectCap: 16, pressureStart: 0.5, pressureFloor: 20, pressureFloorSingleSession: 20, pressureNotice: 5 },
   disconnect: { reconnectGrace: 30 },
 });
 

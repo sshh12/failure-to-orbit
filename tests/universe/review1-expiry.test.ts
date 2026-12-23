@@ -45,12 +45,10 @@ function pass(rg: Rig, seconds: number, step: number): { removed: string[]; laps
 const owners = (rg: Rig, id: string): (string | null)[] => rg.u.vessels.get(id)?.crafts.map((c) => c.ownerId) ?? ['<removed>'];
 
 describe('review 1, finding 2: an account with a session is in session', () => {
-  it('default rules, a session of 16 days: the parked ship of a pilot who is online and flying is not removed, and its entry says "kept while its owner is online"', async () => {
+  it('default rules, a session longer than the retention: the parked ship of a pilot who is online and flying is not removed, and its entry says "kept while its owner is online"', async () => {
     const rg = await annWithTwoShips();
     const e = rg.u.rules.expiry;
-    expect(e.craftRetention + e.unownedCraftRetention).toBe(16 * DAY_S);
-    const seen = pass(rg, 16 * DAY_S + 3600, 3600);
-    // The reviewer's day 16: removed, reason `expired`, with ann connected and seated.
+    const seen = pass(rg, e.craftRetention + 2 * DAY_S, 3 * 3600);
     expect(seen.removed).toEqual([]);
     expect(seen.lapsed).toEqual([]);
     expect(owners(rg, 'parked')).toEqual(['ann']);
@@ -63,7 +61,7 @@ describe('review 1, finding 2: an account with a session is in session', () => {
     expect(rg.u.pilots.get('ann')).toMatchObject({ vesselId: 'flown', connected: true });
   });
 
-  it('default rules, a logout on day 15: both ships stay hers and count their 14 days from the END of the session', async () => {
+  it('default rules, a logout on day 15: both ships stay hers and count their retention from the END of the session', async () => {
     const rg = await annWithTwoShips();
     const e = rg.u.rules.expiry;
     pass(rg, 15 * DAY_S, 3600);
@@ -78,26 +76,24 @@ describe('review 1, finding 2: an account with a session is in session', () => {
     expect(rg.time.wallMs() - sessionEnd).toBeLessThanOrEqual((e.sweepInterval + 1) * 1000);
     for (const id of ['flown', 'parked']) {
       const view = expiryOf(rg.u, rg.u.vessels.get(id)!);
-      expect(view.atWallMs).toBe(sessionEnd + (e.craftRetention + e.unownedCraftRetention) * 1000);
+      expect(view.atWallMs).toBe(sessionEnd + e.craftRetention * 1000);
       expect(view.reasonText).toBe('Kept after its owner was last seen');
     }
-    // Row one of 15.5 from there: owned for 14 days after the session, unowned for 48 h, then removed.
+    // From there: owned for the retention after the session, then nobody's, and still there for whoever finds it.
     const kept = pass(rg, e.craftRetention - 2 * 3600, 3600);
     expect(kept.lapsed).toEqual([]);
     const lapsing = pass(rg, 3 * 3600, 600);
     expect(lapsing.lapsed.sort()).toEqual(['flown', 'parked']);
     expect(lapsing.removed).toEqual([]);
-    const going = pass(rg, e.unownedCraftRetention + 3600, 3600);
-    expect(going.removed.sort()).toEqual(['flown:expired', 'parked:expired']);
+    expect(pass(rg, 30 * DAY_S, 6 * 3600).removed).toEqual([]);
+    expect(owners(rg, 'parked')).toEqual([null]);
   });
 
-  it('staging rules, a session of 20 minutes: the parked ship is not removed at minute 16 while its owner flies; at logout the ship she flew is neither lapsed nor removed', async () => {
+  it('staging rules, a session longer than the retention: the parked ship is not removed while its owner flies; at logout the ship she flew is neither lapsed nor removed', async () => {
     const staging = (await world()).defs.rules!.staging!;
     const e = staging.expiry;
-    // The stage's numbers: every flight longer than its retention was deleted at logout.
-    expect(e.craftRetention + e.unownedCraftRetention).toBeLessThan(20 * 60);
     const rg = await annWithTwoShips(staging);
-    const session = pass(rg, 20 * 60, 5);
+    const session = pass(rg, e.craftRetention + 20 * 60, 30);
     expect(session.removed).toEqual([]);
     expect(session.lapsed).toEqual([]);
     expect(owners(rg, 'parked')).toEqual(['ann']);
@@ -112,10 +108,11 @@ describe('review 1, finding 2: an account with a session is in session', () => {
     expect(owners(rg, 'flown')).toEqual(['ann']);
     expect(owners(rg, 'parked')).toEqual(['ann']);
     const sessionEnd = rg.u.accounts.get('ann')!.lastSessionWallMs;
-    expect(expiryOf(rg.u, rg.u.vessels.get('flown')!).atWallMs).toBe(sessionEnd + (e.craftRetention + e.unownedCraftRetention) * 1000);
-    // And the stage's own retention runs from there: gone a retention and an unowned retention after the session.
-    const after = pass(rg, e.craftRetention + e.unownedCraftRetention + 2 * e.sweepInterval, 5);
-    expect(after.removed.sort()).toEqual(['flown:expired', 'parked:expired']);
+    expect(expiryOf(rg.u, rg.u.vessels.get('flown')!).atWallMs).toBe(sessionEnd + e.craftRetention * 1000);
+    // And the stage's own retention runs from there: nobody's a retention after the session.
+    const after = pass(rg, e.craftRetention + 2 * e.sweepInterval, 30);
+    expect(after.lapsed.sort()).toEqual(['flown', 'parked']);
+    expect(after.removed).toEqual([]);
   });
 
   it('the renewal of an open session is written ahead: the store holds a session time no older than one sweep', async () => {
@@ -134,7 +131,7 @@ describe('review 1, finding 2: an account with a session is in session', () => {
  * live craft only. 15.5: removal "is shown as such, with its reason".
  */
 describe('review 1, finding 17: an owner who returns is told what was removed while away, when and why', () => {
-  it('two ships of an owner who logs out: one is removed by its date 14 days later, one is recovered by the range; the owner comes back after 20 days and the `ships` message of her session states both, newest first, with the reason and the wall time; a resume states them again; the session after that one states nothing', async () => {
+  it('two ships of an owner who logs out: one stops being hers at its date, one is recovered by the range; the owner comes back after that and the `ships` message of her session states both, newest first, with the reason and the wall time; a resume states them again; the session after that one states only the one she can still board', async () => {
     const hosted = await hostRig(undefined, { padDuties: false });
     const rg = hosted;
     const e = rg.u.rules.expiry;
@@ -156,26 +153,33 @@ describe('review 1, finding 17: an owner who returns is told what was removed wh
     rg.wait(e.craftRetention - 3 * DAY_S + 1.5 * DAY_S);
     rg.u.sweep();
     expect(rg.u.vessel('ferry')?.crafts[0]?.ownerId ?? null).toBeNull();
-    // Day 21: she comes back. Nothing of hers is left; the message says what went, when and why.
+    // She comes back. Nothing of hers is left; the message says what went, when and why.
     rg.wait(6 * DAY_S);
     rg.u.connect('ann');
     const told = shipsOf(rg.host, 'ann');
     expect(told.ships).toEqual([]);
     expect(told.removed).toEqual([
-      { craftId: 'ferry', vesselId: 'ferry', name: 'ferry', vehicleId: 'meridian-lunar', reason: 'expired', removedWallMs: loggedOut + e.craftRetention * 1000 },
-      { craftId: 'tug', vesselId: 'tug', name: 'tug', vehicleId: 'meridian-lunar', reason: 'recovered', removedWallMs: tugGone },
+      { craftId: 'ferry', vesselId: 'ferry', name: 'ferry', vehicleId: 'meridian-lunar', reason: 'expired', removedWallMs: loggedOut + e.craftRetention * 1000, boardable: true },
+      { craftId: 'tug', vesselId: 'tug', name: 'tug', vehicleId: 'meridian-lunar', reason: 'recovered', removedWallMs: tugGone, boardable: false },
     ]);
     // A resume inside the grace states it again: the list is the session's until the session ends.
     rg.u.socketLost('ann');
     rg.wait(5);
     rg.u.socketBack('ann');
     expect(shipsOf(rg.host, 'ann').removed).toHaveLength(2);
-    // The session ends; the one after it is told nothing old.
-    rg.u.socketLost('ann');
-    rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
-    rg.u.connect('ann');
+    // The session ends; the one after it is told of what is gone no more, and still offered the ferry nobody has.
+    const again = (): void => {
+      rg.u.socketLost('ann');
+      rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+      rg.u.connect('ann');
+    };
+    again();
+    expect(shipsOf(rg.host, 'ann').removed).toMatchObject([{ craftId: 'ferry', boardable: true }]);
+    // It goes: she is told that once.
+    rg.u.remove('ferry', 'limit');
+    expect(shipsOf(rg.host, 'ann').removed).toMatchObject([{ craftId: 'ferry', boardable: false }]);
+    again();
     expect(shipsOf(rg.host, 'ann').removed).toEqual([]);
-    expect(rg.u.removedWhileAway('ann')).toEqual([]);
   });
 
   it('a ship that ends while its owner is in the menu is in her list, now and in her next session; one that ends with her aboard is not: she saw it', async () => {

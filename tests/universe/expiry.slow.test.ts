@@ -26,13 +26,13 @@ function seen(rg: Rig, owner: string): void {
 }
 
 describe('the expiry table', () => {
-  it('a craft with a command part and an owner is kept 14 days after the owner\'s last session, then becomes unowned, then goes after 48 h; any session renews it', async () => {
+  it('a craft is its owner\'s for the retention after the owner\'s last session, then nobody\'s and still there; any session renews it; the first pilot who boards it owns it', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     ship(rg, 'a', 'ann', circular(rg.mu, 7_000_000));
     seen(rg, 'ann');
     const rec = rg.u.vessel('a')!;
-    expect(expiryOf(rg.u, rec)).toMatchObject({ atWallMs: rg.time.wallMs() + (e.craftRetention + e.unownedCraftRetention) * 1000, rule: 'craftRetention' });
+    expect(expiryOf(rg.u, rec)).toMatchObject({ atWallMs: rg.time.wallMs() + e.craftRetention * 1000, rule: 'craftRetention' });
     later(rg, e.craftRetention * 1000 - HOUR);
     expect(rec.crafts[0]!.ownerId).toBe('ann');
     // A session of the owner renews all of the owner's craft.
@@ -43,20 +43,35 @@ describe('the expiry table', () => {
     expect(report.lapsed).toContain('a');
     expect(rec.crafts[0]!.ownerId).toBeNull();
     expect(rg.u.vessels.has('a')).toBe(true);
-    expect(expiryOf(rg.u, rec).rule).toBe('unownedCraftRetention');
-    // Nobody can re-own it.
+    // Nothing removes it for its age.
+    expect(expiryOf(rg.u, rec)).toMatchObject({ atWallMs: null });
+    expect(later(rg, 200 * DAYMS).removed).toEqual([]);
+    // Its last owner is offered it for as long as nobody has it, session after session.
+    const offered = () => rg.u.removedWhileAway('ann').map((r) => [r.craftId, r.boardable]);
+    for (let session = 0; session < 3; session++) {
+      rg.u.connect('ann');
+      expect(offered()).toEqual([['a', true]]);
+      rg.u.socketLost('ann');
+      rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+    }
     rg.u.connect('ann');
+    expect(rg.u.attach('ann', 'a').ok).toBe(true);
+    expect(offered()).toEqual([]);
+    rg.u.leave('ann');
+    rg.u.socketLost('ann');
+    rg.wait(rg.u.rules.disconnect.reconnectGrace + 1);
+    expect(later(rg, e.craftRetention * 1000 + HOUR).lapsed).toContain('a');
+    // Whoever boards it first has it, and it counts as theirs.
+    rg.u.connect('bob');
+    expect(rg.u.attach('bob', 'a').ok).toBe(true);
+    expect(rec.crafts[0]!.ownerId).toBe('bob');
+    expect(slotsUsed(rg.u, 'bob')).toBe(1);
+    rg.u.connect('ann');
+    expect(offered()).toEqual([['a', false]]);
     expect(rg.u.attach('ann', 'a').ok).toBe(false);
-    rg.u.pilots.delete('ann');
-    // The lapse was two hours before that sweep: 48 h count from the lapse itself.
-    later(rg, e.unownedCraftRetention * 1000 - 3 * HOUR);
-    expect(rg.u.vessels.has('a')).toBe(true);
-    const gone = later(rg, 2 * HOUR);
-    expect(gone.removed).toContainEqual({ vesselId: 'a', reason: 'expired' });
-    expect(rg.u.vessels.has('a')).toBe(false);
   });
 
-  it('ship slots: 10 craft per account, counting craft abandoned while docked for as long as their assembly exists', async () => {
+  it('ship slots: so many craft per account, counting craft abandoned while docked for as long as their assembly exists', async () => {
     const rg = await rig();
     const slots = rg.u.rules.expiry.shipSlots;
     for (let i = 0; i < slots; i++) ship(rg, `s${i}`, 'ann', circular(rg.mu, 7_000_000 + i * 10_000, 0.3, i));
@@ -92,8 +107,8 @@ describe('the expiry table', () => {
     station.kind = 'assembly';
     rg.u.indexOwners(station);
     expect(anchorCraft(rg.u, station)!.craftId).toBe('station');
-    // Ten days on, the newer owner has a session; four days later the older owner lapses.
-    rg.time.advance(10 * DAYMS);
+    // Ten days before the end of the older owner's time the newer owner has a session.
+    rg.time.advance(e.craftRetention * 1000 - 4 * DAYMS);
     seen(rg, 'new');
     const report = later(rg, 4 * DAYMS + HOUR);
     expect(report.lapsed).toEqual(['station']);
@@ -106,15 +121,12 @@ describe('the expiry table', () => {
     // The advance limit of the assembly is the minimum over its OWNED craft: the unowned one imposes none.
     station.crafts[1]!.advanceLimit = 5 * 86400;
     expect(rg.u.advancePolicyTicks(station.crafts[1]!)).toBe(5 * 86400 * TPS);
-    // The last owner lapses: 48 h after that the WHOLE assembly goes.
-    const lapse = later(rg, 10 * DAYMS);
+    // The last owner lapses: the assembly stands whole, for whoever boards it.
+    const lapse = later(rg, e.craftRetention * 1000 - 4 * DAYMS);
     expect(lapse.lapsed).toEqual(['station']);
     expect(rg.u.vessels.has('station')).toBe(true);
-    expect(expiryOf(rg.u, station).rule).toBe('unownedAssemblyRetention');
-    later(rg, e.unownedAssemblyRetention * 1000 - 2 * HOUR);
-    expect(rg.u.vessels.has('station')).toBe(true);
-    const gone = later(rg, 2 * HOUR);
-    expect(gone.removed).toEqual([{ vesselId: 'station', reason: 'expired' }]);
+    expect(later(rg, 100 * DAYMS).removed).toEqual([]);
+    expect(station.crafts.map((c) => c.ownerId)).toEqual([null, null]);
   });
 
   it('debris goes 2 h after it left every island; the budgets are 24 pieces per account and a cap of unowned objects per sphere, oldest first', async () => {
@@ -210,7 +222,7 @@ describe('the expiry table', () => {
     expect(rg.u.pilots.get('ann')!.vesselId).toBeNull();
   });
 
-  it('sampled arcs are kept 24 h; an account with no ships is deleted after 90 days without a session', async () => {
+  it('sampled arcs are kept 24 h; an account with no ships is deleted a year and more after its last session', async () => {
     const rg = await rig();
     const e = rg.u.rules.expiry;
     expect(arcCutoffTick(rg.u)).toBe(rg.u.liveTick() - e.arcRetention * TPS);
@@ -228,7 +240,7 @@ describe('the expiry table', () => {
   });
 
   it('only passive, unreserved vessels expire: never one that is attended, in an island or reserved', async () => {
-    const rg = await rig(rulesWith({ expiry: { craftRetention: 600, unownedCraftRetention: 600, debrisRetention: 60 } }));
+    const rg = await rig(rulesWith({ expiry: { craftRetention: 600, debrisRetention: 60 } }));
     const s = circular(rg.mu, 30_000_000);
     ship(rg, 'flown', 'ann', s);
     debris(rg, 'beside', beside(s, { x: 500, y: 0, z: 0 }));
@@ -514,7 +526,7 @@ async function churnUnderPressure(cap: number, launches: number, everyMs: number
         stats.expired++;
         continue;
       }
-      // A ship whose owner's retention had run out is NOBODY'S (an unowned craft in its own 120 s): at the cap it
+      // A ship whose owner's retention had run out is NOBODY'S (anybody may claim it): at the cap it
       // goes before a launch is refused, with no notice, like a spent stage.
       if (wall - parked.seenWallMs >= e.craftRetention * 1000) {
         stats.unownedAtCap++;
@@ -600,14 +612,15 @@ async function churnUnderPressure(cap: number, launches: number, everyMs: number
 
 describe('churn where the pressure rule must engage (ARCHITECTURE 15.5, 28.2; lead remark (c))', () => {
   it('staging rules with a cap under the natural plateau: abandoned ships go by pressure, single-session accounts first and nobody inside its floor, the count plateaus at the threshold, no launch is refused, and no ship goes before the date My Ships showed', async () => {
-    // Without pressure this churn plateaus at about 162 objects (the test below): a cap of 100 puts the threshold (70) under it.
+    // Without pressure this churn plateaus at one ship for each launch of the retention: a cap of 100 puts the threshold (70) under it.
     const s = await churnUnderPressure(100, 10_000, null, 25);
     expect(s.threshold).toBe(70);
     expect(s.pressure).toBeGreaterThan(9_000);
     expect(s.refused).toBe(0);
     expect(s.peak).toBeLessThan(100);
-    // The plateau is the threshold, the ships whose notice is running, and what one launch adds before the next sweep.
-    const pipeline = Math.ceil((CHURN_NOTICE * 1000) / s.every);
+    // The plateau is the threshold (by then ships of regulars, who go last), the ships of single sessions that run out
+    // their floor, and what one launch adds before the next sweep.
+    const pipeline = Math.ceil((60 * 1000) / s.every);
     for (const c of s.counts.slice(1)) {
       expect(c).toBeGreaterThanOrEqual(s.threshold);
       expect(c).toBeLessThanOrEqual(s.threshold + pipeline + 3);
@@ -616,7 +629,7 @@ describe('churn where the pressure rule must engage (ARCHITECTURE 15.5, 28.2; le
     // EVERY removal by pressure had shown its date for the whole notice (asserted at each; counted here).
     expect(s.shownChecked).toBe(s.pressure);
     expect(s.leastNoticeS).toBeGreaterThanOrEqual(CHURN_NOTICE);
-    console.log(`churn under pressure, staging rules with a cap of 100 (threshold ${s.threshold}) and a notice of ${CHURN_NOTICE} s: 10,000 launches at one per ${(s.every / 1000).toFixed(1)} s; passive count by 1,000 launches ${s.counts.join(', ')}; peak ${s.peak} (${s.peakAfterSweep} after a sweep); ${s.pressure} ships went by pressure (${s.pressureRegular} of regulars), ${s.expired} by their own date; 0 launches refused; a ship was kept at most ${s.longestKeptS.toFixed(0)} s after its owner's session (floors 60 s and 180 s; 960 s without pressure); EVERY ONE of the ${s.shownChecked} removals by pressure had shown its removal time for ${s.leastNoticeS.toFixed(0)} s or longer before it went, none before the date; ${s.pressuredAccounts} accounts showed a shortened date`);
+    console.log(`churn under pressure, staging rules with a cap of 100 (threshold ${s.threshold}) and a notice of ${CHURN_NOTICE} s: 10,000 launches at one per ${(s.every / 1000).toFixed(1)} s; passive count by 1,000 launches ${s.counts.join(', ')}; peak ${s.peak} (${s.peakAfterSweep} after a sweep); ${s.pressure} ships went by pressure (${s.pressureRegular} of regulars), ${s.expired} by their own date; 0 launches refused; a ship was kept at most ${s.longestKeptS.toFixed(0)} s after its owner's session (floors 60 s and 180 s); EVERY ONE of the ${s.shownChecked} removals by pressure had shown its removal time for ${s.leastNoticeS.toFixed(0)} s or longer before it went, none before the date; ${s.pressuredAccounts} accounts showed a shortened date`);
   }, 300_000);
 
   it('a cap inside the floors: launches are refused, each one only while every remaining object belongs to an account seen inside its floor, and the count never passes the cap', async () => {
@@ -794,18 +807,19 @@ describe('the pressure notice at release scale (15.5; decision D38): the DEFAULT
 });
 
 describe('churn (ARCHITECTURE 28.2)', () => {
-  it('50,000 distinct accounts launch once each and never return, on staging rules: the passive count plateaus under the cap and no spawn is refused for the cap', async () => {
+  it('8,000 distinct accounts launch once each and never return, on staging rules: their ships become nobody\'s and the oldest of those go, so the passive count plateaus under the cap and no spawn is refused for the cap', async () => {
     const defs = await loadDefs(fsDefSource());
     const staging = defs.rules!.staging!;
     expect(staging.id).toBe('staging');
-    const rg = await rig(staging);
+    // (A fifth of the default limit of what is nobody's around one body: the plateau comes sooner.)
+    const rg = await rig({ ...staging, expiry: { ...staging.expiry, unownedPerSoi: 1000 } });
     const pads = [...padsOf(rg.u).values()].length;
     // The complex at its sustained rate: one launch every cycle / pads seconds.
     const every = (staging.pads.meanCycle * 1000) / pads;
     let refused = 0;
     let peak = 0;
     const counts: number[] = [];
-    for (let i = 0; i < 50_000; i++) {
+    for (let i = 0; i < 8_000; i++) {
       rg.time.advance(every);
       rg.u.sweepIfDue();
       if (!admitLaunch(rg.u).ok) refused++;
@@ -817,7 +831,7 @@ describe('churn (ARCHITECTURE 28.2)', () => {
       debris(rg, `stage${i}a`, circular(rg.mu, 6_800_000 + (i % 300) * 1000, 0.5, i * 2), rg.u.liveTick(), account, null);
       debris(rg, `stage${i}b`, circular(rg.mu, 6_900_000 + (i % 300) * 1000, 0.7, i * 3), rg.u.liveTick(), account, null);
       if (rg.u.passiveCount > peak) peak = rg.u.passiveCount;
-      if (i % 5000 === 4999) counts.push(rg.u.passiveCount);
+      if (i % 1000 === 999) counts.push(rg.u.passiveCount);
       if (i % 64 === 0) rg.effects();
       if (i % 512 === 0) {
         rg.u.flush();
@@ -830,6 +844,6 @@ describe('churn (ARCHITECTURE 28.2)', () => {
     const last = counts.at(-1)!;
     const mid = counts[Math.floor(counts.length / 2)]!;
     expect(Math.abs(last - mid)).toBeLessThan(0.05 * mid + 3 * pads);
-    console.log(`churn: 50,000 launches at one per ${(every / 1000).toFixed(1)} s on staging rules; passive count by 5,000 launches ${counts.join(', ')}; peak ${peak} of a cap of ${staging.expiry.lobbyObjectCap}`);
+    console.log(`churn: 8,000 launches at one per ${(every / 1000).toFixed(1)} s on staging rules; passive count by 1,000 launches ${counts.join(', ')}; peak ${peak} of a cap of ${staging.expiry.lobbyObjectCap}`);
   }, 300_000);
 });

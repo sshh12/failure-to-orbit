@@ -78,8 +78,8 @@ test('blocker 2 and finding 11: Abandon asks first and states the rule; Rename h
   await waitModal(page, 'abandon');
   expect(await count()).toBe(n);
   await expect(page.locator('[data-testid="modal-abandon"]')).toContainText('unowned');
-  await expect(page.locator('[data-testid="modal-abandon"]')).toContainText(/removed 2\sdays later/);
-  await expect(page.locator('[data-testid="modal-abandon"]')).toContainText('Nobody can take it back');
+  await expect(page.locator('[data-testid="modal-abandon"]')).toContainText('stays where it is');
+  await expect(page.locator('[data-testid="modal-abandon"]')).toContainText('You cannot take it back');
   await shot(page, 'modal-abandon-1280');
   // Under the card no menu key reaches the screen.
   for (const key of ['KeyE', 'KeyQ', 'KeyR']) await page.keyboard.press(key);

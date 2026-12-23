@@ -19,7 +19,7 @@ function rig(over: Partial<PublisherSettings> = {}, sessions: string[] = []) {
   let now = T0;
   const asked = { live: 0, status: 0, census: 0 };
   const facts: LobbyFacts = { online: 3, flying: 2, queued: 0, shipsSaved: 7, stations: 1, liveTick: 1000, rulesId: 'default', rulesVersion: 1, passive: 4, objectCap: 50_000, pressureStart: 0.7, sweptNow: 0 };
-  const pads = Array.from({ length: 25 }, (_, i) => ({ siteId: 'site', padId: `lc-${i}`, class: 'medium' as const, state: 'free' as const, accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: 1000, nextCohortTick: null }));
+  const pads = Array.from({ length: 25 }, (_, i) => ({ siteId: 'site', padId: `lc-${i}`, class: 'medium' as const, state: 'free' as const, accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: 1000, nextCohortTick: null, range: 'open' as const, rangeFromTick: null, vehicleId: null, access: null }));
   const source: DocumentSource = {
     live: () => (asked.live++, Promise.resolve({ summary: { online: 3, flying: 2, byBody: { earth: 2 }, queued: 0 }, feed: [], pads, lobby: facts })),
     status: () => (asked.status++, Promise.resolve({ lobby: facts })),

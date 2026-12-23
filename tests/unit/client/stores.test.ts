@@ -124,7 +124,7 @@ describe('the poller of the public documents against a publisher in process', ()
   let busy: { a: number | null; b: number | null } = { a: null, b: null };
   let pollAfterS = 4;
   let censusPollS = 1;
-  const pads: PadState[] = [{ siteId: 'site', padId: 'p1', class: 'heavy', state: 'free', accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: null, nextCohortTick: null }];
+  const pads: PadState[] = [{ siteId: 'site', padId: 'p1', class: 'heavy', state: 'free', accountId: null, callsign: null, vesselId: null, freeAtTick: null, nextLiveTick: null, nextCohortTick: null, range: 'open', rangeFromTick: null, vehicleId: null, access: null }];
   const feed: FeedEvent[] = [{ id: 'f1', wallMs: 1, tick: null, kind: 'notice', text: 'The range is open', vesselIds: [], callsigns: [], provisional: false }];
 
   const publisher: HttpFetch = (url) => {
@@ -388,7 +388,7 @@ describe('the stores from the socket, through the real server half', () => {
     const ship = (name: string): ShipRecord => ({ craftId: name, vesselId: name, name, vehicleId: 'veh', isAssembly: false, members: [], situation: 'orbit', bodyId: 'home', orbit: { apoapsisAltitude: 4e5, periapsisAltitude: 4e5, inclination: 0 }, surface: null, crew: 0, deltaVRemaining: 100, lastFlownWallMs: 1, expiry: { atWallMs: null, rule: 'craftRetention', reasonText: 'Kept', protectedBy: null }, nodesSaved: 0, sessionState: 'idle', flownBy: null, headTick: 1, presence: 'solid', liftoffTick: null, damaged: null });
     // (Wall times of the harness's universe: the gateway session leaves out a removal older than the account retention.)
     const wall = 1_884_968_818_000;
-    const removed: RemovedShip[] = [{ craftId: 'c9', vesselId: 'c9', name: 'Old', vehicleId: 'veh', reason: 'expired', removedWallMs: wall - 5000 }];
+    const removed: RemovedShip[] = [{ craftId: 'c9', vesselId: 'c9', name: 'Old', vehicleId: 'veh', reason: 'expired', removedWallMs: wall - 5000, boardable: true }];
     const moved: MovedShip[] = [{ craftId: 'c1', vesselId: 'c1', name: 'One', vehicleId: 'veh', awayFromVesselId: 'c2', distance: 57, movedWallMs: wall - 4000 }];
     const s = bot.session.stores;
     push({ type: 'ships', ships: [ship('c1')], removed, moved });
@@ -406,7 +406,7 @@ describe('the stores from the socket, through the real server half', () => {
 
   it('pads, prompts, the feed and the relevant set of the socket reach their stores', async () => {
     const s = bot.session.stores;
-    const pad: PadState = { siteId: 'site', padId: 'p1', class: 'heavy', state: 'occupied', accountId: 'bob', callsign: 'BOB', vesselId: 'b1', freeAtTick: 9, nextLiveTick: null, nextCohortTick: null };
+    const pad: PadState = { siteId: 'site', padId: 'p1', class: 'heavy', state: 'occupied', accountId: 'bob', callsign: 'BOB', vesselId: 'b1', freeAtTick: 9, nextLiveTick: null, nextCohortTick: null, range: 'open', rangeFromTick: null, vehicleId: null, access: null };
     push({ type: 'pads', pads: [pad] });
     push({ type: 'feed', events: [{ id: 'f1', wallMs: 1, tick: null, kind: 'notice', text: 'one', vesselIds: [], callsigns: [], provisional: false }] });
     push({ type: 'feed', events: [{ id: 'f2', wallMs: 2, tick: null, kind: 'notice', text: 'two', vesselIds: [], callsigns: [], provisional: false }] });

@@ -1,6 +1,7 @@
 {
   "id": "azimuth-pathfinder",
   "name": "Azimuth 1 / Pathfinder probe",
+  "kind": "launcher",
   "uses": [
     {
       "assembly": "azimuth-1",

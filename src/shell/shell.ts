@@ -2088,7 +2088,7 @@ export function createShell(deps: ShellDeps): Shell {
     switch (end.cause) {
       case 'rolledBack':
         // The host says THAT the craft was rolled back, not which clock ran out: the rule is stated, none is guessed (review 2, N9).
-        return notice('flightEnded', 'Back in the hangar', [`${name} was rolled back from its pad, and the pad went to the next launch.`, `A pad is yours for ${span(rules.pads.maxStay)}, and ${span(rules.pads.stayExtension)} more while engines run; a craft nobody is flying is not kept on one.`, 'Nothing is lost. Launch again when you are ready.', ...said]);
+        return notice('flightEnded', 'Back in the hangar', [`${name} was rolled back from its pad, and the pad went to the next launch.`, `A pad is yours for ${span(rules.pads.maxStay)}, and ${span(rules.pads.stayExtension)} more while engines run; one that stands ready with nobody aboard goes when a launch waits for the pad.`, 'Nothing is lost. Launch again when you are ready.', ...said]);
       case 'takenOver':
         return notice('flightEnded', 'Flown from somewhere else', [`This account opened the game in another tab or on another device. That session flies ${name} now: only one session flies at a time.`, ...said], 'warn');
       case 'destroyed':

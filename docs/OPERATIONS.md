@@ -37,8 +37,8 @@ npx tsx bots/observe.ts <page> [--names] [--bodies=all] [--json]  # what is wher
   into their accounts: never print or commit them. The same command again goes on where the run was broken off.
 - A run ends by giving every ship up and deleting every account, unless it is told `--leave-standing`. One that failed, or was
   broken off in the middle of that, leaves the rest for its next start.
-- What is given up belongs to nobody, and the server removes it by its own rules (`expiry`): ships after 48 hours, debris after
-  2, on a stack with the local rules never. Nothing a player can do takes it away sooner.
+- A ship that is given up belongs to nobody and stays where it is, for whoever boards it, until the universe is full (`expiry`):
+  on a universe that is kept, every run leaves its ships behind. Debris goes after 2 hours, on a stack with the local rules never.
 - Definitions and ground come from the server; the program is this checkout's. Against a hosted server run them from the
   commit it was deployed from. One address may hold 8 sessions there (`SESSIONS_PER_ADDRESS`) and make 30 accounts an hour, 20 of
   them at once: `launch` takes `--players=8` there. A run that is not let in whole says why, deletes what it made and stops.

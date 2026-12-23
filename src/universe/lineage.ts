@@ -18,6 +18,8 @@ import type { Vec3 } from '@/core/math/vec3';
 import { assemblyId, isAssemblyId } from '@/sim/vessel';
 import type { UniverseCore } from './core';
 import { handOver } from './islands';
+import { isCraft } from './kinds';
+import { inheritRange } from './range';
 import type { Craft, IslandRec, VesselRec } from './records';
 import { mayInteract } from './solid';
 
@@ -100,6 +102,7 @@ export function bornInIsland(u: UniverseCore, islandId: string, v: BornVessel): 
       : u.addVessel({ id: v.id, kind: v.kind, crafts: v.crafts, tick: island.tick, bodyId: v.bodyId, landed: v.landed, r: v.r, v: v.v, radius: v.radius, massKg: v.massKg });
   enterIsland(u, island, rec, false);
   rec.integrated = true;
+  inheritRange(u, rec);
   return rec;
 }
 
@@ -334,7 +337,7 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
   u.unindexOwners(whole);
   pieces.forEach((p, i) => {
     const crafts = p.craftIds.map((id) => craftOf.get(id)).filter((c): c is Craft => c !== undefined);
-    const kind: CensusKind = crafts.length > 1 ? 'assembly' : crafts.some((c) => c.command) ? 'ship' : 'debris';
+    const kind: CensusKind = crafts.length > 1 ? 'assembly' : crafts.some((c) => isCraft(u, c)) ? 'ship' : 'debris';
     let rec: VesselRec;
     if (keeps(p, i)) {
       rec = whole;
@@ -351,6 +354,7 @@ export function undock(u: UniverseCore, assemblyVesselId: string, pieces: readon
       if (old && old.status === 'tombstone') rec = u.reopen(id, { ...body, tick: Math.max(tick, old.headTick) });
       else rec = u.addVessel({ id, ...body });
       enterIsland(u, island, rec, false);
+      inheritRange(u, rec);
     }
     rec.integrated = true;
     u.chains.delete(rec.id);

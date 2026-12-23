@@ -50,7 +50,9 @@ type PortCall =
   | 'nextInputSeq'
   | 'noteInput'
   | 'ownersOf'
+  | 'padAction'
   | 'padCleared'
+  | 'padCounting'
   | 'padPoints'
   | 'padWarm'
   | 'pilotsAboard'
@@ -65,6 +67,7 @@ type PortCall =
   | 'sweepIfDue'
   | 'tickOf'
   | 'timersDue'
+  | 'towSettled'
   | 'write';
 
 /** The calls that take or give a record: stated with the record as a host has it. */

@@ -40,6 +40,7 @@ import type {
   PartDef,
   ResourceDef,
   ScenarioDef,
+  VehicleKind,
   VehicleDef,
 } from '../contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, type PadClass, type UniverseRules } from '../contracts/net';
@@ -164,6 +165,7 @@ async function loadDir<T extends { id: string }>(source: DefSource, files: strin
 }
 
 const PAD_CLASSES: readonly PadClass[] = ['light', 'medium', 'heavy'];
+const VEHICLE_KINDS: readonly VehicleKind[] = ['launcher', 'spacecraft', 'aircraft', 'ground', 'sea', 'structure'];
 /** How far a pad's `offsetEnu` and its resolved coordinates may be apart: this many metres, or this share of its distance from the reference point. */
 export const PAD_OFFSET_TOLERANCE_M = 20;
 export const PAD_OFFSET_TOLERANCE_SHARE = 0.002;
@@ -209,6 +211,12 @@ function checkPad(pad: unknown, index: number, file: string, seen: Set<string>):
   if (!(isFiniteNumber(flat) && isFiniteNumber(blend) && flat >= 0 && blend > flat)) bad('needs 0 <= flatRadius < blendRadius');
   if (!(isFiniteNumber(pad['mountHeight']) && pad['mountHeight'] >= 0)) bad('"mountHeight" must be a number of metres from 0');
   if (pad['keepOutRadius'] !== undefined && !(isFiniteNumber(pad['keepOutRadius']) && pad['keepOutRadius'] > 0)) bad('"keepOutRadius" must be a positive number when present');
+  const parking = pad['parking'];
+  if (parking !== undefined) {
+    const at = isObject(parking) ? parking['offsetEnu'] : null;
+    if (!isObject(parking) || !Array.isArray(at) || at.length !== 2 || !at.every(isFiniteNumber) || !isFiniteNumber(parking['rowDeg'])) bad('"parking" needs "offsetEnu" ([east, north] of the pad, metres) and "rowDeg"');
+    else if (!(isFiniteNumber(parking['spacing']) && parking['spacing'] > 0) || !(Number.isInteger(parking['slots']) && (parking['slots'] as number) > 0)) bad('"parking" needs a positive "spacing" (metres) and a whole number of "slots"');
+  }
   if (!Array.isArray(pad['structures'])) bad('"structures" must be an array (it may be empty)');
 }
 
@@ -235,6 +243,11 @@ export function normaliseSite(site: LaunchSiteDef, file: string, bodyRadius?: nu
   const seen = new Set<string>();
   list.forEach((p, i) => checkPad(p, i, file, seen));
   const pads = padsOf(site);
+  const standing = raw['standing'];
+  if (standing !== undefined && !Array.isArray(standing)) throw new DefError(file, '"standing" must be an array of { pad, vehicle }');
+  for (const s of site.standing ?? []) {
+    if (!pads.some((p) => p.id === s.pad)) throw new DefError(file, `"standing" names the pad "${s.pad}", which the site does not have`);
+  }
   const stated = (raw['location'] as Record<string, unknown>)['pads'];
   if (stated !== undefined && !isObject(stated)) throw new DefError(file, '"location.pads" must be an object: pad id -> latDeg, lonDeg, padElevation');
   const resolved = (site.location.pads ??= {});
@@ -503,7 +516,11 @@ export function validateLibrary(lib: DefLibrary): void {
       if (m.propellants.length === 0 || m.propellants.some((x) => !(isFiniteNumber(x.ratio) && x.ratio > 0)) || Math.abs(sum - 1) > 1e-6) throw new DefError(file, `an engine's propellant ratios must be positive and sum to 1, got ${m.propellants.map((x) => x.ratio).join(' + ')}`);
     }
   }
+  for (const site of Object.values(lib.sites)) {
+    for (const s of site.standing ?? []) if (!lib.vehicles[s.vehicle]) throw new DefError(`sites/${site.id}.json`, `"standing" names the unknown vehicle "${s.vehicle}"`);
+  }
   for (const v of Object.values(lib.vehicles)) {
+    if (!VEHICLE_KINDS.includes(v.kind)) throw new DefError(`vehicles/${v.id}.json`, `"kind" must be one of ${VEHICLE_KINDS.join(', ')}`);
     const ids = new Set<string>();
     const inVehicleId = separatorIn(v.id);
     if (inVehicleId !== null) throw new DefError(`vehicles/${v.id}.json`, `the vehicle id contains '${inVehicleId}', which composes runtime ids (craft ids are made from vehicle ids)`);

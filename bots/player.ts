@@ -213,7 +213,7 @@ export class Player implements AtTheControls {
     };
   }
 
-  /** The player goes. Nothing of it stays unless it is told to leave things standing: then its ships and its account do. */
+  /** The player goes: its ships are nobody's then and its account ends, unless it is told to leave things standing. */
   async retire(leaveStanding: boolean): Promise<void> {
     this.hand = still;
     if (!leaveStanding) {

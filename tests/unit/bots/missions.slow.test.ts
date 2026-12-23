@@ -22,7 +22,8 @@ it('a player launches from a free pad and is seen in an orbit that stays up', as
   await r.through(launch.fly(r.crew));
   const all = await look(defs, r.crew.documents, ['earth']);
   expect(launch.missing(r.crew.players, all)).toEqual([]);
-  const seen = all.filter((s) => s.kind === 'ship');
+  // (The sites keep ships of nobody's ready on their pads: they are in the document too.)
+  const seen = all.filter((s) => s.kind === 'ship' && s.ownerIds.includes(r.crew.players[0]!.link.accountId));
   expect(seen).toHaveLength(1);
   // The server's own list and the public document tell of one orbit.
   const { orbit } = r.crew.players[0]!.fleet[0]!;

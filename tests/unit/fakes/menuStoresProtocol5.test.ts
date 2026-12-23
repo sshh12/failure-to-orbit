@@ -6,9 +6,6 @@
  *    `ClientStores` carries it);
  *  - the ships of an owner who is online: no date, and the directory's sentence (src/universe/expiry.ts).
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS, WIRE_RANGES, type LaunchDelay, type RemovedShip } from '@/core/contracts/net';
@@ -16,9 +13,10 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { presentableVehicleIds } from '@/core/access/presentable';
 import { padOf } from '@/core/defs/sites';
 import { createMenuFixture, menuRemovedFixture, menuShipsFixture } from '@/core/fakes/menuStores';
+import { expiryOf } from '@/universe/expiry';
 import { loadLibrary } from '../../../tools/sim/realWorld';
+import { circular, fly, rig, ship } from '../../universe/fixtures';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const KINDS: LaunchDelay['kind'][] = ['padOccupied', 'stayExtended', 'padWithdrawn'];
 const REASONS: RemovedShip['reason'][] = ['expired', 'limit', 'pressure', 'rolledBack', 'recovered', 'lost', 'burnedUp', 'impact', 'collision', 'crewLost', 'destroyed'];
 const NOW = 1_800_000_000_000;
@@ -141,9 +139,8 @@ describe('what was removed while the account had no session', () => {
 });
 
 describe('the ships of an owner who is online', () => {
-  it('state no date and the directory own sentence, word for word', () => {
+  it('state no date and the directory own sentence, word for word', async () => {
     const ships = menuShipsFixture(defs, NOW);
-    const source = fs.readFileSync(path.join(repoRoot, 'src', 'universe', 'expiry.ts'), 'utf8');
     const idle = ships.filter((s) => s.sessionState === 'idle');
     expect(idle.length).toBeGreaterThan(0);
     for (const s of idle) {
@@ -157,7 +154,12 @@ describe('the ships of an owner who is online', () => {
       expect(s.expiry.atWallMs).toBeNull();
       expect(s.expiry.rule).toBe('attended');
     }
-    // Conformance: every (rule, sentence) pair the fixture states is one `expiryOf` of the directory returns.
-    for (const s of ships) expect(source, `${s.expiry.rule}: ${s.expiry.reasonText}`).toContain(`rule: '${s.expiry.rule}', reasonText: '${s.expiry.reasonText}'`);
+    // The directory says the same of a ship that is parked and of one that is flown.
+    const rg = await rig();
+    rg.u.connect('ann');
+    for (const id of ['parked', 'flown']) ship(rg, id, 'ann', circular(rg.mu, 7_000_000 + 10_000 * id.length));
+    fly(rg, 'ann', 'flown');
+    const said = (id: string) => expiryOf(rg.u, rg.u.vessel(id)!);
+    for (const s of ships) expect({ ...s.expiry, protectedBy: null }).toMatchObject(said(s.sessionState === 'idle' ? 'parked' : 'flown'));
   });
 });

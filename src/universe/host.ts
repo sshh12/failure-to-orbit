@@ -58,6 +58,7 @@ import {
   railsEventOf,
   refusalText,
   createIsland,
+  finalHeight,
   decodeIsland,
   FarSet,
   isDebris,
@@ -89,6 +90,7 @@ import { anyEngineBurning } from '@/sim/vessel/modules/engine';
 import type { NewVessel } from './core';
 import type { VesselReport } from './islands';
 import type { BornVessel, Piece, ShipBreak } from './lineage';
+import { isCraft } from './kinds';
 import { clearOfPad, threatensPad } from './pads';
 import { bandOf } from './screening';
 import { DIRECTORY_ACCOUNT, TPS, type Craft, type Effect, type VesselRec } from './records';
@@ -296,8 +298,8 @@ export interface HostOptions {
    */
   canonicalPose?: (op: PoseOp) => PoseOp;
   /**
-   * The shared-range duties of 9.4 on the islands' vessels: pad clearance, range safety, recovery of what rests
-   * inside a keep-out radius. Default true; an in-process practice universe has its own pads and none of them.
+   * The shared-range duties of 9.4 on the islands' vessels: pad clearance, range safety, clearing and
+   * towing what stands by a pad. Default true; an in-process practice universe has its own pads and none of them.
    */
   padDuties?: boolean;
   /**
@@ -370,6 +372,15 @@ type FarKind = 'rails' | 'reduced' | 'waiting' | 'arriving';
 
 /** An estimate of what one journal row costs a store beside its input and its bytes (ids, epoch, kind, tick, seq): a bound of bookkeeping for the cadence by journal bytes, not a rule. */
 const JOURNAL_ROW_OVERHEAD = 64;
+
+/** Somebody can command it, or could from its seat: an empty cabin is a craft, one whose crew is lost is none. */
+const canBeFlown = (v: Vessel): boolean => isControllable(v) || v.parts.some((p) => p.modules.some((m) => m.type === 'command' && m.crewAlive));
+
+/** East, north and up at a place of a body, as a rotation. */
+function localFrame(up: Vec3): Quat {
+  const east = v3.normalize(v3.cross({ x: 0, y: 0, z: 1 }, up));
+  return quat.fromBasis(east, v3.cross(up, east), up);
+}
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -799,7 +810,9 @@ export class UniverseHost {
   private protects(vessel: Vessel): boolean {
     if (this.protect(vessel)) return true;
     for (const p of this.u.pilots.values()) if (p.target === vessel.id || p.vesselId === vessel.id) return true;
-    return false;
+    // (Nobody can fly it now, and it is a craft all the same: an empty cabin, a module made without a command part.)
+    const row = this.u.vessels.get(vessel.id);
+    return row !== undefined && row.crafts.some((c) => (c.command ? canBeFlown(vessel) : isCraft(this.u, c)));
   }
 
   private farEvent(clockId: string, e: SimEvent): void {
@@ -1410,7 +1423,7 @@ export class UniverseHost {
   }
 
   private kindOf(vessel: Vessel, crafts: readonly Craft[]): NewVessel['kind'] {
-    if (crafts.some((c) => c.command)) return crafts.length > 1 ? 'assembly' : 'ship';
+    if (crafts.some((c) => isCraft(this.u, c))) return crafts.length > 1 ? 'assembly' : 'ship';
     return vessel.hold !== null ? 'wreck' : 'debris';
   }
 
@@ -1994,6 +2007,27 @@ export class UniverseHost {
         }
         this.tell('ops', h.id, applied);
         h.replan.add(e.vesselId);
+        this.tell('effect', e);
+        return;
+      }
+      case 'towed': {
+        // (A vessel the host has not built is built where its row says it stands.)
+        const at = this.farObject(e.vesselId);
+        const v = at?.object.vessel;
+        if (at && v && v.hold !== null) {
+          at.far.sync(at.object, e.tick);
+          const from = v3.normalize(v.anchor!.rFixed);
+          const to = dirFromLatLon(e.latitude, e.longitude);
+          const height = v3.len(v.anchor!.rFixed) - this.groundRadius(at.object.bodyId, from);
+          // It keeps its height over the ground, its lean and its compass heading.
+          const turn = quat.mul(localFrame(to), quat.conj(localFrame(from)));
+          v.anchor = { rFixed: v3.scale(to, this.groundRadius(at.object.bodyId, to) + height), qFixed: quat.normalize(quat.mul(turn, v.anchor!.qFixed)) };
+          at.far.sync(at.object, e.tick);
+          const s = this.rowState(v, at.object.bodyId, v.r, v.v, e.tick);
+          this.u.towSettled(e.vesselId, e.tick, s.r);
+          // (Moved in place: the store holds it where it stood until it is written again as if it were new.)
+          this.farWritten.delete(e.vesselId);
+        }
         this.tell('effect', e);
         return;
       }
@@ -3964,7 +3998,7 @@ export class UniverseHost {
     // and that nothing acts on it (the island's own rule let it go: nothing pending, nothing burning).
     const s = island.stateOf(id)!;
     const state = this.rowState(v, island.bodyId, s.r, s.v, island.tick);
-    const settleRow = (): void => u.rowSettled(id, island.tick, island.bodyId, state.landed, state.r, state.v, isControllable(v));
+    const settleRow = (): void => u.rowSettled(id, island.tick, island.bodyId, state.landed, state.r, state.v, canBeFlown(v));
     const epoch = this.epochOf(h.id);
     if (v.hold !== null) {
       settleRow();
@@ -4014,6 +4048,7 @@ export class UniverseHost {
     const body = this.frames.info(island.bodyId);
     // (The range is where pads are: an impact point is never searched on a body without one, whose ground the host does not hold.)
     this.padBodies ??= new Set([...u.padPoints().values()].map((p) => p.bodyId));
+    const second = Math.floor(island.tick / TPS) > Math.floor(lookedAt / TPS);
     for (const id of this.padBodies.has(island.bodyId) ? [...rec.vessels].sort(byId) : []) {
       const row = u.vessels.get(id);
       if (!row || (row.pad === null && row.landed)) continue;
@@ -4022,23 +4057,29 @@ export class UniverseHost {
       const altitude = v3.len(s.r) - body.radius;
       // (Its instantaneous impact point: searched only below the range's altitude, once for the two rules that judge by it.)
       const judged = !row.landed && altitude < u.rules.pads.rangeSafetyAltitude;
-      const impact = judged ? this.impactPoint(island.bodyId, s.r, s.v, island.ut) : null;
+      const impact = judged && (row.pad !== null || row.underRange) ? this.impactPoint(island.bodyId, s.r, s.v, island.ut) : null;
       // ON ITS PAD'S RECORD UNTIL THE RULE'S CONDITION (9.4): its height over the
       // pad's point and its distance from it, the point turned to this instant with its body, AND NO LONGER A THREAT
       // TO THE PAD (`threatensPad`: above the range's altitude, or its impact point outside the pad's keep-out).
       // (About another body than its pad's it has left the pad by any measure.)
       if (row.pad !== null) {
+        const armed = u.pilotsAboard(id).some((p) => (island.seatOf(p.accountId)?.controls.throttle ?? 0) > 0);
+        const burning = row.liftoffTick !== null || anyEngineBurning(island.member(id)!.vessel);
+        if (armed || burning || u.padCounting(id)) u.padAction(id, island.tick, armed, burning, second);
         const pad = u.padPoints().get(row.pad);
         const at = pad && pad.bodyId === island.bodyId ? v3.scale(quat.rotate(this.frames.orientAt(island.bodyId, island.ut), dirFromLatLon(pad.latitude, pad.longitude)), body.radius + pad.altitude) : null;
         if (!pad || !at || (clearOfPad(u, v3.len(s.r) - v3.len(at), v3.dist(s.r, at)) && !threatensPad(u, pad, altitude, impact))) u.padCleared(id, island.tick);
       }
-      if (!judged) continue;
-      if (impact) u.rangeSafety(id, altitude, impact);
+      if (row.underRange && judged) u.rangeSafety(id, altitude, v3.dot(s.r, s.v) < 0, impact);
     }
     // (Once a second of the island: at the first look of each whole second, which for an island that is stepped is
     // the tick of that second, and for one that lands on rails or rests is its first landing in it.)
-    if (Math.floor(island.tick / TPS) > Math.floor(lookedAt / TPS)) u.recoverResting();
+    if (second) u.recoverResting();
     this.drain();
+  }
+
+  private groundRadius(bodyId: string, dir: Vec3): number {
+    return this.frames.info(bodyId).radius + finalHeight(this.frames.terrain, bodyId, dir);
   }
 
   /** Where a vessel would come down if nothing acted on it but gravity from here on: the sub-point where its conic meets the reference sphere. */

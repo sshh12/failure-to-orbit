@@ -201,6 +201,7 @@ describe('validateVehicle: twelve broken fixtures, each with its issue', () => {
     const tandem = (stages: VehicleDef['stages']): VehicleDef => ({
       id: 'test-tandem',
       name: 'Tandem',
+      kind: 'spacecraft',
       parts: [
         { id: 'a', def: 'pathfinder-bus', parent: null, stageGroup: 'a' },
         { id: 'a-engine', def: 'lyra-k', parent: 'a', parentNode: 'engine', node: 'top', stageGroup: 'a' },
