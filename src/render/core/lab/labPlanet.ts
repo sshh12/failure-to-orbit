@@ -15,7 +15,7 @@ import type { TileManifest } from '@/core/contracts/terrain';
 import { mat3, quat, v3 } from '@/core/math';
 import { coreOf } from '../coreApi';
 import type { Tracked } from '../shaders/library';
-import { MAX_BODIES } from '../shaders/chunksFrame';
+import { MAX_BODIES } from '../frame/limits';
 import { createSolidTexture, mipCount } from '../util/gpu';
 
 export interface LabPlanetOptions {

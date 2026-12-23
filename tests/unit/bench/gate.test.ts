@@ -1,7 +1,7 @@
 /**
  * The capability gate's classification tables (frontend-ux 14): fake navigator.gpu objects
- * lacking each feature or limit give the right reason; a browser that never answers ends in `deviceFailed`
- * (review finding 2); mobile and iPadOS fixtures give mobile and a 2-in-1 without its keyboard does not
+ * lacking what the full renderer needs get the lite one; a browser that never answers ends in `deviceFailed`
+ * (review finding 2); mobile and iPadOS fixtures get the lite one and a 2-in-1 without its keyboard does not
  * (finding 16); every vendor and architecture name of Dawn's GPU list has its class (finding 5); the key of
  * the stored settings is the adapter alone (finding 4); the gate's copies of the device module's tables are
  * equal to them; the report is the contract's CapabilityReport; the block page's copy per operating system.
@@ -93,17 +93,21 @@ describe('gate checks, in order', () => {
     expect(r.report.pass).toBe(true);
     expect(r.report.limits).toEqual({});
   });
-  it.each(GATE_REQUIRED_FEATURES.map((f) => [f]))('an adapter without %s is missingFeature', async (feature) => {
-    const r = await runGate(env(fakeAdapter({ without: [feature] })));
-    expect(r.report.reason).toBe('missingFeature');
-    expect(r.missing).toEqual([feature]);
-    expect(r.report.reasonText).toContain(feature);
+  it('the reference adapter gets the full renderer', async () => {
+    const r = await runGate(env(fakeAdapter()));
+    expect([r.report.tier, r.report.lacks]).toEqual(['full', []]);
   });
-  it.each(Object.entries(GATE_MIN_LIMITS))('an adapter with %s below %d is lowLimits', async (name, need) => {
+  it.each(GATE_REQUIRED_FEATURES.map((f) => [f]))('an adapter without %s passes with the lite renderer', async (feature) => {
+    const r = await runGate(env(fakeAdapter({ without: [feature] })));
+    expect([r.report.pass, r.report.tier, r.report.lacks]).toEqual([true, 'lite', [feature]]);
+  });
+  it.each(Object.entries(GATE_MIN_LIMITS))('an adapter with %s below %d passes with the lite renderer', async (name, need) => {
     const r = await runGate(env(fakeAdapter({ limits: { [name]: need / 2 } })));
-    expect(r.report.reason).toBe('lowLimits');
-    expect(r.missing).toEqual([name]);
-    expect(r.report.reasonText).toContain(`${name}: ${need / 2}, needs ${need}`);
+    expect([r.report.pass, r.report.tier, r.report.lacks]).toEqual([true, 'lite', [name]]);
+  });
+  it('compressed textures of the desktop, filtered 32-bit floats and gigabyte buffers are nobody\'s requirement', async () => {
+    const r = await runGate(env(fakeAdapter({ without: ['texture-compression-bc', 'float32-filterable'], limits: { maxBufferSize: 2 ** 28, maxStorageBufferBindingSize: 2 ** 27 } })));
+    expect(r.report.tier).toBe('full');
   });
   it('the support APIs block, audio only warns, and so do a small window and an untested browser', async () => {
     for (const k of ['offscreenCanvas', 'worker', 'indexedDb', 'webSocket'] as const) {
@@ -115,11 +119,25 @@ describe('gate checks, in order', () => {
     expect(quiet.report.untestedBrowser).toBe(true);
     expect(quiet.warnings).toHaveLength(3);
   });
-  it('mobile comes first, before WebGPU is asked', async () => {
-    let asked = false;
-    const r = await runGate(env(null, { mobile: { ...desktop, uaDataMobile: true }, gpu: { requestAdapter: async () => ((asked = true), null) } }));
-    expect(r.report.reason).toBe('mobile');
-    expect(asked).toBe(false);
+  it('a phone passes with the lite renderer, whatever its adapter has, and is not told about its small window', async () => {
+    const r = await runGate(env(fakeAdapter(), { mobile: { ...desktop, uaDataMobile: true }, windowCss: [844, 390] }));
+    expect([r.report.pass, r.report.tier, r.report.lacks]).toEqual([true, 'lite', ['mobile']]);
+    expect(r.warnings).toEqual([]);
+  });
+  it('an adapter of the compatibility mode only is asked for and passes with the lite renderer, on a device with no demands', async () => {
+    const asked: unknown[] = [];
+    const wanted: { requiredFeatures?: string[]; requiredLimits?: object }[] = [];
+    const small = fakeAdapter({ without: ['float32-filterable', 'depth-clip-control', 'texture-compression-bc'], limits: { maxTextureDimension2D: 4096 } });
+    const gpu = {
+      requestAdapter: async (o?: { featureLevel?: string }) => {
+        asked.push(o?.featureLevel);
+        return o?.featureLevel === 'compatibility' ? { ...small, requestDevice: (d?: object) => (wanted.push(d ?? {}), small.requestDevice()) } : null;
+      },
+    };
+    const r = await runGate(env(null, { mobile: { ...desktop, uaDataMobile: true }, gpu }));
+    expect([r.report.pass, r.report.tier]).toEqual([true, 'lite']);
+    expect(asked).toEqual([undefined, 'compatibility']);
+    expect(wanted).toEqual([expect.objectContaining({ requiredFeatures: [], requiredLimits: {} })]);
   });
   it('no WebGPU on an insecure page says so', async () => {
     const r = await runGate(env('none', { secureContext: false }));
@@ -346,7 +364,7 @@ describe('the gate copies of the device tables and the report', () => {
 });
 
 describe("the block page's copy (review finding 16)", () => {
-  const report = (o: Partial<GateReport> = {}): GateReport => ({ pass: false, reason: 'noAdapter', reasonText: 'x', vendor: '', architecture: '', adapterClass: 'unknown', features: [], limits: {}, browser: 'Chrome 142', untestedBrowser: false, mobile: false, displayPx: [2560, 1440], dpr: 1, refreshHz: null, fingerprint: '', ...o });
+  const report = (o: Partial<GateReport> = {}): GateReport => ({ pass: false, reason: 'noAdapter', reasonText: 'x', tier: null, lacks: [], vendor: '', architecture: '', adapterClass: 'unknown', features: [], limits: {}, browser: 'Chrome 142', untestedBrowser: false, mobile: false, displayPx: [2560, 1440], dpr: 1, refreshHz: null, fingerprint: '', ...o });
   const text = (c: { headline: string; body: string; steps: string[] }): string => [c.headline, c.body, ...c.steps].join(' ');
   it('names the operating system from the user agent and the platform', () => {
     expect(osOf(DESKTOP_UA, 'Win32')).toBe('windows');
@@ -361,7 +379,7 @@ describe("the block page's copy (review finding 16)", () => {
     expect(dualGpuStep('linux')).toMatch(/DRI_PRIME/);
     expect(dualGpuStep('chromeos')).toBeNull();
     for (const os of ['mac', 'linux', 'chromeos', 'other'] as GateOs[]) {
-      for (const reason of ['noAdapter', 'fallbackAdapter', 'missingFeature', 'lowLimits', 'deviceFailed'] as const) expect(text(copyFor(reason, report({ reason }), { os, insecure: false })), `${reason} on ${os}`).not.toMatch(/Windows Settings/);
+      for (const reason of ['noAdapter', 'fallbackAdapter', 'deviceFailed'] as const) expect(text(copyFor(reason, report({ reason }), { os, insecure: false })), `${reason} on ${os}`).not.toMatch(/Windows Settings/);
     }
     expect(text(copyFor('noAdapter', report(), { os: 'windows', insecure: false }))).toMatch(/Windows Settings/);
   });
@@ -375,10 +393,11 @@ describe("the block page's copy (review finding 16)", () => {
     expect(text(copyFor('noWebGpu', report({ reason: 'noWebGpu', browser: 'Firefox 140', untestedBrowser: true }), { os: 'windows', insecure: false }))).toMatch(/Use an up-to-date desktop Chrome or Edge/);
     expect(text(copyFor('noWebGpu', report({ reason: 'noWebGpu' }), { os: 'windows', insecure: false }))).toMatch(/graphics acceleration/);
   });
-  it('a missing feature in an untested browser says to try Chrome first', () => {
-    const c = copyFor('missingFeature', report({ reason: 'missingFeature', browser: 'Brave 142', untestedBrowser: true }), { os: 'windows', insecure: false });
-    expect(c.steps[0]).toMatch(/desktop Chrome or Edge/);
-    expect(copyFor('missingFeature', report({ reason: 'missingFeature' }), { os: 'windows', insecure: false }).steps[0]).not.toMatch(/desktop Chrome or Edge/);
+  it('a phone without WebGPU is told to update its system, and that a computer runs the game', () => {
+    const c = text(copyFor('noWebGpu', report({ reason: 'noWebGpu', mobile: true, browser: 'Safari 18' }), { os: 'other', insecure: false }));
+    expect(c).toMatch(/iOS/);
+    expect(c).toMatch(/computer/);
+    expect(c).not.toMatch(/chrome:\/\//);
   });
   it('the safe-mode address keeps the query and the fragment, and is not added twice', () => {
     expect(safeUrl('https://x.test/')).toBe('https://x.test/?safe=1');

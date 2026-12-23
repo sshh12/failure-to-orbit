@@ -61,7 +61,8 @@ import {
 } from '@/camera';
 import { DEFAULT_BINDINGS, DEFERRED_ACTIONS, keyHelpEntries, keyLabel, MENU_BINDINGS, TRANSIT_BINDINGS, type InputSystem } from '@/input';
 import { UI_SCRIM_BYTES } from '@/core/contracts/render';
-import { writeScrimRects, type CoreRenderer } from '@/render/core';
+import { writeScrimRects } from '@/render/core/post/scrim';
+import type { PictureRenderer } from './picture';
 import { presentationVessel } from '@/session';
 import { createShell, grantedRequest, offeredVehicles, recommendedPad, sitesIn, type BootProgress, type FlightEnd, type HeroShown, type HeroSubject, type IdentityHost, type ScrimRect, type SettingsHost, type ShellDeps, type Shell, type ShellSession } from '@/shell';
 import { deltaVToOrbit } from '@/sim/nav/reach';
@@ -178,7 +179,7 @@ export interface MenuDeps {
    * while the scene is built (the page shows real progress from its first moment). Until then
    * no frame is asked of this host and the scrim rectangles wait.
    */
-  renderer(): CoreRenderer | null;
+  renderer(): PictureRenderer | null;
   input: InputSystem;
   /** The boot's progress as the title's status line reports it. */
   boot(): BootProgress;
@@ -339,7 +340,7 @@ export function createMenuHost(deps: MenuDeps): MenuHost {
     if (!snap) throw new Error('menu: no frame has been drawn yet');
     return snap;
   };
-  const core = (): CoreRenderer => {
+  const core = (): PictureRenderer => {
     const r = deps.renderer();
     if (!r) throw new Error('menu: the renderer does not exist yet');
     return r;

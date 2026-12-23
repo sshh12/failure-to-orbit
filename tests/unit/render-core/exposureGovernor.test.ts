@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildHapkeLut, DEFAULT_HAPKE, hapkeAlbedoAtNorm, hapkeBrdfMu0, HAPKE_NORM } from '@/render/core/lighting/deferred';
-import { blackbodyRadiance } from '@/render/core/mesh/meshSystem';
+import { blackbodyRadiance } from '@/render/core/mesh/blackbody';
 import {
   ADAPT_DARK,
   adaptEv100,

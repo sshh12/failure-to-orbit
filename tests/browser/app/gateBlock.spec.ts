@@ -40,11 +40,13 @@ async function blocked(context: BrowserContext, name: string): Promise<{ page: P
   return { page, asked, reason };
 }
 
-test('a phone gets the block page and asks for nothing of the program', async ({ browser }) => {
+test('a phone without WebGPU gets the block page and asks for nothing of the program', async ({ browser }) => {
   const context = await browser.newContext({ ...devices['Pixel 7'] });
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+  });
   const { page, asked, reason } = await blocked(context, 'phone');
-  expect(reason).toBe('mobile');
-  await expect(page.locator('#fto-gate h1')).toHaveText(/desktop computer/i);
+  expect(reason).toBe('noWebGpu');
   expect(asked.filter((p) => PROGRAM.test(p)), 'nothing of the program was asked for').toEqual([]);
   expect(await page.evaluate(() => typeof window.__menu), 'no program runs').toBe('undefined');
   await context.close();
@@ -56,7 +58,6 @@ test('a browser without WebGPU gets the block page and asks for nothing of the p
     Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
   });
   const { page, asked, reason } = await blocked(context, 'no-webgpu');
-  expect(reason).not.toBe('mobile');
   expect(reason).not.toBe('');
   expect(asked.filter((p) => PROGRAM.test(p)), 'nothing of the program was asked for').toEqual([]);
   expect(await page.evaluate(() => typeof window.__menu), 'no program runs').toBe('undefined');

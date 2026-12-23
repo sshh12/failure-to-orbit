@@ -146,6 +146,8 @@ export interface GraphicsHost {
    * next frame, or after the one-second fade of a setting that restarts the view.
    */
   apply(change: GraphicsChange): Promise<void>;
+  /** What the player is asked before a change that takes a new page (another renderer); null: it is applied to this one. */
+  newPage?(change: GraphicsChange): { title: string; body: string[] } | null;
   /** Drop the player's own choices: back to what the calibration (or the starting preset) gave. */
   reset(): Promise<void>;
   /** The graphics adapter the profile is for, in the capability gate's words. */

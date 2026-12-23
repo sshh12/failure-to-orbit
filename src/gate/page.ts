@@ -37,25 +37,25 @@ export function dualGpuStep(os: GateOs): string | null {
 const driverStep = (os: GateOs): string =>
   os === 'mac' ? 'Update macOS: the graphics driver comes with it.' : os === 'chromeos' ? 'Update ChromeOS: the graphics driver comes with it.' : os === 'linux' ? "Update the graphics driver (a current Mesa, or the vendor's own driver)." : 'Update your graphics driver.';
 const ACCELERATION_STEP = 'Open chrome://settings/system (edge://settings/system) and check that "Use graphics acceleration when available" is on; chrome://gpu should then read WebGPU: "Hardware accelerated".';
-const CHROME_STEP = 'Use an up-to-date desktop Chrome or Edge: this browser may not offer everything the graphics card can do.';
 const steps = (...s: (string | null)[]): string[] => s.filter((x): x is string => x !== null);
 
 /** Headline, explanation and what to do, per reason, browser and operating system. */
 export function copyFor(reason: GateReason, report: GateReport, ctx: CopyContext): Copy {
   const os = ctx.os;
   switch (reason) {
-    case 'mobile':
-      return {
-        headline: 'This needs a desktop computer',
-        body: 'The universe runs a true-scale solar system and live multiplayer on your graphics card through WebGPU. It is built for desktop Chrome or Edge with a dedicated graphics card. Phones and tablets are not supported.',
-        steps: ['Copy the link or e-mail it to yourself, and open it on a desktop computer.'],
-      };
     case 'noWebGpu':
       if (ctx.insecure) {
         return {
           headline: 'This page needs a secure connection',
           body: 'The page was opened over http. Browsers offer WebGPU, which the game draws with, only over https.',
           steps: ['Open the https:// address of this page.'],
+        };
+      }
+      if (report.mobile) {
+        return {
+          headline: 'Your browser has no WebGPU',
+          body: `${report.browser === 'unknown' ? 'This browser' : report.browser} does not offer WebGPU, which the game draws with, to this page.`,
+          steps: ['Update the system and the browser: Safari has it from iOS and iPadOS 26, Chrome from Android 12.', 'Or send yourself the link and open it on a computer.'],
         };
       }
       return {
@@ -80,13 +80,6 @@ export function copyFor(reason: GateReason, report: GateReport, ctx: CopyContext
         body: reason === 'noAdapter' ? 'The browser gave this page no graphics adapter.' : 'The browser offers only a software renderer, which cannot run the game.',
         // (A browser whose graphics process ended a few times gives no page a card until it is started again.)
         steps: steps(reason === 'noAdapter' ? 'If the game ran a moment ago: close every window of the browser and open it again.' : null, ACCELERATION_STEP, driverStep(os), dualGpuStep(os)),
-      };
-    case 'missingFeature':
-    case 'lowLimits':
-      return {
-        headline: 'Your graphics card is missing something this needs',
-        body: report.reasonText || '',
-        steps: steps(report.untestedBrowser ? CHROME_STEP : null, `${driverStep(os)} Update the browser as well; if neither helps, this graphics card cannot run the game.`, dualGpuStep(os)),
       };
     case 'deviceFailed':
       return {
@@ -249,7 +242,7 @@ function showPage(key: GateReason | 'loadFailed', copy: Copy, report: GateReport
 
   const actions = el('div');
   const link = location.href;
-  if (key === 'mobile') {
+  if (key === 'noWebGpu' && report.mobile && !insecure) {
     const copyLink = el('button', 'Copy link');
     copyLink.onclick = () => void copyText(link, copyLink, 'Link copied');
     actions.appendChild(copyLink);

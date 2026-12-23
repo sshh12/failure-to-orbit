@@ -5,7 +5,8 @@
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
 import type { BodyPose, FrameContext, LocalLight } from '@/core/contracts/render';
 import { quat, v3, type Vec3 } from '@/core/math';
-import { BODY_FLAG, MAX_BODIES, MAX_LIGHTS, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '../shaders/chunksFrame';
+import { BODY_FLAG } from '../shaders/chunksFrame';
+import { MAX_BODIES, MAX_LIGHTS, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from './limits';
 import type { Projection, ShineLight } from './math';
 
 export const BODY_UNIFORM_FLOATS = 64;

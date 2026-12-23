@@ -68,16 +68,19 @@ test('the built page passes with no request before the checks, then loads the pr
   await context.close();
 });
 
-test('the built page blocks a phone without one request for the program', async ({ browser }) => {
+test('the built page blocks a phone without WebGPU without one request for the program', async ({ browser }) => {
   const context = await browser.newContext({ ...devices['Pixel 7'] });
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+  });
   const asked = await serveBuild(context);
   const page = await context.newPage();
   await page.goto(appUrl('/'));
-  await page.waitForSelector('#fto-gate[data-reason="mobile"]', { timeout: 30_000 });
+  await page.waitForSelector('#fto-gate[data-reason="noWebGpu"]', { timeout: 30_000 });
   await page.waitForLoadState('networkidle');
   expect(asked.filter((p) => FORBIDDEN.test(p))).toEqual([]);
   expect(asked.filter((p) => p !== '/' && p !== '/status.json')).toEqual([]);
-  await expect(page.locator('#fto-gate h1')).toHaveText(/desktop computer/i);
+  await expect(page.locator('#fto-gate h1')).toHaveText(/no WebGPU/i);
   await saveScreenshot(page, 'capability-settings', 'gate-built-mobile');
   await context.close();
 });

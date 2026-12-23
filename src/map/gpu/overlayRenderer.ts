@@ -9,7 +9,8 @@
  * explicit layout, as a set's pipelines must, and the bind groups are made from those layouts, not read back
  * from a pipeline. `draw` is for frames that asked the set's `ready()`.
  */
-import type { AddPipeline, Tracked } from '@/render/core';
+import type { AddPipeline } from '@/render/core/shaders/pipelineSet';
+import type { Tracked } from '@/render/core/shaders/library';
 import { CASING_PX, COLORS, DASH_ON_PX, DASH_PERIOD_PX, FADE_FLOOR, OCCLUSION_FADE_PX, type Rgba } from '../constants';
 import { isBlank, type DrawList, type IconInstance, type TextRun } from '../drawList';
 import { GlyphAtlas } from './glyphAtlas';
@@ -19,8 +20,22 @@ import { GLYPH_WGSL, ICON_WGSL, LINE_WGSL, MAX_OCCLUDERS } from './shaders';
 const UNIFORM_BYTES = 64 + 3 * 16 + MAX_OCCLUDERS * 16 + MAX_OCCLUDERS * 4;
 const BODIES_F32 = 28;
 const VIS_F32 = BODIES_F32 + 4 * MAX_OCCLUDERS;
-/** LinePoint in shaders.ts: pos, phase, color, flags, seglen, slack, modexp, cut0, cut1, dz. */
+/** SegmentIn in shaders.ts: pos, phase, color, flags, seglen, slack, modexp, cut0, cut1, dz. */
 const POINT_WORDS = 12;
+const POINT_BYTES = POINT_WORDS * 4;
+/** The point buffer as the previous point of a segment, its first, its second and the next one: one point apart. */
+const SEGMENT_BUFFERS: GPUVertexBufferLayout[] = (
+  [
+    [[5, 0, 'float32x3'], [6, 20, 'uint32']],
+    [[0, 0, 'float32x3'], [1, 12, 'float32'], [2, 16, 'uint32x2'], [3, 24, 'float32x4'], [4, 40, 'float32x2']],
+    [[7, 0, 'float32x3'], [8, 16, 'uint32x2'], [9, 44, 'float32']],
+    [[10, 0, 'float32x3']],
+  ] as [number, number, GPUVertexFormat][][]
+).map((attributes) => ({
+  arrayStride: POINT_BYTES,
+  stepMode: 'instance',
+  attributes: attributes.map(([shaderLocation, offset, format]) => ({ shaderLocation, offset, format })),
+}));
 const ICON_BYTES = 36;
 const GLYPH_BYTES = 32;
 
@@ -45,7 +60,6 @@ export class OverlayRenderer {
   private readonly casingPipeline: Tracked<GPURenderPipeline>;
   private readonly iconPipeline: Tracked<GPURenderPipeline>;
   private readonly glyphPipeline: Tracked<GPURenderPipeline>;
-  private readonly lineLayout: GPUBindGroupLayout;
   private readonly glyphLayout: GPUBindGroupLayout;
   private pointBuf: GPUBuffer | null = null;
   private pointCap = 0;
@@ -62,7 +76,7 @@ export class OverlayRenderer {
   private glyphData = new ArrayBuffer(0);
   private glyphF32 = new Float32Array(0);
   private glyphU32 = new Uint32Array(0);
-  private lineGroup: GPUBindGroup | null = null;
+  private readonly lineGroup: GPUBindGroup;
   private iconGroup: GPUBindGroup;
   private glyphGroup: GPUBindGroup | null = null;
   private atlas: GlyphAtlas | null = null;
@@ -84,20 +98,15 @@ export class OverlayRenderer {
     const targets: GPUColorTargetState[] = [{ format, blend }];
     const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
     // One explicit layout for both line passes, so one bind group serves them.
-    this.lineLayout = device.createBindGroupLayout({
-      label: 'map.lines',
-      entries: [
-        { binding: 0, visibility: both, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      ],
-    });
-    const linePipelineLayout = device.createPipelineLayout({ label: 'map.lines', bindGroupLayouts: [this.lineLayout] });
+    const lineLayout = device.createBindGroupLayout({ label: 'map.lines', entries: [{ binding: 0, visibility: both, buffer: { type: 'uniform' } }] });
+    this.lineGroup = device.createBindGroup({ label: 'map.lines', layout: lineLayout, entries: [{ binding: 0, resource: { buffer: this.uniform } }] });
+    const linePipelineLayout = device.createPipelineLayout({ label: 'map.lines', bindGroupLayouts: [lineLayout] });
     this.casingPipeline = add((module) => {
       const lineModule = module('map.lines', LINE_WGSL);
       return device.createRenderPipeline({
         label: 'map.lineCasings',
         layout: linePipelineLayout,
-        vertex: { module: lineModule, entryPoint: 'vsLine' },
+        vertex: { module: lineModule, entryPoint: 'vsLine', buffers: SEGMENT_BUFFERS },
         fragment: { module: lineModule, entryPoint: 'fsLineCasing', targets },
         primitive: { topology: 'triangle-list' },
       });
@@ -107,7 +116,7 @@ export class OverlayRenderer {
       return device.createRenderPipeline({
         label: 'map.lines',
         layout: linePipelineLayout,
-        vertex: { module: lineModule, entryPoint: 'vsLine' },
+        vertex: { module: lineModule, entryPoint: 'vsLine', buffers: SEGMENT_BUFFERS },
         fragment: { module: lineModule, entryPoint: 'fsLineCore', targets },
         primitive: { topology: 'triangle-list' },
       });
@@ -235,7 +244,8 @@ export class OverlayRenderer {
     this.ensurePoints(n);
     const pf = this.pointF32;
     const pu = this.pointU32;
-    let j = 0;
+    // (The first segment's previous point is an empty one, before all.)
+    let j = 1;
     for (const l of scene.lines) {
       const style = (l.dashed ? 2 : 0) | (l.casing ? 0 : 8) | (Math.min(65535, Math.round(l.width * 64)) << 16);
       const a = l.color[3] * 255;
@@ -272,7 +282,10 @@ export class OverlayRenderer {
       }
     }
     this.nPoints = n;
-    if (n > 0) this.device.queue.writeBuffer(this.pointBuf!, 0, this.pointData, 0, n * POINT_WORDS * 4);
+    if (n > 0) {
+      pu[n * POINT_WORDS + 5]! &= ~5; // no segment leaves the last point
+      this.device.queue.writeBuffer(this.pointBuf!, 0, this.pointData, 0, (n + 1) * POINT_BYTES);
+    }
 
     // Icons (two layers in one buffer).
     const [i0, i1] = list.icons;
@@ -308,10 +321,11 @@ export class OverlayRenderer {
 
   /** Record the overlay draws into the LDR pass (a frame that asked the set's `ready()`: no `get()` creates anything). */
   draw(pass: GPURenderPassEncoder): void {
-    if (this.nPoints > 1 && this.lineGroup) {
+    if (this.nPoints > 1) {
       // every casing, then every core: a line crossing another never cuts it with its casing
       pass.setPipeline(this.casingPipeline.get());
       pass.setBindGroup(0, this.lineGroup);
+      for (let i = 0; i < SEGMENT_BUFFERS.length; i++) pass.setVertexBuffer(i, this.pointBuf!, i * POINT_BYTES);
       pass.draw(6, this.nPoints - 1);
       pass.setPipeline(this.linePipeline.get());
       pass.draw(6, this.nPoints - 1);
@@ -393,23 +407,16 @@ export class OverlayRenderer {
     return g;
   }
 
+  /** Room for `n` points between an empty one before and one after them. */
   private ensurePoints(n: number): void {
     if (n <= this.pointCap && this.pointBuf) return;
     const cap = Math.max(n, Math.ceil(this.pointCap * 1.5), 8192);
     this.pointBuf?.destroy();
-    this.pointBuf = this.device.createBuffer({ label: 'map.linePoints', size: cap * POINT_WORDS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.pointData = new ArrayBuffer(cap * POINT_WORDS * 4);
+    this.pointBuf = this.device.createBuffer({ label: 'map.linePoints', size: (cap + 2) * POINT_BYTES, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.pointData = new ArrayBuffer((cap + 2) * POINT_BYTES);
     this.pointF32 = new Float32Array(this.pointData);
     this.pointU32 = new Uint32Array(this.pointData);
     this.pointCap = cap;
-    this.lineGroup = this.device.createBindGroup({
-      label: 'map.lines',
-      layout: this.lineLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.uniform } },
-        { binding: 1, resource: { buffer: this.pointBuf } },
-      ],
-    });
   }
 
   private ensureIcons(n: number): void {

@@ -26,7 +26,7 @@ import { mat4, quat, v3, type Vec3 } from '@/core/math';
 import { focusSystem, frameBodyIds } from '@/render/core/frame/bodies';
 import { buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, frameShine, lensShiftOf, planetshineAt, shineVisibleFraction, sunAt, sunVisibilityAt } from '@/render/core/frame/math';
 import { BODY_UNIFORM_FLOATS, FRAME_UNIFORM_FLOATS, OFFSET, packFrameUniforms } from '@/render/core/frame/uniforms';
-import { MAX_BODIES, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '@/render/core/shaders/chunksFrame';
+import { MAX_BODIES, SHINE_PER_RECEIVER, SHINE_RECEIVERS } from '@/render/core/frame/limits';
 import { v1LibrarySource } from '../../../tools/bodies/lib/v1Library';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 import { flatTerrain, makeSim } from '../session/fixtures';

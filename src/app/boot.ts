@@ -22,7 +22,7 @@
  */
 import type { DefSource } from '@/core/defs/loader';
 import { loadDefs } from '@/core/defs/loader';
-import { acquireGpu } from '@/core/gpu/device';
+import { acquireGpu, type GraphicsTier } from '@/core/gpu/device';
 import type { TestApiController } from '@/core/testing/testApi';
 import { loadShellFonts, pageStorage, type SettingsHost } from '@/shell';
 import type { BootProgressTracker } from './bootProgress';
@@ -31,6 +31,7 @@ import type { PackSourceStats } from '@/terrain/packSource';
 import { ENDPOINTS_URL, resolveDelivery, type DeliveryReport } from './delivery';
 import { createGame, type Game } from './game';
 import type { LoadingScreen } from './loading';
+import type { PictureModule } from './picture';
 import { menuScenario, resolveScenario, type AppSettings } from './settings';
 import { createSoundSettings } from './sound';
 import { installGameTestHooks } from './testHooks';
@@ -52,6 +53,9 @@ export interface BootDeps {
   testApi: TestApiController;
   /** Where the boot's steps are reported: the loading screen (direct path) or the boot's progress without a screen (menu path). */
   loading: LoadingScreen;
+  /** The renderer this page draws with (tier.ts), and its chunk, asked for by the entry. */
+  tier: GraphicsTier;
+  picture: Promise<PictureModule>;
   /** The menu path's progress (the same object as `loading` there); null on the direct path. */
   bootProgress: BootProgressTracker | null;
   /**
@@ -123,7 +127,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
   // READER AS SOON AS THE DELIVERY EXISTS, not when the title is up (run c10: asked for at 3.15 s, in at 4.55 s,
   // every start waiting for it; the link stood nearly idle from 1.2 s on).
   loading.begin('gpu', { detail: 'WebGPU adapter and device' });
-  const gpuMade = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError }));
+  const gpuMade = measured('the GPU adapter and device', acquireGpu({ onError: testApi.reportError, tier: deps.tier }));
   // (Awaited below; a failure of what is begun beside it must not leave this one unhandled.)
   gpuMade.catch(() => undefined);
 
@@ -179,6 +183,7 @@ export async function bootGame(deps: BootDeps): Promise<Game> {
     canvas,
     uiRoot,
     gpu,
+    picture: deps.picture,
     defs,
     scenarioId,
     settings,

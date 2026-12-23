@@ -25,6 +25,7 @@
  *   &pilotlabel=0         do not show the "TEST PILOT" status line while the scripted pilot flies (clean footage)
  *   &capturepill=0        do not show the HUD's keyboard-capture control (clean footage)
  *   &perf=features        render-core attribution mode (exact per-feature GPU times, a little slower)
+ *   &graphics=lite|full   the renderer (default: what the gate found and the player chose, tier.ts)
  *   &scale=<0.5..1>       pin the internal render scale (budgets are stated at 1)
  *   &governor=off         pin the quality governor at 1
  *   &hud=0                start with the HUD hidden (F2 shows it)
@@ -60,6 +61,7 @@
  */
 import { isPresentableVehicle } from '@/core/access/presentable';
 import type { DefLibrary, ScenarioDef } from '@/core/contracts/defs';
+import type { GraphicsTier } from '@/core/gpu/device';
 import { joinOf } from './joinLink';
 
 export interface AppSettings {
@@ -83,6 +85,8 @@ export interface AppSettings {
   perfFeatures: boolean;
   renderScale: number | null;
   governorOff: boolean;
+  /** The renderer the page names (`&graphics=`); null: the gate's and the player's choice. */
+  graphics: GraphicsTier | null;
   hud: boolean;
   mute: boolean;
   /** Fixed frame steps and the renderer's deterministic mode from the first frame (default false). */
@@ -157,6 +161,7 @@ export function readSettings(query: URLSearchParams): AppSettings {
     perfFeatures: query.get('perf') === 'features',
     renderScale: Number.isFinite(scale) && scale >= 0.25 && scale <= 1 ? scale : null,
     governorOff: query.get('governor') === 'off',
+    graphics: query.get('graphics') === 'lite' ? 'lite' : query.get('graphics') === 'full' ? 'full' : null,
     hud: query.get('hud') !== '0',
     mute: query.get('mute') === '1',
     deterministic: query.get('deterministic') === '1',

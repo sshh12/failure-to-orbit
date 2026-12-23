@@ -1,0 +1,752 @@
+/**
+ * Ground and sea of the lite renderer, from the same tiles, the same height authority and the same choice of tiles as the full
+ * one (render/terrain/quadtree.ts): a craft stands on what is drawn. A tile here is a small mesh made on the page when it
+ * arrives, its imagery and its normals; one or two workers bake them, with a cache a phone can spare.
+ */
+import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
+import type { BodyPose, FrameContext } from '@/core/contracts/render';
+import type { TileLayerManifest, TileManifest, TileSource, TileSourceSpec } from '@/core/contracts/terrain';
+import { mat3, quat, v3, type Vec3 } from '@/core/math';
+import { frustumTangents, lensShiftOf } from '../core/frame/math';
+import { fitLodScale, FADE_IN_SECONDS, GRID_VERTS, GroundSpeed, capMorph, capRise, levelRange, lodK, morphWindow, smooth01, warpLevelCap } from '../terrain/lod';
+import { NIGHT_SIZE } from '../terrain/nightImage';
+import { STALE_FRAMES } from '../terrain/poolPolicy';
+import { BodyQuadtree, NIGHT_DARK, quadrantRanges, TILE_EMPTY, TILE_LOADING, TILE_QUEUED, TILE_READY, TILE_UPLOADING, type LodObserverFixed, type TileNode, type ViewFrustum } from '../terrain/quadtree';
+import { ownsData, resolveOwners } from '../terrain/owners';
+import { sharedPackReader } from '../terrain/sharedReader';
+import { frameDir } from '../terrain/tileMath';
+import { absoluteTileSourceSpec } from '../terrain/tileSourceSpec';
+import type { TileJob, TileResult, WorkerInit, WorkerResponse } from '../terrain/workerProtocol';
+import type { LiteMemory } from './memory';
+import { TILE_INSTANCE_BYTES, TILE_VERTEX_BYTES } from './pipelines';
+import { halve, writeWithMips, type MipMaker } from './textures';
+
+/** Tiles, imagery layers and layers of night lights held. */
+export const TILE_SLOTS = 256;
+export const IMAGE_SLOTS = 144;
+export const NIGHT_SLOTS = 144;
+const IMAGE_SIZE = 256;
+const RELIEF_SIZE = 128;
+const WATER_SIZE = 128;
+
+/** Quads along a tile's edge: half the full renderer's. */
+const QUADS = 32;
+const VERTS = QUADS + 1;
+const SKIRT = 4 * VERTS;
+export const TILE_VERTICES = VERTS * VERTS + SKIRT;
+/** Edge of the finest quads, metres: finer ones would take more tiles than there are layers, for bumps a small screen does not show. */
+const FINEST_QUAD = 1.2;
+/** Frames a tile out of view keeps its layers when a tile in view needs them. */
+const SEEN_FRAMES = 30;
+/** Layers a view is not fitted to: tiles out of view hold some a while, and what arrives needs one free. */
+const MOVING_SLOTS = 24;
+/** Layers left free by the tiles that are only near the camera, not in view. */
+const SPARE_SLOTS = 32;
+/** Pixels a tile's texel of imagery covers where the next level takes over: about one. */
+const PIXELS_PER_QUAD = 4;
+
+/** The detail of the ground repeats over about this many metres at its finest octave but one. */
+const DETAIL_METRES = 32;
+/** Uploads of one frame: a tile's mesh is half a millisecond of a phone's page. */
+const UPLOADS_A_FRAME = 2;
+const JOBS_PER_WORKER = 3;
+const WORKER_CACHE_BYTES = 16 * 1024 * 1024;
+/** Frames before a tile whose worker failed is asked for again. */
+const RETRY_FRAMES = 240;
+/** Tiles drawn of one frame. */
+const MAX_DRAWN = 320;
+const TILE_FLOATS = TILE_INSTANCE_BYTES / 4;
+
+/** Indices of the tile's mesh, quadrant by quadrant (a quadrant stands in for a child that is not there), each with its skirts. */
+export function tileIndices(): { indices: Uint16Array<ArrayBuffer>; perQuadrant: number } {
+  const out: number[] = [];
+  const half = QUADS / 2;
+  const at = (i: number, j: number): number => j * VERTS + i;
+  /** The skirt vertex of the k-th vertex of an edge: 0 v = 0, 1 u = 1, 2 v = 1, 3 u = 0. */
+  const low = (edge: number, k: number): number => VERTS * VERTS + edge * VERTS + k;
+  for (let q = 0; q < 4; q++) {
+    const i0 = (q & 1) * half;
+    const j0 = (q >> 1) * half;
+    for (let j = j0; j < j0 + half; j++) {
+      for (let i = i0; i < i0 + half; i++) out.push(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    const wall = (edge: number, a: number, ka: number, b: number, kb: number): void => void out.push(low(edge, ka), low(edge, kb), b, low(edge, ka), b, a);
+    for (let k = 0; k < half; k++) {
+      if (j0 === 0) wall(0, at(i0 + k, 0), i0 + k, at(i0 + k + 1, 0), i0 + k + 1);
+      if (i0 > 0) wall(1, at(QUADS, j0 + k), j0 + k, at(QUADS, j0 + k + 1), j0 + k + 1);
+      if (j0 > 0) wall(2, at(i0 + k + 1, QUADS), i0 + k + 1, at(i0 + k, QUADS), i0 + k);
+      if (i0 === 0) wall(3, at(0, j0 + k + 1), j0 + k + 1, at(0, j0 + k), j0 + k);
+    }
+  }
+  return { indices: Uint16Array.from(out), perQuadrant: out.length / 4 };
+}
+
+/**
+ * The vertices of a tile, relative to its origin in the body's axes: position, the way to the coarser mesh it morphs into,
+ * texture coordinates, height, depth of the sea over the ground (negative: dry). `sea`: height of the surface, or null.
+ */
+export function tileVertices(n: TileNode, heights: ArrayLike<number>, radius: number, sea: number | null): ArrayBuffer {
+  const step = (GRID_VERTS - 1) / QUADS;
+  const pos = new Float64Array(VERTS * VERTS * 3);
+  const height = new Float32Array(VERTS * VERTS);
+  const depth = new Float32Array(VERTS * VERTS);
+  for (let j = 0; j < VERTS; j++) {
+    for (let i = 0; i < VERTS; i++) {
+      const k = j * VERTS + i;
+      const h = heights[j * step * GRID_VERTS + i * step]!;
+      const top = sea !== null && h < sea ? sea : h;
+      const d = frameDir(n.frame, i / QUADS, j / QUADS);
+      const r = radius + top;
+      pos[k * 3] = d.x * r - n.origin.x;
+      pos[k * 3 + 1] = d.y * r - n.origin.y;
+      pos[k * 3 + 2] = d.z * r - n.origin.z;
+      height[k] = top;
+      depth[k] = sea === null ? -1 : sea - h;
+    }
+  }
+  const out = new ArrayBuffer(TILE_VERTICES * TILE_VERTEX_BYTES);
+  const f = new Float32Array(out);
+  const u = new Uint16Array(out);
+  const words = TILE_VERTEX_BYTES / 4;
+  const drop = Math.max(1, ((radius * Math.PI) / 2 / 2 ** n.level) * 0.02);
+  const up = n.frame.cHat;
+  const put = (at: number, i: number, j: number, lower: number): void => {
+    const k = j * VERTS + i;
+    // A vertex the coarser mesh does not have slides to the middle of the edge it lies on there.
+    const di = i & 1;
+    const dj = j & 1;
+    const a = (j - dj) * VERTS + i + di;
+    const b = (j + dj) * VERTS + i - di;
+    const o = at * words;
+    for (let c = 0; c < 3; c++) {
+      const p = pos[k * 3 + c]!;
+      const down = lower * (c === 0 ? up.x : c === 1 ? up.y : up.z);
+      f[o + c] = p - down;
+      f[o + 3 + c] = 0.5 * (pos[a * 3 + c]! + pos[b * 3 + c]!) - p;
+    }
+    u[o * 2 + 12] = Math.round((i / QUADS) * 65535);
+    u[o * 2 + 13] = Math.round((j / QUADS) * 65535);
+    f[o + 7] = height[k]!;
+    f[o + 8] = depth[k]!;
+  };
+  for (let j = 0; j < VERTS; j++) for (let i = 0; i < VERTS; i++) put(j * VERTS + i, i, j, 0);
+  for (let k = 0; k < VERTS; k++) {
+    put(VERTS * VERTS + k, k, 0, drop);
+    put(VERTS * VERTS + VERTS + k, QUADS, k, drop);
+    put(VERTS * VERTS + 2 * VERTS + k, k, QUADS, drop);
+    put(VERTS * VERTS + 3 * VERTS + k, 0, k, drop);
+  }
+  return out;
+}
+
+class Slots {
+  private readonly free: number[];
+  constructor(readonly size: number) {
+    this.free = Array.from({ length: size }, (_, i) => size - 1 - i);
+  }
+  get left(): number {
+    return this.free.length;
+  }
+  take(): number {
+    return this.free.pop() ?? -1;
+  }
+  give(i: number): void {
+    if (i >= 0) this.free.push(i);
+  }
+}
+
+interface Land {
+  def: BodyDef;
+  tree: BodyQuadtree;
+  tileset: string;
+  albedo: TileLayerManifest;
+  night: TileLayerManifest | undefined;
+  sea: number | null;
+  tone: number;
+  detailLevel: number;
+  camera: { last: Vec3 | null; track: GroundSpeed; cap: number };
+  maxLevel: number;
+  view: ViewFrustum | null;
+  /** The view its tiles were last chosen anew for, and how many there have been. */
+  still: { view: ViewFrustum; K: number } | null;
+  views: number;
+  K: number;
+  frame: number;
+  eager: boolean;
+  drawn: number;
+}
+
+interface Drawn {
+  first: number;
+  count: number;
+  slot: number;
+  distance: number;
+  row: number;
+}
+
+export interface GroundStats {
+  drawn: number;
+  ready: number;
+  waiting: number;
+  loading: number;
+  scale: number;
+}
+
+/** Can any of a tile be in view, by the sphere round it? */
+function inView(n: TileNode, view: ViewFrustum): boolean {
+  const s = n.cull;
+  const d = { x: s.cx - view.eye.x, y: s.cy - view.eye.y, z: s.cz - view.eye.z };
+  return view.planes.every((p) => v3.dot(p, d) >= -s.r);
+}
+
+/** Is the view the one before, but for a hair? */
+function sameView(was: { view: ViewFrustum; K: number }, view: ViewFrustum, K: number, altitude: number): boolean {
+  return (
+    Math.abs(K / was.K - 1) < 0.02 &&
+    v3.dist(was.view.eye, view.eye) < 0.02 * altitude &&
+    view.planes.every((p, i) => v3.dot(p, was.view.planes[i]!) > 0.9995)
+  );
+}
+
+export class LiteGround {
+  readonly vertices: GPUBuffer;
+  readonly indices: GPUBuffer;
+  readonly instances: GPUBuffer;
+  readonly albedo: GPUTexture;
+  readonly relief: GPUTexture;
+  readonly water: GPUTexture;
+  readonly night: GPUTexture;
+  readonly stats: GroundStats = { drawn: 0, ready: 0, waiting: 0, loading: 0, scale: 1 };
+  private readonly perQuadrant: number;
+  private readonly slots = new Slots(TILE_SLOTS);
+  private readonly images = new Slots(IMAGE_SLOTS);
+  private readonly nights = new Slots(NIGHT_SLOTS);
+  private readonly lands = new Map<string, Land>();
+  private readonly opening = new Set<string>();
+  private readonly queue = new Map<TileNode, Land>();
+  private readonly arrived: { land: Land; node: TileNode; result: TileResult }[] = [];
+  private readonly data = new Float32Array(MAX_DRAWN * TILE_FLOATS);
+  private draws: Drawn[] = [];
+  private workers: { worker: Worker; ready: boolean; jobs: Map<number, { land: Land; node: TileNode }> }[] = [];
+  private readable = new Set<string>();
+  private source: TileSource | null = null;
+  private readonly manifests = new Map<string, Promise<TileManifest>>();
+  private nextJob = 1;
+  private scale = 1;
+  private clock = 0;
+  /** The tiles the view of the frame takes: drawn in view, over such a one, or asked for. */
+  private inUse = new Set<TileNode>();
+  /** The view a tile was let go in: it proved out of sight there once its heights were known, and is not fetched again for it. */
+  private readonly letGo = new WeakMap<TileNode, number>();
+  /** The last frame each tile was among them. */
+  private readonly seen = new WeakMap<TileNode, number>();
+  private frameIndex = 0;
+  private disposed = false;
+
+  constructor(
+    private readonly memory: LiteMemory,
+    private readonly mips: MipMaker,
+    private readonly defs: DefLibrary,
+    private readonly spec: TileSourceSpec,
+    private readonly makeSource: (spec: TileSourceSpec) => TileSource,
+    private readonly readerReady: Promise<void>,
+    private readonly workerCount: number,
+    private readonly report: (message: string) => void,
+  ) {
+    const { device } = memory;
+    const { indices, perQuadrant } = tileIndices();
+    this.perQuadrant = perQuadrant;
+    const V = GPUBufferUsage.VERTEX;
+    this.vertices = memory.buffer('ground.vertices', TILE_SLOTS * TILE_VERTICES * TILE_VERTEX_BYTES, V);
+    this.indices = memory.buffer('ground.indices', indices.byteLength, GPUBufferUsage.INDEX);
+    device.queue.writeBuffer(this.indices, 0, indices);
+    this.instances = memory.buffer('ground.instances', this.data.byteLength, V);
+    const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
+    const levels = (size: number): number => Math.floor(Math.log2(size)) - 1;
+    this.albedo = memory.texture('ground.albedo', { size: [IMAGE_SIZE, IMAGE_SIZE, IMAGE_SLOTS], format: 'rgba8unorm-srgb', mipLevelCount: levels(IMAGE_SIZE), usage: usage | GPUTextureUsage.RENDER_ATTACHMENT });
+    this.relief = memory.texture('ground.relief', { size: [RELIEF_SIZE, RELIEF_SIZE, TILE_SLOTS], format: 'rgba8unorm', mipLevelCount: levels(RELIEF_SIZE), usage });
+    this.water = memory.texture('ground.water', { size: [WATER_SIZE, WATER_SIZE, IMAGE_SLOTS], format: 'r8unorm', mipLevelCount: levels(WATER_SIZE), usage });
+    this.night = memory.texture('ground.night', { size: [NIGHT_SIZE, NIGHT_SIZE, NIGHT_SLOTS], format: 'r8unorm', mipLevelCount: 1, usage });
+  }
+
+  /** The body's ground is drawn from its tiles this frame (false: something else must stand in for it). */
+  covers(bodyId: string): boolean {
+    const land = this.lands.get(bodyId);
+    return land !== undefined && land.drawn > 0 && land.tree.roots.every((n) => n.state === TILE_READY);
+  }
+
+  /** The tiles a view wants are there. */
+  isIdle(): boolean {
+    return this.opening.size === 0 && this.queue.size === 0 && this.arrived.length === 0 && this.workers.every((w) => w.ready && w.jobs.size === 0);
+  }
+
+  /** Is the ground under a body-fixed direction drawn as fine as the view wants it? */
+  settledAt(bodyId: string, dir: Vec3): boolean {
+    return this.lands.get(bodyId)?.tree.settledAt(dir, this.frameIndex) ?? false;
+  }
+
+  readyTileAt(bodyId: string, dir: Vec3): TileNode | null {
+    const land = this.lands.get(bodyId);
+    if (!land) return null;
+    let found: TileNode | null = null;
+    for (const n of land.tree.allNodes()) {
+      if (n.state !== TILE_READY || (found && n.level <= found.level)) continue;
+      if (n.frame.edgeNormals.every((e) => v3.dot(e, dir) >= 0) && v3.dot(n.frame.cHat, dir) > 0) found = n;
+    }
+    return found;
+  }
+
+  /** The tile set of a body: read once, by whoever asks first. */
+  async files(): Promise<{ source: TileSource; manifest(tileset: string): Promise<TileManifest> }> {
+    await this.readerReady;
+    const source = (this.source ??= this.makeSource(this.spec));
+    return {
+      source,
+      manifest: (tileset) => {
+        let m = this.manifests.get(tileset);
+        if (!m) this.manifests.set(tileset, (m = source.manifest(tileset)));
+        return m;
+      },
+    };
+  }
+
+  /**
+   * Choose the tiles of the frame's bodies, take what arrived, and write the places of what is drawn. `shown`: the bodies near
+   * enough to be more than a point, the nearest first.
+   */
+  prepare(frame: FrameContext, shown: readonly BodyPose[], airBody: string | null): void {
+    this.frameIndex = frame.frameIndex;
+    this.clock += Math.min(Math.max(frame.realDt, 0), 0.1);
+    this.fit(frame.realDt);
+    this.inUse.clear();
+    for (const pose of shown) {
+      const land = this.lands.get(pose.id);
+      if (land) this.select(land, frame, pose);
+      else this.open(pose.id);
+    }
+    this.hire(shown.map((p) => p.id).filter((id) => this.lands.has(id)));
+    for (const [n] of this.queue) {
+      if (n.pinned || n.lastTouched >= this.frameIndex - STALE_FRAMES) continue;
+      this.queue.delete(n);
+      n.state = TILE_EMPTY;
+    }
+    this.dispatch();
+    this.take();
+    this.draws = [];
+    for (const pose of shown) {
+      const land = this.lands.get(pose.id);
+      if (land) this.place(land, frame, pose, pose.id === airBody);
+    }
+    this.draws.sort((a, b) => a.distance - b.distance);
+    if (this.draws.length > 0) {
+      // The rows go up in the order of the draws: near ground first, so that what it hides is not shaded.
+      const sorted = new Float32Array(this.draws.length * TILE_FLOATS);
+      this.draws.forEach((d, i) => {
+        sorted.set(this.data.subarray(d.row * TILE_FLOATS, (d.row + 1) * TILE_FLOATS), i * TILE_FLOATS);
+        d.row = i;
+      });
+      this.memory.device.queue.writeBuffer(this.instances, 0, sorted);
+    }
+    this.stats.drawn = this.draws.length;
+    this.stats.waiting = this.queue.size + this.arrived.length;
+    this.stats.loading = this.workers.reduce((n, w) => n + w.jobs.size, 0);
+    this.stats.ready = TILE_SLOTS - this.slots.left;
+    this.stats.scale = this.scale;
+  }
+
+  draw(pass: GPURenderPassEncoder): number {
+    if (this.draws.length === 0) return 0;
+    pass.setVertexBuffer(0, this.vertices);
+    pass.setVertexBuffer(1, this.instances);
+    pass.setIndexBuffer(this.indices, 'uint16');
+    let triangles = 0;
+    for (const d of this.draws) {
+      pass.drawIndexed(d.count, 1, d.first, d.slot * TILE_VERTICES, d.row);
+      triangles += d.count / 3;
+    }
+    return triangles;
+  }
+
+  get drawCount(): number {
+    return this.draws.length;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const w of this.workers) w.worker.terminate();
+    for (const a of this.arrived) a.result.albedo?.close();
+  }
+
+  // ------------------------------------------------------------------------------------------------- bodies
+
+  private open(id: string): void {
+    const def = this.defs.bodies[id];
+    if (!def?.terrain || this.opening.has(id)) return;
+    this.opening.add(id);
+    const terrain = def.terrain;
+    void (async () => {
+      try {
+        const files = await this.files();
+        const manifest = await files.manifest(terrain.tileset);
+        if (this.disposed) return;
+        const albedo = manifest.layers['albedo'];
+        if (!albedo) throw new Error(`tile set "${terrain.tileset}" has no albedo layer`);
+        const sea = def.ocean ? def.ocean.seaLevel : null;
+        const tree = new BodyQuadtree(def.radius, terrain.minElevation, terrain.maxElevation, sea);
+        const maxLevel = Math.min(terrain.maxRenderLevel, Math.round(Math.log2(tree.faceSize / (QUADS * FINEST_QUAD))));
+        const mean = def.render.meanColor;
+        this.lands.set(id, {
+          def,
+          tree,
+          tileset: terrain.tileset,
+          albedo,
+          night: def.render.surface?.nightLights ? manifest.layers['night'] : undefined,
+          sea,
+          tone: (mean[0] + mean[1] + mean[2]) / 3,
+          detailLevel: Math.round(Math.log2(tree.faceSize / DETAIL_METRES)),
+          camera: { last: null, track: new GroundSpeed(), cap: maxLevel + 1 },
+          maxLevel,
+          view: null,
+          still: null,
+          views: 0,
+          K: 0,
+          frame: -1,
+          eager: true,
+          drawn: 0,
+        });
+        this.opening.delete(id);
+      } catch (e) {
+        // (It stays among the ones being opened: a set that cannot be read is said once, and the body keeps its stand-in.)
+        this.report(`lite ground: ${id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })();
+  }
+
+  /** Workers that can read these bodies: a worker is told its bodies once, so a new body means new workers. */
+  private hire(ids: readonly string[]): void {
+    if (ids.length === 0 || ids.every((id) => this.readable.has(id))) return;
+    for (const id of ids) this.readable.add(id);
+    // The bodies of the last few views, no more: every body a worker knows costs it a start and memory.
+    while (this.readable.size > 3) this.readable.delete([...this.readable].find((id) => !ids.includes(id)) ?? this.readable.values().next().value!);
+    for (const w of this.workers) {
+      w.worker.terminate();
+      for (const { node } of w.jobs.values()) node.state = TILE_EMPTY;
+    }
+    const { defs } = this;
+    const init: WorkerInit = {
+      type: 'init',
+      defs: { bodies: defs.bodies, rootBodyId: defs.rootBodyId, sites: defs.sites, resources: {}, parts: {}, vehicles: {}, scenarios: {}, sections: {} },
+      source: absoluteTileSourceSpec(this.spec, globalThis.location.href),
+      bodies: [...this.readable],
+      cacheBytes: WORKER_CACHE_BYTES,
+    };
+    const reader = init.source.kind === 'pack' ? sharedPackReader(init.source) : null;
+    this.workers = Array.from({ length: this.workerCount }, (_, i) => {
+      const worker = new Worker(new URL('../terrain/tileWorker.ts', import.meta.url), { type: 'module', name: `lite-tiles-${i}` });
+      const slot = { worker, ready: false, jobs: new Map<number, { land: Land; node: TileNode }>() };
+      worker.onmessage = (ev: MessageEvent<WorkerResponse>) => this.answer(slot, ev.data);
+      worker.onerror = (ev) => this.report(`lite ground: a tile worker: ${ev.message || 'did not start'}`);
+      const port = reader?.connect();
+      if (port) worker.postMessage({ ...init, port }, [port]);
+      else worker.postMessage(init);
+      return slot;
+    });
+  }
+
+  private answer(slot: LiteGround['workers'][number], msg: WorkerResponse): void {
+    if (this.disposed) return;
+    if (msg.type === 'ready') {
+      slot.ready = true;
+      this.dispatch();
+      return;
+    }
+    const job = slot.jobs.get(msg.id);
+    if (!job) {
+      if (msg.type === 'error') this.report(`lite ground: ${msg.message}`);
+      else msg.albedo?.close();
+      return;
+    }
+    slot.jobs.delete(msg.id);
+    if (msg.type === 'error') {
+      if (job.node.failures++ === 0) this.report(`lite ground: ${msg.message}`);
+      job.node.state = TILE_EMPTY;
+      job.node.deferUntil = this.frameIndex + RETRY_FRAMES;
+    } else {
+      job.node.state = TILE_UPLOADING;
+      this.arrived.push({ ...job, result: msg });
+    }
+    this.dispatch();
+  }
+
+  private dispatch(): void {
+    while (this.queue.size > 0 && this.arrived.length < 2 * UPLOADS_A_FRAME + this.workers.length) {
+      const slot = this.workers.filter((w) => w.ready && w.jobs.size < JOBS_PER_WORKER).sort((a, b) => a.jobs.size - b.jobs.size)[0];
+      if (!slot) return;
+      let best: TileNode | null = null;
+      let bestRank = -Infinity;
+      for (const [n, land] of this.queue) {
+        if (!this.readable.has(land.def.id)) continue;
+        const rank = n.level === 0 ? Infinity : (this.inUse.has(n) ? 1e8 : 0) + n.priority;
+        if (best === null || rank > bestRank) {
+          best = n;
+          bestRank = rank;
+        }
+      }
+      if (!best) return;
+      const land = this.queue.get(best)!;
+      this.queue.delete(best);
+      best.state = TILE_LOADING;
+      const id = this.nextJob++;
+      slot.jobs.set(id, { land, node: best });
+      const job: TileJob = { type: 'tile', id, bodyId: land.def.id, tileset: land.tileset, key: best.key, image: ownsData(land.albedo, best), night: ownsData(land.night, best), first: this.inUse.has(best) };
+      slot.worker.postMessage(job);
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------- tiles
+
+  /** Tiles that arrived become meshes and layers, the needed ones first. */
+  private take(): void {
+    const inView = (n: TileNode): boolean => n.level === 0 || this.inUse.has(n);
+    this.arrived.sort((p, q) => Number(inView(q.node)) - Number(inView(p.node)));
+    let done = 0;
+    for (let i = 0; i < this.arrived.length && done < UPLOADS_A_FRAME; ) {
+      const a = this.arrived[i]!;
+      const n = a.node;
+      const stale = !inView(n) && (n.lastTouched < this.frameIndex - STALE_FRAMES || !this.roomy());
+      if (!stale && !this.room(a)) {
+        i++;
+        continue;
+      }
+      this.arrived.splice(i, 1);
+      if (stale) {
+        a.result.albedo?.close();
+        n.state = TILE_EMPTY;
+      } else {
+        this.upload(a);
+        done++;
+      }
+    }
+  }
+
+  /** Is there room for tiles that are only near the camera? */
+  private roomy(): boolean {
+    return this.slots.left > SPARE_SLOTS && this.images.left > SPARE_SLOTS / 2 && this.nights.left > SPARE_SLOTS / 2;
+  }
+
+  /** Are there slots for the tile, others letting theirs go if need be? */
+  private room(a: LiteGround['arrived'][number]): boolean {
+    const image = a.result.albedo !== null;
+    const night = a.result.night !== null;
+    for (let tries = 0; tries < 4; tries++) {
+      const short = this.slots.left === 0 || (image && this.images.left === 0) || (night && this.nights.left === 0);
+      if (!short) return true;
+      let best: { node: TileNode; land: Land; helps: boolean } | null = null;
+      for (const land of this.lands.values()) {
+        for (const n of land.tree.allNodes()) {
+          if (n === a.node || !this.spare(n)) continue;
+          // (One without what is short goes too when nothing better may: a picture is let go only when nothing is drawn with it.)
+          const helps = this.slots.left === 0 || (image && this.images.left === 0 && n.imageLayer >= 0) || (night && this.nights.left === 0 && n.nightLayer >= 0);
+          if (!best || Number(helps) - Number(best.helps) > 0 || (helps === best.helps && n.lastTouched < best.node.lastTouched)) best = { node: n, land, helps };
+        }
+      }
+      if (!best) return false;
+      this.drop(best.land, best.node);
+    }
+    return false;
+  }
+
+  private drop(land: Land, n: TileNode): void {
+    this.slots.give(n.heightLayer);
+    if (n.imageLayer >= 0) this.images.give(n.imageLayer);
+    if (n.nightLayer >= 0) this.nights.give(n.nightLayer);
+    n.heightLayer = n.normalLayer = n.imageLayer = n.nightLayer = -1;
+    n.imageOwner = n.nightOwner = null;
+    n.state = TILE_EMPTY;
+    if (n.parent) n.parent.readyChildren--;
+    land.tree.release(n);
+    this.letGo.set(n, land.views);
+  }
+
+  private upload({ land, node: n, result: r }: LiteGround['arrived'][number]): void {
+    const { device } = this.memory;
+    const slot = this.slots.take();
+    n.heightLayer = n.normalLayer = slot;
+    n.h0 = 0.5 * (r.hMin + r.hMax);
+    if (land.sea !== null && n.h0 < land.sea) n.h0 = land.sea;
+    n.origin = v3.scale(n.frame.cHat, land.def.radius + n.h0);
+    device.queue.writeBuffer(this.vertices, slot * TILE_VERTICES * TILE_VERTEX_BYTES, tileVertices(n, r.heights, land.def.radius, land.sea));
+    writeWithMips(device, this.relief, slot, halve(r.normal, IMAGE_SIZE, 4), RELIEF_SIZE, RELIEF_SIZE, 4);
+    if (r.albedo) {
+      n.imageLayer = this.images.take();
+      device.queue.copyExternalImageToTexture({ source: r.albedo }, { texture: this.albedo, origin: [0, 0, n.imageLayer] }, [IMAGE_SIZE, IMAGE_SIZE]);
+      r.albedo.close();
+      this.mips.ask(this.albedo, n.imageLayer);
+      const mask = new Uint8Array(IMAGE_SIZE * IMAGE_SIZE);
+      if (r.aux) for (let i = 0; i < mask.length; i++) mask[i] = r.aux[i * 2]!;
+      writeWithMips(device, this.water, n.imageLayer, halve(mask, IMAGE_SIZE, 1), WATER_SIZE, WATER_SIZE, 1);
+    }
+    if (r.night) {
+      n.nightLayer = this.nights.take();
+      writeWithMips(device, this.night, n.nightLayer, r.night, NIGHT_SIZE, NIGHT_SIZE, 1);
+    } else if (r.nightDark) n.nightLayer = NIGHT_DARK;
+    n.slopeScale = r.slopeScale;
+    n.failures = 0;
+    land.tree.applyBake(n, r.hMin, r.hMax, quadrantRanges(r.heights, GRID_VERTS));
+    n.state = TILE_READY;
+    n.readyFrame = this.frameIndex;
+    n.lastTouched = Math.max(n.lastTouched, this.frameIndex);
+    if (n.parent) n.parent.readyChildren++;
+  }
+
+  // ------------------------------------------------------------------------------------------------- the view
+
+  /** Hold the view inside the slots there are: with more wanted than fit, every tile is used at a shorter distance. */
+  private fit(dt: number): void {
+    let images = 0;
+    for (const land of this.lands.values()) {
+      for (const n of land.tree.allNodes()) if (this.inUse.has(n) && (n.imageLayer >= 0 || (n.state !== TILE_READY && ownsData(land.albedo, n)))) images++;
+    }
+    this.scale = fitLodScale(this.scale, this.scale, Math.max(this.inUse.size / (TILE_SLOTS - MOVING_SLOTS), images / (IMAGE_SLOTS - MOVING_SLOTS)), dt);
+  }
+
+  private frustum(frame: FrameContext, pose: BodyPose): ViewFrustum {
+    const q = frame.camera.qViewToRoot;
+    const f = quat.rotate(q, { x: 0, y: 0, z: -1 });
+    const r = quat.rotate(q, { x: 1, y: 0, z: 0 });
+    const u = quat.rotate(q, { x: 0, y: 1, z: 0 });
+    const tan = Math.tan(frame.camera.fovY / 2);
+    const side = frustumTangents((tan * frame.renderSize[0]) / frame.renderSize[1], tan, lensShiftOf(frame.camera));
+    const plane = (a: Vec3, t: number, sign: number): Vec3 => quat.rotateInv(pose.qFixedToRoot, v3.normalize(v3.addScaled(v3.scale(f, t), a, sign)));
+    return { eye: pose.cameraFixed, planes: [plane(r, side.right, -1), plane(r, side.left, 1), plane(u, side.top, -1), plane(u, side.bottom, 1)] };
+  }
+
+  private use(n: TileNode): void {
+    for (let t: TileNode | null = n; t && !this.inUse.has(t); t = t.parent) {
+      this.inUse.add(t);
+      this.seen.set(t, this.frameIndex);
+    }
+  }
+
+  /** May this tile's layers go to one in view? Not while anything finer of it is there or on its way. */
+  private spare(n: TileNode): boolean {
+    if (n.state !== TILE_READY || n.level === 0 || n.readyChildren > 0 || n.readyFrame >= this.frameIndex) return false;
+    if ((this.seen.get(n) ?? -SEEN_FRAMES) >= this.frameIndex - SEEN_FRAMES) return false;
+    return !n.children?.some((c) => c.state === TILE_LOADING || c.state === TILE_UPLOADING);
+  }
+
+  private select(land: Land, frame: FrameContext, pose: BodyPose): void {
+    const { tree } = land;
+    const terrain = land.def.terrain!;
+    const dt = Math.max(frame.realDt, 1e-4);
+    const cam = pose.cameraFixed;
+    const r = v3.len(cam);
+    const across = (from: Vec3, to: Vec3): number => {
+      const d = v3.sub(to, from);
+      const radial = v3.dot(d, to) / Math.max(v3.len(to), 1);
+      return Math.sqrt(Math.max(0, v3.lenSq(d) - radial * radial));
+    };
+    const last = land.frame === frame.frameIndex - 1 ? land.camera.last : null;
+    const cut = last === null || v3.dist(last, cam) > Math.max(50, 0.25 * Math.max(pose.cameraAltitude, 0));
+    const speed = last ? land.camera.track.update(across(last, cam), dt) : 0;
+    const cap = warpLevelCap(tree.faceSize, speed, land.maxLevel);
+    land.camera.cap = cut ? cap : capRise(land.camera.cap, cap);
+    land.camera.last = v3.clone(cam);
+    land.frame = frame.frameIndex;
+    if (cut) land.eager = true;
+    const target = Math.max(1.25, lodK(frame.renderSize[1], frame.camera.fovY, PIXELS_PER_QUAD) * this.scale);
+    land.K = land.K === 0 || cut ? target : land.K + (target - land.K) * (1 - Math.exp(-dt / 0.25));
+    const observers: LodObserverFixed[] = [{ pos: cam, r, dir: v3.scale(cam, 1 / r), bias: 0, vessel: false, cap: land.camera.cap }];
+    land.view = this.frustum(frame, pose);
+    if (!land.still || !sameView(land.still, land.view, land.K, Math.max(pose.cameraAltitude, 10))) {
+      land.still = { view: land.view, K: land.K };
+      land.views++;
+    }
+    tree.select({
+      frameIndex: frame.frameIndex,
+      time: this.clock,
+      observers,
+      K: land.K,
+      window: morphWindow(land.K),
+      cap: land.camera.cap,
+      maxLevel: land.maxLevel,
+      frustum: land.view,
+      occluderRadius: land.sea !== null ? land.def.radius + land.sea - 100 : land.def.radius + terrain.minElevation,
+      fadeSeconds: cut ? 0 : FADE_IN_SECONDS,
+      prefetch: 0,
+      relief: null,
+      eager: land.eager,
+    });
+    if (tree.wanted.length === 0) land.eager = false;
+    for (const item of tree.items) if (item.visible) this.use(item.node);
+    for (const n of tree.wanted) {
+      const seen = n.level === 0 || (inView(n, land.view) && this.letGo.get(n) !== land.views);
+      if (seen) this.use(n);
+      if (n.state !== TILE_EMPTY || n.deferUntil > frame.frameIndex || (!seen && !this.roomy())) continue;
+      n.state = TILE_QUEUED;
+      n.queuedAt = frame.frameIndex;
+      this.queue.set(n, land);
+    }
+    tree.wanted.length = 0;
+  }
+
+  /** The rows of the tiles of a body that are in view. */
+  private place(land: Land, frame: FrameContext, pose: BodyPose, air: boolean): void {
+    const m = mat3.fromQuat(pose.qFixedToRoot);
+    const c = pose.centerRelCam;
+    const w = morphWindow(land.K);
+    const turn = (p: Vec3): Vec3 => ({ x: m[0]! * p.x + m[1]! * p.y + m[2]! * p.z, y: m[3]! * p.x + m[4]! * p.y + m[5]! * p.z, z: m[6]! * p.x + m[7]! * p.y + m[8]! * p.z });
+    land.drawn = 0;
+    for (const { node: n, quadrant, visible } of land.tree.items) {
+      if (!visible || n.state !== TILE_READY || this.draws.length >= MAX_DRAWN) continue;
+      if (!n.imageOwner) resolveOwners(n, land.albedo, land.night);
+      const image = n.imageOwner!;
+      const night = n.nightOwner;
+      const o = turn(n.origin);
+      const row = this.draws.length;
+      const f = this.data;
+      const k = row * TILE_FLOATS;
+      f[k] = m[0]!;
+      f[k + 1] = m[1]!;
+      f[k + 2] = m[2]!;
+      f[k + 3] = o.x + c.x;
+      f[k + 4] = m[3]!;
+      f[k + 5] = m[4]!;
+      f[k + 6] = m[5]!;
+      f[k + 7] = o.y + c.y;
+      f[k + 8] = m[6]!;
+      f[k + 9] = m[7]!;
+      f[k + 10] = m[8]!;
+      f[k + 11] = o.z + c.z;
+      this.into(k + 12, n, image, image.imageLayer, 0);
+      this.into(k + 16, n, night ?? n, night && night.nightLayer >= 0 ? night.nightLayer : -1, 1 / NIGHT_SIZE);
+      const fine = 2 ** (land.detailLevel - n.level);
+      f[k + 20] = (n.key.x * fine) % 64;
+      f[k + 21] = (n.key.y * fine) % 64;
+      f[k + 22] = fine;
+      f[k + 23] = n.normalLayer;
+      const a = turn(v3.normalize(n.frame.a));
+      const b = turn(v3.normalize(n.frame.b));
+      const age = this.clock - n.activatedAt;
+      const fade = n.fadeSeconds > 0 && age < n.fadeSeconds ? 1 - smooth01(age / n.fadeSeconds) : 0;
+      f.set([a.x, a.y, a.z, n.level > 0 ? 1 / levelRange(n.level, land.K, land.tree.faceSize) : 0], k + 24);
+      f.set([b.x, b.y, b.z, n.level > 0 ? Math.max(fade, capMorph(n.level, n.capFrame === frame.frameIndex ? n.cap : land.camera.cap)) : 0], k + 28);
+      f.set([c.x, c.y, c.z, air ? 1 : 0, n.slopeScale, land.tone, w.m0, w.m1], k + 32);
+      const s = n.sphere;
+      const at = turn({ x: s.cx, y: s.cy, z: s.cz });
+      const distance = Math.hypot(at.x + c.x, at.y + c.y, at.z + c.z) - s.r;
+      this.draws.push({ first: quadrant < 0 ? 0 : quadrant * this.perQuadrant, count: quadrant < 0 ? this.perQuadrant * 4 : this.perQuadrant, slot: n.heightLayer, distance, row });
+      land.drawn++;
+    }
+  }
+
+  /** Where a tile lies in the picture of an ancestor: offset, scale, layer. `border`: texels round the picture that belong to its neighbours. */
+  private into(k: number, n: TileNode, owner: TileNode, layer: number, border: number): void {
+    const d = 2 ** (n.level - owner.level);
+    const inside = 1 - 2 * border;
+    this.data[k] = border + ((n.key.x - owner.key.x * d) / d) * inside;
+    this.data[k + 1] = border + ((n.key.y - owner.key.y * d) / d) * inside;
+    this.data[k + 2] = inside / d;
+    this.data[k + 3] = layer;
+  }
+}

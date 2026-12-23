@@ -44,7 +44,7 @@ import { DEFAULT_LOOK, displayLinear, srgbEncode, Tonemap, type Look } from './p
 import { createSharedResources, type CoreSharedResources } from './resources';
 import { createSceneBindings } from './sceneBindings';
 import { BLUE_NOISE_SIZE, FRAME_WGSL, FULLSCREEN_WGSL, GBUFFER_WGSL, NOISE_WGSL } from './shaders/chunksFrame';
-import { ATMOSPHERE_COMMON_WGSL, BRDF_REGOLITH_WGSL, BRDF_TERRAIN_WGSL, BRDF_WATER_WGSL, BRDF_WGSL, CLOUD_SHADOW_WGSL, ECLIPSE_WGSL, FAR_ATMOSPHERE_WGSL, LOCAL_LIGHTS_WGSL, SHADOWS_WGSL, TRANSPARENCY_WGSL, UPSAMPLE_WGSL } from './shaders/chunksLighting';
+import { ATMOSPHERE_COMMON_WGSL, BRDF_REGOLITH_WGSL, BRDF_TERRAIN_WGSL, BRDF_WATER_WGSL, BRDF_WGSL, CLOUD_SHADOW_WGSL, LOAD_LINEAR_WGSL, ECLIPSE_WGSL, FAR_ATMOSPHERE_WGSL, LOCAL_LIGHTS_WGSL, SHADOWS_WGSL, TRANSPARENCY_WGSL, UPSAMPLE_WGSL } from './shaders/chunksLighting';
 import { createShaderLibrary, type CoreShaderLibrary, type Tracked } from './shaders/library';
 import { SPOT_SHADOW_MAX, SpotShadowChooser, SpotShadows } from './shadows/spotShadows';
 import { ShadowSystem } from './shadows/shadowSystem';
@@ -620,6 +620,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, gpu: GpuHandle, 
   shaders.register('far_atmosphere', FAR_ATMOSPHERE_WGSL);
   shaders.register('shadows', shadowSwitches ? shadowsWithSwitches(SHADOWS_WGSL, reportError) : SHADOWS_WGSL);
   shaders.register('shadow_pass', SHADOW_PASS_WGSL);
+  shaders.register('load_linear', LOAD_LINEAR_WGSL);
   shaders.register('cloud_shadow', CLOUD_SHADOW_WGSL);
   shaders.register('transparency', TRANSPARENCY_WGSL);
   shaders.register('upsample', UPSAMPLE_WGSL);

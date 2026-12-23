@@ -71,32 +71,39 @@ fn unpackColor(c: u32) -> vec4f {
 
 export const LINE_WGSL = /* wgsl */ `
 ${COMMON}
-struct LinePoint {
-  pos: vec3f,
-  phase: f32,    // dashed: dash coordinate (m, see scene.ts dashAlongPath) modulo 2^modexp
-  color: u32,
-  flags: u32,    // bit 0: the segment to the next point is drawn; bit 1: dashed; bit 2: the segment to the next point
-                 // is a join neighbour only (seam of a closed ring); bit 3: no casing; bits 16-31: width * 64 (device px)
-  seglen: f32,   // dashed: dash coordinate span of the segment to the next point (m)
-  slack: f32,    // radial allowance below a body surface (m), see occlusion()
-  modexp: f32,   // dashed: log2 of the modulus of phase (two octaves above the segment's coarsest dash period)
-  cut0: f32,     // the segment to the next point is hidden on screen parameter [cut0, cut1] (a stretch lying on an
-  cut1: f32,     // earlier-drawn trajectory, scene.ts suppressCoincident); cut1 <= cut0: nothing hidden
-  dz: f32,       // dashed: depth (m) the dash octave is chosen from (scene.ts VertexArrays.dz)
+// One instance a segment. Its four points are read as vertex attributes, the same buffer bound four times one point
+// apart: a phone may have no storage buffer in the vertex stage. flags: bit 0: the segment to the next point is
+// drawn; bit 1: dashed; bit 2: the segment to the next point is a join neighbour only (seam of a closed ring);
+// bit 3: no casing; bits 16-31: width * 64 (device px).
+struct SegmentIn {
+  @location(0) pos: vec3f,         // the segment's first point
+  @location(1) phase: f32,         // dashed: dash coordinate (m, see scene.ts dashAlongPath) modulo 2^modexp
+  @location(2) colorFlags: vec2u,
+  @location(3) dash: vec4f,        // x: dash coordinate span of the segment (m); y: slack, the radial allowance below a body
+                                   // surface (m, see occlusion()); z: modexp, dashed: log2 of the modulus of phase (two
+                                   // octaves above the segment's coarsest dash period); w: cut0
+  @location(4) cutDz: vec2f,       // the segment is hidden on screen parameter [cut0, cut1] (a stretch lying on an
+                                   // earlier-drawn trajectory, scene.ts suppressCoincident), cut1 <= cut0: nothing
+                                   // hidden; y: dz, dashed: depth (m) the dash octave is chosen from (scene.ts VertexArrays.dz)
+  @location(5) prevPos: vec3f,
+  @location(6) prevFlags: u32,
+  @location(7) endPos: vec3f,      // the segment's second point
+  @location(8) endColorFlags: vec2u,
+  @location(9) endDz: f32,
+  @location(10) nextPos: vec3f,
 };
-@group(0) @binding(1) var<storage, read> pts: array<LinePoint>;
 
 struct LineOut {
   @builtin(position) pos: vec4f,
-  @location(0) @interpolate(flat) seg: vec4f,
-  @location(1) @interpolate(flat) nb: vec4f,
-  @location(2) @interpolate(flat) aw: vec4f,
-  @location(3) @interpolate(flat) bw: vec4f,
-  @location(4) @interpolate(flat) ca: vec4f,
-  @location(5) @interpolate(flat) cb: vec4f,
-  @location(6) @interpolate(flat) misc: vec4f,
-  @location(7) @interpolate(flat) misc2: vec4f,
-  @location(8) @interpolate(flat) misc3: vec4f,
+  @location(0) @interpolate(flat, either) seg: vec4f,
+  @location(1) @interpolate(flat, either) nb: vec4f,
+  @location(2) @interpolate(flat, either) aw: vec4f,
+  @location(3) @interpolate(flat, either) bw: vec4f,
+  @location(4) @interpolate(flat, either) ca: vec4f,
+  @location(5) @interpolate(flat, either) cb: vec4f,
+  @location(6) @interpolate(flat, either) misc: vec4f,
+  @location(7) @interpolate(flat, either) misc2: vec4f,
+  @location(8) @interpolate(flat, either) misc3: vec4f,
 };
 
 fn toScreen(p: vec3f) -> vec2f {
@@ -108,27 +115,24 @@ fn toScreen(p: vec3f) -> vec2f {
 var<private> CORNERS: array<vec2f, 6> = array<vec2f, 6>(vec2f(0.0, -1.0), vec2f(1.0, -1.0), vec2f(0.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
 
 @vertex
-fn vsLine(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LineOut {
+fn vsLine(@builtin(vertex_index) vi: u32, v: SegmentIn) -> LineOut {
   var o: LineOut;
   o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
-  let n = arrayLength(&pts);
-  if (ii + 1u >= n) { return o; }
-  let A = pts[ii];
-  if ((A.flags & 1u) == 0u) { return o; }
-  let B = pts[ii + 1u];
-  let pa = A.pos;
-  let pb = B.pos;
+  let flagsA = v.colorFlags.y;
+  if ((flagsA & 1u) == 0u) { return o; }
+  let pa = v.pos;
+  let pb = v.endPos;
   // The CPU cut the line in front of the eye (both ends of a drawn segment are well past the near plane).
   if (min(-pa.z, -pb.z) < U.params.z) { return o; }
-  let hasPrev = ii > 0u && (pts[ii - 1u].flags & 5u) != 0u;
-  let hasNext = ii + 2u < n && (B.flags & 5u) != 0u;
+  let hasPrev = (v.prevFlags & 5u) != 0u;
+  let hasNext = (v.endColorFlags.y & 5u) != 0u;
   let sa = toScreen(pa);
   let sb = toScreen(pb);
   var sp = vec2f(0.0);
   var sn = vec2f(0.0);
-  if (hasPrev) { sp = toScreen(pts[ii - 1u].pos); }
-  if (hasNext) { sn = toScreen(pts[ii + 2u].pos); }
-  let hw = f32(A.flags >> 16u) / 128.0;
+  if (hasPrev) { sp = toScreen(v.prevPos); }
+  if (hasNext) { sn = toScreen(v.nextPos); }
+  let hw = f32(flagsA >> 16u) / 128.0;
   let d = sb - sa;
   let L = length(d);
   let dir = select(vec2f(1.0, 0.0), d / L, L > 1e-4);
@@ -142,12 +146,12 @@ fn vsLine(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> L
   o.nb = vec4f(sp, sn);
   o.aw = vec4f(pa, -pa.z);
   o.bw = vec4f(pb, -pb.z);
-  o.ca = unpackColor(A.color);
-  o.cb = unpackColor(B.color);
-  let flags = select(0.0, 1.0, hasPrev) + select(0.0, 2.0, hasNext) + select(0.0, 4.0, (A.flags & 2u) != 0u) + select(0.0, 8.0, (A.flags & 8u) != 0u);
-  o.misc = vec4f(hw, A.phase, A.seglen, flags);
-  o.misc2 = vec4f(A.slack, A.modexp, A.cut0, A.cut1);
-  o.misc3 = vec4f(A.dz, B.dz, 0.0, 0.0);
+  o.ca = unpackColor(v.colorFlags.x);
+  o.cb = unpackColor(v.endColorFlags.x);
+  let flags = select(0.0, 1.0, hasPrev) + select(0.0, 2.0, hasNext) + select(0.0, 4.0, (flagsA & 2u) != 0u) + select(0.0, 8.0, (flagsA & 8u) != 0u);
+  o.misc = vec4f(hw, v.phase, v.dash.x, flags);
+  o.misc2 = vec4f(v.dash.yzw, v.cutDz.x);
+  o.misc3 = vec4f(v.cutDz.y, v.endDz, 0.0, 0.0);
   return o;
 }
 
@@ -268,10 +272,10 @@ struct IconIn {
 struct IconOut {
   @builtin(position) pos: vec4f,
   @location(0) local: vec2f,
-  @location(1) @interpolate(flat) half: vec2f,
-  @location(2) @interpolate(flat) shape: u32,
-  @location(3) @interpolate(flat) color: vec4f,
-  @location(4) @interpolate(flat) aux: f32,
+  @location(1) @interpolate(flat, either) half: vec2f,
+  @location(2) @interpolate(flat, either) shape: u32,
+  @location(3) @interpolate(flat, either) color: vec4f,
+  @location(4) @interpolate(flat, either) aux: f32,
 };
 
 var<private> QUAD: array<vec2f, 6> = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
@@ -551,10 +555,10 @@ struct GlyphIn {
 };
 struct GlyphOut {
   @builtin(position) pos: vec4f,
-  @location(0) @interpolate(flat) origin: vec2f,
-  @location(1) @interpolate(flat) uv: vec2f,
-  @location(2) @interpolate(flat) color: vec4f,
-  @location(3) @interpolate(flat) halo: vec4f,
+  @location(0) @interpolate(flat, either) origin: vec2f,
+  @location(1) @interpolate(flat, either) uv: vec2f,
+  @location(2) @interpolate(flat, either) color: vec4f,
+  @location(3) @interpolate(flat, either) halo: vec4f,
 };
 var<private> GQUAD: array<vec2f, 6> = array<vec2f, 6>(vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0));
 

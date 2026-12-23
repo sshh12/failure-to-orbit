@@ -1,0 +1,444 @@
+/**
+ * Solid things of the lite renderer: the models the part generators make, packed to 16 bytes a vertex and drawn as one draw a
+ * mesh. It answers to the interface the craft and site features were written against (render/core/mesh/meshSystem.ts), so
+ * both renderers show the same craft; the pictures on them are small maps in two texture arrays.
+ */
+import type { FrameContext, MeshData, ModelData, PbrMaterialDef } from '@/core/contracts/render';
+import type { Vec3, Vec3Tuple } from '@/core/math';
+import type { MeshBatch, MeshInstance, ModelHandle, ModelOptions } from '../core/mesh/meshSystem';
+import { instanceRows } from '../core/mesh/instanceRows';
+import type { LiteMemory } from './memory';
+import { INSTANCE_BYTES, MESH_VERTEX_BYTES } from './pipelines';
+import { LITE_MATERIALS } from './shaders';
+import type { MaterialMaps } from './textures';
+
+export const INSTANCE_FLOATS = INSTANCE_BYTES / 4;
+const MATERIAL_FLOATS = 16;
+/** Places of one frame: craft, structures, cloth, cabins. */
+export const MAX_INSTANCES = 1600;
+/** The picture is a small one: a coarser form replaces a finer one sooner by this factor. */
+const LOD_BIAS = 0.7;
+const LOD_PIXELS: readonly number[] = [220, 60, 16];
+/** Under this many pixels a thing is not drawn. */
+const SMALLEST_PIXELS = 1.5;
+
+/** The texture coordinates of a vertex are fractions of one of these many tiles: letters need the fine one, long walls the wide one. */
+const UV_RANGES = [2, 16, 128, 1024] as const;
+
+/** One mesh ready to upload: vertices of MESH_VERTEX_BYTES, then its indices; what is cut out comes last (it casts no shadow). */
+export interface PackedMesh {
+  vertices: ArrayBuffer;
+  indices: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
+  /** Indices in front of the first cut-out material. */
+  solid: number;
+  /** Corner and side of the cube the positions are fractions of. */
+  box: [number, number, number, number];
+}
+
+const snorm8 = (v: number): number => Math.round(Math.min(1, Math.max(-1, v)) * 127);
+const unorm16 = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 65535);
+
+/** Pack a mesh. `rowOf(material, range)` names the row of the material table for coordinates that span `range` tiles. */
+export function packMesh(mesh: MeshData, materials: readonly PbrMaterialDef[], rowOf: (material: PbrMaterialDef, range: number) => number): PackedMesh {
+  const { positions, normals, uvs, masks, indices, bounds } = mesh;
+  const side = Math.max(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2], 1e-4);
+  const groups = mesh.groups.map((g) => {
+    const def = materials[g.material]!;
+    const [su, sv] = def.uvScale ?? [1, 1];
+    let u0 = Infinity;
+    let v0 = Infinity;
+    let reach = 0;
+    for (let i = g.start; i < g.start + g.count; i++) {
+      u0 = Math.min(u0, uvs[indices[i]! * 2]! * su);
+      v0 = Math.min(v0, uvs[indices[i]! * 2 + 1]! * sv);
+    }
+    u0 = Number.isFinite(u0) ? Math.floor(u0) : 0;
+    v0 = Number.isFinite(v0) ? Math.floor(v0) : 0;
+    for (let i = g.start; i < g.start + g.count; i++) reach = Math.max(reach, uvs[indices[i]! * 2]! * su - u0, uvs[indices[i]! * 2 + 1]! * sv - v0);
+    const range = UV_RANGES.find((r) => reach <= r) ?? UV_RANGES[UV_RANGES.length - 1]!;
+    return { start: g.start, count: g.count, su, sv, u0, v0, range, row: rowOf(def, range), cut: (def.alphaCutoff ?? 0) > 0 };
+  });
+  const place = new Map<number, number>();
+  const source: number[] = [];
+  const owner: number[] = [];
+  const out: number[] = [];
+  let solid = 0;
+  for (const cut of [false, true]) {
+    groups.forEach((g, index) => {
+      if (g.cut !== cut) return;
+      for (let i = g.start; i < g.start + g.count; i++) {
+        // A corner two materials share is two vertices: the material travels with the vertex.
+        const key = indices[i]! * groups.length + index;
+        let at = place.get(key);
+        if (at === undefined) {
+          at = source.length;
+          place.set(key, at);
+          source.push(indices[i]!);
+          owner.push(index);
+        }
+        out.push(at);
+      }
+    });
+    if (!cut) solid = out.length;
+  }
+  const vertices = new ArrayBuffer(source.length * MESH_VERTEX_BYTES);
+  const u16 = new Uint16Array(vertices);
+  const i8 = new Int8Array(vertices);
+  source.forEach((v, i) => {
+    const g = groups[owner[i]!]!;
+    const a = i * 8;
+    for (let k = 0; k < 3; k++) {
+      u16[a + k] = unorm16((positions[v * 3 + k]! - bounds.min[k]!) / side);
+      i8[a * 2 + 8 + k] = snorm8(normals[v * 3 + k]!);
+    }
+    u16[a + 3] = g.row;
+    i8[a * 2 + 11] = masks ? masks[v * 4 + 1]! >> 1 : 127;
+    u16[a + 6] = unorm16((uvs[v * 2]! * g.su - g.u0) / g.range);
+    u16[a + 7] = unorm16((uvs[v * 2 + 1]! * g.sv - g.v0) / g.range);
+  });
+  return { vertices, indices: source.length > 65535 ? Uint32Array.from(out) : Uint16Array.from(out), solid, box: [bounds.min[0], bounds.min[1], bounds.min[2], side] };
+}
+
+interface Form {
+  buffer: GPUBuffer;
+  indexAt: number;
+  format: GPUIndexFormat;
+  count: number;
+  solid: number;
+  box: [number, number, number, number];
+  /** First vertex of the form in its model's buffer. */
+  base: number;
+}
+
+export class LiteModel implements ModelHandle {
+  readonly forms: Form[] = [];
+  constructor(
+    readonly name: string,
+    readonly boundsCenter: Vec3Tuple,
+    readonly boundsRadius: number,
+    readonly triangles: readonly number[],
+    readonly lodPixels: readonly number[],
+    private readonly owner: LiteMeshes,
+    private readonly key: string,
+  ) {}
+  get lodCount(): number {
+    return this.forms.length;
+  }
+  requestTextures(): void {
+    this.owner.askMaps();
+  }
+  destroy(): void {
+    this.owner.release(this.key);
+    this.forms.length = 0;
+  }
+}
+
+interface Run {
+  form: Form;
+  first: number;
+  count: number;
+  /** Something of it is in the view; something of it casts into the shadow map. */
+  seen: boolean;
+  casts: boolean;
+}
+
+/** What the frame shows and where the shadow map lies: what a batch leaves out by. */
+export interface LiteView {
+  forward: Vec3;
+  /** Tangent of the half angle of the cone round the picture. */
+  cone: number;
+  /** Pixels a metre covers at 1 m. */
+  scale: number;
+  shadow: { centre: Vec3; radius: number } | null;
+}
+
+export class LiteBatch implements MeshBatch {
+  readonly stats = { instances: 0, triangles: 0, shadowTriangles: 0 };
+  private readonly items: { form: Form; at: number; seen: boolean; casts: boolean }[] = [];
+  private runs: Run[] = [];
+  private readonly rows = new Float64Array(12);
+  private data = new Float32Array(INSTANCE_FLOATS * 32);
+
+  constructor(
+    readonly label: string,
+    private readonly owner: LiteMeshes,
+  ) {}
+
+  begin(_frame: FrameContext): void {
+    this.items.length = 0;
+    this.runs = [];
+  }
+
+  add(model: ModelHandle, i: MeshInstance): void {
+    const m = model as LiteModel;
+    if (m.forms.length === 0) return;
+    const { x, y, z } = i.originRelCam;
+    const s = i.scale ?? 1;
+    const [sx, sy, sz] = typeof s === 'number' ? [s, s, s] : s;
+    const at = this.items.length;
+    if ((at + 1) * INSTANCE_FLOATS > this.data.length) {
+      const more = new Float32Array(this.data.length * 2);
+      more.set(this.data);
+      this.data = more;
+    }
+    instanceRows(this.rows, i.originRelCam, i.q, sx, sy, sz);
+    const r = this.rows;
+    const [bx, by, bz] = m.boundsCenter;
+    const cx = r[0]! * bx + r[1]! * by + r[2]! * bz + x;
+    const cy = r[4]! * bx + r[5]! * by + r[6]! * bz + y;
+    const cz = r[8]! * bx + r[9]! * by + r[10]! * bz + z;
+    const radius = m.boundsRadius * Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz));
+    const v = this.owner.view;
+    const d = Math.sqrt(cx * cx + cy * cy + cz * cz);
+    const pixels = (2 * radius * v.scale) / Math.max(d, radius * 0.5);
+    const ahead = cx * v.forward.x + cy * v.forward.y + cz * v.forward.z;
+    const aside = Math.sqrt(Math.max(d * d - ahead * ahead, 0));
+    const seen = pixels > SMALLEST_PIXELS && aside - Math.max(ahead, 0) * v.cone < radius * Math.sqrt(1 + v.cone * v.cone) && ahead > -radius;
+    const sh = v.shadow;
+    const casts = i.castShadow !== false && sh !== null && Math.hypot(cx - sh.centre.x, cy - sh.centre.y, cz - sh.centre.z) < sh.radius + radius;
+    if (!seen && !casts) return;
+    let lod = 0;
+    while (lod < m.forms.length - 1 && pixels * LOD_BIAS < (m.lodPixels[lod] ?? 0)) lod++;
+    const form = m.forms[lod]!;
+    const o = at * INSTANCE_FLOATS;
+    this.data.set(r, o);
+    this.data.set(form.box, o + 12);
+    const heat = i.temperature !== undefined && i.temperature > 700 ? this.owner.glowOf(i.temperature) : 0;
+    this.data[o + 16] = heat;
+    this.data[o + 17] = i.fade ?? 1;
+    this.data[o + 18] = (i.emissiveScale ?? 1) * this.owner.exposure;
+    this.data[o + 19] = Math.min(0.99, Math.max(0, i.frost ?? 0)) + Math.floor(Math.min(1, Math.max(0, i.soot ?? 0)) * 15);
+    this.items.push({ form, at, seen, casts });
+  }
+
+  finish(): void {
+    const order = [...this.items].sort((a, b) => this.owner.rank(a.form) - this.owner.rank(b.form));
+    this.stats.instances = 0;
+    this.stats.triangles = 0;
+    this.stats.shadowTriangles = 0;
+    for (const it of order) {
+      const place = this.owner.place(this.data, it.at * INSTANCE_FLOATS);
+      if (place < 0) return;
+      let run = this.runs[this.runs.length - 1];
+      if (!run || run.form !== it.form) {
+        run = { form: it.form, first: place, count: 0, seen: false, casts: false };
+        this.runs.push(run);
+      }
+      run.count++;
+      run.seen ||= it.seen;
+      run.casts ||= it.casts;
+    }
+  }
+
+  drawGBuffer(pass: GPURenderPassEncoder): void {
+    for (const r of this.runs) {
+      if (!r.seen) continue;
+      this.bind(pass, r.form);
+      pass.drawIndexed(r.form.count, r.count, 0, r.form.base, r.first);
+      this.owner.draws++;
+      this.stats.instances += r.count;
+      this.stats.triangles += (r.form.count / 3) * r.count;
+    }
+    this.owner.triangles += this.stats.triangles;
+  }
+
+  drawShadow(pass: GPURenderPassEncoder): void {
+    for (const r of this.runs) {
+      if (!r.casts || r.form.solid === 0) continue;
+      this.bind(pass, r.form);
+      pass.drawIndexed(r.form.solid, r.count, 0, r.form.base, r.first);
+      this.owner.draws++;
+      this.stats.shadowTriangles += (r.form.solid / 3) * r.count;
+    }
+  }
+
+  drawSpotShadow(): void {
+    // One shadow map, the Sun's: a lamp of this renderer casts none.
+  }
+
+  destroy(): void {
+    this.items.length = 0;
+    this.runs = [];
+  }
+
+  private bind(pass: GPURenderPassEncoder, f: Form): void {
+    pass.setVertexBuffer(0, f.buffer);
+    pass.setIndexBuffer(f.buffer, f.format, f.indexAt);
+  }
+}
+
+export class LiteMeshes {
+  readonly instances: GPUBuffer;
+  readonly materials: GPUBuffer;
+  draws = 0;
+  triangles = 0;
+  exposure = 1;
+  view: LiteView = { forward: { x: 1, y: 0, z: 0 }, cone: 1, scale: 1000, shadow: null };
+  private readonly data = new Float32Array(MAX_INSTANCES * INSTANCE_FLOATS);
+  private count = 0;
+  private readonly table = new Float32Array(LITE_MATERIALS * MATERIAL_FLOATS);
+  private readonly defs: { def: PbrMaterialDef; range: number }[] = [];
+  private readonly rowsByKey = new Map<string, number>();
+  private readonly keyOf = new WeakMap<PbrMaterialDef, string>();
+  private readonly ranks = new Map<Form, number>();
+  private tableVersion = -1;
+  private next = 0;
+  private told = false;
+
+  constructor(
+    private readonly memory: LiteMemory,
+    private readonly maps: MaterialMaps,
+    private readonly radiance: (kelvin: number) => number,
+    private readonly report: (message: string) => void,
+  ) {
+    this.instances = memory.buffer('instances', this.data.byteLength, GPUBufferUsage.VERTEX);
+    this.materials = memory.buffer('materials', this.table.byteLength, GPUBufferUsage.UNIFORM);
+  }
+
+  createModel(data: ModelData, options: ModelOptions = {}): LiteModel {
+    const packed = data.lods.map((mesh) => packMesh(mesh, data.materials, (def, range) => this.row(def, range)));
+    return this.model(data.name, packed, data.lods[0]!.bounds, options.lodPixels ?? LOD_PIXELS);
+  }
+
+  /** A mesh a worker packed, whose material numbers count in `materials`: they become rows of the table here. */
+  adopt(name: string, packed: PackedMesh, materials: readonly PbrMaterialDef[], bounds: MeshData['bounds']): LiteModel {
+    const rows = materials.map((def) => this.row(def, UV_RANGES[0]));
+    const words = new Uint16Array(packed.vertices);
+    for (let i = 3; i < words.length; i += MESH_VERTEX_BYTES / 2) words[i] = rows[words[i]!]!;
+    return this.model(name, [packed], bounds, []);
+  }
+
+  private model(name: string, packed: readonly PackedMesh[], { min, max }: MeshData['bounds'], lodPixels: readonly number[]): LiteModel {
+    const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1e-3);
+    const key = `model.${this.next++}.${name}`;
+    const triangles = packed.map((p) => p.indices.length / 3);
+    const model = new LiteModel(name, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], radius, triangles, lodPixels, this, key);
+    model.forms.push(...this.upload(key, packed));
+    return model;
+  }
+
+  /** Meshes in one buffer under a name. */
+  private upload(key: string, packed: readonly PackedMesh[]): Form[] {
+    const whole = (n: number): number => (n + 15) & ~15;
+    const bytes = packed.reduce((sum, p) => sum + whole(p.vertices.byteLength) + whole(p.indices.byteLength), 0);
+    const buffer = this.memory.buffer(key, bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX);
+    // Every part begins at a multiple of a vertex, so that a form is drawn by its first vertex from the one binding.
+    const all = new Uint8Array(bytes);
+    let at = 0;
+    const forms: Form[] = [];
+    for (const p of packed) {
+      const base = at / MESH_VERTEX_BYTES;
+      all.set(new Uint8Array(p.vertices), at);
+      at += whole(p.vertices.byteLength);
+      const wide = p.indices.BYTES_PER_ELEMENT === 4;
+      all.set(new Uint8Array(p.indices.buffer), at);
+      const form: Form = { buffer, indexAt: at, format: wide ? 'uint32' : 'uint16', count: p.indices.length, solid: p.solid, box: p.box, base };
+      this.ranks.set(form, this.ranks.size);
+      forms.push(form);
+      at += whole(p.indices.byteLength);
+    }
+    this.memory.device.queue.writeBuffer(buffer, 0, all);
+    return forms;
+  }
+
+  release(key: string): void {
+    this.memory.free(key);
+  }
+
+  createBatch(label: string): LiteBatch {
+    return new LiteBatch(label, this);
+  }
+
+  registerCoarseTexture(file: string, coarse: string): void {
+    this.maps.register(file, coarse);
+  }
+
+  isIdle(): boolean {
+    return this.maps.pending === 0;
+  }
+
+  loads(): { pending: number; total: number; unseen: number } {
+    return { pending: this.maps.pending, total: this.maps.total, unseen: this.maps.pending };
+  }
+
+  /** Geometry goes up as it is made: the builders of the features take one model a step. */
+  takeUploadBytes(): boolean {
+    return true;
+  }
+
+  rank(f: Form): number {
+    return this.ranks.get(f) ?? 0;
+  }
+
+  /** Pre-exposed luminance of a surface at a temperature. */
+  glowOf(kelvin: number): number {
+    return Math.min(this.radiance(kelvin) * this.exposure, 40);
+  }
+
+  begin(view: LiteView, exposure: number): void {
+    this.view = view;
+    this.exposure = exposure;
+    this.count = 0;
+    this.draws = 0;
+    this.triangles = 0;
+  }
+
+  /** One instance's place in the frame's buffer; -1: the frame is full. */
+  place(from: Float32Array, at: number): number {
+    if (this.count >= MAX_INSTANCES) {
+      if (!this.told) this.report(`lite renderer: more than ${MAX_INSTANCES} things in one frame`);
+      this.told = true;
+      return -1;
+    }
+    this.data.set(from.subarray(at, at + INSTANCE_FLOATS), this.count * INSTANCE_FLOATS);
+    return this.count++;
+  }
+
+  /** The frame's places and the material table go up, once, before the passes are submitted. */
+  flush(): void {
+    const { queue } = this.memory.device;
+    if (this.count > 0) queue.writeBuffer(this.instances, 0, this.data, 0, this.count * INSTANCE_FLOATS);
+    this.askMaps();
+    if (this.tableVersion === this.maps.version * 1000 + this.defs.length) return;
+    this.tableVersion = this.maps.version * 1000 + this.defs.length;
+    this.defs.forEach(({ def, range }, i) => this.table.set(this.rowOf(def, range), i * MATERIAL_FLOATS));
+    if (this.defs.length > 0) queue.writeBuffer(this.materials, 0, this.table, 0, this.defs.length * MATERIAL_FLOATS);
+  }
+
+  askMaps(): void {
+    for (const { def } of this.defs) {
+      this.maps.colourLayer(def.textures?.baseColor);
+      this.maps.reliefLayer(def.textures?.normal, def.textures?.orm);
+    }
+  }
+
+  private rowOf(def: PbrMaterialDef, range: number): number[] {
+    const colour = this.maps.colourLayer(def.textures?.baseColor);
+    const relief = this.maps.reliefLayer(def.textures?.normal, def.textures?.orm);
+    // Until its picture is in, a surface has a middling tone: white foam that turns orange is worse than grey that does.
+    const wait = def.textures?.baseColor && colour < 0 ? 0.35 : 1;
+    const e = def.emissive ?? [0, 0, 0];
+    const cut = def.alphaCutoff && colour >= 0 ? def.alphaCutoff : 0;
+    return [def.baseColor[0] * wait, def.baseColor[1] * wait, def.baseColor[2] * wait, def.metallic, colour, relief, def.roughness, def.clearcoat ?? 0, e[0], e[1], e[2], cut, range, 0, 0, 0];
+  }
+
+  private row(def: PbrMaterialDef, range: number): number {
+    let text = this.keyOf.get(def);
+    if (text === undefined) {
+      text = JSON.stringify(def);
+      this.keyOf.set(def, text);
+    }
+    const key = `${range}|${text}`;
+    let row = this.rowsByKey.get(key);
+    if (row === undefined) {
+      if (this.defs.length >= LITE_MATERIALS) {
+        this.report(`lite renderer: more than ${LITE_MATERIALS} materials (${def.name})`);
+        return 0;
+      }
+      row = this.defs.length;
+      this.defs.push({ def, range });
+      this.rowsByKey.set(key, row);
+    }
+    return row;
+  }
+}

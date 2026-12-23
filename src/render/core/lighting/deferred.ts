@@ -11,7 +11,7 @@ import { quat, v3 } from '@/core/math';
 import { bodyToSphere } from '../frame/math';
 import { createSceneBindings, type SceneBindings } from '../sceneBindings';
 import { RINGSHINE_DAY_SIN, RINGSHINE_LAT, RINGSHINE_LON, RINGSHINE_NIGHT_SIN, RINGSHINE_RECOMPUTE_SIN, ringshineGeometryOf, ringshineTable, type RingshineTable } from './ringshine';
-import { MAX_BODIES } from '../shaders/chunksFrame';
+import { MAX_BODIES } from '../frame/limits';
 import { SPOT_SHADOW_MAX, SPOT_SHADOW_SIZE } from '../shadows/spotShadows';
 import type { CoreShaderLibrary, Tracked } from '../shaders/library';
 import { f32ToF16 } from '../util/gpu';
