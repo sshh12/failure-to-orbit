@@ -329,7 +329,8 @@ export interface LookSource extends Omit<LookDef, 'model' | 'screens' | 'paint' 
 export interface LookPieceSource {
   piece: string;
   on?: string;
-  zone?: string;
+  /** Room it is the inside of; null, as a kit that may stand in one or not has it, or left out = outside. */
+  zone?: string | null;
   at?: [Num, Num, Num];
   rotDeg?: [Num, Num, Num];
   mirror?: true;

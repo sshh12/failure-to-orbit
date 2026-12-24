@@ -108,34 +108,48 @@ export interface Stance {
 
 /**
  * The jacks of a module are the drives that run straight down until they reach under everything else of it; nothing in a file has to
- * call them jacks.
+ * call them jacks. They may hang on arms that swing: how it stands is told of the arms as they are now.
  */
 export function stanceOf(s: Standing, make: Makers): Stance {
   const feet: { x: number; y: number; z: number; min: number; max: number }[] = [];
   const body = emptyBox();
   s.parts.forEach((part, i) => {
     const { set } = s.sets[i]!;
-    const jacks = new Map<number, [number, number]>();
+    const joints = part.def.form?.joints ?? [];
+    const jacks = new Map<number, { range: [number, number]; out: number }>();
+    /** A sleeve between a jack and its arm runs down with the jack: neither hull nor foot. */
+    const sleeves = new Set<number>();
+    /** How far a joint has run out along its slide, when that points straight down; null = it is no such slide. */
+    const runsDown = (i: number): number | null => {
+      const j = joints[i]!;
+      if (j.type !== 'slide') return null;
+      const arm = make.joint(part, joints.findIndex((x) => x.id === j.parent) + 1);
+      const down = quat.rotate(arm.q, v3.fromTuple(j.axis));
+      if (quat.rotate(part.rot, down).z >= -0.999) return null;
+      return v3.dot(v3.sub(make.joint(part, i + 1).p, v3.add(arm.p, quat.rotate(arm.q, v3.fromTuple(j.at)))), down);
+    };
     for (const m of part.def.modules) {
       if (m.type !== 'drive') continue;
-      const at = part.def.form?.joints.findIndex((j) => j.id === m.joint) ?? -1;
-      const joint = part.def.form?.joints[at];
-      if (joint?.type !== 'slide' || joint.parent !== '' || joint.range === undefined) continue;
-      if (quat.rotate(part.rot, v3.fromTuple(joint.axis)).z < -0.999) jacks.set(at + 1, joint.range);
+      const at = joints.findIndex((j) => j.id === m.joint);
+      const range = joints[at]?.range;
+      const out = range === undefined ? null : runsDown(at);
+      if (out === null) continue;
+      jacks.set(at + 1, { range: range!, out });
+      joints.forEach((j, i) => {
+        if (i !== at && j.channel === joints[at]!.channel && runsDown(i) !== null) sleeves.add(i + 1);
+      });
     }
     for (const g of set.groups) {
-      if (g.pieces.length === 0) continue;
+      if (g.pieces.length === 0 || sleeves.has(g.joint)) continue;
       const own = make.joint(part, g.joint);
       const box = emptyBox();
       addBox(g.tree.bounds, mat3.fromQuat(quat.mul(part.rot, own.q)), v3.add(part.pos, quat.rotate(part.rot, own.p)), box);
-      const range = jacks.get(g.joint);
-      if (range === undefined) {
+      const jack = jacks.get(g.joint);
+      if (jack === undefined) {
         for (let k = 0; k < 3; k++) [body[k], body[k + 3]] = [Math.min(body[k]!, box[k]!), Math.max(body[k + 3]!, box[k + 3]!)];
         continue;
       }
-      const joint = part.def.form!.joints[g.joint - 1]!;
-      const out = v3.dot(v3.sub(own.p, v3.fromTuple(joint.at)), v3.fromTuple(joint.axis));
-      feet.push({ x: (box[0]! + box[3]!) / 2, y: (box[1]! + box[4]!) / 2, z: box[2]! + out, min: range[0], max: range[1] });
+      feet.push({ x: (box[0]! + box[3]!) / 2, y: (box[1]! + box[4]!) / 2, z: box[2]! + jack.out, min: jack.range[0], max: jack.range[1] });
     }
   });
   return { feet: feet.filter((f) => f.z - f.max < body[2]!), belly: body[2]!, hull: [body[0]!, body[1]!, body[3]!, body[4]!] };

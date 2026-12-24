@@ -5,9 +5,10 @@
  *
  * A thing without a look is drawn from its solids; what asks about the look is then left out.
  */
-import type { PartDef, VehicleKind } from '@/core/contracts/defs';
-import type { DoorDef, FormDef, JointDef, SolidDef, StationDef, ZoneDef } from '@/core/contracts/form';
+import type { PartDef, TyreDef, VehicleKind } from '@/core/contracts/defs';
+import type { DoorDef, FormDef, JointDef, LadderDef, SolidDef, StationDef, WallDef, ZoneDef } from '@/core/contracts/form';
 import type { ExpandedForm } from '@/core/defs/things';
+import type { WallCell } from '@/core/form/cut';
 import { jointPosition } from '@/core/form/pose';
 import { present } from '@/core/form/zones';
 import { DEG } from '@/core/math/scalar';
@@ -24,6 +25,23 @@ export interface Thing {
   walls: ExpandedForm['walls'];
   /** The kind of the vehicle it is, or is part of. */
   kind: VehicleKind;
+  /** Whoever gets about in it, and what its wheels run on and where, as the game's rules have them. */
+  world: World;
+}
+/** Somebody on their feet: radius, height and the step they climb, m; the cosine of the steepest floor they stand on. */
+export interface Person {
+  r: number;
+  h: number;
+  step: number;
+  walkable: number;
+}
+export interface World {
+  /** In the stiffest suit there is, and in clothes. */
+  suited: Person;
+  clothed: Person;
+  tyres: Readonly<Record<string, TyreDef>>;
+  /** Gravity of every ground a vehicle may be made for, m/s^2. */
+  gravities: readonly number[];
 }
 export type Rule = 'joint' | 'envelope' | 'door' | 'ladder' | 'path' | 'way' | 'floor' | 'skin' | 'room' | 'physics' | 'budget' | 'mesh';
 export interface Fault {
@@ -38,15 +56,14 @@ export interface Report {
   notes: string[];
 }
 
-/** Somebody in the stiffest suit, and in clothes: radius and height, m. */
-const SUITED = { r: 0.4, h: 1.95 };
-const CLOTHED = { r: 0.28, h: 1.8 };
-type Person = typeof SUITED;
 /** A touch is no blow, m. */
 const TOUCH = 0.01;
-/** What one steps up without a jump in a suit, m; the steepest floor one stands on. */
-const STEP = 0.3;
-const STEEPEST = Math.cos(35 * DEG);
+/** What somebody gets up to with a jump and a step, on Earth in clothes or on the Moon in a suit, m. */
+const CLIMB = 0.8;
+/** Bodywork is rounded where the solid of it is flat: this much of a shoe may be in it or over it, m. */
+const BODYWORK = 0.05;
+/** A side narrower than this is an edge or a rail, and nobody's floor, m. */
+const LEDGE = 0.2;
 /** A door lower than this is a hatch: nobody goes through it upright. */
 const HATCH = 1.5;
 /** Least thickness between a room and the sky, m: a thinner wall lets the sun through its shadow. */
@@ -120,6 +137,8 @@ export interface Doorway {
   through: V;
   width: number;
   height: number;
+  /** The wall it is cut into. */
+  wall: string | null;
   /** Rooms on its two sides that this form has. */
   rooms: ZoneDef[];
   open: State;
@@ -151,7 +170,7 @@ export function doorwaysOf({ part, walls, kind }: Thing): Doorway[] {
     }
     if (!way && rooms[0]) way = unit(flat(sub(middle, middleOf(rooms[0])), up));
     way = unit(flat(way ?? across(up)[0], up));
-    return { name: `door "${door.id}"`, door, sill: door.at, up, through: way, width: door.width, height: door.height, rooms, open: joint ? { ...shut, [joint.channel]: farEnd(form, joint) } : shut };
+    return { name: `door "${door.id}"`, door, sill: door.at, up, through: way, width: door.width, height: door.height, wall: wall?.def.id ?? null, rooms, open: joint ? { ...shut, [joint.channel]: farEnd(form, joint) } : shut };
   });
   for (const { def } of walls) {
     def.openings.forEach((o, i) => {
@@ -177,7 +196,7 @@ export function doorwaysOf({ part, walls, kind }: Thing): Doorway[] {
       const upright = uprightOf(form, kind);
       if (dot(up, upright) < 0) up = add([0, 0, 0], up, -1);
       const rooms = form.zones.filter((z) => [-0.5, 0.5].some((s) => within(z, add(middle, wallSide(def, middle), s), 0.05)));
-      out.push({ name: `opening ${i + 1} of wall "${def.id}"`, door: null, sill: add(middle, up, -height / 2), up, through: wallSide(def, middle), width, height, rooms, open: stateOf(rooms) });
+      out.push({ name: `opening ${i + 1} of wall "${def.id}"`, door: null, sill: add(middle, up, -height / 2), up, through: wallSide(def, middle), width, height, wall: def.id, rooms, open: stateOf(rooms) });
     });
   }
   // Two doors one behind the other are one way through.
@@ -220,7 +239,7 @@ class Check {
     const { part, walls, kind } = thing;
     this.form = part.form!;
     this.up = uprightOf(this.form, kind);
-    this.person = kind === 'sea' || kind === 'aircraft' ? CLOTHED : SUITED;
+    this.person = kind === 'sea' || kind === 'aircraft' ? thing.world.clothed : thing.world.suited;
     this.pieces = pieceMeshes(thing);
     this.rest = solidsAt(this.form, this.form.rest);
     this.ways = doorwaysOf(thing);
@@ -235,16 +254,23 @@ class Check {
     const { min, max } = solidBody(s.def);
     return this.wallAt[s.index] || `solid ${s.index + 1} (${s.def.kind}${s.def.on ? ` on "${s.def.on}"` : ''} at ${at3(add(min, sub(max, min), 0.5))})`;
   }
-  /** What of these is in the way of somebody of this size with the soles at `p`; `lift`: they may step up that much. */
-  private blocks(solids: readonly StandingSolid[], p: V, up: V, { r, h }: Person, lift = 0): StandingSolid | null {
-    let first: StandingSolid | null = null;
-    for (const l of lift > 0 ? [0.03, lift / 2, lift] : [0.03]) {
-      const foot = add(p, up, l);
-      const met = solids.find((s) => !s.def.hullOnly && gapTo(s.body, add(foot, up, r), add(foot, up, h - r - 0.03), r - TOUCH) < r - TOUCH);
-      if (!met) return null;
-      first ??= met;
+  /** What of these is in the way of somebody with the soles at `p`. As in play, what is lower than their step is under their body, not in its way. */
+  private blocks(solids: readonly StandingSolid[], p: V, up: V, { r, h, step }: Omit<Person, 'walkable'>): StandingSolid | null {
+    return solids.find((s) => !s.def.hullOnly && gapTo(s.body, add(p, up, step + r), add(p, up, h - r), r - TOUCH) < r - TOUCH) ?? null;
+  }
+  /** The floor somebody at `p` stands on, a step up or down from there; null = there is none they can stand on. */
+  private floorAt(solids: readonly StandingSolid[], p: V, up: V, { step, walkable }: Person): V | null {
+    const eye = add(p, up, step + TOUCH);
+    const down = add([0, 0, 0], up, -1);
+    let best = Infinity;
+    for (const s of solids) {
+      const t = s.def.hullOnly ? null : through(s.body, eye, down);
+      if (!t || t.near > 2 * (step + TOUCH)) continue;
+      // Within something that is higher than a step.
+      if (!t.into) return null;
+      if (dot(t.into.n, up) > walkable - 1e-3) best = Math.min(best, t.near);
     }
-    return first;
+    return best === Infinity ? null : add(eye, down, best);
   }
 
   run(): Report {
@@ -348,7 +374,7 @@ class Check {
     for (const w of this.ways) {
       const who = this.person;
       const led = w.door !== null && form.stations.some((s) => s.paths.some((p) => p.door === w.door!.id));
-      if (w.height < HATCH || w.width < 2 * CLOTHED.r) {
+      if (w.height < HATCH || w.width < 2 * this.thing.world.clothed.r) {
         if (w.door && !led && form.joints.some((j) => j.id === w.door!.joint)) this.fault('door', w.name, `is ${w.width} x ${w.height} m: nobody goes through it upright, and no path of a station leads through it`);
         continue;
       }
@@ -357,7 +383,8 @@ class Check {
       const met = (state: State): { solid: StandingSolid; t: number } | null => {
         const solids = solidsAt(form, state);
         for (let t = -0.8; t <= 0.801; t += 0.05) {
-          const solid = this.blocks(solids, add(w.sill, w.through, t), w.up, who, STEP);
+          const p = add(w.sill, w.through, t);
+          const solid = this.blocks(solids, this.floorAt(solids, p, w.up, who) ?? p, w.up, who);
           if (solid) return { solid, t };
         }
         return null;
@@ -371,24 +398,46 @@ class Check {
   private ladders(): void {
     const { form } = this;
     for (const l of form.ladders) {
-      const m = placeAt(form, l.on, form.rest);
-      const who = this.person;
-      const [from, to, out] = [xf.apply(m, l.from), xf.apply(m, l.to), unit(xf.dir(m, l.out))];
-      const way = unit(sub(to, from));
-      const off = Math.max(LADDER_AHEAD, who.r + 0.06);
-      const length = long(sub(to, from));
-      for (let s = 0; s <= length; s += 0.1) {
-        const met = this.blocks(this.rest, add(add(from, out, off), way, s), way, who, s < STEP ? STEP : 0);
-        if (!met) continue;
-        this.fault('ladder', `ladder "${l.id}"`, `${this.name(met)} is in the way of who climbs it, ${s.toFixed(1)} m from its foot`);
-        break;
-      }
-      for (const end of ['foot', 'head'] as const) {
-        const p = l[end];
-        const met = p && this.blocks(this.rest, xf.apply(m, p), this.uprightAt(xf.apply(m, p)), who, STEP);
-        if (met) this.fault('ladder', `ladder "${l.id}"`, `one steps off its ${end} into ${this.name(met)}`);
-      }
+      // One that folds is climbed at one of its ends, whichever that is.
+      const folds = form.joints.filter((j) => hangsOn(form, l.on, j.id));
+      const states: State[] = [form.rest];
+      if (folds.length > 0) states.push({ ...form.rest, ...Object.fromEntries(folds.map((j) => [j.channel, farEnd(form, j)])) });
+      const wrong = states.map((state) => this.climb(l, state)).reduce((best, x) => (x.length < best.length ? x : best));
+      for (const what of wrong) this.fault('ladder', `ladder "${l.id}"`, what);
     }
+  }
+
+  /** What is in the way on a ladder in a state, once every door on the way that can be opened is. */
+  private climb(l: LadderDef, state: State): string[] {
+    const { form } = this;
+    const who = this.person;
+    let now = state;
+    let solids = solidsAt(form, now);
+    const m = placeAt(form, l.on, state);
+    const met = (p: V, up: V, step: number): StandingSolid | null => {
+      for (;;) {
+        const solid = this.blocks(solids, p, up, { ...who, step });
+        const door = solid?.def.on ? form.joints.find((j) => hangsOn(form, solid.def.on, j.id) && !hangsOn(form, l.on, j.id) && form.doors.some((d) => d.joint === j.id)) : undefined;
+        const open = door && farEnd(form, door);
+        if (!door || now[door.channel] === open) return solid;
+        solids = solidsAt(form, (now = { ...now, [door.channel]: open! }));
+      }
+    };
+    const [from, to, out] = [xf.apply(m, l.from), xf.apply(m, l.to), unit(xf.dir(m, l.out))];
+    const way = unit(sub(to, from));
+    const beside = add(from, out, Math.max(LADDER_AHEAD, who.r + 0.06));
+    const length = long(sub(to, from));
+    const wrong: string[] = [];
+    for (let s = 0; s <= length && wrong.length === 0; s += 0.1) {
+      const solid = met(add(beside, way, s), way, s < who.step ? who.step : 0.03);
+      if (solid) wrong.push(`${this.name(solid)} is in the way of who climbs it, ${s.toFixed(1)} m from its foot`);
+    }
+    for (const end of ['foot', 'head'] as const) {
+      const p = l[end] && xf.apply(m, l[end]);
+      const solid = p && met(p, this.uprightAt(p), who.step);
+      if (solid) wrong.push(`one steps off its ${end} into ${this.name(solid)}`);
+    }
+    return wrong;
   }
 
   private uprightAt(p: V): V {
@@ -409,7 +458,7 @@ class Check {
     const state = door?.open ?? form.rest;
     const solids = solidsAt(form, state);
     const up = this.uprightAt(p.points[0]!);
-    const start = this.blocks(solids, p.points[0]!, up, CLOTHED, STEP);
+    const start = this.blocks(solids, p.points[0]!, up, this.thing.world.clothed);
     if (start) this.fault('path', where, `there is no room to stand where it begins: ${this.name(start)}`);
     const sat = unit(sub(s.eye, s.at));
     const hips = p.points.map((q, i) => (i === 0 ? add(q, up, 0.95) : q));
@@ -493,6 +542,7 @@ class Check {
 
   /** Whether a line out of a room goes through a door, a pane or an opening for what is fastened there. */
   private closed(from: V, dir: V): boolean {
+    for (const { def, cells } of this.thing.walls) if (def.kind === 'drum' && this.throughDrum(def, cells, from, dir)) return true;
     const crosses = (middle: V, n: V, up: V, width: number, height: number): boolean => {
       const speed = dot(dir, n);
       if (Math.abs(speed) < 1e-9) return false;
@@ -502,16 +552,45 @@ class Check {
     };
     const { panes, sockets } = this.form;
     if (panes.some((p) => crosses(p.at, unit(p.normal), unit(p.up), p.width, p.height))) return true;
-    return this.ways.some((w) => {
-      const middle = add(w.sill, w.up, w.height / 2);
-      return (w.door !== null || sockets.some((s) => long(sub(s.at, middle)) < Math.max(1, s.size / 2))) && crosses(middle, w.through, w.up, w.width, w.height);
-    });
+    return this.ways.some((w) => this.shuts(w) && crosses(add(w.sill, w.up, w.height / 2), w.through, w.up, w.width, w.height));
+  }
+  /** Whether something shuts an opening: a door, or what is fastened there. */
+  private shuts(w: Doorway): boolean {
+    const middle = add(w.sill, w.up, w.height / 2);
+    return w.door !== null || this.form.sockets.some((s) => long(sub(s.at, middle)) < Math.max(1, s.size / 2));
+  }
+  /**
+   * Whether a line meets an opening of a drum that something shuts, anywhere in the thickness of its wall: the edges of an opening lie
+   * nearer to the axis than its middle, and a line that only grazes one says nothing about the wall.
+   */
+  private throughDrum(def: Extract<WallDef, { kind: 'drum' }>, cells: readonly WallCell[], from: V, dir: V): boolean {
+    const side = cross(def.axis, def.zero);
+    const r = sub(from, def.at);
+    const [a0, a1, d0, d1] = [dot(r, def.zero), dot(r, side), dot(dir, def.zero), dot(dir, side)];
+    const [a, b, c] = [d0 * d0 + d1 * d1, a0 * d0 + a1 * d1, a0 * a0 + a1 * a1];
+    const inner = def.radius - def.thick;
+    if (a < 1e-9 || c >= inner * inner) return false;
+    for (let i = 0; i <= 8; i++) {
+      const R = inner + (def.thick * i) / 8;
+      const t = (Math.sqrt(b * b - a * (c - R * R)) - b) / a;
+      const v = dot(r, def.axis) + t * dot(dir, def.axis);
+      if (Math.abs(v) > def.length / 2) continue;
+      const u = (Math.atan2(a1 + t * d1, a0 + t * d0) / DEG + 360) % 360;
+      if (cells.some(([u0, v0, u1, v1]) => u >= u0 && u <= u1 && v >= v0 && v <= v1)) continue;
+      const p = add(from, dir, t);
+      const near = [
+        ...this.ways.filter((w) => w.wall === def.id).map((w) => ({ off: long(sub(add(w.sill, w.up, w.height / 2), p)), shut: this.shuts(w) })),
+        ...this.form.panes.filter((x) => def.openings.includes(x.id)).map((x) => ({ off: long(sub(x.at, p)), shut: true })),
+      ].sort((x, y) => x.off - y.off)[0];
+      if (near?.shut) return true;
+    }
+    return false;
   }
 
   /** On foot from every doorway, seat and switch of a room to every other. */
   private wayThrough(): void {
     const { form } = this;
-    const doorways = this.ways.filter((w) => w.height >= HATCH && w.width >= 2 * CLOTHED.r);
+    const doorways = this.ways.filter((w) => w.height >= HATCH && w.width >= 2 * this.thing.world.clothed.r);
     for (const z of form.zones) {
       if (!z.up) continue;
       const up = unit(z.up);
@@ -527,13 +606,13 @@ class Check {
       if (places.length === 0 || places.length + uses.length < 2) continue;
       const solids = solidsAt(form, this.stateOf(z));
       // From the first of them one can stand at.
-      const start = places.find((x) => !this.blocks(solids, x.p, up, who, STEP)) ?? places[0]!;
+      const start = places.find((x) => !this.blocks(solids, this.floorAt(solids, x.p, up, who) ?? x.p, up, who)) ?? places[0]!;
       const been = this.walk(z, up, who, solids, start.p);
       if (been === null) {
         this.notes.push(`the room "${z.id}" is too large to be walked through here`);
         continue;
       }
-      for (const { name, p } of places) if (!been.some((q) => long(sub(q, p)) < 0.36)) this.fault('way', name, `cannot be walked to from ${start.name} by a body ${2 * who.r} m wide and ${who.h} m tall in the room "${z.id}"`);
+      for (const { name, p } of places) if (!been.some((q) => long(flat(sub(q, p), up)) < 0.36 && Math.abs(dot(sub(q, p), up)) < 0.6)) this.fault('way', name, `cannot be walked to from ${start.name} by a body ${2 * who.r} m wide and ${who.h} m tall in the room "${z.id}"`);
       for (const { u, at } of uses) if (!been.some((q) => long(sub(add(q, up, 1.4), at)) < (u.reach ?? 2))) this.fault('way', `use "${u.id}"`, `is out of reach from everywhere one can walk to in the room "${z.id}"`);
     }
   }
@@ -542,18 +621,7 @@ class Check {
   private walk(z: ZoneDef, up: V, who: Person, solids: readonly StandingSolid[], from: V): V[] | null {
     const GRID = 0.1;
     const [e1, e2] = across(up);
-    const down = add([0, 0, 0], up, -1);
-    const floorAt = (p: V): V | null => {
-      let best = Infinity;
-      const eye = add(p, up, STEP);
-      for (const s of solids) {
-        if (s.def.hullOnly) continue;
-        const t = through(s.body, eye, down);
-        if (t && t.into && t.near < 2 * STEP && dot(t.into.n, up) > STEEPEST) best = Math.min(best, t.near);
-      }
-      return best === Infinity ? null : add(eye, down, best);
-    };
-    const start = floorAt(from) ?? from;
+    const start = this.floorAt(solids, from, up, who) ?? from;
     const seen = new Set<string>();
     const been: V[] = [];
     const next: { i: number; j: number; p: V }[] = [{ i: 0, j: 0, p: start }];
@@ -567,7 +635,7 @@ class Check {
       if (!within(z, add(p, up, 0.5), 0.1) || this.blocks(solids, p, up, who)) continue;
       been.push(p);
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const q = floorAt(add(add(add(start, e1, (i + di) * GRID), e2, (j + dj) * GRID), up, height));
+        const q = this.floorAt(solids, add(add(add(start, e1, (i + di) * GRID), e2, (j + dj) * GRID), up, height), up, who);
         if (q) next.push({ i: i + di, j: j + dj, p: q });
       }
     }
@@ -581,22 +649,14 @@ class Check {
     return (this.skinAtRest ??= new Skin(this.pieces!.map((p, of) => ({ ...p.mesh, at: placeAt(this.form, p.joint, this.form.rest), of }))));
   }
 
-  /** The sides of solids one stands on inside a room. */
-  private readonly standing: { solid: StandingSolid; face: Face; up: V }[] = [];
+  /** The sides of solids one stands on. */
+  private readonly standing: { face: Face; up: V }[] = [];
 
   private floors(): void {
     const skin = this.restSkin();
-    for (const solid of this.rest) {
-      for (const face of solid.body.faces) {
-        const mid = face.corners.reduce<V>((s, p) => add(s, p, 1 / face.corners.length), [0, 0, 0]);
-        const up = this.uprightAt(mid);
-        if (dot(face.n, up) < STEEPEST) continue;
-        // A cushion gives, and nobody stands on one.
-        const spots = spread(face, 0.2, 20).filter((p) => this.form.zones.some((z) => within(z, add(p, up, 0.3), 0.05)) && !this.form.stations.some((s) => long(sub(p, s.at)) < (s.pose === 'lie' ? 1.2 : 0.6)) && !this.blocks(this.rest, p, up, { r: 0.1, h: 1.5 }));
-        if (spots.length === 0) continue;
-        this.standing.push({ solid, face, up });
-        this.meets(skin, spots, up, this.name(solid), 'floor');
-      }
+    for (const { solid, face, up, spots, most } of this.stoodOn()) {
+      this.standing.push({ face, up });
+      this.meets(skin, spots, up, this.name(solid), 'floor', most);
     }
     for (const d of this.form.drive) {
       if (d.when && Object.entries(d.when).some(([c, x]) => (this.form.rest[c] ?? 0) !== x)) continue;
@@ -606,13 +666,45 @@ class Check {
     }
   }
 
+  /** Every floor somebody gets to, in a room or out of doors, places on it with room to stand, and how far off it may be drawn. */
+  private stoodOn(): { solid: StandingSolid; face: Face; up: V; spots: V[]; most: number }[] {
+    const { form } = this;
+    // One walks about all of a ship, a pier or a house; onto a vehicle one climbs, from the ground, a ladder, a door or a seat.
+    const about = this.thing.kind === 'structure' || this.thing.kind === 'sea';
+    const all = this.rest.flatMap((solid) =>
+      (solid.def.hullOnly ? [] : solid.body.faces).flatMap((face) => {
+        const mid = centre(face.corners);
+        const up = this.uprightAt(mid);
+        if (dot(face.n, up) < this.person.walkable - 1e-3 || narrowest(face) < LEDGE) return [];
+        // A cushion gives, and nobody stands on one. An edge may be rounded.
+        const spots = spread(face, 0.2, 20)
+          .map((p) => add(p, unit(sub(mid, p)), Math.min(0.03, long(sub(mid, p)))))
+          .filter((p) => !form.stations.some((s) => long(sub(p, s.at)) < (s.pose === 'lie' ? 1.2 : 0.6)) && !this.blocks(this.rest, p, up, { r: 0.1, h: 1.5, step: 0.03 }));
+        const inside = spots.some((p) => form.zones.some((z) => within(z, add(p, up, 0.3), 0.05)));
+        return spots.length > 0 ? [{ solid, face, up, spots, most: inside || about ? TOUCH : BODYWORK, reached: inside || about }] : [];
+      }),
+    );
+    const from = [...form.ladders.flatMap((l) => [l.foot, l.head].flatMap((p) => (p ? [xf.apply(placeAt(form, l.on, form.rest), p)] : []))), ...form.doors.map((d) => d.at), ...form.stations.flatMap((s) => s.paths.map((p) => p.points[0]!))];
+    const ground = Math.min(0, ...this.rest.map((s) => Math.min(...s.body.points.map((p) => dot(p, this.up)))));
+    const near = (p: V, q: V, up: V): boolean => dot(sub(p, q), up) < CLIMB && long(flat(sub(p, q), up)) < 1;
+    for (const f of all) f.reached ||= f.spots.some((p) => dot(p, this.up) - ground < CLIMB || from.some((q) => near(p, q, f.up)));
+    for (let more = true; more; ) {
+      more = false;
+      for (const f of all) {
+        if (f.reached || !all.some((o) => o.reached && f.spots.some((p) => o.spots.some((q) => near(p, q, f.up))))) continue;
+        f.reached = more = true;
+      }
+    }
+    return all.filter((f) => f.reached);
+  }
+
   /** The floor that is seen is the floor that is stood on. */
-  private meets(skin: Skin, spots: readonly V[], up: V, where: string, what: string): void {
+  private meets(skin: Skin, spots: readonly V[], up: V, where: string, what: string, most = TOUCH): void {
     let [worst, bad, bare] = [0, 0, 0];
     for (const p of spots) {
       const off = skin.hits(add(p, up, 0.3), add([0, 0, 0], up, -1), 0.6).map((h) => 0.3 - h.at).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
       if (off === undefined) bare++;
-      else if (Math.abs(off) > TOUCH) {
+      else if (Math.abs(off) > most) {
         bad++;
         if (Math.abs(off) > Math.abs(worst)) worst = off;
       }
@@ -726,10 +818,11 @@ class Check {
     }
   }
 
-  /** On level ground the springs that carry it stand where the form draws them at rest, whatever it weighs there. */
+  /** At rest its wheels stand on the ground, and its springs where its weight on some world holds them. */
   private wheels(m: Extract<PartDef['modules'][number], { type: 'wheels' }>): void {
     const { form, thing } = this;
-    const loads: { id: string; at: V; k: number; travel: number }[] = [];
+    const tyre = thing.world.tyres[m.tyre]!;
+    const loads: { id: string; at: V; k: number; travel: number; foot: V }[] = [];
     for (const w of m.wheels) {
       const j = form.joints.find((x) => x.channel === `${w.id}.travel`);
       if (!j) {
@@ -739,24 +832,40 @@ class Check {
       const hub = placeAt(form, j.id, { ...form.rest, [j.channel]: 0 });
       const off = long(sub([hub[3]!, hub[7]!, hub[11]!], w.at));
       if (off > 0.02) this.fault('physics', `wheel "${w.id}"`, `rolls ${cm(off)} from where the form draws it, hanging free`);
-      loads.push({ id: w.id, at: w.at, k: w.spring, travel: jointPosition(j, form.rest[j.channel] ?? 0) });
+      const travel = jointPosition(j, form.rest[j.channel] ?? 0);
+      const rest = placeAt(form, j.id, form.rest);
+      // The tyre gives under the load that has pressed its spring in.
+      const reach = tyre.radius - (w.spring * travel) / tyre.stiffness;
+      loads.push({ id: w.id, at: w.at, k: w.spring, travel, foot: add([rest[3]!, rest[7]!, rest[11]!], this.up, -reach) });
+    }
+    // A road vehicle is drawn over the ground it stands on. Any other stands on a plane of its own, level or not.
+    const plane = thing.kind === 'ground' ? { n: this.up, d: 0 } : planeThrough(loads.map((l) => l.foot), this.up);
+    if (plane) {
+      for (const { id, foot } of loads) {
+        const off = dot(foot, plane.n) - plane.d;
+        if (Math.abs(off) > 0.02) this.fault('physics', `wheel "${id}"`, `at rest it ends ${cm(Math.abs(off))} ${off > 0 ? 'over' : 'under'} the ground${thing.kind === 'ground' ? '' : ' the others stand on'}`);
+      }
     }
     if (loads.length < 3) return;
-    // Spring forces k (z + a x + b y) that hold a weight of 1 over the centre of mass.
-    const [cx, cy] = [thing.part.comOffset[0], thing.part.comOffset[1]];
-    const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-    for (const { at, k } of loads) {
-      const row = [1, at[0] - cx, at[1] - cy];
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) A[r]![c]! += k * row[r]! * row[c]!;
-    }
-    const s = solve3(A, [1, 0, 0]);
-    if (!s) return;
-    const perG = loads.map(({ at }) => s[0]! + s[1]! * (at[0] - cx) + s[2]! * (at[1] - cy));
-    // Which world it was drawn on is its author's to choose.
-    const g = Math.max(0, perG.reduce((n, x, i) => n + x * loads[i]!.travel, 0) / perG.reduce((n, x) => n + x * x, 0));
-    loads.forEach(({ id, travel }, i) => {
-      const off = travel - perG[i]! * g;
-      if (Math.abs(off) > 0.02) this.fault('physics', `wheel "${id}"`, `at rest it stands ${cm(Math.abs(off))} too ${off > 0 ? 'high' : 'low'} for level ground and the weight on it`);
+    const n = plane?.n ?? this.up;
+    const [e1, e2] = across(n);
+    /** How far a mass presses each spring in for a unit of gravity: k (z + a x + b y) holds it over its middle. */
+    const pressed = (mass: number, middle: V): number[] | null => {
+      const rows = loads.map(({ at }) => [1, dot(sub(at, middle), e1), dot(sub(at, middle), e2)]);
+      const A = [0, 1, 2].map((r) => [0, 1, 2].map((c) => loads.reduce((s, { k }, i) => s + k * rows[i]![r]! * rows[i]![c]!, 0)));
+      const s = solve3(A, [mass, 0, 0]);
+      return s && rows.map((row) => s[0] + s[1] * row[1]! + s[2] * row[2]!);
+    };
+    // Which world it was drawn on, and whether with full tanks, is its author's to choose.
+    const { dryMass, comOffset, resources = [] } = thing.part;
+    const full = dryMass + resources.reduce((s, r) => s + r.capacity, 0);
+    const middle = resources.reduce<V>((s, r) => add(s, [0, r.tankBottomY + r.tankHeight / 2, 0], r.capacity / full), add([0, 0, 0], comOffset, dryMass / full));
+    const worst = (off: readonly number[]): number => Math.max(...off.map(Math.abs));
+    const off = [pressed(dryMass, comOffset), pressed(full, middle)]
+      .flatMap((per) => (per ? thing.world.gravities.map((g) => loads.map((l, i) => l.travel - per[i]! * g)) : []))
+      .reduce<number[] | null>((best, x) => (best && worst(best) <= worst(x) ? best : x), null);
+    off?.forEach((x, i) => {
+      if (Math.abs(x) > 0.02) this.fault('physics', `wheel "${loads[i]!.id}"`, `at rest its spring is pressed in ${cm(Math.abs(x))} too ${x > 0 ? 'far' : 'little'} for the weight on it, on whichever world comes nearest`);
     });
   }
 
@@ -767,6 +876,9 @@ class Check {
     const keel = Math.min(...this.rest.map((s) => s.body.min[2]));
     const off = keel - (part.comOffset[2] - m.kg);
     if (Math.abs(off) > 0.05) this.fault('physics', 'module "hull"', `her keel is drawn ${cm(Math.abs(off))} ${off > 0 ? 'over' : 'under'} where her centre of mass and "kg" put it`);
+    // Her own origin is on the still water.
+    const water = part.comOffset[2] - m.kg + draught;
+    if (Math.abs(water) > 0.05) this.fault('physics', 'module "hull"', `she floats with the water ${cm(Math.abs(water))} ${water > 0 ? 'over' : 'under'} the line she is drawn at (z = 0)`);
     const sinks = part.dryMass / (SEA_WATER * length * beam * cwp);
     if (sinks > draught + 0.05) this.fault('physics', 'module "hull"', `her weight sinks a waterplane of ${length} x ${beam} m by ${sinks.toFixed(2)} m, and she is to draw ${draught} m`);
   }
@@ -819,6 +931,30 @@ export function budgetOf({ part, kind }: Pick<Thing, 'part' | 'kind'>): Budget {
   if (kind === 'aircraft') return BUDGETS.aircraft;
   if (kind === 'ground') return zones.length > 0 ? BUDGETS.module : BUDGETS.car;
   return zones.length > 0 || longest > 4 ? BUDGETS.module : BUDGETS.car;
+}
+
+const centre = (points: readonly V[]): V => points.reduce<V>((s, p) => add(s, p, 1 / points.length), [0, 0, 0]);
+
+/** The least width of a side of a body, m. */
+function narrowest({ n, corners }: Face): number {
+  return Math.min(
+    ...corners.map((c, i) => {
+      const inward = cross(n, unit(sub(corners[(i + 1) % corners.length]!, c)));
+      return Math.max(...corners.map((p) => dot(sub(p, c), inward)));
+    }),
+  );
+}
+
+/** The plane that lies nearest to some points, facing up; null when they are too few for one. */
+function planeThrough(points: readonly V[], up: V): { n: V; d: number } | null {
+  if (points.length < 3) return null;
+  const [e1, e2] = across(up);
+  const mid = centre(points);
+  const rows = points.map((p) => [1, dot(sub(p, mid), e1), dot(sub(p, mid), e2)]);
+  const s = solve3([0, 1, 2].map((r) => [0, 1, 2].map((c) => rows.reduce((x, row) => x + row[r]! * row[c]!, 0))), [0, 1, 2].map((r) => rows.reduce((x, row, i) => x + row[r]! * dot(sub(points[i]!, mid), up), 0)));
+  if (!s) return null;
+  const n = unit(add(add(up, e1, -s[1]), e2, -s[2]));
+  return { n, d: dot(n, add(mid, up, s[0])) };
 }
 
 /** Three equations with three unknowns; null when they have no one answer. */

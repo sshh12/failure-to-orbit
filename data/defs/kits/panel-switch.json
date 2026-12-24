@@ -1,7 +1,7 @@
 {
-  "$comment": "A box with a lamp and a lever on a wall behind it, at the wall and looking along +Y. It gives the drive of `joint` the order `to`, and `back` when that is done: positions, or presets of the drive. The lamp's mark is `lamp`.",
+  "$comment": "A box with a lamp and a lever on a wall behind it, at the wall and looking along +Y. It gives the drive of `joint` the order `to`, and `back` when that is done: positions, or presets of the drive. The lamp's mark is `lamp`. `zone`: the room it is in, null out of doors.",
   "id": "panel-switch",
-  "params": { "label": "Door", "joint": "door", "to": "open", "back": "shut" },
+  "params": { "zone": null, "label": "Door", "joint": "door", "to": "open", "back": "shut" },
   "form": {
     "uses": [
       { "id": "", "at": [0, 0.08, 0], "verb": "work", "label": "$label", "set": [{ "joint": "$joint", "to": "$to" }], "back": { "label": "$label", "set": [{ "joint": "$joint", "to": "$back" }] } }
@@ -14,9 +14,9 @@
     ]
   },
   "look": [
-    { "piece": "box", "at": [0, 0.025, 0], "material": "panel-white", "args": { "size": [0.16, 0.05, 0.24], "chamfer": 0.008 } },
-    { "piece": "lamp-body", "at": [0, 0.065, 0.07], "materials": { "body": "steel-dark", "lens": "lamp-white" }, "args": { "size": [0.05, 0.03, 0.05] } },
-    { "piece": "box", "at": [0, 0.056, -0.04], "material": "steel-dark", "args": { "size": [0.05, 0.016, 0.1] } },
-    { "piece": "rod", "material": "paint-amber", "args": { "from": [0, 0.055, -0.02], "to": [0, 0.095, -0.06], "radius": 0.011 } }
+    { "piece": "box", "zone": "$zone", "at": [0, 0.025, 0], "material": "panel-white", "args": { "size": [0.16, 0.05, 0.24], "chamfer": 0.008 } },
+    { "piece": "lamp-body", "zone": "$zone", "at": [0, 0.065, 0.07], "materials": { "body": "steel-dark", "lens": "lamp-white" }, "args": { "size": [0.05, 0.03, 0.05] } },
+    { "piece": "box", "zone": "$zone", "at": [0, 0.056, -0.04], "material": "steel-dark", "args": { "size": [0.05, 0.016, 0.1] } },
+    { "piece": "rod", "zone": "$zone", "material": "paint-amber", "args": { "from": [0, 0.055, -0.02], "to": [0, 0.095, -0.06], "radius": 0.011 } }
   ]
 }
