@@ -58,6 +58,7 @@ import { FrameTable } from './frames';
 import { handOver, type Handlers } from './handlers';
 import { inflate } from './inflate';
 import { People } from './people';
+import { ownBodyFor } from './personRing';
 import { Viewing } from './view';
 
 /** The device identity a session authenticates with (src/client/identity). */
@@ -667,7 +668,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // (THE SERVER'S SCHEDULE IS ON THE STREAM: protocol 9's `stepped` records, which every server this session can be
     // seated by sends - one of protocol 8 is refused at the hello. The replica's settled ticks follow it: request
     // contact-docking-6; the host's stream since universe-directory's 261948cd.)
-    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true });
+    this.replica = new PredictingReplica(this.deps, this.accountId, { ringTicks: Math.round((opts.ringSeconds ?? 1) * TICKS_PER_SECOND), tailTicks: Math.round((opts.tailSeconds ?? 6) * TICKS_PER_SECOND), ...(opts.ringStride !== undefined ? { ringStride: opts.ringStride } : {}), ...(opts.copier ? { copier: opts.copier } : {}), foresee: this.holdForeseen, followSchedule: true, frameOf: (n) => this.frameOf(n), canonicalCut: opts.canonicalCut ?? true, ownBody: ownBodyFor({ accountId: this.accountId, deps: this.deps, island: () => this.replica.island }) });
     this.plan = new Planning(this.frames);
     this.near = new NearSet(this.frames, this.policy, opts.defs, this.census, () => this.scheduler.now(), this.rules.limits, this.frameTable, (craft, part) => this.partPlace(craft, part));
     this.far = this.near;
@@ -2264,6 +2265,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
     // down is served by it as well - the replica it was about is replaced.)
     this.resyncStanding = null;
     this.resyncKept = null;
+    this.near.saidAnew(this.scheduler.now());
     // (What the server said provisionally of ticks this island has not come to is taken back first: `takeBack`.)
     const back = this.takeBack(m.tick);
     const saidBefore = this.resynced;
@@ -2415,7 +2417,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
           this.census.forgetRelevant();
           this.net.census.set(this.census.get());
           this.near.clear();
-        }
+        } else this.near.saidAnew(this.scheduler.now());
         return;
       case 'near': {
         const island = this.replica.island;
@@ -3032,7 +3034,7 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
       },
       subscribe: (change: Subscriptions) => this.driver.enter((s) => s.subscribe(change)),
       rename: (craftId, name) => manage({ kind: 'thing', craft: craftId, name }),
-      abandon: (craftId, scrap = false) => (scrap ? manage({ kind: 'scrap', craft: craftId }) : Promise.resolve(refused('A ship cannot be left ownerless: it can only be scrapped'))),
+      abandon: (craftId) => manage({ kind: 'scrap', craft: craftId }),
       prepare: (request) => manage({ kind: 'prepare', vehicle: request.vehicleId, site: request.site, pad: request.pad === '' ? null : request.pad, name: request.name, access: request.access }),
       quick: (phrase, toAccountId) => this.driver.enter((s) => s.quick(phrase, toAccountId)),
     };

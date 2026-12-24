@@ -2354,6 +2354,8 @@ export class IslandStream implements HostListener {
       if (why !== null) {
         const enter = islandEnterOf(this.host, islandId);
         if (enter) island(enter);
+        // (With an island its session is told anew what is near.)
+        f.nearSet.clear();
         f.enters.set(why, (f.enters.get(why) ?? 0) + 1);
         const left = f.islandId;
         f.islandId = islandId;

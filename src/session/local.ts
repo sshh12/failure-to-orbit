@@ -1940,12 +1940,22 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.flushStores();
         return Promise.resolve(OK);
       },
-      abandon: (craftId, scrap = false) => {
-        const done = this.directory.abandon(PILOT_ACCOUNT, craftId, scrap);
+      abandon: (craftId) => {
+        const row = [...this.directory.vessels.values()].find((r) => r.status !== 'tombstone' && r.crafts.some((c) => c.craftId === craftId && c.ownerId === PILOT_ACCOUNT));
+        if (!row) return Promise.resolve(refused('No such craft of this account'));
+        if (row.crafts.every((c) => c.craftId === craftId || c.ownerId === null)) {
+          // (Whoever sits in what goes gets up first: a craft on its pad is back in the hangar with that. Nor does the picture stay with it.)
+          if (this.seatedIn() === row.id) void this.universe.detach();
+          if (this.active?.id === row.id) {
+            this.active = null;
+            this.mission = null;
+          }
+        }
+        if (this.directory.vessels.has(row.id)) this.directory.abandon(PILOT_ACCOUNT, craftId, true);
         this.universeHost.settle();
         this.touch();
         this.flushStores();
-        return Promise.resolve(done ? OK : refused('No such craft of this account, or a pilot is seated in it'));
+        return Promise.resolve(OK);
       },
       // (Its own pads are free whenever a launch asks for them: nothing is gained by holding one.)
       prepare: () => Promise.resolve(refused('Practice keeps no vehicle standing ready: launch it when you want it')),

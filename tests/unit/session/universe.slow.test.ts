@@ -435,15 +435,29 @@ describe('the stores of a LocalSession', () => {
     expect(ships.find((x) => x.vesselId === own)).toMatchObject({ sessionState: 'idle', flownBy: null, bodyId: 'earth', surface: null });
     expect(ships.find((x) => x.vesselId === own)!.orbit!.periapsisAltitude).toBeGreaterThan(250_000);
     expect(ships.find((x) => x.vesselId === own)!.expiry.atWallMs).toBeNull();
-    // The feed has the launch; renaming a craft is in the census and in the snapshot; an abandoned craft is no longer the account's.
+    // The feed has the launch; renaming a craft is in the census and in the snapshot; an abandoned craft is gone.
     expect(st.feed.get().at(-1)).toMatchObject({ kind: 'launch', vesselIds: [pad.vesselId], provisional: false });
     expect(await sim.universe.rename(pad.vesselId, 'Renamed')).toEqual({ ok: true });
     expect(st.census.get().get(pad.vesselId)!.name).toBe('Renamed');
     expect(byId(sim.peek(), pad.vesselId)!.name).toBe('Renamed');
     expect((await sim.universe.rename('nobody', 'x')).ok).toBe(false);
     expect(await sim.universe.abandon('second')).toEqual({ ok: true });
-    expect(st.census.get().get('second')!.ownerIds).toEqual([null]);
+    expect(st.census.get().has('second')).toBe(false);
+    expect(byId(sim.peek(), 'second')).toBeUndefined();
     expect(st.ships.get().map((x) => x.vesselId)).not.toContain('second');
+    expect(inconsistencies(sim)).toEqual([]);
+    // The one the pilot sits in as well: nobody is seated then, and the universe runs on.
+    expect(await sim.universe.abandon(pad.vesselId)).toEqual({ ok: true });
+    for (let k = 0; k < 240; k++) sim.advance(1 / 60);
+    expect(sim.peek().activeVesselId).toBeNull();
+    expect(st.ships.get().map((x) => x.vesselId)).toEqual([own]);
+    // In orbit as on the pad.
+    expect(ok(await sim.universe.attach(own)).vesselId).toBe(own);
+    expect(await sim.universe.abandon(own)).toEqual({ ok: true });
+    for (let k = 0; k < 240; k++) sim.advance(1 / 60);
+    expect(sim.peek().activeVesselId).toBeNull();
+    expect(sim.peek().vessels).toEqual([]);
+    expect(st.ships.get()).toEqual([]);
     expect(inconsistencies(sim)).toEqual([]);
   });
 });

@@ -626,6 +626,21 @@ export class NearSet extends FarSet {
     return out.sort((a, b) => a.order - b.order).map((o) => o.vessel);
   }
 
+  /**
+   * The server says anew what is near, from nothing: with every island it sends, and to a socket that came back. It has forgotten
+   * what it told before, so it will not say either that something left: what rests here and is not named again is dropped like
+   * whatever is sampled no more.
+   */
+  saidAnew(nowMs: number): void {
+    this.told.clear();
+    this.names++;
+    for (const t of this.tracks.values()) {
+      if (!t.resting) continue;
+      t.resting = false;
+      t.heardMs = nowMs;
+    }
+  }
+
   /** Drop what no sample names any more, at `nowMs`. What came to rest is not sampled and stays until it is said to have left. True when the list changed. */
   prune(nowMs: number): boolean {
     let changed = false;

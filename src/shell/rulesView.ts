@@ -189,7 +189,7 @@ export function rulesView(rules: UniverseRules, fmt: Pick<NumberFormat, 'number'
           line('expiry.structureRetention', isNever(e.structureRetention) ? 'Stations and structures are kept for ever.' : `Stations and structures, and what is docked to one, are kept for ${span(e.structureRetention)} after the last visit of any owner aboard.`),
           line('expiry.shipSlots', `You can own ${n(e.shipSlots)} ships and, apart from them, ${n(e.structureSlots)} structures. A ship you abandon while it is docked still counts until its station is gone. One launch more is refused and told which of them you left longest ago; nothing is removed for it.`),
           line('', 'A docked ship is never removed alone, and the visits of any owner aboard keep all of it.'),
-          line('', "A ship past its time stays where it is: come back before anybody has taken it and it is simply yours again. A ship you abandon is nobody's at once. Whoever boards a ship that is nobody's has it."),
+          line('', "A ship past its time stays where it is: come back before anybody has taken it and it is simply yours again. A ship you abandon is gone at once; one that is docked, or that another pilot sits in, stays and is nobody's. Whoever boards a ship that is nobody's has it."),
           line(
             'expiry.pressureStart',
             never
