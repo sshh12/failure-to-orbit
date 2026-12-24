@@ -62,6 +62,8 @@ export interface DefSource {
   list(): Promise<string[]>;
   /** Parsed JSON content, or undefined when the file does not exist. */
   read(path: string): Promise<unknown | undefined>;
+  /** Told of what loads and looks like a slip, with its file: only who writes the files can say. */
+  warn?(what: string): void;
 }
 
 export class DefError extends Error {
@@ -149,6 +151,7 @@ export function overlayDefSource(base: DefSource, overlay: DefSource, dirs: read
       const found = await first.read(path);
       return found !== undefined ? found : second.read(path);
     },
+    warn: (what) => (overlay.warn ?? base.warn)?.(what),
   };
 }
 
@@ -667,7 +670,7 @@ async function withThings(source: DefSource, files: string[], parts: Record<stri
     lamps: Array.isArray(lamps) ? new Set((lamps as { id: string }[]).map((l) => l.id)) : undefined,
   };
   const out = { ...parts };
-  for (const id of Object.keys(things).sort()) out[id] = asDefError(() => composeThing(id, things[id]!, kits, known, parts[id]));
+  for (const id of Object.keys(things).sort()) out[id] = asDefError(() => composeThing(id, things[id]!, kits, known, parts[id], (what) => source.warn?.(what)));
   return out;
 }
 

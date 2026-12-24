@@ -2,23 +2,27 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary, PartDef } from '@/core/contracts/defs';
 import type { FormDef, FormSource, KitDef, LookPiece, LookSource, PartChannels, SolidDef } from '@/core/contracts/form';
 import { fsDefSource } from '@/core/defs/fsSource';
+import { hashLibrary } from '@/core/defs/hash';
 import { DefError, loadDefs, resolveRefs, type DefSource } from '@/core/defs/loader';
 import { partIdentity, vehicleIdentity } from '@/core/defs/simProjection';
 import { expandForm, expandLook } from '@/core/defs/things';
 import { jointPose, posePoint } from '@/core/form/pose';
 import { zoneAt } from '@/core/form/zones';
+import { DEFAULT_ACCESS, type Crew } from '@/core/contracts/things';
 import type { Vec3Tuple } from '@/core/math/vec3';
+import { crewView, mayUse } from '@/core/rights';
 
 type Json = Record<string, unknown>;
 const files = fsDefSource();
 const kits: Record<string, KitDef> = {};
 let lib: DefLibrary;
+const slips: string[] = [];
 
 /** A file as the loader hands it on, without what is said about it. */
 const read = async (f: string): Promise<unknown> => resolveRefs(await files.read(f), f, files);
 
 beforeAll(async () => {
-  lib = await loadDefs(files);
+  lib = await loadDefs({ ...files, warn: (what) => slips.push(what) });
   for (const f of await files.list()) if (f.startsWith('kits/')) kits[f.slice(5, -5)] = (await read(f)) as KitDef;
 });
 
@@ -148,19 +152,54 @@ describe('a thing on wheels', () => {
   it('lets one in by its half doors when they are open and not when they are shut', () => {
     const form = lib.parts['jeep']!.form!;
     for (const [door, joint] of [['left', 'door-l'], ['right', 'door-r']] as const) {
-      // Over the tub's edge, up to the seat: 0.85 m of a person bent down to sit.
-      expect(caught(form, door, { [joint]: 0 }, 0.35, 0.4, 0.3), `${door} shut`).toBeGreaterThan(0);
-      const open = solidsOf(form, { [joint]: 70 });
-      const seat = form.stations.find((s) => s.paths[0]!.door === door)!;
-      const way = seat.paths[0]!.points;
-      for (let t = 0; t <= 1; t += 0.05) for (const z of [0.12, 0.4, 0.7]) expect(filled(open, [way[1]![0] + (way[2]![0] - way[1]![0]) * t, way[1]![1] + (way[2]![1] - way[1]![1]) * t, way[1]![2] + z]), `${door} at ${t}`).toBe(false);
+      const [, from, to] = form.stations.find((s) => s.paths[0]!.door === door)!.paths[0]!.points as [Vec3Tuple, Vec3Tuple, Vec3Tuple];
+      // Over the sill and down to the seat: from the hips to the crown of a person bent to get in.
+      const met = (deg: number): number => {
+        const solids = solidsOf(form, { [joint]: deg });
+        let hit = 0;
+        for (let t = 0; t <= 1; t += 0.05) for (const z of [0.05, 0.3, 0.55, 0.8]) if (filled(solids, [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t + z])) hit++;
+        return hit;
+      };
+      expect(met(70), `${door} open`).toBe(0);
+      expect(met(0), `${door} shut`).toBeGreaterThan(0);
     }
   });
 
-  it('is a car anybody may drive, heavier by its petrol, that a heavier one takes the place of', () => {
+  it('has room for a tall person in each seat, and the driver has the wheel in hand', () => {
+    const form = lib.parts['jeep']!.form!;
+    const solids = solidsOf(form, {});
+    for (const { id, eye, at } of form.stations) {
+      // From the hips to the crown, which is 0.12 m over the eyes, with a hand's breadth of air.
+      for (let z = at[2]; z <= eye[2] + 0.12 + 0.04; z += 0.02) for (const x of [-0.1, 0, 0.1]) expect(filled(solids, [eye[0] + x, eye[1], z]), `${id} at ${z.toFixed(2)}`).toBe(false);
+    }
+    const driver = form.stations.find((s) => s.helm)!;
+    expect(driver.handsOn).toBe('handwheel');
+    const hub = form.joints.find((j) => j.id === 'handwheel')!;
+    for (const [i, side] of [-1, 1].entries()) {
+      const hand = driver.hands![i]!;
+      expect(Math.hypot(...minus(hand, hub.at)), 'on the rim').toBeCloseTo(0.19, 2);
+      expect(Math.sign(hand[0] - hub.at[0]), 'left hand left').toBe(side);
+      // An arm is 0.55 m long to the wrist; the shoulders are 0.47 m over the hips.
+      expect(Math.hypot(...minus(hand, [driver.at[0] + side * 0.19, driver.at[1], driver.at[2] + 0.47]))).toBeLessThan(0.55);
+      expect(filled(solids, driver.feet![i]!), 'feet on the floor, not in it').toBe(false);
+    }
+    // Who only rides along has nothing to hold.
+    expect(form.stations.filter((s) => !s.helm).every((s) => s.hands === null && s.handsOn === undefined)).toBe(true);
+  });
+
+  it('is its owner\'s: a crew mate may take it, a stranger may not', () => {
+    const jeep = lib.vehicles['jeep']!;
+    const crew: Crew = { format: 1, id: 'crew-1', name: 'Ours', members: { ann: 'lead', ben: 'member' }, invited: {} };
+    const parked = { owner: 'ann', access: jeep.access ?? DEFAULT_ACCESS[jeep.kind] };
+    for (const act of ['use', 'take'] as const) {
+      expect(mayUse('ben', parked, act, crewView([crew])), `a crew mate: ${act}`).toBe(true);
+      expect(mayUse('cat', parked, act, crewView([crew])), `a stranger: ${act}`).toBe(false);
+    }
+  });
+
+  it('is driven from one seat on the petrol it carries, and a heavier one takes its place', () => {
     const jeep = lib.vehicles['jeep']!;
     expect(jeep.kind).toBe('ground');
-    expect(jeep.access).toEqual({ use: 'anyone', take: 'anyone', edit: 'owner' });
     const def = lib.parts[jeep.parts[0]!.def]!;
     expect(def.form!.stations.filter((s) => s.helm).map((s) => s.profile)).toEqual(['road']);
     // The fuel it burns is one it carries.
@@ -219,6 +258,41 @@ describe('a room with doors', () => {
     for (const s of made.form.solids) if (s.kind === 'hull') expect(s.points.length).toBeLessThanOrEqual(28);
     expect(made.warnings).toEqual([]);
     expect(expandForm({ ...crossing, walls: crossing.walls!.slice(0, 2) }, kits).warnings).toEqual([expect.stringContaining('"a.door"')]);
+  });
+});
+
+describe('walls and floors in a kit that is turned', () => {
+  const env = { min: [-9, -9, -9] as Vec3Tuple, max: [9, 9, 9] as Vec3Tuple };
+  /** A wall of 4 m with its doorway at the very end, and a floor with a well along its edge. */
+  const corner: KitDef = {
+    id: 'corner',
+    params: {},
+    form: {
+      walls: [{ id: 'wall', kind: 'flat', at: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1], size: [4, 2.5], thick: 0.2, surface: 'panel', openings: ['door'] }],
+      doors: [{ id: 'door', zoneA: '', zoneB: '', at: [3.55, 0, 0], up: [0, 0, 1], width: 0.9, height: 2, joint: null }],
+      drive: [{ id: 'floor', surface: 'steel', outline: [[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0]], holes: [[[1, 1, 0], [3, 1, 0], [3, 3, 0], [1, 3, 0]]] }],
+    },
+  };
+  const area = (p: readonly Vec3Tuple[]): number => Math.hypot(...p.reduce<Vec3Tuple>((s, a, i) => crossed(a, p[(i + 1) % p.length]!).map((c, k) => c + s[k]!) as Vec3Tuple, [0, 0, 0])) / 2;
+
+  it('stand as they are drawn, whatever the angle', () => {
+    for (let deg = 0; deg < 360; deg++) {
+      for (const axis of [1, 2]) {
+        const rotDeg: Vec3Tuple = [0, axis === 1 ? deg : 0, axis === 2 ? deg : 0];
+        const { form } = expandForm({ id: 'x', envelope: env, kits: [{ kit: 'corner', as: 'c', at: [0.3, 0.1, 0], rotDeg }] }, { corner });
+        expect(form.solids.length, `the wall and its lintel, turned by ${rotDeg.join(' ')}`).toBe(2);
+        expect(form.drive.reduce((s, d) => s + area(d.outline), 0), `the floor less its well, turned by ${rotDeg.join(' ')}`).toBeCloseTo(8, 1);
+        for (const d of form.drive) expect(area(d.outline), `no patch is a line, turned by ${rotDeg.join(' ')}`).toBeGreaterThan(0.001);
+      }
+    }
+  });
+
+  it('a round wall may be opened a hair beside a seam, and an end without a door is shut', () => {
+    const drum = (from: number): FormDef =>
+      expandForm({ id: 'x', envelope: env, walls: [{ id: 'drum', kind: 'drum', at: [0, 0, 0], axis: [0, 1, 0], zero: [1, 0, 0], radius: 2.2, length: 6, wedges: 24, thick: 0.2, surface: 'panel', openings: [[from, -1, 45, 1]] }] }, {}).form;
+    for (const from of [14.999, 15, 15.002]) expect(drum(from).solids.length, `from ${from}`).toBe(26);
+    const end = expandForm({ id: 'x', envelope: env, walls: [{ id: 'end', kind: 'disc', at: [0, 3, 0], out: [0, 1, 0], up: [0, 0, 1], radius: 2.2, thick: 0.2, surface: 'panel', openings: [] }] }, {}).form;
+    for (const [x, z] of [[0, 0], [1.4, 0], [0, 1.9], [-1.2, -1.2]] as const) expect(filled(solidsOf(end, {}), [x, 2.9, z]), `${x} ${z}`).toBe(true);
   });
 });
 
@@ -325,6 +399,12 @@ describe('a look', () => {
   };
   const jeep = async (): Promise<ReturnType<typeof expandForm>> => expandForm((await read('things/jeep/form.json')) as FormSource, kits);
 
+  it('is no reason to turn a page away, and a shape is', () => {
+    const other = (change: (jeep: PartDef) => PartDef): string => hashLibrary({ ...lib, parts: { ...lib.parts, jeep: change(lib.parts['jeep']!) } });
+    expect(other((p) => ({ ...p, look: { form: 'jeep', model: { baked: 'x' }, paint: {}, sounds: [], lamps: [], screens: [] } }))).toBe(hashLibrary(lib));
+    expect(other((p) => ({ ...p, form: { ...p.form!, solids: p.form!.solids.slice(1) } }))).not.toBe(hashLibrary(lib));
+  });
+
   it('brings the wheels and seats of its form, unless it draws its own', async () => {
     const of = async (s: LookSource): Promise<string[]> => (expandLook(s, await jeep()).model as { kit: LookPiece[] }).kit.map((p) => `${p.piece}${p.mirrored ? ' mirrored' : ''}${p.on ? ` on ${p.on}` : ''}`);
     const all = await of(look);
@@ -371,8 +451,8 @@ describe('a wrong file is refused by its place', () => {
     ['a solid on a joint there is not', ({ form }) => (list(form, 'solids')[3]!['on'] = 'door'), FORM, /solids\[3\].*"on" names the joint "door"/],
     ['a box without a size', ({ form }) => delete list(form, 'solids')[1]!['size'], FORM, /solids\[1\].*"size" must be three lengths over 0, got nothing/],
     ['a surface there is not', ({ form }) => (list(form, 'solids')[0]!['surface'] = 'stel'), FORM, /solids\[0\].*no surface "stel"/],
-    ['a hull that is a sheet', ({ form }) => list(form, 'solids').push({ kind: 'hull', surface: 'steel', points: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]] }), FORM, /solids\[6\].*one plane/],
-    ['a hull of too many corners', ({ form }) => list(form, 'solids').push({ kind: 'hull', surface: 'steel', points: Array.from({ length: 33 }, (_, i) => [i, i * i, 1]) }), FORM, /solids\[6\].*at most 32, got 33/],
+    ['a hull that is a sheet', ({ form }) => list(form, 'solids').push({ kind: 'hull', surface: 'steel', points: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]] }), FORM, /solids\[10\].*one plane/],
+    ['a hull of too many corners', ({ form }) => list(form, 'solids').push({ kind: 'hull', surface: 'steel', points: Array.from({ length: 33 }, (_, i) => [i, i * i, 1]) }), FORM, /solids\[10\].*at most 32, got 33/],
     ['too many solids', ({ form }) => { for (let i = 0; i < 400; i++) list(form, 'solids').push({ kind: 'box', surface: 'steel', at: [0, 0, 0], size: [1, 1, 1] }); }, FORM, /"solids".*400 is the most/],
     ['a rest outside a range', ({ form }) => ((form['rest'] as Json)['w-rear-l.travel'] = 0.5), FORM, /"rest": "w-rear-l\.travel" puts the joint "w-rear-l\.travel" at 0\.5/],
     ['a rest of nothing', ({ form }) => ((form['rest'] as Json)['w-raer-l.travel'] = 0.1), FORM, /"rest".*"w-raer-l\.travel"/],
@@ -381,6 +461,7 @@ describe('a wrong file is refused by its place', () => {
     ['a floor that crosses itself', ({ form }) => { const o = list(form, 'drive')[0]!['outline'] as number[][]; o.push([0.4, -2.3, 0.95], [-0.7, 0, 0.95]); }, FORM, /drive "bed".*crosses itself/],
     ['a wall round no such door', ({ form }) => (form['walls'] = [{ id: 'w', kind: 'flat', at: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1], size: [1, 1], thick: 0.1, surface: 'steel', openings: ['hatch'] }]), FORM, /walls "w".*"openings" names the door or pane "hatch"/],
     ['a wall its door is not in', ({ form }) => (form['walls'] = [{ id: 'w', kind: 'flat', at: [5, 5, 5], u: [1, 0, 0], v: [0, 0, 1], size: [1, 1], thick: 0.1, surface: 'steel', openings: ['left'] }]), FORM, /walls "w".*"left" does not touch it/],
+    ['a wall as thin as paper', ({ form }) => (form['walls'] = [{ id: 'w', kind: 'flat', at: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1], size: [1, 1], thick: 0.0001, surface: 'steel', openings: [] }]), FORM, /walls "w".*no body/],
     ['a drive of no joint', ({ physics }) => (named(physics, 'modules', 'tailgate')['joint'] = 'boot'), PHYSICS, /modules "tailgate".*names the joint "boot"/],
     ['a handle nothing moves for', ({ physics }) => (physics['modules'] = list(physics, 'modules').filter((m) => m['id'] !== 'tailgate')), PHYSICS, /no "drive" moves the joint "tailgate"/],
     ['a latch at no mark', ({ physics }) => (named(physics, 'modules', 'hitch')['at'] = 'hook'), PHYSICS, /modules "hitch".*names the mark "hook"/],
@@ -401,6 +482,22 @@ describe('a wrong file is refused by its place', () => {
     expect(refused).toBeInstanceOf(DefError);
     expect((refused as DefError).message).toMatch(says);
     expect((refused as DefError).file).toBe(file);
+  });
+
+  it('a door in front of a wall without an opening is let pass, and whoever wrote it is told', async () => {
+    const wall = (openings: string[]): Json => ({ id: 'side', kind: 'flat', at: [-0.76, 1, 0.95], u: [0, -1, 0], v: [0, 0, 1], size: [2, 0.85], thick: 0.05, surface: 'steel', openings });
+    const told = async (openings: string[]): Promise<string[]> => {
+      const all: Record<string, unknown> = { ...world };
+      for (const f of await files.list()) if (/^(kits\/|things\/jeep\/|surfaces\.json|resources\.json)/.test(f)) all[f] = await files.read(f);
+      (all[FORM] as Json)['walls'] = [wall(openings)];
+      const said: string[] = [];
+      await loadDefs({ ...memory(all), warn: (what) => said.push(what) });
+      return said;
+    };
+    expect(await told(['left'])).toEqual([expect.stringMatching(/things\/jeep\/form\.json: doors "right": no wall/)]);
+    expect(await told([])).toHaveLength(2);
+    // And the game's own files have none.
+    expect(slips).toEqual([]);
   });
 
   it('a folder named as a part gives it a shape and leaves its numbers', async () => {

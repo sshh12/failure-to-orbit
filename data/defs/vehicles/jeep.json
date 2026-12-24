@@ -9,6 +9,5 @@
   "actionGroups": {},
   "crew": [],
   "cameras": { "chase": { "defaultDistance": 7, "minDistance": 2.5, "maxDistance": 200 } },
-  "cockpit": null,
-  "access": { "use": "anyone", "take": "anyone", "edit": "owner" }
+  "cockpit": null
 }

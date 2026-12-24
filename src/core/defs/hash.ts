@@ -4,7 +4,8 @@
  * anything else, so the hash covers everything the library holds: bodies, sites, resources, surfaces, parts,
  * assemblies, the flattened vehicles, the rules documents, scenarios and the sections. It is taken of the
  * LOADED library (refs resolved, files completed, vehicles flattened), so two sources that load to the same
- * library hash the same, whatever their file layout.
+ * library hash the same, whatever their file layout. A part's look is left out, with the materials it is drawn
+ * in: a page that draws a thing otherwise than the server's files say may still drive it.
  *
  * Canonical JSON (object keys sorted, `undefined` members left out, numbers as JSON writes them) hashed to
  * 64 bits in two independent 32-bit lanes. Pure and platform-neutral (src/core imports nothing outside
@@ -49,7 +50,7 @@ export function hashLibrary(defs: DefLibrary): string {
       sites: defs.sites,
       resources: defs.resources,
       surfaces: defs.surfaces,
-      parts: defs.parts,
+      parts: Object.fromEntries(Object.entries(defs.parts).map(([id, part]) => [id, { ...part, look: undefined }])),
       assemblies: defs.assemblies ?? {},
       vehicles: defs.vehicles,
       rules: defs.rules ?? {},

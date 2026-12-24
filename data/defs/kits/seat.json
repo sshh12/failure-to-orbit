@@ -1,7 +1,7 @@
 {
-  "$comment": "A seat with its station, at the middle of the cushion. `side`: where one gets in, to the left when negative; `down`: how far under the seat the ground is there; `door`: what shuts that way.",
+  "$comment": "A seat with its station, at the middle of the cushion. `side`: where one gets in, to the left when negative; `down`: how far under the seat the ground is there; `door`: what shuts that way. `hands`, `feet`: two places each, the left one first, seen from the seat; `handsOn`: the joint of the thing the hands move with.",
   "id": "seat",
-  "params": { "profile": null, "helm": false, "straps": 40, "side": -0.95, "down": 0.85, "door": null },
+  "params": { "profile": null, "helm": false, "straps": 40, "side": -0.95, "down": 0.85, "door": null, "hands": null, "handsOn": null, "feet": null },
   "form": {
     "stations": [
       {
@@ -13,6 +13,9 @@
         "profile": "$profile",
         "helm": "$helm",
         "straps": "$straps",
+        "hands": "$hands",
+        "handsOn": "$handsOn",
+        "feet": "$feet",
         "paths": [{ "id": "side", "points": [["$side", 0.1, "-$down"], ["$side*0.6", 0.1, 0.1], [0, 0, 0.1]], "door": "$door" }]
       }
     ],

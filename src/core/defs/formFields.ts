@@ -148,7 +148,7 @@ export const FORM_LISTS: { readonly [K in FormList]: Check } = {
     helm: flag,
     straps: from0,
     hands: optional(orNull(pairOf(vector))),
-    handsOn: optional(text),
+    handsOn: optional(orNull(text)),
     feet: optional(orNull(pairOf(vector))),
     back: optional(number),
     pose: optional(oneOf('sit', 'stand', 'lie')),
@@ -175,7 +175,8 @@ export const FORM_LISTS: { readonly [K in FormList]: Check } = {
   contactPoints: contactPoint,
 };
 
-const argument: Check = is((x) => x === null || typeof x === 'string' || typeof x === 'boolean' || isNumber(x), 'a number, a word, true, false or null');
+const isWord = (x: unknown): boolean => x === null || typeof x === 'string' || typeof x === 'boolean' || isNumber(x);
+const argument: Check = is((x) => isWord(x) || (Array.isArray(x) && x.every((y) => isWord(y) || (Array.isArray(y) && y.every(isWord)))), 'a number, a word, true, false, null, or a list or table of these');
 export const KIT_USE = record({
   kit: name,
   as: name,
