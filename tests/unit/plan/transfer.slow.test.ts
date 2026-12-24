@@ -24,6 +24,7 @@ import { makeOrbit, predictPatchesWithOrbits, propagate, type Orbit } from '@/si
 import { assembleVessel, computeMassProps, fireNextStage, setRcsEnabled, stepVessel, type Vessel } from '@/sim/vessel';
 import { applyStageInstant } from '@/sim/vessel/staging';
 import { controls, loadLibrary, makeEnv, type FakeEnv } from '../sim-vessel/helpers';
+import { Ship as Rocket } from './climbs';
 
 /** Height of the low point a craft dives into the air at, m. */
 const DIVE = 45e3;
@@ -322,6 +323,25 @@ describe('from body to body', () => {
     if (!a.ok) return;
     expect(whys(a.plan.legs)).toEqual(['transfer', 'capture']);
   });
+
+  it.each(['meridian-lunar', 'meridian-egret'])('%s: is planned from its pad into any plane at the moon, for little more than into the nearest one, and does not wait pass after pass', async (vehicle) => {
+    const pad = await Rocket.onPad(defs, vehicle);
+    const s0 = pad.state();
+    const caps = pad.capabilities(s0);
+    const low = lowOf(system.body('moon').def);
+    const d = dice(12345);
+    for (let i = 0; i < 20; i++) {
+      const s = { ...s0, tick: s0.tick + Math.round(d(0, 60) * DAY * TICKS_PER_SECOND) };
+      const [near, asked] = (['any', { incl: d(20, 160) * DEG }] as const).map((plane) => {
+        const a = plan(s, caps, pad.world, { kind: 'orbit', body: 'moon', pe: low, ap: low, plane }, s.tick);
+        expect(a.ok ? '' : a.reason, `${i}: ${JSON.stringify(plane)}`).toBe('');
+        return a.ok ? { dv: a.plan.total.dv, waits: a.plan.legs.filter((l) => l.say.next.startsWith('Wait')).length } : { dv: Infinity, waits: Infinity };
+      });
+      expect(asked!.waits, `${i}`).toBeLessThan(5);
+      expect(asked!.dv - near!.dv, `${i}`).toBeLessThan(250);
+    }
+    pad.session.dispose();
+  }, 120_000);
 
   it.each([
     { with: 'its thrusters', ship: EXPLORER, seed: 23, count: 5 },

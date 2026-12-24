@@ -27,6 +27,12 @@ export interface Aim {
   after(speed: number, off: number): number;
 }
 
+/**
+ * What a craft aims at while it is near the body that the other one goes round: the low point alone. It meets that one half way round from
+ * here, where no push it makes now turns the plane it comes in; one far out does, for next to nothing.
+ */
+export const lowAlone = (aim: Aim): Aim => (aim.after(1, 1) > aim.after(1, 0) ? { ...aim, wish: () => null } : aim);
+
 /** How a path comes to a body. */
 export interface Arrival {
   /** Unit vector along which it comes, the normal of its plane, and distance times level speed. */
@@ -648,6 +654,7 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
 
   const can = inTime(s, caps, w);
   const fly = flier(s, caps, w, own, aim, 'transfer');
+  const exact = courses.about === own.bodyId ? lowAlone(aim) : aim;
   /** The push of a choice, or the next moment at which it can be made for less than `most`; null: neither. */
   const ready = ({ manner, x: [ut, ...x] }: Choice, most: number): Leave | null => {
     const lates = LATE.filter((t) => t < (period ?? Infinity) / 8);
@@ -674,7 +681,7 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
       const whole = manner === direct && part === push;
       const lead = whole ? leading(fly, own, courses, push, at, found.cost) : part;
       if (lead === null) continue;
-      const made = whole ? (shoot(fly, lead, aim, system.body(aim.body).mu)?.push ?? null) : part;
+      const made = whole ? (shoot(fly, lead, exact, system.body(aim.body).mu)?.push ?? null) : part;
       // (Where none leads there now none does some seconds later.)
       if (made === null) return null;
       if (can(made.ut, made.dv)) return { why: found.why === 'transfer' && !whole ? 'raise' : found.why, push: made, cost: found.cost };

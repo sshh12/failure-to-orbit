@@ -7,13 +7,14 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, Goal, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { latLonToDir } from '@/core/geo/cubeSphere';
 import { quat } from '@/core/math/quat';
+import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit } from '@/sim/orbit';
 import { apsidesOf, bodyAt, bodyOf, floorOf, lowOf, nameOf } from '../body';
 import { leastPush } from '../laws/burn';
 import { apsesOf, levelSpeed, type Push } from '../laws/meet';
-import { arrivalOn, correct, pathTo, toBody, type Aim, type Arrival } from '../laws/transfer';
+import { arrivalOn, correct, lowAlone, pathTo, toBody, type Aim, type Arrival } from '../laws/transfer';
 import { toBurn } from '../legs/burn';
 import { coastTo } from '../legs/coast';
 import { craftOf } from '../requirements';
@@ -26,6 +27,9 @@ const TOLERANCE = 5e3;
 const WORTH = 0.25;
 /** A path that takes more than this to be set right leads somewhere else, m/s: while the craft can still wait it looks for a new one. */
 const ASTRAY = 200;
+/** A plane this far off is set right on the way where that costs less than to turn it there, rad; but not nearer to the body it goes round than this share of its distance. */
+const ASLANT = 3 * DEG;
+const NEAR = 0.25;
 /** So long before the low point the path is looked at again, s; one that is not this much further on is left out. */
 const CHECKS = [256, 64, 16, 4, 1, 0.25].map((days) => days * 86400);
 const APART = 900;
@@ -182,12 +186,17 @@ function aimOf(goal: Goal, s: PlanState, w: PlanWorld): Aim | null {
 // ------------------------------------------------------------------------------------------------ on the way
 
 /** What is to be done on a path that leads there: a small push, or nothing until it is looked at again. Null: nothing more on the way. */
-function follow(s: PlanState, caps: Capabilities, w: PlanWorld, aim: Aim, arrival: Arrival, unbound: boolean): LegDraft | null | 'astray' {
+function follow(s: PlanState, caps: Capabilities, w: PlanWorld, whole: Aim, arrival: Arrival, unbound: boolean): LegDraft | null | 'astray' {
   const left = arrival.ut - nowOf(s);
-  if (Math.abs(arrival.low - aim.low) > TOLERANCE && left > LAST) {
+  const system = systemOf(w);
+  const near = system.body(whole.body).parentId === s.body && v3.len(s.r) < NEAR * v3.len(system.stateRelParent(whole.body, nowOf(s)).r);
+  const aim = near ? lowAlone(whole) : whole;
+  const beside = Math.abs(arrival.low - aim.low) > TOLERANCE;
+  const wish = aim.wish(arrival.way, arrival.ut, arrival.normal);
+  if ((beside || (wish !== null && v3.angle(wish, arrival.normal) > ASLANT)) && left > LAST) {
     const push = correct(s, caps, w, aim);
     const dv = push === null ? Infinity : v3.len(push.dv);
-    if (dv > ASTRAY && !unbound) return 'astray';
+    if (beside && dv > ASTRAY && !unbound) return 'astray';
     if (push !== null && dv >= Math.max(WORTH, leastPush(s, caps, w))) return toBurn(s, caps, w, { why: 'correct', ...push });
   }
   const check = CHECKS.find((before) => before < left - APART);
