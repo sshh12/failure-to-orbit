@@ -264,6 +264,10 @@ export interface LookPiece {
 /** A number, or "[-]$name[*k][+k]" of a kit's parameter. */
 export type Num = number | string;
 
+type Word = number | string | boolean | null;
+/** What a kit's parameter may be. A list goes in whole, as two places for hands do. */
+export type KitArg = Word | Word[] | Word[][];
+
 export interface KitUse {
   kit: string;
   /** Prefix of every id: `<as>.<id>`; an id '' becomes `<as>` itself. */
@@ -275,7 +279,7 @@ export interface KitUse {
   /** A second one at -x: ids get -l and -r. */
   mirror?: true;
   repeat?: { count: number; step: Vec3Tuple };
-  args?: Record<string, number | string | boolean | null>;
+  args?: Record<string, KitArg>;
 }
 
 /** A wall is cut into convex cells once: mesh and collider come from the same cells, so they cannot disagree. */
@@ -297,7 +301,7 @@ export type WallDef = {
 export type JointSource = JointDef & { sense?: 'same' };
 
 /** Left out: hands in the lap, feet hanging, a back that stands up straight. */
-export type StationSource = Omit<StationDef, 'hands' | 'feet' | 'back'> & Partial<Pick<StationDef, 'hands' | 'feet' | 'back'>>;
+export type StationSource = Omit<StationDef, 'hands' | 'handsOn' | 'feet' | 'back'> & Partial<Pick<StationDef, 'hands' | 'feet' | 'back'>> & { handsOn?: string | null };
 
 /** things/<id>/form.json */
 export interface FormSource extends Partial<Omit<FormDef, 'id' | 'envelope' | 'joints' | 'stations' | 'drive'>> {
@@ -343,7 +347,7 @@ export type InKit<T> = T extends number ? Num : T extends boolean ? T | string :
 export interface KitDef {
   id: string;
   /** name -> default; an unknown name in `args` is refused. */
-  params: Record<string, number | string | boolean | null>;
+  params: Record<string, KitArg>;
   form?: InKit<Omit<FormSource, 'id' | 'envelope'>>;
   look?: LookPieceSource[];
 }

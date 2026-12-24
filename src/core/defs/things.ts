@@ -224,7 +224,7 @@ const NAMED: { readonly [K in FormList]?: (e: Entry, name: Naming) => Entry } = 
   doors: (e, name) => ({ ...zonesOf(e, name), joint: e['joint'] === null ? null : name('joint', e['joint'] as string, 'joint') }),
   panes: zonesOf,
   stations: (e, name) => ({
-    ...(e['handsOn'] === undefined ? {} : { handsOn: name('joint', e['handsOn'] as string, 'handsOn') }),
+    ...(typeof e['handsOn'] === 'string' ? { handsOn: name('joint', e['handsOn'], 'handsOn') } : {}),
     paths: (e['paths'] as StationDef['paths']).map((p) => (p.door === null ? p : { ...p, door: name('door', p.door, 'paths') })),
   }),
   uses: (e, name) => {
@@ -270,7 +270,8 @@ class Expansion {
     throw new ThingError(from.file, `${from.place}: ${what}${from.file === this.file ? '' : ` (as ${this.file} uses it)`}`);
   }
 
-  private from<T extends object>(copy: T, original: object): T {
+  /** `copy`, known by the place `original` was written at. */
+  from<T extends object>(copy: T, original: object): T {
     const from = this.origin.get(original);
     if (from !== undefined) this.origin.set(copy, from);
     return copy;
@@ -511,11 +512,11 @@ export function expandForm(source: FormSource, kits: Readonly<Record<string, Kit
   const walls = (lists.walls as unknown as WallDef[]).map((def) => {
     const { solids, cells } = cutWall(def, doors, lists.panes as unknown as PaneDef[], (what) => work.refuse(def, what));
     if (solids.length === 0) work.refuse(def, 'its openings leave nothing of it');
-    lists.solids.push(...(solids as unknown as Entry[]));
+    lists.solids.push(...solids.map((s) => work.from(s, def) as unknown as Entry));
     return { def, cells: cells.map((c) => c.map(length) as WallCell) };
   });
   if (lists.solids.length > SOLIDS_MOST) bad(`"solids": ${lists.solids.length} with those of its walls and kits, where ${SOLIDS_MOST} is the most`);
-  for (const s of lists.solids as unknown as SolidDef[]) if (s.kind === 'hull' && !isSolid(s.points)) work.refuse(s, 'its points lie in one plane');
+  for (const s of lists.solids as unknown as SolidDef[]) if (s.kind === 'hull' && !isSolid(s.points)) work.refuse(s, 'it is no body: its points lie in one plane');
 
   const drive = (lists.drive as unknown as (DriveDef & { holes?: Vec3Tuple[][] })[]).flatMap((d): DriveDef[] => {
     const { holes = [], ...patch } = d;
@@ -539,7 +540,7 @@ export function expandForm(source: FormSource, kits: Readonly<Record<string, Kit
     ladders: lists.ladders as unknown as FormDef['ladders'],
     doors,
     zones: lists.zones as unknown as FormDef['zones'],
-    stations: (lists.stations as unknown as StationSource[]).map((s) => ({ ...s, hands: s.hands ?? null, feet: s.feet ?? null, back: s.back ?? 0 })),
+    stations: (lists.stations as unknown as StationSource[]).map(({ handsOn, ...s }) => ({ ...s, hands: s.hands ?? null, ...(handsOn ? { handsOn } : {}), feet: s.feet ?? null, back: s.back ?? 0 })),
     sockets: lists.sockets as unknown as FormDef['sockets'],
     marks: lists.marks as unknown as FormDef['marks'],
     rails: lists.rails as unknown as FormDef['rails'],
@@ -695,13 +696,15 @@ export interface ThingFiles {
 
 /**
  * The part one folder of data/defs/things makes. `part`: the part of that name in data/defs/parts, whose numbers then hold.
+ * `warn` is told what loads and looks like a slip.
  */
-export function composeThing(id: string, files: ThingFiles, kits: Readonly<Record<string, KitDef>>, known: KnownNames, part?: PartDef): PartDef {
+export function composeThing(id: string, files: ThingFiles, kits: Readonly<Record<string, KitDef>>, known: KnownNames, part?: PartDef, warn: (what: string) => void = () => {}): PartDef {
   const fileOf = (name: keyof ThingFiles): string => `things/${id}/${name}.json`;
   if (!isObject(files.form) || files.form['id'] !== id) throw new ThingError(fileOf('form'), files.form === undefined ? 'is missing: a thing has a form' : `"id" must be the folder's name "${id}"`);
   if (part && files.physics !== undefined) throw new ThingError(fileOf('physics'), `the numbers of "${id}" are in parts/${id}.json: a part has one file of them`);
   const expanded = expandForm(files.form as unknown as FormSource, kits, known);
   const { form } = expanded;
+  expanded.warnings.forEach(warn);
   if (files.look !== undefined && !isObject(files.look)) throw new ThingError(fileOf('look'), 'must be an object');
   const look = files.look === undefined ? null : expandLook(files.look as unknown as LookSource, expanded, known, fileOf('look'));
   const nodes = form.sockets.map((s): PartDef['attachNodes'][number] => ({ id: s.id, pos: s.at, dir: s.out, size: s.size }));

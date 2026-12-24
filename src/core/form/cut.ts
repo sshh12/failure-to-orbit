@@ -14,7 +14,10 @@ export type Fail = (what: string) => never;
 export type WallCell = [u0: number, v0: number, u1: number, v1: number];
 
 const EPS = 1e-6;
-/** What a wall's edge may be off by before it is a slip of the pen, m. */
+/**
+ * What an edge may be off by before it is a slip of the pen, m. Two edges nearer to one another than this are one: turning a kit
+ * moves its points by hundredths of a millimetre, and what is left between such edges is too thin to be a body.
+ */
 const FLAT = 0.002;
 /** Corners of one face of a cell of a disc: two faces of them stay under what a convex solid may have. */
 const DISC_COLUMNS = 7;
@@ -49,23 +52,29 @@ function openingOf(id: string, doors: readonly DoorDef[], panes: readonly PaneDe
   return fail(`"openings" names "${id}", which is neither a door nor a pane`);
 }
 
-/** The panel [0..us] x [0..vs] less its openings, as few upright cells as its cuts allow. */
-function cellsOf(us: readonly number[], vs: readonly number[], open: readonly WallCell[]): WallCell[] {
-  const cuts = (grid: readonly number[], lo: 0 | 1): number[] => {
-    const first = grid[0]!;
-    const last = grid[grid.length - 1]!;
-    const all = [...grid, ...open.flatMap((o) => [o[lo], o[(lo + 2) as 2 | 3]])].map((x) => Math.min(last, Math.max(first, x))).sort((a, b) => a - b);
-    return all.filter((x, i) => i === 0 || x - all[i - 1]! > EPS);
-  };
-  const u = cuts(us, 0);
-  const v = cuts(vs, 1);
+/** Where a panel is cut in one direction: its own lines, and an edge of each opening unless a line lies within `near` of it. */
+function linesOf(own: readonly number[], edges: readonly number[], near: number): number[] {
+  const all = [...own];
+  for (const e of edges) {
+    const x = Math.min(own[own.length - 1]!, Math.max(own[0]!, e));
+    if (!all.some((y) => Math.abs(y - x) < near)) all.push(x);
+  }
+  return all.sort((a, b) => a - b);
+}
+
+/** The panel [0..us] x [0..vs] less its openings, as few upright cells as its cuts allow. `near`: what is no distance in u and in v. */
+function cellsOf(us: readonly number[], vs: readonly number[], open: readonly WallCell[], near: readonly [number, number] = [FLAT, FLAT]): WallCell[] {
+  const u = linesOf(us, open.flatMap((o) => [o[0], o[2]]), near[0]);
+  const v = linesOf(vs, open.flatMap((o) => [o[1], o[3]]), near[1]);
+  const on = (lines: readonly number[], x: number): number => lines.reduce((best, y) => (Math.abs(y - x) < Math.abs(best - x) ? y : best));
+  const holes = open.map((o): WallCell => [on(u, o[0]), on(v, o[1]), on(u, o[2]), on(v, o[3])]);
   const out: WallCell[] = [];
   for (let i = 0; i + 1 < u.length; i++) {
     const um = (u[i]! + u[i + 1]!) / 2;
     let from = -1;
     for (let j = 0; j + 1 < v.length; j++) {
       const vm = (v[j]! + v[j + 1]!) / 2;
-      const hole = open.some((o) => um > o[0] && um < o[2] && vm > o[1] && vm < o[3]);
+      const hole = holes.some((o) => um > o[0] && um < o[2] && vm > o[1] && vm < o[3]);
       if (!hole && from < 0) from = j;
       const ends = hole || j + 2 === v.length;
       if (from >= 0 && ends) {
@@ -99,7 +108,7 @@ function discColumns(R: number, [u0, v0, u1, v1]: WallCell): number[] {
   /** How much of the rim lies over or under this stretch, as an angle. */
   const turn = (a: number, b: number): number => {
     const h = Math.sqrt(Math.max(0, R * R - ((a + b) / 2) ** 2));
-    return h < v1 || -h > v0 ? angle(b) - angle(a) : 0;
+    return h <= v1 || -h >= v0 ? angle(b) - angle(a) : 0;
   };
   while (us.length < DISC_COLUMNS) {
     let most = 0;
@@ -114,14 +123,16 @@ function discColumns(R: number, [u0, v0, u1, v1]: WallCell): number[] {
   return us;
 }
 
-/** A disc's cell less what lies outside its rim, or null when nothing is left. */
+/** A disc's cell less what lies outside its rim, or null when nothing is left that is a body. */
 function discCell(R: number, c: WallCell): WallCell | null {
   const nearest = Math.max(c[1], -c[3], 0);
-  if (nearest >= R - 1e-3) return null;
+  if (nearest >= R) return null;
   const reach = Math.sqrt(R * R - nearest * nearest);
   const u0 = Math.max(c[0], -reach);
   const u1 = Math.min(c[2], reach);
-  return u1 - u0 > 1e-3 ? [u0, c[1], u1, c[3]] : null;
+  // It is highest where it is nearest to the upright through the middle.
+  const h = Math.sqrt(Math.max(0, R * R - Math.max(u0, -u1, 0) ** 2));
+  return u1 - u0 > FLAT && Math.min(c[3], h) - Math.max(c[1], -h) > FLAT ? [u0, c[1], u1, c[3]] : null;
 }
 
 /**
@@ -134,7 +145,7 @@ export function cutWall(w: WallDef, doors: readonly DoorDef[], panes: readonly P
   const find = (id: string): Opening => openingOf(id, doors, panes, fail);
   const reaches = (open: WallCell[], lo: [number, number], hi: [number, number]): void =>
     open.forEach((o, i) => {
-      if (o[2] <= lo[0] + EPS || o[0] >= hi[0] - EPS || o[3] <= lo[1] + EPS || o[1] >= hi[1] - EPS) fail(`its opening ${JSON.stringify(w.openings[i])} does not touch it`);
+      if (o[2] <= lo[0] + FLAT || o[0] >= hi[0] - FLAT || o[3] <= lo[1] + FLAT || o[1] >= hi[1] - FLAT) fail(`its opening ${JSON.stringify(w.openings[i])} does not touch it`);
     });
 
   if (w.kind === 'flat') {
@@ -176,7 +187,7 @@ export function cutWall(w: WallDef, doors: readonly DoorDef[], panes: readonly P
       return to > 360 ? [[from, b, 360, d], [0, b, to - 360, d]] : [[from, b, to, d]];
     });
     const wedges = Array.from({ length: w.wedges + 1 }, (_, i) => (360 * i) / w.wedges);
-    const cells = cellsOf(wedges, [-w.length / 2, w.length / 2], open);
+    const cells = cellsOf(wedges, [-w.length / 2, w.length / 2], open, [(FLAT / w.radius) * RAD, FLAT]);
     return {
       cells,
       solids: cells.map(([a, b, c, d]) => hull([a, c].flatMap((t) => [b, d].flatMap((y) => [at(w.radius, t, y), at(inner, t, y)])))),
@@ -217,18 +228,20 @@ function isConvex(p: readonly P2[]): boolean {
   return p.every((a, i) => turnAt(a, p[(i + 1) % p.length]!, p[(i + 2) % p.length]!) >= -EPS);
 }
 
-/** Without points that repeat and points in the middle of a straight side. */
+/** Without points that repeat and points in the middle of a straight side. Fewer than three are left of what is no floor. */
 function tidy(p: readonly P2[]): P2[] {
   const q = p.filter((a, i) => {
     const b = p[(i + p.length - 1) % p.length]!;
-    return Math.hypot(a[0] - b[0], a[1] - b[1]) > EPS;
+    return Math.hypot(a[0] - b[0], a[1] - b[1]) > FLAT;
   });
   return q.filter((b, i) => Math.abs(turnAt(q[(i + q.length - 1) % q.length]!, b, q[(i + 1) % q.length]!)) > EPS);
 }
 
+/** Whether two sides cross by more than an edge may be off: a hole may be flush with the outline. */
 function crosses(a: P2, b: P2, c: P2, d: P2): boolean {
-  const s = (p: P2, q: P2, r: P2): number => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  return s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0;
+  const off = (p: P2, q: P2, r: P2): number => ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const parted = (x: number, y: number): boolean => Math.min(x, y) < -FLAT && Math.max(x, y) > FLAT;
+  return parted(off(a, b, c), off(a, b, d)) && parted(off(c, d, a), off(c, d, b));
 }
 
 function inside(loop: readonly P2[], p: P2): boolean {
@@ -242,7 +255,8 @@ function inside(loop: readonly P2[], p: P2): boolean {
 
 /** Slabs between the heights where a side begins or ends, each grown into the one over it while both stay one convex patch. */
 function sweep(loops: readonly (readonly P2[])[], most: number): P2[][] {
-  const heights = [...new Set(loops.flat().map((p) => p[1]))].sort((a, b) => a - b).filter((y, i, a) => i === 0 || y - a[i - 1]! > EPS);
+  const heights: number[] = [];
+  for (const y of loops.flatMap((l) => l.map((p) => p[1])).sort((a, b) => a - b)) if (heights.length === 0 || y - heights[heights.length - 1]! > FLAT) heights.push(y);
   const done: P2[][] = [];
   let open: P2[][] = [];
   for (let k = 0; k + 1 < heights.length; k++) {
@@ -253,7 +267,8 @@ function sweep(loops: readonly (readonly P2[])[], most: number): P2[][] {
       loop.forEach((p, i) => {
         const q = loop[(i + 1) % loop.length]!;
         if ((p[1] - mid) * (q[1] - mid) >= 0) return;
-        const x = (y: number): number => p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]);
+        const [bottom, top] = p[1] < q[1] ? [p, q] : [q, p];
+        const x = (y: number): number => (y <= bottom[1] ? bottom[0] : y >= top[1] ? top[0] : bottom[0] + ((top[0] - bottom[0]) * (y - bottom[1])) / (top[1] - bottom[1]));
         sides.push({ at: x(mid), low: x(y0), high: x(y1) });
       });
     }
@@ -261,7 +276,8 @@ function sweep(loops: readonly (readonly P2[])[], most: number): P2[][] {
     const next: P2[][] = [];
     for (let i = 0; i + 1 < sides.length; i += 2) {
       const [l, r] = [sides[i]!, sides[i + 1]!];
-      const slab: P2[] = [[l.low, y0], [r.low, y0], [r.high, y1], [l.high, y1]];
+      const slab = tidy([[l.low, y0], [r.low, y0], [r.high, y1], [l.high, y1]]);
+      if (slab.length < 3) continue;
       // The one under it whose upper side is this one's lower side.
       const under = open.find((o) => {
         const top = o.filter((p) => Math.abs(p[1] - y0) < EPS);
@@ -276,7 +292,7 @@ function sweep(loops: readonly (readonly P2[])[], most: number): P2[][] {
           continue;
         }
       }
-      next.push(tidy(slab));
+      next.push(slab);
     }
     done.push(...open);
     open = next;
