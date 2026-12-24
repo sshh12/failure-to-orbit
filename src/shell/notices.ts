@@ -68,11 +68,11 @@ export function removedWords(r: Pick<RemovedShip, 'reason' | 'removedWallMs' | '
   const ago = agoWords(r.removedWallMs, nowWallMs, fmt);
   switch (r.reason) {
     case 'expired': {
-      if (isNever(e.craftRetention)) return { ago, label: 'Not visited in time', why: `Its time in this universe ran out.${r.boardable ? ' Nobody has it: board it, and it is yours again.' : ''}` };
-      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)} (${span(e.structureRetention)} for a structure), and from then on it was no longer yours. ${r.boardable ? 'It is still where you left it and nobody has it: board it, and it is yours again.' : 'It cannot be boarded now: another pilot has it, it is docked to another ship, or it is gone.'}` };
+      if (isNever(e.craftRetention)) return { ago, label: 'Not visited in time', why: `Somebody else took it. ${r.boardable ? 'Nobody has it now: board it, and it is yours again.' : 'Another pilot has it, or it is gone.'}` };
+      return { ago, label: 'Not visited in time', why: `You had not visited for ${span(e.craftRetention)} (${span(e.structureRetention)} for a station), and then somebody else took it. ${r.boardable ? 'Nobody has it now: board it, and it is yours again.' : 'Another pilot has it, or it is gone.'}` };
     }
     case 'pressure':
-      return { ago, label: 'Removed for space', why: `The universe was nearly full. Above ${fmt.number(e.pressureStart * 100)}${NBSP}% of its ${fmt.number(e.lobbyObjectCap)} stored objects, the ships of pilots who have been away longest go first.` };
+      return { ago, label: 'Removed for space', why: `The universe was nearly full. Above ${fmt.number(e.pressureStart * 100)}${NBSP}% of its ${fmt.number(e.lobbyObjectCap)} stored objects, wrecks go first, and then the ships of pilots who have been away longest.` };
     case 'limit':
       return { ago, label: 'Over a storage limit', why: `It was over a limit on stored objects (${fmt.number(e.debrisPerAccount)} pieces of debris a pilot, ${fmt.number(e.unownedPerSoi)} unowned objects around one body): the oldest go first.` };
     case 'rolledBack':
@@ -144,7 +144,7 @@ export function keptWords(expiry: ExpiryView, nowWallMs: number, rules: Universe
   }
   if (expiry.rule === 'attended') return { value: 'Kept', caption: 'while it is flown', soon: false };
   if (expiry.rule === 'pads') return { value: 'Kept', caption: 'while on its pad', soon: false };
-  if ((expiry.rule === 'craftRetention' || expiry.rule === 'structureRetention' || expiry.rule === 'pressureFloor') && !isNever(rules.expiry.craftRetention)) {
+  if ((expiry.rule === 'craftRetention' || expiry.rule === 'structureRetention') && !isNever(rules.expiry.craftRetention)) {
     // A single craft is kept by its own owner, who is the player reading this; an assembly names whose visits keep it.
     return { value: 'Kept', caption: expiry.protectedBy !== null ? 'while an owner is online' : 'while you are online', soon: false };
   }

@@ -8,8 +8,8 @@
  *   staging   lifetimes of minutes, so that expiry can be watched in a soak: every timer of the document
  *             that runs on the wall clock (`UNIVERSE_RULE_TIMERS`, base 'wall'), THE SWEEP INTERVAL
  *             INCLUDED, is its default with a day shortened to a minute, and no lifetime is shorter than
- *             two sweeps. So debris and wrecks (5 s), the outage threshold (2.5 s), arcs (60 s) and the two
- *             pressure floors (60 s, 180 s) stay apart, and the sweep (24 a second) resolves all of them.
+ *             two sweeps. So debris (5 s), arcs (60 s), wrecks (7 min) and the pressure floor (30 min) stay
+ *             apart, and the sweep (every 2.5 s) resolves all of them.
  *             Accounts are kept 400 minutes: a staging identity does not outlive a day.
  *   local     offline play and tests: the time and physics rules of the default, and every retention on
  *             the wall clock at the largest value a number carries exactly (nothing expires in a session

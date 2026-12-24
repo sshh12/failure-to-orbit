@@ -7,12 +7,10 @@
     "arcRetention": 60,
     "craftRetention": 10800,
     "debrisRetention": 5,
-    "outageExtensionThreshold": 2.5,
-    "pressureFloor": 180,
-    "pressureFloorSingleSession": 60,
-    "pressureNotice": 2.5,
+    "outageExtensionThreshold": 5,
+    "pressureFloor": 1800,
     "structureRetention": 21900,
-    "sweepInterval": 0.04166666666666667,
-    "wreckRetention": 5
+    "sweepInterval": 2.5,
+    "wreckRetention": 420
   }
 }

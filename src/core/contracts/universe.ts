@@ -164,9 +164,8 @@ export interface VesselRow {
   mergedInto: string | null;
   splitInto: string[] | null;
   lineageTick: number | null;
-  /** Wall time the expiry rules count from, and the removal date they give (null = not expiring). */
+  /** Wall time it was left: what its owners' visits do not keep is kept from then on. */
   expiryBaseWallMs: number;
-  expiresWallMs: number | null;
   /**
    * WHAT A RESTART NEEDS BESIDE THE INDEX COLUMNS (review 1, finding 3). A store keeps the row whole; a row
    * written before these existed reads as their defaults (`restoreUniverse`).
@@ -234,7 +233,7 @@ export type StoredValue = null | boolean | number | string | StoredValue[] | { [
  *   accepted  key clockId/accountId   that account accepted the request in force on that clock
  *   island    key islandId     an island as the directory knows it: clock, epoch, body, copies, U5 pairs, merge
  *   look      key islandId     the tick of the island and its last two reports (moves at every control tick)
- *   account   key accountId    links, follow, cooldowns, the windows of 26, the pressure date, the removed-while-away list
+ *   account   key accountId    links, follow, cooldowns, the windows of 26, the removed-while-away list
  *   session   key accountId    the session of an account: its seat, its clock, the socket's state
  *   input     key accountId    the up-time and the stamp of the session's last input (moves with every input)
  *   pad       key site/pad     what an operator set on a pad (withdrawn)

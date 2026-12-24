@@ -10,7 +10,6 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
-import type { Vessel } from '@/sim/vessel';
 import type { ClockRec, IslandRec, PilotRec, VesselRec } from './records';
 import type { RestingRows } from './resting';
 import { Universe, type HeldUniverse, type HolderCalls } from './universe';
@@ -121,7 +120,7 @@ interface DirectoryPortRecordCalls {
   /** State of a coasting row at `tick` in BCI of its body; null when it is not computed there. */
   localState(rec: PortVessel, tick: number): { bodyId: string; r: Vec3; v: Vec3 } | null;
   /** The accounts behind the owned craft of a row, or of a vessel that is gone. */
-  ownersOf(rec: Pick<PortVessel, 'crafts'> | Pick<Vessel, 'crafts'>): string[];
+  ownersOf(rec: { readonly crafts: readonly { readonly ownerId: string | null }[] }): string[];
   /** The tick the members of a clock are at for every interaction: its committed tick (U7). */
   tickOf(clock: PortClock): number;
 }

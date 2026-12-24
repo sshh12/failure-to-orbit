@@ -313,7 +313,7 @@ describe('definition loader', () => {
       // (What it says of people stands in a file of its own, the same for all three.)
       expect(lib.rules!['default']).toEqual({ ...(plain(DEFAULT_UNIVERSE_RULES) as object), person: personRulesOf(lib) });
       const wall = Object.keys(UNIVERSE_RULE_TIMERS).filter((p) => UNIVERSE_RULE_TIMERS[p] === 'wall');
-      expect(wall.length).toBe(11);
+      expect(wall.length).toBe(9);
       const differing = (id: string): string[] => {
         const doc = plain(lib.rules![id]) as Record<string, Record<string, unknown>>;
         const standard = plain(DEFAULT_UNIVERSE_RULES) as Record<string, Record<string, unknown>>;
@@ -327,15 +327,15 @@ describe('definition loader', () => {
       // Staging differs from production in the timers on the wall clock, all of them, and in nothing else.
       expect(differing('staging')).toEqual([...wall].sort());
       const e = lib.rules!['staging']!.expiry;
-      expect(e).toMatchObject({ craftRetention: 10800, structureRetention: 21900, debrisRetention: 5, wreckRetention: 5, arcRetention: 60, accountRetention: 24000, pressureFloorSingleSession: 60, pressureFloor: 180, outageExtensionThreshold: 2.5 });
-      expect(e.sweepInterval).toBeCloseTo(60 / 1440, 12);
-      // Every lifetime is at least two sweeps, and the thresholds that a 60 s floor made one number are apart.
+      expect(e).toMatchObject({ craftRetention: 10800, structureRetention: 21900, debrisRetention: 5, wreckRetention: 420, arcRetention: 60, accountRetention: 24000, pressureFloor: 1800, outageExtensionThreshold: 5 });
+      expect(e.sweepInterval).toBeCloseTo(3600 / 1440, 12);
+      // Every lifetime is at least two sweeps, and those that follow each other are apart.
       for (const p of wall) if (p !== 'expiry.sweepInterval') expect((e as unknown as Record<string, number>)[p.split('.')[1]!], p).toBeGreaterThanOrEqual(2 * e.sweepInterval);
-      expect(new Set([e.outageExtensionThreshold, e.debrisRetention, e.arcRetention, e.pressureFloor, e.craftRetention, e.structureRetention, e.accountRetention]).size).toBe(7);
+      expect(new Set([e.debrisRetention, e.arcRetention, e.wreckRetention, e.pressureFloor, e.craftRetention, e.structureRetention, e.accountRetention]).size).toBe(7);
       // Local: the time and physics rules of production; every retention on the wall clock never runs out.
       const local = lib.rules!['local']!;
       const retentions = wall.filter((p) => /Retention$|^expiry\.pressureFloor/.test(p));
-      expect(retentions).toHaveLength(8);
+      expect(retentions).toHaveLength(7);
       expect(differing('local')).toEqual([...retentions].sort());
       for (const p of retentions) expect((local.expiry as unknown as Record<string, number>)[p.split('.')[1]!], p).toBe(Number.MAX_SAFE_INTEGER);
       for (const group of ['time', 'claim', 'disconnect', 'contact', 'docking', 'terrain', 'pads', 'limits', 'planning'] as const) expect(local[group]).toEqual(lib.rules!['default']![group]);

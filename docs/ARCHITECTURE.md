@@ -40,7 +40,7 @@ Done means all of these hold on the hosted deployment:
 |---|---|
 | `src/core` | Contracts, maths, geodesy, definition loading, joints, `rights.ts` |
 | `src/sim` | Vessels, modules, orbits, contact, docking, damage; islands (section 5) |
-| `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, expiry. Pure and headless. `host/` runs the islands |
+| `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, keeping (`keep.ts`). Pure and headless. `host/` runs the islands |
 | `src/plan` | From a goal and the state of a craft to a plan, its cost and its odds. Pure; nothing in the game asks it yet |
 | `src/terrain` | Height authority and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync |
@@ -84,7 +84,15 @@ each, made of kits (`data/defs/kits`). Physics reads the form and never the look
 Vessels near each other share an **island**, the unit that is stepped at 120 Hz and the unit of replication. Islands
 form, merge and split as vessels approach and part. A vessel that is coasting alone is a conic **on rails** and costs
 almost nothing; only while its pilot or its SAS turns it in real time is it stepped, since rails freeze the attitude.
-A landed or parked vessel is a **row** in the directory.
+A landed or parked vessel is a **row** in the directory and its stored document, and no object: it is built when
+somebody comes near it, and put away again when nobody has looked at it for a while. What stands still costs a server its
+row and its text, however much of it there is.
+
+How long a thing is kept is worked out from when its owners were last seen, never written down: one visit keeps everything an
+account and its crews own. A vehicle nobody came back to for 180 days, a station for a year, is **anybody's**: the first to
+take it owns it, and until then it is its owner's again as soon as they are seen. Age removes only wrecks and debris. A
+universe that runs full takes what was left behind, the longest left first, and never what an owner seen in the last month has.
+Over a quota a launch is refused with a list of what stands unused; nothing is removed for it.
 
 Gravity is patched conics with spheres of influence; drag, heating, contact, breakage, docking and undocking are
 integrated. Bodies follow ephemerides fitted to JPL Horizons.

@@ -215,6 +215,13 @@ function switchesOf(v: Vessel): VesselDoc['switches'] {
  * where it is held: whoever takes it puts it on its body.
  */
 export function vesselOf(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dropped: string[] } {
+  const made = assembled(doc, defs);
+  structureOf(made.vessel);
+  return made;
+}
+
+/** The same before its structure is worked out of its parts: whoever only asks whether a document can be read needs no more. */
+export function assembled(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dropped: string[] } {
   const dropped: string[] = [];
   const built = doc.crafts.map((c) => {
     const b = buildCraft(defs, c, doc.links.filter((l) => l.a.craft === c.craft || l.b.craft === c.craft));
@@ -271,7 +278,6 @@ export function vesselOf(doc: VesselDoc, defs: DefLibrary): { vessel: Vessel; dr
 
   settleStored(v);
   computeMassProps(v);
-  structureOf(v);
   return { vessel: v, dropped };
 }
 

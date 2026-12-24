@@ -162,7 +162,7 @@ export function storageContract(name: string, make: () => StoreUnderTest | Promi
 
     it('a row replaces, null deletes; a removed vessel takes its row, its live part, its chain and its document with it and stays removed', async () => {
       const s = await make();
-      const row = (headTick: number): DirectoryWrite => ({ kind: 'vessel', row: { vesselId: 'v', kind: 'ship', status: 'passive', holder: { kind: 'directory' }, epoch: 0, headTick, state: null, radius: 1, massKg: 1, crafts: [], clockId: null, reservation: null, mergedInto: null, splitInto: null, lineageTick: null, expiryBaseWallMs: 0, expiresWallMs: null } });
+      const row = (headTick: number): DirectoryWrite => ({ kind: 'vessel', row: { vesselId: 'v', kind: 'ship', status: 'passive', holder: { kind: 'directory' }, epoch: 0, headTick, state: null, radius: 1, massKg: 1, crafts: [], clockId: null, reservation: null, mergedInto: null, splitInto: null, lineageTick: null, expiryBaseWallMs: 0 } });
       s.storage.write({ seq: 1, upMs: 1, wallMs: 1001, writes: [{ kind: 'parked', vesselId: 'v', doc: '{"at":1}' }, { kind: 'parked', vesselId: 'nobody', doc: '{}' }, row(1), { kind: 'row', table: 'mirror', key: 'v', row: { headTick: 5 } }, { kind: 'row', table: 'chain', key: 'v', row: { headTick: 1 } }] });
       await settled(s);
       let read = (await s.storage.read())!;

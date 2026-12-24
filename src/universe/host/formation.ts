@@ -7,6 +7,7 @@ import { anyEngineBurning } from '@/sim/modules/engine';
 import { anyPending, structureOf, type Vessel } from '@/sim/vessel';
 import type { HostImpl } from '../host';
 import type { VesselReport } from '../islands';
+import { isCraft } from '../kinds';
 import { DIRECTORY_ACCOUNT, TPS } from '../records';
 import { absorb } from './absorb';
 import { onClock } from './advance';
@@ -203,7 +204,7 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
   // set's order, each seeing the members that joined before it.
   const tick = island.tick;
   const moving = far.moving.slice();
-  let judged = inOrder(moving, restingBy(host, far, h.clockId, island, 0));
+  let judged = inOrder(moving, restingBy(host, h.clockId, island, 0));
   for (let i = 0; i < judged.length; i++) {
     const o = judged[i]!;
     if (o.removed) continue;
@@ -223,7 +224,7 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
     drain(host);
     changed = true;
     // (The island reaches further from here: what rests near the member that joined is judged too, in its turn.)
-    judged = inOrder(moving, restingBy(host, far, h.clockId, island, 0)).filter((x) => x.order > o.order);
+    judged = inOrder(moving, restingBy(host, h.clockId, island, 0)).filter((x) => x.order > o.order);
     i = -1;
   }
   if (host.islands.has(h.id) && admitStrangers(host, h)) changed = true;
@@ -348,11 +349,13 @@ export function expireFragments(host: HostImpl, h: HostedIsland): void {
   const over = (v: Vessel, age: number): boolean => v.mp.mass < c.fragmentMassLimit && age > c.fragmentLifetime;
   const gone: string[] = [];
   if (host.islands.has(h.id)) for (const m of h.island.members) if (!m.attended && !m.controllable && over(m.vessel, m.vessel.age)) gone.push(m.vessel.id);
+  // (What somebody made or put down is no fragment, however light it is.)
+  const kept = (id: string): boolean => host.u.vessels.get(id)?.crafts.some((c) => isCraft(host.u, c)) === true;
   // (An object outside the islands is as old as the island's tick says, by the far set's own rule (`FarSet.stampAges`):
   // the age its vessel was last stamped with is of whichever island of the clock stepped last.)
   const tick = h.island.tick;
   const far = farSetOf(host, h.clockId);
   for (const o of inOrder(far.moving, far.lighterAtRest(c.fragmentMassLimit))) if (!o.removed && !o.controllable && over(o.vessel, ((o.waiting ? o.reducedTick : tick) - o.bornTick) / TPS)) gone.push(o.vessel.id);
-  for (const id of gone) host.u.remove(id, 'expired', true);
+  for (const id of gone) if (!kept(id)) host.u.remove(id, 'expired', true);
   if (gone.length > 0) drain(host);
 }

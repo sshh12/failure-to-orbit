@@ -12,7 +12,7 @@ import { farSaid, settle } from './effects';
 import { upkeep } from './formation';
 import { appliedQueued } from './inputs';
 import { flushRun, giveInput, writeRow } from './journal';
-import { restingBy } from './neighbours';
+import { coastingBy, restingBy } from './neighbours';
 import { farStateAt, memberStateAt } from './states';
 import { batchDue, checkpointDue, touch, writeCheckpoint } from './store';
 import { waitsForTerrain } from './terrain';
@@ -231,7 +231,7 @@ export function tauOf(host: HostImpl, h: HostedIsland): number | null {
   let tau: number | null = null;
   const far = host.fars.get(h.clockId);
   if (far) {
-    for (const o of [...far.moving, ...restingBy(host, far, h.clockId, h.island, lagCap * lagTauDivisor)]) {
+    for (const o of [...far.moving, ...restingBy(host, h.clockId, h.island, lagCap * lagTauDivisor), ...coastingBy(host, h.clockId, h.island, lagCap * lagTauDivisor)]) {
       const row = host.u.vessels.get(o.vessel.id);
       if (o.removed || o.bodyId !== h.island.bodyId || !row || !host.u.ownersOf(row).some((x) => !owners.has(x))) continue;
       const at = farStateAt(far, o, h.island.tick);

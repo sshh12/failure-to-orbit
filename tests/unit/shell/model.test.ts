@@ -265,18 +265,15 @@ describe('the rules screen', () => {
     expect(line('expiry.craftRetention')).toContain('kept while its owner is online');
     expect(v.headlines.find((h) => h.id === 'kept')!.caption).toContain('after your last visit ends');
     expect(retentionSentence(r, fmt)).toContain(`${span(r.expiry.craftRetention)} after your last visit ends`);
-    // A date the pressure rule shortened is announced: the notice is the rules' own.
-    expect(line('expiry.pressureStart')).toContain(`at least ${span(r.expiry.pressureNotice)} before it acts`);
-    expect(line('expiry.pressureStart')).not.toContain('always shows the date');
-    // The pressure rule: its threshold, the cap it is a share of, both floors, and who goes first.
+    // The pressure rule: its threshold, the cap it is a share of, what goes first and who is safe.
     const pressure = line('expiry.pressureStart');
-    for (const part of [`${formatNumber(r.expiry.pressureStart * 100)}`, formatNumber(r.expiry.lobbyObjectCap), span(r.expiry.pressureFloorSingleSession), span(r.expiry.pressureFloor), 'visited only once', 'No launch is refused']) expect(pressure, part).toContain(part);
+    for (const part of [`${formatNumber(r.expiry.pressureStart * 100)}`, formatNumber(r.expiry.lobbyObjectCap), span(r.expiry.pressureFloor), 'longest left first', 'No launch is refused']) expect(pressure, part).toContain(part);
     // Docking's effect: never removed alone; a station is kept as long as an owner aboard comes back in time.
     const all = ships.lines.map((l) => l.text).join(' ');
     expect(all).toContain('never removed alone');
     expect(line('expiry.structureRetention')).toContain(span(r.expiry.structureRetention));
-    // What is nobody's any more is not deleted: its last owner can have it back from My Ships.
-    expect(all).toContain('you can board again from My Ships');
+    // What is past its time is not deleted: its owner has it back by coming back first.
+    expect(all).toContain('come back before anybody has taken it and it is simply yours again');
     expect(line('expiry.shipSlots')).toContain(formatNumber(r.expiry.structureSlots));
     // Which clock.
     expect(line('expiry.outageExtensionThreshold')).toContain('real time');

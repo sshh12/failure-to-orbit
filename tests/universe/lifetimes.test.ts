@@ -136,7 +136,10 @@ describe('the fate of a vessel the directory removes carries the vessel, about i
     expect(v3.len(fate.vessel!.r) - moon.radius).toBeGreaterThan(90_000);
   });
 
-  it('a vessel on its conic and a wreck at rest, removed by the sweep: each fate has the vessel, the Moon, and the sub-point of where it is', async () => {
+  it.each([
+    { near: 'somebody was near: each fate has the vessel, the Moon, and the sub-point of where it is', looked: true },
+    { near: 'nobody was near: they are not built for it, and each fate has the same Moon and sub-point', looked: false },
+  ])('a vessel on its conic and a wreck at rest, removed by the sweep, that $near', async ({ looked }) => {
     const rg = await hostRig(rulesWith({ expiry: { debrisRetention: 600, wreckRetention: 600, sweepInterval: 60 } }), { padDuties: false });
     const moon = rg.system.body(rg.moon);
     const drifting = lunar(rg, 'drifting', null, 150_000);
@@ -159,24 +162,32 @@ describe('the fate of a vessel the directory removes carries the vessel, about i
     for (const id of ['drifting', 'wreck']) rg.u.touchRow(rg.u.vessel(id)!);
     lunar(rg, 'watch', 'ann', 300_000);
     rg.seat('ann', 'watch');
-    rg.run(600 + 120);
+    rg.run(590);
+    if (looked) for (const id of ['drifting', 'wreck']) expect(rg.host.farObject(id)).not.toBeNull();
+    rg.run(130);
     expect(rg.u.vessels.has('drifting')).toBe(false);
     expect(rg.u.vessels.has('wreck')).toBe(false);
     const a = rg.fates.find((f) => f.vesselId === 'drifting')!;
     expect(a).toMatchObject({ reason: 'expired', bodyId: rg.moon, from: 'outside' });
-    expect(a.vessel).not.toBeNull();
+    expect(a.vessel !== null).toBe(looked);
     // On its conic at the instant the fate states: an independent propagation of the state it was entered with.
     const then = propagate(makeOrbit(rg.moon, moon.mu, start.r, start.v, head / TPS), a.ut);
-    expect(v3.dist(comStateOf(a.vessel!).r, then.r)).toBeLessThan(1);
-    const expected = subPoint(rg, a.vessel!.r, a.ut);
-    expect(a.latitude).toBeCloseTo(expected.latitude, 9);
-    expect(a.longitude).toBeCloseTo(expected.longitude, 9);
+    if (a.vessel) {
+      expect(v3.dist(comStateOf(a.vessel).r, then.r)).toBeLessThan(1);
+      const expected = subPoint(rg, a.vessel.r, a.ut);
+      expect(a.latitude).toBeCloseTo(expected.latitude, 9);
+      expect(a.longitude).toBeCloseTo(expected.longitude, 9);
+    }
+    // (The vessel's origin is up to metres from its centre of mass: a hundred thousandth of a radian here is 19 m.)
+    const under = subPoint(rg, then.r, a.ut);
+    expect(Math.abs(a.latitude - under.latitude)).toBeLessThan(1e-5);
+    expect(Math.abs(a.longitude - under.longitude)).toBeLessThan(1e-5);
     // (At its retention, not before: the session that seated the pilot swept when it opened (review 1, finding 19),
     // so the sweeps fall on whole minutes from there and the one that removes it is the one of the 600th second.)
     expect(a.ut * TPS).toBeGreaterThanOrEqual(head + 600 * TPS);
     const w = rg.fates.find((f) => f.vesselId === 'wreck')!;
     expect(w).toMatchObject({ reason: 'expired', bodyId: rg.moon });
-    expect(w.vessel).not.toBeNull();
+    expect(w.vessel !== null).toBe(looked);
     expect(w.latitude).toBeCloseTo(lat, 6);
     expect(w.longitude).toBeCloseTo(lon, 6);
   });

@@ -37,7 +37,7 @@ import { commit, dropCopies, islandParty, releaseCopy } from './claims';
 import { reanchor, scheduleTick } from './clock';
 import { companyChanged, dropClockIfEmpty, forkVessel, isFlown, mayLeave, newPrivateClock, planClock, rebind, settle, slowTo, touchClock, wake } from './clockPlan';
 import type { UniverseCore } from './core';
-import { renew, sweep, sweepDue } from './expiry';
+import { renew, sweep, sweepDue } from './keep';
 import { padGivenUp, padHolds, padSocketBack, padSocketLost, sessionGone, standsOnPad } from './pads';
 import { boarded, claim, isBoardable } from './prepared';
 import { newPilot, sessionId } from './principal';
@@ -568,7 +568,10 @@ export function seatPilot(u: UniverseCore, pilot: PilotRec, rec: VesselRec, aske
   if (boarding && !boarding.ok) return boarding;
   const answer = seatPilotAt(u, pilot, rec, askedClockId);
   if (!answer.ok) boarding?.undo();
-  else boarded(u, pilot, rec);
+  else {
+    boarding?.told();
+    boarded(u, pilot, rec);
+  }
   if (!answer.ok || (before.vesselId === answer.vesselId && before.clockId === answer.clockId && !before.holding)) return answer;
   const clock = u.clocks.get(answer.clockId);
   const ahead = clock ? u.tickOf(clock) - u.liveTick() : 0;

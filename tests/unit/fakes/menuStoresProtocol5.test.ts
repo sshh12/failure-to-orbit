@@ -4,7 +4,7 @@
  *    seconds it adds; while the estimate is the planned one it states none;
  *  - what was removed while the account had no session (`RemovedShip`; the store is the shell session's until
  *    `ClientStores` carries it);
- *  - the ships of an owner who is online: no date, and the directory's sentence (src/universe/expiry.ts).
+ *  - the ships of an owner who is online: no date, and the directory's sentence (src/universe/keep.ts).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
@@ -13,7 +13,7 @@ import type { SpawnRequest } from '@/core/contracts/session';
 import { presentableVehicleIds } from '@/core/access/presentable';
 import { padOf } from '@/core/defs/sites';
 import { createMenuFixture, menuRemovedFixture, menuShipsFixture } from '@/core/fakes/menuStores';
-import { expiryOf } from '@/universe/expiry';
+import { expiryOf } from '@/universe/keep';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 import { circular, fly, rig, ship } from '../../universe/fixtures';
 
