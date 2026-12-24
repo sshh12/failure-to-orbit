@@ -93,9 +93,18 @@
       { "piece": "rod", "on": "hook", "material": "paint-white", "args": {"from": [0, -1.48, 0], "to": [0, -1.85, 0], "radius": 0.036} },
       { "piece": "rod", "on": "hook", "material": "steel-dark", "args": {"from": [0, -1.85, 0], "to": [0, -2.22, 0], "radius": 0.036} },
       { "piece": "box", "material": "steel-dark", "at": [0, -2.29, -0.015], "on": "hook", "args": {"size": [0.09, 0.14, 0.05], "chamfer": 0.012} },
-      { "piece": "rod", "on": "ladder", "material": "paint-white", "args": {"from": [0, 0, -0.19], "to": [0, -2.3, -0.19], "radius": 0.018} },
-      { "piece": "rod", "on": "ladder", "material": "paint-white", "args": {"from": [0, 0, 0.19], "to": [0, -2.3, 0.19], "radius": 0.018} },
-      { "piece": "rod", "on": "ladder", "material": "paint-white", "repeat": {"count": 8, "step": [0, -0.3, 0]}, "args": {"from": [0, -0.13, -0.19], "to": [0, -0.13, 0.19], "radius": 0.012} },
+      { "piece": "rod", "on": "ladder", "material": "@body", "args": {"from": [0, 0, -0.19], "to": [0, -2.3, -0.19], "radius": 0.018} },
+      { "piece": "rod", "on": "ladder", "material": "@body", "args": {"from": [0, 0, 0.19], "to": [0, -2.3, 0.19], "radius": 0.018} },
+      { "piece": "rod", "on": "ladder", "material": "@body", "repeat": {"count": 8, "step": [0, -0.3, 0]}, "args": {"from": [0, -0.13, -0.19], "to": [0, -0.13, 0.19], "radius": 0.012} },
+      { "piece": "box", "on": "fold-l", "material": "glass-clear", "at": [-1.684, -1.2, -0.1], "args": {"size": [0.02, 0.12, 0.04], "chamfer": 0.006} },
+      { "piece": "box", "on": "fold-r", "material": "glass-clear", "at": [1.684, -1.2, -0.1], "args": {"size": [0.02, 0.12, 0.04], "chamfer": 0.006} },
+      { "piece": "box", "material": "glass-clear", "at": [2.043, -5.605, 2.46], "args": {"size": [0.026, 0.05, 0.05], "chamfer": 0.006} },
+      { "piece": "rod", "material": "glass-clear", "args": {"from": [0, -1.6, 0.8], "to": [0, -1.6, 0.87], "radius": 0.035} },
+      { "piece": "rod", "material": "glass-clear", "args": {"from": [0, -1.6, -0.55], "to": [0, -1.6, -0.64], "radius": 0.035} },
+      { "piece": "box", "material": "paint-white", "at": [-0.578, 5.3, 0.05], "rotDeg": [0, 0, -1], "args": {"size": [0.008, 0.8, 0.05]} },
+      { "piece": "box", "material": "paint-white", "at": [0.578, 5.3, 0.05], "rotDeg": [0, 0, 1], "args": {"size": [0.008, 0.8, 0.05]} },
+      { "piece": "box", "material": "paint-white", "at": [-1.63, -4.15, 1.55], "rotDeg": [116, 0, -90], "args": {"size": [0.6, 0.05, 0.008]} },
+      { "piece": "box", "material": "paint-white", "at": [1.63, -4.15, 1.55], "rotDeg": [116, 0, 90], "args": {"size": [0.6, 0.05, 0.008]} },
       { "piece": "canopy", "materials": {"glass": "glass-clear", "frame": "@body"}, "args": {"sections": [[6.14, 0.52, 0.495, 0.512, 4], [5.585, 0.495, 0.6, 1.05, 4.6]]} },
       { "piece": "canopy", "on": "canopy", "materials": {"glass": "glass-clear", "frame": "@body"}, "args": {"sections": [[2.975, 0.495, -0.39, 0.06, 4.4], [2.945, 0.496, -0.385, 0.08, 4.4], [1.9, 0.57, -0.265, 0.55, 3], [1, 0.58, -0.12, 0.51, 3], [0.04, 0.51, -0.01, 0.17, 3.4]]} },
       { "piece": "box", "material": "rubber", "at": [0, 5, -0.021], "zone": "cockpit", "args": {"size": [0.96, 2.2, 0.004]} },
@@ -169,6 +178,15 @@
   "lamps": [
     { "mark": "landing-lamp", "channel": "lamps.on", "kind": "headlamp" },
     { "mark": "strobe-top", "channel": "lamps.on", "kind": "strobe" },
-    { "mark": "strobe-belly", "channel": "lamps.on", "kind": "strobe" }
+    { "mark": "strobe-belly", "channel": "lamps.on", "kind": "strobe" },
+    { "mark": "tip-l", "channel": "lamps.on", "kind": "nav-red" },
+    { "mark": "tip-r", "channel": "lamps.on", "kind": "nav-green" },
+    { "mark": "tail", "channel": "lamps.on", "kind": "nav-white" },
+    { "mark": "strip-nose-l", "channel": "lamps.on", "kind": "formation" },
+    { "mark": "strip-nose-r", "channel": "lamps.on", "kind": "formation" },
+    { "mark": "strip-fin-l", "channel": "lamps.on", "kind": "formation" },
+    { "mark": "strip-fin-r", "channel": "lamps.on", "kind": "formation" },
+    { "mark": "nozzle-l", "channel": "engine.reheat", "kind": "reheat" },
+    { "mark": "nozzle-r", "channel": "engine.reheat", "kind": "reheat" }
   ]
 }

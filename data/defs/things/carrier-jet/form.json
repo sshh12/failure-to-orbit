@@ -45,7 +45,7 @@
     { "id": "canopy", "type": "hinge", "parent": "", "at": [0, 2.6, 1], "axis": [1, 0, 0], "range": [0, 42], "channel": "canopy" },
     { "id": "airbrake", "type": "hinge", "parent": "", "at": [0, -2.3, 0.79], "axis": [-1, 0, 0], "range": [0, 60], "channel": "brake.at", "curve": [[0, 0], [1, 60]] },
     { "id": "hook", "type": "hinge", "parent": "", "at": [0, -2.9, -0.7], "axis": [1, 0, 0], "range": [0, 44.1], "channel": "hook.down", "curve": [[0, 0], [1, 44.1]] },
-    { "id": "ladder", "type": "hinge", "parent": "", "at": [-0.8, 4.9, 0.5], "axis": [1, 0, 0], "range": [0, 90], "channel": "ladder" }
+    { "id": "ladder", "type": "hinge", "parent": "", "at": [-0.67, 4.9, 0.43], "axis": [1, 0, 0], "range": [0, 90], "channel": "ladder" }
   ],
   "doors": [
     { "id": "canopy", "zoneA": "", "zoneB": "cockpit", "at": [-0.55, 4.9, 0.66], "up": [0, 0, 1], "width": 1.5, "height": 0.8, "joint": "canopy" }
@@ -123,7 +123,7 @@
     { "kind": "box", "on": "ladder", "at": [0, -1.15, 0.19], "size": [0.04, 2.3, 0.04], "surface": "steel", "zone": "ladder" }
   ],
   "ladders": [
-    { "id": "side", "on": "ladder", "from": [0, -2.3, 0], "to": [0, 0, 0], "out": [-1, 0, 0], "rung": 0.3, "foot": [-0.5, -2.65, 0], "head": null }
+    { "id": "side", "on": "ladder", "from": [0, -2.3, 0], "to": [0, 0, 0], "out": [-1, 0, 0], "rung": 0.3, "foot": [-0.5, -2.58, 0], "head": null }
   ],
   "stations": [
     { "id": "pilot", "eye": [0, 4.75, 1.3], "look": [0, 1, 0], "up": [0, 0, 1], "at": [0, 4.99, 0.52], "profile": "aircraft", "helm": true, "straps": 90, "back": 0.31, "hands": [[-0.38, 5.22, 0.66], [0.04, 5.33, 0.72]], "feet": [[-0.12, 5.8, 0.06], [0.12, 5.8, 0.06]], "paths": [{ "id": "left", "points": [[-1.3, 4.9, -2.15], [-0.95, 4.9, 1], [-0.45, 4.9, 1.05], [0, 4.99, 0.52]], "door": "canopy" }] }
@@ -142,11 +142,15 @@
     { "id": "inlet-l", "at": [-1.12, 2.3, -0.34], "out": [0, 1, 0] },
     { "id": "inlet-r", "at": [1.12, 2.3, -0.34], "out": [0, 1, 0] },
     { "id": "landing-lamp", "on": "nose.fold", "at": [0, 0.1, -0.7], "out": [0, 1, -0.05] },
-    { "id": "tip-l", "on": "fold-l", "at": [-1.6, -1.5, -0.1], "out": [-1, 0, 0] },
-    { "id": "tip-r", "on": "fold-r", "at": [1.6, -1.5, -0.1], "out": [1, 0, 0] },
-    { "id": "tail", "at": [2.05, -5.6, 2.45], "out": [0, -1, 0] },
-    { "id": "strobe-top", "at": [0, -1.6, 0.83], "out": [0, 0, 1] },
-    { "id": "strobe-belly", "at": [0, -1.6, -0.76], "out": [0, 0, -1] }
+    { "id": "tip-l", "on": "fold-l", "at": [-1.7, -1.2, -0.1], "out": [-1, 0, 0] },
+    { "id": "tip-r", "on": "fold-r", "at": [1.7, -1.2, -0.1], "out": [1, 0, 0] },
+    { "id": "tail", "at": [2.043, -5.64, 2.46], "out": [0, -1, 0] },
+    { "id": "strobe-top", "at": [0, -1.6, 0.88], "out": [0, 0, 1] },
+    { "id": "strobe-belly", "at": [0, -1.6, -0.65], "out": [0, 0, -1] },
+    { "id": "strip-nose-l", "at": [-0.59, 5.3, 0.05], "out": [-1, 0, 0] },
+    { "id": "strip-nose-r", "at": [0.59, 5.3, 0.05], "out": [1, 0, 0] },
+    { "id": "strip-fin-l", "at": [-1.64, -4.15, 1.55], "out": [-0.9, 0, -0.44] },
+    { "id": "strip-fin-r", "at": [1.64, -4.15, 1.55], "out": [0.9, 0, -0.44] }
   ],
   "uses": [
     { "id": "ladder", "at": [-0.75, 4.9, -0.1], "verb": "work", "label": "Ladder", "set": [{ "joint": "ladder", "to": "down" }], "back": { "label": "Ladder", "set": [{ "joint": "ladder", "to": "stowed" }] } },

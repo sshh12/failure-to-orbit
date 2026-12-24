@@ -5,6 +5,7 @@ import type { FormDef, LookPiece } from '@/core/contracts/form';
 import type { Vec3Tuple } from '@/core/math/vec3';
 import { placeAt } from '@/render/vehicle/kit/bodies';
 import { makeLook } from '@/render/vehicle/kit/make';
+import { materialDef } from '@/render/vehicle/materials';
 import { partLook, type Look } from '../../../tools/pack/look';
 import { trianglesOf, turning } from '../../../tools/pack/shape';
 import { loadLibrary } from '../../../tools/sim/realWorld';
@@ -68,7 +69,10 @@ describe('from the seat of whoever drives or flies', () => {
           if (met(drawn, eye, [needle.at[0] + x, needle.at[1], needle.at[2] + z]) > 0.94) seen++;
         }
       }
-      expect(seen / all, needle.id).toBeGreaterThan(0.75);
+      expect(seen / all, needle.id).toBeGreaterThan(0.9);
+      // Half of a view of 75 degrees is what one has of it without looking down.
+      const [, ahead, down] = sub(needle.at, eye);
+      expect((Math.atan2(-down, ahead) * 180) / Math.PI, needle.id).toBeLessThan(36);
     }
     for (const far of [12, 30, 100]) expect(met(drawn, eye, [eye[0], eye[1] + far, ground(form)]), `${far} m ahead`).toBeGreaterThan(0.95);
   });
@@ -91,6 +95,39 @@ describe('from the seat of whoever drives or flies', () => {
       for (const aside of [-0.05, 0, 0.05]) expect(met(drawn, eye, [eye[0] + aside * 1000, eye[1] + 1000, eye[2] - 1000 * Math.tan((down * Math.PI) / 180)]), `${down} degrees down`).toBe(Infinity);
     }
   });
+});
+
+it.each(['jeep', 'pickup', 'utility-plane', 'carrier-jet'])('no lamp of the %s burns by itself while its lights are off', (id) => {
+  const { pieces, materials } = partLook(defs, id);
+  const drawn = new Set(pieces.flatMap((p) => [...p.shape.material].map((m) => materials[m]!)));
+  expect([...drawn].filter((m) => !m.startsWith('@') && materialDef(m).emissive)).toEqual([]);
+});
+
+it.each(['utility-plane', 'carrier-jet'])('the %s shows red on her left, green on her right and white behind', (id) => {
+  const { form, look } = defs.parts[id]!;
+  const at = (kind: string): Vec3Tuple[] =>
+    look!.lamps
+      .filter((l) => l.kind === kind)
+      .map((l) => {
+        const mark = form!.marks.find((m) => m.id === l.mark)!;
+        const m = placeAt(form!, mark.on ?? null, form!.rest);
+        return [0, 1, 2].map((r) => m[r * 4]! * mark.at[0] + m[r * 4 + 1]! * mark.at[1] + m[r * 4 + 2]! * mark.at[2] + m[r * 4 + 3]!) as Vec3Tuple;
+      });
+  const [red, green, white] = [at('nav-red'), at('nav-green'), at('nav-white')];
+  expect([red.length, green.length, white.length]).toEqual([1, 1, 1]);
+  expect(red[0]![0]).toBeLessThan(0.95 * form!.envelope.min[0]);
+  expect(green[0]![0]).toBeGreaterThan(0.95 * form!.envelope.max[0]);
+  expect(white[0]![1]).toBeLessThan(0.6 * form!.envelope.min[1]);
+});
+
+it('the jet flies with her boarding ladder close to her side', () => {
+  const form = defs.parts['carrier-jet']!.form!;
+  const hull = fromInside({ ...partLook(defs, 'carrier-jet'), pieces: partLook(defs, 'carrier-jet').pieces.filter((p) => p.joint === null) });
+  const ladder = form.joints.find((j) => j.id === 'ladder')!;
+  for (const [y, z] of [[-0.3, 0.19], [-1.2, 0], [-2.2, -0.19]] as const) {
+    const from: Vec3Tuple = [ladder.at[0], ladder.at[1] + y, ladder.at[2] + z];
+    expect(met(hull, from, [from[0] + 1, from[1], from[2]]), `${-y} m along`).toBeLessThan(0.12);
+  }
 });
 
 describe('what steers an aircraft', () => {

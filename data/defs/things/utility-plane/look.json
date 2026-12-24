@@ -40,7 +40,7 @@
       { "piece": "text", "material": "@number", "at": [0.6105, -3.52, 0], "rotDeg": [90, 0, 79.2], "args": {"text": "PL-07", "height": 0.24} },
       { "piece": "tube", "material": "steel-dark", "args": {"radius": 0.07, "bend": 0.12, "path": [[0.35, 2.8, -0.24], [0.62, 2.45, -0.4]]} },
       { "piece": "box", "material": "rubber", "at": [-0.19, 3.105, -0.3], "mirror": true, "args": {"size": [0.2, 0.03, 0.08], "chamfer": 0.02} },
-      { "piece": "rod", "material": "lamp", "args": {"from": [0, 3.08, -0.32], "to": [0, 3.122, -0.323], "radius": 0.07} },
+      { "piece": "rod", "material": "glass-clear", "args": {"from": [0, 3.08, -0.32], "to": [0, 3.122, -0.323], "radius": 0.07} },
       { "piece": "deck", "on": "door-l", "rotDeg": [90, 0, 90], "materials": {"side": "@body", "mark": "@body", "top": "panel-grey", "under": "@body"}, "at": [0.015, 0, 0], "args": {"thick": 0.045, "outline": [[-0.848, 0.005], [-0.01, 0.005], [-0.01, 1.185], [-0.19, 1.335], [-0.848, 1.335]], "holes": [[[-0.75, 0.7], [-0.07, 0.7], [-0.07, 1.15], [-0.2, 1.26], [-0.75, 1.26]]]} },
       { "piece": "prism", "on": "door-l", "rotDeg": [90, 0, 90], "material": "glass-clear", "at": [-0.012, 0, 0], "args": {"height": 0.008, "outline": [[-0.76, 0.69], [-0.06, 0.69], [-0.06, 1.16], [-0.2, 1.27], [-0.76, 1.27]]} },
       { "piece": "box", "on": "door-l", "material": "@stripe", "at": [-0.0315, -0.429, 0.54], "args": {"size": [0.004, 0.838, 0.1]} },
@@ -82,8 +82,9 @@
       { "piece": "wing", "material": "@body", "args": {"root": [0, -4.9, 0.3], "tip": [0, -5.775, 2.6], "cr": 1.6, "ct": 0.9, "tc": 0.09, "cut": [0, 0.6]} },
       { "piece": "wing", "on": "rudder", "material": "@stripe", "args": {"root": [0, 0.9288, 0.01], "tip": [0, 0.1147, 2.15], "cr": 1.5513, "ct": 0.9, "tc": 0.09, "cut": [0.604, 1]} },
       { "piece": "wing", "material": "@body", "args": {"root": [0, -3.9, 0.66], "tip": [0, -4.95, 0.9], "cr": 1.4, "ct": 0.4, "tc": 0.05, "cut": [0, 1]} },
-      { "piece": "rod", "material": "lamp", "args": {"from": [0, -5.95, 2.6], "to": [0, -5.95, 2.65], "radius": 0.04} },
-      { "piece": "box", "material": "lamp", "at": [-6.868, 0.05, 1.31], "mirror": true, "args": {"size": [0.02, 0.12, 0.04], "chamfer": 0.006} },
+      { "piece": "rod", "material": "lens-red", "args": {"from": [0, -5.95, 2.6], "to": [0, -5.95, 2.65], "radius": 0.04} },
+      { "piece": "rod", "material": "glass-clear", "args": {"from": [0, -5.84, 0.1], "to": [0, -5.89, 0.1], "radius": 0.032} },
+      { "piece": "box", "material": "glass-clear", "at": [-6.868, 0.05, 1.31], "mirror": true, "args": {"size": [0.02, 0.12, 0.04], "chamfer": 0.006} },
       { "piece": "loft", "on": "prop", "material": "steel-dark", "args": {"sections": [[-0.16, 0.22, -0.22, 0.22, 2], [0.12, 0.2, -0.2, 0.2, 2], [0.42, 0.03, -0.03, 0.03, 2]]} },
       { "piece": "wing", "on": "prop", "material": "rubber", "rotDeg": [-57, 0, 0], "args": {"root": [0.12, 0.08, 0], "tip": [1.16, 0.09, 0], "cr": 0.2, "ct": 0.16, "tc": 0.1} },
       { "piece": "wing", "on": "prop", "material": "@stripe", "rotDeg": [-57, 0, 0], "args": {"root": [1.16, 0.09, 0], "tip": [1.22, 0.08, 0], "cr": 0.16, "ct": 0.13, "tc": 0.09} },
@@ -149,6 +150,9 @@
   ],
   "lamps": [
     { "mark": "landing-lamp", "channel": "lamps.on", "kind": "headlamp" },
-    { "mark": "beacon", "channel": "lamps.on", "kind": "strobe" }
+    { "mark": "beacon", "channel": "lamps.on", "kind": "strobe" },
+    { "mark": "tip-l", "channel": "lamps.on", "kind": "nav-red" },
+    { "mark": "tip-r", "channel": "lamps.on", "kind": "nav-green" },
+    { "mark": "tail", "channel": "lamps.on", "kind": "nav-white" }
   ]
 }
