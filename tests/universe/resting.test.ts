@@ -1,16 +1,19 @@
 /** A universe full of parked things: who flies there meets and sees what is near, nobody pays for the rest, and the public census stays small. */
 import { describe, expect, it } from 'vitest';
+import { NEUTRAL_CONTROLS } from '@/core/contracts/controls';
 import type { CensusDocument } from '@/core/contracts/net';
+import { Prng } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
-import { v3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import { ClientCensus } from '@/client/net';
 import { decodeDocument, encodeDocument } from '@/net';
 import { nearAttitude } from '@/net/codec/quant';
+import { fixedPosition } from '@/sim/frames/bodyFrames';
 import { FarSet, IslandEnv } from '@/sim/island';
-import { holdOnGround, structureOf } from '@/sim/vessel';
+import { cloneVessel, holdOnGround, structureOf, type Vessel } from '@/sim/vessel';
 import { CensusBook, HostMessages, relevantIdsOf } from '@/universe/messages';
 import { orbiter } from '../unit/sim-island/helpers';
-import { circular, rig, TPS, type Rig } from './fixtures';
+import { circular, rig, rulesWith, TPS, type Rig } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
 
 /** A place on the ground, metres north and east of a point of the moon. */
@@ -20,11 +23,23 @@ const place = (rg: Rig, north: number, east: number) => {
   return { latitude: SITE.latitude + north / radius, longitude: SITE.longitude + east / (radius * Math.cos(SITE.latitude)) };
 };
 
+/** A new vessel of the test vehicle: built once, and copied for every other. */
+const built = new Map<number, Vessel>();
+function craft(rg: HostRig, id: string, stages: number): Vessel {
+  const body = rg.system.body(rg.moon);
+  const first = built.get(stages) ?? orbiter(rg.defs, 'built', stages, body.mu, body.radius + 10);
+  built.set(stages, first);
+  const vessel = cloneVessel(first);
+  vessel.id = id;
+  vessel.crafts[0]!.craftId = id;
+  return vessel;
+}
+
 /** A real vessel parked on the ground, or `height` metres above it at rest over it. */
 function stand(rg: HostRig, id: string, owner: string | null, north: number, east: number, height = 0, stages = CAPSULE): void {
   const { latitude, longitude } = place(rg, north, east);
   const body = rg.system.body(rg.moon);
-  const vessel = orbiter(rg.defs, id, stages, body.mu, body.radius + 10);
+  const vessel = craft(rg, id, stages);
   const up = { x: Math.cos(latitude) * Math.cos(longitude), y: Math.cos(latitude) * Math.sin(longitude), z: Math.sin(latitude) };
   const ut = rg.u.liveTick() / TPS;
   vessel.r = quat.rotate(rg.system.orientation(rg.moon, ut), v3.scale(up, body.radius + 2 + height));
@@ -123,6 +138,104 @@ describe('a field of parked ships', () => {
       FarSet.prototype.sync = sync;
     }
     expect(looks).toBe(0);
+  });
+
+  it('where an island may trail its clock, it keeps to it beside a stranger\'s parked ship, and one far off takes nothing from what it may trail', async () => {
+    const lag = async (north: number): Promise<number> => {
+      const rg = await hostRig(rulesWith({ time: { lagCap: 2 } }));
+      stand(rg, 'parked', 'bob', north, 0);
+      stand(rg, 'visitor', 'ann', 0, 0, 300, FERRY);
+      rg.seat('ann', 'visitor');
+      return rg.u.plan({ upMs: rg.time.upMs() + 60_000 }, (id) => rg.host.factsOf(id))[0]!.lagTicks;
+    };
+    expect(await lag(1_200)).toBeLessThan(2 * TPS);
+    expect(await lag(500_000)).toBe(2 * TPS);
+  });
+
+  it('three thousand of them take less than ten milliseconds of a second of flight from the host of the one who flies among them', async () => {
+    /** What a second of a powered hover over the middle of the field takes, ms: the least of several, whatever else the machine does. */
+    const second = async (side: number): Promise<number> => {
+      const rg = await hostRig();
+      const apart = 3_000;
+      field(rg, side, apart);
+      const middle = (Math.floor(side / 2) + 0.5) * apart;
+      stand(rg, 'visitor', 'ann', middle, middle, 2_000, FERRY);
+      rg.seat('ann', 'visitor');
+      expect(rg.host.input('ann', { kind: 'controls', vesselId: 'visitor', controls: { ...NEUTRAL_CONTROLS, throttle: 0.2 }, sasHold: null }).acceptance.accepted).toBe(true);
+      let least = Infinity;
+      for (let k = 0; k < 6; k++) {
+        const from = performance.now();
+        rg.run(1);
+        least = Math.min(least, performance.now() - from);
+      }
+      // (Under thrust and with nobody in the island but the pilot: what is measured is what the others cost by being there.)
+      expect(rg.island('visitor')!.mustIntegrate()).toBe(true);
+      expect(rg.island('visitor')!.members).toHaveLength(1);
+      return least;
+    };
+    // (Flown once before it counts: the first flight of a process also pays for its code.)
+    await second(0);
+    const alone = await second(0);
+    expect((await second(55)) - alone).toBeLessThan(10);
+  });
+});
+
+describe('what stands at a place of a body', () => {
+  it('is found from anywhere near it, at the poles and wherever the body has turned to, and what is out of reach is not named', async () => {
+    const rg = await rig();
+    const { u } = rg;
+    const body = rg.system.body(rg.moon);
+    const random = new Prng(7);
+    const rng = (): number => random.next();
+    const at = (latitude: number, longitude: number, height: number): Vec3 => fixedPosition(latitude, longitude, body.radius + height);
+    const places = new Map<string, Vec3>();
+    for (let i = 0; i < 400; i++) {
+      // A base at the pole, one where the longitudes begin again, and ships anywhere.
+      const [latitude, longitude] = i < 100 ? [Math.PI / 2 - rng() * 0.01, rng() * 2 * Math.PI] : i < 200 ? [(rng() - 0.5) * 0.01, Math.PI + (rng() - 0.5) * 0.01] : [Math.asin(2 * rng() - 1), (rng() * 2 - 1) * Math.PI];
+      const height = rng() * 4_000;
+      const id = `s${i}`;
+      places.set(id, at(latitude, longitude, height));
+      u.addPassive({ id, kind: 'ship', crafts: [], tick: u.liveTick(), bodyId: rg.moon, landed: true, r: { x: latitude, y: longitude, z: height }, v: v3.zero(), radius: 3, massKg: 1000 });
+    }
+    const later = u.liveTick() + 5 * 86_400 * TPS;
+    for (const from of [...places.values()].filter((_, i) => i % 20 === 0)) {
+      const p = v3.addScaled(from, { x: rng() - 0.5, y: rng() - 0.5, z: rng() - 0.5 }, 3_000);
+      for (const reach of [500, 5_000, 80_000, 3_000_000]) {
+        const within = [...places].filter(([, q]) => v3.dist(p, q) <= reach).map(([id]) => id).sort();
+        const beyond = [...places].filter(([, q]) => v3.dist(p, q) > reach + 10).map(([id]) => id);
+        const r = quat.rotate(rg.system.orientation(rg.moon, later / TPS), p);
+        for (const found of [u.resting.nearFixed(rg.moon, p, reach), u.resting.near(rg.moon, r, later, reach)]) {
+          expect(found).toEqual(expect.arrayContaining(within));
+          expect(found.filter((id) => beyond.includes(id))).toEqual([]);
+          expect(new Set(found).size).toBe(found.length);
+        }
+      }
+    }
+  });
+
+  it('a town is found from its edge, is no ship to those who look for ships, and is there no longer when it is taken away or moved', async () => {
+    const rg = await hostRig();
+    const body = rg.system.body(rg.moon);
+    const { resting } = rg.u;
+    const fixed = (north: number, east: number): Vec3 => {
+      const { latitude, longitude } = place(rg, north, east);
+      return fixedPosition(latitude, longitude, body.radius);
+    };
+    stand(rg, 'lander', 'ann', 100, 0);
+    resting.fix('town', rg.moon, fixed(0, 0), 600);
+    resting.fix('hut', rg.moon, fixed(0, 3_000), 10);
+    expect(resting.fixtures.touching(rg.moon, fixed(1_500, 0), 1_000)).toEqual(['town']);
+    expect(resting.fixtures.touching(rg.moon, fixed(0, 1_500), 1_495)).toEqual(['hut', 'town']);
+    expect(resting.fixtures.touching(rg.moon, fixed(0, 1_500), 1_000)).toEqual(['town']);
+    expect(resting.fixtures.touching(rg.earth, fixed(0, 0), 1_000)).toEqual([]);
+    expect(resting.nearFixed(rg.moon, fixed(0, 0), 1_000)).toEqual(['lander']);
+    expect(resting.on(rg.moon)).toBe(1);
+    resting.fix('town', rg.moon, fixed(50_000, 0), 600);
+    expect(resting.fixtures.touching(rg.moon, fixed(0, 0), 1_000)).toEqual([]);
+    expect(resting.fixtures.touching(rg.moon, fixed(50_000, 0), 0)).toEqual(['town']);
+    resting.unfix('town');
+    expect(resting.fixtures.touching(rg.moon, fixed(50_000, 0), 0)).toEqual([]);
+    expect(resting.fixtures.has('hut')).toBe(true);
   });
 });
 
