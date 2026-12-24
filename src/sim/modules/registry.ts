@@ -299,8 +299,8 @@ export function modulesIdle(vessel: Vessel, st: Structure, step: ModuleStep): bo
   return true;
 }
 
-export function restModules(st: Structure, dt: number): void {
-  for (const k of having.rested) k.rested(st, dt);
+export function restModules(st: Structure, dt: number, pressure: number): void {
+  for (const k of having.rested) k.rested(st, dt, pressure);
 }
 
 /** Add the force of the air on the modules for the motion `air`. */

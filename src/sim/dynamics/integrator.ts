@@ -568,15 +568,44 @@ export function holdOnGround(vessel: Vessel, env: VesselEnvironment, kind: 'asle
     vessel.surface = 'landed';
   }
   captureAnchor(vessel, env);
-  rideBody(vessel, env, 0);
+  putHeld(vessel, env);
 }
 
-/** What a vessel held on the body feels of it: the ground carries its weight. */
-export function bearWeight(vessel: Vessel, env: VesselEnvironment): void {
+/**
+ * Put a vessel that is held on the body where its anchor has it, with what it feels there: the air it stands in and its weight.
+ * What is held may not be stepped for years, and says of itself until then what is stated here.
+ */
+export function putHeld(vessel: Vessel, env: VesselEnvironment): void {
+  rideBody(vessel, env, 0);
+  standInAir(vessel, env);
+  vessel.gLoad = bearWeight(vessel, env) / G0;
+  restModules(structureOf(vessel), 0, vessel.aero.pressure);
+}
+
+/** The air about a held vessel, which is at rest in it. Returns the altitude of its centre of mass, m. */
+function standInAir(vessel: Vessel, env: VesselEnvironment): number {
+  const a = vessel.anchor!;
+  const altitude = v3.len(v3.add(a.rFixed, quat.rotate(a.qFixed, vessel.mp.com))) - env.radius;
+  const atm = env.atmosphereAt(altitude);
+  const aero = vessel.aero;
+  aero.q = aero.mach = aero.aoa = 0;
+  aero.density = atm.density;
+  aero.pressure = atm.pressure;
+  aero.temperature = atm.temperature;
+  aero.airVelocity.x = aero.airVelocity.y = aero.airVelocity.z = 0;
+  aero.force.x = aero.force.y = aero.force.z = 0;
+  aero.torque.x = aero.torque.y = aero.torque.z = 0;
+  aero.liftDirVes = null;
+  aero.heatFlux = 0;
+  aero.plasmaIntensity = 0;
+  return altitude;
+}
+
+/** What holds a vessel carries its weight: proper acceleration = -gravity. Returns the local gravity, m/s^2. */
+function bearWeight(vessel: Vessel, env: VesselEnvironment): number {
   const a = vessel.anchor!;
   const c = v3.add(a.rFixed, quat.rotate(a.qFixed, vessel.mp.com));
   const rLen = v3.len(c);
-  // (Proper acceleration = -gravity.)
   const gLocal = env.mu / (rLen * rLen);
   const up = quat.rotateInv(a.qFixed, c);
   vessel.properAccel.x = (up.x / rLen) * gLocal;
@@ -584,6 +613,10 @@ export function bearWeight(vessel: Vessel, env: VesselEnvironment): void {
   vessel.properAccel.z = (up.z / rLen) * gLocal;
   vessel.contact.anyContact = true;
   vessel.contact.maxForce = vessel.mp.mass * gLocal;
+  vessel.contact.waterSubmersion = 0;
+  vessel.groundClearance = 0;
+  vessel.airborneTime = 0;
+  return gLocal;
 }
 
 /** Put a vessel to sleep at the pose it reached at the end of the step from `env.ut` to `env.ut + dt`: it rides the body from there. */
@@ -602,23 +635,8 @@ export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): 
  */
 function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, controls: ControlInputs, lever: number, dt: number, ctx: StepContext, predict: boolean, channel: ChannelSource | null): void {
   if (!vessel.anchor) captureAnchor(vessel, env);
-  const a = vessel.anchor!;
-  const mp = vessel.mp;
-  const c = v3.add(a.rFixed, quat.rotate(a.qFixed, mp.com));
-  const rLen = v3.len(c);
-  const altitude = rLen - env.radius;
-  const atm = env.atmosphereAt(altitude);
-  const aero = vessel.aero;
-  aero.q = aero.mach = aero.aoa = 0;
-  aero.density = atm.density;
-  aero.pressure = atm.pressure;
-  aero.temperature = atm.temperature;
-  aero.airVelocity.x = aero.airVelocity.y = aero.airVelocity.z = 0;
-  aero.force.x = aero.force.y = aero.force.z = 0;
-  aero.torque.x = aero.torque.y = aero.torque.z = 0;
-  aero.liftDirVes = null;
-  aero.heatFlux = 0;
-  aero.plasmaIntensity = 0;
+  const altitude = standInAir(vessel, env);
+  const { pressure, density } = vessel.aero;
 
   const step = moduleStep;
   step.dt = dt;
@@ -627,15 +645,15 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
   step.predict = predict;
   step.altitude = altitude;
   step.mach = step.speed = step.q = step.hx = step.hy = step.hz = 0;
-  step.pressure = atm.pressure;
-  step.density = atm.density;
+  step.pressure = pressure;
+  step.density = density;
   step.lever = lever;
   updateModules(vessel, st, step);
   updateRuns(vessel, st, env, step, channel);
   // (The SAS lets go of a held vessel: the call hands the sticks on and no more.)
   sasUpdate(vessel, st, controls, 0, 0, 0, 0, 0, dt);
   if (vessel.authority[0] === 0 && vessel.authority[1] === 0 && vessel.authority[2] === 0 && modulesIdle(vessel, st, step)) {
-    restModules(st, dt);
+    restModules(st, dt, pressure);
     vessel.thrust = 0;
   } else {
     computeAuthority(vessel, st);
@@ -646,11 +664,7 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
   if (runsBusy(st)) vessel.thrust += pushRuns(vessel, st, env, step, channel)?.thrust ?? 0;
 
   rideBody(vessel, env, dt);
-  bearWeight(vessel, env);
-  vessel.gLoad += (env.mu / (rLen * rLen) / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
-  vessel.contact.waterSubmersion = 0;
-  vessel.groundClearance = 0;
-  vessel.airborneTime = 0;
+  vessel.gLoad += (bearWeight(vessel, env) / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
   vessel.surface = vessel.hold === 'clamps' ? 'prelaunch' : 'landed';
   ctx.path = 'held';
 }
