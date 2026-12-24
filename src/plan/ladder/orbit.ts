@@ -6,12 +6,13 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { Capabilities, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { DEG } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
-import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit, nextRadiusCrossing, propagate, type Orbit } from '@/sim/orbit';
 import { apsidesOf, bodyOf, floorOf, lowOf } from '../body';
 import { burning, burnTime, flown, inTime, planBurn, turnTime, type Why } from '../laws/burn';
 import { apsesOf, toOrbit, toStay, type Bounds, type Push, type Shape } from '../laws/meet';
+import { climbTo } from '../legs/ascend';
 import { toBurn } from '../legs/burn';
 import { coastTo } from '../legs/coast';
 import { craftOf } from '../requirements';
@@ -21,13 +22,6 @@ import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No } from './
 import { UNDOCK } from './stay';
 
 type OrbitGoal = GoalOf<'orbit'>;
-
-/** What the leg `ascend` is to end in: a circle this high, in this plane (its normal, axes of the body's sky) or of this tilt, rad; both null: whatever is cheapest. */
-export interface ClimbTo {
-  height: number;
-  normal: Vec3Tuple | null;
-  incl: number | null;
-}
 
 /** The height is right within the larger of these, m and as a share of it, the plane within this, rad. */
 const HEIGHT = 2e3;
@@ -105,10 +99,9 @@ function plane(up: Vec3, body: BodyInfo, normal: Vec3, after: number): { wait: n
   return { wait: Math.min(...waits), beside: angle(level + reach * Math.cos(after * rate - top)), nearest: angle(Math.max(0, Math.abs(level) - reach)) };
 }
 
-function lift(s: PlanState, w: PlanWorld, goal: OrbitGoal, body: BodyInfo): LegDraft {
+function lift(s: PlanState, caps: Capabilities, w: PlanWorld, goal: OrbitGoal, body: BodyInfo): LegDraft {
   const normal = planeOf(goal, s, w, body);
   const low = lowOf(body.def);
-  const height = Math.min(goal.pe, low);
   const ground = { kind: 'body', body: body.id } as const;
   if (normal !== null && s.landed) {
     const { wait, beside, nearest } = plane(v3.normalize(s.r), body, normal, HALF_CLIMB);
@@ -123,9 +116,7 @@ function lift(s: PlanState, w: PlanWorld, goal: OrbitGoal, body: BodyInfo): LegD
       });
     }
   }
-  const to: ClimbTo = { height, normal: normal && v3.toTuple(normal), incl: typeof goal.plane === 'object' && 'incl' in goal.plane ? goal.plane.incl : null };
-  const orbit = { kind: 'orbit', body: body.id } as const;
-  return leg('ascend', 'Climbing into orbit', 'Climb into orbit', { needs: ['power', 'attitude'], params: { ...to }, entry: { frame: s.frame }, exit: { frame: orbit, engines: 'off', rate: DEG } });
+  return climbTo(s, caps, w, { height: goal.pe, normal: normal && v3.toTuple(normal), incl: typeof goal.plane === 'object' && 'incl' in goal.plane ? goal.plane.incl : null })!;
 }
 
 function whyOf(own: Orbit, push: Push): Why {
@@ -219,7 +210,7 @@ export const ORBIT: Ladder<OrbitGoal> = [
   (s, caps, w, goal, began) => (s.body === goal.body ? null : climb(ROUTE, s, caps, w, goal, began)),
   (s, caps, w, goal) => {
     const body = bodyOf(w, goal.body)!;
-    if (s.landed) return lift(s, w, goal, body);
+    if (s.landed) return lift(s, caps, w, goal, body);
     const own = ownOrbit(s, body);
     const now = s.tick / TICKS_PER_SECOND;
     const to = shapeOf(goal, s, w, body, own);
@@ -246,10 +237,10 @@ export const ORBIT: Ladder<OrbitGoal> = [
     // It comes down again: pushed up in time while it is high, else flown up like a climb.
     const until = v3.len(s.r) < floor ? now : (nextRadiusCrossing(own, floor, -1, now) ?? now);
     const way = until > now ? toOrbit(own, to, bounds, until) : null;
-    if (way === null) return lift(s, w, goal, body);
+    if (way === null) return lift(s, caps, w, goal, body);
     const seconds = burnTime(s, v3.len(way.first.dv));
     const at = propagate(own, way.first.ut);
     const wide = (seconds * v3.len(v3.cross(at.r, at.v))) / v3.lenSq(at.r);
-    return wide > WIDEST || way.first.ut + seconds / 2 > until ? lift(s, w, goal, body) : toBurn(s, caps, w, { why: whyOf(own, way.first), ...way.first });
+    return wide > WIDEST || way.first.ut + seconds / 2 > until ? lift(s, caps, w, goal, body) : toBurn(s, caps, w, { why: whyOf(own, way.first), ...way.first });
   },
 ];

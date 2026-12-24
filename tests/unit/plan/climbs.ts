@@ -149,8 +149,8 @@ export class Ship {
       const word = flight.step({ tick: s.tick, state: s, caps, drivers: [], value: gives }, out);
       this.act(out, s);
       if (word === 'done' || this.damage.length > 0) return false;
-      const { throttle = 0, pitch = 0, yaw = 0, roll = 0 } = out.channels;
-      return { controls: { ...NEUTRAL_CONTROLS, throttle, pitch, yaw, roll }, ...(out.time?.kind === 'jump' && { skipTo: out.time.tick }) };
+      const { throttle = 0, pitch = 0, yaw = 0, roll = 0, slideX: x = 0, slideY: y = 0, slideZ: z = 0 } = out.channels;
+      return { controls: { ...NEUTRAL_CONTROLS, throttle, pitch, yaw, roll, translate: { x, y, z } }, ...(out.time?.kind === 'jump' && { skipTo: out.time.tick }) };
     });
     const state = this.state();
     return { state, path: apsidesOf(state, bodyOf(this.world, state.body)!), dv: dvLeft(state), seconds: took, damage: [...this.damage], strain };

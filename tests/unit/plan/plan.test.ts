@@ -512,7 +512,8 @@ describe('the planner', () => {
       expect(why(low, both, goal)).toBe('The autopilot cannot fly a plane yet.');
       expect(why(high, both, goal)).not.toBe('The autopilot cannot fly a plane yet.');
     }
-    expect(why(low, rocket, stay)).toBe('The autopilot cannot climb to orbit yet.');
+    // (What has no wings is to climb, which the air does not let it: it falls through it broadside.)
+    expect(why(low, rocket, stay)).toBe('The air would break it on the way up.');
   });
 
   it('does not give up a place that is still to come', () => {

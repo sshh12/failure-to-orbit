@@ -4,9 +4,10 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { DEG, RAD } from '@/core/math/scalar';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import type { PlanState } from '@/core/contracts/plan';
-import { bodyOf, floorOf } from '@/plan/body';
+import type { FlightPlan, Goal, PlanState } from '@/core/contracts/plan';
+import { apsidesOf, bodyOf, floorOf } from '@/plan/body';
 import { ascend, climbTo } from '@/plan/legs/ascend';
+import { plan } from '@/plan/plan';
 import { dvLeft } from '@/plan/state';
 import { loadLibrary } from '../session/fixtures';
 import { Ship, troubled, troubles } from './climbs';
@@ -135,6 +136,34 @@ describe('the climb to orbit', () => {
     expect(Math.abs(after.kg / state.kg - 1)).toBeLessThan(0.01);
     expect(after.stages.map((x) => x.lit)).toEqual(state.stages.map((x) => x.lit));
     expect(after.shell).toBe(state.shell);
+    ship.session.dispose();
+  });
+
+  it('leads from the pad to the orbit a player asked for, its height and its tilt, leg after leg', { timeout: 300_000 }, async () => {
+    const ship = await Ship.onPad(defs, 'solstice-kestrel');
+    const { body } = ship.state();
+    const goal: Goal = { kind: 'orbit', body, pe: 400e3, ap: 400e3, plane: { incl: 51 * DEG } };
+    const flown: string[] = [];
+    const next = (): FlightPlan => {
+      const s = ship.state();
+      const answer = plan(s, ship.capabilities(s), ship.world, goal, s.tick);
+      if (!answer.ok) throw new Error(`after ${flown.join(', ')}: ${answer.reason}`);
+      return answer.plan;
+    };
+    const first = next();
+    const [full, asked] = [dvLeft(ship.state()), first.legs.reduce((sum, l) => sum + l.need.dv.mean, 0)];
+    expect(first.odds.p).toBeGreaterThan(PROMISE);
+    for (let go = first; go.legs.length > 0; go = next()) {
+      flown.push(go.legs[0]!.kind);
+      expect(flown.length, flown.join(', ')).toBeLessThan(12);
+      expect((await ship.fly(go)).damage, flown.join(', ')).toEqual([]);
+    }
+    expect(flown[0]).toBe('ascend');
+    const s = ship.state();
+    const { pe, ap } = apsidesOf(s, bodyOf(ship.world, body)!);
+    for (const h of [pe, ap]) expect(Math.abs(h - 400e3), flown.join(', ')).toBeLessThan(5e3);
+    expect(v3.angle(v3.cross(s.r, s.v), bodyOf(ship.world, body)!.spin) * RAD).toBeCloseTo(51, 0);
+    expect(Math.abs(full - dvLeft(s) - asked)).toBeLessThan(200);
     ship.session.dispose();
   });
 
