@@ -1,0 +1,12 @@
+{
+  "form": "port-h-plain",
+  "walls": {
+    "ring": { "in": "alu-machined", "out": "alu-machined" }
+  },
+  "model": {
+    "kit": [
+      { "piece": "ring", "at": [0, 0.512, 0], "materials": {"body": "steel-dark", "seal": "rubber", "mark": "@trim"}, "args": {"radius": 1.44, "depth": 0.013} }
+    ]
+  },
+  "paint": { "trim": {"default": "orange", "choices": ["white", "pearl-grey", "sea-grey", "graphite", "sand", "navy", "sky", "red", "orange", "yellow"]} }
+}

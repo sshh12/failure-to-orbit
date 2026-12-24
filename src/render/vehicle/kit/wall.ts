@@ -9,6 +9,7 @@ import { DEG } from '@/core/math/scalar';
 import type { MeshBuilder } from '../geom/builder';
 import { triangulate } from '../geom/prims';
 import type { PieceContext, PieceDef } from './schema';
+import { byLevel, holds, plainer, trianglesOf } from './shapes';
 
 /** A corner in the wall's own two directions, as its cells are given. */
 type Corner = readonly [u: number, v: number];
@@ -106,10 +107,47 @@ function outlines(lie: Lie, cells: readonly WallCell[]): Corner[][] {
   );
 }
 
+/**
+ * A flat wall as one outline (turning left) with its openings (turning right), for the levels at which nobody sees whether it is made of
+ * its cells: a round one with fewer corners, up to `off` out of the true line. Null where it falls into pieces or two openings meet in a corner.
+ */
+function whole(lie: Lie, loops: readonly Corner[][], off: number): Corner[][] | null {
+  const edges = new Map<string, readonly [Corner, Corner]>();
+  for (const loop of loops) loop.forEach((p, i) => edges.set(`${lie.key(p)}>${lie.key(loop[(i + 1) % loop.length]!)}`, [p, loop[(i + 1) % loop.length]!]));
+  const next = new Map<string, readonly [Corner, Corner]>();
+  for (const [p, q] of edges.values()) {
+    if (edges.has(`${lie.key(q)}>${lie.key(p)}`)) continue;
+    if (next.has(lie.key(p))) return null;
+    next.set(lie.key(p), [p, q]);
+  }
+  const rings: Corner[][] = [];
+  while (next.size > 0) {
+    const ring: Corner[] = [];
+    for (let edge = next.values().next().value; edge; edge = next.get(lie.key(edge[1]))) {
+      next.delete(lie.key(edge[0]));
+      ring.push(edge[0]);
+    }
+    rings.push(
+      ring.filter((q, i) => {
+        const [p, r] = [ring[(i + ring.length - 1) % ring.length]!, ring[(i + 1) % ring.length]!];
+        return Math.abs((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])) > EPS;
+      }),
+    );
+  }
+  const area = (ring: readonly Corner[]): number => ring.reduce((s, p, i) => s + p[0] * ring[(i + 1) % ring.length]![1] - p[1] * ring[(i + 1) % ring.length]![0], 0);
+  rings.sort((a, b) => area(b) - area(a));
+  if (rings.filter((r) => area(r) > 0).length !== 1) return null;
+  const [outline, ...openings] = rings as [Corner[], ...Corner[][]];
+  const plain = plainer(outline, off);
+  return [openings.every((o) => holds(plain, o)) ? plain : outline, ...openings];
+}
+
 export function layWall(def: WallDef, cells: readonly WallCell[], ctx: PieceContext, b: MeshBuilder): void {
   if (b.skips) return;
   const lie = lieOf(def);
-  const loops = outlines(lie, cells);
+  const parts = outlines(lie, cells);
+  const plain = ctx.level > 1 && def.kind !== 'drum' ? whole(lie, parts, byLevel(ctx.level, 0, 0, 0.04, 0.12)) : null;
+  const loops = plain ?? parts;
   const far = ctx.level === 3;
   b.begin(!far, 'wall');
 
@@ -117,12 +155,22 @@ export function layWall(def: WallDef, cells: readonly WallCell[], ctx: PieceCont
     ctx.face(group);
     b.masks(0, ao, 0, 0);
     const inner = group === 'in';
+    const corner = (c: Corner): number => {
+      const [n, t] = [lie.out(c[0]), lie.along(c[0])];
+      const u = lie.run(c[0], deep);
+      return b.vt(lie.at(c, deep), inner ? turned(n) : n, inner ? turned(t) : t, inner ? -u : u, c[1]);
+    };
+    if (plain) {
+      const ids = new Map(plain.flat().map((c) => [lie.key(c), corner(c)]));
+      for (const t of trianglesOf(plain[0]!, plain.slice(1))) {
+        const [p, q, r] = t.map((c) => ids.get(lie.key(c))!) as [number, number, number];
+        if (inner) b.tri(p, r, q);
+        else b.tri(p, q, r);
+      }
+      return;
+    }
     for (const loop of loops) {
-      const ids = loop.map((c) => {
-        const [n, t] = [lie.out(c[0]), lie.along(c[0])];
-        const u = lie.run(c[0], deep);
-        return b.vt(lie.at(c, deep), inner ? turned(n) : n, inner ? turned(t) : t, inner ? -u : u, c[1]);
-      });
+      const ids = loop.map(corner);
       const tris = triangulate(loop);
       for (let i = 0; i < tris.length; i += 3) b.tri(ids[tris[i]!]!, ids[tris[i + (inner ? 2 : 1)]!]!, ids[tris[i + (inner ? 1 : 2)]!]!);
     }
@@ -138,14 +186,14 @@ export function layWall(def: WallDef, cells: readonly WallCell[], ctx: PieceCont
   b.masks(0.15, 0.85, 0, 0);
   const rim = def.kind === 'disc' ? def.radius : Infinity;
   loops.forEach((loop, k) => {
-    const [, v0, , v1] = cells[k]!;
+    const cell = plain ? null : cells[k]!;
     loop.forEach((p, i) => {
       const q = loop[(i + 1) % loop.length]!;
       if (sides.has(`${lie.key(q)}>${lie.key(p)}`)) return;
       const [du, dv] = [lie.run(q[0], 0) - lie.run(p[0], 0), q[1] - p[1]];
       const l = Math.hypot(du, dv);
       const onRim = (c: Corner): boolean => Math.hypot(c[0], c[1]) > rim - EPS;
-      const level = p[1] === q[1] && (p[1] === v0 || p[1] === v1);
+      const level = cell !== null && p[1] === q[1] && (p[1] === cell[1] || p[1] === cell[3]);
       const curved = !level && p[0] !== q[0] && onRim(p) && onRim(q);
       const row = [p, q].map((c) => {
         const [nu, nv] = curved ? [c[0] / rim, c[1] / rim] : [dv / l, -du / l];
