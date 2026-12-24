@@ -13,7 +13,7 @@ import { FarSet, IslandEnv } from '@/sim/island';
 import { cloneVessel, holdOnGround, structureOf, type Vessel } from '@/sim/vessel';
 import { CensusBook, HostMessages, relevantIdsOf } from '@/universe/messages';
 import { orbiter } from '../unit/sim-island/helpers';
-import { circular, rig, TPS, type Rig } from './fixtures';
+import { circular, rig, rulesWith, TPS, type Rig } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
 
 /** A place on the ground, metres north and east of a point of the moon. */
@@ -138,6 +138,18 @@ describe('a field of parked ships', () => {
       FarSet.prototype.sync = sync;
     }
     expect(looks).toBe(0);
+  });
+
+  it('where an island may trail its clock, it keeps to it beside a stranger\'s parked ship, and one far off takes nothing from what it may trail', async () => {
+    const lag = async (north: number): Promise<number> => {
+      const rg = await hostRig(rulesWith({ time: { lagCap: 2 } }));
+      stand(rg, 'parked', 'bob', north, 0);
+      stand(rg, 'visitor', 'ann', 0, 0, 300, FERRY);
+      rg.seat('ann', 'visitor');
+      return rg.u.plan({ upMs: rg.time.upMs() + 60_000 }, (id) => rg.host.factsOf(id))[0]!.lagTicks;
+    };
+    expect(await lag(1_200)).toBeLessThan(2 * TPS);
+    expect(await lag(500_000)).toBe(2 * TPS);
   });
 
   it('three thousand of them take less than ten milliseconds of a second of flight from the host of the one who flies among them', async () => {
