@@ -17,7 +17,7 @@ import { WORLD_OWNER, type AccountId, type OwnerId } from '@/core/contracts/ids'
 import type { ExpiryView } from '@/core/contracts/net';
 import type { RemovalReason } from '@/core/contracts/universe';
 import { chainStateAt } from '@/sim/orbit/conjunction';
-import { ownersBehind } from './access';
+import { countsFor, findCraft, may, ownersBehind } from './access';
 import { refreshHold, removeThroughHolder } from './claims';
 import type { UniverseCore } from './core';
 import { startFate, watchFate } from './fates';
@@ -284,18 +284,15 @@ export function slotRefusal(u: UniverseCore, accountId: AccountId, vehicleId: st
  * `scrap`: a vessel that is nobody's then, and that nobody else sits in, is removed.
  */
 export function abandon(u: UniverseCore, accountId: AccountId, craftId: string, scrap: boolean): boolean {
-  for (const id of [...(u.owned.get(accountId) ?? [])]) {
-    const rec = u.vessels.get(id);
-    const craft = rec?.crafts.find((c) => c.craftId === craftId && c.ownerId === accountId);
-    if (!rec || !craft) continue;
-    disown(u, rec, craft, accountId);
-    if (!rec.crafts.some((c) => c.ownerId !== null)) rec.expiryBaseWallMs = u.wall;
-    rec.expiresWallMs = expiryOf(u, rec).atWallMs;
-    u.writeRow(rec);
-    if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId) && !scrappedOnPad(u, rec)) removeVessel(u, rec, 'recovered', true);
-    return true;
-  }
-  return false;
+  const found = findCraft(u, craftId);
+  if (!found || !may(u, accountId, 'scrap', found.rec, found.craft)) return false;
+  const { rec, craft } = found;
+  disown(u, rec, craft, countsFor(u, craft, accountId));
+  if (!rec.crafts.some((c) => c.ownerId !== null)) rec.expiryBaseWallMs = u.wall;
+  rec.expiresWallMs = expiryOf(u, rec).atWallMs;
+  u.writeRow(rec);
+  if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId) && !scrappedOnPad(u, rec)) removeVessel(u, rec, 'recovered', true);
+  return true;
 }
 
 /** Any session of an owner renews all of the owner's craft (and ends what the pressure rule shortened). */

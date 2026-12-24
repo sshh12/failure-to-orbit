@@ -1074,7 +1074,7 @@ function unlink(u: UniverseCore, pilot: PilotRec, other: AccountId): TimeAnswer 
 }
 
 function askMeet(u: UniverseCore, pilot: PilotRec, clock: ClockRec, tick: number, other: AccountId, atTick: number): TimeAnswer {
-  const op = u.pilot(sessionId(other));
+  const op = sessionOf(u, other);
   const oc = op?.clockId ? u.clockOf(op.clockId) : null;
   if (!op || !oc || other === pilot.accountId) return refuse('No such pilot');
   // Not earlier than either pilot's head.

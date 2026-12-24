@@ -1410,7 +1410,7 @@ export class UniverseCore {
   }
 
   /** The accounts behind the owned craft of a row: of a crew's its members, of the world's nobody. */
-  ownersOf(rec: VesselRec): AccountId[] {
+  ownersOf(rec: Parameters<typeof ownersOfRow>[0]): AccountId[] {
     return [...new Set(ownersOfRow(rec).flatMap((id) => ownersBehind(this, id)))];
   }
 

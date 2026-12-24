@@ -10,12 +10,14 @@ import { DEFAULT_UNIVERSE_RULES, type UniverseRules } from '@/core/contracts/net
 import { DEEDS, crewsOf, editCraft, findCraft, may, type Deed } from '@/universe/access';
 import { slotsUsed, sweep } from '@/universe/expiry';
 import { MemoryStorage } from '@/universe/memory';
-import { shipsOf } from '@/universe/messages';
+import { HostMessages, assemblyViewOf, clockMessageOf, shipsOf } from '@/universe/messages';
 import { rosterOf } from '@/universe/pilotList';
 import { openGoal } from '@/universe/principal';
 import { padsOf } from '@/universe/pads';
 import { endSeat } from '@/universe/sessions';
+import { UniverseHost } from '@/universe/host';
 import { restoreUniverse } from '@/universe/universe';
+import { flatTerrain } from '../unit/session/fixtures';
 import { hostRig } from './hostRig';
 import { wireExact } from './replica';
 import { EPOCH, LENT, LIGHT_FACTS, TPS, beside, circular, coastIsland, craft, fly, pick, rig, ship, type Rig } from './fixtures';
@@ -103,11 +105,29 @@ describe('a player and two goals of theirs', () => {
   it('are one player to the others: the list of pilots has them once, and nobody is a goal\'s friend', async () => {
     const rg = await threeShips();
     rg.u.connect('bob', 'BOB');
+    ship(rg, 'bobs', 'bob', circular(rg.mu, 12_000_000, 2, 1, 1));
     expect(rosterOf(rg.u, 'bob').entries.map((e) => [e.accountId, e.vesselId])).toEqual([['ann', 'hand']]);
     expect(rosterOf(rg.u, 'ann').entries.map((e) => e.accountId)).toEqual(['bob']);
     expect(rg.u.timeRequest('goal-1', now(rg, 'goal-1'), { kind: 'link', accountId: 'bob' }).ok).toBe(false);
+    // A goal's name written into a message by hand is nobody's: nobody could ever answer.
+    fly(rg, 'bob', 'bobs');
+    for (const request of [{ kind: 'link' as const }, { kind: 'invite' as const }, { kind: 'meet' as const, atTick: now(rg, 'bob') + 60 * TPS }]) {
+      const answer = rg.u.timeRequest('bob', now(rg, 'bob'), { ...request, accountId: 'goal-1' });
+      expect(answer, request.kind).toMatchObject({ ok: false });
+      expect(answer.reason, request.kind).not.toContain('goal-1');
+    }
+    expect(pick(rg.effects(), 'prompt')).toEqual([]);
     rg.u.leave('ann');
     expect(rosterOf(rg.u, 'bob').entries.map((e) => [e.accountId, e.vesselId])).toEqual([['ann', null]]);
+  });
+
+  it('on one clock each is told by the ship they fly: one that is flying is not idle because its owner is away', async () => {
+    const rg = await threeShips();
+    const members = () => clockMessageOf(rg.u, 'ann', 'live')!.clock.members.map((m) => [m.accountId, m.vesselId, m.idle]);
+    expect(members()).toEqual([['ann', 'hand', false], ['ann', 'first', false], ['ann', 'second', false]]);
+    offline(rg, 'ann');
+    rg.u.noteInput('goal-1', now(rg, 'goal-1'));
+    expect(members()).toContainEqual(['ann', 'first', false]);
   });
 
   it('wait for a pad each: a launch of one takes neither the seat nor the place of the other', async () => {
@@ -152,6 +172,34 @@ describe('a player and two goals of theirs', () => {
     expect(island.seatOf('goal-1')).toMatchObject({ vesselId: 'first', controls: { throttle: 1 } });
     expect(island.seatOf('ann')).toMatchObject({ vesselId: 'hand', controls: { throttle: 0 } });
   });
+
+  it.each([true, false])('what a goal does is not kept in the server\'s memory for somebody who reads it (somebody beside it: %s)', async (company) => {
+    const rg = await hostRig();
+    const feed = new HostMessages(rg.host);
+    const stream = feed.stream as unknown as { feeds: Map<string, unknown>; logs: Map<string, { pending: unknown[]; written: unknown[]; controls: { items: unknown[] }; ops: { items: unknown[] } }> };
+    rg.ship('first', 'ann');
+    rg.u.account('ann');
+    openGoal(rg.u, 'goal-1', 'ann');
+    expect(rg.u.attach('goal-1', 'first')).toMatchObject({ ok: true });
+    if (company) {
+      rg.ship('hand', 'bob', { x: 0, y: 200, z: 0 });
+      rg.seat('bob', 'hand');
+    }
+    rg.run(0.1);
+    for (let i = 0; i < 300; i++) {
+      expect(rg.host.input('goal-1', { kind: 'controls', vesselId: 'first', controls: wireExact({ pitch: i % 2 ? 0.5 : -0.5 }), sasHold: null }).acceptance).toMatchObject({ accepted: true });
+      rg.run(1 / 30);
+      if (!company) continue;
+      feed.take('bob');
+      feed.stream.durable('bob');
+    }
+    const held = (): number => Math.max(0, ...[...stream.logs.values()].flatMap((l) => [l.pending.length, l.written.length, l.controls.items.length, l.ops.items.length]));
+    expect([...stream.feeds.keys()]).toEqual(company ? ['bob'] : []);
+    expect(held()).toBeLessThan(20);
+    endSeat(rg.u, 'goal-1', false);
+    rg.run(1);
+    expect([...stream.feeds.keys()]).toEqual(company ? ['bob'] : []);
+  });
 });
 
 describe('two ships that hang together, one flown by a goal', () => {
@@ -183,6 +231,14 @@ describe('two ships that hang together, one flown by a goal', () => {
     rg.wait(20);
     expect([rateOf(rg, 'goal-1'), rateOf(rg, 'ann')]).toEqual([10, 10]);
     expect(rg.u.pilots.get('ann')!.clockId).toBe(rg.u.pilots.get('goal-1')!.clockId);
+  });
+
+  it('the others see its owner at the helm', async () => {
+    const rg = await pair('bob', 'bob');
+    rg.u.leave('bob');
+    const host = new UniverseHost({ universe: rg.u, terrain: flatTerrain(rg.defs) });
+    const id = rg.u.pilots.get('goal-1')!.vesselId!;
+    expect(assemblyViewOf(host, id)!.helm).toMatchObject({ accountId: 'ann', callsign: 'ANN' });
   });
 
   it('it asks a friend aboard, and one who says nothing has not agreed: the clock stays as it is', async () => {
@@ -353,6 +409,52 @@ describe('an owner somebody writes into a message', () => {
     expect(editCraft(rg.u, 'ann', 'own', { owner: 'ann' })).toEqual({ ok: true });
     expect(findCraft(rg.u, 'own')!.craft).toMatchObject({ ownerId: 'ann' });
     expect(slotsUsed(rg.u, 'ann')).toBe(1);
+  });
+
+  it('another lead who takes a ship of the crew has it on their own quota, the giver\'s is free again, and a full quota takes none', async () => {
+    const rg = await people();
+    rg.u.crews = crewsOf([{ ...CREW, members: { ann: 'lead', bob: 'lead' } }, OTHERS]);
+    const at = (i: number) => circular(rg.mu, 8_000_000 + i * 200_000, 0.1 * i, i, i);
+    ship(rg, 'own', 'ann', at(0));
+    editCraft(rg.u, 'ann', 'own', { owner: 'crew-1' });
+    const used = () => [slotsUsed(rg.u, 'ann'), slotsUsed(rg.u, 'bob')];
+    expect(used()).toEqual([1, 0]);
+    expect(editCraft(rg.u, 'bob', 'own', { owner: 'bob' })).toEqual({ ok: true });
+    expect(used()).toEqual([0, 1]);
+    // (Ships of the crew of which nobody knows who placed them count for the first who gives or takes them.)
+    const most = rg.u.rules.expiry.shipSlots;
+    for (let i = 1; i <= most; i++) ship(rg, `crews-${i}`, 'crew-1', at(i));
+    expect(used()).toEqual([0, 1]);
+    const answers = Array.from({ length: most }, (_, i) => editCraft(rg.u, 'bob', `crews-${i + 1}`, { owner: 'bob' }).ok);
+    expect(answers.filter((ok) => ok).length).toBe(most - 1);
+    expect(used()).toEqual([0, most]);
+    expect(findCraft(rg.u, `crews-${most}`)!.craft.ownerId).toBe('crew-1');
+    restart(rg);
+    expect(used()).toEqual([0, most]);
+  });
+
+  it('the end of a crew\'s ship is told to the crew and to no stranger', async () => {
+    const rg = await hostRig();
+    rg.u.crews = crewsOf([CREW, OTHERS]);
+    const feed = new HostMessages(rg.host);
+    for (const who of ['bob', 'cat']) rg.u.connect(who, who.toUpperCase());
+    rg.ship('crews', 'crew-1');
+    rg.seat('ann', 'crews');
+    rg.run(1);
+    rg.u.remove('crews', 'lost', true);
+    rg.run(1);
+    const told = (who: string) => feed.take(who).filter((m) => m.type === 'event' && m.event.type === 'vesselRemoved').length;
+    expect(['ann', 'bob', 'cat'].map(told)).toEqual([1, 1, 0]);
+  });
+
+  it('a ship of the crew is scrapped by a lead and by nobody else, and whoever placed it has the slot back', async () => {
+    const rg = await people();
+    ship(rg, 'own', 'ann', circular(rg.mu, 9_000_000));
+    editCraft(rg.u, 'ann', 'own', { owner: 'crew-1' });
+    for (const who of ['bob', 'cat', 'dan']) expect(rg.u.abandon(who, 'own', true), who).toBe(false);
+    expect(rg.u.abandon('ann', 'own', true)).toBe(true);
+    expect(rg.u.vessels.has('own')).toBe(false);
+    expect(slotsUsed(rg.u, 'ann')).toBe(0);
   });
 });
 

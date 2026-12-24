@@ -127,6 +127,9 @@ export function findCraft(u: UniverseCore, craftId: CraftId): { rec: VesselRec; 
   return rec && craft ? { rec, craft } : null;
 }
 
+/** On whose quota a craft is: its owner's, and a crew's craft on that of whoever placed it. One nobody is known to have placed goes to `otherwise`, the account that deals with it now. */
+export const countsFor = (u: UniverseCore, craft: Craft, otherwise: AccountId): AccountId => craft.placedBy ?? (craft.ownerId === null || u.crews.has(craft.ownerId) ? otherwise : craft.ownerId);
+
 export type Edited = { ok: true } | { ok: false; reason: string };
 const NAME_MAX = 32;
 
@@ -148,12 +151,12 @@ export function editCraft(u: UniverseCore, accountId: AccountId, craftId: CraftI
     const owner = ownerAsked(accountId, change.owner, u.crews);
     if (owner === null) return refuse('It can be yours or belong to a crew you are in');
     if (owner !== craft.ownerId) {
-      const full = owner === accountId && craft.placedBy !== accountId ? slotRefusal(u, accountId, craft.vehicleId) : null;
+      // (Given to a crew it goes on counting for whoever it counted for: a crew is no way round a quota.)
+      const counts = owner === accountId ? accountId : countsFor(u, craft, accountId);
+      const full = counts === accountId && (craft.placedBy ?? craft.ownerId) !== accountId ? slotRefusal(u, accountId, craft.vehicleId) : null;
       if (full !== null) return refuse(full);
-      // (It goes on counting for whoever has it now: a crew is no way round a quota.)
-      const counts = craft.placedBy ?? craft.ownerId!;
       giveTo(u, rec, craft, owner);
-      if (owner !== counts) {
+      if (owner !== accountId) {
         u.unindexOwners(rec);
         craft.placedBy = counts;
         u.indexOwners(rec);

@@ -28,7 +28,11 @@ export function principalOf(u: UniverseCore, id: PrincipalId): Principal {
 }
 
 /** The account's own session, connected or inside its grace. */
-export const sessionOf = (u: UniverseCore, accountId: AccountId): PilotRec | undefined => u.pilots.get(sessionId(accountId));
+export function sessionOf(u: UniverseCore, accountId: AccountId): PilotRec | undefined {
+  const p = u.pilots.get(sessionId(accountId));
+  // (An account named in a message is a wish: the id of a goal is nobody's account.)
+  return p?.kind === 'session' ? p : undefined;
+}
 
 /** Everybody who acts for an account now, by id. */
 export function principalsOf(u: UniverseCore, accountId: AccountId): PilotRec[] {

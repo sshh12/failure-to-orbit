@@ -1297,6 +1297,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
   // (Who steers: the pilot the island has at the vessel's helm; outside an island, the pilot the directory has aboard.)
   const member = host.islandOfMember(vesselId)?.island.member(vesselId) ?? null;
   const helmPilot = member ? member.pilot : (u.pilotsAboard(vesselId)[0]?.principal ?? null);
+  const helm = helmPilot !== null ? (u.pilots.get(helmPilot)?.accountId ?? helmPilot) : null;
   const crafts: AssemblyCraftView[] = senior.map((c, seniority) => {
     const ports: AssemblyCraftView['ports'] = [];
     if (vessel) {
@@ -1317,7 +1318,7 @@ export function assemblyViewOf(host: UniverseHost, vesselId: string): AssemblyVi
     crafts,
     links: vessel ? vessel.links.map((l) => ({ a: partKeyOf(vessel, l.a), b: partKeyOf(vessel, l.b) })) : [],
     anchorCraftId: anchor.craftId,
-    helm: { accountId: helmPilot, callsign: helmPilot !== null ? u.callsignOf(u.pilots.get(helmPilot)?.accountId ?? helmPilot) : null, craftId: helmCraft ?? anchor.craftId },
+    helm: { accountId: helm, callsign: helm !== null ? u.callsignOf(helm) : null, craftId: helmCraft ?? anchor.craftId },
   };
 }
 
@@ -1810,6 +1811,11 @@ export class IslandStream implements HostListener {
     return l;
   }
 
+  /** Somebody takes what is kept for this pilot. A goal has nobody who reads: nothing is ever kept for one. */
+  private reads(who: PrincipalId): boolean {
+    return this.port.pilots.get(who)?.kind === 'session';
+  }
+
   private feed(accountId: string): StreamFeed {
     let f = this.feeds.get(accountId);
     if (!f) this.feeds.set(accountId, (f = { islandId: null, epoch: 0, opCursor: 0, controlCursor: 0, uncarriedCursor: 0, resync: false, enters: new Map(), slowSent: new Map(), slowCursor: 0, nearOrigins: new Map(), lines: [], acks: [], dropped: [], marginMs: null, said: [], durableTick: -1, durableBatch: 0, pass: 0, vesselId: null }));
@@ -2053,6 +2059,11 @@ export class IslandStream implements HostListener {
   }
 
   inputApplied(accountId: string, islandId: string, seq: number, stampTick: number, appliedTick: number, fate: InputFate): void {
+    if (!this.reads(accountId)) {
+      const taken = fate === 'atOnce' || fate === 'queued' ? this.host.islands.get(islandId) : undefined;
+      if (taken) this.seen(this.log(islandId), taken.island);
+      return;
+    }
     const f = this.feed(accountId);
     // WHAT WAS NEVER APPLIED IS NOT ACKNOWLEDGED. An input the island
     // refused is not told "applied"; one that was queued and whose vessel left before its tick has its waiting
@@ -2085,7 +2096,7 @@ export class IslandStream implements HostListener {
     // own journal row is in a batch that is not durable: the flag read the tick alone and said nothing.
     const l = source.islandId !== null ? this.log(source.islandId) : null;
     const provisional = l !== null ? source.tick > this.durableTickOf(l) || l.rowBatch > this.port.durableSeq : this.provisional;
-    const to = source.islandId !== null ? this.aboard(source.islandId) : [...(this.port.clocks.get(source.clockId)?.members.keys() ?? [])].filter((id) => this.port.pilots.get(id)?.kind !== 'goal').sort();
+    const to = source.islandId !== null ? this.aboard(source.islandId) : [...(this.port.clocks.get(source.clockId)?.members.keys() ?? [])].filter((id) => this.reads(id)).sort();
     const epoch = source.islandId !== null ? this.port.islands.get(source.islandId)?.epoch ?? 0 : 0;
     // (A stage and the legs are a helm's commands: their event says the tick the command was applied at, which a
     // replica of another session applies it at. Every other event has the tick its advance ended at.)
@@ -2139,6 +2150,10 @@ export class IslandStream implements HostListener {
     if (last && last.seq === seq) last.tick = h.island.tick;
     else l.written.push({ seq, tick: h.island.tick });
     if (report?.stepped) this.stepped(islandId, h, l, report.stepped.first, report.stepped.count);
+    // (An island nobody follows - a goal flies in it alone - says nothing that is ever read: who comes is sent the island.)
+    if (this.followed(islandId)) return;
+    this.durableTickOf(l);
+    this.trim(islandId, l);
   }
 
   /**
@@ -2192,11 +2207,10 @@ export class IslandStream implements HostListener {
     const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' ? null : fate.reason;
     if (reason === null) return;
     const rec = fate.vessel;
-    const owners = new Set<string>();
-    if (rec) for (const c of rec.crafts) if (c.ownerId !== null) owners.add(c.ownerId);
+    const owners = rec ? this.port.ownersOf(rec) : [];
     const event: SimEvent = { type: 'vesselRemoved', ut: fate.ut, vesselId: fate.vesselId, reason };
     for (const accountId of owners) {
-      if (!this.port.pilots.has(accountId) || told?.has(accountId)) continue;
+      if (!this.reads(accountId) || told?.has(accountId)) continue;
       this.say(accountId, eventMessageOf(event, Math.round(fate.ut * TPS), 0, this.provisional));
     }
   }
@@ -2218,9 +2232,13 @@ export class IslandStream implements HostListener {
   /** A session no longer follows `islandId`: the log of an island that is closed goes with the last session that did. */
   private letGo(islandId: string): void {
     const l = this.logs.get(islandId);
-    if (!l || !l.closed) return;
-    for (const f of this.feeds.values()) if (f.islandId === islandId) return;
+    if (!l || !l.closed || this.followed(islandId)) return;
     this.logs.delete(islandId);
+  }
+
+  private followed(islandId: string): boolean {
+    for (const f of this.feeds.values()) if (f.islandId === islandId) return true;
+    return false;
   }
 
   /**
@@ -2273,7 +2291,7 @@ export class IslandStream implements HostListener {
       case 'shipEnded': {
         const text = shipEndLine(e.name, e.reason);
         if (text === null) return;
-        this.line(u.pilots.keys(), e.tick, 'removed', text, [e.vesselId], e.ownerId !== null ? [e.ownerId] : [], this.provisional);
+        this.line([...u.pilots.keys()].filter((id) => this.reads(id)), e.tick, 'removed', text, [e.vesselId], e.ownerId !== null ? [e.ownerId] : [], this.provisional);
         return;
       }
       case 'clock':
