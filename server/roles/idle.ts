@@ -38,6 +38,8 @@ export interface IdleDeps {
   timer: (ms: number, fn: () => void) => () => void;
   /** What of the process's own keeps the server up now: a socket, a question, a database that is away; null: nothing. */
   busy: () => string | null;
+  /** The database is away: a wake waits for it for as long as it takes, as a server that is awake does. */
+  storeAway: () => boolean;
   /** Ask the shard whether it may end: `slept` or `refused` is told of its answer. */
   ask: (aheadMs: number) => void;
   /** End the shard, once everything it said is durable. */
@@ -59,6 +61,8 @@ const PAGE_EVERY_MS = 10_000;
 /** A shard that answers nothing for this long is stuck, ms. (A start may wait two minutes for ground: `shard/tiles.ts`.) */
 const ANSWER_MS = 20_000;
 const START_MS = 180_000;
+/** How often a start that has not come back is looked at, ms. */
+const START_LOOK_MS = 5000;
 /** Longer than this and a pilot has waited, ms; more memory than this and the server is not asleep, bytes; nobody there for longer than this and somebody should look, ms. */
 const SLOW_WAKE_MS = 6000;
 const ASLEEP_BYTES = 200e6;
@@ -204,8 +208,14 @@ export class IdleServer {
     this.wanted = null;
     this.lastWake = { why, ms: 0, at: new Date().toISOString(), asleepS };
     this.rest = { calmSinceUpMs: null, aloneSinceUpMs: null, holds: null };
-    this.after(START_MS, () => this.deps.fault('the universe did not come back from the store'));
+    this.awaitStart(0);
     this.deps.start();
+  }
+
+  /** The wake is under way; `spentMs`: how long it has been, counted from when the store last answered. */
+  private awaitStart(spentMs: number): void {
+    if (spentMs >= START_MS) return this.deps.fault('the universe did not come back from the store');
+    this.after(START_LOOK_MS, () => this.awaitStart(this.deps.storeAway() ? 0 : spentMs + START_LOOK_MS));
   }
 
   /** The universe stands again. */
@@ -258,7 +268,7 @@ export class IdleServer {
       `  last woken       ${w === null ? 'not since the start' : `by ${w.why} at ${w.at}, in ${(w.ms / 1000).toFixed(1)} s${w.ms > SLOW_WAKE_MS ? ' (ALARM: over 6 s)' : ''}, after ${Math.round(w.asleepS / 60)} min of sleep`}`,
       `  memory           awake ${mb(this.memory.awake)}, asleep ${mb(this.memory.asleep)}${(this.memory.asleep ?? 0) > ASLEEP_BYTES ? ' (ALARM: over 200 MB)' : ''}`,
       `  without people   ${alone === null ? 'no' : `${((this.deps.upMs() - alone) / 3_600_000).toFixed(1)} h; ${this.rest.holds ?? 'nothing moves'}`}${this.refusal !== null && this.at === 'awake' ? `; it did not lie down: ${this.refusal}` : ''}`,
-      `  forced to rest   ${this.counts.forcedRests}${f ? `; last ${f.name} (${f.vesselId}) at ${f.at}: ${f.cause}${f.module === null ? '' : `, ${f.module} on ${f.parts.slice(0, 4).join(', ')}`}` : ''}`,
+      `  forced to rest   ${this.counts.forcedRests}${f ? `; last ${f.name} (${f.vesselId}) at ${f.at}, ${f.now} after ${Math.round(f.movedS / 60)} min: ${f.cause}${f.module === null ? '' : `, ${f.module} on ${f.parts.slice(0, 4).join(', ')}`}` : ''}`,
     ];
   }
 

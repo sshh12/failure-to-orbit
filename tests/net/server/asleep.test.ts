@@ -1,7 +1,8 @@
 /**
  * THE SLEEPING SERVER, a real game process on the host stack, combined shape: a pilot flies and leaves; the process
  * ends its isolate and gives the memory back; the next socket finds the universe where its clock says it is; a parked ship
- * that meets the air gets the server up in time with nobody there; a drain while it sleeps loses nothing.
+ * that meets the air gets the server up in time with nobody there; neither a drain while it sleeps nor a database that is away
+ * then, or during a wake, loses anything.
  *
  *   STACK_NAME=asleep NET=1 STACK_GAME_IDLE_RELEASE_S=20 npm run stack -- --fresh -- npx vitest run tests/net/server/asleep.test.ts
  */
@@ -10,7 +11,7 @@ import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { loadLibrary } from '../../../tools/sim/realWorld';
 import { WireClient } from './client';
 import { lastLogged, ops, SCENARIO, seed, type Ops } from './script';
-import { control, endpoints, sleep, until } from './stack';
+import { control, endpoints, pgRestart, sleep, until } from './stack';
 
 const RELEASE_S = Number(process.env.STACK_GAME_IDLE_RELEASE_S ?? 600);
 
@@ -54,6 +55,44 @@ describe('the server with nobody on it: combined shape, host stack', () => {
     expect(lostS).toBeLessThan((s.ready!.outageMs + 1000) / 1000);
     expect(s.ready).toMatchObject({ restored: true });
   }, (RELEASE_S + 300) * 1000);
+
+  it('is up for a page that opens, and goes on when the database was away asleep or in the middle of a wake', async () => {
+    const at = async (level: string, withinS: number): Promise<Seen> => {
+      let s = await seen();
+      await until(`the server ${level}`, async () => ((s = await seen()), s.state === 'active' && s.idle.level === level), withinS * 1000, 200);
+      return s;
+    };
+    const page = async (): Promise<number> => (await fetch(`${endpoints().api[0]}/wake`)).status;
+    await until('the game process active', async () => (await seen()).state === 'active', 60_000, 200);
+    const first = await at('asleep', RELEASE_S + 200);
+    const before = await clock();
+
+    expect(await page()).toBe(204);
+    expect((await at('awake', 20)).idle.lastWake).toMatchObject({ why: 'page' });
+
+    await at('asleep', RELEASE_S + 60);
+    const asleep = await pgRestart('fast', 6000);
+    await at('asleep', 30);
+    expect(await page()).toBe(204);
+    await at('awake', 20);
+
+    await at('asleep', RELEASE_S + 60);
+    const waking = pgRestart('immediate', 8000);
+    await sleep(800);
+    void page();
+    await sleep(3000);
+    expect((await seen()).idle.level).toBe('waking');
+    await waking;
+    const last = await at('awake', 60);
+    // (Read asleep, as the first reading was: awake, the document is as old as its interval.)
+    await at('asleep', RELEASE_S + 60);
+    const after = await clock();
+    const lostS = after.atS - before.atS - (after.tick - before.tick) / TICKS_PER_SECOND;
+    console.log(JSON.stringify({ awayAsleepMs: asleep.ms, wake: last.idle.lastWake, lostS }));
+    // The same process throughout, and its clock never stood.
+    expect(last.instance).toBe(first.instance);
+    expect(Math.abs(lostS)).toBeLessThan(1);
+  }, (5 * RELEASE_S + 600) * 1000);
 
   it('sleeps with the memory given back, is up for a socket and for a timer, and loses no second', async () => {
     const report: Record<string, unknown> = { releaseS: RELEASE_S };

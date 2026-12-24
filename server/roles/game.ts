@@ -477,6 +477,7 @@ const gameRole = {
         return () => clearTimeout(t);
       },
       busy: () => (state !== 'active' ? `the role is ${state}` : (gateway?.stats.sockets ?? 0) > 0 ? 'a socket is open' : asks.size > 0 ? 'a question is open' : null),
+      storeAway: () => state === 'recovering',
       ask: (aheadMs) => shard.send({ t: 'sleep', aheadMs }, true),
       end: async () => {
         while (store.oldestUnwrittenMs() !== null && !ended()) {

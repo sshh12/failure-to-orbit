@@ -17,7 +17,7 @@ import { timerKind } from './timers';
 import type { Vec3 } from '@/core/math/vec3';
 import { fallBehind, holdsAgain, rejoin, rejoinOffer } from './behind';
 import { admit, beginReservation, commit, releaseCopy, requestReservation, type ClaimAnswer } from './claims';
-import { atHorizon, fateBegan } from './fates';
+import { atHorizon, fateBegan, fatesGoOn } from './fates';
 import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
 import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
@@ -73,7 +73,8 @@ export interface HolderCalls {
   release(islandId: string, vesselId: string, epoch: number): boolean;
   toReduced(vesselId: string, measuredDebris: boolean, epoch: number): boolean;
   absorb(islandId: string, vesselId: string, epoch: number): boolean;
-  toPassive(vesselId: string, epoch: number): boolean;
+  /** `waits`: nobody is there to see it fly on: its fate waits for somebody (`fates.fatesGoOn`). */
+  toPassive(vesselId: string, epoch: number, waits?: boolean): boolean;
   decideMerge(a: string, b: string, mergeTick: number, epochs: readonly [number, number]): boolean;
   completeMerge(a: string, b: string, epochs: readonly [number, number]): IslandRec | null;
   split(islandId: string, vesselIds: readonly string[], epoch: number): IslandRec | null;
@@ -244,7 +245,9 @@ export class Universe extends UniverseCore {
   // ------------------------------------------------------------------------------------------ sessions
 
   connect(accountId: string, callsign = accountId, sessionId = `s-${accountId}-${this.nextNumber()}`): PilotRec {
-    return this.done(connect(this, accountId, callsign, sessionId));
+    const pilot = connect(this, accountId, callsign, sessionId);
+    fatesGoOn(this);
+    return this.done(pilot);
   }
 
   socketLost(accountId: string): void {
@@ -355,7 +358,7 @@ export class Universe extends UniverseCore {
     release: (islandId, vesselId, epoch) => this.holds(islandId, epoch, 'release') && this.release(islandId, vesselId),
     toReduced: (vesselId, measuredDebris, epoch) => this.holds(this.vessels.get(vesselId)?.islandId ?? null, epoch, 'toReduced') && this.toReduced(vesselId, measuredDebris),
     absorb: (islandId, vesselId, epoch) => this.holds(islandId, epoch, 'absorb') && this.absorb(islandId, vesselId),
-    toPassive: (vesselId, epoch) => this.holds(this.vessels.get(vesselId)?.islandId ?? null, epoch, 'toPassive') && this.toPassive(vesselId),
+    toPassive: (vesselId, epoch, waits) => this.holds(this.vessels.get(vesselId)?.islandId ?? null, epoch, 'toPassive') && this.toPassive(vesselId, waits),
     decideMerge: (a, b, mergeTick, epochs) => this.holds(a, epochs[0], 'decideMerge') && this.holds(b, epochs[1], 'decideMerge') && this.decideMerge(a, b, mergeTick),
     completeMerge: (a, b, epochs) => (this.holds(a, epochs[0], 'completeMerge') && this.holds(b, epochs[1], 'completeMerge') ? this.completeMerge(a, b) : null),
     split: (islandId, vesselIds, epoch) => (this.holds(islandId, epoch, 'split') ? this.split(islandId, vesselIds) : null),
@@ -484,8 +487,8 @@ export class Universe extends UniverseCore {
     return this.done(commit(this, islandId, epoch, vesselId, together ? new Set(together) : null));
   }
 
-  toPassive(vesselId: string): boolean {
-    return this.done(toPassive(this, vesselId));
+  toPassive(vesselId: string, waits = false): boolean {
+    return this.done(toPassive(this, vesselId, false, waits));
   }
 
   decideMerge(a: string, b: string, mergeTick: number): boolean {

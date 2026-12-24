@@ -77,7 +77,7 @@ export interface ServerSettings {
   idleAfterTimerS: number;
   readyAheadS: number;
   sleepAheadS: number;
-  /** With nobody connected for this long, what will not come to rest by itself is put to rest where it is; after the second, whatever still moves (src/universe/host/forcedRest.ts). */
+  /** With nobody connected, a ship that stands and will not rest for this long is put to rest where it is; after the second, one that still moves at all: in the air it waits there for somebody (src/universe/host/forcedRest.ts). */
   forcedRestS: number;
   forcedRestAllS: number;
   /** The trailing lane's batch, ticks (6.2; server/shard/lanes.ts): it comes into play only where the lobby's rules state a `lagCap` above 0, which no rule set of the library does. */

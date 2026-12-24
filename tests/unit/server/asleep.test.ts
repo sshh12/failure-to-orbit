@@ -5,6 +5,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { StoredUniverse } from '@/core/contracts/universe';
+import { quat } from '@/core/math/quat';
+import { v3 } from '@/core/math/vec3';
+import type { UniverseHost } from '@/universe/host';
 import { emptyStored } from '@/universe/stored';
 import type { FromShard, Seed, ToShard } from '../../../server/link/messages';
 import { IdleServer } from '../../../server/roles/idle';
@@ -26,6 +29,7 @@ class Server {
   rig: Rig | null = null;
   idle: IdleServer;
   sockets = 0;
+  storeAway = false;
   private clock = 0;
   private up = { ms: 0, at: 0 };
   private read = 0;
@@ -33,10 +37,13 @@ class Server {
   private kept: ToShard[] = [];
   private starts = false;
 
-  constructor(private readonly o: RigOptions = {}) {
+  constructor(
+    private readonly o: RigOptions = {},
+    private readonly sleeps = true,
+  ) {
     const say = (event: string, fields: Record<string, unknown> = {}): void => void this.log.push({ event, atS: this.clock / 1000, ...fields });
     this.idle = new IdleServer({
-      settings: { sleeps: true, releaseS: 600, afterTimerS: 60, readyAheadS: 60, sleepAheadS: 120 },
+      settings: { sleeps: this.sleeps, releaseS: 600, afterTimerS: 60, readyAheadS: 60, sleepAheadS: 120 },
       upMs: () => this.upMs,
       now: () => this.clock,
       timer: (ms, fn) => {
@@ -45,6 +52,7 @@ class Server {
         return () => void (this.timers = this.timers.filter((x) => x !== t));
       },
       busy: () => (this.sockets > 0 ? 'a socket is open' : null),
+      storeAway: () => this.storeAway,
       ask: (aheadMs) => this.rig!.tell({ t: 'sleep', aheadMs }),
       end: async () => void (this.rig = null),
       start: () => void (this.starts = true),
@@ -139,8 +147,33 @@ class Server {
   events = (name: string): Record<string, unknown>[] => this.log.filter((l) => l.event === name);
 }
 
-const orbit = (periapsisAltitude: number, trueAnomalyDeg = 180): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg });
-const ship = (periapsisAltitude: number): Seed => ({ form: 'vehicles', orbit: orbit(periapsisAltitude), crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-ann', name: 'Wren' }] });
+type Orbit = Extract<Seed, { form: 'vehicles' }>['orbit'];
+const EARTH: Orbit = { bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: 180 };
+/** A drop of a few metres onto a small body: the ship is down a minute after the seeding. */
+const CERES: Orbit = { bodyId: 'ceres', periapsisAltitude: -469_000, apoapsisAltitude: 4, inclinationDeg: 90, lanDeg: 0, argPeDeg: 270, trueAnomalyDeg: 180 };
+const wren = (orbit: Orbit): Seed => ({ form: 'vehicles', orbit, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-ann', name: 'Wren' }] });
+const ship = (periapsisAltitude: number): Seed => wren({ ...EARTH, periapsisAltitude });
+
+/** Where a ship is that an island flies: over which point of its ground, how high and how fast. */
+function flown(s: Server, vesselId: string): { over: { x: number; y: number; z: number }; altitude: number; speed: number; held: boolean } | null {
+  const host = s.rig && (s.rig.core as unknown as { host: UniverseHost }).host;
+  for (const h of host?.islands.values() ?? []) {
+    const at = h.island.stateOf(vesselId);
+    if (!at) continue;
+    const over = quat.rotateInv(host!.frames.orientAt(h.island.bodyId, h.island.ut), at.r);
+    return { over: v3.normalize(over), altitude: host!.frames.altitudeAt(h.island.bodyId, at.r, h.island.ut), speed: v3.len(at.v), held: h.island.member(vesselId)!.vessel.hold !== null };
+  }
+  return null;
+}
+
+/** Ann comes and takes the seat of her ship. */
+async function boards(s: Server, session: number, vesselId: string): Promise<void> {
+  s.open(session, 'ann');
+  await s.run(3);
+  s.rig!.client(session, { type: 'attach', reqId: session, vesselId, clockId: null });
+  await s.run(1);
+  expect(s.rig!.seat(session)!.result).toMatchObject({ ok: true, vesselId, clockId: 'live' });
+}
 
 describe('a server with nobody on it', () => {
   beforeEach(() => void (planted.on = false));
@@ -218,8 +251,8 @@ describe('a server with nobody on it', () => {
     await s.run(2);
     // A ship that comes down softly on a small body and stands there, with a lamp that never rests.
     planted.on = true;
-    const [wren] = (await s.rig!.seed({ form: 'vehicles', orbit: { bodyId: 'ceres', periapsisAltitude: -469_000, apoapsisAltitude: 4, inclinationDeg: 90, lanDeg: 0, argPeDeg: 270, trueAnomalyDeg: 180 }, crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-ann', name: 'Wren' }] })).made as { vesselId: string }[];
-    const { vesselId } = wren!;
+    const [down] = (await s.rig!.seed(wren(CERES))).made as { vesselId: string }[];
+    const { vesselId } = down!;
     await s.run(10);
     s.leave(1);
     const leftAt = s.atS;
@@ -233,11 +266,127 @@ describe('a server with nobody on it', () => {
     expect(s.idle.lines().join('\n')).toContain('light on sc-capsule');
     // It is where it was, and flies again for whoever comes aboard.
     planted.on = false;
-    s.open(2, 'ann');
-    await s.run(3);
-    s.rig!.client(2, { type: 'attach', reqId: 2, vesselId, clockId: null });
-    await s.run(3);
-    expect(s.rig!.seat(2)!.result).toMatchObject({ ok: true, vesselId });
+    await boards(s, 2, vesselId);
     expect((await s.rig!.state()).rows.find((r) => r.id === vesselId)).toMatchObject({ status: 'attended' });
   }, 120_000);
+
+  it('does not wait for ever for an orbit in the last of the air, and its owner finds the ship in orbit', async () => {
+    const s = await new Server({ forcedRestAllS: 700 }).start();
+    s.open(1, 'ann');
+    await s.run(2);
+    const [low] = (await s.rig!.seed(wren({ ...EARTH, periapsisAltitude: 134_000, apoapsisAltitude: 136_000, trueAnomalyDeg: 0 }))).made as { vesselId: string }[];
+    await s.run(5);
+    s.leave(1);
+    const leftAt = s.atS;
+    await s.run(690);
+    const before = flown(s, low!.vesselId)!;
+    expect(before.speed).toBeGreaterThan(7800);
+    await s.run(120, s.asleep);
+    expect(s.asleep()).toBe(true);
+    expect(s.atS - leftAt).toBeLessThan(730);
+    expect(s.events('forced-rest')).toMatchObject([{ vesselId: low!.vesselId, cause: 'atmosphere', now: 'waiting' }]);
+    // Nothing is due for it: the night passes.
+    expect(s.idle.view().wakesFor).toBeNull();
+    await s.run(3 * 3600);
+    expect(s.asleep()).toBe(true);
+    await boards(s, 2, low!.vesselId);
+    const after = flown(s, low!.vesselId)!;
+    expect(after.held).toBe(false);
+    expect(after.speed).toBeCloseTo(before.speed, -1);
+    expect(Math.abs(after.altitude - before.altitude)).toBeLessThan(25_000);
+    await s.run(20);
+    // (It flies: it went on along its orbit.)
+    expect(v3.dist(flown(s, low!.vesselId)!.over, after.over)).toBeGreaterThan(0.01);
+  }, 120_000);
+
+  it('leaves a ship that is falling where it is, and it falls on when somebody is there', async () => {
+    const s = await new Server({ forcedRestS: 30, forcedRestAllS: 60 }).start();
+    s.open(1, 'ann');
+    await s.run(2);
+    const [low] = (await s.rig!.seed(ship(20_000))).made as { vesselId: string }[];
+    s.leave(1);
+    await s.run(1200, s.asleep);
+    await s.run(7200, () => flown(s, low!.vesselId) !== null);
+    let last = flown(s, low!.vesselId)!;
+    await s.run(120, () => {
+      const now = flown(s, low!.vesselId);
+      if (now) last = now;
+      return now === null;
+    });
+    expect(s.events('forced-rest')).toMatchObject([{ vesselId: low!.vesselId, now: 'waiting' }]);
+    await s.run(300, s.asleep);
+    expect(s.asleep()).toBe(true);
+    await s.run(6 * 3600);
+    expect(s.asleep()).toBe(true);
+    await boards(s, 2, low!.vesselId);
+    const after = flown(s, low!.vesselId)!;
+    expect(after.held).toBe(false);
+    expect(after.altitude).toBeLessThan(last.altitude);
+    expect(after.altitude).toBeGreaterThan(last.altitude - 5000);
+    // (Over the ground it was over: six hours turned that by a quarter of the world.)
+    expect(v3.dist(after.over, last.over)).toBeLessThan(0.02);
+    await s.run(10);
+    expect(flown(s, low!.vesselId)!.altitude).toBeLessThan(after.altitude);
+  }, 120_000);
+
+  it('gives a ship that comes down long after everybody left its own time to come to rest', async () => {
+    const s = await new Server({}, false).start();
+    s.open(1, 'ann');
+    await s.run(2);
+    s.leave(1);
+    await s.run(905);
+    // (It touches the ground a minute later and slides and hops for another five.)
+    const [down] = (await s.rig!.seed(wren(CERES))).made as { vesselId: string }[];
+    await s.run(60);
+    await s.run(1200, () => s.rig!.core.idle);
+    expect(s.store.vessels.get(down!.vesselId)).toMatchObject({ status: 'passive', state: { kind: 'landed' } });
+    expect(s.events('forced-rest')).toEqual([]);
+  }, 120_000);
+
+  it('waits for a database that is away while it wakes, and gives up only on a universe that does not come', () => {
+    let now = 0;
+    let due = null as { at: number; fn: () => void } | null;
+    let away = true;
+    const faults: number[] = [];
+    const nothing = (): void => undefined;
+    const idle = new IdleServer({
+      settings: { sleeps: true, releaseS: 600, afterTimerS: 60, readyAheadS: 60, sleepAheadS: 120 },
+      upMs: () => now,
+      now: () => now,
+      timer: (ms, fn) => {
+        const t = (due = { at: now + ms, fn });
+        return () => void (due === t && (due = null));
+      },
+      busy: () => null,
+      storeAway: () => away,
+      ask: nothing,
+      end: async () => undefined,
+      start: nothing,
+      back: nothing,
+      fault: () => void faults.push(now / 1000),
+      memoryBytes: () => 0,
+      log: { info: nothing, warn: nothing },
+    });
+    const pass = (seconds: number): void => {
+      for (const end = now + seconds * 1000; now < end; now += 1000) {
+        if (due === null || due.at > now) continue;
+        const { fn } = due;
+        due = null;
+        fn();
+      }
+    };
+    idle.metrics({ calmSinceUpMs: 0, aloneSinceUpMs: 0, holds: null }, 0);
+    pass(601);
+    expect(idle.level).toBe('falling');
+    return idle.slept({ upMs: 1_000_000, kind: 'fateDue' }).then(() => {
+      pass(3600);
+      expect(idle.level).toBe('waking');
+      expect(faults).toEqual([]);
+      away = false;
+      const backAt = now / 1000;
+      pass(300);
+      expect(faults[0]! - backAt).toBeGreaterThan(170);
+      expect(faults[0]! - backAt).toBeLessThan(200);
+    });
+  });
 });

@@ -42,7 +42,7 @@ import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/ves
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
-import { forceRest, restlessBy } from '@/universe/host/forcedRest';
+import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
@@ -73,7 +73,7 @@ export interface ShardSettings {
   idleReleaseS: number;
   /** How long before the directory's earliest timer a resting shard has its ground back, s (6.2: "ready 60 s before it"). */
   readyAheadS: number;
-  /** With nobody connected for this long what still moves and is not in flight is put to rest where it is; after the second, whatever moves, s (absent: never). */
+  /** With nobody connected, a vessel that is not in flight and will not rest for this long is put to rest where it is; after the second, one that still moves at all, s (absent: never). */
   forcedRestS?: number;
   forcedRestAllS?: number;
   /** The trailing lane's batch, ticks (`./lanes.ts`; it steps nothing in batches while `rules.time.lagCap` is 0, the default). */
@@ -228,6 +228,7 @@ export class ShardCore {
   /** Up-time since when the server could sleep for all that is here (`calm`), and since when nobody has been connected. */
   private calmSinceUp: number | null = null;
   private aloneSinceUp: number | null = null;
+  private readonly restless = new Restless();
   private restlessLookUp = -Infinity;
   /** The process asked to end this isolate (`ToShard` `sleep`: how far ahead no timer may be due), and it was told that it may. */
   private sleepAsked: number | null = null;
@@ -1250,13 +1251,13 @@ export class ShardCore {
    */
   private restlessPutToRest(up: number): void {
     const { forcedRestS, forcedRestAllS } = this.deps.settings;
-    if (this.aloneSinceUp === null || forcedRestS === undefined || this.frozen || up - this.restlessLookUp < RESTLESS_LOOK_MS) return;
-    const aloneS = (up - this.aloneSinceUp) / 1000;
-    if (aloneS < forcedRestS || this.calm) return;
+    if (forcedRestS === undefined || this.frozen) return;
+    if (this.aloneSinceUp === null) return this.restless.forget();
+    if (this.calm || up - this.restlessLookUp < RESTLESS_LOOK_MS) return;
     this.restlessLookUp = up;
-    const vessels = forceRest(this.host, forcedRestAllS !== undefined && aloneS >= forcedRestAllS);
+    const vessels = this.restless.look(this.host, { restS: forcedRestS, allS: forcedRestAllS ?? Infinity });
     if (vessels.length === 0) return;
-    for (const v of vessels) this.deps.log('forced-rest', { ...v, aloneS: Math.round(aloneS) });
+    for (const v of vessels) this.deps.log('forced-rest', { ...v });
     this.say({ t: 'forcedRest', vessels });
     this.port.flush(true);
     if (this.calm) this.calmSinceUp = this.aloneSinceUp;

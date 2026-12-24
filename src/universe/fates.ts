@@ -13,19 +13,30 @@
  *
  * No passive vessel has a timer of its own (6.2): a clock has ONE timer for the earliest tick any of the
  * fates it paces needs (a horizon, or the end of what has been computed of a chain).
+ *
+ * A FATE THAT WAITS FOR SOMEBODY: a ship that nobody has seen for hours and that is still in the air (`./host/forcedRest.ts`)
+ * is a passive row at its last state that no clock paces (`toPassive` with `waits`). Nothing is due for it, so it neither
+ * holds a server up nor wakes one; its flight goes on when somebody connects (`fatesGoOn`).
  */
+import { quat } from '@/core/math/quat';
+import type { Vec3 } from '@/core/math/vec3';
+import { orbitClearForEver } from '@/sim/orbit/conjunction';
+import { makeOrbit, propagate } from '@/sim/orbit/kepler';
 import { dropCopies } from './claims';
 import { upMsAtTick } from './clock';
 import { dropClockIfEmpty, newPrivateClock, settle, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { isDebrisRow, openIsland, reclockIsland, splitIsland, toPassive } from './islands';
-import { ticksOf, type ClockRec, type VesselRec } from './records';
+import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { timerKind } from './timers';
 
 /** The timer of the earliest tick a fate paced by a clock needs; and of the moment the live clock reaches a waiting echo's head. */
 const FATE_DUE = timerKind('fateDue', (u, clockId: string) => fateDue(u, clockId), true);
 const JOIN_LIVE = timerKind('joinLive', (u, vesselId: string, waitingClockId: string) => joinLive(u, vesselId, waitingClockId), true);
+
+/** A ship in the air is on an orbit when the lowest point of its path is higher than this share of its altitude. */
+const COASTS_ABOVE = 0.9;
 
 /** May `clock` pace an object that nobody attends (5.1)? */
 function paces(u: UniverseCore, clock: ClockRec | null | undefined): clock is ClockRec {
@@ -182,11 +193,47 @@ export function startFate(u: UniverseCore, rec: VesselRec, clock: ClockRec | nul
  */
 export function fateBegan(u: UniverseCore, vesselId: string, tick: number): boolean {
   const rec = u.vessels.get(vesselId);
-  if (!rec || rec.status !== 'passive' || rec.landed) return false;
-  const pacing = rec.clockId !== null ? u.clockOf(rec.clockId) ?? null : null;
+  // (One that no clock paces waits for somebody.)
+  if (!rec || rec.status !== 'passive' || rec.landed || rec.clockId === null) return false;
+  const pacing = u.clockOf(rec.clockId) ?? null;
   startFate(u, rec, pacing && u.clocks.has(pacing.id) ? pacing : u.live, tick);
   if (pacing) armFateTimer(u, pacing);
   return rec.status !== 'passive';
+}
+
+/**
+ * SOMEBODY IS THERE AGAIN: every fate that waited goes on, from the live clock's tick. A ship on an orbit that stays about as
+ * high as it is has coasted on it meanwhile. Any other is where it was over its ground, as fast as it was: its coast alone
+ * would have taken it deeper into the air, or under the ground, with nobody flying it.
+ */
+export function fatesGoOn(u: UniverseCore): void {
+  const live = u.liveTick();
+  for (const id of [...u.wanderers].sort()) {
+    const rec = u.vessels.get(id);
+    if (!rec || rec.clockId !== null || rec.reservation !== null) continue;
+    const from = rec.headTick;
+    if (from < live) {
+      let r: Vec3 = { x: rec.x, y: rec.y, z: rec.z };
+      let v: Vec3 = { x: rec.vx, y: rec.vy, z: rec.vz };
+      const orbit = makeOrbit(rec.bodyId, u.system.body(rec.bodyId).mu, r, v, from / TPS);
+      const { radius } = u.system.body(rec.bodyId);
+      const lowest = orbit.conic.p / (1 + orbit.conic.e) - radius;
+      const coasts = lowest > COASTS_ABOVE * (Math.hypot(r.x, r.y, r.z) - radius) && orbitClearForEver(u.system, orbit, true);
+      if (coasts) ({ r, v } = propagate(orbit, live / TPS));
+      else {
+        const then = u.system.orientation(rec.bodyId, from / TPS);
+        const now = u.system.orientation(rec.bodyId, live / TPS);
+        r = quat.rotate(now, quat.rotateInv(then, r));
+        v = quat.rotate(now, quat.rotateInv(then, v));
+      }
+      u.discardChain(rec);
+      u.setState(rec, live, rec.bodyId, false, r, v);
+      u.effect({ kind: 'home', vesselId: id, fromTick: from, tick: live, ...(coasts ? {} : { turned: true }) });
+      u.effect({ kind: 'census', vesselId: id });
+      u.writeRow(rec);
+    }
+    watchFate(u, rec, u.live.id);
+  }
 }
 
 /**

@@ -259,8 +259,9 @@ export function appeared(u: UniverseCore, rec: VesselRec, pacingClockId: string 
  * A vessel of an island becomes passive at the island's tick (it is unattended and coasts, or its pilot
  * holds): the directory takes it, the head is the island's tick. Refused (false) while it is in contact, in
  * soft capture, integrated or attended: a vessel is never taken from an island during contact (U16).
+ * `waits`: no clock paces it from here, its fate waits for somebody (`fates.fatesGoOn`).
  */
-export function toPassive(u: UniverseCore, vesselId: string, allowAttended = false): boolean {
+export function toPassive(u: UniverseCore, vesselId: string, allowAttended = false, waits = false): boolean {
   const rec = u.vessels.get(vesselId);
   if (!rec || rec.islandId === null || rec.status === 'passive' || rec.status === 'tombstone') return false;
   if (rec.integrated || (rec.inContact || rec.softCapture)) return false;
@@ -294,7 +295,7 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   // presence (`reportIsland`: `committedUpMs` moves when a report moves the row). An owner who sat in her parked
   // ship and left it is where she was all along: a ship that was parked inside hers meanwhile came later, at
   // her next seating as at this one. (Before, leaving the seat made her the later arrival for good.)
-  appeared(u, rec, pacing, false);
+  if (!waits) appeared(u, rec, pacing, false);
   if (island.vessels.size === 0) dissolveIsland(u, island);
   // (A run that nobody flies has come to rest ahead of the live clock, its owner gone before it ended.)
   if (!allowAttended && rec.status === 'passive' && rec.headTick > u.liveTick()) for (const owner of u.ownersOf(rec)) sendHome(u, owner);

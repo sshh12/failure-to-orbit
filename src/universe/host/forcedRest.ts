@@ -1,11 +1,16 @@
 /**
  * NOBODY IS THERE AND SOMETHING STILL MOVES. A universe with nobody in it comes to rest by itself: what flies ends on the
- * ground, what coasts is a row, what stands falls asleep. A module that never settles, or a wreck that rocks on a stone for
- * ever, keeps its island stepping and the server up with it, all night, for nobody. Whoever paces a host calls this when
- * nobody has been connected for longer than any of that takes: such a vessel is put to rest where it is, as if it had
- * fallen asleep there. What still flies is left to end its flight, unless `everything` is said.
+ * ground, what coasts is a row, what stands falls asleep. A module that never settles, a wreck that rocks on a stone for
+ * ever, or a ship on an orbit through the last of the air keeps its island stepping and the server up with it, for nobody.
+ * Whoever paces a host has it looked at while nobody is connected (`Restless`), and what goes on for longer than any of that
+ * takes is put to rest, each by its own time:
+ *
+ *   on the ground or afloat   held where it is, as if it had fallen asleep there
+ *   coasting                  a row on its orbit, like every other
+ *   still in the air          a row where it is, whose flight goes on when somebody is there (`fates.fatesGoOn`): it is never
+ *                             held on the ground it does not touch
  */
-import type { Island, IslandMember } from '@/sim/island';
+import type { Island } from '@/sim/island';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/vessel/modules/engine';
 import { moduleMoving } from '@/sim/vessel/modules/registry';
@@ -20,9 +25,20 @@ export interface ForcedRest {
   /** The kind of module that acts or moves by itself, and the parts that carry one; null when it is none's doing. */
   module: string | null;
   parts: string[];
-  /** Where it is now: held on its body, on its orbit, or, a piece that would not come down, gone. */
-  now: 'held' | 'coasting' | 'removed';
+  /** For how long it had moved with nobody there, s. */
+  movedS: number;
+  /** Where it is now: held on its body, on its orbit, in the air until somebody is there, or, a piece that would not come down, gone. */
+  now: 'held' | 'coasting' | 'waiting' | 'removed';
 }
+
+/** How long, with nobody there, a vessel may be restless while it is not in flight, and how long it may move at all, s. */
+export interface RestLimits {
+  restS: number;
+  allS: number;
+}
+
+/** A vessel that leaves the ground, or its island, for less than this has not left it: it rocks, or it hops, ms. */
+const HOP_MS = 60_000;
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -37,43 +53,74 @@ export function restlessBy(island: Island, v: Vessel): Pick<ForcedRest, 'cause' 
 
 const onGround = (v: Vessel): boolean => v.hold !== null || v.contact.anyContact || v.contact.waterSubmersion > 0;
 
-const isInAir = (host: UniverseHost, h: HostedIsland, v: Vessel): boolean => host.inAir(h.island.bodyId, h.island.stateOf(v.id)!.r, h.island.ut);
-
 /** Its flight ends by itself: it burns, or it is on its way through the air or down to the ground. */
 function inFlight(host: UniverseHost, h: HostedIsland, v: Vessel): boolean {
   if (v.thrust > 0 || anyEngineBurning(v)) return true;
   if (onGround(v)) return false;
   const cause = h.island.integrationCause(v.id);
-  return cause === 'terrain' || cause === 'entry' || isInAir(host, h, v);
+  return cause === 'terrain' || cause === 'entry' || host.inAir(h.island.bodyId, h.island.stateOf(v.id)!.r, h.island.ut);
 }
 
-function putToRest(host: UniverseHost, h: HostedIsland, m: IslandMember): ForcedRest | null {
-  const v = m.vessel;
-  const why = { vesselId: v.id, name: v.name, ...restlessBy(h.island, v) };
-  if (!onGround(v) && !isInAir(host, h, v) && host.park(h, v.id, false)) return { ...why, now: 'coasting' };
-  // (On the ground; or in the air, or at the end of a conic the directory lets nobody coast on: it is held there.)
-  return host.park(h, v.id, true) ? { ...why, now: 'held' } : null;
+/** What moves with nobody there: up-time since when, since when it is not in flight (null: it is), and when each was last seen, ms. */
+interface Moving {
+  since: number;
+  downSince: number | null;
+  downAt: number;
+  seenAt: number;
 }
 
-export function forceRest(host: UniverseHost, everything = false): ForcedRest[] {
-  const { u } = host;
-  const out: ForcedRest[] = [];
-  for (const h of [...host.islands.values()].sort((a, b) => byId(a.id, b.id))) {
-    for (const m of h.island.members.slice()) {
-      const id = m.vessel.id;
-      // (A copy stands elsewhere and goes back there with its island. A pilot whose link is lost still has their grace.)
-      if (!u.islands.get(h.id)?.vessels.has(id) || u.pilotsAboard(id).length > 0) continue;
-      if (!everything && inFlight(host, h, m.vessel)) continue;
-      const rested = putToRest(host, h, m);
-      if (rested) out.push(rested);
-    }
+export class Restless {
+  private readonly moving = new Map<string, Moving>();
+
+  /** Somebody is there: whatever moves when they have left is counted from then. */
+  forget(): void {
+    this.moving.clear();
   }
-  if (everything) {
-    for (const rec of [...u.vessels.values()].filter((r) => r.status === 'reduced').sort((a, b) => byId(a.id, b.id))) {
-      u.remove(rec.id, 'lost', true);
-      out.push({ vesselId: rec.id, name: rec.crafts[0]?.name ?? rec.id, cause: 'falls', module: null, parts: [], now: 'removed' });
+
+  /** A look at everything that moves, some seconds after the last one; what has moved for too long is put to rest, and handed back. */
+  look(host: UniverseHost, limits: RestLimits): ForcedRest[] {
+    const { u } = host;
+    const out: ForcedRest[] = [];
+    for (const h of [...host.islands.values()].sort((a, b) => byId(a.id, b.id))) {
+      for (const m of h.island.members.slice()) {
+        const v = m.vessel;
+        // (A copy stands elsewhere and goes back there with its island.)
+        if (!u.islands.get(h.id)?.vessels.has(v.id)) continue;
+        const flying = inFlight(host, h, v);
+        const w = this.seen(v.id, u.up);
+        if (!flying) {
+          w.downSince ??= u.up;
+          w.downAt = u.up;
+        } else if (u.up - w.downAt > HOP_MS) w.downSince = null;
+        // (A pilot whose link is lost still has their grace.)
+        if (u.pilotsAboard(v.id).length > 0) continue;
+        // (One that has just come down after a long flight has its time to come to rest, but no more than that.)
+        const over = (u.up - w.since) / 1000 - limits.allS;
+        const due = over >= limits.restS || (w.downSince === null ? over >= 0 : !flying && u.up - w.downSince >= limits.restS * 1000);
+        if (!due) continue;
+        const why = { vesselId: v.id, name: v.name, ...restlessBy(h.island, v), movedS: Math.round((u.up - w.since) / 1000) };
+        const now = onGround(v) ? host.park(h, v.id, 'held') && 'held' : host.park(h, v.id, 'coasting') ? 'coasting' : host.park(h, v.id, 'waiting') && 'waiting';
+        // (Debris in the air has only left its island: it is looked at below.)
+        if (now !== false && u.vessels.get(v.id)?.status !== 'reduced') out.push({ ...why, now });
+      }
     }
+    for (const id of [...u.clocks.values()].flatMap((c) => [...c.vessels]).sort(byId)) {
+      const rec = u.vessels.get(id);
+      if (rec?.status !== 'reduced') continue;
+      const w = this.seen(id, u.up);
+      if (u.up - w.since < limits.allS * 1000) continue;
+      u.remove(id, 'lost', true);
+      out.push({ vesselId: id, name: rec.crafts[0]?.name ?? id, cause: 'falls', module: null, parts: [], movedS: Math.round((u.up - w.since) / 1000), now: 'removed' });
+    }
+    for (const [id, w] of this.moving) if (u.up - w.seenAt > HOP_MS) this.moving.delete(id);
+    host.settle();
+    return out;
   }
-  host.settle();
-  return out;
+
+  private seen(vesselId: string, up: number): Moving {
+    let w = this.moving.get(vesselId);
+    if (!w || up - w.seenAt > HOP_MS) this.moving.set(vesselId, (w = { since: up, downSince: null, downAt: -Infinity, seenAt: up }));
+    w.seenAt = up;
+    return w;
+  }
 }

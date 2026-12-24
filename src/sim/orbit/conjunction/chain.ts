@@ -114,16 +114,17 @@ export function createChain(state: TrajectoryState, headTick: number): ForecastC
 /**
  * True when a closed orbit about `bodyId` can never meet the air, the ground or a child's sphere of
  * influence: its periapsis is above the atmosphere and the highest ground, and its apoapsis is below the
- * nearest any child's sphere can come and inside the body's own sphere.
+ * nearest any child's sphere can come and inside the body's own sphere. `inAir`: the air is not asked about,
+ * the orbit misses everything else.
  */
-export function orbitClearForEver(system: BodySystem, o: Orbit): boolean {
+export function orbitClearForEver(system: BodySystem, o: Orbit, inAir = false): boolean {
   if (o.period === null || o.radial || o.nearRadial) return false;
   const c = o.conic;
   const rp = c.p / (1 + c.e);
   const ra = c.p / (1 - c.e);
   const body = system.body(o.bodyId);
   const def = body.def;
-  const top = surfaceRadiusRange(def).max + Math.max(def.atmosphere ? def.atmosphere.simTop : 0, def.terrain ? def.terrain.maxElevation : 0);
+  const top = surfaceRadiusRange(def).max + Math.max(def.atmosphere && !inAir ? def.atmosphere.simTop : 0, def.terrain ? def.terrain.maxElevation : 0);
   // One part in a thousand of margin on both sides: the ephemerides of the children are not frozen conics.
   if (rp <= top * 1.001) return false;
   if (body.soiRadius !== null && ra >= body.soiRadius * 0.999) return false;
