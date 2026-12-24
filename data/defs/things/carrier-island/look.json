@@ -129,13 +129,13 @@
     { "profile": "horn-ship", "mark": "horn", "channels": {"state": "horn.on"} }
   ],
   "lamps": [
-    { "mark": "masthead", "channel": "lamps", "kind": "nav-white" },
-    { "mark": "side-l", "channel": "lamps", "kind": "nav-red" },
-    { "mark": "side-r", "channel": "lamps", "kind": "nav-green" },
-    { "mark": "beacon", "channel": "lamps", "kind": "strobe" },
-    { "mark": "flood-1", "channel": "lamps", "kind": "flood-amber" },
-    { "mark": "flood-2", "channel": "lamps", "kind": "flood-amber" },
-    { "mark": "flood-3", "channel": "lamps", "kind": "flood-amber" },
-    { "mark": "flood-4", "channel": "lamps", "kind": "flood-amber" }
+    { "mark": "masthead", "channel": "lamps.on", "kind": "nav-white" },
+    { "mark": "side-l", "channel": "lamps.on", "kind": "nav-red" },
+    { "mark": "side-r", "channel": "lamps.on", "kind": "nav-green" },
+    { "mark": "beacon", "channel": "lamps.on", "kind": "strobe" },
+    { "mark": "flood-1", "channel": "lamps.on", "kind": "flood-amber" },
+    { "mark": "flood-2", "channel": "lamps.on", "kind": "flood-amber" },
+    { "mark": "flood-3", "channel": "lamps.on", "kind": "flood-amber" },
+    { "mark": "flood-4", "channel": "lamps.on", "kind": "flood-amber" }
   ]
 }

@@ -109,6 +109,17 @@ describe('the carrier', () => {
   });
 });
 
+describe('the rescue boat', () => {
+  it('shows whoever steers her from the open bridge her bow and the water before it', () => {
+    const all = drawn('rescue-boat', true);
+    const form = thing('rescue-boat').part.form!;
+    const eye = form.stations.find((s) => s.id === 'bridge')!.eye as V;
+    const bow = Math.max(...form.solids.flatMap((s) => (s.kind === 'hull' ? s.points.map((p) => p[1]) : [])));
+    expect(met(all, eye, [0, bow - 0.5, 2.4])).toBe(Infinity);
+    for (const x of [-10, 0, 10]) expect(met(all, eye, [x, bow + 25, 0]), `the water at ${x}`).toBe(Infinity);
+  });
+});
+
 describe('a swimmer', () => {
   it.each(SHIPS)('gets aboard a %s: rungs from under the water up to a deck, and nothing in the way', (ship) => {
     const all = drawn(ship);

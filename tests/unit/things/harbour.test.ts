@@ -36,6 +36,8 @@ type Spot = [x: number, y: number, z: number];
 /** Her side door is 8.5 m over the water, the pier's deck 6.5 m; the ship touches the fenders. */
 const PIER = 6.5;
 const SHIP_SIDE = 20.42;
+/** A boat of her own, well clear, m to starboard. */
+const BOAT = -200;
 
 /** Things that stand still in the axes of the ship, every door for people open. */
 function harbour(): PersonWorld {
@@ -64,6 +66,7 @@ function harbour(): PersonWorld {
   put('ship', still(v3.zero(), quat.identity()), ship.parts.map((p) => ({ part: p.id, def: p.def, p: v3.fromTuple(p.position ?? [0, 0, 0]) })));
   const fender = formOf('dock-pier').marks.find((m) => m.id === 'fender-a')!.at[0];
   for (const y of [-16.5, 16.5]) put(`span${y}`, still(v3.new(SHIP_SIDE + fender, y, PIER), turned(180)), [{ part: 'span', def: 'dock-pier' }]);
+  put('boat', still(v3.new(BOAT, 0, 0), quat.identity()), [{ part: 'hull', def: 'rescue-boat' }]);
   put('gangway', still(v3.new(40, 0, PIER), turned(90)), [{ part: 'gangway', def: 'dock-gangway' }]);
   const support = new StepSupport({ at: (r) => frames.get(key(r)) ?? null }, 1000);
   support.begin(0, null, stands);
@@ -148,6 +151,25 @@ describe('the ship alongside', () => {
     const p = somebody('ship', 'hull', v3.new(0, 0, HANGAR));
     walk(w, p, [...HANGAR_TO_TOWER, ...TOWER_TO_DECK, [27, 0, DECK], [27, 60, DECK], [0, 160, DECK], [-30, 60, DECK], [-31, -105, DECK], [0, -160, DECK], [27, -100, DECK], [27, -65, DECK]]);
     expect(p.frame).toMatchObject({ craft: 'ship', part: 'hull' });
+  });
+
+  it.each([[34, -20, 36, -20], [-41, 20, -43, 20]])('catches in the net who steps over the edge of the flight deck at %d %d, and lets them back up', (x, y, nx, ny) => {
+    const w = harbour();
+    const p = somebody('ship', 'hull', v3.new(x, y, DECK));
+    walk(w, p, [[nx, ny, DECK - 0.35], [nx, ny + 10, DECK - 0.35], [x, y + 10, DECK]]);
+  });
+});
+
+describe('the rescue boat', () => {
+  it('lets whoever has climbed to the open bridge get from the ladder to the wheel and back', () => {
+    const form = formOf('rescue-boat');
+    const ladder = form.ladders.find((l) => l.id === 'bridge-ladder')!;
+    const wheel = form.stations.find((s) => s.id === 'bridge')!.paths[0]!.points[0]!;
+    const w = harbour();
+    const p = somebody('boat', 'hull', v3.fromTuple(ladder.head!));
+    const roof = wheel[2];
+    const way: Spot[] = [[BOAT + 1.88, -5.2, roof], [BOAT + 1.88, -1.8, roof], [BOAT + wheel[0], wheel[1], roof]];
+    walk(w, p, [...way, ...back(way)]);
   });
 });
 

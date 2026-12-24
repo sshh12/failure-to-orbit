@@ -93,9 +93,9 @@
     { "profile": "sea-hull-small", "mark": "bow", "channels": {"speed": "hull.speed"} }
   ],
   "lamps": [
-    { "mark": "masthead", "channel": "lamps", "kind": "nav-white" },
-    { "mark": "side-l", "channel": "lamps", "kind": "nav-red" },
-    { "mark": "side-r", "channel": "lamps", "kind": "nav-green" },
-    { "mark": "stern-lamp", "channel": "lamps", "kind": "nav-white" }
+    { "mark": "masthead", "channel": "lamps.on", "kind": "nav-white" },
+    { "mark": "side-l", "channel": "lamps.on", "kind": "nav-red" },
+    { "mark": "side-r", "channel": "lamps.on", "kind": "nav-green" },
+    { "mark": "stern-lamp", "channel": "lamps.on", "kind": "nav-white" }
   ]
 }

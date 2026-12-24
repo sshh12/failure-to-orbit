@@ -66,6 +66,8 @@ const BODYWORK = 0.05;
 const FLIGHT = 0.905;
 /** The rise of a step, m: a tread may be drawn this far under that slope. */
 const RISER = 0.2;
+/** How far the edge of a tread stands out of a slope through the middle of the treads, at the steepest flight one walks, m. */
+const NOSING = 0.1;
 /** A side narrower than this is an edge or a rail, and nobody's floor, m. */
 const LEDGE = 0.2;
 /** A door lower than this is a hatch: nobody goes through it upright. */
@@ -722,7 +724,7 @@ class Check {
     for (const p of spots) {
       const off = skin.hits(add(p, up, 0.3), add([0, 0, 0], up, -1), 0.6).map((h) => 0.3 - h.at).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
       if (off === undefined) bare++;
-      else if (Math.abs(off) > most) {
+      else if (off < -most || off > Math.min(most, NOSING)) {
         bad++;
         if (Math.abs(off) > Math.abs(worst)) worst = off;
       }
