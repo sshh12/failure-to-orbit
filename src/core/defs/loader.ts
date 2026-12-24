@@ -14,6 +14,8 @@
  *   plans/*.json                                                                    layouts of towns and stations (plans.ts)
  * A key that starts with '$' other than "$ref" annotates a file ("$comment": JSON has no comments) and is
  * dropped: it is not part of the definition.
+ *   routes/*.json  rosters/*.json  places/*.json                                    lines at sea, things that are always somewhere, places to
+ *                                                                                   begin (world.ts)
  *   resources.json                                                                  array of ResourceDef
  *   surfaces.json                                                                   SurfaceLibrary (its classes an array)
  *   things/<id>/{form,physics,look}.json  kits/*.json                               a part each, with a shape one can enter, stand
@@ -64,6 +66,7 @@ import { checkPlans } from './plans';
 import { padsOf } from './sites';
 import { checkKit, composeThing, ThingError, type KnownNames, type ThingFiles } from './things';
 import { structuralIssues } from './vehicleStructure';
+import { worldDefs, type PlaceSource, type RosterSource, type RouteSource } from './world';
 
 export interface DefSource {
   /** All JSON file paths under the defs root, relative, forward slashes (e.g. "bodies/earth.json"). */
@@ -756,6 +759,12 @@ export async function loadDefs(source: DefSource): Promise<DefLibrary> {
   validateLibrary(lib);
   lib.plans = await loadDir<TownPlan>(source, files, 'plans');
   checkPlans(lib, (file, what) => {
+    throw new DefError(file, what);
+  });
+  const routes = await loadDir<RouteSource>(source, files, 'routes');
+  const rosters = await loadDir<RosterSource>(source, files, 'rosters');
+  const places = await loadDir<PlaceSource>(source, files, 'places');
+  lib.world = worldDefs({ routes, rosters, places }, lib, (file, what) => {
     throw new DefError(file, what);
   });
   return lib;

@@ -48,7 +48,10 @@ export const WORLD_ACCESS: Access = { use: 'anyone', take: 'anyone', edit: 'owne
 /** data/defs/rosters/<id>.json: things that are always somewhere. They stay the world's, whoever drives them. (A rocket that stands ready on a pad and becomes its taker's is `SiteDef.standing`.) */
 export interface RosterEntry {
   id: RosterEntryId;
+  /** What players call it; absent = the name of its vehicle. */
+  name?: string;
   vehicle: VehicleId;
+  /** `phase`: share of a lap it is ahead. `spots`: stands of the carrier's form (`DriveDef`, role 'parking'): its origin stands over the end of the stand's axis, ahead along it. */
   home:
     | { route: string; speed: number; phase?: number }
     | { on: RosterEntryId; spots: string[] }
@@ -78,6 +81,7 @@ export interface RosterSlot {
 export interface RouteDef {
   id: string;
   body: BodyId;
+  /** Corners in degrees, in the order they are passed; the turns cut them. */
   points: { lat: number; lon: number }[];
   turnRadius: number;
 }
@@ -86,8 +90,9 @@ export interface RouteDef {
 export interface PlaceDef {
   id: PlaceId;
   name: string;
+  /** `lat`, `lon` in degrees. */
   frame: { body: BodyId; lat: number; lon: number } | { roster: RosterEntryId } | { settlement: SettlementId };
-  /** In the frame: heading axes at `lat, lon`, or the root part's axes. */
+  /** In the frame: heading axes at `lat, lon` (right, ahead, up from the ground or sea under each spot), or the root part's axes. The others follow to the right of the heading. */
   spots: { origin: [number, number, number]; count: number; spacing: number };
   headingDeg: number;
   for: AccessLevel;
@@ -96,6 +101,19 @@ export interface PlaceDef {
   camera: { back: number; up: number; pitchDeg: number; fovDeg: number } | null;
   /** Has a baked picture and a place pack. */
   picture: boolean;
+}
+
+/** What is in the world without an owner, and where people come in (data/defs/{routes,rosters,places}). */
+export interface WorldDefs {
+  routes: Record<string, RouteDef>;
+  /** Entries of all rosters. */
+  roster: Record<RosterEntryId, RosterEntry>;
+  places: Record<PlaceId, PlaceDef>;
+  /**
+   * Entries and places left out of the two above, and what each waits for: a vehicle no file states yet, or something that waits
+   * itself. They are in the world as soon as the vehicle is.
+   */
+  waiting: Record<string, string>;
 }
 
 /** How anybody comes into the world, on foot or in a seat. */

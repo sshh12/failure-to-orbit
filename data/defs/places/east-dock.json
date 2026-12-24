@@ -1,0 +1,11 @@
+{
+  "id": "east-dock",
+  "name": "East dock",
+  "frame": { "site": "ka-lae", "east": 958, "north": 0 },
+  "spots": { "origin": [-6.75, -10, 0], "count": 10, "spacing": 1.5 },
+  "headingDeg": 90,
+  "for": "anyone",
+  "fallback": "east-field",
+  "camera": null,
+  "picture": false
+}

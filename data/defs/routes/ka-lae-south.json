@@ -1,0 +1,11 @@
+{
+  "id": "ka-lae-south",
+  "body": "earth",
+  "points": [
+    { "site": "ka-lae", "east": -400, "north": -4600 },
+    { "site": "ka-lae", "east": 3600, "north": -4600 },
+    { "site": "ka-lae", "east": 3600, "north": -6800 },
+    { "site": "ka-lae", "east": -400, "north": -6800 }
+  ],
+  "turnRadius": 1000
+}

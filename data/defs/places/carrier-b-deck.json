@@ -1,0 +1,11 @@
+{
+  "id": "carrier-b-deck",
+  "name": "Carrier B, flight deck",
+  "frame": { "roster": "carrier-b" },
+  "spots": { "origin": [0, 20, 19.5], "count": 10, "spacing": 1.2 },
+  "headingDeg": 0,
+  "for": "anyone",
+  "fallback": "east-dock",
+  "camera": null,
+  "picture": false
+}

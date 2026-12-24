@@ -1,0 +1,11 @@
+{
+  "id": "lc-1-gate",
+  "name": "LC-1, gate",
+  "frame": { "site": "ka-lae", "east": -480, "north": -57 },
+  "spots": { "origin": [6, 0, 0], "count": 10, "spacing": 1.5 },
+  "headingDeg": 71,
+  "for": "anyone",
+  "fallback": "east-field",
+  "camera": null,
+  "picture": false
+}

@@ -23,6 +23,7 @@ import type { ModuleAction, ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
 import type { GearDef } from './person';
 import type { MaterialIdName } from './render';
+import type { WorldDefs } from './things';
 import type { TownPlan } from './townPlan';
 
 export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
@@ -1163,6 +1164,8 @@ export interface DefLibrary {
   scenarios: Record<ScenarioId, ScenarioDef>;
   /** Layouts of towns and stations by id (data/defs/plans). Absent = none. */
   plans?: Record<string, TownPlan>;
+  /** Ships on their routes, vehicles on their stands, places to begin. Absent = none. */
+  world?: WorldDefs;
   /**
    * Every JSON file under the section directories `audio/` and `visuals/` (with $refs resolved), keyed by
    * its path relative to data/defs without the extension, e.g. 'audio/engines', 'visuals/plumes',

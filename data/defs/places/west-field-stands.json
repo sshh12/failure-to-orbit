@@ -1,0 +1,11 @@
+{
+  "id": "west-field-stands",
+  "name": "West field, stands",
+  "frame": { "site": "ka-lae", "east": -15180.2, "north": 41.7 },
+  "spots": { "origin": [12, -44, 0], "count": 3, "spacing": 4 },
+  "headingDeg": 40,
+  "for": "anyone",
+  "fallback": "west-field",
+  "camera": null,
+  "picture": false
+}

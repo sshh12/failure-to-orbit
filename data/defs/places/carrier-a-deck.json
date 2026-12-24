@@ -1,0 +1,11 @@
+{
+  "id": "carrier-a-deck",
+  "name": "Carrier A, flight deck",
+  "frame": { "roster": "carrier-a" },
+  "spots": { "origin": [0, 20, 19.5], "count": 10, "spacing": 1.2 },
+  "headingDeg": 0,
+  "for": "anyone",
+  "fallback": "carrier-b-deck",
+  "camera": null,
+  "picture": false
+}

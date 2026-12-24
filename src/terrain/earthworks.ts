@@ -10,23 +10,12 @@
 import type { BodyDef, EarthworkDef, LaunchSiteDef } from '../core/contracts/defs';
 import { padLocationOf, padsOf } from '../core/defs/sites';
 import { latLonToDir } from '../core/geo/cubeSphere';
+import { roundedLine, tangentFrame, type TangentFrame } from '../core/geo/tangentPlane';
 import { DEG } from '../core/math/scalar';
 import type { Vec3 } from '../core/math/vec3';
 import { smoothstep01 } from './util';
 
-/** East and north axes at a unit direction: the tangent plane a strip is laid out in. */
-export interface TangentFrame {
-  origin: Vec3;
-  east: Vec3;
-  north: Vec3;
-}
-
-/** The spin axis is +Z of the body-fixed frame; at a pole east is +X. */
-export function tangentFrame(d: Vec3): TangentFrame {
-  const l = Math.hypot(d.x, d.y);
-  const east = l < 1e-12 ? { x: 1, y: 0, z: 0 } : { x: -d.y / l, y: d.x / l, z: 0 };
-  return { origin: d, east, north: { x: -d.z * east.y, y: d.z * east.x, z: d.x * east.y - d.y * east.x } };
-}
+export { tangentFrame, type TangentFrame };
 
 /** Numbers of a segment in `Strip.segs`. */
 export const SEG = 14;
@@ -66,57 +55,6 @@ export interface Strip {
   datum: () => number;
   hMin: number;
   hMax: number;
-}
-
-/** Chords of a corner leave its circle by no more than this, m. */
-const SAGITTA_M = 0.02;
-
-/** Points of a line with its corners rounded: [x, y, distance along the line's own legs as a share of leg + index]. */
-function roundedLine(points: readonly (readonly [number, number, number?])[], bend: number): { x: number; y: number; knot: number }[] {
-  const out: { x: number; y: number; knot: number }[] = [];
-  const n = points.length;
-  for (let i = 0; i < n; i++) {
-    const [px, py] = points[i]!;
-    if (i === 0 || i === n - 1 || bend <= 0) {
-      out.push({ x: px, y: py, knot: i });
-      continue;
-    }
-    const [ax, ay] = points[i - 1]!;
-    const [bx, by] = points[i + 1]!;
-    const la = Math.hypot(px - ax, py - ay);
-    const lb = Math.hypot(bx - px, by - py);
-    const ux = (px - ax) / la;
-    const uy = (py - ay) / la;
-    const vx = (bx - px) / lb;
-    const vy = (by - py) / lb;
-    const turn = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-    if (Math.abs(turn) < 1e-4) {
-      out.push({ x: px, y: py, knot: i });
-      continue;
-    }
-    const k = Math.tan(Math.abs(turn) / 2);
-    // Two corners share the leg between them.
-    const cut = Math.min(bend * k, 0.499 * la, 0.499 * lb);
-    const r = cut / k;
-    const steps = Math.max(2, Math.ceil(Math.abs(turn) / Math.sqrt((8 * SAGITTA_M) / Math.max(r, 1))));
-    // Centre: from the arc's first point, r to the side the line turns to.
-    const sx = px - ux * cut;
-    const sy = py - uy * cut;
-    const side = Math.sign(turn);
-    const cx = sx - uy * side * r;
-    const cy = sy + ux * side * r;
-    for (let j = 0; j <= steps; j++) {
-      const a = (turn * j) / steps;
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      const dx = sx - cx;
-      const dy = sy - cy;
-      const f = j / steps;
-      const knot = f < 0.5 ? i - (1 - 2 * f) * (cut / la) : i + (2 * f - 1) * (cut / lb);
-      out.push({ x: cx + c * dx - s * dy, y: cy + s * dx + c * dy, knot });
-    }
-  }
-  return out;
 }
 
 /** Slopes of the monotone cubic through (s, h): no height beyond its neighbours', no kink at a point. */

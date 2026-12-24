@@ -1,0 +1,11 @@
+{
+  "id": "lc-3-gate",
+  "name": "LC-3, west gate",
+  "frame": { "site": "ka-lae", "east": -17020, "north": 680.7 },
+  "spots": { "origin": [6, 0, 0], "count": 10, "spacing": 1.5 },
+  "headingDeg": 90,
+  "for": "anyone",
+  "fallback": "west-field",
+  "camera": null,
+  "picture": false
+}
