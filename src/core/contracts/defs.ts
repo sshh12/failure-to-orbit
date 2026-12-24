@@ -22,6 +22,7 @@ import type { Vec3Tuple } from '../math/vec3';
 import type { ModuleAction, ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
 import type { GearDef } from './person';
+import type { TownPlan } from './townPlan';
 
 export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
 
@@ -1159,6 +1160,8 @@ export interface DefLibrary {
   schemes?: Record<string, ControlScheme>;
   gear?: Record<string, GearDef>;
   scenarios: Record<ScenarioId, ScenarioDef>;
+  /** Layouts of towns and stations by id (data/defs/plans). Absent = none. */
+  plans?: Record<string, TownPlan>;
   /**
    * Every JSON file under the section directories `audio/` and `visuals/` (with $refs resolved), keyed by
    * its path relative to data/defs without the extension, e.g. 'audio/engines', 'visuals/plumes',
