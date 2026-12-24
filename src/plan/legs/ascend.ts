@@ -39,18 +39,24 @@ function airOf(body: BodyInfo): Air | null {
   return { top, step, density: Array.from({ length: ROWS + 1 }, (_, i) => sample(i * step).density) };
 }
 
-function globeOf(s: PlanState, body: BodyInfo, w: PlanWorld): Globe {
+/** `into`: normal of the plane it is to climb into, if any: the ground that way counts as well as that under its present way. */
+function globeOf(s: PlanState, body: BodyInfo, w: PlanWorld, into: Vec3 | null): Globe {
   const system = w.system as BodySystem;
   const turned = system.orientation(body.id, s.tick / TICKS_PER_SECOND);
-  const here = quat.rotateInv(turned, v3.normalize(s.r));
+  const up = v3.normalize(s.r);
+  const here = quat.rotateInv(turned, up);
   const sea = system.surfaceRadius(body.id, here) - body.radius;
-  const flat = quat.rotateInv(turned, v3.reject(s.v, v3.normalize(s.r)));
-  const ahead = v3.len(flat) > 1e-6 ? v3.normalize(flat) : v3.anyOrthogonal(here);
+  // What stands goes where it is aimed; without an aim it is carried by the ground, which is the way it will take.
+  const ways = [...(into ? [v3.cross(into, up)] : []), ...(into && s.landed ? [] : [v3.reject(s.v, up)])];
   let clear = -Infinity;
-  for (let i = 0; i <= PLACES; i++) {
-    const a = ((i / PLACES) * AHEAD) / body.radius;
-    const d = v3.add(v3.scale(here, Math.cos(a)), v3.scale(ahead, Math.sin(a)));
-    clear = Math.max(clear, w.ground(body.id, Math.asin(clamp(d.z, -1, 1)), Math.atan2(d.y, d.x))?.height ?? -Infinity);
+  for (const way of ways) {
+    const flat = quat.rotateInv(turned, way);
+    const ahead = v3.len(flat) > 1e-6 ? v3.normalize(flat) : v3.anyOrthogonal(here);
+    for (let i = 0; i <= PLACES; i++) {
+      const a = ((i / PLACES) * AHEAD) / body.radius;
+      const d = v3.add(v3.scale(here, Math.cos(a)), v3.scale(ahead, Math.sin(a)));
+      clear = Math.max(clear, w.ground(body.id, Math.asin(clamp(d.z, -1, 1)), Math.atan2(d.y, d.x))?.height ?? -Infinity);
+    }
   }
   return { mu: body.mu, radius: body.radius, spin: v3.clone(body.spin), air: airOf(body), sea, clear: sea + (Number.isFinite(clear) ? clear : 0) + PASS_OVER };
 }
@@ -86,14 +92,14 @@ export function climbTo(s: PlanState, caps: Capabilities, w: PlanWorld, { height
   const ap = clamp(height, floorOf(body.def) + UNDER, low);
   const params: ClimbParams = {
     aim: { pe: ap - UNDER, ap, normal: into },
-    globe: globeOf(s, body, w),
+    globe: globeOf(s, body, w, into),
     craft: { across: caps.size.width, stages: s.stages.map((_, i) => bearing(capsAfter(caps, i))) },
   };
   return draft('ascend', 'Climbing to orbit', 'Climb to orbit', {
     needs: ['power', 'attitude'],
     params: { ...params },
     entry: { frame: s.frame },
-    exit: { frame: { kind: 'orbit', body: s.body }, height: [floorOf(body.def), Infinity], engines: 'off', rate: 1 * DEG, landed: false },
+    exit: { frame: { kind: 'orbit', body: s.body }, ...(body.soiRadius !== null && { height: [floorOf(body.def), body.soiRadius - body.radius] }), engines: 'off', rate: 1 * DEG, landed: false },
   });
 }
 
@@ -112,7 +118,9 @@ function burnsOf({ kg, stages }: Pick<PlanState, 'kg' | 'stages'>): Burn[] {
   return out;
 }
 
-const bearing = ({ space }: Capabilities): Pick<Look, 'load' | 'thrusters'> => ({ load: space?.qAlpha ?? 0, thrusters: space?.rcs.some((n) => n > 0) ?? false });
+/** Pa rad: what has no joint to break bears more than any air does to it. The leg is stored, and no store knows infinity. */
+const MOST_LOAD = 1e9;
+const bearing = ({ space }: Capabilities): Pick<Look, 'load' | 'thrusters'> => ({ load: Math.min(space?.qAlpha ?? 0, MOST_LOAD), thrusters: space?.rcs.some((n) => n > 0) ?? false });
 
 function lookOf(s: PlanState, bears: Pick<Look, 'load' | 'thrusters'>, t: number): Look {
   const first = s.stages[0];
@@ -154,11 +162,14 @@ const LOOKS = 20;
 const LONGEST = 9000;
 /** Share of what its joints bear that a craft is trusted with. */
 const BEARS = 0.9;
+/** Bare parts are gone in seconds where the density of the air times the sixth power of the speed is over this, kg/m^3 (m/s)^6; slower than the second, m/s, it is out of such air before that. */
+const BURNS_UP = 3.6e16;
+const BURNS_FROM = 4000;
 /** The least that lacks, m/s, where a climb does not end in orbit. */
 const LACKS = 150;
 
 interface Ahead {
-  end: 'orbit' | 'lost' | 'ground' | 'broken';
+  end: 'orbit' | 'lost' | 'ground' | 'broken' | 'burnt';
   r: Vec3;
   v: Vec3;
   /** s, and m/s of its engines that are gone. */
@@ -166,8 +177,9 @@ interface Ahead {
   dv: number;
   /** All it has does not do: m/s that lack beside. */
   short: number;
-  /** m/s it had left then. */
+  /** m/s it had left then, and whether it threw off the shell it began with. */
   left: number;
+  bare: boolean;
   starts: number;
 }
 
@@ -186,7 +198,7 @@ function flyAhead(s0: PlanState, { aim, globe, craft }: ClimbParams, noise?: () 
   let [t, waits, clamps, starts] = [0, 0, Infinity, 0];
   const done = (end: Ahead['end']): Ahead => {
     const lost = end !== 'orbit';
-    return { end, r: s.r, v: s.v, time: t, dv: dvLeft(s0) - (lost ? 0 : dvLeft(s)), short: lost ? Math.max(LACKS, law.lacks) : 0, left: dvLeft(s), starts };
+    return { end, r: s.r, v: s.v, time: t, dv: dvLeft(s0) - (lost ? 0 : dvLeft(s)), short: lost ? Math.max(LACKS, law.lacks) : 0, left: dvLeft(s), bare: !s.shell, starts };
   };
   while (t < LONGEST) {
     const first = stages[0];
@@ -213,12 +225,14 @@ function flyAhead(s0: PlanState, { aim, globe, craft }: ClimbParams, noise?: () 
     const speed = v3.len(wind);
     const density = densityAt(globe.air, height - globe.sea);
     if (0.5 * density * speed * speed * v3.angle(nose, wind) > BEARS * look.load && speed > 1) return done('broken');
+    if (speed > BURNS_FROM && density * Math.pow(speed, 6) > BURNS_UP) return done('burnt');
     const dt = order.rest > 2 * COASTS && density === 0 ? COASTS : density > 1e-5 || s.landed ? IN_AIR : ABOVE;
 
     const engine = stages[0];
     let push = 0;
-    if (engine) {
-      const want = order.lever > 0 && t >= waits && engine.left > 0 ? engine.minThrottle + (1 - engine.minThrottle) * order.lever : 0;
+    if (!engine || engine.left <= 0) burning = 0;
+    else {
+      const want = order.lever > 0 && t >= waits ? engine.minThrottle + (1 - engine.minThrottle) * order.lever : 0;
       if (want > 0 && burning === 0) starts++;
       burning = want === 0 ? 0 : engine.spool > 0 ? want + (burning - want) * Math.exp(-dt / engine.spool) : want;
       const burnt = Math.min(engine.left, ((burning * engine.thrust * force) / engine.exhaust) * dt);
@@ -286,6 +300,7 @@ export const ascend: LegModel = {
     const { end, left, short } = aheadOf(s, params);
     if (end === 'ground') return `It would be back on the ground of ${nameOf(w, s.body)} before its engines have it in orbit.`;
     if (end === 'lost' && !s.landed && left > 2 * short) return 'It is too low and too slow: it comes down before its engines have it in orbit.';
+    if (end === 'burnt') return 'The air would burn it up on the way: it is too low for its speed.';
     if (end === 'broken') return 'The air would break it on the way up.';
     return null;
   },
@@ -296,8 +311,12 @@ export const ascend: LegModel = {
     const dv = ahead.dv + ahead.short;
     // What does not get there is said by what it lacks: the plan goes on from the orbit it was to reach.
     const { r, v } = ahead.end === 'orbit' ? ahead : circleOver(ahead, params);
+    const from = ahead.bare ? withoutShell(s) : s;
+    const burnt = afterBurn(from, ahead.end === 'orbit' ? dvLeft(from) - ahead.left : Infinity).after;
     const after: PlanState = {
-      ...afterBurn(s, dv).after,
+      ...burnt,
+      // Its engines are out: the next burn has to start them.
+      stages: burnt.stages.map((x) => ({ ...x, lit: false })),
       tick: s.tick + Math.round(ahead.time * TICKS_PER_SECOND),
       frame: { kind: 'orbit', body: s.body },
       r,
@@ -313,6 +332,12 @@ export const ascend: LegModel = {
 
   fly: (leg) => new Flight(leg.params as unknown as ClimbParams),
 };
+
+/** The same craft once its tower or fairing is gone. */
+function withoutShell({ shell = 0, ...s }: PlanState): PlanState {
+  const [first, ...rest] = s.stages;
+  return first && shell > 0 ? { ...s, kg: s.kg - shell, stages: [{ ...first, dry: first.dry - shell, waste: first.waste - shell }, ...rest] } : s;
+}
 
 /** The circle the climb was aimed at, over where it ended. */
 function circleOver({ r, v }: Pick<Ahead, 'r' | 'v'>, { aim, globe }: ClimbParams): Pick<Ahead, 'r' | 'v'> {

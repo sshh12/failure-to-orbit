@@ -119,14 +119,14 @@ export class Ship {
     this.caps = null;
   }
 
-  /** A plan to a low orbit of the body it is at, in the plane `normal`. */
-  plan(normal: Vec3Tuple | null = null): PlanAnswer {
+  /** A plan to a low orbit of the body it is at, in the plane `normal` or of the tilt `incl`, rad. */
+  plan(normal: Vec3Tuple | null = null, incl: number | null = null): PlanAnswer {
     const s = this.state();
     const go = planner(LEGS, {
       ...LADDERS,
       orbit: (x, caps, w) => {
         const body = bodyOf(w, x.body)!;
-        return !x.landed && apsidesOf(x, body).pe >= floorOf(body.def) ? 'done' : climbTo(x, caps, w, { height: Infinity, normal, incl: null });
+        return !x.landed && apsidesOf(x, body).pe >= floorOf(body.def) ? 'done' : climbTo(x, caps, w, { height: Infinity, normal, incl });
       },
     });
     const goal: Goal = { kind: 'orbit', body: s.body, pe: 1e6, ap: 1e6, plane: 'any' };

@@ -135,9 +135,10 @@ const RAISE = 40 * DEG;
 const OVER = 15e3;
 const CATCH_SHARE = 0.87;
 const CATCH_WITHIN = 4e3;
-/** Bare parts (legs, tanks) stand the air no longer where its density times the sixth power of the speed is over this, kg/m^3 (m/s)^6: from there the craft climbs so fast, m/s, gaining so much, m/s^2. */
+/** Bare parts (legs, tanks) stand the air no longer where its density times the sixth power of the speed is over this, kg/m^3 (m/s)^6: from there the craft climbs so fast at least, m/s, and out of it in so many s, gaining so much, m/s^2. */
 const HOT = 1e15;
 const OUT_OF_HEAT = 150;
+const OUT_WITHIN = 60;
 const OUT_AT = 3;
 /** Lower side under upper side of the orbit that is aimed at, at least, m; near it the throttle is eased. */
 const APSIS_BAND = 12e3;
@@ -164,6 +165,9 @@ const LEAST_LEVER = 0.01;
 /** A nose that is no nearer after so long, s, is not turned by what the craft has; a spin over this share of what it was is not being caught. */
 const STUCK_TIME = 25;
 const CALMER = 0.8;
+/** No turn that is asked for is this fast, rad/s: engines under which such a spin lasts for so long, s, are what drives it. */
+const DRIVEN_SPIN = 0.2;
+const DRIVEN_TIME = 12;
 /** At rest under this, rad/s; the engines stay lit so long, s, to bring it there. */
 const REST_SPIN = 0.015;
 const CALM = 0.1;
@@ -444,7 +448,9 @@ export class Climb {
   private emptyFor = 0;
   /** It has seen the engines burn since the last press: what is empty now was not dropped a moment ago. */
   private burnt = false;
+  /** Orbit is in reach without the stage that burns; nothing holds the craft against its engines. */
   private weak = false;
+  private wild = false;
   private pressed = -Infinity;
   private presses = 0;
   private pushes = Infinity;
@@ -453,6 +459,9 @@ export class Climb {
   private settles = false;
   private astrayFor = 0;
   private astraySpin = 0;
+  /** How long the craft has spun under its engines without growing calmer, s, and the spin that is measured by. */
+  private drivenFor = 0;
+  private drivenSpin = 0;
   /** m/s under the speed of an orbit at the end of what there is to burn, by the last look ahead. */
   lacks = 0;
   /** The last burns the climb is not steered by. */
@@ -481,8 +490,8 @@ export class Climb {
     if (order.press) {
       this.pressed = s.t;
       this.presses++;
-      this.dry = this.emptyFor = this.astrayFor = 0;
-      this.burnt = this.weak = false;
+      this.dry = this.emptyFor = this.astrayFor = this.drivenFor = 0;
+      this.burnt = this.weak = this.wild = false;
     }
     return order;
   }
@@ -519,6 +528,9 @@ export class Climb {
     this.pushes = s.lit ? Math.min(this.pushes, s.t) : Infinity;
     if (s.lit) [this.presses, this.burnt] = [0, true];
     this.grounded = s.landed && s.lit ? this.grounded + dt : 0;
+    if (dt === 0 || !s.lit || s.spin < DRIVEN_SPIN || s.spin < CALMER * this.drivenSpin) [this.drivenFor, this.drivenSpin] = [0, s.spin];
+    else this.drivenFor += dt;
+    this.wild ||= this.drivenFor > DRIVEN_TIME;
   }
 
   private decide(s: Seen): Order {
@@ -611,12 +623,13 @@ export class Climb {
     } else this.coasting = false;
     let pitch = steadyPitch(this.rise(s, s.burns.slice(0, Math.max(1, s.burns.length - this.spared))));
     if (s.height < this.globe.clear) pitch = Math.max(pitch, Math.asin(clamp(((1 + LIFT_OVER) * this.globe.mu) / v3.dot(s.r, s.r) / Math.max(1e-3, s.burns[0]?.accel ?? 0), 0, 1)));
-    if (s.height < this.hotUnder(s) && s.climb < OUT_OF_HEAT) {
+    const hot = this.hotUnder(s) - s.height;
+    if (hot > 0 && s.climb < Math.max(OUT_OF_HEAT, hot / OUT_WITHIN)) {
       const weight = this.globe.mu / v3.dot(s.r, s.r) - (s.along * s.along) / v3.len(s.r);
       pitch = Math.max(pitch, Math.asin(clamp((weight + OUT_AT) / Math.max(1e-3, s.burns[0]?.accel ?? 0), 0, 0.98)));
     }
     // At the speed of an orbit only height is missing.
-    const lifts = s.height < this.hotUnder(s) && s.along > this.speed;
+    const lifts = hot > 0 && s.along > this.speed;
     if (lifts) pitch = 90 * DEG;
     const nose = this.fliesInto(raised(pitch, s.heading, s.up), s);
     const error = v3.angle(s.nose, nose);
@@ -624,7 +637,7 @@ export class Climb {
     // Close to the orbit, gently: its far side rises fast at that speed.
     const short = Math.max(this.aim.pe - s.path.pe, 0.5 * (this.aim.ap - s.path.ap));
     if (s.height > 0.6 * this.aim.ap && short < EASE_OFF) order.lever = Math.min(order.lever, Math.max(0.25, short / EASE_OFF));
-    order.press = this.dropsWild(s, error);
+    this.wild = this.isStuck(s, error) || (this.wild && (s.spin > CALM || error > ASTRAY));
     if (error > ASTRAY && s.height > this.layers.high && (s.climb > 0 || s.path.pe > 0)) order.lever = Math.min(order.lever, TURN_LEVER);
     return order;
   }
@@ -646,13 +659,9 @@ export class Climb {
     return this.astrayFor;
   }
 
-  /** A stage whose engines push so far beside its middle that nothing holds it against them is worth less than none. */
-  private dropsWild(s: Seen, error: number): boolean {
-    if (this.astray(s, error) < STUCK_TIME || s.t - this.pushes < STUCK_TIME || s.t - this.pressed < 2 * STUCK_TIME) return false;
-    if (s.burns.length < 2 || !this.mayPart(s)) return false;
-    this.astrayFor = 0;
-    // (A tumble that grows calmer is being caught.)
-    return s.spin > CALMER * this.astraySpin;
+  /** The nose is not brought round, nor the tumble calmed, however long the engines are lit. */
+  private isStuck(s: Seen, error: number): boolean {
+    return this.astray(s, error) >= STUCK_TIME && s.t - this.pushes >= STUCK_TIME && s.spin > CALMER * this.astraySpin;
   }
 
   private rise(s: Seen, burns: readonly Burn[]): Rise {
@@ -727,14 +736,18 @@ export class Climb {
     if (!now.reaches) this.spared = 0;
     this.mindPlane(s, rise, floor);
     this.lacks = now.short;
-    // Its engines may be too weak for what it still weighs: then orbit is in reach only without the stage that burns.
-    this.weak = !now.reaches && s.burns.length > 1 && outlook(this.rise(s, s.burns.slice(1)), floor).reaches;
+    // Its engines may be too weak for what it still weighs: then orbit is in reach only without the stage that burns. Engines that push so
+    // far beside its middle that nothing holds it against them bring it nowhere, whatever is left in their tanks.
+    this.weak = (!now.reaches || this.wild) && s.burns.length > 1 && outlook(this.rise(s, s.burns.slice(1)), floor).reaches;
     if (now.reaches || this.weak) {
       this.look.bad = Infinity;
       return false;
     }
     this.look.bad = Math.min(this.look.bad, s.t);
-    return s.t - this.look.bad >= CERTAIN && now.short >= DOUBT;
+    const lost = s.t - this.look.bad >= CERTAIN && now.short >= DOUBT;
+    // Nothing is lost any more by letting go of what tumbles it.
+    this.weak = lost && this.wild && s.burns.length > 1;
+    return lost && !this.weak;
   }
 
   /** Nothing left that burns, or press after press lights nothing. */
