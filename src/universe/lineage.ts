@@ -20,6 +20,7 @@ import type { UniverseCore } from './core';
 import { handOver } from './islands';
 import { isCraft } from './kinds';
 import { inheritRange } from './range';
+import type { Footing } from './footprint';
 import type { Craft, IslandRec, VesselRec } from './records';
 import { mayInteract } from './solid';
 
@@ -34,7 +35,7 @@ export interface BornVessel {
   v: Vec3;
   radius: number;
   massKg: number;
-  foot?: readonly number[] | null;
+  foot?: Footing | null;
 }
 
 /** What an advance of an island did to one of its ships. */
@@ -280,7 +281,7 @@ export interface Piece {
   v: Vec3;
   radius: number;
   massKg: number;
-  foot?: readonly number[] | null;
+  foot?: Footing | null;
   /** The single-craft vessel id of a piece craft (a derived id); a launched craft's is its craft id. */
   singleVesselId?: string;
   /**

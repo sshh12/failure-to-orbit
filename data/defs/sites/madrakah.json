@@ -668,7 +668,7 @@
         26609.6
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [36, -108], "rowDeg": 285, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [110, 77], "rowDeg": 300, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -714,7 +714,7 @@
         27599.6
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [-45, 104], "rowDeg": 100, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [-110, -77], "rowDeg": 120, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -760,7 +760,7 @@
         28559.7
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [-45, 104], "rowDeg": 100, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [-110, -77], "rowDeg": 120, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -806,7 +806,7 @@
         29519.7
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [-36, 108], "rowDeg": 105, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [-110, -77], "rowDeg": 120, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -852,7 +852,7 @@
         30479.7
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [-54, 100], "rowDeg": 95, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [-110, -77], "rowDeg": 120, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -898,7 +898,7 @@
         31949.7
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [45, -104], "rowDeg": 280, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [110, 77], "rowDeg": 300, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,

@@ -2950,9 +2950,9 @@ export class NetSession implements FlightSession, PresentedHost, SeatHost {
         this.driver.enter((s) => (cmdId = s.command(this.replica.tick, { kind: 'rename', craftId, name })));
         return result(cmdId);
       },
-      abandon: (craftId) => {
+      abandon: (craftId, scrap = false) => {
         let cmdId = 0;
-        this.driver.enter((s) => (cmdId = s.command(this.replica.tick, { kind: 'abandon', craftId })));
+        this.driver.enter((s) => (cmdId = s.command(this.replica.tick, { kind: 'abandon', craftId, scrap })));
         return result(cmdId);
       },
       prepare: (request) => {

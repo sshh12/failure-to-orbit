@@ -244,8 +244,8 @@ async function fly(e: EndpointDocument, status: StatusDocument): Promise<void> {
     }
     passed('a launch', `${THRUST_S} s of thrust as the server states it`);
     const ship = await until('the craft in the account\'s ships', () => of('ships').at(-1)?.ships.find((s) => s.vesselId === vesselId), 15_000);
-    await command({ kind: 'abandon', craftId: ship.craftId });
-    passed('left', 'the craft is abandoned');
+    await command({ kind: 'abandon', craftId: ship.craftId, scrap: true });
+    passed('left', 'the craft is scrapped');
   } finally {
     driver.stop();
     const { nonce } = (await (await get(`${api}/api/challenge`)).json()) as { nonce: string };

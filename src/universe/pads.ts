@@ -508,7 +508,7 @@ export function standOnPad(u: UniverseCore, pad: PadRec, tick: number, ownerId: 
     v: { x: 0, y: 0, z: 0 },
     radius: facts.radius,
     massKg: facts.massKg,
-    foot: uprightFoot(facts.diameter),
+    foot: { reach: uprightFoot(facts.diameter), on: [] },
   });
   rec.pad = pad.key;
   rec.underRange = true;
@@ -891,6 +891,16 @@ export function writeInterval(u: UniverseCore, pad: PadRec, interval: PadInterva
 /** The tick of the pad's clock at which an occupied interval is rolled back: its deadline, or a safing before the interval after it. */
 export function stayUntil(u: UniverseCore, interval: PadInterval): number | null {
   return interval.stayDeadlineTick === null ? null : Math.min(interval.stayDeadlineTick, interval.toTick - ticksOf(u.rules.pads.safingTime));
+}
+
+/** Until when the vehicle a pilot sits in may stand on its pad, a tick of the pad's clock: the end of its stay, or of the longest one in up-time; null when it stands on none. */
+export function standsUntil(u: UniverseCore, rec: VesselRec): number | null {
+  const interval = standsOnPad(rec) ? intervalOf(u, rec)?.interval : undefined;
+  const clock = interval?.phase === 'occupied' ? u.clocks.get(interval.clockId) : undefined;
+  const until = interval && clock ? stayUntil(u, interval) : null;
+  if (!interval || !clock || until === null) return null;
+  const longest = interval.flownUpMs === null ? Infinity : u.tickOf(clock) + Math.floor(((interval.flownUpMs - u.up) * TPS) / 1000) + ticksOf(u.rules.pads.maxStayUpTime);
+  return Math.min(until, longest);
 }
 
 /**

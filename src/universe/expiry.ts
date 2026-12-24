@@ -259,8 +259,9 @@ export function slotRefusal(u: UniverseCore, accountId: string, vehicleId: strin
 /**
  * Give up a craft (15.5). Not docked: it becomes unowned and its slot is free. Docked: it becomes
  * unowned-attached, stays part of the assembly and keeps counting against the account's slots.
+ * `scrap`: a vessel that is nobody's then, and that nobody else sits in, is removed.
  */
-export function abandon(u: UniverseCore, accountId: string, craftId: string): boolean {
+export function abandon(u: UniverseCore, accountId: string, craftId: string, scrap: boolean): boolean {
   for (const id of [...(u.owned.get(accountId) ?? [])]) {
     const rec = u.vessels.get(id);
     const craft = rec?.crafts.find((c) => c.craftId === craftId && c.ownerId === accountId);
@@ -269,6 +270,7 @@ export function abandon(u: UniverseCore, accountId: string, craftId: string): bo
     if (!rec.crafts.some((c) => c.ownerId !== null)) rec.expiryBaseWallMs = u.wall;
     rec.expiresWallMs = expiryOf(u, rec).atWallMs;
     u.writeRow(rec);
+    if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId)) removeVessel(u, rec, 'recovered', true);
     return true;
   }
   return false;

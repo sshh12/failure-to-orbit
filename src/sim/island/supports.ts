@@ -29,6 +29,27 @@ interface Held {
   carries: Set<Member>;
 }
 
+/**
+ * Where two vessels held on one body touch: which carries the other. `visit` is told, of each touch, whether `a` bears `b` and
+ * whether `b` bears `a` (both, where one leans on the other).
+ */
+function eachBearing(a: Vessel, b: Vessel, visit: (aBears: boolean, bBears: boolean) => void): void {
+  const [at, over] = [a.anchor, b.anchor];
+  if (at === null || over === null || v3.dist(over.rFixed, at.rFixed) > collidersOf(a).radius + SUPPORT_GAP + collidersOf(b).radius) return;
+  const up = v3.normalize(over.rFixed);
+  eachTouch(a, b, { r: at.rFixed, q: at.qFixed }, { r: over.rFixed, q: over.qFixed }, SUPPORT_GAP, (normal: Vec3) => {
+    const lift = v3.dot(normal, up);
+    visit(lift >= -SUPPORT_LEAN, lift <= SUPPORT_LEAN);
+  });
+}
+
+/** True when `carrier` carries `vessel`, both held on one body. */
+export function bears(carrier: Vessel, vessel: Vessel): boolean {
+  let carries = false;
+  eachBearing(carrier, vessel, (does) => (carries ||= does));
+  return carries;
+}
+
 export class Supports<M extends Member> {
   private readonly held = new Map<M, Held>();
 
@@ -37,21 +58,19 @@ export class Supports<M extends Member> {
     const v = m.vessel;
     if (v.hold === null || v.anchor === null || v.parts.length === 0 || this.held.has(m)) return;
     const own: Held = { vessel: v, parts: v.parts.length, carries: new Set() };
-    const up = v3.normalize(v.anchor.rFixed);
-    const place = { r: v.anchor.rFixed, q: v.anchor.qFixed };
-    const radius = collidersOf(v).radius;
-    for (const [other, o] of this.held) {
-      const at = o.vessel.anchor;
-      if (at === null) continue;
-      const reach = radius + SUPPORT_GAP + collidersOf(o.vessel).radius;
-      if (v3.dist(place.r, at.rFixed) > reach) continue;
-      eachTouch(o.vessel, v, { r: at.rFixed, q: at.qFixed }, place, SUPPORT_GAP, (normal: Vec3) => {
-        const lift = v3.dot(normal, up);
-        if (lift >= -SUPPORT_LEAN) o.carries.add(m);
-        if (lift <= SUPPORT_LEAN) own.carries.add(other);
+    for (const [other, o] of this.held)
+      eachBearing(o.vessel, v, (carriesIt, carried) => {
+        if (carriesIt) o.carries.add(m);
+        if (carried) own.carries.add(other);
       });
-    }
     this.held.set(m, own);
+  }
+
+  /** The members that carry `m`. */
+  carriersOf(m: M): M[] {
+    const out: M[] = [];
+    for (const [other, o] of this.held) if (o.carries.has(m)) out.push(other);
+    return out;
   }
 
   /** A member is out of the island. Gone from the world, what it carried is let go; handed to another holder, it still stands under it. */

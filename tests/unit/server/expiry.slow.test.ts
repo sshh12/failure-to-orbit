@@ -217,7 +217,7 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(refused.reason).toMatch(/abandon/i);
     st = await a.state();
     const craftId = rowOf(st, ships[0]!)!.crafts[0]!.craftId;
-    a.client(1, { type: 'command', cmdId: 2, tick: await a.liveTick(), command: { kind: 'abandon', craftId } });
+    a.client(1, { type: 'command', cmdId: 2, tick: await a.liveTick(), command: { kind: 'abandon', craftId, scrap: false } });
     await a.run(0.3);
     expect(a.last('cmd')).toMatchObject({ cmdId: 2, ok: true });
     a.client(1, { ...spawn, reqId: 3 });

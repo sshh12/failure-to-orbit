@@ -5,7 +5,7 @@
  *
  * THE CRASH LAW: a part is destroyed when the speed at which it meets what it hits is over its
  * crash tolerance; against another vessel that speed is its vessel's change of velocity in an inelastic meeting,
- * |v_rel| x m_other / (m_own + m_other), |v_rel| the whole relative speed of the two contact points (`ImpactRecord.speed`).
+ * |v_rel| x m_other / (m_own + m_other), |v_rel| the speed the two contact points close at along the normal (`ImpactRecord.speed`).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';

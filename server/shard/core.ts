@@ -763,7 +763,7 @@ export class ShardCore {
     const refuse = (reason: string): void => void this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: false, appliedTick: null, reason, alternative: null });
     const c: WireCommand = m.command;
     if (c.kind === 'abandon') {
-      const ok = this.dir.abandon(s.accountId, c.craftId);
+      const ok = this.dir.abandon(s.accountId, c.craftId, c.scrap);
       this.host.settle();
       this.dir.shipsDue(s.n);
       this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok, appliedTick: null, reason: ok ? null : 'That craft cannot be abandoned', alternative: null });
@@ -784,7 +784,7 @@ export class ShardCore {
     if (c.kind === 'velocityReference') input = { kind: 'reference', vesselId: pilot.vesselId, reference: c.reference };
     else if (ISLAND_COMMANDS.has(c.kind)) input = { kind: 'command', vesselId: pilot.vesselId, command: c as IslandCommand };
     else return refuse(`The command "${c.kind}" has no mechanics on this server yet`);
-    this.flown(s.accountId);
+    this.flown(s);
     const answer = this.host.input(s.accountId, input, m.tick);
     const r = commandResultOf(m.cmdId, answer);
     this.gate.hold({ t: 'cmd', session: s.n, cmdId: m.cmdId, ok: r.ok, appliedTick: r.appliedTick, reason: r.reason, alternative: r.alternative });
@@ -850,9 +850,12 @@ export class ShardCore {
   }
 
   /** The session flies the craft it was seated in (its first input): the stay on the pad counts from here (9.4). */
-  private flown(accountId: string): void {
-    const pilot = this.port.pilots.get(accountId);
-    if (pilot && !pilot.flown && pilot.vesselId !== null) this.dir.flownTo(accountId);
+  private flown(s: Session): void {
+    const pilot = this.port.pilots.get(s.accountId);
+    if (!pilot || pilot.flown || pilot.vesselId === null) return;
+    this.dir.flownTo(s.accountId);
+    // (Its record says from now on until when the pad is the ship's.)
+    this.dir.shipsDue(s.n);
   }
 
   private client(s: Session, m: ClientMessage): void {
@@ -865,7 +868,7 @@ export class ShardCore {
           for (const sample of m.samples) this.say({ t: 'drop', session: s.n, seq: sample.seq });
           return;
         }
-        this.flown(s.accountId);
+        this.flown(s);
         for (const sample of m.samples) {
           const r = this.host.input(s.accountId, { kind: 'controls', vesselId: pilot.vesselId, controls: controlsOfWire(sample), sasHold: sample.sasHold }, sample.applyTick);
           // WRITTEN, THEN TOLD: the acknowledgement promises an applied tick, so it waits for the batch that holds

@@ -56,8 +56,8 @@ export interface ImpactRecord {
   partA: number;
   partB: number;
   /**
-   * THE SPEED THE TWO PARTS MEET AT, m/s: the whole relative velocity of their contact points before the solve, normal and
-   * tangential, at the fastest such impact of the pair of parts in the tick.
+   * THE SPEED THE TWO PARTS MEET AT, m/s: how fast their contact points close along the normal before the solve, at the
+   * fastest such impact of the pair of parts in the tick. What they do along the surface is friction's, as on the ground.
    */
   speed: number;
   /** The contact point on each vessel, in that vessel's VES. */
@@ -325,8 +325,6 @@ interface Contact extends Row {
   mb: [number, number, number];
   /** Closing speed before the solve; an impact when it touches within the sub-step faster than the restitution speed. */
   closing: number;
-  /** The whole relative speed of the two contact points before the solve, normal and tangential: the speed the parts meet at. */
-  meet: number;
   impact: boolean;
 }
 
@@ -830,7 +828,6 @@ export function makePairPass(rules: UniverseRules): PairPass {
     lp: 0,
     loadOnly: false,
     closing: 0,
-    meet: 0,
     impact: false,
   });
 
@@ -1008,7 +1005,6 @@ export function makePairPass(rules: UniverseRules): PairPass {
         took.pointB = [...c.pb];
       }
       c.closing = -relVel(c, c.nx, c.ny, c.nz);
-      c.meet = Math.hypot(c.closing, relVel(c, c.t1x, c.t1y, c.t1z), relVel(c, c.t2x, c.t2y, c.t2z));
       if (c.gap <= c.closing * h && c.closing > cr.restitutionMinSpeed) {
         c.impact = true;
         c.target = cr.restitution * c.closing;
@@ -1027,9 +1023,9 @@ export function makePairPass(rules: UniverseRules): PairPass {
   const noteImpact = (rec: PairImpacts, c: Contact): void => {
     counters.impacts++;
     const had = rec.impacts.find((x) => x.partA === c.partA && x.partB === c.partB);
-    if (had === undefined) rec.impacts.push({ partA: c.partA, partB: c.partB, speed: c.meet, pointA: [...c.pa], pointB: [...c.pb] });
-    else if (c.meet > had.speed) {
-      had.speed = c.meet;
+    if (had === undefined) rec.impacts.push({ partA: c.partA, partB: c.partB, speed: c.closing, pointA: [...c.pa], pointB: [...c.pb] });
+    else if (c.closing > had.speed) {
+      had.speed = c.closing;
       had.pointA = [...c.pa];
       had.pointB = [...c.pb];
     }

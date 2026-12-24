@@ -36,7 +36,7 @@ import { ISLAND_CODEC_VERSION } from '@/sim/island/codec';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 
 /** The version of `TABLES` and of the directory's documents in them. */
-const TABLES_VERSION = 10;
+const TABLES_VERSION = 11;
 /** Of all a lobby holds: a start that cannot read the bytes of any flight or ship would set every one of them aside. */
 export const SCHEMA_VERSION = `${TABLES_VERSION}.${ISLAND_CODEC_VERSION}.${CODEC_VERSION}`;
 

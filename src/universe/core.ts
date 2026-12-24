@@ -21,6 +21,7 @@ import { committedTick, newClock, scheduleTick } from './clock';
 import { assertIssuedId, type CraftIdSource } from '@/sim/vessel';
 import { isCraft } from './kinds';
 import { changedBeyondState, collectState, loadState } from './persist';
+import type { Footing } from './footprint';
 import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PendingPrompt, type PilotRec, type QueueEntry, type VehicleFacts } from './records';
 import { RestingIndex } from './resting';
 import { timerDue, type TimerArg } from './timers';
@@ -288,7 +289,7 @@ export interface NewVessel {
   v: Vec3;
   radius: number;
   massKg: number;
-  foot?: readonly number[] | null;
+  foot?: Footing | null;
 }
 
 export class UniverseCore {
@@ -943,7 +944,7 @@ export class UniverseCore {
   }
 
   /** Set the state of a row at a tick (`foot`: its footprint, when it is at rest and measured). U1: a head never decreases (`headHome` is the one way back). */
-  setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, foot: readonly number[] | null = null): void {
+  setState(rec: VesselRec, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, foot: Footing | null = null): void {
     if (tick < rec.headTick) throw new Error(`universe: head of "${rec.id}" would decrease from ${rec.headTick} to ${tick} (U1)`);
     this.changed.mirrors.add(rec.id);
     // (A row stated under the passive index stays in the part of it that fits where it is.)
@@ -1032,7 +1033,7 @@ export class UniverseCore {
       pad: rec.pad,
       fate: rec.clockId !== null && (this.fateWatch.get(rec.clockId)?.has(rec.id) ?? false),
       live: {
-        foot: rec.foot === null ? null : [...rec.foot],
+        foot: rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on] },
         integrated: rec.integrated,
         inContact: rec.inContact,
         softCapture: rec.softCapture,
@@ -1060,7 +1061,7 @@ export class UniverseCore {
         : { kind: 'conic', bodyId: rec.bodyId, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } },
       radius: rec.radius,
       massKg: rec.massKg,
-      foot: rec.foot === null ? null : [...rec.foot],
+      foot: rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on] },
       integrated: rec.integrated,
       inContact: rec.inContact,
       softCapture: rec.softCapture,

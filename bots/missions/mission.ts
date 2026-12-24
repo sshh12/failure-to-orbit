@@ -86,7 +86,7 @@ export async function allToOrbit(crew: Crew, vehicles: readonly string[]): Promi
   }
 
   async function fromPad(p: Player, { vehicleId, site, pad }: Berth): Promise<void> {
-    for (const old of [...p.fleet]) await p.link.universe.abandon(old.craftId);
+    for (const old of [...p.fleet]) await p.link.universe.abandon(old.craftId, true);
     const craftId = await p.launch({ vehicleId, site, pad, slot: { kind: 'live' }, name: p.callsign });
     journal.note(`${p.callsign} stands on ${site}/${pad}`, { craftId, vehicleId });
   }

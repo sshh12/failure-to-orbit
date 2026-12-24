@@ -172,7 +172,7 @@
         4820
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [-78, 83], "rowDeg": 80, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [110, -77], "rowDeg": 240, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -218,7 +218,7 @@
         -6310
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [54, -100], "rowDeg": 275, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [110, 77], "rowDeg": 300, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,
@@ -310,7 +310,7 @@
         19700
       ],
       "azimuthDeg": 90,
-      "parking": { "offsetEnu": [78, -83], "rowDeg": 260, "spacing": 25, "slots": 6 },
+      "parking": { "offsetEnu": [-110, 77], "rowDeg": 60, "spacing": 25, "slots": 6 },
       "class": "light",
       "flatRadius": 150,
       "blendRadius": 300,

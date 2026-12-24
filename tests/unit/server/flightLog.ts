@@ -144,7 +144,7 @@ export async function flyLog(a: Rig): Promise<{ rigs: Rig[]; frozen: Extract<Fro
     if (k === 160) a.client(3, { type: 'attach', reqId: 160, vesselId: second, clockId: null });
     if (k === 150) a.tell({ t: 'ask', id: ++asked, what: 'status' }, { t: 'ask', id: ++asked, what: 'state' }, { t: 'ask', id: ++asked, what: 'islands' });
     if (k === 170) a.tell({ t: 'seed', id: ++asked, seeds: [{ form: 'row', kind: 'debris', crafts: [{ vehicleId: 'solstice-kestrel', ownerId: 'acc-2', command: false, name: 'Piece' }], massKg: 800, radius: 2, at: { orbit: orbit(10, 500_000) } }, { form: 'vehicles', orbit: orbit(60, 400_000), crafts: [{ vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: 'acc-2', name: 'Parked' }] }] });
-    if (k === 200) a.client(3, { type: 'command', cmdId: 200, tick: t0 + LEAD + 4 * k, command: { kind: 'abandon', craftId: 'no-such-craft' } }, { type: 'spawnCancel', reqId: 1 });
+    if (k === 200) a.client(3, { type: 'command', cmdId: 200, tick: t0 + LEAD + 4 * k, command: { kind: 'abandon', craftId: 'no-such-craft', scrap: false } }, { type: 'spawnCancel', reqId: 1 });
     if (k === 210) a.tell({ t: 'freeze', reason: 'recovering' });
     if (k === 220) a.tell({ t: 'thaw' });
   }

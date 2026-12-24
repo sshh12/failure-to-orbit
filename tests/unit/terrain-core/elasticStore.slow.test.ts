@@ -63,6 +63,19 @@ describe.skipIf(!hasTiles('moon'))('the elastic tile store', () => {
     expect(await tp.loadDisc('moon', place(others), 3000, `other:${others}`)).toEqual({ ok: true });
   }, 120_000);
 
+  it('promises as much on a body that is loaded for the landing as on one that is always there', async () => {
+    const left: number[] = [];
+    for (const preload of [['moon'], []]) {
+      const tp = await createTerrainProvider(defs, createFsTileSource(tilesRoot), { bodies: ['moon'], preload, cacheBytes: BASE, cacheMaxBytes: 300 * MIB, collisionCacheTiles: 512 });
+      expect(await tp.loadBody('moon', 'ann=')).toEqual({ ok: true });
+      expect(tp.book!('ann', 'moon', 1500, ['ann'])).toEqual({ ok: true });
+      expect(await tp.loadDisc('moon', place(3), 200, 'ann')).toEqual({ ok: true });
+      left.push(tp.diagnostics().cache.booked);
+    }
+    expect(left[0]).toBeGreaterThan(0);
+    expect(left[1]).toBe(left[0]);
+  }, 120_000);
+
   it.each([60, 250, 1000])('a descent that was booked has its ground the whole way at %i m/s, in a store others have filled', async (speed) => {
     const tp = await provider(105 * MIB);
     const radius = defs.bodies['moon']!.radius;

@@ -21,7 +21,7 @@
  *   (`sink`, `lateral`; the craft's lowest point 5 cm over it), on flat ground at the pole or at the equator (where the ground
  *   turns under the craft and its own motion is taken off), on a plane of `slopeDeg`, on the Earth's sea.
  * - VESSEL AGAINST VESSEL (`meeting`): two vessels in a low orbit closing at a stated speed (with a sideways share); each
- *   vessel meets the other at its change of velocity in an inelastic meeting, |v_rel| x m_other / (m_own + m_other).
+ *   vessel meets the other at its change of velocity in an inelastic meeting, the closing speed x m_other / (m_own + m_other).
  * - A PART'S LOWEST POINT (`lowestOfParts` of crushedGear.ts, the rule the picture draws by): every structural probe's sphere and
  *   every deployed leg's pad moved up its strut by the leg's `compression`.
  */
@@ -544,7 +544,7 @@ export interface MeetingResult {
   label: string;
   light: MeetingSide;
   heavy: MeetingSide;
-  /** What the law says each vessel meets the other at, from the stated relative speed: |v_rel| x m_other / (m_own + m_other). */
+  /** What the law says each vessel meets the other at, from the stated closing speed: closing x m_other / (m_own + m_other). */
   dvLight: number;
   dvHeavy: number;
   /** The relative speed the first `collision` event states (the centres of mass'), or null when none. */
@@ -553,8 +553,8 @@ export interface MeetingResult {
 
 /**
  * VESSEL AGAINST VESSEL: `light` and `heavy` (copies, as members of a bare island in a low orbit), the light one 0.5 m off the
- * heavy one's side along +x, closing at `closing` m/s with `across` m/s along +y besides (their relative velocity at the start;
- * `mover`: the one that moves, the other on the orbit). Flown 2 s.
+ * heavy one's side, closing at `closing` m/s along the normal of the two hulls where they touch, with `across` m/s along them
+ * besides (their relative velocity at the start; `mover`: the one that moves, the other on the orbit). Flown 2 s.
  */
 export function meeting(s: Setup, lightIn: Vessel, heavyIn: Vessel, closing: number, across: number, mover: 'light' | 'heavy'): MeetingResult {
   const LEO = 6_371_000 + 400_000;
@@ -577,11 +577,22 @@ export function meeting(s: Setup, lightIn: Vessel, heavyIn: Vessel, closing: num
   const heavy = own(heavyIn, 'heavy');
   const light = own(lightIn, 'light');
   heavy.r = { x: LEO, y: 0, z: 0 };
-  // (A sideways meeting starts back along +y by what it slides before the gap closes: it meets the heavy one abreast.)
-  light.r = { x: LEO + 40, y: -across * (0.5 / closing), z: 0 };
-  for (let i = 0; i < 40 && Math.abs(vesselClearance(heavy, light) - 0.5) > 1e-6; i++) light.r.x += 0.5 - vesselClearance(heavy, light);
+  // Half a metre off its side along +x; one that slides starts back along +y by the way it slides before the gap closes.
+  const gapAt = (r: Vec3): number => ((light.r = r), vesselClearance(heavy, light));
+  const place = (r: Vec3, gap: number): Vec3 => {
+    for (let i = 0; i < 60 && Math.abs(gapAt(r) - gap) > 1e-6; i++) r.x += gap - gapAt(r);
+    return r;
+  };
+  let normal: Vec3 = { x: 1, y: 0, z: 0 };
+  if (across === 0) {
+    // (The hulls are round: abreast they touch off the line of the centres. It comes in along the normal there, the way the gap grows fastest.)
+    const touch = place({ x: LEO + 40, y: 0, z: 0 }, 0.01);
+    const slope = (d: Vec3): number => gapAt(v3.add(touch, d)) - gapAt(v3.sub(touch, d));
+    normal = v3.normalize({ x: slope({ x: 1e-3, y: 0, z: 0 }), y: slope({ x: 0, y: 1e-3, z: 0 }), z: slope({ x: 0, y: 0, z: 1e-3 }) });
+    light.r = v3.add(touch, v3.scale(normal, 0.49));
+  } else light.r = place({ x: LEO + 40, y: -across * (0.5 / closing), z: 0 }, 0.5);
   const orbit = { x: 0, y: speed, z: 0 };
-  const rel = { x: -closing, y: across, z: 0 };
+  const rel = v3.add(v3.scale(normal, -closing), { x: 0, y: across, z: 0 });
   heavy.v = mover === 'heavy' ? v3.sub(orbit, rel) : v3.clone(orbit);
   light.v = mover === 'light' ? v3.add(orbit, rel) : v3.clone(orbit);
   const side = (v: Vessel): MeetingSide => {
@@ -590,7 +601,6 @@ export function meeting(s: Setup, lightIn: Vessel, heavyIn: Vessel, closing: num
   };
   const sides = { light: side(light), heavy: side(heavy) };
   const m = sides.light.mass + sides.heavy.mass;
-  const whole = Math.hypot(closing, across);
   island.add(heavy);
   island.add(light);
   let collision: number | null = null;
@@ -605,7 +615,7 @@ export function meeting(s: Setup, lightIn: Vessel, heavyIn: Vessel, closing: num
   sides.light.left = partsLeft('light');
   sides.heavy.left = partsLeft('heavy');
   const label = `${sides.light.mass.toFixed(0)} kg against ${sides.heavy.mass.toFixed(0)} kg (1:${(sides.heavy.mass / sides.light.mass).toFixed(1)}), closing ${closing.toFixed(2)} m/s across ${across} m/s, the ${mover} one moving`;
-  return { label, light: sides.light, heavy: sides.heavy, dvLight: (whole * sides.heavy.mass) / m, dvHeavy: (whole * sides.light.mass) / m, collision };
+  return { label, light: sides.light, heavy: sides.heavy, dvLight: (closing * sides.heavy.mass) / m, dvHeavy: (closing * sides.light.mass) / m, collision };
 }
 
 /** One meeting's line of the table. */

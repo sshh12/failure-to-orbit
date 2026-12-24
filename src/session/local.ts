@@ -1938,8 +1938,8 @@ export class LocalUniverseSession implements LocalSession, PresentedHost, PacedC
         this.flushStores();
         return Promise.resolve(OK);
       },
-      abandon: (craftId) => {
-        const done = this.directory.abandon(PILOT_ACCOUNT, craftId);
+      abandon: (craftId, scrap = false) => {
+        const done = this.directory.abandon(PILOT_ACCOUNT, craftId, scrap);
         this.universeHost.settle();
         this.touch();
         this.flushStores();

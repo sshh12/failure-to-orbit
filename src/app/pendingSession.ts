@@ -119,7 +119,7 @@ export function createPendingSession(defs: DefLibrary): PendingSession {
     detach: () => session.then((s) => s.detach()),
     subscribe: (change) => void session.then((s) => s.subscribe(change)),
     rename: (craftId, name) => session.then((s) => s.rename(craftId, name)),
-    abandon: (craftId) => session.then((s) => s.abandon(craftId)),
+    abandon: (craftId, scrap) => session.then((s) => s.abandon(craftId, scrap)),
     prepare: (request) => session.then((s) => s.prepare(request)),
     quick: (phrase, toAccountId) => real?.quick(phrase, toAccountId),
   };

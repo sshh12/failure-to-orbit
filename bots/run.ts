@@ -7,11 +7,10 @@
  * --run             the name of the run (default: the mission's): out/bots/<run> holds the players' keys, what is done, and
  *                   the record. The same command again goes on where a run was broken off, with the same players and ships.
  * --leave-standing  what was built stays, and so do its owners: the keys under out/bots/<run>/keys are then the only way
- *                   back into them. Without it every ship is given up and every account deleted at the end.
+ *                   back into them. Without it every ship is scrapped and every account deleted at the end.
  *
  * When the players are done, a second client that took no part looks for the result in the public documents. Exit code 0:
- * it is there, and what was to be given up is. A ship that is given up belongs to nobody and stays where it is, for whoever
- * boards it, until the universe is full (`expiry`): nothing a player can do takes a ship out of the sky.
+ * it is there, and what was to go is gone. Spent stages stay until they expire (`expiry`), as anybody's do.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -143,7 +142,7 @@ async function main(argv: readonly string[]): Promise<boolean> {
       return false;
     }
     forget();
-    journal.note('done; every ship is given up and every account deleted');
+    journal.note('done; every ship is scrapped and every account deleted');
     return true;
   }
 }

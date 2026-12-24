@@ -1189,6 +1189,31 @@ describe('U5: materialise', () => {
     expect(rg.u.vessels.has('appears')).toBe(true);
   });
 
+  it('a ship boarded inside two others that stood there before it, its pilot gone from the controls: it is recovered once, the two stay, and the clock goes on', async () => {
+    const rg = await rig();
+    const ground = { x: 0.1, y: 0.2, z: 3 };
+    for (const [id, owner] of [['a-first', 'abe'], ['b-second', 'ivy'], ['c-last', 'gus']] as const) {
+      rg.u.addPassive({ id, kind: 'ship', crafts: [craft(id, owner)], tick: rg.u.liveTick(), bodyId: rg.earth, landed: true, r: ground, v: v3.zero(), radius: 5, massKg: 10_000 }, 'live');
+      rg.wait(1);
+    }
+    fly(rg, 'gus', 'c-last');
+    const island = rg.u.islandOf('c-last')!;
+    for (const id of ['a-first', 'b-second']) expect(rg.u.admit(island.id, id).ok).toBe(true);
+    for (const id of ['a-first', 'b-second']) expect(rg.u.reserve(island.id, island.epoch, id).ok).toBe(true);
+    expect([...island.clearing.keys()].sort()).toEqual(['a-first|c-last', 'b-second|c-last']);
+    const fx: ReturnType<typeof rg.effects> = [];
+    for (let i = 0; i < rg.u.rules.time.idleTime + 2 * rg.u.rules.claim.clearingTimeout && rg.u.vessels.has('c-last'); i++) {
+      rg.wait(1);
+      rg.u.report(island.id, island.epoch, rg.u.tickOf(rg.u.clocks.get(island.clockId)!), [at('c-last', rg.earth, { r: ground, v: v3.zero() }, { landed: true })]);
+      fx.push(...rg.effects());
+    }
+    expect(pick(fx, 'removed').map((e) => [e.vesselId, e.reason])).toEqual([['c-last', 'recovered']]);
+    for (const id of ['a-first', 'b-second']) expect(rg.u.vessels.get(id), id).toMatchObject({ landed: true });
+    const was = rg.u.liveTick();
+    rg.wait(1);
+    expect(rg.u.liveTick()).toBe(was + TPS);
+  });
+
   it('ends when the two have first been Ra + Rb + 5 m apart, and a vessel approached from afar is not a U5 pair', async () => {
     const rg = await rig();
     const s = circular(rg.mu, 7_000_000);

@@ -1098,6 +1098,8 @@ export interface Island {
   tierOf(vesselId: string): MemberTier | null;
   /** Position and velocity of a member's VES origin in BCI of the island's body (the vessel's own `r`, `v` while there is no reference orbit). */
   stateOf(vesselId: string): { r: Vec3; v: Vec3 } | null;
+  /** The members a member at rest stands on or leans on, by id in order; none: the ground carries it. The authoritative island's to say. */
+  carriersOf(vesselId: string): string[];
   /**
    * The pilot's seat as the island holds it: the latched controls, the hold direction and the velocity reference; null = no such pilot.
    * `craftId` is THE CRAFT SHE SITS IN: the craft of the vessel's helm when she was
@@ -1315,6 +1317,8 @@ export interface AddOptions {
    * the conic it must not ride.
    */
   entering?: boolean;
+  /** A sleeper whose support went while no island was there: it wakes as it comes, and what rests on it with it. */
+  unsupported?: boolean;
   /** The head the admitted copy had as a passive vessel (ARCHITECTURE U4); null or absent = not an admitted copy. */
   admittedFromHead?: number | null;
 }

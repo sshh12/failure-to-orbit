@@ -60,7 +60,7 @@ describe('protocol 7', () => {
     // `stepped` record, tests/unit/net/protocol9.test.ts; 10 since the `input` operation, tests/unit/net/protocol10.test.ts;
     // 11 since the input's route, the rules' new fields and the clock's pending change, tests/unit/net/protocol11.test.ts;
     // everything of protocol 7 stands.)
-    expect(WIRE_PROTOCOL_VERSION).toBe(19);
+    expect(WIRE_PROTOCOL_VERSION).toBe(20);
     const rules = decodeOne(encodeMessage({ type: 'rules', rules: DEFAULT_UNIVERSE_RULES })) as Extract<ServerMessage, { type: 'rules' }>;
     expect(rules.rules.limits).toMatchObject({ nearReach: 300_000, nearBand: 20_000, nearRate: 10, nearFarRate: 2, nearWarmTau: 60, relevantDistance: 2_000_000 });
     expect(rules.rules).toEqual(DEFAULT_UNIVERSE_RULES);

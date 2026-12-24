@@ -8,13 +8,13 @@
  */
 import type { Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
-import { beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
+import { admitUnder, beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
 import { isLost, removeVessel } from './expiry';
 import { hasCraft } from './kinds';
 import { watchFate } from './fates';
-import { sameFoot } from './footprint';
+import { sameFoot, type Footing } from './footprint';
 import { sendHome } from './homecoming';
 import { DIRECTORY_ACCOUNT, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type VesselRec } from './records';
 import { rescreenAgainst } from './screening';
@@ -36,7 +36,7 @@ export interface VesselReport {
   radius?: number;
   massKg?: number;
   /** Its footprint while it is at rest (./footprint.ts). */
-  foot?: readonly number[] | null;
+  foot?: Footing | null;
   /**
    * The island does not integrate it: it is on its conic (on rails; the island says `replan` whenever it goes on
    * rails or leaves them, so the row holds a state of that conic) or at rest where it rests. A host says so; a
@@ -132,6 +132,7 @@ export function openIsland(u: UniverseCore, clock: ClockRec, vesselIds: string[]
     islandInput(u, island, { ...stamp(island, pending.tick), kind: 'rate', rate: pending.rate });
     island.rateAt = [[pending.tick, pending.rate]];
   }
+  admitUnder(u, island);
   return island;
 }
 
@@ -363,7 +364,7 @@ export function toReduced(u: UniverseCore, vesselId: string, measuredDebris = fa
  * air on a coast, or come to rest (`landed`): it is PASSIVE from that tick, at its head, with the clock that
  * paced it watching its next fate.
  */
-export function reportReduced(u: UniverseCore, vesselId: string, tick: number, state: { bodyId: string; landed: boolean; r: Vec3; v: Vec3; foot?: readonly number[] | null }, coasting: boolean): boolean {
+export function reportReduced(u: UniverseCore, vesselId: string, tick: number, state: { bodyId: string; landed: boolean; r: Vec3; v: Vec3; foot?: Footing | null }, coasting: boolean): boolean {
   const rec = u.vessels.get(vesselId);
   if (!rec || rec.status !== 'reduced' || tick < rec.headTick) return false;
   u.setState(rec, tick, state.bodyId, state.landed, state.r, state.v, state.foot);

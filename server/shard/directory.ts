@@ -184,7 +184,7 @@ export interface DirectoryDoor {
   cancelSpawn(accountId: string): void;
   attach(accountId: string, vesselId: string, clockId: string | null): ReturnType<Universe['attach']>;
   leave(accountId: string): { ok: boolean; reason?: string };
-  abandon(accountId: string, craftId: string): boolean;
+  abandon(accountId: string, craftId: string, scrap: boolean): boolean;
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer;
   /** Every site stands its own vehicles on their pads (after the host stands). */
   tendStanding(): void;
@@ -469,8 +469,8 @@ export class DirectoryCore implements DirectoryDoor {
     return this.u.leave(accountId);
   }
 
-  abandon(accountId: string, craftId: string): boolean {
-    return this.u.abandon(accountId, craftId);
+  abandon(accountId: string, craftId: string, scrap: boolean): boolean {
+    return this.u.abandon(accountId, craftId, scrap);
   }
 
   prepare(accountId: string, request: PrepareRequest, facts: VehicleFacts): PrepareAnswer {

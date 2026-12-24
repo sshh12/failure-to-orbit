@@ -161,6 +161,10 @@ export function add(island: IslandImpl, vessel: Vessel, options: AddOptions = {}
     if (awayGround(island)) rec.railsEvent = conicEvent(island, rec.orbit, island.ut, false);
   } else if (options.entering && vessel.hold === null) rec.forceIntegrate = true;
   if (rec.pilot !== null && !island.seats.has(rec.pilot)) island.seats.set(rec.pilot, newSeat(island, rec.pilot, rec));
+  if (options.unsupported && vessel.hold === 'asleep') {
+    island.unsupported.add(rec);
+    wakeUnsupported(island);
+  }
   return rec;
 }
 

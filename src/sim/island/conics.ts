@@ -163,6 +163,8 @@ function handOver(island: IslandImpl, ev: { ut: number; kind: 'soiEnter' | 'soiE
   if (hadReference) dropReference(island, tickUt);
   // The island leaves the body: what it held of it is let go (the new body is asked for where a member's conic shows the need, and at the gate).
   dropGround(island);
+  // (With the landing nobody asked for by name: the next body may have no ground to look at.)
+  for (const rec of island.recs) island.policy.unbook(`vessel:${rec.vessel.id}`, true);
   island.bodyId = x.to;
   for (const rec of island.recs) {
     if (rec.orbit !== null) {

@@ -12,7 +12,8 @@
  *
  *     dv_own = |v_rel| x m_other / (m_own + m_other)
  *
- * with |v_rel| the whole relative speed of the two contact points at the impact (normal and tangential: `ImpactRecord.speed`)
+ * with |v_rel| the speed the two contact points close at along the normal at the impact (`ImpactRecord.speed`: how fast one is
+ * driven INTO the other; a fast slide over a deck brakes the vessel by friction and crashes nothing, as on the ground)
  * and the masses the two vessels' own (a vessel held on the body included: what it carries is its mass, not the body's).
  * Against a much heavier vessel a part meets nearly the whole closing speed, as against the ground; against an equal one
  * half of it; against a much lighter one nearly nothing. No other factor: a part that may meet faster by design says so in
@@ -119,8 +120,8 @@ function nearestParts(v: Vessel, point: readonly [number, number, number], mass:
 const all = (v: Vessel): number[] => v.parts.map((_, i) => i);
 
 /**
- * THE SPEED EACH VESSEL OF A PAIR MEETS THE OTHER AT, for a meeting whose two contact points close at `speed` (their whole
- * relative speed): each vessel's change of velocity in an inelastic meeting, `speed x m_other / (m_own + m_other)`.
+ * THE SPEED EACH VESSEL OF A PAIR MEETS THE OTHER AT, for a meeting whose two contact points close at `speed` along the
+ * normal: each vessel's change of velocity in an inelastic meeting, `speed x m_other / (m_own + m_other)`.
  */
 export function meetingSpeeds(a: Vessel, b: Vessel, speed: number): { a: number; b: number } {
   const ma = a.mp.mass;

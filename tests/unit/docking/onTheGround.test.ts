@@ -230,3 +230,29 @@ describe('a sled that comes down onto the ground at speed along it', () => {
     }
   });
 });
+
+describe('a crate that comes down onto a deck at speed along it', () => {
+  /** What broke, and how fast the crate still slides over the deck at the end. */
+  const land = (sink: number, across: number): { lost: string[]; slides: number } => {
+    const island = islandAt(s, 'moon');
+    const deck = boxAt(island, 'moon', 'test-deck', 'deck', 0, DECK.thick / 2);
+    deck.hold = 'ground';
+    deck.surface = 'landed';
+    const crate = boxAt(island, 'moon', 'test-crate', 'crate', -DECK.size / 2 + CRATE, DECK.thick + CRATE / 2 + 0.02);
+    const up = v3.normalize(crate.r);
+    crate.v = v3.add(v3.addScaled(crate.v, up, -sink), v3.scale(v3.normalize(v3.cross(s.system.body('moon').spin, up)), across));
+    const lost: string[] = [];
+    for (let i = 0; i < 120; i++) for (const e of island.step().events) if (e.type === 'partDestroyed') lost.push(e.partId);
+    const at = island.stateOf('crate');
+    return { lost, slides: at ? v3.len(v3.sub(at.v, v3.cross(s.system.body('moon').spin, at.r))) : 0 };
+  };
+
+  it('slides over it and is braked when it sinks gently, however far over its crash tolerance it slides', () => {
+    const r = land(1, 9);
+    expect(r.lost).toEqual([]);
+    expect(r.slides).toBeLessThan(9);
+  });
+  it('is destroyed at the touch when it sinks faster than its tolerance', () => {
+    expect(land(8, 1).lost.some((id) => id.startsWith('crate/'))).toBe(true);
+  });
+});

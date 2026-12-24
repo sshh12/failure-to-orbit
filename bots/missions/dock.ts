@@ -108,7 +108,7 @@ async function meetAndDock(crew: Crew, ann: Player, bob: Player): Promise<void> 
       if (e.anew) {
         await Promise.all([ann, bob].map(async (p) => {
           await p.arrived();
-          await p.giveUpShips();
+          await p.scrapShips();
         }));
         await allToOrbit({ ...crew, players: [ann, bob] }, VEHICLES);
       }
