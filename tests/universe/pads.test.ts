@@ -320,7 +320,7 @@ describe('a spawn is a pad and a tick', () => {
 
 describe('a craft parked by a pad', () => {
   const RADIUS = 6_371_000;
-  const park = (rg: Rig, pad: PadRec, id: string, north: number, radius = 3, over: { tick?: number; foot?: number[] } = {}) =>
+  const park = (rg: Rig, pad: PadRec, id: string, north: number, radius = 3, over: Pick<Partial<Parameters<Rig['u']['addPassive']>[0]>, 'tick' | 'foot'> = {}) =>
     rg.u.addPassive({ id, kind: 'ship', crafts: [{ craftId: id, parent: null, ownerId: 'own', vehicleId: 'jeep-test', name: id, command: true, station: false, advanceLimit: 0, abandonedBy: null, joinedTick: 0 }], tick: rg.u.liveTick(), bodyId: pad.bodyId, landed: true, r: { x: pad.latitude + north / RADIUS, y: pad.longitude, z: pad.altitude }, v: { x: 0, y: 0, z: 0 }, radius, massKg: 900, ...over });
   const apart = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, (a.y - b.y) * Math.cos(a.x)) * RADIUS;
 
@@ -350,6 +350,29 @@ describe('a craft parked by a pad', () => {
     expect(apart(jeep, { x: pad.latitude, y: pad.longitude })).toBeGreaterThan(pad.towRadius);
     expect(jeep.headTick).toBeLessThanOrEqual(rg.u.liveTick());
   });
+
+  for (const [how, foot, towed] of [
+    ['touches a rocket on its pad from the side is towed', (id: string) => ({ on: [], by: [id] }), true],
+    ['stands on a rocket on its pad stays there', (id: string) => ({ on: [id], by: [] }), false],
+  ] as const)
+    it(`one that ${how}, and the rocket's pilot keeps the seat`, async () => {
+      const rg = await rig();
+      const { siteId, byClass } = siteOf(rg);
+      const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
+      const rocket = launch(rg, 'ann', siteId, pad.padId);
+      if (rocket.state !== 'seated') throw new Error('not seated');
+      rg.u.flownTo('ann');
+      const jeep = park(rg, pad, 'jeep', 3, 3, { foot: { reach: new Array<number>(8).fill(3), ...foot(rocket.vesselId) } });
+      const was = { x: jeep.x, y: jeep.y };
+      for (let s = 0; s < rg.u.rules.pads.restRecoveryTime + 3; s++) {
+        rg.wait(1);
+        rg.u.recoverResting();
+      }
+      expect(rg.u.pilots.get('ann')!.vesselId).toBe(rocket.vesselId);
+      expect(rg.u.vessel(rocket.vesselId)).toMatchObject({ pad: pad.key, landed: true });
+      expect(pick(rg.effects(), 'towed').map((e) => e.vesselId)).toEqual(towed ? ['jeep'] : []);
+      expect(apart(jeep, was) > 0).toBe(towed);
+    });
 
   it('wide ones are parked clear of each other', async () => {
     const rg = await rig();
@@ -382,7 +405,7 @@ describe('a craft parked by a pad', () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
-    const tall = park(rg, pad, 'tall', 5, 20, { foot: new Array<number>(8).fill(3) });
+    const tall = park(rg, pad, 'tall', 5, 20, { foot: { reach: new Array<number>(8).fill(3), on: [], by: [] } });
     rg.wait(rg.u.rules.pads.restRecoveryTime + 1);
     expect(rg.u.recoverResting()).toEqual(['tall']);
     const next = park(rg, pad, 'next', (tall.x - pad.latitude) * RADIUS + 10, 3, { tick: rg.u.liveTick() + 3 * 86400 * TPS });

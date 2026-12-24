@@ -60,7 +60,7 @@ const handStepped = (tick: number, vesselId: string, first: number, count: numbe
 
 describe('protocol 9', () => {
   it('the version is 9 (10 since the `input` operation, protocol10.test.ts; 11 since the input\'s route, the rules\' new fields and the clock\'s pending change, protocol11.test.ts); a `stepped` record travels as it is, every older body keeps its bytes, and what one record costs is stated', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(20);
+    expect(WIRE_PROTOCOL_VERSION).toBe(21);
     const m = stepped(112_588_898_392, 12);
     const r = back(m);
     expect(r.ok && r.messages[0]).toEqual(m);

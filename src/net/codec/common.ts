@@ -490,6 +490,7 @@ export const shipRecord: Codec<ShipRecord> = struct<ShipRecord>({
   presence: enumOf(PRESENCES),
   // `liftoffTick` (protocol 7): always on the wire, a nullable tick, and stated by every producer.
   liftoffTick: nullable(tick),
+  padUntilTick: nullable(tick),
   damaged: nullable(struct<ShipDamage>({ cause: enumOf(DAMAGE_CAUSES), wallMs: f64 })),
 });
 

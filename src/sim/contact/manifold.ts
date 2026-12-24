@@ -41,13 +41,17 @@ export interface Manifold {
   nx: number;
   ny: number;
   nz: number;
+  /** The same direction by the face of the other piece, when both turn one to each other. */
+  mx: number;
+  my: number;
+  mz: number;
   /** Point on the first piece and on the second (x y z each), and the gap between them along the normal. */
   a: Float64Array;
   b: Float64Array;
   gap: Float64Array;
 }
 
-export const newManifold = (): Manifold => ({ count: 0, nx: 0, ny: 1, nz: 0, a: new Float64Array(3 * MANIFOLD_POINTS), b: new Float64Array(3 * MANIFOLD_POINTS), gap: new Float64Array(MANIFOLD_POINTS) });
+export const newManifold = (): Manifold => ({ count: 0, nx: 0, ny: 1, nz: 0, mx: 0, my: 1, mz: 0, a: new Float64Array(3 * MANIFOLD_POINTS), b: new Float64Array(3 * MANIFOLD_POINTS), gap: new Float64Array(MANIFOLD_POINTS) });
 
 interface Feature {
   /** 1 = a point (the query's), 2 = a line, 3 or more = a face, its corners in order. */
@@ -491,9 +495,9 @@ function reduce(m: Manifold): number {
  * gap of at most `reach`. At least one.
  */
 export function manifoldOf(A: Piece, B: Piece, hit: PairHit, reach: number, out: Manifold): void {
-  out.nx = hit.nx;
-  out.ny = hit.ny;
-  out.nz = hit.nz;
+  out.nx = out.mx = hit.nx;
+  out.ny = out.my = hit.ny;
+  out.nz = out.mz = hit.nz;
   cands = 0;
   featureOf(A, hit.nx, hit.ny, hit.nz, featureA);
   featureOf(B, -hit.nx, -hit.ny, -hit.nz, featureB);
@@ -509,6 +513,11 @@ export function manifoldOf(A: Piece, B: Piece, hit: PairHit, reach: number, out:
     out.nx = byA ? ref.nx : -ref.nx;
     out.ny = byA ? ref.ny : -ref.ny;
     out.nz = byA ? ref.nz : -ref.nz;
+    const facing = faceA && faceB ? inc : ref;
+    const s = facing === featureA ? 1 : -1;
+    out.mx = s * facing.nx;
+    out.my = s * facing.ny;
+    out.mz = s * facing.nz;
     const plane = ref.p[0]! * ref.nx + ref.p[1]! * ref.ny + ref.p[2]! * ref.nz;
     const n = inc.count > 1 ? clip(ref, inc) : 0;
     const from = clipped[clippedIn]!;
@@ -533,9 +542,9 @@ export function manifoldOf(A: Piece, B: Piece, hit: PairHit, reach: number, out:
     }
   } else if (featureA.count === 2 && featureB.count === 2 && featureA.facing >= FACING && featureB.facing >= FACING) lines(hit);
   if (cands === 0) {
-    out.nx = hit.nx;
-    out.ny = hit.ny;
-    out.nz = hit.nz;
+    out.nx = out.mx = hit.nx;
+    out.ny = out.my = hit.ny;
+    out.nz = out.mz = hit.nz;
     if (exact) candidate(hit.ax, hit.ay, hit.az, hit.bx, hit.by, hit.bz, hit.dist);
     else deepPoint(hit);
   }

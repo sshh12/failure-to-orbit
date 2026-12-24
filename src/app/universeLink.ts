@@ -483,7 +483,7 @@ export function createUniverseLink(o: UniverseLinkOptions): UniverseLink {
       if (net && Object.keys(rest).length > 0) net.universe.subscribe(rest);
     },
     rename: async (craftId, name) => live().universe.rename(craftId, name),
-    abandon: async (craftId) => live().universe.abandon(craftId),
+    abandon: async (craftId, scrap) => live().universe.abandon(craftId, scrap),
     prepare: async (request) => live().universe.prepare(request),
     quick: (phrase, toAccountId) => net?.universe.quick(phrase, toAccountId),
   };

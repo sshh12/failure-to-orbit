@@ -5,7 +5,7 @@
  */
 import type { ButtonAction, ControlInputs } from '@/core/contracts/controls';
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { FlightSession } from '@/core/contracts/session';
+import type { ClientStores, FlightSession } from '@/core/contracts/session';
 import type { PartSnapshot, SimSnapshot } from '@/core/contracts/sim';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { VehicleCapabilities } from '@/core/contracts/vehicle';
@@ -16,6 +16,7 @@ import { LOW_ORBIT } from '@/pilot/generic/ascent';
 import { GUIDE_STAGES, isReturn, LaunchGuide, type GuideAct, type GuideAdvice, type StickKey } from '@/pilot/launchGuide';
 import { besidePlane, launchWindow } from '@/pilot/launchPlane';
 import { OrbitAutopilot } from '@/pilot/orbitAutopilot';
+import { utOfTick } from '@/sim/clock';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { formatDuration, type GuideAutopilotView, type GuideCardView } from '@/ui';
 import { newTrip, nextGoals, transferDeltaV } from './goals';
@@ -32,8 +33,8 @@ export interface AssistOptions {
   damage?(): { cause: string } | null;
   /** The throttle lever of the keyboard's controller: it starts where the autopilot left it. */
   setThrottle(value: number): void;
-  /** For how long a ship may stand on its pad, s. */
-  padStay(): number;
+  /** What the universe says of the pilot's ships, and its rules. */
+  stores(): { ships: Pick<ClientStores['ships'], 'get'>; rules: Pick<ClientStores['rules'], 'get'> };
 }
 
 export interface FlightAssist {
@@ -373,13 +374,20 @@ export function createFlightAssist(o: AssistOptions): FlightAssist {
     }
   };
 
+  /** For how long the ship may stand on its pad yet, s: to the end the universe states, or, before it has, as the rules give it from the boarding on. */
+  const padStay = (s: SimSnapshot): number => {
+    const { ships, rules } = o.stores();
+    const until = ships.get().find((x) => x.vesselId === s.activeVesselId)?.padUntilTick ?? null;
+    return until !== null ? utOfTick(until) - s.simUt : rules.get().pads.maxStay - (clock - boardedAt);
+  };
+
   /** The autopilot takes the ship to orbit; `now`: it does not wait on the pad for the plane of the target. */
   const flyToOrbit = (now: boolean): void => {
     const s = session.peek();
     const v = s.vessels.find((x) => x.id === s.activeVesselId);
     const caps = analysis(v?.vehicleId);
     if (!v || !caps) return;
-    aim = aimOf(defs, s, v, now ? 0 : o.padStay() - PAD_MARGIN - (clock - boardedAt));
+    aim = aimOf(defs, s, v, now ? 0 : padStay(s) - PAD_MARGIN);
     const refusal = pilot.engage(caps, { air, ...(aim?.normal ? { orbit: { ...LOW_ORBIT, normal: aim.normal }, keeps: aim.keeps, ...(aim.wait !== null ? { awaitPlane: aim.wait + 1 } : {}) } : {}) });
     if (refusal !== null) o.notify(refusal);
     else if (aim && !now) o.notify(aim.says);

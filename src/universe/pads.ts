@@ -508,7 +508,7 @@ export function standOnPad(u: UniverseCore, pad: PadRec, tick: number, ownerId: 
     v: { x: 0, y: 0, z: 0 },
     radius: facts.radius,
     massKg: facts.massKg,
-    foot: uprightFoot(facts.diameter),
+    foot: { reach: uprightFoot(facts.diameter), on: [], by: [] },
   });
   rec.pad = pad.key;
   rec.underRange = true;
@@ -893,6 +893,16 @@ export function stayUntil(u: UniverseCore, interval: PadInterval): number | null
   return interval.stayDeadlineTick === null ? null : Math.min(interval.stayDeadlineTick, interval.toTick - ticksOf(u.rules.pads.safingTime));
 }
 
+/** Until when the vehicle a pilot sits in may stand on its pad, a tick of the pad's clock: the end of its stay, or of the longest one in up-time; null when it stands on none. */
+export function standsUntil(u: UniverseCore, rec: VesselRec): number | null {
+  const interval = standsOnPad(rec) ? intervalOf(u, rec)?.interval : undefined;
+  const clock = interval?.phase === 'occupied' ? u.clocks.get(interval.clockId) : undefined;
+  const until = interval && clock ? stayUntil(u, interval) : null;
+  if (!interval || !clock || until === null) return null;
+  const longest = interval.flownUpMs === null ? Infinity : u.tickOf(clock) + Math.floor(((interval.flownUpMs - u.up) * TPS) / 1000) + ticksOf(u.rules.pads.maxStayUpTime);
+  return Math.min(until, longest);
+}
+
 /**
  * Arm the timers of ONE interval from what the interval itself says: the hold of an unflown seat, the stay
  * and its up-time cap, the safing, the pad's disconnect grace. Each is the interval's own (`timerKey`) and is
@@ -1182,6 +1192,17 @@ export function padVehicleGone(u: UniverseCore, rec: VesselRec): boolean {
   const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
   const clock = rec.clockId !== null ? u.clockOf(rec.clockId) : null;
   return padCleared(u, rec.id, island ? island.tick : clock ? u.tickOf(clock) : rec.headTick);
+}
+
+/** Its owner scraps a vehicle: one that stands on its pad goes back to the hangar, and its pad is free at once; one on its way up has left it. False when it is still there to be removed. */
+export function scrappedOnPad(u: UniverseCore, rec: VesselRec): boolean {
+  const found = standsOnPad(rec) ? intervalOf(u, rec) : null;
+  if (found === null || found.interval.phase === 'safing') {
+    padVehicleGone(u, rec);
+    return false;
+  }
+  rollBack(u, found.pad, found.interval, 'Scrapped: the pad is free');
+  return true;
 }
 
 /** The safing of an interval is over: wreckage inside the keep-out goes, the pad is free. */

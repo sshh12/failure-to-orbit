@@ -312,7 +312,7 @@ describe('the shard core', () => {
     // twenty seconds later (the test's interval; ten minutes by default) the shard rests.
     const craftId = [...a.messages.get(1)!].reverse().find((m) => m.type === 'ships')!;
     const mine = craftId.type === 'ships' ? craftId.ships.find((s) => s.vesselId === vesselId)! : null;
-    a.client(1, { type: 'command', cmdId: 3, tick: await a.liveTick(), command: { kind: 'abandon', craftId: mine!.craftId } });
+    a.client(1, { type: 'command', cmdId: 3, tick: await a.liveTick(), command: { kind: 'abandon', craftId: mine!.craftId, scrap: false } });
     await a.run(0.5);
     a.tell({ t: 'lost', session: 1, over: false });
     let waited = 0;
@@ -385,6 +385,25 @@ describe('the shard core', () => {
     const destroyed = a.messages.get(1)!.filter((m) => m.type === 'event' && m.event.type === 'partDestroyed').length;
     const notices = a.messages.get(1)!.filter((m) => m.type === 'notice').map((m) => (m.type === 'notice' ? m.text : ''));
     expect({ destroyed, notices }).toEqual({ destroyed: 0, notices: [] });
+  }, 120_000);
+
+  it('a pilot on the pad is told at their first input until when they may stand there, and again when they come back in another browser', async () => {
+    const a = await rig(null);
+    a.tell({ t: 'open', session: 1, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: false });
+    a.client(1, { type: 'spawn', reqId: 1, request: { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'A' } });
+    await a.run(3);
+    const until = (session: number) => a.messages.get(session)!.flatMap((m) => (m.type === 'ships' ? m.ships.map((s) => s.padUntilTick) : [])).at(-1);
+    const t0 = await a.liveTick();
+    a.client(1, { type: 'input', samples: [{ seq: 1, applyTick: t0 + 12, sasHold: null, throttle: 0, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    await a.run(1);
+    const end = until(1)!;
+    const stay = (end - t0) / 120;
+    expect(stay).toBeGreaterThan(60);
+    await a.run(20);
+    a.tell({ t: 'open', session: 2, accountId: 'acc-1', callsign: 'ANN', token: 'tok-1', resume: true });
+    await a.run(1);
+    expect(until(2)).toBe(end);
+    expect((end - (await a.liveTick())) / 120).toBeLessThan(stay - 19);
   }, 120_000);
 
   /**

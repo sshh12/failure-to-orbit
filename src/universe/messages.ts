@@ -107,6 +107,7 @@ import { headOfRow, vesselOfRows } from './core';
 import { anchorCraft, expiryOf, sweep, sweepDue } from './expiry';
 import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, UniverseHost } from './host';
+import { standsUntil } from './pads';
 import { TPS, type Effect, type TimeAnswer, type VesselRec } from './records';
 import { screenVessel } from './screening';
 import { limitTickFor, partyOf, viewOf } from './solid';
@@ -1009,6 +1010,7 @@ export function shipRecordOf(u: Universe, rec: VesselRec, craftId: string, accou
     headTick: u.headOf(rec),
     presence: facts.presence ?? 'solid',
     liftoffTick: rec.liftoffTick,
+    padUntilTick: standsUntil(u, rec),
     damaged: craft.damaged ?? null,
   };
 }

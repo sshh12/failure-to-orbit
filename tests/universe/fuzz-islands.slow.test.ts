@@ -813,8 +813,9 @@ const LENT_RULES = { ...RULES, time: { ...RULES.time, advanceLimitDefault: LENT.
 // and 2818, a seat taken in a ship that cruises (cruising-seat.test.ts); 2321 and 2430, a jump out of and into a
 // ship the clock leaves behind, and 184, 1001 and 1707, the same with a ship its island had only reserved
 // (rules-u6-u11.test.ts, `U8.leftBehind`); 2497, an island left held for a copy that was removed
-// (rules-u1-u5.test.ts, `U4.removed.hold`); 2946, the lane's own: it did not know that a party is not limited, U2.)
-const FOUND = [75, 105, 129, 162, 200, 238, 255, 1001, 2124, 2321, 2497, 2946];
+// (rules-u1-u5.test.ts, `U4.removed.hold`); 2946, the lane's own: it did not know that a party is not limited, U2;
+// 5074, an island on a stopped clock that went on holding what the directory had taken from it.)
+const FOUND = [75, 105, 129, 162, 200, 238, 255, 1001, 2124, 2321, 2497, 2946, 5074];
 /** Those that found one among ships that come home. */
 const FOUND_AT_HOME = [48];
 

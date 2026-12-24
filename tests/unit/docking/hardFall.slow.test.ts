@@ -157,7 +157,7 @@ describe("A CRAFT AT REST ON A TURNING BODY: set down gently at the Earth's equa
   }
 });
 
-describe('VESSEL AGAINST VESSEL: each meets the other at |v_rel| x m_other / (m_own + m_other) - at mass ratios 1:1, 1:10 and 1:250, each way', () => {
+describe('VESSEL AGAINST VESSEL: each meets the other at their closing speed x m_other / (m_own + m_other) - at mass ratios 1:1, 1:10 and 1:250, each way', () => {
   let s: Setup;
   /** One-part pieces first (the light one of a pair), then whole craft and stacks; each of them weighed from empty to full. */
   let lights: Vessel[];
@@ -215,10 +215,11 @@ describe('VESSEL AGAINST VESSEL: each meets the other at |v_rel| x m_other / (m_
       for (const v of speeds) for (const mover of ['light', 'heavy'] as const) judged(meeting(s, light, heavy, v, 0, mover));
     });
   }
-  it('SIDEWAYS: a light piece meets a vessel 250 times its mass closing at 1 m/s and sliding along it at 8 m/s: it meets it at 8.06 m/s', () => {
+  it('SIDEWAYS: a light piece meets a vessel 250 times its mass closing at 1 m/s and sliding along it at 8 m/s: it meets it at 1 m/s and nothing breaks', () => {
     const { light, heavy } = pairAt(250);
     const r = meeting(s, light, heavy, 1, 8, 'light');
     judged(r);
-    if (Math.max(...tolsOf(light)) < 7.9) expect(r.light.left, meetingLine(r)).toBeLessThan(r.light.parts);
+    expect(Math.max(...tolsOf(light))).toBeLessThan(7.9);
+    expect([r.light.left, r.heavy.left], meetingLine(r)).toEqual([r.light.parts, r.heavy.parts]);
   });
 });

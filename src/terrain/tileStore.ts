@@ -135,7 +135,7 @@ export class TileStore {
   private readonly charges = new Map<string, number>();
   private seq = 0;
   private readonly slots = new Map<string, TileEntry[]>();
-  private readonly bookings = new Map<string, { bytes: number; slots: readonly string[] }>();
+  private readonly bookings = new Map<string, { bytes: number; slots: readonly string[]; counts(e: TileEntry): boolean }>();
   private readonly all = new Set<TileEntry>();
   /** The most the store may hold, pinned tiles, charges and bookings together; `budgetBytes` where it is not elastic. */
   readonly ceilingBytes: number;
@@ -333,22 +333,23 @@ export class TileStore {
       const held = new Set<TileEntry>();
       for (const slot of b.slots) for (const e of this.slots.get(slot) ?? []) held.add(e);
       let bytes = b.bytes;
-      // (What is held for good was not promised.)
-      for (const e of held) if (!e.permanent) bytes -= this.cost(e);
+      for (const e of held) if (b.counts(e)) bytes -= this.cost(e);
       if (bytes > 0) n += bytes;
     }
     return n;
   }
 
   /**
-   * Promise `owner` that `slots` may come to pin `bytes` in all (and charge `charge`, unless its owner is charged
-   * already), or the refusal, with nothing changed. A booking of the same owner is replaced.
+   * Promise `owner` that `slots` may come to pin as much as `most` costs, tiles of its layers beyond level `held` (and charge
+   * `charge`, unless its owner is charged already), or the refusal, with nothing changed. A booking of the same owner is
+   * replaced. What the slots pin of other layers, or of the levels their body is held whole in, spends nothing of it.
    */
-  book(owner: string, bytes: number, slots: readonly string[], charge: BudgetCharge | null = null): TileBudgetError | null {
+  book(owner: string, most: readonly TileRequest[], held: number, slots: readonly string[], charge: BudgetCharge | null = null): TileBudgetError | null {
+    const layers = new Set(most.map((r) => r.ref));
     const before = this.bookings.get(owner);
     this.bookings.delete(owner);
     const used = this.bytesUsed + this.chargedBytes + this.unspent();
-    this.bookings.set(owner, { bytes, slots });
+    this.bookings.set(owner, { bytes: this.costOf(most), slots, counts: (e) => e.level > held && layers.has(e.ref) });
     const extra = charge !== null && !this.charges.has(charge.owner) ? charge.bytes : 0;
     const need = this.bytesUsed + this.chargedBytes + this.unspent() - used + extra;
     if (used + need > this.ceilingBytes) {

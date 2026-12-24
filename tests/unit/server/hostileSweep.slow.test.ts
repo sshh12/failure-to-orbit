@@ -133,7 +133,7 @@ describe.skipIf(!hasTiles('earth', 'moon'))('the hostile sweep against the produ
         cmd({ kind: 'transfer', from: 'a', to: 'b', resource: 'LOX', rate: 1 }, ['from', 'to', 'resource', 'rate']),
         cmd({ kind: 'crossfeed', portId: 'p1', on: true }, ['portId', 'on']),
         cmd({ kind: 'rename', craftId: 'c', name: 'n' }, ['craftId', 'name']),
-        cmd({ kind: 'abandon', craftId: 'c' }, ['craftId']),
+        cmd({ kind: 'abandon', craftId: 'c', scrap: false }, ['craftId']),
         cmd({ kind: 'velocityReference', reference: 'surface' }, ['reference']),
         cmd({ kind: 'cycleVessel', direction: 1 }, ['direction']),
       );

@@ -22,6 +22,7 @@ export { ROTATION_WARP_LIMIT, SAS_TRACK_ERROR } from './advance';
 export { pairReach, reachTime } from './links';
 export type { Seat } from './seats';
 export { underThresholdWatch } from './watch';
+export { bears } from './supports';
 
 /** A new, empty island at a tick about a body. */
 export function createIsland(deps: IslandDeps, init: IslandInit): Island {

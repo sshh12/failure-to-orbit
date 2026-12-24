@@ -606,6 +606,16 @@ let bestX = 0;
 let bestY = 0;
 let bestZ = 0;
 
+/** The farthest a piece reaches along d (any length), margin included: the greatest x . d of its points. */
+export function reachAlong(p: Piece, dx: number, dy: number, dz: number): number {
+  return extent(p, dx, dy, dz) + p.margin * Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/** How far `B` stands beyond `A` along the unit axis d (from the first toward the second), margins included, m; below zero: how far it reaches behind it. */
+export function beyondAlong(A: Piece, B: Piece, dx: number, dy: number, dz: number): number {
+  return -extent(B, -dx, -dy, -dz) - B.margin - extent(A, dx, dy, dz) - A.margin;
+}
+
 /** Try the axis d (any length) in both senses: the depth along it is how far the second core must move along it to be clear of the first. */
 function tryAxis(A: Piece, B: Piece, dx: number, dy: number, dz: number): void {
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);

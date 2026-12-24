@@ -2207,6 +2207,7 @@ export class FakeSession implements LocalSession {
         presence: 'solid',
         // (`ShipRecord.liftoffTick`, protocol 7: the tick the fake's mission time counts from; null while the craft stands on its pad.)
         liftoffTick: active.situation === 'prelaunch' ? null : myTick - Math.round(s.readouts.met * TICKS_PER_SECOND),
+        padUntilTick: null,
         damaged: null,
       },
     ];

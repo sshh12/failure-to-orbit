@@ -56,4 +56,10 @@ it('two players whose ships are in orbit already go on from there: they meet, do
   await r.through(dock.fly(r.crew));
   expect(dock.missing(r.crew.players, await look(defs, r.crew.documents, ['earth']))).toEqual([]);
   expect(r.crew.players.map((p) => p.told('docked'))).toEqual([1, 1]);
+  // They leave nothing of theirs behind.
+  const { u } = r.world.server;
+  const theirs = [...u.vessels.values()].filter((v) => v.crafts.some((c) => r.crew.players.some((p) => p.link.accountId === c.ownerId))).map((v) => v.id);
+  expect(theirs.length).toBeGreaterThan(0);
+  for (const p of r.crew.players) await r.through(p.scrapShips());
+  expect(theirs.map((id) => u.vessel(id))).toEqual(theirs.map(() => null));
 }, 900_000);

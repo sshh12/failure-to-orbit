@@ -15,7 +15,7 @@
  *   the review's case  ITS PROBE p-host (contact-docking review 3, finding 2: one collision of two ferries left the pilot's
  *                      island behind in 867 of 900 passes under 69 of F17's count): the same flight on a shared host by the
  *                      rules, 30 s in passes of 100 ms - never behind, never told, Bob on time; AND THE BOUND FOLLOWS THE
- *                      RULES' WEIGHTS: by rules that weigh a pair sub-step at 1,000 units the same flight is behind and
+ *                      RULES' WEIGHTS: by rules that weigh a pair sub-step at 8,000 units the same flight is behind and
  *                      told, in any window of passes within its allowances and one step, Bob on time (twin
  *                      `host.work.cost`: a host that counts, whatever the weights, holds it on its clock)
  *   the number         THE REVIEW'S LATTICE of N craft (8 m apart, its drift and spin; nobody's, nothing welded): by the
@@ -245,21 +245,19 @@ describe('the bound in cost (request universe-directory-49 C; universe-directory
     }
   }, 600_000);
 
-  it('THE REVIEW\'S COLLISION ON A SHARED HOST (its probe p-host): by the rules never behind, never told, Bob on time; by rules that weigh a pair sub-step at 1,000 units the same flight is behind and told, in any window of passes within its allowances and one step, Bob on time - the bound follows the rules\' weights', async () => {
+  it('THE REVIEW\'S COLLISION ON A SHARED HOST (its probe p-host): by the rules never behind, never told, Bob on time; by rules that weigh a pair sub-step at 8,000 units the same flight is behind and told, in any window of passes within its allowances and one step, Bob on time - the bound follows the rules\' weights', async () => {
     const plain = await collision(RULES, 300);
     report(`step-cost, the review's collision by the rules: behind in ${plain.passes.filter((p) => p.behind).length} of ${plain.passes.length} passes; members up to ${plain.members}; the work of a pass median ${[...plain.passes].map((p) => p.work).sort((a, b) => a - b)[150]!.toFixed(0)}, largest ${Math.max(...plain.passes.map((p) => p.work)).toFixed(0)} (a pass's allowance ${plain.passes[1]!.allowance})`);
     expect(plain.members, 'the collision made a wreck').toBeGreaterThan(10);
     expect(plain.passes.filter((p) => p.behind).length, 'passes in which Ann\'s island was behind').toBe(0);
     expect(plain.told, 'Ann told "Behind"').toBe(false);
     expect(plain.passes.some((p) => p.bobBehind)).toBe(false);
-    const dear: UniverseRules = { ...RULES, contact: { ...RULES.contact, workPerPairSubstep: 1000 } };
+    const dear: UniverseRules = { ...RULES, contact: { ...RULES.contact, workPerPairSubstep: 8000 } };
     const f = await collision(dear, 300);
     const behind = f.passes.filter((p) => p.behind).length;
-    report(`step-cost, the same collision with a pair sub-step weighed at 1,000 units: behind in ${behind} of ${f.passes.length} passes, told ${f.told}`);
-    // (Behind in 97 of the 300 passes since F25's bucket lends a step and a pass short is late first - `host.run`; in more than
-    // half of them before: the island that took its dear steps when its bucket held anything came to its wreck's cheap
-    // steps sooner. What the line holds is that the bound follows the weights: by these the same flight cannot hold real time.)
-    expect(behind, 'passes in which Ann\'s island was behind, a pair sub-step weighed at 1,000 units').toBeGreaterThan(f.passes.length / 4);
+    report(`step-cost, the same collision with a pair sub-step weighed at 8,000 units: behind in ${behind} of ${f.passes.length} passes, told ${f.told}`);
+    // (The wreck flies apart within a second or two: few of its steps have a pair in them, so the weight is a high one.)
+    expect(behind, 'passes in which Ann\'s island was behind, a pair sub-step weighed at 8,000 units').toBeGreaterThan(f.passes.length / 4);
     expect(f.told, 'Ann told "Behind"').toBe(true);
     expect(f.passes.some((p) => p.bobBehind)).toBe(false);
     // THE LAW of the bucket, in the rules' units: in any window of N passes her work is at most the N allowances and one step.

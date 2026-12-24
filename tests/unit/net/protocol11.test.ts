@@ -85,7 +85,7 @@ function randomClock(g: Gen): ClockState {
 
 describe('protocol 11', () => {
   it('an `input` operation states its route, ONE VARINT - 1 byte under 128 ticks, 2 under 16,384, 3 beyond', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(20);
+    expect(WIRE_PROTOCOL_VERSION).toBe(21);
     const bytes = (ahead: number): number => encodeFrame([corpusMessage(5, ahead).message]).length;
     expect([127, 128, 16_383, 16_384].map((ahead) => bytes(ahead) - bytes(0))).toEqual([0, 1, 1, 2]);
   });

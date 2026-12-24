@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_PREFS_KEY, wastedTank } from '@/app/assist';
 import { captureDeltaV, nextGoals, secondShip, transferDeltaV, type GoalAction } from '@/app/goals';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { TICKS_PER_SECOND, type ShipRecord } from '@/core/contracts/net';
 import type { SimSnapshot } from '@/core/contracts/sim';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
@@ -234,6 +235,15 @@ describe('the autopilot with a target selected', () => {
     expect(page.assist.card).toMatchObject({ title: 'Waiting for the launch window', text: expect.stringMatching(/^Lift-off in 3:\d\d, when the pad passes under the orbit of Station/), key: { verb: 'Press', caps: ['Space'] } });
     expect(page.until((p) => p.ship!.situation === 'flying', 280)).toBe(true);
     expect(page.assist.autopilot).toMatchObject({ on: true });
+  });
+
+  it('does not wait for a window that opens after its time on the pad, as the server states it of a ship boarded again', async () => {
+    const page = await before(240);
+    const said = { vesselId: page.ship!.id, padUntilTick: Math.round((page.snapshot.simUt + 100) * TICKS_PER_SECOND) } as ShipRecord;
+    Object.assign(page.session.stores.ships, { get: () => [said] });
+    page.frame(['ui:autopilot']);
+    page.run(15);
+    expect(page.snapshot.readouts.altitudeAsl).toBeGreaterThan(100);
   });
 
   it('while it waits the stage key sends it off at once, and it still flies', async () => {

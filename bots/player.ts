@@ -183,13 +183,13 @@ export class Player implements AtTheControls {
     if (!r.ok) throw new Error(`${this.callsign}: ${r.reason}`);
   }
 
-  /** Out of the seat, and every ship of the player is nobody's from now on. */
-  async giveUpShips(): Promise<void> {
+  /** Out of the seat, and every ship of the player is gone. One that is docked to another's goes with the last owner who scraps his part. */
+  async scrapShips(): Promise<void> {
     // (Whose ship is gone has no seat to leave.)
     await this.leaveSeat().catch(() => undefined);
     for (const ship of [...this.fleet]) {
-      const r = await this.link.universe.abandon(ship.craftId);
-      if (!r.ok) throw new Error(`${this.callsign} cannot give up ${ship.name}: ${r.reason}`);
+      const r = await this.link.universe.abandon(ship.craftId, true);
+      if (!r.ok) throw new Error(`${this.callsign} cannot scrap ${ship.name}: ${r.reason}`);
     }
     await this.until('told that no ship is left', () => this.fleet.length === 0, SEAT_S);
   }
@@ -213,12 +213,12 @@ export class Player implements AtTheControls {
     };
   }
 
-  /** The player goes: its ships are nobody's then and its account ends, unless it is told to leave things standing. */
+  /** The player goes, its ships and its account with it, unless it is told to leave things standing. */
   async retire(leaveStanding: boolean): Promise<void> {
     this.hand = still;
     if (!leaveStanding) {
       await this.arrived();
-      await this.giveUpShips();
+      await this.scrapShips();
     }
     await this.link.close(!leaveStanding);
   }

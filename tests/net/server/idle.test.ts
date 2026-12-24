@@ -74,7 +74,7 @@ describe('the idle state at the warm level: combined shape, host stack', () => {
       await until('the account\'s ships', () => d.client.of('ships').some((m) => m.ships.some((s) => s.vesselId === d.vesselId)), 15_000, 50);
       const craftId = d.client.of('ships').at(-1)!.ships.find((s) => s.vesselId === d.vesselId)!.craftId;
       const before = d.client.of('commandResult').length;
-      d.client.command(d.client.tickNow()!, { kind: 'abandon', craftId });
+      d.client.command(d.client.tickNow()!, { kind: 'abandon', craftId, scrap: false });
       await until('the answer to the abandon', () => d.client.of('commandResult').length > before, 10_000, 20);
       d.client.stop();
     };

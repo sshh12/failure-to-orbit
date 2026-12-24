@@ -309,7 +309,7 @@ const wireCommand = union<import('@/core/contracts/net').WireCommand, 'kind'>('k
   transfer: { from: id, to: id, resource: id, rate: ranged(0, WIRE_RANGES.transferRateMax) },
   crossfeed: { portId: id, on: bool },
   rename: { craftId: id, name: clientName },
-  abandon: { craftId: id },
+  abandon: { craftId: id, scrap: bool },
   prepare: { vehicleId: id, site: id, pad: nullable(id), name: clientName, access: boardAccess },
   velocityReference: { reference: enumOf(['surface', 'orbit'] as const) },
   cycleVessel: { direction: enumOf([1, -1] as const) },

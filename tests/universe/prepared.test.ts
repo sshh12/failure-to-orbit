@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardAccess } from '@/core/contracts/net';
 import { MemoryStorage } from '@/universe/memory';
+import { shipsOf } from '@/universe/messages';
 import { padsOf, withdrawPad } from '@/universe/pads';
 import type { VehicleFacts } from '@/universe/records';
 import { restoreUniverse, Universe } from '@/universe/universe';
@@ -215,6 +216,27 @@ describe('a vehicle ordered to stand ready', () => {
     }
     expect(own.u.pilots.get('zoe')!.vesselId).not.toBeNull();
     expect(waited).toBeLessThanOrEqual(p.preparedNotice + p.maxStay + 100);
+  });
+
+  it('tells its pilot how long it stands there yet: what is left of the first stay when they step out and in again while a launch waits', async () => {
+    const rg = await rig();
+    const p = rg.u.rules.pads;
+    const heavy = padsFor(rg, 'heavy');
+    const ids = heavy.map((pad, i) => seated(rg, `p${i}`, pad, HEAVY_FACTS));
+    const until = (): number | null => shipsOf(rg.u, 'p0', []).ships[0]!.padUntilTick;
+    expect(until()).toBe(rg.u.liveTick() + p.maxStay * TPS);
+    expect(launch(rg, 'zoe', heavy[0]!, HEAVY_FACTS).state).toBe('queued');
+    rg.wait(200);
+    expect(rg.u.leave('p0').ok).toBe(true);
+    expect(until()).toBeNull();
+    rg.wait(5);
+    expect(rg.u.attach('p0', ids[0]!).ok).toBe(true);
+    const left = (until()! - rg.u.liveTick()) / TPS;
+    expect(left).toBeLessThan(p.maxStay - 200);
+    rg.wait(left - 1);
+    expect(rg.u.vessels.has(ids[0]!)).toBe(true);
+    rg.wait(2);
+    expect(rg.u.vessels.has(ids[0]!)).toBe(false);
   });
 
   it('where pilots have left one on every pad of a class, the first of them makes way for a launch at once', async () => {

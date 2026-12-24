@@ -704,8 +704,8 @@ export async function createTerrainProvider(defs: DefLibrary, tileSource: TileSo
 
     book(owner: string, bodyId: string, radius: number, slots: readonly string[]): TerrainLoadResult {
       const b = loaded(bodyId, 'book');
-      const most = store.costOf(b.terrain.mostOfDisc(radius, wholeLevel(bodyId, b.terrain)));
-      const refused = store.book(owner, most, slots, b.memoUncharged ? { owner: memoOwner(bodyId), bytes: b.collision.slabBytes } : null);
+      const held = wholeLevel(bodyId, b.terrain);
+      const refused = store.book(owner, b.terrain.mostOfDisc(radius, held), held, slots, b.memoUncharged ? { owner: memoOwner(bodyId), bytes: b.collision.slabBytes } : null);
       if (refused) return overBudget(bodyId, owner, refused);
       b.memoUncharged = false;
       return LOADED;

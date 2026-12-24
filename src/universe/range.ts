@@ -13,6 +13,7 @@ import { isAssemblyId, launchedCraftId } from '@/sim/vessel';
 import { releaseCopy } from './claims';
 import type { UniverseCore } from './core';
 import { removeVessel } from './expiry';
+import { pileOf } from './footprint';
 import { appeared, islandInput, stamp, toPassive } from './islands';
 import { hasCraft } from './kinds';
 import { padsOf, standsOnPad } from './pads';
@@ -98,58 +99,75 @@ export function clearWreckage(u: UniverseCore, pad: PadRec, tick: number): void 
   }
 }
 
-/** The first stand of the pad's parking row with room for the craft beside what is parked, and off every mount; a full row goes on in its direction. Null when the pad has none. */
-function freeStand(u: UniverseCore, pad: PadRec, rec: VesselRec): { latitude: number; longitude: number } | null {
+/** The first stand of the pad's parking row with room for what reaches `radius` around it beside what is parked, and off every mount; a full row goes on in its direction. Null when the pad has none. */
+function freeStand(u: UniverseCore, pad: PadRec, pile: readonly VesselRec[], radius: number): { latitude: number; longitude: number } | null {
   const row = pad.parking;
   if (!row) return null;
   const metre = 1 / u.system.body(pad.bodyId).radius;
-  const parked = [...u.vessels.values()].filter((o) => o !== rec && o.status !== 'tombstone' && o.landed && o.bodyId === pad.bodyId);
+  const parked = [...u.vessels.values()].filter((o) => !pile.includes(o) && o.status !== 'tombstone' && o.landed && o.bodyId === pad.bodyId);
   const pads = [...padsOf(u).values()].filter((p) => p.bodyId === pad.bodyId);
   const along = (row.rowDeg * Math.PI) / 180;
   // Two craft stand clear of each other's bounds, however wide, and no closer than the row is laid out for.
-  const gap = (o: VesselRec): number => Math.max(row.spacing * 0.8, rec.radius + o.radius + row.spacing * 0.2);
+  const gap = (o: VesselRec): number => Math.max(row.spacing * 0.8, radius + o.radius + row.spacing * 0.2);
   // (What keeps the row from a stand reaches so many of them at most: past the last of these one is free.)
   const reach = (metres: number): number => Math.ceil((2 * metres) / row.spacing) + 1;
-  const stands = parked.reduce((n, o) => n + reach(gap(o)), 0) + pads.reduce((n, p) => n + reach(p.mountRadius + rec.radius), 0);
+  const stands = parked.reduce((n, o) => n + reach(gap(o)), 0) + pads.reduce((n, p) => n + reach(p.mountRadius + radius), 0);
   for (let k = 0; k <= stands; k++) {
     const east = row.offsetEnu[0] + Math.sin(along) * row.spacing * k;
     const north = row.offsetEnu[1] + Math.cos(along) * row.spacing * k;
     const at = { latitude: pad.latitude + north * metre, longitude: pad.longitude + (east * metre) / Math.cos(pad.latitude) };
     const from = { bodyId: pad.bodyId, ...at };
-    if (!parked.some((o) => distanceFrom(u, from, o.x, o.y) < gap(o)) && !pads.some((p) => distanceFrom(u, from, p.latitude, p.longitude) < p.mountRadius + rec.radius)) return at;
+    if (!parked.some((o) => distanceFrom(u, from, o.x, o.y) < gap(o)) && !pads.some((p) => distanceFrom(u, from, p.latitude, p.longitude) < p.mountRadius + radius)) return at;
   }
   return null;
 }
 
 /**
- * TOW a craft nobody sits in to the pad's parking row. Every island that shows it lets its copy go first, and a member
- * of an island is taken out of it. False when it cannot be moved now (it moves, or another island has committed it):
- * it stays where it stands, and the range looks again a second later.
+ * TOW a craft nobody sits in to the pad's parking row, WITH ALL IT STANDS ON AND ALL THAT STANDS ON IT, as they stand: a
+ * loaded truck arrives loaded. Every island that shows one of them lets its copy go first, and a member of an island is
+ * taken out of it. Returns the ids of what was towed: none when the pile cannot be moved now (one of it moves, is boarded or
+ * stands on a pad of its own, another island has committed it, or there is no room): it stays where it stands, and the range
+ * looks again a second later. `unseat`: who sits in it is put out of the seat, once nothing else is in the way.
  */
-function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): boolean {
-  if (u.pilotsAboard(rec.id, true).length > 0 || (rec.reservation?.committed ?? false) || u.busy.has(rec.id)) return false;
-  const to = freeStand(u, pad, rec);
-  if (!to) return false;
-  if (rec.status !== 'passive' && !toPassive(u, rec.id)) return false;
-  for (const island of [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) if (island.copies.has(rec.id)) releaseCopy(u, island, rec.id, 'parted');
-  if (u.vessels.get(rec.id) !== rec || rec.reservation !== null) return false;
-  const distance = distanceFrom(u, { bodyId: pad.bodyId, latitude: rec.x, longitude: rec.y }, to.latitude, to.longitude);
-  u.unindexPassive(rec);
-  // (The pad's ground is level: the height over the reference sphere stays, and the host that holds the vessel states it exactly.
-  // It is not turned: its footprint stays.)
-  u.setState(rec, Math.max(rec.headTick, tick), rec.bodyId, true, { x: to.latitude, y: to.longitude, z: rec.z }, { x: 0, y: 0, z: 0 }, rec.foot);
-  rec.restSinceTick = null;
-  u.chains.delete(rec.id);
-  u.indexPassive(rec);
-  u.writeRow(rec);
-  appeared(u, rec, null);
-  u.effect({ kind: 'towed', vesselId: rec.id, latitude: to.latitude, longitude: to.longitude, tick: rec.headTick });
-  for (const c of rec.crafts) {
-    if (c.ownerId === null || !u.pilots.get(c.ownerId)?.connected) continue;
-    u.effect({ kind: 'notice', accountIds: [c.ownerId], notice: 'range', text: `RANGE: ${c.name} stood too near pad ${pad.padId} and was towed ${Math.round(distance)} m to its parking row`, vesselIds: [rec.id], untilUpMs: null });
+function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number, unseat = false): string[] {
+  const pile = pileOf(u, rec);
+  if (pile.some((m) => m.pad !== null || m.headTick > tick || (m.reservation?.committed ?? false) || u.busy.has(m.id))) return [];
+  // (The one at the bottom goes to the stand, the others keep their places about it.)
+  const base = pile.find((m) => m.foot === null || m.foot.on.length === 0) ?? rec;
+  const from = { bodyId: pad.bodyId, latitude: base.x, longitude: base.y };
+  const to = freeStand(u, pad, pile, Math.max(...pile.map((m) => distanceFrom(u, from, m.x, m.y) + m.radius)));
+  if (!to) return [];
+  if (unseat) for (const m of pile) for (const p of u.pilotsAboard(m.id, true)) endSeat(u, p.accountId, true);
+  if (pile.some((m) => u.vessels.get(m.id) !== m || u.pilotsAboard(m.id, true).length > 0)) return [];
+  for (const m of pile) if (m.status !== 'passive' && !toPassive(u, m.id)) return [];
+  const islands = [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const m of pile) for (const island of islands) if (island.copies.has(m.id)) releaseCopy(u, island, m.id, 'parted');
+  if (pile.some((m) => u.vessels.get(m.id) !== m || m.reservation !== null)) return [];
+  const distance = distanceFrom(u, from, to.latitude, to.longitude);
+  const wider = Math.cos(from.latitude) / Math.cos(to.latitude);
+  for (const m of pile) u.unindexPassive(m);
+  for (const m of pile) {
+    // (The pad's ground is level: the height over the reference sphere stays, and the host that holds the vessels states it
+    // exactly. Nothing is turned: the footprints stay, and what stands on what.)
+    const at = { x: to.latitude + (m.x - from.latitude), y: to.longitude + (m.y - from.longitude) * wider, z: m.z };
+    // (What it only touched from the side stays behind.)
+    const foot = m.foot === null ? null : { ...m.foot, by: m.foot.by.filter((id) => pile.some((o) => o.id === id)) };
+    u.setState(m, Math.max(m.headTick, tick), m.bodyId, true, at, { x: 0, y: 0, z: 0 }, foot);
+    m.restSinceTick = null;
+    u.chains.delete(m.id);
+    u.indexPassive(m);
+    u.writeRow(m);
   }
-  u.rangeMoved(rec, pad.key, distance);
-  return true;
+  for (const m of pile) {
+    appeared(u, m, null);
+    u.effect({ kind: 'towed', vesselId: m.id, from: { latitude: from.latitude, longitude: from.longitude }, to, tick: m.headTick });
+    for (const c of m.crafts) {
+      if (c.ownerId === null || !u.pilots.get(c.ownerId)?.connected) continue;
+      u.effect({ kind: 'notice', accountIds: [c.ownerId], notice: 'range', text: `RANGE: ${c.name} stood too near pad ${pad.padId} and was towed ${Math.round(distance)} m to its parking row`, vesselIds: [m.id], untilUpMs: null });
+    }
+    u.rangeMoved(m, pad.key, distance);
+  }
+  return pile.map((m) => m.id);
 }
 
 /**
@@ -161,6 +179,7 @@ export function clearForLaunch(u: UniverseCore, pad: PadRec, launcher: VesselRec
   const near: string[] = [];
   const live = clockId === u.live.id;
   for (const rec of restingRows(u, [pad], 'keepOutRadius')) {
+    // (One that was towed with what it stands on is out of the way by now.)
     if (rec.id === launcher.id || rec.headTick > tick || !standsWithin(u, pad, rec, pad.keepOutRadius)) continue;
     const aboard = u.pilotsAboard(rec.id, true);
     for (const p of aboard) if (p.clockId === clockId) near.push(p.accountId);
@@ -192,7 +211,7 @@ export function recoverResting(u: UniverseCore): string[] {
     const now = island ? island.tick : u.liveTick();
     if (island && rec.restSinceTick === null) {
       rec.restSinceTick = now;
-      const pilots = u.pilotsAboard(rec.id).map((p) => p.accountId);
+      const pilots = pileOf(u, rec).flatMap((m) => u.pilotsAboard(m.id).map((p) => p.accountId));
       if (pilots.length > 0) u.effect({ kind: 'notice', accountIds: pilots, notice: 'range', text: `RANGE: you stand on the mount of pad ${pad.padId}: move off, or the craft is towed in ${Math.round(u.rules.pads.restRecoveryTime)} s`, vesselIds: [rec.id], untilUpMs: null });
     }
     if (now - (island ? rec.restSinceTick! : rec.headTick) < after) continue;
@@ -200,8 +219,7 @@ export function recoverResting(u: UniverseCore): string[] {
       if (clearAway(u, rec)) out.push(rec.id);
       continue;
     }
-    for (const p of u.pilotsAboard(rec.id, true)) endSeat(u, p.accountId, true);
-    if (tow(u, rec, pad, now)) out.push(rec.id);
+    out.push(...tow(u, rec, pad, now, true));
   }
   return out;
 }

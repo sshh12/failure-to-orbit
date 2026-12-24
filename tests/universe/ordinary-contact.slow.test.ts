@@ -120,7 +120,8 @@ const BUMP: Scene = {
   seconds: 12,
   build: async (rg) => {
     rg.parked('alpha', 'ann', 0, undefined, FERRY);
-    rg.parked('beta', 'bob', 20, undefined, FERRY, -3);
+    // (Two and a half metres between them: any nearer than 23.5 m and they begin inside each other.)
+    rg.parked('beta', 'bob', 26, undefined, FERRY, -3);
     rg.seat('ann', 'alpha');
     rg.seat('bob', 'beta');
     return { watch: 'alpha', accounts: ['ann', 'bob'] };
@@ -290,15 +291,15 @@ describe('ordinary contact on a shared host at the allowance and at a quarter of
       if (scene === BUMP) expect(f.members, 'a bump at 3 m/s leaves both ferries whole').toBe(2);
     }
     // Named with how far behind and for how long, as measured (passes behind / ticks short at the most / ticks behind the live
-    // clock at the end): the fifteen collisions at the allowance 3 / 2 / 6 of 360 passes; at a quarter of it the one collision
-    // 40 / 2 / 116 of 900, the seven 107 / 6 / 888 of 360, the fifteen 118 / 7 / 1,083 of 360.
+    // clock at the end): the fifteen collisions at the allowance 3 / 4 / 15 of 360 passes; at a quarter of it the one collision
+    // 2 / 1 / 4 of 900, the seven 55 / 6 / 472 of 360, the fifteen 89 / 8 / 848 of 360.
     // (A quarter is just what the wreck of one collision weighs a tick, 200 to 220 units: a few units of contact points more or
     // less move its passes far and its cost little.) Each is told 'behind' once, at its first fall.
     const named: Named[] = [
-      { scene: FIFTEEN, allowance: ALLOWANCE, behind: 5, mostShort: 3, lost: 12 },
-      { scene: ONE, allowance: QUARTER, behind: 48, mostShort: 3, lost: 140 },
-      { scene: SEVEN, allowance: QUARTER, behind: 125, mostShort: 8, lost: 1_000 },
-      { scene: FIFTEEN, allowance: QUARTER, behind: 135, mostShort: 9, lost: 1_250 },
+      { scene: FIFTEEN, allowance: ALLOWANCE, behind: 5, mostShort: 5, lost: 20 },
+      { scene: ONE, allowance: QUARTER, behind: 6, mostShort: 3, lost: 14 },
+      { scene: SEVEN, allowance: QUARTER, behind: 65, mostShort: 8, lost: 560 },
+      { scene: FIFTEEN, allowance: QUARTER, behind: 105, mostShort: 9, lost: 1_000 },
     ];
     for (const n of named) {
       const f = await fly(setupOf, n.scene, n.allowance);

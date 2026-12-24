@@ -1369,6 +1369,8 @@ export interface ShipRecord {
    * counts from); null for a craft that never left one.
    */
   liftoffTick: number | null;
+  /** While a pilot sits in it on its pad: the tick of the pad's clock it goes back to the hangar at; null else. */
+  padUntilTick: number | null;
   /** What broke parts off the ship while its owner was not aboard; null when nothing did, and once the owner has taken its seat again. */
   damaged: ShipDamage | null;
 }
@@ -1563,8 +1565,9 @@ export interface CapabilityReport {
  * 18: a census document names a bounded number of objects and counts the rest (`CensusUnlisted`).
  * 19: a vessel's state holds the wear of its parts.
  * 20: a vessel's state holds the modules of each part in one block, by the tables of their fields.
+ * 21: an owner who gives a craft up says whether it is scrapped; a ship on its pad states the end of its stay.
  */
-export const WIRE_PROTOCOL_VERSION = 20;
+export const WIRE_PROTOCOL_VERSION = 21;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
@@ -1929,7 +1932,8 @@ export type WireCommand =
   | { kind: 'transfer'; from: string; to: string; resource: import('./defs').ResourceId; rate: number }
   | { kind: 'crossfeed'; portId: string; on: boolean }
   | { kind: 'rename'; craftId: string; name: string }
-  | { kind: 'abandon'; craftId: string }
+  /** `scrap`: and out of the universe with it, unless it is docked to somebody's craft or somebody else sits in it. */
+  | { kind: 'abandon'; craftId: string; scrap: boolean }
   /** Have a vehicle stood ready on a pad (null: whichever is free) with nobody aboard. Needs no seat; `abandon` takes it back to the hangar. */
   | { kind: 'prepare'; vehicleId: VehicleId; site: SiteId; pad: string | null; name: string; access: BoardAccess }
   /** The velocity reference of the SAS holds: applied at the stamped tick as the island's `reference` input. */

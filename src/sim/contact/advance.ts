@@ -12,13 +12,16 @@
  *     t + (d - tol) / c,   c = -(V_b - V_a) . n + |w_a| rho_a + |w_b| rho_b
  * (the pieces are convex: along the fixed direction n their separation shrinks no faster than the reference
  * points close along n plus what each body's turning can add at the piece's farthest point, rho, from its
- * reference point; c <= 0: never), and a pair farther than L cannot before t + (L - tol) / C with C the
+ * reference point; c <= 0: never), nor before their reaches along n, as the two turn, meet (`apartFor`: two pieces that
+ * spin a hair apart are told from two that meet, which the first bound does by hundredths of a millimetre at a
+ * time); and a pair farther than L cannot before t + (L - tol) / C with C the
  * same bound without a direction. The time moves to the smallest of these and the search repeats; it ends
  * when a pair is within the tolerance (the impact) or the interval is over (none). Each bound is a true
  * lower bound of the time of impact, so no impact inside the interval is passed over, whatever the speed:
  * at 15.6 km/s the pieces are simply looked at more often along the 130 m of the step.
  */
-import { walkPairs, type ColliderSet, type PairHit, type RelPose } from '../vessel/collide/colliders';
+import { beginNear, foundNear, walkNear, walkPairs, type ColliderSet, type Near, type PairHit, type RelPose } from '../vessel/collide/colliders';
+import { beyondAlong, newPiece, reachAlong, type Piece } from '../vessel/collide/convex';
 
 /** A rigid motion over an interval: the reference point's position (relative to the pair's own origin) and velocity in the frame's axes, the attitude at the start, the body rate. */
 export interface Motion {
@@ -106,6 +109,9 @@ export function relPoseAt(a: Motion, b: Motion, t: number, out: RelPose, attitud
 export const ADVANCE_LOOK = 2;
 /** A pair within the tolerance plus this is at the tolerance, m (the advance converges onto it geometrically). */
 export const ADVANCE_SLACK = 1e-4;
+/** The end of an axis's use is looked for in this many halvings at most, and is found when no more than this is left along it, m. */
+const AXIS_STEPS = 8;
+const AXIS_CLOSE = 1e-6;
 /** More advances than this in one interval and the pair is taken as touching where it stands (a guard; a pass of 300 m at the look-ahead takes 150). */
 export const ADVANCE_MAX = 4000;
 
@@ -125,12 +131,73 @@ export function newImpact(hit: PairHit, pose: RelPose): Impact {
   return { t: 0, hit, pose, attitudeA: new Float64Array(9), advances: 0 };
 }
 
+/** A body's turn as it carries one of its pieces towards the other along a normal n: n and n x w in the body's axes, (n x w) . c, w^2 rho / 2. */
+interface Turn {
+  piece: Piece;
+  nx: number;
+  ny: number;
+  nz: number;
+  x: number;
+  y: number;
+  z: number;
+  about: number;
+  bend: number;
+  /** How far the piece reaches along n now. */
+  reach: number;
+}
+const newTurn = (): Turn => ({ piece: newPiece(), nx: 0, ny: 0, nz: 0, x: 0, y: 0, z: 0, about: 0, bend: 0, reach: 0 });
+const turnA = newTurn();
+const turnB = newTurn();
+function turnOf(out: Turn, piece: Piece, mo: Motion, nx: number, ny: number, nz: number, w: number, rho: number): void {
+  out.piece = piece;
+  out.nx = nx;
+  out.ny = ny;
+  out.nz = nz;
+  out.x = ny * mo.wz - nz * mo.wy;
+  out.y = nz * mo.wx - nx * mo.wz;
+  out.z = nx * mo.wy - ny * mo.wx;
+  out.about = mo.cx * out.x + mo.cy * out.y + mo.cz * out.z;
+  out.bend = 0.5 * w * w * rho;
+  out.reach = reachAlong(piece, nx, ny, nz);
+}
+/** How far a turn can have carried its piece along n after s seconds, m: of a point r of it no more than s (w x r) . n + w^2 rho s^2 / 2, and (w x r) . n = r . (n x w). */
+const carried = (u: Turn, s: number): number => reachAlong(u.piece, u.nx + s * u.x, u.ny + s * u.y, u.nz + s * u.z) - u.reach - s * u.about + u.bend * s * s;
+
+/**
+ * How long the two pieces stay apart along one axis, s, up to `rest`: they stand `apart` beyond the tolerance along it now, and
+ * close at `along` but for their turns. What is left of the distance is concave in time (a reach is convex in its direction),
+ * so where the line between two instants meets zero it is not used up yet.
+ */
+function apartFor(apart: number, along: number, rest: number): number {
+  const left = (s: number): number => apart - along * s - carried(turnA, s) - carried(turnB, s);
+  let end = left(rest);
+  if (end > 0) return Infinity;
+  let from = 0;
+  let to = rest;
+  let begin = apart;
+  for (let k = 0; k < AXIS_STEPS && begin > AXIS_CLOSE; k++) {
+    from += ((to - from) * begin) / (begin - end);
+    begin = left(from);
+    const half = 0.5 * (from + to);
+    const l = left(half);
+    if (l > 0) {
+      from = half;
+      begin = l;
+    } else {
+      to = half;
+      end = l;
+    }
+  }
+  return from;
+}
+
 /**
  * The first time in [0, T] at which the colliders of the two bodies are within `tol` of each other. True: the
  * time, the pair of pieces, the pose are in `out`. False: they stay farther apart than `tol` over the whole
- * interval (under the motion stated above).
+ * interval (under the motion stated above). `near`: what is known of the two from a look before (it may be
+ * of nothing); it keeps what the first look here finds when that reaches farther.
  */
-export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T: number, tol: number, out: Impact): boolean {
+export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T: number, tol: number, out: Impact, near: Near): boolean {
   out.advances = 0;
   if (A.pieces.length === 0 || B.pieces.length === 0) return false;
   const ux = b.vx - a.vx;
@@ -147,10 +214,12 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
   for (;;) {
     relPoseAt(a, b, t, out.pose, att);
     const look = Math.min(C * (T - t), ADVANCE_LOOK);
-    const limit = tol + ADVANCE_SLACK + look;
+    let limit = tol + ADVANCE_SLACK + look;
     let safe = C > 0 ? look / C : Infinity;
     let touching = false;
-    walkPairs(A, B, out.pose, limit, (h) => {
+    let keep = false;
+    const visit = (h: PairHit, moved: Piece): number => {
+      if (keep) foundNear(near, h);
       if (h.dist <= tol + ADVANCE_SLACK) {
         // The deepest of the pairs within the tolerance; of equals the first met.
         if (!touching || h.dist < hit.dist) {
@@ -169,6 +238,8 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
           hit.pieceA = h.pieceA;
           hit.pieceB = h.pieceB;
         }
+        // (Only a deeper pair is asked for now.)
+        if (!keep) limit = hit.dist;
         return limit;
       }
       // The normal in the frame's axes, and how fast the pair can close along it.
@@ -179,13 +250,31 @@ export function advance(A: ColliderSet, B: ColliderSet, a: Motion, b: Motion, T:
       const pb = B.pieces[h.pieceB]!;
       const ra = Math.hypot(pa.cx - a.cx, pa.cy - a.cy, pa.cz - a.cz) + pa.bound;
       const rb = Math.hypot(pb.cx - b.cx, pb.cy - b.cy, pb.cz - b.cz) + pb.bound;
-      const c = -(ux * nx + uy * ny + uz * nz) + wa * ra + wb * rb;
+      const along = -(ux * nx + uy * ny + uz * nz);
+      const c = along + wa * ra + wb * rb;
       if (c > 0) {
-        const s = (h.dist - tol) / c;
-        if (s < safe) safe = s;
+        let s = (h.dist - tol) / c;
+        // (The normal is the distance's to some thousandths: how far apart the two are along it is asked of the pieces.)
+        const apart = s < safe ? beyondAlong(pa, moved, h.nx, h.ny, h.nz) - tol : 0;
+        if (apart > 0) {
+          const R = out.pose.R;
+          turnOf(turnA, pa, a, h.nx, h.ny, h.nz, wa, ra);
+          turnOf(turnB, pb, b, -(R[0]! * h.nx + R[3]! * h.ny + R[6]! * h.nz), -(R[1]! * h.nx + R[4]! * h.ny + R[7]! * h.nz), -(R[2]! * h.nx + R[5]! * h.ny + R[8]! * h.nz), wb, rb);
+          s = Math.max(s, apartFor(apart, along, T - t));
+        }
+        if (s < safe) {
+          safe = s;
+          // What cannot close the rest of its distance sooner, at the most any pair closes at, need not be measured.
+          if (!touching && !keep) limit = Math.min(limit, tol + ADVANCE_SLACK + C * safe);
+        }
       }
       return limit;
-    });
+    };
+    if (!walkNear(near, A, B, out.pose, limit, visit)) {
+      keep = out.advances === 0;
+      if (keep) beginNear(near, A, B, out.pose, limit);
+      walkPairs(A, B, out.pose, limit, visit);
+    }
     out.advances++;
     if (touching || out.advances >= ADVANCE_MAX) {
       out.t = t;

@@ -25,6 +25,7 @@ import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
 import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
+import type { Footing } from './footprint';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
 import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
@@ -294,9 +295,9 @@ export class Universe extends UniverseCore {
     this.touch('session', accountId);
   }
 
-  abandon(accountId: string, craftId: string): boolean {
+  abandon(accountId: string, craftId: string, scrap = false): boolean {
     // (A vehicle that stands ready on its pad goes back to the hangar: nothing of it is left behind.)
-    return this.done(sendBack(this, accountId, craftId) || abandon(this, accountId, craftId));
+    return this.done(sendBack(this, accountId, craftId) || abandon(this, accountId, craftId, scrap));
   }
 
   /**
@@ -569,7 +570,7 @@ export class Universe extends UniverseCore {
    * ahead of `holder.toPassive`): where it is at the island's tick when its head is not past it, no forecast of
    * before, nothing acting on it, and nobody can command it when the vessel is not controllable.
    */
-  rowSettled(vesselId: string, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, foot: readonly number[] | null, controllable: boolean): void {
+  rowSettled(vesselId: string, tick: number, bodyId: string, landed: boolean, r: Vec3, v: Vec3, foot: Footing | null, controllable: boolean): void {
     const row = this.vessels.get(vesselId);
     if (!row) return;
     if (row.headTick <= tick) this.setState(row, tick, bodyId, landed, r, v, foot);
@@ -638,7 +639,7 @@ export class Universe extends UniverseCore {
   }
 
   /** The host has moved a towed vessel: where it stands now, exactly. */
-  towSettled(vesselId: string, tick: number, r: Vec3, foot: readonly number[] | null): void {
+  towSettled(vesselId: string, tick: number, r: Vec3, foot: Footing | null): void {
     const rec = this.vessels.get(vesselId);
     if (rec && rec.status === 'passive' && rec.landed && rec.headTick <= tick) this.done(this.setState(rec, tick, rec.bodyId, true, r, { x: 0, y: 0, z: 0 }, foot));
   }

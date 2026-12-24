@@ -248,8 +248,11 @@ export interface UniverseCommands {
   /** Replace the given parts of the session's subscriptions; absent keys keep their value. */
   subscribe(change: Subscriptions): void;
   rename(craftId: string, name: string): Promise<CommandResult>;
-  /** Give up ownership of a craft (it becomes unowned; a docked craft stays part of its assembly). */
-  abandon(craftId: string): Promise<CommandResult>;
+  /**
+   * Give up ownership of a craft (it becomes unowned; a docked craft stays part of its assembly). `scrap`: what is nobody's
+   * then goes out of the universe, unless somebody else sits in it; else it stays where it is.
+   */
+  abandon(craftId: string, scrap?: boolean): Promise<CommandResult>;
   /**
    * Have a vehicle stood ready on a pad with nobody aboard, for whoever `access` names; `pad` null: whichever is free. It
    * is taken with `attach`, and sent back to the hangar with `abandon`. How many and for how long: `UniverseRules.pads`,

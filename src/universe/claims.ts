@@ -23,7 +23,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { chainStateAt, type ForecastChain } from '@/sim/orbit/conjunction';
 import type { UniverseCore } from './core';
 import { applyDeferred, removeVessel } from './expiry';
-import { roomBetween } from './footprint';
+import { groundBetween, hangs, roomBetween, standTogether } from './footprint';
 import { appeared, armedMargin, handOver, islandInput, islandPilots, joinDistance, refusedCall, stamp } from './islands';
 import { TPS, byId, byVessel, ticksOf, type CopyRec, type IslandRec, type VesselRec } from './records';
 import { guardTick, partyOf, solidWindow } from './solid';
@@ -115,6 +115,18 @@ function reachesBallistically(u: UniverseCore, a: VesselRec, b: VesselRec, tick:
 
 const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
+/** What a vessel of a new island comes down on, its support gone while nobody was near, is there before its first step. */
+export function admitUnder(u: UniverseCore, island: IslandRec): void {
+  for (const id of [...island.vessels].sort()) {
+    const rec = u.vessels.get(id);
+    if (!rec || !hangs(u, rec)) continue;
+    for (const under of u.resting.around(rec.bodyId, rec.x, rec.y, rec.radius + u.resting.widestOn(rec.bodyId)).sort()) {
+      const o = u.vessels.get(under);
+      if (o && groundBetween(u.system.body(rec.bodyId).radius, rec, o) < 0) admit(u, island.id, under);
+    }
+  }
+}
+
 /** U4: grant, denial and release are journaled inputs of the island, stamped at its tick. */
 function reservationInput(u: UniverseCore, island: IslandRec, vesselId: string, state: 'granted' | 'denied' | 'none' | 'committed'): void {
   islandInput(u, island, { ...stamp(island), kind: 'reservation', vesselId, state });
@@ -142,6 +154,9 @@ export function admit(u: UniverseCore, islandId: string, vesselId: string, measu
   island.copies.set(vesselId, { vesselId, admittedFromHead: rec.headTick, reservation: 'none', outsideSinceTick: null });
   u.effect({ kind: 'admit', islandId, vesselId, tick: island.tick, admittedFromHead: rec.headTick });
   if (near) materialise(u, island, rec, near);
+  // One that hangs in the air, its support gone while nobody was near, comes down in this island: gravity is a force on it, so
+  // it is the island's from here (as a move of the range's, `atTimeout`). One somebody else has hold of waits for them.
+  if (hangs(u, rec) && rec.reservation === null && !u.busy.has(rec.id) && !u.pilotsAboard(rec.id, true).some((p) => p.holding) && requestReservation(u, islandId, island.epoch, vesselId).ok) commit(u, islandId, island.epoch, vesselId);
   // A copy that is admitted inside the armed margin holds the island until its reservation is answered.
   refreshHold(u, island);
   return { ok: true };
@@ -151,7 +166,8 @@ export function admit(u: UniverseCore, islandId: string, vesselId: string, measu
  * U5. A copy that was inside the join distance at the island's previous report and was not admitted then
  * has only now become solid for this clock (a hold, a logout, a released claim, a head the clock has just
  * reached): contact and capture are off against every member it overlaps or would reach within
- * `materialiseReachTime`, and the later arrival of each pair is pushed clear.
+ * `materialiseReachTime`, and the later arrival of each pair is pushed clear. Cargo and its truck are no such
+ * pair (`standTogether`).
  */
 function materialise(u: UniverseCore, island: IslandRec, rec: VesselRec, near: { gap: number; closingSpeed: number }): void {
   const dt = (island.tick - island.prevReportTick) / TPS;
@@ -160,8 +176,7 @@ function materialise(u: UniverseCore, island: IslandRec, rec: VesselRec, near: {
   if (approached) return;
   for (const id of [...island.vessels].sort()) {
     const m = u.vessels.get(id);
-    if (!m) continue;
-    if (!reachesBallistically(u, m, rec, island.tick, u.rules.claim.materialiseReachTime)) continue;
+    if (!m || standTogether(u, m, rec) || !reachesBallistically(u, m, rec, island.tick, u.rules.claim.materialiseReachTime)) continue;
     beginClearing(u, island, m, rec);
   }
 }
@@ -236,7 +251,10 @@ export function beginClearing(u: UniverseCore, island: IslandRec, a: VesselRec, 
 /** U5 at a report: a pair that is clear ends; a pair that is not clear after `clearingTimeout` loses its later arrival (recovered). */
 export function tickClearing(u: UniverseCore, island: IslandRec): void {
   for (const key of [...island.clearing.keys()].sort()) {
-    const pair = island.clearing.get(key)!;
+    if (island.dissolved) return;
+    // (A pair that timed out before it in this pass takes the others of the vessel it moved or removed with it.)
+    const pair = island.clearing.get(key);
+    if (!pair) continue;
     const a = u.vessels.get(pair.a);
     const b = u.vessels.get(pair.b);
     if (!a || !b) {
@@ -591,7 +609,7 @@ export function commit(u: UniverseCore, islandId: string, epoch: number, vesselI
     if (together !== null && together.has(copyId)) continue;
     const other = u.vessels.get(copyId);
     const room = other ? roomBetween(u, rec, other, island.tick) : null;
-    if (other && room !== null && room < 0) beginClearing(u, island, rec, other);
+    if (other && room !== null && room < 0 && !standTogether(u, rec, other)) beginClearing(u, island, rec, other);
   }
   return { ok: true };
 }

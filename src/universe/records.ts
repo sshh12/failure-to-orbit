@@ -10,6 +10,7 @@ import type { CensusKind, ClockKind, TimeLimit, TimeOffer, TimeProposal } from '
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { CraftRow, HolderRef, RemovalReason, ShipEnd, VesselStatus } from '@/core/contracts/universe';
 import type { IslandInput, ReservationState } from '@/sim/island';
+import type { Footing } from './footprint';
 
 /** Ticks per second, and conversions of the rules' seconds. */
 export const TPS = TICKS_PER_SECOND;
@@ -310,8 +311,8 @@ export class VesselRec {
     this.massKg = massKg;
   }
 
-  /** How far it reaches over the ground it stands on, m, in eight directions from east through north (./footprint.ts); null: not at rest, or not measured yet. */
-  foot: readonly number[] | null = null;
+  /** How it stands: how far it reaches over the ground, and what carries it (./footprint.ts); null: not at rest, or not measured yet. */
+  foot: Footing | null = null;
 
   get holder(): HolderRef {
     return this.islandId === null ? { kind: 'directory' } : { kind: 'island', islandId: this.islandId };
@@ -616,8 +617,11 @@ export type Effect =
    * host applies it to the island's member as a stamped, journaled pose correction. `distance` is the length of `dr`.
    */
   | { kind: 'relocate'; islandId: string; vesselId: string; awayFrom: string; dr: { x: number; y: number; z: number }; dv: { x: number; y: number; z: number }; distance: number; tick: number }
-  /** A passive vessel at rest was TOWED off a pad: its row stands at the place given (rad) from `tick`, and the host puts the vessel it holds there. */
-  | { kind: 'towed'; vesselId: string; latitude: number; longitude: number; tick: number }
+  /**
+   * A passive vessel at rest was TOWED off a pad: its row stands there from `tick`, and the host puts the vessel it holds
+   * there. `from`, `to` (rad): the places of the bottom of the pile it is of; the vessel keeps its own about it.
+   */
+  | { kind: 'towed'; vesselId: string; from: { latitude: number; longitude: number }; to: { latitude: number; longitude: number }; tick: number }
   | { kind: 'clock'; clockId: string }
   | { kind: 'offer'; accountId: string; vesselId: string | null; offers: TimeOffer[]; text: string }
   | { kind: 'notice'; accountIds: string[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }

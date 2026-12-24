@@ -22,6 +22,7 @@ import { startFate, watchFate } from './fates';
 import { sendHome } from './homecoming';
 import { dissolveIsland, islandInput, stamp } from './islands';
 import { hasCraft, hasStructure, isCraft, isStructure, kindOf } from './kinds';
+import { scrappedOnPad } from './pads';
 import { TPS, byId as recordsById, type AccountRec, type Craft, type VesselRec } from './records';
 
 const ms = (seconds: number): number => (seconds >= Number.MAX_SAFE_INTEGER / 1000 ? Number.MAX_SAFE_INTEGER : seconds * 1000);
@@ -259,8 +260,9 @@ export function slotRefusal(u: UniverseCore, accountId: string, vehicleId: strin
 /**
  * Give up a craft (15.5). Not docked: it becomes unowned and its slot is free. Docked: it becomes
  * unowned-attached, stays part of the assembly and keeps counting against the account's slots.
+ * `scrap`: a vessel that is nobody's then, and that nobody else sits in, is removed.
  */
-export function abandon(u: UniverseCore, accountId: string, craftId: string): boolean {
+export function abandon(u: UniverseCore, accountId: string, craftId: string, scrap: boolean): boolean {
   for (const id of [...(u.owned.get(accountId) ?? [])]) {
     const rec = u.vessels.get(id);
     const craft = rec?.crafts.find((c) => c.craftId === craftId && c.ownerId === accountId);
@@ -269,6 +271,7 @@ export function abandon(u: UniverseCore, accountId: string, craftId: string): bo
     if (!rec.crafts.some((c) => c.ownerId !== null)) rec.expiryBaseWallMs = u.wall;
     rec.expiresWallMs = expiryOf(u, rec).atWallMs;
     u.writeRow(rec);
+    if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId) && !scrappedOnPad(u, rec)) removeVessel(u, rec, 'recovered', true);
     return true;
   }
   return false;

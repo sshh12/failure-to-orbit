@@ -510,7 +510,7 @@ export function menuShipsFixture(defs: DefLibrary, nowWallMs: number): ShipRecor
   const day = 86400_000;
   const online = { atWallMs: null, rule: 'craftRetention', reasonText: 'Kept while its owner is online', protectedBy: null };
   // (`liftoffTick`, protocol 7: each of the three has left its pad; the fixture's ticks are all 0, its heads among them.)
-  const base = { vehicleId, isAssembly: false, members: [], crew: 3, nodesSaved: 0, flownBy: null, headTick: 0, presence: 'solid' as const, liftoffTick: 0, damaged: null };
+  const base = { padUntilTick: null, vehicleId, isAssembly: false, members: [], crew: 3, nodesSaved: 0, flownBy: null, headTick: 0, presence: 'solid' as const, liftoffTick: 0, damaged: null };
   const damaged = { cause: 'collision' as const, wallMs: nowWallMs - 26 * 3600_000 };
   return [
     { ...base, craftId: 'ship-1', vesselId: 'ship-1', name: 'Meridian 3', damaged, situation: 'orbiting', bodyId: home, orbit: { apoapsisAltitude: 412_000, periapsisAltitude: 398_000, inclination: 0.33 }, surface: null, deltaVRemaining: 4210, lastFlownWallMs: nowWallMs - 2 * 3600_000, expiry: online, nodesSaved: 2, sessionState: 'idle' },
