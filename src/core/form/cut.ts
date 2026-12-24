@@ -92,7 +92,7 @@ function flatOpenings(w: WallDef, at: Vec3Tuple, u: Vec3Tuple, v: Vec3Tuple, fin
 }
 
 /** The columns a cell of a disc is drawn with: its ends, where the rim crosses its upper and lower edge, and the rest where the rim turns most. */
-function discColumns(R: number, [u0, v0, u1, v1]: WallCell): number[] {
+export function discColumns(R: number, [u0, v0, u1, v1]: WallCell): number[] {
   const angle = (u: number): number => Math.asin(Math.max(-1, Math.min(1, u / R)));
   const corners = [v0, v1].filter((v) => Math.abs(v) < R).map((v) => Math.sqrt(R * R - v * v));
   const us = [u0, u1, ...corners.flatMap((c) => [-c, c]).filter((c) => c > u0 + EPS && c < u1 - EPS)].sort((a, b) => a - b).filter((u, i, a) => i === 0 || u - a[i - 1]! > EPS);
