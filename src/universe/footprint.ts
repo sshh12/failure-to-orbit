@@ -19,7 +19,7 @@ import { vesselOfRows, type UniverseCore } from './core';
 import type { VesselRec } from './records';
 
 /** What is read of a row here, and where it is read: the directory's own, or what a host sees of it. */
-type Row = Readonly<Pick<VesselRec, 'id' | 'status' | 'mergedInto' | 'landed' | 'bodyId' | 'x' | 'y' | 'z' | 'radius' | 'foot'>>;
+type Row = Readonly<Pick<VesselRec, 'id' | 'status' | 'mergedInto' | 'landed' | 'bodyId' | 'x' | 'y' | 'z' | 'radius' | 'foot' | 'pad'>>;
 interface Rows<R extends Row> {
   readonly vessels: ReadonlyMap<string, R>;
   readonly system: Pick<UniverseCore['system'], 'body'>;
@@ -29,8 +29,10 @@ interface Rows<R extends Row> {
 export interface Footing {
   /** How far it reaches over the ground, m, in eight directions from east through north. */
   readonly reach: readonly number[];
-  /** The vessels that carry it, by id; none: the ground does. */
+  /** The vessels that bear its weight, by id; none: the ground does. */
   readonly on: readonly string[];
+  /** The vessels it leans on, or only touches from the side: they may keep it up, and are no part of its pile. */
+  readonly by: readonly string[];
 }
 
 /** The directions a footprint is measured in: every 45 degrees from east through north. */
@@ -113,7 +115,8 @@ export function roomBetween(u: UniverseCore, a: VesselRec, b: VesselRec, tick: n
   return sep.distance - a.radius - b.radius;
 }
 
-export const sameFoot = (a: Footing | null, b: Footing | null): boolean => a === b || (a !== null && b !== null && a.reach.every((x, k) => x === b.reach[k]) && a.on.length === b.on.length && a.on.every((id, k) => id === b.on[k]));
+const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, k) => id === b[k]);
+export const sameFoot = (a: Footing | null, b: Footing | null): boolean => a === b || (a !== null && b !== null && a.reach.every((x, k) => x === b.reach[k]) && sameIds(a.on, b.on) && sameIds(a.by, b.by));
 
 /** Farther apart than this, m, one carries the other no more (the footprints are measured to a decimetre). */
 const CARRIES_WITHIN = 0.2;
@@ -125,34 +128,45 @@ function carrier<R extends Row>(u: Rows<R>, rec: Row, id: string): R | null {
   return groundBetween(u.system.body(rec.bodyId).radius, c, rec) <= CARRIES_WITHIN ? c : null;
 }
 
-const carriersOf = <R extends Row>(u: Rows<R>, rec: R): R[] => (rec.landed && rec.foot !== null ? rec.foot.on.map((id) => carrier(u, rec, id)).filter((c): c is R => c !== null) : []);
+/** The names of what may keep `rec` where it stands: what bears it, and what it leans on. */
+const heldBy = (rec: Row): readonly string[] => (rec.foot === null ? [] : [...rec.foot.on, ...rec.foot.by]);
+const bearersOf = (rec: Row): readonly string[] => rec.foot?.on ?? [];
 
-/** `rec` and all it stands on, down to the ground. */
-function downFrom<R extends Row>(u: Rows<R>, rec: R): Set<R> {
+/** `rec` and all it stands on by `names`, down to the ground. */
+function downFrom<R extends Row>(u: Rows<R>, rec: R, names: (rec: Row) => readonly string[]): Set<R> {
   const out = new Set([rec]);
-  for (const r of out) for (const c of carriersOf(u, r)) out.add(c);
+  for (const r of out) {
+    if (!r.landed) continue;
+    for (const id of names(r)) {
+      const c = carrier(u, r, id);
+      if (c !== null) out.add(c);
+    }
+  }
   return out;
 }
 
-/** True for a vessel at rest whose support is not there any more, or hangs itself. */
-export const hangs = <R extends Row>(u: Rows<R>, rec: R): boolean => rec.landed && [...downFrom(u, rec)].some((r) => r.foot !== null && r.foot.on.some((id) => carrier(u, r, id) === null));
+/** True for a vessel at rest whose support is not there any more, or hangs itself. (What stands on its pad is held by the pad.) */
+export const hangs = <R extends Row>(u: Rows<R>, rec: R): boolean => rec.landed && rec.pad === null && [...downFrom(u, rec, heldBy)].some((r) => r.pad === null && heldBy(r).some((id) => carrier(u, r, id) === null));
 
 /** The two are in one place and are not inside each other: they stand on each other or on one thing, or one hangs over the other and comes down on it. */
 export function standTogether<R extends Row>(u: Rows<R>, a: R, b: R): boolean {
   if (!a.landed || !b.landed) return false;
   if (hangs(u, a) || hangs(u, b)) return true;
-  const under = downFrom(u, a);
-  for (const c of downFrom(u, b)) if (under.has(c)) return true;
+  const under = downFrom(u, a, heldBy);
+  for (const c of downFrom(u, b, heldBy)) if (under.has(c)) return true;
   return false;
 }
 
-/** The pile `rec` belongs to, itself first: all it stands on, all that stands on any of it. */
+/** The pile `rec` belongs to, itself first: all it stands on, all that stands on any of it. What stands beside it, touching, is not of it. */
 export function pileOf(u: Pick<UniverseCore, 'vessels' | 'system'>, rec: VesselRec): VesselRec[] {
-  const pile = downFrom(u, rec);
+  const pile = downFrom(u, rec, bearersOf);
   const carried = [...u.vessels.values()].filter((o) => o.status !== 'tombstone' && o.landed && o.bodyId === rec.bodyId && o.foot !== null && o.foot.on.length > 0);
   for (let n = 0; n < pile.size; ) {
     n = pile.size;
-    for (const o of carried) if (!pile.has(o) && carriersOf(u, o).some((c) => pile.has(c))) for (const x of downFrom(u, o)) pile.add(x);
+    for (const o of carried) if (!pile.has(o)) {
+      const own = downFrom(u, o, bearersOf);
+      if ([...own].some((c) => pile.has(c))) for (const x of own) pile.add(x);
+    }
   }
   return [...pile];
 }

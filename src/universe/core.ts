@@ -1033,7 +1033,7 @@ export class UniverseCore {
       pad: rec.pad,
       fate: rec.clockId !== null && (this.fateWatch.get(rec.clockId)?.has(rec.id) ?? false),
       live: {
-        foot: rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on] },
+        foot: rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on], by: [...rec.foot.by] },
         integrated: rec.integrated,
         inContact: rec.inContact,
         softCapture: rec.softCapture,
@@ -1061,7 +1061,7 @@ export class UniverseCore {
         : { kind: 'conic', bodyId: rec.bodyId, r: { x: rec.x, y: rec.y, z: rec.z }, v: { x: rec.vx, y: rec.vy, z: rec.vz } },
       radius: rec.radius,
       massKg: rec.massKg,
-      foot: rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on] },
+      foot: rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on], by: [...rec.foot.by] },
       integrated: rec.integrated,
       inContact: rec.inContact,
       softCapture: rec.softCapture,

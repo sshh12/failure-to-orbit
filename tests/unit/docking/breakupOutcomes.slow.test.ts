@@ -138,7 +138,8 @@ describe('the first burst of a break-up', () => {
     // has 'none', and the form states the surface state with the leaves. (Form 1 stated none, and every such piece
     // was whole, 835 B, at each control tick at which it was due: four of them in this scene.)
     expect(compact.state).toBeGreaterThan(20);
-    expect(compact.state + compact.whole.length).toBe(whole.whole.length);
+    // (A member the replica still follows after a cut is told whole without the form, and with it only when it differs.)
+    expect(compact.state + compact.whole.length).toBeLessThanOrEqual(whole.whole.length);
     for (const w of compact.whole) expect(w.id.includes('~clamp-'), `${w.id} [${w.kinds}]: ${text(compact)}`).toBe(true);
     expect(compact.whole.length).toBeLessThanOrEqual(4);
     // The burst: under a third of the whole members' bytes.

@@ -397,9 +397,10 @@ export class IslandImpl implements Island {
     setCapture(this, constraint, on);
   }
 
-  carriersOf(vesselId: string): string[] {
+  carriersOf(vesselId: string): { on: string[]; by: string[] } {
     const rec = this.rec(vesselId);
-    return rec ? this.supports.carriersOf(rec).map((m) => m.vessel.id).sort() : [];
+    const { on, by } = rec ? this.supports.carriersOf(rec) : { on: [], by: [] };
+    return { on: on.map((m) => m.vessel.id).sort(), by: by.map((m) => m.vessel.id).sort() };
   }
 
   weldable(vesselId: string): boolean {

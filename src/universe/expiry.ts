@@ -22,6 +22,7 @@ import { startFate, watchFate } from './fates';
 import { sendHome } from './homecoming';
 import { dissolveIsland, islandInput, stamp } from './islands';
 import { hasCraft, hasStructure, isCraft, isStructure, kindOf } from './kinds';
+import { scrappedOnPad } from './pads';
 import { TPS, byId as recordsById, type AccountRec, type Craft, type VesselRec } from './records';
 
 const ms = (seconds: number): number => (seconds >= Number.MAX_SAFE_INTEGER / 1000 ? Number.MAX_SAFE_INTEGER : seconds * 1000);
@@ -270,7 +271,7 @@ export function abandon(u: UniverseCore, accountId: string, craftId: string, scr
     if (!rec.crafts.some((c) => c.ownerId !== null)) rec.expiryBaseWallMs = u.wall;
     rec.expiresWallMs = expiryOf(u, rec).atWallMs;
     u.writeRow(rec);
-    if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId)) removeVessel(u, rec, 'recovered', true);
+    if (scrap && rec.crafts.every((c) => c.ownerId === null) && u.pilotsAboard(rec.id, true).every((p) => p.accountId === accountId) && !scrappedOnPad(u, rec)) removeVessel(u, rec, 'recovered', true);
     return true;
   }
   return false;

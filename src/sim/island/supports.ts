@@ -6,6 +6,9 @@
  * their places on the body (`Vessel.anchor`): the same whatever tick either is at, and for an island read from bytes. Not
  * state. `changes` then looks for one thing, a member that is no longer held as it was, whoever changed it: its own step, a
  * command, a contact, a dock, a break.
+ *
+ * What only touches another from the side, or leans on it, is told apart from what bears its weight: either may be what keeps
+ * it up, so a sleeper wakes when one of them goes; but only what bears it takes it along.
  */
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { Vessel } from '../vessel';
@@ -25,8 +28,8 @@ interface Member {
 interface Held {
   vessel: Vessel;
   parts: number;
-  /** The members that rest on it or lean on it. */
-  carries: Set<Member>;
+  /** The members that rest on it (true: it bears their weight) or lean on it. */
+  carries: Map<Member, boolean>;
 }
 
 /**
@@ -43,12 +46,18 @@ function eachBearing(a: Vessel, b: Vessel, visit: (aBears: boolean, bBears: bool
   });
 }
 
-/** True when `carrier` carries `vessel`, both held on one body. */
-export function bears(carrier: Vessel, vessel: Vessel): boolean {
-  let carries = false;
-  eachBearing(carrier, vessel, (does) => (carries ||= does));
-  return carries;
+/** How `carrier` carries `vessel`, both held on one body: it bears its weight, or is leant on; null: not at all. */
+export function bears(carrier: Vessel, vessel: Vessel): 'weight' | 'lean' | null {
+  let how: 'weight' | 'lean' | null = null;
+  eachBearing(carrier, vessel, (does, back) => {
+    if (does) how = !back || how === 'weight' ? 'weight' : 'lean';
+  });
+  return how;
 }
+
+const taken = (carries: Map<Member, boolean>, m: Member, weight: boolean): void => {
+  carries.set(m, weight || carries.get(m) === true);
+};
 
 export class Supports<M extends Member> {
   private readonly held = new Map<M, Held>();
@@ -57,19 +66,22 @@ export class Supports<M extends Member> {
   enter(m: M): void {
     const v = m.vessel;
     if (v.hold === null || v.anchor === null || v.parts.length === 0 || this.held.has(m)) return;
-    const own: Held = { vessel: v, parts: v.parts.length, carries: new Set() };
+    const own: Held = { vessel: v, parts: v.parts.length, carries: new Map() };
     for (const [other, o] of this.held)
       eachBearing(o.vessel, v, (carriesIt, carried) => {
-        if (carriesIt) o.carries.add(m);
-        if (carried) own.carries.add(other);
+        if (carriesIt) taken(o.carries, m, !carried);
+        if (carried) taken(own.carries, other, !carriesIt);
       });
     this.held.set(m, own);
   }
 
-  /** The members that carry `m`. */
-  carriersOf(m: M): M[] {
-    const out: M[] = [];
-    for (const [other, o] of this.held) if (o.carries.has(m)) out.push(other);
+  /** The members that bear the weight of `m`, and those it only touches from the side. */
+  carriersOf(m: M): { on: M[]; by: M[] } {
+    const out: { on: M[]; by: M[] } = { on: [], by: [] };
+    for (const [other, o] of this.held) {
+      const weight = o.carries.get(m);
+      if (weight !== undefined) (weight ? out.on : out.by).push(other);
+    }
     return out;
   }
 
@@ -96,6 +108,6 @@ export class Supports<M extends Member> {
   }
 
   private release(h: Held, letGo: Set<M>): void {
-    for (const s of h.carries as Set<M>) if (!s.removed && s.vessel.hold === 'asleep') letGo.add(s);
+    for (const s of h.carries.keys() as Iterable<M>) if (!s.removed && s.vessel.hold === 'asleep') letGo.add(s);
   }
 }

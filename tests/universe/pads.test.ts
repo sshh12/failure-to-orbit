@@ -351,6 +351,29 @@ describe('a craft parked by a pad', () => {
     expect(jeep.headTick).toBeLessThanOrEqual(rg.u.liveTick());
   });
 
+  for (const [how, foot, towed] of [
+    ['touches a rocket on its pad from the side is towed', (id: string) => ({ on: [], by: [id] }), true],
+    ['stands on a rocket on its pad stays there', (id: string) => ({ on: [id], by: [] }), false],
+  ] as const)
+    it(`one that ${how}, and the rocket's pilot keeps the seat`, async () => {
+      const rg = await rig();
+      const { siteId, byClass } = siteOf(rg);
+      const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
+      const rocket = launch(rg, 'ann', siteId, pad.padId);
+      if (rocket.state !== 'seated') throw new Error('not seated');
+      rg.u.flownTo('ann');
+      const jeep = park(rg, pad, 'jeep', 3, 3, { foot: { reach: new Array<number>(8).fill(3), ...foot(rocket.vesselId) } });
+      const was = { x: jeep.x, y: jeep.y };
+      for (let s = 0; s < rg.u.rules.pads.restRecoveryTime + 3; s++) {
+        rg.wait(1);
+        rg.u.recoverResting();
+      }
+      expect(rg.u.pilots.get('ann')!.vesselId).toBe(rocket.vesselId);
+      expect(rg.u.vessel(rocket.vesselId)).toMatchObject({ pad: pad.key, landed: true });
+      expect(pick(rg.effects(), 'towed').map((e) => e.vesselId)).toEqual(towed ? ['jeep'] : []);
+      expect(apart(jeep, was) > 0).toBe(towed);
+    });
+
   it('wide ones are parked clear of each other', async () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
@@ -382,7 +405,7 @@ describe('a craft parked by a pad', () => {
     const rg = await rig();
     const { siteId, byClass } = siteOf(rg);
     const pad = padsOf(rg.u).get(`${siteId}/${byClass.light[0]}`)!;
-    const tall = park(rg, pad, 'tall', 5, 20, { foot: { reach: new Array<number>(8).fill(3), on: [] } });
+    const tall = park(rg, pad, 'tall', 5, 20, { foot: { reach: new Array<number>(8).fill(3), on: [], by: [] } });
     rg.wait(rg.u.rules.pads.restRecoveryTime + 1);
     expect(rg.u.recoverResting()).toEqual(['tall']);
     const next = park(rg, pad, 'next', (tall.x - pad.latitude) * RADIUS + 10, 3, { tick: rg.u.liveTick() + 3 * 86400 * TPS });

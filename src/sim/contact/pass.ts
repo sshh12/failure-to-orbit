@@ -14,8 +14,8 @@
  *    within the sub-step only limits the approach to the speed that closes the gap (a speculative contact); one that
  *    touches is an impact when it closes faster than `restitutionMinSpeed` (it leaves with `restitution` times that
  *    speed) and a resting contact otherwise (no approach; penetration beyond the slop is taken out at a bounded speed);
- *  - a FAST pair is advanced to its time of impact inside the sub-step; the one contact is where the first
- *    pair of pieces touches;
+ *  - a FAST pair is advanced to its time of impact inside the sub-step, and gets the points of the pieces that touch
+ *    there: what it would only reach later in the sub-step limits nothing;
  *  - THE POINTS OF ALL PAIRS OF THE GROUP ARE SOLVED TOGETHER (./solver.ts: `solverIterations` sweeps, pairs in the
  *    island's order, points in the order of the part indices) on the velocities the sub-step's forces and gravity would
  *    give, and the impulses are handed to the vessels as equal and opposite forces and torques of this sub-step: the
@@ -41,7 +41,8 @@ import { PHYSICS_DT } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import { mat3 } from '@/core/math/mat';
 import type { SubstepRun } from '../dynamics/integrator';
-import { collidersOf, newPairHit, newRelPose, relPoseOf, walkPairs, type ColliderSet, type PairHit, type RelPose } from '../vessel/collide/colliders';
+import { beginNear, collidersOf, foundNear, newNear, newPairHit, newRelPose, relPoseOf, walkNear, walkPairs, type ColliderSet, type Near, type PairHit, type RelPose } from '../vessel/collide/colliders';
+import { beyondAlong, type Piece } from '../vessel/collide/convex';
 import type { Vessel } from '../vessel/types';
 import { advance, newImpact, newMotion, relPoseAt, type Motion } from './advance';
 import { addGravity, bodyOfHeld, bodyOfHeldAt, bodyOfRun, hand, newBody, push, shift, twist, type Body } from './body';
@@ -228,6 +229,12 @@ const SAME_LOAD = 0.5;
 const HOLD_SHARE = 0.2;
 const HOLD_SPEED = 0.05;
 const HOLD_RANGE = 0.02;
+/** What slides on a face rides over what stands no higher than this out of it, m. */
+const LIP = 0.02;
+/** The pairs of pieces of a slow pair are kept for the rest of the tick as far as this many times what it moves in a tick. */
+const LOOK_WIDE = 1.5;
+/** Two normals within this of each other (the cosine) are of one face. */
+const SAME_FACE = 0.9999;
 /** A collision of a pair is told again inside the interval when it is this much faster than the last one told. */
 const HARDER = 1.5;
 /** How many times the usual sweeps a pile takes in which light bodies carry heavy ones. */
@@ -311,6 +318,22 @@ interface PairState extends PairMemory<Point> {
 }
 
 const NOWHERE = { pax: 0, pay: 0, paz: 0, pbx: 0, pby: 0, pbz: 0, nx: 0, ny: 1, nz: 0 };
+
+/** What a pair of pieces turns to each other: its points among those found, their normal, and the speed they close at along it. */
+interface Face {
+  a: Piece;
+  b: Piece;
+  from: number;
+  to: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  /** The normal by the face of the other piece (`Manifold`). */
+  mx: number;
+  my: number;
+  mz: number;
+  closing: number;
+}
 
 /** One point in one sub-step. */
 interface Contact extends Row {
@@ -489,6 +512,13 @@ export function makePairPass(rules: UniverseRules): PairPass {
   const taken = new Map<string, SolvedPair>();
   /** The nascent pairs of the tick under way that are on the sub-stepped path, each with its depth (`PairPass.regime`). */
   const nascents = new Map<string, number>();
+  /** What the last wide look at each pair found in the tick under way (`Near`). */
+  const nears = new Map<string, Near>();
+  const nearOf = (key: string): Near => {
+    let near = nears.get(key);
+    if (near === undefined) nears.set(key, (near = newNear()));
+    return near;
+  };
   const atTick = (tick: number): void => {
     if (tick === logTick) return;
     logTick = tick;
@@ -497,6 +527,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     softs.clear();
     taken.clear();
     nascents.clear();
+    nears.clear();
   };
 
   /** The soft capture's force and torque of a sub-step of length `h` on the two bodies (`SoftSpec`). */
@@ -666,7 +697,9 @@ export function makePairPass(rules: UniverseRules): PairPass {
     motionOfVessel(va, 0, 0, 0, motionA);
     motionOfVessel(vb, px, py, pz, motionB);
     counters.advances++;
-    if (!advance(A, B, motionA, motionB, TICK, SPECULATIVE_MARGIN, impact)) return 'free';
+    // (What a look finds is good for the tick: the pieces of a vessel may be others at the next.)
+    const near = nearOf(pairKey(va.id, vb.id));
+    if (!advance(A, B, motionA, motionB, TICK, SPECULATIVE_MARGIN, impact, near)) return 'free';
     counters.contactTicks++;
     return 'contact';
   };
@@ -689,16 +722,51 @@ export function makePairPass(rules: UniverseRules): PairPass {
   };
 
   /**
+   * WHAT SLIDES OVER A SEAM IS NOT STOPPED BY IT. A deck is many pieces side by side, and what lies on one of them, a
+   * millimetre deep, meets the side of the next. But a pair of pieces that lies on two sides of a face the two vessels
+   * bear on elsewhere cannot meet while that face holds them: its contact is with that face, not with the side. Looked at
+   * where the sideways contact would strike; what stands higher than the face by more than a lip is struck.
+   */
+  const evenSeams = (faces: readonly Face[], made: Point[], gaps: number[]): void => {
+    for (const s of faces) {
+      if (!(s.closing > cr.restitutionMinSpeed)) continue;
+      let best: Face | null = null;
+      for (const f of faces) {
+        if (!(f.closing < (best ?? s).closing) || f.nx * s.nx + f.ny * s.ny + f.nz * s.nz > SAME_FACE) continue;
+        let gap = Infinity;
+        for (let k = f.from; k < f.to; k++) gap = Math.min(gap, gaps[k]!);
+        // (Along the face of either: a long piece that lies a hair's breadth aslant reaches far behind the other's.)
+        if (Math.max(beyondAlong(s.a, s.b, f.nx, f.ny, f.nz), beyondAlong(s.a, s.b, f.mx, f.my, f.mz)) >= gap - LIP) best = f;
+      }
+      if (best === null) continue;
+      const { nx, ny, nz } = best;
+      const R = pose.R;
+      for (let k = s.from; k < s.to; k++) {
+        const p = made[k]!;
+        const x = R[0]! * p.pbx + R[1]! * p.pby + R[2]! * p.pbz + pose.tx - p.pax;
+        const y = R[3]! * p.pbx + R[4]! * p.pby + R[5]! * p.pbz + pose.ty - p.pay;
+        const z = R[6]! * p.pbx + R[7]! * p.pby + R[8]! * p.pbz + pose.tz - p.paz;
+        p.nx = nx;
+        p.ny = ny;
+        p.nz = nz;
+        gaps[k] = x * nx + y * ny + z * nz;
+      }
+    }
+  };
+
+  /**
    * The points at which the pieces of the pair can touch within `far` of each other, in the order of the solve (by part,
-   * then by piece), each with what is remembered of the point it was. In A NASCENT PAIR (`PairPass.regime`) a pair of
+   * then by piece), each with what is remembered of the point it was. `wide`: how far the pairs of pieces are kept for the
+   * sub-steps that follow (`Near`), when what the pair has does not reach. In A NASCENT PAIR (`PairPass.regime`) a pair of
    * pieces born in each other is no contact (deeper than twice the depth, and not come there in this step - by the tick,
    * as `regime` judged it: a pair it found come there in the tick before is one here too).
    */
-  const find = (w: Work, state: PairState, far: number): void => {
+  const find = (w: Work, state: PairState, far: number, wide: number, att: Float64Array): void => {
     const { ca, cb } = w;
     const R = pose.R;
     const made: Point[] = [];
     const gaps: number[] = [];
+    const faces: Face[] = [];
     const add = (hit: PairHit, a: ArrayLike<number>, b: ArrayLike<number>, k: number, nx: number, ny: number, nz: number, gap: number): void => {
       if (gap > far) return;
       const x = b[k]! - pose.tx;
@@ -729,12 +797,30 @@ export function makePairPass(rules: UniverseRules): PairPass {
         nz,
       });
     };
-    walkPairs(ca, cb, pose, far, (hit, moved) => {
-      if (w.born !== undefined && bornIn(hit.dist, closingAt(motionA, motionB, hit, pose, attitude), w.born)) return far;
-      manifoldOf(ca.pieces[hit.pieceA]!, moved, hit, far, manifold);
+    const visit = (hit: PairHit, moved: Piece): number => {
+      if (w.born !== undefined && bornIn(hit.dist, closingAt(motionA, motionB, hit, pose, att), w.born)) return far;
+      const a = ca.pieces[hit.pieceA]!;
+      manifoldOf(a, moved, hit, far, manifold);
+      const from = made.length;
       for (let k = 0; k < manifold.count; k++) add(hit, manifold.a, manifold.b, 3 * k, manifold.nx, manifold.ny, manifold.nz, manifold.gap[k]!);
+      if (w.born !== undefined || made.length === from) return far;
+      const { nx, ny, nz, mx, my, mz } = manifold;
+      const face = { a, b: moved, from, to: made.length, nx, ny, nz, mx, my, mz };
+      faces.push({ ...face, closing: closingAt(motionA, motionB, { ...hit, nx, ny, nz }, pose, att) });
       return far;
-    });
+    };
+    const near = nearOf(w.key);
+    if (!walkNear(near, ca, cb, pose, far, visit)) {
+      if (wide > far) {
+        beginNear(near, ca, cb, pose, wide);
+        walkPairs(ca, cb, pose, wide, (hit, moved) => {
+          foundNear(near, hit);
+          if (hit.dist <= far) visit(hit, moved);
+          return wide;
+        });
+      } else walkPairs(ca, cb, pose, far, visit);
+    }
+    evenSeams(faces, made, gaps);
     let order = made.map((_, i) => i);
     if (order.length > MAX_POINTS) order = order.sort((p, q) => gaps[p]! - gaps[q]! || p - q).slice(0, MAX_POINTS);
     order.sort((p, q) => {
@@ -950,44 +1036,40 @@ export function makePairPass(rules: UniverseRules): PairPass {
     const soft = softs.get(w.key);
     // (The pieces of the two port parts do not collide with each other while the capture lasts.)
     const off = (c: Contact): boolean => soft !== undefined && c.partA === soft.spec.aPort && c.partB === soft.spec.bPort;
+    const state = stateOf(w.a.vessel.id, w.b.vessel.id);
+    const reach = fast ? CONTACT_REACH : C * h + CONTACT_REACH;
+    let att: Float64Array = attitude;
+    relPoseAt(motionA, motionB, 0, pose, att);
+    let short = 0;
     if (fast) {
-      if (!advance(ca, cb, motionA, motionB, h, IMPACT_TOLERANCE, impact)) return;
-      // The contact where the first pair of pieces touches, with the lever arms of that instant.
-      pose.R.set(impact.pose.R);
-      pose.tx = impact.pose.tx;
-      pose.ty = impact.pose.ty;
-      pose.tz = impact.pose.tz;
-      const hit = impact.hit;
-      const x = hit.bx - pose.tx;
-      const y = hit.by - pose.ty;
-      const z = hit.bz - pose.tz;
-      const R = pose.R;
-      const c = rowAt(w, hit.pieceA, hit.pieceB, hit.ax, hit.ay, hit.az, R[0]! * x + R[3]! * y + R[6]! * z, R[1]! * x + R[4]! * y + R[7]! * z, R[2]! * x + R[5]! * y + R[8]! * z, hit.nx, hit.ny, hit.nz, impact.attitudeA);
-      c.gap = Math.min(hit.dist, 0);
-      if (off(c)) return;
-      prepareRow(c);
-      count++;
+      // Looked at at the instant the first of its pieces touch, with the lever arms they have then.
+      if (!advance(ca, cb, motionA, motionB, h, IMPACT_TOLERANCE, impact, nearOf(w.key))) return;
+      att = impact.attitudeA;
+      relPoseAt(motionA, motionB, impact.t, pose, att);
+      find(w, state, reach, 0, att);
+      // (What was found where a fast pair touches is not where it is at the next sub-step.)
+      state.found = NaN;
+      // (The advance stops a tolerance short of the touch.)
+      if (impact.t > 0) short = Math.max(impact.hit.dist, 0);
     } else {
-      relPoseAt(motionA, motionB, 0, pose, attitude);
-      const reach = C * h + CONTACT_REACH;
       // A pair that moves less than the slop in the whole tick has its points found once in it, and each sub-step takes
       // their gaps from the poses it has then: finding them is most of what a pair costs.
       const still = C * TICK <= CONTACT_SLOP;
-      const state = stateOf(w.a.vessel.id, w.b.vessel.id);
-      if (!still || state.found !== tick) find(w, state, still ? C * TICK + CONTACT_REACH : reach);
-      state.solvedAt = tick;
-      for (const p of state.points) {
-        const c = rowAt(w, p.pieceA, p.pieceB, p.pax, p.pay, p.paz, p.pbx, p.pby, p.pbz, p.nx, p.ny, p.nz, attitude);
-        // (A nascent pair is held `born` inside: its gap is (gap + depth).)
-        if (born !== undefined) c.gap += born;
-        if (c.gap > reach || off(c)) {
-          p.ln = p.fx = p.fy = p.fz = 0;
-          continue;
-        }
-        prepareRow(c);
-        warm(c, p, attitude, h);
-        count++;
+      if (!still || state.found !== tick) find(w, state, still ? C * TICK + CONTACT_REACH : reach, still ? 0 : LOOK_WIDE * C * TICK + CONTACT_REACH, att);
+    }
+    state.solvedAt = tick;
+    for (const p of state.points) {
+      const c = rowAt(w, p.pieceA, p.pieceB, p.pax, p.pay, p.paz, p.pbx, p.pby, p.pbz, p.nx, p.ny, p.nz, att);
+      c.gap -= short;
+      // (A nascent pair is held `born` inside: its gap is (gap + depth).)
+      if (born !== undefined) c.gap += born;
+      if (c.gap > reach || off(c)) {
+        p.ln = p.fx = p.fy = p.fz = 0;
+        continue;
       }
+      prepareRow(c);
+      warm(c, p, att, h);
+      count++;
     }
     if (count === from) return;
     // (A nascent pair is among the tick's solved pairs from its first contact: one that is only looked at, because
@@ -1221,6 +1303,7 @@ export function makePairPass(rules: UniverseRules): PairPass {
     softs.clear();
     taken.clear();
     nascents.clear();
+    nears.clear();
   };
 
   const closingPose = newRelPose();

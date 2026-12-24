@@ -508,7 +508,7 @@ export function standOnPad(u: UniverseCore, pad: PadRec, tick: number, ownerId: 
     v: { x: 0, y: 0, z: 0 },
     radius: facts.radius,
     massKg: facts.massKg,
-    foot: { reach: uprightFoot(facts.diameter), on: [] },
+    foot: { reach: uprightFoot(facts.diameter), on: [], by: [] },
   });
   rec.pad = pad.key;
   rec.underRange = true;
@@ -1192,6 +1192,17 @@ export function padVehicleGone(u: UniverseCore, rec: VesselRec): boolean {
   const island = rec.islandId !== null ? u.islandRec(rec.islandId) : null;
   const clock = rec.clockId !== null ? u.clockOf(rec.clockId) : null;
   return padCleared(u, rec.id, island ? island.tick : clock ? u.tickOf(clock) : rec.headTick);
+}
+
+/** Its owner scraps a vehicle: one that stands on its pad goes back to the hangar, and its pad is free at once; one on its way up has left it. False when it is still there to be removed. */
+export function scrappedOnPad(u: UniverseCore, rec: VesselRec): boolean {
+  const found = standsOnPad(rec) ? intervalOf(u, rec) : null;
+  if (found === null || found.interval.phase === 'safing') {
+    padVehicleGone(u, rec);
+    return false;
+  }
+  rollBack(u, found.pad, found.interval, 'Scrapped: the pad is free');
+  return true;
 }
 
 /** The safing of an interval is over: wreckage inside the keep-out goes, the pad is free. */

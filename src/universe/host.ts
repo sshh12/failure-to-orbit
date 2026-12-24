@@ -103,6 +103,10 @@ import { dilationOf } from './scheduler';
 import { footprintOf, hangs, type Footing } from './footprint';
 import type { DirectoryPort, PortVessel } from './port';
 
+/** What carries a vessel at rest, by name (`Footing`). */
+type Carriers = Pick<Footing, 'on' | 'by'>;
+const NOTHING: Carriers = { on: [], by: [] };
+
 /** An input of a pilot's seat without its stamp (the host stamps it): controls, the velocity reference, a command. */
 export type SeatInput = { [K in 'controls' | 'reference' | 'command']: Omit<Extract<IslandInput, { kind: K }>, 'tick' | 'accountId' | 'seq'> }['controls' | 'reference' | 'command'];
 
@@ -1466,14 +1470,14 @@ export class UniverseHost {
   }
 
   /** The state of a vessel given in BCI of `bodyId` at `tick`, as a row holds it: at rest (latitude, longitude, altitude) or the centre of mass on its coast. */
-  private rowState(vessel: Vessel, bodyId: string, r: Vec3, v: Vec3, tick: number, on: readonly string[] = []): { landed: boolean; r: Vec3; v: Vec3; foot: Footing | null } {
+  private rowState(vessel: Vessel, bodyId: string, r: Vec3, v: Vec3, tick: number, carriers: Carriers = NOTHING): { landed: boolean; r: Vec3; v: Vec3; foot: Footing | null } {
     if (vessel.hold !== null) {
       const turned = this.frames.orientAt(bodyId, tick / TPS);
       const fixed = quat.rotateInv(turned, r);
       const radius = v3.len(fixed);
       const lat = Math.asin(fixed.z / radius);
       const lon = Math.atan2(fixed.y, fixed.x);
-      const foot = { reach: footprintOf(vessel, vessel.anchor?.qFixed ?? quat.mul(quat.conj(turned), vessel.q), lat, lon), on };
+      const foot = { reach: footprintOf(vessel, vessel.anchor?.qFixed ?? quat.mul(quat.conj(turned), vessel.q), lat, lon), on: carriers.on, by: carriers.by };
       return { landed: true, r: { x: lat, y: lon, z: radius - this.frames.info(bodyId).radius }, v: { x: 0, y: 0, z: 0 }, foot };
     }
     const com = comStateOf(vessel);
@@ -1481,21 +1485,28 @@ export class UniverseHost {
   }
 
   /** What carries a member at rest: the members its island sees under it, and what carried it before and has left the island (it stands there still, or the row says that it does not: `hangs`). */
-  private carriersOf(island: Island, vessel: Vessel): readonly string[] {
-    if (vessel.hold === null) return [];
+  private carriersOf(island: Island, vessel: Vessel): Carriers {
+    if (vessel.hold === null) return NOTHING;
     const now = island.carriersOf(vessel.id);
-    const left = (this.u.vessels.get(vessel.id)?.foot?.on ?? []).filter((id) => !island.member(id) && !now.includes(id));
-    return left.length > 0 ? [...now, ...left].sort() : now;
+    const was = this.u.vessels.get(vessel.id)?.foot ?? NOTHING;
+    const kept = (ids: readonly string[], had: readonly string[]): readonly string[] => {
+      const left = had.filter((id) => !island.member(id));
+      return left.length > 0 ? [...ids, ...left].sort() : ids;
+    };
+    return { on: kept(now.on, was.on), by: kept(now.by, was.by) };
   }
 
   /** What carries a vessel at rest that enters by value, among what rests near it. */
-  private carriersNear(vessel: Vessel, bodyId: string, r: Vec3, tick: number): string[] {
-    if (vessel.hold === null || vessel.anchor === null) return [];
+  private carriersNear(vessel: Vessel, bodyId: string, r: Vec3, tick: number): Carriers {
+    if (vessel.hold === null || vessel.anchor === null) return NOTHING;
     const near = this.u.resting.near(bodyId, r, tick, rowRadius(vessel) + this.u.resting.widestOn(bodyId) + 1);
-    return near.filter((id) => {
+    const out: { on: string[]; by: string[] } = { on: [], by: [] };
+    for (const id of near.sort()) {
       const other = this.farObject(id)?.object.vessel ?? this.islandOfMember(id)?.island.member(id)?.vessel;
-      return other !== undefined && other !== vessel && other.hold !== null && bears(other, vessel);
-    }).sort();
+      const how = other !== undefined && other !== vessel && other.hold !== null ? bears(other, vessel) : null;
+      if (how !== null) (how === 'weight' ? out.on : out.by).push(id);
+    }
+    return out;
   }
 
   private kindOf(vessel: Vessel, crafts: readonly Craft[]): NewVessel['kind'] {
@@ -2104,7 +2115,7 @@ export class UniverseHost {
           const about = v3.addScaled(v.anchor!.rFixed, from, -this.groundRadius(at.object.bodyId, from));
           v.anchor = { rFixed: v3.addScaled(quat.rotate(turn, about), to, this.groundRadius(at.object.bodyId, to)), qFixed: quat.normalize(quat.mul(turn, v.anchor!.qFixed)) };
           at.far.sync(at.object, e.tick);
-          const s = this.rowState(v, at.object.bodyId, v.r, v.v, e.tick, this.u.vessels.get(e.vesselId)?.foot?.on);
+          const s = this.rowState(v, at.object.bodyId, v.r, v.v, e.tick, this.u.vessels.get(e.vesselId)?.foot ?? NOTHING);
           this.u.towSettled(e.vesselId, e.tick, s.r, s.foot);
           this.changedAtRest(e.vesselId, at.clockId);
         }

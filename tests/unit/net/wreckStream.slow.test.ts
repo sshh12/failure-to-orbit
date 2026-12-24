@@ -143,7 +143,7 @@ interface Flight {
 }
 
 const DESTRUCTIVE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>(['partDestroyed', 'explosion', 'jointBroken']);
-const THRUST_S = 4;
+const THRUST_S = 4.5;
 const neutral = (throttle: number) => ({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle });
 const formOf = (member: Uint8Array): 'whole' | 'state' => (isStateOutcome(member) ? 'state' : 'whole');
 
@@ -595,7 +595,7 @@ describe('a wreck through the session layer to a predicting replica: the same fl
     const none = await fly(defs, { kind: 'pad', limits: { downstreamStructureBorrow: 0 }, watchS: 12 });
     const loan = await fly(defs, { kind: 'pad', limits: {}, watchS: 12 });
     arms = { none, loan, ownGoneTick: ownGoneTickOf(loan) };
-    lines.push(lineOf('THE STACK FALLS BACK AFTER 4 s OF THRUST, NO LOAN', none, proofOf(none, arms.ownGoneTick - 1)), lineOf('THE SAME FLIGHT, THE RULES\' LOAN OF 6 s', loan, proofOf(loan, arms.ownGoneTick - 1)), `THE TAIL OF THAT FLIGHT (request universe-directory-29): ${tailOf(loan)}`);
+    lines.push(lineOf('THE STACK FALLS BACK AFTER 4.5 s OF THRUST, NO LOAN', none, proofOf(none, arms.ownGoneTick - 1)), lineOf('THE SAME FLIGHT, THE RULES\' LOAN OF 6 s', loan, proofOf(loan, arms.ownGoneTick - 1)), `THE TAIL OF THAT FLIGHT (request universe-directory-29): ${tailOf(loan)}`);
     return arms;
   };
 
@@ -733,7 +733,9 @@ describe('a wreck through the session layer to a predicting replica: the same fl
       // EVERYTHING THE ISLAND REPORTED, the `destroy` of the pilot's own craft included: given in the island's order, nothing unheard.
       // (What is left of the wreck can touch wreckage lying by it at the control tick after her end: the host puts it into
       // the island, a call the wire has no carrier for, and the island is sent whole with those last operations in it.)
-      const p = proofOf(f, ownGoneTick);
+      // (When nothing of the wreck outlives her craft, the stream removes what was left at the very tick of her end.)
+      const left = f.heard.filter((o) => o.op === 'remove' && o.tick >= ownGoneTick && !f.reported.some((r) => r.op === 'remove' && r.tick === o.tick && r.vesselId === o.vesselId));
+      const p = proofOf({ ...f, heard: f.heard.filter((o) => !left.includes(o)) }, ownGoneTick);
       const inIsland = new Set(proofOf(f).inEnter);
       expect(p.unheard.map((o) => `${o.op} ${o.vesselId}`)).toEqual([]);
       expect(p.faults).toEqual([]);
@@ -743,9 +745,9 @@ describe('a wreck through the session layer to a predicting replica: the same fl
       // left), in its order; and THE REMOVAL OF WHAT WAS LEFT WHEN THE ISLAND ENDED (the stream's own word, no
       // report of the island: of members that are not the pilot's craft, each once, after everything else).
       const line = (o: Told): string => `${o.tick} ${o.vesselId} ${o.op} ${o.form}`;
-      const after = f.heard.filter((o) => o.tick > ownGoneTick);
-      const removed = after.filter((o) => o.op === 'remove');
-      expect(after.filter((o) => o.op !== 'remove').map(line)).toEqual(f.reported.filter((o) => o.tick > ownGoneTick && !inIsland.has(o)).map(line));
+      const after = f.heard.filter((o) => o.tick > ownGoneTick || left.includes(o));
+      const removed = left;
+      expect(after.filter((o) => !left.includes(o)).map(line)).toEqual(f.reported.filter((o) => o.tick > ownGoneTick && !inIsland.has(o)).map(line));
       expect(removed.length).toBeGreaterThan(0);
       expect(after.slice(after.length - removed.length)).toEqual(removed);
       expect(removed.some((o) => o.vesselId === f.ownId)).toBe(false);

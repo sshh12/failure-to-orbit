@@ -181,6 +181,85 @@ export function setPairPreTest(on: boolean): void {
   preTest = on;
 }
 
+/** A query of the second set's pieces begins: none of them stands in the first's frame yet. */
+function begin(B: ColliderSet): void {
+  queryCounters.queries++;
+  if (moved.length < B.pieces.length) {
+    while (moved.length < B.pieces.length) moved.push(newPiece());
+    const grown = new Int32Array(moved.length);
+    grown.set(movedStamp);
+    movedStamp = grown;
+  }
+  stamp++;
+}
+
+/** One pair of pieces of a query, visited when it is closer than `limit`; the limit to go on with. */
+function measure(A: ColliderSet, B: ColliderSet, pose: RelPose, ia: number, ib: number, limit: number, visit: (h: PairHit, moved: Piece) => number): number {
+  if (movedStamp[ib] !== stamp) {
+    transformPiece(B.pieces[ib]!, pose.R, pose.tx, pose.ty, pose.tz, moved[ib]!);
+    movedStamp[ib] = stamp;
+  }
+  queryCounters.piecePairs++;
+  // (A pair an axis shows farther apart than the limit is one the distance would report so: it is not measured.)
+  if (preTest && partedBeyond(A.pieces[ia]!, moved[ib]!, limit)) {
+    queryCounters.parted++;
+    return limit;
+  }
+  const d = pieceDistance(A.pieces[ia]!, moved[ib]!, hit);
+  queryCounters.gjkIterations += hit.iterations;
+  if (!(d <= limit)) return limit;
+  hit.pieceA = ia;
+  hit.pieceB = ib;
+  return visit(hit, moved[ib]!);
+}
+
+/**
+ * WHAT A WALK FOUND, for the walks of the same two sets that follow it: every pair of their pieces that was closer than
+ * `limit` in `pose`, in the order met, with its distance. A pair that stood farther than what the two have moved since
+ * cannot be near now, and is not measured again: the sub-steps of a contact ask for the same few pairs again and again.
+ */
+export interface Near {
+  A: ColliderSet | null;
+  B: ColliderSet | null;
+  pose: RelPose;
+  limit: number;
+  /** Piece of the first, piece of the second, distance. */
+  pairs: number[];
+}
+export const newNear = (): Near => ({ A: null, B: null, pose: newRelPose(), limit: -Infinity, pairs: [] });
+
+/** `near` is to hold what a walk of the two in `pose` finds within `limit` (`foundNear` each pair of it). */
+export function beginNear(near: Near, A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number): void {
+  near.A = A;
+  near.B = B;
+  near.pose.R.set(pose.R);
+  near.pose.tx = pose.tx;
+  near.pose.ty = pose.ty;
+  near.pose.tz = pose.tz;
+  near.limit = limit;
+  near.pairs.length = 0;
+}
+export function foundNear(near: Near, h: PairHit): void {
+  near.pairs.push(h.pieceA, h.pieceB, h.dist);
+}
+
+/** Two measures of one distance agree within this, m. */
+const NEAR_GUARD = 1e-6;
+
+/** `walkPairs` told from `near`: the same visits in the same order. False, and nothing visited: it does not reach that far. */
+export function walkNear(near: Near, A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number): boolean {
+  if (near.A !== A || near.B !== B) return false;
+  // No point of the second set has moved farther against the first than this.
+  let turn = 0;
+  for (let i = 0; i < 9; i++) turn += (pose.R[i]! - near.pose.R[i]!) ** 2;
+  const shift = Math.hypot(pose.tx - near.pose.tx, pose.ty - near.pose.ty, pose.tz - near.pose.tz) + Math.sqrt(turn) * B.radius + NEAR_GUARD;
+  if (!(limit + shift <= near.limit)) return false;
+  begin(B);
+  const { pairs } = near;
+  for (let k = 0; k < pairs.length; k += 3) if (pairs[k + 2]! - shift <= limit) limit = measure(A, B, pose, pairs[k]!, pairs[k + 1]!, limit, visit);
+  return true;
+}
+
 /**
  * Walk the pairs of pieces of two sets that are closer than `limit` (their bounding spheres first, then the
  * pieces): `visit` is given each such pair with its distance, normal and closest points and returns the limit
@@ -190,14 +269,7 @@ export function setPairPreTest(on: boolean): void {
  */
 export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: number, visit: (h: PairHit, moved: Piece) => number): void {
   if (A.pieces.length === 0 || B.pieces.length === 0) return;
-  queryCounters.queries++;
-  if (moved.length < B.pieces.length) {
-    while (moved.length < B.pieces.length) moved.push(newPiece());
-    const grown = new Int32Array(moved.length);
-    grown.set(movedStamp);
-    movedStamp = grown;
-  }
-  stamp++;
+  begin(B);
   const R = pose.R;
   const sa = A.spheres;
   const sb = B.spheres;
@@ -223,25 +295,7 @@ export function walkPairs(A: ColliderSet, B: ColliderSet, pose: RelPose, limit: 
     const la = A.left[na]!;
     const lb = B.left[nb]!;
     if (la < 0 && lb < 0) {
-      const ia = -1 - la;
-      const ib = -1 - lb;
-      if (movedStamp[ib] !== stamp) {
-        transformPiece(B.pieces[ib]!, R, pose.tx, pose.ty, pose.tz, moved[ib]!);
-        movedStamp[ib] = stamp;
-      }
-      queryCounters.piecePairs++;
-      // (A pair an axis shows farther apart than the limit is one the distance would report so: it is not measured.)
-      if (preTest && partedBeyond(A.pieces[ia]!, moved[ib]!, limit)) {
-        queryCounters.parted++;
-        continue;
-      }
-      const d = pieceDistance(A.pieces[ia]!, moved[ib]!, hit);
-      queryCounters.gjkIterations += hit.iterations;
-      if (d <= limit) {
-        hit.pieceA = ia;
-        hit.pieceB = ib;
-        limit = visit(hit, moved[ib]!);
-      }
+      limit = measure(A, B, pose, -1 - la, -1 - lb, limit, visit);
       continue;
     }
     if (top + 2 > stackA.length) throw new Error('walkPairs: the collider trees are deeper than the traversal stack');

@@ -125,17 +125,20 @@ function freeStand(u: UniverseCore, pad: PadRec, pile: readonly VesselRec[], rad
 /**
  * TOW a craft nobody sits in to the pad's parking row, WITH ALL IT STANDS ON AND ALL THAT STANDS ON IT, as they stand: a
  * loaded truck arrives loaded. Every island that shows one of them lets its copy go first, and a member of an island is
- * taken out of it. Returns the ids of what was towed: none when the pile cannot be moved now (one of it moves, is boarded or stands on a pad of its own, or
- * another island has committed it): it stays where it stands, and the range looks again a second later.
+ * taken out of it. Returns the ids of what was towed: none when the pile cannot be moved now (one of it moves, is boarded or
+ * stands on a pad of its own, another island has committed it, or there is no room): it stays where it stands, and the range
+ * looks again a second later. `unseat`: who sits in it is put out of the seat, once nothing else is in the way.
  */
-function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): string[] {
+function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number, unseat = false): string[] {
   const pile = pileOf(u, rec);
-  if (pile.some((m) => m.pad !== null || m.headTick > tick || u.pilotsAboard(m.id, true).length > 0 || (m.reservation?.committed ?? false) || u.busy.has(m.id))) return [];
+  if (pile.some((m) => m.pad !== null || m.headTick > tick || (m.reservation?.committed ?? false) || u.busy.has(m.id))) return [];
   // (The one at the bottom goes to the stand, the others keep their places about it.)
   const base = pile.find((m) => m.foot === null || m.foot.on.length === 0) ?? rec;
   const from = { bodyId: pad.bodyId, latitude: base.x, longitude: base.y };
   const to = freeStand(u, pad, pile, Math.max(...pile.map((m) => distanceFrom(u, from, m.x, m.y) + m.radius)));
   if (!to) return [];
+  if (unseat) for (const m of pile) for (const p of u.pilotsAboard(m.id, true)) endSeat(u, p.accountId, true);
+  if (pile.some((m) => u.vessels.get(m.id) !== m || u.pilotsAboard(m.id, true).length > 0)) return [];
   for (const m of pile) if (m.status !== 'passive' && !toPassive(u, m.id)) return [];
   const islands = [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const m of pile) for (const island of islands) if (island.copies.has(m.id)) releaseCopy(u, island, m.id, 'parted');
@@ -147,7 +150,9 @@ function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number): string
     // (The pad's ground is level: the height over the reference sphere stays, and the host that holds the vessels states it
     // exactly. Nothing is turned: the footprints stay, and what stands on what.)
     const at = { x: to.latitude + (m.x - from.latitude), y: to.longitude + (m.y - from.longitude) * wider, z: m.z };
-    u.setState(m, Math.max(m.headTick, tick), m.bodyId, true, at, { x: 0, y: 0, z: 0 }, m.foot);
+    // (What it only touched from the side stays behind.)
+    const foot = m.foot === null ? null : { ...m.foot, by: m.foot.by.filter((id) => pile.some((o) => o.id === id)) };
+    u.setState(m, Math.max(m.headTick, tick), m.bodyId, true, at, { x: 0, y: 0, z: 0 }, foot);
     m.restSinceTick = null;
     u.chains.delete(m.id);
     u.indexPassive(m);
@@ -214,8 +219,7 @@ export function recoverResting(u: UniverseCore): string[] {
       if (clearAway(u, rec)) out.push(rec.id);
       continue;
     }
-    for (const m of pileOf(u, rec)) for (const p of u.pilotsAboard(m.id, true)) endSeat(u, p.accountId, true);
-    out.push(...tow(u, rec, pad, now));
+    out.push(...tow(u, rec, pad, now, true));
   }
   return out;
 }

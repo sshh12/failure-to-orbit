@@ -19,6 +19,10 @@ import { craft, lowOrbit, STATION } from './scenes';
 const DECK = { size: 18, thick: 0.6 };
 const CRATE = 2;
 const SLED: [number, number, number] = [6, 6, 0.6];
+/** A flight deck of plates side by side, and at its far end a kerb. */
+const RUNWAY = { size: [40, 300, 4] as [number, number, number], plate: 15, kerb: 0.5 };
+/** What comes down on it: 0.4 m high, and 2.5. */
+const HEIGHTS = { 'test-slab': 0.4, 'test-box': 2.5 };
 
 /** The library with a deck, a crate and two sleds, one that stands 6 m/s and one that stands 1: one box each. */
 function withBoxes(base: DefLibrary): DefLibrary {
@@ -41,8 +45,16 @@ function withBoxes(base: DefLibrary): DefLibrary {
       'test-crate': box('test-crate', 2_000, [CRATE, CRATE, CRATE]),
       'test-sled': box('test-sled', 2_000, SLED),
       'test-thin-sled': box('test-thin-sled', 2_000, SLED, 1),
+      ...Object.fromEntries(Object.entries(HEIGHTS).map(([id, high]) => [id, box(id, 20_000, [2.5, 6, high], 10)])),
+      'test-runway': {
+        ...box('test-runway', 3e6, RUNWAY.size, 50),
+        collision: [
+          ...Array.from({ length: RUNWAY.size[1] / RUNWAY.plate }, (_, k) => ({ kind: 'box' as const, centre: [0, (k + 0.5) * RUNWAY.plate - RUNWAY.size[1] / 2, 0] as [number, number, number], size: [RUNWAY.size[0], RUNWAY.plate, RUNWAY.size[2]] as [number, number, number] })),
+          { kind: 'box', centre: [0, RUNWAY.size[1] / 2 - 0.5, (RUNWAY.size[2] + RUNWAY.kerb) / 2], size: [RUNWAY.size[0], 1, RUNWAY.kerb] },
+        ],
+      },
     },
-    vehicles: { ...base.vehicles, ...Object.fromEntries(['test-deck', 'test-crate', 'test-sled', 'test-thin-sled'].map((id) => [id, vehicle(id)])) },
+    vehicles: { ...base.vehicles, ...Object.fromEntries(['test-deck', 'test-crate', 'test-sled', 'test-thin-sled', 'test-runway', ...Object.keys(HEIGHTS)].map((id) => [id, vehicle(id)])) },
   };
 }
 
@@ -254,5 +266,57 @@ describe('a crate that comes down onto a deck at speed along it', () => {
   });
   it('is destroyed at the touch when it sinks faster than its tolerance', () => {
     expect(land(8, 1).lost.some((id) => id.startsWith('crate/'))).toBe(true);
+  });
+});
+
+describe('a craft that comes down on a long flight deck of many plates', () => {
+  /** True when it is whole after `seconds`: put down `along` the deck, its nose `pitch` degrees up, or on the bare ground. */
+  const whole = (vehicle: keyof typeof HEIGHTS, on: 'deck' | 'ground', sink: number, across: number, along: number, pitch: number, seconds = 1): boolean => {
+    const island = islandAt(s, 'moon');
+    const top = on === 'deck' ? RUNWAY.size[2] : 0;
+    if (on === 'deck') {
+      const deck = boxAt(island, 'moon', 'test-runway', 'runway', 0, top / 2);
+      deck.hold = 'ground';
+      deck.surface = 'landed';
+    }
+    const lean = (pitch * Math.PI) / 180;
+    const c = boxAt(island, 'moon', vehicle, 'craft', along, top + HEIGHTS[vehicle] / 2 + 3 * Math.sin(lean) + 0.02);
+    const up = v3.normalize(c.r);
+    c.q = quat.normalize(quat.mul(c.q, quat.fromAxisAngle({ x: 1, y: 0, z: 0 }, lean)));
+    c.v = v3.add(v3.addScaled(c.v, up, -sink), v3.scale(v3.normalize(v3.cross(s.system.body('moon').spin, up)), across));
+    for (let i = 0; i < seconds * 120; i++) for (const e of island.step().events) if (e.type === 'partDestroyed' && e.partId.startsWith('craft/')) return false;
+    return true;
+  };
+
+  for (const vehicle of Object.keys(HEIGHTS) as (keyof typeof HEIGHTS)[])
+    it(`one ${HEIGHTS[vehicle]} m high is whole wherever it touches, at 15, 40 and 80 m/s along the deck, level or nose up, as on the ground`, () => {
+      const lost: string[] = [];
+      for (const on of ['deck', 'ground'] as const)
+        for (const across of [15, 40, 80])
+          for (const [sink, pitch] of [[2, 0], [2, 3], [7, 0]] as const)
+            for (let k = 0; k < 5; k++) if (!whole(vehicle, on, sink, across, -120 + 3.1 * k, pitch)) lost.push(`${on} ${across} m/s, sinking ${sink}, ${pitch} deg, place ${k}`);
+      expect(lost).toEqual([]);
+    });
+
+  it('it is destroyed when it runs into the kerb at the end of the deck, and when it sinks too fast', () => {
+    expect(whole('test-slab', 'deck', 0.5, 40, 110, 0, 2)).toBe(false);
+    expect(whole('test-box', 'deck', 0.5, 40, 110, 0, 2)).toBe(false);
+    expect(whole('test-slab', 'deck', 12, 40, 0, 0)).toBe(false);
+  });
+});
+
+describe('what stands beside another vessel', () => {
+  it('a crate that touches it from the side is not carried by it; one on its deck is', () => {
+    const island = islandAt(s, 'moon');
+    for (const [id, vehicle, east, height] of [
+      ['deck', 'test-deck', 0, DECK.thick / 2],
+      ['above', 'test-crate', 0, DECK.thick + CRATE / 2],
+      ['beside', 'test-crate', DECK.size / 2 + CRATE / 2 + 0.004, CRATE / 2],
+    ] as const)
+      boxAt(island, 'moon', vehicle, id, east, height);
+    for (let i = 0; i < 12 * 120; i++) island.step();
+    expect(island.carriersOf('above')).toEqual({ on: ['deck'], by: [] });
+    expect(island.carriersOf('beside')).toEqual({ on: [], by: ['deck'] });
+    expect(island.carriersOf('deck')).toEqual({ on: [], by: ['beside'] });
   });
 });

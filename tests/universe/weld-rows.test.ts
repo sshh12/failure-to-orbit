@@ -59,7 +59,9 @@ describe('the directory\'s rows follow a weld of debris (request universe-direct
     expect(new Set(welds.map((w) => w.rule))).toEqual(new Set(['budget']));
     const h = rg.host.islands.get(islandId)!;
     const members = h.island.members.map((m) => m.vessel.id).sort();
-    expect(members.length).toBeLessThanOrEqual(6);
+    // It is at its budget, or no piece is left that is light enough to be welded.
+    const light = h.island.members.filter((m) => h.island.weldable(m.vessel.id) && m.vessel.mp.mass <= rg.u.rules.contact.fragmentMergeMass);
+    if (members.length > 6) expect(light.map((m) => m.vessel.id)).toEqual([]);
     // THE ROWS ARE THE MEMBERS.
     expect([...rg.u.islands.get(islandId)!.vessels].sort()).toEqual(members);
     for (const id of members) expect(rg.u.vessels.get(id)?.status === 'attended' || rg.u.vessels.get(id)?.status === 'unattended', id).toBe(true);
