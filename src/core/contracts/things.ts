@@ -35,8 +35,8 @@ export type MayUse = (account: AccountId, thing: { owner: OwnerId | null; access
  * vehicle (a tower, a room) lets anybody in, but nobody else carries it away.
  */
 export const DEFAULT_ACCESS: Record<VehicleKind, Access> = {
-  launcher: { use: 'crew', take: 'owner', edit: 'owner' },
-  spacecraft: { use: 'crew', take: 'owner', edit: 'owner' },
+  launcher: { use: 'crew', take: 'crew', edit: 'owner' },
+  spacecraft: { use: 'crew', take: 'crew', edit: 'owner' },
   aircraft: { use: 'crew', take: 'crew', edit: 'owner' },
   ground: { use: 'crew', take: 'crew', edit: 'owner' },
   sea: { use: 'crew', take: 'crew', edit: 'owner' },

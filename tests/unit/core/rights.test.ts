@@ -7,11 +7,13 @@ const crew = (id: string, members: Crew['members']): Crew => ({ format: 1, id, n
 const crews = crewView([crew('crew-1', { ann: 'lead', ben: 'member' }), crew('crew-2', { cat: 'lead' })]);
 
 describe('rights over what somebody owns', () => {
-  it('lets the owner and the crew mates use a craft, and nobody else, whatever kind it is', () => {
+  it('lets the owner and the crew mates use a craft and fly it, and nobody else, whatever kind it is', () => {
     for (const kind of ['launcher', 'spacecraft', 'aircraft', 'ground', 'sea'] as const) {
       const mine = { owner: 'ann', access: DEFAULT_ACCESS[kind] };
       expect(mayUse('ann', mine, 'use', crews)).toBe(true);
       expect(mayUse('ben', mine, 'use', crews)).toBe(true);
+      expect(mayUse('ben', mine, 'take', crews)).toBe(true);
+      expect(mayUse('ben', { ...mine, owner: 'crew-1' }, 'take', crews)).toBe(true);
       expect(mayUse('cat', mine, 'use', crews)).toBe(false);
       expect(mayUse('dan', mine, 'take', crews)).toBe(false);
       expect(mayUse('ben', mine, 'edit', crews)).toBe(false);
@@ -26,7 +28,7 @@ describe('rights over what somebody owns', () => {
   });
 
   it('keeps for the leads of a crew what the crew keeps for its owner', () => {
-    const ship = { owner: 'crew-1', access: DEFAULT_ACCESS.launcher };
+    const ship = { owner: 'crew-1', access: { ...DEFAULT_ACCESS.launcher, take: 'owner' as const } };
     expect(mayUse('ann', ship, 'take', crews)).toBe(true);
     expect(mayUse('ben', ship, 'take', crews)).toBe(false);
     expect(mayUse('ben', ship, 'use', crews)).toBe(true);

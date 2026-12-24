@@ -293,10 +293,18 @@ export type WallDef = {
   | { kind: 'disc'; at: Vec3Tuple; out: Vec3Tuple; up: Vec3Tuple; radius: number }
 );
 
+/** `sense`: a mirrored use turns the other way round, as in a mirror (gear legs, doors); 'same' keeps the turn (steering). */
+export type JointSource = JointDef & { sense?: 'same' };
+
+/** Left out: hands in the lap, feet hanging, a back that stands up straight. */
+export type StationSource = Omit<StationDef, 'hands' | 'feet' | 'back'> & Partial<Pick<StationDef, 'hands' | 'feet' | 'back'>>;
+
 /** things/<id>/form.json */
-export interface FormSource extends Partial<Omit<FormDef, 'id' | 'envelope' | 'drive'>> {
+export interface FormSource extends Partial<Omit<FormDef, 'id' | 'envelope' | 'joints' | 'stations' | 'drive'>> {
   id: string;
   envelope: { min: Vec3Tuple; max: Vec3Tuple };
+  joints?: JointSource[];
+  stations?: StationSource[];
   kits?: KitUse[];
   walls?: WallDef[];
   /** Any flat simple outline, with holes; the loader cuts it into convex patches. */
@@ -328,12 +336,15 @@ export interface LookPieceSource {
   args: Record<string, unknown>;
 }
 
+/** The same entry as a kit writes it: any number or flag in it may be given by a parameter. */
+export type InKit<T> = T extends number ? Num : T extends boolean ? T | string : T extends object ? { [K in keyof T]: InKit<T[K]> } : T;
+
 /** data/defs/kits/<id>.json */
 export interface KitDef {
   id: string;
   /** name -> default; an unknown name in `args` is refused. */
   params: Record<string, number | string | boolean | null>;
-  form?: Omit<FormSource, 'id' | 'envelope'>;
+  form?: InKit<Omit<FormSource, 'id' | 'envelope'>>;
   look?: LookPieceSource[];
 }
 

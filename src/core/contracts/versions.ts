@@ -1,8 +1,8 @@
 /**
- * The version of the wire protocol, and the form of what outlives a build.
+ * The form of what outlives a build.
  *
  * Bytes of flights under way (islands, checkpoints, journals) are read by the build family that wrote them only; their
- * versions stand with their codecs. What rests is stored as a document that names everything it holds, so a later build
+ * versions stand with their codecs, and the wire protocol's with its messages (./net.ts). What rests is stored as a document that names everything it holds, so a later build
  * reads it: every kind has a format number and one function a step, and that is the only place where an old form is read.
  */
 import type { StationState } from './control';

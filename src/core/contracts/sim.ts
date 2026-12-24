@@ -392,6 +392,8 @@ export interface VesselSnapshot {
     maxForce: number;
     /** 0..1 submerged volume fraction (water). */
     waterSubmersion: number;
+    /** What it lies, rolls or slides on, strongest first, at most 4. Worked out by whoever steps the vessel, never sent. */
+    groups?: ContactGroup[];
   };
   /** Sun visibility fraction at the vessel (0 in umbra .. 1 in full light). */
   sunVisibility: number;
@@ -731,6 +733,14 @@ export interface MilestoneRecord {
   data: Record<string, number>;
 }
 
+/** A lasting contact, for sound and dust: a class of data/defs/surfaces.json, N, m/s, and the place in VES axes. */
+export interface ContactGroup {
+  surface: string;
+  normalForce: number;
+  slideSpeed: number;
+  pos: Vec3;
+}
+
 interface EventBase {
   ut: number;
   vesselId: string;
@@ -779,6 +789,31 @@ export type SimEvent =
   | (EventBase & { type: 'milestone'; milestone: MilestoneRecord })
   | (EventBase & { type: 'missionFailed'; reason: string })
   | SimEventV2;
+
+/**
+ * A blow against ground, town, ship or vessel: the strongest of a pair within 0.1 s, energies summed. Joins `SimEvent` in
+ * place of `touchdown` and `collision` when the damage law that makes it does.
+ */
+export interface ImpactEvent extends EventBase {
+  type: 'impact';
+  /** The other vessel; null = the ground, water or a fixture. */
+  other: string | null;
+  posVes: Vec3;
+  normalVes: Vec3;
+  /** m/s, along the normal and across it. */
+  normalSpeed: number;
+  slideSpeed: number;
+  /** J: reduced mass x normal speed squared / 2. */
+  energy: number;
+  /** Surface classes of what was hit and of what hit it. */
+  surface: string;
+  own: string;
+  partId: string;
+  /** Impact zone of the part; its damage by this blow: under 0.3 marks, from 1 the zone is lost. */
+  zone: string;
+  damage: number;
+  wet: boolean;
+}
 
 /**
  * The events added by v2, all members of `SimEvent`. `activeVesselChanged`,
