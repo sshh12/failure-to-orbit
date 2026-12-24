@@ -19,7 +19,7 @@ import type { StoredUniverse, UniverseStorage, UniverseTimeSource } from '@/core
 import type { Vec3 } from '@/core/math/vec3';
 import { assembleFrame, encodeMessage, HandleTableOut } from '@/net';
 import { createBodySystem } from '@/sim/bodies/bodySystem';
-import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/expiry';
+import { anchorCraft, expiryOf, sweep, sweepDue } from '@/universe/keep';
 import { isCraft, isStructure } from '@/universe/kinds';
 import type { PrepareAnswer, PrepareRequest } from '@/universe/prepared';
 import { CensusBook, clockMessageOf, DirectoryDocuments, nameInfoOf, padsMessageOf, presenceOf, rulesOf, shipIdsOf, shipsOf, TakeJoin, timeResultOf, type FeedLine, type ShipFigures, type StreamTake } from '@/universe/messages';
@@ -845,7 +845,7 @@ export class DirectoryCore implements DirectoryDoor {
     this.documents.sweeps++;
     this.documents.swept += sweptNow;
     u.flush();
-    if (sweptNow > 0 || report.lapsed.length > 0 || report.pressured.length > 0) this.deps.log('sweep-before-document', { what, removed: report.removed, lapsed: report.lapsed, pressured: report.pressured.length, accountsDeleted: report.accountsDeleted.length });
+    if (sweptNow > 0) this.deps.log('sweep-before-document', { what, removed: report.removed, accountsDeleted: report.accountsDeleted.length });
     return sweptNow;
   }
 

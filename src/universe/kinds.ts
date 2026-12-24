@@ -29,8 +29,5 @@ export const kindOf = (u: Defs, vehicleId: string): VehicleKind | null => u.defs
 /** A craft that is built to stay: it has its own retention and quota. */
 export const isStructure = (u: Defs, c: Craft): boolean => kindOf(u, c.vehicleId) === 'structure' && isCraft(u, c);
 
-/** A vessel with a structure in it is one, with everything docked to it. */
-export const hasStructure = (u: Defs, rec: Pick<VesselRec, 'crafts'>): boolean => rec.crafts.some((c) => isStructure(u, c));
-
 /** The kinds that stand on a launch pad and fly from it. The others start where they are kept. */
 export const fliesFromPad = (kind: VehicleKind | null): boolean => kind === null || kind === 'launcher' || kind === 'spacecraft' || kind === 'structure';

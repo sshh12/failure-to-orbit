@@ -22,12 +22,13 @@ import { acceptInput, planIslands } from './scheduler';
 import { reanchor, scheduleTick } from './clock';
 import { cohortClock, companyChanged, localState, planClock, RESUME_WINDOW, settleCarry, touchClock } from './clockPlan';
 import { UniverseCore, type NewVessel, type UniverseDeps } from './core';
-import { abandon, noteOutage, removeVessel, sweep, sweepDue, type SweepReport } from './expiry';
+import { abandon, noteOutage, sweep, sweepDue, type SweepReport } from './keep';
 import { absorb, appeared, completeMerge, decideMerge, fenceIsland, refusedCall, reportIsland, reportReduced, splitIsland, toPassive, toReduced, type VesselReport } from './islands';
 import { bornInIsland, dock, seatFollows, shipsBroken, undock, weld, type BornVessel, type Piece, type ShipBreak } from './lineage';
 import type { Footing } from './footprint';
 import { goBack, type LastPlace } from './grounded';
 import { VesselRec, type ClockRec, type IslandRec, type MovedShip, type PadPoint, type PilotRec, type TimeAnswer, type VehicleFacts } from './records';
+import { removeVessel } from './removal';
 import { awaitsPilots, connect, endPilotHolds, endSeat, handsOn, hasHands, holdForPilots, releasePilotHold, seatPilot, socketBack, socketLost, type SeatAnswer } from './sessions';
 import { timeRequest } from './timeRules';
 
@@ -314,7 +315,7 @@ export class Universe extends UniverseCore {
   /**
    * THE SHIPS THAT ENDED, OR STOPPED BEING THE ACCOUNT'S, WHILE ITS PILOT WAS NOT ABOARD (15.5: removal "is shown as
    * such, with its reason"), with the reason and the wall time, NEWEST FIRST. Kept until the session that began with
-   * it stated ends (a resume states it again), and one that lapsed and is still nobody's for as long as it is; at most
+   * it stated ends (a resume states it again), and one that somebody took and gave up for as long as it is nobody's; at most
    * `WIRE_CONSTANTS.removedShipsMax`, the oldest dropped. One the account boarded again is its own, and not in the list.
    * `ShipsMessage.removed`.
    */

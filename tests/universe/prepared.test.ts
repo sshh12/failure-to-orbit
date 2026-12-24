@@ -98,6 +98,7 @@ describe('a vehicle ordered to stand ready', () => {
     expect(rg.u.attach('bob', crew.vesselId).ok).toBe(true);
     expect(texts(rg, 'cat')).toEqual([`BOB has boarded your Ready on pad ${crew.padId}`]);
     expect(rg.u.vessel(crew.vesselId)!.crafts[0]!.ownerId).toBe('bob');
+    expect(rg.u.removedWhileAway('cat')).toEqual([]);
     expect(rg.u.leave('bob').ok).toBe(true);
     expect(rg.u.vessel(crew.vesselId)!.crafts[0]!.ownerId).toBe('cat');
     expect(stateOf(rg, crew.padId)).toMatchObject({ state: 'prepared', accountId: 'cat', access: 'crew' });

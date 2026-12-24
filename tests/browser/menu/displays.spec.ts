@@ -225,7 +225,7 @@ test('an online owner: My Ships and the rules say "kept while online" as the sto
   const rebuilds = (await hooks(page)).rebuilds;
   await page.evaluate(() => {
     const store = window.__shell!.fixture.stores.ships as unknown as { get(): { vesselId: string; expiry: object }[]; set(v: unknown): void };
-    store.set(store.get().map((s) => (s.vesselId === 'ship-2' ? { ...s, expiry: { atWallMs: Date.now() + 20 * 3600_000, rule: 'pressureFloor', reasonText: 'Kept after its owner was last seen (shortened: the universe is nearly full)', protectedBy: null } } : s)));
+    store.set(store.get().map((s) => (s.vesselId === 'ship-2' ? { ...s, expiry: { atWallMs: Date.now() + 20 * 3600_000, rule: 'craftRetention', reasonText: 'Kept after its owner was last seen', protectedBy: null } } : s)));
   });
   const row2 = page.locator('[data-focus="ship-ship-2"] .sh-row-right');
   await expect(row2).toContainText(/20\sh/);

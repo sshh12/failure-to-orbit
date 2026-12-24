@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { StoredUniverse } from '@/core/contracts/universe';
+import { expiryOf } from '@/universe/keep';
 import { DirectoryDocuments } from '@/universe/messages';
 import { padsOf } from '@/universe/pads';
 import { HEAVY_FACTS, TPS, circular, fly, heavyCrowd, heavyRequest, pick, rig, rulesWith, ship, type Rig } from './fixtures';
@@ -232,7 +233,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     rg.wait(5);
     rg.u.sweep();
     rg.effects();
-    const parkedDate = rg.u.vessel('parked')!.expiresWallMs;
+    const parkedDate = expiryOf(rg.u, rg.u.vessel('parked')!).atWallMs;
     const eveSeen = rg.u.accounts.get('eve')!.lastSessionWallMs;
     expect(parkedDate).not.toBeNull();
     const hours = 3;
@@ -240,7 +241,7 @@ describe('the directory restored from its store (15.4; review 1, finding 3)', ()
     expect(back.u.restarted(false)).toBe(hours * 3_600_000);
     // U19: nothing expires because the universe was down. Every date and every "last seen" moved by the outage.
     expect(back.u.accounts.get('eve')!.lastSessionWallMs).toBe(eveSeen + hours * 3_600_000);
-    expect(back.u.vessel('parked')!.expiresWallMs).toBe(parkedDate! + hours * 3_600_000);
+    expect(expiryOf(back.u, back.u.vessel('parked')!).atWallMs).toBe(parkedDate! + hours * 3_600_000);
     expect(back.u.sweep().removed).toEqual([]);
     // Nobody resumes. The resume window and the grace pass (in up-time, from the restart).
     back.wait(back.u.rules.time.resumeWindow + back.u.rules.disconnect.reconnectGrace + 1);

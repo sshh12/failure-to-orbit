@@ -11,12 +11,12 @@ import type { IslandInput } from '@/sim/island';
 import { admitUnder, beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
 import type { UniverseCore } from './core';
-import { isLost, removeVessel } from './expiry';
-import { hasCraft } from './kinds';
 import { watchFate } from './fates';
 import { sameFoot, type Footing } from './footprint';
 import { sendHome } from './homecoming';
+import { hasCraft } from './kinds';
 import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
+import { isLost, removeVessel } from './removal';
 import { rescreenAgainst } from './screening';
 
 /** What an island says about one of its vessels at the tick it reports. */
@@ -303,14 +303,8 @@ export function toPassive(u: UniverseCore, vesselId: string, allowAttended = fal
   return true;
 }
 
-/**
- * 15.5: debris is kept `debrisRetention` "after it leaves every island", a landed wreck `wreckRetention`: the
- * wall time those count from is the moment the row goes passive, not the moment it came into being (a piece
- * that stayed beside its ship for hours is not removed by the first sweep after it parts). A row with a command
- * part counts from its owner's last session, or from the lapse: nothing here.
- */
+/** What is kept from when it was left counts from here: a piece that stayed beside its ship for hours does not go in the first sweep after it parts. */
 function leftEveryIsland(u: UniverseCore, rec: VesselRec): void {
-  if (hasCraft(u, rec)) return;
   rec.expiryBaseWallMs = u.wall;
 }
 

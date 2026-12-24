@@ -16,7 +16,7 @@ the Moon are full size and the right distance apart, and no loading screen stand
 - **True scale.** Real elevation data under the launch sites and over the whole Moon. The ground you see is the ground you hit.
 - **Real flight.** Staging, drag, reentry heating, patched-conic orbits, maneuver nodes and time warp. A bad ascent breaks the ship.
 - **One shared universe.** The server owns every ship, so two pilots can meet, dock or collide, and a ship you leave in
-  orbit is kept for up to 14 days after your last visit.
+  orbit is yours for 180 days after your last visit.
 - **Eight craft and two spaceports**, from a small probe to a three-stage lunar stack with a lander.
 - **No engine.** The renderer is written directly on WebGPU: scattering atmosphere, volumetric clouds, a wave-spectrum ocean.
 

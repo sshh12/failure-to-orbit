@@ -282,7 +282,7 @@ function airScenario(seed: number): Scenario {
 
 /** Rules of a small universe under pressure: debris of minutes, a cap of a few rows, a short reconnect grace. */
 const LONG_RULES = rulesWith({
-  expiry: { craftRetention: 7200, debrisRetention: 45, wreckRetention: 45, sweepInterval: 1, lobbyObjectCap: 16, pressureStart: 0.5, pressureFloor: 20, pressureFloorSingleSession: 20, pressureNotice: 5 },
+  expiry: { craftRetention: 7200, debrisRetention: 45, wreckRetention: 45, sweepInterval: 1, lobbyObjectCap: 16, pressureStart: 0.5, pressureFloor: 20 },
   disconnect: { reconnectGrace: 30 },
 });
 

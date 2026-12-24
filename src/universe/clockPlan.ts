@@ -24,7 +24,7 @@ import { chainPatchAt, chainStateAt, orbitApproaches, type Approach } from '@/si
 import { linked, partyOf } from './access';
 import { limit, newClock, reanchor, scheduleTick, upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
-import { isLost, removeVessel } from './expiry';
+import { isLost, removeVessel } from './removal';
 import { armFateTimer, repaceFrom } from './fates';
 import { dissolveIsland, handOver, islandInput, islandPilots, joinDistance, openIsland, stamp } from './islands';
 import { dropQueued } from './pads';

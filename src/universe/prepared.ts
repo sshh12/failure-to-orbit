@@ -14,7 +14,7 @@ import type { BoardAccess, PadClass } from '@/core/contracts/net';
 import { craftToFly, linked, thingOf } from './access';
 import { upMsAtTick } from './clock';
 import type { UniverseCore } from './core';
-import { giveTo, lapse, slotRefusal } from './expiry';
+import { giveTo, takeOver } from './keep';
 import { isCraft } from './kinds';
 import { PAD_STAY, admitLaunch, cycleTicks, fits, intervalOf, padRefusal, padsOf, rollBack, setStay, standOnPad, standsOnPad, stayUntil, timerKey, usablePads, writeInterval, armInterval } from './pads';
 import { sessionOf } from './principal';
@@ -153,11 +153,11 @@ export function staysPrepared(u: UniverseCore, rec: VesselRec, pad: PadRec, inte
   return true;
 }
 
-/** A craft that is nobody's, stands on no pad's booking and can be flown: whoever boards it owns it. */
+/** A craft that is nobody's, or whose owner's date has passed, stands on no pad's booking and can be flown: whoever boards it owns it. */
 export const isUnclaimed = (u: UniverseCore, rec: VesselRec): boolean =>
   rec.status !== 'tombstone' && rec.crafts.every((c) => thingOf(u, rec, c).owner === null) && rec.crafts.some((c) => c.command) && u.pilotsAboard(rec.id, true).length === 0 && intervalOf(u, rec) === null;
 
-/** A ship an account lost is still where it was left, and nobody's. */
+/** A ship an account lost is still there, and nobody's. */
 export function isBoardable(u: UniverseCore, lost: { vesselId: string; craftId: string }): boolean {
   const rec = u.vessels.get(lost.vesselId);
   return rec !== undefined && rec.crafts.some((c) => c.craftId === lost.craftId) && isUnclaimed(u, rec);
@@ -168,29 +168,17 @@ export function isBoardable(u: UniverseCore, lost: { vesselId: string; craftId: 
  * owns by whoever comes. Null: nothing changes hands (`access.craftToFly` says whether they may sit in it all the same).
  * The answer makes the craft theirs, and can be taken back when the seat is refused after all.
  */
-export function claim(u: UniverseCore, pilot: PilotRec, rec: VesselRec): { ok: true; undo(): void } | { ok: false; reason: string } | null {
+export function claim(u: UniverseCore, pilot: PilotRec, rec: VesselRec): ReturnType<typeof takeOver> | null {
   if (craftToFly(u, rec, pilot.accountId)?.ownerId === pilot.accountId) return null;
-  const crafts = rec.crafts.filter((c) => isCraft(u, c));
   const found = intervalOf(u, rec);
   if (found) {
     const { ready } = found.interval;
-    if (u.pilotsAboard(rec.id, true).length > 0 || !crafts.some((c) => c.command)) return null;
+    if (u.pilotsAboard(rec.id, true).length > 0 || !rec.crafts.some((c) => c.command)) return null;
     if (found.interval.phase !== 'prepared' || !ready) return null;
     if (ready.access === 'owner') return { ok: false, reason: 'Only its owner may board it' };
     if (ready.access === 'crew' && !(ready.ownerId !== null && linked(u, ready.ownerId, pilot.accountId))) return { ok: false, reason: 'Only its owner and the pilots linked with them may board it' };
   } else if (!isUnclaimed(u, rec)) return null;
-  // (Past its date and not swept yet: its owner lost it by the date, not to whoever comes now.)
-  else for (const c of rec.crafts) if (c.ownerId !== null) lapse(u, rec, c);
-  const before = rec.crafts.map((c) => c.ownerId);
-  for (const c of crafts) {
-    const full = slotRefusal(u, pilot.accountId, c.vehicleId);
-    if (full !== null) {
-      rec.crafts.forEach((x, i) => giveTo(u, rec, x, before[i]!));
-      return { ok: false, reason: full };
-    }
-    giveTo(u, rec, c, pilot.accountId);
-  }
-  return { ok: true, undo: () => rec.crafts.forEach((x, i) => giveTo(u, rec, x, before[i]!)) };
+  return takeOver(u, rec, pilot.accountId);
 }
 
 /** A pilot has taken the seat of a prepared vehicle: the pad is occupied, and the longest stay with a pilot aboard begins. */

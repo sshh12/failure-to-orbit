@@ -91,10 +91,10 @@ describe('UniverseRules: the default document', () => {
     }
     // 15.5
     expect([r.expiry.craftRetention, r.expiry.structureRetention, r.expiry.shipSlots, r.expiry.structureSlots]).toEqual([180 * DAY, 365 * DAY, 30, 200]);
-    expect([r.expiry.debrisRetention, r.expiry.debrisPerAccount, r.expiry.unownedPerSoi, r.expiry.wreckRetention]).toEqual([2 * 3600, 24, 5000, 2 * 3600]);
+    expect([r.expiry.debrisRetention, r.expiry.debrisPerAccount, r.expiry.unownedPerSoi, r.expiry.wreckRetention]).toEqual([2 * 3600, 24, 5000, 7 * DAY]);
     expect(r.expiry.lostDistance).toBe(100 * 149_597_870_700);
     expect([r.expiry.arcRetention, r.expiry.accountRetention, r.expiry.lobbyObjectCap]).toEqual([24 * 3600, 400 * DAY, 50_000]);
-    expect([r.expiry.pressureStart, r.expiry.pressureFloorSingleSession, r.expiry.pressureFloor, r.expiry.sweepInterval, r.expiry.outageExtensionThreshold]).toEqual([0.7, 24 * 3600, 72 * 3600, 60, 3600]);
+    expect([r.expiry.pressureStart, r.expiry.pressureFloor, r.expiry.sweepInterval, r.expiry.outageExtensionThreshold, r.expiry.vehiclesPerPlace]).toEqual([0.7, 30 * DAY, 3600, 3600, 60]);
     // 26
     expect([r.limits.inputsPerSecond, r.limits.commandsPerSecond, r.limits.timeMessages, r.limits.timeMessageWindow]).toEqual([60, 20, 6, 10]);
     // The two bounds section 26 names without a number: the lead's choice.

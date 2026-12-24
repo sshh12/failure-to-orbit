@@ -1,6 +1,6 @@
 /**
  * EXPIRY WITH AN INJECTED WALL CLOCK, ON THE STAGING RULES, THROUGH A REAL SHARD CORE
- * (the brief's expiry row and the idle row's last sentence). The rules are the universe's (src/universe/expiry.ts,
+ * (the brief's expiry row and the idle row's last sentence). The rules are the universe's (src/universe/keep.ts,
  * with its own suites); what is proven HERE is the server's part: the wall clock the shard is given is the one
  * the rules read, the sweep runs where the server lets it run (before the first document of a quiet spell, and
  * in the passes of a busy shard), what it decides leaves in a batch with its reason, and up-time, not wall time,
@@ -8,7 +8,7 @@
  *
  * The vessels are made by THE SEEDING STEP (server/shard/seed.ts; the operator's `POST /ops/seed`): nothing over
  * the wire parks a craft off its pad. The staging rule set runs the retention table 1,440 times faster (a day
- * is a minute): 3 h for an owner's vehicle, 5 s for debris and wrecks, 400 minutes for an account. A row that
+ * is a minute): 3 h for an owner's vehicle, 5 s for debris, 7 minutes for a wreck, 400 minutes for an account. A row that
  * stands ready on a pad of a site is the site's own, there from the first pass on. WHAT IS NOT HERE, AND WHY: "fragments under 50 kg" is the island's rule (src/sim), a RESERVED
  * vessel (U4) cannot be met by a sweep in one isolate (the host's reservation is answered within the call: it
  * waits for the directory seam's real worker), a helm request has no mechanics on this server yet (docking over
@@ -104,7 +104,7 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(rowOf(st, parked!)!.expiry.rule).toBe('craftRetention');
   });
 
-  it('the rows of 15.5 fire in a busy shard, each with its reason: debris and a wreck, an escape beyond the lost distance, an owner\'s craft lapsing to nobody\'s and staying, a docked craft becoming unowned-attached and never going alone, the anchor passing, the assembly going whole after its last owner, the account deleted; what is attended or whose owner is online never goes', async () => {
+  it('the rows of 15.5 fire in a busy shard, each with its reason: debris and a wreck, an escape beyond the lost distance, an owner\'s craft anybody\'s after its date and staying, a docked craft never going alone, the anchor passing, the assembly standing whole after its last owner; what is attended or whose owner is online never goes', async () => {
     const a = await makeRig(null, { rules: 'staging' });
     for (const [n, id] of [[1, 'a'], [2, 'b'], [3, 'c']] as const) open(a, n, id);
     await a.run(0.2);
@@ -115,13 +115,13 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
         { form: 'vehicles', orbit: orbit(180), crafts: [{ ...FERRY, ownerId: 'acc-c', name: 'Flown' }] },
         rowShip('acc-c', 120, 'Kept'),
         rowDebris(null, 90, 'Stage'),
-        { form: 'row', kind: 'wreck', crafts: [{ vehicleId: 'solstice-kestrel', ownerId: null, command: false, name: 'Wreck' }], massKg: 800, radius: 2, at: { bodyId: 'earth', landed: true, r: { x: 0.1, y: 0.2, z: 0 }, v: { x: 0, y: 0, z: 0 } } },
+        { form: 'row', kind: 'wreck', crafts: [{ vehicleId: 'solstice-kestrel', ownerId: 'acc-c', command: false, name: 'Wreck' }], massKg: 800, radius: 2, at: { bodyId: 'earth', landed: true, r: { x: 0.1, y: 0.2, z: 0 }, v: { x: 0, y: 0, z: 0 } } },
         { form: 'row', kind: 'ship', crafts: [{ vehicleId: 'solstice-kestrel', ownerId: 'acc-c', command: true, name: 'Escaping' }], massKg: 8000, radius: 4, at: { bodyId: 'sun', landed: false, r: { x: 101 * AU, y: 0, z: 0 }, v: { x: 9000, y: 0, z: 0 } } },
       ),
     );
     // C takes the seat of its seeded ship: an island that coasts, attended for the whole of what follows.
     a.client(3, { type: 'attach', reqId: 5, vesselId: flown!, clockId: null });
-    await a.run(1);
+    await a.run(3);
     expect(a.last('seat')!.result).toMatchObject({ ok: true, vesselId: flown });
     let st = await a.state();
     expect(rowOf(st, flown!)).toMatchObject({ status: 'attended', expiry: { rule: 'attended', atWallMs: null } });
@@ -133,43 +133,42 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     // A's socket is lost now; B and C stay.
     a.tell({ t: 'lost', session: 1, over: false });
     st = await later(a, 10);
-    // DEBRIS AND A LANDED WRECK: 5 s each on these rules, reason `expired`.
+    // DEBRIS: 5 s on these rules, reason `expired`. A wreck has its seven minutes.
     expect(reasonOf(a, debris!)).toBe('expired');
-    expect(reasonOf(a, wreck!)).toBe('expired');
-    // A's session ends with its grace (120 s of up-time); 3 h of wall time after that its craft lapse.
+    expect(reasonOf(a, wreck!)).toBeUndefined();
+    // A's session ends with its grace (120 s of up-time); 3 h of wall time after that its craft are anybody's.
     st = await later(a, 130);
     expect(st.pilots.map((p) => p.accountId).sort()).toEqual(['acc-b', 'acc-c']);
     const lapseAt = rowOf(st, single!)!.expiry.atWallMs!;
     expect(rowOf(st, single!)!.expiry.rule).toBe('craftRetention');
-    // (My Ships' date: the lapse.)
     expect((lapseAt - a.wall()) / 1000).toBeGreaterThan(10_740);
     expect((lapseAt - a.wall()) / 1000).toBeLessThanOrEqual(10_800);
     st = await later(a, 10_700);
-    expect(rowOf(st, single!)!.crafts[0]!.ownerId).toBe('acc-a');
+    expect(reasonOf(a, wreck!)).toBe('expired');
+    expect(rowOf(st, single!)!.expiry.atWallMs).toBe(lapseAt);
+    expect(lapseAt).toBeGreaterThan(a.wall());
     expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual(['acc-a', 'acc-b', 'acc-a']);
 
-    // THE LAPSE: A's single craft is nobody's.
+    // PAST ITS DATE it stands where it was, A's until somebody takes it.
     st = await later(a, 150);
-    expect(rowOf(st, single!)!.crafts[0]!.ownerId).toBe(null);
-    expect(rowOf(st, single!)!.expiry).toMatchObject({ rule: 'craftRetention', atWallMs: null });
-    // A's craft in the station are kept as long as a station is, 6 h 5 min. Then they are UNOWNED-ATTACHED and still
-    // part of the assembly; THE ANCHOR PASSES to the most senior craft with an unexpired owner (B's).
-    expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual(['acc-a', 'acc-b', 'acc-a']);
+    expect(rowOf(st, single!)!.expiry.atWallMs).toBeLessThan(a.wall());
+    expect(rowOf(st, single!)!.crafts[0]!.ownerId).toBe('acc-a');
+    // The station is kept by B, who is here; past the time of a station A anchors it no longer: that is with B's craft.
     st = await later(a, 11_150);
     const asm = rowOf(st, assembly!)!;
-    expect(asm.crafts.map((c) => [c.craftId, c.ownerId])).toEqual([[core, null], [ferry, 'acc-b'], [tug, null]]);
+    expect(asm.crafts.map((c) => [c.craftId, c.ownerId])).toEqual([[core, 'acc-a'], [ferry, 'acc-b'], [tug, 'acc-a']]);
     expect(asm.anchor).toBe(ferry);
     expect(asm.expiry).toMatchObject({ atWallMs: null, protectedBy: 'B' });
     expect(a.stored.removed.has(assembly!)).toBe(false);
-    // B goes: grace, the time of a station, and its craft lapses too. THE ASSEMBLY STANDS WHOLE, and so does the single craft, for whoever boards them.
+    // B goes: grace, the time of a station, and it is anybody's as a whole. It stands, and so does the single craft.
     a.tell({ t: 'lost', session: 2, over: false });
     await a.run(0.3);
     st = await later(a, 130);
-    st = await later(a, 21_800);
-    expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual([null, 'acc-b', null]);
-    st = await later(a, 150);
-    expect(rowOf(st, assembly!)!.crafts.map((c) => c.ownerId)).toEqual([null, null, null]);
-    expect(rowOf(st, assembly!)!.expiry.atWallMs).toBeNull();
+    st = await later(a, 21_700);
+    expect(rowOf(st, assembly!)!.expiry.atWallMs).toBeGreaterThan(a.wall());
+    st = await later(a, 250);
+    expect(rowOf(st, assembly!)!.expiry.atWallMs).toBeLessThan(a.wall());
+    expect(rowOf(st, assembly!)!.crafts).toHaveLength(3);
     expect(a.stored.removed.has(single!)).toBe(false);
 
     // THROUGH ALL OF IT, four times the retention of a vehicle: the craft C sits in and the ship C left
@@ -178,11 +177,9 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(rowOf(st, kept!)).toMatchObject({ status: 'passive', expiry: { atWallMs: null } });
     expect(rowOf(st, kept!)!.expiry.reasonText).toMatch(/online/);
 
-    // THE ACCOUNT WITH NO SHIPS: A is deleted 24,000 s after its last session (asked of the store: the row is gone).
+    // AN ACCOUNT WITH A SHIP is remembered with it, long after its last session.
     const accountsOf = (): string[] => [...(a.stored.rows.get('account')?.keys() ?? [])].sort();
-    expect(accountsOf()).toContain('acc-b');
-    expect(accountsOf()).not.toContain('acc-a');
-    expect(accountsOf()).toContain('acc-c');
+    expect(accountsOf()).toEqual(expect.arrayContaining(['acc-a', 'acc-b', 'acc-c']));
     expect(a.logged.filter((l) => l.event !== 'seeded')).toEqual([]);
   });
 
@@ -191,7 +188,7 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     open(a, 1, 'c');
     await a.run(0.2);
     const pieces = ids(await a.seed(...Array.from({ length: 26 }, (_, i) => rowDebris('acc-c', i * 5, `Piece ${i + 1}`))));
-    await a.run(0.3);
+    await a.run(3);
     let st = await a.state();
     // The first sweep after them: two too many, the oldest two (equal ages: by id) go with reason `limit`.
     const gone = pieces.filter((id) => a.stored.removed.has(id));
@@ -199,8 +196,8 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     for (const id of gone) expect(reasonOf(a, id)).toBe('limit');
     expect(gone).toEqual([...pieces].sort().slice(0, 2));
     expect(st.rows.filter((r) => r.kind === 'debris')).toHaveLength(24);
-    // 5 s later the rest has expired as debris does.
-    st = await later(a, 6);
+    // Seven minutes later the rest has gone, as what is left of a ship does.
+    st = await later(a, 421);
     expect(st.rows.filter((r) => r.kind === 'debris')).toHaveLength(0);
     for (const id of pieces.filter((id) => !gone.includes(id))) expect(reasonOf(a, id)).toBe('expired');
 
@@ -225,10 +222,10 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     expect(a.seat(1, 3)).toMatchObject({ reqId: 3, result: { ok: true } });
   });
 
-  it('THE PRESSURE RULE: above the start of pressure the ships of single-session accounts that left go before any launch is refused, with reason `pressure`, down to the threshold; nobody inside its floor goes', async () => {
+  it('A UNIVERSE THAT RUNS FULL: ships whose owners stayed away past their date go, with reason `pressure`, down to the start of pressure and before any launch is refused; until their date none does', async () => {
     const defs = await loadLibrary();
     const staging = defs.rules!['staging']!;
-    // The staging rules with a lobby of 20 objects (the rule's mechanism at a size a unit case can fill: pressure from 14).
+    // The staging rules with a lobby of 20 objects: pressure from 14.
     const rulesDoc: UniverseRules = { ...staging, expiry: { ...staging.expiry, lobbyObjectCap: 20 } };
     const a = await makeRig(null, { rulesDoc });
     const n = 18;
@@ -239,25 +236,16 @@ describe('expiry on the staging rules with an injected wall clock, through a sha
     a.tell(...Array.from({ length: n }, (_, i) => ({ t: 'lost' as const, session: i + 1, over: false })));
     await a.run(0.5);
     await a.jump(125);
-    let status = await a.ask<StatusAnswer>('status');
-    const standing = (await a.state()).rows.length - n;
-    // Inside the floor of a single-session account (60 s after its last session) nobody goes, though the lobby is over the threshold.
-    expect(status.lobby.passive).toBe(n + standing);
-    expect(a.stored.removed.size).toBe(0);
-    await a.jump(30);
-    status = await a.ask<StatusAnswer>('status');
-    expect(a.stored.removed.size).toBe(0);
-    // Past the floor and the notice: down to the threshold (70 % of 20), reason `pressure`, and no further.
-    await a.jump(60);
-    status = await a.ask<StatusAnswer>('status');
-    await a.jump(10);
-    status = await a.ask<StatusAnswer>('status');
+    await a.ask<StatusAnswer>('status');
+    await a.jump(rulesDoc.expiry.craftRetention - 100);
+    await a.ask<StatusAnswer>('status');
+    expect(ships.filter((id) => a.stored.removed.has(id))).toEqual([]);
+    await a.jump(200);
+    const status = await a.ask<StatusAnswer>('status');
     expect(status.lobby.passive).toBe(14);
     const gone = ships.filter((id) => a.stored.removed.has(id));
-    expect(gone).toHaveLength(4 + standing);
+    expect(gone.length).toBeGreaterThanOrEqual(4);
     for (const id of gone) expect(reasonOf(a, id)).toBe('pressure');
-    const said = a.logged.filter((l) => l.event === 'sweep-before-document') as { pressured: number; removed: { reason: string }[] }[];
-    expect(said.some((l) => l.pressured > 0)).toBe(true);
     // A launch was never refused for the cap: a new pilot is seated.
     open(a, 99, 'new');
     await a.run(0.2);

@@ -15,7 +15,7 @@ import { drain, farSaid, settle } from './effects';
 import { comesToCoast } from './neighbours';
 import { putCarried } from './seats';
 import { canBeFlown, carriersNear, craftsOf, rowRadius, rowState, vesselKind } from './states';
-import { putDoc, putIds, restoreFar } from './store';
+import { changedAtRest, putDoc, putIds, restoreFar } from './store';
 import { unbookLanding } from './terrain';
 
 /** Objects of one far set from two lists of it, in the set's order. */
@@ -61,6 +61,15 @@ export function farObject(host: HostImpl, vesselId: string): { far: FarSet; obje
   }
   host.unwrittenFars.add(clockId);
   return { ...at, clockId };
+}
+
+/** A craft of a vessel outside every island changed hands: what is held of it says whose it is, and its document does with the next batch. */
+export function changeHands(host: HostImpl, vesselId: string): void {
+  const at = farObject(host, vesselId);
+  const rec = host.u.vessels.get(vesselId);
+  if (!at || !rec) return;
+  for (const c of at.object.vessel.crafts) c.ownerId = rec.crafts.find((x) => x.craftId === c.craftId)?.ownerId ?? null;
+  changedAtRest(host, vesselId, at.clockId);
 }
 
 /** A vessel that was nothing but its document, built again by what the store holds of it, as after a restart. */

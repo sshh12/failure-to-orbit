@@ -13,7 +13,7 @@ import { carrySeats, putCarried, seatHeld, seatsOf } from './seats';
 import { dropIsland, putIds, touch, writeCheckpoint } from './store';
 import { endWait } from './terrain';
 import { admitCopy, copyCommitted, giveBack, handingOver, handOverBody, moveIn, moveInWaiting, moveOut, putMovingIn } from './transfers';
-import { farFate, farObject, farSetOf, fateOf, forget, islandOfMember, orderOf, rehome } from './world';
+import { changeHands, farFate, farObject, farSetOf, fateOf, forget, islandOfMember, orderOf, rehome } from './world';
 
 /** Tell the directory what the far sets and the islands said, run its timers, and carry out what it decided. */
 export function settle(host: HostImpl): void {
@@ -113,6 +113,8 @@ export function carryOut(host: HostImpl, e: Effect): void {
       return relocateMember(host, e);
     case 'towed':
       return tow(host, e);
+    case 'owner':
+      return changeHands(host, e.vesselId);
     case 'removed':
       return removeVessel(host, e);
     case 'seat':

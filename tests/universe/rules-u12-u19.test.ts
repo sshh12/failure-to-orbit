@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { WARP_LEVELS } from '@/core/contracts/defs';
 import { UNIVERSE_RULE_TIMERS } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
-import { expiryOf } from '@/universe/expiry';
+import { expiryOf } from '@/universe/keep';
 import { solidWindow, viewOf } from '@/universe/solid';
 import { DAY, TPS, at, beside, circular, coast, debris, fly, pick, rig, rulesWith, ship, towardMoon, type Rig, LENT } from './fixtures';
 

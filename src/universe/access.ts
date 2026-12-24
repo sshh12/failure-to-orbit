@@ -9,7 +9,7 @@ import type { LendPolicy } from '@/core/contracts/net';
 import { DEFAULT_ACCESS, WORLD_ACCESS, type Crew, type CrewView, type Keep } from '@/core/contracts/things';
 import { crewView, mayUse, ownerAsked } from '@/core/rights';
 import type { UniverseCore } from './core';
-import { expiryOf, giveTo, slotRefusal } from './expiry';
+import { giveTo, keepOfVessel, slotRefusal } from './keep';
 import { isCraft, kindOf } from './kinds';
 import type { Craft, VesselRec } from './records';
 
@@ -74,10 +74,7 @@ function accessOf(u: UniverseCore, craft: Craft): Access {
 }
 
 export function thingOf(u: UniverseCore, rec: VesselRec, craft: Craft): Owned {
-  const kept = expiryOf(u, rec);
-  // (The date of the pressure rule is the craft's end, not its owner's: nobody claims it then.)
-  const claimableAtWallMs = kept.rule === 'craftRetention' || kept.rule === 'structureRetention' ? kept.atWallMs : null;
-  return effectiveAccess({ owner: craft.ownerId, access: accessOf(u, craft) }, { claimableAtWallMs }, u.wall);
+  return effectiveAccess({ owner: craft.ownerId, access: accessOf(u, craft) }, keepOfVessel(u, rec), u.wall);
 }
 
 /** What is done with a craft, and the right each deed asks for. */
@@ -166,5 +163,6 @@ export function editCraft(u: UniverseCore, accountId: AccountId, craftId: CraftI
   if (change.access) craft.access = { ...change.access };
   if (name !== undefined) craft.name = name;
   u.writeRow(rec);
+  u.effect({ kind: 'owner', vesselId: rec.id });
   return { ok: true };
 }

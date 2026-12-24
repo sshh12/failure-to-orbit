@@ -199,7 +199,7 @@ describe('review 1, finding 8: the visible queue is served in order', () => {
 
 describe('review 1, finding 19: the sweep runs first, before the answer', () => {
   it('with every pilot in the menu and no island, a census document and a spawn do not show or keep what is past its removal time', async () => {
-    const e = rulesWith({ expiry: { debrisRetention: 600 } });
+    const e = rulesWith({ expiry: { debrisRetention: 600, sweepInterval: 900 } });
     for (const ask of ['census', 'spawn'] as const) {
       const rg = await rig(e);
       const { siteId, byClass } = siteOf(rg);
@@ -381,7 +381,7 @@ describe('review 1, finding 18: a rules change and a withdrawn pad through Unive
     rg.effects();
     rg.u.setRules(rulesWith({ expiry: { shipSlots: 2 } }));
     const fx = rg.effects();
-    expect(pick(fx, 'seatResult').map((r) => [r.accountId, r.ok, r.reason])).toEqual([['q3', false, 'The rules changed. All 2 ship slots are in use: abandon a ship that is not docked']]);
+    expect(pick(fx, 'seatResult').map((r) => [r.accountId, r.ok, r.reason])).toEqual([['q3', false, expect.stringMatching(/^The rules changed\. All 2 ship slots are in use: abandon a ship that is not docked\. Unused longest: s1 .*, s2 /)]]);
     // The other one is first now, and is told so.
     expect(pick(fx, 'spawnQueued').at(-1)).toMatchObject({ accountId: 'q4', position: 1 });
     expect(rg.u.queue.map((q) => q.accountId)).toEqual(['q4']);

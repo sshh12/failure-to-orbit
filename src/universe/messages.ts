@@ -106,7 +106,7 @@ import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
 import { headOfRow, vesselOfRows } from './core';
-import { anchorCraft, expiryOf, sweep, sweepDue } from './expiry';
+import { anchorCraft, expiryOf, isClaimable, sweep, sweepDue } from './keep';
 import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, Still, UniverseHost } from './host';
 import { standsUntil } from './pads';
@@ -452,7 +452,7 @@ export function clockMessageOf(u: Universe, accountId: string, role: 'own' | 'li
 
 // -------------------------------------------------------------------------------------------- the census
 
-/** The wall time a row is removed at as a document carries it: a whole, finite number of milliseconds, or null (kept). */
+/** The date of a row as a document carries it: a whole, finite number of milliseconds, or null (kept). */
 export function expiryWallMs(e: ExpiryView): number | null {
   return e.atWallMs !== null && Number.isFinite(e.atWallMs) && e.atWallMs < Number.MAX_SAFE_INTEGER ? Math.round(e.atWallMs) : null;
 }
@@ -486,14 +486,16 @@ export function censusEntryOf(u: Universe, rec: VesselRec, viewer: string | null
   const patches: CensusPatch[] = [];
   if (chain) for (const p of chain.patches) patches.push({ bodyId: p.bodyId, conic: p.orbit.conic, fromTick: p.fromTick, toTick: Math.min(p.toTick, chainEndTick), forecast: true });
   const limit = limitTickFor(u, rec, viewer);
+  // (Past its owners' date it is nobody's to whoever reads it, until one of them is seen or somebody takes it.)
+  const anybodys = isClaimable(u, rec);
   return {
     vesselId: rec.id,
     craftIds: rec.crafts.map((c) => c.craftId),
     kind: rec.kind,
     name: name ?? rec.crafts[0]?.name ?? rec.id,
     vehicleId: rec.crafts[0]?.vehicleId ?? '',
-    ownerIds: rec.crafts.map((c) => c.ownerId),
-    ownerCallsigns: rec.crafts.map((c) => (c.ownerId === null ? null : u.callsignOf(c.ownerId))),
+    ownerIds: rec.crafts.map((c) => (anybodys ? null : c.ownerId)),
+    ownerCallsigns: rec.crafts.map((c) => (anybodys || c.ownerId === null ? null : u.callsignOf(c.ownerId))),
     bodyId: rec.bodyId,
     patches,
     landed: rec.landed ? { bodyId: rec.bodyId, latitude: rec.x, longitude: rec.y, altitude: rec.z } : null,

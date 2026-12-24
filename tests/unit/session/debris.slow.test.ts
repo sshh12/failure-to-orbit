@@ -223,8 +223,8 @@ describe('small-fragment expiry', () => {
  * THE SESSION HAS NO DEBRIS CAP OF ITS OWN (session-switch). The single-clock host kept
  * at most 24 uncontrollable vessels (`MAX_DEBRIS`) and removed the oldest outside its bubble in the very step
  * that made a twenty-fifth; that host and its cap are deleted. The budget of debris is the directory's rule
- * (`expiry.debrisPerAccount`, with the retention and the pressure rule: src/universe/expiry.ts,
- * tests/universe/expiry.test.ts), and a staging never removes a piece by itself.
+ * (`expiry.debrisPerAccount`, with the retention and the pressure rule: src/universe/keep.ts,
+ * tests/universe/expiry.slow.test.ts), and a staging never removes a piece by itself.
  */
 describe('debris beyond two dozen pieces', () => {
   it('a staging that makes the 25th and 26th uncontrollable vessel removes none: every piece is still there, in its tier, with its age', async () => {
@@ -293,6 +293,9 @@ describe('debris beyond two dozen pieces', () => {
       { def: COVER, count: 10 },
       { def: COVER, count: 10 },
     ]);
+    // (A sweep a minute: the flight past one is flown step by step.)
+    const local = lib.rules!['local']!;
+    lib.rules = { ...lib.rules, local: { ...local, expiry: { ...local.expiry, sweepInterval: 60 } } };
     const sim: DiagnosedSession = await makeSim(lib, inOrbit(lib, 't-shed', 't-long'), terrain);
     const rules = sim.stores!.rules.get().expiry;
     const budget = rules.debrisPerAccount;
