@@ -10,10 +10,10 @@
  * Who may send what is checked on decode: a server refuses a server message from a client
  * ('wrongDirection'), and a client the reverse. Role links (`'role'`) may carry any message.
  */
-import type { WireMessage, WireMessageType } from '@/core/contracts/net';
+import type { WireMessage, WireMessageType } from '@/core/contracts/wire';
 import { WIRE_CONSTANTS } from '@/core/contracts/net';
-import { ByteReader, ByteWriter, WireEncodeError, varUintSize, type DecodeError, type StringTableIn } from './bytes';
-import { HandleTableIn } from './handles';
+import { ByteReader, ByteWriter, WireEncodeError, varUintSize, type DecodeError } from './bytes';
+import { HandleTableIn, type HandleTableOut } from './handles';
 import { specByCode, specOf, type MessageSpec } from './messages';
 
 /** The side a frame came from ('document': an HTTP body of the publisher). */
@@ -130,8 +130,10 @@ export type FrameResult = { ok: true; messages: WireMessage[] } | { ok: false; e
 export interface DecodeOptions {
   /** Where the frame came from (direction check). */
   source: FrameSource;
-  /** The receiver's handle table: `handles` messages are applied to it as they are decoded. */
+  /** A client's handle table: `handles` messages are applied to it as they are decoded. */
   handles?: HandleTableIn | null;
+  /** A server's own table: a client names what the server has named by its handle. */
+  names?: HandleTableOut | null;
   /** Size limit, bytes (default: `maxClientFrameBytes` from a client, `maxFrameBytes` otherwise). */
   maxBytes?: number;
   /** Most input samples the frame may carry in all ('badCount' beyond; decoding stops there, so the cap bounds the allocation). */
@@ -158,7 +160,7 @@ export function decodeFrame(bytes: Uint8Array, opts: DecodeOptions): FrameResult
   if (bytes.length > limit) return { ok: false, error: { code: 'tooLarge', offset: 0, where: 'frame', index: -1 }, messages };
   const r = frameReader;
   r.reset(bytes);
-  r.table = opts.handles ?? null;
+  r.table = opts.handles ?? opts.names ?? null;
   r.where = 'frame';
   const n = readCount(r, opts.source);
   const maxSamples = opts.maxInputSamples ?? Infinity;
@@ -269,21 +271,22 @@ export function encodeDocument(doc: Extract<WireMessage, { type: 'censusSnapshot
 export class FrameReader {
   private readonly r = new ByteReader();
   private readonly frames = new Map<WireMessageType, WireMessage>();
+  /** A client's own table, which `handles` messages fill. */
   readonly handles: HandleTableIn | null;
 
   constructor(
     private readonly source: FrameSource,
-    handles: HandleTableIn | null = null,
+    private readonly table: HandleTableIn | HandleTableOut | null = null,
     private readonly maxBytes = source === 'client' ? WIRE_CONSTANTS.maxClientFrameBytes : WIRE_CONSTANTS.maxFrameBytes,
   ) {
-    this.handles = handles;
+    this.handles = table instanceof HandleTableIn ? table : null;
   }
 
   read(bytes: Uint8Array, visit: (m: WireMessage) => void): DecodeError | null {
     if (bytes.length > this.maxBytes) return { code: 'tooLarge', offset: 0, where: 'frame' };
     const r = this.r;
     r.reset(bytes);
-    r.table = this.handles as StringTableIn | null;
+    r.table = this.table;
     r.where = 'frame';
     const n = readCount(r, this.source);
     const into = this.into;

@@ -37,7 +37,7 @@ import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION, wireLimits } from '@/cor
 import type { LaunchQueueEntry, SpawnRequest, Subscriptions } from '@/core/contracts/session';
 import type { Vec3 } from '@/core/math/vec3';
 import type { DecodeError } from '../codec/bytes';
-import { encodeMessage } from '../codec/framing';
+import { encodeMessage } from '../codec/v21/framing';
 import { addSample, estimateClock, upAnchorMoved, type SyncEstimate, type SyncSample } from '../time/sync';
 import type { CloseInfo } from '../transport/types';
 import { CLOSE } from '../transport/types';

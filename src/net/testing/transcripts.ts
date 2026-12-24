@@ -45,7 +45,7 @@ function signatureValid(p: IdentityProof): boolean {
   const want = transcriptSignature(p.accountId, p.nonce, p.serverId, p.build);
   return p.signature.length === want.length && want.every((b, i) => p.signature[i] === b);
 }
-import { encodeFrame } from '../codec/framing';
+import { encodeFrame } from '../codec/v21/framing';
 import { injectTransport, type InjectedTransport } from '../injector/injected';
 import type { InjectorProfile } from '../injector/model';
 import { fromHex, toHex, type RecordedFrame } from '../record/recorder';

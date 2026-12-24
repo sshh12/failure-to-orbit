@@ -7,7 +7,7 @@ import type { CensusEntry, DeltaPose, DeltaVessel, IslandDeltaMessage, IslandKey
 import { conicFromState } from '@/core/math/conic';
 import { Prng } from '@/core/math/hash';
 import type { Quat } from '@/core/math/quat';
-import { canonicalRadius } from '../codec/census';
+import { canonicalRadius } from '../codec/v21/census';
 import { quantizePose, makePose, type IslandPose } from '../codec/quant';
 
 /** Motion of the vessels of a scene between the key and the delta. */

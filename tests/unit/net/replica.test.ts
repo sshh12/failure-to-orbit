@@ -16,7 +16,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { IslandEnterMessage, IslandOpMessage } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeFrame } from '@/net/codec/framing';
+import { assembleFrame, decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
 import { budgetOptionsOf } from '@/net/session/server';
 import { decodeIsland, opOfWire, sameOperation, type AppliedOp, type Island, type IslandDeps } from '@/sim/island';
 import { loadLibrary, replicaAgrees, setup, TOLERANCE, type Setup } from '../sim-island/helpers';

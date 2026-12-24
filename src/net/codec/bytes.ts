@@ -62,6 +62,8 @@ export const MAX_VARINT_SIGNED = 2 ** 52 - 1;
 /** Gives strings handles while encoding (a session's handle table, or a census document's own table). */
 export interface StringTableOut {
   handleOf(s: string): number;
+  /** The handle both ends know the string by already, or 0. */
+  known?(s: string): number;
 }
 
 /** Resolves handles while decoding. */
@@ -119,6 +121,13 @@ export class ByteWriter {
     this.view.setInt16(this.pos, v, true);
     this.pos += 2;
   }
+  /** Three bytes of an integer within +-2^23. */
+  i24(v: number): void {
+    this.ensure(3);
+    this.buf[this.pos++] = v & 0xff;
+    this.buf[this.pos++] = (v >> 8) & 0xff;
+    this.buf[this.pos++] = (v >> 16) & 0xff;
+  }
   u32(v: number): void {
     this.ensure(4);
     this.view.setUint32(this.pos, v >>> 0, true);
@@ -133,6 +142,45 @@ export class ByteWriter {
     this.ensure(8);
     this.view.setFloat64(this.pos, v, true);
     this.pos += 8;
+  }
+
+  /** The first `n` numbers of `beside`, all finite. */
+  f64s(n: number, what: string): void {
+    this.ensure(8 * n);
+    for (let i = 0; i < n; i++) {
+      const v = beside[i]!;
+      if (v - v !== 0) throw new WireEncodeError(`${what}: not finite`);
+      this.view.setFloat64(this.pos, v, true);
+      this.pos += 8;
+    }
+  }
+  /** The first `n` numbers of `beside`, each finite as a float32. */
+  f32s(n: number, what: string): void {
+    this.ensure(4 * n);
+    for (let i = 0; i < n; i++) {
+      const v = Math.fround(beside[i]!);
+      if (v - v !== 0) throw new WireEncodeError(`${what}: not a finite float32`);
+      this.view.setFloat32(this.pos, v, true);
+      this.pos += 4;
+    }
+  }
+  /** The first `n` numbers of `beside` as signed varints, each an integer with |v| <= 2^52. */
+  varInts(n: number, what: string): void {
+    this.ensure(8 * n);
+    const b = this.buf;
+    let p = this.pos;
+    for (let i = 0; i < n; i++) {
+      let v = beside[i]!;
+      if (Math.floor(v) !== v || v > MAX_VARINT_SIGNED || v < -MAX_VARINT_SIGNED) throw new WireEncodeError(`${what}: not an integer with |v| <= 2^52`);
+      v = v < 0 ? -v * 2 - 1 : v * 2;
+      while (v >= 0x80) {
+        const low = v % 128;
+        b[p++] = low | 0x80;
+        v = (v - low) / 128;
+      }
+      b[p++] = v;
+    }
+    this.pos = p;
   }
 
   /** Unsigned LEB128 varint of a non-negative safe integer (callers validate). */
@@ -297,6 +345,20 @@ export class FrameQuat {
   w = -0;
 }
 
+/** Byte strings of a reusable frame: one array for each length met, so that reading the next string of a length allocates nothing. */
+export class FrameBytes {
+  private readonly byLength: (Uint8Array | undefined)[] = [];
+  at(length: number): Uint8Array {
+    return (this.byLength[length] ??= new Uint8Array(length));
+  }
+}
+
+/**
+ * Where the frequent messages put their numbers down before a call that writes them, and pick them up after one that read them. A
+ * number that is no small integer becomes an object on its way through a call the compiler has not inlined; here none passes one.
+ */
+export const beside = new Float64Array(16);
+
 export class ByteReader {
   buf: Uint8Array = new Uint8Array(0);
   /** A view of the whole underlying buffer (kept while frames arrive in the same buffer) and `buf`'s offset in it. */
@@ -373,6 +435,13 @@ export class ByteReader {
     const v = this.view.getInt16(this.base + this.pos, true);
     this.pos += 2;
     return v;
+  }
+  i24(): number {
+    if (!this.need(3)) return 0;
+    const b = this.buf;
+    const v = (b[this.pos]! << 8) | (b[this.pos + 1]! << 16) | (b[this.pos + 2]! << 24);
+    this.pos += 3;
+    return v >> 8;
   }
   u32(): number {
     if (!this.need(4)) return 0;
@@ -477,6 +546,60 @@ export class ByteReader {
     }
     // -0 is canonicalised: a tick is an integer, and integers have one zero.
     return v === 0 ? 0 : v;
+  }
+
+  /** `n` finite float64 values into `beside`; zeros when they fail. */
+  f64s(n: number): void {
+    const ok = this.need(8 * n);
+    for (let i = 0; i < n; i++) {
+      const v = ok ? this.view.getFloat64(this.base + this.pos + 8 * i, true) : 0;
+      beside[i] = v - v === 0 ? v : 0;
+      if (v - v !== 0) this.fail('nonFinite');
+    }
+    if (this.error === null) this.pos += 8 * n;
+  }
+  /** `n` finite float32 values into `beside`; zeros when they fail. */
+  f32s(n: number): void {
+    const ok = this.need(4 * n);
+    for (let i = 0; i < n; i++) {
+      const v = ok ? this.view.getFloat32(this.base + this.pos + 4 * i, true) : 0;
+      beside[i] = v - v === 0 ? v : 0;
+      if (v - v !== 0) this.fail('nonFinite');
+    }
+    if (this.error === null) this.pos += 4 * n;
+  }
+  /** A tick into the first of `beside`. */
+  tickBeside(): void {
+    this.f64s(1);
+    const v = beside[0]!;
+    if (Math.floor(v) !== v || v > Number.MAX_SAFE_INTEGER || v < -Number.MAX_SAFE_INTEGER) this.fail('badTick');
+    // (An integer has one zero.)
+    beside[0] = v + 0;
+  }
+  /** `n` signed varints into `beside`; zeros after one that fails. */
+  varInts(n: number): void {
+    const b = this.buf;
+    for (let i = 0; i < n; i++) {
+      let u = 0;
+      let scale = 1;
+      let p = this.pos;
+      for (;;) {
+        if (p >= this.end) {
+          this.pos = p;
+          this.fail('truncated');
+          break;
+        }
+        const byte = b[p++]!;
+        u += (byte & 0x7f) * scale;
+        scale *= 128;
+        if (byte >= 0x80 && scale < 2 ** 56) continue;
+        this.pos = p;
+        if (byte >= 0x80 || u > MAX_VARINT_SIGNED * 2 || (byte === 0 && scale > 128)) this.fail('badVarint');
+        break;
+      }
+      const half = Math.floor(u / 2);
+      beside[i] = this.error !== null ? 0 : u % 2 === 1 ? -half - 1 : half;
+    }
   }
 
   /** Unsigned varint, at most 8 bytes and 2^53 - 1. */
@@ -611,6 +734,20 @@ export class ByteReader {
       return EMPTY;
     }
     const out = this.buf.slice(this.pos, this.pos + n);
+    this.pos += n;
+    return out;
+  }
+
+  /** The same into arrays kept for it: what it returns is good until the next string of the same length. */
+  blobInto(kept: FrameBytes, maxBytes: number): Uint8Array {
+    const n = this.varUint();
+    if (this.error !== null) return EMPTY;
+    if (n > maxBytes || n > this.end - this.pos) {
+      this.fail('badLength');
+      return EMPTY;
+    }
+    const out = kept.at(n);
+    for (let i = 0; i < n; i++) out[i] = this.buf[this.pos + i]!;
     this.pos += n;
     return out;
   }

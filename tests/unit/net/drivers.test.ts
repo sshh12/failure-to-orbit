@@ -8,9 +8,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientMessage, ClockState, ServerMessage, WireMessage, WireMessageType } from '@/core/contracts/net';
 import { WIRE_PROTOCOL_VERSION, wireLimits } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
 import { HandleTableOut } from '@/net/codec/handles';
-import { MESSAGE_SPECS, randomMessage } from '@/net/codec/messages';
+import { MESSAGE_SPECS, randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
 import { ClientSession } from '@/net/session/client';
 import { ClientDriver, ServerDriver, type ServerHost } from '@/net/session/driver';

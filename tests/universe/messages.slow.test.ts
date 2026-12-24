@@ -16,7 +16,7 @@ import type { CensusEntry, PadState, ServerMessage } from '@/core/contracts/net'
 import { DEFAULT_UNIVERSE_RULES, wireLimits } from '@/core/contracts/net';
 import type { ClientStores, LaunchQueueEntry } from '@/core/contracts/session';
 import { v3 } from '@/core/math/vec3';
-import { assembleFrame, decodeDocument, decodeFrame, encodeDocument } from '@/net/codec/framing';
+import { assembleFrame, decodeDocument, decodeFrame, encodeDocument } from '@/net/codec/v21/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { dequantizePose, makePose, quantizePose } from '@/net/codec/quant';
 import { seededCraftIds } from '@/sim/vessel';

@@ -21,8 +21,8 @@ import type { ClockState, IslandOpMessage, ServerMessage, UniverseRules } from '
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
 import { ByteWriter } from '@/net/codec/bytes';
-import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/framing';
-import { randomMessage } from '@/net/codec/messages';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { randomMessage } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
 import { ClientSession } from '@/net/session/client';
 import { ServerSession } from '@/net/session/server';

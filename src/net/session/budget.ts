@@ -162,7 +162,7 @@
  */
 import type { WireMessage } from '@/core/contracts/net';
 import { WIRE_LIMIT_DEFAULTS } from '@/core/contracts/net';
-import type { OperationRole } from '../codec/messages';
+import type { OperationRole } from '../codec/v21/messages';
 
 export type BudgetClass = 0 | 1 | 2 | 3;
 

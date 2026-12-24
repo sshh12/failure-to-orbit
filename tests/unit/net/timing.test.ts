@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClockState, ServerMessage } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
-import { decodeFrame } from '@/net/codec/framing';
+import { decodeFrame } from '@/net/codec/v21/framing';
 import { injectTransport } from '@/net/injector/injected';
 import type { InjectorProfile } from '@/net/injector/model';
 import { ClientSession } from '@/net/session/client';

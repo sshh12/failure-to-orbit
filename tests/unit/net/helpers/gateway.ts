@@ -6,7 +6,7 @@
  */
 import type { ClockState, ServerMessage, UniverseRules, WireMessageType } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { specByCode } from '@/net/codec/messages';
+import { specByCode } from '@/net/codec/v21/messages';
 import type { BudgetOptions } from '@/net/session/budget';
 import { ServerSession } from '@/net/session/server';
 

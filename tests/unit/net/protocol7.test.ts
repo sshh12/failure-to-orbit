@@ -7,8 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ClockState, IslandOpBody, ServerMessage, ShipRecord, TimeOffer, WireControls } from '@/core/contracts/net';
 import { DEFAULT_UNIVERSE_RULES, TICKS_PER_SECOND, WIRE_PROTOCOL_VERSION } from '@/core/contracts/net';
-import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/framing';
-import { isControlFrame, obsoletedKeys, operationRole, randomMessage, specOf, supersedeKey } from '@/net/codec/messages';
+import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/v21/framing';
+import { isControlFrame, obsoletedKeys, operationRole, randomMessage, specOf, supersedeKey } from '@/net/codec/v21/messages';
 import { Gen } from '@/net/codec/schema';
 import { BudgetAccount, budgetClassOf, DownstreamBudget } from '@/net/session/budget';
 import { InputWindow } from '@/net/session/inputs';

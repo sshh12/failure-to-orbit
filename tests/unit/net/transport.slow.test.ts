@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { WireMessage } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame } from '@/net/codec/framing';
+import { decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
 import { injectTransport } from '@/net/injector/injected';
 import { ManualScheduler, RealScheduler } from '@/net/time/scheduler';
 import { createLoopbackPair } from '@/net/transport/loopback';
