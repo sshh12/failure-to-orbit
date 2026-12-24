@@ -59,7 +59,7 @@ describe('the vehicles fit the pads they launch from (EXACT limits: a spawn comp
   it('every vehicle the menu offers fits at least one pad at each site (the menu offers every site)', () => {
     const rules = lib.rules?.['default'] ?? DEFAULT_UNIVERSE_RULES;
     const offered = presentableVehicleIds(lib);
-    for (const id of Object.keys(lib.vehicles)) {
+    for (const id of Object.keys(lib.vehicles).filter((v) => fliesFromPad(lib.vehicles[v]))) {
       for (const site of Object.values(lib.sites)) {
         const ok = site.pads.filter((p) => fits(p, lib.vehicles[id]!, rules) === null).map((p) => p.id);
         expect(ok.length, `${id} at ${site.id}${offered.includes(id) ? ' (offered)' : ''}`).toBeGreaterThan(0);

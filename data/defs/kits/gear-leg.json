@@ -1,0 +1,19 @@
+{
+  "$comment": "A leg of an aircraft with its wheel, at the pivot it folds about: `channel` is 1 when it is down and 0 when it is in, and between 0 and 0.2 it has not moved yet, so that doors may open first. `hub`: the wheel from the pivot, down and hanging free. It folds by `angle` degrees about `axis`. The wheel is `<use>.wheel`, the joint that carries it `<use>.fold`.",
+  "id": "gear-leg",
+  "params": { "channel": "gear", "hub": [0, 0, -1.2], "axis": [1, 0, 0], "angle": 90, "r": 0.28, "w": 0.168, "stroke": 0.45, "steer": 0, "strut": 0.07, "length": 1.2 },
+  "form": {
+    "kits": [
+      { "kit": "wheel", "as": "wheel", "on": "fold", "at": "$hub", "args": { "r": "$r", "w": "$w", "stroke": "$stroke", "steer": "$steer", "tread": "slick" } }
+    ],
+    "joints": [
+      { "id": "fold", "type": "hinge", "parent": "", "at": [0, 0, 0], "axis": "$axis", "range": [0, "$angle"], "channel": "$channel", "curve": [[0, "$angle"], [0.2, "$angle"], [1, 0]] }
+    ],
+    "solids": [
+      { "kind": "cylinder", "on": "fold", "at": [0, 0, "$length*-0.5"], "axis": [0, 0, 1], "radius": "$strut", "height": "$length", "surface": "steel" }
+    ]
+  },
+  "look": [
+    { "piece": "strut", "on": "fold", "rotDeg": [-90, 0, 0], "materials": { "cylinder": "paint-white", "rod": "steel" }, "args": { "length": "$length", "radius": "$strut", "stroke": "$stroke*0.6" } }
+  ]
+}

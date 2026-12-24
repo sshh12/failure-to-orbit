@@ -1,0 +1,18 @@
+{
+  "$comment": "Light for its size, so that the hull alone still floats at her own line; the hull carries the balance of it.",
+  "name": "Cormorant class island",
+  "dryMass": 200000,
+  "comOffset": [0, 0, 6],
+  "inertiaShape": { "kind": "box", "size": [8.8, 17.5, 16] },
+  "crashTolerance": 20,
+  "joint": { "maxAccelG": 10 },
+  "zones": [
+    { "id": "", "v0": 1.5, "v1": 6, "b": 20, "e0": 0.1, "wear": 1e10, "lose": "module" }
+  ],
+  "modules": [
+    { "type": "drive", "id": "island-door", "joint": "island-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "drive", "id": "bridge-door", "joint": "bridge-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "surface", "id": "helm", "channel": "wheel", "rate": 1, "bind": { "to": { "channel": "rudder" } } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
+  ]
+}

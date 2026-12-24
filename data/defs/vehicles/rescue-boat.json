@@ -1,0 +1,13 @@
+{
+  "id": "rescue-boat",
+  "name": "Petrel",
+  "kind": "sea",
+  "parts": [{ "id": "hull", "def": "rescue-boat", "parent": null, "stageGroup": "boat" }],
+  "stageGroups": [{ "id": "boat", "label": "Boat" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 38, "minDistance": 8, "maxDistance": 1500 } },
+  "cockpit": null
+}

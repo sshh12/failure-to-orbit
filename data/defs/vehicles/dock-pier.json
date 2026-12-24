@@ -1,0 +1,14 @@
+{
+  "id": "dock-pier",
+  "name": "Pier span",
+  "kind": "structure",
+  "slotClass": "pier",
+  "parts": [{ "id": "span", "def": "dock-pier", "parent": null, "stageGroup": "structure" }],
+  "stageGroups": [{ "id": "structure", "label": "Structure" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 40, "minDistance": 5, "maxDistance": 800 } },
+  "cockpit": null
+}

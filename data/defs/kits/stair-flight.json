@@ -1,0 +1,19 @@
+{
+  "$comment": "One flight of stairs from the middle of its foot, up and ahead along +Y. Its solid is a ramp through the edges of the treads: a flight is a floor to walk on while `rise` over `run` is under tan 35 degrees. Its sides stand 1 m high and carry the rails for hands; `width` is clear between them.",
+  "id": "stair-flight",
+  "params": { "rise": 2.8, "run": 4, "width": 0.9, "zone": null, "paint": "steel-galv" },
+  "form": {
+    "solids": [
+      { "kind": "hull", "points": [["-$width*0.5", 0, 0], ["-$width*0.5", 0, -0.2], ["-$width*0.5", "$run", "$rise"], ["-$width*0.5", "$run", "$rise+-0.2"], ["$width*0.5", 0, 0], ["$width*0.5", 0, -0.2], ["$width*0.5", "$run", "$rise"], ["$width*0.5", "$run", "$rise+-0.2"]], "surface": "ramp-metal" },
+      { "kind": "hull", "points": [["-$width*0.5", 0, -0.1], ["-$width*0.5", 0, 1], ["-$width*0.5", "$run", "$rise+-0.1"], ["-$width*0.5", "$run", "$rise+1"], ["-$width*0.5+-0.04", 0, -0.1], ["-$width*0.5+-0.04", 0, 1], ["-$width*0.5+-0.04", "$run", "$rise+-0.1"], ["-$width*0.5+-0.04", "$run", "$rise+1"]], "surface": "steel" },
+      { "kind": "hull", "points": [["$width*0.5", 0, -0.1], ["$width*0.5", 0, 1], ["$width*0.5", "$run", "$rise+-0.1"], ["$width*0.5", "$run", "$rise+1"], ["$width*0.5+0.04", 0, -0.1], ["$width*0.5+0.04", 0, 1], ["$width*0.5+0.04", "$run", "$rise+-0.1"], ["$width*0.5+0.04", "$run", "$rise+1"]], "surface": "steel" }
+    ],
+    "rails": [
+      { "id": "l", "points": [["-$width*0.5", 0, 0.95], ["-$width*0.5", "$run", "$rise+0.95"]] },
+      { "id": "r", "points": [["$width*0.5", 0, 0.95], ["$width*0.5", "$run", "$rise+0.95"]] }
+    ]
+  },
+  "look": [
+    { "piece": "stairs", "zone": "$zone", "materials": { "tread": "$paint", "frame": "$paint", "rail": "$paint" }, "args": { "rise": "$rise", "run": "$run", "width": "$width" } }
+  ]
+}

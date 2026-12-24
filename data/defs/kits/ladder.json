@@ -1,0 +1,17 @@
+{
+  "$comment": "A steep ladder on a wall: from its foot at the origin straight up, whoever climbs it looks along +Y. `foot` and `head`: where one stands after climbing off at either end, null where there is no way off. Two stiles to hold, a rung at every whole `rung`.",
+  "id": "ladder",
+  "params": { "length": 3, "rung": 0.3, "foot": [0, -0.6, 0], "head": null, "zone": null, "paint": "steel-galv" },
+  "form": {
+    "solids": [
+      { "kind": "cylinder", "at": [-0.21, 0, "$length*0.5"], "axis": [0, 0, 1], "radius": 0.024, "height": "$length", "surface": "steel" },
+      { "kind": "cylinder", "at": [0.21, 0, "$length*0.5"], "axis": [0, 0, 1], "radius": 0.024, "height": "$length", "surface": "steel" }
+    ],
+    "ladders": [
+      { "id": "", "from": [0, 0, 0], "to": [0, 0, "$length"], "out": [0, -1, 0], "rung": "$rung", "foot": "$foot", "head": "$head" }
+    ]
+  },
+  "look": [
+    { "piece": "ladder", "zone": "$zone", "materials": { "tread": "$paint", "frame": "$paint", "rail": "$paint" }, "args": { "length": "$length", "rung": "$rung" } }
+  ]
+}

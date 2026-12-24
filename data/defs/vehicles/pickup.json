@@ -1,0 +1,13 @@
+{
+  "id": "pickup",
+  "name": "Dunlin Long",
+  "kind": "ground",
+  "parts": [{ "id": "chassis", "def": "pickup", "parent": null, "stageGroup": "car" }],
+  "stageGroups": [{ "id": "car", "label": "Car" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 8, "minDistance": 3, "maxDistance": 200 } },
+  "cockpit": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "utility-plane",
+  "name": "Plover",
+  "kind": "aircraft",
+  "parts": [{ "id": "airframe", "def": "utility-plane", "parent": null, "stageGroup": "aircraft" }],
+  "stageGroups": [{ "id": "aircraft", "label": "Aircraft" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 15, "minDistance": 4, "maxDistance": 600 } },
+  "cockpit": null
+}

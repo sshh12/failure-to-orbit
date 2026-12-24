@@ -1,0 +1,25 @@
+{
+  "$comment": "A span of the road over the water that leads to a pier: Y along it, z = 0 its roadway, level with the deck of a pier.",
+  "id": "dock-trestle",
+  "envelope": { "min": [-5, -12.5, -23], "max": [5, 12.5, 8] },
+  "kits": [
+    { "kit": "rail-run", "as": "rail", "at": [-4.8, -12.45, 0], "mirror": true, "repeat": { "count": 6, "step": [0, 4.15, 0] }, "args": { "length": 4.15, "height": 1.05 } }
+  ],
+  "solids": [
+    { "kind": "box", "at": [0, 0, -0.45], "size": [10, 25, 0.9], "surface": "concrete" },
+    { "kind": "box", "at": [0, -8, -1.4], "size": [8.8, 1.2, 1], "surface": "concrete" },
+    { "kind": "box", "at": [0, 8, -1.4], "size": [8.8, 1.2, 1], "surface": "concrete" },
+    { "kind": "cylinder", "at": [-3.6, -8, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [3.6, -8, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [-3.6, 8, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [3.6, 8, -12.45], "axis": [0, 0, 1], "radius": 0.55, "height": 21.1, "surface": "concrete" },
+    { "kind": "cylinder", "at": [-4.75, 0, 3.75], "axis": [0, 0, 1], "radius": 0.12, "height": 7.5, "surface": "steel" },
+    { "kind": "box", "at": [-4.05, 0, 7.425], "size": [1.4, 0.24, 0.15], "surface": "steel" }
+  ],
+  "drive": [
+    { "id": "deck", "outline": [[-4.6, -12.5, 0], [4.6, -12.5, 0], [4.6, 12.5, 0], [-4.6, 12.5, 0]], "surface": "asphalt", "role": "lane", "axis": [[0, -12.5, 0], [0, 12.5, 0]] }
+  ],
+  "marks": [
+    { "id": "lamp", "at": [-3.4, 0, 7.3], "out": [0, 0, -1] }
+  ]
+}

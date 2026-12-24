@@ -1,0 +1,22 @@
+{
+  "$comment": "A plain hinged door, 0.8 by 2.0 m, at the middle of its sill: hung on its left side for who comes along +Y, it opens away from them by `.leaf` degrees. A drive of the thing moves the joint `<use>.leaf`, with the presets `shut` and `open`. It keeps no air and shuts by hand. `from` and `to`: the rooms before and behind it.",
+  "id": "door-flat",
+  "params": { "from": "", "to": "", "label": "Door", "window": [0, 0], "paint": "alu-painted" },
+  "form": {
+    "joints": [
+      { "id": "leaf", "type": "hinge", "parent": "", "at": [-0.4, 0, 0], "axis": [0, 0, 1], "range": [0, 95], "channel": ".leaf" }
+    ],
+    "doors": [
+      { "id": "", "zoneA": "$from", "zoneB": "$to", "at": [0, 0, 0], "up": [0, 0, 1], "width": 0.8, "height": 2, "joint": "leaf", "auto": false }
+    ],
+    "solids": [
+      { "kind": "box", "on": "leaf", "at": [0.4, 0, 1], "size": [0.78, 0.05, 1.98], "surface": "panel" }
+    ],
+    "uses": [
+      { "id": "", "on": "leaf", "at": [0.7, 0, 1.05], "verb": "work", "label": "$label", "set": [{ "joint": "leaf", "to": "open" }], "back": { "label": "$label", "set": [{ "joint": "leaf", "to": "shut" }] } }
+    ]
+  },
+  "look": [
+    { "piece": "door-leaf", "on": "leaf", "at": [0.4, 0, 1], "materials": { "skin": "$paint", "frame": "steel", "pane": "glass-clear" }, "args": { "size": [0.78, 1.98], "pane": "$window", "thick": 0.05 } }
+  ]
+}

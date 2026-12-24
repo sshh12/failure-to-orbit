@@ -1,0 +1,46 @@
+{
+  "$comment": "Empty and dry: who sits in it, what lies on its bed (620 kg at most) and its petrol come on top. Petrol: 80 l; the engine burns 90 g for a megajoule at the shaft. The rear springs are the stiffer ones, for the bed.",
+  "name": "Dunlin Long",
+  "dryMass": 2250,
+  "comOffset": [0, 0.3, 0.74],
+  "inertiaShape": { "kind": "box", "size": [1.7, 4.9, 1.25] },
+  "resources": [
+    { "resource": "Petrol", "capacity": 60, "tankBottomY": -1.3, "tankHeight": 0.6 }
+  ],
+  "crashTolerance": 7,
+  "joint": { "maxAccelG": 40 },
+  "zones": [
+    { "id": "body", "v0": 2.2, "v1": 7, "b": 22, "e0": 0.5, "wear": 3e6, "wreck": 15, "lose": "module", "fail": [{ "module": "lamps", "at": 0.3 }, { "module": "wheels", "at": 1 }] },
+    { "id": "cab", "v0": 3, "v1": 6, "b": 22, "e0": 0.3, "wear": 1e6, "wreck": 12, "lose": "solid" },
+    { "id": "", "v0": 7, "v1": 15, "b": 22, "e0": 0.3, "wear": 3e6, "lose": "part" }
+  ],
+  "aero": [
+    { "kind": "pod", "at": [0, 0, 1], "cda": 1.35 }
+  ],
+  "buoyancy": [
+    { "pos": [0, 0, 0.7], "radius": 0.5 }
+  ],
+  "modules": [
+    {
+      "type": "wheels",
+      "tyre": "mud-245",
+      "lateral": 0.68,
+      "bind": { "throttle": { "channel": "drive" }, "brake": { "channel": "brake" }, "steer": { "channel": "steer" }, "park": { "channel": "park" } },
+      "steer": { "max": 0.58, "rate": 0.9 },
+      "drive": { "power": 190000, "force": 17000, "topSpeed": 45, "eta": 0.85, "mode": "open", "needs": "oxygen", "burn": 9e-8 },
+      "wheels": [
+        { "id": "w-front-l", "at": [-0.815, 1.8, 0.198], "up": [0, 0, 1], "spring": 36000, "stroke": 0.24, "compress": 2300, "rebound": 4100, "pair": "w-front-r", "antiRoll": 9000, "steer": 1, "drive": true, "brake": 6300, "park": false },
+        { "id": "w-front-r", "at": [0.815, 1.8, 0.198], "up": [0, 0, 1], "spring": 36000, "stroke": 0.24, "compress": 2300, "rebound": 4100, "pair": "w-front-l", "antiRoll": 9000, "steer": 1, "drive": true, "brake": 6300, "park": false },
+        { "id": "w-rear-l", "at": [-0.815, -1.69, 0.267], "up": [0, 0, 1], "spring": 42000, "stroke": 0.24, "compress": 2500, "rebound": 4500, "pair": "w-rear-r", "antiRoll": 7000, "steer": 0, "drive": true, "brake": 4700, "park": true },
+        { "id": "w-rear-r", "at": [0.815, -1.69, 0.267], "up": [0, 0, 1], "spring": 42000, "stroke": 0.24, "compress": 2500, "rebound": 4500, "pair": "w-rear-l", "antiRoll": 7000, "steer": 0, "drive": true, "brake": 4700, "park": true }
+      ]
+    },
+    { "type": "drive", "id": "door-front-l", "joint": "door-front-l", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 75 } },
+    { "type": "drive", "id": "door-front-r", "joint": "door-front-r", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 75 } },
+    { "type": "drive", "id": "door-rear-l", "joint": "door-rear-l", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 75 } },
+    { "type": "drive", "id": "door-rear-r", "joint": "door-rear-r", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 75 } },
+    { "type": "drive", "id": "tailgate", "joint": "tailgate", "rate": 1.2, "soft": 0.4, "stop": "person", "presets": { "shut": 0, "open": 90 } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } },
+    { "type": "latch", "id": "hitch", "at": "hitch", "cls": "tow-50", "reach": { "distance": 0.3, "angleDeg": 30, "speed": 0.5 }, "load": 25000 }
+  ]
+}

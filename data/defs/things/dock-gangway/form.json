@@ -1,0 +1,35 @@
+{
+  "$comment": "A gangway from a pier to the side of a ship, 20 m long at rest: the origin is its hinge on the deck of the pier, +Y the way to the ship. `turn` is its slope in degrees, `reach` the metres its end is run out; with 6 and 3 the end lies 2.09 m over the pier and 19.9 m from the hinge.",
+  "id": "dock-gangway",
+  "envelope": { "min": [-2.5, -0.6, -0.35], "max": [2.5, 20.2, 3.5] },
+  "rest": { "turn": 6, "reach": 3 },
+  "joints": [
+    { "id": "turn", "type": "hinge", "parent": "", "at": [0, 0, 0], "axis": [1, 0, 0], "range": [-6, 16], "channel": "turn" },
+    { "id": "reach", "type": "slide", "parent": "turn", "at": [0, 15, 0], "axis": [0, 1, 0], "range": [0, 6], "channel": "reach" }
+  ],
+  "solids": [
+    { "kind": "box", "on": "turn", "at": [0, 7.5, -0.15], "size": [4, 15, 0.3], "surface": "ramp-metal" },
+    { "kind": "box", "on": "turn", "at": [-1.875, 7.7, 0.55], "size": [0.25, 14.6, 1.1], "surface": "steel" },
+    { "kind": "box", "on": "turn", "at": [1.875, 7.7, 0.55], "size": [0.25, 14.6, 1.1], "surface": "steel" },
+    { "kind": "box", "on": "turn", "at": [-1.375, 14.97, 0.55], "size": [0.75, 0.06, 1.1], "surface": "steel" },
+    { "kind": "box", "on": "turn", "at": [1.375, 14.97, 0.55], "size": [0.75, 0.06, 1.1], "surface": "steel" },
+    { "kind": "box", "on": "reach", "at": [0, -3, 0.025], "size": [1.9, 10, 0.05], "surface": "ramp-metal" },
+    { "kind": "box", "on": "reach", "at": [-0.91, -3, 0.6], "size": [0.08, 10, 1.1], "surface": "steel" },
+    { "kind": "box", "on": "reach", "at": [0.91, -3, 0.6], "size": [0.08, 10, 1.1], "surface": "steel" },
+    { "kind": "box", "at": [-2.25, 0.05, 0.55], "size": [0.4, 1.1, 1.1], "surface": "steel" },
+    { "kind": "box", "at": [2.25, 0.05, 0.55], "size": [0.4, 1.1, 1.1], "surface": "steel" }
+  ],
+  "marks": [
+    { "id": "foot", "at": [0, -0.5, 0], "out": [0, -1, 0] },
+    { "id": "tip", "on": "reach", "at": [0, 2, 0.05], "out": [0, 1, 0] }
+  ],
+  "rails": [
+    { "id": "long-l", "on": "turn", "points": [[-1.75, 0.4, 1.1], [-1.75, 15, 1.1]] },
+    { "id": "end-l", "on": "reach", "points": [[-0.87, -8, 1.15], [-0.87, 2, 1.15]] },
+    { "id": "long-r", "on": "turn", "points": [[1.75, 0.4, 1.1], [1.75, 15, 1.1]] },
+    { "id": "end-r", "on": "reach", "points": [[0.87, -8, 1.15], [0.87, 2, 1.15]] }
+  ],
+  "uses": [
+    { "id": "gangway", "at": [-2.25, 0, 1.15], "verb": "work", "label": "Gangway", "set": [{ "joint": "turn", "to": "up" }], "back": { "label": "Gangway", "set": [{ "joint": "turn", "to": "down" }] } }
+  ]
+}

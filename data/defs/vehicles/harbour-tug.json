@@ -1,0 +1,13 @@
+{
+  "id": "harbour-tug",
+  "name": "Puffin",
+  "kind": "sea",
+  "parts": [{ "id": "hull", "def": "harbour-tug", "parent": null, "stageGroup": "ship" }],
+  "stageGroups": [{ "id": "ship", "label": "Ship" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 45, "minDistance": 10, "maxDistance": 1500 } },
+  "cockpit": null
+}

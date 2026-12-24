@@ -33,5 +33,10 @@
     "id": "Petrol",
     "name": "Petrol",
     "density": 745
+  },
+  {
+    "id": "JetFuel",
+    "name": "Jet fuel",
+    "density": 804
   }
 ]

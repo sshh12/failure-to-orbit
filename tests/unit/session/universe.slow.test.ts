@@ -141,6 +141,7 @@ describe('universe.spawn in Practice', () => {
   it('a vehicle too large for the class of the pad is refused with the reason and a pad that takes it; so are an unknown site, pad or vehicle and a slot that is not now; nothing changes', async () => {
     const sim = await session('t-orbit');
     const heavy = Object.keys(defs.vehicles)
+      .filter((id) => fliesFromPad(defs.vehicles[id]))
       .map((id) => ({ id, caps: analyzeVehicle(defs, defs.vehicles[id]!, { rules: defs.rules!['local']! }) }))
       .sort((a, b) => b.caps.massWet - a.caps.massWet)[0]!;
     expect(heavy.caps.padClass).not.toBe('light');

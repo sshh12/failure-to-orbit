@@ -1,0 +1,13 @@
+{
+  "id": "fleet-carrier",
+  "name": "Cormorant class",
+  "kind": "sea",
+  "parts": [{ "id": "hull", "def": "carrier-hull", "parent": null, "stageGroup": "ship" }, { "id": "island", "def": "carrier-island", "parent": "hull", "position": [31, -34, 19.5], "stageGroup": "ship" }],
+  "stageGroups": [{ "id": "ship", "label": "Ship" }],
+  "stages": [],
+  "abort": [],
+  "actionGroups": {},
+  "crew": [],
+  "cameras": { "chase": { "defaultDistance": 420, "minDistance": 40, "maxDistance": 3000 } },
+  "cockpit": null
+}

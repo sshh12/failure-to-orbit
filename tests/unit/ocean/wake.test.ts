@@ -53,8 +53,8 @@ describe('wake churn', () => {
 const defs = await loadDefs(fsDefSource());
 
 describe('the hull that meets the water', () => {
-  // A part of the library with a sizeable envelope (any capsule or tank will do): the widest one.
-  const [id, def] = Object.entries(defs.parts).sort((a, b) => b[1].bounds.radius - a[1].bounds.radius)[0]!;
+  // A part of the library with a sizeable envelope (any capsule or tank will do): the widest one that is no ship.
+  const [id, def] = Object.entries(defs.parts).filter(([, p]) => !p.form).sort((a, b) => b[1].bounds.radius - a[1].bounds.radius)[0]!;
   const own = Math.hypot(def.bounds.radius, (def.bounds.yMax - def.bounds.yMin) / 2) + Math.abs((def.bounds.yMin + def.bounds.yMax) / 2);
   const part = (at: [number, number, number]): PartSnapshot => ({ def: id, localPos: { x: at[0], y: at[1], z: at[2] }, localRot: { x: 0, y: 0, z: 0, w: 1 } }) as unknown as PartSnapshot;
   const vessel = (boundingRadius: number, parts: PartSnapshot[]): VesselSnapshot => ({ boundingRadius, parts }) as unknown as VesselSnapshot;

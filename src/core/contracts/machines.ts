@@ -100,6 +100,7 @@ export interface HullModuleState {
   assist: number[];
 }
 
+/** Inputs: throttle -1..1; steer -1..1 of its swing, positive swings the push to port, which turns a ship driven from the stern to starboard. */
 export interface ScrewModuleDef extends ModuleDefBase {
   type: 'screw';
   at: Vec3Tuple;
@@ -116,14 +117,19 @@ export interface ScrewModuleDef extends ModuleDefBase {
   astern: number;
   /** W */
   power: number;
+  /** A thruster that turns: how far its push swings to either side, and how fast. Absent = a fixed shaft. */
+  steer?: { maxDeg: number; rateDeg: number };
 }
 
 export interface ScrewModuleState {
   type: 'screw';
   /** Revolutions a second, negative astern. */
   revs: number;
+  /** rad its push is swung from ahead, positive to port. */
+  angle: number;
 }
 
+/** Input: steer -1..1 of its angle, positive to port as the angle itself. */
 export interface RudderModuleDef extends ModuleDefBase {
   type: 'rudder';
   at: Vec3Tuple;
@@ -196,7 +202,7 @@ export interface SurfaceModuleState {
   at: number;
 }
 
-/** An engine that breathes, or its electric cousin. A jet pushes; a shaft drives the `disc` of its part that names it. */
+/** An engine that breathes, or its electric cousin. A jet pushes; a shaft drives the `disc` of its part that names it. Inputs: throttle 0..1 (below 0: reverse), on (flag). */
 export interface AirEngineModuleDef extends ModuleDefBase {
   type: 'airEngine';
   cycle: 'jet' | 'shaft';

@@ -627,6 +627,10 @@ class Check {
   /** Every place of a room somebody gets to on foot, a tenth of a metre apart; null when there are too many. */
   private walk(z: ZoneDef, up: V, who: Person, solids: readonly StandingSolid[], from: V): V[] | null {
     const GRID = 0.1;
+    const PLACES = 400_000;
+    // Searched to the end a hangar takes minutes, only to be told that it is too large.
+    const floor = z.pieces.reduce((sum, { size: [x, y, h] }) => sum + (x * y * h) / dot([x, y, h], [Math.abs(up[0]), Math.abs(up[1]), Math.abs(up[2])]), 0);
+    if (floor > PLACES * GRID * GRID) return null;
     const [e1, e2] = across(up);
     const start = this.floorAt(solids, from, up, who) ?? from;
     const seen = new Set<string>();
@@ -638,7 +642,7 @@ class Check {
       const key = `${i},${j},${Math.round(height / 0.5)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      if (been.length > 400_000) return null;
+      if (been.length > PLACES) return null;
       if (!within(z, add(p, up, 0.5), 0.1) || this.blocks(solids, p, up, who)) continue;
       been.push(p);
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
