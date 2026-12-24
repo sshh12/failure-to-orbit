@@ -8,6 +8,7 @@ export function fakePlanWorld(about: Partial<PlanWorld> = {}): PlanWorld {
     system: null,
     ground: () => ({ height: 0, slope: 0, rough: 0 }),
     resolve: () => null,
+    near: () => null,
     craft: () => null,
     free: () => true,
     record: () => ({ flown: 0, succeeded: 0, dvBias: 0, dvSigma: 0 }),

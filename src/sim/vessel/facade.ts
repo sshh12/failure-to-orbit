@@ -376,13 +376,20 @@ function ignitesEngine(m: Model, actions: readonly TimedStageAction[]): boolean 
   return false;
 }
 
-interface BurnResult {
+export interface BurnResult {
   dvVac: number;
   dvNow: number;
   thrustNow: number;
+  thrustVac: number;
   burnTime: number;
   fraction: number | null;
+  /** kg of the vessel as the burn begins and as it ends; of the full tanks it burns from. */
   mass0: number;
+  mass1: number;
+  capacity: number;
+  /** Indices of the parts whose engines burn, and whether each part of the vessel is still aboard. */
+  engines: number[];
+  aboard: boolean[];
 }
 
 /** Burn every active engine to depletion of its stage group (Tsiolkovsky, piecewise if groups differ). Mutates the model. */
@@ -431,9 +438,14 @@ function burnModel(m: Model, pressure: number): BurnResult {
       }
     }
   }
+  const engines = m.parts.flatMap((p, i) => (p.alive && p.engines.some((e) => e.active) ? [i] : []));
   const live = [...groups.values()];
   let thrustNow = 0;
-  for (const g of live) thrustNow += g.fNow;
+  let thrustVac = 0;
+  for (const g of live) {
+    thrustNow += g.fNow;
+    thrustVac += g.fVac;
+  }
   let mass = mass0;
   let dvVac = 0;
   let dvNow = 0;
@@ -479,7 +491,19 @@ function burnModel(m: Model, pressure: number): BurnResult {
     }
     for (let i = live.length - 1; i >= 0; i--) if (times[i]! <= tMin * (1 + 1e-12)) live.splice(i, 1);
   }
-  return { dvVac, dvNow, thrustNow, burnTime: time, fraction: capacity > 0 ? remaining / capacity : groups.size > 0 ? 0 : null, mass0 };
+  return {
+    dvVac,
+    dvNow,
+    thrustNow,
+    thrustVac,
+    burnTime: time,
+    fraction: capacity > 0 ? remaining / capacity : groups.size > 0 ? 0 : null,
+    mass0,
+    mass1: mass,
+    capacity,
+    engines,
+    aboard: m.parts.map((p) => p.alive),
+  };
 }
 
 /**
@@ -505,8 +529,11 @@ function stageWordsOf(vessel: Vessel, craft: number): StageWords[] {
  * are assumed to burn to depletion, and inert stages that directly follow it (jettisons, gear) are
  * assumed fired right after its ignition - so the M-2 figure is the one after tower and fairing
  * jettison. For the stage whose engines are running now, the figure uses the mass actually attached.
+ *
+ * `tell` hears each burn as it is worked out, in order, and last what is left when every stage has been fired (a burn of
+ * nothing): a plan is made from the very figures the player reads.
  */
-export function stagingInfo(vessel: Vessel, env: VesselEnvironment, craft: number = vessel.helm.craft): StageInfo[] {
+export function stagingInfo(vessel: Vessel, env: VesselEnvironment, craft: number = vessel.helm.craft, tell?: (stage: number, burn: BurnResult) => void): StageInfo[] {
   const record = vessel.crafts[craft]!;
   const stages = record.vehicle.stages;
   const rl = v3.len(vessel.r);
@@ -543,6 +570,7 @@ export function stagingInfo(vessel: Vessel, env: VesselEnvironment, craft: numbe
     info.twr = b.mass0 > 0 ? b.thrustNow / (b.mass0 * g) : 0;
     info.burnTime = b.burnTime;
     info.propellantFraction = b.fraction;
+    tell?.(i, b);
   };
   // The fired stage that owns the engines running (or armed) now.
   let owner = -1;
@@ -567,6 +595,10 @@ export function stagingInfo(vessel: Vessel, env: VesselEnvironment, craft: numbe
     }
     fill(s, burnModel(ahead, pressure));
     burnModel(model, pressure);
+  }
+  if (tell) {
+    for (const p of model.parts) p.engines = [];
+    tell(stages.length, burnModel(model, pressure));
   }
   return infos;
 }
