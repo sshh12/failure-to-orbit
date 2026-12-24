@@ -129,7 +129,9 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 universe (`sleep` in the log) and keeps its sockets, its lease and its clock. It is back (`wake`) for a socket, for a page that asks
 `GET /wake` when it is opened, for an operator's seeding, and by itself a minute before anything falls due that needs it: a parked
 ship that meets the air. Parked ships coast on meanwhile and no time is lost. `/ops` does not wake it; its first lines say the level, the
-memory awake and asleep, and the last wake. Look into `asleep-memory` (over 200 MB asleep), a `wake` with `slow` (over 6 s) and
+memory awake and asleep, and the last wake. Asleep, about 120 MB are billed from half a minute on. That hangs on the image's
+allocator (`LD_PRELOAD` and `MALLOC_CONF` in `deploy/Dockerfile`): set neither for the service. Look into `asleep-memory` (over 200 MB
+asleep), `page-cache-kept` (the files of the tiles stay in billed memory), a `wake` with `slow` (over 6 s) and
 `awake-without-people` (every hour that nobody is there and something moves, with what it is). With nobody there, a ship that is on the
 ground and will not rest for 15 minutes is put to rest where it stands. One that still moves after two hours is put to rest too: in
 the last of the air it waits where it is, and flies on when somebody connects. `forced-rest` names the ship: a `module` in the line is
@@ -187,6 +189,7 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 
 | In flight | vCPU | Memory | Socket traffic |
 |---|---|---|---|
+| asleep | | 0.12 GB | |
 | 0 | | 0.4 GB | |
 | 1 | 0.13 | 0.4 GB | 2.4 kB/s |
 | 5 | 0.18 | 0.5 GB | 28 kB/s |

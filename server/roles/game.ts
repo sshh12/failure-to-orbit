@@ -49,6 +49,7 @@ import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer,
 import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
 import { PREFLIGHT, Publisher, type DocumentSource } from '../pub/publisher';
 import { ShardHost, type ShardInit } from '../shard/host';
+import { dropPageCache } from '../shard/tileCache';
 import { tilesInForce, type TileOrigin } from '../shard/tiles';
 import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
 import { IdleServer } from './idle';
@@ -495,6 +496,10 @@ const gameRole = {
         await shard.terminate();
         await planning.stop();
         metrics = null;
+        // THE REST OF THE MEMORY. This thread's heap is collected when it grows, and asleep it does not: up to 50 MB of the
+        // hours awake would stay. (`--expose-gc` is the image's.) The next wake reads the tiles from the disk again.
+        globalThis.gc?.({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+        if (tileOrigin.kind === 'packs') dropPageCache([tileOrigin.cacheDir, process.execPath]).catch((e: unknown) => log.warn('page-cache-kept', { error: (e as Error).message }));
         watch(ASLEEP_WATCH_MS);
         beatTimer = setInterval(beat, ASLEEP_BEAT_MS);
       },
