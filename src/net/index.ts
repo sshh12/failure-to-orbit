@@ -6,7 +6,7 @@
  */
 
 // Codec and framing. `v21` is what both ends speak; the messages of src/core/contracts/wire.ts stand beside it in ./codec, and the
-// folder goes with the last end that needs it. Nothing outside it but this list and the session layer names it.
+// folder goes with the last end that needs it.
 export { ByteReader, ByteWriter, WireEncodeError, type DecodeError, type DecodeErrorCode, type StringTableIn, type StringTableOut } from './codec/bytes';
 export { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeFrame, encodeMessage, FrameReader, FrameWriter, MAX_CLIENT_FRAME_MESSAGES, writeMessage, type DecodeOptions, type FrameResult, type FrameSource } from './codec/v21/framing';
 export { DocumentStrings, HandleTableIn, HandleTableOut, MAX_HANDLES } from './codec/handles';
