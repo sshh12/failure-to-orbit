@@ -34,21 +34,38 @@ export interface SupportWorld {
   react(carrier: number, at: Vec3, force: Vec3): void;
 }
 
-/** Boxes in plain arrays: 6 numbers a node, children by index. src/sim/support/set.ts makes and asks it. */
+/** Boxes in plain arrays: 6 numbers a node (least x, y, z, greatest x, y, z), two children by index; a leaf has -1 - item and -1. */
 export interface BoxTree {
   bounds: Float64Array;
   child: Int32Array;
 }
-/** A `DriveDef` ready for a cast: plane, and an inward normal and offset per edge. */
+/** A `DriveDef` ready for a cast: its plane n.x = d, and per edge an inward normal and an offset (4 numbers). */
 export interface Patch {
   id: string;
   n: Vec3;
   d: number;
   edges: Float64Array;
+  /** x y z each. */
+  corners: Float64Array;
   surface: number;
 }
 /** The solid shape of one definition, shared by all islands of a process and by the client. By joint: 0 = the part itself. */
 export interface SupportSet {
-  groups: { joint: number; pieces: Piece[]; surface: Uint16Array; zone: Uint8Array; tree: BoxTree; patches: Patch[] }[];
+  groups: SupportGroup[];
   radius: number;
 }
+/** What moves as one: `joint` 0 = the part itself, k = its form's joint k - 1; everything in the axes of that joint. */
+export interface SupportGroup {
+  joint: number;
+  pieces: Piece[];
+  surface: Uint16Array;
+  /** Index into `PartDef.zones`; NO_ZONE = none named. */
+  zone: Uint8Array;
+  /** 1 = met by hulls only: nobody stands on it. */
+  hullOnly: Uint8Array;
+  /** Faces of a hull piece, 4 numbers each: outward normal and offset of the core. Null for the other kinds. */
+  faces: (Float64Array | null)[];
+  tree: BoxTree;
+  patches: Patch[];
+}
+export const NO_ZONE = 255;
