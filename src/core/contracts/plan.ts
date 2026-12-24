@@ -171,6 +171,8 @@ export interface PlanState {
    * at, turned: its centre of mass and its axes, from those of the whole and in them.
    */
   apart?: Pick<PlanState, 'dockedTo' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
+  /** Set while its engines burn on through the next press of the stage key: kg that press throws away (a tower, a fairing), counted in the dry of `stages[0]`. */
+  shell?: number;
 }
 
 /** What the craft can do, from its definition once per combination of parts. A group that is null: it does not move like that. */

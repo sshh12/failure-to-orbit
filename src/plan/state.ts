@@ -17,7 +17,7 @@ import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
 import { isGroundFixed } from '@/sim/vessel/massProps';
 import { portConditions, portModulesOf } from '@/sim/modules/dockingPortState';
-import { applyStageInstant } from '@/sim/vessel/staging';
+import { applyStageInstant, nextLiveStage } from '@/sim/vessel/staging';
 
 type StageEntry = PlanState['stages'][number];
 
@@ -101,6 +101,20 @@ function entryOf(vessel: Vessel, { burn, dry, goes }: Drop): StageEntry {
     ignitions,
     minThrottle,
   };
+}
+
+const SHELLS: ReadonlySet<string> = new Set(['decouple', 'jettisonLES', 'jettisonFairing', 'fireSeparationMotors', 'enableRcs']);
+
+/** kg that the next press of the stage key takes off without ending the burn of `engines`; 0: it ends it, or what goes is the load that was to be brought up. */
+function shellOf(vessel: Vessel, craft: number, engines: readonly number[]): number {
+  const stage = nextLiveStage(vessel, craft);
+  const [next, ...later] = vessel.crafts[craft]!.vehicle.stages.slice(stage);
+  if (!next?.actions.every((a) => SHELLS.has(a.kind)) || !later.some((x) => x.actions.some((a) => a.kind === 'igniteEngines'))) return 0;
+  const work = cloneVessel(vessel);
+  const gone = applyStageInstant(work, stage, craft);
+  const burns = (v: Vessel): boolean => v.parts.some((p) => p.def.modules.some((m) => m.type === 'engine' && !m.fixedBurn));
+  if (gone.some(burns) || work.parts.filter((p) => engines.some((i) => vessel.parts[i]!.instanceId === p.instanceId)).length < engines.length) return 0;
+  return flyingMass(vessel) - flyingMass(work);
 }
 
 /** Id of the craft joined to craft number `craft`, and whether that one carries it in a latch. */
@@ -190,6 +204,9 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
       carried: joined?.carries ?? false,
     },
   };
+  const burn = joined === null && state.stages[0]?.lit ? drops[0]!.burn : null;
+  const shell = burn === null ? 0 : shellOf(vessel, craft, burn.engines);
+  if (shell > 0) state.shell = shell;
   return joined === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, joined.id, drops) };
 }
 
