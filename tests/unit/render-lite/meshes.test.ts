@@ -28,15 +28,19 @@ function meshes(): { lite: LiteMeshes; places(): Float32Array; said: string[] } 
 }
 
 describe('the craft of the lite renderer', () => {
-  it('far away are as sooted and as frosted as their parts were near by', () => {
+  it('take soot and frost where their shape says so, with a picture on them or without', () => {
     const box = boxMesh(1, 1, 1);
     const count = box.positions.length / 3;
-    // The far model of a craft says it in its vertices: here a quarter of the soot, no frost.
+    // A quarter of the soot and no frost: foam stays orange on a craft that stands frosted on its pad.
     const mesh: MeshData = { ...box, masks: Uint8Array.from({ length: count * 4 }, (_, i) => [0, 255, 64, 0][i % 4]!) };
-    const words = new Uint16Array(packMesh(mesh, [paint], () => 0).vertices);
-    for (let v = 0; v < count; v++) {
-      expect(words[v * 8 + 6]! / 65535).toBeCloseTo(64 / 255, 3);
-      expect(words[v * 8 + 7]).toBe(0);
+    for (const material of [paint, foam]) {
+      const words = new Uint16Array(packMesh(mesh, [material], () => 7).vertices);
+      for (let v = 0; v < count; v++) {
+        const word = words[v * 8 + 3]!;
+        expect(((word >> 8) & 15) / 15).toBeCloseTo(0.25, 1);
+        expect(word >> 12).toBe(0);
+        expect(word & 255).toBe(7);
+      }
     }
   });
 

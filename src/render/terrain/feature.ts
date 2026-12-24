@@ -27,6 +27,7 @@ import { RockRenderer, type RockPipelines } from './rocks';
 import { BODY_UNIFORM_BYTES, MAX_OBSERVERS, RECORD_BYTES, RECORD_FLOATS, TERRAIN_SHADOW_WGSL, TILE_FRAME_BYTES, TILE_FRAME_FLOATS } from './shaders/common';
 import { regolithBrdfWgsl, TERRAIN_BRDF_WGSL } from './shaders/lighting';
 import { EdgeLights } from './edgeLights';
+import { lampStrips } from './lampRows';
 import { GroundPaint, PAINT_BYTES } from './paint';
 import { DETAIL_SCALES } from './scales';
 import { MATERIAL_UNIFORM_FLOATS, TERRAIN_GBUFFER_WGSL, TERRAIN_WATER_WGSL } from './shaders/surface';
@@ -1280,7 +1281,7 @@ export function createTerrainFeature(ctx: RenderContext, terrainProviderFactory:
       rocks: options.rocks !== false ? RockRenderer.pipelines(ctx, pipes.add) : null,
       cover: options.cover !== false ? CoverRenderer.pipelines(ctx, pipes.add) : null,
     };
-    const lampRows = Object.values(ctx.defs.bodies).reduce((n, d) => n + (d.terrain ? EdgeLights.rowsIn(bodyStrips(d, Object.values(ctx.defs.sites))).length : 0), 0);
+    const lampRows = Object.values(ctx.defs.bodies).reduce((n, d) => n + (d.terrain ? lampStrips(bodyStrips(d, Object.values(ctx.defs.sites))).length : 0), 0);
     if (lampRows > 0) edgeLights = new EdgeLights(ctx, pipes.add, lampRows);
     // Every pipeline of the package is in the set: their creation ahead begins here, all at once.
     pipes.ready();

@@ -6,87 +6,13 @@
  *
  * Positions are kept from an anchor per work, so they are exact in 32 bits at any place on a planet.
  */
-import type { EarthworkLightsDef } from '@/core/contracts/defs';
 import { RENDER_FORMATS, type FrameContext, type RenderContext } from '@/core/contracts/render';
-import { DEG, quat, v3, type Vec3 } from '@/core/math';
+import { quat, v3, type Vec3 } from '@/core/math';
 import { createSceneBindings, type AddPipeline, type SceneBindings, type Tracked } from '@/render/core';
-import { locate, segmentEnds, SEG, stripPoint, type Strip } from '@/terrain/earthworks';
+import type { Strip } from '@/terrain/earthworks';
+import { LAMP_FLOATS, LAMP_RANGE_M, lampsLit, lampsOf, lampStrips, type LampRow } from './lampRows';
 
-/** Floats of a lamp: place from the anchor and height of the lens, way it faces (0: all round), colour seen from in front and from behind (cd). */
-export const LAMP_FLOATS = 16;
-/** A lamp stands this far outside the paving's edge and this high, m. */
-const OFFSET_M = 1.5;
-const LENS_M = 0.35;
 const GROUP_BYTES = 256;
-/** Beyond this the row of a runway's lamps is a few pixels and too dim to see. */
-const RANGE_M = 60_000;
-
-export interface LampRow {
-  /** Body-fixed, m. */
-  anchor: Vec3;
-  radius: number;
-  lamps: Float32Array<ArrayBuffer>;
-  count: number;
-}
-
-/** The lamps of a strip: at every `spacing` along both edges (none where another work's paving crosses), and its end rows. */
-export function lampsOf(strip: Strip, others: readonly Strip[], radius: number, heightAt: (dir: Vec3) => number): LampRow {
-  const lights = strip.def.lights as EarthworkLightsDef;
-  const { origin: O, east: E, north: N } = strip.frame;
-  const at = stripPoint();
-  const lit = (rgb: readonly number[]): [number, number, number] => {
-    const k = lights.candela / Math.max(1e-6, 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!);
-    return [rgb[0]! * k, rgb[1]! * k, rgb[2]! * k];
-  };
-  const over = (e: number, n: number): Vec3 => {
-    const u = e / radius;
-    const v = n / radius;
-    const w = Math.sqrt(1 - u * u - v * v);
-    return { x: O.x * w + E.x * u + N.x * v, y: O.y * w + E.y * u + N.y * v, z: O.z * w + E.z * u + N.z * v };
-  };
-  const out: { p: Vec3; facing: Vec3; front: number[]; back: number[] }[] = [];
-  const round = v3.zero();
-  const colour = lit(lights.colour);
-  const put = (e: number, n: number, facing: Vec3, front: number[], back: number[]): void => {
-    const d = over(e, n);
-    for (const o of others) {
-      if (o === strip) continue;
-      const f = o.frame;
-      if (v3.dot(d, f.origin) > 0 && locate(o, null, radius * v3.dot(d, f.east), radius * v3.dot(d, f.north), at) && at.paved < 0) return;
-    }
-    out.push({ p: v3.scale(d, radius + heightAt(d) + LENS_M), facing, front, back });
-  };
-  const steps = Math.max(1, Math.round(strip.length / lights.spacing));
-  let seg = 0;
-  for (let k = 0; k <= steps; k++) {
-    const s = Math.min(strip.length, (k * strip.length) / steps);
-    while (seg < strip.count - 1 && s > strip.segs[seg * SEG + 9]!) seg++;
-    const [ax, ay, bx, by] = segmentEnds(strip, seg);
-    const s0 = strip.segs[seg * SEG + 8]!;
-    const t = (s - s0) / (strip.segs[seg * SEG + 9]! - s0);
-    const l = Math.hypot(bx - ax, by - ay);
-    const [dx, dy] = [(bx - ax) / l, (by - ay) / l];
-    const [x, y] = [ax + t * (bx - ax), ay + t * (by - ay)];
-    for (const side of [1, -1]) put(x - side * dy * (strip.half + OFFSET_M), y + side * dx * (strip.half + OFFSET_M), round, colour, colour);
-    if (lights.ends && (k === 0 || k === steps)) {
-      const away = k === 0 ? -1 : 1;
-      const facing = v3.add(v3.scale(E, away * dx), v3.scale(N, away * dy));
-      for (let i = 0; i < lights.ends.count; i++) {
-        const c = strip.half * (2 * ((i + 0.5) / lights.ends.count) - 1);
-        put(x - dy * c + away * dx * OFFSET_M, y + dx * c + away * dy * OFFSET_M, facing, lit(lights.ends.approach), lit(lights.ends.over));
-      }
-    }
-  }
-  const anchor = out.length > 0 ? v3.scale(out.reduce((a, l) => v3.add(a, l.p), v3.zero()), 1 / out.length) : v3.zero();
-  const lamps = new Float32Array(out.length * LAMP_FLOATS);
-  let reach = 0;
-  out.forEach((l, i) => {
-    const p = v3.sub(l.p, anchor);
-    reach = Math.max(reach, Math.hypot(p.x, p.y, p.z));
-    lamps.set([p.x, p.y, p.z, 0, l.facing.x, l.facing.y, l.facing.z, 0, ...l.front, 0, ...l.back, 0], i * LAMP_FLOATS);
-  });
-  return { anchor, radius: reach, lamps, count: out.length };
-}
 
 const LAMPS_WGSL = (scene: string): string => /* wgsl */ `
 #include "frame"
@@ -184,11 +110,6 @@ export class EdgeLights {
     });
   }
 
-  /** Works of a set that carry lamps. */
-  static rowsIn(strips: readonly Strip[]): Strip[] {
-    return strips.filter((s) => s.def.lights !== undefined);
-  }
-
   begin(): void {
     this.draws = [];
   }
@@ -199,7 +120,7 @@ export class EdgeLights {
     if (!pose) return;
     let lamps = this.bodies.get(bodyId);
     if (!lamps) {
-      const rows = EdgeLights.rowsIn(strips).map((s) => lampsOf(s, strips, radius, heightAt));
+      const rows = lampStrips(strips).map((s) => lampsOf(s, strips, radius, heightAt));
       const total = rows.reduce((n, r) => n + r.count, 0);
       const buffer = total > 0 ? this.ctx.device.createBuffer({ label: `terrain.lamps.${bodyId}`, size: total * LAMP_FLOATS * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }) : null;
       const first: number[] = [];
@@ -214,11 +135,9 @@ export class EdgeLights {
     const axes = [v3.unitX(), v3.unitY(), v3.unitZ()].map((a) => quat.rotate(pose.qFixedToRoot, a));
     lamps.rows.forEach((r, i) => {
       if (r.count === 0 || this.draws.length >= this.maxRows) return;
-      if (v3.dist(pose.cameraFixed, r.anchor) > RANGE_M + r.radius) return;
+      if (v3.dist(pose.cameraFixed, r.anchor) > LAMP_RANGE_M + r.radius) return;
       const a = quat.rotate(pose.qFixedToRoot, r.anchor);
-      const elevation = Math.asin(Math.max(-1, Math.min(1, v3.dot(v3.normalize(a), pose.sunDir)))) / DEG;
-      // (On with the sun low, as the lamps of the pads.)
-      const lit = Math.max(0, Math.min(1, (3 - elevation) / 4));
+      const lit = lampsLit(v3.dot(v3.normalize(a), pose.sunDir));
       if (lit <= 0) return;
       const p = v3.add(pose.centerRelCam, a);
       this.data.set([p.x, p.y, p.z, lit, ...axes.flatMap((v) => [v.x, v.y, v.z, 0])], (this.draws.length * GROUP_BYTES) / 4);

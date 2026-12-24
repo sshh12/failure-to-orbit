@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
 import { assertDiscreteGpu, expect, openPage, saveScreenshot, test } from '../harness';
-import { heroSettled, hooks, settle, waitMain, waitState } from '../app/menuDriver';
+import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 
 export const BOOT_MS = 300_000;
 export const SHOTS = 'multiplayer';
@@ -115,6 +115,32 @@ export async function leave({ page }: Player): Promise<void> {
   await saveScreenshot(page, SHOTS, 'recovery-code-offered');
   await page.waitForFunction(() => window.__menu!.hooks()['modalReady']);
   await press(page, 'modal-secondary');
+}
+
+/** From the menu's hub to My Ships. */
+export async function openShips({ page }: Player): Promise<void> {
+  for (let i = 0; i < 6 && (await hooks(page)).state !== 'hub/ships'; i++) await key(page, 'KeyE');
+}
+
+/** On My Ships: choose the ship and fly it. */
+export async function fliesShip(p: Player, vesselId: string): Promise<void> {
+  const row = p.page.locator(`[data-focus="ship-${vesselId}"]`);
+  await row.waitFor({ timeout: 60_000 });
+  // (A click on the one that is chosen already flies it.)
+  if (!(await row.evaluate((e) => e.classList.contains('is-selected')))) await press(p.page, `ship-${vesselId}`);
+  await expect(row).toHaveClass(/is-selected/);
+  await press(p.page, 'ship-resume');
+  await inFlight(p);
+  expect(p.vesselId).toBe(vesselId);
+}
+
+/** Out of the ship they fly and into another of theirs. */
+export async function takesShip(p: Player, vesselId: string): Promise<void> {
+  await p.page.bringToFront();
+  await key(p.page, 'Escape', 'flightMenu');
+  await leave(p);
+  await openShips(p);
+  await fliesShip(p, vesselId);
 }
 
 export const sees = (a: Player, b: Player): Promise<void> =>

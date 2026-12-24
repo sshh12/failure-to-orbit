@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BodyDef, EarthworkDef } from '@/core/contracts/defs';
 import { v3, type Vec3 } from '@/core/math';
-import { LAMP_FLOATS, lampsOf } from '@/render/terrain/edgeLights';
+import { LAMP_FLOATS, lampsOf } from '@/render/terrain/lampRows';
 import { locate, stripPoint, type Strip } from '@/terrain/earthworks';
 import { GroundWorks } from '@/terrain/groundWorks';
 

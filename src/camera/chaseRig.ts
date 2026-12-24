@@ -189,7 +189,7 @@ export const CHASE_ROLL_SECONDS = 0.6;
 export const CHASE_TRENCH_MODELS: readonly string[] = ['pad.flameTrench'];
 /** At a pad with a flame trench the default view stands this far off the trench's axis, rad. */
 export const CHASE_TRENCH_OFFSET = 70 * DEG;
-/** ...and not within this of the vessel's ventral side, off which the umbilical tower stands, rad. */
+/** ...and not within this of the direction in which the tower that serves the vessel stands, rad. */
 export const CHASE_TOWER_CLEAR = 50 * DEG;
 /** The pad's default view holds within this distance of the pad, m: on it and through the first minute of a launch. */
 export const CHASE_PAD_RANGE = 12_000;
@@ -225,6 +225,12 @@ export function chaseReferenceFrame(s: SimSnapshot, v: VesselSnapshot, mode: Ref
  * within CHASE_PAD_RANGE; null where there is no pad that near, or it has no trench.
  */
 export function chaseTrenchHeading(defs: DefLibrary, s: SimSnapshot, v: VesselSnapshot): number | null {
+  const trench = padStructures(defs, s, v)?.find((x) => CHASE_TRENCH_MODELS.includes(x.model));
+  return trench ? trench.headingDeg * DEG : null;
+}
+
+/** What stands on the launch pad nearest to the vessel within CHASE_PAD_RANGE; null where there is none. */
+function padStructures(defs: DefLibrary, s: SimSnapshot, v: VesselSnapshot): readonly SiteStructureDef[] | null {
   const body = bodyById(s, v.bodyId);
   const radius = bodyDef(defs, v.bodyId).radius;
   const fixed = quat.rotateInv(body.qFixedToRoot, v.r);
@@ -238,8 +244,7 @@ export function chaseTrenchHeading(defs: DefLibrary, s: SimSnapshot, v: VesselSn
       if (d < CHASE_PAD_RANGE && (!best || d < best.d)) best = { d, structures: pad.structures };
     }
   }
-  const trench = best?.structures.find((x) => CHASE_TRENCH_MODELS.includes(x.model));
-  return trench ? trench.headingDeg * DEG : null;
+  return best?.structures ?? null;
 }
 
 /** Offset direction (from the target to the eye) for azimuth / elevation in a reference frame. */
@@ -461,9 +466,9 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
   /**
    * Azimuth of the default view at a launch pad with a flame trench (surface frame: from north towards
    * west): CHASE_TRENCH_OFFSET off the trench's axis, which gives four places; of those the one the sun
-   * stands most behind, never one within CHASE_TOWER_CLEAR of the vessel's ventral side (the tower would be
-   * between the camera and the vehicle), and with no sun to choose by the one nearest to `near`. Null where
-   * no pad with a trench is near.
+   * stands most behind, never one within CHASE_TOWER_CLEAR of a tower that serves the vessel (it would be
+   * between the camera and the vehicle; some pads have it east of the vessel and some west), and with no sun to
+   * choose by the one nearest to `near`. Null where no pad with a trench is near.
    */
   const padAzimuth = (s: SimSnapshot, v: VesselSnapshot, frame: Quat, near: number): number | null => {
     const heading = chaseTrenchHeading(defs, s, v);
@@ -473,7 +478,8 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
       return { azimuth: Math.atan2(d.y, d.x), share: Math.hypot(d.x, d.y) };
     };
     const sun = flat(bodyById(s, v.bodyId).sunDir);
-    const ventral = flat(quat.rotate(v.q, v3.new(0, 0, -1)));
+    // (A structure that says how far the vehicle stands from it serves it.)
+    const towers = (padStructures(defs, s, v) ?? []).filter((x) => typeof x.params?.['vehicleDistance'] === 'number').map((x) => Math.atan2(-x.offsetEnu[0], x.offsetEnu[1]));
     let best = near;
     let bestScore = -Infinity;
     // (A compass heading turns from north towards east, the frame's azimuth from north towards west.)
@@ -481,7 +487,7 @@ export function createChaseRig(opts: ChaseRigOptions): ChaseRig {
       for (const side of [-1, 1]) {
         const a = axis + side * CHASE_TRENCH_OFFSET;
         let score = sun.share * Math.cos(a - sun.azimuth) + 0.05 * Math.cos(a - near);
-        if (ventral.share > 0.5 && Math.abs(wrapAngle(a - ventral.azimuth)) < CHASE_TOWER_CLEAR) score -= 4;
+        if (towers.some((t) => Math.abs(wrapAngle(a - t)) < CHASE_TOWER_CLEAR)) score -= 4;
         if (score > bestScore) {
           bestScore = score;
           best = a;

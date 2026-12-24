@@ -1,7 +1,7 @@
 /**
  * What burns, smokes and glows in the lite renderer: flames of engines and thrusters from the same looks and actuation as the
  * full effects (render/vfx), smoke and dust as a few hundred puffs that stay where they were made on the turning body, the sheath
- * of an entry, explosions, and the parachutes. Each is one row of a pipeline; none has a pass of its own.
+ * of an entry, explosions, the parachutes, and the lamps along runways. Each is one row of a pipeline; none has a pass of its own.
  */
 import { isPresentableVessel } from '@/core/access/presentable';
 import type { FrameContext, RenderContext, RenderFeature } from '@/core/contracts/render';
@@ -14,6 +14,7 @@ import { plasmaColor, plasmaLuminance, reentryProxy } from '../../vfx/plasmaMode
 import { plumeLightIntensity } from '../../vfx/plumeModel';
 import type { LiteRenderer } from '../renderer';
 import { Canopies } from './canopies';
+import { LiteLamps } from './lamps';
 
 const MAX_PUFFS = 420;
 /** A flame's pre-exposed light is held under this: past it a pixel is white whatever comes. */
@@ -47,15 +48,16 @@ export interface EffectsOptions {
 }
 
 export interface LiteEffectsFeature extends RenderFeature {
-  readonly stats: { flames: number; puffs: number; canopies: number };
+  readonly stats: { flames: number; puffs: number; canopies: number; lamps: number };
 }
 
 export function createLiteEffectsFeature(renderer: LiteRenderer, options: EffectsOptions): LiteEffectsFeature {
   let data: VfxData;
   let ctx: RenderContext;
   let canopies: Canopies;
+  let lamps: LiteLamps;
   const clock = new ShutdownClock();
-  const stats = { flames: 0, puffs: 0, canopies: 0 };
+  const stats = { flames: 0, puffs: 0, canopies: 0, lamps: 0 };
   let puffs: Puff[] = [];
   let ut = NaN;
   let events: readonly SimEvent[] | null = null;
@@ -296,6 +298,7 @@ export function createLiteEffectsFeature(renderer: LiteRenderer, options: Effect
       ctx = c;
       data = loadVfxData(c.defs);
       canopies = new Canopies(renderer.meshes, c.defs, data);
+      lamps = new LiteLamps(c.defs, options.groundHeight);
     },
     prepare(frame) {
       const { snapshot } = frame;
@@ -321,6 +324,8 @@ export function createLiteEffectsFeature(renderer: LiteRenderer, options: Effect
         if (step > 0) smoke(frame, vessel, clusters, step);
       }
       clock.end();
+      // (Before the puffs: smoke hides the lamps behind it.)
+      stats.lamps = lamps.draw(frame, renderer.effects.sprite);
       drawPuffs(frame);
       canopies.update(frame, snapshot);
       stats.canopies = canopies.count;

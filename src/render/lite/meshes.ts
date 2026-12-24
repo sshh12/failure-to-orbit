@@ -35,8 +35,9 @@ export interface PackedMesh {
   box: [number, number, number, number];
 }
 
+/** A byte in four bits. */
+const four = (v: number): number => Math.round(v / 17);
 const snorm8 = (v: number): number => Math.round(Math.min(1, Math.max(-1, v)) * 127);
-/** A material without maps needs no coordinates: its vertices carry how much soot and frost they take in their place. */
 const bare = (def: PbrMaterialDef): boolean => !def.textures?.baseColor && !def.textures?.normal && !def.textures?.orm;
 const unorm16 = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 65535);
 
@@ -57,9 +58,9 @@ export function packMesh(mesh: MeshData, materials: readonly PbrMaterialDef[], r
     u0 = Number.isFinite(u0) ? Math.floor(u0) : 0;
     v0 = Number.isFinite(v0) ? Math.floor(v0) : 0;
     for (let i = g.start; i < g.start + g.count; i++) reach = Math.max(reach, uvs[indices[i]! * 2]! * su - u0, uvs[indices[i]! * 2 + 1]! * sv - v0);
-    const wears = bare(def);
-    const range = wears ? UV_RANGES[0] : (UV_RANGES.find((r) => reach <= r) ?? UV_RANGES[UV_RANGES.length - 1]!);
-    return { start: g.start, count: g.count, su, sv, u0, v0, range, wears, row: rowOf(def, range), cut: (def.alphaCutoff ?? 0) > 0 };
+    // (Without maps the coordinates say nothing: one row does for all of them.)
+    const range = bare(def) ? UV_RANGES[0] : (UV_RANGES.find((r) => reach <= r) ?? UV_RANGES[UV_RANGES.length - 1]!);
+    return { start: g.start, count: g.count, su, sv, u0, v0, range, row: rowOf(def, range), cut: (def.alphaCutoff ?? 0) > 0 };
   });
   const place = new Map<number, number>();
   const source: number[] = [];
@@ -94,10 +95,11 @@ export function packMesh(mesh: MeshData, materials: readonly PbrMaterialDef[], r
       u16[a + k] = unorm16((positions[v * 3 + k]! - bounds.min[k]!) / side);
       i8[a * 2 + 8 + k] = snorm8(normals[v * 3 + k]!);
     }
-    u16[a + 3] = g.row;
+    // Four bits each for the soot and the frost the vertex takes, over the material's row.
+    u16[a + 3] = g.row | (four(masks ? masks[v * 4 + 2]! : 255) << 8) | (four(masks ? masks[v * 4 + 3]! : 255) << 12);
     i8[a * 2 + 11] = masks ? masks[v * 4 + 1]! >> 1 : 127;
-    u16[a + 6] = unorm16(g.wears ? (masks ? masks[v * 4 + 2]! / 255 : 1) : (uvs[v * 2]! * g.su - g.u0) / g.range);
-    u16[a + 7] = unorm16(g.wears ? (masks ? masks[v * 4 + 3]! / 255 : 1) : (uvs[v * 2 + 1]! * g.sv - g.v0) / g.range);
+    u16[a + 6] = unorm16((uvs[v * 2]! * g.su - g.u0) / g.range);
+    u16[a + 7] = unorm16((uvs[v * 2 + 1]! * g.sv - g.v0) / g.range);
   });
   return { vertices, indices: source.length > 65535 ? Uint32Array.from(out) : Uint16Array.from(out), solid, box: [bounds.min[0], bounds.min[1], bounds.min[2], side] };
 }
@@ -314,7 +316,7 @@ export class LiteMeshes {
   adopt(name: string, packed: PackedMesh, materials: readonly PbrMaterialDef[], bounds: MeshData['bounds']): LiteModel {
     const rows = materials.map((def) => this.row(def, UV_RANGES[0]));
     const words = new Uint16Array(packed.vertices);
-    for (let i = 3; i < words.length; i += MESH_VERTEX_BYTES / 2) words[i] = rows[words[i]!]!;
+    for (let i = 3; i < words.length; i += MESH_VERTEX_BYTES / 2) words[i] = (words[i]! & 0xff00) | rows[words[i]! & 0xff]!;
     return this.model(name, [packed], materials, bounds, []);
   }
 
@@ -438,7 +440,7 @@ export class LiteMeshes {
     const wait = def.textures?.baseColor && colour < 0 ? 0.35 : 1;
     const e = def.emissive ?? [0, 0, 0];
     const cut = def.alphaCutoff && colour >= 0 ? def.alphaCutoff : 0;
-    return [def.baseColor[0] * wait, def.baseColor[1] * wait, def.baseColor[2] * wait, def.metallic, colour, relief, def.roughness, def.clearcoat ?? 0, e[0], e[1], e[2], cut, range, bare(def) ? 1 : 0, 0, 0];
+    return [def.baseColor[0] * wait, def.baseColor[1] * wait, def.baseColor[2] * wait, def.metallic, colour, relief, def.roughness, def.clearcoat ?? 0, e[0], e[1], e[2], cut, range, 0, 0, 0];
   }
 
   private row(def: PbrMaterialDef, range: number): number {

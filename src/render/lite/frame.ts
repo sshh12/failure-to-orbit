@@ -282,7 +282,8 @@ export class LiteFrames {
     F.set([u.x, u.y, u.z], OFFSET.upv);
     F.set([f.x, f.y, f.z], OFFSET.fwd);
     F.set([w, h, 1 / w, 1 / h], OFFSET.px);
-    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0], OFFSET.page);
+    const sunSeen = frame.snapshot.starId ? sunVisibilityAt(camera.positionRoot, frame.snapshot, this.defs) : 1;
+    F.set([this.canvasScale, frame.camera.kind === 'interior' ? CABIN_REACH : 0, sunSeen], OFFSET.page);
     const pixel = (2 * tan) / h;
     F.set([frame.exposure, frame.exposure / (pixel * pixel * 0.9 * STAR_PIXELS * STAR_PIXELS), 0, 0.055], OFFSET.misc);
     this.view.forward = forward;
@@ -354,7 +355,11 @@ export class LiteFrames {
     F[OFFSET.misc + 2] = chosen.length;
     // What they throw on the subject counts for the next frame's exposure.
     const id = frame.camera.insideVesselId ?? frame.camera.focusVesselId;
-    const at = (id ? frame.vesselPose(id)?.originRelCam : undefined) ?? v3.scale(this.view.forward, 30);
-    this.lampLux = frame.camera.kind === 'interior' ? 0 : chosen.reduce((sum, l) => sum + peak(l.intensity) / Math.max(v3.dist(l.posRelCam, at) ** 2, 100), 0);
+    const subject = id ? frame.vesselPose(id)?.originRelCam : undefined;
+    const at = subject ?? v3.scale(this.view.forward, 30);
+    // (From afar a lit craft is a small part of a dark picture: the eye opens for the rest.)
+    const size = frame.snapshot.vessels.find((v) => v.id === id)?.boundingRadius ?? 1;
+    const share = subject ? Math.min(1, (3 * size) / (Math.max(v3.len(subject), 1) * Math.tan(frame.camera.fovY / 2))) ** 2 : 1;
+    this.lampLux = frame.camera.kind === 'interior' ? 0 : share * chosen.reduce((sum, l) => sum + peak(l.intensity) / Math.max(v3.dist(l.posRelCam, at) ** 2, 100), 0);
   }
 }

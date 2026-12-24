@@ -32,7 +32,7 @@ import { FoamRenderer } from './splash';
 import { SPRAY_VIEWS, type SprayView } from './sprayLight';
 import { stabilityShaderBits, stabilitySwitchesOf, type StabilitySwitch } from './stability';
 import { TrailSystem } from './trail';
-import { cylinderRegion, VFX_CABIN_REACH, VolumePass, type EmitterHint, type VolumeItem } from './volumes';
+import { aheadOfEye, cylinderRegion, VFX_CABIN_REACH, VolumePass, type EmitterHint, type VolumeItem } from './volumes';
 
 export const VFX_FEATURE_ID = 'vfx';
 
@@ -318,15 +318,20 @@ export function createVfxFeature(_ctx?: RenderContext | null, options: VfxOption
       reMax = Math.max(reMax, nz.exitRadius);
     }
     if (throttle <= 0) return null;
-    const length = Math.min(c.length, 2 * shape.coreLength);
-    const radius = Math.min(c.radius, Math.max(2 * reMax, 0.12 * length));
-    const rel = v3.addScaled(pc.originRelCam, pc.axisX, 0.5 * length);
+    const whole = Math.min(c.length, 2 * shape.coreLength);
+    const radius = Math.min(c.radius, Math.max(2 * reMax, 0.12 * whole));
+    // (Of a flame the eye stands beside, the part in front of the eye: that fills the frame, and its middle is what counts.)
+    const seen = aheadOfEye(pc.originRelCam, pc.axisX, whole, frame.view);
+    if (!seen) return null;
+    const length = seen.to - seen.from;
+    const root = v3.addScaled(pc.originRelCam, pc.axisX, seen.from);
+    const rel = v3.addScaled(root, pc.axisX, 0.5 * length);
     const along = v3.dot(pc.axisX, v3.normalize(rel));
     // What the meter is to hold: the flame of an engine as it is (dim where the gas is thin); the bright root of a thruster's puff.
     const luminance = 0.35 * throttle * c.look.core.luminance * (c.kind === 'rcs' ? 1 : 1 + (c.look.core.vacuumGain - 1) * shape.vacuum);
     // A flame is held three stops over the meter's white, and never reported brighter than the cap of the
     // hour (flameCap).
-    const region = cylinderRegion(pc.originRelCam, pc.axisX, pc.axisY, pc.axisZ, length, radius, frame.view, frame.projUnjittered);
+    const region = cylinderRegion(root, pc.axisX, pc.axisY, pc.axisZ, length, radius, frame.view, frame.projUnjittered);
     return { rel, a: 0.5 * length * Math.sqrt(Math.max(0, 1 - along * along)) + radius, b: radius, luminance, clipStops: 3, lights: true, ...(region ? { region } : {}) };
   };
 

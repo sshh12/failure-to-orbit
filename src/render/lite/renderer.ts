@@ -28,9 +28,9 @@ import { MaterialMaps, MipMaker } from './textures';
 export const SCENE_PIXELS = 1.0e6;
 const CANVAS_PIXELS = 2.2e6;
 const BLOOM_LEVELS = 4;
-/** Flames and puffs of one frame. */
+/** Flames of one frame, and its puffs, glows and lamps. */
 const MAX_PLUMES = 96;
-const MAX_SPRITES = 768;
+const MAX_SPRITES = 1024;
 /** Lit pictures on flat faces in one frame. */
 const MAX_SCREENS = 6;
 /** Side of the picture every new pipeline is drawn into once before a frame uses it, px. */
@@ -124,7 +124,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   // --------------------------------------------------------------------------------- what every frame has
   const linear: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' };
   const repeat = device.createSampler({ ...linear, addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 4 });
-  const clamp = device.createSampler(linear);
+  const clamp = device.createSampler({ ...linear, maxAnisotropy: 4 });
   const compare = device.createSampler({ magFilter: 'linear', minFilter: 'linear', compare: 'less-equal' });
   const SAMPLED = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
   const TARGET = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT;
