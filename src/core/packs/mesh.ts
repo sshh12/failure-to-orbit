@@ -11,8 +11,8 @@ import type { MeshEntry, MeshPiece } from './format';
 
 export const MESH_VERTEX_BYTES = 16;
 
-/** Repeats the texture coordinates of a material may span: letters need the fine one, long walls the wide one. */
-export const TILE_SPANS = [2, 16, 128, 1024] as const;
+/** Repeats the texture coordinates of a material may span: letters need the fine one, long walls a wide one, the side of a large ship the widest. */
+export const TILE_SPANS = [2, 16, 128, 1024, 4096] as const;
 
 export const materialOf = (word: number): number => word & 0xff;
 /** 0..1 */

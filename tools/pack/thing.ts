@@ -152,7 +152,11 @@ function hullShape(points: readonly Vec3Tuple[], material: number): Shape {
           n.push(...m);
           uv.push(at(q, U), at(q, V));
         }
-        for (let q = 1; q + 1 < ring.length; q++) index.push(base, base + q, base + q + 1);
+        for (let q = 1; q + 1 < ring.length; q++) {
+          // A point in the middle of an edge has no triangle with its ends.
+          const [g, h] = [ring[q]!, ring[q + 1]!].map((r) => points[r]!.map((c, x) => c - points[ring[0]!]![x]!)) as [number[], number[]];
+          if (Math.hypot(g[1]! * h[2]! - g[2]! * h[1]!, g[2]! * h[0]! - g[0]! * h[2]!, g[0]! * h[1]! - g[1]! * h[0]!) > flat * Math.max(Math.hypot(...g), Math.hypot(...h))) index.push(base, base + q, base + q + 1);
+        }
       }
     }
   }
