@@ -1,7 +1,7 @@
 {
-  "$comment": "A seat with its station, at the middle of the cushion. `side`: where one gets in, to the left when negative; `down`: how far under the seat the ground is there; `door`: what shuts that way. `hands`, `feet`: two places each, the left one first, seen from the seat; `handsOn`: the joint of the thing the hands move with.",
+  "$comment": "A seat with its station, at the middle of the cushion. `side`: where one gets in, to the left when negative; `down`: how far under the seat the ground is there; `door`: what shuts that way. `hands`, `feet`: two places each, the left one first, seen from the seat; `handsOn`: the joint of the thing the hands move with. `zone`: the room it stands in.",
   "id": "seat",
-  "params": { "profile": null, "helm": false, "straps": 40, "side": -0.95, "down": 0.85, "door": null, "hands": null, "handsOn": null, "feet": null },
+  "params": { "profile": null, "helm": false, "straps": 40, "side": -0.95, "down": 0.85, "door": null, "hands": null, "handsOn": null, "feet": null, "zone": null },
   "form": {
     "stations": [
       {
@@ -24,5 +24,5 @@
       { "kind": "box", "at": [0, -0.28, 0.3], "size": [0.5, 0.1, 0.62], "surface": "fabric" }
     ]
   },
-  "look": [{ "piece": "seat", "materials": { "pad": "fabric", "frame": "steel-dark" }, "args": { "width": 0.5, "back": 0.62 } }]
+  "look": [{ "piece": "seat", "zone": "$zone", "materials": { "pad": "fabric", "frame": "steel-dark" }, "args": { "width": 0.5, "back": 0.62 } }]
 }
