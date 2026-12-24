@@ -7,7 +7,7 @@
  *   node tools/dev/heavy.mjs --status
  *
  * Classes and their slots:
- *   cpu    4  test runs, builds, headless flights (HEAVY_CAP_CPU overrides)
+ *   cpu    3  test runs, builds, headless flights (HEAVY_CAP_CPU overrides)
  *   gpu    1  a browser with WebGPU. Always one: two of them can take the graphics driver down
  *   bake   1  data bakes
  *   stack  1  the local stack. The launcher is the wrapped command, so the slot is held for as long as the stack
@@ -20,7 +20,7 @@
  * uses the GPU. The slot of a dead holder is reclaimed. Waiters are served in the order they came.
  *
  * The files lie in the main checkout's out/locks, so that all worktrees share one gate (HEAVY_LOCK_DIR overrides). Beside another job, a job waits for
- * HEAVY_MIN_FREE_GB (12) of free memory, but not longer than HEAVY_MAX_WAIT_MIN (45); alone it starts at once.
+ * HEAVY_MIN_FREE_GB (16) of free memory, but not longer than HEAVY_MAX_WAIT_MIN (45); alone it starts at once.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,9 +29,9 @@ import path from 'node:path';
 import { mainCheckout } from './mainCheckout.mjs';
 
 const lockDir = process.env.HEAVY_LOCK_DIR ? path.resolve(process.env.HEAVY_LOCK_DIR) : path.join(mainCheckout(), 'out', 'locks');
-const CAPS = { cpu: Number(process.env.HEAVY_CAP_CPU ?? 4), gpu: 1, bake: 1, stack: Number(process.env.HEAVY_CAP_STACK ?? 1) };
+const CAPS = { cpu: Number(process.env.HEAVY_CAP_CPU ?? 3), gpu: 1, bake: 1, stack: Number(process.env.HEAVY_CAP_STACK ?? 1) };
 const ALIASES = { 'gpu-shared': 'gpu', 'gpu-quiet': 'gpu' };
-const MIN_FREE_GB = Number(process.env.HEAVY_MIN_FREE_GB ?? 12);
+const MIN_FREE_GB = Number(process.env.HEAVY_MIN_FREE_GB ?? 16);
 const MAX_WAIT_MIN = Number(process.env.HEAVY_MAX_WAIT_MIN ?? 45);
 const GB = 1024 ** 3;
 /** A ticket not refreshed for this long belongs to a killed waiter. */

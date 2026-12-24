@@ -50,6 +50,13 @@ Then, on testing devices and on hosting:
 > yeah I can see cases like auto pilot or in atmosphere, moving etc that hold compute even when offline
 >
 > yeah don't go too far down optimizing ka lae bc we will probably later swap for deeper procedural planets in a future pass
+>
+> note moon modules as feature isn't moon specific thou we can start there. like future venus balloon, etc.
+>
+> when you are done could be nice to have quick and simple video of those e2e gameplay scenes as proof I can watch, copied to desktop
+>
+> also one thing that'd be cool in settings is a debug performance button someone can run to do a detailed graphics profile on diff
+> scenes and then submit to backend for us to analyze in batch, esp for poor perf machines
 
 ## 2026-12-21: the pivot to an MVP
 
