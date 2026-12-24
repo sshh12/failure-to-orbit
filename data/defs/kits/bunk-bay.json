@@ -1,0 +1,18 @@
+{
+  "$comment": "A bunk along +Y on a chest, at the middle of the chest's top, the pillow behind. `side`: where one stands to get in, to the left when negative; `down`: how far under the chest's top the floor is there; `chest`: how deep the chest is: less than `down` leaves room under it. `zone`: the room it is in.",
+  "id": "bunk-bay",
+  "params": { "zone": "room", "side": 0.95, "down": 0.4, "chest": 0.4, "width": 0.85, "cover": "blanket-white" },
+  "form": {
+    "stations": [
+      { "id": "", "eye": [0, -0.74, 0.44], "look": [0, 1, 0], "up": [0, 0, 1], "at": [0, -0.06, 0.3], "profile": null, "helm": false, "straps": 0, "back": 1.5, "pose": "lie", "paths": [{ "id": "side", "points": [["$side", -0.06, "-$down"], ["$side*0.6", -0.06, 0.35], [0, -0.06, 0.3]], "door": null }] }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, 0, 0.095], "size": ["$width", 2.05, 0.19], "surface": "fabric" },
+      { "kind": "box", "at": [0, 0, "$chest*-0.5"], "size": ["$width", 2.05, "$chest"], "surface": "panel" }
+    ]
+  },
+  "look": [
+    { "piece": "bunk", "zone": "$zone", "materials": { "pad": "fabric", "frame": "alu-machined", "cover": "$cover" }, "args": { "size": ["$width", 2.05] } },
+    { "piece": "box", "zone": "$zone", "at": [0, 0, "$chest*-0.5"], "material": "panel-white", "args": { "size": ["$width", 2.05, "$chest"], "chamfer": 0.01 } }
+  ]
+}

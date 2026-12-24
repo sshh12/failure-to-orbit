@@ -24,6 +24,7 @@
     "e2e:multiplayer": "node tools/dev/stack.mjs --page=build --fresh -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test --project=multiplayer",
     "stack": "node tools/dev/stack.mjs",
     "stack:client": "node tools/dev/heavy.mjs --class=cpu -- node tools/dev/build-client.mjs --target=stack",
+    "things": "tsx tools/things/check.ts",
     "golden": "tsx tools/dev/gen-golden.ts",
     "trials": "tsx tools/plan/trials.ts",
     "check:secrets": "node tools/dev/check-secrets.mjs && node deploy/ci/secret-patterns.mjs",

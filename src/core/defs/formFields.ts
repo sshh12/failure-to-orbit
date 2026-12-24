@@ -195,7 +195,7 @@ export const KIT = record({ id: text, params: mapOf(argument), form: optional(is
 export const PIECE = record({
   piece: text,
   on,
-  zone: optional(text),
+  zone: optional(orNull(text)),
   at: optional(vector),
   rotDeg: optional(vector),
   mirror: optional(yes),
