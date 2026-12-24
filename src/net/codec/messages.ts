@@ -6,7 +6,7 @@
  * (`supersedeKey`). A code is never given to something else without a new WIRE_PROTOCOL_VERSION.
  */
 import { WARP_LEVELS } from '@/core/contracts/defs';
-import type { CensusUnlisted, LaunchDelay, TimeRequest } from '@/core/contracts/net';
+import type { CensusUnlisted, LaunchDelay, SessionRefusal, TimeRequest } from '@/core/contracts/net';
 import { CENSUS_CELL_DEG, WIRE_CONSTANTS, WIRE_RANGES } from '@/core/contracts/net';
 import type {
   CensusDeltaDocument,
@@ -259,6 +259,8 @@ const LIMITED = exhaustive<RateLimitedMessage['what']>()(['enter', 'manage', 'in
 /** Most ranges one `inputDropped` carries; the sender cuts a longer list. */
 export const MAX_DROP_RANGES = 256;
 
+const REFUSALS = exhaustive<SessionRefusal>()(['protocol', 'build', 'defsHash', 'auth', 'resume', 'standby', 'maintenance', 'full', 'malformed', 'outOfOrder', 'rateLimited', 'timeout', 'kind'] as const);
+
 const SPECS: MessageSpec[] = [];
 
 /** A message, the `type` added to its fields. */
@@ -313,7 +315,7 @@ plain('bye', 17, 'both', 'reliable', { reason: enumOf(['leave', 'drain', 'mainte
 plain('challenge', 32, 'server', 'reliable', { nonce: blob(MAX_NONCE_BYTES), serverId: id });
 plain('welcome', 33, 'server', 'reliable', { session: text, serverMs: f64, upMs: f64, liveTick: tick, callsign: id, rates, resumed: nullable(resumed) });
 plain('refused', 34, 'server', 'reliable', {
-  reason: enumOf(['protocol', 'build', 'defsHash', 'auth', 'resume', 'standby', 'maintenance', 'full', 'malformed', 'outOfOrder', 'rateLimited', 'timeout'] as const),
+  reason: enumOf(REFUSALS),
   text,
   retryAfterMs: nullable(f64),
   queue: nullable(struct<{ position: number; etaSeconds: number }>({ position: uint, etaSeconds: f64 })),

@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PeopleMessage, SupportedPose, WireMessage } from '@/core/contracts/wire';
 import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/framing';
+import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
+import { randomMessage } from '@/net/codec/messages';
 import { fromSupported, makePose, ofByte, NEAR_ACC_MAX, NEAR_TURN_MAX, quatAngle, supportedPose, toByte } from '@/net/codec/quant';
 import { Gen } from '@/net/codec/schema';
 
@@ -16,7 +18,12 @@ const empty = (): SupportedPose => ({ frame: 0, px: 0, py: 0, pz: 0, vx: 0, vy: 
 
 /** What the other end holds after the bytes. */
 function sent<T extends WireMessage>(m: T): T {
-  const f = decodeFrame(assembleFrame([encodeMessage(m)]), { source: 'server' });
+  const named = new HandleTableOut();
+  const known = new HandleTableIn();
+  const bytes = assembleFrame([encodeMessage(m, named)]);
+  const names = named.takePending();
+  if (names) known.apply(names);
+  const f = decodeFrame(bytes, { source: 'server', handles: known });
   if (!f.ok) throw new Error(JSON.stringify(f.error));
   return f.messages[0] as T;
 }
@@ -80,4 +87,24 @@ it('people stand within a millimetre, look within a degree and float as they tur
 it('somebody who stands is not said to move', () => {
   const s = { slot: 0, frame: 0, mode: 0, flags: 0, p: { x: 1, y: 2, z: 3 }, v: { x: 0.01, y: 0, z: -0.02 }, heading: 0, pitch: 0, q: null };
   expect(sent({ type: 'people', tick: 1, presence: 1, samples: [s] }).samples[0]!.v).toBeNull();
+});
+
+it('somebody who falls fast arrives with everybody else, where they are', () => {
+  const stands: PeopleMessage['samples'][number] = { slot: 0, frame: 1, mode: 0, flags: 0, p: { x: 1, y: 2, z: 3 }, v: null, heading: 640, pitch: 0, q: null };
+  const falls = { ...stands, slot: 1, mode: 1, p: { x: -4, y: 5.5, z: 40 }, v: { x: 2, y: 0, z: -30 } };
+  const got = sent({ type: 'people', tick: 1, presence: 1, samples: [falls, stands] }).samples;
+  expect(got.map((s) => s.p)).toEqual([falls.p, stands.p]);
+  expect(got[0]!.v).toEqual({ x: 2, y: 0, z: -12.75 });
+  expect(got[1]).toEqual(stands);
+  for (const z of [NaN, Infinity]) expect(() => sent({ type: 'people', tick: 1, presence: 1, samples: [{ ...falls, v: { x: 0, y: 0, z } }] })).toThrow(/people/);
+});
+
+it('one who comes to stand still is still told where they are, however small what is left of their sway', () => {
+  const key = randomMessage('personKey', g);
+  for (let k = 0.1; k > 1e-60; k *= 0.7) {
+    const got = sent({ ...key, person: { ...key.person, k, timers: { ...key.person.timers, hurt: k }, body: { ...key.person.body, pack: 1e-50 } } });
+    expect(got.person.k).toBe(Math.fround(k));
+    expect(got.person.timers.hurt).toBe(Math.fround(k));
+    expect(got.person.body.pack).toBe(0);
+  }
 });

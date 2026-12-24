@@ -1798,7 +1798,9 @@ export type SessionRefusal =
   | 'outOfOrder'
   | 'rateLimited'
   /** The handshake did not complete in time. */
-  | 'timeout';
+  | 'timeout'
+  /** This kind of session may not send that: a watcher asked for more than to look. */
+  | 'kind';
 
 /** Server -> client: the session is refused (or ended); the server closes the socket after it. */
 export interface RefusedMessage {

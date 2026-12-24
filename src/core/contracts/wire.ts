@@ -359,8 +359,8 @@ export interface PeopleMessage {
   presence: number;
   /**
    * `mode`: place in `PERSON_MODES` of src/net/codec/people.ts. `flags`: six bits. `p`: 1 mm, up to 524 m from the frame's anchor; null =
-   * in a station, and then nothing more is said. `v`: 5 cm/s, up to 12.7 m/s; null = stands. `heading`, `pitch`: in the steps of `Person`,
-   * to 0.35 and 1.4 degrees. `q`: only while afloat, in place of `heading`.
+   * in a station, and then nothing more is said. `v`: 5 cm/s, held at 12.7 m/s an axis; null = stands. `heading`, `pitch`: in
+   * the steps of `Person`, to 0.35 and 1.4 degrees. `q`: only while afloat, in place of `heading`.
    */
   samples: { slot: number; frame: number; mode: number; flags: number; p: Vec3 | null; v: Vec3 | null; heading: number; pitch: number; q: Quat | null }[];
 }

@@ -4,6 +4,8 @@
  * `people`: tick s, presence s, n, then bits without gaps, the lowest first, zeros to the end of the last byte. Per person: slot 6,
  * frame 6, mode 3, flags 6, moving 1. Who holds a station is where the station is, and nothing follows. Else p 3 x 20 (1 mm),
  * pitch 7, afloat 1, then heading 10, or afloat the attitude in 2 + 3 x 10, then while moving v 3 x 9 (5 cm/s). Ten who walk are 171 bytes.
+ * A speed beyond the 9 bits is said as their end: it only shapes the way drawn between two places, and one who falls must not keep
+ * everybody else from being seen.
  */
 import { FRAME_NUMBERS } from '@/core/contracts/wire';
 import type { PeopleMessage, PersonKeyMessage, PersonOpMessage, PersonsMessage } from '@/core/contracts/wire';
@@ -97,6 +99,13 @@ function steps(v: Vec3, scale: number): void {
   beside[1] = Math.round(v.y * scale);
   beside[2] = Math.round(v.z * scale);
 }
+/** The three of `beside` no further than +-max. What is no number stays, and is refused where it is written. */
+function holdWithin(max: number): void {
+  for (let i = 0; i < 3; i++) {
+    const n = beside[i]!;
+    if (n - n === 0) beside[i] = n > max ? max : n < -max ? -max : n;
+  }
+}
 function vectorOf(out: Vec3): Vec3 {
   out.x = beside[0]!;
   out.y = beside[1]!;
@@ -189,7 +198,8 @@ export const peopleCodec: HotCodec<PeopleMessage> = {
       }
       if (!moving || !s.v) continue;
       steps(s.v, V_STEP);
-      bits.putSteps(w, 3, V_MAX, 9, 'people.v: over 12.7 m/s relative to its frame');
+      holdWithin(V_MAX);
+      bits.putSteps(w, 3, V_MAX, 9, 'people.v: not a number');
     }
     bits.end(w);
   },
@@ -303,7 +313,10 @@ export const personOpFields: Codec<Omit<PersonOpMessage, 'type'>> = struct<Omit<
 
 type Timers = Person['timers'];
 type Body = Person['body'];
-/** What of a person is mostly nothing: a bit for each that is something, then its float32. */
+/**
+ * What of a person is mostly nothing: a bit for each whose float32 is not 0, then that. (A mean that fades is below the least float32
+ * long before it is 0.)
+ */
 interface Amounts extends Timers, Pick<Body, 'pack' | 'o2'> {
   k: number;
   hurtBy: number;
@@ -312,8 +325,8 @@ const AMOUNTS = exhaustive<keyof Amounts>()(['k', 'coyote', 'hurt', 'water', 'st
 const amounts: Codec<Amounts> = {
   min: 1,
   write(w, a) {
-    w.varUint(AMOUNTS.reduce((mask, name, i) => mask | (a[name] !== 0 ? 1 << i : 0), 0));
-    for (const name of AMOUNTS) if (a[name] !== 0) f32.write(w, a[name]);
+    w.varUint(AMOUNTS.reduce((mask, name, i) => mask | (Math.fround(a[name]) !== 0 ? 1 << i : 0), 0));
+    for (const name of AMOUNTS) if (Math.fround(a[name]) !== 0) f32.write(w, a[name]);
   },
   read(r) {
     const mask = r.varUintMax((1 << AMOUNTS.length) - 1);
@@ -325,7 +338,8 @@ const amounts: Codec<Amounts> = {
     });
     return a;
   },
-  random: (g) => Object.fromEntries(AMOUNTS.map((name) => [name, g.chance(0.6) ? 0 : Math.fround(g.next() + 0.01)])) as unknown as Amounts,
+  // (Down to the least float32 there is.)
+  random: (g) => Object.fromEntries(AMOUNTS.map((name) => [name, g.chance(0.6) ? 0 : g.chance(0.2) ? g.int(1, 9) * 2 ** -149 : Math.fround(g.next() + 0.01)])) as unknown as Amounts,
 };
 
 /** A direction in 4 bytes, good to 0.005 degrees (`directionSteps`). */

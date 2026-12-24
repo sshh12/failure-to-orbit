@@ -158,6 +158,16 @@ it('people: ten who walk are 171 bytes, one in a seat is three', () => {
   expect(size({ type: 'persons', entries: [{ slot: 1, id: ACCOUNT, account: ACCOUNT, name: 'Valentina', look: { hair: 'short', skin: 'warm' }, suit: null }] })).toBeLessThanOrEqual(60);
 });
 
+it('the clock, a wish about it, and what happens to an island', () => {
+  expect(size({ type: 'time', cmdId: 300, tick: TICK, request: { kind: 'home' } }, 'up')).toBeLessThanOrEqual(12);
+  expect(size({ type: 'time', cmdId: 300, tick: TICK, request: { kind: 'setRate', warpIndex: 3 } }, 'up')).toBeLessThanOrEqual(12);
+  expect(size({ type: 'nearOrigin', island: 40, bodyId: 'earth', tick: TICK, r: { x: 6.7e6, y: 1, z: 2 }, v: { x: 0, y: 7600, z: 0 } })).toBeLessThanOrEqual(60);
+  const op = { type: 'islandOp' as const, island: 40, epoch: 2, tick: TICK, seq: 90, vesselId: VESSEL, checksum: { partCount: 12, craftHash: 4e9, massKg: 5e5 } };
+  between(size({ ...op, body: { op: 'release', a: 0, aPort: 3, b: 1, bPort: 0 } }), 20, 230);
+  between(size({ ...op, body: { op: 'split', slot: 0, cutJoints: [4], newVesselIds: [VESSEL, 'v-18f2a1b3c4d6'] } }), 20, 230);
+  between(size({ ...op, body: { op: 'pose', slot: 0, r: { x: 6.7e6, y: 1, z: 2 }, v: { x: 0, y: 7600, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 }, w: { x: 0, y: 0, z: 0 } } }), 20, 230);
+});
+
 it('what the world says now and then', () => {
   const goal: Extract<WireMessage, { type: 'goals' }>['goals'][number] = {
     format: 1,

@@ -125,6 +125,8 @@ describe('a page and a server of different versions', () => {
     const hex = (m: WireMessage): string => Buffer.from(assembleFrame([encodeMessage(m)])).toString('hex');
     expect(hex({ type: 'hello', protocol: 5, build: 'b', defsHash: 'd', cpuScore: null, resume: null })).toBe('0101070501620164' + '0000');
     expect(hex({ type: 'refused', reason: 'build', text: 'x', retryAfterMs: null, queue: null })).toBe('01220501' + '01780000');
+    // (A reason added later has a number of its own, past those every version knows.)
+    expect(hex({ type: 'refused', reason: 'kind', text: 'x', retryAfterMs: null, queue: null })).toBe('0122050c' + '01780000');
   });
 });
 
