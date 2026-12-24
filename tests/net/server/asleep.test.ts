@@ -148,6 +148,10 @@ describe('the server with nobody on it: combined shape, host stack', () => {
     expect((await seen()).idle.lastWake).toMatchObject({ why: 'operator' });
     const again = await asleep(RELEASE_S + 60);
     expect(again.idle.wakesFor?.kind).toBe('fateDue');
+    // (With a ship to come up for the ground is still loaded when the isolate ends: that memory is given back too.)
+    await sleep(20_000);
+    report.againMB = mb((await seen()).memory.rssBytes);
+    expect(report.againMB).toBeLessThan(200);
     await until('the server up for the falling ship', async () => (await seen()).idle.level === 'awake', 300_000, 1000);
     const woken = await seen();
     report.timerWake = { ...woken.idle.lastWake, aheadOfTheTimerS: Math.round((again.idle.wakesFor!.upMs - woken.universe!.upMs) / 1000) };

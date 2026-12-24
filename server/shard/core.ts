@@ -1264,10 +1264,12 @@ export class ShardCore {
   }
 
   /** The answer to `sleep`: when nothing holds the universe its last batch is the last word of this isolate. */
-  private answerSleep(aheadMs: number, up: number): void {
+  private async answerSleep(aheadMs: number, up: number): Promise<void> {
     const wakes = this.dir.nextWaking();
     const why = this.frozen ? 'the clocks stand' : !this.calm || this.inbox.length > 0 ? this.holds() : wakes !== null && wakes.upMs - up <= aheadMs ? `${wakes.kind} is due in ${Math.round((wakes.upMs - up) / 1000)} s` : null;
     if (why !== null) return this.say({ t: 'awake', why });
+    // (An isolate ended with its ground still loaded leaves some of that memory with the process, now and then hundreds of MB.)
+    if (this.ground.awake) await this.ground.rest();
     // (Without the expiry sweep: it runs before the first document of a universe that is awake.)
     const live = this.dir.document('live', true) as LiveAnswer;
     this.say({ t: 'slept', seq: this.port.flush(true), upMs: up, wakes, live });
@@ -1461,7 +1463,7 @@ export class ShardCore {
         }
       } else this.quietSinceUp = null;
     }
-    if (this.sleepAsked !== null) this.answerSleep(this.sleepAsked, up);
+    if (this.sleepAsked !== null) await this.answerSleep(this.sleepAsked, up);
     this.sleepAsked = null;
     this.metrics(t0);
     this.flushOut();
