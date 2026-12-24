@@ -112,19 +112,19 @@ export const FILES: WorldFiles = {
   },
 };
 
-/** The library, with some files changed, or with its site on another coast. A refused file throws "<file>: <what>". */
-export function labDefs(change: (files: WorldFiles) => void = () => undefined, at = PORT): DefLibrary {
+/** The library, with some files or parts changed, or with its site on another coast. A refused file throws "<file>: <what>". */
+export function labDefs(change: (files: WorldFiles, lib: DefLibrary) => void = () => undefined, at = PORT): DefLibrary {
   const files = structuredClone(FILES);
-  change(files);
   const lib = {
     bodies: { home: { id: 'home', name: 'Home', parent: null, radius: R, ocean: { seaLevel: SEA } }, dry: { id: 'dry', name: 'Dry', parent: 'home', radius: 900_000 } } as unknown as Record<string, BodyDef>,
     rootBodyId: 'home',
     sites: { port: site(at) },
     resources: {},
-    parts: Object.fromEntries(PARTS.map((p) => [p.id, p])),
-    vehicles: Object.fromEntries(VEHICLES.map((v) => [v.id, v])),
+    parts: Object.fromEntries(structuredClone(PARTS).map((p) => [p.id, p])),
+    vehicles: Object.fromEntries(structuredClone(VEHICLES).map((v) => [v.id, v])),
     sections: { 'tyres/fat': TYRE },
   } as unknown as DefLibrary;
+  change(files, lib);
   lib.world = worldDefs(files, lib, (file, what) => {
     throw new Error(`${file}: ${what}`);
   });

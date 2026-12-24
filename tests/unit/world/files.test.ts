@@ -14,7 +14,7 @@ const place = (f: WorldFiles, id: string): PlaceDef => f.places[id] as PlaceDef;
 const more = (f: WorldFiles, e: Partial<RosterEntry>): void => void f.rosters['port']!.entries.push({ ...entry(f, 'carts-ashore'), id: 'more', ...e } as RosterEntry);
 
 describe('a mistake in the files of the world', () => {
-  const mistakes: [string, (f: WorldFiles) => void, RegExp][] = [
+  const mistakes: [string, (f: WorldFiles, lib: DefLibrary) => void, RegExp][] = [
     ['a route on a body without a sea', (f) => void (f.routes['loop']!.body = 'dry'), /^routes\/loop\.json: "dry" has no sea/],
     ['two corners', (f) => void f.routes['loop']!.points.splice(2), /^routes\/loop\.json: .*three corners/],
     ['turns that do not fit between the corners', (f) => void (f.routes['loop']!.turnRadius = 1600), /^routes\/loop\.json: the turns at points\[\d\] and points\[\d\] need/],
@@ -26,6 +26,7 @@ describe('a mistake in the files of the world', () => {
     ['a ship that lies still on her route', (f) => void (entry(f, 'ferry-1').home = { route: 'loop', speed: 0 }), /"ferry-1": "home\.speed"/],
     ['a stand the deck does not have', (f) => void (entry(f, 'carts-aboard').home = { on: 'ferry-1', spots: ['stand-9'] }), /"carts-aboard": "ferry" has no stand "stand-9"/],
     ['a lane used as a stand', (f) => void (entry(f, 'carts-aboard').home = { on: 'ferry-1', spots: ['spine'] }), /no stand "spine"/],
+    ['a cart on a stand for jets', (_f, lib) => void (lib.parts['hull']!.form!.drive.find((d) => d.id === 'stand-1')!.accepts = ['aircraft']), /"carts-aboard": the stand "stand-1" of "ferry" is for aircraft and not for a "ground"/],
     ['two things on one stand', (f) => more(f, { home: { on: 'ferry-1', spots: ['stand-2'] } }), /"more": "carts-aboard" stands at "ferry-1\/stand-2" already/],
     ['two rows of things in one place', (f) => more(f, {}), /"more": "carts-ashore" stands at "slope" already/],
     ['more things than spots', (f) => void (entry(f, 'carts-ashore').home = { at: 'slope', count: 3 }), /"slope" has 2 spots and not 3/],

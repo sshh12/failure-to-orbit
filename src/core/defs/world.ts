@@ -245,6 +245,7 @@ function whatWaits(entries: Record<string, RosterEntry>, places: Record<string, 
           const stand = standOf(known.vehicles[carrier.vehicle]!, known.parts, s)?.stand;
           if (!stand) return own(`"${carrier.vehicle}" has no stand "${s}" (a "drive" of its form with the role "parking")`);
           if ((stand.axis?.length ?? 0) < 2) own(`the stand "${s}" of "${carrier.vehicle}" has no "axis": which way does a thing stand on it?`);
+          if (vehicle && stand.accepts && !stand.accepts.includes(vehicle.kind)) own(`the stand "${s}" of "${carrier.vehicle}" is for ${stand.accepts.join(', ')} and not for a "${vehicle.kind}"`);
           if (stand.on !== undefined || stand.when) own(`the stand "${s}" of "${carrier.vehicle}" moves or folds away: nothing can be at home on it`);
         }
       }

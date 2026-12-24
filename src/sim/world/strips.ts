@@ -19,6 +19,8 @@ const ON_DECK = { aim: 57, glideDeg: 3.5 };
 const SAME = 1;
 /** Two ways this far above each other do not meet: one is a bridge. */
 const HEADROOM = 2.5;
+/** Cosine of the angle to the line from which an edge of a floor is its end, cut square or askew, and not its side. */
+const ALONGSIDE = Math.cos(57 * DEG);
 
 export interface PartStrip extends Strip {
   /** Instance id of the part in whose axes it is. */
@@ -37,11 +39,12 @@ export interface GroundStrip extends Strip {
 export function stripsOfVehicle(defs: Pick<DefLibrary, 'vehicles' | 'parts'>, vehicle: string): PartStrip[] {
   const out: PartStrip[] = [];
   for (const { id: part, def } of defs.vehicles[vehicle]!.parts) {
-    for (const d of (defs.parts[def] as PartDef).form?.drive ?? []) {
+    const drives = (defs.parts[def] as PartDef).form?.drive ?? [];
+    for (const d of drives) {
       if (d.role === undefined || (d.axis?.length ?? 0) < 2 || d.on !== undefined) continue;
       const axis = d.axis!.map(v3.fromTuple);
       const deck = d.role === 'landing' ? { aim: d.aim ?? ON_DECK.aim, glide: (d.glide ?? ON_DECK.glideDeg) * DEG } : { aim: 0, glide: 0 };
-      out.push({ id: d.id, role: d.role, axis, width: widthOf(d, axis), ...deck, part, accepts: d.accepts ?? null });
+      out.push({ id: d.id, role: d.role, axis, width: widthOf(d, drives, axis), ...deck, part, accepts: d.accepts ?? null });
     }
   }
   return out;
@@ -96,24 +99,33 @@ function lineOf(w: EarthworkDef): { x: number; y: number; h: number | null }[] {
   });
 }
 
-/** Twice the way from the line to the nearer edge of the outline, where it is narrowest. */
-function widthOf(d: DriveDef, axis: readonly Vec3[]): number {
-  const outline = d.outline.map(v3.fromTuple);
-  let width = Infinity;
+/**
+ * Twice the way from the line to the nearer side of its floor, where that is narrowest. A floor that bends lies there in convex
+ * pieces: the first is the strip, the others are `<id>-2`, `<id>-3` and have no role.
+ */
+function widthOf(d: DriveDef, drives: readonly DriveDef[], axis: readonly Vec3[]): number {
+  const pieces = drives.filter((p) => p === d || (p.role === undefined && p.id.startsWith(`${d.id}-`) && /^\d+$/.test(p.id.slice(d.id.length + 1))));
+  const edges = pieces.flatMap((piece) => piece.outline.map((a, i, all) => ({ piece, a: v3.fromTuple(a), b: v3.fromTuple(all[(i + 1) % all.length]!) })));
+  const same = (p: Vec3, q: Vec3): boolean => v3.dist(p, q) < 0.01;
+  // Where two pieces meet the floor goes on.
+  const rim = edges.filter((e) => !edges.some((f) => f.piece !== e.piece && ((same(e.a, f.b) && same(e.b, f.a)) || (same(e.a, f.a) && same(e.b, f.b)))));
+  let half = Infinity;
   for (let i = 0; i + 1 < axis.length; i++) {
-    const t = v3.normalize(v3.sub(axis[i + 1]!, axis[i]!));
-    const middle = v3.lerp(axis[i]!, axis[i + 1]!, 0.5);
-    // Where the edges cross the plane square to the line at its middle.
-    let nearest = Infinity;
-    outline.forEach((a, k) => {
-      const b = outline[(k + 1) % outline.length]!;
-      const da = v3.dot(v3.sub(a, middle), t);
-      const db = v3.dot(v3.sub(b, middle), t);
-      if (da * db < 0 || (da === 0 && db !== 0)) nearest = Math.min(nearest, v3.dist(middle, v3.lerp(a, b, da / (da - db))));
-    });
-    width = Math.min(width, 2 * nearest);
+    const from = axis[i]!;
+    const l = v3.dist(from, axis[i + 1]!);
+    const t = v3.normalize(v3.sub(axis[i + 1]!, from));
+    for (const { a, b } of rim) {
+      const along = v3.dot(v3.sub(b, a), t);
+      if (Math.abs(along) < ALONGSIDE * v3.dist(a, b)) continue;
+      // The stretch of the edge that lies beside this leg: it is nearest at one of its ends, unless the line runs out over it.
+      const before = v3.dot(v3.sub(a, from), t);
+      const [u, w] = [-before / along, (l - before) / along].map((x) => Math.min(1, Math.max(0, x))) as [number, number];
+      if (u === w) continue;
+      const [p, q] = [u, w].map((x) => v3.reject(v3.sub(v3.lerp(a, b, x), from), t)) as [Vec3, Vec3];
+      half = Math.min(half, v3.dot(p, q) <= 0 ? 0 : Math.min(v3.len(p), v3.len(q)));
+    }
   }
-  return Number.isFinite(width) ? width : 0;
+  return Number.isFinite(half) ? 2 * half : 0;
 }
 
 /** A strip used from its other end. */
@@ -283,19 +295,23 @@ export function joinLanes(strips: readonly Strip[], up: Upward): LaneNet {
   return { places, runs };
 }
 
-/** Where a lane runs onto a strip that is landed on. */
+/** Where whoever is on the way to a strip that is landed on waits. */
 export interface HoldShort {
   lane: string;
   strip: string;
-  /** Which end of the lane is on the strip. */
+  /** The end of the lane towards which the strip lies from the line. */
   end: 'start' | 'end';
-  /** Metres along the lane where whoever is on the way to the strip waits. */
+  /** Metres along the lane to the line. */
   hold: number;
   /** Metres along the strip where the lane reaches it. */
   at: number;
 }
 
-/** The lines nobody passes while the strip is somebody's: the last points of the lanes that end on it that are `clear` metres off its edge. A lane that ends at the edge ends at its line. */
+/**
+ * The lines nobody passes while the strip is somebody's: on every way along a lane onto it, the last point that is `clear` metres off
+ * its edge. A lane may end on the strip, cross it, or end before it and look at it. One that is nowhere so far off has its line where it
+ * is farthest off.
+ */
 export function holdShortLines(strips: readonly Strip[], clear: number, up: Upward): HoldShort[] {
   const out: HoldShort[] = [];
   for (const strip of strips) {
@@ -303,16 +319,51 @@ export function holdShortLines(strips: readonly Strip[], clear: number, up: Upwa
     const edge = strip.width / 2;
     for (const lane of strips) {
       if (lane.role !== 'lane') continue;
-      const length = lengthOf(lane.axis);
+      const { axis } = lane;
+      const length = lengthOf(axis);
+      const off = (s: number): ReturnType<typeof nearestOn> => nearestOn(strip.axis, pointAt(axis, s).p, up);
+      /** The line on the way that leads to the place `from` of the lane, and where it is. */
+      const line = (from: number, end: 'start' | 'end', at: number): number => {
+        const back = end === 'end' ? -1 : 1;
+        const most = end === 'end' ? from : length - from;
+        let hold = from;
+        let farthest = -Infinity;
+        for (let d = 0; ; d += SAME / 2) {
+          const s = from + back * Math.min(d, most);
+          const distance = off(s)?.distance ?? Infinity;
+          // A lane that is laid as far as its line ends there, whatever the last digit says.
+          const clears = distance > edge + clear - 1e-3;
+          if (clears || distance > farthest + 0.01) [hold, farthest] = [s, distance];
+          if (clears || d >= most) break;
+        }
+        // A lane that never leaves the paving has no place to wait.
+        if (farthest > edge + SAME) out.push({ lane: lane.id, strip: strip.id, end, hold, at });
+        return hold;
+      };
+      /** Stretches of the lane that have their lines. */
+      const seen: [number, number][] = [];
       for (const end of ['start', 'end'] as const) {
-        const along = (back: number): number => (end === 'start' ? back : length - back);
-        const from = (back: number): ReturnType<typeof nearestOn> => nearestOn(strip.axis, pointAt(lane.axis, along(back)).p, up);
-        const on = from(0);
-        if (!on || on.distance > edge + SAME) continue;
-        let back = 0;
-        while (back < length && (from(back)?.distance ?? Infinity) < edge + clear) back += SAME / 2;
-        out.push({ lane: lane.id, strip: strip.id, end, hold: along(Math.min(back, length)), at: on.at });
+        const s = end === 'start' ? 0 : length;
+        const on = off(s);
+        if (!on || on.distance > edge + Math.max(SAME, clear)) continue;
+        if (on.distance > edge + SAME) {
+          const { p, ahead } = pointAt(axis, s);
+          const there = v3.normalize(v3.reject(v3.sub(pointAt(strip.axis, on.at).p, p), up(p)));
+          // A lane that runs beside the strip does not lead to it.
+          if (v3.dot(ahead, there) * (end === 'end' ? 1 : -1) < 0.5) continue;
+        }
+        const hold = line(s, end, on.at);
+        seen.push(end === 'start' ? [s, hold] : [hold, s]);
       }
+      // Between its ends it is on the strip where it crosses the middle, or turns round on the paving.
+      const over = crossings(axis, strip.axis, up);
+      let corner = 0;
+      for (let i = 1; i + 1 < axis.length; i++) {
+        corner += v3.dist(axis[i - 1]!, axis[i]!);
+        const on = nearestOn(strip.axis, axis[i]!, up);
+        if (on && on.distance <= edge) over.push([corner, on.at]);
+      }
+      for (const [s, at] of over) if (!seen.some(([a, b]) => s >= a && s <= b)) seen.push([line(s, 'end', at), line(s, 'start', at)]);
     }
   }
   return out;

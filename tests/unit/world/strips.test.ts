@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
+import type { DriveDef } from '@/core/contracts/form';
 import type { Strip } from '@/core/contracts/plan';
 import { fsDefSource } from '@/core/defs/fsSource';
 import { loadDefs } from '@/core/defs/loader';
@@ -7,7 +8,7 @@ import { padLocationOf, padsOf } from '@/core/defs/sites';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { directed, holdShortLines, joinLanes, lengthOf, pointAt, stripsOfSite, stripsOfVehicle, upFromGround, type GroundStrip, type LaneNet } from '@/sim/world/strips';
 import { bodyStrips, locate, padSource, stripPoint } from '@/terrain/earthworks';
-import { DEG, R, labDefs, plan } from './lab';
+import { DECK, DEG, R, labDefs, plan } from './lab';
 
 const deckUp = (): Vec3 => v3.unitZ();
 const lane = (id: string, width: number, ...axis: [number, number, number?][]): Strip => ({ id, role: 'lane', axis: axis.map(([x, y, z = 0]) => ({ x, y, z })), width, aim: 0, glide: 0 });
@@ -81,6 +82,23 @@ describe('the strips of a deck', () => {
     expect(by('wires').glide / DEG).toBeCloseTo(3.5, 9);
   });
 
+  it('is as wide as its narrowest place, also where its floor bends and is laid in pieces', () => {
+    const floor = (id: string, outline: [number, number][], more: Partial<DriveDef> = {}): DriveDef => ({ id, outline: outline.map(([x, y]) => [x, y, DECK]), surface: 'deck', ...more });
+    const width = (...drive: DriveDef[]): number => stripsOfVehicle(labDefs((_f, lib) => void lib.parts['bow']!.form!.drive.push(...drive)), 'ferry').find((s) => s.id === 'way')!.width;
+    const role = 'lane';
+    const straight: DriveDef['axis'] = [[0, 0, DECK], [0, 100, DECK]];
+    expect(width(floor('way', [[-10, 0], [10, 0], [1, 100], [-1, 100]], { role, axis: straight }))).toBeCloseTo(2, 9);
+    // The ends of an angled deck are cut askew: that makes it no narrower.
+    expect(width(floor('way', [[-10, -3], [10, 3], [10, 103], [-10, 97]], { role, axis: straight }))).toBeCloseTo(20, 9);
+    const axis: DriveDef['axis'] = [[0, 0, DECK], [0, 50, DECK], [40, 90, DECK]];
+    const k = 4 * Math.tan(Math.PI / 8);
+    const [left, right]: [number, number][] = [[-4, 50 + k], [4, 50 - k]];
+    const e = 2 * Math.SQRT2;
+    const first = floor('way', [[-4, 0], [4, 0], right!, left!], { role, axis });
+    expect(width(first, floor('way-2', [left!, right!, [40 + e, 90 - e], [40 - e, 90 + e]]))).toBeCloseTo(8, 9);
+    expect(width(first, floor('way-2', [left!, right!, [40 + e / 2, 90 - e / 2], [40 - e, 90 + e]]))).toBeCloseTo(4, 9);
+  });
+
   it('are one net by the same rule as those ashore', () => {
     const net = joinLanes(strips, deckUp);
     expect(way(net, by('spine').axis[1]!, by('to-wires').axis[2]!)).toBeCloseTo(120 + lengthOf(by('to-wires').axis), 6);
@@ -117,6 +135,41 @@ describe('lanes that meet', () => {
     expect(way(net, { x: -80, y: 5, z: 0 }, { x: 80, y: 5, z: 0 })).toBeCloseTo(160, 6);
     expect(net.runs.filter((r) => r.strip === 'through')).toHaveLength(3);
     expect(net.runs.filter((r) => r.strip === 'ring')).toHaveLength(3);
+  });
+});
+
+describe('where one waits for a runway to be free', () => {
+  const runway: Strip = { id: 'runway', role: 'landing', axis: [{ x: 0, y: -500, z: 0 }, { x: 0, y: 500, z: 0 }], width: 40, aim: 150, glide: 0.05 };
+  /** Where whoever goes along the lane, and whoever goes against it, waits: x of the points. */
+  const waits = (l: Strip, clear = 15): [string, number][] => holdShortLines([runway, l], clear, deckUp).map((h) => [h.end, pointAt(l.axis, h.hold).p.x]);
+
+  it('is on both sides of it where a road crosses it, and not under or over a bridge', () => {
+    expect(waits(lane('road', 6, [-200, 0], [200, 0]))).toEqual([['end', -35], ['start', 35]]);
+    expect(holdShortLines([runway, lane('road', 6, [-200, 0], [200, 0])], 15, deckUp)[0]!.at).toBeCloseTo(500, 9);
+    expect(waits(lane('road', 6, [-200, 0, 6], [200, 0, 6]))).toEqual([]);
+  });
+
+  it('is at the end of a lane that stops as far off as one has to, and further back on one that comes nearer', () => {
+    expect(waits(lane('taxi', 6, [-200, 0], [-35, 0]))).toEqual([['end', -35]]);
+    expect(waits(lane('taxi', 6, [-200, 0], [-25, 0]))).toEqual([['end', -35]]);
+    expect(waits(lane('taxi', 6, [-20, 0], [-200, 0]))).toEqual([['start', -35]]);
+    expect(waits(lane('taxi', 6, [-200, 0], [-60, 0]))).toEqual([]);
+  });
+
+  it('is before each of the places where a road comes onto it, also when it turns round on the paving', () => {
+    expect(waits(lane('loop', 6, [-200, 0], [-10, 0], [-10, 80], [-200, 80]))).toEqual([['end', -35], ['start', -35]]);
+    expect(waits(lane('twice', 6, [-200, 0], [200, 0], [200, 90], [-200, 90]))).toEqual([['end', -35], ['start', 35], ['end', 35], ['start', -35]]);
+  });
+
+  it('is as far off as the way goes where it is never far enough', () => {
+    expect(waits(lane('stub', 6, [-30, 0], [-10, 0]))).toEqual([['end', -30]]);
+    const both = waits(lane('taxi', 6, [-20, -300], [-50, -270], [-50, 270], [-20, 300]), 80);
+    expect(both.map(([end]) => end)).toEqual(['start', 'end']);
+    for (const [, x] of both) expect(x).toBeCloseTo(-50, 1);
+  });
+
+  it('is nowhere on a lane that only runs beside it', () => {
+    expect(waits(lane('beside', 6, [-30, -400], [-30, 400]))).toEqual([]);
   });
 });
 

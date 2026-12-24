@@ -75,7 +75,7 @@ describe('coming in', () => {
   });
 
   it('comes in where everybody begins when the link names no place there is', () => {
-    expect(where(door(lab()).come('atlantis'))).toBe('quay 0');
+    for (const link of ['atlantis', 'constructor', '__proto__', '']) expect(where(door(lab()).come(link)), link).toBe('quay 0');
   });
 
   it('waits for the ground of a place, and does not for a deck', () => {

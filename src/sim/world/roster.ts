@@ -58,7 +58,7 @@ interface Build {
   root: string;
   /** Pose of every part in the axes of the root, which are the craft's. */
   parts: ReadonlyMap<string, Pose>;
-  /** Craft that lift off stand on their tail: +y is up. Everything else has its mast along +z. */
+  /** Rockets and landers stand on their tail: +y is up. Everything else, a module or a hut too, stands on its floor: +z is up. */
   onTail: boolean;
   /** Its origin lies on still water. */
   afloat: boolean;
@@ -90,6 +90,8 @@ export function carried(carrier: Motion, part: Pose, m: Motion): Motion {
 
 export class WorldRoster {
   readonly entries: readonly RosterEntry[];
+  /** A map, because names of craft come in messages: a plain object answers to `constructor` too. */
+  private readonly byId: ReadonlyMap<string, RosterEntry>;
   private readonly builds = new Map<string, Build>();
   private readonly sailings = new Map<string, Sailing>();
   /** What stands still: found once. */
@@ -100,6 +102,7 @@ export class WorldRoster {
     private readonly around: Surroundings,
   ) {
     this.entries = Object.values(defs.world?.roster ?? {});
+    this.byId = new Map(this.entries.map((e) => [e.id, e]));
   }
 
   slot(entry: string, k: number): Readonly<RosterSlot> {
@@ -108,14 +111,13 @@ export class WorldRoster {
 
   /** The entry and the place a craft belongs to, whether it is at home or out; null = it is none of the world's. */
   find(craft: string): Readonly<RosterSlot> | null {
-    const cut = craft.indexOf('#');
-    const entry = cut > 0 ? this.defs.world?.roster[craft.slice(0, cut)] : undefined;
+    const entry = this.byId.get(craft.split('#', 1)[0]!);
     if (!entry) return null;
-    const n = Number(craft.slice(cut + 1));
     const count = thingsOf(entry);
     for (let k = 0; k < count; k++) {
       const slot = this.slot(entry.id, k);
-      if (slot.n === n && slot.state !== 'away') return slot;
+      // The whole name is compared: "#01" is nobody.
+      if (slot.state !== 'away' && craftIdOf(entry.id, slot.n) === craft) return slot;
     }
     return null;
   }
@@ -201,7 +203,7 @@ export class WorldRoster {
   }
 
   private entry(id: string): RosterEntry {
-    const e = this.defs.world?.roster[id];
+    const e = this.byId.get(id);
     if (!e) throw new Error(`no roster has an entry "${id}"`);
     return e;
   }
@@ -307,7 +309,7 @@ function outOf(stand: DriveDef, up: Vec3): Vec3 {
 function buildOf(defs: DefLibrary, vehicle: string): Build {
   const { kind } = defs.vehicles[vehicle]!;
   const vessel = assembleVessel(defs, vehicle);
-  const onTail = kind === 'launcher' || kind === 'spacecraft' || kind === 'structure';
+  const onTail = kind === 'launcher' || kind === 'spacecraft';
   /** Right, ahead, up of a point of a part. */
   const seen = (part: Pose, p: Vec3): Vec3 => {
     const q = v3.add(part.p, quat.rotate(part.q, p));

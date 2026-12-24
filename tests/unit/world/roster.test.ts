@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { CART_HEIGHT, DECK, DEG, HUBS, R, SEA, hillside, lab, plan, turn, type Lab } from './lab';
+import { CART_HEIGHT, DECK, DEG, HUBS, R, SEA, hillside, lab, labDefs, plan, turn, type Lab } from './lab';
 
 const NOW = 26 * 365 * 86_400 * TICKS_PER_SECOND + 77;
 const heightOf = (p: Vec3): number => v3.len(p) - R;
@@ -95,6 +95,12 @@ describe('what stands ashore', () => {
     expect(heightOf(hopper.p) - hillside(v3.normalize(hopper.p))).toBeCloseTo(3.1, 2);
   });
 
+  it('stands on its floor when it is a module or a hut', () => {
+    const hut = lab(labDefs((_f, lib) => void (lib.vehicles['hopper']!.kind = 'structure'))).roster.homePose('hopper-1', 0, NOW)!;
+    expect(v3.angle(turn(hut.q, 0, 0, 1), hut.p) / DEG).toBeLessThan(5);
+    expect(v3.angle(turn(hut.q, 0, 1, 0), hut.p) / DEG).toBeGreaterThan(85);
+  });
+
   it('is nowhere before its ground is loaded, and then where it belongs', () => {
     const l = lab();
     const { ground } = l;
@@ -125,6 +131,7 @@ describe('who asks what is near', () => {
     expect(l.roster.find('carts-aboard#2')).toMatchObject({ entry: 'carts-aboard', k: 2, state: 'home' });
     l.slots.set('carts-aboard/2', { entry: 'carts-aboard', k: 2, n: 7, state: 'out', sinceUpMs: 0 });
     expect(l.roster.find('carts-aboard#7')).toMatchObject({ k: 2, state: 'out' });
-    for (const none of ['carts-aboard#2', 'carts-aboard#8', 'carts-aboard', 'nobody#0', 'ferry-1-3', '#0']) expect(l.roster.find(none), none).toBeNull();
+    const others = ['carts-aboard#', 'carts-aboard#01', 'carts-aboard#0x1', 'carts-aboard# 1', 'carts-aboard#1e0', 'carts-aboard#1#1', 'constructor#0', '__proto__#0', 'toString#1', '#', ''];
+    for (const none of ['carts-aboard#2', 'carts-aboard#8', 'carts-aboard', 'nobody#0', 'ferry-1-3', '#0', ...others]) expect(l.roster.find(none), none).toBeNull();
   });
 });

@@ -30,7 +30,8 @@ export function arriveAt(world: WorldDefs, roster: WorldRoster, id: string, star
     // The loader has seen to it that such a line of places is short and comes to an end.
     for (let at: string | null = from; at !== null && !tried.has(at); ) {
       tried.add(at);
-      const place: PlaceDef | undefined = world.places[at];
+      // The first name is a link's: anything may be written there.
+      const place: PlaceDef | undefined = Object.hasOwn(world.places, at) ? world.places[at] : undefined;
       if (!place) break;
       if (who.may(place)) {
         for (let i = 0; i < place.spots.count; i++) {
