@@ -2,9 +2,9 @@
 import type { BodyId } from '@/core/contracts/defs';
 import type { Capabilities, CraftRef, Goal, PlaceRef, PlanState, PlanWorld, Resolved } from '@/core/contracts/plan';
 import { v3 } from '@/core/math/vec3';
-import { apsidesOf, bodyAt, bodyOf, floorOf, hasGround, nameOf } from './body';
+import { apsidesOf, bodyAt, bodyOf, floorOf, hasGround, isAwaited, nameOf } from './body';
 import { list, metres } from './say';
-import { combinations, dvLeft } from './state';
+import { combinations, dvLeft, letGo } from './state';
 import type { GoalOf } from './ladder/rung';
 
 /** Slower than this a craft in the air is past what burns it, m/s. */
@@ -46,8 +46,8 @@ function bound(caps: Capabilities, s: PlanState, w: PlanWorld): string | null {
   return caps.sea ? 'This ship cannot leave the water.' : `This vehicle cannot leave the ground of ${nameOf(w, s.body)}.`;
 }
 
-/** Null when an engine has something to burn, or none is needed where it is. */
-const dry = (s: PlanState): string | null => (s.landed && dvLeft(s) <= 0 ? 'Its engines have nothing to burn.' : null);
+/** Null when an engine of its own has something to burn, or none is needed where it is. */
+const dry = (s: PlanState): string | null => (s.landed && dvLeft(letGo(s)) <= 0 ? 'Its engines have nothing to burn.' : null);
 
 function orbitNeeds(goal: GoalOf<'orbit'>, s: PlanState, w: PlanWorld): (string | null)[] {
   const body = bodyOf(w, goal.body);
@@ -91,7 +91,8 @@ function reachNeeds(goal: GoalOf<'reach'>, s: PlanState, caps: Capabilities, w: 
   const gone = on === null ? null : missing(on, s, w);
   if (gone !== null) return [gone];
   const body = bodyAt(w, goal.at, s.tick);
-  if (body === null) return [NO_PLACE];
+  // (What is still to come is waited for: its ladder says how.)
+  if (body === null) return [isAwaited(w, goal.at, s.tick) ? null : NO_PLACE];
   const info = bodyOf(w, body);
   if (info === null) return ['Nobody here knows that body.'];
   if (!hasGround(info.def)) return [`${info.def.name} has no ground.`];

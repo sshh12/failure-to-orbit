@@ -1,6 +1,6 @@
 /** The bodies as a plan sees them: how low one can orbit, and the orbit a craft is in. Read from their definitions, never from a table of names. */
 import type { BodyDef, BodyId } from '@/core/contracts/defs';
-import type { PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
+import type { Capabilities, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 
@@ -26,6 +26,12 @@ export function bodyAt(w: PlanWorld, at: PlaceRef, tick: number): BodyId | null 
   return place.frame.kind === 'part' ? (w.craft(place.frame.craft, tick)?.body ?? null) : place.frame.body;
 }
 
+/** A place that is still to come: a slot that waits for another to be filled. Nobody can say yet where it is. */
+export function isAwaited(w: PlanWorld, at: PlaceRef, tick: number): boolean {
+  const place = w.resolve(at, tick);
+  return place !== null && 'wait' in place;
+}
+
 export const hasGround = (body: BodyDef): boolean => body.surface !== 'none' && body.terrain !== null;
 
 /** Lowest periapsis that stays clear of the air and of the highest ground, m over the reference radius. */
@@ -43,6 +49,15 @@ export function apsidesOf(s: Pick<PlanState, 'r' | 'v'>, body: BodyInfo): { pe: 
   const e = Math.sqrt(Math.max(0, 1 + (2 * energy * h * h) / (body.mu * body.mu)));
   const p = (h * h) / body.mu;
   return { pe: p / (1 + e) - body.radius, ap: e < 1 ? p / (1 - e) - body.radius : Infinity };
+}
+
+/** Its wings carry it, or would from the runway it stands on. What also has rockets flies as a ship does while it is too high or too fast for them. */
+export function onWings(s: PlanState, caps: Capabilities, body: BodyInfo | null): boolean {
+  if (!caps.air) return false;
+  if (!caps.space) return true;
+  if (!body?.def.atmosphere) return false;
+  const wind = v3.cross(body.spin, s.r);
+  return s.landed || (v3.len(s.r) - body.radius <= caps.air.ceiling && v3.dist(s.v, wind) <= caps.air.max);
 }
 
 /** In an orbit it can stay in with its engines off. */

@@ -59,18 +59,23 @@ export interface Reckoning {
   legs: Leg[];
   odds: Odds;
   total: FlightPlan['total'];
-  /** m/s the craft lacks to arrive in nineteen flights of twenty; 0 when it has a chance worth a plan. */
-  lacks: number;
+  /** Of each stretch, m/s the craft lacks to get through in nineteen flights of twenty; 0 when it has a chance worth a plan. */
+  lacks: number[];
 }
 
-/** Weighs the legs of a plan made from `s`: fills in each leg's odds and adds them up. */
-export function reckon(s: PlanState, legs: readonly Leg[], w: PlanWorld, vehicle: string): Reckoning {
-  let mean = 0;
-  let variance = 0;
+/** Legs flown from the same tanks: a craft that lets go of another goes on with its own, and a new stretch begins. */
+export interface Stretch {
+  from: PlanState;
+  legs: Leg[];
+}
+
+/** Weighs the legs of a plan: fills in each leg's odds and adds them up. `reserve` is what is left at the end of the last stretch. */
+export function reckon(stretches: readonly Stretch[], w: PlanWorld, vehicle: string): Reckoning {
+  const asked = stretches.map(() => ({ mean: 0, variance: 0 }));
   let skill = 1;
   let time = 0;
   let worst = { leg: -1, p: Infinity, flown: 0, succeeded: 0 };
-  const weighed = legs.map((leg, i) => {
+  const weighed = stretches.flatMap(({ legs }, part) => legs.map((leg) => ({ leg, sum: asked[part]! }))).map(({ leg, sum }, i) => {
     const name = recordOf(leg);
     const first = FIRST[name] ?? FIRST[leg.kind] ?? ANY;
     const { flown, succeeded, dvBias, dvSigma } = w.record(name, vehicle);
@@ -78,26 +83,30 @@ export function reckon(s: PlanState, legs: readonly Leg[], w: PlanWorld, vehicle
     const { dv } = leg.need;
     if (!paysInKg(leg) && dv.mean > 0) {
       const known = flown >= FEW_FLIGHTS;
-      mean += dv.mean + (known ? dvBias : (first.bias ?? 0) + (first.share ?? 0) * dv.mean);
+      sum.mean += dv.mean + (known ? dvBias : (first.bias ?? 0) + (first.share ?? 0) * dv.mean);
       const sigma = known ? dvSigma : (first.sigma ?? 0) + (first.shareSigma ?? 0) * dv.mean;
-      variance += sigma * sigma + dv.sigma * dv.sigma;
+      sum.variance += sigma * sigma + dv.sigma * dv.sigma;
     }
     skill *= p;
     time += leg.need.time;
     if (p < worst.p) worst = { leg: i, p, flown, succeeded };
     return { ...leg, odds: Math.min(MOST, p) };
   });
-  const have = dvLeft(s);
-  const sigma = Math.sqrt(variance);
-  const enough = mean === 0 ? 1 : sigma > 0 ? below((have - mean) / sigma) : have >= mean ? 1 : 0;
-  const inHand = have - mean - NINETEEN_OF_TWENTY * sigma;
-  const reserve = Math.max(0, inHand);
+  const margins = asked.map(({ mean, variance }, part) => {
+    const have = dvLeft(stretches[part]!.from);
+    const sigma = Math.sqrt(variance);
+    const enough = mean === 0 ? 1 : sigma > 0 ? below((have - mean) / sigma) : have >= mean ? 1 : 0;
+    return { enough, inHand: have - mean - NINETEEN_OF_TWENTY * sigma };
+  });
+  const mean = asked.reduce((sum, x) => sum + x.mean, 0);
+  const enough = margins.reduce((p, x) => p * x.enough, 1);
+  const reserve = Math.max(0, margins.at(-1)?.inHand ?? 0);
   const why = worst.leg < 0 ? '' : `${lower(weighed[worst.leg]!.say.next)}${mean > 0 ? `, ${speed(reserve)} in hand` : ''}`;
   return {
     legs: weighed,
     odds: { p: Math.min(MOST, enough * skill), flown: worst.flown, succeeded: worst.succeeded, weakest: worst.leg < 0 ? null : { leg: worst.leg, why } },
     total: { dv: mean, reserve, time },
-    lacks: enough < HOPELESS ? -inHand : 0,
+    lacks: margins.map((x) => (x.enough < HOPELESS ? -x.inHand : 0)),
   };
 }
 

@@ -107,15 +107,15 @@ function ofCraft(target: Extract<Target, { kind: 'craft' }>, own: OwnCraft, medi
     });
   }
   const reachable = medium === null ? CANNOT_MOVE : medium !== 'space' && target.body !== own.body ? 'It is on another world.' : null;
+  const beside = reachable ?? (target.moving === 'landed' && medium === 'space' ? 'It stands on the ground.' : null);
   if (medium !== 'air' && (target.ports.length > 0 || medium === 'space')) {
     const fits = target.ports.filter((p) => ports.some((q) => q.cls === p.cls));
     const port = fits.find((p) => p.free) ?? fits[0] ?? target.ports[0];
     const no = ports.length === 0 ? 'No docking port.' : target.ports.length === 0 ? 'It has no docking port.' : fits.length === 0 ? 'No port that fits.' : fits.some((p) => p.free) ? null : 'Its ports are taken.';
-    out.push({ goal: { kind: 'dock', with: port ? { kind: 'port', key: port.key } : { kind: 'craft', craft: target.craft } }, label: 'Dock', blocked: reachable ?? no });
+    out.push({ goal: { kind: 'dock', with: port ? { kind: 'port', key: port.key } : { kind: 'craft', craft: target.craft } }, label: 'Dock', blocked: beside ?? no });
   }
   if (caps.latches.length > 0) out.push({ goal: { kind: 'load', craft: target.craft }, label: 'Take it up', blocked: own.carries === null ? reachable : 'It is loaded already.' });
-  const beside = target.moving === 'landed' && medium === 'space' ? 'It stands on the ground.' : null;
-  out.push({ goal: { kind: 'meet', with: target.craft, distance: BESIDE }, label: 'Stay beside it', blocked: reachable ?? beside });
+  out.push({ goal: { kind: 'meet', with: target.craft, distance: BESIDE }, label: 'Stay beside it', blocked: beside });
   return out;
 }
 

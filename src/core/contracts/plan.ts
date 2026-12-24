@@ -165,6 +165,12 @@ export interface PlanState {
   stages: { dry: number; propellant: number; left: number; waste: number; lit: boolean; spool: number; thrust: number; exhaust: number; ignitions: number | null; minThrottle: number }[];
   resources: Record<string, number>;
   configuration: Record<string, boolean>;
+  /**
+   * Set while it is joined to `dockedTo`: kg, stages and resources above are then those of everything joined, and these are what it has
+   * once it has let go. It may still be joined to others. share: of what each entry of `stages` burns, the part out of its own tanks;
+   * at, turned: its centre of mass and its axes, from those of the whole and in them.
+   */
+  apart?: Pick<PlanState, 'dockedTo' | 'kg' | 'stages' | 'resources' | 'apart'> & { carried: boolean; share: number[]; at: Vec3; turned: Quat };
 }
 
 /** What the craft can do, from its definition once per combination of parts. A group that is null: it does not move like that. */
@@ -201,6 +207,8 @@ export interface Capabilities {
   sea: null | { draught: number; length: number; beam: number; max: number; stop: number; turnRadius: number; sideForce: number };
   /** What is left of it when `PlanState.stages[0]` has been dropped. Absent: nothing more comes off. */
   next?: Capabilities;
+  /** What it can do once it has let go of the craft it is joined to: `PlanState.apart`. Absent: it is joined to none. */
+  apart?: Capabilities;
 }
 
 /** A strip in its own frame, whatever it is made of: a deck's `DriveDef` or a runway's earthwork. */

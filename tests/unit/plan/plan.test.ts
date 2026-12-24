@@ -13,7 +13,7 @@ import { offersFor, type OwnCraft, type Target } from '@/plan/offers';
 import { plan, planner } from '@/plan/plan';
 import { settleEntered, settleTask, type Crafts } from '@/plan/refs';
 import { chance, kilograms, oddsText } from '@/plan/say';
-import { afterBurn, capabilitiesOf, combinations, dvLeft, planStateOf } from '@/plan/state';
+import { afterBurn, capabilitiesOf, capsFrom, combinations, dvLeft, letGo, planStateOf } from '@/plan/state';
 import { createBodySystem, type BodySystem } from '@/sim/bodies';
 import { assembleVessel, computeMassProps, dockMerge, snapPose, vesselReadouts, type Vessel } from '@/sim/vessel';
 import { applyStageInstant } from '@/sim/vessel/staging';
@@ -65,6 +65,27 @@ const world = (about: Partial<PlanWorld> = {}): PlanWorld =>
         : null,
     ...about,
   });
+
+/** Every two vehicles with ports that fit, docked in orbit and out of their last stage, each seen from both sides. */
+function joinedPairs() {
+  const portsOf = (v: Vessel): { part: number; cls: string }[] => v.parts.flatMap((p, part) => p.def.modules.flatMap((m) => (m.type === 'dockingPort' ? [{ part, cls: m.portType }] : [])));
+  const last = (id: string) => vesselAt(id, 'orbit', defs.vehicles[id]!.stages.length);
+  const ids = Object.keys(defs.vehicles).filter((id) => portsOf(last(id).v).length > 0);
+  return ids.flatMap((hostId, i) =>
+    ids.slice(i).flatMap((guestId) => {
+      const [host, guest] = [last(hostId), last(guestId)];
+      guest.v.crafts[0]!.craftId = HOST;
+      computeMassProps(host.v);
+      computeMassProps(guest.v);
+      const fit = portsOf(host.v).flatMap((a) => portsOf(guest.v).filter((b) => b.cls === a.cls).map((b) => [a.part, b.part] as const))[0];
+      if (!fit) return [];
+      const before = [host, guest].map((x) => ({ alone: planStateOf(x.v, x.env, 0), freePorts: capabilitiesOf(defs, x.v).ports.length }));
+      dockMerge(host.v, guest.v, fit[0], fit[1], 0, snapPose(host.v, guest.v, fit[0], fit[1]));
+      computeMassProps(host.v);
+      return before.map((b, craft) => ({ name: `${hostId} and ${guestId}, craft ${craft}`, ...b, joined: host, craft }));
+    }),
+  );
+}
 
 const ground = (kind: 'body' | 'orbit') => ({ frame: { kind, body: 'earth' }, p: v3.zero(), v: v3.zero(), up: { x: 1, y: 0, z: 0 }, heading: null, strip: null, moving: false }) as const;
 
@@ -204,6 +225,45 @@ describe('what a plan knows of its craft', () => {
     expect(Math.abs(dvLeft(s) - read.deltaVTotal)).toBeLessThanOrEqual(0.01 * read.deltaVTotal);
   });
 
+  it('knows what it has of its own while it is joined: after letting go it is what it was before', () => {
+    const pairs = joinedPairs();
+    expect(pairs.length).toBeGreaterThan(3);
+    for (const { name, alone, joined, craft, freePorts } of pairs) {
+      const s = planStateOf(joined.v, joined.env, 0, craft);
+      expect(s.kg, name).toBeGreaterThan(alone.kg);
+      const after = letGo(s);
+      expect(after, name).toMatchObject({ craft: alone.craft, dockedTo: null });
+      expect(after.apart, name).toBeUndefined();
+      expect(after.kg, name).toBeCloseTo(alone.kg, 3);
+      expect(dvLeft(after), name).toBeCloseTo(dvLeft(alone), 3);
+      expect(after.stages, name).toHaveLength(alone.stages.length);
+      for (const [resource, kg] of Object.entries(alone.resources)) expect(after.resources[resource], `${name} ${resource}`).toBeCloseTo(kg, 3);
+      expect(Object.keys(after.resources).sort(), name).toEqual(Object.keys(alone.resources).sort());
+      if (craft === 0) {
+        // (The craft that is docked to does not move: its own centre of mass is where it was.)
+        expect(v3.dist(after.r, alone.r), name).toBeLessThan(1e-3);
+        expect(v3.dist(quat.rotate(after.q, { x: 1, y: 2, z: 3 }), quat.rotate(alone.q, { x: 1, y: 2, z: 3 })), name).toBeLessThan(1e-6);
+      }
+      const caps = capsFrom(capabilitiesOf(defs, joined.v, craft), s, after);
+      expect(caps.ports, name).toHaveLength(freePorts);
+      expect(caps.apart, name).toBeUndefined();
+    }
+  });
+
+  it('takes from each craft of a pair what its own engines burn', () => {
+    for (const { name, alone, joined, craft } of joinedPairs()) {
+      const s = planStateOf(joined.v, joined.env, 0, craft);
+      if (dvLeft(s) <= 0) continue;
+      const { after } = afterBurn(s, 0.5 * dvLeft(s));
+      const own = letGo(after);
+      expect(own.kg, name).toBeLessThan(alone.kg);
+      expect(alone.kg - own.kg, name).toBeLessThanOrEqual(s.kg - after.kg + 1e-6);
+      expect(dvLeft(own), name).toBeLessThan(dvLeft(alone));
+      const all = letGo(afterBurn(s, dvLeft(s)).after);
+      expect(dvLeft(all), name).toBeLessThan(0.05 * dvLeft(alone) + 1);
+    }
+  });
+
   it('burns down as the engines would: what is spent is gone from what is left, over a staging too', () => {
     for (const id of Object.keys(defs.vehicles)) {
       const { v, env } = vesselAt(id, 'pad', 0);
@@ -248,6 +308,9 @@ const push = (kind: string, dv: number, ignitions: number, change: (s: PlanState
   fly: () => ({ step: () => 'done' }),
 });
 
+/** A leg that ends free of the craft it was joined to. */
+const release = (kind: string): LegModel => ({ ...push(kind, 0, 0, () => ({})), predict: (s) => ({ after: letGo(s), need: { dv: { mean: 0, sigma: 0 }, time: 1, ignitions: 0, kg: {} } }) });
+
 const circular = (radius: number): { r: Vec3; v: Vec3 } => ({ r: { x: radius, y: 0, z: 0 }, v: { x: 0, y: Math.sqrt(system.body('earth').mu / radius), z: 0 } });
 const LOW = 215e3;
 const free = { entry: { frame: { kind: 'orbit', body: 'earth' } }, exit: { frame: { kind: 'orbit', body: 'earth' } } } as const;
@@ -258,10 +321,10 @@ const legs = (dv = { climb: 9000, raise: 200 }, ignitions = 1): Map<string, LegM
       push('ascend', dv.climb, ignitions, () => ({ landed: false, ...circular(system.body('earth').radius + LOW) })),
       push('burn', dv.raise, ignitions, () => circular(system.body('earth').radius + 400e3)),
       push('clear-off', 0, 0, (s) => ({ r: { ...s.r, y: s.r.y - 500 } })),
-      push('configure', 0, 0, () => ({ dockedTo: null })),
+      release('configure'),
       push('wait-for', 0, 0, () => ({})),
       push('home', 0, 0, () => ({ tick: 5000 })),
-      push('unload', 0, 0, (s) => ({ dockedTo: null, configuration: { ...s.configuration, carried: false } })),
+      release('unload'),
     ].map((x) => [x.kind, x]),
   );
 
@@ -313,8 +376,66 @@ describe('the planner', () => {
     });
     expect(odds[0]).toBeGreaterThan(odds[1]!);
     expect(odds[1]).toBeGreaterThan(odds[2]!);
-    const short = planner(legs({ climb: all + 500, raise: 0 }), ladders)(s, caps, world(), HIGH, 0);
-    expect(short).toMatchObject({ ok: false, reason: expect.stringMatching(/^Needs [\d,]+ kg more propellant\.$/) });
+  });
+
+  it('names the propellant that is enough: with that much more aboard the same goal is planned', () => {
+    let asked = 0;
+    for (const id of Object.keys(defs.vehicles)) {
+      const { v, env } = vesselAt(id, 'pad', 0);
+      const caps = capabilitiesOf(defs, v);
+      // (One of them is launched with tanks that are filled in orbit.)
+      for (const p of v.parts) p.resources = (p.def.resources ?? []).map((r) => r.capacity);
+      computeMassProps(v);
+      const full = planStateOf(v, env, 0);
+      for (const p of v.parts) p.resources = p.resources.map((kg) => kg * 0.6);
+      computeMassProps(v);
+      const s = planStateOf(v, env, 0);
+      const go = planner(legs({ climb: dvLeft(s) + 500, raise: 0 }), ladders);
+      const odds = (x: PlanState): number => {
+        const a = go(x, caps, world(), HIGH, 0);
+        return a.ok ? a.plan.odds.p : 0;
+      };
+      const short = go(s, caps, world(), HIGH, 0);
+      if (short.ok) throw new Error(`${id} has not enough`);
+      const kg = Number(/^Needs ([\d,]+) kg more propellant\.$/.exec(short.reason)?.[1]?.replaceAll(',', ''));
+      const room = s.stages.reduce((sum, x) => sum + x.propellant - x.left, 0);
+      expect(kg, `${id}: ${short.reason}`).toBeLessThanOrEqual(room);
+      const more = { ...s, kg: s.kg + kg, stages: s.stages.map((x) => ({ ...x, left: x.left + (kg * (x.propellant - x.left)) / room })) };
+      expect(odds(more), `${id}: ${short.reason}`).toBeGreaterThan(0.85);
+      // Half of it is a gamble at best.
+      const half = { ...s, kg: s.kg + kg / 2, stages: s.stages.map((x) => ({ ...x, left: x.left + (kg * (x.propellant - x.left)) / room / 2 })) };
+      expect(odds(half), id).toBeLessThan(0.6);
+      // Nobody is told to load what no tank can hold.
+      const over = planner(legs({ climb: dvLeft(full) + 500, raise: 0 }), ladders)(full, caps, world(), HIGH, 0);
+      expect(over).toMatchObject({ ok: false, reason: expect.stringMatching(/^Even with full tanks it is [\d,]+ m\/s short\.$/) });
+      asked++;
+    }
+    expect(asked).toBeGreaterThan(3);
+  });
+
+  it('counts only its own tanks once it has let go of another craft', () => {
+    const undocks: LadderTable = { ...ladders, orbit: (s) => (s.dockedTo !== null ? leg('configure', 'Undocking', 'Undock', free) : s.tick < 1000 ? leg('burn', 'Raising the orbit', 'Raise the orbit', free) : 'done') };
+    let better = 0;
+    for (const { name, alone, joined, craft } of joinedPairs()) {
+      const own = dvLeft(alone);
+      if (own <= 100) continue;
+      const s = planStateOf(joined.v, joined.env, 0, craft);
+      const caps = capabilitiesOf(defs, joined.v, craft);
+      const burn = (dv: number, kg: Record<string, number> = {}): PlanAnswer => {
+        const model = push('burn', dv, 0, () => ({}));
+        const named: LegModel = { ...model, predict: (x, l, w) => ({ ...model.predict(x, l, w), need: { ...model.predict(x, l, w).need, kg } }) };
+        return planner(new Map([...legs(), ['burn', named]]), undocks)(s, caps, world(), HIGH, 0);
+      };
+      expect(kinds(burn(0.8 * own)), name).toEqual(['configure', 'burn']);
+      expect(burn(1.1 * own).ok, name).toBe(false);
+      if (dvLeft(s) > 1.2 * own) better++;
+      for (const [resource, kg] of Object.entries(alone.resources)) {
+        if (kg <= 0 || s.resources[resource]! < 1.5 * kg) continue;
+        expect(burn(0, { [resource]: 1.2 * kg }), name).toMatchObject({ ok: false, reason: expect.stringMatching(/^Needs [\d,]+ kg more .+\.$/) });
+      }
+    }
+    // Some gain by the pair and some lose: both must be reckoned without it.
+    expect(better).toBeGreaterThan(0);
   });
 
   it('counts the starts an engine has left', () => {
@@ -366,11 +487,48 @@ describe('the planner', () => {
     expect(kinds(go(falls.s, falls.caps, world(), { kind: 'hold', seconds: null }, 0))).not.toEqual([]);
   });
 
+  it('keeps a plane in the air on its wings, and what is out of the air in its orbit', () => {
+    const { v, env } = vesselAt(Object.keys(defs.vehicles)[0]!, 'orbit', 2);
+    const high = planStateOf(v, env, 1000);
+    const up = env.radius + 3000;
+    v.r = { x: up, y: 0, z: 0 };
+    v.v = v3.add(v3.cross(system.body('earth').spin, v.r), { x: 0, y: 0, z: 150 });
+    const low = planStateOf(v, env, 1000);
+    const rocket = capabilitiesOf(defs, v);
+    const wings: Capabilities['air'] = { stall: 60, rotate: 65, approach: 70, cruise: 200, max: 300, ceiling: 12e3, glide: 10, climb: 50, bank: 1, takeoff: 900, land: 1100, hook: false, launchBar: false, floats: false, burn: 1 };
+    const why = (s: PlanState, caps: Capabilities, goal: Goal): string => {
+      const a = plan(s, caps, world(), goal, 0);
+      return a.ok ? 'planned' : a.reason;
+    };
+    const stay: Goal = { kind: 'hold', seconds: 60 };
+    const circle: Goal = { kind: 'reach', at: { kind: 'point', body: 'earth', lat: 0, lon: 0 }, arrive: 'hold' };
+    const [plane, both] = [{ ...rocket, air: wings, space: null, next: undefined }, { ...rocket, air: wings }];
+    for (const goal of [stay, circle]) {
+      expect(why(low, plane, goal)).toBe('The autopilot cannot fly a plane yet.');
+      expect(why(low, both, goal)).toBe('The autopilot cannot fly a plane yet.');
+      expect(why(high, both, goal)).not.toBe('The autopilot cannot fly a plane yet.');
+    }
+    expect(why(low, rocket, stay)).toBe('The autopilot cannot fly to an orbit yet.');
+  });
+
+  it('does not give up a place that is still to come', () => {
+    const { s, caps } = start('pad', 0);
+    const reason = (name: string): string | null => {
+      const a = plan(s, { ...caps, ports: [] }, world(), { kind: 'reach', at: slot(name), arrive: 'stop' }, 0);
+      return a.ok ? null : a.reason;
+    };
+    expect(reason('gone')).toBe('That place is not there any more.');
+    expect(reason('later')).not.toBe('That place is not there any more.');
+  });
+
   it('lets go of a port and backs off until there is room', () => {
     const { s, caps } = start('orbit', 3);
     const near = world({ near: (x) => (v3.dist(x.r, { x: s.r.x, y: 0, z: 0 }) < 1000 && x.dockedTo === null ? HOST : null), craft: () => ({ ...world().craft(HOST, 0)!, r: { ...s.r } }) });
     expect(kinds(planner(legs(), ladders)({ ...s, dockedTo: HOST }, caps, near, { kind: 'undock', own }, 0))).toEqual(['configure', 'clear-off']);
     expect(kinds(planner(legs(), ladders)({ ...s, dockedTo: null }, caps, near, { kind: 'undock', own }, 0))).toEqual(['clear-off']);
+    // What another of its ports holds stays there.
+    const loose = { ...caps, ports: [{ key: { craft: s.craft, part: own.part }, cls: 'c', out: [0, 1, 0], keyed: false, fuel: [] }] } satisfies Capabilities;
+    expect(kinds(planner(legs(), ladders)({ ...s, dockedTo: HOST }, loose, world(), { kind: 'undock', own }, 0))).toEqual([]);
   });
 
   it('comes home only when it is on a time of its own', () => {
@@ -428,6 +586,7 @@ describe('what is offered for the thing one points at', () => {
     expect(offers(ship(true), caps('dockingPort', true))).toEqual(['Dock', 'Stay beside it']);
     expect(offers(ship(false), caps('dockingPort', true))).toEqual(['Stay beside it', 'Dock: Its ports are taken.']);
     expect(offers(ship(true), caps('dockingPort', false))).toEqual(['Stay beside it', 'Dock: No docking port.']);
+    expect(offers({ ...ship(true), moving: 'landed' } as Target, caps('dockingPort', true))).toEqual(['Dock: It stands on the ground.', 'Stay beside it: It stands on the ground.']);
     expect(offers(ship(true), caps('dockingPort', true), { dockedTo: HOST, heldBy: { craft: 'me', part: 'nose' } })).toEqual(['Undock']);
     expect(offers({ kind: 'point', body: 'moon', lat: 0, lon: 0, water: false, slope: 0.02 }, caps('legs', true))).toEqual(['Land here']);
     expect(offers({ kind: 'point', body: 'moon', lat: 0, lon: 0, water: false, slope: 1 }, caps('legs', true))).toEqual(['Land here: Too steep there.']);

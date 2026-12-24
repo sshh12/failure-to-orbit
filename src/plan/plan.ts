@@ -6,10 +6,10 @@ import type { Capabilities, FlightPlan, Goal, Leg, Plan, PlanAnswer, PlanState, 
 import { bodyAt, bodyOf, lowOf } from './body';
 import { LADDERS, nextLeg, type LadderTable } from './ladder';
 import { LEGS, type LegTable } from './legs';
-import { reckon } from './odds';
+import { reckon, type Stretch } from './odds';
 import { cannot, craftOf } from './requirements';
-import { kilograms, some } from './say';
-import { capsAfter, digestOf, dvLeft } from './state';
+import { kilograms, some, speed } from './say';
+import { capsFrom, digestOf, dvLeft, parted } from './state';
 
 /** Legs of the longest journey there is, and some: a ladder that needs more goes in circles. */
 const MOST_LEGS = 24;
@@ -17,6 +17,8 @@ const MOST_LEGS = 24;
 const BESIDE = 100;
 /** Under this share of what it had, the tanks are as good as empty on arrival. */
 const NEARLY_DRY = 0.02;
+/** Room in a tank under this share of it is what a mixture leaves over, not room for more. */
+const FULL = 0.99;
 
 type Refusal = Extract<PlanAnswer, { ok: false }>;
 
@@ -41,20 +43,34 @@ function oneStepDown(goal: Goal, s: PlanState, caps: Capabilities, w: PlanWorld)
   return null;
 }
 
-/** What it takes to give `dv` more at the end: propellant of the last stage that burns. */
-function moreFor(dv: number, s: PlanState): string {
-  let end = s.kg;
-  let last: { exhaust: number; mass: number } | null = null;
-  for (const stage of s.stages) {
-    end -= stage.left;
-    if (stage.left > 0) last = { exhaust: stage.exhaust, mass: end };
-    end -= stage.dry;
-  }
-  return last === null ? 'Its engines have nothing to burn.' : `Needs ${kilograms(last.mass * (Math.exp(dv / last.exhaust) - 1))} more propellant.`;
+/** The craft with `share` of the room in its tanks filled up, and the kilograms that takes. */
+function filled(s: PlanState, share: number): { kg: number; dv: number } {
+  let kg = 0;
+  const stages = s.stages.map((x) => {
+    const more = x.left < FULL * x.propellant ? share * (x.propellant - x.left) : 0;
+    kg += more;
+    return { ...x, left: x.left + more };
+  });
+  return { kg, dv: dvLeft({ kg: s.kg + kg, stages }) };
 }
 
-/** What the legs ask for against what is aboard: propellant for the engines, kilograms by name, starts of the engine. */
-function lacking(s: PlanState, legs: readonly Leg[], lacks: number, w: PlanWorld): string[] {
+/** What it takes to give `dv` more. The lower stages lift what is filled into the upper ones: the whole craft is reckoned, not its last burn. */
+function moreFor(dv: number, s: PlanState): string {
+  if (!s.stages.some((x) => x.left > 0)) return 'Its engines have nothing to burn.';
+  const want = dvLeft(s) + dv;
+  const full = filled(s, 1).dv;
+  if (full < want) return `Even with full tanks it is ${speed(Math.ceil(want - full))} short.`;
+  let [low, high] = [0, 1];
+  for (let i = 0; i < 40; i++) {
+    const half = (low + high) / 2;
+    if (filled(s, half).dv < want) low = half;
+    else high = half;
+  }
+  return `Needs ${kilograms(filled(s, high).kg)} more propellant.`;
+}
+
+/** What the legs of a stretch ask for against what is aboard: propellant for the engines, kilograms by name, starts of the engine. */
+function lacking({ from: s, legs }: Stretch, lacks: number, w: PlanWorld): string[] {
   const out = lacks > 0 ? [moreFor(lacks, s)] : [];
   const kg: Record<string, number> = {};
   for (const leg of legs) for (const [resource, n] of Object.entries(leg.need.kg)) kg[resource] = (kg[resource] ?? 0) + n;
@@ -76,13 +92,13 @@ export function planner(legs: LegTable, ladders: LadderTable): Plan {
   function attempt(s0: PlanState, caps0: Capabilities, w: PlanWorld, goal: Goal, now: number): PlanAnswer {
     const no = cannot(goal, s0, caps0, w);
     if (no.length > 0) return refuse(no);
-    const flown: Leg[] = [];
+    const stretches: Stretch[] = [{ from: s0, legs: [] }];
     const books: FlightPlan['books'] = [];
     let s = s0;
+    let caps = caps0;
     for (let i = 0; i <= MOST_LEGS; i++) {
-      const caps = capsAfter(caps0, s0.stages.length - s.stages.length);
       const draft = next(s, caps, w, goal, s0.tick);
-      if (draft === 'done') return finish(s0, caps0, w, goal, now, flown, books);
+      if (draft === 'done') return finish(stretches, caps0, w, goal, now, books);
       if (draft === null || i === MOST_LEGS) break;
       if ('no' in draft) return refuse([draft.no, ...(draft.missing ?? []).filter((x) => x !== draft.no)], draft.instead ?? null);
       const model = legs.get(draft.kind);
@@ -92,19 +108,21 @@ export function planner(legs: LegTable, ladders: LadderTable): Plan {
       const { book, ...rest } = draft;
       const leg: Leg = { ...rest, need: { dv: { mean: 0, sigma: 0 }, time: 0, ignitions: 0, kg: {} }, odds: 0 };
       const { after, need } = model.predict(s, leg, w);
-      if (book) books.push({ ...book, leg: flown.length });
-      flown.push({ ...leg, need });
+      if (book) books.push({ ...book, leg: i });
+      stretches.at(-1)!.legs.push({ ...leg, need });
+      if (parted(s, after)) stretches.push({ from: after, legs: [] });
+      caps = capsFrom(caps, s, after);
       s = after;
     }
     return refuse(['I find no way from here.']);
   }
 
-  function finish(s0: PlanState, caps: Capabilities, w: PlanWorld, goal: Goal, now: number, flown: Leg[], books: FlightPlan['books']): PlanAnswer {
-    const { legs: weighed, odds, total, lacks } = reckon(s0, flown, w, caps.vehicle);
-    const short = lacking(s0, flown, lacks, w);
+  function finish(stretches: Stretch[], caps: Capabilities, w: PlanWorld, goal: Goal, now: number, books: FlightPlan['books']): PlanAnswer {
+    const { legs: weighed, odds, total, lacks } = reckon(stretches, w, caps.vehicle);
+    const short = [...new Set(stretches.flatMap((x, i) => lacking(x, lacks[i]!, w)))];
     if (short.length > 0) return refuse(short);
-    const warnings = total.dv > 0 && total.reserve < NEARLY_DRY * dvLeft(s0) ? ['It arrives with almost nothing left to burn.'] : [];
-    return { ok: true, plan: { goal, madeAt: now, from: digestOf(s0), legs: weighed, total, odds, books, warnings } };
+    const warnings = total.dv > 0 && total.reserve < NEARLY_DRY * dvLeft(stretches.at(-1)!.from) ? ['It arrives with almost nothing left to burn.'] : [];
+    return { ok: true, plan: { goal, madeAt: now, from: digestOf(stretches[0]!.from), legs: weighed, total, odds, books, warnings } };
   }
 
   return (s, caps, w, goal, now) => {

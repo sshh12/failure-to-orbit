@@ -1,6 +1,6 @@
 /** WHICH WAY TO A PLACE. 'reach' drives, sails, flies or lands: what the craft can do and where the place is decide, never a vehicle by name. */
 import type { Capabilities, PlanState, PlanWorld } from '@/core/contracts/plan';
-import { bodyAt, bodyOf } from '../body';
+import { bodyAt, bodyOf, onWings } from '../body';
 import { AIR } from './air';
 import { GROUND } from './ground';
 import { LAND } from './land';
@@ -14,10 +14,10 @@ function wayTo(s: PlanState, caps: Capabilities, w: PlanWorld, goal: Reach): Lad
   if (caps.ground) return GROUND;
   if (caps.sea) return SEA;
   const body = bodyAt(w, goal.at, s.tick) ?? s.body;
-  const air = (bodyOf(w, body)?.def.atmosphere ?? null) !== null;
+  const there = bodyOf(w, body);
   // Wings reach what lies under the same sky; from beyond it even a winged craft comes down as a ship does.
-  if (caps.air && (caps.space === null || (air && s.frame.kind === 'body' && body === s.body))) return AIR;
-  return air ? RETURN : LAND;
+  if (onWings(s, caps, there) && (caps.space === null || body === s.body)) return AIR;
+  return there?.def.atmosphere ? RETURN : LAND;
 }
 
 export const reach: Rung<Reach> = (s, caps, w, goal, began) => climb(wayTo(s, caps, w, goal), s, caps, w, goal, began);

@@ -387,6 +387,8 @@ export interface BurnResult {
   mass0: number;
   mass1: number;
   capacity: number;
+  /** kg burnt out of each part. */
+  burnt: number[];
   /** Indices of the parts whose engines burn, and whether each part of the vessel is still aboard. */
   engines: number[];
   aboard: boolean[];
@@ -395,6 +397,8 @@ export interface BurnResult {
 /** Burn every active engine to depletion of its stage group (Tsiolkovsky, piecewise if groups differ). Mutates the model. */
 function burnModel(m: Model, pressure: number): BurnResult {
   const mass0 = modelMass(m);
+  const held = (p: ModelPart): number => p.resources.reduce((kg, r) => kg + r, 0);
+  const before = m.parts.map(held);
   interface Group {
     id: string;
     mdot: number;
@@ -501,6 +505,7 @@ function burnModel(m: Model, pressure: number): BurnResult {
     mass0,
     mass1: mass,
     capacity,
+    burnt: m.parts.map((p, i) => before[i]! - held(p)),
     engines,
     aboard: m.parts.map((p) => p.alive),
   };

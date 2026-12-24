@@ -12,7 +12,7 @@ import { hashU32 } from '@/core/math/hash';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { computeAuthority } from '@/sim/control/allocation';
-import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
+import { cloneVessel, computeMassProps, legFootLocal, legsDeployed, partMass, separateVessel, shownRadarAltitude, stagingInfo, structureOf, type PartRuntime, type Vessel } from '@/sim/vessel';
 import type { BurnResult } from '@/sim/vessel/facade';
 import { partDir, partPoint } from '@/sim/vessel/geometry';
 import { isGroundFixed } from '@/sim/vessel/massProps';
@@ -115,6 +115,42 @@ function joinedTo(vessel: Vessel, craft: number): { id: string; carries: boolean
   return null;
 }
 
+/** The craft with all that stays joined to it once it has let go of the one `joinedTo` names: the vessel an undocking makes of it. */
+function pieceApart(vessel: Vessel, craft: number, other: string): { piece: Vessel; craft: number } {
+  const id = vessel.crafts[craft]!.craftId;
+  const work = cloneVessel(vessel);
+  const between = new Set([id, other]);
+  const nameOf = (part: number): string => work.crafts[work.parts[part]!.craft]!.craftId;
+  work.links = work.links.filter((l) => nameOf(l.a) === nameOf(l.b) || !between.has(nameOf(l.a)) || !between.has(nameOf(l.b)));
+  const pieces = [work, ...separateVessel(work, [], [], { ut: 0, env: null, instant: true, events: [], spawned: [] })];
+  const piece = pieces.find((v) => indexOfCraft(v, id) >= 0)!;
+  computeMassProps(piece);
+  return { piece, craft: indexOfCraft(piece, id) };
+}
+
+/** What the craft has of its own while it is joined to `other`; `whole`: the state of both. */
+function apartOf(vessel: Vessel, env: VesselEnvironment, whole: PlanState, craft: number, other: string, drops: readonly Drop[]): NonNullable<PlanState['apart']> {
+  const { piece, craft: mine } = pieceApart(vessel, craft, other);
+  const s = planStateOf(piece, env, whole.tick, mine);
+  const own = new Set(piece.crafts.map((c) => c.craftId));
+  const share = drops.map(({ burn }) => {
+    if (burn === null) return 0;
+    const kg = burn.burnt.reduce((sum, n, p) => (own.has(vessel.crafts[vessel.parts[p]!.craft]!.craftId) ? sum + n : sum), 0);
+    return kg / (burn.mass0 - burn.mass1);
+  });
+  return {
+    dockedTo: s.dockedTo,
+    carried: s.configuration['carried']!,
+    kg: s.kg,
+    stages: s.stages,
+    resources: s.resources,
+    ...(s.apart && { apart: s.apart }),
+    share,
+    at: quat.rotateInv(vessel.q, v3.sub(s.r, whole.r)),
+    turned: quat.mul(quat.conj(vessel.q), s.q),
+  };
+}
+
 /** The state a plan is made from. `vessel` is in axes of the body it flies round, as every readout of a vessel takes it; `craft`: which of a docked pair. */
 export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number, craft: number = vessel.helm.craft): PlanState {
   const kg = flyingMass(vessel);
@@ -130,7 +166,8 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
   }
   const joined = joinedTo(vessel, craft);
   const com = vessel.mp.com;
-  return {
+  const drops = dropsOf(vessel, env, craft, kg);
+  const state: PlanState = {
     tick,
     craft: vessel.crafts[craft]!.craftId,
     body: env.bodyId,
@@ -143,7 +180,7 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
     landed,
     dockedTo: joined?.id ?? null,
     kg,
-    stages: dropsOf(vessel, env, craft, kg).map((d) => entryOf(vessel, d)),
+    stages: drops.map((d) => entryOf(vessel, d)),
     resources,
     configuration: {
       legs: legsDeployed(vessel, craft) === true,
@@ -153,7 +190,27 @@ export function planStateOf(vessel: Vessel, env: VesselEnvironment, tick: number
       carried: joined?.carries ?? false,
     },
   };
+  return joined === null ? state : { ...state, apart: apartOf(vessel, env, state, craft, joined.id, drops) };
 }
+
+/** The state once it has let go of the craft it is joined to: a leg that undocks it, or has it put down, ends in this. */
+export function letGo(state: PlanState): PlanState {
+  const { apart, ...whole } = state;
+  if (!apart) return { ...whole, dockedTo: null, configuration: { ...whole.configuration, carried: false } };
+  const { carried, share: _share, at, turned, ...own } = apart;
+  return {
+    ...whole,
+    ...own,
+    configuration: { ...whole.configuration, carried },
+    r: v3.add(whole.r, quat.rotate(whole.q, at)),
+    v: v3.add(whole.v, quat.rotate(whole.q, v3.cross(whole.w, at))),
+    q: quat.normalize(quat.mul(whole.q, turned)),
+    w: quat.rotateInv(turned, whole.w),
+  };
+}
+
+/** Whether the craft let go of another between two states: from there on it has its own tanks and no others. */
+export const parted = (before: PlanState, after: PlanState): boolean => before.apart !== undefined && after.dockedTo !== before.dockedTo;
 
 /** m/s the engines have left, all stages burnt to the end one after another. */
 export function dvLeft({ kg, stages }: Pick<PlanState, 'kg' | 'stages'>): number {
@@ -166,25 +223,37 @@ export function dvLeft({ kg, stages }: Pick<PlanState, 'kg' | 'stages'>): number
   return dv;
 }
 
+/** The same tanks with `kg` of them burnt, and with the first entry gone when it is `dropped`. */
+function spend<T extends Pick<PlanState, 'kg' | 'stages' | 'apart'>>(s: T, kg: number, dropped: boolean): T {
+  const [first, ...rest] = s.stages.map((x) => ({ ...x }));
+  if (first === undefined) return s;
+  const burnt = Math.min(kg, first.left);
+  first.left -= burnt;
+  if (first.waste > first.dry) first.waste = first.dry + first.left;
+  const drops = dropped && rest.length > 0;
+  const { apart } = s;
+  return {
+    ...s,
+    kg: s.kg - burnt - (drops ? first.left + first.dry : 0),
+    stages: drops ? rest : [first, ...rest],
+    ...(apart && { apart: { ...spend(apart, burnt * (apart.share[0] ?? 0), drops), share: drops ? apart.share.slice(1) : apart.share } }),
+  };
+}
+
 /** The state after `dv` of its main engines, empty stages dropped on the way; `short`: m/s it could not give. Time and place are the leg's own business. */
 export function afterBurn(state: PlanState, dv: number): { after: PlanState; short: number } {
-  let kg = state.kg;
+  let after = state;
   let want = dv;
-  const stages = state.stages.map((s) => ({ ...s }));
-  while (want > 1e-9 && stages.length > 0) {
-    const s = stages[0]!;
-    const burnt = s.left > 0 ? Math.min(s.left, kg * (1 - Math.exp(-want / s.exhaust))) : 0;
-    if (burnt > 0) {
-      want -= s.exhaust * Math.log(kg / (kg - burnt));
-      kg -= burnt;
-      s.left -= burnt;
-      if (s.waste > s.dry) s.waste = s.dry + s.left;
-    }
-    if (want <= 1e-9 || stages.length === 1) break;
-    kg -= s.dry;
-    stages.shift();
+  while (want > 1e-9 && after.stages.length > 0) {
+    const { kg, stages } = after;
+    const { left, exhaust } = stages[0]!;
+    const burnt = left > 0 ? Math.min(left, kg * (1 - Math.exp(-want / exhaust))) : 0;
+    if (burnt > 0) want -= exhaust * Math.log(kg / (kg - burnt));
+    const empty = want > 1e-9 && stages.length > 1;
+    after = spend(after, burnt, empty);
+    if (!empty) break;
   }
-  return { after: { ...state, kg, stages }, short: want > 1e-6 ? want : 0 };
+  return { after, short: want > 1e-6 ? want : 0 };
 }
 
 /** Eight digits that name a state: a plan made from one is not flown from another. */
@@ -453,7 +522,10 @@ function drain(vessel: Vessel, burnt: ReadonlySet<string>): void {
 
 const DROPS: ReadonlySet<string> = new Set(['decouple', 'jettisonLES', 'jettisonFairing', 'undock', 'releaseClamps']);
 
-/** What the craft can do now, and in `next` what is left of it after each stage: legs under a lander are no use to the rocket below, and are what the flight ends on. */
+/**
+ * What the craft can do now, and in `next` what is left of it after each stage: legs under a lander are no use to the rocket below, and are
+ * what the flight ends on. While it is joined to another, `apart` is the same for the craft without that one.
+ */
 export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number = vessel.helm.craft): Capabilities {
   const drops = dropsOf(vessel, NOWHERE, craft, flyingMass(vessel));
   const names = drops.map((d) => new Set((d.burn?.engines ?? []).map((i) => vessel.parts[i]!.instanceId)));
@@ -465,7 +537,14 @@ export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number =
   const fireTo = (stage: number): void => {
     for (; next <= stage; next++) applyStageInstant(work, next, indexOfCraft(work, at));
   };
-  const chain = [abilities(defs, cloneVessel(work), craft, names[0] ?? new Set())];
+  const now = (mine: number, burning: ReadonlySet<string>): Capabilities => {
+    const all = abilities(defs, cloneVessel(work), mine, burning);
+    const other = joinedTo(work, mine);
+    if (other === null) return all;
+    const own = pieceApart(work, mine, other.id);
+    return { ...all, apart: capabilitiesOf(defs, own.piece, own.craft) };
+  };
+  const chain = [now(craft, names[0] ?? new Set())];
   for (let i = 0; i < drops.length; i++) {
     drain(work, names[i]!);
     const after = drops[i + 1];
@@ -473,7 +552,7 @@ export function capabilitiesOf(defs: DefLibrary, vessel: Vessel, craft: number =
     fireTo(after?.stage ?? stages.findLastIndex((s) => s.actions.some((a) => DROPS.has(a.kind))));
     const mine = indexOfCraft(work, at);
     if (mine < 0) break;
-    chain.push(abilities(defs, cloneVessel(work), mine, names[i + 1] ?? new Set()));
+    chain.push(now(mine, names[i + 1] ?? new Set()));
   }
   return chain.reduceRight((later, now) => ({ ...now, next: later }));
 }
@@ -487,7 +566,14 @@ export function capsAfter(caps: Capabilities, dropped: number): Capabilities {
   return at;
 }
 
-/** This combination and all that will be left of it later. */
+/** The capabilities that hold in `after`, from those that held in `before`: stages may have gone between the two, and the craft it was joined to. */
+export function capsFrom(caps: Capabilities, before: PlanState, after: PlanState): Capabilities {
+  if (!parted(before, after)) return capsAfter(caps, before.stages.length - after.stages.length);
+  return capsAfter(caps.apart ?? caps, before.apart!.stages.length - after.stages.length);
+}
+
+/** This combination and all that can be left of it later. */
 export function* combinations(caps: Capabilities): Iterable<Capabilities> {
   for (let at: Capabilities | undefined = caps; at; at = at.next) yield at;
+  if (caps.apart) yield* combinations(caps.apart);
 }

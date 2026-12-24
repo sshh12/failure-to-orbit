@@ -2,7 +2,7 @@
 import type { Goal } from '@/core/contracts/plan';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import { v3 } from '@/core/math/vec3';
-import { apsidesOf, bodyOf, inOrbit, lowOf } from '../body';
+import { apsidesOf, bodyOf, inOrbit, lowOf, onWings } from '../body';
 import { span } from '../say';
 import { AIR } from './air';
 import { GROUND } from './ground';
@@ -22,8 +22,8 @@ export const HOLD: Ladder<GoalOf<'hold'>> = [
     if (s.landed) return null;
     if (caps.ground) return climb(GROUND, s, caps, w, goal, began);
     if (caps.sea) return climb(SEA, s, caps, w, goal, began);
-    if (caps.air && s.frame.kind === 'body') return climb(AIR, s, caps, w, goal, began);
     const body = bodyOf(w, s.body);
+    if (onWings(s, caps, body)) return climb(AIR, s, caps, w, goal, began);
     if (body === null || inOrbit(s, body)) return null;
     const low = lowOf(body.def);
     const { ap } = apsidesOf(s, body);
@@ -40,8 +40,9 @@ export const HOLD: Ladder<GoalOf<'hold'>> = [
 
 export const UNDOCK: Ladder<GoalOf<'undock'>> = [
   (s, caps, w, goal, began) => (caps.sea ? climb(SEA, s, caps, w, goal, began) : caps.ground ? climb(GROUND, s, caps, w, goal, began) : null),
-  (s, _caps, _w, goal) =>
-    s.dockedTo === null ? null : leg('configure', 'Undocking', 'Undock', { params: { undock: goal.own }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } }),
+  // (A craft may be joined to others by other ports: those it keeps.)
+  (s, caps, _w, goal) =>
+    s.dockedTo === null || caps.ports.some((p) => p.key.part === goal.own.part) ? null : leg('configure', 'Undocking', 'Undock', { params: { undock: goal.own }, entry: { frame: s.frame, engines: 'off' }, exit: { frame: s.frame } }),
   (s, caps, w) => {
     if (s.landed) return 'done';
     const id = w.near(s);
