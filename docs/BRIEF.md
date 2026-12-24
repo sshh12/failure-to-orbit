@@ -48,6 +48,8 @@ Then, on testing devices and on hosting:
 > we can't expand base cost with zero users. also if it auto scales dynamically that's great. you have both railway and modal
 >
 > yeah I can see cases like auto pilot or in atmosphere, moving etc that hold compute even when offline
+>
+> yeah don't go too far down optimizing ka lae bc we will probably later swap for deeper procedural planets in a future pass
 
 ## 2026-12-21: the pivot to an MVP
 
