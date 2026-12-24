@@ -68,6 +68,12 @@ const DIFFERENCES: readonly Difference[] = [
     reason: "ONE INTEGRATED STEP: the island of a craft the directory held makes one step for the seat's input (island-core invariant 9), and a part cools by microkelvins in it; a session's own craft is seated before its first tick",
   },
   {
+    path: /^vessels\[\]\.parts\[\]\.(tempSkin|modules\[\]\.surfaceTemp)$|^readouts\.maxTempFraction$/,
+    only: ['lunarSurface'],
+    within: 4e-3,
+    reason: 'what rests is the ship its document makes, and a document says nothing of a part that is within a kelvin of a new one',
+  },
+  {
     path: /^vessels\[\]\.aero\.(aoa|airVelocity\.[xyz])$|^readouts\.angleOfAttack$/,
     only: ['lowOrbit', 'translunar', 'lunarOrbit', 'reentry'],
     reason: 'the same step evaluated the flow about the craft (in vacuum: its velocity against the rotating frame, of no meaning there); a craft that has never been stepped states zeros',

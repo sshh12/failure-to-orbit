@@ -460,7 +460,8 @@ export class ShardRig implements WorldServer {
     }
     if (kind === 'pad' || kind === 'landed') warmStartSurface(frames, bodyId, vessel, utOfTick(tick));
     host.settle();
-    return { vesselId: vessel.id, bodyId, vessel };
+    // (What is parked is the vessel its document makes, not the one that was entered.)
+    return { vesselId: vessel.id, bodyId, vessel: host.vesselOf(vessel.id)?.vessel ?? vessel };
   }
 }
 

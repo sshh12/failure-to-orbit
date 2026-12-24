@@ -452,7 +452,8 @@ export class InProcessServer implements ServerHost {
     this.host.enter(vessel, bodyId, tick, this.u.live.id, { seated: options.seated ?? true });
     if (kind === 'pad' || kind === 'landed') warmStartSurface(frames, bodyId, vessel, utOfTick(tick));
     this.host.settle();
-    return { vesselId: vessel.id, bodyId, vessel };
+    // (What is parked is the vessel its document makes, not the one that was entered.)
+    return { vesselId: vessel.id, bodyId, vessel: this.host.vesselOf(vessel.id)?.vessel ?? vessel };
   }
 
   /** The gateways in front of the one universe, by name: in standby (every Hello refused 'standby': a stage move), or stopped (no socket is taken). */

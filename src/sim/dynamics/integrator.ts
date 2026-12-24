@@ -571,6 +571,21 @@ export function holdOnGround(vessel: Vessel, env: VesselEnvironment, kind: 'asle
   rideBody(vessel, env, 0);
 }
 
+/** What a vessel held on the body feels of it: the ground carries its weight. */
+export function bearWeight(vessel: Vessel, env: VesselEnvironment): void {
+  const a = vessel.anchor!;
+  const c = v3.add(a.rFixed, quat.rotate(a.qFixed, vessel.mp.com));
+  const rLen = v3.len(c);
+  // (Proper acceleration = -gravity.)
+  const gLocal = env.mu / (rLen * rLen);
+  const up = quat.rotateInv(a.qFixed, c);
+  vessel.properAccel.x = (up.x / rLen) * gLocal;
+  vessel.properAccel.y = (up.y / rLen) * gLocal;
+  vessel.properAccel.z = (up.z / rLen) * gLocal;
+  vessel.contact.anyContact = true;
+  vessel.contact.maxForce = vessel.mp.mass * gLocal;
+}
+
 /** Put a vessel to sleep at the pose it reached at the end of the step from `env.ut` to `env.ut + dt`: it rides the body from there. */
 export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): void {
   vessel.hold = 'asleep';
@@ -631,15 +646,8 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
   if (runsBusy(st)) vessel.thrust += pushRuns(vessel, st, env, step, channel)?.thrust ?? 0;
 
   rideBody(vessel, env, dt);
-  // The ground carries the weight: proper acceleration = -gravity.
-  const gLocal = env.mu / (rLen * rLen);
-  const up = quat.rotateInv(a.qFixed, c);
-  vessel.properAccel.x = (up.x / rLen) * gLocal;
-  vessel.properAccel.y = (up.y / rLen) * gLocal;
-  vessel.properAccel.z = (up.z / rLen) * gLocal;
-  vessel.gLoad += (gLocal / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
-  vessel.contact.anyContact = true;
-  vessel.contact.maxForce = mp.mass * gLocal;
+  bearWeight(vessel, env);
+  vessel.gLoad += (env.mu / (rLen * rLen) / G0 - vessel.gLoad) * (1 - Math.exp(-dt / G_FILTER_TAU));
   vessel.contact.waterSubmersion = 0;
   vessel.groundClearance = 0;
   vessel.airborneTime = 0;

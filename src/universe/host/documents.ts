@@ -10,7 +10,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { propagate, type Orbit } from '@/sim/orbit';
 import type { Holding } from '@/sim/settlement/craft';
-import { rideBody, type Vessel } from '@/sim/vessel';
+import { bearWeight, rideBody, type Vessel } from '@/sim/vessel';
 import { comStateOf, IslandEnv, orbitOf, type BodyFrames } from '@/sim/island';
 import { deedOf, mayBeParked, parkedOf, readDocument, VESSEL_DOCUMENT, vesselOf, writeDocument, type Writing } from '../documents';
 import { footprintOf } from '../footprint';
@@ -77,7 +77,11 @@ export class VesselDocuments {
     if (!read.ok) throw new Error(read.error);
     const { vessel } = vesselOf(read.doc, this.of.defs);
     const ut = read.doc.tick / TPS;
-    if (vessel.hold !== null) rideBody(vessel, this.of.frames.aim(new IslandEnv(this.of.frames.terrain, null), body, vessel.r, ut), 0);
+    if (vessel.hold !== null) {
+      const env = this.of.frames.aim(new IslandEnv(this.of.frames.terrain, null), body, vessel.r, ut);
+      rideBody(vessel, env, 0);
+      if (vessel.surface === 'landed') bearWeight(vessel, env);
+    }
     vessel.sun = this.of.frames.sunSample(body, vessel.r, ut);
     return { vessel, doc: read.doc };
   }

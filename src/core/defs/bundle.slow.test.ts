@@ -24,8 +24,10 @@ function recording(source: DefSource): { source: DefSource; asked: string[] } {
         return files;
       },
       async read(p) {
+        // (In the order they are asked: files asked for at once come in as the disk gives them.)
+        const k = asked.push(`read ${p}`) - 1;
         const content = await source.read(p);
-        asked.push(`read ${p} -> ${content === undefined ? 'undefined' : JSON.stringify(content).length}`);
+        asked[k] = `read ${p} -> ${content === undefined ? 'undefined' : JSON.stringify(content).length}`;
         return content;
       },
     },
