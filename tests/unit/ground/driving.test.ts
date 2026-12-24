@@ -106,7 +106,9 @@ describe('a hard landing', () => {
         const pull = newPull();
         const load = 100 * tyre.load;
         for (let i = 0; i < 480; i++) rollTread(tyre, ground, false, s, 0, { load, squash: tyre.radius, ahead: 20, side: 0, drive: 0, brake: 1e9, limit: false, mass: load / EARTH_G }, H, pull);
+        // On soil the wave ahead of the wheel brakes with it.
         expect(-pull.ahead / load).toBeGreaterThan(0.2);
+        if (!ground.soft) expect(-pull.ahead / load).toBeLessThan(ground.dry);
         expect(Number.isFinite(pull.ahead + s.ux[0]! + s.spin[0]!)).toBe(true);
       }
     }
