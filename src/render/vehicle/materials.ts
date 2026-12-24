@@ -9,33 +9,13 @@
  * so brushed and foil materials use a NEGATIVE anisotropy (the render core stretches the highlight along
  * the tangent for positive values).
  */
+import type { MaterialDef } from '@/core/contracts/defs';
 import type { PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3Tuple } from '@/core/math';
 import base from '../../../data/defs/render/materials/base.json';
 import rockets from '../../../data/defs/render/materials/rockets.json';
 
 const T = (name: string): string => `vehicle/${name}.png`;
-
-/** An entry of the files. Lengths are metres, colours linear; `tex` names maps of public/assets/vehicle: colour, normal, occlusion-roughness-metal, glow. */
-interface MaterialDef {
-  id: string;
-  color: Vec3Tuple;
-  metallic: number;
-  roughness: number;
-  /** What one map covers, u and v; 0 = the mesh gives the map's own coordinates. */
-  tile?: [number, number];
-  tex?: { a?: string; n?: string; o?: string; e?: string };
-  clearcoat?: number;
-  clearcoatRoughness?: number;
-  anisotropy?: number;
-  emissive?: Vec3Tuple;
-  doubleSided?: boolean;
-  shading?: PbrMaterialDef['shading'];
-  /** Texels whose alpha is under this are open. */
-  alphaCutoff?: number;
-  /** Layers of the small renderer's arrays of colour maps and of normal maps; -1 = none. */
-  lite: [map: number, normal: number];
-}
 
 /** The library by name. A renderer needs it before the definitions are there and in its worker, so it is part of the program; the loader reads the same files. */
 const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([...(rockets as unknown as MaterialDef[]), ...(base as unknown as MaterialDef[])].map((m) => [m.id, m]));
