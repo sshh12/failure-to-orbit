@@ -10,6 +10,7 @@ import { portLink, type LinkEnd } from '../link/port';
 import { ISOLATE_KIND } from './entry';
 import type { IsolateInit } from './isolate';
 import { supplyOf, type TileOrigin } from './tiles';
+import { whereIs, type Whereabouts } from './whereabouts';
 
 /** What an isolate is started with, its tiles by where this process has them from (`./tiles.ts`). */
 export type ShardInit = Omit<IsolateInit, 'kind' | 'tiles'> & { tiles: TileOrigin };
@@ -86,6 +87,11 @@ export class ShardHost {
     const batch = this.queue;
     this.queue = [];
     this.link.send(batch);
+  }
+
+  /** Where the isolate stands, though its thread be held; null when it has none or gives no answer in time. */
+  whereabouts(withinMs: number): Promise<Whereabouts | null> {
+    return this.worker ? whereIs(this.worker.threadId, withinMs) : Promise.resolve(null);
   }
 
   /** End the isolate without a word (the operator's fault command; the end of a drain). */

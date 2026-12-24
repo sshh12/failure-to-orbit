@@ -5,6 +5,9 @@
 # Node is pinned by digest (journal replay is defined on the exact runtime). The build computes the buildId
 # from that digest and the server bundle's hash (deploy/build/stamp.mjs).
 # The dump role needs pg_dump of the server's major: the PGDG postgresql-client-18 is installed beside Node.
+# The allocator is jemalloc, for a game that sleeps: glibc keeps what an ended isolate freed, 450 MB of it, and the
+# settings that make it give that back slow the wake down. jemalloc returns it within seconds, but only with its
+# background thread: by itself it looks for what to return when something is allocated, and asleep nothing is.
 # Baked data is NOT in the image: game reads its ground from the packs bucket by range and shell loads the boot
 # pack from it at start. The definitions game reads are the client build's own copy, so the two cannot differ.
 
@@ -30,7 +33,7 @@ ARG COMMIT=unknown
 # could be deployed, rolled back to, or wipe and restore a universe.
 ARG PGDG_KEY_FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg libjemalloc2 \
  && install -d /usr/share/postgresql-common/pgdg \
  && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
  && fpr="$(gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc | awk -F: '/^fpr:/ {print $10; exit}')" \
@@ -52,7 +55,9 @@ ENV NODE_ENV=production \
     BOOT_MANIFEST=/app/deploy/boot-manifest.json \
     PACK_SETS_FILE=/app/deploy/pack-sets.json \
     PG_DUMP=/usr/lib/postgresql/18/bin/pg_dump \
-    MALLOC_ARENA_MAX=2
+    LD_PRELOAD=libjemalloc.so.2 \
+    MALLOC_CONF=background_thread:true
 USER node
 EXPOSE 8080
-CMD ["node", "/app/server/main.mjs"]
+# (--expose-gc: the game collects its garbage once when it falls asleep, server/roles/game.ts.)
+CMD ["node", "--expose-gc", "/app/server/main.mjs"]

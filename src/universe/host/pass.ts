@@ -50,6 +50,7 @@ export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions 
   for (const plan of plans) {
     const h = host.islands.get(plan.islandId);
     if (!h) continue;
+    host.underway = h.island;
     // (What the executor finds of it, behind, waiting or held for terrain, is kept beside it: `hosted`.)
     touch(host, h);
     // NO SLICE OF THE DEFERRED LANE CARRIES AN ISLAND WITH A PILOT ABOARD (a seat ends a fate's unattended run:
@@ -247,6 +248,7 @@ export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions 
     }
     settle(host);
   }
+  host.underway = null;
   // The objects of a clock that has no island are brought on with their clock (a Reduced piece, a fate under way).
   // (By clock id: the order the sets were made in is not state.)
   for (const [clockId, far] of [...host.fars].sort((a, b) => byId(a[0], b[0]))) {

@@ -74,6 +74,8 @@ export class HostImpl {
   readonly policy: TerrainPolicy;
   readonly terrain: TerrainProvider;
   readonly islands = new Map<string, HostedIsland>();
+  /** The island the executor is at (`run`); null outside it. For whoever asks where a pass stands that does not end. */
+  underway: Island | null = null;
   listener: HostListener = {};
   /** Further listeners beside `listener` (the assembler of the wire's messages, ./messages.ts), told after it, in order. */
   readonly taps: HostListener[] = [];
@@ -435,7 +437,7 @@ export type UniverseHost = Pick<
   HostImpl,
   | 'u' | 'frames' | 'policy' | 'terrain' | 'islandDeps' | 'islands'
   | 'listener' | 'taps' | 'clockDriver' | 'protect' | 'retainJournal'
-  | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
+  | 'underway' | 'guardedPasses' | 'guardedLast' | 'refusedBirths' | 'terrainWaits' | 'restoredInexact'
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
   | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'

@@ -49,6 +49,7 @@ import type { CensusAnswer, FromShard, IslandLine, LiveAnswer, Seed, SeedAnswer,
 import { metricsText, opsText, triggersOf, type BudgetLine } from '../ops';
 import { PREFLIGHT, Publisher, type DocumentSource } from '../pub/publisher';
 import { ShardHost, type ShardInit } from '../shard/host';
+import { dropPageCache } from '../shard/tileCache';
 import { tilesInForce, type TileOrigin } from '../shard/tiles';
 import { billedMemory, CANNOT_SEE, costOf, UsageMeter } from '../usage';
 import { IdleServer } from './idle';
@@ -89,6 +90,8 @@ type State = GameState;
 /** While the universe sleeps: how often its up-time is written, and how often the writer is watched, ms. */
 const ASLEEP_BEAT_MS = 60_000;
 const ASLEEP_WATCH_MS = 5000;
+/** How long an isolate that is about to be ended for its silence is given to say where it stands, ms (it takes about one). */
+const WHEREABOUTS_WAIT_MS = 500;
 
 function send(res: http.ServerResponse, status: number, body: unknown): true {
   const b = Buffer.from(JSON.stringify(body));
@@ -309,7 +312,7 @@ const gameRole = {
      * fault of the isolate. Not while a question of the operator is being answered (a seeding step builds craft
      * by value and may take seconds).
      */
-    const silence = { seenAt: metricsAt, lookedAt: performance.now(), ms: 0 };
+    const silence = { seenAt: metricsAt, lookedAt: performance.now(), ms: 0, asked: false };
     function watchIsolate(): void {
       const now = performance.now();
       // (The silence is counted in this thread's own looks, each worth at most a tenth of a second: a main thread
@@ -323,7 +326,11 @@ const gameRole = {
         return;
       }
       silence.ms += step;
-      if (silence.ms > settings.isolateSilenceMs) die('the shard isolate has work and reported nothing', { silentMs: Math.round(silence.ms), boundMs: settings.isolateSilenceMs });
+      if (silence.ms <= settings.isolateSilenceMs || silence.asked) return;
+      silence.asked = true;
+      // (What it was at dies with it: the line says so, in half a second or without it.)
+      const said = { silentMs: Math.round(silence.ms), boundMs: settings.isolateSilenceMs };
+      void shard.whereabouts(WHEREABOUTS_WAIT_MS).then((where) => die('the shard isolate has work and reported nothing', { ...said, ...(where ?? { at: 'it did not answer: held outside JavaScript, or gone' }) }));
     }
     async function recoverAttempt(): Promise<void> {
       recoverTimer = null;
@@ -488,6 +495,10 @@ const gameRole = {
         await shard.terminate();
         await planning.stop();
         metrics = null;
+        // THE REST OF THE MEMORY. This thread's heap is collected when it grows, and asleep it does not: up to 50 MB of the
+        // hours awake would stay. (`--expose-gc` is the image's.) The next wake reads the tiles from the disk again.
+        globalThis.gc?.({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+        if (tileOrigin.kind === 'packs') dropPageCache([tileOrigin.cacheDir, process.execPath]).catch((e: unknown) => log.warn('page-cache-kept', { error: (e as Error).message }));
         watch(ASLEEP_WATCH_MS);
         beatTimer = setInterval(beat, ASLEEP_BEAT_MS);
       },

@@ -120,7 +120,7 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 |---|---|
 | Update | Commit, then `provision.mjs deploy shell`, `deploy game`, `deploy dump`, one after the other; then `smoke.ts <page>`, which fails unless page and game are the checked-out commit. See below |
 | Roll back | The same with an older commit: `deploy <service> <commit>`, `smoke.ts <page> --commit=<commit>`. Across a change of the tables or of a document, wipe too |
-| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit`, `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
+| Logs | `railway logs --service game`: JSON lines. Look for `active`, `tiles-retry`, `writer-stalled`, `recover-retry`, `drain-done`, `row-set-aside`, `document-unread`, `fault-exit` (when the universe's thread was silent, `at` and `stack` in the line say what held it), `pass-slow` (it was held for a second or more and came back), `fatal`, and `terrain-wait`: a ship stands because its ground is not in: one line when it falls behind for it (`over: false`) and one when it flies on, with how long it stood (nobody else waits; many of them mean a slow bucket, and `fto_terrain_standing` in `/metrics` says how many stand now). On `shell`, `egress-refused`: a daily limit turns players away until 00:00 UTC. It names the variable; raising it, or a redeploy of `shell`, opens the day again. On `game`, `sockets-slowed`: past a daily limit pilots fly on, with less often updated ships around them |
 | State | `/readyz`: the commit that runs, and 200 when it serves; `curl -H "x-ops-token: <token>" https://<game>/ops`: flights held for the database and why, rows set aside, load, budgets, cost. `/metrics` for Prometheus |
 | Cost | `node deploy/railway/usage.mjs snapshot`, then `report`: the current billing period, projected to a month |
 | Wipe the universe | `deploy shell` if it comes with a release; `railway down --service game`; `provision.mjs ops wipe lobby`; read the log it names for `lobby-wiped`; `ops-delete`; `deploy game`, `deploy dump`; `smoke.ts <page>` |
@@ -131,7 +131,9 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 universe (`sleep` in the log) and keeps its sockets, its lease and its clock. It is back (`wake`) for a socket, for a page that asks
 `GET /wake` when it is opened, for an operator's seeding, and by itself a minute before anything falls due that needs it: a parked
 ship that meets the air. Parked ships coast on meanwhile and no time is lost. `/ops` does not wake it; its first lines say the level, the
-memory awake and asleep, and the last wake. Look into `asleep-memory` (over 200 MB asleep), a `wake` with `slow` (over 6 s) and
+memory awake and asleep, and the last wake. Asleep, about 120 MB are billed from half a minute on. That hangs on the image's
+allocator (`LD_PRELOAD` and `MALLOC_CONF` in `deploy/Dockerfile`): set neither for the service. Look into `asleep-memory` (over 200 MB
+asleep), `page-cache-kept` (the files of the tiles stay in billed memory), a `wake` with `slow` (over 6 s) and
 `awake-without-people` (every hour that nobody is there and something moves, with what it is). With nobody there, a ship that is on the
 ground and will not rest for 15 minutes is put to rest where it stands. One that still moves after two hours is put to rest too: in
 the last of the air it waits where it is, and flies on when somebody connects. `forced-rest` names the ship: a `module` in the line is
@@ -194,6 +196,7 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 
 | In flight | vCPU | Memory | Socket traffic |
 |---|---|---|---|
+| asleep | | 0.12 GB | |
 | 0 | | 0.4 GB | |
 | 1 | 0.13 | 0.4 GB | 2.4 kB/s |
 | 5 | 0.18 | 0.5 GB | 28 kB/s |

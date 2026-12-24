@@ -78,6 +78,8 @@ export interface Rig {
   run(seconds: number): Promise<void>;
   /** Both clocks stand `seconds` later and one pass is made there (a process that slept on its one timer); resolves with what the pass asks to sleep, ms. */
   jump(seconds: number): Promise<number>;
+  /** Work that takes the shard's thread `ms`: the test's clock goes on by it in the middle of a pass. */
+  spend(ms: number): void;
   /** The wall clock alone stands `seconds` later (no pass). */
   skipWall(seconds: number): void;
   tell(...m: ToShard[]): void;
@@ -176,6 +178,9 @@ export async function makeRig(stored: StoredUniverse | null, o: RigOptions = {})
     async jump(seconds) {
       now = now + seconds * 1000;
       return core.pass();
+    },
+    spend(ms) {
+      now += ms;
     },
     skipWall(seconds) {
       skew += seconds * 1000;

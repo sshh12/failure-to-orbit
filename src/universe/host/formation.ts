@@ -189,9 +189,11 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
       }
       if (!host.islands.has(h.id)) return;
     }
+    const beside = besideThoseThatStay(host, h, far, keep);
     for (const m of members.slice()) {
       const v = m.vessel;
       if (keep.has(v.id) || anyPending(v) || anyEngineBurning(v)) continue;
+      if (beside.has(v.id) && !rec.copies.has(v.id) && goesReduced(host, h, far, m)) continue;
       if (partMember(host, h, far, m)) changed = true;
       if (!host.islands.has(h.id)) return;
     }
@@ -229,6 +231,32 @@ export function formAbout(host: HostImpl, h: HostedIsland): void {
     island.refreshMargins();
     writeRow(host, h, 'margins', island.tick, null);
   }
+}
+
+/** The member is debris in the air: let go of, it goes on in the Reduced tier. */
+function goesReduced(host: HostImpl, h: HostedIsland, far: FarSet, m: IslandMember): boolean {
+  if (m.vessel.hold !== null || !far.reducible(m.vessel)) return false;
+  const { island } = h;
+  const s = island.stateOf(m.vessel.id)!;
+  return inAir(host, island.bodyId, v3.add(s.r, quat.rotate(m.vessel.q, m.vessel.mp.com)), island.ut);
+}
+
+/**
+ * WHAT FALLS BESIDE A SHIP THAT NOBODY ATTENDS STAYS WITH IT until they have parted, as beside one somebody flies. The ship is in
+ * the island to its fate: debris next to it that was put out was taken back in the same look, every look, each time with its
+ * rows for the store and its ground.
+ */
+function besideThoseThatStay(host: HostImpl, h: HostedIsland, far: FarSet, keep: ReadonlySet<string>): ReadonlySet<string> {
+  const beside = new Set<string>();
+  const { island } = h;
+  if (island.members.length < 2) return beside;
+  for (const m of island.members) {
+    const v = m.vessel;
+    if (keep.has(v.id) || beside.has(v.id) || v.hold !== null) continue;
+    const flown = anyPending(v) || anyEngineBurning(v) || (!far.reducible(v) && inAir(host, island.bodyId, island.stateOf(v.id)!.r, island.ut));
+    if (flown) for (const id of island.linkedTo(v.id)) beside.add(id);
+  }
+  return beside;
 }
 
 /**

@@ -542,6 +542,30 @@ describe('reduced tier', () => {
     const panel = fall((stack) => splitForStage(defs, stack, 2).spawned.find((x) => x.id.includes('#panel'))!);
     expect(panel.result.removed).toBe('impact');
   });
+
+  it('a light piece that comes fast into thick air is slowed by it, at every height, speed and angle', () => {
+    const env = makeEnv({ densityTable: STANDARD_DENSITY });
+    const panel = splitForStage(defs, assembleInternal(defs, VEHICLE, { stagesAlreadyFired: 2 }), 2).spawned.find((x) => x.id.includes('#panel'))!;
+    const fly = (altitude: number, speed: number, angle: number, steps: number): Vessel => {
+      const v = cloneVessel(panel);
+      v.r = { x: 0, y: env.radius + altitude, z: 0 };
+      v.v = { x: speed * Math.cos(angle), y: speed * Math.sin(angle), z: 0 };
+      for (let i = 0; i < steps; i++) stepVesselReduced(v, env, 0.5 / steps);
+      return v;
+    };
+    for (const altitude of [1000, 4000, 8000, 11000, 16000, 25000, 40000, 70000]) {
+      for (const speed of [150, 700, 1500, 3000, 7800, 12000]) {
+        for (const angle of [-90, -30, 0, 40]) {
+          const one = fly(altitude, speed, angle * DEG, 1);
+          const fine = fly(altitude, speed, angle * DEG, 500);
+          const what = `${speed} m/s at ${altitude} m, ${angle} degrees`;
+          expect(v3.len(one.v), what).toBeLessThan(speed + 5);
+          expect(v3.dist(one.v, fine.v), what).toBeLessThan(0.01 * v3.len(fine.v) + 0.5);
+          expect(v3.dist(one.r, fine.r), what).toBeLessThan(5 + 0.002 * speed);
+        }
+      }
+    }
+  });
 });
 
 /** A scripted but chaotic flight from the pad: random controls, staging, aborts and toggles. */
