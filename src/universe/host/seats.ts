@@ -25,6 +25,7 @@ export interface CarriedSeat {
   accountId: string;
   /** It flies the vessel (the helm): its controls are the latched ones. */
   helm: boolean;
+  /** What the hands ask (`Seated.hand`): what a plan has set travels in the vessel itself. */
   controls: ControlInputs;
   sasHold: Vec3 | null;
   reference: 'surface' | 'orbit';
@@ -79,7 +80,7 @@ export function seatsOf(host: HostImpl, island: Island, vesselId: string): Carri
     }
     if (seat.vesselId !== vesselId) continue;
     const own = seat.craftId !== null && seat.craftId !== helmCraft ? { craftId: seat.craftId } : {};
-    out.push({ accountId: p.principal, helm: p.principal === helm, controls: { ...seat.controls, translate: { ...seat.controls.translate } }, sasHold: seat.sasHold ? { ...seat.sasHold } : null, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number });
+    out.push({ accountId: p.principal, helm: p.principal === helm, ...seat.hand, reference: seat.reference, ...own, ...(seat.part !== null && seat.item !== null ? { at: { key: seat.part, item: seat.item } } : {}), number: seat.number });
   }
   return out;
 }

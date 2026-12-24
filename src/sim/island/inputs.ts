@@ -3,7 +3,7 @@
  */
 import { NOT_YET } from '../control/actions';
 import { TICKS_PER_SECOND } from '../clock';
-import { engage, leave, man, placesOf, profileAt, sample, showSwitches, stationOn } from '../control/stations';
+import { engage, handsOff, leave, man, placesOf, profileAt, sample, showSwitches, stationOn } from '../control/stations';
 import { commandOf } from '../control/words';
 import { setSasEnabled, setSasMode, structureOf } from '../vessel';
 import { dockFace } from '../vessel/dock';
@@ -236,7 +236,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const seat = seatOfPrincipal(island, input.accountId);
       if (seat === null || rec === null) return refuse('Not aboard this vessel');
       if (!atStation(seat, input)) return refuse(LAST_STATION);
-      const mayNot = mayPress(island, rec, seat, input.action);
+      const mayNot = mayPress(island, rec, seat, input.action, input.arg);
       if (mayNot !== null) return refuse(mayNot);
       const saved = island.report;
       island.report = emptyReport();
@@ -398,8 +398,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const station = seat.station;
       const profile = seat.flown;
       // Their hands are off the sticks; and with the engines, off the levers too. Where the nose is held to is no lever.
-      const rest = input.timer === 'enginesOff' ? 'latched' : 'spring';
-      if (station !== null && profile !== null) sample(station, profile, station.hand.map((x, i) => (profile.def.channels[i]!.rest === rest && profile.def.channels[i]!.range !== 'dir' ? 0 : x)), false);
+      if (station !== null && profile !== null) handsOff(station, profile, input.timer === 'enginesOff' ? 'latched' : 'spring');
       if (input.timer === 'enginesOff') return ok;
       // (The way a SAS that is off was last set to point is nothing the pilot asks for now: it would turn the vessel round.)
       if (rec.pilot === input.accountId && structureOf(rec.vessel).sasAvailable && !rec.vessel.sas.enabled)

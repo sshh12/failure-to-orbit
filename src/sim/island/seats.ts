@@ -10,7 +10,7 @@ import { flightDirections } from '../nav/navball';
 import type { PartKey } from '@/core/contracts/ids';
 import type { PartDef } from '@/core/contracts/defs';
 import { type ChannelSource, leverOf } from '../modules';
-import { channelsAt, controlProfiles, leave, man, placesOf, type Profile, profileAt, type Profiles, stationOn } from '../control/stations';
+import { channelsAt, controlProfiles, handsAt, leave, man, placesOf, type Profile, profileAt, type Profiles, stationOn } from '../control/stations';
 import { holdOf, leversOf } from '../control/words';
 import { setSasHoldDirection, type Vessel } from '../vessel';
 import { defaultControlPart } from '../vessel/assemble';
@@ -88,6 +88,14 @@ export class Seat implements Seated {
     const s = this.station;
     const p = this.profile;
     return s === null || p === null ? null : holdOf(p, s.controls.values);
+  }
+
+  get hand(): { controls: ControlInputs; sasHold: Vec3 | null } {
+    const s = this.station;
+    const p = this.flown;
+    if (s === null || p === null) return { controls: cloneControls(NEUTRAL_CONTROLS), sasHold: null };
+    const values = handsAt(s, p);
+    return { controls: leversOf(p.def, values), sasHold: holdOf(p.def, values) };
   }
 
   get reference(): 'surface' | 'orbit' {

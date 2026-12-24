@@ -20,7 +20,7 @@ import { actOf, commandOf, handOf, holdOf, leversOf, type SeatCommand } from '..
 import { legsDeployed } from '../vessel';
 import type { Island, IslandInput, IslandMember } from './api';
 import type { IslandImpl } from './island';
-import { profilesOf, seatOfPrincipal } from './seats';
+import { profilesOf, type Seat, seatFor, seatOfPrincipal } from './seats';
 
 const TPS = TICKS_PER_SECOND;
 const f32 = Math.fround;
@@ -34,7 +34,7 @@ const axis = (x: number): number => Math.max(-127, Math.min(127, Math.round(x * 
  */
 export function wireControlsOf(island: Island, m: IslandMember): WireControlState {
   const v = m.vessel;
-  const seat = m.pilot !== null ? island.seatOf(m.pilot) : null;
+  const seat = steererOf(island, v.id);
   const c = seat?.controls ?? v.appliedControls;
   const hold = seat ? seat.sasHold : v.sas.holdDir;
   return {
@@ -52,6 +52,13 @@ export function wireControlsOf(island: Island, m: IslandMember): WireControlStat
     sasHold: hold ? { x: f32(hold.x), y: f32(hold.y), z: f32(hold.z) } : null,
     velocityReference: seat?.reference ?? 'orbit',
   };
+}
+
+/** Who steers a member, a person or a plan. */
+function steererOf(island: Island, vesselId: string): Seat | null {
+  const own = island as IslandImpl;
+  const rec = own.rec(vesselId);
+  return rec === null ? null : seatFor(own, rec);
 }
 
 /** A pilot's levers as the island latches them, from wire units: the one conversion a gateway and a replica both make. */
@@ -108,13 +115,15 @@ export function wordOf(island: IslandImpl, input: IslandInput): SeatWord | null 
 /**
  * For a replica: the inputs of the helm of `vesselId` that make the control state a key or a delta reports for that member at `tick`
  * (the levers and the hold direction always, the switches where the replica's member differs). It applies them, in this order, when it
- * stands at `tick`, after the operations of that stamp; a state it holds already changes nothing. Empty for a member without a helm.
+ * stands at `tick`, after the operations of that stamp; a state it holds already changes nothing. Empty for a member nobody steers.
+ * What a plan has is said as the plan's, so that no hand of the replica takes it over.
  */
 export function inputsOfControlState(island: Island, vesselId: string, state: WireControlState, tick: number): IslandInput[] {
   const m = island.member(vesselId);
-  const pilot = m ? m.pilot : null;
-  const seat = pilot !== null ? island.seatOf(pilot) : null;
-  if (!m || pilot === null || !seat || seat.station === null) return [];
+  const seat = steererOf(island, vesselId);
+  const station = seat?.station ?? null;
+  const profile = seat?.flown ?? null;
+  if (!m || seat === null || station === null || profile === null) return [];
   const v = m.vessel;
   const words: SeatWord[] = [];
   const say = (command: SeatCommand): void => void words.push({ kind: 'command', command });
@@ -123,8 +132,12 @@ export function inputsOfControlState(island: Island, vesselId: string, state: Wi
   if (v.rcsEnabled !== state.rcsEnabled) say({ kind: 'rcs', on: state.rcsEnabled });
   if (v.fineControl !== state.fineControl) say({ kind: 'fineControl', on: state.fineControl });
   if (seat.reference !== state.velocityReference) words.push({ kind: 'reference', reference: state.velocityReference });
-  words.push({ kind: 'controls', controls: controlsOfWire(state), sasHold: state.sasHold });
-  return words.map((word) => island.inputOf(pilot, word, { tick, seq: 0 }));
+  const out = words.map((word) => island.inputOf(seat.accountId, word, { tick, seq: 0 }));
+  const asked = handOf(profile.def, controlsOfWire(state), state.sasHold);
+  const sample = (accountId: string, number: number, values: number[]): void => void out.push({ kind: 'controls', tick, accountId, seq: 0, station: number, controls: { profile: profile.number, values } });
+  if (station.goal !== null) sample(station.goal, 0, asked);
+  if (station.goal !== seat.accountId) sample(seat.accountId, seat.number, asked.map((x, i) => (station.drivers[profile.groupOf[i]!] === 'plan' ? station.hand[i]! : x)));
+  return out;
 }
 
 /**
@@ -135,8 +148,8 @@ export function inputsOfControlState(island: Island, vesselId: string, state: Wi
 export function inputOfCommandEvent(island: Island, event: SimEvent): IslandInput | null {
   if (event.type !== 'stageFired' && event.type !== 'legsToggled') return null;
   const m = island.member(event.vesselId);
-  const pilot = m ? m.pilot : null;
-  if (!m || pilot === null) return null;
+  const pilot = steererOf(island, event.vesselId)?.accountId;
+  if (!m || pilot === undefined) return null;
   const v = m.vessel;
   const at = { tick: Math.round(event.ut * TPS), seq: 0 };
   if (event.type === 'stageFired') {

@@ -30,6 +30,8 @@ const SECOND_PRESS = 5;
 const TINY = 1e-9;
 /** `touch` of a group whose first press was heard and is still held: it counts again once it was let go. */
 const HEARD = Infinity;
+/** `touch` of a plan's group of whose levers these hands have said nothing yet: wherever they say first is rest, and no move. */
+const UNSEEN = -Infinity;
 
 export interface Profile {
   readonly def: ControlProfile;
@@ -135,6 +137,11 @@ export function man(vessel: Vessel, part: PartRuntime, item: string, profile: Pr
 
 function seated(vessel: Vessel, part: PartRuntime, s: StationRuntime, profile: Profile): StationRuntime {
   s.manned = true;
+  // New hands find the levers as they stand and have moved none.
+  profile.def.channels.forEach((c, i) => {
+    if (c.by === undefined) s.hand[i] = s.still[i] = c.rest === 'latched' ? s.controls.values[i]! : 0;
+  });
+  s.drivers.forEach((driver, g) => void (s.touch[g] = driver === 'plan' ? UNSEEN : 0));
   shown(vessel, part, s, profile);
   answer(s, profile);
   return s;
@@ -202,7 +209,32 @@ export function sample(s: StationRuntime, profile: Profile, values: readonly num
     if (!byPlan) s.hand[i] = n;
     if (planned === byPlan) s.controls.values[i] = n;
   });
+  if (!byPlan)
+    for (let g = 0; g < s.touch.length; g++) {
+      if (s.touch[g] !== UNSEEN) continue;
+      s.touch[g] = 0;
+      settleLevers(s, profile, g);
+    }
   answer(s, profile);
+}
+
+/** What the hands themselves ask: what is asked, but where they stand themselves of a group a plan has. As a sample it changes nothing. */
+export const handsAt = (s: StationRuntime, profile: Profile): number[] => s.controls.values.map((asked, i) => (s.drivers[profile.groupOf[i]!] === 'plan' ? s.hand[i]! : asked));
+
+/**
+ * Nobody has been heard for a while: the sticks are let go, or the levers closed. What a plan has it flies on, and whoever is heard
+ * again takes nothing from it by where their levers stand.
+ */
+export function handsOff(s: StationRuntime, profile: Profile, rest: 'spring' | 'latched'): void {
+  const planned = (i: number): boolean => s.drivers[profile.groupOf[i]!] === 'plan';
+  const values = handsAt(s, profile).map((x, i) => {
+    const c = profile.def.channels[i]!;
+    return c.rest === rest && c.range !== 'dir' && !(rest === 'latched' && planned(i)) ? 0 : x;
+  });
+  sample(s, profile, values, false);
+  s.drivers.forEach((driver, g) => {
+    if (driver === 'plan') s.touch[g] = UNSEEN;
+  });
 }
 
 /** A goal takes the groups named (bits, in the profile's order), or lets go of all it has (`goal` null). */
@@ -213,8 +245,8 @@ export function engage(s: StationRuntime, profile: Profile, goal: string | null,
   profile.groups.forEach((_, g) => {
     const wanted = goal !== null && Math.floor(groups / 2 ** g) % 2 === 1;
     if (!wanted && s.drivers[g] !== 'plan') return;
+    if (!wanted || s.touch[g] !== UNSEEN) s.touch[g] = 0;
     s.drivers[g] = wanted ? 'plan' : 'assist';
-    s.touch[g] = 0;
     profile.def.channels.forEach((c, i) => {
       if (profile.groupOf[i] !== g || c.by !== undefined) return;
       // A lever is where the plan left it; a stick is where the hand is.
@@ -245,6 +277,7 @@ function settleLevers(s: StationRuntime, profile: Profile, g: number): void {
 
 /** Taking over and letting go, one group. */
 function handOver(s: StationRuntime, profile: Profile, g: number, dt: number): void {
+  if (s.touch[g] === UNSEEN) return;
   if (s.drivers[g] === 'hand') {
     if (moved(s, profile, g, true)) {
       s.touch[g] = 0;
@@ -337,13 +370,15 @@ export function stepStations(vessel: Vessel, env: () => VesselEnvironment, profi
 }
 
 /**
- * WHERE A MODULE'S CHANNEL STANDS: at a manned station of its own craft that has the channel, else at the vessel's helm, else at a
- * station of its craft that was left set, else at rest. `helm`: the station that steers; `lever`: what the vessel's own steering
- * makes of a channel of the helm (its attitude hold among it), undefined for any other.
+ * WHERE A MODULE'S CHANNEL STANDS, of the stations that have it: at the helm when that is of the module's own craft, else at a manned
+ * one of the craft, else at the helm of another craft, else at one of the craft that was left set, else at rest. `helm`: the station
+ * that steers; `lever`: what the vessel's own steering makes of a channel of the helm (its attitude hold among it), undefined for
+ * any other.
  */
 export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRuntime | null, lever: (channel: string) => number | undefined): ChannelSource {
   return (at, channel) => {
     let left: number | null = null;
+    let mate: number | null = null;
     let steer: number | null = null;
     for (const part of vessel.parts) {
       if (part.stations === undefined) continue;
@@ -352,11 +387,14 @@ export function channelsAt(vessel: Vessel, profiles: Profiles, helm: StationRunt
         const i = profile === null ? -1 : profile.def.channels.findIndex((c) => c.id === channel);
         if (i < 0) continue;
         const value = valueOf(profile!.def.channels[i]!, s.applied[i]!);
-        if (s === helm) steer = lever(channel) ?? value;
-        else if (part.craft === at.craft && s.manned) return value;
-        else if (part.craft === at.craft) left ??= value;
+        const own = part.craft === at.craft;
+        if (s === helm) {
+          steer = lever(channel) ?? value;
+          if (own) return steer;
+        } else if (own && s.manned) mate ??= value;
+        else if (own) left ??= value;
       }
     }
-    return steer ?? left ?? lever(channel) ?? 0;
+    return mate ?? steer ?? left ?? lever(channel) ?? 0;
   };
 }

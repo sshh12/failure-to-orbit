@@ -3,7 +3,7 @@
  * divides a vessel or turns its helm over, which only the island can carry out.
  */
 import type { ActionArg } from '@/core/contracts/control';
-import { type ActionContext, actionOf } from '../control/actions';
+import { type ActionContext, actionOf, NOT_YET } from '../control/actions';
 import { needsHelm } from '../control/machine';
 import { showSwitches } from '../control/stations';
 import { abort as abortVessel, fireNextStage } from '../vessel';
@@ -26,9 +26,12 @@ export function helmOnly(seat: Seat, action: number): boolean {
 }
 
 /** Why a button is refused before it is tried; null = whoever sits there may press it. */
-export function mayPress(island: IslandImpl, rec: Rec, seat: Seat, action: number): string | null {
+export function mayPress(island: IslandImpl, rec: Rec, seat: Seat, action: number, arg: ActionArg): string | null {
   const def = seat.profile?.actions[action];
   if (seat.station === null || def === undefined) return 'No such button here';
+  if (arg.kind !== def.arg && !(def.optional === true && arg.kind === 'none')) return 'Not what this button takes';
+  // (Whose craft it is does not reach the island: nobody has a right here that it could be judged by.)
+  if (def.authority === 'take') return NOT_YET;
   if (helmOnly(seat, action) && !steers(island, rec, seat)) return 'Not at the helm';
   // (What only an instrument reads asks nothing of the craft.)
   return rec.controllable || def.params?.['instrument'] === true ? null : NO_AUTHORITY;

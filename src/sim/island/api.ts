@@ -1283,6 +1283,8 @@ export interface Seated {
   readonly controls: ControlInputs;
   /** The way the pilot's own instruments hold to; null = they name none. */
   readonly sasHold: Vec3 | null;
+  /** What the hands there ask: the same, but of what a plan flies where the hands themselves stand. Said again it takes nothing over. */
+  readonly hand: { controls: ControlInputs; sasHold: Vec3 | null };
   /** What prograde, normal and radial are relative to. */
   readonly reference: 'surface' | 'orbit';
 }

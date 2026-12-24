@@ -51,6 +51,8 @@ export interface ActionDef {
   /** Handler of src/sim/control/actions; several profiles may share one. */
   does: string;
   arg: ActionArg['kind'];
+  /** The argument may be left out: a switch is turned over, a control point goes back to the craft's own. */
+  optional?: boolean;
   /** station: whoever sits here. craft: anyone seated in the craft who has `use` (standing in it is not enough). take: needs `take`. */
   authority: 'station' | 'craft' | 'take';
   /** now: the client does it at once. none: the server's word is shown when it comes. */

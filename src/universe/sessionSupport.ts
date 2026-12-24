@@ -125,7 +125,7 @@ function seatsOf(u: Universe, island: Island): SeatKept[] {
     if (!seat) continue;
     const v = island.member(seat.vesselId)?.vessel;
     const helmCraft = v ? (v.crafts[v.helm.craft]?.craftId ?? null) : null;
-    out.push({ accountId: p.principal, vesselId: seat.vesselId, controls: seat.controls, sasHold: seat.sasHold, reference: seat.reference, craftId: seat.craftId !== helmCraft ? seat.craftId : null, at: seat.part !== null && seat.item !== null ? { key: seat.part, item: seat.item } : null, number: seat.number });
+    out.push({ accountId: p.principal, vesselId: seat.vesselId, ...seat.hand, reference: seat.reference, craftId: seat.craftId !== helmCraft ? seat.craftId : null, at: seat.part !== null && seat.item !== null ? { key: seat.part, item: seat.item } : null, number: seat.number });
   }
   return out.sort((a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0));
 }

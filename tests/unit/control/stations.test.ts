@@ -3,11 +3,15 @@
  * plan and gives back. A ship in orbit with several seats, on the island a server runs.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { ActionArg } from '@/core/contracts/control';
+import type { DefLibrary } from '@/core/contracts/defs';
 import type { PartKey } from '@/core/contracts/ids';
 import type { JointDrive } from '@/core/contracts/settlement';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { quat } from '@/core/math/quat';
-import { decodeIsland, decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, type Island, type IslandInput, NOT_YET } from '@/sim/island';
+import { decodeIsland, decodeIslandInput, encodeIslandInput, INPUT_REPLICATION, inputsOfControlState, type Island, type IslandInput, NOT_YET, wireControlsOf } from '@/sim/island';
+import { registerKinds } from '@/sim/modules';
+import { blower, type BlowerDef, type BlowerState } from '../sim-modules/blower';
 import { said, type Say } from '../../support/said';
 import { controls, islandAt, loadLibrary, orbiter, PILOT, setup, type Setup } from '../sim-island/helpers';
 
@@ -15,16 +19,18 @@ const MATE = 'pilot-b';
 const GOAL = 'goal-1';
 const SHIP = 'alpha';
 
+registerKinds([blower]);
+
 let s: Setup;
 let seq = 0;
 beforeAll(async () => {
   s = setup(await loadLibrary());
 });
 
-function ship(pilot: string | null = PILOT): Island {
-  const { mu, radius } = s.defs.bodies['earth']!;
-  const island = islandAt(s, 'earth');
-  island.add(orbiter(s.defs, SHIP, 4, mu, radius + 400e3), { pilot, attended: pilot !== null });
+function ship(pilot: string | null = PILOT, of: Setup = s): Island {
+  const { mu, radius } = of.defs.bodies['earth']!;
+  const island = islandAt(of, 'earth');
+  island.add(orbiter(of.defs, SHIP, 4, mu, radius + 400e3), { pilot, attended: pilot !== null });
   island.settle(SHIP);
   return island;
 }
@@ -93,6 +99,34 @@ describe('several people in one ship', () => {
   });
 });
 
+describe('a machine that listens to a lever', () => {
+  const FAN: BlowerDef = { type: 'blower', id: 'fan', at: [0, 0, 0], push: 1, burn: 1e-9, lag: 0.05, resource: 'RCSProp', bind: { lever: { channel: 'throttle' } } };
+  /** The library with the fan on every part people sit in. */
+  const fanned = (defs: DefLibrary): DefLibrary => ({
+    ...defs,
+    parts: Object.fromEntries(Object.entries(defs.parts).map(([id, p]) => [id, p.resources?.some((r) => r.resource === 'RCSProp') && p.modules.some((m) => m.type === 'command') ? { ...p, modules: [...p.modules, FAN as never] } : p])),
+  });
+  const fan = (island: Island): number => {
+    for (const p of vessel(island).parts) for (const m of p.modules as unknown as BlowerState[]) if (m.type === 'blower') return m.speed;
+    throw new Error('no fan aboard');
+  };
+
+  it('goes by the lever of whoever is at the helm, whatever the next seat does with its own', () => {
+    const island = ship(PILOT, setup(fanned(s.defs)));
+    board(island);
+    run(island, 2, () => {
+      stick(island, { throttle: 0.25 });
+      stick(island, { throttle: 1 }, MATE);
+    });
+    expect(fan(island)).toBeCloseTo(0.25, 3);
+    run(island, 2, () => {
+      stick(island, {});
+      stick(island, { throttle: 1 }, MATE);
+    });
+    expect(fan(island)).toBe(0);
+  });
+});
+
 describe('hands, assist and plan', () => {
   it('hands off holds the present heading: a turn let go of comes to rest and the nose stays where it is', () => {
     const island = ship();
@@ -152,6 +186,96 @@ describe('hands, assist and plan', () => {
     }
   });
 
+  const engaged = (c: Parameters<typeof controls>[0], confirm = false): Island => {
+    const island = ship();
+    stick(island, { throttle: 0.8 });
+    run(island, 0.5);
+    give(island, { kind: 'engage', ...seatKey(island), goal: GOAL, groups: EVERY, confirm }, GOAL);
+    byPlan(island, c);
+    run(island, 0.5);
+    return island;
+  };
+  const flown = (island: Island, who = PILOT): { by: string[]; throttle: number; pitch: number } => {
+    const seat = island.seatOf(who)!;
+    return { by: [...seat.station!.drivers], throttle: Math.round(seat.controls.throttle * 1000) / 1000, pitch: Math.round(seat.controls.pitch * 100) / 100 };
+  };
+  const PLANNED = ['plan', 'plan', 'plan', 'plan'];
+
+  it('who gets up and sits down again takes nothing from the plan, wherever the lever of the seat stands; moving it then does', () => {
+    for (const lever of [null, 0, 0.8]) {
+      const island = engaged({ throttle: 0.6 });
+      give(island, { kind: 'seat', vesselId: SHIP, aboard: false });
+      run(island, 0.5);
+      byPlan(island, { throttle: 0.5 });
+      give(island, { kind: 'seat', vesselId: SHIP, aboard: true });
+      run(island, 1, () => void (lever !== null && stick(island, { throttle: lever })));
+      expect(flown(island), `lever at ${lever}`).toEqual({ by: PLANNED, throttle: 0.5, pitch: 0 });
+      if (lever === null) stick(island, { throttle: 0 });
+      run(island, 0.5, () => stick(island, { throttle: 0.4 }));
+      expect(flown(island)).toEqual({ by: ['hand', 'plan', 'plan', 'plan'], throttle: 0.4, pitch: 0 });
+    }
+  });
+
+  it('a pilot nobody hears any more takes nothing from the plan, and neither when they are heard again', () => {
+    const island = engaged({ throttle: 0.6, pitch: 0.4 });
+    for (const timer of ['handsOff', 'enginesOff'] as const) {
+      give(island, { kind: 'timer', timer, vesselId: SHIP });
+      run(island, 1);
+      expect(flown(island), timer).toEqual({ by: PLANNED, throttle: 0.6, pitch: 0.4 });
+    }
+    run(island, 1, () => stick(island, { throttle: 0.2 }));
+    expect(flown(island)).toEqual({ by: PLANNED, throttle: 0.6, pitch: 0.4 });
+  });
+
+  it('a lever left open stays so when somebody sits down at it', () => {
+    const island = ship();
+    stick(island, { throttle: 0.8 });
+    const first = seatKey(island);
+    board(island);
+    const other = seatKey(island, MATE);
+    give(island, { kind: 'seat', vesselId: SHIP, aboard: false }, MATE);
+    const sit = (at: typeof first, number: number): void => expect(give(island, { kind: 'station', account: PILOT, vesselId: SHIP, craftId: null, ...at, number }).accepted).toBe(true);
+    sit(other, 2);
+    run(island, 0.5);
+    sit(first, 3);
+    run(island, 1);
+    expect(flown(island).throttle).toBe(0.8);
+  });
+
+  it('a ship that goes to another island with its pilot is flown on by its plan: the hands come with it and have moved nothing', () => {
+    const island = engaged({ throttle: 0.6, pitch: 0.4 });
+    const { hand, station } = island.seatOf(PILOT)!;
+    const gone = island.remove(SHIP)!;
+    const next = islandAt(s, 'earth');
+    next.add(gone, { pilot: PILOT, attended: true });
+    expect(station!.goal).toBe(GOAL);
+    next.applyInput(next.inputOf(PILOT, { kind: 'controls', ...hand }, { tick: next.tick, seq: 1 }));
+    run(next, 1);
+    run(next, 1, () => stick(next, { throttle: 0.8 }));
+    expect(flown(next)).toEqual({ by: PLANNED, throttle: 0.6, pitch: 0.4 });
+  });
+
+  it('whoever watches a ship a plan flies sees its levers, with somebody aboard and with nobody, and no hand takes it over there', () => {
+    for (const aboard of [true, false]) {
+      const island = engaged({ throttle: 0.6 });
+      if (!aboard) give(island, { kind: 'seat', vesselId: SHIP, aboard: false });
+      const watcher = decodeIsland(s.deps, island.encode(), { mode: 'predict' });
+      byPlan(island, { throttle: 0.3, pitch: 0.5 });
+      const state = wireControlsOf(island, island.member(SHIP)!);
+      const told = inputsOfControlState(watcher, SHIP, state, watcher.tick);
+      expect(told.length).toBeGreaterThan(0);
+      for (const i of told) expect(watcher.applyInput(i).accepted).toBe(true);
+      run(island, 1);
+      run(watcher, 1);
+      const asked = wireControlsOf(watcher, watcher.member(SHIP)!);
+      expect(asked).toEqual(state);
+      expect(asked.throttle).toBeGreaterThan(0);
+      const station = (x: Island) => vessel(x).parts.flatMap((p) => p.stations ?? [])[0]!;
+      expect(station(watcher).drivers).toEqual(PLANNED);
+      expect(degrees(nose(island), nose(watcher))).toBeLessThan(0.01);
+    }
+  });
+
   it('an island saved while a hand is taking over goes on as the one that was not', () => {
     const island = ship();
     board(island);
@@ -167,6 +291,35 @@ describe('hands, assist and plan', () => {
     expect(fly(again)).toBe(first);
     island.restoreState(kept);
     expect(fly(island)).toBe(first);
+  });
+});
+
+describe('what a button takes', () => {
+  it('another thing than it is made for is refused and moves nothing; what may be left out turns the switch over', () => {
+    const island = ship();
+    const press = (id: string, arg: ActionArg): ReturnType<Island['applyInput']> => {
+      const action = island.seatOf(PILOT)!.profile!.actions.findIndex((a) => a.id === id);
+      return island.applyInput({ kind: 'act', station: 1, action, arg, tick: island.tick, accountId: PILOT, seq: ++seq });
+    };
+    const before = vessel(island).rcsEnabled;
+    expect(press('rcs', { kind: 'part', key: seatKey(island).key })).toMatchObject({ accepted: false, reason: 'Not what this button takes' });
+    expect(press('stage', { kind: 'number', value: 1 }).accepted).toBe(false);
+    expect(press('armPort', { kind: 'none' }).accepted).toBe(false);
+    expect(vessel(island).rcsEnabled).toBe(before);
+    expect(press('rcs', { kind: 'none' }).outcome?.ok).toBe(true);
+    expect(vessel(island).rcsEnabled).toBe(!before);
+    expect(press('rcs', { kind: 'number', value: before ? 1 : 0 }).outcome?.ok).toBe(true);
+    expect(vessel(island).rcsEnabled).toBe(before);
+    expect(press('controlPoint', { kind: 'none' }).outcome?.ok).toBe(true);
+  });
+
+  it('a button that needs a right to the craft is refused as long as nobody can say who has it', () => {
+    const rocket = s.defs.controls!['rocket']!;
+    const locked = { ...s.defs, controls: { ...s.defs.controls, rocket: { ...rocket, actions: rocket.actions.map((a) => (a.id === 'lights' ? { ...a, authority: 'take' as const } : a)) } } };
+    const island = ship(PILOT, setup(locked));
+    const lit = vessel(island).lightsOn;
+    expect(give(island, { kind: 'command', vesselId: SHIP, command: { kind: 'lights' } })).toMatchObject({ accepted: false, reason: NOT_YET });
+    expect(vessel(island).lightsOn).toBe(lit);
   });
 });
 
