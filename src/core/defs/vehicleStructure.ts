@@ -16,7 +16,8 @@
  *   - every part's stage group is declared;
  *   - every stage, abort and action-group action names parts of the vehicle that carry the module the
  *     action needs (an engine to ignite, a decoupler to cut, a parachute of the named mode to deploy, ...);
- *   - at least one part with a `command` module.
+ *   - what is launched has a stage list; what flies, drives or sails has something it is steered from: a `command`
+ *     module or a station with a control profile. A structure needs neither.
  *
  * Pure; src/core imports nothing outside src/core.
  */
@@ -33,6 +34,9 @@ export const INSTANCE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** The fields of a part placement (`VehiclePartPlacement`): anything else is a misspelling, refused by name. */
 export const PLACEMENT_KEYS: ReadonlySet<string> = new Set(['id', 'def', 'parent', 'parentNode', 'node', 'position', 'rotationDeg', 'resources', 'stageGroup', 'symmetry']);
 
+/** Kinds that leave by their stages. A structure may; the others start where they stand. */
+export const LAUNCHED: ReadonlySet<VehicleDef['kind']> = new Set<VehicleDef['kind']>(['launcher', 'spacecraft']);
+
 /**
  * What the stage list does, checked as a sequence: a stage list at all; every clamp released by a stage (an
  * error); nothing separated while the vehicle still stands on its clamps (an error); and as warnings, an engine
@@ -45,7 +49,7 @@ function sequenceChecks(parts: Readonly<Record<string, PartDef>>, vehicle: Vehic
     const pl = byId.get(id);
     return pl !== undefined && parts[pl.def] !== undefined && modulesOf(parts[pl.def]!).some((m) => m.type === type);
   };
-  if (vehicle.stages.length === 0) out.push({ severity: 'error', code: 'emptyStageList', message: 'The vehicle has no stages: nothing can launch it or fly it.', parts: [] });
+  if (vehicle.stages.length === 0 && LAUNCHED.has(vehicle.kind)) out.push({ severity: 'error', code: 'emptyStageList', message: 'The vehicle has no stages: nothing can launch it or fly it.', parts: [] });
   const clamps = vehicle.parts.filter((p) => has(p.id, 'launchClamp')).map((p) => p.id);
   const released = new Set(vehicle.stages.flatMap((s) => s.actions.filter((a) => a.kind === 'releaseClamps').flatMap(actionParts)));
   const held = clamps.filter((c) => !released.has(c));
@@ -224,8 +228,8 @@ export function structuralIssues(parts: Readonly<Record<string, PartDef>>, vehic
   vehicle.stages.forEach((s, i) => s.actions.forEach((a) => checkAction(a, { list: 'stage', index: i })));
   vehicle.abort.forEach((a) => checkAction(a, { list: 'abort' }));
   for (const [name, list] of Object.entries(vehicle.actionGroups)) list.forEach((a) => checkAction(a, { list: 'actionGroup', name }));
-  // A command part.
-  if (!vehicle.parts.some((p) => parts[p.def] && modulesOf(parts[p.def]!).some((m) => m.type === 'command'))) {
+  // Something it is steered from.
+  if (vehicle.kind !== 'structure' && !vehicle.parts.some((p) => parts[p.def] && (modulesOf(parts[p.def]!).some((m) => m.type === 'command') || parts[p.def]!.form?.stations.some((s) => s.profile !== null)))) {
     add('noCommand', 'The vehicle has no command part: nothing can fly it.', []);
   }
   // Loads: a known resource of the part, from 0 to its capacity.

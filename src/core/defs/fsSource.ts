@@ -79,5 +79,6 @@ export function fsDefSource(root = path.resolve(process.cwd(), 'data/defs')): De
         throw new Error(`${rel}: ${(e as Error).message}`);
       }
     },
+    warn: (what) => console.warn(`data/defs: ${what}`),
   };
 }

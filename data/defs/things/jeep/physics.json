@@ -1,0 +1,38 @@
+{
+  "$comment": "Empty and dry: who sits in it, what lies on its bed and its petrol come on top. Petrol: 60 l; the engine burns 90 g for a megajoule at the shaft.",
+  "name": "Dunlin",
+  "dryMass": 1960,
+  "comOffset": [0, 0.05, 0.7],
+  "inertiaShape": { "kind": "box", "size": [1.7, 3.9, 1.2] },
+  "resources": [{ "resource": "Petrol", "capacity": 45, "tankBottomY": -1.4, "tankHeight": 0.4 }],
+  "crashTolerance": 7,
+  "joint": { "maxAccelG": 40 },
+  "zones": [
+    { "id": "body", "v0": 2.2, "v1": 7, "b": 22, "e0": 0.5, "wear": 3e6, "wreck": 15, "lose": "module", "fail": [{ "module": "lamps", "at": 0.3 }, { "module": "wheels", "at": 1 }] },
+    { "id": "cage", "v0": 3, "v1": 6, "b": 22, "e0": 0.3, "wear": 1e6, "wreck": 12, "lose": "solid" },
+    { "id": "", "v0": 7, "v1": 15, "b": 22, "e0": 0.3, "wear": 3e6, "lose": "part" }
+  ],
+  "aero": [{ "kind": "pod", "at": [0, 0, 0.9], "cda": 1.6 }],
+  "buoyancy": [{ "pos": [0, 0, 0.6], "radius": 0.45 }],
+  "modules": [
+    {
+      "type": "wheels",
+      "tyre": "mud-245",
+      "lateral": 0.72,
+      "bind": { "throttle": { "channel": "drive" }, "brake": { "channel": "brake" }, "steer": { "channel": "steer" }, "park": { "channel": "park" } },
+      "steer": { "max": 0.58, "rate": 0.9 },
+      "drive": { "power": 150000, "force": 16000, "topSpeed": 40, "eta": 0.85, "mode": "open", "needs": "oxygen", "burn": 9e-8 },
+      "wheels": [
+        { "id": "w-front-l", "at": [-0.805, 1.18, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-front-r", "antiRoll": 8000, "steer": 1, "drive": true, "brake": 5300, "park": false },
+        { "id": "w-front-r", "at": [0.805, 1.18, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-front-l", "antiRoll": 8000, "steer": 1, "drive": true, "brake": 5300, "park": false },
+        { "id": "w-rear-l", "at": [-0.805, -1.28, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-rear-r", "antiRoll": 8000, "steer": 0, "drive": true, "brake": 3950, "park": true },
+        { "id": "w-rear-r", "at": [0.805, -1.28, 0.22], "up": [0, 0, 1], "spring": 32000, "stroke": 0.24, "compress": 2030, "rebound": 3650, "pair": "w-rear-l", "antiRoll": 8000, "steer": 0, "drive": true, "brake": 3950, "park": true }
+      ]
+    },
+    { "type": "drive", "id": "door-l", "joint": "door-l", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 70 } },
+    { "type": "drive", "id": "door-r", "joint": "door-r", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 70 } },
+    { "type": "drive", "id": "tailgate", "joint": "tailgate", "rate": 1.2, "soft": 0.4, "stop": "person", "presets": { "shut": 0, "open": 90 } },
+    { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } },
+    { "type": "latch", "id": "hitch", "at": "hitch", "cls": "tow-50", "reach": { "distance": 0.3, "angleDeg": 30, "speed": 0.5 }, "load": 20000 }
+  ]
+}

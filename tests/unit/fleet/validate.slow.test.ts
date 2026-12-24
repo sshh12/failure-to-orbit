@@ -11,6 +11,7 @@ import { padLimitsOf, padOf as sitePad } from '@/core/defs/sites';
 import { presentableVehicleIds } from '@/core/access/presentable';
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { validateVehicle } from '@/sim/vessel/validate';
+import { fliesFromPad } from '@/universe/kinds';
 
 let lib: DefLibrary;
 beforeAll(async () => {
@@ -75,7 +76,7 @@ describe('the vehicles fit the pads they launch from (EXACT limits: a spawn comp
 
 describe('validateVehicle: the fleet', () => {
   it('reports nothing for the eight vehicles under the class limits proposed from the fleet table', () => {
-    expect(Object.keys(lib.vehicles).sort()).toEqual(['azimuth-pathfinder', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'solstice-atoll', 'solstice-kestrel', 'solstice-pelican']);
+    expect(Object.values(lib.vehicles).filter((v) => fliesFromPad(v.kind)).map((v) => v.id).sort()).toEqual(['azimuth-pathfinder', 'meridian-albatross', 'meridian-egret', 'meridian-lunar', 'meridian-pelican-heavy', 'solstice-atoll', 'solstice-kestrel', 'solstice-pelican']);
     for (const v of Object.values(lib.vehicles)) expect(validateVehicle(lib, v, { rules: PROPOSED }), v.id).toEqual([]);
   });
 

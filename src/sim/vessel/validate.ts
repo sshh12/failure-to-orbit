@@ -29,7 +29,7 @@ import type { DefLibrary, PadDef, VehicleDef } from '@/core/contracts/defs';
 import { DEFAULT_PAD_CLASS_LIMITS, type PadClass, type UniverseRules } from '@/core/contracts/net';
 import type { Issue } from '@/core/contracts/vehicle';
 import { padLimitsOf } from '@/core/defs/sites';
-import { actionParts, nodeOf, structuralIssues } from '@/core/defs/vehicleStructure';
+import { actionParts, LAUNCHED, nodeOf, structuralIssues } from '@/core/defs/vehicleStructure';
 import { analyzeVehicle, stageBurns } from './analyze';
 import { buildVehicle } from './assemble';
 import { vesselClearance } from './clearance';
@@ -132,7 +132,7 @@ function craftIssues(vessel: Vessel): Issue[] {
 }
 
 export interface ValidationContext {
-  /** How it starts: 'pad' (the default: a spawn on a pad) needs clamps; any other start does not. */
+  /** How it starts: 'pad' (a spawn on a pad, the default of what has stages) needs clamps; any other start does not. */
   start?: 'pad' | 'orbit' | 'landed' | 'state';
   /** The pad it is spawned on: its class and limits are checked. Absent = the limits of the vehicle's own pad class. */
   pad?: PadDef;
@@ -161,7 +161,7 @@ export function validateVehicle(defs: DefLibrary, vehicle: VehicleDef, context: 
   for (const b of stageBurns(lib, vehicle).burns) {
     for (const id of b.blocked ?? []) issues.push({ severity: 'error', code: 'engineBlocked', message: `Stage ${b.stageIndex} lights "${id}", whose exhaust runs into a part of the vessel.`, parts: [id], stageIndex: b.stageIndex });
   }
-  const start = context.start ?? 'pad';
+  const start = context.start ?? (vehicle.stages.length > 0 || LAUNCHED.has(vehicle.kind) ? 'pad' : 'landed');
   if (start === 'pad') {
     if (!vessel.parts.some((p) => p.def.modules.some((m) => m.type === 'launchClamp'))) {
       issues.push({ severity: 'error', code: 'noClamps', message: 'Nothing holds the vehicle on the pad: it has no launch clamps.', parts: [] });

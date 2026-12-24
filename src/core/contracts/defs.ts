@@ -22,6 +22,7 @@ import type { Vec3Tuple } from '../math/vec3';
 import type { ModuleAction, ModuleDef } from './modules';
 import type { PadClass, UniverseRules } from './net';
 import type { GearDef } from './person';
+import type { MaterialIdName } from './render';
 import type { TownPlan } from './townPlan';
 
 export type { DockingPortModuleDef, ModuleDef, ModuleType } from './modules';
@@ -1170,6 +1171,42 @@ export interface DefLibrary {
    * Nobody fetches /defs/... on their own.
    */
   sections: Record<string, unknown>;
+  /** What things are drawn with (data/defs/render/materials). Pictures only: a page and a server may differ in it. Absent = no table yet. */
+  materials?: MaterialLibrary;
+}
+
+export interface MaterialLibrary {
+  materials: Record<string, MaterialDef>;
+  /** Colours an owner may give a thing of theirs. */
+  paints: Record<string, PaintDef>;
+}
+
+/** A surface as the eye knows it. Colours are linear. Maps are names of files of public/assets/vehicle. */
+export interface MaterialDef {
+  id: string;
+  color: Vec3Tuple;
+  metallic: number;
+  roughness: number;
+  /** Metres one map covers, u and v; 0 = the mesh gives the map's own coordinates. */
+  tile?: [number, number];
+  /** Colour, normal, shade-roughness-metal, glow. */
+  tex?: { a?: string; n?: string; o?: string; e?: string };
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  anisotropy?: number;
+  emissive?: Vec3Tuple;
+  doubleSided?: boolean;
+  shading?: MaterialIdName;
+  /** Texels whose alpha is under this are open. */
+  alphaCutoff?: number;
+  /** Layer of the small renderer's arrays of colour maps and of normal maps; -1 = none. */
+  lite: [map: number, normal: number];
+}
+
+export interface PaintDef {
+  id: string;
+  name: string;
+  color: Vec3Tuple;
 }
 
 /**
