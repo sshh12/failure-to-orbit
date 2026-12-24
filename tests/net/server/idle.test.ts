@@ -114,7 +114,8 @@ describe('the idle state at the warm level: combined shape, host stack', () => {
     }
     const tLeft = performance.now();
     let last: Ops = await ops();
-    await until('the shard at rest', async () => ((last = await ops()), last.universe?.resting === true), (RELEASE_S + 900) * 1000, 2_000);
+    // (What is still due of the two launches first: a shard is up again a minute before its next timer.)
+    await until('the shard at rest', async () => ((last = await ops()), last.universe?.resting === true && last.universe.nextDueUpMs === null), (RELEASE_S + 900) * 1000, 2_000);
     report.restAfterTheLastClientS = (performance.now() - tLeft) / 1000;
     // (The metrics of a resting shard are the heartbeat's: wait for one that was made at rest.)
     await until('a metrics sample of the resting shard', async () => ((last = await ops()), last.shard?.ground.awake === false), 120_000, 2_000);
