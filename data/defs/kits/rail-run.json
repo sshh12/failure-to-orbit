@@ -1,0 +1,18 @@
+{
+  "$comment": "A bar for hands on two posts along +Y, at the foot of the first. Short on a hull, or 1.05 m high round a deck; a longer run is a `repeat` of the use, a `length` further each.",
+  "id": "rail-run",
+  "params": { "length": 1.5, "height": 0.12, "paint": "paint-amber" },
+  "form": {
+    "rails": [
+      { "id": "", "points": [[0, 0, "$height"], [0, "$length", "$height"]] }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, "$length*0.5", "$height"], "size": [0.04, "$length", 0.04], "surface": "steel" },
+      { "kind": "box", "at": [0, 0.02, "$height*0.5"], "size": [0.04, 0.04, "$height"], "surface": "steel" },
+      { "kind": "box", "at": [0, "$length+-0.02", "$height*0.5"], "size": [0.04, 0.04, "$height"], "surface": "steel" }
+    ]
+  },
+  "look": [
+    { "piece": "tube", "material": "$paint", "args": { "path": [[0, 0.02, 0], [0, 0.02, "$height"], [0, "$length+-0.02", "$height"], [0, "$length+-0.02", 0]], "radius": 0.02, "bend": 0.04 } }
+  ]
+}

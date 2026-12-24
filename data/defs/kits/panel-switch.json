@@ -1,0 +1,22 @@
+{
+  "$comment": "A box with a lamp and a lever on a wall behind it, at the wall and looking along +Y. It gives the drive of `joint` the order `to`, and `back` when that is done: positions, or presets of the drive. The lamp's mark is `lamp`.",
+  "id": "panel-switch",
+  "params": { "label": "Door", "joint": "door", "to": "open", "back": "shut" },
+  "form": {
+    "uses": [
+      { "id": "", "at": [0, 0.08, 0], "verb": "work", "label": "$label", "set": [{ "joint": "$joint", "to": "$to" }], "back": { "label": "$label", "set": [{ "joint": "$joint", "to": "$back" }] } }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, 0.025, 0], "size": [0.16, 0.05, 0.24], "surface": "panel" }
+    ],
+    "marks": [
+      { "id": "lamp", "at": [0, 0.07, 0.07], "out": [0, 1, 0] }
+    ]
+  },
+  "look": [
+    { "piece": "box", "at": [0, 0.025, 0], "material": "panel-white", "args": { "size": [0.16, 0.05, 0.24], "chamfer": 0.008 } },
+    { "piece": "lamp-body", "at": [0, 0.065, 0.07], "materials": { "body": "steel-dark", "lens": "lamp-white" }, "args": { "size": [0.05, 0.03, 0.05] } },
+    { "piece": "box", "at": [0, 0.056, -0.04], "material": "steel-dark", "args": { "size": [0.05, 0.016, 0.1] } },
+    { "piece": "rod", "material": "paint-amber", "args": { "from": [0, 0.055, -0.02], "to": [0, 0.095, -0.06], "radius": 0.011 } }
+  ]
+}

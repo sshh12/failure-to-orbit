@@ -1,0 +1,17 @@
+{
+  "$comment": "A seat 0.70 m wide for somebody in a pressure suit with the pack on, at the middle of the cushion. Its parameters are those of the kit seat, and `stand`: from under the cushion (0.12 m) down to the floor, 0 when it is let into what carries it.",
+  "id": "seat-suited",
+  "params": { "profile": null, "helm": false, "straps": 40, "side": -1.05, "down": 0.85, "door": null, "hands": null, "handsOn": null, "feet": null, "stand": 0 },
+  "form": {
+    "stations": [
+      { "id": "", "eye": [0, 0.17, 0.82], "look": [0, 1, 0], "up": [0, 0, 1], "at": [0, 0.1, 0.14], "profile": "$profile", "helm": "$helm", "straps": "$straps", "hands": "$hands", "handsOn": "$handsOn", "feet": "$feet", "paths": [{ "id": "side", "points": [["$side", 0.2, "-$down"], ["$side*0.6", 0.2, 0.18], [0, 0.1, 0.14]], "door": "$door" }] }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, 0, -0.05], "size": [0.7, 0.5, 0.14], "surface": "fabric" },
+      { "kind": "box", "at": [0, -0.28, 0.3], "size": [0.7, 0.1, 0.62], "surface": "fabric" }
+    ]
+  },
+  "look": [
+    { "piece": "seat", "materials": { "pad": "fabric", "frame": "alu-machined" }, "args": { "width": 0.7, "back": 0.62, "belts": true, "stand": "$stand" } }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "$comment": "A stand with gear on it, on the floor at the middle of its foot, open to -Y. `gear`: a file of data/defs/gear, `count` of them; a `stand` module of the thing says what is taken. More stands side by side are `repeat` of the use. `zone`: the room it is in.",
+  "id": "suit-rack",
+  "params": { "zone": "room", "gear": "suit-moon", "count": 1, "label": "Suit", "height": 1.95 },
+  "form": {
+    "uses": [
+      { "id": "", "at": [0, -0.1, 1.3], "verb": "wear", "label": "$label", "args": { "gear": "$gear", "count": "$count" } }
+    ],
+    "solids": [
+      { "kind": "box", "at": [0, 0, 0.015], "size": [0.6, 0.5, 0.03], "surface": "steel" },
+      { "kind": "box", "at": [0, 0.2, "$height*0.5"], "size": [0.1, 0.08, "$height"], "surface": "steel" },
+      { "kind": "box", "at": [0, 0.05, "$height*0.76"], "size": [0.4, 0.22, 0.1], "surface": "fabric" }
+    ],
+    "marks": [
+      { "id": "gear", "at": [0, 0, 0.05], "out": [0, -1, 0] }
+    ]
+  },
+  "look": [
+    { "piece": "suit-stand", "zone": "$zone", "materials": { "frame": "steel-dark", "pad": "fabric" }, "args": { "height": "$height" } }
+  ]
+}
