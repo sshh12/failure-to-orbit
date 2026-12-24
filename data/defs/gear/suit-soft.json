@@ -1,0 +1,5 @@
+{ "$comment": "mass is that of the wearer in the suit: it takes the place of size.mass of rules/persons.json, as the capsule does.",
+  "id": "suit-soft", "kind": "suit", "look": "suit-soft",
+  "mass": 95, "r": 0.31, "h": 1.85, "afloat": 0.38, "step": 0.36, "slope": 45,
+  "speed": { "walk": 1.4, "run": 3.0, "jump": 2.0, "climb": 0.8 },
+  "o2": 0.08, "pack": 0, "packAccel": 0, "on": 3.0 }

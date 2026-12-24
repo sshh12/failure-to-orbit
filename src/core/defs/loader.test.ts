@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fsDefSource } from './fsSource';
 import type { CapsuleMouldLineDef } from '../contracts/defs';
 import { DEFAULT_PAD_CLASS_LIMITS, DEFAULT_UNIVERSE_RULES, UNIVERSE_RULE_TIMERS } from '../contracts/net';
+import { personRulesOf } from './controls';
 import { homeBodyId, homeMoonId, starBodyId } from './home';
 import { padLimitsOf, padOf, padsOf } from './sites';
 import { DefError, getSection, listSections, loadDefs, overlayDefSource, resolveRefs, TABLE_FILES, type DefSource } from './loader';
@@ -309,7 +310,8 @@ describe('definition loader', () => {
     it('the three files of the repository: production, staging with lifetimes of minutes, local where nothing expires', async () => {
       const lib = await loadDefs(fsDefSource());
       expect(Object.keys(lib.rules!).sort()).toEqual(['default', 'local', 'staging']);
-      expect(lib.rules!['default']).toEqual(plain(DEFAULT_UNIVERSE_RULES));
+      // (What it says of people stands in a file of its own, the same for all three.)
+      expect(lib.rules!['default']).toEqual({ ...(plain(DEFAULT_UNIVERSE_RULES) as object), person: personRulesOf(lib) });
       const wall = Object.keys(UNIVERSE_RULE_TIMERS).filter((p) => UNIVERSE_RULE_TIMERS[p] === 'wall');
       expect(wall.length).toBe(11);
       const differing = (id: string): string[] => {

@@ -1,0 +1,17 @@
+{ "id": "road", "scheme": "road",
+  "channels": [
+    { "id": "steer", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "steer" },
+    { "id": "drive", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "drive" },
+    { "id": "brake", "range": "unsigned", "bits": 8, "rest": "spring", "unmanned": "full", "group": "drive" },
+    { "id": "horn", "range": "flags", "bits": 8, "flags": ["on"], "rest": "spring", "unmanned": "neutral", "group": "horn" },
+    { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
+    { "id": "park", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "full", "group": "switch" }
+  ],
+  "actions": [
+    { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },
+    { "id": "assist", "does": "assist", "arg": "number", "authority": "station", "predict": "now" },
+    { "id": "cruise", "does": "setPoint", "arg": "number", "authority": "station", "predict": "now", "params": { "set": "speed" } },
+    { "id": "lights", "does": "switch", "arg": "none", "authority": "craft", "predict": "now", "params": { "channel": "lights" } },
+    { "id": "park", "does": "switch", "arg": "none", "authority": "station", "predict": "now", "params": { "channel": "park" } }
+  ],
+  "assist": { "law": "drive", "levels": ["direct", "assisted"], "default": "assisted", "params": { "sideShare": 0.7, "gripShare": 0.8 } } }

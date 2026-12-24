@@ -2,7 +2,8 @@
  * The hash of a definition library: `defsHash` of the session handshake and of every vessel blob's header.
  * A client whose library hashes otherwise than the server's is refused before
  * anything else, so the hash covers everything the library holds: bodies, sites, resources, surfaces, parts,
- * assemblies, the flattened vehicles, the rules documents, scenarios and the sections. It is taken of the
+ * assemblies, the flattened vehicles, the rules documents, control profiles, gear, scenarios and the sections. (Not the
+ * control schemes: which key does it is between a player and the page.) It is taken of the
  * LOADED library (refs resolved, files completed, vehicles flattened), so two sources that load to the same
  * library hash the same, whatever their file layout.
  *
@@ -53,6 +54,8 @@ export function hashLibrary(defs: DefLibrary): string {
       assemblies: defs.assemblies ?? {},
       vehicles: defs.vehicles,
       rules: defs.rules ?? {},
+      controls: defs.controls ?? {},
+      gear: defs.gear ?? {},
       scenarios: defs.scenarios,
       sections: defs.sections,
     }),

@@ -1,0 +1,23 @@
+{ "id": "road", "modes": [{ "id": "drive" }],
+  "bind": [
+    { "channel": "steer", "keys": [["KeyD", 1], ["KeyA", -1]], "ramp": [0.35, 0.2], "pad": "leftX", "touch": "stick.x", "tilt": "roll" },
+    { "channel": "drive", "keys": [["KeyW", 1], ["KeyS", -1]], "ramp": [0.2, 0.1], "pad": "triggers", "touch": ["lever", "stick.y"], "cone": 20 },
+    { "channel": "brake", "keys": [["Space", 1]], "pad": "south", "touch": "main" },
+    { "channel": "horn.on", "keys": [["KeyH", 1]], "pad": "leftBumper", "touch": "b" }
+  ],
+  "acts": [
+    { "act": "use", "key": "KeyF", "pad": "west", "touch": "use", "icon": "use", "label": "Use" },
+    { "act": "cruise", "key": "KeyT", "pad": "north", "touch": "a", "icon": "cruise", "label": "Cruise" },
+    { "act": "assist", "key": "KeyR", "touch": "steady", "icon": "steady", "label": "Steady" },
+    { "act": "auto", "key": "F4", "pad": "dpadUp", "touch": "auto", "icon": "auto", "label": "Auto" },
+    { "act": "park", "key": "KeyP", "pad": "east", "touch": "sheet", "icon": "park", "label": "Park" },
+    { "act": "lights", "key": "KeyU", "pad": "dpadLeft", "touch": "c", "icon": "lamp", "label": "Lamp" },
+    { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" }
+  ],
+  "surfaces": [
+    { "slot": "stick", "kind": "stick", "label": "Drive" },
+    { "slot": "lever", "kind": "springLever", "label": "Pedal" },
+    { "slot": "main", "kind": "button", "label": "Brake" },
+    { "slot": "b", "kind": "button", "label": "Horn" } ],
+  "strip": ["roadSpeed", "heading", "charge"], "dial": null,
+  "views": [ { "id": "chase", "rig": "chase" }, { "id": "eyes", "rig": "eyes" } ] }

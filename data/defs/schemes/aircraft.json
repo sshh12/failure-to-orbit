@@ -1,0 +1,33 @@
+{ "id": "aircraft", "modes": [{ "id": "fly" }],
+  "bind": [
+    { "channel": "pitch", "keys": [["KeyS", 1], ["KeyW", -1]], "ramp": [0.15, 0.1], "pad": "leftY", "touch": "stick.y", "tilt": "pitch" },
+    { "channel": "roll", "keys": [["KeyD", 1], ["KeyA", -1]], "ramp": [0.15, 0.1], "pad": "leftX", "touch": "stick.x", "tilt": "roll" },
+    { "channel": "yaw", "keys": [["KeyE", 1], ["KeyQ", -1]], "ramp": [0.15, 0.1], "pad": "bumpers", "touch": "dial.twist" },
+    { "channel": "power", "keys": [["ShiftLeft", 1], ["ShiftRight", 1], ["KeyZ", -1]], "rate": 0.5, "stops": [0], "pad": "triggers", "touch": "lever" },
+    { "channel": "brake", "keys": [["Space", 1]], "pad": "south", "touch": "main" },
+    { "channel": "airbrake", "keys": [["Space", 1]], "pad": "south", "touch": "main" }
+  ],
+  "acts": [
+    { "act": "use", "key": "KeyF", "pad": "west", "touch": "use", "icon": "use", "label": "Use" },
+    { "act": "assist", "key": "KeyT", "pad": "north", "touch": "steady", "icon": "steady", "label": "Steady" },
+    { "act": "auto", "key": "F4", "pad": "dpadUp", "touch": "auto", "icon": "auto", "label": "Auto" },
+    { "act": "set:power=0", "key": "KeyX", "touch": "lever.stop", "icon": "cut", "label": "Idle" },
+    { "act": "set:power=1", "key": "KeyC", "touch": "lever.top", "icon": "full", "label": "Full" },
+    { "act": "flapsOut", "key": "BracketRight", "pad": "east", "touch": "a", "icon": "flaps", "label": "Flaps" },
+    { "act": "flapsIn", "key": "BracketLeft", "pad": "leftStickClick", "touch": "sheet", "icon": "flaps", "label": "Clean" },
+    { "act": "hook", "key": "KeyJ", "touch": "b", "icon": "hook", "label": "Hook", "show": "hook" },
+    { "act": "gear", "key": "KeyG", "pad": "dpadDown", "touch": "c", "icon": "gear", "label": "Gear", "show": "gear" },
+    { "act": "engine", "key": "KeyI", "touch": "sheet", "icon": "engine", "label": "Engine" },
+    { "act": "fold", "key": "KeyL", "touch": "sheet", "icon": "fold", "label": "Fold", "show": "fold" },
+    { "act": "park", "key": "KeyP", "touch": "sheet", "icon": "park", "label": "Park" },
+    { "act": "lights", "key": "KeyU", "pad": "dpadLeft", "touch": "sheet", "icon": "lamp", "label": "Lamp" },
+    { "act": "view.target", "key": "KeyB", "pad": "dpadRight", "touch": "sheet", "icon": "target", "label": "Target" },
+    { "act": "card:holds", "key": "KeyH", "touch": "sheet", "icon": "hold", "label": "Holds", "sets": ["holdAltitude", "holdHeading", "holdSpeed", "approach"] }
+  ],
+  "surfaces": [
+    { "slot": "stick", "kind": "stick", "label": "Fly" },
+    { "slot": "lever", "kind": "lever", "label": "Pwr" },
+    { "slot": "dial", "kind": "dial", "label": "Horizon" },
+    { "slot": "main", "kind": "button", "label": "Brake" } ],
+  "strip": ["airspeed", "height", "heading"], "dial": "horizon",
+  "views": [ { "id": "chase", "rig": "chase" }, { "id": "eyes", "rig": "eyes" } ] }

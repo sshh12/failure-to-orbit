@@ -199,6 +199,7 @@ export interface Act {
   /** Action of the profile; 'set:<channel>=<v>', 'ring:<action>', 'card:<name>', 'view.*', 'time.*', 'auto', 'mode.next', 'still'. */
   act: string;
   key?: string;
+  /** A button, or 'button:hold': the same one held does this instead. */
   pad?: ByMode<string>;
   /** Slot name or 'sheet'. */
   touch?: ByMode<string>;
@@ -210,7 +211,7 @@ export interface Act {
   /** Instrument-like condition: the button exists only then ('gear', 'hook', 'abortable'). */
   show?: string;
   ring?: [code: string, value: number, label: string][];
-  /** Set-points this act or card can write. */
+  /** Actions a card gives, each with what was picked on it. */
   sets?: string[];
 }
 /** One control on the glass. */

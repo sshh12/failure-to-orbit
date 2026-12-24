@@ -1,0 +1,18 @@
+{ "id": "body", "scheme": "body",
+  "channels": [
+    { "id": "moveX", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "move" },
+    { "id": "moveY", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "move" },
+    { "id": "moveZ", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "move" },
+    { "id": "turn", "range": "angle", "bits": 16, "rest": "latched", "unmanned": "hold", "group": "look" },
+    { "id": "tilt", "range": "angle", "bits": 16, "rest": "latched", "unmanned": "hold", "group": "look" },
+    { "id": "roll", "range": "signed", "bits": 8, "rest": "spring", "unmanned": "neutral", "group": "look" },
+    { "id": "buttons", "range": "flags", "bits": 8, "flags": ["jump", "run", "duck", "grip", "stop"], "rest": "spring", "unmanned": "neutral", "group": "move" }
+  ],
+  "actions": [
+    { "id": "use", "does": "use", "arg": "use", "authority": "station", "predict": "now" },
+    { "id": "lamp", "does": "wear", "arg": "none", "authority": "station", "predict": "now", "params": { "item": "lamp" } },
+    { "id": "helmet", "does": "wear", "arg": "none", "authority": "station", "predict": "now", "params": { "item": "helmet" } },
+    { "id": "boots", "does": "wear", "arg": "none", "authority": "station", "predict": "now", "params": { "item": "boots" } },
+    { "id": "help", "does": "rescue", "arg": "none", "authority": "station", "predict": "none" }
+  ],
+  "assist": null }

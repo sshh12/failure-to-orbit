@@ -1,0 +1,19 @@
+{ "id": "common", "modes": [{ "id": "all" }],
+  "bind": [],
+  "acts": [
+    { "act": "view.menu", "key": "Escape", "pad": "start", "touch": "menu", "icon": "menu", "label": "Menu" },
+    { "act": "view.sheet", "pad": "start:hold", "touch": "strip", "icon": "more", "label": "More" },
+    { "act": "view.map", "key": "KeyM", "pad": "select", "touch": "map", "icon": "map", "label": "Map" },
+    { "act": "view.next", "key": "KeyV", "pad": "rightStickClick", "touch": "sheet", "icon": "eye", "label": "View" },
+    { "act": "view.centre", "key": "Home", "touch": "sheet", "icon": "centre", "label": "Centre" },
+    { "act": "view.hud", "key": "F2", "touch": "sheet", "icon": "hud", "label": "HUD" },
+    { "act": "view.keys", "key": "Backquote", "touch": "sheet", "icon": "help", "label": "Help" },
+    { "act": "view.talk", "key": "Enter", "touch": "sheet", "icon": "talk", "label": "Talk" },
+    { "act": "view.people", "key": "KeyO", "touch": "sheet", "icon": "people", "label": "People" },
+    { "act": "view.accept", "key": "KeyY", "touch": "sheet", "icon": "yes", "label": "Accept" },
+    { "act": "time.slower", "key": "Comma", "touch": "sheet", "icon": "slower", "label": "Slower" },
+    { "act": "time.faster", "key": "Period", "touch": "sheet", "icon": "faster", "label": "Faster" },
+    { "act": "time.live", "key": "Slash", "touch": "sheet", "icon": "live", "label": "1x" }
+  ],
+  "surfaces": [ { "slot": "strip", "kind": "strip", "label": "" } ],
+  "strip": [], "dial": null, "views": [] }
