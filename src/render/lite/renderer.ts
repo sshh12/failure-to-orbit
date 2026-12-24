@@ -20,7 +20,7 @@ import { FRAME_FLOATS, LiteFrames, SHADOW_SIZE } from './frame';
 import { LiteGround, type GroundStats } from './ground';
 import { LITE_MEMORY_BUDGET, LiteMemory } from './memory';
 import { LiteMeshes } from './meshes';
-import { createLayouts, DEPTH, FIRST_PIPELINES, INSTANCE_BYTES, LITE_PIPELINES, LitePipelines, SAMPLES, sceneFormat, SPRITE_BYTES, type LiteLayouts } from './pipelines';
+import { createLayouts, DEPTH, FIRST_PIPELINES, FLAME_BYTES, LITE_PIPELINES, LitePipelines, SAMPLES, sceneFormat, SPRITE_BYTES, type LiteLayouts } from './pipelines';
 import type { LitePipelineName } from './shaders';
 import { MaterialMaps, MipMaker } from './textures';
 
@@ -179,12 +179,12 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   });
   const ground = new LiteGround(memory, mips, defs, options.tileSource, options.makeSource, options.readerReady ?? Promise.resolve(), options.tileWorkers ?? 2, report);
   const array = (t: GPUTexture): GPUTextureView => t.createView({ dimension: '2d-array' });
-  const groundGroup = device.createBindGroup({ label: 'lite.ground', layout: layouts.ground, entries: [...[ground.albedo, ground.relief, ground.water, ground.night].map((t, binding) => ({ binding, resource: array(t) })), { binding: 4, resource: ground.paint.createView() }] });
+  const groundGroup = device.createBindGroup({ label: 'lite.ground', layout: layouts.ground, entries: [...[ground.albedo, ground.relief, ground.water, ground.night].map((t, binding) => ({ binding, resource: array(t) })), { binding: 4, resource: ground.paint.createView() }, { binding: 5, resource: ground.vertices.createView() }] });
   const backdrop = new Backdrop(memory, defs, () => ground.files(), '/sky', layouts.pair, white, report);
   backdrop.loadStars();
   const frames = new LiteFrames(defs, before);
 
-  const plumeRows = new Float32Array((MAX_PLUMES * INSTANCE_BYTES) / 4);
+  const plumeRows = new Float32Array((MAX_PLUMES * FLAME_BYTES) / 4);
   const spriteRows = new Float32Array(((MAX_SPRITES + MAX_SCREENS) * SPRITE_BYTES) / 4);
   const plumeBuffer = memory.buffer('plumes', plumeRows.byteLength, GPUBufferUsage.VERTEX);
   const spriteBuffer = memory.buffer('sprites', spriteRows.byteLength, GPUBufferUsage.VERTEX);
@@ -202,7 +202,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
   };
   const effects: LiteEffects = {
     plume(row) {
-      if (plumes < MAX_PLUMES) plumeRows.set(row, (plumes++ * INSTANCE_BYTES) / 4);
+      if (plumes < MAX_PLUMES) plumeRows.set(row, (plumes++ * FLAME_BYTES) / 4);
     },
     sprite(row) {
       if (sprites < MAX_SPRITES) spriteRows.set(row, (sprites++ * SPRITE_BYTES) / 4);
@@ -296,7 +296,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     const vertex: Partial<Record<LitePipelineName, GPUBuffer[]>> = {
       mesh: [meshes.instances, meshes.instances],
       'mesh.shadow': [meshes.instances, meshes.instances],
-      ground: [ground.vertices, ground.instances],
+      ground: [ground.instances],
       sprites: [spriteBuffer],
       screen: [spriteBuffer],
       plume: [plumeBuffer],
@@ -406,7 +406,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     }
     device.queue.writeBuffer(uniforms, 0, frames.data);
     meshes.flush();
-    if (plumes > 0) device.queue.writeBuffer(plumeBuffer, 0, plumeRows, 0, (plumes * INSTANCE_BYTES) / 4);
+    if (plumes > 0) device.queue.writeBuffer(plumeBuffer, 0, plumeRows, 0, (plumes * FLAME_BYTES) / 4);
     if (sprites > 0) device.queue.writeBuffer(spriteBuffer, 0, spriteRows, 0, (sprites * SPRITE_BYTES) / 4);
     if (screens.length > 0) device.queue.writeBuffer(spriteBuffer, MAX_SPRITES * SPRITE_BYTES, spriteRows, (MAX_SPRITES * SPRITE_BYTES) / 4, (screens.length * SPRITE_BYTES) / 4);
 
@@ -423,6 +423,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       pass.setPipeline(lut);
       pass.setBindGroup(0, before);
       pass.draw(3);
+      meshes.draws++;
       pass.end();
     }
     {
@@ -458,6 +459,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
         screens.forEach((group, i) => {
           pass.setBindGroup(1, group);
           pass.draw(4, 1, 0, MAX_SPRITES + i);
+          meshes.draws++;
         });
       }
       const land = use('ground');
@@ -465,12 +467,13 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
         pass.setPipeline(land);
         pass.setBindGroup(1, groundGroup);
         meshes.triangles += ground.draw(pass);
-        meshes.draws += ground.drawCount;
+        meshes.draws += ground.drawCalls;
       }
       const above = use('sky');
       if (above) {
         pass.setPipeline(above);
         pass.draw(3);
+        meshes.draws++;
       }
       const dot = use('sprites');
       if (dot && (backdrop.starCount > 0 || backdrop.pointCount > 0)) {
@@ -478,32 +481,38 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
         if (backdrop.starCount > 0) {
           pass.setVertexBuffer(0, backdrop.stars);
           pass.draw(4, backdrop.starCount);
+          meshes.draws++;
         }
         if (backdrop.pointCount > 0) {
           pass.setVertexBuffer(0, backdrop.points);
           pass.draw(4, backdrop.pointCount);
+          meshes.draws++;
         }
       }
       const globe = use('globe');
       if (globe && backdrop.globeCount > 0) {
         pass.setPipeline(globe);
         backdrop.drawGlobes(pass);
+        meshes.draws += backdrop.globeCount;
       }
       const cloud = use('clouds');
       if (cloud && litCover && light.air?.def.render.clouds) {
         pass.setPipeline(cloud);
         pass.draw(3);
+        meshes.draws++;
       }
       if (dot && sprites > 0) {
         pass.setPipeline(dot);
         pass.setVertexBuffer(0, spriteBuffer);
         pass.draw(4, sprites);
+        meshes.draws++;
       }
       const plume = use('plume');
       if (plume && plumes > 0) {
         pass.setPipeline(plume);
         pass.setVertexBuffer(0, plumeBuffer);
         pass.draw(4, plumes);
+        meshes.draws++;
       }
       pass.end();
     }
@@ -515,6 +524,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
         pass.setBindGroup(0, before);
         pass.setBindGroup(1, group);
         pass.draw(3, 1, 0, back);
+        meshes.draws++;
         pass.end();
       };
       for (let i = 0; i < BLOOM_LEVELS; i++) step(T.bloom[i]!, i === 0 ? T.sceneGroup : T.bloomGroups[i - 1]!, 0);
@@ -532,6 +542,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       pass.setBindGroup(0, before);
       pass.setBindGroup(1, finalGroup.group);
       pass.draw(3);
+      meshes.draws++;
       each('drawOverlay', (x) => x.drawOverlay?.(f, pass));
     }
     pass.end();
@@ -625,7 +636,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       if (o.first) rest.catch((e: unknown) => report(`lite renderer: ${e instanceof Error ? e.message : String(e)}`));
       else await rest;
     },
-    exposureInfo: () => ({ ev100: frames.ev, targetEv100: frames.target, exposure: frames.light.exposure, override }),
+    exposureInfo: () => ({ ev100: frames.eye.ev, targetEv100: frames.eye.target, exposure: frames.light.exposure, override }),
     resetPerf: () => perf.reset(),
     featureOrder: () => features.map((x) => x.feature.id),
     setDeterministic(on) {

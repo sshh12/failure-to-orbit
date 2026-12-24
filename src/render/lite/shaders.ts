@@ -121,7 +121,7 @@ fn shade(rel: vec3f, n: vec3f, albedo: vec3f, metal: f32, rough: f32, ao: f32, s
   let f0 = mix(vec3f(0.04), albedo, metal); let a = max(rough * rough, 0.004); let a2 = a * a; let q = nh * nh * (a2 - 1.0) + 1.0;
   let D = a2 / (PI * q * q); let G = 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 1e-4); let fr = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
   let diff = albedo * (1.0 - metal); let c = (diff + min(D * G, 200.0) * fr * PI) * nl * sunVis * F.sunLit.rgb;
-  let R = reflect(-V, n); let env = mix(select(F.ambDown.rgb, skyAt(R), dot(R, F.vert.xyz) > 0.0), ambient(R), clamp(rough * 1.3, 0.0, 1.0));
+  let R = reflect(-V, n); let env = mix(mix(F.ambDown.rgb, skyAt(R), smoothstep(-rough, rough + 0.001, dot(R, F.vert.xyz))), ambient(R), clamp(rough * 1.3, 0.0, 1.0));
   let e = vec4f(-1.0, -0.0275, -0.572, 0.022) * rough + vec4f(1.0, 0.0425, 1.04, -0.04); let g = min(e.x * e.x, exp2(-9.28 * nv)) * e.x + e.y; let ab = vec2f(-1.04, 1.04) * g + e.zw;
   return c + (diff * ambient(n) + env * (f0 * ab.x + ab.y)) * ao + (diff + f0 * 0.5) * lamps(rel, n);
 }
@@ -211,10 +211,12 @@ fn ringAt(x: f32, a: f32, b: f32) -> vec4f { return textureSampleLevel(ringTex, 
 @group(1) @binding(4) var paintT: texture_2d<u32>;
 fn paintRow(i: u32) -> vec4u { return textureLoad(paintT, vec2u(i % ${PAINT_ROWS}u, i / ${PAINT_ROWS}u), 0); }
 ${PAINT_WGSL}
+@group(1) @binding(5) var vtx: texture_2d<u32>;
 struct Tile { @location(4) m0: vec4f, @location(5) m1: vec4f, @location(6) m2: vec4f, @location(7) img: vec4f, @location(8) nit: vec4f, @location(9) det: vec4f, @location(10) ta: vec4f, @location(11) tb: vec4f, @location(12) c: vec4f, @location(13) s: vec4f }
 struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) uv: vec4f, @location(2) up: vec3f, @location(3) k: vec4f, @location(4) @interpolate(flat, either) ly: vec4f, @location(5) @interpolate(flat, either) ta: vec3f, @location(6) @interpolate(flat, either) tb: vec3f, @location(7) @interpolate(flat, either) s: vec4f, @location(8) t: vec2f, @location(9) at: vec3f }
 fn put(i: Tile, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.m0, q), dot(i.m1, q), dot(i.m2, q)); }
-@vertex fn vs(@location(0) p: vec3f, @location(1) d: vec3f, @location(2) uv: vec2f, @location(3) hw: vec2f, i: Tile) -> V {
+@vertex fn vs(@builtin(vertex_index) n: u32, i: Tile) -> V {
+  let o = vec2u(n * 2u, u32(i.det.w)); let a = textureLoad(vtx, o, 0); let b = textureLoad(vtx, o + vec2u(1, 0), 0); let p = bitcast<vec3f>(a.xyz); let d = bitcast<vec3f>(vec3u(a.w, b.xy)); let uv = unpack2x16unorm(b.z); let hw = unpack2x16float(b.w);
   let k = max(clamp((length(put(i, p)) * i.ta.w - i.s.z) / (i.s.w - i.s.z), 0.0, 1.0), i.tb.w); let w = put(i, p + d * k);
   return V(F.viewProj * vec4f(w, 1.0), w, vec4f(i.img.xy + uv * i.img.z, i.nit.xy + uv * i.nit.z), w - i.c.xyz, vec4f(i.det.xy + uv * i.det.z, hw), vec4f(i.img.w, i.det.w, i.nit.w, i.c.w), i.ta.xyz, i.tb.xyz, i.s, uv, p + d * k);
 }
@@ -280,17 +282,17 @@ struct Mat { c: vec4f, k: vec4f, e: vec4f, t: vec4f }
 @group(1) @binding(0) var<uniform> mats: array<Mat, ${LITE_MATERIALS}>;
 @group(1) @binding(1) var alb: texture_2d_array<f32>;
 @group(1) @binding(2) var nor: texture_2d_array<f32>;
-struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) n: vec4f, @location(2) uv: vec2f, @location(3) @interpolate(flat, either) m: f32, @location(4) @interpolate(flat, either) x: vec4f, @location(5) wear: vec2f }
-@vertex fn vs(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) uv: vec2f, i: Inst) -> V {
+struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) n: vec4f, @location(2) uv: vec2f, @location(3) @interpolate(flat, either) m: f32, @location(4) @interpolate(flat, either) x: vec4f, @location(5) wear: vec2f, @location(6) @interpolate(flat, either) tint: vec4f }
+@vertex fn vs(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) uv: vec2f, i: Inst, @location(8) tint: vec4f) -> V {
   let w = place(i, i.box.xyz + p.xyz * i.box.w); let k = u32(p.w * 65535.0 + 0.5); // the material's row, and in the bits over it the soot and the frost the vertex takes
-  return V(F.viewProj * vec4f(w, 1.0), w, vec4f(turn(i, n.xyz), n.w), uv, f32(k & 255u), i.x, vec2f(f32((k >> 8u) & 15u), f32(k >> 12u)) / 15.0);
+  return V(F.viewProj * vec4f(w, 1.0), w, vec4f(turn(i, n.xyz), n.w), uv, f32(k & 255u), i.x, vec2f(f32((k >> 8u) & 15u), f32(k >> 12u)) / 15.0, tint);
 }
 @fragment fn fs(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let m = mats[u32(v.m)]; let uv = v.uv * m.t.x; let a = textureSample(alb, samp, uv, i32(max(m.k.x, 0.0))); let t = textureSample(nor, samp, uv, i32(max(m.k.y, 0.0))); let p1 = dpdx(v.rel); let p2 = dpdy(v.rel); let u1 = dpdx(uv); let u2 = dpdy(uv);
   let hash = fract(52.9829189 * fract(dot(v.p.xy, vec2f(0.06711056, 0.00583715)))); if (hash >= v.x.y || (m.k.x >= 0.0 && a.a < m.e.w)) { discard; }
   let N = normalize(v.n.xyz) * select(-1.0, 1.0, front); var n = N; let c1 = cross(p2, n); let c2 = cross(n, p1); let T = c1 * u1.x + c2 * u2.x; let B = c1 * u1.y + c2 * u2.y; let s = 1.0 / sqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
   let bumpy = m.k.y >= 0.0; if (bumpy) { n = normalize(n + (T * (t.r - 0.502) + B * (t.g - 0.502)) * s * 1.8); }
-  let frost = fract(v.x.w) * v.wear.y; let soot = floor(v.x.w) / 16.0 * v.wear.x; var c = m.c.rgb * select(vec3f(1.0), a.rgb, m.k.x >= 0.0); c = mix(c, vec3f(0.85, 0.88, 0.9), frost * 0.6) * (1.0 - 0.7 * soot); let rough = clamp(m.k.z * select(1.0, t.b, bumpy), 0.05, 1.0);
+  let frost = fract(v.x.w) * v.wear.y; let soot = floor(v.x.w) / 16.0 * v.wear.x; var c = m.c.rgb * select(vec3f(1.0), a.rgb, m.k.x >= 0.0) * mix(vec3f(1.0), v.tint.rgb, v.tint.a * m.t.y); c = mix(c, vec3f(0.85, 0.88, 0.9), frost * 0.6) * (1.0 - 0.7 * soot); let rough = clamp(m.k.z * select(1.0, t.b, bumpy), 0.05, 1.0);
   let ao = clamp(v.n.w, 0.0, 1.0) * select(1.0, mix(1.0, t.a, 0.7), bumpy); let sun = shadowAt(v.rel, max(dot(N, F.sun.xyz), 0.0)); var o = shade(v.rel, n, c, m.c.a * (1.0 - frost), rough, ao * ao, sun); let V = -normalize(v.rel); let nv = max(dot(n, V), 0.0); let R = reflect(-V, n);
   let coat = m.k.w * (1.0 - frost); if (coat > 0.0) { o = o * (1.0 - 0.04 * coat) + coat * (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * select(F.ambDown.rgb, skyAt(R), dot(R, F.vert.xyz) > 0.0) * ao * 0.7; }
   o += vec3f(1.0, 0.3, 0.07) * v.x.x + m.e.rgb * v.x.z; let A = aerial(v.rel); return vec4f(enc(o * A.T + A.L), 1.0);

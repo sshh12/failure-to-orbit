@@ -6,7 +6,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { FrameContext } from '@/core/contracts/render';
 import { quat, v3, type Vec3 } from '@/core/math';
 import { bodyStrips } from '@/terrain/earthworks';
-import { exposureFromEv100 } from '../../core/post/exposureScale';
+import { exposureFromEv100 } from '../../shared/exposure';
 import { LAMP_FLOATS, LAMP_RANGE_M, lampsLit, lampsOf, lampStrips, type LampRow } from '../../terrain/lampRows';
 
 /** Radius of a far lamp's glow, px, and of a near one's, m. */

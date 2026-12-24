@@ -8,6 +8,7 @@ import type { BodyPose, FrameContext } from '@/core/contracts/render';
 import type { TileLayerManifest, TileManifest, TileSource, TileSourceSpec } from '@/core/contracts/terrain';
 import { mat3, quat, v3, type Vec3 } from '@/core/math';
 import { bodyStrips } from '@/terrain/earthworks';
+import { f32ToF16 } from '../core/util/gpu';
 import { frustumTangents, lensShiftOf } from '../core/frame/math';
 import { fitLodScale, FADE_IN_SECONDS, GRID_VERTS, GroundSpeed, capMorph, capRise, levelRange, lodK, morphWindow, smooth01, warpLevelCap } from '../terrain/lod';
 import { NIGHT_SIZE } from '../terrain/nightImage';
@@ -20,7 +21,7 @@ import { frameDir } from '../terrain/tileMath';
 import { absoluteTileSourceSpec } from '../terrain/tileSourceSpec';
 import type { TileJob, TileResult, WorkerInit, WorkerResponse } from '../terrain/workerProtocol';
 import type { LiteMemory } from './memory';
-import { TILE_INSTANCE_BYTES, TILE_VERTEX_BYTES } from './pipelines';
+import { TILE_INSTANCE_BYTES } from './pipelines';
 import { halve, writeWithMips, type MipMaker } from './textures';
 
 /** Tiles, imagery layers and layers of night lights held. */
@@ -36,6 +37,8 @@ const QUADS = 32;
 const VERTS = QUADS + 1;
 const SKIRT = 4 * VERTS;
 export const TILE_VERTICES = VERTS * VERTS + SKIRT;
+/** Numbers of 32 bits of a vertex: two texels. */
+const VERTEX_WORDS = 8;
 /** Edge of the finest quads, metres: finer ones would take more tiles than there are layers, for bumps a small screen does not show. */
 const FINEST_QUAD = 1.2;
 /** Frames a tile out of view keeps its layers when a tile in view needs them. */
@@ -46,6 +49,11 @@ const MOVING_SLOTS = 24;
 const SPARE_SLOTS = 32;
 /** Pixels a tile's texel of imagery covers where the next level takes over: about one. */
 const PIXELS_PER_QUAD = 4;
+/**
+ * Tiles in view that a frame is fitted to: each is two thousand triangles, and there are other things to draw. It bites where the eye
+ * is near the ground and sees a dozen levels at once; the finest of those have no imagery of their own that would be missed.
+ */
+const FITTED_TILES = 100;
 
 /** The detail of the ground repeats over about this many metres at its finest octave but one. */
 const DETAIL_METRES = 32;
@@ -85,7 +93,8 @@ export function tileIndices(): { indices: Uint16Array<ArrayBuffer>; perQuadrant:
 
 /**
  * The vertices of a tile, relative to its origin in the body's axes: position, the way to the coarser mesh it morphs into,
- * texture coordinates, height, depth of the sea over the ground (negative: dry). `sea`: height of the surface, or null.
+ * texture coordinates (16 bits each), height and depth of the sea over the ground (halves of floats; negative: dry). `sea`: height
+ * of the surface, or null.
  */
 export function tileVertices(n: TileNode, heights: ArrayLike<number>, radius: number, sea: number | null): ArrayBuffer {
   const step = (GRID_VERTS - 1) / QUADS;
@@ -106,10 +115,10 @@ export function tileVertices(n: TileNode, heights: ArrayLike<number>, radius: nu
       depth[k] = sea === null ? -1 : sea - h;
     }
   }
-  const out = new ArrayBuffer(TILE_VERTICES * TILE_VERTEX_BYTES);
+  const out = new ArrayBuffer(TILE_VERTICES * VERTEX_WORDS * 4);
   const f = new Float32Array(out);
   const u = new Uint16Array(out);
-  const words = TILE_VERTEX_BYTES / 4;
+  const words = VERTEX_WORDS;
   const drop = Math.max(1, ((radius * Math.PI) / 2 / 2 ** n.level) * 0.02);
   const up = n.frame.cHat;
   const put = (at: number, i: number, j: number, lower: number): void => {
@@ -128,8 +137,8 @@ export function tileVertices(n: TileNode, heights: ArrayLike<number>, radius: nu
     }
     u[o * 2 + 12] = Math.round((i / QUADS) * 65535);
     u[o * 2 + 13] = Math.round((j / QUADS) * 65535);
-    f[o + 7] = height[k]!;
-    f[o + 8] = depth[k]!;
+    u[o * 2 + 14] = f32ToF16(height[k]!);
+    u[o * 2 + 15] = f32ToF16(depth[k]!);
   };
   for (let j = 0; j < VERTS; j++) for (let i = 0; i < VERTS; i++) put(j * VERTS + i, i, j, 0);
   for (let k = 0; k < VERTS; k++) {
@@ -180,8 +189,8 @@ interface Land {
 }
 
 interface Drawn {
-  first: number;
-  count: number;
+  /** -1: all of the tile. */
+  quadrant: number;
   slot: number;
   distance: number;
   row: number;
@@ -204,6 +213,22 @@ function inView(n: TileNode, view: ViewFrustum): boolean {
   return view.planes.every((p) => v3.dot(p, d) >= -s.r);
 }
 
+/**
+ * Is all of a tile, or of a quadrant of it, beside the picture? By a block round it: the sphere of a flat tile is mostly air, and
+ * a third of what it lets through is a draw that shows nothing.
+ */
+function aside(n: TileNode, quadrant: number, radius: number, view: ViewFrustum): boolean {
+  if (n.level < 3) return false;
+  const u0 = quadrant < 0 ? 0 : (quadrant & 1) * 0.5;
+  const v0 = quadrant < 0 ? 0 : (quadrant >> 1) * 0.5;
+  const side = quadrant < 0 ? 1 : 0.5;
+  // (The corners of the top stand so high that the round of the ground between them is under the plane through them.)
+  const heights = [radius + n.hMin, (radius + n.cullTop) / Math.cos(n.angularRadius)];
+  const block: Vec3[] = [];
+  for (const u of [u0, u0 + side]) for (const v of [v0, v0 + side]) for (const r of heights) block.push(v3.sub(v3.scale(frameDir(n.frame, u, v), r), view.eye));
+  return view.planes.some((p) => block.every((c) => v3.dot(p, c) < 0));
+}
+
 /** Is the view the one before, but for a hair? */
 function sameView(was: { view: ViewFrustum; K: number }, view: ViewFrustum, K: number, altitude: number): boolean {
   return (
@@ -214,7 +239,8 @@ function sameView(was: { view: ViewFrustum; K: number }, view: ViewFrustum, K: n
 }
 
 export class LiteGround {
-  readonly vertices: GPUBuffer;
+  /** A row a slot (`tileVertices`): read by the vertex stage, so that a tile is an instance and not a draw. */
+  readonly vertices: GPUTexture;
   readonly indices: GPUBuffer;
   readonly instances: GPUBuffer;
   readonly albedo: GPUTexture;
@@ -265,7 +291,6 @@ export class LiteGround {
     const { indices, perQuadrant } = tileIndices();
     this.perQuadrant = perQuadrant;
     const V = GPUBufferUsage.VERTEX;
-    this.vertices = memory.buffer('ground.vertices', TILE_SLOTS * TILE_VERTICES * TILE_VERTEX_BYTES, V);
     this.indices = memory.buffer('ground.indices', indices.byteLength, GPUBufferUsage.INDEX);
     device.queue.writeBuffer(this.indices, 0, indices);
     this.instances = memory.buffer('ground.instances', this.data.byteLength, V);
@@ -275,6 +300,7 @@ export class LiteGround {
     this.relief = memory.texture('ground.relief', { size: [RELIEF_SIZE, RELIEF_SIZE, TILE_SLOTS], format: 'rgba8unorm', mipLevelCount: levels(RELIEF_SIZE), usage });
     this.water = memory.texture('ground.water', { size: [WATER_SIZE, WATER_SIZE, IMAGE_SLOTS], format: 'r8unorm', mipLevelCount: levels(WATER_SIZE), usage });
     this.night = memory.texture('ground.night', { size: [NIGHT_SIZE, NIGHT_SIZE, NIGHT_SLOTS], format: 'r8unorm', mipLevelCount: 1, usage });
+    this.vertices = memory.texture('ground.vertices', { size: [(TILE_VERTICES * VERTEX_WORDS) / 4, TILE_SLOTS], format: 'rgba32uint', usage });
     this.paint = memory.texture('ground.paint', { size: [PAINT_ROWS, TILE_SLOTS], format: 'rgba32uint', usage });
   }
 
@@ -346,9 +372,9 @@ export class LiteGround {
       const land = this.lands.get(pose.id);
       if (land) this.place(land, frame, pose, pose.id === airBody);
     }
-    this.draws.sort((a, b) => a.distance - b.distance);
+    this.draws.sort((a, b) => a.quadrant - b.quadrant || a.distance - b.distance);
     if (this.draws.length > 0) {
-      // The rows go up in the order of the draws: near ground first, so that what it hides is not shaded.
+      // The rows go up in the order they are drawn: near ground first, so that what it hides is not shaded.
       const sorted = new Float32Array(this.draws.length * TILE_FLOATS);
       this.draws.forEach((d, i) => {
         sorted.set(this.data.subarray(d.row * TILE_FLOATS, (d.row + 1) * TILE_FLOATS), i * TILE_FLOATS);
@@ -366,16 +392,26 @@ export class LiteGround {
 
   draw(pass: GPURenderPassEncoder): number {
     if (this.draws.length === 0) return 0;
-    pass.setVertexBuffer(0, this.vertices);
-    pass.setVertexBuffer(1, this.instances);
+    pass.setVertexBuffer(0, this.instances);
     pass.setIndexBuffer(this.indices, 'uint16');
     let triangles = 0;
-    for (const d of this.draws) {
-      pass.drawIndexed(d.count, 1, d.first, d.slot * TILE_VERTICES, d.row);
-      triangles += d.count / 3;
+    this.drawCalls = 0;
+    // Whole tiles, then each of the four quadrants that stand in for a child: at most five draws.
+    for (let from = 0; from < this.draws.length; ) {
+      const { quadrant } = this.draws[from]!;
+      let to = from + 1;
+      while (this.draws[to]?.quadrant === quadrant) to++;
+      const count = quadrant < 0 ? this.perQuadrant * 4 : this.perQuadrant;
+      pass.drawIndexed(count, to - from, Math.max(quadrant, 0) * this.perQuadrant, 0, from);
+      triangles += (count / 3) * (to - from);
+      this.drawCalls++;
+      from = to;
     }
     return triangles;
   }
+
+  /** Draws of the last frame: many tiles are one. */
+  drawCalls = 0;
 
   get drawCount(): number {
     return this.draws.length;
@@ -584,7 +620,7 @@ export class LiteGround {
     n.h0 = 0.5 * (r.hMin + r.hMax);
     if (land.sea !== null && n.h0 < land.sea) n.h0 = land.sea;
     n.origin = v3.scale(n.frame.cHat, land.def.radius + n.h0);
-    device.queue.writeBuffer(this.vertices, slot * TILE_VERTICES * TILE_VERTEX_BYTES, tileVertices(n, r.heights, land.def.radius, land.sea));
+    device.queue.writeTexture({ texture: this.vertices, origin: [0, slot] }, tileVertices(n, r.heights, land.def.radius, land.sea), { bytesPerRow: TILE_VERTICES * VERTEX_WORDS * 4 }, [(TILE_VERTICES * VERTEX_WORDS) / 4, 1]);
     writeWithMips(device, this.relief, slot, halve(r.normal, IMAGE_SIZE, 4), RELIEF_SIZE, RELIEF_SIZE, 4);
     const paint = land.paint.block(n.frame.cHat, land.tree.faceSize / 2 ** n.level);
     this.painted[slot] = paint ? 1 : 0;
@@ -619,7 +655,7 @@ export class LiteGround {
     for (const land of this.lands.values()) {
       for (const n of land.tree.allNodes()) if (this.inUse.has(n) && (n.imageLayer >= 0 || (n.state !== TILE_READY && ownsData(land.albedo, n)))) images++;
     }
-    this.scale = fitLodScale(this.scale, this.scale, Math.max(this.inUse.size / (TILE_SLOTS - MOVING_SLOTS), images / (IMAGE_SLOTS - MOVING_SLOTS)), dt);
+    this.scale = fitLodScale(this.scale, this.scale, Math.max(this.inUse.size / (TILE_SLOTS - MOVING_SLOTS), images / (IMAGE_SLOTS - MOVING_SLOTS), this.draws.reduce((n, d) => n + (d.quadrant < 0 ? 1 : 0.25), 0) / FITTED_TILES), dt);
   }
 
   private frustum(frame: FrameContext, pose: BodyPose): ViewFrustum {
@@ -710,7 +746,7 @@ export class LiteGround {
     const turn = (p: Vec3): Vec3 => ({ x: m[0]! * p.x + m[1]! * p.y + m[2]! * p.z, y: m[3]! * p.x + m[4]! * p.y + m[5]! * p.z, z: m[6]! * p.x + m[7]! * p.y + m[8]! * p.z });
     land.drawn = 0;
     for (const { node: n, quadrant, visible } of land.tree.items) {
-      if (!visible || n.state !== TILE_READY || this.draws.length >= MAX_DRAWN) continue;
+      if (!visible || n.state !== TILE_READY || this.draws.length >= MAX_DRAWN || aside(n, quadrant, land.def.radius, land.view!)) continue;
       if (!n.imageOwner) resolveOwners(n, land.albedo, land.night);
       const image = n.imageOwner!;
       const night = n.nightOwner;
@@ -747,7 +783,7 @@ export class LiteGround {
       const s = n.sphere;
       const at = turn({ x: s.cx, y: s.cy, z: s.cz });
       const distance = Math.hypot(at.x + c.x, at.y + c.y, at.z + c.z) - s.r;
-      this.draws.push({ first: quadrant < 0 ? 0 : quadrant * this.perQuadrant, count: quadrant < 0 ? this.perQuadrant * 4 : this.perQuadrant, slot: n.heightLayer, distance, row });
+      this.draws.push({ quadrant, slot: n.heightLayer, distance, row });
       land.drawn++;
     }
   }
