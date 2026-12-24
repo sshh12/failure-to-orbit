@@ -6,9 +6,9 @@ import type { PersonMode } from '@/core/contracts/person';
 import { DEG, clamp, lerp, saturate, smoothstep, wrapPi } from '@/core/math/scalar';
 import { hash4, hashToUnit } from '@/core/math/hash';
 import { bounce, carriage, gaitOf, newArms, newGait, runs, type Gait, type Manner } from './gait';
-import { bend, dieAway, follow, hang, heldElbow, holdRail, keepDifference, kneesAhead, leanBody, live, lookTo, nearSide, reachOut, rungAt, rungOff, tooHigh, towards } from './layers';
-import { BODY, CHEST, FOOT, FOOT_SIZE, HAND, HAND_SIZE, HEAD, HIPS, LEG, LEG_REACH, POSTURE_SIZE, SIDES, atShoulder, newPosture, placePieces, setAnkle, setElbow, setFoot, setKnee, setPalm, setTurn, signOf, type Posture } from './skeleton';
-import { advance, land, stepFeet, writeFeet, type Tread } from './steps';
+import { bend, bendDown, dieAway, drawIn, easeJoints, follow, hang, heldElbow, holdRail, keepDifference, kneesAhead, leanBody, live, lookTo, nearSide, reachOut, rungAt, rungOff, towards } from './layers';
+import { BODY, CHEST, FOOT, FOOT_SIZE, HAND, HAND_SIZE, HEAD, HIPS, LEG, LEG_REACH, POSTURE_SIZE, SIDES, atHip, atShoulder, newPosture, placePieces, setAnkle, setElbow, setFoot, setKnee, setPalm, setTurn, signOf, type Posture } from './skeleton';
+import { advance, land, lookFor, stepFeet, writeFeet, type Tread } from './steps';
 import type { HumanInput, HumanMemory, HumanSeat } from './types';
 
 /** Under this weight, m/s^2, nothing holds feet to a floor. */
@@ -25,7 +25,7 @@ const other = newPosture();
 const arms = newArms();
 const gait: Gait = newGait();
 const manner: Manner = { q: gait, speed: 0, ahead: 1, aside: 0, stir: 0, suited: false, hipYaw: 0 };
-const tread: Tread = { q: gait, speed: 0, ahead: 1, aside: 0, stir: 0, suited: false, hipYaw: 0, reach: 0, lean: 0, brace: 0, up: 0, movedX: 0, movedY: 0, turned: 0, floor: null, dt: 0 };
+const tread: Tread = { q: gait, speed: 0, ahead: 1, aside: 0, stir: 0, suited: false, hipYaw: 0, front: 0, rear: 0, slope: 0, lean: 0, brace: 0, up: 0, hips: new Float64Array(6), movedX: 0, movedY: 0, movedZ: 0, turned: 0, floor: null, dt: 0 };
 const spot = new Float64Array(3);
 const CHAIR: HumanSeat = { pose: 'sit', back: 0, hands: null, feet: null };
 
@@ -83,22 +83,34 @@ export function poseHuman(i: HumanInput, m: HumanMemory, out: Float32Array): voi
   live(o, i, i.mode === 'stand' ? 1 - m.stir : 0);
 
   if (anew && !changed) m.slow = 1;
-  if ((changed || anew) && !m.fresh) keepDifference(m, o, onFoot);
+  if ((changed || anew) && !m.fresh) {
+    // How far the hips have come down for short legs is no part of the posture and stays.
+    lower(m.last, i, m, -m.sag);
+    keepDifference(m, o, onFoot);
+    lower(m.last, i, m, m.sag);
+  }
   dieAway(m, o, dt);
   if (onFoot) {
-    // Down at once, or the foot would be dragged along; up again softly when it lets go. Hands that hold nothing come along.
-    m.sag = Math.max(tooHigh(o, (m.steps.feet[0].down ? 1 : 0) | (m.steps.feet[1].down ? 2 : 0)), m.sag * Math.pow(2, -dt / 0.06));
-    o[HIPS + 2]! -= m.sag;
-    for (const side of SIDES) if (!i.hold?.rail || side !== nearSide(i.hold.rail)) o[HAND + side * HAND_SIZE + 2]! -= m.sag * (1 - m.reaching[side]!);
-  }
+    bendDown(o, m, dt);
+    lower(o, i, m, m.sag);
+    drawIn(o, m);
+  } else m.sag = m.sagV = 0;
+  easeJoints(o, m, onFoot, i.mode === 'station', dt);
 
   if (dt > 0) for (let k = 0; k < POSTURE_SIZE; k++) m.rate[k] = m.fresh ? 0 : (o[k]! - m.last[k]!) / dt;
   m.last.set(o);
   m.mode = i.mode;
   m.kind = kind;
   m.hips = hips;
+  m.onFoot = onFoot;
   m.fresh = false;
   placePieces(o, out);
+}
+
+/** The hips come down, and hands that hold nothing with them. */
+function lower(o: Posture, i: HumanInput, m: HumanMemory, by: number): void {
+  o[HIPS + 2]! -= by;
+  for (const side of SIDES) if (!i.hold?.rail || side !== nearSide(i.hold.rail)) o[HAND + side * HAND_SIZE + 2]! -= by * (1 - m.reaching[side]!);
 }
 const SEAT_POSES = ['sit', 'stand', 'lie'];
 const SPRAWLING: readonly PersonMode[] = ['down', 'swim', 'float'];
@@ -108,10 +120,10 @@ function meet(i: HumanInput, m: HumanMemory): void {
   m.fresh = true;
   m.vx = i.v.x;
   m.vy = i.v.y;
-  m.ax = m.ay = m.leanX = m.leanY = m.climb = m.give = m.giveV = m.drop = m.sag = 0;
+  m.ax = m.ay = m.pushX = m.pushY = m.leanX = m.leanY = m.climb = m.climbV = m.rises = m.slope = m.give = m.giveV = m.sag = m.sagV = 0;
   m.laid = smoothstep(0.25, 0.8, Math.hypot(i.v.x, i.v.y));
   m.stir = m.hipYaw = 0;
-  m.rises = false;
+  m.getsUp = false;
   m.fell = i.v.x + 2 * i.down.x >= -0.2 ? 1 : -1;
   m.left.fill(0);
   m.leftV.fill(0);
@@ -131,7 +143,7 @@ function change(i: HumanInput, m: HumanMemory, hips: boolean, onFoot: boolean): 
       m.last[at + 2]! += z;
     }
   }
-  m.rises = i.mode === 'path' && m.mode === 'down';
+  m.getsUp = i.mode === 'path' && m.mode === 'down';
   // Where the whole body turns over it takes its time.
   m.slow = SPRAWLING.includes(i.mode) || SPRAWLING.includes(m.mode) ? 1.8 : 1;
   if (i.mode === 'down') m.fell = i.v.x + 2 * i.down.x >= -0.2 ? 1 : -1;
@@ -141,6 +153,7 @@ function change(i: HumanInput, m: HumanMemory, hips: boolean, onFoot: boolean): 
       m.struck = 3;
     }
     m.steps.going = false;
+    m.climb = m.climbV = m.rises = m.slope = 0;
     for (const side of SIDES) {
       const f = FOOT + side * FOOT_SIZE;
       land(m.steps, side, m.last[f]!, m.last[f + 1]!, i.floor ? i.floor[side]! : 0, wrapPi(m.last[f + 3]!), m.last[f + 4]!);
@@ -173,7 +186,10 @@ function stand(o: Posture, i: HumanInput, m: HumanMemory, dt: number): boolean {
   const run = runs(speed, g, i.suited);
   m.run = m.fresh ? run : m.run + (run - m.run) * towards(dt, 0.09);
   const ahead = speed > 1e-3 ? m.vx / speed : 1, aside = speed > 1e-3 ? m.vy / speed : 0;
-  const q = gaitOf(speed, g, i.suited, gait, m.run, ahead);
+  climbs(m, m.onFoot && !m.fresh ? i.moved.z : 0, dt);
+  m.slope += (clamp(m.rises / Math.max(speed, 0.4), -1, 1) - m.slope) * towards(dt, 0.15);
+  const { slope } = m;
+  const q = gaitOf(speed, g, i.suited, gait, m.run, ahead, slope);
   m.stir += ((m.steps.going ? 1 : 0) - m.stir) * towards(dt, 0.09);
   // The hips turn half way to where they go, or half way from where they come.
   m.back = ahead < (m.back ? 0.15 : -0.15);
@@ -181,10 +197,6 @@ function stand(o: Posture, i: HumanInput, m: HumanMemory, dt: number): boolean {
   m.hipYaw += (0.5 * m.stir * way - m.hipYaw) * towards(dt, 0.1);
   const thrown = Math.hypot(i.down.x, i.down.y) / Math.max(0.05, -i.down.z);
   const brace = smoothstep(0.08, 0.25, thrown);
-  const drop = i.floor ? clamp(Math.min(i.floor[0], i.floor[1]), -0.25, 0) : 0;
-  m.drop = m.fresh ? drop : m.drop + (drop - m.drop) * towards(dt, 0.06);
-  // A stair is taken by the legs, not by the whole body at once.
-  m.climb = clamp((m.climb - i.moved.z) * Math.pow(2, -dt / 0.07), -0.3, 0.3);
   const pull = m.giveV + 14 * m.give, fade = Math.exp(-14 * dt);
   m.give = (m.give + pull * dt) * fade;
   m.giveV = (m.giveV - 14 * pull * dt) * fade;
@@ -198,6 +210,8 @@ function stand(o: Posture, i: HumanInput, m: HumanMemory, dt: number): boolean {
   tread.brace = 0.1 * brace;
   tread.movedX = i.moved.x;
   tread.movedY = i.moved.y;
+  tread.movedZ = m.fresh ? 0 : i.moved.z;
+  tread.slope = slope;
   tread.turned = i.turned;
   tread.floor = i.floor;
   tread.dt = dt;
@@ -213,37 +227,62 @@ function stand(o: Posture, i: HumanInput, m: HumanMemory, dt: number): boolean {
   const lean = o[CHEST + 1]!;
   const up = m.stir * bounce(m.steps.phase, g, q, speed);
   // A stiff suit on a light body keeps the legs nearly straight.
-  const crouch = lerp(0.007, i.suited && g < 3 ? 0.03 : lerp(0.04, 0.075, q.run) + 0.03 * q.low, m.stir);
+  const crouch = lerp(0.007, (i.suited && g < 3 ? 0.03 : lerp(0.04, 0.075, q.run) + 0.03 * q.low) + 0.08 * Math.abs(slope), m.stir);
   // The way of a straight leg from where the hips are when a foot comes down: on its heel the ankle is a little higher, and behind it.
   const heel = Math.max(0, ahead);
   const over = LEG - crouch + m.stir * bounce(0, g, q, speed) - BODY.ankle - 0.01 * heel;
-  tread.reach = 0.02 * heel + Math.sqrt(Math.max(0.02, LEG_REACH * LEG_REACH - over * over));
-  o[HIPS + 2] = LEG - crouch - 0.06 * brace + up + m.climb - m.give + m.drop;
+  tread.front = 0.02 * heel + stretch(over, slope);
+  // Behind, the foot rolls up on its toe and gives the leg that much more.
+  tread.rear = 0.2 + stretch(over, -slope);
+  o[HIPS + 2] = LEG - crouch - 0.06 * brace + up + m.climb - m.give;
   // Into a start, back against a stop, and upright against the weight that is felt.
-  const startX = 0.8 * clamp(Math.atan2(m.ax, g), -0.35, 0.35), startY = 0.5 * clamp(Math.atan2(m.ay, g), -0.35, 0.35);
-  leanBody(o, m.leanX + 0.3 * startX, m.leanY + 0.3 * startY);
-  bend(o, CHEST, 0.7 * startX, 0.7 * startY);
+  const push = towards(dt, 0.07);
+  m.pushX += (0.8 * clamp(Math.atan2(m.ax, g), -0.35, 0.35) - m.pushX) * push;
+  m.pushY += (0.5 * clamp(Math.atan2(m.ay, g), -0.35, 0.35) - m.pushY) * push;
+  leanBody(o, m.leanX + 0.3 * m.pushX, m.leanY + 0.3 * m.pushY);
+  bend(o, CHEST, 0.7 * m.pushX, 0.7 * m.pushY);
   if (m.give > 0) bend(o, CHEST, 2 * m.give, 0);
 
   tread.lean = lean;
   tread.up = up;
+  for (const side of SIDES) tread.hips.set(atHip(o, side, spot), 3 * side);
   m.struck |= stepFeet(m.steps, tread);
   writeFeet(m.steps, o);
+  lookFor(m.steps, tread, m.probe);
   for (const side of SIDES) {
-    const f = m.steps.feet[side]!;
-    m.probe[2 * side] = f.down ? f.x : f.toX;
-    m.probe[2 * side + 1] = f.down ? f.y : f.toY;
-    hang(o, side, arms, true);
+    const { due } = m.steps.feet[side]!;
+    const then = m.steps.going ? m.stir * bounce((m.steps.phase + due / q.cycle) % 1, g, q, speed) : up * Math.pow(2, -due / 0.09);
+    m.later[side] = then - up + m.rises * due;
   }
+  for (const side of SIDES) hang(o, side, arms, true);
   kneesAhead(o);
   return anew;
+}
+
+/**
+ * A stair is taken by the legs: the hips go up a flight evenly, at the pace the soles did it in the last moments, and are drawn to their
+ * height over the soles by a spring that does not overshoot.
+ */
+function climbs(m: HumanMemory, rose: number, dt: number): void {
+  if (dt <= 0) return;
+  m.rises += (rose / dt - m.rises) * towards(dt, 0.2);
+  const y = 12, fade = Math.exp(-y * dt);
+  const x = clamp(m.climb + m.rises * dt - rose, -0.35, 0.35), pull = m.climbV + y * x;
+  m.climb = (x + pull * dt) * fade;
+  m.climbV = (m.climbV - y * pull * dt) * fade;
+}
+
+/** Metres along a slope that a leg reaches from hips `over` the ankle's height. */
+function stretch(over: number, slope: number): number {
+  const k = 1 + slope * slope, b = over * slope;
+  return Math.max(0, (b + Math.sqrt(Math.max(0, b * b - k * (over * over - LEG_REACH * LEG_REACH)))) / k);
 }
 
 /** Between the floor and a seat, through a door that is lower than they are; or up from where they lay. */
 function onTheWay(o: Posture, i: HumanInput, m: HumanMemory, afloat: boolean): void {
   const u = saturate(i.path?.u ?? 0);
   let there: number;
-  if (m.rises && !afloat) {
+  if (m.getsUp && !afloat) {
     lie(other, i, m.fell);
     there = 1 - smoothstep(0, 1, u);
   } else if (i.seat) {

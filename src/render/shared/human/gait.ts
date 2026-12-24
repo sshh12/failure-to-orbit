@@ -38,19 +38,22 @@ export function runs(speed: number, g: number, suited: boolean): number {
   return smoothstep(0.92 * change, 1.08 * change, speed);
 }
 
-/** `ahead`: share of the way that goes where the body faces; steps to the side and backwards are shorter and quicker. */
-export function gaitOf(speed: number, g: number, suited: boolean, q: Gait, run = runs(speed, g, suited), ahead = 1): Gait {
+/**
+ * `ahead`: share of the way that goes where the body faces; steps to the side and backwards are shorter and quicker, and so are those up
+ * and down a `slope` (metres of height a metre): nobody takes four stairs at once.
+ */
+export function gaitOf(speed: number, g: number, suited: boolean, q: Gait, run = runs(speed, g, suited), ahead = 1, slope = 0): Gait {
   const G = g / G0;
   // Below a stroll the steps get shorter, not slower.
   const v = Math.max(speed, 0.15);
   q.run = run;
   const walking = 1.6 * Math.sqrt(v / 1.22) * Math.pow(G, 0.16);
   const running = 2.6 * Math.pow(v / 3, 0.25) * Math.sqrt(G);
-  q.rate = Math.exp(lerp(Math.log(walking), Math.log(running), q.run)) * lerp(1.4, 1, saturate(ahead));
+  q.rate = Math.exp(lerp(Math.log(walking), Math.log(running), q.run)) * lerp(1.4, 1, saturate(ahead)) * (1 + 1.1 * Math.abs(slope));
   q.cycle = 2 / q.rate;
   const stands = 0.752 * q.cycle - 0.143 * Math.min(1, q.cycle);
   const bounces = Math.min(0.81 / v, 0.45 * q.cycle);
-  q.contact = Math.min(lerp(stands, bounces, q.run), 0.75 * q.cycle, lerp(OVER_FOOT_ASIDE, suited ? OVER_BOOT : OVER_FOOT, Math.abs(ahead)) / v);
+  q.contact = Math.min(lerp(stands, bounces, q.run), 0.75 * q.cycle, (lerp(OVER_FOOT_ASIDE, suited ? OVER_BOOT : OVER_FOOT, Math.abs(ahead)) * (1 - 0.25 * Math.abs(slope))) / v);
   q.flight = Math.max(0, q.cycle / 2 - q.contact);
   q.share = q.contact / q.cycle;
   q.stride = Math.max(speed * q.cycle, 0.05);

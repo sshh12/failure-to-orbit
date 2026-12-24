@@ -25,7 +25,8 @@ export const LEG = BODY.thigh + BODY.shin + BODY.ankle;
 /** A limb never locks: its joint would snap back and forth. */
 const STRETCH = 0.999;
 export const ARM_REACH = STRETCH * (BODY.upper + BODY.fore + BODY.palm);
-export const LEG_REACH = STRETCH * (BODY.thigh + BODY.shin);
+/** The hips come down before a leg is quite straight. */
+export const LEG_REACH = 0.99 * (BODY.thigh + BODY.shin);
 /** What a rigid sole rolls over when the heel is up: the turned-up end of the toe, not the ball. */
 const TOE_ROLL = 0.17;
 
@@ -59,6 +60,13 @@ export const signOf = (side: number): number => (side === 0 ? 1 : -1);
 export const ankleAhead = (pitch: number): number => rollPoint(pitch) * (1 - Math.cos(pitch)) + BODY.ankle * Math.sin(pitch);
 export const ankleUp = (pitch: number): number => BODY.ankle * Math.cos(pitch) + rollPoint(pitch) * Math.sin(pitch);
 const rollPoint = (pitch: number): number => (pitch < 0 ? -BODY.heel : TOE_ROLL);
+
+/** Metres a leg is too short from a hip joint at `h` to a foot that stands like this: so far the hips have to come down. Negative = it bends. */
+export function shortOf(hx: number, hy: number, hz: number, x: number, y: number, z: number, yaw: number, pitch: number, reach = LEG_REACH): number {
+  const ahead = ankleAhead(pitch);
+  const dx = x + Math.cos(yaw) * ahead - hx, dy = y + Math.sin(yaw) * ahead - hy;
+  return hz - (z + ankleUp(pitch) + Math.sqrt(Math.max(0.09, reach * reach - dx * dx - dy * dy)));
+}
 
 export function setFoot(o: Posture, side: number, x: number, y: number, z: number, yaw: number, pitch: number): void {
   const f = FOOT + side * FOOT_SIZE;
@@ -279,9 +287,15 @@ export function placePieces(o: Posture, out: Float32Array): void {
     from[0]! += o[HIPS]!;
     from[1]! += o[HIPS + 1]!;
     from[2]! += o[HIPS + 2]!;
-    turned(qHips, o[k]!, o[k + 1]!, o[k + 2]!, pole);
     const ahead = ankleAhead(o[f + 4]!);
-    limb(out, 10 + side, 12 + side, o[f]! + Math.cos(o[f + 3]!) * ahead, o[f + 1]! + Math.sin(o[f + 3]!) * ahead, o[f + 2]! + ankleUp(o[f + 4]!), BODY.thigh, BODY.shin, 1);
+    const x = o[f]! + Math.cos(o[f + 3]!) * ahead, y = o[f + 1]! + Math.sin(o[f + 3]!) * ahead, z = o[f + 2]! + ankleUp(o[f + 4]!);
+    // A knee turns about an axis across the hips: it points ahead of a hanging leg, up from one that is raised, down from one flung back.
+    turned(qHips, -o[k + 1]!, o[k]!, 0, end);
+    const dx = x - from[0]!, dy = y - from[1]!, dz = z - from[2]!;
+    pole[0] = dy * end[2]! - dz * end[1]!;
+    pole[1] = dz * end[0]! - dx * end[2]!;
+    pole[2] = dx * end[1]! - dy * end[0]!;
+    limb(out, 10 + side, 12 + side, x, y, z, BODY.thigh, BODY.shin, 1);
     footQuat(o[f + 3]!, o[f + 4]!);
     put(out, 14 + side, end[0]!, end[1]!, end[2]!, qSmall);
   }

@@ -60,7 +60,7 @@ export interface HumanSeat {
 
 /** What is remembered of somebody from one picture to the next. One each, for as long as they are drawn. */
 export interface HumanMemory {
-  /** Where to look for the ground under each foot at the next call, x y a side: under it, or where it comes down. */
+  /** Where to look for the ground at the next call, x y a side in the body axes of that call: under the foot, or where it comes down. */
   readonly probe: Float64Array;
   /** Feet that came down in the last call, on the floor or on a rung: 1 the left, 2 the right. For the sound and the dust. */
   struck: number;
@@ -72,11 +72,13 @@ export interface HumanMemory {
   kind: number;
   hips: boolean;
   steps: Steps;
-  /** Smoothed: way they go, change of it, lean against the weight; how much under way and running, turn of the hips. */
+  /** Smoothed: way they go, change of it, lean into it and against the weight, rad; how much under way and running, turn of the hips. */
   vx: number;
   vy: number;
   ax: number;
   ay: number;
+  pushX: number;
+  pushY: number;
   leanX: number;
   leanY: number;
   stir: number;
@@ -84,16 +86,23 @@ export interface HumanMemory {
   hipYaw: number;
   /** They walk backwards. */
   back: boolean;
-  /** Hips over or under where the walk has them: a stair just taken, the spring of a landing and its speed, ground lower than the soles, legs too short. */
+  /** Hips over or under where the walk has them, m, and how fast that changes: a stair just taken, the spring of a landing, legs too short. */
   climb: number;
+  climbV: number;
   give: number;
   giveV: number;
-  drop: number;
   sag: number;
+  sagV: number;
+  /** Metres higher than now they will be when each foot comes down, but for the last of these. */
+  later: Float64Array;
+  /** m/s the ground takes them up, and metres a metre of the way, both smoothed; they were on their feet in the last picture. */
+  rises: number;
+  slope: number;
+  onFoot: boolean;
   /** Upward speed in the air; which way they fell, 1 on the face; they are getting up again. */
   sink: number;
   fell: number;
-  rises: boolean;
+  getsUp: boolean;
   /** Turns of a swimmer's stroke; 0 upright .. 1 laid forward in the water. */
   stroke: number;
   laid: number;
@@ -101,6 +110,8 @@ export interface HumanMemory {
   reaching: Float64Array;
   reached: Float64Array;
   rungs: Int32Array;
+  /** Radians between the two halves of each limb: left and right arm, left and right leg. */
+  open: Float64Array;
   /** The last posture, how fast it changed, and what is left of the difference to the one before a change. */
   last: Posture;
   rate: Posture;
@@ -112,7 +123,7 @@ export interface HumanMemory {
 
 export const newHuman = (): HumanMemory => ({
   probe: new Float64Array([0, 0.1, 0, -0.1]), struck: 0,
-  fresh: true, mode: 'stand', kind: 0, hips: false, steps: newSteps(), vx: 0, vy: 0, ax: 0, ay: 0, leanX: 0, leanY: 0, stir: 0, run: 0, hipYaw: 0, back: false,
-  climb: 0, give: 0, giveV: 0, drop: 0, sag: 0, sink: 0, fell: 1, rises: false, stroke: 0, laid: 0, reaching: new Float64Array(2), reached: new Float64Array(6), rungs: new Int32Array(2),
+  fresh: true, mode: 'stand', kind: 0, hips: false, steps: newSteps(), vx: 0, vy: 0, ax: 0, ay: 0, pushX: 0, pushY: 0, leanX: 0, leanY: 0, stir: 0, run: 0, hipYaw: 0, back: false,
+  climb: 0, climbV: 0, give: 0, giveV: 0, sag: 0, sagV: 0, later: new Float64Array(2), rises: 0, slope: 0, onFoot: false, sink: 0, fell: 1, getsUp: false, stroke: 0, laid: 0, reaching: new Float64Array(2), reached: new Float64Array(6), rungs: new Int32Array(2), open: new Float64Array(4),
   last: newPosture(), rate: newPosture(), left: newPosture(), leftV: newPosture(), slow: 1,
 });

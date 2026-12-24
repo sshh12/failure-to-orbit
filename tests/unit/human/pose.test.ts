@@ -63,16 +63,44 @@ function strolls(ahead: (t: number) => number, aside: (t: number) => number, tur
   return way;
 }
 
-/** Walks a way and says how far any part of a sole slid while it was on the floor, and how high the lower foot ever was. */
-function tread(way: readonly Way[], over: Partial<HumanInput> | ((n: number) => Partial<HumanInput>) = {}, every = 1): { slid: number; air: number[]; under: number } {
+const PARENT: Partial<Record<Piece, Piece>> = {
+  chest: 'hips', head: 'chest', armL: 'chest', armR: 'chest', foreL: 'armL', foreR: 'armR', thighL: 'hips', thighR: 'hips', shinL: 'thighL', shinR: 'thighR', bootL: 'shinL', bootR: 'shinR',
+};
+
+/** Degrees the joint turned that turned the most between two pictures, and which one and when that was. */
+function joints(): { see(out: Float32Array, when: number | string): void; angle: number; where: string } {
+  const last = new Map<Piece, Quat>();
+  const worst = {
+    angle: 0, where: '',
+    see(out: Float32Array, when: number | string) {
+      for (const [piece, parent] of Object.entries(PARENT) as [Piece, Piece][]) {
+        const bent = quat.mul(quat.conj(pieceOf(out, parent).q), pieceOf(out, piece).q);
+        const angle = last.has(piece) ? quat.angleBetween(last.get(piece)!, bent) / DEG : 0;
+        if (angle > worst.angle) {
+          worst.angle = angle;
+          worst.where = `${piece} at ${typeof when === 'number' ? `${when.toFixed(2)} s` : when}`;
+        }
+        last.set(piece, bent);
+      }
+    },
+  };
+  return worst;
+}
+
+interface Walked { slid: number; air: number[]; under: number; hips: number; joint: { angle: number; where: string } }
+/** Walks a way and says how far any part of a sole slid while it was on the floor, how high the lower foot was, how low the hips came and how fast a joint turned. */
+function tread(way: readonly Way[], over: Partial<HumanInput> | ((n: number) => Partial<HumanInput>) = {}, every = 1): Walked {
   const p = person();
   const last = new Map<string, Vec3>();
-  const result = { slid: 0, air: [] as number[], under: 0 };
+  const joint = joints();
+  const result = { slid: 0, air: [] as number[], under: 0, hips: 9, joint };
   for (let n = every; n < way.length; n += every) {
     const now = way[n]!, was = way[n - every]!;
     const c = Math.cos(now.facing), s = Math.sin(now.facing);
     const dx = now.x - was.x, dy = now.y - was.y;
     const out = p.draw({ dt: every * FRAME, v: now.v, moved: v3.new(c * dx + s * dy, c * dy - s * dx, 0), turned: now.facing - was.facing, ...(typeof over === 'function' ? over(n) : over) });
+    joint.see(out, n * FRAME);
+    result.hips = Math.min(result.hips, pieceOf(out, 'hips').p.z);
     let lowest = 9;
     for (const side of ['L', 'R'] as const) {
       for (const end of ['heel', 'toe'] as const) {
@@ -115,6 +143,13 @@ describe('feet', () => {
     const way = strolls((t) => ramp(t, 0.5, 1, 0, 1.3), () => 0, (t) => 0.5 * Math.sin(t), 10);
     expect(tread(way, { g: MOON, down: v3.new(0, 0, -1), suited: true }).slid).toBeLessThan(0.002);
     expect(tread(way, {}, 4).slid).toBeLessThan(0.002);
+  });
+
+  it('stay where they stand in the long bounds of a small moon, ahead, aside and backwards', () => {
+    for (const [x, y] of [[1.4, 0], [3.3, 0], [4.5, 0], [-3, 0], [0, 3], [2.3, 2.3]] as const) {
+      const way = strolls((t) => ramp(t, 0, 0.5, 0, x), (t) => ramp(t, 0, 0.5, 0, y), () => 0, 14);
+      expect(tread(way, { g: 0.35 }).slid, `${x} m/s ahead, ${y} aside`).toBeLessThan(0.002);
+    }
   });
 
   it('carry a walker all the time, and let a runner fly', () => {
@@ -294,10 +329,6 @@ function aDay(seed: number, see: (out: Float32Array, t: number) => void): void {
   go(1, () => ({}));
 }
 
-const PARENT: Partial<Record<Piece, Piece>> = {
-  chest: 'hips', head: 'chest', armL: 'chest', armR: 'chest', foreL: 'armL', foreR: 'armR', thighL: 'hips', thighR: 'hips', shinL: 'thighL', shinR: 'thighR', bootL: 'shinL', bootR: 'shinR',
-};
-
 describe('a body', () => {
   it('never comes apart, whatever it does', () => {
     const ends: [Piece, Vec3, Piece][] = [
@@ -316,17 +347,103 @@ describe('a body', () => {
 
   it('moves without a jerk from one thing to the next', () => {
     for (const seed of [5, 11]) {
-      const last = new Map<Piece, Quat>();
-      let worst = { angle: 0, piece: '', t: 0 };
-      aDay(seed, (out, t) => {
-        for (const [piece, parent] of Object.entries(PARENT) as [Piece, Piece][]) {
-          const bent = quat.mul(quat.conj(pieceOf(out, parent).q), pieceOf(out, piece).q);
-          const angle = last.has(piece) ? quat.angleBetween(last.get(piece)!, bent) / DEG : 0;
-          if (angle > worst.angle) worst = { angle, piece, t };
-          last.set(piece, bent);
+      const worst = joints();
+      aDay(seed, (out, t) => worst.see(out, t));
+      expect(worst.angle, worst.where).toBeLessThan(25);
+    }
+  });
+
+  it('goes up and down stairs without a jerk, at a walk and at a run', () => {
+    const rise = 0.18, run = 0.28, stairs = 12;
+    for (const [speed, hips, boots] of [[1.5, 0.06, 0.12], [3.5, 0.11, 0.17]] as const) {
+      for (const way of [1, -1]) {
+        for (let start = 0; start < 8; start++) {
+          const stair = (x: number): number => way * rise * Math.min(stairs, Math.max(0, Math.floor(x / run) + 1));
+          // Whoever is moved over them is held up by a ball, thirty times a second; the pictures between lie between.
+          const held = (x: number): number => {
+            let z = -99;
+            for (let k = -10; k <= 10; k++) z = Math.max(z, stair(x + 0.01 * k) + Math.sqrt(0.0101 - (0.01 * k) ** 2) - 0.1);
+            return z;
+          };
+          const soles = (n: number, from: number): number => {
+            const at = (k: number): number => held(from + (k * speed) / 30);
+            const k = Math.floor(n / 2);
+            return n % 2 ? (at(k) + at(k + 1)) / 2 : at(k);
+          };
+          const p = person();
+          const joint = joints();
+          const from = -2.004 - 0.17 * start;
+          let z = 0, lowest = 9;
+          let were: number[] | null = null;
+          const jumps = [0, 0, 0];
+          for (let n = 1; from + n * speed * FRAME < stairs * run + 1.5; n++) {
+            const x = from + n * speed * FRAME;
+            const up = soles(n, from) - z;
+            z += up;
+            const out = p.draw({ v: v3.new(speed, 0, 0), moved: v3.new(speed * FRAME, 0, up), floor: [stair(x + p.probe[0]!) - z, stair(x + p.probe[2]!) - z] });
+            joint.see(out, `${speed} m/s ${way > 0 ? 'up' : 'down'}, ${x.toFixed(2)} m`);
+            const now = (['hips', 'bootL', 'bootR'] as const).map((piece) => pieceOf(out, piece).p.z + z);
+            for (const k of [0, 1, 2]) jumps[k] = Math.max(jumps[k]!, Math.abs(now[k]! - (were ?? now)[k]!));
+            lowest = Math.min(lowest, now[0]! - Math.min(now[1]!, now[2]!));
+            were = now;
+          }
+          const what = `${speed} m/s ${way > 0 ? 'up' : 'down'}`;
+          expect(jumps[0], `hips, ${what}`).toBeLessThan(hips);
+          expect(Math.max(jumps[1]!, jumps[2]!), `boots, ${what}`).toBeLessThan(boots);
+          expect(joint.angle, joint.where).toBeLessThan(25);
+          expect(lowest).toBeGreaterThan(0.45);
         }
-      });
-      expect(worst.angle, `${worst.piece} at ${worst.t.toFixed(2)} s`).toBeLessThan(25);
+      }
+    }
+  });
+
+  it('comes to a stop on the Moon without a jerk and without going down on its knees', () => {
+    for (const [speed, suited] of [[2.8, true], [1.2, true], [3, false]] as const) {
+      for (let phase = 0; phase < 24; phase++) {
+        const stops = 4 + phase * 0.09;
+        const way = strolls((t) => Math.max(0, Math.min(speed, 1.3 * t, speed - 1.3 * (t - stops))), () => 0, () => 0, stops + 4);
+        const { joint, hips, slid } = tread(way, { g: MOON, suited });
+        expect(joint.angle, `from ${speed} m/s, ${joint.where}`).toBeLessThan(25);
+        expect(hips, `from ${speed} m/s after ${stops.toFixed(2)} s`).toBeGreaterThan(0.74);
+        expect(slid).toBeLessThan(0.003);
+      }
+    }
+  });
+
+  it('is whirled round by a flick of the mouse without a jerk, and its soles do not slide', () => {
+    for (const speed of [0, 1.5, 3.5]) {
+      for (const [degrees, seconds] of [[90, 0.1], [180, 0.15], [360, 0.6]] as const) {
+        for (let phase = 0; phase < 8; phase++) {
+          const from = 3 + 0.07 * phase, frames = Math.round(seconds * 60);
+          // Whoever keeps their key down goes where they look.
+          const way = strolls(() => speed, () => 0, (t) => (t > from && t < from + (frames - 0.5) * FRAME ? (degrees * DEG) / seconds : 0), from + 2);
+          const { joint, slid, hips } = tread(way);
+          const what = `${degrees} degrees at ${speed} m/s`;
+          expect(joint.angle, `${what}, ${joint.where}`).toBeLessThan(25);
+          expect(slid, what).toBeLessThan(0.002);
+          expect(hips, what).toBeGreaterThan(0.65);
+        }
+      }
+    }
+  });
+
+  it('takes hold of a ladder anywhere and slides down it without a jerk', () => {
+    const comes: Record<string, Partial<HumanInput>> = {
+      stands: {}, walks: { v: v3.new(1.5, 0, 0) }, falls: { mode: 'air', floor: null, v: v3.new(1, 0, -3) }, 'comes over the edge': { mode: 'path', path: { u: 0.9 }, v: v3.new(0.8, 0, 0) },
+    };
+    for (const [how, before] of Object.entries(comes)) {
+      for (const start of [0, 0.1, 0.3, 0.5, 1, 5.2]) {
+        for (const speed of [0.9, -1.3, -3]) {
+          const p = person();
+          const joint = joints();
+          for (let n = 0; n < 240; n++) {
+            const s = start + (n - 100) * FRAME * speed;
+            const out = p.draw(n < 100 ? before : { mode: 'ladder', floor: null, hold: { rung: 0.3, s, rail: null } });
+            if (n > 0) joint.see(out, `${((n - 100) * FRAME).toFixed(2)} s`);
+          }
+          expect(joint.angle, `${how}, from ${start} m at ${speed} m/s, ${joint.where}`).toBeLessThan(25);
+        }
+      }
     }
   });
 

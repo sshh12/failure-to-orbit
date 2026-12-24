@@ -1,8 +1,8 @@
-/** WHAT IS LAID OVER EVERY POSTURE, in this order: leaning, looking, hands, being alive, the last pose dying away, legs long enough. */
+/** WHAT IS LAID OVER EVERY POSTURE, in this order: leaning, looking, hands, being alive, the last pose dying away, legs long enough, no joint too fast. */
 import { DEG, clamp, saturate, smoothstep, wrapPi } from '@/core/math/scalar';
 import { hash4, hashToUnit } from '@/core/math/hash';
 import type { Vec3 } from '@/core/math/vec3';
-import { ARM_REACH, BODY, CHEST, FOOT, FOOT_SIZE, HAND, HAND_SIZE, HEAD, HIPS, KNEE, LEG_REACH, POSTURE_SIZE, SIDES, ankleAhead, ankleUp, atHip, atShoulder, setElbow, setPalm, signOf, type Posture } from './skeleton';
+import { ARM_REACH, BODY, CHEST, FOOT, FOOT_SIZE, HAND, HAND_SIZE, HEAD, HIPS, KNEE, LEG_REACH, POSTURE_SIZE, SIDES, ankleAhead, ankleUp, atHip, atShoulder, setElbow, setPalm, shortOf, signOf, type Posture } from './skeleton';
 import type { Arms } from './gait';
 import type { HumanHold, HumanInput, HumanMemory } from './types';
 
@@ -204,21 +204,111 @@ export function dieAway(m: HumanMemory, o: Posture, dt: number): void {
   }
 }
 
-/** Metres the hips have to come down for the feet that stand (1 the left, 2 the right): rather a bent knee than a foot that leaves its place. */
-export function tooHigh(o: Posture, down: number): number {
-  let high = 0;
+/** The hips have come up again by half after this many seconds, and make ready this long before a foot comes down. */
+const RISES = 0.06;
+const READY = 0.3;
+
+/**
+ * Metres the hips have to come down for legs that are too short: at once for a foot that stands, rather a bent knee than a foot that
+ * leaves its place; ahead of time and without a jerk for one that comes down on a lower stair.
+ */
+export function bendDown(o: Posture, m: HumanMemory, dt: number): void {
+  const y = HALVED / RISES, e = Math.exp(-y * dt), pull = m.sagV + y * m.sag;
+  let sag = (m.sag + pull * dt) * e, speed = (m.sagV - y * pull * dt) * e, now = 0;
   for (const side of SIDES) {
-    if ((down & (1 << side)) === 0) continue;
-    const f = FOOT + side * FOOT_SIZE;
-    const yaw = o[f + 3]!, pitch = o[f + 4]!;
-    const ahead = ankleAhead(pitch);
+    const f = m.steps.feet[side]!, k = FOOT + side * FOOT_SIZE;
     atHip(o, side, at);
-    const dx = o[f]! + Math.cos(yaw) * ahead - at[0]!, dy = o[f + 1]! + Math.sin(yaw) * ahead - at[1]!;
-    const over = LEG_REACH * LEG_REACH - dx * dx - dy * dy;
-    high = Math.max(high, at[2]! - (o[f + 2]! + ankleUp(pitch) + Math.sqrt(Math.max(0.09, over))));
+    if (f.down) {
+      // Nor do they come up faster than the knee opens.
+      const reach = m.onFoot ? Math.min(LEG_REACH, across(BODY.thigh, BODY.shin, Math.min(Math.PI, m.open[2 + side]! + SNAPS * dt))) : LEG_REACH;
+      now = Math.max(now, shortOf(at[0]!, at[1]!, at[2]!, o[k]!, o[k + 1]!, o[k + 2]!, o[k + 3]!, o[k + 4]!, reach));
+    } else if (f.due < READY && f.due > 0) {
+      const { to, spot } = f;
+      const need = shortOf(at[0]!, at[1]!, at[2]! + m.later[side]!, to.x, to.y, spot.z, to.yaw, to.pitch);
+      if (need <= 0) continue;
+      // There, and at rest there, when the foot is.
+      const time = Math.max(f.due, dt), p = dt / time, p2 = p * p, p3 = p2 * p;
+      const s = m.sag + (need - m.sag) * (3 * p2 - 2 * p3) + (p3 - 2 * p2 + p) * time * m.sagV;
+      if (s <= sag) continue;
+      sag = s;
+      speed = ((need - m.sag) * 6 * (p - p2)) / time + (3 * p2 - 4 * p + 1) * m.sagV;
+    }
   }
-  return high;
+  if (now > sag) {
+    speed = dt > 0 ? Math.max(0, now - m.sag) / dt : m.sagV;
+    sag = now;
+  }
+  m.sag = Math.max(0, sag);
+  m.sagV = speed;
 }
+
+/** Share of a leg's length up to which a foot in the air is where it wants to be: beyond, the knee would snap straight and back. */
+const EASY = 0.94;
+
+/** A foot in the air never pulls its leg straight: it is drawn in towards the hip, the more the further off it is. */
+export function drawIn(o: Posture, m: HumanMemory): void {
+  for (const side of SIDES) {
+    const f = m.steps.feet[side]!;
+    if (f.down) continue;
+    atHip(o, side, at);
+    const k = FOOT + side * FOOT_SIZE, ahead = ankleAhead(o[k + 4]!), easy = EASY * LEG_REACH, rest = LEG_REACH - easy;
+    const dx = o[k]! + Math.cos(o[k + 3]!) * ahead - at[0]!, dy = o[k + 1]! + Math.sin(o[k + 3]!) * ahead - at[1]!, dz = o[k + 2]! + ankleUp(o[k + 4]!) - at[2]!;
+    const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (far <= easy) continue;
+    // Where it leaves the ground and where it comes down it is on its spot, if the leg is long enough.
+    const soft = (far - easy - rest * (1 - Math.exp((easy - far) / rest))) * smoothstep(0, 0.15, f.way) * smoothstep(1, 0.8, f.way);
+    const by = Math.max(soft, far - LEG_REACH) / far;
+    o[k]! -= by * dx;
+    o[k + 1]! -= by * dy;
+    o[k + 2]! -= by * dz;
+  }
+}
+
+/** Radians a second an elbow or a knee turns at most. */
+const SNAPS = 22;
+
+/**
+ * An arm that hung straight or a leg that is nearly straight would fly shut in one picture, though hand or foot come only a little nearer:
+ * the joint takes its time, and hand and foot are that much later. What has come to the ground, or to the grips and pedals of a seat
+ * (`seated`), stays there whatever its joint has to do.
+ */
+export function easeJoints(o: Posture, m: HumanMemory, onFoot: boolean, seated: boolean, dt: number): void {
+  for (let limb = 0; limb < 4; limb++) {
+    const side = limb % 2, arm = limb < 2;
+    const a = arm ? BODY.upper : BODY.thigh, b = arm ? BODY.fore + BODY.palm : BODY.shin;
+    const k = arm ? HAND + side * HAND_SIZE : FOOT + side * FOOT_SIZE;
+    const foot = !arm && onFoot ? m.steps.feet[side]! : null;
+    let ahead = 0, aside = 0, up = 0;
+    if (arm) atShoulder(o, side, at);
+    else {
+      atHip(o, side, at);
+      const by = ankleAhead(o[k + 4]!);
+      ahead = Math.cos(o[k + 3]!) * by;
+      aside = Math.sin(o[k + 3]!) * by;
+      up = ankleUp(o[k + 4]!);
+    }
+    const dx = o[k]! + ahead - at[0]!, dy = o[k + 1]! + aside - at[1]!, dz = o[k + 2]! + up - at[2]!;
+    const open = opening(a, b, dx, dy, dz);
+    const there = m.fresh || ((foot ? foot.down : seated) && Math.abs(m.left[k]!) + Math.abs(m.left[k + 1]!) + Math.abs(m.left[k + 2]!) < 0.005);
+    const eased = there ? open : clamp(open, m.open[limb]! - SNAPS * dt, m.open[limb]! + SNAPS * dt);
+    m.open[limb] = eased;
+    if (eased === open) continue;
+    const far = Math.hypot(dx, dy, dz);
+    if (far < 1e-3) continue;
+    let by = across(a, b, eased) / far - 1;
+    // Not into the ground a foot has just left or comes down on.
+    if (foot && by * dz < 0) by = Math.min(by, Math.max(0, o[k + 2]! - foot.start.z - (foot.spot.z - foot.start.z) * foot.way) / -dz);
+    o[k]! += by * dx;
+    o[k + 1]! += by * dy;
+    o[k + 2]! += by * dz;
+    if (foot) m.open[limb] = opening(a, b, dx * (1 + by), dy * (1 + by), dz * (1 + by));
+  }
+}
+
+/** Metres between the ends of two bones that enclose this angle. */
+const across = (a: number, b: number, open: number): number => Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(open));
+/** Radians between two bones whose ends are this far apart. */
+const opening = (a: number, b: number, dx: number, dy: number, dz: number): number => Math.acos(clamp((a * a + b * b - dx * dx - dy * dy - dz * dz) / (2 * a * b), -1, 1));
 
 /** Knees point ahead and a little out, half way to where the foot points. */
 export function kneesAhead(o: Posture): void {
