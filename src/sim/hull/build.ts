@@ -135,6 +135,14 @@ export function hullFault(def: HullModuleDef, load: HullLoad, water: Water): str
   if (!def.columns.every((n) => Number.isInteger(n) && n >= 1) || def.columns[0] < 2) return `columns ${def.columns.join(' x ')}: at least 2 along and 1 across`;
   if (!positive(def.gm)) return `a metacentric height of ${def.gm} m: she turns over`;
   if (!positive(def.period.heave) || !positive(def.period.pitch) || !positive(def.period.roll)) return 'its periods must be over 0 s';
+  // Without damping the swell's answer has no bound at her own period, and with less than none her motion feeds itself.
+  const { damping, residuary } = def;
+  if (!positive(damping.heave) || !positive(damping.pitch) || !positive(damping.roll)) return 'its damping in heave, pitch and roll must be over 0';
+  if (!(damping.rollWithSpeed >= 0 && damping.rollQuadratic >= 0)) return 'the growth of its roll damping must not be negative';
+  if (!positive(def.yawRadius)) return `a yaw radius of ${def.yawRadius} of its length: it must be over 0`;
+  if (!(def.wetted >= 0 && def.hullForce.crossFlowCd >= 0 && def.windArea.front >= 0 && def.windArea.side >= 0)) return 'its wetted area, wind areas and cross-flow drag must not be negative: they would push it on';
+  if (residuary.length === 0) return 'its table of wave drag is empty';
+  if (!residuary.every(([froude, drag], i) => drag >= 0 && (i === 0 || froude > residuary[i - 1]![0]))) return 'its table of wave drag needs rising Froude numbers and no negative drag';
   const h = work(def, load, water);
   const pushOverKeel = h.pushHeight + draught;
   if (pushOverKeel < 0 || pushOverKeel > draught) return `gm ${def.gm} m and kg ${def.kg} m put the push of the water ${pushOverKeel.toFixed(1)} m over the keel, outside the ${draught} m she draws`;

@@ -45,7 +45,7 @@ function berth(name: string, gap: number, askew: number, pier = PIER): Berthing 
     const most = Math.max(0, ...s.pressed);
     if (touched === 0 && most > 0) touched = s.v.x;
     pressed = Math.max(pressed, most * pier.fender.k);
-    return mayMoor(lie, s.motion);
+    return mayMoor(s.hull, lie, s.motion);
   }, 1200);
   return { ship: s, lie, touched, took, pressed };
 }
@@ -85,9 +85,10 @@ describe('docking with the harbour\'s tugs', () => {
     const sill = v3.add(still.p, quat.rotate(still.q, { ...brow, z: brow.z - s.hull.massHeight }));
     let moves = 0;
     let first = true;
+    let swings = true;
     for (; s.t < from + 600; s.t += DT) {
       const pose = swell();
-      addSwing(s.hull, swing, s.t - from, pose);
+      swings &&= addSwing(s.hull, swing, s.t - from, pose);
       const was = s.deck(brow);
       s.place(still, v3.zero(), pose);
       if (first) expect(v3.dist(s.deck(brow), was)).toBeLessThan(0.001);
@@ -138,19 +139,23 @@ describe('a ship on the fenders', () => {
     expect(Math.abs(s.v.x)).toBeLessThan(0.15);
   });
 
-  it('may not make fast while she comes on, lies askew or has one fender alone', () => {
+  it('may not make fast while she comes on, still turns, lies askew or has one fender alone', () => {
     const s = new Ship('fleet-carrier');
     s.pier = PIER;
     const lie: Alongside = { fenders: 0, gap: 0, angle: 0 };
-    const at = (x: number, y: number, askew: number, speed: number): boolean => {
+    const at = (x: number, y: number, askew: number, speed: number, turning = 0): boolean => {
       s.p = { x: -s.hull.def.waterline.beam / 2 - x, y, z: s.hull.massHeight };
       s.q = quat.fromAxisAngle(v3.unitZ(), askew * DEG);
       s.v = { x: speed, y: 0, z: 0 };
-      return mayMoor(alongside(s.hull, s.look(), s.pierLine(), 4, lie), s.motion);
+      s.w = { x: 0, y: 0, z: turning * DEG };
+      return mayMoor(s.hull, alongside(s.hull, s.look(), s.pierLine(), 4, lie), s.motion);
     };
     expect(at(0.3, 0, 0, 0.05)).toBe(true);
     expect(at(0.3, 0, 180, 0.05)).toBe(true);
     expect(at(0.3, 0, 0, 0.3)).toBe(false);
+    // Her middle is at rest and her bow comes on at 0.8 m/s.
+    expect(at(0.3, 0, 0, 0, 0.3)).toBe(false);
+    expect(at(0.3, 0, 0, 0, -0.3)).toBe(false);
     expect(at(5, 0, 0, 0)).toBe(false);
     expect(at(0.3, 0, 3, 0)).toBe(false);
     expect(at(0.3, 200, 0, 0)).toBe(false);

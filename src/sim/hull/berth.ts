@@ -93,12 +93,15 @@ export function alongside(hull: Hull, at: HullMotion, line: FenderLine, count: n
   return out;
 }
 
-/** Slower than this, nearer than this and straighter than this her lines go fast. */
+/** Slower than this from bow to stern, nearer than this and straighter than this her lines go fast. */
 const MOOR_SPEED = 0.15;
 const MOOR_GAP = 1;
 const MOOR_ANGLE = 2 * DEG;
 const MOOR_FENDERS = 2;
 
 /** Whether the lines may be made fast (her engines at stop: the caller knows). */
-export const mayMoor = (lie: Alongside, at: HullMotion): boolean =>
-  lie.fenders >= MOOR_FENDERS && lie.gap < MOOR_GAP && Math.abs(lie.angle) < MOOR_ANGLE && Math.hypot(at.v.x, at.v.y) < MOOR_SPEED;
+export function mayMoor(hull: Hull, lie: Alongside, at: HullMotion): boolean {
+  // The faster of her ends: a ship that still turns has a bow under way.
+  const aside = Math.abs(at.v.x) + Math.abs(at.w.z) * 0.5 * hull.def.waterline.length;
+  return lie.fenders >= MOOR_FENDERS && lie.gap < MOOR_GAP && Math.abs(lie.angle) < MOOR_ANGLE && Math.hypot(aside, at.v.y) < MOOR_SPEED;
+}

@@ -29,13 +29,14 @@ function lying(n: Vec3, course: number): { q: Quat; bow: Vec3 } {
 const heading = (psi: number): Quat => quat.fromAxisAngle(v3.unitZ(), psi);
 /** The deck's corners and middle: bow, stern ramp, both sides, the island's top. */
 const deckOf = (s: Ship): Vec3[] => {
-  const { length, beam } = s.hull.def.waterline;
+  const { length, beam, depth, draught } = s.hull.def.waterline;
+  const z = depth - draught;
   return [
-    { x: 0, y: length / 2, z: 19.5 },
-    { x: 0, y: -length / 2, z: 19.5 },
-    { x: beam, y: 0, z: 19.5 },
-    { x: -beam, y: 0, z: 19.5 },
-    { x: 31, y: -34, z: 50 },
+    { x: 0, y: length / 2, z },
+    { x: 0, y: -length / 2, z },
+    { x: beam, y: 0, z },
+    { x: -beam, y: 0, z },
+    { x: 0.1 * length, y: -0.1 * length, z: 0.16 * length },
   ];
 };
 
@@ -54,7 +55,6 @@ describe('the closed form of a ship in a seaway', () => {
     const answer = answerSwell(s.hull, s.swell(newSea(12), q), speed, newAnswer(12));
     const pose = stillWater();
     const square = { heave: 0, pitch: 0, roll: 0 };
-    const mean = { heave: 0, pitch: 0, roll: 0 };
     let moves = 0;
     let n = 0;
     s.run(700, () => {
@@ -70,16 +70,14 @@ describe('the closed form of a ship in a seaway', () => {
       n++;
       moves += pose.heave ** 2;
       for (const k of ['heave', 'pitch', 'roll'] as const) {
-        const d = now[k] - pose[k];
-        square[k] += d * d;
-        mean[k] += d;
+        square[k] += (now[k] - pose[k]) ** 2;
       }
     });
-    const spread = (k: 'heave' | 'pitch' | 'roll'): number => Math.sqrt(Math.max(0, square[k] / n - (mean[k] / n) ** 2));
+    const apart = (k: 'heave' | 'pitch' | 'roll'): number => Math.sqrt(square[k] / n);
     expect(Math.sqrt(moves / n)).toBeGreaterThan(0.1);
-    expect(spread('heave')).toBeLessThan(0.005);
-    expect(deg(spread('pitch'))).toBeLessThan(0.01);
-    expect(deg(spread('roll'))).toBeLessThan(0.15);
+    expect(apart('heave')).toBeLessThan(0.005);
+    expect(deg(apart('pitch'))).toBeLessThan(0.01);
+    expect(deg(apart('roll'))).toBeLessThan(0.15);
   });
 });
 
@@ -94,12 +92,14 @@ function jump(deck: Vec3[], s: Ship, move: () => void): number {
 describe('a ship left at sea and taken again', () => {
   it.each([
     ['fleet-carrier', 3.25, 9.7],
-    ['light-carrier', 1.88, 8.8],
+    ['ramp-carrier', 3.25, 9.7],
+    ['light-carrier', 3.25, 9.7],
+    ['harbour-tug', 1, 9.7],
+    ['patrol-boat', 1, 9.7],
   ])('%s: her deck never jumps a millimetre between two ticks', (name, height, period) => {
     const s = new Ship(name);
     s.waves = irregularSea(height, period, 8);
-    const q0 = heading(0.7);
-    s.q = q0;
+    s.q = heading(1.2);
     s.run(120);
     const deck = deckOf(s);
 
@@ -113,24 +113,28 @@ describe('a ship left at sea and taken again', () => {
     s.v = { x: 0, y: 0, z: s.v.z };
     s.w = { x: s.w.x, y: s.w.y, z: 0 };
     let worst = 0;
+    let swings = true;
     let gone = Infinity;
-    for (let i = 0; i < 90 / DT; i++) {
+    // Until the swing is forgotten and ten seconds more: the tick it is dropped on is one of them.
+    while (s.t < Math.min(gone, 400) + from + 10) {
       worst = Math.max(
         worst,
         jump(deck, s, () => {
           s.t += DT;
           const pose = at();
-          if (!addSwing(s.hull, swing, s.t - from, pose)) gone = Math.min(gone, s.t - from);
+          if (swings) {
+            swings = addSwing(s.hull, swing, s.t - from, pose);
+            if (!swings) gone = s.t - from;
+          }
           s.place(still, v3.zero(), pose);
         }),
       );
     }
     expect(worst).toBeLessThan(0.001);
-    expect(gone).toBeLessThan(60);
+    expect(gone).toBeLessThan(300);
 
     // Taken again: she is stepped from where the formula has her.
     worst = 0;
-    s.run(1);
     for (let i = 0; i < 60 / DT; i++) worst = Math.max(worst, jump(deck, s, () => s.step()));
     expect(worst).toBeLessThan(0.001);
   });

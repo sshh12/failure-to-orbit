@@ -32,6 +32,16 @@ describe('a hull\'s file', () => {
     expect(changed('patrol-boat', (d) => (d.columns = [1, 4]))).toMatch(/columns/);
   });
 
+  it('is refused when the water would push her on instead of slowing her', () => {
+    expect(changed('patrol-boat', (d) => (d.damping.heave = -1))).toMatch(/damping in heave, pitch and roll/);
+    expect(changed('patrol-boat', (d) => (d.damping.roll = 0))).toMatch(/damping in heave, pitch and roll/);
+    expect(changed('patrol-boat', (d) => (d.damping.rollQuadratic = -2))).toMatch(/growth of its roll damping/);
+    expect(changed('patrol-boat', (d) => (d.hullForce.crossFlowCd = -0.8))).toMatch(/cross-flow drag/);
+    expect(changed('patrol-boat', (d) => (d.yawRadius = 0))).toMatch(/yaw radius of 0/);
+    expect(changed('patrol-boat', (d) => (d.residuary = []))).toMatch(/wave drag is empty/);
+    expect(changed('patrol-boat', (d) => d.residuary.reverse())).toMatch(/rising Froude numbers/);
+  });
+
   it('gives the same ship whether her inertia comes from her lines or from her parts', () => {
     const { def, mass } = hullFile('fleet-carrier');
     const lines = buildHull(def, { mass }, SEA_WATER);
