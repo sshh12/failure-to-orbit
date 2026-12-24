@@ -42,6 +42,7 @@ import { add, fresh, type Rec, relist, remove, settle, tierOf } from './members'
 import { applyOp, applyReported, checksumOf } from './ops';
 import { contactTolerance, inContact, outcomeLost, outcomePending, replicaLost } from './outcomes';
 import { refreshMargins, setCapture, setClearing, setNascent } from './pairs';
+import { wakeUnsupported } from './rest';
 import { anchor, checkReference, environmentOf, stateOf, sunToEnv } from './reference';
 import { emptyReport } from './report';
 import type { Seat } from './seats';
@@ -413,6 +414,10 @@ export class IslandImpl implements Island {
 
   refreshMargins(): void {
     refreshMargins(this);
+  }
+
+  refreshSupports(): void {
+    wakeUnsupported(this);
   }
 
   thresholdWatch(): boolean {

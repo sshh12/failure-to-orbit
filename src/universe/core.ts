@@ -24,7 +24,7 @@ import { changedBeyondState, collectState, loadState } from './persist';
 import type { Footing } from './footprint';
 import { TPS, VesselRec, ticksOf, type AccountRec, type ClockRec, type Craft, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PadRec, type PendingPrompt, type PilotRec, type QueueEntry, type VehicleFacts } from './records';
 import { RestingIndex } from './resting';
-import { timerDue, type TimerArg } from './timers';
+import { timerDue, timerWakes, type TimerArg } from './timers';
 
 /** Entries of `shellLog` kept (a cache bound, not a rule: a kept screening that is older is made again). */
 const SHELL_LOG_KEPT = 4096;
@@ -682,6 +682,13 @@ export class UniverseCore {
   nextDueUpMs(): number | null {
     while (this.timers.length > 0 && this.timers[0]!.cancelled) this.popTimer();
     return this.timers[0]?.upMs ?? null;
+  }
+
+  /** The earliest timer a sleeping server gets up for (`timerKind`): its up-time and its kind; null when none is armed. */
+  nextWaking(): { upMs: number; kind: string } | null {
+    let first: Timer | null = null;
+    for (const t of this.timerByKey.values()) if (timerWakes(t.kind) && (first === null || t.upMs < first.upMs)) first = t;
+    return first && { upMs: first.upMs, kind: first.kind };
   }
 
   /** True when a timer is due at the injected up-time: `run` would do something (a host asks before it settles after every step). */

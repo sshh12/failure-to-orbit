@@ -288,4 +288,4 @@ const SEND_HOME = timerKind('sendHome', (u, accountId: string, after: string | n
     const ships = came.filter((rec) => u.ownersOf(rec).includes(owner) && hasCraft(u, rec));
     if (ships.length > 0) u.effect({ kind: 'notice', accountIds: [owner], notice: 'info', text: `Back in the present: ${ships.map((rec) => shipText(u, rec.id)).join(', ')}`, vesselIds: ships.map((rec) => rec.id), untilUpMs: null });
   }
-});
+}, false);

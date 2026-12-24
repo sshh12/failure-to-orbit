@@ -963,12 +963,12 @@ const QUEUE_DUE = timerKind('queueDue', (u, siteId: string, clockId: string) => 
   // (The range looks at its pads from an island that flies near them: with nobody flying, whoever waits has it look.)
   recoverResting(u);
   serveQueue(u, siteId, clockId);
-});
+}, false);
 const PAD_HOLD = timerKind('padHold', intervalTimer((u, pad, interval) => {
   if (interval.phase === 'reserved') rollBack(u, pad, interval, 'The pad was held for you and you did not fly to it');
   // (A booking whose ground the host never said warm is seated as the ground stands: request universe-directory-45.)
   else if (interval.phase === 'warming') seatWarmed(u, pad, interval);
-}));
+}), false);
 
 /** Tell the host to warm the ground under `pad` (the effect `padWarm`). */
 function tellWarm(u: UniverseCore, pad: PadRec): void {
@@ -979,18 +979,18 @@ function tellWarm(u: UniverseCore, pad: PadRec): void {
 export function tellWarming(u: UniverseCore): void {
   for (const pad of u.pads.values()) if (pad.timetable.intervals.some((i) => i.phase === 'warming')) tellWarm(u, pad);
 }
-export const PAD_STAY = timerKind('padStay', intervalTimer((u, pad, interval) => (interval.phase === 'prepared' ? preparedDue(u, pad, interval) : stayDue(u, pad, interval))));
+export const PAD_STAY = timerKind('padStay', intervalTimer((u, pad, interval) => (interval.phase === 'prepared' ? preparedDue(u, pad, interval) : stayDue(u, pad, interval))), false);
 const PAD_STAY_UP = timerKind('padStayUp', intervalTimer((u, pad, interval) => {
   if (interval.phase === 'occupied') stayOver(u, pad, interval);
-}));
-const PAD_SAFING = timerKind('padSafing', intervalTimer((u, pad, interval) => finishSafing(u, pad, interval)));
+}), false);
+const PAD_SAFING = timerKind('padSafing', intervalTimer((u, pad, interval) => finishSafing(u, pad, interval)), false);
 const PAD_GRACE = timerKind('padGrace', intervalTimer((u, pad, interval) => {
   const accountId = interval.accountId;
   if (accountId !== null && u.pilot(accountId)?.connected) return;
   const rec = interval.vesselId !== null ? u.vessels.get(interval.vesselId) : undefined;
   if (rec && !standsOnPad(rec)) return;
   if (interval.phase === 'reserved') rollBack(u, pad, interval, 'Disconnected on the pad');
-}));
+}), false);
 
 function endInterval(u: UniverseCore, pad: PadRec, interval: PadInterval, tick: number, reason: 'cleared' | 'rolledBack' | 'safed'): void {
   pad.timetable.setEnd(interval, Math.max(interval.fromTick, tick));

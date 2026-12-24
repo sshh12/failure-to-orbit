@@ -1410,7 +1410,7 @@ export class UniverseHost {
     return { far, object };
   }
 
-  private inAir(bodyId: string, r: Vec3, ut: number): boolean {
+  inAir(bodyId: string, r: Vec3, ut: number): boolean {
     const atm = this.frames.base(bodyId).def.atmosphere;
     return atm !== null && atm !== undefined && this.frames.altitudeAt(bodyId, r, ut) < atm.simTop;
   }
@@ -1987,7 +1987,7 @@ export class UniverseHost {
         return;
       }
       case 'home': {
-        this.bringHome(e.vesselId, e.fromTick, e.tick);
+        this.bringHome(e.vesselId, e.fromTick, e.tick, e.turned === true);
         return;
       }
       case 'islandInput': {
@@ -2257,9 +2257,10 @@ export class UniverseHost {
   /**
    * A parked vessel is held at the live clock's tick again, `fromTick - tick` earlier than it stood. One held on its body goes
    * where the ground was; one on an orbit is set on its row's state, the same conic earlier. What it counts in its own time
-   * (its age, the ticks its craft joined at) stays what it was.
+   * (its age, the ticks its craft joined at) stays what it was. One that waited BEHIND that tick is set on its row's state
+   * likewise (`turned`: with its body, attitude and all), and the time of its wait has passed for it.
    */
-  private bringHome(vesselId: string, fromTick: number, tick: number): void {
+  private bringHome(vesselId: string, fromTick: number, tick: number, turned: boolean): void {
     const rec = this.u.vessels.get(vesselId);
     const held = this.farObject(vesselId);
     const at = held ?? (rec ? this.load(rec) : null);
@@ -2267,9 +2268,10 @@ export class UniverseHost {
     const o = at.object;
     const { vessel, bodyId } = o;
     for (const c of vessel.crafts) c.joinedTick = rec.crafts.find((x) => x.craftId === c.craftId)?.joinedTick ?? c.joinedTick;
+    if (turned) vessel.q = quat.normalize(quat.mul(quat.mul(this.frames.orientAt(bodyId, tick / TPS), quat.conj(this.frames.orientAt(bodyId, fromTick / TPS))), vessel.q));
     if (vessel.hold === null) setFromCom(vessel, { x: rec.x, y: rec.y, z: rec.z }, { x: rec.vx, y: rec.vy, z: rec.vz });
     // (One the host held nowhere was made at its row's head, which is the live tick already: `load`.)
-    const bornTick = held ? o.bornTick - (fromTick - tick) : o.bornTick;
+    const bornTick = held && fromTick > tick ? o.bornTick - (fromTick - tick) : o.bornTick;
     // (Held here before it is let go there: the ground of an away body is not given back in between.)
     const now = this.hold(vessel, bodyId, tick, this.u.live.id, { bornTick, revision: o.revision + 1 });
     at.far.discard(o);
@@ -4157,8 +4159,11 @@ export class UniverseHost {
     return best;
   }
 
-  /** A member that has parted leaves its island, as far as the directory and the far set take it. True when it left. */
-  private part(h: HostedIsland, far: FarSet, m: IslandMember): boolean {
+  /**
+   * A member that has parted leaves its island, as far as the directory and the far set take it. True when it left. `waits`: a
+   * ship in the air leaves too, and its flight waits for somebody (`fates.fatesGoOn`).
+   */
+  private part(h: HostedIsland, far: FarSet, m: IslandMember, waits = false): boolean {
     const u = this.u;
     const island = h.island;
     const v = m.vessel;
@@ -4185,18 +4190,53 @@ export class UniverseHost {
     } else {
       const com = v3.add(s.r, quat.rotate(v.q, v.mp.com));
       // Debris in the air goes on in the Reduced tier; a ship in the air stays, at full fidelity.
-      if (this.inAir(island.bodyId, com, island.ut)) ok = far.reducible(v) ? u.holder.toReduced(id, true, epoch) : false;
+      const flies = this.inAir(island.bodyId, com, island.ut);
+      if (flies && (far.reducible(v) || !waits)) ok = far.reducible(v) && u.holder.toReduced(id, true, epoch);
       // A SHIP AT ITS HORIZON STAYS TOO (U13): the island the directory opened for its fate stands at the last whole
       // tick before the air, where the ship is "not in the air" yet. Let go there it is passive, its fate begins at
       // once in the next island, and no island ever flies it (`Universe.atHorizon` reads the chain the fate starts by).
-      else if (u.atHorizon(id, island.tick)) ok = false;
+      else if (!waits && u.atHorizon(id, island.tick)) ok = false;
       else {
         settleRow();
-        ok = u.holder.toPassive(id, epoch);
+        ok = u.holder.toPassive(id, epoch, waits);
       }
     }
     this.drain();
     return ok;
+  }
+
+  /**
+   * MEMBERS PUT TO REST ON THEIR BODY, WHATEVER STILL MOVES ON THEM (./host/forcedRest.ts): held as ones that fell asleep
+   * there. All of them before the first leaves the island (`park`): each row says which of the others carries it.
+   */
+  still(h: HostedIsland, vesselIds: readonly string[]): void {
+    const { island } = h;
+    const turned = this.frames.orientAt(island.bodyId, island.ut);
+    for (const id of vesselIds) {
+      const v = island.member(id)!.vessel;
+      if (v.hold !== null) continue;
+      v.hold = 'asleep';
+      v.surface = 'landed';
+      v.anchor = { rFixed: quat.rotateInv(turned, island.stateOf(id)!.r), qFixed: quat.normalize(quat.mul(quat.conj(turned), v.q)) };
+    }
+    island.refreshSupports();
+    this.reportStill(h, vesselIds);
+  }
+
+  /** The rows of members on which nothing acts from here, whatever the island says. */
+  private reportStill(h: HostedIsland, vesselIds: readonly string[]): void {
+    this.u.holder.report(h.id, this.epochOf(h.id), h.island.tick, vesselIds.map((id) => ({ ...this.reportOf(h.island, h.island.member(id)!, false), integrated: false, inContact: false, softCapture: false })));
+  }
+
+  /**
+   * A MEMBER LEAVES ITS ISLAND WHERE IT IS: held on its body (`still`), let go on its conic, or, `waits`, left in the air until
+   * somebody is there. The row is told first that nothing acts on it. True when it left the island.
+   */
+  park(h: HostedIsland, vesselId: string, waits = false): boolean {
+    const m = h.island.member(vesselId);
+    if (!m) return false;
+    this.reportStill(h, [vesselId]);
+    return this.part(h, this.far(h.clockId), m, waits);
   }
 
   /** The Reduced pieces of a clock, told to the directory at `tick`: where each is, and which have left the air on a coast. */

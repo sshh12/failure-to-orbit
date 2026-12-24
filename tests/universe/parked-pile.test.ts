@@ -7,6 +7,7 @@ import { createIsland } from '@/sim/island';
 import type { Vessel } from '@/sim/vessel';
 import { box, truck, yardSetup } from '../unit/docking/stacks';
 import { loadLibrary, setup } from '../unit/sim-island/helpers';
+import { Restless } from '@/universe/host/forcedRest';
 import { padsOf } from '@/universe/pads';
 import { DAY, EPOCH, pick, TPS } from './fixtures';
 import { hostRig, type HostRig } from './hostRig';
@@ -131,6 +132,36 @@ describe('a truck parked with two containers asleep on it', () => {
       expect(left.map(height)).toEqual(now);
       host.dispose();
     });
+
+  it('a pile that would not come to rest is put to rest as one: what stood on the container that is gone comes down', async () => {
+    const ids = ['b-truck', 'm-low', 'z-top'] as const;
+    const w = await yard('moon', ids);
+    const { u, host } = w.rg;
+    w.rg.seat('ann', 'b-truck');
+    await w.rg.fly(1);
+    for (const id of ids) {
+      const v = host.vesselOf(id)!.vessel;
+      v.hold = null;
+      v.anchor = null;
+      v.restTimer = 0;
+    }
+    await w.rg.fly(1);
+    expect(w.holds()).toEqual([null, null, null]);
+    u.leave('ann');
+    expect(new Restless().look(host, { restS: 0, allS: 7200 }).map((v) => `${v.vesselId} ${v.now}`).sort()).toEqual(ids.map((id) => `${id} held`));
+    expect(w.rg.island('b-truck')).toBeNull();
+    expect(w.holds()).toEqual(HOLDS);
+    const height = (id: string): number => v3.len(host.vesselOf(id)!.vessel.anchor!.rFixed);
+    const was = height('z-top');
+    u.remove('m-low', 'recovered', true);
+    host.settle();
+    await w.rg.fly(1);
+    w.put(w.beside(), 'bob');
+    w.rg.seat('bob', 'a-beside');
+    await w.rg.fly(12);
+    expect(was - height('z-top')).toBeCloseTo(2.52, 0);
+    host.dispose();
+  });
 
   it('a truck whose stand is gone comes down as its own pilot boards it', async () => {
     const w = await yard('moon', ['a-low', 'm-mid', 'z-truck']);

@@ -947,15 +947,15 @@ function tellPrompts(u: UniverseCore, accountId: string, proposalId: string): vo
 }
 
 /** The ready-check of a proposal, of an advance and of a link or meet request ran out. */
-const PROPOSAL_LAPSED = timerKind('proposalLapsed', (u, clockId: string, proposalId: string) => resolveProposal(u, clockId, proposalId, true));
-const ADVANCE_LAPSED = timerKind('advanceLapsed', (u, groupId: string, proposalId: string) => resolveAdvance(u, groupId, proposalId, true));
+const PROPOSAL_LAPSED = timerKind('proposalLapsed', (u, clockId: string, proposalId: string) => resolveProposal(u, clockId, proposalId, true), false);
+const ADVANCE_LAPSED = timerKind('advanceLapsed', (u, groupId: string, proposalId: string) => resolveAdvance(u, groupId, proposalId, true), false);
 const PROMPT_LAPSED = timerKind('promptLapsed', (u, id: string, from: string, to: string) => {
   const open = u.pendingLinks.get(id);
   if (!open) return;
   u.pendingLinks.delete(id);
   promptEnded(u, from, to, open.invite === true);
   tellPrompts(u, to, id);
-});
+}, false);
 
 /** Open a prompt of `from` to `to`: it lapses after the ready-check time, an invitation after its own. */
 function openPrompt(u: UniverseCore, id: string, from: string, to: string, meetTick: number | null, clockId: string, invite = false): void {

@@ -125,6 +125,17 @@ clients as `/packs.json`, and `/status.json` states each set's content hash. To 
 | Seal credentials | `provision.mjs seal`: irreversible, and then nobody can read them back |
 | New key for `dumps` | `node deploy/railway/rotate-dumps.mjs` (also renews the Modal secret) |
 
+**The sleeping game.** With nobody online and nothing in flight for ten minutes the game ends the part of itself that holds the
+universe (`sleep` in the log) and keeps its sockets, its lease and its clock. It is back (`wake`) for a socket, for a page that asks
+`GET /wake` when it is opened, for an operator's seeding, and by itself a minute before anything falls due that needs it: a parked
+ship that meets the air. Parked ships coast on meanwhile and no time is lost. `/ops` does not wake it; its first lines say the level, the
+memory awake and asleep, and the last wake. Look into `asleep-memory` (over 200 MB asleep), a `wake` with `slow` (over 6 s) and
+`awake-without-people` (every hour that nobody is there and something moves, with what it is). With nobody there, a ship that is on the
+ground and will not rest for 15 minutes is put to rest where it stands. One that still moves after two hours is put to rest too: in
+the last of the air it waits where it is, and flies on when somebody connects. `forced-rest` names the ship: a `module` in the line is
+a fault of that part; without one nothing is broken, the ship had only gone on for too long.
+Leave Railway's own app sleeping off: it would stop the clock.
+
 **An update, step by step.** `deploy` waits, and exits 1 with the log's address when the new process does not run; stop there: the
 old one still does. The page goes first: a page asks the game which version it runs and reloads once into whatever `shell`
 serves, so the new page has to be there when the new game answers. In between, open pages play on, and a new visitor reads
@@ -160,6 +171,8 @@ tell the player instead.
 | `ACCOUNTS_PER_ADDRESS_HOUR`, `ACCOUNTS_PER_ADDRESS_BURST` | game | New accounts from one address: 30 an hour, 20 at once (two thirds of the first, if unset) |
 | `TRUSTED_PROXIES=edge` | game, shell | The client's address is Railway's `X-Real-IP`; per-address limits count on it |
 | `OPS_TOKEN` | game | The operator's door, at least 16 characters |
+| `IDLE_LEVEL`, `IDLE_RELEASE_S`, `IDLE_AFTER_TIMER_S` | game | `light` sleeps with nobody there, `warm` only lets the ground go; after 600 s, or 60 s where a due time woke it and nobody came |
+| `FORCED_REST_S`, `FORCED_REST_ALL_S` | game | With nobody there, a ship on the ground that will not rest for this long is put to rest (900), then one that still moves at all (7200) |
 | `MIRROR_BASE`, `MIRROR_MODE`, `MIRROR_SLICE_BYTES` | game | The shell's mirror as the pack list names it |
 | `TILE_CACHE_MB`, `TILE_STORE_MB`, `TILE_STORE_MAX_MB` | game | Pack bytes on disk (1024), decoded tiles kept in memory (256), and how far that may grow while many land at once (768); it is given back when they are done. A landing on a moon nobody else is at takes about 27 MB |
 | `ENDPOINT_GATE`, `ENDPOINT_API`, `ENDPOINT_PUB` | shell | Where the page finds the game; the gate is `wss://` |

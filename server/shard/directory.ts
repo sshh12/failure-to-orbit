@@ -93,6 +93,11 @@ export class PassTime implements UniverseTimeSource {
     return this.up;
   }
 
+  /** Up-time at this instant, however long the pass has taken: what the process sets its own clock by. */
+  instantMs(): number {
+    return this.stopped ?? Math.floor(this.base + (this.now() - this.t0));
+  }
+
   wallMs(): number {
     return this.wallNow;
   }
@@ -163,8 +168,8 @@ export interface DirectoryDoor {
   /** The session's ships are sent with its next second (a seat changed). */
   shipsDue(session: number): void;
 
-  /** The start: what the store held (null: a new universe) and the pilots' last durable input numbers. Up-time goes on from the store's. */
-  begin(stored: StoredUniverse | null, inputs: readonly SessionInput[]): void;
+  /** The start: what the store held (null: a new universe) and the pilots' last durable input numbers. Up-time goes on from the store's, or from `upMs` where it never stood. */
+  begin(stored: StoredUniverse | null, inputs: readonly SessionInput[], upMs?: number): void;
   /** The universe is made: new, or restored of what `begin` was handed. */
   makeUniverse(): void;
   restarted(buildChanged: boolean): number;
@@ -208,6 +213,7 @@ export interface DirectoryDoor {
   flushOut(now: boolean): boolean;
 
   nextDueUpMs(): number | null;
+  nextWaking(): { upMs: number; kind: string } | null;
   /**
    * WHAT EVERY SESSION IS SENT OF THIS PASS, in the order given: each one's island part joined with the
    * directory's, its frame assembled and said. It stops at the first session whose account's ships are due and
@@ -352,11 +358,11 @@ export class DirectoryCore implements DirectoryDoor {
 
   // ------------------------------------------------------------------------------------------ the start
 
-  begin(stored: StoredUniverse | null, inputs: readonly SessionInput[]): void {
+  begin(stored: StoredUniverse | null, inputs: readonly SessionInput[], upMs = stored?.upMs ?? 0): void {
     for (const i of inputs) this.lastInput.set(i.accountId, { session: i.session, seq: i.seq });
     this.rules = rulesOfSettings(this.deps.defs, this.deps.settings);
     this.stored = stored;
-    this.time.start(stored ? stored.upMs : 0);
+    this.time.start(upMs);
     if (stored) this.storage.durableSeq = stored.seq;
   }
 
@@ -601,6 +607,10 @@ export class DirectoryCore implements DirectoryDoor {
 
   nextDueUpMs(): number | null {
     return this.u.nextDueUpMs();
+  }
+
+  nextWaking(): { upMs: number; kind: string } | null {
+    return this.u.nextWaking();
   }
 
   tellAll(parts: readonly SessionPart[]): ShipsDue | null {

@@ -12,6 +12,7 @@ import type { CensusDocument, ClockState, FeedEvent, PadState, PresenceSummary, 
 import type { SeatResult } from '@/core/contracts/session';
 import type { StoredUniverse } from '@/core/contracts/universe';
 import type { TerrainWaitCounts } from '@/universe/host';
+import type { ForcedRest } from '@/universe/host/forcedRest';
 import type { SessionInput, StoreBatch } from '../db/store';
 import type { DecodeSweepReport } from '../shard/decodeSweep';
 import type { SetAsideRow } from '../shard/setAside';
@@ -21,7 +22,10 @@ export type ToShard =
   /** The directory holds the lease and has read the store: the shard makes its universe from it (null: a new one). */
   /** `inputs`: the pilots' last durable input numbers the store held (`SessionInput`; absent: none). */
   /** `foreignTails`: the islands whose journal after the last checkpoint another build wrote (it may replay to another state). */
-  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[] }
+  /** `upMs`: THE UNIVERSE SLEPT AND WAS NOT DOWN: its up-time went on where the process kept it and is this now. Nothing was interrupted: no outage, no clock that waits for its pilots. */
+  | { t: 'start'; stored: StoredUniverse | null; buildChanged: boolean; inputs?: SessionInput[]; foreignTails?: string[]; upMs?: number }
+  /** The isolate is to be ended (server/roles/idle.ts): `slept` when nothing holds the universe and no timer it would be woken for is due within `aheadMs`, else `awake`. After `slept` it does nothing more. */
+  | { t: 'sleep'; aheadMs: number }
   /** A socket passed the identity check (a new session, or a resume with `token`, which is the session's id in the universe). */
   | { t: 'open'; session: number; accountId: string; callsign: string; token: string; resume: boolean }
   /** Client messages of a session the gateway's session layer accepted, as one frame of the wire codec. */
@@ -199,6 +203,12 @@ export interface ShardMetrics {
   ground: { awake: boolean; sites: string[]; wakes: number; rests: number; lastWakeMs: number; lastRestMs: number; lastSiteMs: number; sitesRefused: number; waiting: number; waits: TerrainWaitCounts };
   /** `budget`: what the store keeps; `ceiling`: how far it grows for what is pinned; `booked`: promised to landings and not pinned yet, bytes. */
   terrain: { tiles: number; bytes: number; charged: number; booked: number; budget: number; ceiling: number; memoBytes: number; bodies: Record<string, { state: string; bytes: number }> } | null;
+  /**
+   * WHAT KEEPS THE SERVER UP. `calmSinceUpMs`: up-time since when nothing has flown, nobody was connected and no flight was
+   * on a clock (null: something does); `aloneSinceUpMs`: since when nobody has been connected (null: somebody is); `holds`:
+   * what moves with nobody there, in words (null: nothing does, or somebody is there).
+   */
+  rest: { calmSinceUpMs: number | null; aloneSinceUpMs: number | null; holds: string | null };
   /** What the shard keeps per account (review 2's finding 9: each bounded by the reconnect grace past the account's last session): accounts with a map of lever samples, of commands, and accounts whose last session ended within the grace. */
   kept: { hostSeqs: number; hostCmds: number; accountsGone: number };
 }
@@ -242,6 +252,12 @@ export type FromShard =
   | { t: 'frozen'; seq: number; freezeMs: number; liveTick: number; islands: IslandLine[] }
   | { t: 'metrics'; metrics: ShardMetrics }
   | { t: 'answer'; id: number; data: unknown }
+  /** The answer to `sleep`: everything is in the batches up to `seq`; the timer the server is to be back for (its up-time and its kind), and the last public document of the universe, which stands until then. */
+  | { t: 'slept'; seq: number; upMs: number; wakes: { upMs: number; kind: string } | null; live: LiveAnswer }
+  /** The other answer to `sleep`: what holds the universe awake. */
+  | { t: 'awake'; why: string }
+  /** Nobody was there and these would not come to rest: they were put to rest where they are (src/universe/host/forcedRest.ts). */
+  | { t: 'forcedRest'; vessels: ForcedRest[] }
   /** The isolate has its library and the ground of the launch bodies: it can take the universe over at once (said once, before any `start` is answered). */
   | { t: 'prepared'; ms: number }
   /** A read of tiles has been under way for this long: said once a second meanwhile. The isolate's thread is alive (its start and its wake stand for the ground they need; a pass does not). */

@@ -59,6 +59,8 @@ export class ShardHost {
     const link = portLink<FromShard, ToShard>(worker, this.opts.timed);
     this.link = link;
     link.onBatch((messages) => {
+      // (What an isolate that was ended had still on its way is not the next one's.)
+      if (this.worker !== worker) return;
       for (const m of messages) this.opts.onMessage(m);
     });
     worker.on('error', (e) => this.opts.onMessage({ t: 'fatal', error: e.message }));

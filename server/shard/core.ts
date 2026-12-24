@@ -42,11 +42,11 @@ import { assembleVessel, structureOf, vesselBaseY, type Vessel } from '@/sim/ves
 import { analyzeVehicle } from '@/sim/vessel/analyze';
 import { CODEC_VERSION } from '@/sim/vessel/codec';
 import { restoreHost, UniverseHost, UnreadableRow, type HostOptions, type SeatInput } from '@/universe/host';
+import { Restless, restlessBy } from '@/universe/host/forcedRest';
 import { commandResultOf, controlsOfWire, islandNumber, IslandStream, shipFiguresOf, type SessionKey } from '@/universe/messages';
 import type { DirectoryPort, PortVessel } from '@/universe/port';
 import type { VehicleFacts } from '@/universe/records';
-import type { SessionInput } from '../db/store';
-import type { FromShard, IslandLine, ShardMetrics, ToShard } from '../link/messages';
+import type { FromShard, IslandLine, LiveAnswer, ShardMetrics, ToShard } from '../link/messages';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
 import { decodeSweep, type DecodeSweepReport, type RefusedRow } from './decodeSweep';
@@ -73,6 +73,9 @@ export interface ShardSettings {
   idleReleaseS: number;
   /** How long before the directory's earliest timer a resting shard has its ground back, s (6.2: "ready 60 s before it"). */
   readyAheadS: number;
+  /** With nobody connected, a vessel that is not in flight and will not rest for this long is put to rest where it is; after the second, one that still moves at all, s (absent: never). */
+  forcedRestS?: number;
+  forcedRestAllS?: number;
   /** The trailing lane's batch, ticks (`./lanes.ts`; it steps nothing in batches while `rules.time.lagCap` is 0, the default). */
   trailingBatchTicks: number;
   /** How often a connected pilot is sent its ships without a change of a seat, s (My Ships states the orbit): a deployment's setting (`SHIPS_EVERY_S`). */
@@ -150,6 +153,9 @@ interface Session {
   debrisTold: Set<string>;
 }
 
+/** How often a shard with nobody connected looks again for what will not come to rest, ms of up-time. */
+const RESTLESS_LOOK_MS = 10_000;
+
 const CONTROL_MS = (CONTROL_TICK_STEPS * 1000) / TICKS_PER_SECOND;
 const SLOW_VALUES = 24;
 /** How many long or late passes the metrics keep. */
@@ -219,6 +225,14 @@ export class ShardCore {
   private groundWaits = 0;
   /** Up-time since when nothing flies, nobody is connected and no vessel is on a clock; null while something is. */
   private quietSinceUp: number | null = null;
+  /** Up-time since when the server could sleep for all that is here (`calm`), and since when nobody has been connected. */
+  private calmSinceUp: number | null = null;
+  private aloneSinceUp: number | null = null;
+  private readonly restless = new Restless();
+  private restlessLookUp = -Infinity;
+  /** The process asked to end this isolate (`ToShard` `sleep`: how far ahead no timer may be due), and it was told that it may. */
+  private sleepAsked: number | null = null;
+  private slept = false;
   private readonly inbox: ToShard[] = [];
   private readonly sessions = new Map<number, Session>();
   private readonly byAccount = new Map<string, Session>();
@@ -259,6 +273,7 @@ export class ShardCore {
   private readonly spawnVehicles = new Map<string, string>();
   /** What the last report said of `idle` and `frozen` (a change of either is reported at once). */
   private saidIdle = false;
+  private saidCalm = false;
   private saidFrozen = false;
   /** An advance of this pass asked for its journal to be committed at once (`watch`), and how often one did. */
   private flushNowAsked = false;
@@ -537,14 +552,14 @@ export class ShardCore {
     return vessel;
   }
 
-  private async start(stored: StoredUniverse | null, buildChanged: boolean, inputs: readonly SessionInput[], foreignTails: readonly string[]): Promise<void> {
+  private async start({ stored, buildChanged, inputs = [], foreignTails = [], upMs }: Extract<ToShard, { t: 'start' }>): Promise<void> {
     const t0 = this.deps.now();
     const defs = this.deps.defs;
     const defsHash = hashLibrary(defs);
     this.system = createBodySystem(defs);
     this.rules = rulesOfSettings(defs, this.deps.settings);
     // (The pilots' last durable input numbers, up-time going on from the store's, the store's durable number: the directory's.)
-    this.dir.begin(stored, inputs);
+    this.dir.begin(stored, inputs, upMs);
     // A HOST OF A SHARED UNIVERSE (`HostOptions.shared`): it reads the rules' bound of an
     // island's work (`contact.islandWorkPerTick`, a bucket) and lands its islands on the canonical cut.
     const options = { terrain: this.deps.terrain, recordOps: true, shared: true, canonicalPose: canonicalPoseOp, checkpoints: this.deps.settings.cadence, materialise: (rec: PortVessel) => this.materialise(rec), warmPad: (pad: { siteId: string; padId: string }) => this.warmPadGround(pad) };
@@ -566,7 +581,9 @@ export class ShardCore {
       // drain's `frozen` is compared with. The restart itself is an input: every pilot's socket is lost.)
       restoredLines = this.islandLines();
       // The restart, said once (15.4): the outage, the resume window, every session's socket lost.
-      outageMs = this.dir.restarted(buildChanged);
+      // (A universe that slept was never down: what fell due meanwhile is done now, each at its own instant.)
+      if (upMs === undefined) outageMs = this.dir.restarted(buildChanged);
+      else this.dir.beginPass();
       this.host.settle();
     } else {
       this.host = new UniverseHost({ universe: this.port, ...options });
@@ -580,7 +597,7 @@ export class ShardCore {
     this.dir.tendStanding();
     this.started = true;
     const live = this.dir.liveClock();
-    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash, codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.time.upMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
+    this.say({ t: 'ready', restored: stored !== null, restoreMs: this.deps.now() - t0, outageMs, rules: this.rules, defsHash, codec: { vessel: CODEC_VERSION, island: ISLAND_CODEC_VERSION }, liveClock: live, upMs: this.dir.time.instantMs(), islands: restoredLines, restoredInexact: [...this.host.restoredInexact], sweep });
   }
 
   /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
@@ -1011,6 +1028,9 @@ export class ShardCore {
         }
         return;
       }
+      case 'sleep':
+        this.sleepAsked = m.aheadMs;
+        return;
       case 'freeze':
         // (Carried out when the islands of this pass stand at its up-time: `pass`.)
         if (!this.frozen) this.freezeAsked = m.reason;
@@ -1201,6 +1221,67 @@ export class ShardCore {
     return this.started && this.host.islands.size === 0 && this.sessions.size === 0 && this.ready.length === 0 && this.groundWaits === 0 && this.padWaits.length === 0 && !this.host.falling;
   }
 
+  /**
+   * The server could sleep for all that is here: nothing flies, nobody is connected, no flight is on a clock. (A parked ship
+   * whose path ends in the air is paced by a clock too: its fate is a timer, and the server is back for it.)
+   */
+  private get calm(): boolean {
+    if (!this.quiet) return false;
+    for (const clock of this.port.clocks.values()) for (const id of clock.vessels) if (this.flies(id)) return false;
+    return true;
+  }
+
+  private flies(vesselId: string): boolean {
+    const rec = this.port.vessels.get(vesselId);
+    return rec !== undefined && rec.clockId !== null && rec.status !== 'passive' && rec.status !== 'tombstone';
+  }
+
+  /** What keeps this shard from being calm, in words. */
+  private holds(): string {
+    const out: string[] = [];
+    if (this.sessions.size > 0) out.push(`${this.sessions.size} connected`);
+    for (const h of this.host.islands.values()) {
+      for (const m of h.island.members) {
+        const by = restlessBy(h.island, m.vessel);
+        out.push(`${m.vessel.name} (${m.vessel.id}): ${by.cause}${by.module === null ? '' : `, ${by.module} on ${by.parts.slice(0, 4).join(', ')}`}`);
+      }
+    }
+    for (const clock of this.port.clocks.values()) for (const id of clock.vessels) if (this.flies(id) && this.port.vessels.get(id)!.islandId === null) out.push(`${id} is ${this.port.vessels.get(id)!.status} on clock ${clock.id}`);
+    if (this.groundWaits > 0 || this.padWaits.length > 0 || this.ready.length > 0) out.push('a request waits for ground');
+    return out.length === 0 ? 'nothing that has a name' : out.slice(0, 8).join('; ');
+  }
+
+  /**
+   * NOBODY IS THERE AND SOMETHING STILL MOVES (src/universe/host/forcedRest.ts): put to rest, and named to the operator. The
+   * server then sleeps at once: it has been without anybody for longer than it waits for somebody.
+   */
+  private restlessPutToRest(up: number): void {
+    const { forcedRestS, forcedRestAllS } = this.deps.settings;
+    if (forcedRestS === undefined || this.frozen) return;
+    if (this.aloneSinceUp === null) return this.restless.forget();
+    if (this.calm || up - this.restlessLookUp < RESTLESS_LOOK_MS) return;
+    this.restlessLookUp = up;
+    const vessels = this.restless.look(this.host, { restS: forcedRestS, allS: forcedRestAllS ?? Infinity });
+    if (vessels.length === 0) return;
+    for (const v of vessels) this.deps.log('forced-rest', { ...v });
+    this.say({ t: 'forcedRest', vessels });
+    this.port.flush(true);
+    if (this.calm) this.calmSinceUp = this.aloneSinceUp;
+  }
+
+  /** The answer to `sleep`: when nothing holds the universe its last batch is the last word of this isolate. */
+  private async answerSleep(aheadMs: number, up: number): Promise<void> {
+    const wakes = this.dir.nextWaking();
+    const why = this.frozen ? 'the clocks stand' : !this.calm || this.inbox.length > 0 ? this.holds() : wakes !== null && wakes.upMs - up <= aheadMs ? `${wakes.kind} is due in ${Math.round((wakes.upMs - up) / 1000)} s` : null;
+    if (why !== null) return this.say({ t: 'awake', why });
+    // (An isolate ended with its ground still loaded leaves some of that memory with the process, now and then hundreds of MB.)
+    if (this.ground.awake) await this.ground.rest();
+    // (Without the expiry sweep: it runs before the first document of a universe that is awake.)
+    const live = this.dir.document('live', true) as LiveAnswer;
+    this.say({ t: 'slept', seq: this.port.flush(true), upMs: up, wakes, live });
+    this.slept = true;
+  }
+
   /** The shard rests (6.2, the warm level): only the launch bodies' pyramids are resident, and nothing is stepped. */
   get resting(): boolean {
     return this.started && !this.ground.awake;
@@ -1245,10 +1326,13 @@ export class ShardCore {
       const first = this.inbox.findIndex((m) => m.t === 'start');
       if (first < 0) return Infinity;
       const [m] = this.inbox.splice(first, 1) as [Extract<ToShard, { t: 'start' }>];
-      await this.start(m.stored, m.buildChanged, m.inputs ?? [], m.foreignTails ?? []);
+      await this.start(m);
       this.flushOut();
       return 0;
     }
+    // (Its last batch has left: only the freeze of a drain that came at the same moment is still answered.)
+    if (this.slept && !this.inbox.some((m) => m.t === 'freeze')) return Infinity;
+    this.slept = false;
     // (Up-time and the wall clock are read once, where the directory stands, and stand for the pass.)
     this.dir.beginPass();
     const up = this.time.upMs();
@@ -1355,6 +1439,11 @@ export class ShardCore {
     if (parts.length > 0) for (let due = this.dir.tellAll(parts); due !== null; due = this.dir.tellShips(due.session, shipFiguresOf(this.host, due.ids)));
     this.totals.tellMs += this.deps.now() - tTell;
     this.dir.tickLines(this.stream.takeNews());
+    if (this.sessions.size > 0) this.aloneSinceUp = null;
+    else this.aloneSinceUp ??= up;
+    if (this.ground.awake) this.restlessPutToRest(up);
+    if (this.calm) this.calmSinceUp ??= up;
+    else this.calmSinceUp = null;
     // The heartbeat (the contract: a restored universe goes on from the up-time of the store's last batch).
     const beat = (this.idle ? this.deps.settings.idleHeartbeatS : 1) * 1000;
     if (!this.frozen && up - this.lastHeartbeatUp >= beat) {
@@ -1380,8 +1469,11 @@ export class ShardCore {
         }
       } else this.quietSinceUp = null;
     }
+    if (this.sleepAsked !== null) await this.answerSleep(this.sleepAsked, up);
+    this.sleepAsked = null;
     this.metrics(t0);
     this.flushOut();
+    if (this.slept) return Infinity;
     // (Frozen: nothing moves until it is told to; what arrived while this pass awaited is carried out at once.)
     if (this.frozen) return this.inbox.length > 0 ? 0 : Infinity;
     if (!this.idle) return Math.max(0, (Math.floor(up / CONTROL_MS) + 1) * CONTROL_MS - (this.time.upMs() + (this.deps.now() - t0)));
@@ -1407,15 +1499,18 @@ export class ShardCore {
     this.carried.clear();
     // A report a second, and AT ONCE WHEN THE SHARD GOES IDLE OR IS FROZEN (or leaves either): the process watches
     // for an isolate that has work and reports nothing (review 1, finding 14), and "has work" is the last report's word.
-    if (now - this.lastMetricsAt < 1000 && this.quiet === this.saidIdle && (this.frozen !== null) === this.saidFrozen) return;
+    const calm = this.calmSinceUp !== null;
+    if (now - this.lastMetricsAt < 1000 && this.quiet === this.saidIdle && calm === this.saidCalm && (this.frozen !== null) === this.saidFrozen) return;
     this.saidIdle = this.quiet;
+    this.saidCalm = calm;
     this.saidFrozen = this.frozen !== null;
     const span = this.lastMetricsAt === 0 ? 1000 : now - this.lastMetricsAt;
     const sorted = this.passMs.slice().sort((a, b) => a - b);
     const at = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
     const heap = process.memoryUsage();
     const metrics: ShardMetrics = {
-      upMs: this.time.upMs(),
+      // (Not the pass's: the process keeps this clock while the universe sleeps, and a pass that puts the ground to rest takes a second.)
+      upMs: this.dir.time.instantMs(),
       liveTick: this.port.liveTick(),
       islands: this.host.islands.size,
       sessions: this.sessions.size,
@@ -1438,6 +1533,7 @@ export class ShardCore {
       totals: { ...this.totals, passes: this.passes },
       ground: { awake: this.ground.awake, sites: this.ground.heldSites(), wakes: this.ground.counts.wakes, rests: this.ground.counts.rests, lastWakeMs: this.ground.counts.lastWakeMs, lastRestMs: this.ground.counts.lastRestMs, lastSiteMs: this.ground.counts.lastSiteMs, sitesRefused: this.ground.counts.sitesRefused, waiting: this.groundWaits, waits: { ...this.host.terrainWaits } },
       terrain: this.terrainAccount(),
+      rest: { calmSinceUpMs: this.calmSinceUp, aloneSinceUpMs: this.aloneSinceUp, holds: this.aloneSinceUp !== null && !calm ? this.holds() : null },
       kept: { hostSeqs: this.hostSeqs.size, hostCmds: this.hostCmds.size, accountsGone: this.accountsGone.size },
     };
     this.say({ t: 'metrics', metrics });

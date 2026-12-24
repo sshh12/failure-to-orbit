@@ -294,7 +294,7 @@ const STANDING_DUE = timerKind('standingDue', (u, padKey: string) => {
   // What else keeps it off the pad ends with a pad that frees, and that calls it again (`standingLater`).
   if (!takesReady(u, pad) || !admitLaunch(u).ok) return;
   standReady(u, pad, null, u.defs.vehicles[standing.vehicle]?.name ?? standing.vehicle, facts, 'anyone', 'site');
-});
+}, false);
 
 /** A pad of a site came free: where the site keeps a vehicle standing and none does, the next one rolls out after a while. */
 export function standingLater(u: UniverseCore, freed: PadRec): void {

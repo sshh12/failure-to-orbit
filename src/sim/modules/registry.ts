@@ -333,6 +333,12 @@ export function modulesAfloat(vessel: Vessel, st: Structure, ut: number, events:
 
 export const modulesMoving = (st: Structure): boolean => having.moving.some((k) => k.moving(st)) || runsBusy(st);
 
+/** The kind whose modules move by themselves now, the first there is; null = none. */
+export function moduleMoving(st: Structure): ModuleType | null {
+  const kind = IN_ORDER.find((k) => k.set?.moving?.(st)) ?? st.runs.busy.find((r) => r.kind.busy!.now(r.def, r.state))?.kind;
+  return (kind?.type as ModuleType | undefined) ?? null;
+}
+
 // -------------------------------------------------------------------------- the vessel stepped, module by module
 
 /** Where a control channel of a part stands: what the station that moves it says. */

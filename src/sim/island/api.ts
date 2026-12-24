@@ -960,6 +960,8 @@ export interface Island {
    * that changed the membership between two control ticks calls it once it is done.
    */
   refreshMargins(): void;
+  /** See now what the held members rest on (the island does it wherever a member may have been changed). A host that held members itself calls it once it is done. */
+  refreshSupports(): void;
 
   // ---- time
 
