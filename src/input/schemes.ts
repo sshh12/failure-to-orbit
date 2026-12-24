@@ -169,8 +169,9 @@ export function glassOf(mode: SchemeMode, has: ReadonlySet<string>, moves: (chan
   for (const s of mode.surfaces) if (use.get(s.slot) !== false) out.set(s.slot, { ...s, icon: null, act: null, sectors: [] });
   for (const a of mode.acts) {
     if (!a.touch || a.touch === 'sheet' || a.touch.includes('.') || (a.show && !has.has(a.show))) continue;
-    // The scheme's own word for the place stands above the act's.
-    out.set(a.touch, { slot: a.touch, kind: a.ring.length > 0 ? 'ring' : 'button', label: out.get(a.touch)?.label || a.label, icon: a.icon, act: a.act, sectors: a.ring.map(([, , label]) => label) });
+    // The scheme's own word for the place, and what stands there, are above the act's.
+    const surface = out.get(a.touch);
+    out.set(a.touch, { slot: a.touch, kind: a.ring.length > 0 ? 'ring' : (surface?.kind ?? 'button'), label: surface?.label || a.label, icon: a.icon, act: a.act, sectors: a.ring.map(([, , label]) => label) });
   }
   return [...out.values()];
 }

@@ -71,7 +71,7 @@ export interface HandsFrame {
   takes: string[];
   /** `arg` null: it needs something of the world (the thing used, the heading now), which whoever sends it fills in. */
   acts: { action: string; arg: ActionArg | null }[];
-  /** Words for the page: 'view.map', 'time.faster', 'auto', 'mode.next', 'card:...', 'sheet'. */
+  /** Words for the page: 'view.map', 'view.sheet', 'time.faster', 'auto', 'mode.next', 'card:...'. */
   page: string[];
   /** For the camera, as it takes them: radians right and up, and a factor of distance. Turning is 0 where a look is a channel. */
   look: { yaw: number; pitch: number; zoom: number };
@@ -394,8 +394,9 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
         armed.delete(act.act);
         fire(act);
       } else waiting.push({ act, device: d, code, since: now, need, shared });
-    } else if (act.on === 'release' && d === 'touch') {
-      // On the glass sliding off takes it back; a key or a button under a finger is meant when it goes down.
+    } else if ((act.on === 'release' && d === 'touch') || (d === 'pad' && mode!.acts.some((a) => a.pad === act.pad && a.padHeld && !dead(a, true)))) {
+      // On the glass sliding off takes it back; a key or a button under a finger is meant when it goes down, unless the button
+      // does something else when it is held: then only letting go tells.
       waiting.push({ act, device: d, code, since: now, need: Infinity, shared });
     } else fire(act);
   };
@@ -421,7 +422,7 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       if (e.to === 'lost') {
         until.delete(`${d}:${e.code}`);
         if (d === 'keys') for (const b of mode!.binds) if (b.keys.some(([code]) => code === e.code)) (channel(b.channel) ?? { ramp: 0 }).ramp = 0;
-      } else if (d === 'touch' && mode!.surfaces.some((s) => s.slot === e.code && s.kind === 'strip')) page.push('sheet');
+      }
       for (const w of [...waiting]) {
         if (w.device !== d || w.code !== e.code) continue;
         waiting = waiting.filter((other) => other !== w);
@@ -697,7 +698,8 @@ export function createHands(devices: HandDevices, first: Device = 'keys'): Hands
       let holding: HandsFrame['holding'] = null;
       for (const w of [...waiting]) {
         if (now - w.since >= w.need) {
-          waiting = waiting.filter((other) => other !== w);
+          // (What a press of the same button would have done is not meant any more.)
+          waiting = waiting.filter((other) => other !== w && !(w.shared && other.device === w.device && other.code === w.code));
           fire(w.act);
         } else if (w.need < Infinity) holding = { act: w.act.act, share: (now - w.since) / w.need };
       }

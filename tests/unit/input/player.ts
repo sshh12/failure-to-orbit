@@ -25,6 +25,7 @@ export const COMMON: ControlScheme = {
   bind: [],
   acts: [
     { act: 'view.menu', key: 'Escape', pad: 'start', touch: 'menu', icon: 'menu', label: 'Menu' },
+    { act: 'view.sheet', pad: 'start:hold', touch: 'strip', icon: 'more', label: 'More' },
     { act: 'view.map', key: 'KeyM', pad: 'select', touch: 'map', icon: 'map', label: 'Map' },
     { act: 'time.faster', key: 'Period', touch: 'sheet', icon: 'faster', label: 'Faster' },
   ],

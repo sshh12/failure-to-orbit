@@ -704,6 +704,19 @@ describe('acts', () => {
     expect(p.fired()).toEqual(['abort']);
   });
 
+  it('B on the pad cuts the engine at once where there is nothing to abort', () => {
+    const p = new Player('pad').go('rocket', { values: [65535, 0, 0, 0, 0, 0, 0, 0] }).wait(1.1).hold([], 1).wait(1 / 60);
+    expect(p.value('throttle')).toBe(0);
+  });
+
+  it('Menu on the pad opens the menu; held it opens the list of everything else instead', () => {
+    const p = new Player('pad').go('rocket').wait(1.1).hold([], 9).wait(0.1).hold([]).wait(0.1);
+    expect(p.page).toEqual(['view.menu']);
+    p.page = [];
+    p.hold([], 9).wait(1).hold([]).wait(0.2);
+    expect(p.page).toEqual(['view.sheet']);
+  });
+
   it('Use is held for what the thing offered asks to be held for', () => {
     const p = new Player().go('body', { holds: { use: 0.6 } }).wait(1.1).keyDown('KeyF').wait(0.3);
     expect(p.fired()).toEqual([]);
@@ -749,6 +762,6 @@ describe('acts', () => {
 
   it('the strip opens the list of everything else', () => {
     const p = new Player('touch').go('rocket').tap('strip').tap('map');
-    expect(p.page).toEqual(['sheet', 'view.map']);
+    expect(p.page).toEqual(['view.sheet', 'view.map']);
   });
 });
