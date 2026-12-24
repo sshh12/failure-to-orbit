@@ -1,0 +1,167 @@
+/**
+ * ONE STEP OF A PERSON, 1/30 s, the same on both sides. They are stepped after everything that can carry them, over what their frame
+ * has done since their last step.
+ */
+import type { FrameState } from '@/core/contracts/frames';
+import type { Person, PersonMode, PersonRules, SuitDef } from '@/core/contracts/person';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { fly, frameOfTheLoose, handOver, placeIn, sameFrame, speedIn } from './frames';
+import { headingOf, look, setUp, uprightIn } from './heading';
+import { air } from './modes/air';
+import { FORESIGHT, stand } from './modes/stand';
+import { GROUND, newNear, NOTHING, surround, type Size, type Walker } from './mover';
+import type { BodyInput, PersonEvents, PersonWorld, Stride } from './stride';
+import { sinCos, TURN, type SinCos } from './turns';
+
+/** What each mode does with a step. A mode that is not here leaves the person where they are: a seat carries them. */
+const MODES: Partial<Record<PersonMode, (s: Stride) => void>> = { stand, air };
+
+/** Felt weights under this are counted as this when a sideways share is taken, m/s^2. */
+const LIGHT = 0.05;
+
+const near = newNear();
+const sc: SinCos = { s: 0, c: 1 };
+const cosOfDegrees = (deg: number): number => sinCos(Math.round((deg / 360) * TURN), sc).c;
+
+/**
+ * `presence`: the clock runs faster than people do, so they walk in a frame that stands still while they step, under the weight the
+ * frame has now.
+ */
+export function stepPerson(p: Person, input: BodyInput, world: PersonWorld, rules: PersonRules, dt: number, presence = false): PersonEvents {
+  const out: PersonEvents = { blow: 0, surface: -1, jumped: false, landed: false, crossed: false, waits: false };
+  if (p.mode !== 'float') look(p, input.turn, input.tilt);
+  p.timers.hurt = Math.max(0, p.timers.hurt - dt);
+
+  const f0 = world.frames.at(p.frame, -12);
+  const f1 = world.frames.at(p.frame, 4);
+  if (f0 === null || f1 === null) return orphan(p, f0, world, out);
+
+  const x0 = placeIn(f0, p.p);
+  const g = v3.scale(v3.add(world.gravity(x0, -12), world.gravity(v3.addScaled(x0, speedIn(f0, p.p, p.v), dt), 4)), 0.5);
+  const pull = v3.scale(fly(p.p, v3.zero(), f0, f1, g, dt).v, 1 / dt);
+
+  sway(p, pull, rules, dt);
+  const room = world.room(p.frame, p.p);
+  setUp(p, upright(p, pull, room?.up ?? null, rules, dt));
+
+  const mode = MODES[p.mode];
+  if (mode) {
+    const suit = p.body.suit === null ? null : (world.gear(p.body.suit) as SuitDef | null);
+    const size: Size = {
+      r: suit?.r ?? rules.size.r,
+      h: suit?.h ?? rules.size.h,
+      step: suit?.step ?? rules.size.step,
+      snap: rules.speed.snap,
+      walkable: cosOfDegrees(suit?.slope ?? rules.size.slope),
+    };
+    const axes = uprightIn(p.frame, p.up);
+    const inAxes = (a: Vec3): Vec3 => ({ x: v3.dot(axes.right, a), y: v3.dot(axes.ahead, a), z: v3.dot(axes.up, a) });
+    const inFrame = (a: Vec3): Vec3 => ({
+      x: axes.right.x * a.x + axes.ahead.x * a.y + axes.up.x * a.z,
+      y: axes.right.y * a.x + axes.ahead.y * a.y + axes.up.y * a.z,
+      z: axes.right.z * a.x + axes.ahead.z * a.y + axes.up.z * a.z,
+    });
+    const margin = (Math.sqrt(v3.lenSq(p.v)) + rules.speed.jump) * dt + 0.1;
+    const land = p.frame.kind === 'body' ? f1 : world.frames.at({ kind: 'body', body: world.body }, 4);
+    const low = p.mode === 'stand' ? Math.max(rules.speed.snap, rules.edge.drop) : 0;
+    const wide = p.mode === 'stand' ? Math.max(size.r + margin, rules.sway.rail + size.r, FORESIGHT) : size.r + margin;
+    surround(near, world.support, p.frame, p.p, axes, wide, -low - margin, size.h + margin, f1, land);
+    if (p.frame.kind === 'body' && !near.ground.known) {
+      // The ground is not here yet. Standing still a moment is better than a fall through it.
+      out.waits = true;
+      return out;
+    }
+
+    const v = inAxes(p.v);
+    const w: Walker = { x: 0, y: 0, z: 0, vx: v.x, vy: v.y, vz: v.z, grounded: false, floor: NOTHING, nx: 0, ny: 0, nz: 1, blow: 0 };
+    const a = inAxes(pull);
+    const weight = Math.max(0, -a.z);
+    const light = weight < rules.low.below;
+    const pace = suit
+      ? { walk: suit.speed.walk, run: suit.speed.run, sprint: suit.speed.run, jump: suit.speed.jump }
+      : { walk: light ? rules.low.walk : rules.speed.walk, run: light ? rules.low.run : rules.speed.run, sprint: light ? rules.low.run : rules.speed.sprint, jump: rules.speed.jump };
+    const tool = p.body.tool === null ? null : world.gear(p.body.tool);
+    const mayRun = !input.duck && p.timers.hurt <= 0 && p.k <= rules.sway.lean && (tool === null || tool.kind !== 'tool' || tool.runs);
+    const push = Math.sqrt(input.moveX * input.moveX + input.moveY * input.moveY);
+    const share = push > 1 ? 1 / push : 1;
+
+    mode({
+      p, input, world, rules, dt, size, pace, axes, pull: a, weight, mayRun, near, w, out,
+      wanted(top = input.duck ? rules.speed.duck : input.run && mayRun ? pace.run : pace.walk) {
+        sinCos(headingOf(p), sc);
+        const k = top * share;
+        return { x: k * (input.moveX * sc.c + input.moveY * sc.s), y: k * (input.moveY * sc.c - input.moveX * sc.s) };
+      },
+      halves() {
+        if (presence) {
+          const half = v3.scale(a, dt / 2);
+          return { first: half, second: half };
+        }
+        const from = inFrame({ x: w.vx, y: w.vy, z: w.vz });
+        const to = fly(p.p, from, f0, f1, g, dt);
+        const mean = v3.scale(v3.sub(to.p, p.p), 1 / dt);
+        return { first: inAxes(v3.sub(mean, from)), second: inAxes(v3.sub(to.v, mean)) };
+      },
+    });
+
+    p.p = v3.add(p.p, inFrame(w));
+    p.v = inFrame({ x: w.vx, y: w.vy, z: w.vz });
+    out.blow = w.blow;
+    if (w.grounded) out.surface = w.floor === GROUND ? near.ground.surface : near.source[w.floor]!.surface;
+
+    const to = w.grounded
+      ? w.floor === GROUND ? { kind: 'body' as const, body: world.body } : near.source[w.floor]!.frame
+      : world.room(p.frame, p.p) ? p.frame : frameOfTheLoose(p, world, world.body);
+    if (!sameFrame(p.frame, to)) {
+      const into = world.frames.at(to, 4);
+      if (into) {
+        handOver(p, to, f1, into);
+        out.crossed = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** The frame ended within the step: the person goes on in the body's, from where it was last seen. */
+function orphan(p: Person, last: FrameState | null, world: PersonWorld, out: PersonEvents): PersonEvents {
+  const body = world.frames.at({ kind: 'body', body: world.body }, -12);
+  if (last === null || body === null) {
+    out.waits = true;
+    return out;
+  }
+  handOver(p, { kind: 'body', body: world.body }, last, body);
+  p.mode = 'air';
+  p.hold = null;
+  out.crossed = true;
+  return out;
+}
+
+/** Mean sideways share of the felt weight: what makes people lean, brace and fall over. */
+function sway(p: Person, pull: Vec3, rules: PersonRules, dt: number): void {
+  const down = -v3.dot(pull, p.up);
+  const side = Math.sqrt(Math.max(0, v3.lenSq(pull) - down * down));
+  p.k += ((Math.min(1, side / Math.max(LIGHT, down)) - p.k) * dt) / rules.sway.mean;
+}
+
+/** Up for this step: that of the room while weight agrees with it, else against the weight; the body turns there no faster than a person can. */
+function upright(p: Person, pull: Vec3, floor: Vec3 | null, rules: PersonRules, dt: number): Vec3 {
+  const a = Math.sqrt(v3.lenSq(pull));
+  let to: Vec3;
+  if (a < rules.weight.letGo) to = floor ?? p.up;
+  else {
+    to = v3.scale(pull, -1 / a);
+    if (floor && v3.dot(floor, to) >= cosOfDegrees(rules.weight.upWithin)) to = floor;
+  }
+  const most = sinCos(Math.round(((rules.weight.upRate * dt) / 360) * TURN), { s: 0, c: 1 });
+  const c = v3.dot(to, p.up);
+  if (c >= most.c) return to;
+  let side = v3.addScaled(to, p.up, -c);
+  let l = Math.sqrt(v3.lenSq(side));
+  if (l < 1e-6) {
+    side = uprightIn(p.frame, p.up).ahead;
+    l = 1;
+  }
+  const up = v3.addScaled(v3.scale(p.up, most.c), side, most.s / l);
+  return v3.scale(up, 1 / Math.sqrt(v3.lenSq(up)));
+}
