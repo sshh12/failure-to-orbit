@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GetBucketCorsCommand, PutBucketCorsCommand, type S3Client } from '@aws-sdk/client-s3';
 import { headSize, packKey, putIfAbsent, type BucketConfig } from './bucket';
+import type { PackList } from '../../src/core/packs';
 import type { PackSetEntry, PackSetsDoc } from './packList';
 
 export interface UploadProgress {
@@ -69,6 +70,35 @@ export async function uploadSets(o: {
     fs.writeFileSync(o.setsFile, `${JSON.stringify(doc, null, 1)}\n`);
   }
   return { objects, uploaded, bytes, seconds: (performance.now() - t0) / 1000 };
+}
+
+/**
+ * Upload the packs of things and places of deploy/place-packs.json, each as it is read and as it goes over the wire (the shell hands
+ * out either). `dir`: where they were made, `<hash>.pack` and `<hash>.br`.
+ */
+export async function uploadPlacePacks(client: S3Client, b: BucketConfig, list: PackList, dir: string, log: (line: string) => void): Promise<{ objects: number; uploaded: number }> {
+  let objects = 0;
+  let uploaded = 0;
+  for (const [of, pack] of Object.entries(list.packs)) {
+    for (const [hash, bytes, file] of [[pack.hash, pack.bytes, `${pack.hash}.pack`], [pack.br.hash, pack.br.bytes, `${pack.hash}.br`]] as const) {
+      const at = path.join(dir, file);
+      if (!fs.existsSync(at) || fs.statSync(at).size !== bytes) throw new Error(`the pack "${of}" on record is not the one in ${dir}: bake it again`);
+      const r = await uploadObject(client, b, hash, at);
+      objects++;
+      if (r.uploaded) uploaded++;
+    }
+    log(`${of}: ${(pack.br.bytes / 1000).toFixed(0)} kB`);
+  }
+  return { objects, uploaded };
+}
+
+/** The packs of things and places that the bucket has not, or not whole. */
+export async function missingPlacePacks(client: S3Client, b: BucketConfig, list: PackList): Promise<string[]> {
+  const missing: string[] = [];
+  for (const [of, pack] of Object.entries(list.packs)) {
+    for (const { hash, bytes } of [pack, pack.br]) if ((await headSize(client, b, packKey(hash))) !== bytes) missing.push(`${hash} (${of})`);
+  }
+  return missing;
 }
 
 /** Check that every object a pack-sets document names is in the bucket with its size. */

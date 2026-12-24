@@ -242,3 +242,4 @@ downloads), run under `node tools/dev/heavy.mjs --class=bake --`, and each write
 | Decals | `bake-decals.ts`, always then `decal-coverage.ts`, then `coarse.ts` |
 | Sound | `tools/audio/generate.mjs`, then `process.mjs` (ffmpeg with libopus): Opus in WebM |
 | Packs | `npx tsx tools/pack/cli.ts tiles`, `files`, `check`, then `boot --build=data/stack/client/<hash>` |
+| Packs of things and places | `npx tsx tools/pack/cli.ts places` after any change of parts, structures, sites or tiles, then `upload --places`; `places --check` names the stale ones |

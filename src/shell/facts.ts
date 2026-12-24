@@ -1,0 +1,56 @@
+/**
+ * What the menu says about ships and places, worked out when the game is built by the functions the game itself uses
+ * (tools/pack/menuFacts.ts): the menu is there before the program and the definitions are.
+ */
+import type { PadClass } from '../core/contracts/net';
+
+export interface MenuFacts {
+  v: 1;
+  /** Hash of the definitions it was made from. */
+  defsHash: string;
+  /** Those one can choose, in the order they are offered. */
+  vehicles: VehicleFacts[];
+  /** Launch sites by name. */
+  places: PlaceFacts[];
+}
+
+export interface VehicleFacts {
+  id: string;
+  name: string;
+  kind: string;
+  tagline: string;
+  blurb: string;
+  /** What it is for a new player, on its row of the list; null = nothing. */
+  badge: string | null;
+  difficulty: string | null;
+  /** On the ground, tanks full. */
+  massKg: number;
+  heightM: number;
+  diameterM: number;
+  seats: number;
+  stages: number;
+  /** Of all stages in vacuum, m/s; null = it does not fly. */
+  deltaV: number | null;
+  /** Bodies it can go into orbit of without refuelling, nearest first. */
+  reach: string[];
+  /** The pads it stands on; null = it needs none. */
+  padClass: PadClass | null;
+  /** Null = there is none yet. */
+  picture: PictureRef | null;
+}
+
+export interface PlaceFacts {
+  id: string;
+  name: string;
+  bodyName: string;
+  pads: { id: string; name: string; padClass: PadClass }[];
+  pictures: PictureRef[];
+}
+
+/** Address without the host; px. `inline`: the picture 64 px wide as a data URL of at most 700 characters. */
+export interface PictureRef {
+  url: string;
+  w: number;
+  h: number;
+  inline?: string;
+}
