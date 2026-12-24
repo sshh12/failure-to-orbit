@@ -12,6 +12,7 @@
   "modules": [
     { "type": "drive", "id": "island-door", "joint": "island-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
     { "type": "drive", "id": "bridge-door", "joint": "bridge-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "surface", "id": "helm", "channel": "wheel", "rate": 1, "bind": { "to": { "channel": "rudder" } } },
     { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
   ]
 }

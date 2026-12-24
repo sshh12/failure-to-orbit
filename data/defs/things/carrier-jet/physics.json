@@ -35,14 +35,14 @@
     { "pos": [0, -3, 0], "radius": 1.1 }
   ],
   "modules": [
-    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "throttle" } }, "cycle": "jet", "at": [0, -7, 0], "dir": [0, 1, 0], "mil": 97800, "max": 157400, "idle": 4400, "milAt": 0.8, "TR": 1.07, "tau": 0.9, "sfc": 2.3e-5, "needs": "oxygen", "fuel": "JetFuel" },
+    { "type": "airEngine", "id": "engine", "bind": { "throttle": { "channel": "power" }, "on": { "channel": "engine" } }, "cycle": "jet", "at": [0, -7, 0], "dir": [0, 1, 0], "mil": 97800, "max": 157400, "idle": 4400, "milAt": 0.8, "TR": 1.07, "tau": 0.9, "sfc": 2.3e-5, "needs": "oxygen", "fuel": "JetFuel" },
     { "type": "surface", "id": "pitch", "channel": "pitch", "rate": 1.6, "bind": { "to": { "channel": "pitch" } } },
     { "type": "surface", "id": "roll", "channel": "roll", "rate": 4, "bind": { "to": { "channel": "roll" } } },
     { "type": "surface", "id": "yaw", "channel": "yaw", "rate": 2, "bind": { "to": { "channel": "yaw" } } },
-    { "type": "surface", "id": "flap", "channel": "flap", "rate": 0.12, "bind": { "to": { "channel": "flap" } } },
-    { "type": "surface", "id": "lef", "channel": "lef", "rate": 0.5, "bind": { "to": { "channel": "lef" } } },
-    { "type": "surface", "id": "dlc", "channel": "dlc", "rate": 4, "bind": { "to": { "channel": "dlc" } } },
-    { "type": "surface", "id": "brake", "channel": "brake", "rate": 0.8, "bind": { "to": { "channel": "brake" } } },
+    { "type": "surface", "id": "flap", "channel": "flap", "rate": 0.12, "bind": { "to": { "channel": "flaps" } } },
+    { "type": "surface", "id": "lef", "channel": "lef", "rate": 0.5, "bind": { "to": { "channel": "slats" } } },
+    { "type": "surface", "id": "dlc", "channel": "dlc", "rate": 4, "bind": { "to": { "channel": "lift" } } },
+    { "type": "surface", "id": "brake", "channel": "brake", "rate": 0.8, "bind": { "to": { "channel": "airbrake" } } },
     {
       "type": "wheels",
       "id": "wheels-nose",
@@ -67,7 +67,7 @@
     },
     { "type": "drive", "id": "gear", "joint": "nose.fold", "rate": 0.22, "soft": 0.4, "bind": { "to": { "channel": "gear", "gain": -1, "offset": 1 } }, "presets": { "in": 0, "down": 1 } },
     { "type": "drive", "id": "fold", "joint": "fold-l", "rate": 0.17, "soft": 1, "stop": "person", "bind": { "to": { "channel": "fold", "gain": 100 } }, "presets": { "spread": 0, "folded": 100 } },
-    { "type": "drive", "id": "canopy", "joint": "canopy", "rate": 0.15, "soft": 0.6, "stop": "person", "bind": { "to": { "channel": "canopy", "gain": 42 } }, "presets": { "shut": 0, "open": 42 } },
+    { "type": "drive", "id": "canopy", "joint": "canopy", "rate": 0.15, "soft": 0.6, "stop": "person", "presets": { "shut": 0, "open": 42 } },
     { "type": "drive", "id": "ladder", "joint": "ladder", "rate": 0.8, "soft": 0.3, "stop": "person", "presets": { "stowed": 0, "down": 90 } },
     { "type": "hook", "id": "hook", "bind": { "to": { "channel": "hook" } }, "at": [0, -4.6, -2.35], "pivot": [0, -2.9, -0.7], "speed": [15, 80], "offCentre": 6 },
     { "type": "launchBar", "id": "launch-bar", "at": [0, 5.55, -2] },

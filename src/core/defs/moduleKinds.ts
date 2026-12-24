@@ -262,7 +262,7 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
     },
   },
   screw: {
-    fields: { at: vector, diameter: positive, kt0: positive, kt1: from0, revsAhead: positive, revsAstern: positive, spool: positive, wake: fraction, deduction: fraction, astern: fraction, power: positive },
+    fields: { at: vector, diameter: positive, kt0: positive, kt1: from0, revsAhead: positive, revsAstern: positive, spool: positive, wake: fraction, deduction: fraction, astern: fraction, power: positive, steer: optional(record({ maxDeg: positive, rateDeg: positive })) },
   },
   rudder: { fields: { at: vector, area: positive, aspect: positive, inSlipstream: fraction, screw: optional(text), maxDeg: positive, rateDeg: positive } },
   fender: { fields: { from: text, to: text, count, k: positive, damping: from0, max: positive } },

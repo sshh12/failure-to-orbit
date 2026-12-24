@@ -28,14 +28,15 @@
       "windArea": { "front": 70, "side": 160 },
       "columns": [8, 4]
     },
-    { "type": "screw", "id": "screw-1", "bind": { "throttle": { "channel": "throttle" } }, "at": [2.6, -10.5, -3.2], "diameter": 2.4, "kt0": 0.51, "kt1": 0.62, "revsAhead": 4.3, "revsAstern": 4.3, "spool": 4, "wake": 0.1, "deduction": 0.05, "astern": 0.92, "power": 2.4e6 },
-    { "type": "screw", "id": "screw-2", "bind": { "throttle": { "channel": "throttle" } }, "at": [-2.6, -10.5, -3.2], "diameter": 2.4, "kt0": 0.51, "kt1": 0.62, "revsAhead": 4.3, "revsAstern": 4.3, "spool": 4, "wake": 0.1, "deduction": 0.05, "astern": 0.92, "power": 2.4e6 },
+    { "type": "screw", "id": "screw-1", "bind": { "throttle": { "channel": "bells" }, "steer": { "channel": "rudder" } }, "at": [2.6, -10.5, -3.2], "diameter": 2.4, "kt0": 0.51, "kt1": 0.62, "revsAhead": 4.3, "revsAstern": 4.3, "spool": 4, "wake": 0.1, "deduction": 0.05, "astern": 0.92, "power": 2.4e6, "steer": { "maxDeg": 60, "rateDeg": 12 } },
+    { "type": "screw", "id": "screw-2", "bind": { "throttle": { "channel": "bells" }, "steer": { "channel": "rudder" } }, "at": [-2.6, -10.5, -3.2], "diameter": 2.4, "kt0": 0.51, "kt1": 0.62, "revsAhead": 4.3, "revsAstern": 4.3, "spool": 4, "wake": 0.1, "deduction": 0.05, "astern": 0.92, "power": 2.4e6, "steer": { "maxDeg": 60, "rateDeg": 12 } },
     { "type": "fender", "id": "fender", "from": "fender-l", "to": "fender-r", "count": 3, "k": 2.5e6, "damping": 0.6, "max": 2e6 },
     { "type": "line", "id": "tow-line", "at": "tow-bow", "length": 80, "k": 1.5e6, "max": 800000 },
     { "type": "line", "id": "stern-line", "at": "tow-stern", "length": 80, "k": 1.5e6, "max": 800000 },
     { "type": "drive", "id": "gate-l", "joint": "gate-l", "rate": 1.4, "soft": 0.3, "stop": "person", "presets": { "shut": 0, "open": 95 } },
     { "type": "drive", "id": "gate-r", "joint": "gate-r", "rate": 1.4, "soft": 0.3, "stop": "person", "presets": { "shut": 0, "open": 95 } },
     { "type": "drive", "id": "wheelhouse-door", "joint": "wheelhouse-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
+    { "type": "surface", "id": "helm", "channel": "wheel", "rate": 1, "bind": { "to": { "channel": "rudder" } } },
     { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
   ]
 }

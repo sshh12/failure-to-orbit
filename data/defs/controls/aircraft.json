@@ -12,7 +12,10 @@
     { "id": "fold", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
     { "id": "engine", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
     { "id": "lights", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "hold", "group": "switch" },
-    { "id": "park", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "full", "group": "switch" }
+    { "id": "park", "range": "unsigned", "bits": 8, "by": "act", "rest": "latched", "unmanned": "full", "group": "switch" },
+    { "id": "steer", "range": "signed", "bits": 8, "by": "law", "rest": "spring", "unmanned": "neutral", "group": "attitude" },
+    { "id": "slats", "range": "unsigned", "bits": 8, "by": "law", "rest": "spring", "unmanned": "neutral", "group": "attitude" },
+    { "id": "lift", "range": "signed", "bits": 8, "by": "law", "rest": "spring", "unmanned": "neutral", "group": "attitude" }
   ],
   "actions": [
     { "id": "use", "does": "use", "arg": "use", "authority": "craft", "predict": "now" },

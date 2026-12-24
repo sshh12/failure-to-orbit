@@ -1,7 +1,7 @@
 {
-  "$comment": "A place to steer from on foot, where the soles are and looking along +Y: a console with a wheel. The wheel turns with `channel`, `lock` degrees of hers for `full` of the channel either way.",
+  "$comment": "A place to steer from on foot, where the soles are and looking along +Y: a console with a wheel. The wheel turns with `channel`, `lock` degrees for `full` of it either way, positive to starboard: by default the servo of the use's name in the same thing.",
   "id": "stand-helm",
-  "params": { "profile": "ship", "helm": true, "zone": null, "channel": ".wheel", "full": 35, "lock": 270, "screens": 2 },
+  "params": { "profile": "ship", "helm": true, "zone": null, "channel": ".at", "full": 1, "lock": 270, "screens": 2 },
   "form": {
     "joints": [
       { "id": "wheel", "type": "hinge", "parent": "", "at": [0, 0.4, 1.13], "axis": [0, 0.9, -0.436], "range": ["-$lock", "$lock"], "channel": "$channel", "curve": [["-$full", "-$lock"], ["$full", "$lock"]] }

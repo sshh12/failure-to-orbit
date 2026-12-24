@@ -27,16 +27,17 @@
       "windArea": { "front": 35, "side": 110 },
       "columns": [10, 4]
     },
-    { "type": "screw", "id": "screw-1", "bind": { "throttle": { "channel": "throttle" } }, "at": [1.5, -13.5, -1.7], "diameter": 1.26, "kt0": 0.62, "kt1": 0.42, "revsAhead": 13.2, "revsAstern": 8, "spool": 3, "wake": 0.03, "deduction": 0.06, "astern": 0.75, "power": 2030000 },
-    { "type": "screw", "id": "screw-2", "bind": { "throttle": { "channel": "throttle" } }, "at": [-1.5, -13.5, -1.7], "diameter": 1.26, "kt0": 0.62, "kt1": 0.42, "revsAhead": 13.2, "revsAstern": 8, "spool": 3, "wake": 0.03, "deduction": 0.06, "astern": 0.75, "power": 2030000 },
-    { "type": "rudder", "id": "rudder-1", "bind": { "steer": { "channel": "steer" } }, "at": [1.5, -15.2, -1.4], "area": 0.5, "aspect": 1.4, "inSlipstream": 0.9, "screw": "screw-1", "maxDeg": 35, "rateDeg": 2.5 },
-    { "type": "rudder", "id": "rudder-2", "bind": { "steer": { "channel": "steer" } }, "at": [-1.5, -15.2, -1.4], "area": 0.5, "aspect": 1.4, "inSlipstream": 0.9, "screw": "screw-2", "maxDeg": 35, "rateDeg": 2.5 },
+    { "type": "screw", "id": "screw-1", "bind": { "throttle": { "channel": "bells" } }, "at": [1.5, -13.5, -1.7], "diameter": 1.26, "kt0": 0.62, "kt1": 0.42, "revsAhead": 13.2, "revsAstern": 8, "spool": 3, "wake": 0.03, "deduction": 0.06, "astern": 0.75, "power": 2030000 },
+    { "type": "screw", "id": "screw-2", "bind": { "throttle": { "channel": "bells" } }, "at": [-1.5, -13.5, -1.7], "diameter": 1.26, "kt0": 0.62, "kt1": 0.42, "revsAhead": 13.2, "revsAstern": 8, "spool": 3, "wake": 0.03, "deduction": 0.06, "astern": 0.75, "power": 2030000 },
+    { "type": "rudder", "id": "rudder-1", "bind": { "steer": { "channel": "rudder", "gain": -1 } }, "at": [1.5, -15.2, -1.4], "area": 0.5, "aspect": 1.4, "inSlipstream": 0.9, "screw": "screw-1", "maxDeg": 35, "rateDeg": 2.5 },
+    { "type": "rudder", "id": "rudder-2", "bind": { "steer": { "channel": "rudder", "gain": -1 } }, "at": [-1.5, -15.2, -1.4], "area": 0.5, "aspect": 1.4, "inSlipstream": 0.9, "screw": "screw-2", "maxDeg": 35, "rateDeg": 2.5 },
     { "type": "line", "id": "line-ahead", "at": "mooring-ahead", "length": 40, "k": 400000, "max": 250000 },
     { "type": "line", "id": "line-aft", "at": "mooring-aft", "length": 40, "k": 400000, "max": 250000 },
     { "type": "drive", "id": "cabin-door", "joint": "cabin-door.leaf", "rate": 1.8, "soft": 0.2, "stop": "person", "presets": { "shut": 0, "open": 95 } },
-    { "type": "drive", "id": "searchlight-turn", "joint": "searchlight-turn", "rate": 0.8, "soft": 0.3, "bind": { "to": { "channel": "lamp-turn", "gain": 170 } } },
-    { "type": "drive", "id": "searchlight", "joint": "searchlight", "rate": 0.6, "soft": 0.3, "bind": { "to": { "channel": "lamp-tilt", "gain": 60 } } },
-    { "type": "light", "id": "searchlight-lamp", "params": { "intensity": 4 }, "bind": { "on": { "channel": "searchlight" } } },
+    { "type": "drive", "id": "searchlight-turn", "joint": "searchlight-turn", "rate": 0.8, "soft": 0.3, "presets": { "ahead": 0, "port": -90, "starboard": 90 } },
+    { "type": "drive", "id": "searchlight", "joint": "searchlight", "rate": 0.6, "soft": 0.3, "presets": { "level": 0, "down": -15 } },
+    { "type": "light", "id": "searchlight-lamp", "params": { "intensity": 4 }, "bind": { "on": { "channel": "lights" } } },
+    { "type": "surface", "id": "helm", "channel": "wheel", "rate": 1, "bind": { "to": { "channel": "rudder" } } },
     { "type": "light", "id": "lamps", "params": { "intensity": 1 }, "bind": { "on": { "channel": "lights" } } }
   ]
 }
