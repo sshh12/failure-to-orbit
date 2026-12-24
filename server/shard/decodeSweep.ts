@@ -21,6 +21,13 @@ export interface RefusedRow {
   error: string;
 }
 
+/** The document of a vessel in flight that cannot be read. The flight goes on without it, and its next document is a new one; it is kept beside the flight if that cannot be read either. */
+export interface UnreadDocument {
+  id: string;
+  doc: string;
+  error: string;
+}
+
 export interface DecodeSweepReport {
   /** Documents read, and flights decoded: islands, and vessels under way outside them. */
   vessels: number;
@@ -29,25 +36,30 @@ export interface DecodeSweepReport {
   /** Names that documents hold and this build's definitions do not. */
   dropped: number;
   refused: RefusedRow[];
+  unread: UnreadDocument[];
   ms: number;
 }
 
 export function decodeSweep(defs: DefLibrary, stored: StoredUniverse, islandDeps: IslandDeps, now: () => number): DecodeSweepReport {
   const t0 = now();
   const resolver = libraryResolver(defs);
-  const report: DecodeSweepReport = { vessels: 0, checkpoints: 0, flights: 0, dropped: 0, refused: [], ms: 0 };
-  const refuse = (table: RefusedRow['table'], key: string, e: unknown): void => void report.refused.push({ table, key, error: e instanceof Error ? e.message : String(e) });
+  const report: DecodeSweepReport = { vessels: 0, checkpoints: 0, flights: 0, dropped: 0, refused: [], unread: [], ms: 0 };
+  const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+  const refuse = (table: RefusedRow['table'], key: string, e: unknown): void => void report.refused.push({ table, key, error: said(e) });
   const far = stored.rows.get('far') ?? new Map<string, StoredValue>();
   for (const id of [...stored.parked.keys()].sort()) {
+    const doc = stored.parked.get(id)!;
     try {
-      const read = readDocument(VESSEL_DOCUMENT, stored.parked.get(id)!);
+      const read = readDocument(VESSEL_DOCUMENT, doc);
       if (!read.ok) throw new Error(read.error);
       report.dropped += vesselOf(read.doc, defs).dropped.length;
       report.vessels++;
     } catch (e) {
-      // (Of a vessel that flies it is only what it would go back to: the flight goes on, and its next document is a new one.)
       if (far.has(id) && flightOfFar(far.get(id)!) === null) refuse('parked', id, e);
-      else stored.parked.delete(id);
+      else {
+        report.unread.push({ id, doc, error: said(e) });
+        stored.parked.delete(id);
+      }
     }
   }
   for (const id of [...far.keys()].sort()) {

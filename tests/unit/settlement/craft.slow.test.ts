@@ -12,9 +12,10 @@ import type { Makers } from '@/sim/settlement/build';
 import { buildCraft, craftDocOf } from '@/sim/settlement/craft';
 import { computeMassProps, dockFace, dockMerge, originOf, separateVessel, snapPose, undock, type PartRuntime, type StepContext, type Vessel } from '@/sim/vessel';
 import { ruinIn } from '@/sim/vessel/ruin';
-import { VesselDocuments } from '@/universe/host/store';
+import { mayBeParked, readDocument, VESSEL_DOCUMENT } from '@/universe/documents';
+import { placeOf, VesselDocuments } from '@/universe/host/store';
 import { dice } from '../assembly/build';
-import { ferry, hub, offsetTug } from '../sim-vessel/dockingFixtures';
+import { ferry, hub, offsetTug, partIndex } from '../sim-vessel/dockingFixtures';
 import { controls, input, islandAt, loadLibrary, PILOT, setup, TICK0, type Setup, type Unstamped } from '../sim-island/helpers';
 import { again, fleet, free, load, pipedLibrary, stock } from './documentsKit';
 
@@ -54,6 +55,52 @@ describe('a craft made again from its document', () => {
       }
     }
   }, 180_000);
+});
+
+describe('where a craft goes back to when its flight cannot be read', () => {
+  /** A hub with a ferry on either side, written down on its orbit, and what the store holds after `then` was done to it on a path of that speed. */
+  function undocked(speed: number, then: (docs: VesselDocuments, all: Vessel[], tick: number) => void): Map<string, string> {
+    const store = new Map<string, string>();
+    const docs = new VesselDocuments({ defs: s.defs, frames, batch: () => 1, write: (id, doc) => void (doc === null ? store.delete(id) : store.set(id, doc)) });
+    const v = free(hub(s.defs, 'hub'), 7e6, 7546);
+    for (const [name, port] of [['first', 'hub/port-top'], ['second', 'hub/port-bottom']] as const) {
+      const guest = free(ferry(s.defs, name), 7e6, 7546);
+      const [a, b] = [partIndex(v, port), partIndex(guest, `${name}/port`)];
+      dockMerge(v, guest, a, b, TICK0, snapPose(v, guest, a, b));
+    }
+    docs.flies(v, null, 'earth', TICK0, TICK0, true);
+    docs.close();
+    v.v = { x: 0, y: speed, z: 0 };
+    const born = undock(v, v.links.length - 1, 200, { ut: TICK0 / 120, env: null, instant: false, events: [], spawned: [] });
+    then(docs, [v, ...born], TICK0 + 12_000);
+    docs.close();
+    return store;
+  }
+  const place = (text: string): ReturnType<typeof placeOf> => {
+    const read = readDocument(VESSEL_DOCUMENT, text);
+    return read.ok ? placeOf(read.doc, s.defs, frames) : null;
+  };
+
+  it.each([['into the ground', 3000], ['off for good', 12_000]])('one of three that undocks on a path %s goes back to the orbit the three were on, and so do the others, whoever is written first', (_, speed) => {
+    for (const turned of [false, true]) {
+      const store = undocked(speed, (docs, all, tick) => (turned ? all.reverse() : all).forEach((v) => docs.flies(v, null, 'earth', tick, tick, false)));
+      expect(store.size).toBe(2);
+      for (const text of store.values()) {
+        const back = place(text)!;
+        expect(back.adrift).toBe(false);
+        expect(back.doc.tick).toBe(TICK0);
+        expect(Math.abs(v3.len(back.at(TICK0).v) - 7546)).toBeLessThan(5);
+      }
+    }
+  });
+
+  it('a ship left on such a path is there, and is back on its orbit when that flight cannot be read', () => {
+    const store = undocked(3000, (docs, all, tick) => all.forEach((v) => docs.rests(v, 'earth', tick, tick)));
+    for (const text of store.values()) {
+      expect(v3.len(load(text, s.defs).vessel.v)).toBeLessThan(3100);
+      expect(place(text)).toMatchObject({ adrift: false, doc: { tick: TICK0 } });
+    }
+  });
 });
 
 // ------------------------------------------------------------------------------------------------------- the nights
@@ -103,12 +150,13 @@ class Night {
 
   dock(): void {
     const [a, b] = [this.pick([...this.vessels.values()]), this.pick([...this.vessels.values()])];
-    if (!a || !b || a === b) return;
+    // (Ports close at a crawl: two that pass each other at kilometres a second do not meet.)
+    if (!a || !b || a === b || v3.dist(a.vessel.v, b.vessel.v) > 10) return;
     const [pa, pb] = [this.pick(this.ports(a.vessel)), this.pick(this.ports(b.vessel))];
     if (pa === undefined || pb === undefined) return;
-    this.drop(a.vessel.id);
-    this.drop(b.vessel.id);
+    const was = [a.vessel.id, b.vessel.id];
     dockMerge(a.vessel, b.vessel, pa, pb, this.tick, snapPose(a.vessel, b.vessel, pa, pb));
+    for (const id of was) if (id !== a.vessel.id) this.drop(id);
     this.vessels.set(a.vessel.id, { vessel: a.vessel, flown: true });
     this.count('dock');
   }
@@ -132,11 +180,23 @@ class Night {
   }
 
   private divided(a: { vessel: Vessel }, divide: () => Vessel[]): void {
-    this.drop(a.vessel.id);
-    for (const vessel of [a.vessel, ...divide()]) {
+    const was = a.vessel.id;
+    const born = divide();
+    if (a.vessel.id !== was) this.drop(was);
+    this.vessels.set(a.vessel.id, { vessel: a.vessel, flown: true });
+    for (const vessel of born) {
       expect(this.vessels.has(vessel.id), `two vessels "${vessel.id}"`).toBe(false);
       this.vessels.set(vessel.id, { vessel, flown: true });
     }
+  }
+
+  /** A burn that leaves it on a path into the ground, or off for good; its pilot may step out there. */
+  burn(): void {
+    const a = this.pick([...this.vessels.values()]);
+    if (!a) return;
+    a.vessel.v = { x: 0, y: this.rnd() < 0.5 ? 3000 : 12000, z: 0 };
+    a.flown = this.rnd() < 0.5 || !mayBeParked(a.vessel);
+    this.count('burn');
   }
 
   pump(): void {
@@ -183,6 +243,8 @@ class Night {
     this.town.links = this.town.links.filter((l) => l.a.craft !== m.craft && l.b.craft !== m.craft);
     free(vessel, ORBIT, 7500);
     this.vessels.set(vessel.id, { vessel, flown: false });
+    // (What a town lets go of is written down with the deed, before anybody flies it off.)
+    this.docs.rests(vessel, BODY, this.tick, this.tick);
     this.count('lift');
   }
 
@@ -234,7 +296,7 @@ function census(night: Night, defs: DefLibrary): { crafts: string[]; parts: stri
 const tanks = (p: PartRuntime, kg: Map<string, number>): void => p.def.resources?.forEach((r, k) => void kg.set(r.resource, (kg.get(r.resource) ?? 0) + p.resources[k]!));
 
 describe('a thousand nights', () => {
-  it('of docks, latches, anchors, pumps and starts of other builds in between leave every craft and every kilogram there once', () => {
+  it('of docks, latches, anchors, pumps, burns and starts of other builds in between leave every craft and every kilogram there once, with a place to go back to', () => {
     const { defs } = s;
     const hubless: DefLibrary = { ...defs, vehicles: Object.fromEntries(Object.entries(defs.vehicles).filter(([id]) => id !== 'test-hub')) };
     const stage = defs.parts['heron-ascent-stage']!;
@@ -244,8 +306,8 @@ describe('a thousand nights', () => {
       const rnd = dice(n + 1);
       const night = new Night(defs, rnd);
       const before = census(night, defs);
-      const deeds = [() => night.dock(), () => night.dock(), () => night.undock(), () => night.part(), () => night.pump(), () => night.pump(), () => night.anchor(), () => night.latch(), () => night.lift()];
-      for (let k = 0; k < 20; k++) {
+      const deeds = [() => night.dock(), () => night.dock(), () => night.undock(), () => night.part(), () => night.pump(), () => night.pump(), () => night.anchor(), () => night.latch(), () => night.lift(), () => night.burn()];
+      for (let k = 0; k < 25; k++) {
         night.tick++;
         deeds[Math.floor(rnd() * deeds.length)]!();
         if (rnd() < 0.3) continue;
@@ -253,6 +315,10 @@ describe('a thousand nights', () => {
         if (rnd() < 0.25) night.restart([defs, hubless, heavier][Math.floor(rnd() * 3)]!);
       }
       night.batch();
+      for (const [id, text] of night.store.parked) {
+        const read = readDocument(VESSEL_DOCUMENT, text);
+        expect(read.ok && placeOf(read.doc, defs, frames), `night ${n + 1}: where "${id}" goes back to`).toMatchObject({ adrift: false });
+      }
       night.restart(defs);
       night.batch();
 
@@ -266,6 +332,6 @@ describe('a thousand nights', () => {
       for (const l of night.town.links) expect([docked.has(l.a.craft), docked.has(l.b.craft)], what).toEqual([true, true]);
       for (const [k, c] of night.did) did.set(k, (did.get(k) ?? 0) + c);
     }
-    for (const deed of ['dock', 'undock', 'part', 'pump', 'anchor', 'latch', 'lift', 'restart']) expect(did.get(deed) ?? 0, deed).toBeGreaterThan(200);
+    for (const deed of ['dock', 'undock', 'part', 'pump', 'anchor', 'latch', 'lift', 'burn', 'restart']) expect(did.get(deed) ?? 0, deed).toBeGreaterThan(200);
   }, 120_000);
 });

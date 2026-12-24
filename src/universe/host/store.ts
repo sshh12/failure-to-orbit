@@ -4,7 +4,6 @@
  * all documents together are the craft there are, each once.
  */
 import type { StoredValue } from '@/core/contracts/universe';
-import type { CraftDoc } from '@/core/contracts/settlement';
 import type { VesselDoc } from '@/core/contracts/versions';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { v3, type Vec3 } from '@/core/math/vec3';
@@ -26,6 +25,8 @@ interface Kept {
   text: string;
   tick: number;
   batch: number;
+  /** It names no place to go back to. */
+  adrift: boolean;
   /** The vessel it was written of, as far as a deed changes it. */
   crafts: string[];
   parts: number;
@@ -44,6 +45,8 @@ export interface Documented {
 
 export class VesselDocuments {
   private readonly kept = new Map<string, Kept>();
+  /** What the store holds of the vessels written in this batch: a vessel that came from one of them takes its place from there. Null of one that is new. */
+  private readonly before = new Map<string, Kept | null>();
   /** Vessels that are no more: their documents go with the next batch, after whoever came from them has taken its place from them. */
   private readonly leaving = new Set<string>();
 
@@ -80,7 +83,11 @@ export class VesselDocuments {
     v.sun = this.of.frames.sunSample(body, v.r, tick / TPS);
     // (A craft that changed hands is its new owner's in both.)
     v.crafts.forEach((c, i) => void (c.ownerId = doc.crafts[i]!.owner));
-    this.put(v, doc);
+    if (this.staysHere(v, body, tick)) this.put(v, doc);
+    else {
+      const { at, tick: then, last } = this.lastOf(v, this.writing(body, tick, born));
+      this.put(v, { ...doc, last: last === null ? null : { at, tick: then } });
+    }
     return true;
   }
 
@@ -89,7 +96,7 @@ export class VesselDocuments {
   /**
    * A vessel an island flies, looked at for the next batch. Nothing is written unless it is new or something was done to it: a dock,
    * an undock, a break. Then it is what it is now, where it is if it could be put away there, else where it last could.
-   * `at` says where it is. `again`: say where it is although nothing was done to it, if that is a place to go back to.
+   * `at` says where it is. `again`: say where it is although nothing was done to it, if that is a place to go back to or none is known.
    */
   flies(vessel: Vessel, at: { r: Vec3; v: Vec3 } | null, body: string, tick: number, born: number, again: boolean): void {
     const was = this.kept.get(vessel.id);
@@ -105,11 +112,16 @@ export class VesselDocuments {
       this.put(v, doc);
       return;
     }
-    if (same) return;
-    const before = was ?? this.giverOf(v);
-    const place = before && readDocument(VESSEL_DOCUMENT, before.text);
-    // (A vessel that nothing is known of came out of nowhere, in flight: where it is, is all there is to say.)
-    this.put(v, place?.ok ? deedOf(v, w, place.doc) : deedOf(v, w, { ...here(v, w), crafts: [] }));
+    if (same && (!was.adrift || v.contact.anyContact)) return;
+    this.put(v, this.lastOf(v, w));
+  }
+
+  /** What a vessel consists of now, at the last place it could be put away. */
+  private lastOf(v: Vessel, w: Writing): VesselDoc {
+    const before = this.kept.get(v.id) ?? this.giverOf(v);
+    const read = before && !before.adrift ? readDocument(VESSEL_DOCUMENT, before.text) : null;
+    // (One that came out of nowhere, in flight: where it is, is all there is to say.)
+    return read?.ok ? deedOf(v, w, atLast(read.doc)) : { ...deedOf(v, w, here(v, w)), last: null };
   }
 
   /** It is held, or it is on an orbit that meets nothing. */
@@ -119,25 +131,33 @@ export class VesselDocuments {
     return keeps(this.of.frames, orbitOf(this.of.frames, body, comStateOf(v), tick / TPS));
   }
 
-  /** The vessel whose craft these were, or were parts of. */
+  /** The vessel whose craft these were, or were parts of: as the store has it, or as this batch does when they came from one that is new in it. */
   private giverOf(v: Vessel): Kept | undefined {
-    const from = new Set<string>();
-    for (const c of v.crafts) for (const id of [c.craftId, c.parent]) if (id !== null) from.add(id);
-    let best: Kept | undefined;
-    for (const [id, k] of this.kept) if (id !== v.id && (best === undefined || k.tick > best.tick) && k.crafts.some((c) => from.has(c))) best = k;
-    return best;
+    const own = new Set(v.crafts.map((c) => c.craftId));
+    const parents = new Set(v.crafts.flatMap((c) => (c.parent !== null ? [c.parent] : [])));
+    const stored = [...this.kept].flatMap(([id, k]) => (id === v.id ? [] : [this.before.has(id) ? this.before.get(id)! : k])).filter((k) => k !== null);
+    const written = [...this.kept].flatMap(([id, k]) => (id !== v.id && this.before.has(id) ? [k] : []));
+    for (const among of [stored, written]) {
+      for (const from of [own, parents]) {
+        let best: Kept | undefined;
+        for (const k of among) if ((best === undefined || k.tick > best.tick) && k.crafts.some((c) => from.has(c))) best = k;
+        if (best !== undefined) return best;
+      }
+    }
+    return undefined;
   }
 
   private put(v: Vessel, doc: VesselDoc): void {
     const text = writeDocument(VESSEL_DOCUMENT, doc);
     this.leaving.delete(v.id);
+    if (!this.before.has(v.id)) this.before.set(v.id, this.kept.get(v.id) ?? null);
     this.remember(v, text, doc);
     this.of.write(v.id, text);
   }
 
   /** The store holds `text` of `v`. */
-  remember(v: Vessel, text: string, { tick, batch } = JSON.parse(text) as Pick<VesselDoc, 'tick' | 'batch'>): void {
-    this.kept.set(v.id, { text, tick, batch, crafts: v.crafts.map((c) => c.craftId), parts: v.parts.length, links: v.links.length });
+  remember(v: Vessel, text: string, { tick, batch, last } = JSON.parse(text) as Pick<VesselDoc, 'tick' | 'batch' | 'last'>): void {
+    this.kept.set(v.id, { text, tick, batch, adrift: last === null, crafts: v.crafts.map((c) => c.craftId), parts: v.parts.length, links: v.links.length });
   }
 
   /** The vessel is no more, or goes by another id. */
@@ -152,6 +172,7 @@ export class VesselDocuments {
       this.of.write(id, null);
     }
     this.leaving.clear();
+    this.before.clear();
   }
 }
 
@@ -162,28 +183,43 @@ function keeps(frames: BodyFrames, orbit: Orbit): boolean {
   return !frames.pathBelow(orbit.bodyId, orbit, Math.max(top, def.atmosphere?.simTop ?? 0)) && (info.soiRadius === null || orbit.conic.p / (1 - orbit.conic.e) < info.soiRadius);
 }
 
-/**
- * Where a vessel whose flight cannot be read goes back to by its document; null when there is no such place. A piece that came into
- * being after its document's place was taken is where its ship was, not where it ever rested: `own` is false.
- */
-export function placeOf(doc: VesselDoc, defs: DefLibrary, frames: BodyFrames): (LastPlace & { own: boolean }) | null {
+/** The document as of the last place it could be put away at. */
+function atLast({ last, ...doc }: VesselDoc): VesselDoc {
+  return last ? { ...doc, ...last } : doc;
+}
+
+/** Where a vessel goes back to. */
+export interface Return extends LastPlace {
+  /** False of a piece that came into being after the place was taken: its ship was there, it never was. */
+  own: boolean;
+  /** It is on a coast that is open or meets something, for want of a better place: it goes on from there as of now, since by now it may be over. */
+  adrift: boolean;
+  /** The document that says so. */
+  doc: VesselDoc;
+}
+
+/** Where a vessel whose flight cannot be read goes back to by its document; null when that is on nothing this build has. */
+export function placeOf(written: VesselDoc, defs: DefLibrary, frames: BodyFrames): Return | null {
+  const doc = atLast(written);
   const { vessel } = vesselOf(doc, defs);
   const own = doc.born <= doc.tick;
   if (vessel.hold === null) {
     const { body } = doc.at as Extract<VesselDoc['at'], { body: string }>;
-    const orbit = orbitOf(frames, body, comStateOf(vessel), doc.tick / TPS);
-    return keeps(frames, orbit) ? { bodyId: body, landed: false, at: (tick) => propagate(orbit, tick / TPS), foot: null, own } : null;
+    const state = comStateOf(vessel);
+    const orbit = orbitOf(frames, body, state, doc.tick / TPS);
+    const adrift = !keeps(frames, orbit);
+    return { bodyId: body, landed: false, at: (tick) => (adrift ? state : propagate(orbit, tick / TPS)), foot: null, own, adrift, doc };
   }
   const { frame } = (doc.at as Extract<VesselDoc['at'], { hold: unknown }>).hold;
   if (frame.kind !== 'body') return null;
   const { rFixed, qFixed } = vessel.anchor!;
   const radius = v3.len(rFixed);
   const r = { x: Math.asin(rFixed.z / radius), y: Math.atan2(rFixed.y, rFixed.x), z: radius - frames.info(frame.body).radius };
-  return { bodyId: frame.body, landed: true, at: () => ({ r, v: v3.zero() }), foot: { reach: footprintOf(vessel, qFixed, r.x, r.y), on: [], by: [] }, own };
+  return { bodyId: frame.body, landed: true, at: () => ({ r, v: v3.zero() }), foot: { reach: footprintOf(vessel, qFixed, r.x, r.y), on: [], by: [] }, own, adrift: false, doc };
 }
 
 /** A document that says of a vessel only where it is. */
-function here(v: Vessel, w: Writing): VesselDoc & { crafts: CraftDoc[] } {
+function here(v: Vessel, w: Writing): VesselDoc {
   const at = { body: w.body, r: tuple(v.r), v: tuple(v.v), q: [v.q.x, v.q.y, v.q.z, v.q.w] as [number, number, number, number], w: tuple(v.w) };
   return { format: 1, vesselId: v.id, crafts: [], links: [], at, place: [], name: v.name, tick: w.tick, born: w.born, batch: w.batch, stations: [] };
 }

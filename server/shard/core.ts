@@ -48,7 +48,7 @@ import type { SessionInput } from '../db/store';
 import type { FromShard, IslandLine, ShardMetrics, ToShard } from '../link/messages';
 import { ClosingWatch, type ClosingMark } from './closing';
 import { own, refusalOf } from './validate';
-import { decodeSweep, type DecodeSweepReport, type RefusedRow } from './decodeSweep';
+import { decodeSweep, type DecodeSweepReport, type RefusedRow, type UnreadDocument } from './decodeSweep';
 import { setAside } from './setAside';
 import { DirectoryCore, rulesOfSettings, type IslandPart, type SessionPart } from './directory';
 import { homeGround, ShardGround, type PadGround } from './ground';
@@ -558,8 +558,9 @@ export class ShardCore {
     this.dir.makeUniverse();
     this.port = this.dir.u;
     if (stored) {
-      for (const row of sweep!.refused) this.setAside(stored, row);
-      this.host = await this.restoredHost(stored, options, foreignTails);
+      for (const { id, error } of sweep!.unread) this.deps.log('document-unread', { vesselId: id, error });
+      for (const row of sweep!.refused) this.setAside(stored, row, sweep!.unread);
+      this.host = await this.restoredHost(stored, options, foreignTails, sweep!.unread);
       this.stream = this.streamOf(this.host);
       // (The islands as they were restored, before anything is said to them: what `ready` states, and what a
       // drain's `frozen` is compared with. The restart itself is an input: every pilot's socket is lost.)
@@ -583,12 +584,12 @@ export class ShardCore {
   }
 
   /** A stored row that cannot be read leaves the universe before it opens (`./setAside.ts`): kept by the store, named in the log. */
-  private setAside(stored: StoredUniverse, row: RefusedRow): void {
-    this.say({ t: 'setAside', row: setAside(this.port, this.frames, stored, row) });
+  private setAside(stored: StoredUniverse, row: RefusedRow, unread: readonly UnreadDocument[]): void {
+    this.say({ t: 'setAside', row: setAside(this.port, this.frames, stored, row, unread) });
   }
 
   /** The host of what the store holds. A row the restore finds it cannot read (a journal that does not replay) is set aside, and the host is made again without it. */
-  private async restoredHost(stored: StoredUniverse, options: Omit<HostOptions, 'universe'>, foreignTails: readonly string[]): Promise<UniverseHost> {
+  private async restoredHost(stored: StoredUniverse, options: Omit<HostOptions, 'universe'>, foreignTails: readonly string[], unread: readonly UnreadDocument[]): Promise<UniverseHost> {
     for (;;) {
       let row: RefusedRow;
       try {
@@ -603,7 +604,7 @@ export class ShardCore {
         if (!(e instanceof UnreadableRow) || !(e.table === 'island_ckpt' ? stored.islands : stored.vessels).has(e.key)) throw e;
         row = { table: e.table, key: e.key, error: e.message };
       }
-      this.setAside(stored, row);
+      this.setAside(stored, row, unread);
     }
   }
 

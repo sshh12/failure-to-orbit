@@ -2,16 +2,16 @@
  * A stored row that cannot be read is set aside: what the store held of it is kept whole in a table of its own (`set_aside`) for an
  * operator, and the universe opens without it. A FLIGHT IS NOT ITS SHIPS: the vessels of an island that cannot go on (another
  * flight version wrote it, or its journal does not replay) go back to where they last could be put away, by their documents.
- * Only a vessel whose document cannot be read either leaves the universe. Every owner is told. One such row must never keep
- * everybody else out.
+ * Only a vessel whose document cannot be read either leaves the universe, and what broke off a ship in flight. Every
+ * owner is told. One such row must never keep everybody else out.
  */
 import type { DirectoryTable, StoredUniverse, StoredValue, VesselRow } from '@/core/contracts/universe';
 import type { BodyFrames } from '@/sim/island';
-import { readDocument, VESSEL_DOCUMENT } from '@/universe/documents';
-import { farAtRest, placeOf } from '@/universe/host/store';
+import { readDocument, VESSEL_DOCUMENT, writeDocument } from '@/universe/documents';
+import { farAtRest, placeOf, type Return } from '@/universe/host/store';
 import type { DirectoryPort } from '@/universe/port';
 import { pack } from '../pack';
-import type { RefusedRow } from './decodeSweep';
+import type { RefusedRow, UnreadDocument } from './decodeSweep';
 
 /** What the store keeps of a row that was set aside: where it was, why it could not be read, the ships that left the universe with it, and `pack` of everything the store held of them. */
 export interface SetAsideRow extends RefusedRow {
@@ -24,9 +24,9 @@ export interface SetAsideRow extends RefusedRow {
 /**
  * Take `row` out of `stored` (which a host is restored from next) and its flight out of the universe, which stands
  * restored from the same store and has no host yet. What the host's own documents say of it goes too, in the store as
- * well: the next start must not find them.
+ * well: the next start must not find them. `unread`: the documents of flights that the sweep could not read.
  */
-export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUniverse, row: RefusedRow): SetAsideRow {
+export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUniverse, row: RefusedRow, unread: readonly UnreadDocument[]): SetAsideRow {
   const island = row.table === 'island_ckpt' ? stored.islands.get(row.key) : undefined;
   const heldBy = (v: VesselRow): string | null => (v.holder.kind === 'island' ? v.holder.islandId : null);
   const of = [...stored.vessels.values()].filter((v) => u.vessels.has(v.vesselId) && (island ? heldBy(v) === row.key : v.vesselId === row.key));
@@ -51,7 +51,7 @@ export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUni
     // (`seq/` is keyed by account, `near/` by island, every other kind by vessel.)
     return kind === 'near' ? island !== undefined && id === row.key : kind !== 'seq' && ids.has(id);
   });
-  const parked = [...ids].sort().flatMap((id) => (stored.parked.has(id) ? [{ id, doc: stored.parked.get(id)! }] : []));
+  const parked: { id: string; doc: string; error?: string }[] = [...ids].sort().flatMap((id) => (stored.parked.has(id) ? [{ id, doc: stored.parked.get(id)! }] : unread.filter((x) => x.id === id)));
   if (island) {
     stored.islands.delete(row.key);
     const c = island.checkpoint;
@@ -68,13 +68,20 @@ export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUni
     const text = stored.parked.get(id);
     const back = text === undefined || row.table === 'parked' ? null : lastPlace(u, frames, id, text);
     if (back !== null) {
-      u.goBack(id, back.place);
+      u.goBack(id, back);
       // (Its row may have gone all the same: a craft that stood on its pad may be back in the hangar.)
       if (!u.vessels.has(id)) continue;
       const order = orders.get(`order/${id}`) ?? 0;
       if (orders.has(`order/${id}`)) put('host', `order/${id}`, order);
       returned.push(id);
-      put('far', id, farAtRest(u.vessels.get(id)!.clockId ?? u.live.id, back.place.bodyId, back.tick, back.born, order as number));
+      const { headTick, clockId } = u.vessels.get(id)!;
+      const doc = back.adrift ? { ...back.doc, tick: headTick } : back.doc;
+      const written = writeDocument(VESSEL_DOCUMENT, doc);
+      if (written !== text) {
+        stored.parked.set(id, written);
+        u.write({ kind: 'parked', vesselId: id, doc: written });
+      }
+      put('far', id, farAtRest(clockId ?? u.live.id, back.bodyId, doc.tick, doc.born, order as number));
       continue;
     }
     lost.push(id);
@@ -87,13 +94,13 @@ export function setAside(u: DirectoryPort, frames: BodyFrames, stored: StoredUni
 
 const commands = (u: DirectoryPort, id: string): boolean => u.vessels.get(id)!.crafts.some((c) => c.command);
 
-function lastPlace(u: DirectoryPort, frames: BodyFrames, id: string, text: string): { place: NonNullable<ReturnType<typeof placeOf>>; tick: number; born: number } | null {
+function lastPlace(u: DirectoryPort, frames: BodyFrames, id: string, text: string): Return | null {
   const read = readDocument(VESSEL_DOCUMENT, text);
   if (!read.ok) return null;
   try {
     const place = placeOf(read.doc, u.defs, frames);
-    if (place === null || (!place.own && !commands(u, id)) || u.vessels.get(id)!.status === 'reduced') return null;
-    return { place, tick: read.doc.tick, born: read.doc.born };
+    // (What nobody is aboard of and nobody can command, on its way down through the air, goes as it was going.)
+    return place === null || (!place.own && !commands(u, id)) || u.vessels.get(id)!.status === 'reduced' ? null : place;
   } catch {
     return null;
   }

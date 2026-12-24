@@ -35,6 +35,8 @@ export interface VesselDoc {
   place: { p: Vec3Tuple; q: QuatTuple }[];
   name: string;
   tick: number;
+  /** `at` is a coast that is open or meets something: where the vessel last could be put away, and when. Null when no such place is known. */
+  last?: { at: VesselDoc['at']; tick: number } | null;
   /** Tick it came into being at. */
   born: number;
   /** It floats. */

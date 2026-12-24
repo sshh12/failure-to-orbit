@@ -40,5 +40,5 @@ export function goBack(u: UniverseCore, rec: VesselRec, place: LastPlace): void 
   if (waits || !still) return;
   const about = u.system.body(place.bodyId).def.name;
   const accountIds = [...new Set(u.ownersOf(rec))].sort();
-  if (accountIds.length > 0) u.effect({ kind: 'notice', accountIds, notice: 'range', text: `After a restart of the server ${rec.crafts[0]!.name} is back ${place.landed ? `where it last rested on ${about}` : `in its last orbit about ${about}`}`, vesselIds: [rec.id], untilUpMs: null });
+  if (accountIds.length > 0) u.effect({ kind: 'notice', accountIds, notice: 'range', text: `After a restart of the server ${rec.crafts[0]!.name} is back ${place.landed ? `where it last rested on ${about}` : `on its last path around ${about}`}`, vesselIds: [rec.id], untilUpMs: null });
 }

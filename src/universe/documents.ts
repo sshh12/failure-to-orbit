@@ -70,7 +70,8 @@ export const VESSEL_DOCUMENT: DocumentFormat<VesselDoc> = {
   upgrade: {},
   check(doc): doc is VesselDoc {
     if (!isRecord(doc) || !isText(doc['vesselId']) || !isNumber(doc['tick']) || !isNumber(doc['born']) || !isNumber(doc['batch'])) return false;
-    const { crafts, links, place, at } = doc;
+    const { crafts, links, place, at, last } = doc;
+    if (last !== undefined && last !== null && !(isRecord(last) && isPlace(last['at']) && isNumber(last['tick']))) return false;
     return Array.isArray(crafts) && crafts.length > 0 && crafts.every(isCraft) && Array.isArray(links) && links.every(isRecord) && Array.isArray(place) && place.length === crafts.length - 1 && isPlace(at);
   },
 };
@@ -130,7 +131,14 @@ function moved(at: VesselDoc['at'], by: VesselDoc['place'][number]): VesselDoc['
   const [p, q] = [v3.fromTuple(by.p), quat.fromTuple(by.q)];
   if (!('hold' in at)) {
     const turn = quat.fromTuple(at.q);
-    return { ...at, r: v3.toTuple(plain(v3.add(v3.fromTuple(at.r), quat.rotate(turn, p)))), q: quat.toTuple(plainTurn(quat.normalize(quat.mul(turn, q)))) };
+    const spin = v3.fromTuple(at.w);
+    return {
+      ...at,
+      r: v3.toTuple(plain(v3.add(v3.fromTuple(at.r), quat.rotate(turn, p)))),
+      v: v3.toTuple(plain(v3.add(v3.fromTuple(at.v), quat.rotate(turn, v3.cross(spin, p))))),
+      q: quat.toTuple(plainTurn(quat.normalize(quat.mul(turn, q)))),
+      w: v3.toTuple(plain(quat.rotate(quat.conj(q), spin))),
+    };
   }
   return { hold: { ...at.hold, p: plain(v3.add(at.hold.p, quat.rotate(at.hold.q, p))), q: plainTurn(quat.normalize(quat.mul(at.hold.q, q))) } };
 }

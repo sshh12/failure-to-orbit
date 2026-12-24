@@ -23,7 +23,7 @@ import { fixtureLibrary } from '../sim-island/fixtureDefs';
 import { makeRig, type Rig, type ShardState } from './rig';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sim-island', 'fixtures');
-const orbit = (nu: number): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
+const orbit = (nu: number, periapsisAltitude = 400_000, apoapsisAltitude = periapsisAltitude): Extract<Seed, { form: 'vehicles' }>['orbit'] => ({ bodyId: 'earth', periapsisAltitude, apoapsisAltitude, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: nu });
 const FERRY = { vehicleId: 'solstice-kestrel', stagesAlreadyFired: 4, ownerId: null };
 
 /** A universe with three ferries parked by value and (unless `fly` is false) a craft in flight, drained: what a deploy finds in the store. */
@@ -70,6 +70,27 @@ async function board(r: Rig, craft: string, session = 1): Promise<void> {
   await r.run(1);
   expect(r.seat(session, 9)).toMatchObject({ result: { ok: true } });
 }
+
+/** Somebody's ship on `from`, its pilot in the seat. */
+async function hers(from: Extract<Seed, { form: 'vehicles' }>['orbit'], vehicleId = FERRY.vehicleId, stagesAlreadyFired = FERRY.stagesAlreadyFired): Promise<{ a: Rig; id: string }> {
+  const a = await makeRig(null, { rules: 'default' });
+  const [made] = (await a.seed({ form: 'vehicles', orbit: from, crafts: [{ vehicleId, stagesAlreadyFired, ownerId: 'acc-1', name: 'Hers' }] })).made;
+  if (!made!.ok) throw new Error(made!.error);
+  await board(a, made!.vesselId);
+  return { a, id: made!.vesselId };
+}
+
+/** The next start is of a build that flies otherwise. */
+async function deployed(a: Rig): Promise<Rig> {
+  a.tell({ t: 'freeze', reason: 'drain' });
+  await a.run(0.2);
+  expect(a.stored.islands.size).toBeGreaterThan(0);
+  for (const island of a.stored.islands.values()) island.flight = '1.1';
+  return a.restart(5);
+}
+
+/** Height above the ground of what a document has on a coast, km. */
+const heightOf = (doc: VesselDoc): number => (Math.hypot(...(doc.at as { r: number[] }).r) - 6_371_000) / 1000;
 
 describe('a start on what the store holds', () => {
   it('a store of this build opens; a ship whose document no build here reads is set aside, named with why, and the others are there', async () => {
@@ -167,6 +188,62 @@ describe('a start on what the store holds', () => {
     await b.run(1);
     const again = docOf(b, id).at as { r: number[] };
     expect(Math.hypot(...again.r)).toBeCloseTo(Math.hypot(...doc.r), -3);
+  });
+
+  it.each([['stayed in her seat', false], ['stepped out on the way and took it again', true]])('a ship that burnt off her orbit while her pilot %s is back on that orbit after a deploy of another flight version', async (_, stepsOut) => {
+    const { a, id } = await hers(orbit(0, 200_000), 'meridian-lunar', 3);
+    const throttle = async (seq: number, to: number): Promise<void> => a.client(1, { type: 'input', samples: [{ seq, applyTick: (await a.liveTick()) + 12, sasHold: null, throttle: to, pitch: 0, yaw: 0, roll: 0, tx: 0, ty: 0, tz: 0 }] });
+    await throttle(1, 255);
+    await a.run(360);
+    await throttle(2, 0);
+    await a.run(5);
+    if (stepsOut) {
+      a.client(1, { type: 'detach', reqId: 2 });
+      await a.run(5);
+      expect(docOf(a, id).last, 'her coast is no place to go back to, and her document says where one is').toBeTruthy();
+      await board(a, id);
+    }
+    const b = await deployed(a);
+    expect(asideOf(b)).toMatchObject([{ vessels: [], back: expect.arrayContaining([id]) }]);
+    expect(parkedRows(await b.state()).find((r) => r.id === id)).toMatchObject({ status: 'passive' });
+    await b.run(1);
+    expect(heightOf(docOf(b, id))).toBeGreaterThan(150);
+    expect(heightOf(docOf(b, id))).toBeLessThan(250);
+    expect(docOf(b, id).last).toBeUndefined();
+    expect(asideOf(await b.restart(5))).toEqual([]);
+  });
+
+  it.each([['high above it', 170], ['about to meet it', 345], ['in it', 352]])('a ship that never had an orbit that keeps clear of the air, %s, is still there after a deploy of another flight version', async (_, nu) => {
+    const { a, id } = await hers(orbit(nu, 60_000, 1_000_000));
+    await a.run(5);
+    const b = await deployed(a);
+    expect(asideOf(b)).toMatchObject([{ vessels: [], back: expect.arrayContaining([id]) }]);
+    await b.run(5);
+    expect((await b.state()).rows.some((r) => r.crafts.some((c) => c.name.startsWith('Hers')))).toBe(true);
+    await board(b, id, 2);
+    const c = await b.restart(5);
+    expect(asideOf(c)).toEqual([]);
+    expect((await c.state()).rows.some((r) => r.crafts.some((x) => x.name.startsWith('Hers')))).toBe(true);
+  });
+
+  it('of a ship in flight whose document cannot be read either, the operator is told and the store keeps it; one whose flight goes on gets a new one', async () => {
+    const { a, id } = await hers(orbit(0));
+    await a.run(5);
+    const doc = JSON.stringify({ ...docOf(a, id), format: 99 });
+    a.stored.parked.set(id, doc);
+    const same = await a.restart(5);
+    expect(asideOf(same)).toEqual([]);
+    expect(same.logged).toContainEqual(expect.objectContaining({ event: 'document-unread', vesselId: id }));
+    await same.run(2);
+    expect(docOf(same, id).format).toBe(1);
+
+    same.tell({ t: 'freeze', reason: 'drain' });
+    await same.run(0.2);
+    same.stored.parked.set(id, doc);
+    for (const island of same.stored.islands.values()) island.flight = '1.1';
+    const b = await same.restart(5);
+    expect(asideOf(b)).toMatchObject([{ table: 'island_ckpt', vessels: [id], back: [] }]);
+    expect(unpack(asideOf(b)[0]!.data)).toMatchObject({ parked: [{ id, doc, error: expect.stringContaining('has format 99') }] });
   });
 
   it('a document cut short and a damaged island are set aside with everything the store held of them; the universe opens, the other ships are there, the flight stands where it last stood, and the next start finds nothing wrong', async () => {

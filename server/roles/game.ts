@@ -866,7 +866,7 @@ const gameRole = {
             connections: db.open,
             ready: ready ? { restored: ready.restored, restoreMs: ready.restoreMs, outageMs: ready.outageMs, islands: ready.islands, restoredInexact: ready.restoredInexact } : null,
             // The decode sweep of this start: what was decoded and how many rows were refused.
-            decodeSweep: ready?.sweep ? { ...ready.sweep, refused: ready.sweep.refused.length } : null,
+            decodeSweep: ready?.sweep ? { ...ready.sweep, refused: ready.sweep.refused.length, unread: ready.sweep.unread.length } : null,
             // Rows no start could read: of this start by name, and how many the store keeps in all.
             setAside: { now: asideRows.slice(0, 200), kept: await store.keptAside() },
             foreignTails,
