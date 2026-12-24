@@ -125,8 +125,8 @@ describe('two islands at different ticks reach one passive station in the same w
         // The offer depends on who is ahead: bob's clock is ahead of the live clock.
         expect(offered).toEqual(loser === 'bob' ? ['hold', 'askAdvance'] : ['jump']);
         expect(holderClockId).toBe(hub.reservation!.clockId);
-        // The station itself is where the directory's clock paces it, or an Armed copy in the winner's island: never lost.
-        expect(rg.host.farObject('hub') !== null || won.island.member('hub')!.vessel === station).toBe(true);
+        // The station itself is an Armed copy in the winner's island, whole: never lost.
+        expect(won.island.member('hub')!.vessel.parts.map((p) => p.instanceId)).toEqual(station.parts.map((p) => p.instanceId));
       }
     });
   }

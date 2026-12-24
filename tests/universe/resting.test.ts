@@ -9,46 +9,12 @@ import { ClientCensus } from '@/client/net';
 import { decodeDocument, encodeDocument } from '@/net';
 import { nearAttitude } from '@/net/codec/quant';
 import { fixedPosition } from '@/sim/frames/bodyFrames';
-import { FarSet, IslandEnv } from '@/sim/island';
-import { cloneVessel, holdOnGround, structureOf, type Vessel } from '@/sim/vessel';
+import { FarSet } from '@/sim/island';
+import { structureOf } from '@/sim/vessel';
 import { CensusBook, HostMessages, relevantIdsOf } from '@/universe/messages';
-import { orbiter } from '../unit/sim-island/helpers';
 import { circular, rig, rulesWith, TPS, type Rig } from './fixtures';
-import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
-
-/** A place on the ground, metres north and east of a point of the moon. */
-const SITE = { latitude: 0.3, longitude: 0.5 };
-const place = (rg: Rig, north: number, east: number) => {
-  const radius = rg.system.body(rg.moon).radius;
-  return { latitude: SITE.latitude + north / radius, longitude: SITE.longitude + east / (radius * Math.cos(SITE.latitude)) };
-};
-
-/** A new vessel of the test vehicle: built once, and copied for every other. */
-const built = new Map<number, Vessel>();
-function craft(rg: HostRig, id: string, stages: number): Vessel {
-  const body = rg.system.body(rg.moon);
-  const first = built.get(stages) ?? orbiter(rg.defs, 'built', stages, body.mu, body.radius + 10);
-  built.set(stages, first);
-  const vessel = cloneVessel(first);
-  vessel.id = id;
-  vessel.crafts[0]!.craftId = id;
-  return vessel;
-}
-
-/** A real vessel parked on the ground, or `height` metres above it at rest over it. */
-function stand(rg: HostRig, id: string, owner: string | null, north: number, east: number, height = 0, stages = CAPSULE): void {
-  const { latitude, longitude } = place(rg, north, east);
-  const body = rg.system.body(rg.moon);
-  const vessel = craft(rg, id, stages);
-  const up = { x: Math.cos(latitude) * Math.cos(longitude), y: Math.cos(latitude) * Math.sin(longitude), z: Math.sin(latitude) };
-  const ut = rg.u.liveTick() / TPS;
-  vessel.r = quat.rotate(rg.system.orientation(rg.moon, ut), v3.scale(up, body.radius + 2 + height));
-  vessel.v = v3.cross(rg.system.spin(rg.moon), vessel.r);
-  if (height === 0) holdOnGround(vessel, rg.host.frames.aim(new IslandEnv(rg.host.terrain, null), rg.moon, vessel.r, ut));
-  for (const c of vessel.crafts) c.ownerId = owner;
-  if (owner !== null) rg.u.account(owner);
-  rg.host.enter(vessel, rg.moon, rg.u.liveTick());
-}
+import { FERRY, hostRig, type HostRig } from './hostRig';
+import { place, stand } from './parked';
 
 /** A field of parked ships: `side` by `side`, `apart` metres from each other, north and east of the site. */
 function field(rg: HostRig, side: number, apart: number): string[] {
@@ -127,7 +93,7 @@ describe('a field of parked ships', () => {
     const sync = FarSet.prototype.sync;
     let looks = 0;
     FarSet.prototype.sync = function (o, tick) {
-      if (o.resting) looks++;
+      if (o.vessel.id !== 'traveller') looks++;
       sync.call(this, o, tick);
     };
     try {

@@ -44,7 +44,7 @@ import { drain, settle, tookReport } from './host/effects';
 import { formAbout, holdStill, parkMember, reportIsland } from './host/formation';
 import { pilotInput, type QueuedInput } from './host/inputs';
 import { adoptIsland, checkpointOf, epochOf, giveInput, journalAdd, journaledIsland, journalOf, writeRow } from './host/journal';
-import type { ShellGrid } from './host/neighbours';
+import { type ShellGrid, type Still, type StillAsked, stillNear } from './host/neighbours';
 import { pieceFalls, runPass, runPassAwaited } from './host/pass';
 import type { Carried } from './host/seats';
 import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
@@ -56,6 +56,7 @@ import type { DirectoryPort } from './port';
 import type { Effect, VesselRec } from './records';
 
 export * from './host/api';
+export type { Still } from './host/neighbours';
 export { PASS_LANDINGS } from './host/pass';
 export { fillByRule, ReplayLanding, replayJournal } from './host/replay';
 export { rowRadius } from './host/states';
@@ -189,6 +190,12 @@ export class HostImpl {
   readonly arrivingWritten = new Set<string>();
   /** The vessels that came under a far set, left one or changed theirs since they were last looked at for a batch (`writeFars`). */
   readonly farTouched = new Set<string>();
+  /**
+   * NOTHING AT REST IS AN OBJECT. A vessel that rests on its body or coasts on a conic that meets nothing is its row and its
+   * document; it is built when somebody asks for it (`farObject`) and put away again when nobody does. These are the ones that are
+   * built, with the up-time they were last asked for, ms, the longest ago first.
+   */
+  readonly awake = new Map<string, number>();
   /** True while `restoreHost` rebuilds the host: nothing is told, written or decided. */
   restoring = false;
   /** Restored islands formation had looked at without ever making a neighbour list of them (`putNear`, `settleRestored`). */
@@ -351,6 +358,10 @@ export class HostImpl {
     return orderOf(this, vesselId);
   }
 
+  stillNear(asked: StillAsked): Still[] {
+    return stillNear(this, asked);
+  }
+
   farStateAt(far: FarSet, o: FarObject, tick: number): { r: Vec3; v: Vec3 } {
     return farStateAt(far, o, tick);
   }
@@ -440,7 +451,7 @@ export type UniverseHost = Pick<
   | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'
   | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'islandOfMember' | 'clonesOf' | 'orderOf'
-  | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
+  | 'stillNear' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
 >;

@@ -1,8 +1,10 @@
 /** The vessels a host holds outside its islands: the far sets, who is where, and what became of those that are gone. */
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
+import type { StoredValue } from '@/core/contracts/universe';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { type FarObject, FarSet, railsStateAt, setFromCom } from '@/sim/island';
+import { orbitClearForEver } from '@/sim/orbit/conjunction';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import type { HostImpl } from '../host';
 import { isCraft } from '../kinds';
@@ -10,9 +12,10 @@ import type { PortVessel } from '../port';
 import { TPS, type VesselRec } from '../records';
 import { byId, type HostedIsland, type HostFate } from './api';
 import { drain, farSaid, settle } from './effects';
+import { comesToCoast } from './neighbours';
 import { putCarried } from './seats';
 import { canBeFlown, carriersNear, craftsOf, rowRadius, rowState, vesselKind } from './states';
-import { putDoc, putIds } from './store';
+import { putDoc, putIds, restoreFar } from './store';
 import { unbookLanding } from './terrain';
 
 /** Objects of one far set from two lists of it, in the set's order. */
@@ -31,7 +34,11 @@ export function farSetOf(host: HostImpl, clockId: string): FarSet {
       event: (e) => void (host.restoring || host.deferredCalls.push(() => farEvent(host, clockId, e))),
       removed: (o, reason, ut) => void (host.restoring || farGone(host, o, reason, ut)),
       needsRun: (o, tick) => void (host.restoring || host.deferredCalls.push(() => void host.u.fateBegan(o.vessel.id, tick))),
-    }, { policy: host.policy, id: clockId, changed: (id) => void host.farTouched.add(id), ...(host.cadence === null ? {} : { settle: (v, bodyId, tick, bornTick) => host.documents.settle(v, bodyId, tick, bornTick) }) });
+    }, { policy: host.policy, id: clockId, changed: (id) => void host.farTouched.add(id), ...(host.cadence === null ? {} : {
+      settle: (v, bodyId, tick, bornTick) => host.documents.settle(v, bodyId, tick, bornTick),
+      clear: (orbit) => orbitClearForEver(host.u.system, orbit),
+      coasts: (o) => void (host.restoring || comesToCoast(host, clockId, o)),
+    }) });
     far.protect = (vessel) => protects(host, vessel);
     host.fars.set(clockId, far);
   }
@@ -44,10 +51,27 @@ export function farSetOf(host: HostImpl, clockId: string): FarSet {
 export function farObject(host: HostImpl, vesselId: string): { far: FarSet; object: FarObject; clockId: string } | null {
   const clockId = host.home.get(vesselId);
   if (clockId === undefined) return null;
-  const far = host.fars.get(clockId);
-  const object = far?.find(vesselId) ?? null;
-  if (far && object) host.unwrittenFars.add(clockId);
-  return far && object ? { far, object, clockId } : null;
+  const found = host.fars.get(clockId)?.find(vesselId);
+  const away = found ? undefined : host.documents.awayAs(vesselId);
+  if (!found && !away) return null;
+  const at = found ? { far: host.fars.get(clockId)!, object: found } : woken(host, vesselId, away!.text);
+  if (at.object.resting && host.cadence !== null) {
+    host.awake.delete(vesselId);
+    host.awake.set(vesselId, host.u.up);
+  }
+  host.unwrittenFars.add(clockId);
+  return { ...at, clockId };
+}
+
+/** A vessel that was nothing but its document, built again by what the store holds of it, as after a restart. */
+function woken(host: HostImpl, vesselId: string, text: string): { far: FarSet; object: FarObject } {
+  const { restoring } = host;
+  host.restoring = true;
+  try {
+    return restoreFar(host, vesselId, JSON.parse(host.docs.get(`far|${vesselId}`)!) as StoredValue, text)!;
+  } finally {
+    host.restoring = restoring;
+  }
 }
 
 export function farEvent(host: HostImpl, clockId: string, e: SimEvent): void {
@@ -262,9 +286,10 @@ export function tickFar(host: HostImpl, clockId: string, tick: number, rails: bo
   settle(host);
 }
 
+/** How far the objects of a set that move by themselves have come. */
 export function farTick(far: FarSet): number {
   let tick = 0;
-  for (const o of far.objects) if (!o.removed) tick = Math.max(tick, o.reducedTick);
+  for (const o of far.moving) if (!o.removed) tick = Math.max(tick, o.reducedTick);
   return tick;
 }
 

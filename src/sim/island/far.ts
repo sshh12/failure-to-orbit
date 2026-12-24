@@ -51,7 +51,7 @@ export interface FarObject {
   waiting: boolean;
   /** Place in the order the objects are advanced in (the host's: the order its vessels came into being). */
   order: number;
-  /** Held on its body on rails: nothing of it moves but with the body, and no advance looks at it. Decided when it enters the set. */
+  /** Held on its body, or on a conic that meets nothing (`FarOptions.clear`): nothing of it changes by itself, and no advance looks at it. Decided when it enters the set. */
   resting: boolean;
   /** The object is within reach of the ground of its (away) body and the set holds the body for it (`FarSet`, THE GROUND). Not state: its conic and its tier say it. */
   ground: boolean;
@@ -71,6 +71,10 @@ export interface FarOptions {
   changed?: (vesselId: string) => void;
   /** What a vessel becomes when it comes to rest here or goes on its conic, about `bodyId` at `tick`: the vessel its document makes. Default: it stays as it is. */
   settle?: (vessel: Vessel, bodyId: string, tick: number, bornTick: number) => Vessel;
+  /** The conic meets nothing for ever, and whoever comes near it is told by the host: what is on it rests. Default: what is on a conic is looked at by every advance. */
+  clear?: (orbit: Orbit) => boolean;
+  /** Told of an object that comes to rest on its conic here. */
+  coasts?: (o: FarObject) => void;
 }
 
 /**
@@ -117,6 +121,8 @@ export class FarSet {
   private readonly slotId: string;
   private readonly changed: (vesselId: string) => void;
   private readonly settle: NonNullable<FarOptions['settle']>;
+  private readonly clearConic: NonNullable<FarOptions['clear']>;
+  private readonly coasts: NonNullable<FarOptions['coasts']>;
   /** Per away body: how many objects need its ground (the set holds the body while any does). */
   private readonly holds = new Map<string, number>();
 
@@ -129,6 +135,8 @@ export class FarSet {
     this.slotId = options.id ?? 'far';
     this.changed = options.changed ?? ((): void => undefined);
     this.settle = options.settle ?? ((vessel) => vessel);
+    this.clearConic = options.clear ?? ((): boolean => false);
+    this.coasts = options.coasts ?? ((): void => undefined);
   }
 
   /** The Reduced tier may fly this vessel. */
@@ -356,6 +364,7 @@ export class FarSet {
       } else this.toRails(o, utOfTick(tick));
     }
     if (o.tier === 'rails' && !o.waiting) this.settled(o, tick);
+    this.rests(o);
     this.insert(o);
     this.regard(o);
     if (o.waiting) this.sink.needsRun?.(o, tick);
@@ -388,6 +397,7 @@ export class FarSet {
     const o: FarObject = { vessel, bodyId, tier: state.tier, orbit: state.orbit, railsEvent: state.railsEvent, reducedTick: state.reducedTick, bornTick: state.bornTick, revision: state.revision, controllable: isControllable(vessel), env: new IslandEnv(this.frames.terrain, null), removed: false, waiting: state.waiting, order: state.order, resting: !free, ground: false };
     o.env.sunDir = vessel.sun.dir;
     o.env.sunVisibility = vessel.sun.visibility;
+    this.rests(o);
     this.insert(o);
     this.regard(o);
     return o;
@@ -405,6 +415,14 @@ export class FarSet {
     else if (!o.controllable) place(this.litter, (x) => x.vessel.mp.mass > o.vessel.mp.mass);
     this.byId.set(o.vessel.id, o);
     this.changed(o.vessel.id);
+    if (o.resting && o.orbit !== null) this.coasts(o);
+  }
+
+  /** An object on a conic that meets nothing has no event ahead of it. */
+  private rests(o: FarObject): void {
+    if (o.orbit === null || !this.clearConic(o.orbit)) return;
+    o.resting = true;
+    o.railsEvent = null;
   }
 
   /** The object is at rest or on its conic from `tick` on. */
@@ -537,10 +555,9 @@ export class FarSet {
     if (o.removed || o.waiting) return;
     const ut = utOfTick(tick);
     if (o.tier === 'reduced') this.advanceReduced(o, ut);
-    else if (o.resting) {
-      rideBody(o.vessel, this.envOf(o, ut), 0);
-      this.age(o);
-    } else this.advanceOnRails(o, ut);
+    else if (o.vessel.hold !== null) rideBody(o.vessel, this.envOf(o, ut), 0);
+    else this.advanceOnRails(o, ut);
+    this.age(o);
   }
 
   /**

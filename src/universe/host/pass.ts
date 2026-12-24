@@ -12,7 +12,7 @@ import { lookDue, reportIsland, reserveCopies, upkeep } from './formation';
 import { epochOf } from './journal';
 import { formationHorizon } from './neighbours';
 import { warmPads } from './range';
-import { replayTail, touch } from './store';
+import { putAway, replayTail, touch } from './store';
 import { countWait, endWait, holdForTerrain, TERRAIN_GRACE_TICKS, waitsForTerrain } from './terrain';
 import { reconcile } from './transfers';
 import { firstStepWork, NO_WORK, workBetween, workCounts } from './work';
@@ -35,6 +35,7 @@ export const PASS_LANDINGS = 65_536;
  */
 export function runPass(host: HostImpl, budget: StepBudget, options: RunOptions = {}): IslandPlan[] {
   settle(host);
+  putAway(host);
   if (host.warming.size > 0) warmPads(host);
   for (const h of host.islands.values()) onClock(host, h);
   const plans = host.u.plan(budget, (id) => factsOf(host, id));

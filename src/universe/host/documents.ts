@@ -7,7 +7,7 @@ import { WORLD_OWNER } from '@/core/contracts/ids';
 import type { CraftRow, StoredValue } from '@/core/contracts/universe';
 import type { VesselDoc } from '@/core/contracts/versions';
 import type { DefLibrary } from '@/core/contracts/defs';
-import { quat } from '@/core/math/quat';
+import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { propagate, type Orbit } from '@/sim/orbit';
 import type { Holding } from '@/sim/settlement/craft';
@@ -36,6 +36,25 @@ interface Kept {
   links: number;
 }
 
+/** A vessel that is nothing but its document. */
+export interface Away {
+  readonly text: string;
+  /** What is seen of it from outside, once somebody has looked (./neighbours.ts). */
+  look: Look | null;
+}
+
+/** What is seen from outside of a vessel that nothing moves but its body or its conic. */
+export interface Look {
+  /** The conic of its centre of mass; null of one at rest on its body. */
+  orbit: Orbit | null;
+  /** Where its origin is and how fast: on its body, which turns with it, or beside its centre of mass on the conic. */
+  p: Vec3;
+  v: Vec3;
+  q: Quat;
+  stage: number;
+  throttle: number;
+}
+
 export interface Documented {
   readonly defs: DefLibrary;
   readonly frames: BodyFrames;
@@ -53,6 +72,7 @@ export function holdingOf({ ownerId, placedBy, access }: CraftRow): Holding {
 
 export class VesselDocuments {
   private readonly kept = new Map<string, Kept>();
+  private readonly away = new Map<string, Away>();
   /** What the store holds of the vessels written in this batch: a vessel that came from one of them takes its place from there. Null of one that is new. */
   private readonly before = new Map<string, Kept | null>();
   /** Vessels that are no more: their documents go with the next batch, after whoever came from them has taken its place from them. */
@@ -101,6 +121,18 @@ export class VesselDocuments {
       this.put(v, { ...doc, last: last === null ? null : { at, tick: then } });
     }
     return true;
+  }
+
+  // -------------------------------------------------------------------------------------------------- put away
+
+  /** The vessel is nothing but its document from here, `text` or the one the store holds of it, until somebody asks for it (`remember`). */
+  putAway(vesselId: string, text = this.kept.get(vesselId)!.text): void {
+    this.kept.delete(vesselId);
+    this.away.set(vesselId, { text, look: null });
+  }
+
+  awayAs(vesselId: string): Away | undefined {
+    return this.away.get(vesselId);
   }
 
   // ---------------------------------------------------------------------------------------------- in an island
@@ -169,18 +201,20 @@ export class VesselDocuments {
 
   /** The store holds `text` of `v`. */
   remember(v: Vessel, text: string, { tick, batch, last } = JSON.parse(text) as Pick<VesselDoc, 'tick' | 'batch' | 'last'>): void {
+    this.away.delete(v.id);
     this.kept.set(v.id, { text, tick, batch, adrift: last === null, crafts: v.crafts.map((c) => c.craftId), parts: v.parts.length, links: v.links.length });
   }
 
   /** The vessel is no more, or goes by another id. */
   gone(vesselId: string): void {
-    if (this.kept.has(vesselId)) this.leaving.add(vesselId);
+    if (this.kept.has(vesselId) || this.away.has(vesselId)) this.leaving.add(vesselId);
   }
 
   /** The end of a batch: the documents of those who left go. */
   close(): void {
     for (const id of [...this.leaving].sort()) {
       this.kept.delete(id);
+      this.away.delete(id);
       this.of.write(id, null);
     }
     this.leaving.clear();

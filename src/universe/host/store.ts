@@ -3,8 +3,10 @@ import { type DirectoryTable, HOST_TABLES, type JournalRow, type StoredUniverse,
 import { hashLibrary } from '@/core/defs/hash';
 import { type AdvanceReport, decodeIsland, type FarObject, FarSet, type Island, type IslandInput, railsStateAt, setFromCom } from '@/sim/island';
 import type { Orbit } from '@/sim/orbit';
+import { orbitClearForEver } from '@/sim/orbit/conjunction';
 import { decodeVessel, encodeVessel, libraryResolver, structureOf, type Vessel } from '@/sim/vessel';
 import type { HostImpl } from '../host';
+import { isCraft } from '../kinds';
 import { TPS } from '../records';
 import { byId, type HostedIsland } from './api';
 import { bytesOfText, type FarKind, type FarRow, textOfBytes } from './documents';
@@ -250,6 +252,37 @@ export function writeAhead(host: HostImpl): void {
   host.documents.close();
 }
 
+/** How long a vessel at rest that nobody asks for stays built, ms of up-time: whoever is near one asks for it many times a second. */
+const ASKED_FOR_MS = 10_000;
+
+/** What nobody has asked for lately and is written is let go: its row and its document are all there is of it (`farObject` builds it again). Once a pass. */
+export function putAway(host: HostImpl): void {
+  if (host.cadence === null) return;
+  for (const [id, asked] of host.awake) {
+    if (host.u.up - asked < ASKED_FOR_MS) return;
+    host.awake.delete(id);
+    const clockId = host.home.get(id);
+    const far = clockId !== undefined ? host.fars.get(clockId) : undefined;
+    const o = far?.find(id);
+    if (!far || !o?.resting) continue;
+    const w = host.farWritten.get(id);
+    if (w?.object !== o || w.flight !== null || host.farTouched.has(id) || !mayBeAway(host, id)) {
+      host.awake.set(id, host.u.up);
+      continue;
+    }
+    far.withdraw(o);
+    host.farTouched.delete(id);
+    host.farWritten.delete(id);
+    host.documents.putAway(id);
+  }
+}
+
+/** The directory holds it, and no rule looks at the vessel itself as time goes by (a light piece nobody can command is let go when it has lain for a while: `expireFragments`). */
+function mayBeAway(host: HostImpl, vesselId: string): boolean {
+  const rec = host.u.vessels.get(vesselId);
+  return rec?.status === 'passive' && (rec.massKg >= host.u.rules.contact.fragmentMassLimit || rec.crafts.some((c) => isCraft(host.u, c)));
+}
+
 /** What a far object is to the store: its kind (tier, or waiting for its run). */
 export function farKindOf(o: FarObject): FarKind {
   return o.waiting ? 'waiting' : o.tier;
@@ -307,6 +340,7 @@ export function writeFars(host: HostImpl): void {
     const clockId = host.home.get(id);
     const o = clockId !== undefined ? host.fars.get(clockId)?.find(id) : null;
     if (clockId === undefined || !o?.resting) continue;
+    if (!host.awake.has(id)) host.awake.set(id, host.u.up);
     const list = touched.get(clockId);
     if (list) list.push(o);
     else touched.set(clockId, [o]);
@@ -330,11 +364,16 @@ export function writeFars(host: HostImpl): void {
   for (const id of new Set([...host.farTouched, ...host.arrivingWritten])) {
     const w = host.farWritten.get(id);
     const home = host.home.get(id);
+    const away = host.documents.awayAs(id) !== undefined;
+    if (away && home !== undefined) {
+      host.farTouched.delete(id);
+      continue;
+    }
     // (Of a far set that was not looked at, the vessel is where it was: it is looked at with the set.)
     if (home !== undefined && !host.unwrittenFars.has(home)) {
       if (w?.kind !== 'arriving' && (!w || w.clockId === home)) continue;
     } else host.farTouched.delete(id);
-    if (w && !seen.has(id)) gone.push(id);
+    if ((w || away) && !seen.has(id)) gone.push(id);
   }
   // (By vessel id: the order the vessels came to be held in is not state.)
   for (const id of gone.sort(byId)) {
@@ -480,7 +519,13 @@ export async function restoreFrom(host: HostImpl, stored: StoredUniverse): Promi
     // The far sets, rebuilt from the vessels the store holds.
     const reduced: { far: FarSet; object: FarObject; tick: number }[] = [];
     for (const [id, doc] of table('far')) {
-      const made = restoreFar(host, id, doc, stored.parked.get(id));
+      const parked = stored.parked.get(id);
+      if (parked !== undefined && staysAway(host, id, doc as FarRow)) {
+        host.home.set(id, (doc as FarRow)[0]);
+        host.documents.putAway(id, parked);
+        continue;
+      }
+      const made = restoreFar(host, id, doc, parked);
       const to = stepped.get(id);
       if (made && to !== undefined && to > made.object.reducedTick) reduced.push({ ...made, tick: to });
     }
@@ -511,6 +556,18 @@ export async function restoreFrom(host: HostImpl, stored: StoredUniverse): Promi
   } finally {
     host.restoring = false;
   }
+}
+
+/** The conic the store holds of a vessel outside every island; null of one at rest. */
+export function orbitOfRow(host: HostImpl, vesselId: string): Orbit | null {
+  const orbit = (JSON.parse(host.docs.get(`far|${vesselId}`)!) as FarRow)[7];
+  return orbit === null ? null : orbitOfDoc(orbit);
+}
+
+/** What the store holds of a vessel says that it rests or coasts clear of everything: there is nothing to build before somebody asks. */
+function staysAway(host: HostImpl, vesselId: string, row: FarRow): boolean {
+  if (row[2] !== 'rails' || row[10] !== null || !mayBeAway(host, vesselId)) return false;
+  return row[7] === null ? host.u.vessels.get(vesselId)!.landed : orbitClearForEver(host.u.system, orbitOfDoc(row[7]));
 }
 
 /** The members of a restored island that are copies made for it are known as such again (when its journal is replayed to its end). */

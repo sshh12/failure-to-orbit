@@ -1,19 +1,24 @@
 /** What is near an island and not in it: what rests, what coasts on its clock, and the passive vessels of other clocks. */
 import { CONTROL_TICK_STEPS } from '@/core/contracts/sim';
 import type { StoredValue } from '@/core/contracts/universe';
+import type { VesselDoc } from '@/core/contracts/versions';
+import { quat, type Quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
-import { type FarObject, FarSet, type Island } from '@/sim/island';
-import { makeOrbit, propagate } from '@/sim/orbit';
+import { type FarObject, type Island, railsStateAt } from '@/sim/island';
+import { makeOrbit, propagate, type Orbit } from '@/sim/orbit';
 import { structureOf } from '@/sim/vessel';
 import type { HostImpl } from '../host';
+import type { PortVessel } from '../port';
 import { TPS } from '../records';
 import { bandOf } from '../screening';
 import type { HostedIsland } from './api';
 import { approachHorizon } from './approach';
+import type { Look } from './documents';
 import { drain } from './effects';
 import { epochOf } from './journal';
 import { farStateAt, passiveStateAt } from './states';
-import { putDoc } from './store';
+import { orbitOfRow, putDoc } from './store';
+import { farObject } from './world';
 
 /** The clear orbits about a body by cell at a tick (`UniverseHost.shellGrid`). */
 export interface ShellGrid {
@@ -51,28 +56,71 @@ export function formationHorizon(host: HostImpl, h: HostedIsland): number {
     if (Number.isFinite(tau)) horizon = Math.min(horizon, Math.max(CONTROL_TICK_STEPS, Math.floor(tau * TPS)));
   };
   const far = host.fars.get(h.clockId);
-  if (far) {
-    for (const o of [...far.moving, ...restingBy(host, far, h.clockId, island, horizon / TPS)]) {
-      if (o.removed || o.waiting || o.bodyId !== island.bodyId) continue;
-      const at = farStateAt(far, o, tick);
-      look(at.r, at.v, structureOf(o.vessel).boundingRadius);
-    }
+  for (const o of far?.moving ?? []) {
+    if (o.removed || o.waiting || o.bodyId !== island.bodyId) continue;
+    const at = farStateAt(far!, o, tick);
+    look(at.r, at.v, structureOf(o.vessel).boundingRadius);
   }
-  for (const id of list?.ids ?? []) {
+  const lookAt = (id: string, radii: number): void => {
     const rec = host.u.vessels.get(id);
-    if (!rec || rec.status !== 'passive' || island.member(id)) continue;
-    const s = passiveStateAt(host, rec, island.bodyId, Math.max(tick, rec.headTick));
-    if (s) look(s.r, s.v, rec.radius);
-  }
+    if (!rec || rec.status !== 'passive' || island.member(id)) return;
+    const s = beside(host, rec, island);
+    if (s) look(s.r, s.v, radii * rec.radius);
+  };
+  // (Formation judges what rests by the sphere about its origin, which lies within twice the row's.)
+  for (const id of restingIds(host, h.clockId, island, horizon / TPS)) lookAt(id, 2);
+  for (const id of list?.ids ?? []) lookAt(id, 1);
   return Math.min(horizon, approachHorizon(host, h, horizon));
 }
 
+/** Where a passive vessel is at an island's tick. Its row may begin after it: at rest, and on a conic that is clear, it was there before; any other is where its row begins. */
+function beside(host: HostImpl, rec: PortVessel, { bodyId, tick }: Island): { r: Vec3; v: Vec3 } | null {
+  const still = rec.landed || host.u.shells.get(rec.bodyId)?.has(rec.id) === true;
+  return passiveStateAt(host, rec, bodyId, still ? tick : Math.max(tick, rec.headTick));
+}
+
+/** The objects at rest on their body in the far set of a clock that `restingIds` names. */
+export function restingBy(host: HostImpl, clockId: string, island: Island, seconds: number): FarObject[] {
+  const out: FarObject[] = [];
+  for (const id of restingIds(host, clockId, island, seconds)) {
+    const o = farObject(host, id)?.object;
+    if (o?.resting) out.push(o);
+  }
+  return out;
+}
+
+/** The objects of a clock on conics that meet nothing that could come inside the join distance of a member of the island within `seconds`; it may name others beside them. */
+export function coastingBy(host: HostImpl, clockId: string, island: Island, seconds: number): FarObject[] {
+  const { bodyId, tick } = island;
+  const anchor = island.anchorId !== null ? island.stateOf(island.anchorId) : null;
+  if (!anchor || !host.u.shells.get(bodyId)?.size) return [];
+  const { shell, fastest } = shellAbout(host, island, anchor, seconds);
+  const out: FarObject[] = [];
+  for (const id of coastingNear(host, bodyId, anchor.r, tick, shell, fastest)) {
+    const o = host.home.get(id) === clockId && coastsClear(host, id) ? farObject(host, id)?.object : undefined;
+    if (o) out.push(o);
+  }
+  return out;
+}
+
+/** How far from the anchor of an island something that coasts can be and still meet it within `seconds`, m, and the most two that coast there differ in speed, m/s (each under the escape speed). */
+function shellAbout(host: HostImpl, island: Island, anchor: { r: Vec3; v: Vec3 }, seconds: number): { extent: number; shell: number; fastest: number } {
+  const c = host.u.rules.claim;
+  let extent = 0;
+  for (const m of island.members) {
+    const s = island.stateOf(m.vessel.id)!;
+    extent = Math.max(extent, v3.dist(s.r, anchor.r) + structureOf(m.vessel).boundingRadius);
+  }
+  const fastest = v3.len(anchor.v) + Math.sqrt((2 * host.u.system.body(island.bodyId).mu) / Math.max(1, v3.len(anchor.r) - extent));
+  return { extent, fastest, shell: extent + c.joinDistanceBase + (seconds + c.joinClosingTime) * fastest + 0.5 * c.reachAcceleration * seconds * seconds };
+}
+
 /**
- * The objects at rest in a far set that could come inside the join distance of a member of the island within
+ * What a clock paces that rests on its body and could come inside the join distance of a member of the island within
  * `seconds` (0: that may be inside it now), in no order; it may name others beside them. Asked of the directory's
  * index of what rests; the few that rest with a pilot aboard are no passive rows and are asked of their clock.
  */
-export function restingBy(host: HostImpl, far: FarSet, clockId: string, island: Island, seconds: number): FarObject[] {
+function restingIds(host: HostImpl, clockId: string, island: Island, seconds: number): Set<string> {
   const ids = new Set<string>();
   const { members, bodyId } = island;
   const first = members[0] ? island.stateOf(members[0].vessel.id) : null;
@@ -84,15 +132,27 @@ export function restingBy(host: HostImpl, far: FarSet, clockId: string, island: 
       extent = Math.max(extent, v3.dist(s.r, first.r) + structureOf(m.vessel).boundingRadius);
       speed = Math.max(speed, overGround(host, bodyId, s.r, s.v));
     }
-    for (const id of host.u.resting.near(bodyId, first.r, island.tick, reachAtRest(host, bodyId, extent, speed, seconds))) ids.add(id);
+    for (const id of host.u.resting.near(bodyId, first.r, island.tick, reachAtRest(host, bodyId, extent, speed, seconds))) if (host.home.get(id) === clockId) ids.add(id);
   }
-  for (const id of host.u.clocks.get(clockId)?.vessels ?? []) if (host.u.vessels.get(id)?.landed) ids.add(id);
-  const out: FarObject[] = [];
-  for (const id of ids) {
-    const o = far.find(id);
-    if (o?.resting) out.push(o);
+  for (const id of host.u.clocks.get(clockId)?.vessels ?? []) if (host.u.vessels.get(id)?.landed && host.home.get(id) === clockId) ids.add(id);
+  return ids;
+}
+
+/** A vessel of a clock comes to rest on its conic: it is on the lists of the islands there from now on, not from when they are next made. */
+export function comesToCoast(host: HostImpl, clockId: string, o: FarObject): void {
+  for (const h of host.islands.values()) {
+    const list = host.neighbours.get(h.id);
+    if (!list || h.clockId !== clockId || h.island.bodyId !== o.bodyId || list.bodyId !== o.bodyId || list.ids.includes(o.vessel.id)) continue;
+    list.ids.push(o.vessel.id);
+    list.ids.sort();
+    putNear(host, h);
   }
-  return out;
+}
+
+/** True for a vessel of a clock that coasts and no advance of its far set looks at. */
+function coastsClear(host: HostImpl, vesselId: string): boolean {
+  if (host.documents.awayAs(vesselId)) return true;
+  return host.fars.get(host.home.get(vesselId)!)?.find(vesselId)?.resting === true;
 }
 
 /** Speed over the turning ground of `bodyId`, m/s: what closes on a thing at rest there. */
@@ -115,8 +175,8 @@ export function reachAtRest(host: HostImpl, bodyId: string, extent: number, spee
 }
 
 /**
- * U4 ADMIT for the passive vessels that are NOT among the objects of the island's own clock (a parked ship of another pilot, a
- * station, debris of another clock). The candidates are a NEIGHBOUR LIST, made again every `neighbourRefresh` of the island's
+ * U4 ADMIT for the passive vessels that `formAbout` does not judge: those of other clocks (a parked ship of another pilot, a
+ * station, debris) and those of the island's own on a conic that meets nothing. The candidates are a NEIGHBOUR LIST, made again every `neighbourRefresh` of the island's
  * clock: every passive row that could come inside the join distance before the next refresh. Each candidate is judged at every
  * control tick on its state at the island's tick. True when a copy was admitted.
  */
@@ -168,63 +228,139 @@ export function scanNeighbours(host: HostImpl, h: HostedIsland): string[] {
   const anchorId = island.anchorId;
   const anchor = anchorId !== null ? island.stateOf(anchorId) : null;
   if (!anchor) return [];
-  // How far the island reaches from its anchor.
-  let extent = 0;
-  for (const m of island.members) {
-    const s = island.stateOf(m.vessel.id)!;
-    extent = Math.max(extent, v3.dist(s.r, anchor.r) + structureOf(m.vessel).boundingRadius);
-  }
   const c = u.rules.claim;
   const seconds = host.u.rules.claim.neighbourRefresh;
   const out: string[] = [];
   // THE RADIAL BAND: a row whose conic stays outside the shell the island can reach before the next refresh is
-  // not propagated at all. The shell: the anchor's radius, the island's extent, and the slack below with the
-  // largest relative speed two coasting vessels at this radius can have (each under the escape speed there).
-  const mu = u.system.body(island.bodyId).mu;
+  // not propagated at all.
+  const { extent, shell, fastest } = shellAbout(host, island, anchor, seconds);
   const radius = v3.len(anchor.r);
-  const fastest = v3.len(anchor.v) + Math.sqrt((2 * mu) / Math.max(1, radius - extent));
-  const shell = extent + c.joinDistanceBase + (seconds + c.joinClosingTime) * fastest + 0.5 * c.reachAcceleration * seconds * seconds;
   const look = (id: string, coasting: boolean): void => {
     const rec = u.vessels.get(id);
     if (!rec || rec.status !== 'passive' || rec.headTick > tick + seconds * TPS) return;
-    // The objects of the island's own clock are judged on their own states, every control tick (`formAbout`).
-    if (host.home.get(id) === h.clockId) return;
+    // The objects of the island's own clock that rest on their body or move are judged on their own states, every control tick (`formAbout`).
+    if (host.home.get(id) === h.clockId && (rec.landed || !coastsClear(host, id))) return;
     if (coasting) {
       const band = bandOf(u, rec);
       if (band.rp - rec.radius > radius + shell || band.ra + rec.radius < radius - shell) return;
     }
-    const s = passiveStateAt(host, rec, island.bodyId, Math.max(tick, rec.headTick));
+    const s = beside(host, rec, island);
     if (!s) return;
     const rel = v3.dist(s.v, anchor.v);
     const slack = c.joinDistanceBase + (seconds + c.joinClosingTime) * rel + 0.5 * c.reachAcceleration * seconds * seconds;
     if (v3.dist(s.r, anchor.r) - extent - rec.radius <= slack) out.push(id);
   };
-  // The clear orbits about the body are asked of THE GRID of this refresh interval (a coarse spatial hash, built
-  // once for every island that makes its list in the interval): the rows in the cells within reach of the anchor,
-  // where the reach is the shell's slack and what a row can have moved since the grid's tick.
-  const interval = Math.max(1, Math.round(seconds * TPS));
-  const gridTick = Math.floor(tick / interval) * interval;
-  const reach = shell + seconds * fastest;
-  const grid = shellGrid(host, island.bodyId, gridTick, interval, reach);
-  const span = Math.ceil(reach / grid.size);
-  const cx = cellOf(anchor.r.x, grid.size);
-  const cy = cellOf(anchor.r.y, grid.size);
-  const cz = cellOf(anchor.r.z, grid.size);
-  for (let ix = cx - span; ix <= cx + span; ix++) {
-    for (let iy = cy - span; iy <= cy + span; iy++) {
-      for (let iz = cz - span; iz <= cz + span; iz++) {
-        const ids = grid.cells.get(cellKey(ix, iy, iz));
-        if (ids) for (const id of ids) look(id, true);
-      }
-    }
-  }
-  for (const id of grid.ahead) look(id, true);
+  for (const id of coastingNear(host, island.bodyId, anchor.r, tick, shell, fastest)) look(id, true);
   for (const id of u.wanderers) look(id, false);
   if (u.resting.on(island.bodyId) > 0) {
     const reach = reachAtRest(host, island.bodyId, extent, overGround(host, island.bodyId, anchor.r, anchor.v), seconds);
     for (const id of u.resting.near(island.bodyId, anchor.r, tick, reach)) look(id, false);
   }
   return out.sort();
+}
+
+/**
+ * The vessels on clear orbits about a body that may be within `reach` of a point at `tick`, none of them faster than `fastest`;
+ * it may name others beside them. Asked of THE GRID of the refresh interval (a coarse spatial hash, built once for whoever asks
+ * in the interval): the rows in the cells within the reach and what a row can have moved since the grid's tick.
+ */
+function coastingNear(host: HostImpl, bodyId: string, at: Vec3, tick: number, within: number, fastest: number): string[] {
+  const seconds = host.u.rules.claim.neighbourRefresh;
+  const interval = Math.max(1, Math.round(seconds * TPS));
+  const reach = within + seconds * fastest;
+  const grid = shellGrid(host, bodyId, Math.floor(tick / interval) * interval, interval, reach);
+  const span = Math.ceil(reach / grid.size);
+  const cx = cellOf(at.x, grid.size);
+  const cy = cellOf(at.y, grid.size);
+  const cz = cellOf(at.z, grid.size);
+  const out: string[] = [];
+  for (let ix = cx - span; ix <= cx + span; ix++) {
+    for (let iy = cy - span; iy <= cy + span; iy++) {
+      for (let iz = cz - span; iz <= cz + span; iz++) {
+        const ids = grid.cells.get(cellKey(ix, iy, iz));
+        if (ids) for (const id of ids) out.push(id);
+      }
+    }
+  }
+  out.push(...grid.ahead);
+  return out;
+}
+
+/** A vessel outside every island that nothing moves but its body or its conic, as whoever looks at it from outside sees it at a tick. */
+export interface Still {
+  id: string;
+  /** On its conic. */
+  coasts: boolean;
+  r: Vec3;
+  v: Vec3;
+  q: Quat;
+  stage: number;
+  throttle: number;
+}
+
+/** Who looks, from where (BCI) and how far: at what coasts, and with `resting` at what is at rest too; `followed` are seen wherever they are. */
+export interface StillAsked {
+  clockId: string;
+  bodyId: string;
+  at: Vec3;
+  tick: number;
+  reach: number;
+  resting: boolean;
+  followed: readonly (string | null)[];
+}
+
+/**
+ * What a clock paces about a body that is at rest or coasts clear of everything, as far as somebody looks, in the order it came
+ * into being. READ OFF ROWS AND DOCUMENTS: a base is seen by everybody within hundreds of kilometres of it, and nobody's look
+ * builds it.
+ */
+export function stillNear(host: HostImpl, { clockId, bodyId, at, tick, reach, resting, followed }: StillAsked): Still[] {
+  const { u } = host;
+  const body = u.system.body(bodyId);
+  const fastest = Math.sqrt((2 * body.mu) / Math.max(body.radius, v3.len(at) - reach));
+  const near = new Set([...(resting ? u.resting.near(bodyId, at, tick, reach + 2 * u.resting.widestOn(bodyId)) : []), ...(u.shells.get(bodyId)?.size ? coastingNear(host, bodyId, at, tick, reach, fastest) : [])]);
+  const out: Still[] = [];
+  for (const id of new Set([...near, ...followed])) {
+    if (id === null || host.home.get(id) !== clockId) continue;
+    const look = stillLook(host, clockId, id, bodyId);
+    if (!look) continue;
+    const s = stillAt(host, look, bodyId, tick);
+    if (v3.dist(s.r, at) <= reach || followed.includes(id)) out.push({ id, coasts: look.orbit !== null, ...s, stage: look.stage, throttle: look.throttle });
+  }
+  return out.sort((a, b) => (host.orders.get(a.id) ?? 0) - (host.orders.get(b.id) ?? 0));
+}
+
+/** What is seen of a vessel at rest or on a clear conic about `bodyId`: of one that is built off the vessel, of any other off its document. Null of what moves, and of what is about another body. */
+function stillLook(host: HostImpl, clockId: string, vesselId: string, bodyId: string): Look | null {
+  if (host.u.vessels.get(vesselId)?.bodyId !== bodyId) return null;
+  const away = host.documents.awayAs(vesselId);
+  if (away) return (away.look ??= lookOf(JSON.parse(away.text) as VesselDoc, orbitOfRow(host, vesselId)));
+  const o = host.fars.get(clockId)?.find(vesselId);
+  if (!o?.resting || o.bodyId !== bodyId) return null;
+  const v = o.vessel;
+  const seen = { stage: v.crafts[v.helm.craft]?.nextStage ?? 0, throttle: v.appliedControls.throttle };
+  if (v.hold !== null) return { orbit: null, p: v.anchor!.rFixed, v: v3.zero(), q: v.anchor!.qFixed, ...seen };
+  const com = v.mp.com;
+  return { orbit: o.orbit, p: v3.neg(quat.rotate(v.q, com)), v: v3.neg(quat.rotate(v.q, v3.cross(v.w, com))), q: v.q, ...seen };
+}
+
+function lookOf(doc: VesselDoc, orbit: Orbit | null): Look {
+  const helm = doc.switches?.from?.craft;
+  const seen = { stage: (doc.crafts.find((c) => c.craft === helm) ?? doc.crafts[0]!).nextStage, throttle: doc.switches?.throttle ?? 0 };
+  if ('hold' in doc.at) return { orbit: null, p: doc.at.hold.p, v: v3.zero(), q: doc.at.hold.q, ...seen };
+  const com = railsStateAt(orbit!, doc.tick / TPS);
+  return { orbit, p: v3.sub(v3.fromTuple(doc.at.r), com.r), v: v3.sub(v3.fromTuple(doc.at.v), com.v), q: quat.fromTuple(doc.at.q), ...seen };
+}
+
+/** Where a still vessel's origin is at a tick and how it is turned: carried by its body, or beside its centre of mass on its conic. */
+function stillAt(host: HostImpl, look: Look, bodyId: string, tick: number): { r: Vec3; v: Vec3; q: Quat } {
+  if (look.orbit !== null) {
+    const com = railsStateAt(look.orbit, tick / TPS);
+    return { r: v3.add(com.r, look.p), v: v3.add(com.v, look.v), q: look.q };
+  }
+  const turned = host.frames.orientAt(bodyId, tick / TPS);
+  const r = quat.rotate(turned, look.p);
+  return { r, v: v3.cross(host.u.system.spin(bodyId), r), q: quat.normalize(quat.mul(turned, look.q)) };
 }
 
 /**
