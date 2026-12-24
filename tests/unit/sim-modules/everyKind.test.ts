@@ -108,4 +108,14 @@ describe('a rocket with a module of every kind', () => {
     const drive = (x: Vessel) => x.parts.flatMap((p) => p.modules).find((m) => m.type === 'drive');
     expect(drive(again)).toEqual(drive(v));
   });
+
+  it('is parked with its seats empty and has nobody aboard when it stands there again', () => {
+    const v = assembleVessel(lib, VEHICLE);
+    const seated = (x: Vessel): number => x.parts.flatMap((p) => p.modules).reduce((n, m) => n + (m.type === 'command' ? m.crew : 0), 0);
+    expect(seated(v)).toBeGreaterThan(0);
+    for (const m of v.parts.flatMap((p) => p.modules)) if (m.type === 'command') m.crew = 0;
+    const again = assembleVessel(lib, VEHICLE);
+    v.parts.forEach((p, i) => setModuleBlocks(again.parts[i]!, JSON.parse(JSON.stringify(moduleBlocks(p))) as ReturnType<typeof moduleBlocks>));
+    expect(seated(again)).toBe(0);
+  });
 });

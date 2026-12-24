@@ -2,11 +2,14 @@
  * THE MODULES OF A PART IN THE DOCUMENT OF A PARKED CRAFT: by the module's name and the field's, what `FieldDef.save` says is
  * kept and is not what a new module has. So a document outlives a change of a part: a name it has that the part has not is
  * passed over, and what it does not say is as new.
+ *
+ * A kind that starts from the vehicle's file (`ModuleKind.place`: the crew in their seats) says all it keeps. What it has as
+ * new is not what the reader's part has, and people who got out would be aboard again.
  */
 import type { StateBlock } from '@/core/contracts/settlement';
 import type { PartRuntime } from '../vessel/types';
 import { FLAG, FLAGS, homeOf, NUMBER, NUMBERS, putValue, VECTOR, WORD, type Slot } from './fields';
-import { createModuleRt, createModuleState, layoutsOf, moduleIdsOf } from './index';
+import { createModuleRt, createModuleState, kindOf, layoutsOf, moduleIdsOf } from './index';
 
 type Said = StateBlock[string];
 
@@ -21,7 +24,7 @@ function said(s: Slot, state: object, record: object): Said | undefined {
 
 const same = (a: Said | undefined, b: Said | undefined): boolean => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
 
-/** What the modules of a part keep while it is parked; a module that is as new says nothing. */
+/** What the modules of a part keep while it is parked; a module that is as new says nothing, unless the vehicle's file set it up. */
 export function moduleBlocks(p: PartRuntime): Record<string, StateBlock> {
   const out: Record<string, StateBlock> = {};
   const layouts = layoutsOf(p.def);
@@ -30,11 +33,12 @@ export function moduleBlocks(p: PartRuntime): Record<string, StateBlock> {
     const md = p.def.modules[m]!;
     const state = createModuleState(md);
     const rt = createModuleRt(md);
+    const placed = kindOf(md.type).place !== undefined;
     const block: StateBlock = {};
     for (const s of layout) {
       if (!s.field.save) continue;
       const x = said(s, p.modules[m]!, p.rt[m]!);
-      if (x !== undefined && !same(x, said(s, state, rt))) block[s.field.name] = x;
+      if (x !== undefined && (placed || !same(x, said(s, state, rt)))) block[s.field.name] = x;
     }
     if (Object.keys(block).length > 0) out[ids[m]!] = block;
   });
@@ -58,7 +62,7 @@ function meant(s: Slot, x: unknown): unknown {
   return s.form === FLAGS ? x.map((y) => y !== 0) : x.slice();
 }
 
-/** Put what a document says into the modules of a part made new. What a part set says of itself is settled after it (`settleStored`). */
+/** Put what a document says into the modules of a part made new, bare or as the vehicle's file places it. What a part set says of itself is settled after it (`settleStored`). */
 export function setModuleBlocks(p: PartRuntime, blocks: Readonly<Record<string, StateBlock>>): void {
   const layouts = layoutsOf(p.def);
   const ids = moduleIdsOf(p.def);
