@@ -1,0 +1,13 @@
+{
+  "id": "breath-hard",
+  "machine": "loop",
+  "level": { "dB": 66, "at": 1, "trim": 3.5 },
+  "cone": "all",
+  "body": { "dB": 0, "cutoff": 20000 },
+  "near": 2,
+  "asset": "breath-hard",
+  "params": {
+    "rate": [0.8, 1.15],
+    "cutoffHz": [5000, 11000]
+  }
+}

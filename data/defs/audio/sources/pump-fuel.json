@@ -1,0 +1,17 @@
+{
+  "id": "pump-fuel",
+  "machine": "flow",
+  "level": { "dB": 62, "at": 1, "trim": 2.1 },
+  "cone": "all",
+  "body": { "dB": -3, "cutoff": 1200 },
+  "near": 30,
+  "params": {
+    "speed": 1,
+    "band": [180, 2600],
+    "rise": 2,
+    "follow": 0.6,
+    "push": 0.4,
+    "whistle": [310, 14, 3],
+    "gust": [0.1, 3]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "catapult",
+  "machine": "scrape",
+  "level": { "dB": 120, "at": 1, "trim": 1.8 },
+  "cone": "all",
+  "body": { "dB": -12, "cutoff": 400 },
+  "near": 1500,
+  "params": {
+    "speed": 80,
+    "grit": 16,
+    "modes": [62, 118, 240, 520],
+    "ring": 12,
+    "muffleHz": 6500
+  },
+  "events": { "start": "catapult-shot", "stop-reached": "water-brake" }
+}

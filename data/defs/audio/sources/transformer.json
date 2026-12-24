@@ -1,0 +1,13 @@
+{
+  "id": "transformer",
+  "machine": "hum",
+  "level": { "dB": 50, "at": 1, "trim": 6.9 },
+  "cone": "all",
+  "body": { "dB": -2, "cutoff": 1200 },
+  "near": 20,
+  "params": {
+    "hz": 100,
+    "orders": [[1, 1], [2, 0.6], [3, 0.35], [4, 0.3], [6, 0.2], [8, 0.12]],
+    "follow": 0
+  }
+}

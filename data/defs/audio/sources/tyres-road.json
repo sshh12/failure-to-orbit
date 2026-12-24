@@ -1,0 +1,15 @@
+{
+  "id": "tyres-road",
+  "machine": "tyres",
+  "level": { "dB": 92, "at": 1, "trim": 1.6 },
+  "cone": "all",
+  "body": { "dB": -14, "cutoff": 500 },
+  "near": 400,
+  "params": {
+    "radius": 0.38,
+    "blocks": 60,
+    "tread": 0.6,
+    "grain": 0.8,
+    "muffleHz": 9000
+  }
+}

@@ -246,7 +246,8 @@
         "minGap": 0.15,
         "minLength": 0.03
       },
-      "prompt": "Three separate cockpit toggle switch clicks with pauses between them"
+      "prompt": "Three separate cockpit toggle switch clicks with pauses between them",
+      "load": "first"
     },
     {
       "id": "rcs-puff-1",
@@ -259,6 +260,1066 @@
       "kind": "oneshot",
       "duration": 1,
       "prompt": "One single quick thump of a small rocket thruster pulse, then silence"
+    },
+    {
+      "id": "propeller-start",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.5,
+          3
+        ],
+        "centroidHz": [
+          150,
+          5000
+        ]
+      },
+      "prompt": "Turboprop aircraft engine starting, heard from the cockpit: starter whine rising, igniters ticking, then a soft light-off whoosh, no music, no voices"
+    },
+    {
+      "id": "propeller-stop",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.2,
+          3
+        ],
+        "centroidHz": [
+          100,
+          4000
+        ]
+      },
+      "prompt": "Turboprop aircraft engine shutting down, turbine whine falling in pitch while the propeller slows to a stop with a few soft swishes, no music, no voices"
+    },
+    {
+      "id": "gear-lock",
+      "kind": "oneshot",
+      "takes": 2,
+      "duration": 1,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.1,
+          1
+        ],
+        "centroidHz": [
+          100,
+          4000
+        ],
+        "single": true
+      },
+      "prompt": "One single deep heavy steel clunk of an aircraft landing gear leg locking down, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "tyre-chirp",
+      "kind": "oneshot",
+      "takes": 3,
+      "duration": 1,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.08,
+          1
+        ],
+        "centroidHz": [
+          400,
+          6000
+        ]
+      },
+      "prompt": "Heavy aircraft tyre touching a runway at high speed, one very short harsh rubber skid screech with a puff, then silence, no birds, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "canopy-close",
+      "kind": "oneshot",
+      "duration": 2.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.8,
+          2.5
+        ],
+        "centroidHz": [
+          150,
+          5000
+        ]
+      },
+      "prompt": "A heavy glass aircraft canopy shutting: a solid clunk, metal locks sliding home right after it, then a rubber seal inflating with a short hiss, dry close recording, no background noise, no music, no voices"
+    },
+    {
+      "id": "switch-heavy",
+      "kind": "multi",
+      "duration": 5,
+      "load": "first",
+      "split": {
+        "count": 4,
+        "minGap": 0.15,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.03,
+          0.6
+        ],
+        "centroidHz": [
+          800,
+          9000
+        ]
+      },
+      "prompt": "Four separate clicks of heavy guarded metal toggle switches on an instrument panel, with long pauses between them, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "catapult-shot-1",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.5,
+          3
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "Aircraft carrier catapult firing an aircraft, heard on the flight deck: a sudden violent rush of steam and rattling steel accelerating away, no music, no voices"
+    },
+    {
+      "id": "catapult-shot-2",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.5,
+          3
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "Aircraft carrier catapult launch from the deck edge: a roaring rush of steam sweeping past with a heavy metallic rumble in the track, no music, no voices"
+    },
+    {
+      "id": "water-brake-1",
+      "kind": "oneshot",
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.4,
+          1.5
+        ],
+        "centroidHz": [
+          60,
+          2500
+        ]
+      },
+      "prompt": "Aircraft carrier catapult piston slamming into the water brake at the end of its stroke, one enormous abrupt deep metallic thud through the deck, no music",
+      "blow": true
+    },
+    {
+      "id": "water-brake-2",
+      "kind": "oneshot",
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.4,
+          1.5
+        ],
+        "centroidHz": [
+          60,
+          2500
+        ]
+      },
+      "prompt": "One huge heavy steel and water impact below a ship deck, a sudden boom with a short metal shudder, no music",
+      "blow": true
+    },
+    {
+      "id": "shuttle-return",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.5,
+          3
+        ],
+        "centroidHz": [
+          200,
+          6000
+        ]
+      },
+      "prompt": "Heavy steel shuttle being pulled back along a slotted track in a steel deck by a cable, rattling and scraping, slowing to a stop with a clank, no music, no voices"
+    },
+    {
+      "id": "hook-deck",
+      "kind": "oneshot",
+      "takes": 2,
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.2,
+          1.5
+        ],
+        "centroidHz": [
+          300,
+          8000
+        ]
+      },
+      "prompt": "One heavy steel hook striking a steel ship deck and skidding a short way with sparks, a single hard clang and a scrape, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "wire-caught-1",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.5,
+          3
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "Thick steel arresting cable snatched taut by a landing jet and running out under huge tension, a metallic twang and a rising groaning whirr that brakes to a stop, no music, no voices"
+    },
+    {
+      "id": "wire-caught-2",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.5,
+          3
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "Steel wire rope paying out at high speed over sheaves and braking hard, loud whirring and humming cable, straining to a halt, no music, no voices"
+    },
+    {
+      "id": "wire-return",
+      "kind": "oneshot",
+      "duration": 4,
+      "load": "near",
+      "want": {
+        "seconds": [
+          2,
+          4
+        ],
+        "centroidHz": [
+          300,
+          7000
+        ]
+      },
+      "prompt": "Heavy steel cable dragged back across a steel deck, slithering and rattling, then pulled tight with a clack, no music, no voices"
+    },
+    {
+      "id": "motor-start",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.2,
+          3
+        ],
+        "centroidHz": [
+          120,
+          4500
+        ]
+      },
+      "prompt": "Large hydraulic lift starting: a loud contactor clack, then a heavy electric pump motor spinning up to a steady drone, continuous, dry close recording, no background noise, no music, no voices"
+    },
+    {
+      "id": "car-starter",
+      "kind": "oneshot",
+      "duration": 2,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.8,
+          2
+        ],
+        "centroidHz": [
+          120,
+          4000
+        ]
+      },
+      "prompt": "Old four wheel drive petrol truck starter motor cranking for one second and the engine catching, heard from the driver seat, no music, no voices"
+    },
+    {
+      "id": "car-stop",
+      "kind": "oneshot",
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.5,
+          1.5
+        ],
+        "centroidHz": [
+          80,
+          3500
+        ]
+      },
+      "prompt": "Small four cylinder petrol engine idling with a tappety metallic rattle is switched off, a few last uneven clattering beats, then silence, close to the engine, no music, no voices",
+      "highpassHz": 70,
+      "fadeOut": 0.3
+    },
+    {
+      "id": "car-door",
+      "kind": "multi",
+      "duration": 5,
+      "load": "first",
+      "split": {
+        "count": 2,
+        "minGap": 0.25,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.15,
+          1.4
+        ],
+        "centroidHz": [
+          120,
+          4000
+        ]
+      },
+      "prompt": "Two separate slams of a light steel off-road vehicle door, latch click and hollow thump, a long pause between them, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "gear-lever",
+      "kind": "multi",
+      "duration": 4,
+      "load": "near",
+      "split": {
+        "count": 2,
+        "minGap": 0.3,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.05,
+          1
+        ],
+        "centroidHz": [
+          300,
+          6000
+        ]
+      },
+      "prompt": "Two separate gear shifts of a manual gear lever in an old truck, each a short mechanical clack-clunk, a long pause between them, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "breath-calm",
+      "kind": "loop",
+      "duration": 8,
+      "loop": true,
+      "crossfade": 0.25,
+      "load": "near",
+      "want": {
+        "seconds": [
+          4,
+          8
+        ],
+        "centroidHz": [
+          300,
+          6000
+        ],
+        "comesAndGoes": true
+      },
+      "prompt": "Close-up recording of a person breathing calmly and slowly through the mouth, clearly audible inhale and exhale, regular, loud and close, no voice, no speech, no music",
+      "quietSeam": true
+    },
+    {
+      "id": "breath-hard",
+      "kind": "loop",
+      "duration": 8,
+      "loop": true,
+      "crossfade": 0.2,
+      "load": "near",
+      "want": {
+        "seconds": [
+          4,
+          8
+        ],
+        "centroidHz": [
+          300,
+          6000
+        ],
+        "comesAndGoes": true
+      },
+      "prompt": "Close-up recording of an exhausted runner panting, strong fast regular inhales and exhales through the mouth, loud and close, no voice, no speech, no music",
+      "quietSeam": true
+    },
+    {
+      "id": "suit-handling",
+      "kind": "oneshot",
+      "takes": 4,
+      "duration": 1,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.1,
+          1
+        ],
+        "centroidHz": [
+          500,
+          10000
+        ]
+      },
+      "prompt": "One short rustle of a stiff nylon jacket sleeve creasing, loud and close, then silence, dry close recording, no background noise, no music, no voices"
+    },
+    {
+      "id": "valve",
+      "kind": "multi",
+      "duration": 4,
+      "load": "near",
+      "split": {
+        "count": 2,
+        "minGap": 0.25,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.08,
+          1.2
+        ],
+        "centroidHz": [
+          500,
+          9000
+        ]
+      },
+      "prompt": "Two separate turns of a small metal valve handle, short squeak and a stop click, a long pause between them, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "hatch-latch-1",
+      "kind": "oneshot",
+      "duration": 2,
+      "load": "first",
+      "want": {
+        "seconds": [
+          0.6,
+          2
+        ],
+        "centroidHz": [
+          150,
+          5000
+        ]
+      },
+      "prompt": "Heavy round pressure hatch of a spacecraft being locked, a lever swings and steel latches engage with a solid clunk, dry close recording, no background noise, no music, no voices"
+    },
+    {
+      "id": "hatch-latch-2",
+      "kind": "oneshot",
+      "duration": 2,
+      "load": "first",
+      "want": {
+        "seconds": [
+          0.6,
+          2
+        ],
+        "centroidHz": [
+          150,
+          5000
+        ]
+      },
+      "prompt": "Heavy pressure door of an airlock being unlocked, steel bolts retract with a clack and the seal parts with a soft thump, dry close recording, no background noise, no music, no voices"
+    },
+    {
+      "id": "soft-capture",
+      "kind": "multi",
+      "duration": 5,
+      "load": "near",
+      "split": {
+        "count": 2,
+        "minGap": 0.25,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.05,
+          1.6
+        ],
+        "centroidHz": [
+          100,
+          4500
+        ]
+      },
+      "prompt": "Two separate soft dull metal contacts of two spacecraft docking rings touching and small latches snapping, heard through the hull, a long pause between them, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "latches-close",
+      "kind": "oneshot",
+      "duration": 4,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1.8,
+          4
+        ],
+        "centroidHz": [
+          100,
+          4000
+        ]
+      },
+      "prompt": "A slow row of eight heavy muffled metal clunks one after another over a low electric motor hum, like big bolts closing around a ring, dry close recording, no background noise, no music, no voices"
+    },
+    {
+      "id": "springs-release",
+      "kind": "oneshot",
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.4,
+          1.5
+        ],
+        "centroidHz": [
+          80,
+          4000
+        ]
+      },
+      "prompt": "A large heavy steel coil spring released, one deep dull clunk and a short low boing shudder, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "hook-clank",
+      "kind": "oneshot",
+      "takes": 2,
+      "duration": 1,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.15,
+          1
+        ],
+        "centroidHz": [
+          300,
+          8000
+        ],
+        "single": true
+      },
+      "prompt": "One loud clank of a heavy steel crane hook catching a steel shackle, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "load-down-1",
+      "kind": "oneshot",
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.4,
+          1.5
+        ],
+        "centroidHz": [
+          60,
+          3000
+        ]
+      },
+      "prompt": "A ten tonne steel container set down on concrete by a crane, one heavy low thud with a short rattle, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "load-down-2",
+      "kind": "oneshot",
+      "duration": 1.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.4,
+          1.5
+        ],
+        "centroidHz": [
+          60,
+          3000
+        ]
+      },
+      "prompt": "A big steel crate dropped a short way onto a steel grating, one solid clank with rattling chains settling, dry close recording, no background noise, no music, no voices",
+      "highpassHz": 90,
+      "blow": true
+    },
+    {
+      "id": "twist-lock",
+      "kind": "oneshot",
+      "duration": 1,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.1,
+          1
+        ],
+        "centroidHz": [
+          300,
+          7000
+        ],
+        "single": true
+      },
+      "prompt": "One single loud solid steel clack of a heavy shipping container lock snapping shut, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "step-steel",
+      "kind": "multi",
+      "duration": 6,
+      "load": "first",
+      "split": {
+        "count": 6,
+        "minGap": 0.15,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.05,
+          0.8
+        ],
+        "centroidHz": [
+          120,
+          5000
+        ]
+      },
+      "prompt": "Six separate slow footsteps of boots on a solid steel ship deck, each a short dull metallic thud, a clear silence after every step, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "step-concrete",
+      "kind": "multi",
+      "duration": 6,
+      "load": "first",
+      "split": {
+        "count": 6,
+        "minGap": 0.15,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.05,
+          0.7
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "Six separate slow footsteps of boots on smooth concrete, each a short firm tap, a clear silence after every step, dry close recording, no background noise, no music, no voices",
+      "promptInfluence": 0.6,
+      "blow": true
+    },
+    {
+      "id": "step-soil",
+      "kind": "oneshot",
+      "takes": 6,
+      "duration": 1,
+      "load": "first",
+      "want": {
+        "seconds": [
+          0.05,
+          1
+        ],
+        "centroidHz": [
+          200,
+          7000
+        ]
+      },
+      "prompt": "One single footstep of a boot on dry earth with a little gravel, a short soft crunch, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "step-regolith",
+      "kind": "oneshot",
+      "takes": 6,
+      "duration": 1,
+      "load": "first",
+      "want": {
+        "seconds": [
+          0.05,
+          1
+        ],
+        "centroidHz": [
+          90,
+          4000
+        ]
+      },
+      "prompt": "One single slow footstep in deep dry powder snow, a short soft muffled compressing crunch, then silence, dry close recording, no background noise, no music, no voices",
+      "highpassHz": 80,
+      "blow": true
+    },
+    {
+      "id": "rung",
+      "kind": "oneshot",
+      "takes": 4,
+      "duration": 1,
+      "load": "first",
+      "want": {
+        "seconds": [
+          0.05,
+          1
+        ],
+        "centroidHz": [
+          200,
+          7000
+        ],
+        "single": true
+      },
+      "prompt": "One boot stepping on the rung of a hollow metal ladder, a single short ringing metallic tap, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "body-fall",
+      "kind": "oneshot",
+      "takes": 2,
+      "duration": 1,
+      "load": "first",
+      "want": {
+        "seconds": [
+          0.15,
+          1
+        ],
+        "centroidHz": [
+          60,
+          4000
+        ],
+        "single": true
+      },
+      "prompt": "One person in heavy clothing falling onto hard ground, a single dull body thud with rustling cloth, then silence, no groaning, dry close recording, no background noise, no music, no voices",
+      "highpassHz": 60,
+      "blow": true
+    },
+    {
+      "id": "crash-small-1",
+      "kind": "oneshot",
+      "duration": 2,
+      "load": "last",
+      "want": {
+        "seconds": [
+          0.4,
+          2
+        ],
+        "centroidHz": [
+          200,
+          6000
+        ]
+      },
+      "prompt": "A small collision between two vehicles at low speed, a crunch of sheet metal and a rattle, no music, no voices, no horn",
+      "blow": true
+    },
+    {
+      "id": "crash-small-2",
+      "kind": "oneshot",
+      "duration": 2,
+      "load": "last",
+      "want": {
+        "seconds": [
+          0.4,
+          2
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "A car bumping hard into a steel post, a loud bang of sheet metal, a crunch and a rattling panel, no music, no voices, no horn",
+      "blow": true
+    },
+    {
+      "id": "crash-middle-1",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "last",
+      "want": {
+        "seconds": [
+          1.2,
+          3
+        ],
+        "centroidHz": [
+          150,
+          6000
+        ]
+      },
+      "prompt": "A truck crashing head-on into a concrete wall at speed, a violent crunch of metal and parts clattering down, no music, no voices, no horn"
+    },
+    {
+      "id": "crash-middle-2",
+      "kind": "oneshot",
+      "duration": 3,
+      "load": "last",
+      "want": {
+        "seconds": [
+          1.2,
+          3
+        ],
+        "centroidHz": [
+          120,
+          6000
+        ]
+      },
+      "prompt": "A light aircraft slamming into the ground, structure crumpling and debris scattering, no explosion, no music, no voices"
+    },
+    {
+      "id": "crash-large-1",
+      "kind": "oneshot",
+      "duration": 5,
+      "load": "last",
+      "want": {
+        "seconds": [
+          2.5,
+          5
+        ],
+        "centroidHz": [
+          60,
+          4500
+        ]
+      },
+      "prompt": "A huge steel structure smashing into a quay wall, an enormous deep boom, long tearing and grinding of thick plates and falling wreckage, no explosion, no music, no voices"
+    },
+    {
+      "id": "crash-large-2",
+      "kind": "oneshot",
+      "duration": 5,
+      "load": "last",
+      "want": {
+        "seconds": [
+          2.5,
+          5
+        ],
+        "centroidHz": [
+          60,
+          4500
+        ]
+      },
+      "prompt": "A large rocket stage falling onto hard ground without fire, a colossal metallic crash, tanks collapsing and heavy pieces tumbling, no explosion, no music, no voices"
+    },
+    {
+      "id": "glass-break",
+      "kind": "oneshot",
+      "takes": 2,
+      "duration": 2,
+      "load": "last",
+      "want": {
+        "seconds": [
+          0.4,
+          2
+        ],
+        "centroidHz": [
+          1500,
+          12000
+        ]
+      },
+      "prompt": "One thick vehicle windscreen shattering, a sharp crack and shards falling on the ground, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "composite-crack",
+      "kind": "multi",
+      "duration": 4,
+      "load": "last",
+      "split": {
+        "count": 2,
+        "minGap": 0.25,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.05,
+          1.4
+        ],
+        "centroidHz": [
+          600,
+          9000
+        ]
+      },
+      "prompt": "Two separate loud cracks of a carbon fibre panel splitting, fibrous and sharp, a long pause between them, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "tearing",
+      "kind": "oneshot",
+      "duration": 5,
+      "load": "last",
+      "want": {
+        "seconds": [
+          2.5,
+          5
+        ],
+        "centroidHz": [
+          300,
+          8000
+        ]
+      },
+      "prompt": "Thick aluminium skin tearing slowly open along a line of rivets, screeching and popping metal, no music, no voices"
+    },
+    {
+      "id": "rock-hull",
+      "kind": "oneshot",
+      "takes": 2,
+      "duration": 1,
+      "load": "last",
+      "want": {
+        "seconds": [
+          0.08,
+          1
+        ],
+        "centroidHz": [
+          200,
+          7000
+        ],
+        "single": true
+      },
+      "prompt": "One fist sized rock hitting a thin metal hull, a single sharp knock with a short hollow ring, then silence, dry close recording, no background noise, no music, no voices",
+      "blow": true
+    },
+    {
+      "id": "water-slam-1",
+      "kind": "oneshot",
+      "duration": 2.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          1,
+          2.5
+        ],
+        "centroidHz": [
+          80,
+          5000
+        ]
+      },
+      "prompt": "The flat bow of a ship slamming down onto a wave, one massive heavy water impact and hissing spray, no music, no voices, no seagulls"
+    },
+    {
+      "id": "water-slam-2",
+      "kind": "oneshot",
+      "duration": 2.5,
+      "load": "near",
+      "want": {
+        "seconds": [
+          0.8,
+          2.5
+        ],
+        "centroidHz": [
+          100,
+          6000
+        ]
+      },
+      "prompt": "The bow of a boat falling onto a wave, one deep hollow thump of water against the hull followed by falling spray, no music, no voices, no engine"
+    },
+    {
+      "id": "water-slap",
+      "kind": "multi",
+      "duration": 5,
+      "load": "near",
+      "split": {
+        "count": 3,
+        "minGap": 0.12,
+        "minLength": 0.04
+      },
+      "want": {
+        "seconds": [
+          0.15,
+          1.6
+        ],
+        "centroidHz": [
+          200,
+          6000
+        ]
+      },
+      "prompt": "Three separate small waves slapping against a steel hull, each a short wet slap, with long pauses between them, no wind, no music, no voices, no seagulls",
+      "blow": true
+    },
+    {
+      "id": "flooding",
+      "kind": "loop",
+      "duration": 7,
+      "loop": true,
+      "crossfade": 1,
+      "load": "near",
+      "want": {
+        "seconds": [
+          4,
+          7
+        ],
+        "centroidHz": [
+          200,
+          6000
+        ]
+      },
+      "prompt": "Heavy continuous stream of water gushing at full force into a large steel tank, constant steady roar and gurgle without any pause, no music, no voices"
+    },
+    {
+      "id": "hull-groan-1",
+      "kind": "oneshot",
+      "duration": 4,
+      "load": "near",
+      "want": {
+        "seconds": [
+          2,
+          4
+        ],
+        "centroidHz": [
+          50,
+          2500
+        ]
+      },
+      "prompt": "The steel hull of an old ship creaking and groaning loudly under load, one long rough resonant groan with a squealing edge, no music, no voices",
+      "highpassHz": 80
+    },
+    {
+      "id": "hull-groan-2",
+      "kind": "oneshot",
+      "duration": 4,
+      "load": "near",
+      "want": {
+        "seconds": [
+          2,
+          4
+        ],
+        "centroidHz": [
+          50,
+          2500
+        ]
+      },
+      "prompt": "Loud metallic moan of a submarine hull under pressure, rough and creaking, bending slowly up and down, no music, no voices",
+      "highpassHz": 80
+    },
+    {
+      "id": "hull-groan-3",
+      "kind": "oneshot",
+      "duration": 4,
+      "load": "near",
+      "want": {
+        "seconds": [
+          2,
+          4
+        ],
+        "centroidHz": [
+          60,
+          3500
+        ]
+      },
+      "prompt": "Large steel structure creaking and groaning under strain, low tones and a slow squeal, no music, no voices",
+      "highpassHz": 60
     }
   ],
   "highpassHz": 28

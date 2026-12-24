@@ -1,0 +1,12 @@
+{
+  "id": "stall-horn",
+  "machine": "tones",
+  "level": { "dB": 75, "at": 1, "trim": 0.7 },
+  "cone": "all",
+  "body": { "dB": -20, "cutoff": 600 },
+  "near": 6,
+  "params": {
+    "patterns": [[415, 415, 1]],
+    "orders": [[1, 1], [2, 0.6], [3, 0.5], [5, 0.3]]
+  }
+}

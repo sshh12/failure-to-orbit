@@ -5,9 +5,10 @@
  *
  *   node tools/audio/generate.mjs                 generate everything that is missing
  *   node tools/audio/generate.mjs --only id,id    restrict to some ids
- *   node tools/audio/generate.mjs --force id      regenerate one id (the previous raw file is kept as .prev)
+ *   node tools/audio/generate.mjs --again id,id   another try of sounds that have one; choose.mjs then picks the best
+ *   node tools/audio/generate.mjs --force id      regenerate one id (the previous raw files are kept as .prev)
  *   node tools/audio/generate.mjs --dry-run       list what would be generated and the credit estimate
- *   node tools/audio/generate.mjs --max-credits N refuse to start when the estimate exceeds N (default 20000)
+ *   node tools/audio/generate.mjs --max-credits N refuse to start when the estimate exceeds N (default 1000)
  *
  * Idempotent: an id is skipped when its raw file exists in data/cache/audio/elevenlabs/ or when the
  * manifest already records a take of the same prompt whose processed assets exist in public/assets/audio/.
@@ -17,10 +18,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readEnvKey, repoRoot } from './env.mjs';
+import { readPrompts } from './prompts.mjs';
 
 const API = 'https://api.elevenlabs.io/v1/sound-generation';
-const CREDITS_PER_SECOND_ESTIMATE = 40;
-const promptsFile = path.join(repoRoot, 'tools', 'audio', 'prompts.json');
+/** What the service has charged so far; its price list says up to four times that. */
+const CREDITS_PER_SECOND_ESTIMATE = 10;
 const manifestFile = path.join(repoRoot, 'tools', 'audio', 'manifest.json');
 const rawDir = path.join(repoRoot, 'data', 'cache', 'audio', 'elevenlabs');
 const assetsDir = path.join(repoRoot, 'public', 'assets', 'audio');
@@ -32,10 +34,11 @@ const argValue = (name) => {
 };
 const only = argValue('--only')?.split(',').filter(Boolean) ?? null;
 const force = new Set(argValue('--force')?.split(',').filter(Boolean) ?? []);
+const again = new Set(argValue('--again')?.split(',').filter(Boolean) ?? []);
 const dryRun = args.includes('--dry-run');
-const maxCredits = Number(argValue('--max-credits') ?? 20000);
+const maxCredits = Number(argValue('--max-credits') ?? 1000);
 
-const prompts = JSON.parse(fs.readFileSync(promptsFile, 'utf8'));
+const prompts = readPrompts();
 const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : { generator: 'elevenlabs sound-generation', takes: {} };
 
 const EXT = (format) => (format.startsWith('pcm_') ? 'pcm' : format.startsWith('opus_') ? 'ogg' : format.startsWith('mp3_') ? 'mp3' : format.startsWith('wav_') ? 'wav' : 'bin');
@@ -56,10 +59,10 @@ function processedOutputsExist(sound) {
   return fs.existsSync(path.join(assetsDir, `${sound.id}.webm`));
 }
 
-function rawPathFor(id) {
-  if (!fs.existsSync(rawDir)) return null;
-  const hit = fs.readdirSync(rawDir).find((f) => f.startsWith(`${id}.`) && !f.endsWith('.prev'));
-  return hit ? path.join(rawDir, hit) : null;
+/** The tries of a sound that are here: `<id>.pcm`, `<id>.try2.pcm`, ... */
+function rawFilesOf(id) {
+  if (!fs.existsSync(rawDir)) return [];
+  return fs.readdirSync(rawDir).filter((f) => f.startsWith(`${id}.`) && !f.endsWith('.prev'));
 }
 
 function writeManifest() {
@@ -86,7 +89,8 @@ async function generate(sound, key) {
       if (res.ok) {
         const bytes = Buffer.from(await res.arrayBuffer());
         fs.mkdirSync(rawDir, { recursive: true });
-        const file = path.join(rawDir, `${sound.id}.${EXT(format)}`);
+        const nth = rawFilesOf(sound.id).length + 1;
+        const file = path.join(rawDir, `${sound.id}${nth > 1 ? `.try${nth}` : ''}.${EXT(format)}`);
         fs.writeFileSync(file, bytes);
         manifest.outputFormat = format;
         manifest.takes[sound.id] = {
@@ -107,6 +111,9 @@ async function generate(sound, key) {
           characterCost: res.headers.get('character-cost') ?? res.headers.get('x-character-cost') ?? null,
           generatedAt: new Date().toISOString(),
         };
+        const cost = Number(manifest.takes[sound.id].characterCost ?? 0);
+        manifest.creditsSpent = (manifest.creditsSpent ?? 0) + cost;
+        spentNow += cost;
         writeManifest();
         return;
       }
@@ -128,19 +135,22 @@ for (const sound of prompts.sounds) {
   if (only && !only.includes(sound.id)) continue;
   const model = sound.model ?? prompts.model;
   const influence = sound.promptInfluence ?? prompts.promptInfluence;
+  if (again.has(sound.id)) {
+    todo.push(sound);
+    continue;
+  }
   if (!force.has(sound.id)) {
-    if (rawPathFor(sound.id)) continue;
+    if (rawFilesOf(sound.id).length > 0) continue;
     const take = manifest.takes[sound.id];
     if (take && take.promptHash === promptHash(sound, model, influence) && processedOutputsExist(sound)) continue;
   } else {
-    const prev = rawPathFor(sound.id);
-    if (prev && !dryRun) fs.renameSync(prev, `${prev}.prev`);
+    if (!dryRun) for (const f of rawFilesOf(sound.id)) fs.renameSync(path.join(rawDir, f), path.join(rawDir, `${f}.prev`));
   }
   todo.push(sound);
 }
 
 const estimate = todo.reduce((s, x) => s + CREDITS_PER_SECOND_ESTIMATE * x.duration, 0);
-console.log(`generate: ${todo.length} sound(s) to generate, estimated ${estimate} credits (${CREDITS_PER_SECOND_ESTIMATE}/s upper bound)`);
+console.log(`generate: ${todo.length} sound(s) to generate, estimated ${estimate} credits (${CREDITS_PER_SECOND_ESTIMATE} a second)`);
 for (const s of todo) console.log(`  ${s.id} (${s.duration} s${s.loop ? ', loop' : ''})`);
 if (dryRun || todo.length === 0) process.exit(0);
 if (estimate > maxCredits) {
@@ -150,23 +160,27 @@ if (estimate > maxCredits) {
 
 const key = readEnvKey('ELEVENLABS_API_KEY');
 const failures = [];
+let spentNow = 0;
 const queue = todo.slice();
 async function worker() {
   for (;;) {
     const sound = queue.shift();
     if (!sound) return;
+    if (spentNow + CREDITS_PER_SECOND_ESTIMATE * sound.duration > maxCredits) {
+      failures.push(`${sound.id}: not generated, ${spentNow} credits are spent and --max-credits is ${maxCredits}`);
+      continue;
+    }
     try {
       await generate(sound, key);
       console.log(`  ok ${sound.id}`);
     } catch (e) {
       failures.push(e.message);
-      console.error(`  FAILED ${e.message}`);
     }
   }
 }
 await Promise.all([worker(), worker(), worker()]);
 if (failures.length > 0) {
-  console.error(`generate: ${failures.length} failure(s)`);
+  console.error(`generate: ${failures.length} failure(s)\n  ${failures.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`generate: done (output format ${manifest.outputFormat})`);
+console.log(`generate: done (output format ${manifest.outputFormat}); ${manifest.creditsSpent} credits spent so far on everything in the manifest`);

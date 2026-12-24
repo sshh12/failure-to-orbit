@@ -1,0 +1,19 @@
+{
+  "$comment": "What a tyre makes of each surface (SurfaceDef.sound): middle of the rolling noise in Hz and its share; stones, crumbs and crust; the low rumble; the squeal of a sliding tyre.",
+  "concrete": { "peak": 950, "road": 2.6, "grainHz": 2300, "grain": 0.06, "rumble": 0.35, "squeal": 1 },
+  "asphalt": { "peak": 850, "road": 2.2, "grainHz": 2200, "grain": 0.05, "rumble": 0.3, "squeal": 1 },
+  "gravel": { "peak": 700, "road": 1.2, "grainHz": 1500, "grain": 1.6, "rumble": 1.8, "squeal": 0 },
+  "soil": { "peak": 420, "road": 0.9, "grainHz": 900, "grain": 0.7, "rumble": 1.8, "squeal": 0 },
+  "grass": { "peak": 380, "road": 0.8, "grainHz": 1700, "grain": 0.25, "rumble": 1.5, "squeal": 0 },
+  "rock": { "peak": 800, "road": 1.6, "grainHz": 1300, "grain": 0.5, "rumble": 2.2, "squeal": 0.3 },
+  "sand": { "peak": 300, "road": 0.7, "grainHz": 2600, "grain": 0.35, "rumble": 0.9, "squeal": 0 },
+  "snow": { "peak": 320, "road": 0.6, "grainHz": 1900, "grain": 0.5, "rumble": 0.8, "squeal": 0.1 },
+  "regolith": { "peak": 260, "road": 0.5, "grainHz": 700, "grain": 0.6, "rumble": 2, "squeal": 0 },
+  "mud": { "peak": 280, "road": 0.9, "grainHz": 500, "grain": 0.8, "rumble": 1.3, "squeal": 0 },
+  "deck": { "peak": 1100, "road": 2.9, "grainHz": 2600, "grain": 0.12, "rumble": 0.45, "squeal": 0.9 },
+  "metal": { "peak": 700, "road": 2.2, "grainHz": 1900, "grain": 0.1, "rumble": 0.8, "squeal": 0.8 },
+  "floor": { "peak": 900, "road": 1.4, "grainHz": 2200, "grain": 0.03, "rumble": 0.2, "squeal": 0.8 },
+  "panel": { "peak": 620, "road": 1.6, "grainHz": 1700, "grain": 0.05, "rumble": 0.6, "squeal": 0.6 },
+  "fabric": { "peak": 300, "road": 0.6, "grainHz": 900, "grain": 0.05, "rumble": 0.6, "squeal": 0.1 },
+  "mat": { "peak": 520, "road": 1.4, "grainHz": 1300, "grain": 0.15, "rumble": 1.2, "squeal": 0.2 }
+}

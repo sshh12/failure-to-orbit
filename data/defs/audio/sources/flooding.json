@@ -1,0 +1,14 @@
+{
+  "$comment": "Water coming in: gain and rate by the inflow.",
+  "id": "flooding",
+  "machine": "loop",
+  "level": { "dB": 95, "at": 1, "trim": 0.7 },
+  "cone": "all",
+  "body": { "dB": -20, "cutoff": 600 },
+  "near": 80,
+  "asset": "flooding",
+  "params": {
+    "rate": [0.85, 1.1],
+    "cutoffHz": [900, 9000]
+  }
+}

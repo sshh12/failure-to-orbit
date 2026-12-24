@@ -1,0 +1,16 @@
+{
+  "id": "air-fuselage",
+  "machine": "flow",
+  "level": { "dB": 104, "at": 1, "trim": -3.5 },
+  "cone": "all",
+  "body": { "dB": -9, "cutoff": 1600 },
+  "near": 60,
+  "params": {
+    "speed": 80,
+    "band": [110, 2600],
+    "rise": 2.6,
+    "follow": 0.7,
+    "push": 1.4,
+    "gust": [0.2, 1.2]
+  }
+}

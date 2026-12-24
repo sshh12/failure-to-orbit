@@ -1,0 +1,17 @@
+{
+  "$comment": "Hub motors of an open rover, driven by pulses at 1.5 kHz.",
+  "id": "drive-electric-light",
+  "machine": "electric",
+  "level": { "dB": 62, "at": 1, "trim": -7.4 },
+  "cone": "all",
+  "body": { "dB": -4, "cutoff": 1200 },
+  "near": 60,
+  "params": {
+    "rpm": 10000,
+    "hz": 167,
+    "orders": [[1, 0.5], [4, 1], [8, 0.5], [17, 0.4]],
+    "drive": [1500, 1],
+    "grind": 0.6,
+    "muffleHz": 2600
+  }
+}

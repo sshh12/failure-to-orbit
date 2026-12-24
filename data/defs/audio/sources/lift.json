@@ -1,0 +1,18 @@
+{
+  "$comment": "Pumps, sheaves and rails of a platform that carries aircraft; rpm is a share of the full speed.",
+  "id": "lift",
+  "machine": "electric",
+  "level": { "dB": 95, "at": 1, "trim": -14.9 },
+  "cone": "all",
+  "body": { "dB": -8, "cutoff": 600 },
+  "near": 300,
+  "params": {
+    "rpm": 1,
+    "hz": 30,
+    "orders": [[1, 1], [4, 0.8], [9, 0.6], [27, 0.35]],
+    "drive": [300, 0.6],
+    "grind": 5,
+    "muffleHz": 1500
+  },
+  "events": { "start": "motor-start" }
+}
