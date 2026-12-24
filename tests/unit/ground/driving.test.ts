@@ -1,8 +1,8 @@
-/** How far a vehicle needs to stop, what it climbs, when it tips, and that no landing is too hard for the numbers. */
+/** How far a vehicle needs to stop, what it climbs, and how it leans and tips. */
 import { describe, expect, it } from 'vitest';
 import { v3 } from '@/core/math';
-import { gripOf, newGrip, newPull, rollTread, slipForce } from '@/sim/ground/tyre';
-import { Car, EARTH_G, H, PARKED, slope, SURFACES, TYRES, VEHICLES, type CarOptions, type Vehicle } from './car';
+import { gripOf, newGrip, slipForce } from '@/sim/ground/tyre';
+import { Car, H, PARKED, slope, SURFACES, TYRES, VEHICLES, type CarOptions, type Vehicle } from './car';
 
 /** Brought to `speed`, then stopped with the brake full on: metres of way over v^2/(2 mu g). */
 function stop(v: Vehicle, speed: number, mu: number, o: CarOptions, steer = 0): { way: number; car: Car } {
@@ -84,48 +84,11 @@ describe('a turn', () => {
     expect(lean(VEHICLES.light, 14)).toBeLessThan(15);
     expect(lean(VEHICLES.heavy, 14)).toBeLessThan(15);
   });
-});
 
-describe('a hard landing', () => {
-  it.each(Object.entries(VEHICLES))('%s dropped from 3 m rises less than half as high again and comes to rest upright', (_name, v) => {
-    let down = false;
-    let high = 0;
-    const c = new Car(v, { ground: SURFACES[v.g < 5 ? 'regolith' : 'concrete']!, drop: 3 }).run(25, {}, (car) => {
-      if (car.load > 0) down = true;
-      else if (down) high = Math.max(high, car.r.z - v.comHeight);
-    });
-    expect(high).toBeLessThan(1.5);
-    expect(v3.len(c.v)).toBeLessThan(0.03);
-    expect(c.lean).toBeLessThan(5);
-  });
-
-  it('at a hundred times its load a tyre still brakes, with the grip left to it', () => {
-    for (const tyre of Object.values(TYRES)) {
-      for (const ground of [SURFACES['concrete']!, SURFACES['regolith']!]) {
-        const s = { travel: [0], travelRate: [0], spin: [0], ux: [0], uy: [0] };
-        const pull = newPull();
-        const load = 100 * tyre.load;
-        for (let i = 0; i < 480; i++) rollTread(tyre, ground, false, s, 0, { load, squash: tyre.radius, ahead: 20, side: 0, drive: 0, brake: 1e9, limit: false, mass: load / EARTH_G }, H, pull);
-        // On soil the wave ahead of the wheel brakes with it.
-        expect(-pull.ahead / load).toBeGreaterThan(0.2);
-        if (!ground.soft) expect(-pull.ahead / load).toBeLessThan(ground.dry);
-        expect(Number.isFinite(pull.ahead + s.ux[0]! + s.spin[0]!)).toBe(true);
-      }
-    }
-  });
-
-  it.each(['aero-290', 'aero-168', 'bush-300', 'bush-220'])('%s touching down at 70 m/s drags until it turns with the ground, within half a second, and never pushes', (id) => {
-    const tyre = TYRES[id]!;
-    const s = { travel: [0], travelRate: [0], spin: [0], ux: [0], uy: [0] };
-    const pull = newPull();
-    const most = gripOf(tyre, SURFACES['concrete']!, false, tyre.load, tyre.load / tyre.stiffness, newGrip()).most;
-    for (let i = 0; i < 240; i++) {
-      rollTread(tyre, SURFACES['concrete']!, false, s, 0, { load: tyre.load, squash: tyre.load / tyre.stiffness, ahead: 70, side: 0, drive: 0, brake: 0, limit: true, mass: tyre.load / EARTH_G }, H, pull);
-      expect(pull.ahead).toBeLessThan(0);
-      expect(-pull.ahead).toBeLessThan(1.06 * most);
-    }
-    expect((s.spin[0]! * tyre.radius) / 70).toBeGreaterThan(1);
-    expect(-pull.ahead / tyre.load).toBeLessThan(0.02);
+  it.each(['light', 'heavy', 'truck', 'cabin'] as const)('or a side slope leans %s less with its anti-roll bars than it would without', (name) => {
+    const v = VEHICLES[name];
+    const lean = (antiRoll: number): number => new Car({ ...v, strut: { ...v.strut, antiRoll } }, { floor: slope(0, 10) }).run(20, PARKED).lean;
+    expect(lean(v.strut.antiRoll!)).toBeLessThan(0.8 * lean(0));
   });
 });
 

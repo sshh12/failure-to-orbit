@@ -124,6 +124,8 @@ export interface CarOptions {
   limit?: boolean;
   /** Set down this high over its rest, m. */
   drop?: number;
+  /** The corners of its body meet the ground too, so that it can lie on its side or its roof. */
+  body?: boolean;
 }
 
 export class Car {
@@ -137,6 +139,7 @@ export class Car {
   readonly s: { travel: number[]; travelRate: number[]; spin: number[]; ux: number[]; uy: number[] };
   readonly forces;
   private readonly hubZ: number;
+  private readonly corners: Vec3[];
   private readonly floor: Floor;
 
   constructor(
@@ -149,6 +152,8 @@ export class Car {
     this.wheels = def.axles.flatMap((a, k) =>
       [-1, 1].map((side, j) => ({ y: a.y, x: (side * def.track) / 2, steer: a.steer, brake: (def.brake * (k === 0 ? def.brakeFront : (1 - def.brakeFront) / (def.axles.length - 1))) / 2, pair: 2 * k + 1 - j })),
     );
+    const [front, rear] = [def.axles[0]!.y + def.tyre.radius, def.axles.at(-1)!.y - def.tyre.radius];
+    this.corners = o.body ? [-def.track / 2, def.track / 2].flatMap((x) => [front, rear].flatMap((y) => [def.tyre.radius - def.comHeight, def.comHeight].map((z) => ({ x, y, z })))) : [];
     const row = (): number[] => new Array<number>(n).fill(0);
     this.s = { travel: row(), travelRate: row(), spin: row(), ux: row(), uy: row() };
     this.forces = Array.from({ length: n }, newWheelForce);
@@ -191,6 +196,18 @@ export class Car {
       force = v3.add(force, f.force);
       torque = v3.add(torque, v3.cross(f.at, f.force));
     });
+    for (const corner of this.corners) {
+      const at = quat.rotate(this.q, corner);
+      const deep = -v3.dot(v3.sub(v3.add(this.r, at), plane.p), plane.n);
+      if (deep <= 0) continue;
+      const v = v3.add(this.v, v3.cross(motion.w, at));
+      const rise = v3.dot(v, plane.n);
+      const press = Math.max(0, def.mass * (400 * deep - 10 * rise));
+      const along = v3.addScaled(v, plane.n, -rise);
+      const f = v3.addScaled(v3.scale(plane.n, press), along, (-0.5 * press) / (v3.len(along) + 0.1));
+      force = v3.add(force, f);
+      torque = v3.add(torque, v3.cross(at, f));
+    }
 
     this.v = v3.addScaled(this.v, force, h / def.mass);
     this.r = v3.addScaled(this.r, this.v, h);
@@ -213,6 +230,17 @@ export class Car {
   /** Along its nose, m/s. */
   get speed(): number {
     return v3.dot(this.v, quat.rotate(this.q, v3.unitY()));
+  }
+  /** Of its centre of mass over the ground, m. */
+  get height(): number {
+    const plane = this.floor(this.t, H);
+    return v3.dot(v3.sub(this.r, plane.p), plane.n);
+  }
+  /** Motion and height together, J. */
+  get energy(): number {
+    const { def, v, w } = this;
+    const turning = def.inertia.x * w.x * w.x + def.inertia.y * w.y * w.y + def.inertia.z * w.z * w.z;
+    return 0.5 * (def.mass * v3.dot(v, v) + turning) + def.mass * def.g * this.r.z + this.s.spin.reduce((a, s) => a + 0.5 * def.tyre.inertia * s * s, 0);
   }
   /** Its up against the ground's, degrees. */
   get lean(): number {

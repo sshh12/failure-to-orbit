@@ -68,8 +68,7 @@ export interface WheelForce {
 }
 export const newWheelForce = (): WheelForce => ({ at: { x: 0, y: 0, z: 0 }, force: { x: 0, y: 0, z: 0 }, load: 0, squash: 0, slip: 0, slide: 0, rut: 0 });
 
-/** The strut's up against the ground's (cosine): over the first it carries all, under the second nothing. The vehicle lies on its side then. */
-const UPRIGHT = 0.5;
+/** The strut's up against the ground's (cosine): under this the vehicle lies on its side and the wheel carries nothing. */
 const FALLEN = 0.2;
 /**
  * A tyre gives back less than it took: for each m/s it is pressed in it is this much stiffer, let out as much softer. With the strut at its
@@ -116,9 +115,8 @@ export function stepWheel(tyre: TyreDef, strut: StrutDef, place: WheelPlace, mot
   if (travel >= overlap) return hang(tyre, strut, want, s, i, h, out);
   s.travel[i] = travel;
   s.travelRate[i] = (travel - was) / h;
-  // Pressed flat it pushes no harder: a hub under the ground is the chassis' to bring up, not the tyre's to throw.
-  const squash = Math.min(overlap - travel, tyre.radius);
-  const load = stiffness * squash * upright * Math.min(1, (upright - FALLEN) / (UPRIGHT - FALLEN));
+  const squash = overlap - travel;
+  const load = stiffness * squash * upright;
 
   // Heading in the plane of the ground, and starboard of it.
   const nose = heading.x * n.x + heading.y * n.y + heading.z * n.z;

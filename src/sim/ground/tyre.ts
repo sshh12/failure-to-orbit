@@ -9,7 +9,7 @@
  * Hard ground: force rises with slip to friction times load, and falls to what a sliding tyre keeps. Ground that gives way: the soil
  * under the tread shears (Bekker, Janosi and Hanamoto), and the wheel sinks and pushes a wave of it ahead.
  *
- * Everything is solved for the END of the sub-step, spin and brake with it. No allocation; all in the axes of the contact.
+ * Bend, spin and brake are solved together for the END of the sub-step. No allocation; all in the axes of the contact.
  */
 import type { SurfaceDef, TyreDef } from '@/core/contracts/defs';
 import { clamp } from '@/core/math/scalar';
@@ -93,8 +93,7 @@ const WAVE_SPEED = 0.05;
 export function gripOf(tyre: TyreDef, ground: Ground, wet: boolean, load: number, squash: number, out: Grip): Grip {
   const soft = ground.soft;
   if (soft) {
-    const bed = chord(tyre, squash) * tyre.width;
-    const rut = load / (bed * soft.kEq);
+    const rut = sunk(tyre, load / (tyre.width * soft.kEq), squash);
     const length = chord(tyre, squash + rut);
     out.most = length * tyre.width * soft.c + load * soft.tanPhi;
     out.shear = length / soft.k;
@@ -121,6 +120,22 @@ export function gripOf(tyre: TyreDef, ground: Ground, wet: boolean, load: number
 function chord(tyre: TyreDef, depth: number): number {
   const d = clamp(depth, 0.02 * tyre.radius, tyre.radius);
   return 2 * Math.sqrt((2 * tyre.radius - d) * d);
+}
+
+/**
+ * How deep a tyre sinks until the soil carries it, m. `bed` is what that takes, depth times length of the contact, m^2; the contact
+ * gets longer on the way down. No deeper than the axle, where the vehicle lies on its belly. So the soil ahead of a wheel, however hard
+ * it lands, never pushes with more than about its load.
+ */
+function sunk(tyre: TyreDef, bed: number, squash: number): number {
+  const { radius } = tyre;
+  if (bed >= 2 * radius * radius) return radius;
+  let z = Math.min(radius, bed / chord(tyre, squash));
+  for (let i = 0; i < 3; i++) {
+    const length = chord(tyre, squash + z);
+    z -= (z * length - bed) / (length + (4 * z * Math.max(0, radius - squash - z)) / length);
+  }
+  return z;
 }
 
 /** Force of a tread that slips steadily, N. `speed`: of the tread over the ground, m/s. */
@@ -217,9 +232,13 @@ export function rollTread(tyre: TyreDef, ground: Ground, wet: boolean, s: WheelR
   s.uy[i] = by;
   s.spin[i] = w1;
 
-  out.rut = g.rut * (1 + DIG * Math.min(1, slip));
-  const wave = ground.soft ? 0.5 * tyre.width * ground.soft.kEq * out.rut * out.rut * Math.tanh(ask.ahead / WAVE_SPEED) : 0;
-  out.ahead = fx - wave;
+  out.rut = Math.min(tyre.radius, g.rut * (1 + DIG * Math.min(1, slip)));
+  out.ahead = fx;
+  if (ground.soft) {
+    const wave = 0.5 * tyre.width * ground.soft.kEq * out.rut * out.rut;
+    // Under a hard landing the full push could throw a slow wheel back within the sub-step: it takes half of the wheel's speed at most.
+    out.ahead -= wave * Math.tanh(ask.ahead / Math.max(WAVE_SPEED, (2 * h * wave) / ask.mass));
+  }
   out.side = fy;
   out.slip = slip;
   out.slide = speed;
