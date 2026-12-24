@@ -1,5 +1,5 @@
 /**
- * Shared PBR material library of the vehicle and the launch complex.
+ * The materials of vehicles, things and launch complexes: `data/defs/render/materials`, as the renderers want them.
  *
  * Textures are tileable maps baked by tools/vehicle/bake-textures.ts into public/assets/vehicle/ (albedo
  * sRGB, tangent-space normal with +Y up, ORM = AO / roughness factor / metallic factor) and the decal atlas
@@ -11,14 +11,18 @@
  */
 import type { PbrMaterialDef } from '@/core/contracts/render';
 import type { Vec3Tuple } from '@/core/math';
+import base from '../../../data/defs/render/materials/base.json';
+import rockets from '../../../data/defs/render/materials/rockets.json';
 
 const T = (name: string): string => `vehicle/${name}.png`;
 
-interface Spec {
+/** An entry of the files. Lengths are metres, colours linear; `tex` names maps of public/assets/vehicle: colour, normal, occlusion-roughness-metal, glow. */
+interface MaterialDef {
+  id: string;
   color: Vec3Tuple;
   metallic: number;
   roughness: number;
-  /** Tile size in metres (u, v); 0 = the UVs are already texture coordinates (decals). */
+  /** What one map covers, u and v; 0 = the mesh gives the map's own coordinates. */
   tile?: [number, number];
   tex?: { a?: string; n?: string; o?: string; e?: string };
   clearcoat?: number;
@@ -27,153 +31,26 @@ interface Spec {
   emissive?: Vec3Tuple;
   doubleSided?: boolean;
   shading?: PbrMaterialDef['shading'];
-  /** Cut-out: texels whose base-colour alpha is under this are open (bar grating). */
+  /** Texels whose alpha is under this are open. */
   alphaCutoff?: number;
+  /** Layers of the small renderer's arrays of colour maps and of normal maps; -1 = none. */
+  lite: [map: number, normal: number];
 }
 
-const paint = (color: Vec3Tuple, roughness = 0.46, clearcoat = 1, clearcoatRoughness = 0.14): Spec => ({
-  color,
-  metallic: 0,
-  roughness,
-  clearcoat,
-  clearcoatRoughness,
-  tile: [0.6, 0.6],
-  tex: { n: 'paint_n', o: 'paint_orm' },
-});
+/** The library by name. A renderer needs it before the definitions are there and in its worker, so it is part of the program; the loader reads the same files. */
+const LIBRARY: ReadonlyMap<string, MaterialDef> = new Map([...(rockets as unknown as MaterialDef[]), ...(base as unknown as MaterialDef[])].map((m) => [m.id, m]));
 
-const SPECS = {
-  // ---- painted aluminium-lithium, orange-peel clearcoat
-  'paint-white': paint([0.8, 0.8, 0.78]),
-  'paint-white-b': paint([0.77, 0.775, 0.76], 0.52, 1, 0.2),
-  /**
-   * The painted skin of a stage at vehicle scale (tile 12.8 m): tone drift, run marks, touched-up patches and
-   * stencils in the albedo, the waviness of the sheet in the normal map. A flown white, not a showroom one;
-   * the second is the next ring's batch of paint.
-   */
-  'skin-white': { color: [0.71, 0.71, 0.69], metallic: 0, roughness: 0.52, clearcoat: 0.9, clearcoatRoughness: 0.2, tile: [12.8, 12.8], tex: { a: 'skin_albedo', n: 'skin_n', o: 'skin_orm' } },
-  /**
-   * Light grey paint of the cryogenic tank barrels (the grey of a working launcher, not a show white): under
-   * it frost is what it is on real hardware, the brightest thing on the stage.
-   */
-  'skin-grey': { color: [0.4, 0.41, 0.42], metallic: 0, roughness: 0.55, clearcoat: 0.7, clearcoatRoughness: 0.28, tile: [12.8, 12.8], tex: { a: 'skin_albedo', n: 'skin_n', o: 'skin_orm' } },
-  'skin-grey-b': { color: [0.36, 0.37, 0.385], metallic: 0, roughness: 0.6, clearcoat: 0.6, clearcoatRoughness: 0.32, tile: [12.8, 12.8], tex: { a: 'skin_albedo', n: 'skin_n', o: 'skin_orm' } },
-  'skin-white-b': { color: [0.66, 0.665, 0.65], metallic: 0, roughness: 0.58, clearcoat: 0.8, clearcoatRoughness: 0.26, tile: [12.8, 12.8], tex: { a: 'skin_albedo', n: 'skin_n', o: 'skin_orm' } },
-  'paint-black': paint([0.022, 0.022, 0.025], 0.42, 0.9, 0.16),
-  'paint-navy': paint([0.012, 0.035, 0.11], 0.42, 1, 0.14),
-  'paint-red': paint([0.52, 0.035, 0.02], 0.45, 1, 0.16),
-  'paint-grey': paint([0.33, 0.35, 0.37], 0.5, 0.7, 0.25),
-  'paint-yellow': paint([0.72, 0.5, 0.03], 0.5, 0.8, 0.22),
-  /** Weathered white paint on the jackets of cross-country propellant lines: chalky, hardly any gloss left. */
-  'paint-pipe': paint([0.66, 0.66, 0.63], 0.68, 0.25, 0.4),
-  /** Zinc-chromate style primer on internal structure. */
-  primer: { color: [0.36, 0.42, 0.2], metallic: 0, roughness: 0.62, tile: [0.6, 0.6], tex: { n: 'paint_n', o: 'paint_orm' } },
-  // ---- metals
-  'steel-brushed': { color: [0.6, 0.6, 0.59], metallic: 1, roughness: 0.36, anisotropy: -0.6, tile: [1.6, 1.6], tex: { n: 'brushed_n', o: 'brushed_orm' } },
-  'steel-bare': { color: [0.57, 0.57, 0.56], metallic: 1, roughness: 0.3, anisotropy: -0.35, tile: [1.6, 1.6], tex: { n: 'brushed_n', o: 'brushed_orm' } },
-  'steel-dark': { color: [0.19, 0.19, 0.2], metallic: 1, roughness: 0.5, tile: [0.3, 0.3], tex: { n: 'cast_n', o: 'cast_orm' } },
-  'alu-machined': { color: [0.86, 0.87, 0.88], metallic: 1, roughness: 0.38, anisotropy: -0.3, tile: [1.6, 1.6], tex: { n: 'brushed_n', o: 'brushed_orm' } },
-  /** Hard-anodised fittings (window retainers, latches): dark, satin, the same under any sky. */
-  anodised: { color: [0.11, 0.115, 0.125], metallic: 0.55, roughness: 0.5, tile: [0.3, 0.3], tex: { n: 'cast_n', o: 'cast_orm' } },
-  'alu-cast': { color: [0.62, 0.63, 0.64], metallic: 1, roughness: 0.55, tile: [0.3, 0.3], tex: { n: 'cast_n', o: 'cast_orm' } },
-  /** Nickel alloy with oxide heat tint: albedo map runs straw -> purple -> blue along v (v = 0 hot end). */
-  inconel: { color: [1, 1, 1], metallic: 1, roughness: 0.42, tile: [0.5, 1], tex: { a: 'heat_albedo', n: 'tubewall_n', o: 'cast_orm' } },
-  /** Brazed tube-wall / milled-channel nozzle: vertical channel ridges in the normal map. */
-  'nozzle-wall': { color: [0.52, 0.5, 0.47], metallic: 1, roughness: 0.38, anisotropy: 0.4, tile: [0.25, 1], tex: { n: 'tubewall_n', o: 'cast_orm' } },
-  /** Gas side of a regeneratively cooled bell: the same channel wall, heat-stained dark nickel. */
-  'nozzle-hot': { color: [0.3, 0.285, 0.27], metallic: 0.9, roughness: 0.5, tile: [0.25, 1], tex: { n: 'tubewall_n', o: 'cast_orm' } },
-  /** Radiatively cooled nozzle extension (niobium / carbon-carbon look). */
-  'nozzle-ext': { color: [0.2, 0.19, 0.185], metallic: 0.85, roughness: 0.48, tile: [0.4, 0.4], tex: { n: 'cast_n', o: 'cast_orm' } },
-  /** The same wall with a broad, faint oxide tint: stiffener rings and weld lands of an extension. */
-  'nozzle-ext-b': { color: [0.26, 0.24, 0.225], metallic: 0.85, roughness: 0.44, tile: [0.4, 0.4], tex: { n: 'cast_n', o: 'cast_orm' } },
-  copper: { color: [0.86, 0.5, 0.33], metallic: 1, roughness: 0.38, tile: [0.3, 0.3], tex: { n: 'cast_n', o: 'cast_orm' } },
-  /** Hot-dip galvanised steel after a few years outdoors: the zinc has gone to a dull grey patina, more oxide than metal. */
-  galvanised: { color: [1, 1, 1], metallic: 0.45, roughness: 0.6, tile: [0.8, 0.8], tex: { a: 'galv_albedo', n: 'galv_n', o: 'galv_orm' } },
-  grating: { color: [1, 1, 1], metallic: 0.9, roughness: 0.6, tile: [0.5, 0.5], tex: { a: 'grate_albedo', n: 'grate_n', o: 'grate_orm' }, doubleSided: true, alphaCutoff: 0.5 },
-  /** Chain-link fence fabric: 50 mm diamonds of galvanised wire, cut out (far away it thins to a grey veil). */
-  chainlink: { color: [1, 1, 1], metallic: 0.5, roughness: 0.6, tile: [0.6, 0.6], tex: { a: 'chainlink_albedo', n: 'chainlink_n', o: 'galv_orm' }, doubleSided: true, alphaCutoff: 0.5 },
-  // ---- composites, insulation, thermal protection
-  carbon: { color: [1, 1, 1], metallic: 0, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.18, tile: [0.25, 0.25], tex: { a: 'carbon_albedo', n: 'carbon_n', o: 'carbon_orm' } },
-  'foam-orange': { color: [1, 1, 1], metallic: 0, roughness: 0.92, tile: [9.6, 9.6], tex: { a: 'foam_albedo', n: 'foam_n', o: 'foam_orm' } },
-  /** The same foam where it is hand-sprayed over structure (intertanks, close-outs): darker and browner. */
-  'foam-aged': { color: [0.8, 0.7, 0.6], metallic: 0, roughness: 0.92, tile: [9.6, 9.6], tex: { a: 'foam_albedo', n: 'foam_n', o: 'foam_orm' } },
-  'foam-white': { color: [1, 1, 1], metallic: 0, roughness: 0.74, tile: [9.6, 9.6], tex: { a: 'foamwhite_albedo', n: 'foamfine_n', o: 'paint_orm' } },
-  'foam-white-b': { color: [0.93, 0.92, 0.9], metallic: 0, roughness: 0.8, tile: [9.6, 9.6], tex: { a: 'foamwhite_albedo', n: 'foamfine_n', o: 'paint_orm' } },
-  cork: { color: [1, 1, 1], metallic: 0, roughness: 0.94, tile: [0.7, 0.7], tex: { a: 'cork_albedo', n: 'cork_n', o: 'cork_orm' } },
-  /**
-   * Ablative heat shield: one picture of the whole face (UVs are 0..1 across 1.04 shield diameters, see the
-   * `shield` recipe of the texture bake). The emissive map is the entry glow, scaled per instance.
-   */
-  ablator: { color: [1, 1, 1], metallic: 0, roughness: 0.9, tile: [1, 1], tex: { a: 'shield_albedo', n: 'shield_n', o: 'shield_orm', e: 'shield_glow' }, emissive: [1, 1, 1] },
-  /** The same shield after an entry: charred, pitted, streaked from the stagnation point. */
-  'ablator-char': { color: [1, 1, 1], metallic: 0, roughness: 0.92, tile: [1, 1], tex: { a: 'shieldchar_albedo', n: 'shieldchar_n', o: 'shieldchar_orm', e: 'shield_glow' }, emissive: [1, 1, 1] },
-  /** Back-shell tiles closed out with aluminised polyimide tape: silver film with a faint thin-film tint. */
-  'shell-tape': { color: [1, 1, 1], metallic: 0.82, roughness: 0.42, tile: [1.44, 1.68], tex: { a: 'shell_albedo', n: 'shell_n', o: 'shell_orm' } },
-  /** Smooth taped close-out panels of the back shell (window surrounds, forward bay gores, thruster fairings). */
-  'shell-panel': { color: [0.83, 0.85, 0.87], metallic: 0.82, roughness: 0.34, tile: [0.6, 0.6], tex: { n: 'paint_n', o: 'paint_orm' } },
-  /** Reflective tape strips over panel joints. */
-  'tape-silver': { color: [0.9, 0.91, 0.92], metallic: 1, roughness: 0.24, tile: [0.6, 0.6], tex: { n: 'paint_n', o: 'paint_orm' } },
-  /** Amber polyimide tape (blanket seams of the lander). */
-  'tape-kapton': { color: [0.78, 0.47, 0.12], metallic: 0.7, roughness: 0.36, tile: [0.6, 0.6], tex: { n: 'paint_n', o: 'paint_orm' } },
-  'mli-gold': { color: [1, 1, 1], metallic: 0.88, roughness: 0.5, anisotropy: -0.4, tile: [1.2, 1.2], tex: { a: 'mligold_albedo', n: 'mli_n', o: 'mli_orm' }, doubleSided: true },
-  'mli-silver': { color: [0.8, 0.81, 0.82], metallic: 0.92, roughness: 0.56, anisotropy: -0.4, tile: [1.2, 1.2], tex: { n: 'mlisilver_n', o: 'mli_orm' }, doubleSided: true },
-  'mli-black': { color: [0.03, 0.03, 0.033], metallic: 0, roughness: 0.46, tile: [1.2, 1.2], tex: { n: 'mli_n', o: 'mli_orm' }, doubleSided: true },
-  /** Quilted beta-cloth / acoustic blanket. */
-  blanket: { color: [0.74, 0.72, 0.66], metallic: 0, roughness: 0.86, tile: [0.8, 0.8], tex: { n: 'quilt_n', o: 'quilt_orm' } },
-  /** Flexible heat-shield boot of an engine: aluminised cloth gone grey with heat and handling. */
-  boot: { color: [0.15, 0.145, 0.14], metallic: 0, roughness: 0.88, tile: [0.3, 0.3], tex: { n: 'cast_n', o: 'cast_orm' } },
-  /** Insulated duct wrap (aluminised cloth, quilted). */
-  'blanket-silver': { color: [0.7, 0.71, 0.72], metallic: 0.9, roughness: 0.5, tile: [0.8, 0.8], tex: { n: 'quilt_n', o: 'quilt_orm' } },
-  /**
-   * Base close-out of a stage or a lander: hand-laid blanket panels with laced and taped seams, dull
-   * aluminised cloth (tile 3.2 m, for PLANAR texture coordinates in metres).
-   */
-  'blanket-base': { color: [1, 1, 1], metallic: 0.75, roughness: 0.74, tile: [3.2, 3.2], tex: { a: 'basepanel_albedo', n: 'basepanel_n', o: 'basepanel_orm' } },
-  /** Rime on cryogenic lines and hoses: a matte, granular white sleeve (tank skins frost through the mesh shader's frost term). */
-  frost: { color: [1, 1, 1], metallic: 0, roughness: 0.88, tile: [4.8, 4.8], tex: { a: 'frost_albedo', n: 'frost_n', o: 'frost_orm' } },
-  rubber: { color: [0.02, 0.02, 0.022], metallic: 0, roughness: 0.82, tile: [0.3, 0.3], tex: { n: 'cast_n' } },
-  /** Carbon-phenolic solid-motor nozzles and throat inserts. */
-  phenolic: { color: [0.035, 0.03, 0.028], metallic: 0, roughness: 0.7, tile: [0.3, 0.3], tex: { n: 'cast_n', o: 'cast_orm' } },
-  /**
-   * Window pane seen from outside: a dark mirror. Opaque (the mesh system has no transparent materials), with
-   * a tinted reflection of a fifth to a quarter of what faces it, so the pane shows the planet, the sky or
-   * the sun's glint, and is black only when it faces empty space.
-   */
-  glass: { color: [0.2, 0.22, 0.26], metallic: 1, roughness: 0.03 },
-  /** Lamp lens: luminance set per instance through emissiveScale (0 = off). */
-  lamp: { color: [0.75, 0.76, 0.78], metallic: 0, roughness: 0.25, emissive: [1, 0.97, 0.9] },
-  /** Red obstruction light on masts. */
-  'lamp-red': { color: [0.35, 0.02, 0.02], metallic: 0, roughness: 0.3, emissive: [1, 0.06, 0.03] },
-  // ---- launch complex
-  concrete: { color: [1, 1, 1], metallic: 0, roughness: 0.9, tile: [18, 18], tex: { a: 'concrete_albedo', n: 'concrete_n', o: 'concrete_orm' }, shading: 'terrain' },
-  'concrete-wall': { color: [0.92, 0.92, 0.9], metallic: 0, roughness: 0.9, tile: [18, 18], tex: { a: 'concrete_albedo', n: 'concrete_n', o: 'concrete_orm' } },
-  /** Refractory brick lining of the flame trench and deflector. */
-  refractory: { color: [0.36, 0.25, 0.19], metallic: 0, roughness: 0.92, tile: [2.4, 2.4], tex: { a: 'tile_albedo', n: 'tile_n', o: 'tile_orm' } },
-  gravel: { color: [1, 1, 1], metallic: 0, roughness: 0.95, tile: [3, 3], tex: { a: 'gravel_albedo', n: 'gravel_n', o: 'gravel_orm' }, shading: 'terrain' },
-  /**
-   * Compacted crushed-stone fill of earthworks (the graded area round the hardstand, road shoulders and
-   * embankments, berms): the aggregate of the place, crushed dark basalt, a third of the size of the crawlerway's
-   * river rock and without its warm tint, so that fill reads as worked ground of the lava field it lies on.
-   */
-  'gravel-fill': { color: [0.4, 0.425, 0.48], metallic: 0, roughness: 0.96, tile: [1.0, 1.0], tex: { a: 'gravel_albedo', n: 'gravel_n', o: 'gravel_orm' }, shading: 'terrain' },
-  asphalt: { color: [1, 1, 1], metallic: 0, roughness: 0.9, tile: [6, 6], tex: { a: 'asphalt_albedo', n: 'asphalt_n', o: 'asphalt_orm' }, shading: 'terrain' },
-  /** Painted steel deck plate of the launch mount and platforms. */
-  'deck-plate': { color: [1, 1, 1], metallic: 0, roughness: 0.78, tile: [7.2, 7.2], tex: { a: 'deck_albedo', n: 'deck_n', o: 'deck_orm' } },
-  // ---- decal atlas (UVs are atlas coordinates)
-  decal: { color: [1, 1, 1], metallic: 0, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.14, tile: [0, 0], tex: { a: 'decals' } },
-  /** Markings painted on metal film (a taped back shell): the atlas's ORM map says where the film is bare. */
-  'decal-foil': { color: [1, 1, 1], metallic: 0.82, roughness: 0.4, tile: [0, 0], tex: { a: 'decals', o: 'decals_orm' } },
-  /** Lettering painted straight onto a skin: only the ink of the cut-out atlas is drawn (see ./decals.ts). */
-  'decal-cut': { color: [1, 1, 1], metallic: 0, roughness: 0.5, tile: [0, 0], tex: { a: 'decals_cut' }, alphaCutoff: 0.5 },
-  /** Markings painted on concrete (same atlas, matte, lit like the ground around them). */
-  'decal-ground': { color: [1, 1, 1], metallic: 0, roughness: 0.88, tile: [0, 0], tex: { a: 'decals' }, shading: 'terrain' },
-  // The same four on page 1 of the decal sheet (decals1.png: ./decals.ts, the note on pages).
-  'decal-p1': { color: [1, 1, 1], metallic: 0, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.14, tile: [0, 0], tex: { a: 'decals1' } },
-  'decal-foil-p1': { color: [1, 1, 1], metallic: 0.82, roughness: 0.4, tile: [0, 0], tex: { a: 'decals1', o: 'decals1_orm' } },
-  'decal-cut-p1': { color: [1, 1, 1], metallic: 0, roughness: 0.5, tile: [0, 0], tex: { a: 'decals1_cut' }, alphaCutoff: 0.5 },
-  'decal-ground-p1': { color: [1, 1, 1], metallic: 0, roughness: 0.88, tile: [0, 0], tex: { a: 'decals1' }, shading: 'terrain' },
-} satisfies Record<string, Spec>;
+/** Name of a material of the library, or `@slot`: a face in the colour its owner chose. */
+export type MatId = string;
 
-export type MatId = keyof typeof SPECS;
+/** What a paint slot is drawn with, under the slot's own name: its colour is the instance's. */
+const SLOT_MATERIAL = 'paint';
+
+function specOf(id: MatId): MaterialDef {
+  const spec = LIBRARY.get(id.startsWith('@') ? SLOT_MATERIAL : id);
+  if (!spec) throw new Error(`vehicle materials: unknown material "${id}"`);
+  return spec;
+}
 
 /** The four ways of drawing a marking (./decals.ts): plate, plate on metal film, cut-out ink, on the ground. */
 export type DecalMatKind = 'decal' | 'decal-foil' | 'decal-cut' | 'decal-ground';
@@ -195,7 +72,7 @@ export function decalMatKind(id: MatId): { kind: DecalMatKind; page: number } | 
  * The materials of a launch site's STONE (its earthworks: ./site/groundTone.ts), drawn from the gravel texture
  * under a tint: in a region whose ground has a tone of its own the tint is that region's.
  */
-export const STONE_MATERIALS = ['gravel', 'gravel-fill'] as const satisfies readonly MatId[];
+export const STONE_MATERIALS = ['gravel', 'gravel-fill'] as const;
 
 /**
  * The mean linear albedo of the gravel texture (public/assets/vehicle/gravel_albedo.png, every texel decoded from
@@ -204,30 +81,24 @@ export const STONE_MATERIALS = ['gravel', 'gravel-fill'] as const satisfies read
  */
 export const GRAVEL_ALBEDO_MEAN: Vec3Tuple = [0.2352, 0.1937, 0.1435];
 
-/** Luminance of a lit lamp lens, cd/m^2 (PbrMaterialDef.emissive is scaled by MeshInstance.emissiveScale). */
-export const LAMP_LUMINANCE = 6.0e5;
-export const OBSTRUCTION_LUMINANCE = 2.0e4;
-
 const cache = new Map<string, PbrMaterialDef>();
 
-export function isMatId(id: string): id is MatId {
-  return id in SPECS;
+export function isMatId(id: string): boolean {
+  return LIBRARY.has(id);
 }
 
 /** The PbrMaterialDef of a library material (one shared object per id). */
 export function materialDef(id: MatId): PbrMaterialDef {
   let def = cache.get(id);
   if (def) return def;
-  const s: Spec = SPECS[id];
-  if (!s) throw new Error(`vehicle materials: unknown material "${String(id)}"`);
-  const lum = id === 'lamp' ? LAMP_LUMINANCE : id === 'lamp-red' ? OBSTRUCTION_LUMINANCE : 1;
+  const s = specOf(id);
   def = {
     name: id,
     shading: s.shading ?? 'standard',
     baseColor: s.color,
     metallic: s.metallic,
     roughness: s.roughness,
-    ...(s.emissive ? { emissive: [s.emissive[0] * lum, s.emissive[1] * lum, s.emissive[2] * lum] as Vec3Tuple } : {}),
+    ...(s.emissive ? { emissive: s.emissive } : {}),
     ...(s.clearcoat !== undefined ? { clearcoat: s.clearcoat, clearcoatRoughness: s.clearcoatRoughness ?? 0.1 } : {}),
     ...(s.anisotropy !== undefined ? { anisotropy: s.anisotropy } : {}),
     ...(s.doubleSided ? { doubleSided: true } : {}),
@@ -294,6 +165,13 @@ export const MAP_MEANS: Readonly<Record<string, Vec3Tuple>> = {
   asphalt_orm: [0.956, 0.918, 1],
   deck_albedo: [0.1, 0.101, 0.104],
   deck_orm: [0.983, 0.778, 1],
+  nonskid_albedo: [0.05, 0.05, 0.052],
+  nonskid_orm: [0.992, 0.912, 1],
+  floor_albedo: [0.213, 0.22, 0.224],
+  floor_orm: [0.997, 0.926, 1],
+  solar_albedo: [0.094, 0.099, 0.122],
+  solar_orm: [1, 0.526, 0.854],
+  leaf_albedo: [0.063, 0.152, 0.03],
 };
 
 const means = new Map<MatId, PbrMaterialDef>();
@@ -302,7 +180,7 @@ const means = new Map<MatId, PbrMaterialDef>();
 export function meanMaterialDef(id: MatId): PbrMaterialDef {
   let def = means.get(id);
   if (def) return def;
-  const s: Spec = SPECS[id];
+  const s = specOf(id);
   const albedo = s.tex?.a ? MAP_MEANS[s.tex.a] : ([1, 1, 1] as const);
   const orm = s.tex?.o ? MAP_MEANS[s.tex.o] : ([1, 1, 1] as const);
   if (!albedo || !orm) throw new Error(`vehicle materials: no mean of a map of "${id}"`);
@@ -321,11 +199,11 @@ export function meanMaterialDef(id: MatId): PbrMaterialDef {
 
 /** Texture tiles per metre along u for a material (1 for untextured and decal materials). */
 export function uTilesPerMetre(id: MatId): number {
-  const s: Spec = SPECS[id];
+  const s = specOf(id);
   return s.tile && s.tile[0] > 0 ? 1 / s.tile[0] : 0;
 }
 
-export const MATERIAL_IDS = Object.keys(SPECS) as MatId[];
+export const MATERIAL_IDS: readonly MatId[] = [...LIBRARY.keys()];
 
 /** Every texture file the library refers to (relative to the assets base URL). */
 export function materialTextureFiles(): string[] {

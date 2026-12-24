@@ -1,0 +1,22 @@
+{
+  "$comment": "A small open car: x right, y forward, z up, ground at 0. Wheels stand at their axles as a joint would hold them.",
+  "size": { "min": [-0.95, -2.3, 0], "max": [0.95, 2.13, 1.9] },
+  "level": [15000, 4000, 1200, 300],
+  "kit": [
+    { "piece": "loft", "material": "@body", "args": { "sections": [[-2.0, 0.72, 0.5, 1.0, 12], [-1.95, 0.76, 0.46, 1.06, 12], [0.5, 0.76, 0.46, 1.06, 12], [0.52, 0.76, 0.46, 1.16, 12], [1.95, 0.6, 0.5, 1.1, 9], [2.0, 0.57, 0.55, 1.05, 9]] } },
+    { "piece": "box", "material": "paint-black", "at": [0, 2.05, 0.6], "args": { "size": [1.8, 0.14, 0.18], "chamfer": 0.02 } },
+    { "piece": "box", "material": "paint-black", "at": [0, -2.06, 0.6], "args": { "size": [1.6, 0.12, 0.18], "chamfer": 0.02 } },
+    { "piece": "prism", "material": "paint-black", "mirror": true, "at": [-0.64, 1.18, 0], "rotDeg": [90, 0, -90], "args": { "outline": [[-0.62, 0.55], [-0.5, 0.84], [-0.34, 0.93], [0.34, 0.93], [0.5, 0.84], [0.62, 0.55], [0.58, 0.55], [0.47, 0.81], [0.32, 0.89], [-0.32, 0.89], [-0.47, 0.81], [-0.58, 0.55]], "height": 0.3 } },
+    { "piece": "box", "material": "paint-black", "at": [-0.8, -1.28, 0.93], "mirror": true, "args": { "size": [0.3, 1.0, 0.04] } },
+    { "piece": "tube", "material": "paint-black", "mirror": true, "args": { "radius": 0.035, "bend": 0.12, "path": [[-0.7, 0.6, 1.12], [-0.66, 0.35, 1.82], [-0.66, -0.55, 1.86], [-0.68, -1.7, 1.8], [-0.7, -1.85, 1.0]] } },
+    { "piece": "rod", "material": "paint-black", "args": { "from": [-0.66, 0.35, 1.82], "to": [0.66, 0.35, 1.82], "radius": 0.035 } },
+    { "piece": "rod", "material": "paint-black", "args": { "from": [-0.66, -0.55, 1.86], "to": [0.66, -0.55, 1.86], "radius": 0.035 } },
+    { "piece": "pane", "materials": { "glass": "glass-clear", "frame": "paint-black" }, "at": [0, 0.52, 1.42], "rotDeg": [12, 0, 0], "args": { "size": [1.36, 0.03, 0.56] } },
+    { "piece": "ring-tube", "material": "rubber", "on": "handwheel", "at": [-0.37, 0.42, 1.12], "args": { "radius": 0.19, "tube": 0.014, "axis": [0, 0.9, -0.436] } },
+    { "piece": "rod", "material": "steel-dark", "on": "handwheel", "at": [-0.37, 0.42, 1.12], "args": { "from": [-0.18, 0, 0], "to": [0.18, 0, 0], "radius": 0.012 } },
+    { "piece": "text", "material": "paint-white", "mirror": true, "at": [-0.765, -0.4, 0.76], "rotDeg": [90, 0, -90], "args": { "text": "27", "height": 0.3 } },
+    { "piece": "wheel", "materials": { "tyre": "rubber", "rim": "steel-dark" }, "on": "w-front", "at": [-0.805, 1.18, 0.4], "mirror": true, "args": { "radius": 0.4, "width": 0.245, "tread": "mud" } },
+    { "piece": "wheel", "materials": { "tyre": "rubber", "rim": "steel-dark" }, "on": "w-rear", "at": [-0.805, -1.28, 0.4], "mirror": true, "args": { "radius": 0.4, "width": 0.245, "tread": "mud" } },
+    { "piece": "wheel", "materials": { "tyre": "rubber", "rim": "steel-dark" }, "at": [0, -2.12, 1.0], "rotDeg": [0, 0, 90], "args": { "radius": 0.38, "width": 0.22, "tread": "mud" } }
+  ]
+}

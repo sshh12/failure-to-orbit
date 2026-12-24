@@ -1,0 +1,103 @@
+/**
+ * A look's pieces made into meshes: one per joint and room, so that each moves and is left out by itself. Whoever draws a
+ * mesh puts it where its joint stands. No GPU, no DOM.
+ */
+import type { LookPiece } from '@/core/contracts/form';
+import { MeshBuilder, xf, type BuiltMesh, type Xf } from '../geom/builder';
+import { argsOf, PIECES, type PieceContext } from './index';
+
+export interface LookMesh {
+  /** Joint of the form it moves with; null = the thing itself. */
+  joint: string | null;
+  /** Room it is the inside of; null = outside. */
+  zone: string | null;
+  /** `materialIds` may hold `@slot`: a face in the owner's colour. */
+  mesh: BuiltMesh;
+}
+
+function placeOf({ at, turn: [x, y, z, w] }: LookPiece): Xf {
+  return new Float64Array([
+    1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), at[0],
+    2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), at[1],
+    2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), at[2],
+  ]);
+}
+
+/** Add a mesh; `mirrored`: as it looks in a mirror that swaps left and right (x). */
+function add(b: MeshBuilder, m: BuiltMesh, mirrored: boolean): void {
+  const { positions: P, normals: N, tangents: T, uvs, masks, indices, groups, meta } = m;
+  const first = b.vertexCount;
+  const x = mirrored ? -1 : 1;
+  for (let i = 0; i < P.length / 3; i++) {
+    b.v(x * P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!, x * N[i * 3]!, N[i * 3 + 1]!, N[i * 3 + 2]!, x * T[i * 4]!, T[i * 4 + 1]!, T[i * 4 + 2]!, uvs[i * 2]!, uvs[i * 2 + 1]!, x * T[i * 4 + 3]!);
+    b.setMask(first + i, masks![i * 4]! / 255, masks![i * 4 + 1]! / 255, masks![i * 4 + 2]! / 255, masks![i * 4 + 3]! / 255);
+  }
+  const of: { id: string; tri: number }[][] = Array.from({ length: meta.closed.length }, () => []);
+  for (const g of groups) for (let t = g.start / 3; t < (g.start + g.count) / 3; t++) of[meta.triComponent[t]!]!.push({ id: m.materialIds[g.material]!, tri: t });
+  of.forEach((tris, c) => {
+    b.begin(meta.closed[c] === 1, meta.tags[c]);
+    for (const { id, tri } of tris) {
+      const [p, q, r] = [first + indices[tri * 3]!, first + indices[tri * 3 + 1]!, first + indices[tri * 3 + 2]!];
+      b.mat(id);
+      if (mirrored) b.tri(p, r, q);
+      else b.tri(p, q, r);
+    }
+  });
+}
+
+function put(b: MeshBuilder, piece: LookPiece, level: PieceContext['level'], where: string): void {
+  const def = PIECES.get(piece.piece);
+  if (!def) throw new Error(`${where}: there is no piece "${piece.piece}"`);
+  const wall = piece.piece === 'wall' ? (piece.args as unknown as NonNullable<PieceContext['wall']>) : undefined;
+  const errors: string[] = [];
+  const args = argsOf(def, wall ? {} : piece.args, where, errors);
+  for (const face of Object.keys(piece.materials)) if (face !== '*' && !def.faces.includes(face)) errors.push(`${where}: piece "${def.id}" has no face "${face}" (${def.faces.join(', ')})`);
+  if (errors.length > 0) throw new Error(errors.join('\n'));
+  const ctx: PieceContext = {
+    level,
+    mirrored: piece.mirrored,
+    ...(wall ? { wall } : {}),
+    face(group) {
+      const id = piece.materials[group] ?? piece.materials['*'];
+      if (id === undefined) throw new Error(`${where}: the look names no material for the face "${group}" of piece "${def.id}"`);
+      b.mat(id).masks(0, 1, 0, 0);
+    },
+  };
+  try {
+    def.make(args, ctx, b);
+  } catch (e) {
+    const what = e instanceof Error ? e.message : String(e);
+    throw what.startsWith(where) ? e : new Error(`${where}: piece "${def.id}": ${what}`, { cause: e });
+  }
+}
+
+/** A piece whose second longest side is under this share of the whole thing is a pixel or two wherever the level is drawn: it is left out. */
+const SEEN = [0, 0.003, 0.006, 0.06] as const;
+
+/** The meshes of a level of a look. `name` is what an error says first. A joint all of whose pieces are too fine for the level has none. */
+export function makeLook(kit: readonly LookPiece[], level: PieceContext['level'], name: string): LookMesh[] {
+  const made = kit.map((piece, i) => {
+    const b = new MeshBuilder(level);
+    put(b, piece, level, `${name}, piece ${i + 1}`);
+    const mesh = b.build();
+    const { min, max } = mesh.bounds;
+    // The box of the turned box is near enough.
+    const place = placeOf(piece);
+    const middle = xf.apply(place, [((min[0] + max[0]) / 2) * (piece.mirrored ? -1 : 1), (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]);
+    const half = [0, 1, 2].map((r) => [0, 1, 2].reduce((s, c) => s + (Math.abs(place[r * 4 + c]!) * (max[c]! - min[c]!)) / 2, 0));
+    return { piece, place, mesh, middle, half, side: [0, 1, 2].map((c) => max[c]! - min[c]!).sort((p, q) => p - q)[1]! };
+  });
+  const drawn = made.filter((m) => m.mesh.indices.length > 0);
+  const whole = Math.max(...[0, 1, 2].map((r) => Math.max(...drawn.map((m) => m.middle[r]! + m.half[r]!)) - Math.min(...drawn.map((m) => m.middle[r]! - m.half[r]!))));
+  const of = new Map<string, { joint: string | null; zone: string | null; b: MeshBuilder }>();
+  for (const { piece, place, mesh, side } of drawn) {
+    if (side < SEEN[level] * whole) continue;
+    const [joint, zone] = [piece.on ?? null, piece.zone];
+    const key = JSON.stringify([joint, zone]);
+    let to = of.get(key);
+    if (!to) of.set(key, (to = { joint, zone, b: new MeshBuilder(level) }));
+    const { b } = to;
+    b.at(place, () => add(b, mesh, piece.mirrored));
+  }
+  return [...of.values()].map(({ joint, zone, b }) => ({ joint, zone, mesh: b.build() }));
+}

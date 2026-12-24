@@ -1,0 +1,16 @@
+[
+  { "id": "white", "name": "White", "color": [0.8, 0.8, 0.78] },
+  { "id": "pearl-grey", "name": "Pearl grey", "color": [0.47, 0.48, 0.48] },
+  { "id": "haze-grey", "name": "Haze grey", "color": [0.235, 0.26, 0.28] },
+  { "id": "sea-grey", "name": "Sea grey", "color": [0.33, 0.37, 0.4] },
+  { "id": "graphite", "name": "Graphite", "color": [0.045, 0.048, 0.053] },
+  { "id": "black", "name": "Black", "color": [0.02, 0.02, 0.023] },
+  { "id": "sand", "name": "Sand", "color": [0.44, 0.32, 0.18] },
+  { "id": "olive", "name": "Olive", "color": [0.085, 0.09, 0.038] },
+  { "id": "forest", "name": "Forest green", "color": [0.02, 0.075, 0.035] },
+  { "id": "navy", "name": "Navy blue", "color": [0.012, 0.035, 0.11] },
+  { "id": "sky", "name": "Sky blue", "color": [0.12, 0.33, 0.58] },
+  { "id": "red", "name": "Red", "color": [0.5, 0.032, 0.02] },
+  { "id": "orange", "name": "Orange", "color": [0.72, 0.17, 0.012] },
+  { "id": "yellow", "name": "Yellow", "color": [0.75, 0.48, 0.02] }
+]
