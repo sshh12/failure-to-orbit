@@ -34,7 +34,7 @@ const ROCK_TILE = 160;
  * The longest edge of a tile that wheels and feet are seen on, metres. Its vertices are asked of the ground itself: the bake of its
  * parent leaves out the finest bumps.
  */
-const CONTACT_TILE = 55;
+export const CONTACT_TILE = 55;
 /** Rocks a tile names, the largest first. */
 const TILE_ROCKS = 200;
 /** Numbers of a rock: its foot from the tile's origin, its axes (body-fixed), radius, height, stretch, shape, quadrant, colour. */

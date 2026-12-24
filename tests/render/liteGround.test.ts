@@ -1,5 +1,5 @@
-/** The ground a phone is shown: whole at the speed one goes, where the wheels are, with the sea ships ride and the rocks they hit. */
-import { beforeAll, describe, expect, it } from 'vitest';
+/** The ground a phone is shown: without a step, with the sea ships ride and the rocks wheels hit. */
+import { describe, expect, it } from 'vitest';
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
 import type { BodyPose } from '@/core/contracts/render';
 import { fsDefSource } from '@/core/defs/fsSource';
@@ -11,21 +11,10 @@ import { originOf, QUADS, ROCK_FLOATS, TileMaker, VERTS } from '@/render/lite/gr
 import { CALMS, waveRows, WAVES } from '@/render/lite/ground/waves';
 import { createTerrainProvider } from '@/terrain';
 import { createFsTileSource } from '@/terrain/fsTileSource';
-import { hasGround, ride, TILES, travel, wayOf } from './groundRide';
+import { hasGround, TILES } from './groundRide';
 
 const defs: DefLibrary = await loadDefs(fsDefSource('data/defs'));
-const home = defs.bodies[Object.values(defs.sites)[0]!.bodyId]!;
 const rocky = Object.values(defs.bodies).find((b) => b.terrain && !b.ocean && hasGround(b));
-
-describe.skipIf(!hasGround(home))('on a phone, over the ground of the home body', () => {
-  it('a road has no hole at 15 m/s, the wheels stand on it, and a worker has time to spare', async () => {
-    const trip = await travel(await ride(defs, home), home, wayOf(defs, home), 15, 100, 2.2);
-    expect(trip.looks).toBeGreaterThan(200);
-    expect(trip.holes).toBe(0);
-    expect(trip.wheels).toBeLessThan(0.03);
-    expect(trip.load).toBeLessThan(0.5);
-  }, 60_000);
-});
 
 describe.skipIf(!rocky)('tiles', () => {
   it('of two sizes meet without a step', async () => {

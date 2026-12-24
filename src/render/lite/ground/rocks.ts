@@ -12,6 +12,8 @@ const MOST = 150;
 /** The two coarser forms of the full renderer's rocks, and the radius on the screen the finer is for, px. */
 const FORMS = [1, 2] as const;
 const FORM_PIXELS = [50];
+/** Rocks that may have the finer form, the largest on the screen: a field of them would take what the craft in it are drawn with. */
+const FINER = 60;
 
 /** The rocks of a drawn tile (tile.ts): of all of it, or of one quadrant. */
 export interface Rocky {
@@ -48,16 +50,16 @@ function meshOf(variant: number, form: number): MeshData {
 
 export class GroundRocks {
   readonly batch: LiteBatch;
-  /** Drawn in the last frame. */
-  count = 0;
-  private models: LiteModel[] | null = null;
+  /** Of each shape: with both forms, and with the coarser alone. */
+  private models: [LiteModel, LiteModel][] | null = null;
 
   constructor(private readonly meshes: LiteMeshes) {
     this.batch = meshes.createBatch('rocks');
   }
 
+  /** Drawn since the last `prepare`, in the picture and in the shadow map. */
   get triangles(): number {
-    return this.count === 0 ? 0 : this.batch.stats.triangles + this.batch.stats.shadowTriangles;
+    return this.batch.stats.triangles + this.batch.stats.shadowTriangles;
   }
 
   prepare(frame: FrameContext, tiles: readonly Rocky[]): void {
@@ -73,16 +75,18 @@ export class GroundRocks {
         if (d < ROCKS_WITHIN) near.push({ t, i, at, size: t.rocks[i + 7]! / Math.max(d, 1), fade: Math.min(1, (ROCKS_WITHIN - d) / COMING) });
       }
     }
-    if (near.length > MOST) near.sort((a, b) => b.size - a.size).length = MOST;
-    this.count = near.length;
+    if (near.length > FINER) near.sort((a, b) => b.size - a.size);
+    if (near.length > MOST) near.length = MOST;
     if (near.length > 0) {
-      this.models ??= Array.from({ length: ROCK_CLASSES }, (_, v) =>
-        this.meshes.createModel({ name: `rock.${v}`, materials: [{ name: '@rock', shading: 'standard', baseColor: [1, 1, 1], metallic: 0, roughness: 0.95 }], lods: FORMS.map((f) => meshOf(v, f)) }, { lodPixels: FORM_PIXELS }),
-      );
-      for (const { t, i, at, fade } of near) {
+      this.models ??= Array.from({ length: ROCK_CLASSES }, (_, v) => {
+        const lods = FORMS.map((f) => meshOf(v, f));
+        const model = (forms: MeshData[]): LiteModel => this.meshes.createModel({ name: `rock.${v}`, materials: [{ name: '@rock', shading: 'standard', baseColor: [1, 1, 1], metallic: 0, roughness: 0.95 }], lods: forms }, { lodPixels: FORM_PIXELS });
+        return [model(lods), model(lods.slice(1))];
+      });
+      for (const [nth, { t, i, at, fade }] of near.entries()) {
         const r = t.rocks;
         const radius = r[i + 7]!;
-        this.batch.add(this.models[r[i + 10]! % ROCK_CLASSES]!, {
+        this.batch.add(this.models[r[i + 10]! % ROCK_CLASSES]![nth < FINER ? 0 : 1], {
           originRelCam: at,
           bodyFixed: true,
           q: quat.mul(t.turn, { x: r[i + 3]!, y: r[i + 4]!, z: r[i + 5]!, w: r[i + 6]! }),

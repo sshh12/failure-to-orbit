@@ -86,11 +86,15 @@ export class TileWorkerStub {
   protected height(h: number): number {
     return h;
   }
+  /** Where rocks stand of the ground within `reach` metres of a direction. */
+  protected rocks(dir: Vec3, _reach: number, _radius: number): Vec3[] {
+    return [dir];
+  }
   postMessage(m: GroundRequest): void {
     if (m.type === 'init') {
       const heights = Float32Array.from({ length: 65 * 65 }, (_, i) => this.height(50 + 250 * Math.sin(i * 0.1)));
       const bake = { geometry: { heights, complete: true }, normalMaterial: { rgba: new Uint8Array(256 * 256 * 4), slopeScale: 1, complete: true } };
-      const land = { prepareTile: () => Promise.resolve(), bakeTile: () => bake, bakeGeometry: () => bake.geometry, heightAt: () => this.height(50) + 0.6, rocksNear: (_: string, dir: Vec3) => [{ dir, baseHeight: this.height(50), radius: 0.8, variant: 1, seed: 7 }] };
+      const land = { prepareTile: () => Promise.resolve(), bakeTile: () => bake, bakeGeometry: () => bake.geometry, heightAt: () => this.height(50) + 0.6, rocksNear: (id: string, at: Vec3, reach: number) => this.rocks(at, reach, m.defs.bodies[id]!.radius).map((dir) => ({ dir, baseHeight: this.height(50), radius: 0.8, variant: 1, seed: 7 })) };
       this.maker = new TileMaker(land as unknown as TerrainAuthority, m.defs.bodies);
       queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
       return;

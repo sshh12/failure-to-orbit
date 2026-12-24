@@ -7,7 +7,7 @@
 import type { BodyDef, DefLibrary } from '@/core/contracts/defs';
 import type { BodyPose, FrameContext } from '@/core/contracts/render';
 import type { TileLayerManifest, TileManifest, TileSource, TileSourceSpec } from '@/core/contracts/terrain';
-import { tileKeyString } from '@/core/geo/cubeSphere';
+import { dirToTile, tileKeyString } from '@/core/geo/cubeSphere';
 import { mat3, quat, v3, type Vec3 } from '@/core/math';
 import { calmsOf, type Calm } from '@/core/geo/oceanSwell';
 import { bodyStrips } from '@/terrain/earthworks';
@@ -22,13 +22,14 @@ import { sharedPackReader } from '../../terrain/sharedReader';
 import { frameDir } from '../../terrain/tileMath';
 import { absoluteTileSourceSpec } from '../../terrain/tileSourceSpec';
 import type { WorkerInit } from '../../terrain/workerProtocol';
+import { f16ToF32 } from '../../core/util/gpu';
 import type { LiteMemory } from '../memory';
 import { TILE_INSTANCE_BYTES } from '../pipelines';
 import type { MipMaker } from '../textures';
 import type { GroundAnswer, GroundJob, GroundTile } from './protocol';
 import { ROCKS_WITHIN, type Rocky } from './rocks';
 import { TILE_SLOTS } from './shader';
-import { mipLevels, originOf, QUADS, RELIEF_SIZE, TILE_VERTICES, VERTEX_WORDS, VERTS, WATER_SIZE } from './tile';
+import { CONTACT_TILE, mipLevels, originOf, QUADS, RELIEF_SIZE, ROCK_FLOATS, TILE_VERTICES, VERTEX_WORDS, VERTS, WATER_SIZE } from './tile';
 import { WAVE_TEXELS, waveRows } from './waves';
 
 /** Layers of imagery and of night lights held. */
@@ -59,6 +60,8 @@ const JOBS_PER_WORKER = 3;
 const WORKER_CACHE_BYTES = 16 * 1024 * 1024;
 /** Frames before a tile whose worker failed is asked for again. */
 const RETRY_FRAMES = 240;
+/** Metres that what stands on the ground is moved at most to stand on the drawn one. */
+const MOST_LIFT = 0.1;
 /** Tiles drawn of one frame. */
 const MAX_DRAWN = 320;
 const TILE_FLOATS = TILE_INSTANCE_BYTES / 4;
@@ -131,6 +134,8 @@ interface Land {
 }
 
 interface Drawn {
+  land: Land;
+  node: TileNode;
   /** -1: all of the tile. */
   quadrant: number;
   slot: number;
@@ -194,6 +199,15 @@ function aside(n: TileNode, quadrant: number, radius: number, view: ViewFrustum)
   return view.planes.some((p) => block.every((c) => v3.dot(p, c) < 0));
 }
 
+/** Distance from the body's middle of a vertex as the vertex stage places it (shader.ts), on the bed where there is sea over it. */
+function bedOf(mesh: Float32Array, k: number, origin: Vec3, eye: Vec3, inst: Float32Array): number {
+  const o = k * VERTEX_WORDS;
+  const p = { x: mesh[o]! + origin.x, y: mesh[o + 1]! + origin.y, z: mesh[o + 2]! + origin.z };
+  const wide = Math.min(1, Math.max(0, (v3.dist(p, eye) * inst[27]! - inst[38]!) / (inst[39]! - inst[38]!)));
+  const placed = v3.addScaled(p, { x: mesh[o + 3]!, y: mesh[o + 4]!, z: mesh[o + 5]! }, Math.max(wide, inst[31]!));
+  return v3.len(placed) - Math.max(0, f16ToF32(new Uint16Array(mesh.buffer, (o + 7) * 4 + 2, 1)[0]!));
+}
+
 export class LiteGround {
   /** A row a slot (`tileVertices`): read by the vertex stage, so that a tile is an instance and not a draw. */
   readonly vertices: GPUTexture;
@@ -224,6 +238,8 @@ export class LiteGround {
   private workers: { worker: Worker; ready: boolean; jobs: Map<number, { land: Land; node: TileNode }>; family: string | null }[] = [];
   /** Of each slot: the rocks on its tile. */
   private readonly stones: (Float32Array | null)[] = Array.from({ length: TILE_SLOTS }, () => null);
+  /** Of each slot: the vertices, where wheels and feet are seen on the tile. */
+  private readonly trodden: (Float32Array | null)[] = Array.from({ length: TILE_SLOTS }, () => null);
   private readable = new Set<string>();
   private source: TileSource | null = null;
   private readonly manifests = new Map<string, Promise<TileManifest>>();
@@ -293,6 +309,43 @@ export class LiteGround {
     return found;
   }
 
+  /**
+   * How far to lift what stands at a body-fixed direction, `height` metres over the datum, so that it stands on the ground of the last
+   * frame, which is flat between vertices a stride apart. At most a hand's breadth: more would show it where it is not. On a rock,
+   * which is drawn by itself, and where no fine ground is drawn: nothing.
+   */
+  liftAt(bodyId: string, dir: Vec3, height: number): number {
+    for (const { land, node: n, quadrant, slot, row } of this.draws) {
+      const mesh = this.trodden[slot];
+      if (!mesh || land.def.id !== bodyId) continue;
+      const { key, u, v } = dirToTile(dir, n.level);
+      if (key.face !== n.key.face || key.x !== n.key.x || key.y !== n.key.y) continue;
+      if (quadrant >= 0 && quadrant !== (u < 0.5 ? 0 : 1) + (v < 0.5 ? 0 : 2)) continue;
+      const inst = this.data.subarray(row * TILE_FLOATS, (row + 1) * TILE_FLOATS);
+      const at = (i: number, j: number): number => bedOf(mesh, j * VERTS + i, n.origin, land.look!.view.eye, inst) - land.def.radius;
+      const [i, j] = [Math.min(Math.floor(u * QUADS), QUADS - 1), Math.min(Math.floor(v * QUADS), QUADS - 1)];
+      const [s, t] = [u * QUADS - i, v * QUADS - j];
+      const [b, c] = [at(i + 1, j), at(i, j + 1)];
+      const a = s + t <= 1 ? at(i, j) : at(i + 1, j + 1);
+      const drawn = s + t <= 1 ? a + (b - a) * s + (c - a) * t : a + (c - a) * (1 - s) + (b - a) * (1 - t);
+      return this.onRock(land, dir) ? 0 : Math.min(MOST_LIFT, Math.max(-MOST_LIFT, drawn - height));
+    }
+    return 0;
+  }
+
+  private onRock(land: Land, dir: Vec3): boolean {
+    return this.draws.some(({ land: of, node: { origin }, slot, distance }) => {
+      const rocks = this.stones[slot];
+      if (of !== land || !rocks || distance > ROCKS_WITHIN) return false;
+      for (let i = 0; i < rocks.length; i += ROCK_FLOATS) {
+        const foot = { x: origin.x + rocks[i]!, y: origin.y + rocks[i + 1]!, z: origin.z + rocks[i + 2]! };
+        const beside = v3.addScaled(foot, dir, -v3.dot(foot, dir));
+        if (v3.lenSq(beside) < rocks[i + 7]! ** 2 && v3.dot(foot, dir) > 0) return true;
+      }
+      return false;
+    });
+  }
+
   /** The tile set of a body: read once, by whoever asks first. */
   async files(): Promise<{ source: TileSource; manifest(tileset: string): Promise<TileManifest> }> {
     await this.readerReady;
@@ -346,6 +399,7 @@ export class LiteGround {
         sorted.set(this.data.subarray(d.row * TILE_FLOATS, (d.row + 1) * TILE_FLOATS), i * TILE_FLOATS);
         d.row = i;
       });
+      this.data.set(sorted);
       this.memory.device.queue.writeBuffer(this.instances, 0, sorted);
     }
     this.stats.drawn = this.draws.length;
@@ -590,6 +644,7 @@ export class LiteGround {
     n.h0 = r.h0;
     n.origin = originOf(n.key, land.def.radius, r.h0);
     this.stones[slot] = r.rocks;
+    this.trodden[slot] = land.tree.faceSize / 2 ** n.level <= CONTACT_TILE ? new Float32Array(r.vertices) : null;
     device.queue.writeTexture({ texture: this.vertices, origin: [0, slot] }, r.vertices, { bytesPerRow: TILE_VERTICES * VERTEX_WORDS * 4 }, [(TILE_VERTICES * VERTEX_WORDS) / 4, 1]);
     this.layer(this.relief, slot, r.relief, RELIEF_SIZE, 4);
     const paint = land.paint.block(n.frame.cHat, land.tree.faceSize / 2 ** n.level);
@@ -761,7 +816,7 @@ export class LiteGround {
       const s = n.sphere;
       const at = turn({ x: s.cx, y: s.cy, z: s.cz });
       const distance = Math.hypot(at.x + c.x, at.y + c.y, at.z + c.z) - s.r;
-      this.draws.push({ quadrant, slot: n.heightLayer, distance, row });
+      this.draws.push({ land, node: n, quadrant, slot: n.heightLayer, distance, row });
       land.drawn++;
       const rocks = this.stones[n.heightLayer];
       if (rocks && distance < ROCKS_WITHIN) this.rocky.push({ rocks, at: v3.add(o, c), turn: pose.qFixedToRoot, quadrant });

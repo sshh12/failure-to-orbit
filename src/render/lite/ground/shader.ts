@@ -16,7 +16,7 @@ fn paintRow(i: u32) -> vec4u { return textureLoad(paintT, vec2u(i % ${PAINT_ROWS
 ${PAINT_WGSL}
 @group(1) @binding(5) var vtx: texture_2d<u32>;
 struct Tile { @location(4) m0: vec4f, @location(5) m1: vec4f, @location(6) m2: vec4f, @location(7) img: vec4f, @location(8) nit: vec4f, @location(9) det: vec4f, @location(10) ta: vec4f, @location(11) tb: vec4f, @location(12) c: vec4f, @location(13) s: vec4f }
-struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) uv: vec4f, @location(2) up: vec3f, @location(3) k: vec4f, @location(4) @interpolate(flat, either) ly: vec4f, @location(5) @interpolate(flat, either) ta: vec3f, @location(6) @interpolate(flat, either) tb: vec3f, @location(7) @interpolate(flat, either) s: vec4f, @location(8) t: vec3f, @location(9) at: vec3f, @location(10) lean: vec3f }
+struct V { @builtin(position) p: vec4f, @location(0) rel: vec3f, @location(1) uv: vec4f, @location(2) up: vec3f, @location(3) k: vec4f, @location(4) @interpolate(flat, either) ly: vec4f, @location(5) @interpolate(flat, either) ta: vec3f, @location(6) @interpolate(flat, either) tb: vec3f, @location(7) @interpolate(flat, either) s: vec4f, @location(8) t: vec3f, @location(9) at: vec3f, @location(10) lean: vec3f, @location(11) @interpolate(perspective, centroid) deep: vec2f }
 fn put(i: Tile, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(i.m0, q), dot(i.m1, q), dot(i.m2, q)); }
 // The sea at a place: how it leans, and w = its height. A wave the mesh is too coarse for is left out: 'quad' = its cells' size.
 fn sea(rel: vec3f, up: vec3f, quad: f32, depth: f32) -> vec4f {
@@ -35,7 +35,7 @@ fn sea(rel: vec3f, up: vec3f, quad: f32, depth: f32) -> vec4f {
   let o = vec2u(n * 2u, u32(i.det.w)); let a = textureLoad(vtx, o, 0); let b = textureLoad(vtx, o + vec2u(1, 0), 0); let p = bitcast<vec3f>(a.xyz); let d = bitcast<vec3f>(vec3u(a.w, b.xy)); let uv = unpack2x16unorm(b.z); let hw = unpack2x16float(b.w);
   let k = max(clamp((length(put(i, p)) * i.ta.w - i.s.z) / (i.s.w - i.s.z), 0.0, 1.0), i.tb.w); var w = put(i, p + d * k); let up = normalize(w - i.c.xyz);
   var e = vec4f(0.0); if (i.c.w > 1.5 && hw.y > 0.0) { e = sea(w, up, i.det.z * (1.0 + k), hw.y); w += up * e.w; }
-  return V(F.viewProj * vec4f(w, 1.0), w, vec4f(i.img.xy + uv * i.img.z, i.nit.xy + uv * i.nit.z), w - i.c.xyz, vec4f(i.det.xy + uv * i.det.z, hw), vec4f(i.img.w, i.det.w, i.nit.w, i.c.w), i.ta.xyz, i.tb.xyz, vec4f(i.s.xy, i.det.z, log2(i.img.z) + 3.0), vec3f(uv, k), p + d * k, e.xyz);
+  return V(F.viewProj * vec4f(w, 1.0), w, vec4f(i.img.xy + uv * i.img.z, i.nit.xy + uv * i.nit.z), w - i.c.xyz, vec4f(i.det.xy + uv * i.det.z, hw), vec4f(i.img.w, i.det.w, i.nit.w, i.c.w), i.ta.xyz, i.tb.xyz, vec4f(i.s.xy, i.det.z, log2(i.img.z) + 3.0), vec3f(uv, k), p + d * k, e.xyz, vec2f(hw.y, step(0.0, hw.y)));
 }
 fn bump(p: vec2f, lod: f32) -> vec2f { let e = exp2(max(lod, 0.0)) / 128.0; let c = noise(p, lod); return vec2f(noise(p + vec2f(e, 0.0), lod) - c, noise(p + vec2f(0.0, e), lod) - c); }
 // (Grain and waves by lattices turned against each other, so that no row of the noise's period shows. In 64ths: the detail's place
@@ -53,8 +53,10 @@ fn grain(q: vec2f, m: vec2f, lod: f32) -> f32 { let k = seen(m, lod); return (no
   let near = shadowAt(v.rel, max(mu, 0.0)); var open = near; if (air > 0.5 && F.layer.z > 0.0) { open *= 1.0 - 0.6 * smoothstep(0.12, 0.8, cloudCover(normalize(fixedDir(up) + fixedDir(L) * (F.layer.z / F.fwd.w / max(mu, 0.15))), 1.0)); }
   // The shore: where the mesh is coarser than the picture of the water, that picture; where it is finer, the height itself. Water
   // of the picture that lies high over the sea is a lake whose bed the wheels are on: ground, unless seen from so far that nothing is.
-  let shore = clamp(v.s.w + v.t.z, 0.0, 1.0); let deep = v.k.w; let broad = clamp((ax - 0.5) / max(fwidth(ax), 0.05) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 2.0, -deep / (v.s.z * (1.0 + v.t.z))));
-  let exact = clamp(deep / max(fwidth(deep), 1e-3) + 0.5, 0.0, 1.0) * step(0.02, textureSampleLevel(auxT, clampS, v.uv.xy, layer, 5.0).r); let wet = mix(exact, broad, shore); var c: vec3f;
+  // (A ridge seen along its side falls by metres within a pixel. So the depth is taken where the pixel has the triangle, one with three
+  // dry corners is dry, and the line is no softer than a quarter of a metre: else drops of sea stand along the ridge.)
+  let shore = clamp(v.s.w + v.t.z, 0.0, 1.0); let deep = v.deep.x; let broad = clamp((ax - 0.5) / max(fwidth(ax), 0.05) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 2.0, -deep / (v.s.z * (1.0 + v.t.z))));
+  let exact = clamp(deep / clamp(fwidth(v.k.w), 1e-3, 0.25) + 0.5, 0.0, 1.0) * step(1e-3, v.deep.y) * step(0.02, textureSampleLevel(auxT, clampS, v.uv.xy, layer, 5.0).r); let wet = mix(exact, broad, shore); var c: vec3f;
   let V = -dir; let nv = max(dot(up, V), 0.02);
   if (wet < 1.0) {
     // (The picture's sea reaches over the mesh's land: bare rock there.)

@@ -95,6 +95,8 @@ export interface LiteRenderer extends Renderer {
   readonly pipelines: LitePipelines;
   readonly frameContext: FrameContext | null;
   readonly groundStats: GroundStats;
+  /** How far to lift a foot or a wheel on natural ground, so that it stands on what is drawn (LiteGround). */
+  liftAt(bodyId: string, dir: Vec3, height: number): number;
   /** Every pipeline exists and has been drawn once; with a `first` picture named: those of one (this renderer knows its own). */
   warm(options?: { first?: unknown }): Promise<void>;
   exposureInfo(): LiteExposure;
@@ -400,8 +402,6 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       .slice(0, 2);
     ground.prepare(f, near, light.air?.def.id ?? null);
     rocks.prepare(f, ground.rocky);
-    // (For the next frame: things are chosen before the ground is.)
-    meshes.room = FRAME_TRIANGLES - ground.triangles - rocks.triangles;
     backdrop.prepare(f, scale, light.air?.def ?? null, (id) => ground.covers(id));
     if (light.air && light.air.air !== airShown) {
       airShown = light.air.air;
@@ -526,6 +526,8 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
       }
       pass.end();
     }
+    // (For the next frame: things are chosen before the ground is, and what the rocks took is known when they are drawn.)
+    meshes.room = FRAME_TRIANGLES - ground.triangles - rocks.triangles;
     const glow = use('bloom');
     if (glow) {
       const step = (view: GPUTextureView, group: GPUBindGroup, back: number): void => {
@@ -586,6 +588,7 @@ export async function createLiteRenderer(canvas: HTMLCanvasElement, gpu: GpuHand
     get groundStats() {
       return ground.stats;
     },
+    liftAt: (bodyId, dir, height) => ground.liftAt(bodyId, dir, height),
     async addFeature(feature) {
       const order = feature.order ?? 0;
       await feature.init(ctx);
