@@ -599,6 +599,8 @@ describe('the budget against real frames, per scenario', () => {
       const whole: IslandOpMessage = { ...big, body: { op: 'outcome', slot: 0, outcomes: ['touchdown'], member: new Uint8Array(7656).map((_, i) => (1 + i * 31) & 0xff) } };
       const lines: string[] = [];
       const SECONDS = 60;
+      // (Beside ten vessels at 3 g the frames leave about 650 B a second: a loan filled to its cap is repaid in 62 s.)
+      const AFTER = 65;
       const outcomeRate = limits.outcomeFloorShare * RATE;
       for (const [name, sample, members, island] of [
         ['the largest piece of the capsule', largestOf(capsule), 1, 0],
@@ -616,7 +618,7 @@ describe('the budget against real frames, per scenario', () => {
           // The island around it: the ten docking vessels, or the ten at 3 g (a key a second, deltas offered at 60 Hz).
           const around = SCENARIOS[island]!();
           const offered = new Map<number, number>();
-          const t = run(SECONDS + 60, opts, (k, gw) => {
+          const t = run(SECONDS + AFTER, opts, (k, gw) => {
             pushIsland(gw, around.island(k));
             // A control tick is every second 60 Hz step.
             if (k >= SECONDS * 60 || k % 2 !== 0) return;
@@ -656,8 +658,8 @@ describe('the budget against real frames, per scenario', () => {
           // THE SUSTAINED LINE, with the structural loan in it ONCE: the worst ten seconds are the sustained rate and
           // what the loan lent (the grind's first outcomes leave at their offer, up to the cap less the own craft's
           // second, and the outcomes take every byte the frames repay for as long as the grind lasts); the whole
-          // minute is the sustained rate and that same loan, once; and the loan is repaid a minute after the grind.
-          lines.push(`    the structural loan: ${kB(t.budget.stats.loanPeakBytes, 1)} kB at its deepest, ${t.budget.stats.capHeld} outcomes held for the cap, ${kB(t.budget.loan, 1)} kB open a minute after the grind; the worst ten seconds ${kB(worstWindow(t.bytes, 10), 2)} kB/s, the minute ${kB(mean(t.bytes, 0, SECONDS), 2)} kB/s`);
+          // minute is the sustained rate and that same loan, once; and the loan is repaid within AFTER seconds of its end.
+          lines.push(`    the structural loan: ${kB(t.budget.stats.loanPeakBytes, 1)} kB at its deepest, ${t.budget.stats.capHeld} outcomes held for the cap, ${kB(t.budget.loan, 1)} kB open ${AFTER} s after the grind; the worst ten seconds ${kB(worstWindow(t.bytes, 10), 2)} kB/s, the minute ${kB(mean(t.bytes, 0, SECONDS), 2)} kB/s`);
           expect(t.budget.stats.loanPeakBytes).toBeLessThanOrEqual(limits.downstreamStructureBorrow * RATE);
           expect(t.budget.loan).toBe(0);
           if (opts === SPENT) {

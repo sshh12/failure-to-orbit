@@ -3,9 +3,9 @@
  * stage can make it do (`action`).
  *
  * A NEW KIND IS: its types here (or in ./machines.ts) and its line in `ModuleKinds`; its line in the table of src/core/defs/moduleKinds.ts
- * (what its file must state, what its actions need); one file of src/sim/vessel/modules and its line in that directory's
- * registry. The unions `ModuleDef`, `ModuleState` and `StageAction`, the vessel codec, the rollback copy, the structure's
- * lists, the step's phases, the allocator and the stages follow. The compiler names a line that is missing.
+ * (what its file must state, what its actions need); one file of src/sim/modules and its line in that directory's
+ * index. The unions `ModuleDef`, `ModuleState` and `StageAction`, the vessel codec, the rollback copy, the documents, the
+ * wire's fields, the structure's lists, the step's phases, the allocator and the stages follow. The compiler names a line that is missing.
  *
  * What does not follow: a kind that breaks a vessel apart or is broken (src/sim/vessel/staging.ts, src/sim/dynamics/failure.ts),
  * what a pilot's own command does, and what the near stream sends of a state between two whole vessels (./net.ts).
@@ -25,13 +25,21 @@ export interface ModuleDefBase {
 
 /** Where one field of a module's state goes. One table serves the island codec, the documents, the wire and the hash. */
 export interface FieldDef {
+  /** The member of the state; `peer.partKey` is a member of a member that is null while there is none. */
   name: string;
-  as: 'bool' | 'u8' | 'u16' | 'i32' | 'f32' | 'f64';
+  /**
+   * What it is held as; the whole numbers are not negative but for `i32`. f32: the state itself holds float32 values. text: an
+   * id, or with `words` one of those; an id is never on the wire's rounds.
+   */
+  as: 'bool' | 'u8' | 'u16' | 'i32' | 'f32' | 'f64' | 'text';
+  words?: readonly string[];
+  /** It may be null. */
+  none?: boolean;
   /** Values per field; -1 = as many as the definition says. */
   length?: number;
   /** fast: in deltas when changed; slow: in the slow round; never: only in the island's bytes. */
   wire: 'fast' | 'slow' | 'never';
-  /** Step of the wire's integer for floats. */
+  /** Step of the wire's integer; absent = 1. */
   quantum?: number;
   /** In the document of a parked craft. */
   save: boolean;

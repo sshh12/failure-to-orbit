@@ -8,7 +8,7 @@ import { belowFloor, floorAltitude } from '../bodies/shape';
 import { CONTROL_TICKS, SUN_SAMPLE_TICKS, TICKS_PER_SECOND, utOfTick } from '../clock';
 import type { StepOptions } from '../dynamics/integrator';
 import { isControllable, needsIntegration as vesselNeedsIntegration, type StepResult, stepVessel, structureOf, type Vessel } from '../vessel';
-import { moduleWork } from '../vessel/modules/registry';
+import { moduleWork } from '../modules';
 import { queryCounters } from '../vessel/collide/colliders';
 import { partKeyOf } from '../vessel/ids';
 import { mergeBound, passedJump } from './advance';

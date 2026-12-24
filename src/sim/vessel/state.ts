@@ -37,7 +37,7 @@
  */
 import type { PartDef } from '@/core/contracts/defs';
 import { identKey } from './ident';
-import { readModuleState, writeModuleState } from './modules/registry';
+import { readModules, writeModules } from '../modules';
 import type { CarriedState, PendingAction, ProbeState, Vessel } from './types';
 
 /** What a state copy of a vessel is valid for: the ids, the part set and where each part is. Two vessels of one shape take each other's numbers. */
@@ -302,11 +302,7 @@ export function writeVesselState(b: StateBuffer, v: Vessel): void {
     a[n++] = p.stress;
     a[n++] = p.wear;
     if (p.command !== null) a[n++] = p.command.gDose;
-    const modules = p.modules;
-    const rt = p.rt;
-    for (let m = 0; m < modules.length; m++) {
-      n = writeModuleState(b, a, n, modules[m]!, rt[m]!);
-    }
+    n = writeModules(b, a, n, p);
   }
 
   const c = v.carried;
@@ -511,11 +507,7 @@ export function readVesselState(b: StateBuffer, v: Vessel): boolean {
     p.stress = a[n++]!;
     p.wear = a[n++]!;
     if (p.command !== null) p.command.gDose = a[n++]!;
-    const modules = p.modules;
-    const rt = p.rt;
-    for (let m = 0; m < modules.length; m++) {
-      n = readModuleState(b, a, n, modules[m]!, rt[m]!);
-    }
+    n = readModules(b, a, n, p);
   }
 
   // The state that is ordered like the structure: into the objects the structure's probes point at where the

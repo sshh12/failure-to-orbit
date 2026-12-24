@@ -24,7 +24,10 @@ import { v3 } from '@/core/math/vec3';
 import { applyActuators, computeAuthority } from '../control/allocation';
 import { sasOut, sasUpdate } from '../control/sas';
 import { keepMassProps } from '../vessel/massProps';
-import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, restModules, updateModules } from '../vessel/modules/registry';
+import { leversWake, modulesAfloat, modulesIdle, modulesMoving, moduleStep, pushModules, pushRuns, restModules, runsBusy, touchRuns, updateModules, updateRuns, type ChannelSource } from '../modules';
+import type { ModuleStep } from '../modules/kind';
+import { dampRate, moveWithWater, reaction } from '../modules/reaction';
+import type { SupportWorld } from '../support/types';
 import { anyPending, processPending } from '../vessel/staging';
 import { adoptCarried, structureOf, type Structure } from '../vessel/structure';
 import type { StepContext, StepResult, Vessel } from '../vessel/types';
@@ -100,6 +103,10 @@ export interface StepOptions {
   lockstep?: (run: SubstepRun) => void;
   /** Collect the structural changes of the step in `StepResult.records`. */
   records?: boolean;
+  /** What the modules that roll, lean and hook on ask for a surface. Absent = they find none. */
+  support?: SupportWorld;
+  /** Where the control channels stand that the parts' modules listen to. Absent = the levers of the vessel's helm. */
+  channel?: ChannelSource;
 }
 
 /**
@@ -143,6 +150,14 @@ export interface SubstepRun {
   out: ContactOut;
   /** The vessel sub-steps because its pair is in the contact regime and the pair's group is in free fall (`StepOptions.pairFree`): its sub-step is second order (`substepIntegrate`). */
   pair: boolean;
+  /** Torque that brakes the rate, N m s about the VES axes (`ForceSink.damping`): this sub-step's. */
+  dx: number;
+  dy: number;
+  dz: number;
+  /** The step's figures as this vessel has them: the runs of a group are advanced in turn. */
+  step: ModuleStep;
+  channel: ChannelSource | null;
+  support: SupportWorld | null;
   /** The state is an offset from the island's reference point: its state and acceleration at the step start. */
   offset: boolean;
   ox: number;
@@ -188,6 +203,12 @@ function newRun(own: boolean): SubstepRun {
     any: false,
     submerged: 0,
     out: own ? { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, maxForce: 0, anyContact: false, submergedVolume: 0, crashedParts: [], collapsedLegs: [] } : contactOut,
+    dx: 0,
+    dy: 0,
+    dz: 0,
+    step: moduleStep,
+    channel: null,
+    support: null,
     offset: false,
     pair: false,
     ox: 0,
@@ -350,6 +371,20 @@ export function substepForces(run: SubstepRun, i: number): void {
       tz += aeroOut.tz;
     }
     evalContact(run.vessel, run.st, env, b, qf, env.ut, run.h, run.events, out);
+    const own = touchRuns(run.vessel, run.st, env, run.step, run.channel, run.support, b, qf, i, run.h);
+    if (own !== null) {
+      fx += own.fx;
+      fy += own.fy;
+      fz += own.fz;
+      tx += own.tx;
+      ty += own.ty;
+      tz += own.tz;
+      run.dx = own.dx;
+      run.dy = own.dy;
+      run.dz = own.dz;
+      if (own.touch > 0) out.anyContact = true;
+      if (own.touch > out.maxForce) out.maxForce = own.touch;
+    }
   }
   // Total non-gravitational force in the frame's axes.
   run.Fx = bm[0]! * fx + bm[1]! * fy + bm[2]! * fz + out.fx;
@@ -368,6 +403,12 @@ export function substepIntegrate(run: SubstepRun, i: number): void {
   const b = run.body;
   const bm = b.m;
   const h = run.h;
+  if (run.dx !== 0 || run.dy !== 0 || run.dz !== 0) {
+    dampRate(run.vessel.mp.i, b.wx, b.wy, b.wz, run.Tx, run.Ty, run.Tz, run.dx, run.dy, run.dz, h);
+    run.Tx += reaction.tx;
+    run.Ty += reaction.ty;
+    run.Tz += reaction.tz;
+  }
   const Fx = run.Fx;
   const Fy = run.Fy;
   const Fz = run.Fz;
@@ -544,7 +585,7 @@ export function fallAsleep(vessel: Vessel, env: VesselEnvironment, dt: number): 
  * is held in, not from the one the body has turned it to: they are the same to the bit at every step, and what rests costs
  * the ride alone.
  */
-function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, controls: ControlInputs, lever: number, dt: number, ctx: StepContext, predict: boolean): void {
+function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, controls: ControlInputs, lever: number, dt: number, ctx: StepContext, predict: boolean, channel: ChannelSource | null): void {
   if (!vessel.anchor) captureAnchor(vessel, env);
   const a = vessel.anchor!;
   const mp = vessel.mp;
@@ -572,8 +613,10 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
   step.altitude = altitude;
   step.mach = step.speed = step.q = step.hx = step.hy = step.hz = 0;
   step.pressure = atm.pressure;
+  step.density = atm.density;
   step.lever = lever;
   updateModules(vessel, st, step);
+  updateRuns(vessel, st, env, step, channel);
   // (The SAS lets go of a held vessel: the call hands the sticks on and no more.)
   sasUpdate(vessel, st, controls, 0, 0, 0, 0, 0, dt);
   if (vessel.authority[0] === 0 && vessel.authority[1] === 0 && vessel.authority[2] === 0 && modulesIdle(vessel, st, step)) {
@@ -584,6 +627,8 @@ function stepHeld(vessel: Vessel, st: Structure, env: VesselEnvironment, control
     const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, step);
     vessel.thrust = pushModules(vessel, st, step).thrust + act.thrust;
   }
+  // (What runs burns, whether or not the vessel may move. Its push goes into the hold.)
+  if (runsBusy(st)) vessel.thrust += pushRuns(vessel, st, env, step, channel)?.thrust ?? 0;
 
   rideBody(vessel, env, dt);
   // The ground carries the weight: proper acceleration = -gravity.
@@ -629,8 +674,9 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     vessel.anchor = null;
     vessel.restTimer = 0;
   }
+  const channels = opts?.channel ?? null;
   if (vessel.hold !== null) {
-    stepHeld(vessel, st, env, controls, lever, dt, ctx, predict);
+    stepHeld(vessel, st, env, controls, lever, dt, ctx, predict, channels);
     return ctx;
   }
 
@@ -714,20 +760,38 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   step.hy = hy;
   step.hz = hz;
   step.pressure = atm.pressure;
+  step.density = atm.density;
   step.lever = lever;
   updateModules(vessel, st, step);
+  updateRuns(vessel, st, env, step, channels);
   computeAuthority(vessel, st);
   sasUpdate(vessel, st, controls, rho, qDyn, vax, vay, vaz, dt);
   const act = applyActuators(vessel, st, sasOut.ux, sasOut.uy, sasOut.uz, vessel.appliedControls.translate, step);
   const eng = pushModules(vessel, st, step);
   vessel.thrust = eng.thrust + act.thrust;
   // Body-fixed force (VES) and torque about the CoM, held over the step.
-  const bfx = eng.fx + act.fx;
-  const bfy = eng.fy + act.fy;
-  const bfz = eng.fz + act.fz;
-  const btx = eng.tx + act.tx;
-  const bty = eng.ty + act.ty;
-  const btz = eng.tz + act.tz;
+  let bfx = eng.fx + act.fx;
+  let bfy = eng.fy + act.fy;
+  let bfz = eng.fz + act.fz;
+  let btx = eng.tx + act.tx;
+  let bty = eng.ty + act.ty;
+  let btz = eng.tz + act.tz;
+  const single = pushRuns(vessel, st, env, step, channels);
+  let dx = 0;
+  let dy = 0;
+  let dz = 0;
+  if (single !== null) {
+    vessel.thrust += single.thrust;
+    bfx += single.fx;
+    bfy += single.fy;
+    bfz += single.fz;
+    btx += single.tx;
+    bty += single.ty;
+    btz += single.tz;
+    dx = single.dx;
+    dy = single.dy;
+    dz = single.dz;
+  }
   const invMass = 1 / mp.mass;
   const gLocal = env.mu / (rLen * rLen);
 
@@ -762,6 +826,22 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
   aero.torque.x = atx;
   aero.torque.y = aty;
   aero.torque.z = atz;
+
+  // What is solved for with the step (../modules/reaction.ts) is known when everything else is, and is held over it like the rest.
+  const { added } = st.runs;
+  if (added !== null) {
+    const k = -gLocal / rLen;
+    const g = { x: k * (m[0]! * arx + m[3]! * ary + m[6]! * arz), y: k * (m[1]! * arx + m[4]! * ary + m[7]! * arz), z: k * (m[2]! * arx + m[5]! * ary + m[8]! * arz) };
+    moveWithWater(mp.mass, mp.i, added, g, { x: vax, y: vay, z: vaz }, w, { x: bfx + afx, y: bfy + afy, z: bfz + afz }, { x: btx + atx, y: bty + aty, z: btz + atz }, { x: dx, y: dy, z: dz }, dt);
+    bfx += reaction.fx;
+    bfy += reaction.fy;
+    bfz += reaction.fz;
+  } else if (dx !== 0 || dy !== 0 || dz !== 0) dampRate(mp.i, w.x, w.y, w.z, btx + atx, bty + aty, btz + atz, dx, dy, dz, dt);
+  if (added !== null || dx !== 0 || dy !== 0 || dz !== 0) {
+    btx += reaction.tx;
+    bty += reaction.ty;
+    btz += reaction.tz;
+  }
 
   // Non-gravitational force in VES for the g-load (averaged over sub-steps when in contact).
   let ngx = bfx + afx;
@@ -879,6 +959,10 @@ export function stepVessel(vessel: Vessel, env: VesselEnvironment, controls: Con
     run.bty = bty;
     run.btz = btz;
     run.invMass = invMass;
+    run.dx = run.dy = run.dz = 0;
+    run.step = st.runs.contact.length > 0 ? { ...step, events: run.events } : step;
+    run.channel = channels;
+    run.support = opts?.support ?? null;
     b.rx = rcx;
     b.ry = rcy;
     b.rz = rcz;

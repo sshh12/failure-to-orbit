@@ -12,7 +12,8 @@ import { DEG } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { INITIAL_PART_TEMP, type CraftRuntime, type PartRuntime, type Vessel } from './types';
 import { assemblyId, assertIssuedId, assertLaunchName, type CraftIdSource } from './ids';
-import { cloneModuleState, createModuleRt, createModuleState, placeModules } from './modules/registry';
+import { createModuleRt, createModuleState, placeModules } from '../modules';
+import { copyState } from '../modules/fields';
 import { settleStored } from './structure';
 
 export class VesselAssemblyError extends Error {
@@ -339,8 +340,8 @@ export function cloneVessel(src: Vessel): Vessel {
       pos: v3.clone(p.pos),
       rot: quat.clone(p.rot),
       resources: p.resources.slice(),
-      modules: p.modules.map(cloneModuleState),
-      rt: p.rt.map((r) => ({ ...r })),
+      modules: p.modules.map((m) => copyState(m)),
+      rt: p.rt.map((r) => copyState(r)),
       temps: p.temps.slice(),
       panel: p.panel ? { ...p.panel } : null,
       command: p.command ? { ...p.command, crew: p.command.crew.map((c) => ({ ...c })) } : null,

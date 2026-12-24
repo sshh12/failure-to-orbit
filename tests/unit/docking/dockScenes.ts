@@ -9,7 +9,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { measurePorts, pairEnvelope, portFrame, type PortMeasure } from '@/sim/contact/capture';
 import type { Island } from '@/sim/island';
 import { portsOf, type PortRef } from '@/sim/island/docking';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import type { Vessel } from '@/sim/vessel';
 import { islandAt, type Setup } from '../sim-island/helpers';
 import { craft, FERRY, lowOrbit, STATION, type Orbit } from './scenes';

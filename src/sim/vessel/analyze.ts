@@ -27,9 +27,9 @@ import { G0 } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { stagnationFlux } from '../dynamics/thermal';
 import { buildVehicle } from './assemble';
-import { portConditions, portModulesOf } from './modules/dockingPortState';
+import { portConditions, portModulesOf } from '../modules/dockingPortState';
 import { applyStageInstant } from './staging';
-import type { EngineRef } from './modules/engine';
+import type { EngineRef } from '../modules/engine';
 import { legFootLocal, structureOf } from './structure';
 import type { PartRuntime, Vessel } from './types';
 

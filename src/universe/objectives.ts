@@ -27,7 +27,7 @@ import { buildSurfaceTargets } from '@/sim/nav/surfaceTargets';
 import { makeOrbit } from '@/sim/orbit';
 import { nextRadiusCrossing } from '@/sim/orbit/events';
 import { helmCraft, radarAltitude, structureOf } from '@/sim/vessel';
-import { anyEngineBurning } from '@/sim/vessel/modules/engine';
+import { anyEngineBurning } from '@/sim/modules/engine';
 import type { Vessel } from '@/sim/vessel';
 import { comOf, type ViewVessel } from '@/sim/view/snapshot';
 import { FlightRecord } from './flightRecord';

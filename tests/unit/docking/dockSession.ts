@@ -8,7 +8,7 @@
  */
 import type { DefLibrary, ScenarioDef, VehicleDef, VehiclePartPlacement } from '@/core/contracts/defs';
 import type { Island } from '@/sim/island';
-import { armPort } from '@/sim/vessel/modules/dockingPortState';
+import { armPort } from '@/sim/modules/dockingPortState';
 import { orbitScenario } from '../session/fixtures';
 
 /**

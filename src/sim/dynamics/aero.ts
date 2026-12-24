@@ -5,8 +5,8 @@
  * atmosphere co-rotates with the body). Drag opposes V.
  */
 import type { MachTable } from '@/core/contracts/defs';
-import type { ModuleAir } from '../vessel/modules/kind';
-import { airModules } from '../vessel/modules/registry';
+import type { ModuleAir } from '../modules/kind';
+import { airModules } from '../modules';
 import { AERO_AXISYM, AERO_CAPSULE, type AeroElem, type Structure } from '../vessel/structure';
 import type { Vessel } from '../vessel/types';
 

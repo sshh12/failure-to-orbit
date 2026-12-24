@@ -59,7 +59,7 @@ import { lighterSides } from '../vessel/bridges';
 import { dockBase, dockMerge, undock } from '../vessel/dock';
 import { findPartByKey, partKeyOf } from '../vessel/ids';
 import { computeMassProps } from '../vessel/massProps';
-import { derivedPortState } from '../vessel/modules/dockingPortState';
+import { derivedPortState } from '../modules/dockingPortState';
 import { structureOf } from '../vessel/structure';
 import type { StepContext, Vessel } from '../vessel/types';
 import type { AppliedOp, CaptureConstraint, IslandOp } from './api';

@@ -10,7 +10,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import { quat } from '@/core/math/quat';
 import { v3 } from '@/core/math/vec3';
 import { assembleVessel, type Vessel } from '@/sim/vessel/public';
-import { armPort, portModulesOf } from '@/sim/vessel/modules/dockingPortState';
+import { armPort, portModulesOf } from '@/sim/modules/dockingPortState';
 
 export const FLEET_PAD_VEHICLES = ['azimuth-pathfinder', 'solstice-kestrel', 'solstice-atoll', 'solstice-pelican', 'meridian-egret', 'meridian-albatross', 'meridian-pelican-heavy'] as const;
 

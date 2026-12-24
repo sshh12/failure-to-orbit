@@ -46,6 +46,7 @@ import type { Quat } from '../math/quat';
 import type { Vec3, Vec3Tuple } from '../math/vec3';
 import type { ControlInputs, NavballMode, SasMode } from './controls';
 import type { ParachuteEnvelope, ScenarioDef } from './defs';
+import type { PartChannels } from './form';
 import type { ChuteEnvelope, ModuleState } from './modules';
 import type { LendPolicy, Presence, TargetRef, TimeOffer, TimeView } from './net';
 import type { LocalSession, SessionDebug } from './session';
@@ -215,6 +216,8 @@ export interface PartSnapshot {
   /** Remaining resources, kg. */
   resources: Record<string, number>;
   modules: ModuleState[];
+  /** What its modules show of themselves to form, look and sound; absent = they show nothing. */
+  channels?: PartChannels;
   /** True while hidden inside a closed fairing (no aero/heating; still rendered). */
   shielded: boolean;
   /**

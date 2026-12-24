@@ -1,7 +1,7 @@
 /**
  * Lab vehicles for the audio lab and the audio unit tests: stacks of the REAL part definitions in
  * data/defs/parts (Atlas-9M, Vela-2, Vela-2V, Lyra-D, Lyra-A, the solid motors and the Kestrel capsule),
- * whose ModuleState the lab synthesises every frame with the sim's engine law (src/sim/vessel/modules/
+ * whose ModuleState the lab synthesises every frame with the sim's engine law (src/sim/modules/
  * engine.ts: throttleActual = minThrottle + (1 - minThrottle) lever, first-order spool lag, Isp linear in
  * ambient pressure, ignition/shutdown ages, fixed burns). The audio engine reads these parts exactly as it
  * reads the sim's: through DefLibrary.parts.
@@ -17,7 +17,7 @@ import { createFakeSim } from '@/core/fakes/fakeSim';
 import { quat } from '@/core/math/quat';
 import { G0 } from '@/core/math/scalar';
 import type { Vec3 } from '@/core/math/vec3';
-import { createModuleState } from '@/sim/vessel/modules/registry';
+import { createModuleState } from '@/sim/modules';
 
 type EngineModuleDef = Extract<ModuleDef, { type: 'engine' }>;
 
@@ -174,7 +174,7 @@ interface EngineRuntime {
   burnLeft: number | null;
 }
 
-/** The sim's ignition and shutdown thresholds on the spooled throttle (src/sim/vessel/modules/engine.ts). */
+/** The sim's ignition and shutdown thresholds on the spooled throttle (src/sim/modules/engine.ts). */
 const IGNITION_THRESHOLD = 0.02;
 const SHUTDOWN_THRESHOLD = 0.01;
 
@@ -187,7 +187,7 @@ export function labThrottleTarget(m: EngineModuleDef, lever: number): number {
 
 /**
  * Synthesised engine module states for a lab stack: the sim's engine law (sim-design.md 7.1,
- * src/sim/vessel/modules/engine.ts throttleTarget / updateEngines, copied because labs may not import
+ * src/sim/modules/engine.ts throttleTarget / updateEngines, copied because labs may not import
  * src/sim) - effective throttle minThrottle + (1 - minThrottle) lever (0 / 1 for engines that cannot
  * throttle), exact first-order spool lag, thrust = throttleActual x full thrust at the ambient pressure
  * (Isp linear in pressure), ignition when the spooled throttle first exceeds 0.02, shutdown when it falls

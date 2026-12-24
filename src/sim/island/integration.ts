@@ -6,7 +6,7 @@ import { quat } from '@/core/math/quat';
 import { DEG } from '@/core/math/scalar';
 import { v3 } from '@/core/math/vec3';
 import { integrationCause as vesselIntegrationCause, needsIntegration as vesselNeedsIntegration } from '../vessel';
-import { canTurnCoasting, leversAnswered } from '../vessel/modules/registry';
+import { canTurnCoasting, leversAnswered } from '../modules';
 import { SAS_TRACK_ERROR } from './advance';
 import type { IntegrationCause } from './api';
 import { IslandEnv } from './environment';

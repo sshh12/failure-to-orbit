@@ -98,7 +98,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEvent, inputsOfControlState, wireControlsOf, type AdvanceReport, type AppliedOp, type FarObject, type InputReceipt, type Island, type IslandInput, type IslandMember } from '@/sim/island';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { structureOf, type Vessel } from '@/sim/vessel';
-import { anyEngineBurning } from '@/sim/vessel/modules/engine';
+import { anyEngineBurning } from '@/sim/modules/engine';
 import { vesselReadouts } from '@/sim/vessel/facade';
 import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';

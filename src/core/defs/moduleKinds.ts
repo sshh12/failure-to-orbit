@@ -63,11 +63,14 @@ interface ActionNeed<D, A> {
 
 type ActionNeeds<K extends ModuleType> = [ActionOf<K>] extends [never] ? unknown : { readonly actions: { readonly [A in ActionOf<K> as A['kind']]: ActionNeed<ModuleKinds[K]['def'], A> } };
 
-type ModuleKindDef<K extends ModuleType, D = ModuleKinds[K]['def']> = {
+/** What a definition of a kind must state (above). */
+export interface ModuleDescription<D> {
   readonly fields: { readonly [P in Exclude<keyof D, keyof ModuleDefBase>]-?: Check };
   readonly whole?: (def: D) => string | null;
   readonly simulated?: (def: D) => unknown;
-} & ActionNeeds<K>;
+}
+
+type ModuleKindDef<K extends ModuleType> = ModuleDescription<ModuleKinds[K]['def']> & ActionNeeds<K>;
 
 const camera = record({ pos: vector, lookDir: direction, upDir: direction });
 const envelope = record({ maxAlt: optional(number), maxMach: optional(positive), maxSpeed: optional(positive), maxQ: positive });
@@ -292,9 +295,13 @@ const MODULE_KIND_DEFS: { readonly [K in ModuleType]: ModuleKindDef<K> } = {
   valve: { fields: { joint: text } },
 };
 
-const isModuleType = (x: unknown): x is ModuleType => typeof x === 'string' && Object.hasOwn(MODULE_KIND_DEFS, x);
+const LINES = new Map<string, ModuleDescription<never>>(Object.entries(MODULE_KIND_DEFS));
 
-const lineOf = <K extends ModuleType>(type: K): ModuleKindDef<K> => MODULE_KIND_DEFS[type] as ModuleKindDef<K>;
+/** A kind that brings its own description, for one that is not in the table. */
+export function describeModuleKind(type: string, description: ModuleDescription<never>): void {
+  if (LINES.has(type)) throw new Error(`module kind "${type}" is described twice`);
+  LINES.set(type, description);
+}
 
 const ACTION_NEEDS: ReadonlyMap<string, { type: ModuleType; need: ActionNeed<never, never> }> = new Map(
   (Object.keys(MODULE_KIND_DEFS) as ModuleType[]).flatMap((type) => {
@@ -314,14 +321,14 @@ export function actionNeeds(action: ModuleAction): { test: (m: ModuleDef) => boo
 /** What is wrong with a module as a file states it, naming its kind and field; null = nothing. */
 export function moduleProblem(module: unknown): string | null {
   const type = isObject(module) ? module['type'] : undefined;
-  if (!isObject(module) || !isModuleType(type)) return `a module of the unknown type ${JSON.stringify(type)}`;
-  const line = lineOf(type);
-  const why = firstBad(module, { ...base, ...line.fields }, '') ?? line.whole?.(module as unknown as ModuleDef & { type: typeof type }) ?? null;
+  const line = typeof type === 'string' ? LINES.get(type) : undefined;
+  if (!isObject(module) || line === undefined) return `a module of the unknown type ${JSON.stringify(type)}`;
+  const why = firstBad(module, { ...base, ...line.fields }, '') ?? line.whole?.(module as never) ?? null;
   return why === null ? null : `a "${type}" module: ${why}`;
 }
 
 /** What the saved state of a part depends on in one of its module definitions. */
 export function moduleSimProjection(module: ModuleDef): unknown {
-  const simulated = lineOf(module.type).simulated;
-  return simulated === undefined ? module : simulated(module);
+  const simulated = LINES.get(module.type)?.simulated;
+  return simulated === undefined ? module : simulated(module as never);
 }

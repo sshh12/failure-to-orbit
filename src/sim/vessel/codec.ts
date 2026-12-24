@@ -14,8 +14,9 @@
  * Blocks of this version: STRINGS (every string of the body, referenced by index), DEFS (the id and the
  * FINGERPRINT of every part definition in use), CRAFTS (each with its vehicle reference: a library id plus
  * the hash of that VehicleDef's simulation projection, or an embedded design), VESSEL (the vessel-level
- * state), PARTS (each part a length-prefixed record whose resource block and module blocks are
- * length-prefixed in turn), CARRIED (contact, wetness and wake state), LABELS (the names of the vessel and
+ * state), PARTS (each part a length-prefixed record whose resource block and block of modules are
+ * length-prefixed in turn; the block of modules holds the fields of each by its kind's table, `ModuleKind.fields`, in their
+ * order, then the flags of them all), CARRIED (contact, wetness and wake state), LABELS (the names of the vessel and
  * of its craft: carried, never hashed). A block this build does not know is reported and skipped,
  * never mis-read. A module or resource block whose content does not fit the part's definition is an error,
  * and so is a part whose definition has another fingerprint than the one the blob was written under. A blob
@@ -45,15 +46,16 @@ import { hashU32 } from '@/core/math/hash';
 import { createCraft, createPart, emptyVessel } from './assemble';
 import { defaultRooted, identStated, originOf, rootedOf, type PartOrigin } from './ident';
 import { launchedCraftId, singleCraftVesselId } from './ids';
-import { commandRuntime } from './modules/command';
-import { cloneModuleState, createModuleRt, createModuleState } from './modules/registry';
-import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, ModuleRt, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
+import { commandRuntime } from '../modules/command';
+import { layoutsOf } from '../modules';
+import { Flags, readFields, readFlagFields, readFlags, writeFields } from '../modules/fields';
+import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, PartRuntime, PendingAction, SurfaceState, Vessel } from './types';
 
 /**
  * The one layout this build writes and reads; raise it with any change of the bytes. A blob of another version is
  * refused: stored vessels are wiped with the lobby, not converted.
  *
- * The keys of every plain object (module states, command data, queued actions) are written in sorted order, so the
+ * The keys of every plain object (command data, queued actions) are written in sorted order, so the
  * bytes do not depend on the order in which code happened to set the fields.
  *
  * The IDENT block (after CARRIED; ./ident.ts) holds every part's origin and count and every craft's solo id where each
@@ -61,7 +63,7 @@ import type { CarriedState, CommandRuntime, CraftRuntime, HoldKind, ModuleRt, Pa
  * (ascending index) its index and its solo id; a count, then for each part that states (ascending index) its index, one
  * byte (1 the origin, 2 the count, 3 both), the origin as two strings (craft, name), the count.
  */
-export const CODEC_VERSION = 7;
+export const CODEC_VERSION = 8;
 
 const MAGIC = [0x46, 0x53, 0x50, 0x56];
 
@@ -169,14 +171,15 @@ export function contentHash(def: unknown): string {
 const fingerprints = new WeakMap<PartDef, string>();
 /**
  * Fingerprint of a part definition: the hash of what its saved state depends on, which is the SIMULATION
- * PROJECTION of the definition (src/core/defs/simProjection.ts). A change of its modules' simulated fields,
- * its resources or its mass is a new fingerprint (blobs written under the old one are refused); a change
- * of its looks, bounds, aerodynamics, cockpit, cameras, plume or sound is not.
+ * PROJECTION of the definition (src/core/defs/simProjection.ts) and the tables its modules' state is written by. A
+ * change of its modules' simulated fields, of what a kind of module keeps, of its resources or its mass is a new
+ * fingerprint (blobs written under the old one are refused); a change of its looks, bounds, aerodynamics, cockpit,
+ * cameras, plume or sound is not.
  */
 export function partFingerprint(def: PartDef): string {
   let f = fingerprints.get(def);
   if (f === undefined) {
-    f = contentHash(partSimProjection(def));
+    f = contentHash([partSimProjection(def), layoutsOf(def).map((layout) => layout.map(({ field, count }) => [field.name, field.as, count, field.none === true, field.words ?? null]))]);
     fingerprints.set(def, f);
   }
   return f;
@@ -479,26 +482,6 @@ function str(strings: readonly string[], i: number): string {
   return s;
 }
 
-/**
- * True when `x` has the shape of `model`: the same keys with values of the same kind, arrays of the same length.
- * A member that is NULL in the model (a fresh state's: a docking port's `peer`, which names the port it is
- * captured by or docked to once it is) says nothing of the shape it has when it is set: null, a number, a
- * string or a plain object fit it (a docked port's peer made every docked assembly
- * undecodable).
- */
-function sameShape(model: unknown, x: unknown): boolean {
-  if (model === null) return x === null || typeof x === 'number' || typeof x === 'string' || (typeof x === 'object' && !Array.isArray(x));
-  if (x === null) return typeof model === 'number';
-  if (Array.isArray(model)) return Array.isArray(x) && x.length === model.length && model.every((m, i) => sameShape(m, x[i]));
-  if (typeof model === 'object') {
-    if (typeof x !== 'object' || Array.isArray(x)) return false;
-    const a = Object.keys(model as object);
-    const b = Object.keys(x as object);
-    return a.length === b.length && a.every((k) => k in (x as object) && sameShape((model as Record<string, unknown>)[k], (x as Record<string, unknown>)[k]));
-  }
-  return typeof model === typeof x;
-}
-
 /** The member of an enumeration a byte names; a byte this build has no member for is refused, never mapped to a neutral value. */
 function enumOf<T>(members: readonly T[], byte: number, what: string): T {
   if (byte >= members.length) throw new VesselDecodeError('format', `unknown ${what} ${byte} (this build knows ${members.length})`);
@@ -737,14 +720,12 @@ function writeParts(st: Strings, v: Vessel, defIndex: Map<PartDef, number>): Wri
       for (const c of p.command.crew) rec.uint(st.ref(c.seat));
       rec.num(p.command.gDose);
     }
-    rec.uint(p.modules.length);
-    for (let m = 0; m < p.modules.length; m++) {
-      const block = new Writer();
-      writePlain(block, st, p.modules[m]);
-      writePlain(block, st, p.rt[m]);
-      rec.uint(st.ref(p.modules[m]!.type));
-      rec.block(block);
-    }
+    const modules = new Writer();
+    const flags = new Flags();
+    modules.uint(p.modules.length);
+    layoutsOf(p.def).forEach((layout, m) => writeFields(modules, flags, (s) => st.ref(s), layout, p.modules[m]!, p.rt[m]!));
+    flags.write(modules);
+    rec.block(modules);
     w.block(rec);
   }
   return w;
@@ -1132,21 +1113,13 @@ export function decodeVessel(bytes: Uint8Array, options: DecodeOptions): { vesse
       const gDose = rec.num();
       command = commandFromSaved(crafts[craft]!.vehicle, instanceId, w.def, seats, gDose);
     }
-    const modules: SavedModule[] = [];
-    for (let k = rec.uint(), j = 0; j < k; j++) {
-      const type = str(strings, rec.uint());
-      const block = rec.block();
-      const state = readPlain(block, strings) as Record<string, unknown>;
-      const rt = readPlain(block, strings) as Record<string, unknown>;
-      if (block.left !== 0) throw new VesselDecodeError('block', `part "${instanceId}": the block of module ${j} ("${type}") has ${block.left} bytes this version does not read`);
-      modules.push({ type, state, rt });
-    }
+    const modules = rec.block();
     if (rec.left !== 0) throw new VesselDecodeError('block', `part "${instanceId}": the part record has ${rec.left} bytes this version does not read`);
     if (!crafts[craft]) throw new VesselDecodeError('format', `part "${instanceId}": craft ${craft} does not exist`);
 
     const current = partFingerprint(w.def);
     if (w.fingerprint !== current) throw new VesselDecodeError('fingerprint', `part "${instanceId}": definition "${w.id}" was ${w.fingerprint} when this was written and is ${current} now`);
-    v.parts.push(partFromSaved({ instanceId, resources, modules, temps }, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, wear, command }));
+    v.parts.push(partFromSaved({ instanceId, resources, temps }, modules, strings, w.def, { craft, parent, stageGroup, pos, rot, shielded, panel, stress, wear, command }));
   }
   if (pr.left !== 0) throw new VesselDecodeError('block', `the parts block has ${pr.left} bytes this version does not read`);
   if (v.helm.craft >= crafts.length || (v.parts.length > 0 && v.helm.controlPart >= v.parts.length)) throw new VesselDecodeError('format', 'the helm names a craft or a part the vessel does not have');
@@ -1264,18 +1237,10 @@ function commandFromSaved(vehicle: VehicleDef, instanceId: string, def: PartDef,
   return command;
 }
 
-/** A module's saved state as plain data: its `ModuleState` and the internal run-time record beside it. */
-interface SavedModule {
-  type: string;
-  state: Record<string, unknown>;
-  rt: Record<string, unknown>;
-}
-
 interface SavedPart {
   instanceId: string;
   /** Resource amounts, kg, in the order of the definition's tanks. */
   resources: { resource: string; amount: number }[];
-  modules: SavedModule[];
   /** Temperature of each thermal surface, K. */
   temps: number[];
 }
@@ -1283,6 +1248,8 @@ interface SavedPart {
 /** Build the runtime part from its saved state; any misfit with the definition is refused. */
 function partFromSaved(
   saved: SavedPart,
+  modules: Reader,
+  strings: readonly string[],
   def: PartDef,
   rest: { craft: number; parent: number; stageGroup: string; pos: PartRuntime['pos']; rot: PartRuntime['rot']; shielded: boolean; panel: PartRuntime['panel']; stress: number; wear: number; command: PartRuntime['command'] },
 ): PartRuntime {
@@ -1295,18 +1262,19 @@ function partFromSaved(
   p.resources = saved.resources.map((x) => x.amount);
   if (saved.temps.length !== def.thermal.surfaces.length) throw new VesselDecodeError('block', `${where}: ${saved.temps.length} surface temperatures, the definition has ${def.thermal.surfaces.length} surfaces`);
   p.temps = saved.temps.slice();
-  if (saved.modules.length !== def.modules.length) throw new VesselDecodeError('block', `${where}: ${saved.modules.length} module blocks, the definition has ${def.modules.length} modules`);
-  for (let m = 0; m < def.modules.length; m++) {
-    const md = def.modules[m]!;
-    const sm = saved.modules[m]!;
-    const state = createModuleState(md);
-    const rt = createModuleRt(md);
-    if (sm.type !== md.type || !sameShape(state, sm.state) || !sameShape(rt, sm.rt)) {
-      throw new VesselDecodeError('block', `${where}: the block of module ${m} is a "${sm.type}" state that does not fit the definition's "${md.type}" module`);
-    }
-    p.modules[m] = cloneModuleState(Object.assign(state, sm.state));
-    p.rt[m] = Object.assign(rt, sm.rt) as ModuleRt;
-  }
+  const misfit = (why: string): never => {
+    throw new VesselDecodeError('block', `${where}: the block of its modules ${why}`);
+  };
+  const count = modules.uint();
+  if (count !== def.modules.length) misfit(`holds ${count}, the definition has ${def.modules.length}`);
+  const layouts = layoutsOf(def);
+  layouts.forEach((layout, m) => {
+    const wrong = readFields(modules, (i) => str(strings, i), layout, p.modules[m]!, p.rt[m]!);
+    if (wrong !== null) misfit(`does not fit its "${def.modules[m]!.type}": ${wrong}`);
+  });
+  const flag = readFlags(modules);
+  layouts.forEach((layout, m) => readFlagFields(flag, layout, p.modules[m]!, p.rt[m]!));
+  if (modules.left !== 0) misfit(`has ${modules.left} bytes its definition does not read`);
   p.craft = rest.craft;
   p.parent = rest.parent;
   p.pos = rest.pos;

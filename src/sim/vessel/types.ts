@@ -23,7 +23,7 @@ export type { ParachuteModuleDef as ParachuteDef, ParachuteModuleState as Parach
 
 /**
  * What a module keeps between steps that is not part of the snapshot contract, by kind. A kind that keeps something adds
- * its record here from its own file (./modules/).
+ * its record here from its own file (../modules/).
  */
 export interface ModuleRuntimes {
   none: { type: 'none' };
@@ -36,7 +36,7 @@ export type ModuleRt = ModuleRuntimes[keyof ModuleRuntimes];
  * What the vehicle says about one command part, set on it when the part is made (by the assembler, and by
  * the decoder from the same definitions). Of these only WHO SITS WHERE (`crew`, by seat) and the g dose are
  * saved state. The crew's names, the cockpit interior, the camera seat, the sensor camera and the remote
- * flag are read from the definitions each time (`commandRuntime` of ./modules/command.ts): they are held here for the
+ * flag are read from the definitions each time (`commandRuntime` of ../modules/command.ts): they are held here for the
  * snapshot, are not written by the codec and are not in the state hash, so a name, a
  * cockpit or a camera can change in a definition without touching a save (the tighten step after sub-wave
  * 3.2).

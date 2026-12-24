@@ -1562,8 +1562,9 @@ export interface CapabilityReport {
  * its owner's.
  * 18: a census document names a bounded number of objects and counts the rest (`CensusUnlisted`).
  * 19: a vessel's state holds the wear of its parts.
+ * 20: a vessel's state holds the modules of each part in one block, by the tables of their fields.
  */
-export const WIRE_PROTOCOL_VERSION = 19;
+export const WIRE_PROTOCOL_VERSION = 20;
 
 /**
  * The wire layer's limits as the DEFAULT rules document states them (`DEFAULT_UNIVERSE_RULES.limits`: one
