@@ -84,9 +84,10 @@ type LimitedKind = RateLimitedMessage['what'] | 'away' | 'ping' | 'timeSync';
 /** The least a device may ask for, bytes a second: what its own craft needs at the floor rate. */
 const LEAST_BUDGET = 4000;
 
-/** What the server sends at of what a device asked for. */
+/** What the server sends at of what a device asked for. The rules name one rate for whatever is near, people among it. */
 export function ratesInForce(asked: SessionRates, l: WireLimits): SessionRates {
-  return { ...asked, budget: Math.min(l.downstreamBytesPerSecond, Math.max(LEAST_BUDGET, asked.budget)), islandHz: ([30, 15, 10] as const).find((hz) => hz <= Math.min(asked.islandHz, l.deltaRateTarget)) ?? 10 };
+  const near = (hz: number): 5 | 10 | 20 => ([20, 10, 5] as const).find((x) => x <= Math.min(hz, l.nearRate)) ?? 5;
+  return { ...asked, budget: Math.min(l.downstreamBytesPerSecond, Math.max(LEAST_BUDGET, asked.budget)), islandHz: ([30, 15, 10] as const).find((hz) => hz <= Math.min(asked.islandHz, l.deltaRateTarget)) ?? 10, nearHz: near(asked.nearHz), peopleHz: near(asked.peopleHz) };
 }
 
 /**
@@ -594,9 +595,16 @@ export class ServerSession {
     this.session = session;
     this.wallOffset = serverMs - this.now;
     this.setPhase('online');
-    this.budget.ask(this.rates!.budget, this.rates!.islandHz);
+    this.takeRates(this.rates!);
     this.queue({ type: 'welcome', session, serverMs, upMs, liveTick, callsign, rates: this.rates!, resumed: seat });
     this.flush();
+  }
+
+  /** The rates in force from now on: the budget's here, and the universe's for what it samples. */
+  private takeRates(rates: SessionRates): void {
+    this.rates = rates;
+    this.budget.ask(rates.budget, rates.islandHz);
+    this.out({ kind: 'forward', message: { type: 'rates', rates } });
   }
 
   /**
@@ -695,8 +703,7 @@ export class ServerSession {
       case 'rates':
         // (What a session is for does not change in it.)
         if (!this.account.windows.rates.admit(this.now)) return this.noteDrop('rates', 1, []);
-        this.rates = ratesInForce({ ...m.rates, kind: this.rates!.kind }, this.limits);
-        this.budget.ask(this.rates.budget, this.rates.islandHz);
+        this.takeRates(ratesInForce({ ...m.rates, kind: this.rates!.kind }, this.limits));
         return;
       case 'away':
         if (m.on === this.away) return;

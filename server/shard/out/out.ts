@@ -2,6 +2,7 @@
  * WHAT A SESSION IS TOLD, IN PARTS. Each file of this folder is one: it says when it has something to say to a session, puts it into the
  * session's frame, and keeps its own notes of what that session was told. The shard asks them in turn, once a pass.
  */
+import type { SessionRates } from '@/core/contracts/view';
 import type { ServerMessage } from '@/core/contracts/wire';
 
 /** A session as the parts know it: the socket's number, whose it is and the token its numbering goes by. A socket that comes back is another one. */
@@ -9,6 +10,8 @@ export interface ShardSession {
   readonly n: number;
   readonly accountId: string;
   readonly token: string;
+  /** What its device is sent at, within the rules; absent until the gateway has said it: the rules'. */
+  rates?: SessionRates;
 }
 
 export interface Out {
@@ -21,11 +24,11 @@ export interface Out {
 export class Beat {
   private readonly at = new WeakMap<ShardSession, number>();
 
-  constructor(private readonly everyMs: () => number) {}
+  constructor(private readonly everyMs: (s: ShardSession) => number) {}
 
   take(s: ShardSession, nowMs: number): boolean {
     const at = this.at.get(s);
-    const every = this.everyMs();
+    const every = this.everyMs(s);
     if (at !== undefined && nowMs - at < every) return false;
     this.at.set(s, at !== undefined && nowMs - at < 2 * every ? at + every : nowMs);
     return true;

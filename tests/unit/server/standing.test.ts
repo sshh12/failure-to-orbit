@@ -1,7 +1,9 @@
-/** The vehicles that a site keeps standing on its pads, as the pilots of a shard meet them. */
+/** What stands on the ground as the pilots of a shard meet it: the vehicles that a site keeps on its pads, and a ship over a restart. */
 import { describe, expect, it } from 'vitest';
 import type { ServerMessage } from '@/core/contracts/wire';
-import { makeRig } from './rig';
+import type { CensusAnswer } from '../../../server/link/messages';
+import { loadLibrary } from '../session/fixtures';
+import { makeRig, type Rig } from './rig';
 import { board, input, launch, levers, press } from '../../support/words';
 
 type Relevant = Extract<ServerMessage, { type: 'relevantDelta' }>;
@@ -48,4 +50,24 @@ describe('a vehicle that a site keeps standing', () => {
     expect(st.rows.filter((r) => r.pad !== null).length).toBeGreaterThan(0);
     expect(st.nextDueUpMs).toBeNull();
   });
+});
+
+describe('a ship on its pad', () => {
+  it('is shown turned as it was after the server came back', async () => {
+    const a = await makeRig(null);
+    a.tell({ t: 'open', session: 1, accountId: 'acc-ann', callsign: 'ANN', token: 'tok-ann', resume: false });
+    a.client(1, launch(1, { vehicleId: 'meridian-lunar', site: 'ka-lae', pad: 'lc-1', slot: { kind: 'live' }, name: 'A' }));
+    await a.run(3);
+    const ship = (a.seat(1)!.result as { vesselId: string }).vesselId;
+    const soi = (await loadLibrary()).sites['ka-lae']!.bodyId;
+    /** How the public census shows it. */
+    const attitude = async (r: Rig): Promise<{ x: number; y: number; z: number; w: number }> => {
+      const { document } = await r.ask<CensusAnswer>('census', { soi });
+      if (document?.type !== 'censusSnapshot') throw new Error('no census');
+      return document.entries.find((e) => e.vesselId === ship)!.landed!.q;
+    };
+    const before = await attitude(a);
+    const after = await attitude(await a.restart(5));
+    for (const k of ['x', 'y', 'z', 'w'] as const) expect(after[k]).toBeCloseTo(before[k], 6);
+  }, 120_000);
 });

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClockState, RemovedShip } from '@/core/contracts/net';
 import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import type { SessionRates } from '@/core/contracts/view';
 import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS } from '@/core/contracts/net';
 import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
 import { WireEncodeError } from '@/net/codec/bytes';
@@ -42,10 +43,10 @@ function sent(s: ServerSession): ServerMessage[] {
 }
 
 /** A server session brought online at t = 0. */
-function online(c = cfg()): ServerSession {
+function online(c = cfg(), rates: SessionRates = FULL_RATES): ServerSession {
   const s = new ServerSession(c, 0, 0);
   s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates }]);
   s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0 });
   s.setClock(live);
   s.drain();
@@ -278,6 +279,29 @@ describe('the downstream budget', () => {
     // Every 600-s window: at most 540 s at 6 kB/s, 60 s at 24 kB/s and one bucket.
     for (let s = 0; s + 600 <= perSecond.length; s += 30) expect(sum(s, s + 600)).toBeLessThanOrEqual(540 * 6000 + 60 * 24_000 + 6000 + 400);
     expect(b.stats.burstSeconds).toBeLessThanOrEqual(120.1);
+  });
+
+  it('a computer has the burst the rules allow; a phone that asks for less than the sustained rate never gets more than it asked for, until it asks for all', () => {
+    const l = rules.limits;
+    /** Bytes a second over twenty seconds in which more waits than any rate of the rules carries. */
+    const offered = (s: ServerSession, from: number): number => {
+      let bytes = 0;
+      for (let t = from; t < from + 20_000; t += 50) {
+        s.budget.offer(rec(l.downstreamBurstBytesPerSecond / 10), 1, null, t);
+        for (const r of s.budget.take(t)) if (t >= from + 5000) bytes += r.record.length;
+      }
+      return bytes / 15;
+    };
+    const computer = online();
+    expect(offered(computer, 1000)).toBeGreaterThan(l.downstreamBurstBytesPerSecond * 0.95);
+
+    const half = l.downstreamBytesPerSecond / 2;
+    const phone = online(cfg(), { ...FULL_RATES, budget: half });
+    expect(phone.rates!.budget).toBe(half);
+    expect(offered(phone, 1000)).toBeLessThan(half * 1.05);
+    phone.messages([{ type: 'rates', rates: FULL_RATES }]);
+    expect(phone.rates!.budget).toBe(l.downstreamBytesPerSecond);
+    expect(phone.budget.burstLeft(22_000)).toBeGreaterThan(0);
   });
 
   it('(b) near deltas take what the budget leaves, between the floor and the target', () => {

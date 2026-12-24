@@ -21,6 +21,7 @@ import { tryRewind } from './rewind';
 import { controlIndex, craftCommandsIn, freePlace, giveHelm, passHelm, profilesOf, Seat, seated, seatOfPrincipal, standUp, takePlace } from './seats';
 import { commandOnTwin, following, inputVoids, shadowFrom, shadowIs, voidShadow, voidShadows } from './twins';
 import { pieceOfDebris } from './welds';
+import { NO_PROFILE } from './wire';
 
 /** The canonical order of inputs: tick, account id, sequence. */
 export const inputOrder = (a: IslandInput, b: IslandInput): number => a.tick - b.tick || byId(a.accountId, b.accountId) || a.seq - b.seq;
@@ -47,8 +48,9 @@ export function applyInput(island: IslandImpl, input: IslandInput): InputReceipt
   if (input.tick > island.tick) {
     // (What names a station its hand will not be at then moves nothing: said now, while its sender still waits for the answer.)
     if ((input.kind === 'controls' || input.kind === 'act') && numberAt(island, input) !== input.station) return { appliedTick: island.tick, accepted: false, reason: LAST_STATION };
-    if (input.kind === 'act') {
-      const wrong = notThere(seatOfPrincipal(island, input.accountId), input);
+    if (input.kind === 'controls' || input.kind === 'act') {
+      const seat = seatOfPrincipal(island, input.accountId);
+      const wrong = input.kind === 'act' ? notThere(seat, input) : noHand(seat, input);
       if (wrong !== null) return { appliedTick: island.tick, accepted: false, reason: wrong };
     }
     island.queue.push(input);
@@ -204,6 +206,12 @@ function numberAt(island: IslandImpl, input: IslandInput): number {
 /** Why no button of the station the act names is that one; null when one is, or when its hand sits down there only later. */
 const notThere = (seat: Seat | null, input: Extract<IslandInput, { kind: 'act' }>): string | null => (seat === null || !atStation(seat, input) ? null : noSuchButton(seat, input.action, input.arg));
 
+/** Why the station a sample names is not steered by such a hand; null when it is, or when its hand sits down there only later and the sample could be read. */
+const noHand = (seat: Seat | null, input: Extract<IslandInput, { kind: 'controls' }>): string | null =>
+  (seat === null || !atStation(seat, input) ? input.controls.profile === NO_PROFILE : input.controls.profile !== seat.flown?.number) ? NOTHING_TO_STEER : null;
+
+const NOTHING_TO_STEER = 'Nothing to steer here';
+
 /** Why a sample or an act of a hand that has sat down elsewhere since is not taken. */
 export const LAST_STATION = 'Of another station';
 
@@ -240,7 +248,7 @@ function applyOne(island: IslandImpl, input: IslandInput): InputReceipt {
       const profile = seat?.flown ?? null;
       if (seat === null || target === null) return refuse('Not aboard this vessel');
       if (!atStation(seat, input)) return refuse(LAST_STATION);
-      if (station === null || profile === null || input.controls.profile !== profile.number) return refuse('Nothing to steer here');
+      if (station === null || profile === null || input.controls.profile !== profile.number) return refuse(NOTHING_TO_STEER);
       // At the helm without command authority (no living crew, no remote avionics) the levers stay where they are. Off the helm a sample is
       // kept at its station and steers nothing until the craft is its own again.
       if (target.controllable === false && steers(island, target, seat)) return refuse(NO_AUTHORITY);

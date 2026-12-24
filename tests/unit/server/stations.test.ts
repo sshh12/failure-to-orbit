@@ -71,6 +71,17 @@ describe('a hand and its station', () => {
     expect(hand(a)).not.toEqual(before);
   }, 120_000);
 
+  it('a sample that is no hand of this station is refused while its sender still waits for the answer', async () => {
+    const { a } = await inOrbit();
+    const before = hand(a);
+    const t = await a.liveTick();
+    a.client(1, input({ seq: 1, applyTick: t + 12, station: 1, controls: new Uint8Array([255, 255, 255]) }, { seq: 2, applyTick: t + 13, station: 1, controls: new Uint8Array() }));
+    await a.run(1);
+    expect(a.said.filter((m) => m.t === 'drop')).toEqual([1, 2].map((seq) => ({ t: 'drop', session: 1, seq, reason: 'refused' })));
+    expect(a.said.filter((m) => m.t === 'ack')).toEqual([]);
+    expect(hand(a)).toEqual(before);
+  }, 120_000);
+
   it('a minute of steering costs the database one row of the pilot in a batch at most', async () => {
     const a = await onThePad();
     const from = a.said.length;

@@ -113,9 +113,9 @@ export function inputOfWord(island: IslandImpl, accountId: string, word: SeatWor
   return { ...base, kind: 'act', ...(act ?? { action: NO_ACTION, arg: { kind: 'none' } }) };
 }
 
-/** A button no profile has, and a profile nobody has. */
+/** A button no profile has, and a profile nobody has: a sample of it could not be read. */
 const NO_ACTION = 255;
-const NO_PROFILE = 255;
+export const NO_PROFILE = 255;
 
 /** What a pilot said with an input: `inputOfWord` read backwards. Null for any other input, and for a button the words do not have. */
 export function wordOf(island: IslandImpl, input: IslandInput): SeatWord | null {

@@ -420,7 +420,7 @@ export class BudgetAccount {
 export class DownstreamBudget {
   readonly bytesPerSecond: number;
   readonly burstBytesPerSecond: number;
-  /** What the device asked for, bytes a second: never more is sent over any span. */
+  /** What a device asked for that takes less than the rules' sustained rate, bytes a second: it has that rate and no burst. Infinity: the rules alone. */
   private asked = Infinity;
   /** The ordinary burst allowance, s in any window: what the structure reserve leaves of `burstSeconds`. */
   private readonly burstSecondsMax: number;
@@ -499,9 +499,9 @@ export class DownstreamBudget {
     this.stats = { sentBytes: [0, 0, 0, 0], superseded: [0, 0, 0, 0], maxReliableWaitMs: 0, deltas: 0, deltaRateHz: 0, farDeltas: 0, outcomes: 0, pinned: 0, pinnedBytes: 0, structureReserveBytes: 0, burstSeconds: 0, framesDropped: 0, framesPinned: 0, nearDropped: 0, outcomesFromReserve: 0, outcomeReserveBytes: 0, posesWithheld: 0, stateOutcomes: 0, stateOutcomesLost: 0, outcomesDeadAtEnter: 0, ownAhead: 0, ownForced: 0, ownForcedBytes: 0, loanBytes: 0, loanPeakBytes: 0, capHeld: 0, carriedForced: 0, carriedForcedBytes: 0, records: 0, recordsPromoted: 0, positionsTaken: 0, recordsForced: 0, recordsForcedBytes: 0 };
   }
 
-  /** What the device asks for, within the rules: bytes a second, and deltas a second of its island. */
+  /** What the device asks for: bytes a second, and deltas a second of its island. It can take less than the rules allow, never more. */
   ask(bytesPerSecond: number, deltasPerSecond: number): void {
-    this.asked = bytesPerSecond;
+    this.asked = bytesPerSecond < this.bytesPerSecond ? bytesPerSecond : Infinity;
     this.rateTarget = Math.max(this.rateFloor, Math.min(this.rateMost, deltasPerSecond));
   }
 
@@ -535,10 +535,6 @@ export class DownstreamBudget {
   /** The sustained rate now: the rules', a slowed account's, or what the device asked for. */
   private get rate(): number {
     return Math.min(this.bytesPerSecond, this.acct.slow ?? Infinity, this.asked);
-  }
-
-  private get burstRate(): number {
-    return Math.min(this.burstBytesPerSecond, this.asked);
   }
 
   // The account's part, read and written where it stands (this budget's own account until `adopt`).
@@ -809,7 +805,7 @@ export class DownstreamBudget {
    * while its allowance lasts).
    */
   private stateRoom(nowMs: number): number {
-    const rate = this.burstLeft(nowMs) > 0 ? this.burstRate : this.rate;
+    const rate = this.burstLeft(nowMs) > 0 ? this.burstBytesPerSecond : this.rate;
     const payable = Math.max(0, this.tokens + this.bucket) + Math.max(0, this.structureLeft(nowMs)) + Math.max(0, this.loanCap - this.loanOwn - this.acct.debt);
     return payable + this.outcomeWait * rate;
   }
@@ -1118,7 +1114,7 @@ export class DownstreamBudget {
 
   /** Burst seconds left in the window. */
   burstLeft(nowMs: number): number {
-    if (this.acct.slow !== null || this.asked <= this.bytesPerSecond) return 0;
+    if (this.acct.slow !== null || this.asked !== Infinity) return 0;
     const from = nowMs - this.burstWindowMs;
     this.bursts = this.bursts.filter(([, e]) => e > from);
     let used = 0;
@@ -1173,7 +1169,7 @@ export class DownstreamBudget {
    */
   private spareOfNear(nowMs: number): number {
     if (nowMs - this.nearShortAt < 1000) return -Infinity;
-    const rate = this.bursting ? this.burstRate : this.rate;
+    const rate = this.bursting ? this.burstBytesPerSecond : this.rate;
     let reserved = 0;
     for (const [key, stream] of this.nearStreams) {
       if (nowMs - stream.at >= 1000) {
@@ -1233,7 +1229,7 @@ export class DownstreamBudget {
         this.stats.burstSeconds += dt;
       }
       this.bursting = burst;
-      let tokens = this.tokens + dt * (burst ? this.burstRate : this.rate);
+      let tokens = this.tokens + dt * (burst ? this.burstBytesPerSecond : this.rate);
       // THE FRAMES REPAY THE LOAN: while one is open the bucket keeps nothing above zero. What the refill leaves
       // after the floors drew on the bucket goes to the loan, so nothing above the floors (level 7) is paid
       // until the balance is back.
