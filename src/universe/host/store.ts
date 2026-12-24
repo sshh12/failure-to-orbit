@@ -1,7 +1,6 @@
 /** What the store holds of a host, and the host made again from it. */
 import { type DirectoryTable, HOST_TABLES, type JournalRow, type StoredUniverse, type StoredValue } from '@/core/contracts/universe';
-import { hashLibrary } from '@/core/defs/hash';
-import { type AdvanceReport, decodeIsland, type FarObject, FarSet, type Island, type IslandInput, railsStateAt, setFromCom } from '@/sim/island';
+import { type AdvanceReport, decodeIsland, defsHashOf, type FarObject, FarSet, type Island, type IslandInput, railsStateAt, setFromCom } from '@/sim/island';
 import type { Orbit } from '@/sim/orbit';
 import { orbitClearForEver } from '@/sim/orbit/conjunction';
 import { decodeVessel, encodeVessel, libraryResolver, structureOf, type Vessel } from '@/sim/vessel';
@@ -99,7 +98,7 @@ export function putIds(host: HostImpl): void {
 
 /** The vessel codec of this universe's definitions (the island codec's own: a vessel it reads back is the vessel). */
 export function codecOf(host: HostImpl): NonNullable<HostImpl['codecDefs']> {
-  return (host.codecDefs ??= { hash: hashLibrary(host.u.defs), resolver: libraryResolver(host.u.defs) });
+  return (host.codecDefs ??= { hash: defsHashOf(host.u), resolver: libraryResolver(host.u.defs) });
 }
 
 /** A vessel by value, in the vessel codec. */
