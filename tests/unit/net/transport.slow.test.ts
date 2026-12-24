@@ -12,8 +12,9 @@ import { createConnection, createServer, type Server, type Socket } from 'node:n
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { WireMessage } from '@/core/contracts/net';
-import { decodeFrame, encodeFrame } from '@/net/codec/v21/framing';
+import type { WireMessage } from '@/core/contracts/wire';
+import { decodeFrame, encodeFrame } from '@/net/codec/framing';
+import { HandleTableOut } from '@/net/codec/handles';
 import { injectTransport } from '@/net/injector/injected';
 import { ManualScheduler, RealScheduler } from '@/net/time/scheduler';
 import { createLoopbackPair } from '@/net/transport/loopback';
@@ -49,7 +50,7 @@ const ping = (seq: number): WireMessage => ({ type: 'ping', seq });
 
 describe('the length-prefixed stream', () => {
   it('reassembles frames from any chunking and refuses a declared length above the limit', () => {
-    const frames = [encodeFrame([ping(1)]), encodeFrame([{ type: 'plan', craftId: 'c', data: new Uint8Array(3000).fill(9) }]), encodeFrame([ping(2)])];
+    const frames = [encodeFrame([ping(1)]), encodeFrame([{ type: 'document', kind: 'structure', id: 'c', revision: 1, part: 0, parts: 1, blob: { encoding: 'raw', rawLength: 3000, bytes: new Uint8Array(3000).fill(9) } }], new HandleTableOut()), encodeFrame([ping(2)])];
     const bytes = new Uint8Array(frames.reduce((n, f) => n + f.length + 4, 0));
     let o = 0;
     for (const f of frames) {

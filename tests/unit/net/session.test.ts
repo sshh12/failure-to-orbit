@@ -195,6 +195,38 @@ describe('inputs, backoff', () => {
     expect(w.lateApplied.get(19)).toBe(1080);
   });
 
+  it('an acknowledged range of six million inputs is done at once, and late applications are not kept for ever', () => {
+    const w = new InputWindow();
+    for (let i = 0; i < 100; i++) w.add(1, new Uint8Array([0]), i);
+    const t0 = performance.now();
+    w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
+    expect(performance.now() - t0).toBeLessThan(20);
+    expect(w.message()).toBeNull();
+    const v = new InputWindow();
+    for (let i = 0; i < 1000; i++) v.add(1, new Uint8Array([0]), i);
+    v.acknowledge({ type: 'inputAck', marginMs: null, stamped: [], late: Array.from({ length: 1000 }, (_, i) => ({ seq: i + 1, appliedTick: i + 5 })) });
+    expect(v.lateApplied.size).toBeLessThanOrEqual(256);
+  });
+
+  it('a page told to wait longer than ten minutes tries again after ten; one closed as taken over without a word knows it is', () => {
+    const page = (): ClientSession => {
+      const s = new ClientSession({ build: 'b', defsHash: 'd', cpuScore: null, accountId: 'a', random: () => 0.5 });
+      s.connect();
+      s.transportOpen();
+      s.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
+      s.signed(new Uint8Array(4));
+      s.messages([{ type: 'welcome', session: 't', callsign: 'A', liveTick: 0, rates: FULL_RATES, serverMs: 0, upMs: 0, resumed: null }]);
+      s.drain();
+      return s;
+    };
+    const s = page();
+    s.messages([{ type: 'refused', reason: 'full', text: 'full', retryAfterMs: 1e12, queue: { position: 3, etaSeconds: 60 } }]);
+    expect(s.nextDeadline()!).toBeLessThanOrEqual(10 * 60_000 + 1);
+    const over = page();
+    over.transportClosed({ code: 4002, reason: '', clean: true });
+    expect(over.phase).toBe('takenOver');
+  });
+
   it('the input buffer keeps inputs with their applied ticks for inputBufferMs', () => {
     const b = new InputBuffer(60);
     b.accept({ type: 'input', presence: false, samples: [sample(1, 10), sample(2, 14)] }, 0, 0, 1, 1e9, -1e9);

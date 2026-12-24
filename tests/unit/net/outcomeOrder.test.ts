@@ -21,11 +21,12 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { IslandOpBody, ServerMessage } from '@/core/contracts/wire';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
-import type { BudgetOptions } from '@/net/session/budget';
+import { budgetClassOf, DownstreamBudget, type BudgetOptions } from '@/net/session/budget';
 import { assembleFrame, decodeFrame, encodeMessage } from '@/net/codec/framing';
-import { randomMessage } from '@/net/codec/messages';
+import { operationRole, randomMessage, supersedeKey } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 import { encodeIslandInput, type IslandInput } from '@/sim/island';
+import { Sender } from '@/net/transport/sender';
 import { NO_LOAN, TestGateway, type Sent } from './helpers/gateway';
 import { NARROW, NARROW_RULES } from './helpers/narrow';
 import { blobOf, helm } from './helpers/onWire';
@@ -1311,5 +1312,66 @@ describe('no pose ahead of an outcome; the order of the outcomes under the budge
     const all = names(sent);
     expect(all.slice(0, 3)).toEqual(['outcome:2', 'op:replace', 'key@488[0,1,2]']);
     expect(gw.session.budget.stats.pinned).toBe(1);
+  });
+
+  it('an operation pins the waiting outcome of a member it names before itself; a later outcome takes the waiting one\'s place and age; no other operation is ever dropped', () => {
+    const about = (vesselId: string, tick: number, seq: number, body: IslandOpBody): Op => ({ type: 'islandOp', island: 1, epoch: 0, tick, seq, vesselId, body, checksum: null });
+    const outcome = (vesselId: string, tick: number, seq: number) => about(vesselId, tick, seq, { op: 'outcome', slot: 0, outcomes: ['partDestroyed'], whole: true, member: blobOf(new Uint8Array(64).fill(seq)) });
+    const destroy = (vesselId: string, tick: number, seq: number) => about(vesselId, tick, seq, { op: 'destroy', slot: 0, parts: [3], cause: 'overheat' });
+    const split = (vesselId: string, tick: number, seq: number, made: string[]) => about(vesselId, tick, seq, { op: 'split', slot: 0, cutJoints: [2], newVesselIds: made });
+    // What a queue is told of an operation.
+    expect(operationRole(outcome('alpha', 4, 1))).toEqual({ outcomeOf: '1:alpha', names: ['1:alpha'] });
+    expect(operationRole(destroy('alpha', 6, 2))).toEqual({ outcomeOf: null, names: ['1:alpha'] });
+    expect(operationRole(split('alpha', 6, 2, ['alpha~s1', 'alpha']))).toEqual({ outcomeOf: null, names: ['1:alpha', '1:alpha~s1'] });
+    expect(operationRole({ type: 'ping', seq: 1 })).toBeNull();
+    // No operation has a supersede key: a queue that does not know the operations around an outcome never drops one.
+    expect(supersedeKey(outcome('alpha', 4, 1))).toBeNull();
+
+    const b = new DownstreamBudget({ ...NARROW, burstSeconds: 0, ...NO_LOAN });
+    const offer = (m: ServerMessage, at: number) => b.offer(encodeMessage(m), budgetClassOf(m), supersedeKey(m), at, { op: operationRole(m) });
+    const taken = (at: number) => b.take(at).map((x) => {
+      const m = decodeOne(x.record) as Op;
+      // An outcome that had its turn is a reliable record from there on: no key for a sender to replace it under.
+      expect(x.key).toBeNull();
+      return `${m.body.op} ${m.vesselId} #${m.seq}`;
+    });
+    // The bucket 5 kB in debt: outcomes wait for their bytes (their floor borrows half a second of budget at most), operations may borrow a second.
+    b.take(0);
+    b.offer(new Uint8Array(11_000), 1, null, 0);
+    expect(b.take(0)).toHaveLength(1);
+    offer(outcome('alpha', 4, 1), 0);
+    offer(outcome('beta', 4, 2), 0);
+    expect(taken(0)).toEqual([]);
+    // (a) A destroy of alpha applies to the state alpha's waiting outcome establishes: that outcome goes first.
+    offer(destroy('alpha', 6, 3), 10);
+    expect(taken(10)).toEqual(['outcome alpha #1', 'destroy alpha #3']);
+    expect(b.stats.pinned).toBe(1);
+    // The next outcome of alpha is a new turn, BEHIND beta's.
+    offer(outcome('alpha', 8, 4), 20);
+    // (b) beta's later outcome takes beta's place (the head) and its age: it is no newcomer.
+    offer(outcome('beta', 8, 5), 50);
+    expect(b.stats.superseded[1]).toBe(1);
+    expect(b.oldestLatestWaitMs(60)).toBe(60);
+    expect(b.oldestWaitMs(60)).toBe(0);
+    // An operation that names neither goes ahead of both, at once.
+    offer(split('gamma', 9, 6, ['gamma~s1']), 60);
+    expect(taken(60)).toEqual(['split gamma #6']);
+    // Their turns come when the bytes are there: beta first, with its newest blob.
+    expect(taken(3000)).toEqual(['outcome beta #5', 'outcome alpha #4']);
+    expect(b.stats.outcomes).toBe(3);
+    expect(b.waitingCount).toBe(0);
+    // (a) again, with a split that MAKES a vessel whose outcome waits (an assembly's piece keeps the assembly's id).
+    b.offer(new Uint8Array(11_000), 1, null, 3000);
+    b.take(3000);
+    offer(outcome('piece', 12, 7), 3000);
+    offer(split('alpha', 13, 8, ['piece']), 3000);
+    expect(taken(3000)).toEqual(['outcome piece #7', 'split alpha #8']);
+    // A sender queue behind the budget never drops an operation, an outcome included.
+    const queued: Uint8Array[] = [];
+    const sender = new Sender({ kind: 'test', state: 'open', bufferedAmount: 0, setHandler: () => undefined, send: (f: Uint8Array) => void queued.push(f), close: () => undefined } as never);
+    for (const m of [outcome('alpha', 4, 1), destroy('alpha', 6, 2), outcome('alpha', 8, 3), outcome('alpha', 12, 4)]) sender.push(m);
+    expect(sender.queuedCount).toBe(4);
+    sender.flush();
+    expect((decodeFrame(queued[0]!, { source: 'server' }).messages as Op[]).map((m) => m.seq)).toEqual([1, 2, 3, 4]);
   });
 });

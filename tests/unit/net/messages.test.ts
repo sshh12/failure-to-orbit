@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IslandDeltaMessage, WireMessage } from '@/core/contracts/wire';
 import { WATCHER_MESSAGES, WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
+import { ByteReader } from '@/net/codec/bytes';
 import { assembleFrame, decodeDocument, decodeFrame, encodeDocument, encodeMessage, FrameReader, type FrameSource } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
 import { farDeltaKey, MESSAGE_SPECS, obsoletedKeys, operationRole, randomMessage, specOf, supersedeKey, type MessageSpec } from '@/net/codec/messages';
@@ -46,6 +47,18 @@ describe('every message', () => {
     expect(codes).toMatchObject({ hello: 1, auth: 2, enter: 3, manage: 4, exit: 5, enterCancel: 6, input: 7, act: 8, time: 9, view: 20, goal: 21, want: 22, away: 23, rates: 24, welcome: 33, refused: 34, entered: 36, enterQueued: 37, people: 69, personOp: 70, personKey: 71, document: 72, goals: 73, worldThings: 74, nearSet: 75, crews: 76 });
     expect(new Set(Object.values(codes)).size).toBe(MESSAGE_SPECS.length);
     for (const w of WATCHER_MESSAGES) expect(['client', 'both']).toContain(specOf(w).sender);
+  });
+
+  it('is refused, not thrown, for a bad number at its very end', () => {
+    const bytes = new Uint8Array(32);
+    new DataView(bytes.buffer).setFloat64(0, NaN, true);
+    const r = new ByteReader(bytes);
+    r.f64s(4);
+    expect(r.takeError()?.code).toBe('nonFinite');
+    new DataView(bytes.buffer).setFloat32(16, NaN, true);
+    r.reset(bytes, 16);
+    r.f32s(4);
+    expect(r.takeError()?.code).toBe('nonFinite');
   });
 
   describe.each(MESSAGE_SPECS.map((s) => [s.type, s] as const))('%s', (type, spec) => {
