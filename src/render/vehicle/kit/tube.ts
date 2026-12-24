@@ -1,11 +1,34 @@
-/** Cages, rails, pipes, handwheels. A `path` that ends where it began is a closed one; `bend` rounds its corners by that radius. */
+/**
+ * Cages, rails, pipes, handwheels. A `path` that ends where it began is a closed one; `bend` rounds its corners by that radius,
+ * and a sharp corner is rounded as tightly as a tube can be bent even without it.
+ */
 import type { Vec3Tuple } from '@/core/math';
-import { add3, len3, norm3, sub3, xf } from '../geom/builder';
-import { pipe, rod, torus, tube } from '../geom/prims';
+import { add3, dot3, len3, norm3, sub3, xf } from '../geom/builder';
+import { fillet, rod, torus, tube } from '../geom/prims';
 import type { PieceContext, PieceDef } from './schema';
 import { byLevel, tooFine } from './shapes';
 
 const sides = (level: PieceContext['level'], r: number): number => (r < 0.02 ? byLevel(level, 8, 5, 3, 3) : byLevel(level, 12, 8, 5, 4));
+
+/** Cosine of the turn from which a corner is sharp: a tube mitred there would be pinched. */
+const SHARP = Math.SQRT1_2;
+
+/** The path with its corners rounded; a closed one without its last point, which is its first. */
+function rounded(path: readonly Vec3Tuple[], loop: boolean, r: number, bend: number, steps: number): Vec3Tuple[] {
+  const points = path.filter((p, i) => i === 0 || len3(sub3(p, path[i - 1]!)) > 1e-5);
+  if (loop) points.pop();
+  const n = points.length;
+  return points.flatMap((p, i) => {
+    if (!loop && (i === 0 || i === n - 1)) return [p];
+    const [a, c] = [points[(i + n - 1) % n]!, points[(i + 1) % n]!];
+    const turn = dot3(norm3(sub3(p, a)), norm3(sub3(c, p)));
+    if (bend <= 0 && turn > SHARP) return [p];
+    // Bent more tightly than this its inside would fold.
+    const round = Math.max(bend, r * 1.5);
+    const room = 0.49 * Math.min(len3(sub3(p, a)), len3(sub3(c, p))) * Math.sqrt((1 + turn) / Math.max(1 - turn, 1e-12));
+    return room < r * 1.1 ? [p] : fillet([a, p, c], round, steps).slice(1, -1);
+  });
+}
 
 export const tubePieces: readonly PieceDef[] = [
   {
@@ -18,9 +41,7 @@ export const tubePieces: readonly PieceDef[] = [
       if (tooFine(level, 2 * r)) return;
       face('body');
       const loop = path.length > 3 && len3(sub3(path[0]!, path[path.length - 1]!)) < 1e-6;
-      const segs = sides(level, r);
-      if (loop) tube(b, path, r, { segs, loop });
-      else pipe(b, path, r, level < 3 ? (args['bend'] as number) : 0, { segs });
+      tube(b, rounded(path, loop, r, args['bend'] as number, byLevel(level, 5, 3, 1, 1)), r, { segs: sides(level, r), loop });
     },
   },
   {

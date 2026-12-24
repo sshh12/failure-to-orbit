@@ -149,11 +149,13 @@ export function skin(b: MeshBuilder, rows: readonly Row[], segs: number, face: {
     const { a, slope } = row;
     const [w, c, h, n] = row.shape;
     if (r > 0) along += a - rows[r - 1]!.a;
-    let around = 0;
-    let last: Vec3Tuple | null = null;
-    const ring: Vec3Tuple[] = [];
-    const ids = roundOf(row.shape, segs, arch).map(([x, z]) => {
-      const p: Vec3Tuple = [x * w, a, c + z * h];
+    const units = roundOf(row.shape, segs, arch);
+    const ring = units.map(([x, z]): Vec3Tuple => [x * w, a, c + z * h]);
+    const step = ring.map((p, j) => (j > 0 ? len3(sub3(p, ring[j - 1]!)) : 0));
+    // Maps are laid from the ridge down both sides: where the body swells, they are sheared least and alike left and right.
+    let around = -step.slice(0, (ring.length + 1) / 2).reduce((s, l) => s + l, 0);
+    const ids = units.map(([x, z], j) => {
+      const p = ring[j]!;
       const [ax, az] = [Math.abs(x), Math.abs(z)];
       // The slope of |x/w|^n + |(z-c)/h|^n, which is 1 on the skin.
       const gx = (Math.sign(x) * ax ** (n - 1)) / w;
@@ -162,12 +164,10 @@ export function skin(b: MeshBuilder, rows: readonly Row[], segs: number, face: {
       const ga = -gx * x * slope[0] - gz * (slope[1] + z * slope[2]) + ((change(ax) + change(az)) * slope[3]) / n;
       const l = Math.hypot(gx, ga, gz);
       const g = Math.hypot(gx, gz);
-      if (last) around += len3(sub3(p, last));
-      last = p;
-      ring.push(p);
+      around += step[j]!;
       b.ao = gz < 0 ? 1 + (0.25 * gz) / l : 1;
       normals.push([gx / l, ga / l, gz / l]);
-      return b.v(p[0], p[1], p[2], gx / l, ga / l, gz / l, -gz / g, 0, gx / g, around, along);
+      return b.v(p[0], p[1], p[2], gx / l, ga / l, gz / l, gz / g, 0, -gx / g, around, along);
     });
     if (r === 0 || r === rows.length - 1) ends.push(ring);
     return { ids, ring };

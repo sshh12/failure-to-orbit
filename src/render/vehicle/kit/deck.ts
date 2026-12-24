@@ -3,7 +3,7 @@
  * INTO the top, so nothing flickers however far away one stands: they lie inside the outline and touch no hole and no other mark.
  */
 import type { PieceDef } from './schema';
-import { byLevel, plainer, slab, type P2 } from './shapes';
+import { byLevel, holds, plainer, slab, type P2 } from './shapes';
 
 /** Side of a piece of the top, m: a long deck is drawn and lit in parts. */
 const TILE = 24;
@@ -31,11 +31,12 @@ export const deckPieces: readonly PieceDef[] = [
       const size = Math.min(...sizeOf(outline));
       const least = byLevel(level, 0, 0.1, 0.25, Infinity);
       const holes = (args['holes'] as P2[][]).filter((h) => Math.min(...sizeOf(h)) >= size * byLevel(level, 0, 0, 0.02, 0.15));
+      // Marks and holes were drawn against the whole outline: it is made plainer only where no mark is left and every hole still fits.
+      const plain = level === 3 ? plainer(outline, size * 0.02) : outline;
       slab(
         b,
         {
-          // Marks and holes were drawn against the whole outline: it is made plainer only where few of them are left.
-          outline: plainer(outline, level === 3 ? size * 0.02 : 0),
+          outline: holes.every((h) => holds(plain, h)) ? plain : outline,
           holes,
           marks: (args['marks'] as P2[][]).filter((m) => widthOf(m) >= least),
           z: [-(args['thick'] as number), 0],

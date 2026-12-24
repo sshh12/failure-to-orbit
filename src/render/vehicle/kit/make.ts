@@ -74,9 +74,20 @@ function put(b: MeshBuilder, piece: LookPiece, level: PieceContext['level'], whe
 /** A piece whose second longest side is under this share of the whole thing is a pixel or two wherever the level is drawn: it is left out. */
 const SEEN = [0, 0.003, 0.006, 0.06] as const;
 
-/** The meshes of a level of a look. `name` is what an error says first. A joint all of whose pieces are too fine for the level has none. */
-export function makeLook(kit: readonly LookPiece[], level: PieceContext['level'], name: string): LookMesh[] {
-  const made = kit.map((piece, i) => {
+interface Made {
+  piece: LookPiece;
+  place: Xf;
+  mesh: BuiltMesh;
+  /** The box round it where it stands. */
+  middle: readonly number[];
+  half: readonly number[];
+  /** Its longest side and the next, m. */
+  sides: readonly [number, number];
+}
+
+/** What a level makes of every piece of which it makes anything. */
+function piecesAt(kit: readonly LookPiece[], level: PieceContext['level'], name: string): Made[] {
+  const made = kit.map((piece, i): Made => {
     const b = new MeshBuilder(level);
     put(b, piece, level, `${name}, piece ${i + 1}`);
     const mesh = b.build();
@@ -85,13 +96,37 @@ export function makeLook(kit: readonly LookPiece[], level: PieceContext['level']
     const place = placeOf(piece);
     const middle = xf.apply(place, [((min[0] + max[0]) / 2) * (piece.mirrored ? -1 : 1), (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]);
     const half = [0, 1, 2].map((r) => [0, 1, 2].reduce((s, c) => s + (Math.abs(place[r * 4 + c]!) * (max[c]! - min[c]!)) / 2, 0));
-    return { piece, place, mesh, middle, half, side: [0, 1, 2].map((c) => max[c]! - min[c]!).sort((p, q) => p - q)[1]! };
+    const [long, side] = [0, 1, 2].map((c) => max[c]! - min[c]!).sort((p, q) => q - p) as [number, number];
+    return { piece, place, mesh, middle, half, sides: [long, side] };
   });
-  const drawn = made.filter((m) => m.mesh.indices.length > 0);
+  return made.filter((m) => m.mesh.indices.length > 0);
+}
+
+/** The pieces that are large enough to be seen at the level. */
+function seenAt(level: PieceContext['level'], drawn: readonly Made[]): Made[] {
   const whole = Math.max(...[0, 1, 2].map((r) => Math.max(...drawn.map((m) => m.middle[r]! + m.half[r]!)) - Math.min(...drawn.map((m) => m.middle[r]! - m.half[r]!))));
+  return drawn.filter((m) => m.sides[1] >= SEEN[level] * whole);
+}
+
+/** What makes out a thing that is slender all over: its largest pieces, as the coarsest level that has any makes them. */
+function largestOf(kit: readonly LookPiece[], level: PieceContext['level'], name: string): Made[] {
+  for (const l of ([3, 2, 1, 0] as const).filter((x) => x <= level)) {
+    const drawn = piecesAt(kit, l, name);
+    const area = (m: Made): number => m.sides[0] * m.sides[1];
+    const most = Math.max(...drawn.map(area));
+    if (drawn.length > 0) return drawn.filter((m) => area(m) >= most / 2);
+  }
+  return [];
+}
+
+/**
+ * The meshes of a level of a look. `name` is what an error says first. A joint all of whose pieces are too fine for the level has
+ * none; the look as a whole always has one, or a mast would vanish from afar.
+ */
+export function makeLook(kit: readonly LookPiece[], level: PieceContext['level'], name: string): LookMesh[] {
+  const seen = seenAt(level, piecesAt(kit, level, name));
   const of = new Map<string, { joint: string | null; zone: string | null; b: MeshBuilder }>();
-  for (const { piece, place, mesh, side } of drawn) {
-    if (side < SEEN[level] * whole) continue;
+  for (const { piece, place, mesh } of seen.length > 0 ? seen : largestOf(kit, level, name)) {
     const [joint, zone] = [piece.on ?? null, piece.zone];
     const key = JSON.stringify([joint, zone]);
     let to = of.get(key);

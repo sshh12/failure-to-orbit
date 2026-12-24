@@ -17,6 +17,31 @@ const turnsLeft = (ring: readonly P2[], left: boolean): P2[] => (area2(ring) > 0
 const cross = (a: P2, b: P2, c: P2): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 const same = (a: P2, b: P2): boolean => a[0] === b[0] && a[1] === b[1];
 
+/** A ring without corners that the next repeats, as the first repeats the last where an outline is written closed. */
+function corners(ring: readonly P2[]): P2[] {
+  const out = ring.filter((p, i) => {
+    const q = ring[(i + 1) % ring.length]!;
+    return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-5;
+  });
+  if (out.length < 3) throw new Error('an outline needs three corners that lie apart');
+  return out;
+}
+
+/** Whether a ring lies inside another and touches none of its edges. */
+export function holds(outer: readonly P2[], inner: readonly P2[]): boolean {
+  const [x, y] = inner[0]!;
+  let inside = false;
+  for (let i = 0; i < outer.length; i++) {
+    const [a, b] = [outer[i]!, outer[(i + 1) % outer.length]!];
+    if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])) inside = !inside;
+    for (let j = 0; j < inner.length; j++) {
+      const [c, d] = [inner[j]!, inner[(j + 1) % inner.length]!];
+      if (cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0) return false;
+    }
+  }
+  return inside;
+}
+
 /** A ring without the corners that stand less than `off` out of the line of the others (Douglas and Peucker). */
 export function plainer(ring: readonly P2[], off: number): P2[] {
   if (off <= 0 || ring.length < 5) return [...ring];
@@ -191,7 +216,7 @@ export function slab(b: MeshBuilder, s: Slab, tag = 'slab'): void {
   const c = s.chamfer ?? 0;
   const tile = s.tile ?? Infinity;
   const cut = Number.isFinite(tile);
-  const ringOf = (r: readonly P2[], left: boolean): P2[] => turnsLeft(cut ? r.map((p): P2 => [onLine(p[0], tile), onLine(p[1], tile)]) : r, left);
+  const ringOf = (r: readonly P2[], left: boolean): P2[] => turnsLeft(corners(cut ? r.map((p): P2 => [onLine(p[0], tile), onLine(p[1], tile)]) : r), left);
   const rings = [ringOf(s.outline, true), ...(s.holes ?? []).map((h) => ringOf(h, false))];
   const marks = (s.marks ?? []).map((m) => ringOf(m, true));
   b.begin(true, tag);

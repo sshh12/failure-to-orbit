@@ -877,9 +877,17 @@ export function tube(b: MeshBuilder, path: Vec3Tuple[], radius: number | ((i: nu
   const frames: Vec3Tuple[] = [];
   const d0 = dirAt(0);
   let nx: Vec3Tuple = Math.abs(d0[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let before = d0;
   for (let k = 0; k < count; k++) {
     const dn = dirAt(k % n);
+    const turn = dot3(before, dn);
+    // After a right angle the normal's shadow may be nothing, or lie the other way round: there it is turned with the path.
+    if (turn < 0.1 && turn > -0.999) {
+      const axis = cross3(before, dn);
+      nx = add3(add3(scale3(nx, turn), cross3(axis, nx)), scale3(axis, dot3(axis, nx) / (1 + turn)));
+    }
     nx = norm3(sub3(nx, scale3(dn, dot3(nx, dn))));
+    before = dn;
     frames.push(nx);
   }
   // A closed path can come back twisted: spread the opposite rotation over the rows so the last row

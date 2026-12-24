@@ -24,8 +24,32 @@ const sizeOf = (m: LookMesh[]): [Vec3Tuple, Vec3Tuple] =>
   ([[Math.min, 'min'], [Math.max, 'max']] as const).map(([f, k]) => [0, 1, 2].map((a) => f(...m.map((x) => x.mesh.bounds[k][a]!)))) as [Vec3Tuple, Vec3Tuple];
 
 const SOUND = { badNormals: 0, badTangents: 0, degenerate: 0, leaks: [], flipped: 0, insideOut: [] };
+/** Triangles whose maps run against the tangent frame: light would fall into their relief from the wrong side. */
+function reliefTurned({ positions: P, normals: N, tangents: T, uvs: U, indices: I }: BuiltMesh): number {
+  let bad = 0;
+  for (let i = 0; i < I.length; i += 3) {
+    const [a, b, c] = [I[i]!, I[i + 1]!, I[i + 2]!];
+    const [u1, v1, u2, v2] = [U[b * 2]! - U[a * 2]!, U[b * 2 + 1]! - U[a * 2 + 1]!, U[c * 2]! - U[a * 2]!, U[c * 2 + 1]! - U[a * 2 + 1]!];
+    const det = u1 * v2 - u2 * v1;
+    const sum = (A: Float32Array, size: number, k: number): number => A[a * size + k]! + A[b * size + k]! + A[c * size + k]!;
+    const [n, t] = [[0, 1, 2].map((k) => sum(N, 3, k)), [0, 1, 2].map((k) => sum(T, 4, k))] as [Vec3Tuple, Vec3Tuple];
+    const w = T[a * 4 + 3]!;
+    const across: Vec3Tuple = [(n[1] * t[2] - n[2] * t[1]) * w, (n[2] * t[0] - n[0] * t[2]) * w, (n[0] * t[1] - n[1] * t[0]) * w];
+    let [alongU, alongV] = [0, 0];
+    for (let k = 0; k < 3; k++) {
+      const [p, q] = [P[b * 3 + k]! - P[a * 3 + k]!, P[c * 3 + k]! - P[a * 3 + k]!];
+      alongU += ((p * v2 - q * v1) / det) * t[k]!;
+      alongV += ((q * u1 - p * u2) / det) * across[k]!;
+    }
+    if (!(alongU > 0 && alongV > 0)) bad++;
+  }
+  return bad;
+}
 function expectSound(meshes: LookMesh[], what: string): void {
-  for (const { joint, mesh } of meshes) expect(checkMesh(mesh), `${what} ${joint ?? ''}`).toMatchObject(SOUND);
+  for (const { joint, mesh } of meshes) {
+    expect(checkMesh(mesh), `${what} ${joint ?? ''}`).toMatchObject(SOUND);
+    expect(reliefTurned(mesh), `${what} ${joint ?? ''}: relief`).toBe(0);
+  }
 }
 /** Area of the faces of a material that look along `n`. */
 function areaOf(m: BuiltMesh, material: string, n: Vec3Tuple): number {
@@ -76,6 +100,12 @@ describe('pieces of bodies', () => {
     ['wheel', { radius: 0.6, width: 0.4, tread: 'mesh' }],
     ['wheel', { radius: 0.4, width: 0.2, tread: 'slick' }],
     ['strut', { length: 1.5, radius: 0.1, stroke: 0.5 }],
+    ['tube', { radius: 0.04, path: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 0]] }],
+    ['tube', { radius: 0.04, bend: 0.2, path: [[0, 0, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]] }],
+    ['tube', { radius: 0.1, path: [[0, 0, 0], [0, 0, 2], [1, 0, 2], [1, 0, 0], [0, 0, 0]] }],
+    ['tube', { radius: 0.1, path: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] }],
+    ['tube', { radius: 0.1, path: [[0, 0, 0], [2, 0, 0], [1, 0, 1.7], [0, 0, 0]] }],
+    ['tube', { radius: 0.1, path: [[0, 0, 0], [1, 0, 0], [1, 0.6, 0], [1, 0.6, 1], [0, 0, 0]] }],
     ['ring-tube', { radius: 0.5, tube: 0.05, axis: [1, 1, 0] }],
     ['prism', { outline: [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]], height: 0.4, chamfer: 0.05 }],
     ['canopy', { sections: [[0, 0.3, 0, 0.1, 2], [1, 0.5, 0, 0.8, 2], [2.5, 0.2, 0, 0.1, 2]] }],
@@ -90,7 +120,7 @@ describe('pieces of bodies', () => {
   it.each(every)('%s %# is whole at every level', (piece, args) => {
     for (const level of LEVELS) {
       const meshes = make([{ piece, material: 'steel', args, mirror: true, at: [-3, 0, 0], rotDeg: [10, 20, 30] }], level);
-      if (level < 2) expect(count(meshes)).toBeGreaterThan(0);
+      expect(count(meshes)).toBeGreaterThan(0);
       expectSound(meshes, `${piece} at level ${level}`);
     }
   });
@@ -99,6 +129,45 @@ describe('pieces of bodies', () => {
     const { min, max } = one('loft', { smooth: 1, sections: [[-3, 0.2, 0, 1, 2], [-2.5, 1, 0, 2, 4], [2.5, 1, 0, 2, 4], [3, 0.2, 0, 1, 2]] }).bounds;
     [-1, -3, 0].forEach((x, a) => expect(min[a]).toBeCloseTo(x, 3));
     [1, 3, 2].forEach((x, a) => expect(max[a]).toBeCloseTo(x, 3));
+  });
+
+  it('a frame of tube is as wide as its path and the tube, and as thick at its corners as between them', () => {
+    const path = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0], [0, 0, 0]];
+    for (const bend of [0, 0.2]) {
+      const { positions, bounds } = one('tube', { radius: 0.04, bend, path });
+      [-0.04, -0.04].forEach((x, a) => expect(bounds.min[a]).toBeCloseTo(x, 2));
+      [2.04, 1.04].forEach((x, a) => expect(bounds.max[a]).toBeCloseTo(x, 2));
+      // Every ring round the path is 0.08 m across, those of the corners too.
+      for (let i = 0; i < positions.length / 3; i += 13) {
+        const [p, q] = [i, i + 6].map((k) => [0, 1, 2].map((a) => positions[k * 3 + a]!));
+        expect(Math.hypot(...p!.map((x, a) => x - q![a]!))).toBeCloseTo(0.08, 4);
+      }
+    }
+    const [sharp, wide] = [0, 0.2].map((bend) => Math.max(...[...one('tube', { radius: 0.04, bend, path }).positions].flatMap((x, i, p) => (i % 3 === 0 ? [x + p[i + 1]!] : []))));
+    expect(wide).toBeLessThan(sharp! - 0.05);
+  });
+
+  it('a mast, or a frame of nothing but rods, is still there from afar', () => {
+    const [mast] = make([{ piece: 'truss', material: 'steel', args: { length: 30, side: 1.2, bays: 20 } }], 3);
+    expect(mast!.mesh.bounds.max[1]).toBeCloseTo(30, 1);
+    const legs = make([{ piece: 'strut', material: 'steel', at: [-2, 0, 0], mirror: true, args: { length: 12, radius: 0.05 } }, { piece: 'box', material: 'steel', args: { size: [0.1, 0.1, 0.1] } }], 3);
+    expect(sizeOf(legs)[1][0] - sizeOf(legs)[0][0]).toBeGreaterThan(4);
+  });
+
+  it('an outline may be written closed, and one of less than three corners is refused', () => {
+    const args = { height: 0.2, chamfer: 0.03 };
+    const [open, closed] = [square, [...square, square[0]]].map((outline) => one('prism', { ...args, outline }));
+    expect(closed!.positions).toEqual(open!.positions);
+    expect(() => one('prism', { ...args, outline: [[0, 0], [1, 0], [1, 0], [0, 0]] })).toThrow('three corners');
+  });
+
+  it('a lift close to the bent side of a deck is there at every level', () => {
+    const outline = [[-38, 0], [38, 0], [39, 40], [38, 80], [-38, 80]];
+    for (const level of LEVELS) {
+      const deck = one('deck', { outline, holes: [[[20, 20], [38.2, 20], [38.2, 45], [20, 45]]], thick: 1 }, {}, level);
+      expect(checkMesh(deck)).toMatchObject(SOUND);
+      expect(areaOf(deck, 'steel', [0, 0, 1])).toBeCloseTo(76.5 * 80 - 18.2 * 25, 1);
+    }
   });
 
   it('a flap closes the wing it is cut from', () => {
