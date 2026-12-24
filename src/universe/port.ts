@@ -10,12 +10,13 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { UniverseRules } from '@/core/contracts/net';
 import type { Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies/bodySystem';
+import type { Vessel } from '@/sim/vessel';
 import type { ClockRec, IslandRec, PilotRec, VesselRec } from './records';
 import type { RestingRows } from './resting';
 import { Universe, type HeldUniverse, type HolderCalls } from './universe';
 
 /** A record as a host reads it: read-only to any depth. What a host has to say of one is a call of the port. */
-export type Seen<T> = T extends (...args: never[]) => unknown
+export type Seen<T> = T extends string | ((...args: never[]) => unknown)
   ? T
   : T extends ReadonlyMap<infer K, infer V>
     ? ReadonlyMap<K, Seen<V>>
@@ -118,8 +119,8 @@ interface DirectoryPortRecordCalls {
   stateAt(rec: PortVessel, tick: number): { r: Vec3; v: Vec3; bodyId: string } | null;
   /** State of a coasting row at `tick` in BCI of its body; null when it is not computed there. */
   localState(rec: PortVessel, tick: number): { bodyId: string; r: Vec3; v: Vec3 } | null;
-  /** Owners of the owned craft of a row. */
-  ownersOf(rec: PortVessel): string[];
+  /** The accounts behind the owned craft of a row, or of a vessel that is gone. */
+  ownersOf(rec: Pick<PortVessel, 'crafts'> | Pick<Vessel, 'crafts'>): string[];
   /** The tick the members of a clock are at for every interaction: its committed tick (U7). */
   tickOf(clock: PortClock): number;
 }

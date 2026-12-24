@@ -42,7 +42,7 @@ export function keepRange(host: HostImpl, h: HostedIsland, lookedAt: number): vo
     // this instant with its body, AND NO LONGER A THREAT TO THE PAD (`threatensPad`). (About another body than its pad's it has
     // left the pad by any measure.)
     if (row.pad !== null) {
-      const armed = u.pilotsAboard(id).some((p) => (island.seatOf(p.accountId)?.controls.throttle ?? 0) > 0);
+      const armed = u.pilotsAboard(id).some((p) => (island.seatOf(p.principal)?.controls.throttle ?? 0) > 0);
       const burning = row.liftoffTick !== null || anyEngineBurning(island.member(id)!.vessel);
       if (armed || burning || u.padCounting(id)) u.padAction(id, island.tick, armed, burning, second);
       const pad = u.padPoints().get(row.pad);

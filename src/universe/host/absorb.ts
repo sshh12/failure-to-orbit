@@ -228,9 +228,9 @@ export function followParting(host: HostImpl, h: HostedIsland, wholeId: string, 
   for (const p of pieces) if (p.craftIds.length === 1) p.singleVesselId = p.vesselId;
   const seats: [string, string][] = [];
   for (const p of u.pilotsAboard(wholeId, true)) {
-    const seat = island.seatOf(p.accountId);
+    const seat = island.seatOf(p.principal);
     const craftId = seat ? members.find((m) => m.vessel.id === seat.vesselId)?.vessel.crafts[0]?.craftId : undefined;
-    if (craftId !== undefined) seats.push([p.accountId, craftId]);
+    if (craftId !== undefined) seats.push([p.principal, craftId]);
   }
   const rows = u.holder.parted(h.id, wholeId, pieces, seats, ended, tick, epochOf(host, h.id));
   if (rows.length !== pieces.length) {

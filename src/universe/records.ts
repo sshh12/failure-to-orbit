@@ -6,11 +6,13 @@
  * only while somebody needs it (`Universe.chains`), it is on no clock and it has no timer.
  */
 import type { BodyId, VehicleId } from '@/core/contracts/defs';
+import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { CensusKind, ClockKind, TimeLimit, TimeOffer, TimeProposal } from '@/core/contracts/net';
 import { TICKS_PER_SECOND } from '@/core/contracts/net';
 import type { CraftRow, HolderRef, RemovalReason, ShipEnd, VesselStatus } from '@/core/contracts/universe';
 import type { IslandInput, ReservationState } from '@/sim/island';
 import type { Footing } from './footprint';
+import type { Principal } from './principal';
 
 /** Ticks per second, and conversions of the rules' seconds. */
 export const TPS = TICKS_PER_SECOND;
@@ -23,10 +25,10 @@ export const msOf = (seconds: number): number => Math.round(seconds * 1000);
  * whatever is done to "each island of the clock" or "each clock" in turn is done in this order, in both.
  */
 export const byId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-export const byAccount = <T extends { accountId: string }>(a: T, b: T): number => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0);
+export const byPrincipal = <T extends { principal: PrincipalId }>(a: T, b: T): number => (a.principal < b.principal ? -1 : a.principal > b.principal ? 1 : 0);
 export const byVessel = <T extends { vesselId: string }>(a: T, b: T): number => (a.vesselId < b.vesselId ? -1 : a.vesselId > b.vesselId ? 1 : 0);
 
-/** The account id directory decisions are stamped with as island inputs: it sorts before every account. */
+/** Who directory decisions are stamped with as island inputs: it sorts before every principal. (`IslandInput.accountId` names who acts, a principal.) */
 export const DIRECTORY_ACCOUNT = '';
 
 export type Craft = CraftRow;
@@ -321,7 +323,8 @@ export class VesselRec {
 
 /** A member of a clock. */
 export interface MemberRec {
-  accountId: string;
+  principal: PrincipalId;
+  accountId: AccountId;
   vesselId: string;
   /** Bound to the rate (party, one assembly with another pilot, the live or a cohort clock); else a guest. */
   bound: boolean;
@@ -334,8 +337,10 @@ export interface MemberRec {
 
 /** An open proposal on a clock (U6, U9) with who has answered. */
 export interface ProposalRec extends TimeProposal {
-  accepted: Set<string>;
-  declined: Set<string>;
+  /** Who of the account asks. */
+  from: PrincipalId;
+  accepted: Set<PrincipalId>;
+  declined: Set<PrincipalId>;
   /** The visitor's vessel an advance is asked for. */
   forVesselId: string | null;
   /** The ship whose pilots are asked, on a clock they share with everybody (the live clock, a cohort): they leave it together or not at all. Null: the bound members of the clock. */
@@ -352,17 +357,17 @@ export interface ClockRec {
   untilTick: number | null;
   limitedBy: TimeLimit | null;
   /** Private: the one pilot who made it. */
-  hostAccountId: string | null;
+  host: PrincipalId | null;
   /** Cohort: the lead over the live clock, ticks. */
   leadTicks: number;
   /** The rate its host or its bound members ask for; `rate` is what the situation allows of it. */
   requestedRate: number;
-  members: Map<string, MemberRec>;
+  members: Map<PrincipalId, MemberRec>;
   /** Every vessel on the clock or paced by it. */
   vessels: Set<string>;
   proposals: ProposalRec[];
-  /** Accounts that explicitly accepted the request in force (the carry limit of 5.2 exempts their craft). */
-  acceptedBy: Set<string>;
+  /** Who explicitly accepted the request in force (the carry limit of 5.2 exempts the craft of their accounts). */
+  acceptedBy: Set<PrincipalId>;
   /** Tick the last screening of U10 cleared the clock to; null = not screened (at or below the physics warp). */
   clearedTo: number | null;
   /** A tick the pilot asked to warp to (`warpTo`), or the meeting tick; the clock stops there. */
@@ -445,13 +450,13 @@ export interface IslandRec {
 
 /** An account as the directory keeps it. */
 export interface AccountRec {
-  id: string;
+  id: AccountId;
   callsign: string;
   sessions: number;
   lastSessionWallMs: number;
   /** Accounts linked with this one (a party), and the pilot whose proposals are accepted automatically. */
-  links: Set<string>;
-  follow: string | null;
+  links: Set<AccountId>;
+  follow: AccountId | null;
   /** Rate limits (26): up-times of the last `Time` messages, of the last proposal, and cooldowns by key. */
   timeMessageUpMs: number[];
   /** 26, `limits.replanCpuBudget`: what the account's time requests took of the directory's CPU, each with the up-time it was spent at (one window of them). Transient. */
@@ -482,10 +487,11 @@ export interface AccountRec {
  */
 export type MovedShip = import('@/core/contracts/net').MovedShip;
 
-/** The session of an account: at most one (a second one takes the first over). */
-export interface PilotRec {
-  accountId: string;
+/** Somebody who can take a seat: the session of an account, at most one of it (a second one takes the first over), or one of its goals. */
+export interface PilotRec extends Principal {
   sessionId: string;
+  /** A goal's own account of what it asked of time (`principal.askedOf`); absent: the account's. */
+  asked?: Pick<AccountRec, 'timeMessageUpMs' | 'cpuSpent' | 'timeClimb' | 'lastProposalUpMs'>;
   /** The session that last sat down at the levers of the seat; another one of the account (a second page, in its menu) has the link and not the levers (`sessions.hasHands`). Absent: never seated. */
   handsOf?: string;
   connected: boolean;
@@ -520,8 +526,8 @@ export interface PilotRec {
 
 /** An open question of one pilot to another: to link, to meet at a tick (`meetTick`), or to come to the asker's time (`invite`). */
 export interface PendingPrompt {
-  from: string;
-  to: string;
+  from: AccountId;
+  to: AccountId;
   meetTick: number | null;
   /** Up-time it lapses at. */
   untilUpMs: number;
@@ -559,7 +565,8 @@ export type PadPoint = Readonly<Pick<PadRec, 'bodyId' | 'latitude' | 'longitude'
 
 /** A launch request that waits for a pad (the visible launch queue of 5.9). */
 export interface QueueEntry {
-  accountId: string;
+  principal: PrincipalId;
+  accountId: AccountId;
   reqId: number;
   request: import('@/core/contracts/session').SpawnRequest;
   facts: VehicleFacts;
@@ -586,7 +593,11 @@ export interface QueueEntry {
 
 export type NoticeKind = 'departure' | 'arrival' | 'clearing' | 'keepOut' | 'range' | 'info' | 'inconsistency' | 'behind' | 'invite';
 
-/** Everything the directory hands to its host besides the answer of the call: in the order it happened. */
+/**
+ * Everything the directory hands to its host besides the answer of the call: in the order it happened. The `accountId` of a
+ * seat, a prompt, an offer or an answer names who it is for, a principal: what a goal is told is not its owner's to read. A
+ * notice is for accounts.
+ */
 export type Effect =
   /** A stamped, journaled input of an island (reservation results, timers, removals, merge ticks, rates, destructs, seats). */
   | { kind: 'islandInput'; islandId: string; input: IslandInput }
@@ -627,15 +638,15 @@ export type Effect =
    */
   | { kind: 'towed'; vesselId: string; from: { latitude: number; longitude: number }; to: { latitude: number; longitude: number }; tick: number }
   | { kind: 'clock'; clockId: string }
-  | { kind: 'offer'; accountId: string; vesselId: string | null; offers: TimeOffer[]; text: string }
-  | { kind: 'notice'; accountIds: string[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }
+  | { kind: 'offer'; accountId: PrincipalId; vesselId: string | null; offers: TimeOffer[]; text: string }
+  | { kind: 'notice'; accountIds: AccountId[]; notice: NoticeKind; text: string; vesselIds: string[]; untilUpMs: number | null }
   | { kind: 'removed'; vesselId: string; reason: RemovalReason; tick: number | null }
   /** A ship ended at `tick`, in the island that held it: its vessel was removed, or nothing that is left of it can be flown (`UniverseCore.shipEnded`). `name`: as everybody reads it, with whose it was. */
   | { kind: 'shipEnded'; vesselId: string; name: string; ownerId: string | null; reason: ShipEnd; tick: number }
   | { kind: 'census'; vesselId: string }
-  | { kind: 'seat'; accountId: string; vesselId: string | null; clockId: string | null }
-  | { kind: 'prompt'; accountId: string; proposalId: string; clockId: string }
-  | { kind: 'padReleased'; accountId: string | null; siteId: string; padId: string; reason: 'cleared' | 'rolledBack' | 'safed' }
+  | { kind: 'seat'; accountId: PrincipalId; vesselId: string | null; clockId: string | null }
+  | { kind: 'prompt'; accountId: PrincipalId; proposalId: string; clockId: string }
+  | { kind: 'padReleased'; accountId: PrincipalId | null; siteId: string; padId: string; reason: 'cleared' | 'rolledBack' | 'safed' }
   /**
    * A PAD IS BOOKED FOR A LAUNCH AND ITS GROUND IS TO BE MADE READY (a directory
    * whose host warms a pad's ground, `UniverseDeps.warmsPads`): the host warms the collision surface under the pad
@@ -644,8 +655,8 @@ export type Effect =
    * `latitude`, `longitude` in radians, `altitude` in metres, as `PadRec`.
    */
   | { kind: 'padWarm'; siteId: string; padId: string; bodyId: string; latitude: number; longitude: number; altitude: number }
-  | { kind: 'spawnQueued'; accountId: string; reqId: number; position: number; etaSeconds: number; padClass: 'light' | 'medium' | 'heavy'; /** Why the estimate is longer than the plain plan, or than what was told before (lead decision F12); null while it is the planned one. */ reason: import('@/core/contracts/net').LaunchDelay | null }
-  | { kind: 'seatResult'; accountId: string; reqId: number; ok: boolean; vesselId: string | null; clockId: string | null; reason: string | null }
+  | { kind: 'spawnQueued'; accountId: PrincipalId; reqId: number; position: number; etaSeconds: number; padClass: 'light' | 'medium' | 'heavy'; /** Why the estimate is longer than the plain plan, or than what was told before (lead decision F12); null while it is the planned one. */ reason: import('@/core/contracts/net').LaunchDelay | null }
+  | { kind: 'seatResult'; accountId: PrincipalId; reqId: number; ok: boolean; vesselId: string | null; clockId: string | null; reason: string | null }
   | { kind: 'log'; what: string; detail: string };
 
 /** A refusal of a time request with its reason and, where one exists, the alternative (U8). */

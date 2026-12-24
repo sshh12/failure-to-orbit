@@ -28,8 +28,12 @@ export function timerKind<A extends TimerArg[]>(kind: string, due: (u: UniverseC
   return kind;
 }
 
-/** Whether a sleeping server gets up for a timer of `kind`. */
-export const timerWakes = (kind: string): boolean => kinds.get(kind)?.wakes ?? true;
+/** Whether a sleeping server gets up for a timer of `kind`: every kind has said so itself. */
+export function timerWakes(kind: string): boolean {
+  const known = kinds.get(kind);
+  if (!known) throw new Error(`universe: a timer of the unknown kind "${kind}"`);
+  return known.wakes;
+}
 
 /** Do what a timer of `kind` does. Throws for a kind no loaded module named (a store written by another build). */
 export function timerDue(u: UniverseCore, kind: string, args: readonly TimerArg[]): void {

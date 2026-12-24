@@ -18,6 +18,7 @@
  * Time bases (U19): a TICK is 1/120 s of universe time; UP-TIME is in milliseconds; WALL time
  * is in milliseconds since the Unix epoch. "No such tick" is null, never Infinity (the JSON rule of net.ts).
  */
+import type { Access } from './assembly';
 import type { BodyId, VehicleId } from './defs';
 import type { CensusKind, ClockKind, ClockState, PadClass, ShipDamage } from './net';
 import { TICKS_PER_SECOND } from './net';
@@ -131,6 +132,10 @@ export interface CraftRow {
   joinedTick: number;
   /** `ShipRecord.damaged`; absent: nothing broke it since its owner last sat in it. */
   damaged?: ShipDamage;
+  /** What its owner lets others do with it; absent: what its vehicle or its kind says (`DEFAULT_ACCESS`). */
+  access?: Access;
+  /** The account whose quota it counts for, where that is not its owner: what is given to a crew. */
+  placedBy?: string;
 }
 
 /** The state of a row at its head: on a conic about a body, or at rest on one. */

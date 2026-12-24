@@ -10,6 +10,7 @@
 import { conicFromState } from '@/core/math/conic';
 import { propagate } from '@/sim/orbit';
 import { TICK_FOR_EVER, conicsApart, patchBand, screenChain, type ChainPatch, type ForecastChain, type ScreenCounters, type ScreenHit, type ScreenObject } from '@/sim/orbit/conjunction';
+import { partyOf } from './access';
 import { committedTick, limit, scheduleTick } from './clock';
 import { rearmClock } from './clockPlan';
 import type { UniverseCore } from './core';
@@ -279,12 +280,7 @@ export function screenAgainstClock(u: UniverseCore, mover: VesselRec, clock: Clo
 export function screenClock(u: UniverseCore, clock: ClockRec, fromTick: number, toTick: number): { first: (ScreenHit & { moverId: string }) | null; computedTo: number } {
   let first: (ScreenHit & { moverId: string }) | null = null;
   let computedTo = toTick;
-  const exempt = new Set<string>();
-  for (const m of clock.members.values()) {
-    exempt.add(m.accountId);
-    const a = u.accounts.get(m.accountId);
-    if (a) for (const other of a.links) if (u.accounts.get(other)?.links.has(m.accountId)) exempt.add(other);
-  }
+  const exempt = new Set([...clock.members.values()].flatMap((m) => [...partyOf(u, m.accountId)]));
   for (const id of [...clock.vessels].sort()) {
     const rec = u.vessels.get(id);
     if (!rec || rec.landed || rec.status === 'tombstone' || rec.status === 'passive') continue;
@@ -310,7 +306,7 @@ export function rescreenAgainst(u: UniverseCore, rec: VesselRec): void {
     const now = committedTick(clock, u.up, u.rules);
     const until = Math.min(clock.clearedTo, clock.untilTick ?? clock.clearedTo);
     if (until <= now || rec.headTick > until) continue;
-    const exempt = new Set<string>(clock.members.keys());
+    const exempt = new Set([...clock.members.values()].map((m) => m.accountId));
     const w = solidWindow(u, rec, exempt, until);
     const chain = u.chainOf(rec, Math.min(until, w.toTick));
     if (!chain) continue;

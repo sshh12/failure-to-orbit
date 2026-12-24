@@ -191,7 +191,7 @@ export class Universe extends UniverseCore {
     if (down > 0) noteOutage(this, from, from + down);
     this.resume(scheduleTick(this.live, this.up), buildChanged);
     holdForPilots(this);
-    for (const accountId of [...this.pilots.keys()].sort()) socketLost(this, accountId, true);
+    for (const who of [...this.pilots.keys()].sort()) socketLost(this, who, true);
     this.awaiting = true;
     return this.done(down);
   }

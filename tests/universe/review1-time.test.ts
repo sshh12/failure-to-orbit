@@ -165,7 +165,7 @@ describe('review 1, finding 7: only who is bound holds a rate', () => {
     // gus was carried to hal's tick and is on a private clock of his own there, no faster than low orbit allows.
     const own = rg.u.clocks.get(rg.u.pilots.get('gus')!.clockId!)!;
     expect(own.id).not.toBe(clock.id);
-    expect(own.hostAccountId).toBe('gus');
+    expect(own.host).toBe('gus');
     expect(own.rate).toBeLessThanOrEqual(100);
     expect(own.limitedBy === null || own.limitedBy.kind === 'altitude').toBe(true);
     expect(rg.u.vessel('low')!.status === 'attended' || rg.u.vessel('low')!.status === 'cruising').toBe(true);

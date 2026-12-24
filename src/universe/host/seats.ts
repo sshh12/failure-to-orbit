@@ -62,18 +62,18 @@ export function seatsOf(host: HostImpl, island: Island, vesselId: string): Carri
   // (The craft of the vessel's helm: a seat in it is given again as it was given, naming no craft.)
   const helmCraft = m ? (m.vessel.crafts[m.vessel.helm.craft]?.craftId ?? null) : null;
   for (const p of host.u.pilotsAboard(vesselId, true)) {
-    const seat = island.seatOf(p.accountId);
+    const seat = island.seatOf(p.principal);
     if (!seat) {
       // A SEAT THE DIRECTORY GAVE THAT THE ISLAND HOLDS IN ITS QUEUE (stamped for a later tick) TRAVELS WITH THE VESSEL: the queued
       // input stays with the island the vessel leaves and is never applied there. In the craft the directory chose
       // (`PilotRec.seatCraft`).
       if (p.holding) continue;
-      out.push({ accountId: p.accountId, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}) });
+      out.push({ accountId: p.principal, helm: false, controls: { ...NEUTRAL_CONTROLS, translate: { ...NEUTRAL_CONTROLS.translate } }, sasHold: null, reference: 'surface', ...(p.seatCraft !== undefined ? { craftId: p.seatCraft } : {}) });
       continue;
     }
     if (seat.vesselId !== vesselId) continue;
     const own = seat.craftId !== null && seat.craftId !== helmCraft ? { craftId: seat.craftId } : {};
-    out.push({ accountId: p.accountId, helm: p.accountId === helm, controls: { ...seat.controls, translate: { ...seat.controls.translate } }, sasHold: seat.sasHold ? { ...seat.sasHold } : null, reference: seat.reference, ...own });
+    out.push({ accountId: p.principal, helm: p.principal === helm, controls: { ...seat.controls, translate: { ...seat.controls.translate } }, sasHold: seat.sasHold ? { ...seat.sasHold } : null, reference: seat.reference, ...own });
   }
   return out;
 }
@@ -110,12 +110,12 @@ export function reseat(host: HostImpl, h: HostedIsland, vesselId: string, seats:
 export function seatsFollow(host: HostImpl, h: HostedIsland, arrivals: AdvanceReport['arrivals']): void {
   const from = new Map(arrivals.map((a) => [a.vesselId, a.fromVesselId] as const));
   for (const p of host.u.pilots.values()) {
-    const seat = p.vesselId !== null ? h.island.seatOf(p.accountId) : null;
+    const seat = p.vesselId !== null ? h.island.seatOf(p.principal) : null;
     if (!seat || seat.vesselId === p.vesselId) continue;
     // (Only from the vessel the piece came from: a pilot who asked for another ship is where the directory says.)
     let id: string | undefined = seat.vesselId;
     for (let n = 0; n < arrivals.length && id !== undefined && id !== p.vesselId; n++) id = from.get(id);
-    if (id === p.vesselId) host.u.holder.seatFollows(h.id, p.accountId, seat.vesselId, epochOf(host, h.id));
+    if (id === p.vesselId) host.u.holder.seatFollows(h.id, p.principal, seat.vesselId, epochOf(host, h.id));
   }
 }
 

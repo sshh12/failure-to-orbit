@@ -529,12 +529,12 @@ function invariants(m: Model): void {
       if (tick > carry.tick) fail(`clock ${clock.id} runs at ${clock.rate}x and stands ${Math.round((tick - carry.tick) / TPS)} s past its carry limit (${who})`);
     }
     for (const m2 of clock.members.values()) {
-      const p = u.pilots.get(m2.accountId);
+      const p = u.pilots.get(m2.principal);
       if (!p || p.clockId !== clock.id) fail(`${m2.accountId} is a member of ${clock.id} and sits on ${p?.clockId}`);
     }
   }
   for (const p of u.pilots.values()) {
-    if (p.clockId !== null && !u.clocks.get(p.clockId)?.members.has(p.accountId)) fail(`${p.accountId} sits on ${p.clockId}, which does not list it`);
+    if (p.clockId !== null && !u.clocks.get(p.clockId)?.members.has(p.principal)) fail(`${p.accountId} sits on ${p.clockId}, which does not list it`);
     // THE ONE FACT OF A SEAT (review 3, findings 4 and 7): not "sits in X, which is gone" through the lineage - a seat in a
     // tombstone and a seated pilot on no clock passed it. The row she sits in is the row itself; a seated pilot is on a clock.
     if (p.vesselId !== null) {

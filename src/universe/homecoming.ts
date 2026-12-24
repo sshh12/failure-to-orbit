@@ -16,21 +16,23 @@
  * more: a parked lander is part of everybody's present again, not a hole in it until the live clock gets there. What is
  * kept there by something in its way is tried again, ever more rarely, for as long as she is online.
  */
+import type { AccountId } from '@/core/contracts/ids';
 import type { Vec3 } from '@/core/math/vec3';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { orbitClearForEver, screenChain, type ScreenHit, type ScreenObject } from '@/sim/orbit/conjunction';
 import { spanText } from '@/core/spans';
+import { linked, partyOf } from './access';
 import { dropCopies } from './claims';
-import { arrivalConcerns, dropClockIfEmpty, linkedBoth, localState, mayLeave, planClock, rebind, settle, shipText } from './clockPlan';
+import { arrivalConcerns, dropClockIfEmpty, localState, mayLeave, planClock, rebind, settle, shipText } from './clockPlan';
 import type { UniverseCore } from './core';
 import { repaceFrom } from './fates';
 import { groundBetween, roomBetween } from './footprint';
 import { appeared, handOver, joinDistance, toPassive } from './islands';
 import { hasCraft } from './kinds';
+import { sessionOf } from './principal';
 import { TPS, VesselRec, ticksOf, type ClockRec, type PilotRec, type TimeAnswer } from './records';
 import { screenAgainstClock } from './screening';
 import { strikeAcceptance, takeSeat } from './sessions';
-import { partyOf } from './solid';
 import { timerKind } from './timers';
 
 const refuse = (reason: string): TimeAnswer => ({ ok: false, reason });
@@ -51,8 +53,8 @@ function homeOf(u: UniverseCore, rec: VesselRec, tick: number): Home | null {
   return { coast: { r: { ...then.r }, v: { ...then.v } } };
 }
 
-/** `accountId` is one of `company`, or linked with one of them. */
-const ofCompany = (u: UniverseCore, company: readonly string[], accountId: string): boolean => company.some((a) => a === accountId || linkedBoth(u, a, accountId));
+/** An account is one of `company`, or linked with one of them. */
+const ofCompany = (u: UniverseCore, company: readonly AccountId[], accountId: AccountId): boolean => company.some((a) => linked(u, a, accountId));
 
 /**
  * The parked ships near `probe` over [fromTick, toTick] that an island has hold of. No screening counts them, and they are here
@@ -182,7 +184,7 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec:
   const no = mayComeHome(u, pilot, clock, rec, tick);
   if (no) return no;
   const aboard = crewOf(u, pilot, rec);
-  const stay = clock.kind === 'cohort' ? [] : [...clock.members.keys()].filter((id) => !aboard.some((p) => p.accountId === id)).sort();
+  const stay = clock.kind === 'cohort' ? [] : [...new Set([...clock.members.values()].map((m) => m.accountId))].filter((id) => !aboard.some((p) => p.accountId === id)).sort();
   // Parked where it is (a pilot at hold has parked it already).
   if (rec.status !== 'passive') {
     settle(u, rec, tick);
@@ -198,8 +200,8 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec:
     }
   }
   for (const p of aboard) {
-    strikeAcceptance(u, clock, p.accountId);
-    clock.members.delete(p.accountId);
+    strikeAcceptance(u, clock, p.principal);
+    clock.members.delete(p.principal);
   }
   if (!rec.landed) cameFromOrbit(u, pilot.accountId);
   // (A ship at hold whose moment the live clock has passed is in the present as it is: only its pilot was not.)
@@ -214,7 +216,7 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec:
       dropClockIfEmpty(u, clock);
     }
   }
-  const names = aboard.map((p) => u.callsignOf(p.accountId)).join(' and ');
+  const names = [...new Set(aboard.map((p) => u.callsignOf(p.accountId)))].join(' and ');
   const untilUpMs = u.up + u.rules.time.departureNoticeTime * 1000;
   if (stay.length > 0) u.effect({ kind: 'notice', accountIds: stay, notice: 'departure', text: `${names} went home to the live clock`, vesselIds: [rec.id], untilUpMs });
   if (meets.length > 0) u.effect({ kind: 'notice', accountIds: meets, notice: 'arrival', text: `${names} ${aboard.length > 1 ? 'have' : 'has'} joined your time`, vesselIds: [rec.id], untilUpMs });
@@ -225,7 +227,7 @@ export function comeHome(u: UniverseCore, pilot: PilotRec, clock: ClockRec, rec:
 // ------------------------------------------------------------------------------ what a pilot leaves behind
 
 /** What the account and those linked with it have parked ahead of the live clock, with nobody aboard and nobody of its owners' ahead who may be on the way to it. By id. */
-function leftAhead(u: UniverseCore, accountId: string): VesselRec[] {
+function leftAhead(u: UniverseCore, accountId: AccountId): VesselRec[] {
   const live = u.liveTick();
   const ids = new Set<string>();
   for (const owner of partyOf(u, accountId)) for (const id of u.owned.get(owner) ?? []) ids.add(id);
@@ -243,14 +245,14 @@ function leftAhead(u: UniverseCore, accountId: string): VesselRec[] {
         if (clock && u.tickOf(clock) > live) for (const friend of partyOf(u, p.accountId)) ahead.add(friend);
       }
     }
-    if (u.pilotsAboard(id, true).length > 0 || rec.crafts.some((c) => c.ownerId !== null && ahead!.has(c.ownerId))) continue;
+    if (u.pilotsAboard(id, true).length > 0 || u.ownersOf(rec).some((o) => ahead!.has(o))) continue;
     out.push(rec);
   }
   return out;
 }
 
 /** What the account left ahead of the live clock comes home before the directory does anything later. */
-export function sendHome(u: UniverseCore, accountId: string): void {
+export function sendHome(u: UniverseCore, accountId: AccountId): void {
   if (leftAhead(u, accountId).length > 0) u.arm(`home:${accountId}`, u.up, SEND_HOME, accountId, null, u.rules.time.homeInterval * 1000);
 }
 
@@ -281,10 +283,10 @@ const SEND_HOME = timerKind('sendHome', (u, accountId: string, after: string | n
   else {
     if (next && bring(next)) cameFromOrbit(u, accountId);
     if (orbiting.length > 1) again(u.rules.time.homeInterval * 1000, next!.id, waitMs);
-    else if (u.pilots.get(accountId)?.connected && leftAhead(u, accountId).some((r) => homeOf(u, r, r.headTick) !== null)) again(waitMs, null, Math.min(2 * waitMs, RETRY_AT_MOST));
+    else if (sessionOf(u, accountId)?.connected && leftAhead(u, accountId).some((r) => homeOf(u, r, r.headTick) !== null)) again(waitMs, null, Math.min(2 * waitMs, RETRY_AT_MOST));
   }
   for (const owner of new Set(came.flatMap((rec) => u.ownersOf(rec)))) {
-    if (!u.pilots.get(owner)?.connected) continue;
+    if (!sessionOf(u, owner)?.connected) continue;
     const ships = came.filter((rec) => u.ownersOf(rec).includes(owner) && hasCraft(u, rec));
     if (ships.length > 0) u.effect({ kind: 'notice', accountIds: [owner], notice: 'info', text: `Back in the present: ${ships.map((rec) => shipText(u, rec.id)).join(', ')}`, vesselIds: ships.map((rec) => rec.id), untilUpMs: null });
   }

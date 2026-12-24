@@ -11,11 +11,12 @@
  * A change of rate or of `untilTick` RE-ANCHORS the schedule at a tick and an up-time, so the schedule never
  * depends on when a timer was processed.
  */
+import type { AccountId, PrincipalId } from '@/core/contracts/ids';
 import type { ClockKind, ClockState, TimeLimit, UniverseRules } from '@/core/contracts/net';
 import { clockTickAt, clockUpMsAt } from '@/core/contracts/universe';
-import { msOf, type ClockRec, type MemberRec, type ProposalRec } from './records';
+import { byPrincipal, msOf, type ClockRec, type MemberRec, type ProposalRec } from './records';
 
-export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs: number, rate: number, hostAccountId: string | null): ClockRec {
+export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs: number, rate: number, host: PrincipalId | null): ClockRec {
   return {
     id,
     kind,
@@ -24,7 +25,7 @@ export function newClock(id: string, kind: ClockKind, tick0: number, anchorUpMs:
     rate,
     untilTick: null,
     limitedBy: null,
-    hostAccountId,
+    host,
     leadTicks: 0,
     requestedRate: rate,
     members: new Map(),
@@ -74,11 +75,11 @@ export function reanchor(c: ClockRec, upMs: number, tick: number, rate: number, 
 /** The members a proposal is put to, its author among them. */
 export const askedBy = (c: ClockRec, p: ProposalRec): MemberRec[] => [...c.members.values()].filter((m) => (p.ofVesselId !== null ? m.vesselId === p.ofVesselId : m.bound));
 
-/** The clock as it travels (`ClockState` of net.ts). Callsigns and idleness are filled by the caller. */
-export function clockState(c: ClockRec, callsignOf: (accountId: string) => string, idleOf: (accountId: string) => boolean): ClockState {
+/** The clock as it travels (`ClockState` of net.ts): a member for everybody who acts, so an owner beside a goal of theirs is there twice, with a ship each. Callsigns and idleness are filled by the caller. */
+export function clockState(c: ClockRec, callsignOf: (accountId: AccountId) => string, idleOf: (who: PrincipalId) => boolean): ClockState {
   const members = [...c.members.values()]
-    .sort((a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0))
-    .map((m) => ({ accountId: m.accountId, callsign: callsignOf(m.accountId), vesselId: m.vesselId, bound: m.bound, requestedRate: m.requestedRate, accepted: m.accepted, idle: idleOf(m.accountId) }));
+    .sort(byPrincipal)
+    .map((m) => ({ accountId: m.accountId, callsign: callsignOf(m.accountId), vesselId: m.vesselId, bound: m.bound, requestedRate: m.requestedRate, accepted: m.accepted, idle: idleOf(m.principal) }));
   return {
     id: c.id,
     kind: c.kind,

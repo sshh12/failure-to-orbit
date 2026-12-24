@@ -242,7 +242,7 @@ describe('what is refused, and in which words', () => {
     ['There is nothing to mend', () => ({ op: 'mend', key: { craft: 'hab-1', part: 'hull' }, by: 'ann' }), () => facts()],
     ['It does not stand in First Light', () => ({ op: 'mend', key: { craft: 'gone', part: 'hull' }, by: 'ann' }), () => facts()],
   ])('%s', (sentence, op, who, doc = town) => {
-    expect(decide(doc, op(), { ...who(), nameOf: (id) => ({ ann: 'Ann', ben: 'Ben', 'goal-ben': 'Ben', eve: 'Eve', crew: 'Moon Crew', '#world': 'the world' })[id] ?? id })).toBe(sentence);
+    expect(decide(doc, op(), { ...who(), nameOf: (id) => ({ ann: 'Ann', ben: 'Ben', 'goal-ben': 'Ben', eve: 'Eve', crew: 'Moon Crew', '#world': 'the world' })[id as string] ?? id })).toBe(sentence);
   });
 
   it('a tunnel that would not reach is said before the module is anchored', () => {

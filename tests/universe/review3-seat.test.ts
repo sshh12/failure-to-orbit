@@ -38,7 +38,7 @@ function oneFact(u: Rig['u']): string[] {
     if (p.clockId === null) out.push(`${p.accountId}: seated in "${p.vesselId}"${p.holding ? ' at hold' : ''}, on no clock`);
     if (!p.holding && row && row.status !== 'tombstone' && row.clockId !== p.clockId) out.push(`${p.accountId}: on clock ${p.clockId}, her vessel "${row.id}" on ${row.clockId}`);
     if (!p.holding && row && row.status !== 'tombstone' && row.status !== 'attended' && row.status !== 'cruising') out.push(`${p.accountId}: aboard "${row.id}", whose row says ${row.status}`);
-    if (p.clockId !== null && u.clocks.get(p.clockId)?.members.get(p.accountId)?.vesselId !== p.vesselId) out.push(`${p.accountId}: seat "${p.vesselId}", her clock's member says "${u.clocks.get(p.clockId)?.members.get(p.accountId)?.vesselId}"`);
+    if (p.clockId !== null && u.clocks.get(p.clockId)?.members.get(p.principal)?.vesselId !== p.vesselId) out.push(`${p.accountId}: seat "${p.vesselId}", her clock's member says "${u.clocks.get(p.clockId)?.members.get(p.principal)?.vesselId}"`);
   }
   for (const rec of u.vessels.values()) if (rec.status === 'attended' && u.pilotsAboard(rec.id).length === 0) out.push(`"${rec.id}" is attended and nobody is aboard`);
   return out;

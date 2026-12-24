@@ -356,7 +356,7 @@ describe('U8: jump, hold, meet', () => {
       const rg = await solo(undefined, LENT);
       expect(rg.u.timeRequest('ann', rg.u.liveTick(), { kind: 'setRate', warpIndex: WARP_LEVELS.indexOf(2) }).ok).toBe(true);
       const clock = clockOf(rg, 'ann');
-      expect(clock).toMatchObject({ kind: 'private', hostAccountId: 'ann' });
+      expect(clock).toMatchObject({ kind: 'private', host: 'ann' });
       rg.wait(1);
       expect(reportSelf(rg, 'a')).toBe(true);
       const island = rg.u.islandOf('a')!;

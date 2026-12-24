@@ -10,6 +10,7 @@
  * keep-out of a pad where another vehicle stands, and only after a warning.
  */
 import { isAssemblyId, launchedCraftId } from '@/sim/vessel';
+import { ownersBehind } from './access';
 import { releaseCopy } from './claims';
 import type { UniverseCore } from './core';
 import { removeVessel } from './expiry';
@@ -17,6 +18,7 @@ import { pileOf } from './footprint';
 import { appeared, islandInput, stamp, toPassive } from './islands';
 import { hasCraft } from './kinds';
 import { padsOf, standsOnPad } from './pads';
+import { sessionOf } from './principal';
 import { ticksOf, type PadRec, type VesselRec } from './records';
 import { endSeat } from './sessions';
 
@@ -137,7 +139,7 @@ function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number, unseat 
   const from = { bodyId: pad.bodyId, latitude: base.x, longitude: base.y };
   const to = freeStand(u, pad, pile, Math.max(...pile.map((m) => distanceFrom(u, from, m.x, m.y) + m.radius)));
   if (!to) return [];
-  if (unseat) for (const m of pile) for (const p of u.pilotsAboard(m.id, true)) endSeat(u, p.accountId, true);
+  if (unseat) for (const m of pile) for (const p of u.pilotsAboard(m.id, true)) endSeat(u, p.principal, true);
   if (pile.some((m) => u.vessels.get(m.id) !== m || u.pilotsAboard(m.id, true).length > 0)) return [];
   for (const m of pile) if (m.status !== 'passive' && !toPassive(u, m.id)) return [];
   const islands = [...u.islands.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -162,8 +164,9 @@ function tow(u: UniverseCore, rec: VesselRec, pad: PadRec, tick: number, unseat 
     appeared(u, m, null);
     u.effect({ kind: 'towed', vesselId: m.id, from: { latitude: from.latitude, longitude: from.longitude }, to, tick: m.headTick });
     for (const c of m.crafts) {
-      if (c.ownerId === null || !u.pilots.get(c.ownerId)?.connected) continue;
-      u.effect({ kind: 'notice', accountIds: [c.ownerId], notice: 'range', text: `RANGE: ${c.name} stood too near pad ${pad.padId} and was towed ${Math.round(distance)} m to its parking row`, vesselIds: [m.id], untilUpMs: null });
+      const told = c.ownerId === null ? [] : ownersBehind(u, c.ownerId).filter((a) => sessionOf(u, a)?.connected);
+      if (told.length === 0) continue;
+      u.effect({ kind: 'notice', accountIds: told, notice: 'range', text: `RANGE: ${c.name} stood too near pad ${pad.padId} and was towed ${Math.round(distance)} m to its parking row`, vesselIds: [m.id], untilUpMs: null });
     }
     u.rangeMoved(m, pad.key, distance);
   }

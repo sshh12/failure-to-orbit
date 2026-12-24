@@ -2,11 +2,14 @@
  * U2, the solid window; U3, who may interact; the carry limit of 5.2; and what one vessel is for a viewer.
  * Pure readers of a `UniverseCore`.
  */
+import type { AccountId } from '@/core/contracts/ids';
 import type { Presence, TimeOffer } from '@/core/contracts/net';
 import { spanText } from '@/core/spans';
 import { TICK_FOR_EVER, chainHorizon } from '@/sim/orbit/conjunction';
+import { ownersBehind, partyOf, spokenFor } from './access';
 import type { UniverseCore } from './core';
 import { craftText } from './pilotList';
+import { accountsOf } from './principal';
 import { TPS, ticksOf, type ClockRec, type VesselRec } from './records';
 
 /** Why a solid window ends where it ends. */
@@ -20,20 +23,10 @@ export interface SolidWindow {
 }
 
 /** Who looks: one account (its party is exempt from the limits), nobody, or the set of exempt accounts itself. */
-export type Viewer = string | null | ReadonlySet<string>;
-
-/** The accounts a viewer's limits do not apply to: the viewer and the party it is linked in. */
-export function partyOf(u: UniverseCore, accountId: string | null): Set<string> {
-  const out = new Set<string>();
-  if (accountId === null) return out;
-  out.add(accountId);
-  const a = u.accounts.get(accountId);
-  if (a) for (const other of a.links) if (u.accounts.get(other)?.links.has(accountId)) out.add(other);
-  return out;
-}
+export type Viewer = AccountId | null | ReadonlySet<AccountId>;
 
 /** Why the account may not join another pilot's clock yet (a wait after every join), or null. A link or an invitation asks nothing. */
-export function joinWait(u: UniverseCore, accountId: string): string | null {
+export function joinWait(u: UniverseCore, accountId: AccountId): string | null {
   const wait = (u.account(accountId).cooldowns.get('join') ?? 0) - u.up;
   return wait > 0 ? `You joined somebody a moment ago: you can join again in ${spanText(Math.ceil(wait / 1000))}, or at once if they invite you` : null;
 }
@@ -42,10 +35,10 @@ export function joinWait(u: UniverseCore, accountId: string): string | null {
  * `advanceLimit(vessel)` of U2 in ticks: the minimum over its owned craft of each owner's policy, not
  * counting craft owned by an `exempt` account; null when no craft counts (no limit).
  */
-export function advanceLimitTicks(u: UniverseCore, rec: VesselRec, exempt: ReadonlySet<string>): number | null {
+export function advanceLimitTicks(u: UniverseCore, rec: VesselRec, exempt: ReadonlySet<AccountId>): number | null {
   let least: number | null = null;
   for (const c of rec.crafts) {
-    if (c.ownerId === null || exempt.has(c.ownerId)) continue;
+    if (spokenFor(u, c.ownerId, exempt)) continue;
     const t = u.advancePolicyTicks(c);
     if (least === null || t < least) least = t;
   }
@@ -138,19 +131,21 @@ export function mayInteract(u: UniverseCore, a: VesselRec, b: VesselRec): boolea
  * keys, or drops out of a docked pair, does not pin a friend to real time. And of the request in force (no `accepting`) what
  * belongs to the only pilot of a clock imposes none: nobody else takes it along while the connection is down.
  */
-export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: ReadonlySet<string> | null = null): { tick: number; vesselIds: string[]; accountIds: string[] } | null {
+export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: ReadonlySet<AccountId> | null = null): { tick: number; vesselIds: string[]; accountIds: string[] } | null {
   const live = u.liveTick();
   let least: number | null = null;
   const vesselIds: string[] = [];
   const accountIds: string[] = [];
-  const party = new Set<string>();
+  // (An owner agrees by whoever acts for them: a goal takes its owner's craft along as the owner would.)
+  const agreed = accepting ?? accountsOf(u, clock.acceptedBy);
+  const party = new Set<AccountId>();
   for (const m of clock.members.values()) {
-    const guest = !m.bound && m.accountId !== clock.hostAccountId;
+    const guest = !m.bound && m.principal !== clock.host;
     for (const id of partyOf(u, m.accountId)) if (id !== m.accountId || guest || (accepting === null && clock.members.size === 1)) party.add(id);
   }
   const consider = (rec: VesselRec): void => {
     for (const c of rec.crafts) {
-      if (c.ownerId === null || (accepting ?? clock.acceptedBy).has(c.ownerId) || party.has(c.ownerId)) continue;
+      if (spokenFor(u, c.ownerId, agreed) || spokenFor(u, c.ownerId, party)) continue;
       const t = live + u.advancePolicyTicks(c);
       if (least === null || t < least) {
         least = t;
@@ -159,7 +154,7 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
       }
       if (t === least) {
         if (!vesselIds.includes(rec.id)) vesselIds.push(rec.id);
-        if (!accountIds.includes(c.ownerId)) accountIds.push(c.ownerId);
+        for (const a of ownersBehind(u, c.ownerId!)) if (!accountIds.includes(a)) accountIds.push(a);
       }
     }
   };
@@ -181,7 +176,7 @@ export function carryLimit(u: UniverseCore, clock: ClockRec, accepting: Readonly
 }
 
 /** The crafts of `rec` whose owner is among `accountIds`, as another pilot is told of them. */
-const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && accountIds.includes(c.ownerId) && c.parent === null).map((c) => craftText(u, c));
+const craftsOf = (u: UniverseCore, rec: VesselRec | undefined, accountIds: readonly string[]): string[] => (rec?.crafts ?? []).filter((c) => c.ownerId !== null && ownersBehind(u, c.ownerId).some((a) => accountIds.includes(a)) && c.parent === null).map((c) => craftText(u, c));
 
 /**
  * Why a clock goes no further ahead with what it carries, and what helps: whose craft it is, and that she lets go of it first.
@@ -213,7 +208,7 @@ const days = (ticks: number): string => {
 };
 
 /** The table of ARCHITECTURE 5.4 for one vessel and one viewer whose clock reads `t`. */
-export function viewOf(u: UniverseCore, rec: VesselRec, clock: ClockRec, viewerAccountId: string | null, t: number): ViewOf {
+export function viewOf(u: UniverseCore, rec: VesselRec, clock: ClockRec, viewerAccountId: AccountId | null, t: number): ViewOf {
   if (rec.status !== 'passive') {
     const other = rec.clockId !== null ? u.clocks.get(rec.clockId) : null;
     if (other && other.id === clock.id) return { presence: 'solid', timeOffset: 0, label: 'solid', offers: [] };

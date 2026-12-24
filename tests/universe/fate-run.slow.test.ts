@@ -336,7 +336,7 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
     const clock = rg.u.clocks.get(pilot.clockId!)!;
     // THE CLOCK IS HERS, PACED AT 1x FROM THE ISLAND'S TICK AS IT STANDS: not un-paced, not in the deferred lane.
     expect(clock.unpaced, 'her clock is not un-paced').toBe(false);
-    expect(clock).toMatchObject({ kind: 'private', rate: 1, hostAccountId: 'ann' });
+    expect(clock).toMatchObject({ kind: 'private', rate: 1, host: 'ann' });
     expect(rec).toMatchObject({ status: 'attended', islandId, clockId: clock.id });
     expect(hosted.island.tick, 'the run stopped at the island\'s tick as it stands').toBe(stood);
     expect(Math.floor(rg.u.tickOf(clock))).toBeLessThanOrEqual(stood);
@@ -404,7 +404,7 @@ describe('U13 on real islands: a ship nobody attends that meets the air', () => 
       const pilot = rg.u.pilots.get('ann')!;
       expect(pilot, label).toMatchObject({ vesselId: 's', clockId: fateClockId });
       const clock = rg.u.clocks.get(fateClockId)!;
-      expect(clock, label).toMatchObject({ kind: 'private', unpaced: false, rate: 1, hostAccountId: 'ann' });
+      expect(clock, label).toMatchObject({ kind: 'private', unpaced: false, rate: 1, host: 'ann' });
       expect(rg.u.vessels.get('s'), label).toMatchObject({ status: 'attended', islandId, clockId: fateClockId });
       rg.host.settle();
       const hosted = rg.host.islands.get(islandId)!;
