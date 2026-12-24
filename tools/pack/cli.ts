@@ -32,6 +32,16 @@
  *       deployment hands its players into data/packs (all of them: about 17 GB), what the local stack runs on; needs
  *       no credential, resumes, replaces nothing
  *
+ *   node tools/dev/heavy.mjs --class=cpu -- npx tsx tools/pack/cli.ts places [--only=kit,place:<site>/<pad>] [--at=<name>:<body>:<lat>:<lon>] [--cores=6]
+ *       the packs of things and places (src/core/packs) into out/bake/packs and their list, deploy/place-packs.json; `--at`
+ *       adds a spot of one's own. With `--only`, those that lean on one that came out another are made too. Fails when one
+ *       weighs more than it may. Looks that have not changed are not made again
+ *   npx tsx tools/pack/cli.ts places --check    which of them are of other definitions, tiles or programs than today's, or lean on
+ *       a pack that is no longer the one on the list (exit 1)
+ *   npx tsx tools/pack/cli.ts upload --places   ... to the packs bucket; `verify` looks for them there too and fails
+ *       on what `places --check` names
+ *   npx tsx tools/pack/cli.ts facts --out=<assets directory of a build>    what the menu says of ships and places
+ *
  * Disk: a pack is not written when it would leave less than 25 GB free; data/packs is
  * capped at 20 GB in total and the run stops before passing it.
  */
@@ -40,11 +50,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bucketFromEnv, headSize, packKey, s3For } from '../../deploy/packs/bucket';
 import { bootOfOtherTiles, PACK_SETS_FILE, readPackSetsFile } from '../../deploy/packs/packList';
-import { setPacksCors, uploadObject, uploadSets, verifySets } from '../../deploy/packs/upload';
+import { missingPlacePacks, setPacksCors, uploadObject, uploadPlacePacks, uploadSets, verifySets } from '../../deploy/packs/upload';
 import { buildBootPack, type BootConfig, type BootManifest } from './boot';
 import { buildOfSet, buildSetName, isBuildData, pruneBuildSets } from './buildSet';
 import { DERIVED_ROOT, derivedProblems, deriveTileSet } from './derived';
 import { packedSets, packSet, pruneSet } from './packer';
+import type { Spot } from './place';
 import { pull } from './pull';
 import { assertReleasable, sourceContentHash, verifySetBytes } from './verify';
 
@@ -131,6 +142,14 @@ const sourceDirOf = (set: string): string => fileSetSource(set)?.dir ?? path.joi
 /** The overlay of what is derived from a tile set when it is packed (./derived.ts). */
 const derivedDirOf = (set: string): string => path.join(repoRoot, DERIVED_ROOT, set);
 
+/** `<name>:<body>:<lat>:<lon>`, degrees. */
+function spotOf(text: string): Spot {
+  const [id, body, lat, lon] = text.split(':');
+  const [latDeg, lonDeg] = [Number(lat), Number(lon)];
+  if (!id || !body || !Number.isFinite(latDeg) || !Number.isFinite(lonDeg) || Math.abs(latDeg) > 90) throw new Error(`places: --at=<name>:<body>:<lat>:<lon>, not "${text}"`);
+  return { id, body, latDeg, lonDeg };
+}
+
 async function main(): Promise<void> {
   switch (cmd) {
     case 'tiles':
@@ -209,6 +228,24 @@ async function main(): Promise<void> {
       for (const set of (opts.sets ?? '').split(',').filter(Boolean)) console.log(set, JSON.stringify(pruneSet(OUT, set)));
       return;
     }
+    case 'places': {
+      const { bakePlacePacks, stalePlacePacks } = await import('./placePacks');
+      if (opts.check) {
+        const stale = await stalePlacePacks();
+        console.log(JSON.stringify({ stale }));
+        if (stale.length > 0) process.exitCode = 1;
+        return;
+      }
+      await bakePlacePacks({ ...(opts.only ? { only: opts.only.split(',') } : {}), extra: opts.at ? opts.at.split(',').map(spotOf) : [], cores: Number(opts.cores ?? 6), log });
+      return;
+    }
+    case 'facts': {
+      const { menuFacts, writeMenuFacts } = await import('./menuFacts');
+      const { loadLibrary } = await import('../sim/realWorld');
+      if (!opts.out) throw new Error('facts: --out=<assets directory of a build> is needed');
+      console.log(writeMenuFacts(menuFacts(await loadLibrary()), path.resolve(repoRoot, opts.out)));
+      return;
+    }
     case 'pull': {
       console.log(JSON.stringify(await pull({ from: (opts.from ?? DEPLOYED).replace(/\/+$/, ''), sets: opts.sets ? opts.sets.split(',') : null, out: OUT, log })));
       return;
@@ -221,6 +258,7 @@ async function main(): Promise<void> {
       if (!b) throw new Error('PACKS_BUCKET, PACKS_ENDPOINT, PACKS_REGION, PACKS_ACCESS_KEY_ID and PACKS_SECRET_ACCESS_KEY are needed (the git-ignored .env)');
       const client = s3For(b);
       const setsFile = path.join(repoRoot, PACK_SETS_FILE);
+      const { PLACE_PACKS_OUT, readPackList, stalePlacePacks } = await import('./placePacks');
       if (cmd === 'cors') {
         if (!opts.origins) throw new Error('cors: --origins=<https://...>[,...] is needed');
         console.log(JSON.stringify(await setPacksCors(client, b, opts.origins.split(','))));
@@ -237,9 +275,12 @@ async function main(): Promise<void> {
         // And of the boot pack: of other tiles, every client passes it over.
         const boot = JSON.parse(fs.readFileSync(BOOT_MANIFEST, 'utf8')) as BootManifest;
         if ((await headSize(client, b, packKey(boot.hash))) !== boot.bytes) r.missing.push(`${boot.hash} (the boot pack)`);
+        r.missing.push(...(await missingPlacePacks(client, b, readPackList())));
+        // And of the packs of things and places: a page stands on none of their ground when its tiles or sites are others.
+        const stalePlaces = await stalePlacePacks();
         const staleBoot = bootOfOtherTiles(boot, doc);
-        console.log(JSON.stringify({ ...r, stale, staleBoot }));
-        if (r.missing.length > 0 || stale.length > 0 || staleBoot.length > 0) process.exitCode = 1;
+        console.log(JSON.stringify({ ...r, stale, staleBoot, stalePlaces }));
+        if (r.missing.length > 0 || stale.length > 0 || staleBoot.length > 0 || stalePlaces.length > 0) process.exitCode = 1;
         return;
       }
       if (opts.boot) {
@@ -248,6 +289,11 @@ async function main(): Promise<void> {
         const r = await uploadObject(client, b, m.hash, path.join(OUT, 'boot', `${m.hash}.pack`));
         log(`boot pack ${r.key} ${(r.bytes / 1e6).toFixed(2)} MB ${r.uploaded ? `uploaded in ${r.seconds.toFixed(1)} s` : 'present'}`);
         fs.writeFileSync(BOOT_MANIFEST, `${JSON.stringify(m, null, 1)}\n`);
+      }
+      if (opts.places) {
+        const stale = await stalePlacePacks();
+        if (stale.length > 0) throw new Error(`not of today's definitions, tiles and programs: ${stale.join(', ')} (bake them again: places)`);
+        console.log(JSON.stringify(await uploadPlacePacks(client, b, readPackList(), PLACE_PACKS_OUT, log)));
       }
       if (opts.sets) {
         // The release check, for every set before the first byte goes up.
@@ -258,7 +304,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.error('usage: tools/pack/cli.ts tiles|files|derive|check|boot|status|prune|upload|verify|cors|pull [options]  (see the header of this file)');
+      console.error('usage: tools/pack/cli.ts tiles|files|derive|check|boot|status|prune|upload|verify|cors|pull|places|facts [options]  (see the header of this file)');
       process.exitCode = 2;
   }
 }
