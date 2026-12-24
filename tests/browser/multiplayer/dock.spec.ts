@@ -6,9 +6,9 @@
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
 import type { Locator, Page } from '@playwright/test';
-import { expect, saveScreenshot, test } from '../harness';
+import { expect, saveScreenshot } from '../harness';
 import { key, settle } from '../app/menuDriver';
-import { arrive, control, fliesShip, flight, launch, leave, openShips, ops, SHOTS, takesShip, type Player } from './players';
+import { arrive, control, fliesShip, flight, launch, leave, openShips, ops, SHOTS, takesShip, test, type Player } from './players';
 
 const viewport = { width: 1600, height: 900 };
 

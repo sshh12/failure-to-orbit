@@ -5,9 +5,9 @@
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
 import type { Page } from '@playwright/test';
-import { expect, saveScreenshot, test } from '../harness';
+import { expect, saveScreenshot } from '../harness';
 import { key, settle, waitState } from '../app/menuDriver';
-import { arrive, BOOT_MS, choosesCallsign, fliesShip, inFlight, leave, openShips, ops, press, SHOTS, type Player } from './players';
+import { arrive, BOOT_MS, choosesCallsign, fliesShip, inFlight, leave, openShips, ops, press, SHOTS, test, type Player } from './players';
 
 const last = (page: Page) => page.locator('#fatal.visible');
 const ground = (page: Page) => page.evaluate(() => window.__app!.terrainResidency()!);

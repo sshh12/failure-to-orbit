@@ -1,7 +1,7 @@
 /** What the specs of the shared universe share: a player's page from its first visit to the flight, and what it sees of the others. */
 import fs from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
-import { assertDiscreteGpu, expect, openPage, saveScreenshot, test } from '../harness';
+import { assertDiscreteGpu, expect, openPage, saveScreenshot, test as base } from '../harness';
 import { heroSettled, hooks, key, settle, waitMain, waitState } from '../app/menuDriver';
 
 export const BOOT_MS = 300_000;
@@ -34,11 +34,20 @@ export interface Player {
   vesselId: string;
 }
 
-/** Every player's page, for the pictures of a run that fails. */
 const open: [string, Page][] = [];
-test.afterEach(async ({}, info) => {
-  if (info.status !== info.expectedStatus) for (const [callsign, page] of open) await saveScreenshot(page, SHOTS, `failed-${callsign}`).catch(() => undefined);
-  open.length = 0;
+/**
+ * `test` for players: a test that fails leaves a picture of every player's page, and each page is closed with its test. (The specs
+ * share a browser, and a page left open draws the whole game beside the next players' until there is no memory for theirs.)
+ */
+export const test = base.extend<{ players: void }>({
+  players: [
+    async ({}, use, info) => {
+      await use();
+      if (info.status !== info.expectedStatus) for (const [callsign, page] of open) await saveScreenshot(page, SHOTS, `failed-${callsign}`).catch(() => undefined);
+      await Promise.all(open.splice(0).map(([, page]) => page.context().close()));
+    },
+    { auto: true },
+  ],
 });
 
 /** A browser of its own: the title, and the menu behind it. */

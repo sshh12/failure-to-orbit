@@ -6,9 +6,9 @@
  *
  *   npm run e2e:multiplayer     (pictures: out/screens/multiplayer)
  */
-import { expect, openPage, saveScreenshot, test } from '../harness';
+import { expect, openPage, saveScreenshot } from '../harness';
 import { heroSettled, hooks, key, settle, waitState } from '../app/menuDriver';
-import { arrive, BOOT_MS, control, fliesShip, flight, inFlight, launch, leave, openShips, press, sees, SHOTS, type Player } from './players';
+import { arrive, BOOT_MS, control, fliesShip, flight, inFlight, launch, leave, openShips, press, sees, SHOTS, test, type Player } from './players';
 
 /** `b`'s ship as `a` sees it: its distance from the body's centre, m. */
 const heightOf = async (a: Player, b: Player): Promise<number> => (await flight(a.page)).vessels.find((v) => v.id === b.vesselId)?.height ?? NaN;
