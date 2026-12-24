@@ -103,11 +103,13 @@ export interface JointDrive {
 export interface SettlementState {
   id: SettlementId;
   seq: number;
+  /** Whatever was due up to this up-time has happened in it. What comes later follows from it alone. */
+  upMs: number;
   drives: JointDrive[];
   tanks: { key: PartKey; resource: ResourceId; kg: Linear }[];
   power: { zone: PartKey; stored: Linear; capacity: number }[];
   air: { zone: PartKey; item: string; pressure: Linear }[];
-  /** Taken out of a tank for a ship that pumps now. What it did not take goes back when the pump ends. */
+  /** Taken out of a tank for a ship that pumps now (kg > 0): what it did not take goes back when the pump ends. Or room kept in it for what a ship brings (kg < 0). */
   held: { id: number; key: PartKey; mix: { resource: ResourceId; share: number }[]; kg: number; by: string }[];
 }
 
