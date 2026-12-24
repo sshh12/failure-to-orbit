@@ -1,0 +1,14 @@
+{
+  "name": "Hoist eye",
+  "category": "structural",
+  "dryMass": 60,
+  "comOffset": [0, 0, 0],
+  "inertiaShape": { "kind": "solidCylinder", "r": 0.3, "h": 0.1 },
+  "resources": [],
+  "crossfeed": false,
+  "crashTolerance": 4,
+  "joint": { "maxAccelG": 12 },
+  "aero": [],
+  "thermal": { "surfaces": [] },
+  "modules": []
+}

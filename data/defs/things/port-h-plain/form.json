@@ -1,0 +1,13 @@
+{
+  "$comment": "Seated on a hull at y = 0, its face at y = 0.5; +Z up. A ring to be held by, hollow and without a door: what is behind it looks through it, and nobody walks through.",
+  "id": "port-h-plain",
+  "envelope": { "min": [-1.45, 0, -1.45], "max": [1.45, 0.5, 1.45] },
+  "walls": [
+    { "id": "ring", "kind": "drum", "at": [0, 0.25, 0], "axis": [0, 1, 0], "zero": [1, 0, 0], "radius": 1.45, "length": 0.5, "wedges": 24, "thick": 0.25, "surface": "panel", "openings": [] }
+  ],
+  "sockets": [
+    { "id": "hull", "at": [0, 0, 0], "out": [0, -1, 0], "up": [0, 0, 1], "cls": "h-seat", "size": 2.9 },
+    { "id": "face", "at": [0, 0.5, 0], "out": [0, 1, 0], "up": [0, 0, 1], "cls": "h", "mates": ["h-door"], "size": 2.9 }
+  ],
+  "marks": [{ "id": "lamp", "at": [0, 0.45, 1.33], "out": [0, 1, 0] }]
+}

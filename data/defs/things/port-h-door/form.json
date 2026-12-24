@@ -1,0 +1,35 @@
+{
+  "$comment": "Seated on a hull at y = 0, its face at y = 0.5; +Z up. The sill is 1.05 m under the axis, as a module's floor is. The leaves part to both sides, two each, and stay within the ring: `door` is the way of the inner ones, the outer ones go half of it. The way through is cut at the door and at the face, where another ring shuts it. `collar` is the way of a tunnel that runs out to a port it does not touch.",
+  "id": "port-h-door",
+  "envelope": { "min": [-1.45, 0, -1.45], "max": [1.45, 0.5, 1.45] },
+  "walls": [
+    { "id": "ring", "kind": "disc", "at": [0, 0.5, 0], "out": [0, 1, 0], "up": [0, 0, 1], "radius": 1.45, "thick": 0.5, "surface": "panel", "openings": ["door", [-0.6, -1.05, 0.6, 1.05]] }
+  ],
+  "joints": [
+    { "id": "door", "type": "slide", "parent": "", "at": [0, 0.145, 0], "axis": [1, 0, 0], "range": [0, 0.62], "channel": "door" },
+    { "id": "door-r", "type": "slide", "parent": "", "at": [0, 0.095, 0], "axis": [1, 0, 0], "range": [0, 0.31], "channel": "door", "curve": [[0, 0], [0.62, 0.31]] },
+    { "id": "door-l", "type": "slide", "parent": "", "at": [0, 0.145, 0], "axis": [-1, 0, 0], "range": [0, 0.62], "channel": "door" },
+    { "id": "door-ll", "type": "slide", "parent": "", "at": [0, 0.095, 0], "axis": [-1, 0, 0], "range": [0, 0.31], "channel": "door", "curve": [[0, 0], [0.62, 0.31]] },
+    { "id": "collar", "type": "slide", "parent": "", "at": [0, 0.5, 0], "axis": [0, 1, 0], "range": [0, 3.2], "channel": "collar" }
+  ],
+  "solids": [
+    { "kind": "box", "on": "door", "at": [0.155, 0, 0], "size": [0.31, 0.04, 2.14], "surface": "panel" },
+    { "kind": "box", "on": "door-r", "at": [0.465, 0, 0], "size": [0.33, 0.04, 2.14], "surface": "panel" },
+    { "kind": "box", "on": "door-l", "at": [-0.155, 0, 0], "size": [0.31, 0.04, 2.14], "surface": "panel" },
+    { "kind": "box", "on": "door-ll", "at": [-0.465, 0, 0], "size": [0.33, 0.04, 2.14], "surface": "panel" }
+  ],
+  "doors": [
+    { "id": "door", "zoneA": "@parent", "zoneB": "lip", "at": [0, 0.12, -1.05], "up": [0, 0, 1], "width": 1.2, "height": 2.1, "joint": "door", "auto": true }
+  ],
+  "zones": [
+    { "id": "lip", "pieces": [{ "at": [0, 0.32, 0], "size": [1.2, 0.36, 2.1] }], "up": [0, 0, 1], "volume": 1, "sealed": true, "sound": "lock", "light": "port" }
+  ],
+  "sockets": [
+    { "id": "hull", "at": [0, 0, 0], "out": [0, -1, 0], "up": [0, 0, 1], "cls": "h-seat", "size": 2.9 },
+    { "id": "face", "at": [0, 0.5, 0], "out": [0, 1, 0], "up": [0, 0, 1], "cls": "h-door", "mates": ["h"], "size": 2.9 }
+  ],
+  "marks": [
+    { "id": "lamp", "at": [0, 0.45, 1.25], "out": [0, 1, 0] },
+    { "id": "hiss", "at": [0, 0.3, 0] }
+  ]
+}

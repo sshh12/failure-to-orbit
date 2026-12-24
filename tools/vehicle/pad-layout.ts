@@ -132,7 +132,7 @@ function needOf(defs: DefLibrary, cls: Cls, pad: PadDef, reference: PadDef | nul
   const clamps = new Set<number>();
   let bodyRadius = 0;
   for (const v of Object.values(defs.vehicles)) {
-    if (!fliesFromPad(v.kind) || (v.padInterface?.class ?? 'heavy') !== cls) continue;
+    if (!fliesFromPad(v) || (v.padInterface?.class ?? 'heavy') !== cls) continue;
     const vessel = buildVehicle(defs, v.id);
     let lo = Infinity;
     let hi = -Infinity;

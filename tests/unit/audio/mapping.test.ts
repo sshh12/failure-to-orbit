@@ -154,10 +154,11 @@ describe('structure-borne paths', () => {
     const defs = await loadDefs(fsDefSource());
     const vehicles = Object.values(defs.vehicles);
     expect(vehicles.length).toBeGreaterThan(0);
-    for (const { kind, cameras: { chase: c } } of vehicles) {
+    for (const v of vehicles) {
+      const c = v.cameras.chase;
       expect(attachFactor(c.defaultDistance, prop())).toBeGreaterThan(0.95);
       expect(attachFactor(c.maxDistance / 2, prop())).toBeGreaterThan(0.25);
-      if (fliesFromPad(kind)) expect(attachFactor(c.maxDistance, prop())).toBeLessThan(0.05);
+      if (fliesFromPad(v)) expect(attachFactor(c.maxDistance, prop())).toBeLessThan(0.05);
     }
   });
 });

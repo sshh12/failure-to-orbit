@@ -1,0 +1,53 @@
+{
+  "$comment": "Two rows of racks, five bays each and two boards high, and 1.5 m to walk between them: +Y along it, +Z up, floor at z = -1.05, the origin in its middle. A bay takes one load a board; the upper boards of the bays ahead hold what belongs to the store itself.",
+  "id": "module-store",
+  "envelope": { "min": [-2.2, -2.8, -2.2], "max": [2.2, 2.8, 2.2] },
+  "kits": [
+    { "kit": "module-shell", "as": "hull" },
+    { "kit": "jacks", "as": "jack" },
+    { "kit": "rail-run", "as": "rail", "at": [-0.7, -2.3, 1.25], "rotDeg": [0, 180, 0], "mirror": true, "repeat": { "count": 2, "step": [0, 3.1, 0] } }
+  ],
+  "solids": [
+    { "kind": "box", "at": [-1.24, 0, -1.03], "size": [0.9, 5, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-1.24, 0, 0], "size": [0.9, 5, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [-0.82, -2.48, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [-0.82, -1.488, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [-0.82, -0.496, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [-0.82, 0.496, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [-0.82, 1.488, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [-0.82, 2.48, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [1.24, 0, -1.03], "size": [0.9, 5, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [1.24, 0, 0], "size": [0.9, 5, 0.05], "surface": "panel" },
+    { "kind": "box", "at": [0.82, -2.48, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [0.82, -1.488, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [0.82, -0.496, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [0.82, 0.496, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [0.82, 1.488, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [0.82, 2.48, 0.1], "size": [0.05, 0.05, 2.3], "surface": "steel" },
+    { "kind": "box", "at": [-1.24, 2, 0.33], "size": [0.7, 0.8, 0.6], "surface": "panel" },
+    { "kind": "box", "at": [1.24, 2, 0.33], "size": [0.7, 0.8, 0.6], "surface": "panel" }
+  ],
+  "sockets": [
+    { "id": "l-low-1", "at": [-1.24, -2, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-low-2", "at": [-1.24, -1, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-low-3", "at": [-1.24, 0, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-low-4", "at": [-1.24, 1, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-low-5", "at": [-1.24, 2, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-high-1", "at": [-1.24, -2, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-high-2", "at": [-1.24, -1, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-high-3", "at": [-1.24, 0, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "l-high-4", "at": [-1.24, 1, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-low-1", "at": [1.24, -2, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-low-2", "at": [1.24, -1, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-low-3", "at": [1.24, 0, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-low-4", "at": [1.24, 1, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-low-5", "at": [1.24, 2, -1.005], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-high-1", "at": [1.24, -2, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-high-2", "at": [1.24, -1, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-high-3", "at": [1.24, 0, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 },
+    { "id": "r-high-4", "at": [1.24, 1, 0.025], "out": [0, 0, 1], "cls": "lash-1t", "size": 0.85 }
+  ],
+  "marks": [
+    { "id": "stock", "at": [-0.88, 2, 0.35], "out": [1, 0, 0] }
+  ]
+}

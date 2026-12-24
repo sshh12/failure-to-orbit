@@ -259,7 +259,10 @@ describe('the ships of today', () => {
   it('can be refuelled at their ports, whichever of them dock', () => {
     const portsOf = (v: Vessel): number[] => v.parts.flatMap((p, i) => (p.def.modules.some((m) => m.type === 'dockingPort') ? [i] : []));
     let filled = 0;
-    const shipIds = Object.keys(defs.vehicles).filter((id) => portsOf(inOrbit(id, 'one')).length > 0);
+    const shipIds = Object.keys(defs.vehicles).filter((id) => {
+      const ship = inOrbit(id, 'one');
+      return portsOf(ship).length > 0 && ship.parts.some((p) => p.resources.length > 0);
+    });
     for (const giver of shipIds) {
       for (const taker of shipIds) {
         const base = inOrbit(giver, 'one');
