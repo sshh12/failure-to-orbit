@@ -12,7 +12,8 @@
  * test, and so does a row that no situation needs.
  *
  * The situations are those of the fake's conformance (tests/unit/fakes/fakeSession.test.ts, `SCENARIO_OF`):
- * the pad, the low orbit, the translunar coast, the lunar orbit, the lunar surface, the entry, the canopies.
+ * the pad, the low orbit, the translunar coast, the lunar orbit, the lunar surface, the entry, the canopies;
+ * and the ship of the lunar surface set down in air, on the home body and on a flattened one (`LANDED_IN_AIR`).
  * Its eighth, the ascent, is a flight and not a start state: two sessions fly the same ascent only with the
  * same levers at the same ticks, which is the bit-equality of the replica (./solo.test.ts), so here the
  * ascent is held to the SHAPE of the snapshot (the same fields, of the same kinds) and no value.
@@ -32,10 +33,15 @@ const SITUATIONS = {
   translunar: 'qa-translunar',
   lunarOrbit: 'qa-lunar-orbit',
   lunarSurface: 'qa-lunar-surface',
+  homeGround: 'landed-earth',
+  thinAir: 'landed-mars',
   reentry: 'qa-entry',
   chutes: 'qa-drogues',
 } as const;
 type Situation = keyof typeof SITUATIONS | 'ascent';
+
+/** Made of the lunar surface's: no scenario of the game starts on the ground of a body with air. */
+const LANDED_IN_AIR = { 'landed-earth': { bodyId: 'earth', latDeg: 10, lonDeg: 20 }, 'landed-mars': { bodyId: 'mars', latDeg: 40, lonDeg: 20 } };
 
 interface Difference {
   /** The path of the field with every array index replaced by `[]`. */
@@ -68,6 +74,12 @@ const DIFFERENCES: readonly Difference[] = [
     reason: "ONE INTEGRATED STEP: the island of a craft the directory held makes one step for the seat's input (island-core invariant 9), and a part cools by microkelvins in it; a session's own craft is seated before its first tick",
   },
   {
+    path: /^vessels\[\]\.parts\[\]\.(tempSkin|modules\[\]\.surfaceTemp)$|^readouts\.maxTempFraction$/,
+    only: ['lunarSurface', 'homeGround', 'thinAir'],
+    within: 4e-3,
+    reason: 'what rests is the ship its document makes, and a document says nothing of a part that is within a kelvin of a new one',
+  },
+  {
     path: /^vessels\[\]\.aero\.(aoa|airVelocity\.[xyz])$|^readouts\.angleOfAttack$/,
     only: ['lowOrbit', 'translunar', 'lunarOrbit', 'reentry'],
     reason: 'the same step evaluated the flow about the craft (in vacuum: its velocity against the rotating frame, of no meaning there); a craft that has never been stepped states zeros',
@@ -88,6 +100,8 @@ let defs: DefLibrary;
 
 beforeAll(async () => {
   defs = await library();
+  const base = defs.scenarios[SITUATIONS.lunarSurface]!;
+  for (const [id, at] of Object.entries(LANDED_IN_AIR)) defs.scenarios[id] = { ...base, id, start: { kind: 'landed', ...at }, target: null, suggestedLanding: null };
 });
 
 /** Every leaf at which two values differ, by path. Numbers and everything else: equal to the bit (`Object.is`, with -0 the same as 0). */

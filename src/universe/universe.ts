@@ -1,5 +1,5 @@
 /**
- * The universe: one object over the rules of docs/ARCHITECTURE.md section 5. Every method is a rule module's
+ * The universe: one object over the rules of docs/ARCHITECTURE.md sections 6 and 7. Every method is a rule module's
  * function over the state of `UniverseCore`; nothing here decides anything itself.
  *
  * How a host uses it. Calls come in (a session opens, a pilot asks for time, an island reports, a timer is

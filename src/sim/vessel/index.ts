@@ -75,7 +75,7 @@ export { vesselClearance, vesselClearanceDetail, type ClearanceResult } from './
 export { drivingWords } from '../modules';
 export { ispAt, thrustAt, throttleTarget } from '../modules/engine';
 export { chuteEnvelope, inflationAt } from '../modules/parachute';
-export { stepVessel, rideBody, holdOnGround } from '../dynamics/integrator';
+export { putHeld, stepVessel, rideBody, holdOnGround } from '../dynamics/integrator';
 export { stepVesselReduced, type ReducedStepResult } from '../dynamics/reduced';
 export { convectiveFlux, radiativeFlux, stagnationFlux } from '../dynamics/thermal';
 export { setSasEnabled, setSasMode, setSasHoldDirection } from '../control/sas';

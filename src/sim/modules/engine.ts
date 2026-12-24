@@ -465,8 +465,11 @@ export const engine: KindOf<'engine'> = {
       }
       return true;
     },
-    rested(st, dt) {
-      for (const { state } of st.fitted.engine) if (state.shutdownAge >= 0) state.shutdownAge += dt;
+    rested(st, dt, pressure) {
+      for (const { state } of st.fitted.engine) {
+        state.ambientPressure = pressure;
+        if (state.shutdownAge >= 0) state.shutdownAge += dt;
+      }
     },
     wakes: enginesWake,
     drives: { words: 'has an engine burning', asked: 'always', now: anyEngineBurning, answers: (vessel, controls) => controls.throttle > 0 && hasArmedEngine(vessel) },

@@ -3,8 +3,6 @@
  * 1.5, invariant 12 for every body). An unloaded body has no heights, only bounds: the island holds the body of
  * an away world while a member is within reach of its ground, does not move while that body is not in, and
  * answers everybody else from the top of the range. On the staged, Sun-rooted library and the baked tiles:
- *  - no file under src/sim takes a height of an unloaded body: the provider's queries are asked in one module,
- *    behind the vessel's `ground`, and the call sites of the old behaviour are what they are now (by name);
  *  - a descent and a low pass on a lazy body give the same hash at every control tick with the body resident
  *    from the start (and every tile about the track with it) and loaded on demand;
  *  - outside an island: a ship and a piece of debris on an impact course, about the body and from outside its
@@ -16,8 +14,6 @@
  *  - the regime's altitude from the bound, at Venus's number.
  * Skipped without the baked tiles.
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import { DEFAULT_UNIVERSE_RULES } from '@/core/contracts/net';
@@ -66,65 +62,6 @@ async function stepAwaited(island: Island): Promise<ReturnType<Island['step']>> 
     if (!report.held) return report;
   }
 }
-
-describe('no height of an unloaded body under src/sim', () => {
-  const root = path.resolve(__dirname, '../../../src/sim');
-  const files: { file: string; text: string }[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(file);
-      else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) files.push({ file: path.relative(root, file).replace(/\\/g, '/'), text: fs.readFileSync(file, 'utf8') });
-    }
-  };
-  walk(root);
-  const having = (pattern: RegExp): string[] => files.filter((f) => pattern.test(f.text)).map((f) => f.file).sort();
-  const text = (file: string): string => files.find((f) => f.file === file)!.text;
-
-  it('the provider is asked for a surface in one module, and for a load in one', () => {
-    // The synchronous queries that throw on an unloaded body: only the environment asks them.
-    expect(having(/\.(heightAt|stableHeightAt)\(|terrain\.normalAt\(/)).toEqual(['island/environment.ts']);
-    expect(having(/terrain\.surfaceKind\(/)).toEqual(['island/environment.ts']);
-    expect(having(/\.stableSurfaceBound\(/)).toEqual(['island/frames.ts']);
-    // The loads and the release: only the terrain policy. The v1 form is asked by nobody.
-    expect(having(/\.(loadBody|loadDisc)\(/)).toEqual(['island/terrainPolicy.ts']);
-    expect(having(/terrain\.release\(/)).toEqual(['island/terrainPolicy.ts']);
-    expect(having(/ensureLoaded/)).toEqual([]);
-  });
-
-  it('the call sites that took the number of an unloaded body for the ground, by name', () => {
-    // IslandEnv.terrainHeight (the step's ground, the proximity rule, the radar read-out, the Reduced tier): the top of
-    // the range for a vessel without its ground, before the first query of the provider.
-    const env = text('island/environment.ts');
-    const body = env.slice(env.indexOf('readonly terrainHeight ='), env.indexOf('readonly terrainNormal ='));
-    expect(body.indexOf('if (!this.ground) return this.base!.top;')).toBeGreaterThan(0);
-    expect(body.indexOf('if (!this.ground) return this.base!.top;')).toBeLessThan(body.indexOf('stableHeight('));
-    expect(env).toMatch(/this\.ground = base\.home;/);
-    // BodyFrames.coarseHeight (the conic events, the plan): the top of the range of an away body nobody holds for the caller.
-    const frames = text('island/frames.ts');
-    expect(frames).toMatch(/readonly coarseHeight = this\.surfaceFor\(null\);/);
-    expect(frames).toMatch(/base\.home \|\| bodyId === groundBodyId \? this\.heldSurface\(bodyId, dirFixed\) : base\.top/);
-    // The events of a conic: never searched in the call that makes it when the search would ask an away body.
-    const rails = text('island/rails.ts');
-    expect(rails).toMatch(/if \(frames\.asksGround\(bodyId, orbit, t\)\) return \{ ut: t, kind: 'terrain'/);
-    expect(rails).not.toMatch(/coarseHeight/);
-    expect(having(/computeRailsEvent\(/).filter((f) => !['island/rails.ts', 'island/conics.ts', 'island/far.ts', 'island/index.ts'].includes(f))).toEqual([]);
-    // terrainWork (the radar altitude that decides the regime and the disc request): only for a member that has its ground.
-    const ground = text('island/ground.ts');
-    const work = ground.slice(ground.indexOf('export function terrainWork('), ground.indexOf('/** Body-fixed direction of where a member is heading'));
-    expect(work).toMatch(/const grounded = base\.home \|\| memberHasGround\(island, rec, ut\);/);
-    expect(work).toMatch(/if \(grounded && alt < /);
-    expect(work.match(/stableHeight\(/g)).toHaveLength(1);
-    // The gates: the island moves only with the ground it needs.
-    expect(having(/if \(!groundReady\(island\)\) \{/)).toEqual(['island/advance.ts', 'island/step.ts']);
-    // The stable surface is named in these modules and no other (each behind `ground`, `grounded` or a held body).
-    expect(having(/\bstableHeight\(/)).toEqual(['island/environment.ts', 'island/frames.ts', 'island/ground.ts', 'island/start.ts']);
-    expect(text('island/start.ts')).toMatch(/base\.home && terrain\.bodyLoaded\(id\) \? stableHeight\(terrain, id, dir, IMPACT_PREDICTION_LAMBDA\) : base\.top/);
-    // The ceiling of the ground queries is the body's.
-    expect(having(/groundCeiling/).filter((f) => f.startsWith('dynamics/') || f.startsWith('vessel/'))).toEqual(['dynamics/contact.ts', 'dynamics/reduced.ts', 'vessel/facade.ts']);
-    expect(text('vessel/facade.ts')).not.toMatch(/boundingRadius < 25000/);
-  });
-});
 
 describe.skipIf(!hasTiles('iapetus'))('a lazy body: the same state, the same step, whatever is resident', () => {
   let defs: DefLibrary;

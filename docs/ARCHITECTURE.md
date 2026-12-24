@@ -38,9 +38,10 @@ Done means all of these hold on the hosted deployment:
 
 | Path | What it is |
 |---|---|
-| `src/core` | Contracts, maths, geodesy, definition loading |
-| `src/sim` | Vessels, orbits, contact, docking, damage; islands (section 5) |
-| `src/universe` | The shared-universe rules: clocks, pads, claims, expiry. Pure and headless |
+| `src/core` | Contracts, maths, geodesy, definition loading, joints, `rights.ts` |
+| `src/sim` | Vessels, modules, orbits, contact, docking, damage; islands (section 5) |
+| `src/universe` | The shared-universe rules: clocks, rights, pads, claims, documents, expiry. Pure and headless. `host/` runs the islands |
+| `src/plan` | From a goal and the state of a craft to a plan, its cost and its odds. Pure; nothing in the game asks it yet |
 | `src/terrain` | Height authority and tile streaming, shared by physics and rendering |
 | `src/net` | Wire protocol: codec, framing, transports, time sync |
 | `src/client` | The browser's network side: `NetSession`, identity, endpoints, polling, planning |
@@ -50,6 +51,7 @@ Done means all of these hold on the hosted deployment:
 | `src/pilot` | What flies or advises on the public controls and the snapshot alone: the ascent autopilot, the launch guide, why a ship was lost, test pilots, bots |
 | `src/gate`, `src/bench` | Device check and automatic graphics settings |
 | `server` | Gateway, shard, directory host, Postgres store, public documents |
+| `bots` | Players without a page: missions that send only what a page can send |
 | `deploy` | One image and its roles, the local stack, Railway scripts |
 | `tools` | Bakes, packs, asset recipes, development tools |
 | `tests` | `unit`, `universe` (rules and fuzz), `net` (real processes), `mission` (full flight), `browser` |
@@ -61,16 +63,23 @@ Done means all of these hold on the hosted deployment:
   never on the route there. Ephemerides use `JD(TDB) = 2451545 + (ut + 69.184) / 86400`; leaving out the offset puts
   Phobos more than a degree off.
 - Never subtract two heliocentric positions of nearby craft: work from the island's reference orbit.
-- Fixed orders: vessels by id, parts by index, inputs by (tick, account, sequence).
+- Fixed orders: vessels by id, parts by index, inputs by (tick, principal, sequence).
 - Replay is bit-identical only on one Node build. Browsers and Node differ in the last bit of most transcendental
   functions, so **client and server compare with tolerances, never with hashes**.
-- Ids: `/` joins craft and part, `.` marks a broken-off piece. Nothing parses an id.
+- Ids: `/` joins craft and part, `.` marks a broken-off piece. Nothing parses an id. A craft keeps its id for good; the id of the
+  vessel that carries it changes at a dock and a split.
 - No result may depend on what the terrain cache happens to hold.
 
 ## 5. Simulation
 
 Everything with rigid-body physics is a **vessel**: a tree of parts belonging to one or more **craft** joined by dock
-links. Ships, docked assemblies, debris and, later, stations and rovers are all vessels. A craft has an owner.
+links. Ships, docked assemblies, debris and, later, stations and rovers are all vessels. A craft has an owner (section 6).
+
+A part does what its **modules** do. A kind of module is one file in `src/sim/modules` and one line in its index: its forces,
+and a table of its fields that codec, documents and snapshot all read. No switch knows the kinds.
+
+What people will stand on, open, sit in or drive is a **thing** (`data/defs/things`): its form, its physics and its look, a file
+each, made of kits (`data/defs/kits`). Physics reads the form and never the look. The game steps and draws none of them yet.
 
 Vessels near each other share an **island**, the unit that is stepped at 120 Hz and the unit of replication. Islands
 form, merge and split as vessels approach and part. A vessel that is coasting alone is a conic **on rails** and costs
@@ -85,7 +94,15 @@ to the other pilot aboard. The helm alone steers; each pilot still fires, lights
 can be held. Undocking gives each pilot their own ship back. Capture needs both ports open, and each is its owner's to
 open.
 
-## 6. Time in a shared universe
+## 6. Whose it is
+
+Whoever acts is a **principal** (`src/universe/principal.ts`): an account's session or one of its goals, each with a seat, a clock
+and inputs of its own. Rights, quotas, friends and notices go by its account. A craft has an owner (an account, a crew, the
+world, nobody) and says who may **use** it, **take** it and **edit** it; what it does not say is usual for its kind. `mayUse` in
+`src/core/rights.ts` is the one answer to who may, and one table in `src/universe/access.ts` says which deed asks for
+which. A craft counts on the quota of whoever launched, placed or took it.
+
+## 7. Time in a shared universe
 
 Three rules, which are all a player needs:
 
@@ -114,7 +131,7 @@ A pad is booked in the time of the rocket that stands on it, and the booking goe
 put on. The range takes a rocket off its pad when its stay is over, and never one that has lifted off: the pad waits
 until that one is clear.
 
-## 7. Network
+## 8. Network
 
 One WebSocket per player. The client stamps inputs with ticks and runs its own island ahead of the server by about one
 round trip. Corrections restore and replay from a one-second ring. Outcomes that cross a threshold (breakage,
@@ -142,7 +159,7 @@ the server has them instead of flying them on by itself.
 Public, slow-moving facts (who is online, the ship census, pad boards) are cacheable HTTP documents from the `pub`
 module, not socket traffic.
 
-## 8. Persistence
+## 9. Persistence
 
 Postgres holds accounts, vessels, claims and island checkpoints. **Write, then tell**: no client hears of a decision
 before its batch is durable. A server that is away stops the clock of everything: a restarted one restores the islands
@@ -165,7 +182,7 @@ of the one before puts those ships back there. A ship whose vehicle no build kno
 Identity is an anonymous device credential with a recovery code. An account record is separate from the credential, so
 other sign-in methods can be attached later.
 
-## 9. Rendering
+## 10. Rendering
 
 Raw WebGPU, deferred, camera-relative, one continuous scene from pad to deep space. Features (`RenderFeature`) are
 registered with the core and draw from the snapshot; see [RENDER_API.md](RENDER_API.md). Rendering never feeds back
@@ -174,7 +191,7 @@ into the simulation. The ground that is drawn is the ground that is hit, because
 No page repairs a lost graphics device or a frame that threw: it is loaded anew, back into its flight
 (`src/app/comeBack.ts`), by itself for a lost device, else at the press of the last screen's button.
 
-## 10. Assets and terrain delivery
+## 11. Assets and terrain delivery
 
 Baked tiles are packed into content-addressed packs in a bucket. Browsers and the server's height authority read the
 same packs by range request, so there is no volume to fill and both always stand on the same ground. The pack list
@@ -188,7 +205,7 @@ and on the way down to it the tiles by the craft. A long file goes in pieces, so
 has read it keeps in the origin-private file system (`opfsCache.ts`), so a return visit downloads only what is new.
 A read the network failed is asked again for as long as it takes: nobody behind the worker sees it.
 
-## 11. Tests
+## 12. Tests
 
 | Suite | Command | When |
 |---|---|---|
@@ -197,5 +214,6 @@ A read the network failed is asked again for as long as it takes: nobody behind 
 | Real server processes and Postgres | `npm run test:net` | changes to server, net or client |
 | Two browsers against the stack | `npm run e2e:multiplayer` | changes to the player's path |
 | Full Earth-Moon-Earth flight | `npm run test:mission` | changes to the simulation |
+| Ten players without a page, to orbit | `npm run stack -- --page=dev -- npx tsx bots/run.ts launch` | before a deploy |
 
 Tests assert what a player or operator would notice. Do not add tests of tooling, of documents or of source text.

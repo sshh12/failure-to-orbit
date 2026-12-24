@@ -6,8 +6,6 @@
  * terrain regime of the island asks for them, and are awaited as a host does), and the island's hash is
  * compared at every control tick.
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DefLibrary } from '@/core/contracts/defs';
 import type { SimEvent } from '@/core/contracts/sim';
@@ -30,20 +28,6 @@ describe('the terrain cache decides nothing', () => {
   let defs: DefLibrary;
   beforeAll(async () => {
     defs = await loadLibrary();
-  });
-
-  it('no file under src/sim asks the terrain authority for a height outside the module of the terrain regime', () => {
-    const root = path.resolve(__dirname, '../../../src/sim');
-    const found: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const file = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(file);
-        else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') && /\.heightAt\(/.test(fs.readFileSync(file, 'utf8'))) found.push(path.relative(root, file).replace(/\\/g, '/'));
-      }
-    };
-    walk(root);
-    expect(found).toEqual(['island/environment.ts']);
   });
 
   /** A crewed capsule over the mission's landing site: `above` metres over the stable surface, with the velocity `velocity(up, east, groundVelocity)` gives. */

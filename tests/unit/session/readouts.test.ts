@@ -123,7 +123,13 @@ describe('read-outs of a vessel that is not flying through air (request flight-u
     expect(s0.readouts.gLoad).toBe(defs.bodies['earth']!.mu / (r * r) / G0);
     expect(Math.abs(s0.readouts.gLoad - 1)).toBeLessThan(0.01);
     expect(active(s0).gLoad).toBe(s0.readouts.gLoad);
+    // It is not stepped until somebody does something: the air it stands in and is heard through, and its weight, are there at once.
+    expect(active(s0).aero.pressure).toBeGreaterThan(95_000);
+    expect(active(s0).aero.airDensity).toBeGreaterThan(1.1);
+    expect(v3.len(active(s0).properAccel)).toBeCloseTo(9.81, 1);
     for (let i = 0; i < 240; i++) sim.step();
+    expect(active(sim.peek()).aero).toEqual(active(s0).aero);
+    expect(active(sim.peek()).contact).toEqual(active(s0).contact);
     expect(Math.abs(sim.peek().readouts.gLoad - s0.readouts.gLoad)).toBeLessThan(1e-12);
     // Ignition and release: the number continues (no jump from 0), then grows as the vehicle climbs.
     sim.setControls({ pitch: 0, yaw: 0, roll: 0, translate: { x: 0, y: 0, z: 0 }, throttle: 1 });

@@ -7,10 +7,11 @@ import { WORLD_OWNER } from '@/core/contracts/ids';
 import type { CraftRow, StoredValue } from '@/core/contracts/universe';
 import type { VesselDoc } from '@/core/contracts/versions';
 import type { DefLibrary } from '@/core/contracts/defs';
+import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { propagate, type Orbit } from '@/sim/orbit';
 import type { Holding } from '@/sim/settlement/craft';
-import { rideBody, type Vessel } from '@/sim/vessel';
+import { putHeld, type Vessel } from '@/sim/vessel';
 import { comStateOf, IslandEnv, orbitOf, type BodyFrames } from '@/sim/island';
 import { deedOf, mayBeParked, parkedOf, readDocument, VESSEL_DOCUMENT, vesselOf, writeDocument, type Writing } from '../documents';
 import { footprintOf } from '../footprint';
@@ -77,7 +78,11 @@ export class VesselDocuments {
     if (!read.ok) throw new Error(read.error);
     const { vessel } = vesselOf(read.doc, this.of.defs);
     const ut = read.doc.tick / TPS;
-    if (vessel.hold !== null) rideBody(vessel, this.of.frames.aim(new IslandEnv(this.of.frames.terrain, null), body, vessel.r, ut), 0);
+    if (vessel.hold !== null) {
+      // (The air of its place is that above the ground there: the place first.)
+      vessel.r = quat.rotate(this.of.frames.orientAt(body, ut), vessel.anchor!.rFixed);
+      putHeld(vessel, this.of.frames.aim(new IslandEnv(this.of.frames.terrain, null), body, vessel.r, ut));
+    }
     vessel.sun = this.of.frames.sunSample(body, vessel.r, ut);
     return { vessel, doc: read.doc };
   }

@@ -226,8 +226,8 @@ export interface KindSet {
    * never left out.
    */
   readonly idle?: (vessel: Vessel, st: Structure, step: ModuleStep) => boolean;
-  /** The step that was left out: what counts the time in the modules' state. */
-  readonly rested?: (st: Structure, dt: number) => void;
+  /** The step that was left out: what counts the time in the modules' state and states the air. `dt` 0: the vessel is only put there. */
+  readonly rested?: (st: Structure, dt: number, pressure: number) => void;
   /** Adds the force of the air to `out`. Asked for motions that are only tried: nothing of the vessel is written here. */
   readonly air?: (vessel: Vessel, st: Structure, air: ModuleAir, out: Force) => void;
   /**

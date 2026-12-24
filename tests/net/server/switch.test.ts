@@ -113,20 +113,23 @@ describe('the operator switch off: combined shape, host stack', () => {
       const gate = endpoints().gate[0]!;
       const idle = await Promise.all(
         Array.from({ length: 300 }, () =>
-          new Promise<{ open: boolean; ws: InstanceType<typeof WebSocket> }>((resolve) => {
+          new Promise<{ open: boolean; arrived: boolean; ws: InstanceType<typeof WebSocket> }>((resolve) => {
             const ws = new WebSocket(gate);
-            ws.once('open', () => resolve({ open: true, ws }));
-            ws.once('unexpected-response', () => resolve({ open: false, ws }));
-            ws.once('error', () => resolve({ open: false, ws }));
+            ws.once('open', () => resolve({ open: true, arrived: true, ws }));
+            ws.once('unexpected-response', () => resolve({ open: false, arrived: true, ws }));
+            // (So many at once can fill the machine's own queue before the gateway: those it never saw.)
+            ws.once('error', (e: NodeJS.ErrnoException) => resolve({ open: false, arrived: e.code !== 'ECONNREFUSED', ws }));
           }),
         ),
       );
       const stood = idle.filter((s) => s.open).length;
+      const arrived = idle.filter((s) => s.arrived).length;
+      expect(arrived).toBeGreaterThan(100);
       const sockets = ((await ops()) as unknown as { gateway: { beforeWelcome: number; refusedSocketsOfAddress: number; online: number } }).gateway;
       for (const s of idle) s.ws.terminate();
       expect(stood).toBeLessThanOrEqual(16);
       expect(stood).toBeGreaterThan(0);
-      expect(sockets.refusedSocketsOfAddress).toBeGreaterThanOrEqual(300 - 16);
+      expect(sockets.refusedSocketsOfAddress).toBeGreaterThanOrEqual(arrived - 16);
       expect(sockets.online).toBe(2);
 
       // THE ADDRESS A LIMIT IS COUNTED ON: no proxy is trusted here, so a forwarding header is the sender's own text.
