@@ -1,6 +1,7 @@
 /** The vessels a host holds outside its islands: the far sets, who is where, and what became of those that are gone. */
 import { CONTROL_TICK_STEPS, type SimEvent } from '@/core/contracts/sim';
 import type { StoredValue } from '@/core/contracts/universe';
+import type { VesselDoc } from '@/core/contracts/versions';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { type FarObject, FarSet, railsStateAt, setFromCom } from '@/sim/island';
@@ -11,11 +12,12 @@ import { isCraft } from '../kinds';
 import type { PortVessel } from '../port';
 import { TPS, type VesselRec } from '../records';
 import { byId, type HostedIsland, type HostFate } from './api';
+import type { Away, Figures } from './documents';
 import { drain, farSaid, settle } from './effects';
-import { comesToCoast } from './neighbours';
+import { comesToCoast, lookOf, stillAt } from './neighbours';
 import { putCarried } from './seats';
-import { canBeFlown, carriersNear, craftsOf, rowRadius, rowState, vesselKind } from './states';
-import { changedAtRest, putDoc, putIds, restoreFar } from './store';
+import { canBeFlown, carriersNear, craftsOf, figuresOf, rowRadius, rowState, vesselKind } from './states';
+import { changedAtRest, farRowOf, orbitOfRow, putDoc, putIds, restoreFar } from './store';
 import { unbookLanding } from './terrain';
 
 /** Objects of one far set from two lists of it, in the set's order. */
@@ -77,7 +79,7 @@ function woken(host: HostImpl, vesselId: string, text: string): { far: FarSet; o
   const { restoring } = host;
   host.restoring = true;
   try {
-    return restoreFar(host, vesselId, JSON.parse(host.docs.get(`far|${vesselId}`)!) as StoredValue, text)!;
+    return restoreFar(host, vesselId, farRowOf(host, vesselId) as StoredValue, text)!;
   } finally {
     host.restoring = restoring;
   }
@@ -205,6 +207,17 @@ export function vesselOf(host: HostImpl, vesselId: string): { vessel: Vessel; is
   return at ? { vessel: at.object.vessel, islandId: null, bodyId: at.object.bodyId } : null;
 }
 
+/** The figures of the vessel `vesselId` wherever the host holds it; null when it is gone. Whoever has their list of ships open asks for all of them again and again: none is built for it, or kept built. */
+export function figuresHeld(host: HostImpl, vesselId: string): Figures | null {
+  const h = islandOfMember(host, vesselId);
+  if (h) return figuresOf(h.island.member(vesselId)!.vessel, h.island.environmentOf(vesselId)!);
+  if (host.documents.awayAs(vesselId)) return farRowOf(host, vesselId)[11];
+  const clockId = host.home.get(vesselId);
+  const far = clockId !== undefined ? host.fars.get(clockId) : undefined;
+  const o = far?.find(vesselId);
+  return far && o ? figuresOf(o.vessel, far.envOf(o, o.reducedTick / TPS)) : null;
+}
+
 /**
  * The hosted island that holds a member `vesselId`: the island the directory names as its holder; else THE ISLAND THAT HOLDS THE
  * VESSEL ITSELF (an island of its pacing clock holds the object, as a member or as an Armed copy); else an island of another clock
@@ -254,28 +267,39 @@ export function forget(host: HostImpl, vesselId: string, fate: HostFate): void {
 export function farFate(host: HostImpl, at: { far: FarSet; object: FarObject; clockId: string }, reason: HostFate['reason'], tick: number | null): HostFate {
   const o = at.object;
   const v = o.vessel;
+  const then = o.tier === 'reduced' ? o.reducedTick : (tick ?? paced(host, at.clockId, o.reducedTick));
   if (v.hold === null && o.tier !== 'reduced' && o.orbit !== null) {
-    const clock = host.u.clocks.get(at.clockId);
-    const ut = (tick ?? (clock ? host.u.tickOf(clock) : o.reducedTick)) / TPS;
-    const s = railsStateAt(o.orbit, ut);
+    const s = railsStateAt(o.orbit, then / TPS);
     setFromCom(v, s.r, s.v);
-    return fateOf(host, v, o.bodyId, v.r, reason, ut);
-  }
-  if (o.resting) {
-    const clock = host.u.clocks.get(at.clockId);
-    at.far.sync(o, tick ?? (clock ? host.u.tickOf(clock) : o.reducedTick));
-  }
-  return fateOf(host, v, o.bodyId, v.r, reason, (o.tier === 'reduced' ? o.reducedTick : tick ?? o.reducedTick) / TPS);
+  } else if (o.resting) at.far.sync(o, then);
+  return fateOf(host, v, o.bodyId, v.r, reason, then / TPS);
+}
+
+/** The same of one that was nothing but its document: it is not built to say where it was. */
+export function awayFate(host: HostImpl, vesselId: string, { text }: Away, reason: HostFate['reason'], tick: number | null): HostFate {
+  const doc = JSON.parse(text) as VesselDoc;
+  const row = farRowOf(host, vesselId);
+  const [clockId, bodyId] = row;
+  const then = tick ?? paced(host, clockId, doc.tick);
+  const { r } = stillAt(host, lookOf(doc, orbitOfRow(row)), bodyId, then);
+  return { vesselId, name: doc.name, vessel: null, crafts: doc.crafts.map((c) => ({ ownerId: c.owner })), bodyId, ut: then / TPS, reason, ...pointUnder(quat.rotateInv(host.frames.orientAt(bodyId, then / TPS), v3.normalize(r))), from: 'outside' };
+}
+
+/** The tick a clock stands at; `otherwise` when it is no more. */
+function paced(host: HostImpl, clockId: string, otherwise: number): number {
+  const clock = host.u.clocks.get(clockId);
+  return clock ? host.u.tickOf(clock) : otherwise;
+}
+
+/** The point of a body under a direction fixed to it. */
+function pointUnder({ x, y, z }: Vec3): { latitude: number; longitude: number } {
+  return { latitude: Math.atan2(z, Math.hypot(x, y)), longitude: Math.atan2(y, x) };
 }
 
 export function fateOf(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3, reason: HostFate['reason'], ut: number): HostFate {
-  if (vessel.hold !== null && vessel.anchor !== null) {
-    // Held on its body: the sub-point is the anchor's, whatever the instant.
-    const f = v3.normalize(vessel.anchor.rFixed);
-    return { vesselId: vessel.id, name: vessel.name, vessel, bodyId, ut, reason, latitude: Math.atan2(f.z, Math.hypot(f.x, f.y)), longitude: Math.atan2(f.y, f.x), from: 'outside' };
-  }
-  const fixed = quat.rotateInv(host.frames.orientAt(bodyId, ut), v3.normalize(r));
-  return { vesselId: vessel.id, name: vessel.name, vessel, bodyId, ut, reason, latitude: Math.atan2(fixed.z, Math.hypot(fixed.x, fixed.y)), longitude: Math.atan2(fixed.y, fixed.x), from: 'outside' };
+  // (Held on its body: the point is under its anchor, whatever the instant.)
+  const fixed = vessel.hold !== null && vessel.anchor !== null ? v3.normalize(vessel.anchor.rFixed) : quat.rotateInv(host.frames.orientAt(bodyId, ut), v3.normalize(r));
+  return { vesselId: vessel.id, name: vessel.name, vessel, crafts: vessel.crafts, bodyId, ut, reason, ...pointUnder(fixed), from: 'outside' };
 }
 
 /** The objects of a clock that has no island to step them with: brought to `tick` (a session whose pilot's vessel is gone goes on with its clock). */

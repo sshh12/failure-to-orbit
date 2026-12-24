@@ -13,7 +13,7 @@ import { carrySeats, putCarried, seatHeld, seatsOf } from './seats';
 import { dropIsland, putIds, touch, writeCheckpoint } from './store';
 import { endWait } from './terrain';
 import { admitCopy, copyCommitted, giveBack, handingOver, handOverBody, moveIn, moveInWaiting, moveOut, putMovingIn } from './transfers';
-import { changeHands, farFate, farObject, farSetOf, fateOf, forget, islandOfMember, orderOf, rehome } from './world';
+import { awayFate, changeHands, farFate, farObject, farSetOf, fateOf, forget, islandOfMember, orderOf, rehome } from './world';
 
 /** Tell the directory what the far sets and the islands said, run its timers, and carry out what it decided. */
 export function settle(host: HostImpl): void {
@@ -358,12 +358,17 @@ export function removeVessel(host: HostImpl, e: Extract<Effect, { kind: 'removed
     host.departed.delete(e.vesselId);
     fate ??= { ...fateOf(host, left.vessel, left.bodyId, left.vessel.r, e.reason, left.ut), from: 'island' };
   }
-  const at = farObject(host, e.vesselId);
-  if (at) {
+  const away = host.documents.awayAs(e.vesselId);
+  const at = away ? null : farObject(host, e.vesselId);
+  if (away) {
+    fate ??= awayFate(host, e.vesselId, away, e.reason, e.tick);
+    host.farTouched.add(e.vesselId);
+    host.unwrittenFars.add(host.home.get(e.vesselId)!);
+  } else if (at) {
     fate ??= farFate(host, at, e.reason, e.tick);
     // (Gone, and what the set held of an away body for it is let go now: a set whose clock stands is not compacted.)
     at.far.discard(at.object);
   }
-  forget(host, e.vesselId, fate ?? { vesselId: e.vesselId, name: e.vesselId, vessel: null, bodyId: host.u.system.rootId, ut: (e.tick ?? host.u.liveTick()) / TPS, reason: e.reason, latitude: 0, longitude: 0, from: 'outside' });
+  forget(host, e.vesselId, fate ?? { vesselId: e.vesselId, name: e.vesselId, vessel: null, crafts: [], bodyId: host.u.system.rootId, ut: (e.tick ?? host.u.liveTick()) / TPS, reason: e.reason, latitude: 0, longitude: 0, from: 'outside' });
   host.tell('effect', e);
 }

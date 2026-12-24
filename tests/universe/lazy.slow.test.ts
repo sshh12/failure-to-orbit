@@ -9,6 +9,8 @@ import { v3 } from '@/core/math/vec3';
 import { restoreHost, UniverseHost } from '@/universe/host';
 import { ManualTime, MemoryStorage } from '@/universe/memory';
 import { restoreUniverse } from '@/universe/universe';
+import type { Seed } from '../../server/link/messages';
+import { makeRig, type Rig as Shard } from '../unit/server/rig';
 import { flatTerrain } from '../unit/session/fixtures';
 import { EPOCH, rig } from './fixtures';
 import { CAPSULE, FERRY, hostRig, type HostRig } from './hostRig';
@@ -30,10 +32,10 @@ function town(rg: HostRig, n: number): void {
 }
 
 /** `n` craft on clear orbits about the moon, 5 km and more apart. */
-function fleet(rg: HostRig, n: number): void {
+function fleet(rg: HostRig, n: number, named = (i: number): string => `c${i}`): void {
   const { mu, radius } = rg.system.body(rg.moon);
   for (let i = 0; i < n; i++) {
-    const vessel = craft(rg, `c${i}`, FERRY);
+    const vessel = craft(rg, named(i), FERRY);
     const r = radius + 60_000 + (i % 100) * 4_000;
     const speed = Math.sqrt(mu / r);
     const angle = i * 2.399963;
@@ -142,6 +144,99 @@ expect(rg.island('visitor')!.members).toHaveLength(41);
     const few = Math.min(await comesDown(0), await comesDown(0));
     const many = Math.min(await comesDown(2_960), await comesDown(2_960));
     expect(many - few).toBeLessThan(10);
+  }, 120_000);
+});
+
+describe('an owner with their list of ships open', () => {
+  /** Sixty craft of Ann's on orbits, thirty of them structures. */
+  const theirs = Array.from({ length: 60 }, (_, i): Seed => ({
+    form: 'vehicles',
+    orbit: { bodyId: 'earth', periapsisAltitude: 400_000, apoapsisAltitude: 400_000, inclinationDeg: 20, lanDeg: 0, argPeDeg: 0, trueAnomalyDeg: i * 6 },
+    crafts: [{ vehicleId: i % 2 ? 'solstice-atoll' : 'meridian-lunar', stagesAlreadyFired: i % 2 ? 4 : i % 5, ownerId: 'acc-ann', name: `S${i}` }],
+  }));
+  const comes = (a: Shard): void => a.tell({ t: 'open', session: 1, accountId: 'acc-ann', callsign: 'ANN', token: 'tok-ann', resume: false });
+  /** The last list they were sent: the seats taken in each and the delta-v it has left. */
+  const list = (a: Shard): (string | number)[][] => {
+    const told = a.messages.get(1)!.flatMap((m) => (m.type === 'ships' ? [m.ships] : [])).at(-1)!;
+    return told.map((x) => [x.name, x.crew, x.deltaVRemaining]).sort();
+  };
+
+  it('reads the same of what is parked for a while, and after a restart, and the server does not notice that they look', async () => {
+    const a = await makeRig(null, { rules: 'default' });
+    comes(a);
+    await a.run(0.2);
+    expect((await a.seed(...theirs)).made.every((m) => m.ok)).toBe(true);
+    await a.run(11);
+    const fresh = list(a);
+    expect(fresh).toHaveLength(60);
+    expect(fresh.filter(([, crew, deltaV]) => Number(crew) > 0 && Number(deltaV) > 1_000).length).toBeGreaterThan(20);
+
+    // (The list is sent every ten seconds: the pass that does it is the longest of its ten.)
+    let least = Infinity;
+    for (let k = 0; k < 6; k++) {
+      let longest = 0;
+      for (let pass = 0; pass < 300; pass++) {
+        const from = performance.now();
+        await a.run(1 / 30);
+        longest = Math.max(longest, performance.now() - from);
+      }
+      least = Math.min(least, longest);
+    }
+    expect(list(a)).toEqual(fresh);
+    expect(least).toBeLessThan(12);
+
+    const b = await a.restart(60);
+    comes(b);
+    await b.run(2);
+    expect(list(b)).toEqual(fresh);
+  }, 120_000);
+});
+
+describe('debris past its date', () => {
+  /** A thousand pieces of fifty owners about the moon, three hours after they were left. */
+  const litter = async (): Promise<HostRig> => {
+    const rg = await hostRig();
+    fleet(rg, 1_000, (i) => `s${i}.tank`);
+    for (const rec of rg.u.vessels.values()) for (const c of rec.crafts) c.command = false;
+    rg.u.flush(true);
+    for (let k = 0; k < 20; k++) {
+      rg.time.advance(1_000);
+      rg.host.run({ upMs: rg.time.upMs() });
+      rg.u.flush();
+    }
+    rg.time.advance(3 * 3_600_000);
+    return rg;
+  };
+  const gone = (rg: HostRig) => rg.fates.map(({ vesselId, name, crafts, bodyId, ut, reason, latitude, longitude }) => ({ vesselId, name, owners: crafts.map((c) => c.ownerId), bodyId, ut, reason, latitude, longitude }));
+
+  it('goes in one sweep without holding the server up, and each owner is told where theirs was', async () => {
+    let least = Infinity;
+    let rg = await litter();
+    for (let k = 0; k < 3; k++) {
+      if (k > 0) rg = await litter();
+      rg.u.sweep();
+      const from = performance.now();
+      rg.host.settle();
+      least = Math.min(least, performance.now() - from);
+      expect(rg.fates).toHaveLength(1_000);
+    }
+    expect(least).toBeLessThan(100);
+
+    // The same of pieces that somebody was near.
+    const seen = await litter();
+    for (const id of [...seen.u.vessels.keys()]) seen.host.farObject(id);
+    seen.u.sweep();
+    seen.host.settle();
+    const [away, built] = [gone(rg), gone(seen)];
+    expect(away.map(({ latitude: _a, longitude: _b, ...x }) => x)).toEqual(built.map(({ latitude: _a, longitude: _b, ...x }) => x));
+    away.forEach((x, i) => {
+      expect(x.latitude).toBeCloseTo(built[i]!.latitude, 9);
+      expect(x.longitude).toBeCloseTo(built[i]!.longitude, 9);
+    });
+    expect(away.find((x) => x.vesselId === 's7.tank')).toMatchObject({ owners: ['owner-7'], reason: 'expired' });
+    rg.u.flush(true);
+    expect(rg.storage.read()!.parked.size).toBe(0);
+    expect(rg.storage.read()!.rows.get('far')?.size ?? 0).toBe(0);
   }, 120_000);
 });
 

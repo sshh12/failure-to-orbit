@@ -42,7 +42,7 @@ describe('a removal is told to a session once (request universe-directory-11)', 
       const event: SimEvent = { type: 'vesselRemoved', ut, vesselId, reason: 'impact' };
       // (Said to the island's stream, which is what listens to the host: `HostMessages.stream`.)
       if (from === 'island') feed.stream.events({ islandId: h.id, clockId: h.clockId, bodyId: h.island.bodyId, tick: h.island.tick }, [event]);
-      feed.stream.gone({ vesselId, name: vesselId, vessel: piece, bodyId: h.island.bodyId, ut, reason: 'impact', latitude: 0, longitude: 0, from });
+      feed.stream.gone({ vesselId, name: vesselId, vessel: piece, crafts: piece.crafts, bodyId: h.island.bodyId, ut, reason: 'impact', latitude: 0, longitude: 0, from });
     };
     goes('alpha~legs', 'ann', 'island');
     goes('gamma~stage', 'cat', 'island');

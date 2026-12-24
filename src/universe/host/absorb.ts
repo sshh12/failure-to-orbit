@@ -126,7 +126,7 @@ export function absorb(host: HostImpl, h: HostedIsland, report: AdvanceReport): 
   }
   for (const d of report.departures) {
     if (d.reason !== 'burnedUp' && d.reason !== 'impact' && d.reason !== 'destroyed') continue;
-    const fate: HostFate = { vesselId: d.vesselId, name: d.name, vessel: d.vessel, bodyId: d.bodyId, ut: d.ut, reason: d.reason, latitude: d.latitude, longitude: d.longitude, from: 'island' };
+    const fate: HostFate = { vesselId: d.vesselId, name: d.name, vessel: d.vessel, crafts: d.vessel.crafts, bodyId: d.bodyId, ut: d.ut, reason: d.reason, latitude: d.latitude, longitude: d.longitude, from: 'island' };
     host.fates.set(d.vesselId, fate);
     h.replan.delete(d.vesselId);
     if (host.u.remove(d.vesselId, d.reason, true) === 'none') forget(host, d.vesselId, fate);

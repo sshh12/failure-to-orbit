@@ -32,8 +32,10 @@ export type InputFate =
 export interface HostFate {
   vesselId: string;
   name: string;
-  /** The vessel as it was when it went (no longer anybody's). */
+  /** The vessel as it was when it went (no longer anybody's); null of one that was nothing but its document. */
   vessel: Vessel | null;
+  /** Its craft: whose each was. */
+  crafts: readonly { readonly ownerId: string | null }[];
   bodyId: string;
   /** Instant of the fate, s. */
   ut: number;

@@ -17,7 +17,7 @@ import type { Look } from './documents';
 import { drain } from './effects';
 import { epochOf } from './journal';
 import { farStateAt, passiveStateAt } from './states';
-import { orbitOfRow, putDoc } from './store';
+import { farRowOf, orbitOfRow, putDoc } from './store';
 import { farObject } from './world';
 
 /** The clear orbits about a body by cell at a tick (`UniverseHost.shellGrid`). */
@@ -334,7 +334,7 @@ export function stillNear(host: HostImpl, { clockId, bodyId, at, tick, reach, re
 function stillLook(host: HostImpl, clockId: string, vesselId: string, bodyId: string): Look | null {
   if (host.u.vessels.get(vesselId)?.bodyId !== bodyId) return null;
   const away = host.documents.awayAs(vesselId);
-  if (away) return (away.look ??= lookOf(JSON.parse(away.text) as VesselDoc, orbitOfRow(host, vesselId)));
+  if (away) return (away.look ??= lookOf(JSON.parse(away.text) as VesselDoc, orbitOfRow(farRowOf(host, vesselId))));
   const o = host.fars.get(clockId)?.find(vesselId);
   if (!o?.resting || o.bodyId !== bodyId) return null;
   const v = o.vessel;
@@ -344,7 +344,7 @@ function stillLook(host: HostImpl, clockId: string, vesselId: string, bodyId: st
   return { orbit: o.orbit, p: v3.neg(quat.rotate(v.q, com)), v: v3.neg(quat.rotate(v.q, v3.cross(v.w, com))), q: v.q, ...seen };
 }
 
-function lookOf(doc: VesselDoc, orbit: Orbit | null): Look {
+export function lookOf(doc: VesselDoc, orbit: Orbit | null): Look {
   const helm = doc.switches?.from?.craft;
   const seen = { stage: (doc.crafts.find((c) => c.craft === helm) ?? doc.crafts[0]!).nextStage, throttle: doc.switches?.throttle ?? 0 };
   if ('hold' in doc.at) return { orbit: null, p: doc.at.hold.p, v: v3.zero(), q: doc.at.hold.q, ...seen };
@@ -353,7 +353,7 @@ function lookOf(doc: VesselDoc, orbit: Orbit | null): Look {
 }
 
 /** Where a still vessel's origin is at a tick and how it is turned: carried by its body, or beside its centre of mass on its conic. */
-function stillAt(host: HostImpl, look: Look, bodyId: string, tick: number): { r: Vec3; v: Vec3; q: Quat } {
+export function stillAt(host: HostImpl, look: Look, bodyId: string, tick: number): { r: Vec3; v: Vec3; q: Quat } {
   if (look.orbit !== null) {
     const com = railsStateAt(look.orbit, tick / TPS);
     return { r: v3.add(com.r, look.p), v: v3.add(com.v, look.v), q: look.q };

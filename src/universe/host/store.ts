@@ -8,10 +8,11 @@ import type { HostImpl } from '../host';
 import { isCraft } from '../kinds';
 import { TPS } from '../records';
 import { byId, type HostedIsland } from './api';
-import { bytesOfText, type FarKind, type FarRow, textOfBytes } from './documents';
+import { bytesOfText, type FarKind, type FarRow, type Figures, textOfBytes } from './documents';
 import { addDoc, addOptionsOf, epochOf, eventDoc, eventOfDoc, flushRun, orbitDoc, orbitOfDoc, rowBytes } from './journal';
 import { fillByRule, ReplayLanding, replayRow } from './replay';
 import { seatDoc, seatOfDoc } from './seats';
+import { figuresOf } from './states';
 import { waitsForTerrain } from './terrain';
 import type { Arriving } from './transfers';
 import { farSetOf, inOrder, orderOf } from './world';
@@ -31,6 +32,7 @@ export interface FarWritten {
   event: FarObject['railsEvent'];
   /** The vessel as it flies, when it is not one that rests or coasts: the codec's bytes as text. */
   flight: string | null;
+  figures: Figures | null;
 }
 
 /** The document `hosted/<islandId>` (`UniverseHost.hostedDoc`). */
@@ -301,6 +303,7 @@ export function writeFars(host: HostImpl): void {
     const w = host.farWritten.get(id);
     const same = w !== undefined && w.object === object && w.kind === kind;
     let flight: string | null = same ? w.flight : null;
+    let figures: Figures | null = same ? w.figures : null;
     if (same && w.clockId === clockId && w.bodyId === bodyId && w.revision === revision && w.orbit === orbit && w.event === event && (kind !== 'reduced' ? w.tick === tick : w.steppedTick === tick)) return;
     if (same && kind === 'reduced' && w.clockId === clockId && w.bodyId === bodyId && w.revision === revision) {
       // Stepped, and nothing else: the tick alone.
@@ -321,18 +324,19 @@ export function writeFars(host: HostImpl): void {
       // (What is under way is stored as it flies, beside the document it goes back to when a later build cannot read it.)
       if (kind !== 'rails') host.documents.flies(vessel, null, bodyId, tick, bornTick, false);
       if (kind === 'rails' && host.documents.rests(vessel, bodyId, tick, bornTick)) {
-        const { env } = object as FarObject;
+        const env = host.fars.get(clockId)!.envOf(object as FarObject, tick / TPS);
         env.sunDir = vessel.sun.dir;
         env.sunVisibility = vessel.sun.visibility;
+        figures = figuresOf(vessel, env);
       } else flight = textOfBytes(bytesOf(host, vessel));
     }
     // (A document that is written with its vessel holds the tick of that state; one written alone, of a Reduced piece, the tick its stored vessel is of.)
     const stateTick = same && kind === 'reduced' ? w.tick : tick;
-    putDoc(host, 'far', id, [clockId, bodyId, kind, stateTick, bornTick, revision, order, orbit ? orbitDoc(orbit) : null, eventDoc(event), extra, flight]);
+    putDoc(host, 'far', id, [clockId, bodyId, kind, stateTick, bornTick, revision, order, orbit ? orbitDoc(orbit) : null, eventDoc(event), extra, flight, figures]);
     putDoc(host, 'host', `tick/${id}`, stateTick === tick ? null : tick);
     if (kind === 'arriving') host.arrivingWritten.add(id);
     else host.arrivingWritten.delete(id);
-    host.farWritten.set(id, { object, clockId, bodyId, kind, tick: stateTick, steppedTick: tick, revision, orbit, event, flight });
+    host.farWritten.set(id, { object, clockId, bodyId, kind, tick: stateTick, steppedTick: tick, revision, orbit, event, flight, figures });
   };
   const touched = new Map<string, FarObject[]>();
   for (const id of host.farTouched) {
@@ -557,16 +561,21 @@ export async function restoreFrom(host: HostImpl, stored: StoredUniverse): Promi
   }
 }
 
-/** The conic the store holds of a vessel outside every island; null of one at rest. */
-export function orbitOfRow(host: HostImpl, vesselId: string): Orbit | null {
-  const orbit = (JSON.parse(host.docs.get(`far|${vesselId}`)!) as FarRow)[7];
-  return orbit === null ? null : orbitOfDoc(orbit);
+/** What the store holds of a vessel outside every island. */
+export function farRowOf(host: HostImpl, vesselId: string): FarRow {
+  return JSON.parse(host.docs.get(`far|${vesselId}`)!) as FarRow;
+}
+
+/** The conic of a row of `far`; null of one at rest. */
+export function orbitOfRow(row: FarRow): Orbit | null {
+  return row[7] === null ? null : orbitOfDoc(row[7]);
 }
 
 /** What the store holds of a vessel says that it rests or coasts clear of everything: there is nothing to build before somebody asks. */
 function staysAway(host: HostImpl, vesselId: string, row: FarRow): boolean {
-  if (row[2] !== 'rails' || row[10] !== null || !mayBeAway(host, vesselId)) return false;
-  return row[7] === null ? host.u.vessels.get(vesselId)!.landed : orbitClearForEver(host.u.system, orbitOfDoc(row[7]));
+  if (row[2] !== 'rails' || row[11] === null || !mayBeAway(host, vesselId)) return false;
+  const orbit = orbitOfRow(row);
+  return orbit === null || orbitClearForEver(host.u.system, orbit);
 }
 
 /** The members of a restored island that are copies made for it are known as such again (when its journal is replayed to its end). */
@@ -647,22 +656,22 @@ export function settleRestored(host: HostImpl, h: HostedIsland): void {
 export function restoreFar(host: HostImpl, id: string, doc: StoredValue, parked: string | undefined): { far: FarSet; object: FarObject } | null {
   const d = doc as FarRow;
   const [clockId, bodyId, kind, tick, bornTick, revision, order] = d;
-  const flight = d[10];
+  const [flight, figures] = [d[10], d[11]];
   const vessel = restoredVessel(host, id, bodyId, parked, flight);
-  const orbit = d[7] === null ? null : orbitOfDoc(d[7]);
+  const orbit = orbitOfRow(d);
   const event = eventOfDoc(d[8]);
   if (kind === 'arriving') {
     const x = d[9] as { member: StoredValue; seats: StoredValue[] | null };
     const a: Arriving = { vessel, bodyId, tick, ...(x.member !== null ? { member: addOptionsOf(x.member) } : {}), ...(x.seats !== null ? { seats: x.seats.map(seatOfDoc) } : {}) };
     host.arriving.set(id, a);
-    host.farWritten.set(id, { object: a, clockId: '', bodyId, kind, tick, steppedTick: tick, revision: 0, orbit: null, event: null, flight });
+    host.farWritten.set(id, { object: a, clockId: '', bodyId, kind, tick, steppedTick: tick, revision: 0, orbit: null, event: null, flight, figures });
     host.arrivingWritten.add(id);
     return null;
   }
   const far = farSetOf(host, clockId);
   const free = vessel.hold === null;
-  if (free && kind === 'rails' && orbit === null) {
-    // (Put on its orbit by a start that could not read its flight: the conic is that of its document, made here.)
+  if (kind === 'rails' && flight === null && figures === null) {
+    // (Put back where it last rested by a start that could not read its flight: what its document does not say is made here.)
     const object = far.add(vessel, bodyId, tick, { bornTick, revision, orbit: null, railsEvent: null, order });
     host.home.set(id, clockId);
     host.placed.add(id);
@@ -673,7 +682,7 @@ export function restoreFar(host: HostImpl, id: string, doc: StoredValue, parked:
   const object = far.adopt(vessel, bodyId, { tier: kind === 'reduced' ? 'reduced' : 'rails', waiting: kind === 'waiting', orbit: free && kind === 'rails' ? orbit : null, railsEvent: free && kind === 'rails' ? event : null, reducedTick: tick, bornTick, revision, order });
   if (farKindOf(object) !== kind) throw new Error(`universe host: the far member "${id}" was written as ${kind} and is ${farKindOf(object)} when it is made again`);
   host.home.set(id, clockId);
-  host.farWritten.set(id, { object, clockId, bodyId, kind, tick, steppedTick: object.reducedTick, revision: object.revision, orbit: object.orbit, event: object.railsEvent, flight });
+  host.farWritten.set(id, { object, clockId, bodyId, kind, tick, steppedTick: object.reducedTick, revision: object.revision, orbit: object.orbit, event: object.railsEvent, flight, figures });
   return { far, object };
 }
 

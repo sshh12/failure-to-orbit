@@ -10,7 +10,7 @@ import type { DefLibrary } from '@/core/contracts/defs';
 import type { StoredUniverse, StoredValue } from '@/core/contracts/universe';
 import { decodeIsland, type IslandDeps } from '@/sim/island';
 import { decodeVessel, libraryResolver } from '@/sim/vessel';
-import { readDocument, VESSEL_DOCUMENT, vesselOf } from '@/universe/documents';
+import { assembled, readDocument, VESSEL_DOCUMENT } from '@/universe/documents';
 import { flightOfFar } from '@/universe/host/documents';
 import { FLIGHT_VERSION } from '../db/schema';
 
@@ -52,7 +52,7 @@ export function decodeSweep(defs: DefLibrary, stored: StoredUniverse, islandDeps
     try {
       const read = readDocument(VESSEL_DOCUMENT, doc);
       if (!read.ok) throw new Error(read.error);
-      report.dropped += vesselOf(read.doc, defs).dropped.length;
+      report.dropped += assembled(read.doc, defs).dropped.length;
       report.vessels++;
     } catch (e) {
       if (far.has(id) && flightOfFar(far.get(id)!) === null) refuse('parked', id, e);

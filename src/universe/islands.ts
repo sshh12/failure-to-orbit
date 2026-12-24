@@ -6,7 +6,7 @@
  * The directory never steps anything. An island's host (a shard, or the in-process session) steps it and
  * REPORTS; the directory answers with effects: stamped inputs for the island, hand-overs, notices.
  */
-import type { Vec3 } from '@/core/math/vec3';
+import { v3, type Vec3 } from '@/core/math/vec3';
 import type { IslandInput } from '@/sim/island';
 import { admitUnder, beginClearing, releaseCopy, tickClaims, tickClearing } from './claims';
 import { newPrivateClock, planClock, rebind, touchClock } from './clockPlan';
@@ -18,6 +18,9 @@ import { hasCraft } from './kinds';
 import { DIRECTORY_ACCOUNT, byPrincipal, byVessel, ticksOf, type ClockRec, type CopyRec, type IslandRec, type PilotRec, type VesselRec } from './records';
 import { isLost, removeVessel } from './removal';
 import { rescreenAgainst } from './screening';
+
+/** Nothing is faster, m/s. */
+const LIGHT_SPEED = 299_792_458;
 
 /** What an island says about one of its vessels at the tick it reports. */
 export interface VesselReport {
@@ -357,11 +360,13 @@ export function toReduced(u: UniverseCore, vesselId: string, measuredDebris = fa
 /**
  * The host's report of a Reduced piece at a tick of its pacing clock: where it is. `coasting`: it has left the
  * air on a coast, or come to rest (`landed`): it is PASSIVE from that tick, at its head, with the clock that
- * paced it watching its next fate.
+ * paced it watching its next fate. One that is faster than anything is (a step that came apart) is lost here: a search of
+ * the way ahead of it would not end.
  */
 export function reportReduced(u: UniverseCore, vesselId: string, tick: number, state: { bodyId: string; landed: boolean; r: Vec3; v: Vec3; foot?: Footing | null }, coasting: boolean): boolean {
   const rec = u.vessels.get(vesselId);
   if (!rec || rec.status !== 'reduced' || tick < rec.headTick) return false;
+  if (!(v3.len(state.v) < LIGHT_SPEED)) return removeVessel(u, rec, 'lost', true) === 'removed';
   u.setState(rec, tick, state.bodyId, state.landed, state.r, state.v, state.foot);
   u.chains.delete(rec.id);
   if (!coasting) return true;

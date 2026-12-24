@@ -20,8 +20,14 @@ import { TPS } from '../records';
 
 export type FarKind = 'rails' | 'reduced' | 'waiting' | 'arriving';
 
-/** A row of the table `far`. `orbit`: null of a free vessel on rails, the one its document's place and speed make; `flight`: the vessel as it flies, when it is not one that rests or coasts. */
-export type FarRow = [clockId: string, bodyId: string, kind: FarKind, tick: number, bornTick: number, revision: number, order: number, orbit: StoredValue, event: StoredValue, extra: StoredValue, flight: string | null];
+/** What only a vessel itself knows of what its owner's list of ships says: the seats taken, and the delta-v it has left, m/s. */
+export type Figures = [crew: number, deltaV: number];
+
+/**
+ * A row of the table `far`. `flight`: the vessel as it flies, when it is not one that rests or coasts; `figures`: of one that does,
+ * null when only its document was written (`farAtRest`): its conic and its figures are made by the host that is restored next.
+ */
+export type FarRow = [clockId: string, bodyId: string, kind: FarKind, tick: number, bornTick: number, revision: number, order: number, orbit: StoredValue, event: StoredValue, extra: StoredValue, flight: string | null, figures: Figures | null];
 
 /** What is remembered of the document the store holds of a vessel. */
 interface Kept {
@@ -284,7 +290,7 @@ export function flightOfFar(row: StoredValue): Uint8Array | null {
 
 /** The row of `far` of a vessel that is where its document says, for a host that is restored next. */
 export function farAtRest(clockId: string, bodyId: string, tick: number, bornTick: number, order: number): StoredValue {
-  const row: FarRow = [clockId, bodyId, 'rails', tick, bornTick, 0, order, null, null, null, null];
+  const row: FarRow = [clockId, bodyId, 'rails', tick, bornTick, 0, order, null, null, null, null, null];
   return row as StoredValue;
 }
 

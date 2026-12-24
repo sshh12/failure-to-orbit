@@ -100,12 +100,11 @@ import { controlsOfWire, encodeIslandInput, INPUT_REPLICATION, inputOfCommandEve
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { structureOf, type Vessel } from '@/sim/vessel';
 import { anyEngineBurning } from '@/sim/modules/engine';
-import { vesselReadouts } from '@/sim/vessel/facade';
 import { lentBy, partyOf } from './access';
 import { rejoinOffer } from './behind';
 import { askedBy, clockState, upMsAtTick } from './clock';
 import { localState, maxRateOf, screenWindowTicks } from './clockPlan';
-import { headOfRow, vesselOfRows } from './core';
+import { vesselOfRows } from './core';
 import { anchorCraft, expiryOf, isClaimable, sweep, sweepDue } from './keep';
 import { isCraft } from './kinds';
 import type { HostedIsland, HostFate, HostListener, InputFate, Still, UniverseHost } from './host';
@@ -1035,30 +1034,16 @@ export function shipIdsOf(u: Universe, accountId: string): string[] {
 
 /**
  * THE TWO FIGURES OF A SHIP THAT ONLY THE HOLDER OF THE VESSEL HAS, WHERE THE HOST STANDS:
- * for each id the host holds a vessel of (a member of an island, or an object of a far
- * set) its crew, off the vessel's command parts, and the delta-v it has left in the environment it is in. An id
- * the host holds no vessel of is left out. It reads the host and its port and nothing of the directory: a
- * gateway asks it in the worker for the ids `shipIdsOf` names and carries the answer to `shipsOf(u, accountId,
- * figures)`.
+ * for each id the host holds a vessel of (a member of an island, an object of a far set, or nothing but a
+ * document) its crew and the delta-v it has left. An id the host holds no vessel of is left out. It reads the host
+ * and its port and nothing of the directory: a gateway asks it in the worker for the ids `shipIdsOf` names and
+ * carries the answer to `shipsOf(u, accountId, figures)`.
  */
 export function shipFiguresOf(host: UniverseHost, vesselIds: readonly string[]): ShipFigures[] {
-  const u = host.u;
-  const out: ShipFigures[] = [];
-  for (const id of vesselIds) {
-    const at = host.vesselOf(id);
-    if (!at) continue;
-    let crew = 0;
-    let deltaV = 0;
-    for (const p of at.vessel.parts) crew += p.command ? p.command.crew.length : 0;
-    const h = at.islandId !== null ? host.islands.get(at.islandId) : null;
-    const far = h ? null : host.farObject(id);
-    const rec = u.vessels.get(id);
-    // (A far object where its row's head is: the clock's committed tick while it cruises, `headOfRow`.)
-    const env = h ? h.island.environmentOf(id) : far && rec ? far.far.envOf(far.object, headOfRow(rec, (clockId) => u.clocks.get(clockId), (clock) => u.tickOf(clock)) / TPS) : null;
-    if (env) deltaV = vesselReadouts(at.vessel, env).deltaVTotal;
-    out.push({ vesselId: id, crew, deltaVRemaining: deltaV });
-  }
-  return out;
+  return vesselIds.flatMap((vesselId) => {
+    const held = host.figuresHeld(vesselId);
+    return held ? [{ vesselId, crew: held[0], deltaVRemaining: held[1] }] : [];
+  });
 }
 
 /**
@@ -2208,10 +2193,8 @@ export class IslandStream implements HostListener {
     this.removalTold.delete(fate.vesselId);
     const reason = fate.reason === 'destroyed' || fate.reason === 'unreadable' ? null : fate.reason;
     if (reason === null) return;
-    const rec = fate.vessel;
-    const owners = rec ? this.port.ownersOf(rec) : [];
     const event: SimEvent = { type: 'vesselRemoved', ut: fate.ut, vesselId: fate.vesselId, reason };
-    for (const accountId of owners) {
+    for (const accountId of this.port.ownersOf(fate)) {
       if (!this.reads(accountId) || told?.has(accountId)) continue;
       this.say(accountId, eventMessageOf(event, Math.round(fate.ut * TPS), 0, this.provisional));
     }

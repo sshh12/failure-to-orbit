@@ -282,6 +282,22 @@ describe('what goes at its date', () => {
     expect(pick(rg.effects(), 'removed')).toContainEqual(expect.objectContaining({ vesselId: 'a', reason: 'lost' }));
   });
 
+  it('a piece that comes out of the air at a speed nothing has: the server does not look for where it would go', async () => {
+    const rg = await rig();
+    const s = circular(rg.mu, 7_000_000);
+    ship(rg, 'a', 'ann', s);
+    fly(rg, 'ann', 'a');
+    const island = rg.u.islandOf('a')!;
+    const off = beside(s, { x: 50, y: 0, z: 0 });
+    rg.u.born(island.id, { id: 'a~tank', kind: 'debris', crafts: [craft('a.tank', 'ann', { command: false, parent: 'a' })], bodyId: rg.earth, landed: false, ...off, radius: 2, massKg: 800 });
+    expect(rg.u.toReduced('a~tank')).toBe(true);
+    const at = rg.u.liveTick();
+    rg.u.reportReduced('a~tank', at, { bodyId: rg.earth, landed: false, r: off.r, v: { x: 8e15, y: 6e15, z: 0 } }, true);
+    rg.wait(60);
+    expect(rg.u.vessels.has('a~tank')).toBe(false);
+    expect(pick(rg.effects(), 'removed')).toContainEqual(expect.objectContaining({ vesselId: 'a~tank', reason: 'lost' }));
+  });
+
   it('nothing that is flown, and what somebody has reserved only when it is let go', async () => {
     const rg = await rig(rulesWith({ expiry: { craftRetention: 600, debrisRetention: 60 } }));
     const s = circular(rg.mu, 30_000_000);

@@ -51,7 +51,7 @@ import { farStateAt, inAir, memberShownAt, memberStateAt } from './host/states';
 import { checkpointAll, codecOf, type FarWritten, restoreFrom, writeAhead } from './host/store';
 import { bookLanding, takeTerrainWaits, terrainRefusals, unbookLanding } from './host/terrain';
 import type { Arriving } from './host/transfers';
-import { copiesOf, enterVessel, farObject, farSetOf, holdVessel, islandOfMember, orderOf, tickFar, vesselOf } from './host/world';
+import { copiesOf, enterVessel, farObject, farSetOf, figuresHeld, holdVessel, islandOfMember, orderOf, tickFar, vesselOf } from './host/world';
 import type { DirectoryPort } from './port';
 import type { Effect, VesselRec } from './records';
 
@@ -185,7 +185,7 @@ export class HostImpl {
   readonly unwrittenFars = new Set<string>();
   /** What the store holds of every vessel the host keeps outside its islands, by vessel id; and how many of them as on their way to an island (`arriving`). */
   readonly farWritten = new Map<string, FarWritten>();
-  /** Vessels a restore put on their orbits: written with the next batch as they are. */
+  /** Vessels a restore put back where they last rested: written with the next batch as they are. */
   readonly placed = new Set<string>();
   readonly arrivingWritten = new Set<string>();
   /** The vessels that came under a far set, left one or changed theirs since they were last looked at for a batch (`writeFars`). */
@@ -346,6 +346,10 @@ export class HostImpl {
     return vesselOf(this, vesselId);
   }
 
+  figuresHeld(vesselId: string): ReturnType<typeof figuresHeld> {
+    return figuresHeld(this, vesselId);
+  }
+
   islandOfMember(vesselId: string): HostedIsland | null {
     return islandOfMember(this, vesselId);
   }
@@ -450,7 +454,7 @@ export type UniverseHost = Pick<
   | 'run' | 'runAwaited' | 'step' | 'advanceTo' | 'tickFar' | 'falling' | 'factsOf' | 'dispose'
   | 'settle' | 'drain' | 'took' | 'report' | 'form' | 'still' | 'park'
   | 'input'
-  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'islandOfMember' | 'clonesOf' | 'orderOf'
+  | 'enter' | 'hold' | 'far' | 'farObject' | 'vesselOf' | 'figuresHeld' | 'islandOfMember' | 'clonesOf' | 'orderOf'
   | 'stillNear' | 'farStateAt' | 'memberStateAt' | 'memberShownAt' | 'inAir'
   | 'epochOf' | 'giveInput' | 'journalRow' | 'journalAdd' | 'adopt' | 'journaled' | 'journalOf' | 'checkpoint' | 'checkpointAll'
   | 'terrainPending' | 'terrainRefusals' | 'takeTerrainWaits' | 'bookLanding' | 'unbookLanding'
