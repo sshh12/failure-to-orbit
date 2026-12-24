@@ -146,31 +146,36 @@ export function hullFaces(pts: ArrayLike<number>): Float64Array {
   return Float64Array.from(faces);
 }
 
-/** The corner every face through `p` leaves when it is moved inward by `m`: exact where three meet, the best of all where more do. */
-function movedCorner(p: Vec3, faces: Float64Array, size: number, m: number): Vec3 {
-  // Least squares of n . x = -m over the faces at the corner, about the corner itself.
-  let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0, bx = 0, by = 0, bz = 0;
-  for (let k = 0; k < faces.length; k += 4) {
-    const x = faces[k]!;
-    const y = faces[k + 1]!;
-    const z = faces[k + 2]!;
-    if (Math.abs(x * p.x + y * p.y + z * p.z - faces[k + 3]!) > 1e-5 * size) continue;
-    xx += x * x; xy += x * y; xz += x * z; yy += y * y; yz += y * z; zz += z * z;
-    bx -= m * x; by -= m * y; bz -= m * z;
+/** The corners of what is left when every face is moved inward by `m`, x y z each; empty when nothing is. */
+function movedCorners(faces: Float64Array, size: number, m: number): number[] {
+  const out: number[] = [];
+  const n = faces.length;
+  for (let i = 0; i < n; i += 4) {
+    const a = v3.new(faces[i]!, faces[i + 1]!, faces[i + 2]!);
+    for (let j = i + 4; j < n; j += 4) {
+      const b = v3.new(faces[j]!, faces[j + 1]!, faces[j + 2]!);
+      const ab = v3.cross(a, b);
+      for (let k = j + 4; k < n; k += 4) {
+        const c = v3.new(faces[k]!, faces[k + 1]!, faces[k + 2]!);
+        const det = v3.dot(ab, c);
+        if (Math.abs(det) < 1e-10) continue;
+        // Where the three planes meet.
+        const sum = v3.addScaled(v3.addScaled(v3.scale(v3.cross(b, c), faces[i + 3]! - m), v3.cross(c, a), faces[j + 3]! - m), ab, faces[k + 3]! - m);
+        const p = v3.scale(sum, 1 / det);
+        let there = true;
+        for (let q = 0; there && q < n; q += 4) there = faces[q]! * p.x + faces[q + 1]! * p.y + faces[q + 2]! * p.z - faces[q + 3]! + m <= 1e-7 * size;
+        for (let q = 0; there && q < out.length; q += 3) there = Math.hypot(p.x - out[q]!, p.y - out[q + 1]!, p.z - out[q + 2]!) > 1e-5 * size;
+        if (there) out.push(p.x, p.y, p.z);
+      }
+    }
   }
-  const c0 = yy * zz - yz * yz;
-  const c1 = xz * yz - xy * zz;
-  const c2 = xy * yz - xz * yy;
-  const det = xx * c0 + xy * c1 + xz * c2;
-  if (!(det > 1e-9)) return p;
-  return {
-    x: p.x + (c0 * bx + c1 * by + c2 * bz) / det,
-    y: p.y + (c1 * bx + (xx * zz - xz * xz) * by + (xy * xz - xx * yz) * bz) / det,
-    z: p.z + (c2 * bx + (xy * xz - xx * yz) * by + (xx * yy - xy * xy) * bz) / det,
-  };
+  return out;
 }
 
-/** A convex solid of a form given by its corners: its faces stand where they are drawn, only its edges are rounded. */
+/**
+ * A convex solid of a form given by its corners: its faces stand where they are drawn, only its edges are rounded (and a face
+ * narrower than that rounding with them).
+ */
 function hullPiece(points: readonly Vec3[]): Piece {
   const p = newPiece();
   p.kind = HULL;
@@ -187,16 +192,19 @@ function hullPiece(points: readonly Vec3[]): Piece {
     thin = Math.min(thin, depth);
   }
   if (!(thin > 0 && thin < Infinity)) throw new Error('a solid given by its corners has no volume');
-  const m = Math.min(PIECE_MARGIN, 0.25 * thin);
-  const core = points.map((q) => movedCorner(q, faces, size, m));
+  let m = Math.min(PIECE_MARGIN, 0.25 * thin);
+  let core = movedCorners(faces, size, m);
+  // A thin sliver of a solid may have no room for that much rounding.
+  for (; hullFaces(core).length < 16; core = movedCorners(faces, size, m)) m /= 2;
   p.cx = c.x;
   p.cy = c.y;
   p.cz = c.z;
-  p.pts = Float64Array.from(core.flatMap((q) => [q.x, q.y, q.z]));
+  p.pts = Float64Array.from(core);
   p.normals = Float64Array.from({ length: (faces.length / 4) * 3 }, (_, k) => faces[4 * Math.floor(k / 3) + (k % 3)]!);
   p.margin = m;
   p.thin = thin;
-  p.bound = Math.max(...core.map((q) => v3.dist(q, c))) + m;
+  p.bound = 0;
+  for (let k = 0; k < core.length; k += 3) p.bound = Math.max(p.bound, Math.hypot(core[k]! - c.x, core[k + 1]! - c.y, core[k + 2]! - c.z) + m);
   return p;
 }
 

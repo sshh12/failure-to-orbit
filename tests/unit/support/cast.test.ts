@@ -4,7 +4,7 @@ import type { FrameSource } from '@/core/contracts/frames';
 import { quat } from '@/core/math/quat';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { carried } from '@/sim/frames/ref';
-import { setOfForm } from '@/sim/support/set';
+import { hullFaces, setOfForm } from '@/sim/support/set';
 import { placeSet, StepSupport, type Stand } from '@/sim/support/world';
 import { newClosest, newPiece, pieceDistance, SEGMENT, transformPiece, type Piece } from '@/sim/vessel/collide/convex';
 import { matrixOf } from '@/sim/support/set';
@@ -43,6 +43,7 @@ describe('a line against the solids of a ship under way', () => {
     const hit = newHit();
     let met = 0;
     let steep = 0;
+    let rim = 0;
     for (const lean of [v3.new(0, 0, -1), v3.normalize(v3.new(0.25, -0.1, -1)), v3.normalize(v3.new(-0.3, 0.45, -1))]) {
       for (let x = -9.03; x < 9; x += 0.37) {
         for (let y = -11.02; y < 15; y += 0.41) {
@@ -61,6 +62,19 @@ describe('a line against the solids of a ship under way', () => {
             steep++;
             continue;
           }
+          if (hit.gap < truth - 1e-3) {
+            // Only at the edge of a floor: the solver rounds it by a centimetre, a line finds it level to the end.
+            const p = v3.addScaled(from, lean, truth);
+            const n = quat.rotateInv(f.r, hit.n);
+            const under = -v3.dot(n, v3.sub(p, v3.addScaled(from, lean, hit.gap)));
+            expect(under).toBeLessThan(0.01 + 1e-4);
+            [dot.cx, dot.cy, dot.cz] = [p.x, p.y, p.z];
+            const nearest = pieces.reduce((a, b) => (pieceDistance(a, dot, near) <= pieceDistance(b, dot, near) ? a : b));
+            pieceDistance(nearest, dot, near);
+            expect(near.nx * n.x + near.ny * n.y + near.nz * n.z).toBeLessThan(0.95);
+            rim++;
+            continue;
+          }
           expect(Math.abs(hit.gap - truth)).toBeLessThan(1e-3);
           met++;
         }
@@ -68,6 +82,7 @@ describe('a line against the solids of a ship under way', () => {
     }
     expect(met).toBeGreaterThan(5000);
     expect(steep).toBeLessThan(met / 10);
+    expect(rim).toBeLessThan(met / 100);
   });
 
   it('says what it is, whose it is, which way it faces and how fast it goes by', () => {
@@ -120,5 +135,86 @@ describe('a line against the solids of a ship under way', () => {
     expect(met).toBeGreaterThan(60 * 4 * 450);
     console.log(`a cast on 240 solids: ${(best * 1000).toFixed(3)} us`);
     expect(best * 1000).toBeLessThan(1);
+  });
+});
+
+describe('a floor made of several solids', () => {
+  type Solid = Parameters<typeof form>[0]['solids'] extends (infer S)[] | undefined ? S : never;
+  const box = (x: number, y: number, top: number): Solid => ({ kind: 'box', at: [x, y, top - 0.1], size: [2, 2, 0.2], surface: 'steel' });
+  const cell = (x: number, y: number, top: number): Solid => ({ kind: 'hull', points: [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [top - 0.2, top].map((z): [number, number, number] => [x + i, y + j, z]))), surface: 'steel' });
+  const below: Solid = { kind: 'box', at: [0, 0, -3], size: [20, 20, 0.2], surface: 'rock' };
+  const f = ship(1);
+  const laid = (plate: typeof box, step: number): StepSupport => {
+    const solids = [-1, 1].flatMap((x) => [-1, 1].map((y) => plate(x, y, x > 0 ? step : 0)));
+    const world = new StepSupport(frames, 1000);
+    world.begin(0, null, [{ carrier: 0, at: () => f, placed: placeSet(setOfForm({ form: form({ solids: [...solids, below] }) }, surfaces), 'roof', 'hull', [], v3.zero(), quat.identity(), () => () => null) }]);
+    return world;
+  };
+  const hit = newHit();
+  /** Height of the floor met by a line that comes down on (x, y, 0). */
+  const height = (world: StepSupport, probe: 'wheel' | 'skid' | 'foot', x: number, y: number, dir: Vec3): number => {
+    const from = v3.addScaled(v3.new(x, y, 0), dir, -1);
+    expect(world.cast(query({ probe, from: v3.add(f.o, quat.rotate(f.r, from)), dir: quat.rotate(f.r, dir), reach: 5 }), hit)).toBe(true);
+    return quat.rotateInv(f.r, v3.sub(hit.at, f.o)).z;
+  };
+  const ways = [v3.new(0, 0, -1), v3.normalize(v3.new(0.4, 0, -1)), v3.normalize(v3.new(-0.5, 0.3, -1))];
+  const across = [-0.02, -0.0099, -0.005, -0.002, -0.0005, -1e-9, 0, 1e-9, 0.0005, 0.002, 0.005, 0.0099, 0.02];
+
+  it.each([['boxes', box], ['cells given by their corners', cell]] as const)('has no slit where %s meet', (_name, plate) => {
+    const world = laid(plate, 0);
+    for (const probe of ['wheel', 'skid', 'foot'] as const) {
+      for (const dir of ways) {
+        for (const x of across) {
+          for (const y of [0.7, ...across]) {
+            expect(Math.abs(height(world, probe, x, y, dir))).toBeLessThan(1e-4);
+            expect(v3.dist(hit.n, quat.rotate(f.r, v3.unitZ()))).toBeLessThan(1e-6);
+          }
+        }
+      }
+    }
+  });
+
+  it('has none either where one of them stands a few millimetres higher', () => {
+    for (const plate of [box, cell]) {
+      const world = laid(plate, 0.006);
+      for (const dir of ways) {
+        for (let x = -0.02; x < 0.02; x += 0.0003) {
+          const z = height(world, 'wheel', x, 0.7, dir);
+          expect(Math.min(Math.abs(z), Math.abs(z - 0.006))).toBeLessThan(1e-4);
+        }
+      }
+    }
+  });
+
+  it('ends where the outermost solid does, a round one too', () => {
+    const world = new StepSupport(frames, 1000);
+    const post: Solid = { kind: 'cylinder', at: [0, 0, -1], axis: [0, 0, 1], radius: 0.5, height: 2, surface: 'steel' };
+    world.begin(0, null, [{ carrier: 0, at: () => f, placed: placeSet(setOfForm({ form: form({ solids: [post, below] }) }, surfaces), 'post', 'hull', [], v3.zero(), quat.identity(), () => () => null) }]);
+    for (const r of [0, 0.4, 0.489, 0.495, 0.499, 0.4999]) expect(height(world, 'foot', 0.6 * r, 0.8 * r, ways[0]!)).toBeCloseTo(0, 6);
+    expect(height(world, 'foot', 0.501, 0, ways[0]!)).toBeCloseTo(-2.9, 6);
+    // Coming in at its rounded edge, a hair under the rim, and at its wall well under it.
+    for (let x = 0.5001; x < 0.503; x += 0.0002) expect(height(world, 'foot', x, 0, v3.normalize(v3.new(-0.4, 0, -1)))).toBeGreaterThan(-0.01);
+    expect(height(world, 'foot', 0.52, 0, v3.normalize(v3.new(-0.4, 0, -1)))).toBeLessThan(-2);
+  });
+});
+
+describe('a solid given by its corners', () => {
+  // A tent, a bow, and a many-sided block whose corners join four faces and more.
+  const shapes: [string, [number, number, number][]][] = [
+    ['a pyramid', [[-2, -2, 0], [2, -2, 0], [2, 2, 0], [-2, 2, 0], [0, 0, 1.5]]],
+    ['a bow', [[-3, 0, 0], [3, 0, 0], [-3, 0, 4], [3, 0, 4], [0, 9, 4], [0, 6, 0], [0, 9.5, 3]]],
+    ['a drum on its point', [...Array.from({ length: 9 }, (_, k): [number, number, number] => [2 * Math.cos((2 * Math.PI * k) / 9), 2 * Math.sin((2 * Math.PI * k) / 9), 1]), [0, 0, -1]]],
+  ];
+  it.each(shapes)('has every face of %s where it is drawn', (_name, points) => {
+    const piece = setOfForm({ form: form({ solids: [{ kind: 'hull', points, surface: 'steel' }] }) }, surfaces).groups[0]!.pieces[0]!;
+    const faces = hullFaces(points.flat());
+    expect(faces.length / 4).toBeGreaterThan(4);
+    for (let k = 0; k < faces.length; k += 4) {
+      const n = v3.new(faces[k]!, faces[k + 1]!, faces[k + 2]!);
+      const on = points.map(v3.fromTuple).filter((p) => Math.abs(v3.dot(n, p) - faces[k + 3]!) < 1e-6);
+      const mid = v3.scale(on.reduce(v3.add, v3.zero()), 1 / on.length);
+      [dot.cx, dot.cy, dot.cz] = [mid.x + n.x, mid.y + n.y, mid.z + n.z];
+      expect(pieceDistance(piece, dot, near)).toBeCloseTo(1, 5);
+    }
   });
 });

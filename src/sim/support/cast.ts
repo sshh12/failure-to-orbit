@@ -1,6 +1,7 @@
 /**
  * A LINE AGAINST SOLIDS: where it enters a convex piece or a smooth patch, in the axes both are given in. The answer is a point
- * of the piece as the collision solver has it, its rounded edges included, so a wheel and a hull never disagree about a floor.
+ * of the piece as the collision solver has it, so a wheel and a hull never disagree about a floor. Only the rounded edge of a floor
+ * is left out: a floor reaches level to the edge it is drawn with, or there would be a slit wherever two solids lie side by side.
  *
  * Nothing is allocated; the module's scratch is single-threaded, not re-entrant.
  */
@@ -95,16 +96,58 @@ function coreAway(p: Piece, x: number, y: number, z: number): number {
 /** True when the point is in the piece, its margin included. */
 export const insidePiece = (p: Piece, x: number, y: number, z: number): boolean => coreAway(p, x, y, z) <= p.margin;
 
-/** Where the line enters and leaves the slab |s| <= half; narrows `enter` and `leave`. */
+/** Where the line enters and leaves the faces looked at so far. */
 let enter = 0;
 let leave = 0;
-function slab(s: number, ds: number, half: number): boolean {
-  if (ds < 1e-12 && ds > -1e-12) return s <= half && s >= -half;
+/** The last plane of a floor it goes through on its way in: where, how squarely, and which face; -1 = none. */
+let floorAt = 0;
+let floorFacing = 0;
+let floorFace = -1;
+
+/** Narrows `enter` and `leave` by the slab |s| <= half. `axis`: its number when its two sides are flat faces, else -1. */
+function slab(s: number, ds: number, half: number, axis: number): boolean {
+  // (Wider by a hair, so that no rounding parts two solids that touch.)
+  if (ds < 1e-12 && ds > -1e-12) return s <= half + TOUCH && s >= -half - TOUCH;
   const t0 = (ds > 0 ? -half - s : half - s) / ds;
   const t1 = (ds > 0 ? half - s : -half - s) / ds;
   if (t0 > enter) enter = t0;
   if (t1 < leave) leave = t1;
-  return enter <= leave;
+  const facing = ds > 0 ? ds : -ds;
+  if (axis >= 0 && facing > FLOOR_FACING && t0 > floorAt) {
+    floorAt = t0;
+    floorFacing = facing;
+    floorFace = axis;
+  }
+  return enter <= leave + TOUCH;
+}
+
+/**
+ * True when a line that is in the solid from `t` on came in by the floor, or by a wall no deeper under the floor than its edge is
+ * rounded: that edge belongs to the floor.
+ */
+const byFloor = (t: number, margin: number): boolean => floorFace >= 0 && (t - floorAt) * floorFacing <= margin + TOUCH;
+
+/** True when the line goes through the end disc of a round piece, as wide as its wall would leave it with a sharp edge. */
+function throughEnd(p: Piece, rx: number, ry: number, rz: number, dx: number, dy: number, dz: number): boolean {
+  if (floorFace < 0) return false;
+  const x = rx + floorAt * dx;
+  const y = ry + floorAt * dy;
+  const z = rz + floorAt * dz;
+  const a = x * p.ax + y * p.ay + z * p.az;
+  const slope = p.hh > 0 ? (p.r1 - p.r0) / (2 * p.hh) : 0;
+  const rim = (a > 0 ? p.r1 + slope * p.margin : p.r0 - slope * p.margin) + p.margin * Math.sqrt(1 + slope * slope) + TOUCH;
+  return x * x + y * y + z * z - a * a <= rim * rim;
+}
+
+/** The flat side of a box or the end of a round piece that faces the line, as the normal of the hit. */
+function flatNormal(p: Piece, dx: number, dy: number, dz: number): void {
+  const x = floorFace === 0 ? p.ax : floorFace === 1 ? p.ux : p.wx;
+  const y = floorFace === 0 ? p.ay : floorFace === 1 ? p.uy : p.wy;
+  const z = floorFace === 0 ? p.az : floorFace === 1 ? p.uz : p.wz;
+  const s = x * dx + y * dy + z * dz > 0 ? -1 : 1;
+  hitNormal.x = s * x;
+  hitNormal.y = s * y;
+  hitNormal.z = s * z;
 }
 
 /** The normal of the last hit of `castPiece`, `castGroup`. */
@@ -118,6 +161,8 @@ export function castPiece(p: Piece, faces: Float64Array | null, ox: number, oy: 
   const m = p.margin;
   enter = -Infinity;
   leave = Infinity;
+  floorAt = -Infinity;
+  floorFace = -1;
   if (p.kind === HULL) {
     if (faces === null) return Infinity;
     let face = -1;
@@ -125,7 +170,7 @@ export function castPiece(p: Piece, faces: Float64Array | null, ox: number, oy: 
       const c = faces[k]! * dx + faces[k + 1]! * dy + faces[k + 2]! * dz;
       const out = faces[k]! * ox + faces[k + 1]! * oy + faces[k + 2]! * oz - faces[k + 3]! - m;
       if (c < 1e-12 && c > -1e-12) {
-        if (out > 0) return Infinity;
+        if (out > TOUCH) return Infinity;
         continue;
       }
       const t = -out / c;
@@ -135,10 +180,21 @@ export function castPiece(p: Piece, faces: Float64Array | null, ox: number, oy: 
         enter = t;
         face = k;
       }
-      if (enter > leave) return Infinity;
+      if (-c > FLOOR_FACING && t > floorAt) {
+        floorAt = t;
+        floorFacing = -c;
+        floorFace = k;
+      }
+      if (enter > leave + TOUCH) return Infinity;
     }
     if (leave < 0 || face < 0) return Infinity;
-    // The flat of the face, almost always; beyond it the edge is round and the distance decides.
+    if (byFloor(enter, m)) {
+      hitNormal.x = faces[floorFace]!;
+      hitNormal.y = faces[floorFace + 1]!;
+      hitNormal.z = faces[floorFace + 2]!;
+      return floorAt;
+    }
+    // The flat of a wall, almost always; beyond it the edge is round and the distance decides.
     const fx = faces[face]!;
     const fy = faces[face + 1]!;
     const fz = faces[face + 2]!;
@@ -158,10 +214,14 @@ export function castPiece(p: Piece, faces: Float64Array | null, ox: number, oy: 
     const ry = oy - p.cy;
     const rz = oz - p.cz;
     const wide = p.kind === ROUND ? Math.max(p.r0, p.r1) : 0;
-    if (!slab(rx * p.ax + ry * p.ay + rz * p.az, dx * p.ax + dy * p.ay + dz * p.az, p.hh + m)) return Infinity;
-    if (!slab(rx * p.ux + ry * p.uy + rz * p.uz, dx * p.ux + dy * p.uy + dz * p.uz, (p.kind === BOX ? p.hu : wide) + m)) return Infinity;
-    if (!slab(rx * p.wx + ry * p.wy + rz * p.wz, dx * p.wx + dy * p.wy + dz * p.wz, (p.kind === BOX ? p.hw : wide) + m)) return Infinity;
+    if (!slab(rx * p.ax + ry * p.ay + rz * p.az, dx * p.ax + dy * p.ay + dz * p.az, p.hh + m, p.kind === SEGMENT ? -1 : 0)) return Infinity;
+    if (!slab(rx * p.ux + ry * p.uy + rz * p.uz, dx * p.ux + dy * p.uy + dz * p.uz, (p.kind === BOX ? p.hu : wide) + m, p.kind === BOX ? 1 : -1)) return Infinity;
+    if (!slab(rx * p.wx + ry * p.wy + rz * p.wz, dx * p.wx + dy * p.wy + dz * p.wz, (p.kind === BOX ? p.hw : wide) + m, p.kind === BOX ? 2 : -1)) return Infinity;
     if (leave < 0) return Infinity;
+    if (p.kind === BOX ? byFloor(enter, m) : throughEnd(p, rx, ry, rz, dx, dy, dz)) {
+      flatNormal(p, dx, dy, dz);
+      return floorAt;
+    }
   }
   // From the plane through the nearest point of the piece to the next: no such plane cuts it, so the line is never past it.
   let t = enter;
@@ -173,10 +233,14 @@ export function castPiece(p: Piece, faces: Float64Array | null, ox: number, oy: 
     t -= gap / c;
     if (t > leave) return Infinity;
   }
+  if (t < 0 && !insidePiece(p, ox, oy, oz)) return Infinity;
   hitNormal.x = nx;
   hitNormal.y = ny;
   hitNormal.z = nz;
-  if (t < 0 && !insidePiece(p, ox, oy, oz)) return Infinity;
+  if (p.kind === ROUND && nx * dx + ny * dy + nz * dz > -FLOOR_FACING && byFloor(t, m)) {
+    flatNormal(p, dx, dy, dz);
+    return floorAt;
+  }
   return t;
 }
 
