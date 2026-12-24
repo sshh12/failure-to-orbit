@@ -7,6 +7,7 @@
  */
 import type { ControlInputs } from '@/core/contracts/controls';
 import type { PartDef, VehicleDef } from '@/core/contracts/defs';
+import type { PartChannels } from '@/core/contracts/form';
 import type { ChannelDecl, ModuleAction, ModuleDef, ModuleDefBase, ModuleState, ModuleType } from '@/core/contracts/modules';
 import type { SimEvent } from '@/core/contracts/sim';
 import type { VesselEnvironment } from '@/core/contracts/simInternal';
@@ -18,7 +19,7 @@ import type { SupportWorld } from '../support/types';
 import type { StateBuffer } from '../vessel/state';
 import type { Fittings, Probe, Structure, TankRef } from '../vessel/structure';
 import type { ModuleRt, PartRuntime, StepContext, Vessel } from '../vessel/types';
-import { copyState, layoutOf, readCopy, writeCopy, type Layout } from './fields';
+import { copyState, layoutOf, NUMBERS, readCopy, writeCopy, type Layout } from './fields';
 import type { ActionHook, AddedMass, Authority, Effect, Fitted, Force, ForceSink, KindSet, ModuleAir, ModuleContact, ModuleContext, ModuleKind, ModuleStep, PartFit, Phase, Wrench } from './kind';
 
 /**
@@ -93,9 +94,12 @@ export const createModuleRt = (def: ModuleDef): ModuleRt => kindOf(def.type).cre
 /** What a part's definition says of its modules, worked out once. */
 interface PartTables {
   readonly layouts: readonly Layout[];
+  /** Its state holds no object: a shallow copy is a copy. */
+  readonly flat: readonly boolean[];
   readonly ids: readonly string[];
-  /** Of all its modules, one after the other; and where each module's begin. */
+  /** Of all its modules, one after the other, and their names; and where each module's begin. */
   readonly channels: readonly ChannelDecl[];
+  readonly names: readonly string[];
   readonly firstChannel: readonly number[];
 }
 const TABLES = new WeakMap<PartDef, PartTables>();
@@ -114,7 +118,8 @@ function tablesOf(def: PartDef): PartTables {
       firstChannel.push(channels.length);
       channels.push(...(kindOf(m.type).channels?.(m) ?? []));
     }
-    t = { layouts: def.modules.map((m) => layoutOf(kindOf(m.type), m)), ids, channels, firstChannel };
+    const layouts = def.modules.map((m) => layoutOf(kindOf(m.type), m));
+    t = { layouts, flat: layouts.map((l) => l.every((s) => s.form < NUMBERS && s.inside === null)), ids, channels, names: channels.map((c) => c.name), firstChannel };
     TABLES.set(def, t);
   }
   return t;
@@ -139,20 +144,32 @@ export function readModules(b: StateBuffer, a: Float64Array, n: number, p: PartR
   return n;
 }
 
-/** The state of a module as the snapshot states it: a copy. */
-export function moduleView(m: ModuleState, inAir: boolean): ModuleState {
-  const copy = copyState(m);
-  kindOf(m.type).view?.(copy, inAir);
-  return copy;
+/** The states of a part's modules as the snapshot states them: copies. */
+export function moduleViews(p: PartRuntime, inAir: boolean): ModuleState[] {
+  const { flat } = tablesOf(p.def);
+  return p.modules.map((m, i) => {
+    const copy = flat[i] ? { ...m } : copyState(m);
+    kindOf(m.type).view?.(copy, inAir);
+    return copy;
+  });
 }
 
 /** What the modules of a part show of themselves, in the order of `publishModules`. */
-export const channelsOf = (def: PartDef): readonly ChannelDecl[] => tablesOf(def).channels;
+export const channelDeclsOf = (def: PartDef): readonly ChannelDecl[] => tablesOf(def).channels;
 
-/** Write the present values of the part's channels from `at` on. */
-export function publishModules(p: PartRuntime, out: Float64Array, at = 0): void {
+/** Write the present values of the part's channels into `out` (`channelDeclsOf`). */
+export function publishModules(p: PartRuntime, out: Float64Array): void {
   const { channels, firstChannel } = tablesOf(p.def);
-  if (channels.length > 0) for (let m = 0; m < p.modules.length; m++) kindOf(p.modules[m]!.type).publish?.(p.def.modules[m], p.modules[m], out, at + firstChannel[m]!);
+  if (channels.length > 0) for (let m = 0; m < p.modules.length; m++) kindOf(p.modules[m]!.type).publish?.(p.def.modules[m], p.modules[m], out, firstChannel[m]!);
+}
+
+/** The channels of a part as its snapshot has them; null where there are none. */
+export function channelsOf(p: PartRuntime): PartChannels | null {
+  const { names } = tablesOf(p.def);
+  if (names.length === 0) return null;
+  const values = new Float64Array(names.length);
+  publishModules(p, values);
+  return { names, values };
 }
 
 // --------------------------------------------------------------------------------- the vessel put together

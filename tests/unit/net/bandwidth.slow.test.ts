@@ -616,7 +616,8 @@ describe('the budget against real frames, per scenario', () => {
           // The island around it: the ten docking vessels, or the ten at 3 g (a key a second, deltas offered at 60 Hz).
           const around = SCENARIOS[island]!();
           const offered = new Map<number, number>();
-          const t = run(SECONDS + 60, opts, (k, gw) => {
+          // (Beside ten vessels at 3 g the frames leave about 650 B a second: a loan filled to its cap is repaid in 61 s.)
+          const t = run(SECONDS + 65, opts, (k, gw) => {
             pushIsland(gw, around.island(k));
             // A control tick is every second 60 Hz step.
             if (k >= SECONDS * 60 || k % 2 !== 0) return;

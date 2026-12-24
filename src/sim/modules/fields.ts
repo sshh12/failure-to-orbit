@@ -96,6 +96,27 @@ function setInside(slot: Slot, state: object, record: object, value: unknown): v
   else if (inner[slot.key] !== value) home[slot.inside!] = { ...inner, [slot.key]: value };
 }
 
+/** Set a slot's value. Lists and vectors are filled where they lie: whoever holds one goes on reading it. */
+export function putValue(slot: Slot, state: object, record: object, value: unknown): void {
+  if (slot.inside !== null) {
+    setInside(slot, state, record, value);
+    return;
+  }
+  const home = (slot.inRecord ? record : state) as Holder;
+  if (slot.form < NUMBERS) home[slot.key] = value;
+  else if (slot.form === VECTOR) {
+    const to = home[slot.key] as Vector;
+    const from = value as Vector;
+    to.x = from.x;
+    to.y = from.y;
+    to.z = from.z;
+  } else {
+    const to = home[slot.key] as unknown[];
+    const from = value as unknown[];
+    for (let k = 0; k < slot.count; k++) to[k] = from[k];
+  }
+}
+
 /** A state that shares no object with `state`. */
 export function copyState<S extends object>(state: S): S {
   const out = { ...state } as Holder;
@@ -112,8 +133,7 @@ export function copyState<S extends object>(state: S): S {
 export function writeCopy(b: StateBuffer, a: Float64Array, n: number, layout: Layout, state: object, record: object): number {
   for (let i = 0; i < layout.length; i++) {
     const slot = layout[i]!;
-    const home = homeOf(slot, state, record);
-    const v = home === null ? null : home[slot.key];
+    const v = slot.inside === null ? (slot.inRecord ? (record as Holder) : (state as Holder))[slot.key] : (homeOf(slot, state, record)?.[slot.key] ?? null);
     switch (slot.form) {
       case NUMBER:
         a[n++] = v === null ? NaN : (v as number);
@@ -131,11 +151,15 @@ export function writeCopy(b: StateBuffer, a: Float64Array, n: number, layout: La
         a[n++] = p.z;
         break;
       }
-      case FLAGS:
-        for (let k = 0; k < slot.count; k++) a[n++] = (v as boolean[])[k] ? 1 : 0;
+      case FLAGS: {
+        const list = v as boolean[];
+        for (let k = 0; k < list.length; k++) a[n++] = list[k] ? 1 : 0;
         break;
-      default:
-        for (let k = 0; k < slot.count; k++) a[n++] = (v as number[])[k]!;
+      }
+      default: {
+        const list = v as number[];
+        for (let k = 0; k < list.length; k++) a[n++] = list[k]!;
+      }
     }
   }
   return n;
@@ -169,11 +193,15 @@ export function readCopy(b: StateBuffer, a: Float64Array, n: number, layout: Lay
         p.z = a[n++]!;
         break;
       }
-      case FLAGS:
-        for (let k = 0; k < slot.count; k++) (home[slot.key] as boolean[])[k] = a[n++] !== 0;
+      case FLAGS: {
+        const list = home[slot.key] as boolean[];
+        for (let k = 0; k < list.length; k++) list[k] = a[n++] !== 0;
         break;
-      default:
-        for (let k = 0; k < slot.count; k++) (home[slot.key] as number[])[k] = a[n++]!;
+      }
+      default: {
+        const list = home[slot.key] as number[];
+        for (let k = 0; k < list.length; k++) list[k] = a[n++]!;
+      }
     }
   }
   return n;
@@ -181,30 +209,33 @@ export function readCopy(b: StateBuffer, a: Float64Array, n: number, layout: Lay
 
 // ------------------------------------------------------------------------------------------------- the bytes
 
-/** Every value of a module in the table's order, each exact and in its shortest form, then the flags, eight to a byte. `ref`: the place of a string in the blob's table. */
-export function writeFields(w: Writer, ref: (s: string) => number, layout: Layout, state: object, record: object): void {
-  let bits = 0;
-  let held = 0;
-  const tail: number[] = [];
-  const flag = (on: boolean): void => {
-    if (on) bits |= 1 << held;
-    if (++held === 8) {
-      tail.push(bits);
-      bits = held = 0;
-    }
-  };
+/** The flags of a part's modules, in their order: they go behind the other values, eight to a byte. */
+export class Flags {
+  private readonly on: boolean[] = [];
+  put(x: boolean): void {
+    this.on.push(x);
+  }
+  write(w: Writer): void {
+    for (let i = 0; i < this.on.length; i += 8) w.u8(this.on.slice(i, i + 8).reduce((bits, x, k) => bits | (x ? 1 << k : 0), 0));
+  }
+}
+
+/**
+ * The values of a module in the table's order, each exact and in its shortest form; its flags into `flags`. `ref`: the place of
+ * a string in the blob's table.
+ */
+export function writeFields(w: Writer, flags: Flags, ref: (s: string) => number, layout: Layout, state: object, record: object): void {
   for (const slot of layout) {
-    const { field, form, count } = slot;
+    const { field, form } = slot;
     const v = homeOf(slot, state, record)?.[slot.key] ?? null;
     const none = field.none === true;
+    if (v === null && !none) throw new Error(`module codec: "${field.name}" is null`);
     if (form === WORD) {
-      const word = v as string | null;
-      if (word === null && !none) throw new Error(`module codec: "${field.name}" is null`);
-      const at = word === null ? -1 : field.words === undefined ? ref(word) : field.words.indexOf(word);
-      if (word !== null && at < 0) throw new Error(`module codec: "${word}" is not one of the words of "${field.name}"`);
+      const at = v === null ? -1 : field.words === undefined ? ref(v as string) : field.words.indexOf(v as string);
+      if (v !== null && at < 0) throw new Error(`module codec: "${v as string}" is not one of the words of "${field.name}"`);
       w.uint(none ? at + 1 : at);
-    } else if (form === FLAG) flag(v === true);
-    else if (form === FLAGS) for (let k = 0; k < count; k++) flag((v as boolean[])[k]!);
+    } else if (form === FLAG) flags.put(v as boolean);
+    else if (form === FLAGS) for (const x of v as boolean[]) flags.put(x);
     else {
       if (none) {
         w.bool(v !== null);
@@ -212,15 +243,13 @@ export function writeFields(w: Writer, ref: (s: string) => number, layout: Layou
       }
       const put = (x: number): void => (field.as === 'f64' || field.as === 'f32' ? w.num(x) : field.as === 'i32' ? w.int(x) : w.uint(x));
       if (form === NUMBER) put(v as number);
-      else if (form === VECTOR) for (const k of ['x', 'y', 'z'] as const) put((v as Vector)[k]);
-      else for (let k = 0; k < count; k++) put((v as number[])[k]!);
+      else if (form === NUMBERS) for (const x of v as number[]) put(x);
+      else for (const k of ['x', 'y', 'z'] as const) put((v as Vector)[k]);
     }
   }
-  if (held > 0) tail.push(bits);
-  for (const b of tail) w.u8(b);
 }
 
-/** Read what `writeFields` wrote into a new module. `text`: the string at a place of the blob's table. Null, or what is wrong. */
+/** Read what `writeFields` wrote of a module, but its flags, into a new one. `text`: the string at a place of the blob's table. Null, or what is wrong. */
 export function readFields(r: Reader, text: (i: number) => string, layout: Layout, state: object, record: object): string | null {
   for (const slot of layout) {
     const { field, form, count } = slot;
@@ -229,25 +258,30 @@ export function readFields(r: Reader, text: (i: number) => string, layout: Layou
     let v: unknown;
     if (form === WORD) {
       const at = r.uint() - (none ? 1 : 0);
-      if (at < 0) v = null;
-      else if (field.words === undefined) v = text(at);
-      else {
-        v = field.words[at];
-        if (v === undefined) return `unknown "${field.name}" ${at} (this build knows ${field.words.length})`;
-      }
+      v = at < 0 ? null : field.words === undefined ? text(at) : field.words[at];
+      if (v === undefined) return `unknown "${field.name}" ${at} (this build knows ${field.words!.length})`;
     } else {
-      const get = (): number => (field.as === 'f64' || field.as === 'f32' ? r.num() : field.as === 'i32' ? r.int() : r.uint());
+      const real = field.as === 'f64' || field.as === 'f32';
+      const get = (): number => (real ? r.num() : field.as === 'i32' ? r.int() : r.uint());
       if (none && !r.bool()) v = null;
       else if (form === NUMBER) v = get();
       else if (form === VECTOR) v = { x: get(), y: get(), z: get() };
-      else v = Array.from({ length: count }, get);
+      else {
+        const list: number[] = [];
+        for (let k = 0; k < count; k++) list.push(get());
+        v = list;
+      }
     }
-    if (slot.inside !== null) setInside(slot, state, record, v);
-    else homeOf(slot, state, record)![slot.key] = v;
+    putValue(slot, state, record, v);
   }
+  return null;
+}
+
+/** The flags of a part's modules, once every other value of them is read: the function gives the next. */
+export function readFlags(r: Reader): () => boolean {
   let bits = 0;
   let left = 0;
-  const flag = (): boolean => {
+  return () => {
     if (left === 0) {
       bits = r.u8();
       left = 8;
@@ -257,9 +291,11 @@ export function readFields(r: Reader, text: (i: number) => string, layout: Layou
     left--;
     return on;
   };
+}
+
+export function readFlagFields(next: () => boolean, layout: Layout, state: object, record: object): void {
   for (const slot of layout) {
-    if (slot.form !== FLAG && slot.form !== FLAGS) continue;
-    homeOf(slot, state, record)![slot.key] = slot.form === FLAG ? flag() : Array.from({ length: slot.count }, flag);
+    if (slot.form === FLAG) putValue(slot, state, record, next());
+    else if (slot.form === FLAGS) putValue(slot, state, record, Array.from({ length: slot.count }, next));
   }
-  return null;
 }

@@ -16,7 +16,7 @@ import { fairingOfPanel, partKeyOf } from './ids';
 import { computeMassProps, isGroundFixed, partDryMass } from './massProps';
 import { ispAt } from '../modules/engine';
 import { chuteEnvelope } from '../modules/parachute';
-import { moduleActing, moduleFeet, moduleView } from '../modules';
+import { channelsOf, moduleActing, moduleFeet, moduleViews } from '../modules';
 import { anyPending, helmCraft, legsDeployed, nextLiveStage } from './staging';
 import { structureOf } from './structure';
 import { G_DOSE_LIMIT, type EngineDef, type Vessel } from './types';
@@ -40,7 +40,8 @@ export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[
     const defs = p.def.resources ?? [];
     for (let k = 0; k < defs.length; k++) resources[defs[k]!.resource] = p.resources[k]!;
     const craft = vessel.crafts[p.craft]!;
-    return {
+    const channels = channelsOf(p);
+    const part: PartSnapshot = {
       instanceId: p.instanceId,
       craftId: craft.craftId,
       stageGroup: p.stageGroup,
@@ -53,11 +54,13 @@ export function vesselPartSnapshots(vessel: Vessel, inAir = true): PartSnapshot[
       tempSkin: temp,
       maxTemp,
       resources,
-      modules: p.modules.map((m) => moduleView(m, inAir)),
+      modules: moduleViews(p, inAir),
       shielded: p.shielded,
       // A jettisoned fairing petal says which one it is and of which fairing (nothing reads its id for that).
       panel: p.panel ? { index: p.panel.index, count: p.panel.count, of: fairingOfPanel(p) ?? p.instanceId } : null,
     };
+    if (channels !== null) part.channels = channels;
+    return part;
   });
 }
 

@@ -408,17 +408,18 @@ describe('blocks', () => {
     expect(stateHash(vessel)).toBe(stateHash(v));
   });
 
-  it('a module block that does not fit the definition is an error naming the part and the module', () => {
+  it('a block of modules that does not fit the definition is an error naming the part', () => {
     const v = buildScene(defs, 'coasting').vessel;
     const bytes = encode(v);
-    // The same blob read against a capsule whose first two modules changed places. The fingerprint is held by the
-    // definition object, so one taken before the swap passes the fingerprint and leaves the block check to catch it.
+    // The same blob read against a capsule that lost its last module. The fingerprint is held by the definition object,
+    // so one taken before the change passes the fingerprint and leaves the block check to catch it.
     const old = defs.parts['kestrel-capsule']!;
-    const swapped: PartDef = { ...old };
-    expect(partFingerprint(swapped)).toBe(partFingerprint(old));
-    (swapped as { modules: PartDef['modules'] }).modules = [old.modules[1]!, old.modules[0]!, ...old.modules.slice(2)];
-    const lib: DefLibrary = { ...defs, parts: { ...defs.parts, [old.id]: swapped } };
-    expect(() => decode(bytes, lib)).toThrow(/part "capsule" \(kestrel-capsule\): the block of module 0 is a "command" state that does not fit the definition's "heatShield" module/);
+    const changed: PartDef = { ...old };
+    expect(partFingerprint(changed)).toBe(partFingerprint(old));
+    (changed as { modules: PartDef['modules'] }).modules = old.modules.slice(0, -1);
+    const n = old.modules.length;
+    const lib: DefLibrary = { ...defs, parts: { ...defs.parts, [old.id]: changed } };
+    expect(() => decode(bytes, lib)).toThrow(new RegExp(`part "capsule" \\(kestrel-capsule\\): the block of its modules holds ${n}, the definition has ${n - 1}`));
   });
 });
 

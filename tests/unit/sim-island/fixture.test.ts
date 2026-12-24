@@ -1,5 +1,5 @@
 /**
- * Recorded island blobs (fixtures/island-v11*.bin, under the frozen definitions of ./fixtureDefs.ts): each decodes to the
+ * Recorded island blobs (fixtures/island-v12*.bin, under the frozen definitions of ./fixtureDefs.ts): each decodes to the
  * island it was written from, is written again to the same bytes, and flies on to the recorded states. A change of the
  * layout that did not raise the codec version, or of the rules that moves a flight, is caught here.
  */
@@ -23,8 +23,8 @@ interface SceneRecord {
   /** Where the flight led: the events of it (`<type>@+<ticks>`) and every member's state hash. */
   after: { tick: number; events: string[]; members: Record<string, string> };
 }
-const record = JSON.parse(fs.readFileSync(path.join(dir, 'island-v11.json'), 'utf8')) as { defsHash: string; scenes: Record<string, SceneRecord> };
-const blobOf = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(dir, `island-v11-${name}.bin`)));
+const record = JSON.parse(fs.readFileSync(path.join(dir, 'island-v12.json'), 'utf8')) as { defsHash: string; scenes: Record<string, SceneRecord> };
+const blobOf = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(dir, `island-v12-${name}.bin`)));
 const membersOf = (island: Island): Record<string, string> => Object.fromEntries(island.members.map((m) => [m.vessel.id, stateHash(m.vessel)]));
 
 let s: Setup;

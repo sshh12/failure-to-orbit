@@ -2037,7 +2037,7 @@
  },
  "parts": {
   "adapter-4m-6m6": {
-   "fingerprint": "51cc3edf82bc87f3",
+   "fingerprint": "328ad49cb348930c",
    "def": {
     "id": "adapter-4m-6m6",
     "name": "Payload adapter and separation ring, 4 m to 6.6 m",
@@ -2284,7 +2284,7 @@
    }
   },
   "atlas-9m": {
-   "fingerprint": "8ec12a06a6081665",
+   "fingerprint": "ae54aea88594e180",
    "def": {
     "id": "atlas-9m",
     "name": "Atlas-9M methalox booster engine",
@@ -2451,7 +2451,7 @@
    }
   },
   "atoll-core": {
-   "fingerprint": "cad03af23e311c2f",
+   "fingerprint": "9a4528cfdd24c57a",
    "def": {
     "id": "atoll-core",
     "name": "Atoll station core module",
@@ -3037,7 +3037,7 @@
    }
   },
   "avionics-ring-4": {
-   "fingerprint": "150c97912ffdfd7c",
+   "fingerprint": "11bedf019022e52a",
    "def": {
     "id": "avionics-ring-4",
     "name": "Avionics ring, 4 m (remote command, reaction wheels)",
@@ -3325,7 +3325,7 @@
    }
   },
   "dock-port-c": {
-   "fingerprint": "85fd12f4d668a55c",
+   "fingerprint": "b71a5bbee0748a07",
    "def": {
     "id": "dock-port-c",
     "name": "Docking port, type C (crew)",
@@ -3589,7 +3589,7 @@
    }
   },
   "dock-port-h": {
-   "fingerprint": "9a58e097c7d150b3",
+   "fingerprint": "40bfc76d9e347926",
    "def": {
     "id": "dock-port-h",
     "name": "Docking port, type H (heavy)",
@@ -3864,7 +3864,7 @@
    }
   },
   "fairing-6m6-ogive": {
-   "fingerprint": "686704f031b79ce1",
+   "fingerprint": "7a66528c0befa0b2",
    "def": {
     "id": "fairing-6m6-ogive",
     "name": "Closed 6.6 m ogive payload fairing",
@@ -4120,7 +4120,7 @@
    }
   },
   "heron-ascent-stage": {
-   "fingerprint": "4debb77779aa6531",
+   "fingerprint": "6a422553d135b381",
    "def": {
     "id": "heron-ascent-stage",
     "name": "Heron ascent / service stage",
@@ -4681,7 +4681,7 @@
    }
   },
   "heron-capsule-adapter": {
-   "fingerprint": "ceeb8bba16ec0bf3",
+   "fingerprint": "168b146ab7b78b64",
    "def": {
     "id": "heron-capsule-adapter",
     "name": "Capsule adapter ring",
@@ -4914,7 +4914,7 @@
    }
   },
   "heron-descent-stage": {
-   "fingerprint": "03e7a52f469b5717",
+   "fingerprint": "6bf6ab6805290ea9",
    "def": {
     "id": "heron-descent-stage",
     "name": "Heron descent stage",
@@ -5463,7 +5463,7 @@
    }
   },
   "heron-landing-legs": {
-   "fingerprint": "6f670c07d78d27ad",
+   "fingerprint": "d08c0310f382385f",
    "def": {
     "id": "heron-landing-legs",
     "name": "Heron landing gear (4 legs)",
@@ -5709,7 +5709,7 @@
    }
   },
   "heron-stage-separator": {
-   "fingerprint": "80e0a644f59f74a7",
+   "fingerprint": "fce11097d62f43b7",
    "def": {
     "id": "heron-stage-separator",
     "name": "Ascent / descent stage separation ring",
@@ -5798,7 +5798,7 @@
    }
   },
   "kestrel-apex-cover": {
-   "fingerprint": "c4d192eb83ca639e",
+   "fingerprint": "254edfbb587ecc19",
    "def": {
     "id": "kestrel-apex-cover",
     "name": "Kestrel apex cover",
@@ -5987,7 +5987,7 @@
    }
   },
   "kestrel-capsule": {
-   "fingerprint": "202734369dbd8672",
+   "fingerprint": "d0f022c114a5c810",
    "def": {
     "id": "kestrel-capsule",
     "name": "Kestrel crew capsule",
@@ -6804,7 +6804,7 @@
    }
   },
   "kestrel-les": {
-   "fingerprint": "61268fd9279ef91e",
+   "fingerprint": "08726371da154537",
    "def": {
     "id": "kestrel-les",
     "name": "Launch escape system with boost cover",
@@ -7123,7 +7123,7 @@
    }
   },
   "kestrel-les-jettison-motor": {
-   "fingerprint": "1ab07fda2fbe862a",
+   "fingerprint": "43e6933807041c07",
    "def": {
     "id": "kestrel-les-jettison-motor",
     "name": "Tower jettison motor",
@@ -7242,7 +7242,7 @@
    }
   },
   "kestrel-sm-fairing": {
-   "fingerprint": "f863b7d454bec586",
+   "fingerprint": "d827ad74b5fd803d",
    "def": {
     "id": "kestrel-sm-fairing",
     "name": "Kestrel service module fairing",
@@ -7457,7 +7457,7 @@
    }
   },
   "lyra-a": {
-   "fingerprint": "d3ff85015ff6af9f",
+   "fingerprint": "e04dae0a862fbae7",
    "def": {
     "id": "lyra-a",
     "name": "Lyra-A methalox ascent engine",
@@ -7622,7 +7622,7 @@
    }
   },
   "lyra-d": {
-   "fingerprint": "718f131ba8e85810",
+   "fingerprint": "84f5ab901d5027e7",
    "def": {
     "id": "lyra-d",
     "name": "Lyra-D deep-throttling methalox descent engine",
@@ -7787,7 +7787,7 @@
    }
   },
   "meridian-interstage-1": {
-   "fingerprint": "49bb353170df9093",
+   "fingerprint": "fadb90a68a737dbf",
    "def": {
     "id": "meridian-interstage-1",
     "name": "M-1 / M-2 interstage",
@@ -8022,7 +8022,7 @@
    }
   },
   "meridian-interstage-2": {
-   "fingerprint": "24b6d3988d4a24bf",
+   "fingerprint": "42505efb333c7cdf",
    "def": {
     "id": "meridian-interstage-2",
     "name": "M-2 / M-3 conical interstage",
@@ -8257,7 +8257,7 @@
    }
   },
   "meridian-lander-fairing": {
-   "fingerprint": "f2653f1bc486d440",
+   "fingerprint": "cf9a3c52ac5df00f",
    "def": {
     "id": "meridian-lander-fairing",
     "name": "Lander adapter fairing",
@@ -8472,7 +8472,7 @@
    }
   },
   "meridian-launch-clamp": {
-   "fingerprint": "cce1626d4e9f843e",
+   "fingerprint": "592efc998c95df0b",
    "def": {
     "id": "meridian-launch-clamp",
     "name": "Hold-down clamp",
@@ -8529,7 +8529,7 @@
    }
   },
   "meridian-m1": {
-   "fingerprint": "98f407ad256762c1",
+   "fingerprint": "06f9df6a1c2d3b99",
    "def": {
     "id": "meridian-m1",
     "name": "Meridian M-1 first stage",
@@ -9004,7 +9004,7 @@
    }
   },
   "meridian-m1-retro-motors": {
-   "fingerprint": "d8f4dfb969768000",
+   "fingerprint": "25b1374dce2df73b",
    "def": {
     "id": "meridian-m1-retro-motors",
     "name": "M-1 retro motors (8)",
@@ -9203,7 +9203,7 @@
    }
   },
   "meridian-m2": {
-   "fingerprint": "4ba93f217b353291",
+   "fingerprint": "3414010c1834e90d",
    "def": {
     "id": "meridian-m2",
     "name": "Meridian M-2 second stage",
@@ -9626,7 +9626,7 @@
    }
   },
   "meridian-m2-ullage-motors": {
-   "fingerprint": "264b270576d5f6eb",
+   "fingerprint": "e275466e8f34f625",
    "def": {
     "id": "meridian-m2-ullage-motors",
     "name": "M-2 ullage motors (4)",
@@ -9769,7 +9769,7 @@
    }
   },
   "meridian-m3": {
-   "fingerprint": "64f9735ff44825dc",
+   "fingerprint": "4461802785e893a7",
    "def": {
     "id": "meridian-m3",
     "name": "Meridian M-3 third stage",
@@ -10122,7 +10122,7 @@
    }
   },
   "meridian-m3-rcs-pod": {
-   "fingerprint": "b3f0af4d5fad3e4c",
+   "fingerprint": "75607b3af1cfa1ab",
    "def": {
     "id": "meridian-m3-rcs-pod",
     "name": "M-3 aft RCS pod",
@@ -10285,7 +10285,7 @@
    }
   },
   "meridian-payload-adapter": {
-   "fingerprint": "c642836b5fd9c288",
+   "fingerprint": "8c346825994230bd",
    "def": {
     "id": "meridian-payload-adapter",
     "name": "Payload adapter ring",
@@ -10431,7 +10431,7 @@
    }
   },
   "plover-sm": {
-   "fingerprint": "23e39249210721ed",
+   "fingerprint": "3db5deb97a83101f",
    "def": {
     "id": "plover-sm",
     "name": "Plover service module",
@@ -10782,7 +10782,7 @@
    }
   },
   "rcs-quad-220": {
-   "fingerprint": "5f9d0fcaadba4942",
+   "fingerprint": "ed77859f4f27581c",
    "def": {
     "id": "rcs-quad-220",
     "name": "RCS thruster quad, 4 x 220 N",
@@ -10915,7 +10915,7 @@
    }
   },
   "rcs-quad-440": {
-   "fingerprint": "539a968317239a8e",
+   "fingerprint": "5ad83896ddc8d29f",
    "def": {
     "id": "rcs-quad-440",
     "name": "RCS thruster quad, 4 x 440 N",
@@ -11048,7 +11048,7 @@
    }
   },
   "solstice-interstage": {
-   "fingerprint": "fc47abe646d028ea",
+   "fingerprint": "708e57cea6a2a410",
    "def": {
     "id": "solstice-interstage",
     "name": "Solstice interstage",
@@ -11350,7 +11350,7 @@
    }
   },
   "solstice-s1": {
-   "fingerprint": "2b53e312a5d5b90b",
+   "fingerprint": "803925df292681d4",
    "def": {
     "id": "solstice-s1",
     "name": "Solstice first stage",
@@ -11998,7 +11998,7 @@
    }
   },
   "vela-2": {
-   "fingerprint": "eadb4f3836e33a0c",
+   "fingerprint": "6698eeabcb1827e8",
    "def": {
     "id": "vela-2",
     "name": "Vela-2 hydrolox upper-stage engine",
@@ -12166,7 +12166,7 @@
    }
   },
   "vela-2v": {
-   "fingerprint": "93086a1bc2865051",
+   "fingerprint": "ac5a5021572965aa",
    "def": {
     "id": "vela-2v",
     "name": "Vela-2V restartable hydrolox vacuum engine",

@@ -6,7 +6,7 @@ import { G0 } from '@/core/math/scalar';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import { partDir, partPoint } from '../vessel/geometry';
 import { eventPartId } from '../vessel/ids';
-import type { Structure, TankRef } from '../vessel/structure';
+import type { Structure } from '../vessel/structure';
 import type { ModuleRuntimes, RcsDef, RcsState, Vessel } from '../vessel/types';
 import { type Authority, fast, inner, type KindOf, type ModuleStep, SAVED, type Wrench } from './kind';
 
