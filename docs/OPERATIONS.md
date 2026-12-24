@@ -188,10 +188,10 @@ Measured on a development PC with real clients at full throttle; Railway's proce
 
   | First visit | 50 Mbit/s, 20 ms: before | now | 4G, 9 Mbit/s, 70 ms: before | now |
   |---|---|---|---|---|
-  | The title's key can be used | 18.8 s, 81 MB | 2.9 s, 2 MB | 75.1 s, 73 MB | 4.3 s, 1.8 MB |
-  | The launch is asked for | 22 s, 101 MB | 5.6 s, 20 MB | 76.8 s, 74 MB | 6.8 s, 2 MB |
-  | The ship answers its pilot | 31.8 s, 161 MB | 21.3 s, 94 MB | 129.9 s, 135 MB | 36.4 s, 37 MB |
-  | A return visit's key | 13.2 s | 1.8 s | 21.9 s | 2.2 s |
+  | The title's key can be used | 18.8 s, 81 MB | 2.1 s, 2 MB | 75.1 s, 73 MB | 4.2 s, 1.8 MB |
+  | The launch is asked for | 22 s, 101 MB | 4 s, 15 MB | 76.8 s, 74 MB | 6.5 s, 2 MB |
+  | The ship answers its pilot | 31.8 s, 161 MB | 18 s, 92 MB | 129.9 s, 135 MB | 35 s, 35 MB |
+  | A return visit's key | 13.2 s | 1.3 s | 21.9 s | 1.6 s |
 
   Again: `START_RUN=<name> npm run stack -- --page=build --fresh -- node tools/dev/heavy.mjs --class=gpu -- npx playwright test
   tests/browser/app/start.perf.spec.ts --project=perf`; it writes `out/start/<name>-*.json`, with when each thing was asked for and
