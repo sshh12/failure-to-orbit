@@ -115,9 +115,9 @@ export function carriersOf(host: HostImpl, island: Island, vessel: Vessel): Carr
 }
 
 /** What carries a vessel at rest that enters by value, among what rests near it. */
-export function carriersNear(host: HostImpl, vessel: Vessel, bodyId: string, r: Vec3, tick: number): Carriers {
+export function carriersNear(host: HostImpl, vessel: Vessel, bodyId: string): Carriers {
   if (vessel.hold === null || vessel.anchor === null) return NOTHING;
-  const near = host.u.resting.near(bodyId, r, tick, rowRadius(vessel) + host.u.resting.widestOn(bodyId) + 1);
+  const near = host.u.resting.nearFixed(bodyId, vessel.anchor.rFixed, rowRadius(vessel) + host.u.resting.widestOn(bodyId) + 1);
   const out: { on: string[]; by: string[] } = { on: [], by: [] };
   for (const id of near.sort()) {
     const other = farObject(host, id)?.object.vessel ?? islandOfMember(host, id)?.island.member(id)?.vessel;

@@ -12,6 +12,7 @@ import { farSaid, settle } from './effects';
 import { upkeep } from './formation';
 import { appliedQueued } from './inputs';
 import { flushRun, giveInput, writeRow } from './journal';
+import { restingBy } from './neighbours';
 import { farStateAt, memberStateAt } from './states';
 import { batchDue, checkpointDue, touch, writeCheckpoint } from './store';
 import { waitsForTerrain } from './terrain';
@@ -217,16 +218,20 @@ export function factsOf(host: HostImpl, islandId: string): IslandFacts | null {
   return h ? facts(host, h) : null;
 }
 
-/** The smallest reach time between the island and a solid vessel of another owner on its clock; null when there is none. */
+/**
+ * The smallest reach time between the island and a solid vessel of another owner on its clock; null when there is none. What rests
+ * so far off that it takes nothing from the largest lag (`lagCap`, `lagTauDivisor`) may be left out.
+ */
 export function tauOf(host: HostImpl, h: HostedIsland): number | null {
   const rec = host.u.islands.get(h.id);
-  if (!rec || host.u.rules.time.lagCap <= 0) return null;
+  const { lagCap, lagTauDivisor } = host.u.rules.time;
+  if (!rec || lagCap <= 0) return null;
   const owners = new Set<string>();
   for (const id of rec.vessels) for (const o of host.u.ownersOf(host.u.vessels.get(id)!)) owners.add(o);
   let tau: number | null = null;
   const far = host.fars.get(h.clockId);
   if (far) {
-    for (const o of far.objects) {
+    for (const o of [...far.moving, ...restingBy(host, far, h.clockId, h.island, lagCap * lagTauDivisor)]) {
       const row = host.u.vessels.get(o.vessel.id);
       if (o.removed || o.bodyId !== h.island.bodyId || !row || !host.u.ownersOf(row).some((x) => !owners.has(x))) continue;
       const at = farStateAt(far, o, h.island.tick);
