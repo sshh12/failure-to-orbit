@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClockState, RemovedShip } from '@/core/contracts/net';
 import type { ClientMessage, ServerMessage } from '@/core/contracts/wire';
+import type { SessionRates } from '@/core/contracts/view';
 import { DEFAULT_UNIVERSE_RULES, WIRE_CONSTANTS } from '@/core/contracts/net';
 import { WIRE_PROTOCOL_VERSION } from '@/core/contracts/wire';
 import { WireEncodeError } from '@/net/codec/bytes';
@@ -42,10 +43,10 @@ function sent(s: ServerSession): ServerMessage[] {
 }
 
 /** A server session brought online at t = 0. */
-function online(c = cfg()): ServerSession {
+function online(c = cfg(), rates: SessionRates = FULL_RATES): ServerSession {
   const s = new ServerSession(c, 0, 0);
   s.messages([{ type: 'hello', protocol: WIRE_PROTOCOL_VERSION, build: 'b', defsHash: 'd', cpuScore: null, resume: null }]);
-  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates: FULL_RATES }]);
+  s.messages([{ type: 'auth', accountId: 'a', signature: new Uint8Array(2), rates }]);
   s.authResult({ ok: true, accountId: 'a', callsign: 'A', session: 'tok', liveTick: 0, serverMs: 0, upMs: 0 });
   s.setClock(live);
   s.drain();
@@ -194,6 +195,38 @@ describe('inputs, backoff', () => {
     expect(w.lateApplied.get(19)).toBe(1080);
   });
 
+  it('an acknowledged range of six million inputs is done at once, and late applications are not kept for ever', () => {
+    const w = new InputWindow();
+    for (let i = 0; i < 100; i++) w.add(1, new Uint8Array([0]), i);
+    const t0 = performance.now();
+    w.acknowledge({ type: 'inputAck', marginMs: null, stamped: [{ from: 1, to: 6_000_000 }], late: [] });
+    expect(performance.now() - t0).toBeLessThan(20);
+    expect(w.message()).toBeNull();
+    const v = new InputWindow();
+    for (let i = 0; i < 1000; i++) v.add(1, new Uint8Array([0]), i);
+    v.acknowledge({ type: 'inputAck', marginMs: null, stamped: [], late: Array.from({ length: 1000 }, (_, i) => ({ seq: i + 1, appliedTick: i + 5 })) });
+    expect(v.lateApplied.size).toBeLessThanOrEqual(256);
+  });
+
+  it('a page told to wait longer than ten minutes tries again after ten; one closed as taken over without a word knows it is', () => {
+    const page = (): ClientSession => {
+      const s = new ClientSession({ build: 'b', defsHash: 'd', cpuScore: null, accountId: 'a', random: () => 0.5 });
+      s.connect();
+      s.transportOpen();
+      s.messages([{ type: 'challenge', nonce: new Uint8Array(8), serverId: 'gw' }]);
+      s.signed(new Uint8Array(4));
+      s.messages([{ type: 'welcome', session: 't', callsign: 'A', liveTick: 0, rates: FULL_RATES, serverMs: 0, upMs: 0, resumed: null }]);
+      s.drain();
+      return s;
+    };
+    const s = page();
+    s.messages([{ type: 'refused', reason: 'full', text: 'full', retryAfterMs: 1e12, queue: { position: 3, etaSeconds: 60 } }]);
+    expect(s.nextDeadline()!).toBeLessThanOrEqual(10 * 60_000 + 1);
+    const over = page();
+    over.transportClosed({ code: 4002, reason: '', clean: true });
+    expect(over.phase).toBe('takenOver');
+  });
+
   it('the input buffer keeps inputs with their applied ticks for inputBufferMs', () => {
     const b = new InputBuffer(60);
     b.accept({ type: 'input', presence: false, samples: [sample(1, 10), sample(2, 14)] }, 0, 0, 1, 1e9, -1e9);
@@ -278,6 +311,29 @@ describe('the downstream budget', () => {
     // Every 600-s window: at most 540 s at 6 kB/s, 60 s at 24 kB/s and one bucket.
     for (let s = 0; s + 600 <= perSecond.length; s += 30) expect(sum(s, s + 600)).toBeLessThanOrEqual(540 * 6000 + 60 * 24_000 + 6000 + 400);
     expect(b.stats.burstSeconds).toBeLessThanOrEqual(120.1);
+  });
+
+  it('a computer has the burst the rules allow; a phone that asks for less than the sustained rate never gets more than it asked for, until it asks for all', () => {
+    const l = rules.limits;
+    /** Bytes a second over twenty seconds in which more waits than any rate of the rules carries. */
+    const offered = (s: ServerSession, from: number): number => {
+      let bytes = 0;
+      for (let t = from; t < from + 20_000; t += 50) {
+        s.budget.offer(rec(l.downstreamBurstBytesPerSecond / 10), 1, null, t);
+        for (const r of s.budget.take(t)) if (t >= from + 5000) bytes += r.record.length;
+      }
+      return bytes / 15;
+    };
+    const computer = online();
+    expect(offered(computer, 1000)).toBeGreaterThan(l.downstreamBurstBytesPerSecond * 0.95);
+
+    const half = l.downstreamBytesPerSecond / 2;
+    const phone = online(cfg(), { ...FULL_RATES, budget: half });
+    expect(phone.rates!.budget).toBe(half);
+    expect(offered(phone, 1000)).toBeLessThan(half * 1.05);
+    phone.messages([{ type: 'rates', rates: FULL_RATES }]);
+    expect(phone.rates!.budget).toBe(l.downstreamBytesPerSecond);
+    expect(phone.budget.burstLeft(22_000)).toBeGreaterThan(0);
   });
 
   it('(b) near deltas take what the budget leaves, between the floor and the target', () => {

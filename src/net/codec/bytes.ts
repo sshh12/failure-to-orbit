@@ -551,8 +551,10 @@ export class ByteReader {
   /** `n` finite float64 values into `beside`; zeros when they fail. */
   f64s(n: number): void {
     const ok = this.need(8 * n);
+    // (A failure moves the reader to its end: the numbers after a bad one are still read from where they are.)
+    const at = this.base + this.pos;
     for (let i = 0; i < n; i++) {
-      const v = ok ? this.view.getFloat64(this.base + this.pos + 8 * i, true) : 0;
+      const v = ok ? this.view.getFloat64(at + 8 * i, true) : 0;
       beside[i] = v - v === 0 ? v : 0;
       if (v - v !== 0) this.fail('nonFinite');
     }
@@ -561,8 +563,10 @@ export class ByteReader {
   /** `n` finite float32 values into `beside`; zeros when they fail. */
   f32s(n: number): void {
     const ok = this.need(4 * n);
+    // (A failure moves the reader to its end: the numbers after a bad one are still read from where they are.)
+    const at = this.base + this.pos;
     for (let i = 0; i < n; i++) {
-      const v = ok ? this.view.getFloat32(this.base + this.pos + 4 * i, true) : 0;
+      const v = ok ? this.view.getFloat32(at + 4 * i, true) : 0;
       beside[i] = v - v === 0 ? v : 0;
       if (v - v !== 0) this.fail('nonFinite');
     }

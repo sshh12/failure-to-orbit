@@ -154,8 +154,8 @@ describe('blocker 1: one frame from an authenticated client', () => {
   it('an error inside the machine or the host closes THAT socket (1011) and no other', () => {
     const sch = new ManualScheduler();
     const bad = gateway(sch, true, {
-      forward: () => {
-        throw new Error('host bug');
+      forward: (m) => {
+        if (m.type === 'act') throw new Error('host bug');
       },
     });
     const good = gateway(sch, true);

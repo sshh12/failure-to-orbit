@@ -13,10 +13,11 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { MAX_CONTROLS_BYTES } from '@/core/controls/pack';
 import { Prng } from '@/core/math/hash';
-import { assembleFrame, decodeFrame, encodeFrame, encodeMessage, FrameReader, MAX_CLIENT_FRAME_MESSAGES, type FrameSource } from '@/net/codec/v21/framing';
+import { assembleFrame, decodeFrame, encodeFrame, encodeMessage, FrameReader, MAX_CLIENT_FRAME_MESSAGES, type FrameSource } from '@/net/codec/framing';
 import { HandleTableIn, HandleTableOut } from '@/net/codec/handles';
-import { MESSAGE_SPECS, randomMessage } from '@/net/codec/v21/messages';
+import { MESSAGE_SPECS, randomMessage } from '@/net/codec/messages';
 import { Gen } from '@/net/codec/schema';
 
 setFlagsFromString('--expose-gc');
@@ -165,12 +166,10 @@ describe('fuzz: the decoders never throw, never read out of bounds, never alloca
     // A full client frame of the most messages a client frame may hold.
     const pings = encodeFrame(Array.from({ length: MAX_CLIENT_FRAME_MESSAGES }, (_, i) => ({ type: 'ping' as const, seq: i })));
     results.push(['client frame of 256 pings', allocationOf(pings, 'client')]);
-    // The largest plan blob (64 KiB) and an input message of 64 samples with hold vectors.
-    const plan = encodeFrame([{ type: 'plan', craftId: 'c', data: new Uint8Array(60_000) }]);
-    results.push(['client plan of 60 kB', allocationOf(plan, 'client')]);
-    const input = encodeFrame([
-      { type: 'input', samples: Array.from({ length: 64 }, (_, i) => ({ seq: i, applyTick: 1000 + i, throttle: 1, pitch: 1, yaw: 1, roll: 1, tx: 1, ty: 1, tz: 1, sasHold: { x: 1, y: 0, z: 0 } })) },
-    ]);
+    // As many documents as one may ask for, and an input message of 64 samples of the largest hand.
+    const want = encodeFrame([{ type: 'want', docs: Array.from({ length: 64 }, (_, i) => ({ kind: 'structure' as const, id: `${i}`.padStart(40, 'x'), revision: i })) }]);
+    results.push(['client asking for 64 documents', allocationOf(want, 'client')]);
+    const input = encodeFrame([{ type: 'input', presence: false, samples: Array.from({ length: 64 }, (_, i) => ({ seq: i, applyTick: 1000 + i, station: 1, controls: new Uint8Array(MAX_CONTROLS_BYTES) })) }]);
     results.push(['client input of 64 samples', allocationOf(input, 'client')]);
     // A 64 KiB string of 3-byte characters in a quick message is refused by its length limit before decoding.
     const big = new Uint8Array(65_000).fill(0x41);

@@ -37,6 +37,9 @@ export interface Footing {
   readonly q?: readonly number[];
 }
 
+/** For a document: nothing of it is the row's own. */
+export const footCopy = (foot: Footing | null) => (foot === null ? null : { reach: [...foot.reach], on: [...foot.on], by: [...foot.by], ...(foot.q === undefined ? {} : { q: [...foot.q] }) });
+
 /** The directions a footprint is measured in: every 45 degrees from east through north. */
 const AXES = 8;
 const STEP = (2 * Math.PI) / AXES;

@@ -24,15 +24,16 @@ export class NearOut implements Out {
     private readonly stream: IslandStream,
     limits: () => UniverseRules['limits'],
   ) {
-    this.near = new Beat(() => 1000 / limits().nearRate);
+    this.near = new Beat((s) => 1000 / Math.min(limits().nearRate, s.rates?.nearHz ?? Infinity));
     this.far = new Beat(() => 1000 / limits().nearFarRate);
   }
 
   due(s: ShardSession, nowMs: number): boolean {
     if (!this.port.pilots.get(s.accountId)?.vesselId) return false;
-    const near = this.near.take(s, nowMs);
+    if (!this.near.take(s, nowMs)) return false;
+    // (With a turn of the near band, which goes along with every message: else a slow device had more of it than it asked for.)
     this.farDue = this.far.take(s, nowMs);
-    return near || this.farDue;
+    return true;
   }
 
   push(s: ShardSession, out: ServerMessage[]): void {

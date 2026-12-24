@@ -965,6 +965,9 @@ export class ShardCore {
       case 'names':
         this.dir.names(s.n, m.vessels, m.accounts);
         return;
+      case 'rates':
+        s.rates = m.rates;
+        return;
       case 'resync': {
         // The client's replica cannot be reconciled (protocol 7): the island is in the session's next frame. One
         // that names an island or an epoch the session is no longer in is dropped: the enter of the new one is

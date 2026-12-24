@@ -19,6 +19,7 @@ import { DIRECTORY_TABLES, DOCUMENT_TABLES, HOST_TABLES, type DirectoryTable, ty
 import type { UniverseRules } from '@/core/contracts/net';
 import { createChain, extendChain, type ForecastChain } from '@/sim/orbit/conjunction';
 import type { Timer, UniverseCore } from './core';
+import { footCopy } from './footprint';
 import { padsOf } from './pads';
 import { VesselRec, type AccountRec, type ClockRec, type DeferredAct, type Effect, type IslandRec, type MemberRec, type PendingPrompt, type PilotRec, type QueueEntry } from './records';
 import { decodeDoc, docText, encodeDoc } from './stored';
@@ -60,7 +61,7 @@ export function docOf(u: UniverseCore, table: DirectoryTable, key: string): Stor
     case 'mirror': {
       // As a list, in the order of `MIRROR` (it is written at every control tick of an island for every member it reports: no member names).
       const rec = u.vessels.get(key);
-      return rec ? [rec.headTick, rec.bodyId, rec.landed, rec.x, rec.y, rec.z, rec.vx, rec.vy, rec.vz, rec.radius, rec.massKg, rec.integrated, rec.inContact, rec.softCapture, rec.committedUpMs, rec.revision, rec.toldUpMs, rec.restSinceTick, rec.clearedTick, rec.liftoffTick, rec.underRange, rec.rangeWarnedTick, rec.foot === null ? null : { reach: [...rec.foot.reach], on: [...rec.foot.on], by: [...rec.foot.by] }] : null;
+      return rec ? [rec.headTick, rec.bodyId, rec.landed, rec.x, rec.y, rec.z, rec.vx, rec.vy, rec.vz, rec.radius, rec.massKg, rec.integrated, rec.inContact, rec.softCapture, rec.committedUpMs, rec.revision, rec.toldUpMs, rec.restSinceTick, rec.clearedTick, rec.liftoffTick, rec.underRange, rec.rangeWarnedTick, footCopy(rec.foot)] : null;
     }
     case 'chain': {
       const chain = u.chains.get(key);
