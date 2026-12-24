@@ -1,0 +1,58 @@
+{
+  "form": "module-store",
+  "skip": ["rail"],
+  "walls": {
+    "hull.drum": { "in": "panel-white", "out": "blanket-white" },
+    "hull.cap-a": { "in": "panel-white", "out": "alu-machined" },
+    "hull.cap-b": { "in": "panel-white", "out": "alu-machined" }
+  },
+  "model": {
+    "kit": [
+      { "piece": "tube", "zone": "hull.room", "mirror": true, "repeat": {"count": 2, "step": [0, 3.1, 0]}, "material": "paint-amber", "args": {"path": [[-0.7, -2.28, 1.25], [-0.7, -2.28, 1.13], [-0.7, -0.82, 1.13], [-0.7, -0.82, 1.25]], "radius": 0.0195, "bend": 0.04} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.655, 2.592, 0.02], "mirror": true, "material": "alu-machined", "args": {"size": [0.09, 0.024, 2.14], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [0, 2.592, 1.105], "material": "alu-machined", "args": {"size": [1.4, 0.024, 0.09], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.655, -2.592, 0.02], "mirror": true, "material": "alu-machined", "args": {"size": [0.09, 0.024, 2.14], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [0, -2.592, 1.105], "material": "alu-machined", "args": {"size": [1.4, 0.024, 0.09], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [-1.24, 0, -1.03], "mirror": true, "material": "alu-machined", "args": {"size": [0.9, 5, 0.05], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [-1.24, 0, 0], "mirror": true, "material": "alu-machined", "args": {"size": [0.9, 5, 0.05], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.82, -2.48, 0.1], "mirror": true, "repeat": {"count": 6, "step": [0, 0.992, 0]}, "material": "@trim", "args": {"size": [0.05, 0.05, 2.3], "chamfer": 0.006} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.786, 0, 0], "mirror": true, "material": "paint-amber", "args": {"size": [0.012, 4.96, 0.07]} },
+      { "piece": "rod", "zone": "hull.room", "mirror": true, "material": "steel-dark", "args": {"from": [-0.82, -2.48, 0.42], "to": [-0.82, 2.48, 0.42], "radius": 0.012} },
+      { "piece": "rod", "zone": "hull.room", "mirror": true, "material": "steel-dark", "args": {"from": [-0.82, -2.48, -0.6], "to": [-0.82, 2.48, -0.6], "radius": 0.012} },
+      { "piece": "box", "zone": "hull.room", "at": [-1.24, 2, 0.33], "mirror": true, "material": "panel-white", "args": {"size": [0.7, 0.8, 0.6], "chamfer": 0.03} },
+      { "piece": "box", "zone": "hull.room", "at": [-1.24, 1.8, 0.33], "mirror": true, "repeat": {"count": 2, "step": [0, 0.4, 0]}, "material": "fabric", "args": {"size": [0.72, 0.06, 0.62], "chamfer": 0.009} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.888, 2, 0.35], "mirror": true, "material": "paint-amber", "args": {"size": [0.012, 0.24, 0.16], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, -2.36, -0.985], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, -2.36, 0.045], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, -1.36, -0.985], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, -1.36, 0.045], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, -0.36, -0.985], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, -0.36, 0.045], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, 0.64, -0.985], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, 0.64, 0.045], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "box", "zone": "hull.room", "at": [-0.85, 1.64, -0.985], "mirror": true, "repeat": {"count": 2, "step": [0, 0.72, 0]}, "material": "steel-dark", "args": {"size": [0.05, 0.012, 0.045], "chamfer": 0.004} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, -1.98, 0], "material": "alu-machined", "args": {"path": [[1.7438, 0, -0.9272], [1.9345, 0, -0.398], [1.9682, 0, 0.1635], [1.8423, 0, 0.7118], [1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, -0.99, 0], "material": "alu-machined", "args": {"path": [[1.7438, 0, -0.9272], [1.9345, 0, -0.398], [1.9682, 0, 0.1635], [1.8423, 0, 0.7118], [1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, 0, 0], "material": "alu-machined", "args": {"path": [[1.7438, 0, -0.9272], [1.9345, 0, -0.398], [1.9682, 0, 0.1635], [1.8423, 0, 0.7118], [1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, 0.99, 0], "material": "alu-machined", "args": {"path": [[1.7438, 0, -0.9272], [1.9345, 0, -0.398], [1.9682, 0, 0.1635], [1.8423, 0, 0.7118], [1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, 1.98, 0], "material": "alu-machined", "args": {"path": [[1.7438, 0, -0.9272], [1.9345, 0, -0.398], [1.9682, 0, 0.1635], [1.8423, 0, 0.7118], [1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, -1.98, 0], "material": "alu-machined", "args": {"path": [[-1.7438, 0, -0.9272], [-1.9345, 0, -0.398], [-1.9682, 0, 0.1635], [-1.8423, 0, 0.7118], [-1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, -0.99, 0], "material": "alu-machined", "args": {"path": [[-1.7438, 0, -0.9272], [-1.9345, 0, -0.398], [-1.9682, 0, 0.1635], [-1.8423, 0, 0.7118], [-1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, 0, 0], "material": "alu-machined", "args": {"path": [[-1.7438, 0, -0.9272], [-1.9345, 0, -0.398], [-1.9682, 0, 0.1635], [-1.8423, 0, 0.7118], [-1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, 0.99, 0], "material": "alu-machined", "args": {"path": [[-1.7438, 0, -0.9272], [-1.9345, 0, -0.398], [-1.9682, 0, 0.1635], [-1.8423, 0, 0.7118], [-1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "zone": "hull.room", "at": [0, 1.98, 0], "material": "alu-machined", "args": {"path": [[-1.7438, 0, -0.9272], [-1.9345, 0, -0.398], [-1.9682, 0, 0.1635], [-1.8423, 0, 0.7118], [-1.5669, 0, 1.2023]], "radius": 0.0195} },
+      { "piece": "tube", "at": [0, -1.75, 0], "material": "alu-machined", "args": {"path": [[1.5528, 0, -1.5528], [1.9018, 0, -1.098], [2.1212, 0, -0.5684], [2.196, 0, 0], [2.1212, 0, 0.5684], [1.9018, 0, 1.098], [1.5528, 0, 1.5528], [1.098, 0, 1.9018], [0.5684, 0, 2.1212], [0, 0, 2.196], [-0.5684, 0, 2.1212], [-1.098, 0, 1.9018], [-1.5528, 0, 1.5528], [-1.9018, 0, 1.098], [-2.1212, 0, 0.5684], [-2.196, 0, 0], [-2.1212, 0, -0.5684], [-1.9018, 0, -1.098], [-1.5528, 0, -1.5528]], "radius": 0.0195} },
+      { "piece": "tube", "at": [0, -0.9, 0], "material": "alu-machined", "args": {"path": [[1.5528, 0, -1.5528], [1.9018, 0, -1.098], [2.1212, 0, -0.5684], [2.196, 0, 0], [2.1212, 0, 0.5684], [1.9018, 0, 1.098], [1.5528, 0, 1.5528], [1.098, 0, 1.9018], [0.5684, 0, 2.1212], [0, 0, 2.196], [-0.5684, 0, 2.1212], [-1.098, 0, 1.9018], [-1.5528, 0, 1.5528], [-1.9018, 0, 1.098], [-2.1212, 0, 0.5684], [-2.196, 0, 0], [-2.1212, 0, -0.5684], [-1.9018, 0, -1.098], [-1.5528, 0, -1.5528]], "radius": 0.0195} },
+      { "piece": "tube", "at": [0, 0.9, 0], "material": "alu-machined", "args": {"path": [[1.5528, 0, -1.5528], [1.9018, 0, -1.098], [2.1212, 0, -0.5684], [2.196, 0, 0], [2.1212, 0, 0.5684], [1.9018, 0, 1.098], [1.5528, 0, 1.5528], [1.098, 0, 1.9018], [0.5684, 0, 2.1212], [0, 0, 2.196], [-0.5684, 0, 2.1212], [-1.098, 0, 1.9018], [-1.5528, 0, 1.5528], [-1.9018, 0, 1.098], [-2.1212, 0, 0.5684], [-2.196, 0, 0], [-2.1212, 0, -0.5684], [-1.9018, 0, -1.098], [-1.5528, 0, -1.5528]], "radius": 0.0195} },
+      { "piece": "tube", "at": [0, 1.75, 0], "material": "alu-machined", "args": {"path": [[1.5528, 0, -1.5528], [1.9018, 0, -1.098], [2.1212, 0, -0.5684], [2.196, 0, 0], [2.1212, 0, 0.5684], [1.9018, 0, 1.098], [1.5528, 0, 1.5528], [1.098, 0, 1.9018], [0.5684, 0, 2.1212], [0, 0, 2.196], [-0.5684, 0, 2.1212], [-1.098, 0, 1.9018], [-1.5528, 0, 1.5528], [-1.9018, 0, 1.098], [-2.1212, 0, 0.5684], [-2.196, 0, 0], [-2.1212, 0, -0.5684], [-1.9018, 0, -1.098], [-1.5528, 0, -1.5528]], "radius": 0.0195} },
+      { "piece": "box", "at": [1.3278, 0, 1.7304], "rotDeg": [37.5, 0, 90], "material": "@trim", "args": {"size": [5, 0.14, 0.014]} },
+      { "piece": "box", "at": [-1.3278, 0, 1.7304], "rotDeg": [37.5, 0, -90], "material": "@trim", "args": {"size": [5, 0.14, 0.014]} },
+      { "piece": "text", "at": [1.7352, 0, 1.3315], "rotDeg": [52.5, 0, 90], "material": "steel-dark", "args": {"text": "STORE", "height": 0.36} },
+      { "piece": "text", "at": [-1.7352, 0, 1.3315], "rotDeg": [52.5, 0, -90], "material": "steel-dark", "args": {"text": "STORE", "height": 0.36} }
+    ]
+  },
+  "paint": { "trim": {"default": "yellow", "choices": ["white", "pearl-grey", "sea-grey", "graphite", "sand", "navy", "sky", "red", "orange", "yellow"]} },
+  "sounds": [
+    { "profile": "room-fans", "mark": "hull.lamp-a", "channels": {} }
+  ]
+}

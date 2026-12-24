@@ -1,0 +1,26 @@
+{
+  "$comment": "The leaves are white with a window at eye height. A tunnel that runs out carries the outer seal with it; at rest that lies on the rim.",
+  "form": "port-h-door",
+  "walls": {
+    "ring": { "in": "alu-machined", "out": "alu-machined" }
+  },
+  "model": {
+    "kit": [
+      { "piece": "ring", "at": [0, 0.512, 0], "materials": {"body": "steel-dark", "seal": "rubber", "mark": "@trim"}, "args": {"radius": 1.44, "depth": 0.013} },
+      { "piece": "ring-tube", "on": "collar", "material": "rubber", "args": {"radius": 1.4, "tube": 0.0195} },
+      { "piece": "door-leaf", "on": "door", "at": [0.155, 0, 0], "materials": {"skin": "panel-white", "frame": "alu-machined", "pane": "glass-clear"}, "args": {"size": [0.31, 2.14], "thick": 0.04, "handle": "none", "pane": [0.15, 0.7]} },
+      { "piece": "door-leaf", "on": "door-l", "at": [-0.155, 0, 0], "rotDeg": [0, 0, 180], "materials": {"skin": "panel-white", "frame": "alu-machined", "pane": "glass-clear"}, "args": {"size": [0.31, 2.14], "thick": 0.04, "handle": "none", "pane": [0.15, 0.7]} },
+      { "piece": "door-leaf", "on": "door-r", "at": [0.465, 0, 0], "materials": {"skin": "panel-white", "frame": "alu-machined", "pane": "glass-clear"}, "args": {"size": [0.33, 2.14], "thick": 0.04, "handle": "none"} },
+      { "piece": "door-leaf", "on": "door-ll", "at": [-0.465, 0, 0], "materials": {"skin": "panel-white", "frame": "alu-machined", "pane": "glass-clear"}, "args": {"size": [0.33, 2.14], "thick": 0.04, "handle": "none"} },
+      { "piece": "box", "on": "door", "at": [0.008, 0, 0], "material": "rubber", "args": {"size": [0.016, 0.046, 2.12]} },
+      { "piece": "box", "on": "door-l", "at": [-0.008, 0, 0], "material": "rubber", "args": {"size": [0.016, 0.046, 2.12]} },
+      { "piece": "box", "zone": "lip", "at": [0, 0.335, -1.048], "material": "floor-room", "args": {"size": [1.19, 0.3, 0.006]} },
+      { "piece": "box", "zone": "lip", "at": [-0.59, 0.335, -1.022], "mirror": true, "material": "paint-amber", "args": {"size": [0.03, 0.3, 0.05]} },
+      { "piece": "box", "at": [0, 0.498, 1.12], "material": "glass-tint", "args": {"size": [0.26, 0.012, 0.06], "chamfer": 0.004} }
+    ]
+  },
+  "paint": { "trim": {"default": "orange", "choices": ["white", "pearl-grey", "sea-grey", "graphite", "sand", "navy", "sky", "red", "orange", "yellow"]} },
+  "lamps": [
+    { "mark": "lamp", "channel": "door", "kind": "port" }
+  ]
+}

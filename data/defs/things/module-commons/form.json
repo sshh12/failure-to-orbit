@@ -22,6 +22,7 @@
     { "kind": "cylinder", "at": [-0.32, 1.12, -0.825], "axis": [0, 0, 1], "radius": 0.17, "height": 0.45, "surface": "fabric" },
     { "kind": "box", "at": [1.4, -1.2, -0.62], "size": [0.68, 2.6, 0.86], "surface": "panel" },
     { "kind": "box", "at": [1.55, -1.2, 0.72], "size": [0.38, 2.6, 0.6], "surface": "panel" },
+    { "kind": "box", "at": [2.02, 1.2, 0], "size": [0.03, 1.5, 1.634], "surface": "panel" },
     { "kind": "box", "on": "shutter", "at": [2.068, 0, -0.794], "size": [0.03, 1.58, 0.56], "rotDeg": [0, 21, 0], "surface": "panel" },
     { "kind": "box", "on": "shutter", "at": [2.198, 0, -0.27], "size": [0.03, 1.58, 0.56], "rotDeg": [0, 7, 0], "surface": "panel" },
     { "kind": "box", "on": "shutter", "at": [2.198, 0, 0.27], "size": [0.03, 1.58, 0.56], "rotDeg": [0, -7, 0], "surface": "panel" },
