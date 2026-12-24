@@ -3,6 +3,7 @@ import type { BodyDef, BodyId } from '@/core/contracts/defs';
 import type { Capabilities, PlaceRef, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { v3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
+import { surfaceRadiusRange } from '@/sim/bodies/shape';
 
 /** Room over the air or the highest ground that an orbit keeps, and what a parking orbit has over that, m. */
 const CLEARANCE = 15e3;
@@ -35,7 +36,11 @@ export function isAwaited(w: PlanWorld, at: PlaceRef, tick: number): boolean {
 export const hasGround = (body: BodyDef): boolean => body.surface !== 'none' && body.terrain !== null;
 
 /** Lowest periapsis that stays clear of the air and of the highest ground, m over the reference radius. */
-export const floorOf = (body: BodyDef): number => Math.max(body.atmosphere?.simTop ?? 0, body.terrain?.maxElevation ?? 0) + CLEARANCE;
+export function floorOf(body: BodyDef): number {
+  // (The air stands on the surface, which bulges over the reference radius where a body turns fast.)
+  const air = body.atmosphere ? surfaceRadiusRange(body).max - body.radius + body.atmosphere.simTop : 0;
+  return Math.max(air, body.terrain?.maxElevation ?? 0) + CLEARANCE;
+}
 
 /** The orbit a craft is parked in when no other is asked for. */
 export const lowOf = (body: BodyDef): number => floorOf(body) + PARKING;
