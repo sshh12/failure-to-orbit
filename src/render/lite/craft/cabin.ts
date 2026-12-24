@@ -66,6 +66,8 @@ export interface LiteCabinFeature extends RenderFeature {
   askCabin(layoutId: string): Promise<void>;
   /** The interior the last frame showed: none, or how far it is. */
   readonly state: 'none' | Cabin['state'];
+  /** Of the interior the last frame showed. */
+  readonly triangles: number;
 }
 
 export function createLiteCabinFeature(renderer: LiteRenderer, defs: DefLibrary, painter: MfdPainter, source: CabinSource = fromWorker): LiteCabinFeature {
@@ -126,6 +128,9 @@ export function createLiteCabinFeature(renderer: LiteRenderer, defs: DefLibrary,
     controls,
     get state() {
       return shown?.state ?? 'none';
+    },
+    get triangles() {
+      return shown?.model?.triangles[0] ?? 0;
     },
     askCabin: (id) => (layouts[id] ? ask(id).asked : Promise.resolve()),
     init() {

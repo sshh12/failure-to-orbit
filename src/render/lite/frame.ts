@@ -10,7 +10,7 @@ import { mat3, mat4, v3, type Mat4, type Vec3 } from '@/core/math';
 import { frameBodyIds } from '../core/frame/bodies';
 import { RestTracker } from '../core/frame/rest';
 import { buildBodyPoses, buildProjection, buildVesselPoses, cameraBasis, lensShiftOf, nearestBody, planetshineAt, sunAt, sunVisibilityAt } from '../core/frame/math';
-import { exposureFromEv100, EXPOSURE_K } from '../core/post/exposureScale';
+import { evFor, Eye, luxOn, type EmitterHint } from '../shared/exposure';
 import { Air } from './air';
 import type { LiteView } from './meshes';
 import { FRAME_FIELDS, LITE_LIGHTS } from './shaders';
@@ -27,15 +27,8 @@ export const FRAME_FLOATS = floats;
 export const SHADOW_SIZE = 1024;
 /** Bodies whose air and ground are considered in a frame. */
 const FRAME_BODIES = 8;
-/** Light no eye gets used to, lux: under it the picture stays dark. */
-const DARKEST_LUX = 0.12;
-/** A sunlit white surface lies this far under the display's white. */
-const HEADROOM = 0.52;
 /** Metres round an eye in a cabin that are the cabin. */
 const CABIN_REACH = 3.5;
-/** Seconds of the eye's getting used to more and to less light. */
-const ADAPT_BRIGHTER = 0.25;
-const ADAPT_DARKER = 0.9;
 /** Radius of a star's disc, px. */
 export const STAR_PIXELS = 1.35;
 
@@ -44,11 +37,6 @@ const smooth = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 const peak = (c: readonly number[]): number => Math.max(c[0]!, c[1]!, c[2]!);
-
-export interface EmitterHint {
-  luminance: number;
-  coverage: number;
-}
 
 export interface FrameLight {
   exposure: number;
@@ -61,12 +49,10 @@ export interface FrameLight {
 
 export class LiteFrames {
   readonly data = new Float32Array(FRAME_FLOATS);
-  readonly light: FrameLight = { exposure: exposureFromEv100(14), sunLux: 0, air: null, near: null };
+  readonly light: FrameLight = { exposure: 0, sunLux: 0, air: null, near: null };
   readonly view: LiteView = { forward: { x: 1, y: 0, z: 0 }, cone: 1, scale: 1000, shadow: null };
   readonly hints: EmitterHint[] = [];
-  /** EV the frame heads for; the difference to the one in force says whether the exposure has settled. */
-  target = 14;
-  ev = 14;
+  readonly eye = new Eye();
   /** The canvas's pixels to one of the display's: the panels' places are said in the display's. */
   canvasScale = 1;
   private lampLux = 0;
@@ -135,9 +121,9 @@ export class LiteFrames {
       vesselPose: (id) => vesselById.get(id),
       sun,
       exposure: this.light.exposure,
-      ev100: this.ev,
+      ev100: this.eye.ev,
       cabinExposure: this.light.exposure,
-      cabinEv100: this.ev,
+      cabinEv100: this.eye.ev,
       qualityScale: 1,
       observers,
       lights: [],
@@ -190,24 +176,9 @@ export class LiteFrames {
     const shine = planetshineAt(at, near && height < near.def.radius * 0.2 ? near.def.id : null, snapshot, this.defs).reduce((sum, s) => sum + peak(s.illuminance), 0);
     const fill = shine / (4 * Math.PI) + (camera.fillLight * E) / Math.PI;
 
-    const direct = E * peak(lit) * (0.45 + 0.55 * Math.min(1, Math.max(mu, 0) * 3 + smooth(2e4, 1.5e5, height)));
-    let face = direct + E * (peak(up) + peak(ground)) * Math.PI + fill * Math.PI + this.lampLux * 0.7;
-    face = Math.max(face, this.sunlitInView(camera, sun, poses, E), DARKEST_LUX);
-    let target = Math.log2((HEADROOM * face) / (Math.PI * EXPOSURE_K));
-    for (const h of this.hints) target = Math.max(target, Math.log2((h.luminance * Math.min(1, Math.sqrt(h.coverage * 4))) / (8 * EXPOSURE_K)));
-    if (camera.minEv100 !== null) target = Math.max(target, camera.minEv100);
-    target -= camera.exposureCompensation;
-    const hint = camera.exposureHint;
-    if (override !== null) this.ev = this.target = override;
-    else if (hint && Number.isFinite(hint.targetEv100)) {
-      this.target = hint.targetEv100;
-      const step = hint.rateEvPerS * Math.max(dt, 0);
-      this.ev += Math.min(step, Math.max(-step, hint.targetEv100 - this.ev));
-    } else {
-      this.target = target;
-      this.ev = cut ? target : this.ev + (target - this.ev) * (1 - Math.exp(-Math.max(dt, 0) / (target > this.ev ? ADAPT_BRIGHTER : ADAPT_DARKER)));
-    }
-    const e = (L.exposure = exposureFromEv100(this.ev));
+    const lux = luxOn({ sun: { lux: E, share: lit, height: mu }, altitude: height, sky: up, ground, fill, lamps: this.lampLux, inView: this.sunlitInView(camera, sun, poses, E) });
+    this.eye.see(evFor(lux, this.hints), camera, dt, cut, override);
+    const e = (L.exposure = this.eye.exposure);
 
     const put = (name: Field, x: number, y: number, z: number, w: number): void => void F.set([x, y, z, w], OFFSET[name]);
     const colour = (name: Field, c: readonly number[], k: number, w: number): void => put(name, c[0]! * k, c[1]! * k, c[2]! * k, w);

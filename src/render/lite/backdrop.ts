@@ -9,7 +9,7 @@ import type { TileManifest, TileSource } from '@/core/contracts/terrain';
 import { mat3, v3 } from '@/core/math';
 import { STAR_PIXELS } from './frame';
 import type { LiteMemory } from './memory';
-import { INSTANCE_BYTES, SPRITE_BYTES } from './pipelines';
+import { FLAME_BYTES, SPRITE_BYTES } from './pipelines';
 import { pictureAt, PLAIN, texelsOf, writeWithMips } from './textures';
 
 const MAP_WIDTH = 1024;
@@ -44,7 +44,7 @@ export class Backdrop {
   private readonly pictures = new Map<string, Picture>();
   private readonly groups = new Map<string, GPUBindGroup>();
   private draws: { body: string; ring: boolean; row: number; far: number }[] = [];
-  private readonly rows = new Float32Array((MAX_GLOBES * INSTANCE_BYTES) / 4);
+  private readonly rows = new Float32Array((MAX_GLOBES * FLAME_BYTES) / 4);
   private readonly dots = new Float32Array((MAX_POINTS * SPRITE_BYTES) / 4);
   private waiting = 0;
   private gone = false;
@@ -263,7 +263,7 @@ export class Backdrop {
     this.draws.sort((a, b) => b.far - a.far || Number(a.ring) - Number(b.ring));
     this.globeCount = this.draws.length;
     const { queue } = this.memory.device;
-    if (row > 0) queue.writeBuffer(this.globes, 0, this.rows, 0, (row * INSTANCE_BYTES) / 4);
+    if (row > 0) queue.writeBuffer(this.globes, 0, this.rows, 0, (row * FLAME_BYTES) / 4);
     if (this.pointCount > 0) queue.writeBuffer(this.points, 0, this.dots, 0, (this.pointCount * SPRITE_BYTES) / 4);
   }
 
@@ -285,7 +285,7 @@ export class Backdrop {
     const R = def.shape ? def.shape.equatorialRadius : def.radius;
     const polar = def.shape ? def.shape.polarRadius : def.radius;
     const e = pose.cameraFixed;
-    this.rows.set([m[0]!, m[3]!, m[6]!, e.x / R, m[1]!, m[4]!, m[7]!, e.y / R, m[2]!, m[5]!, m[8]!, e.z / R, R, polar, kind, outer, tint[0]!, tint[1]!, tint[2]!, inner / R], (row * INSTANCE_BYTES) / 4);
+    this.rows.set([m[0]!, m[3]!, m[6]!, e.x / R, m[1]!, m[4]!, m[7]!, e.y / R, m[2]!, m[5]!, m[8]!, e.z / R, R, polar, kind, outer, tint[0]!, tint[1]!, tint[2]!, inner / R], (row * FLAME_BYTES) / 4);
   }
 
   drawGlobes(pass: GPURenderPassEncoder): void {

@@ -1,0 +1,295 @@
+/**
+ * The craft of a snapshot for a phone. Each craft is a thing of its own (things.ts), also one of two that are docked, and stands in
+ * the axes of its first part: a dock, a stage that leaves and a centre of mass that wanders move nothing of what stays.
+ */
+import { isPresentableVessel, presentableVehicles } from '@/core/access/presentable';
+import { observeFrame, rebaseHeldAt } from '@/core/access/frameAccess';
+import { craftIdOf, craftOf } from '@/core/access/snapshotAccess';
+import type { DefLibrary, PartDef } from '@/core/contracts/defs';
+import type { FrameContext, RenderFeature } from '@/core/contracts/render';
+import type { PartSnapshot, SimSnapshot, VesselSnapshot } from '@/core/contracts/sim';
+import { jointPose } from '@/core/form/pose';
+import { FrameEpochTracker, rebasePoint, rebaseVelocity } from '@/core/math/frame';
+import { quat, type Quat } from '@/core/math/quat';
+import { v3, type Vec3 } from '@/core/math/vec3';
+import { engineMounts } from '../../vehicle/mounts';
+import { PartHistory } from '../../vehicle/partHistory';
+import { posedAlike, type PartAnim, type PartVisual, type PoseInput } from '../../vehicle/parts/types';
+import { departedVessels, fairingPanelOf } from '../../vehicle/vesselFeature';
+import type { LookStore } from '../../shared/looks';
+import { GLOWS_FROM } from '../meshes';
+import type { GeneratedLooks } from './generated';
+import { moved, posedAt, setPose, type DrawnPart, type DrawnThing, type Posed, type ThingDrawer, type ThingStats } from './things';
+import { wearOn } from './wear';
+
+/** Seconds a craft that has expired takes to fade. */
+const FADE_SECONDS = 1.2;
+/** A part's bounds hold it as it is stowed; what unfolds stays within this factor. */
+const UNFOLDS = 1.2;
+
+export interface LiteVesselStats extends ThingStats {
+  /** Craft of the snapshot with a part nobody has given a look. */
+  notShown: number;
+  /** Looks on their way. */
+  building: number;
+}
+
+export interface LiteVessels extends RenderFeature {
+  readonly stats: LiteVesselStats;
+  /** Resolves when a vehicle's looks and their maps are in; without an id: what every vehicle is drawn with from afar. */
+  askTextures(vehicleId?: string): Promise<void>;
+}
+
+/** A part from frame to frame. */
+interface Entry {
+  drawn: DrawnPart;
+  def: PartDef;
+  anim: PartAnim;
+  /** The engines mounted on it. */
+  engines: PartAnim[];
+  visual: PartVisual | null;
+  input: PoseInput;
+  /** What it was posed from. */
+  posedFrom: { modules: PoseInput['modules']; anim: PartAnim; channels: readonly number[] } | null;
+  glows: boolean;
+}
+
+interface Craft {
+  /** The parts it was made for. */
+  key: string;
+  thing: DrawnThing;
+  entries: Entry[];
+  /** The vessel it was drawn in last. */
+  vesselId: string;
+}
+
+const alike = (a: PartAnim, b: PartAnim): boolean =>
+  Math.abs(a.nozzleTemp - b.nozzleTemp) < 5 && Math.abs(a.soot - b.soot) < 0.02 && Math.abs(a.frost - b.frost) < 0.02 && a.clamp === b.clamp && a.antenna === b.antenna && a.lamp === b.lamp;
+
+export function createLiteVessels(defs: DefLibrary, looks: LookStore, generated: GeneratedLooks, drawer: ThingDrawer): LiteVessels {
+  const history = new PartHistory();
+  const crafts = new Map<string, Craft>();
+  const epochs = new FrameEpochTracker();
+  let ghosts: { vessel: VesselSnapshot; since: number; ut: number }[] = [];
+  let lastUt = NaN;
+  let parts = 0;
+  const wholeVehicles = new Map<string, string>();
+  for (const v of Object.values(defs.vehicles)) wholeVehicles.set(v.id, v.parts.map((p) => p.def).sort().join());
+  const stats: LiteVesselStats = Object.assign(drawer.stats, { notShown: 0, building: 0 });
+
+  /** What a part is drawn from: a generator of its own, or its form and the look over it. */
+  const byForm = (def: PartDef): boolean => !!def.form && (def.look ? !('generator' in def.look.model) : !def.visual);
+
+  const make = (snapshot: SimSnapshot, vessel: VesselSnapshot, id: string, list: readonly PartSnapshot[], key: string, before: Craft | undefined): Craft | null => {
+    const known = new Map(before?.entries.map((e) => [e.drawn.key, e]));
+    const mounts = engineMounts(defs, list, () => id);
+    const anims = list.map((p) => history.of(snapshot, vessel, p));
+    const entries: Entry[] = [];
+    let ready = true;
+    list.forEach((p, i) => {
+      const def = defs.parts[p.def]!;
+      const visual = byForm(def) ? null : (generated.poser(p.def) as PartVisual | null);
+      if (!visual && !byForm(def)) ready = false;
+      // (Asked for all at once, so that a craft is not held up by one part after the other.)
+      looks.at(p.def, 3);
+      const panel = fairingPanelOf(p);
+      const anim = anims[i]!;
+      const had = known.get(p.instanceId);
+      const { bounds: b } = def;
+      const half = (b.yMax - b.yMin) / 2;
+      entries.push({
+        drawn: had?.drawn ?? { key: p.instanceId, look: p.def, p: v3.zero(), q: quat.identity(), centre: v3.zero(), radius: Math.hypot(b.radius, half) * UNFOLDS, posed: null, broken: panel !== null, version: 0, changedAt: -Infinity, temperature: 0, soot: 0, frost: 0 },
+        def,
+        anim,
+        engines: (mounts.get(i) ?? []).map((e) => anims[e]!),
+        visual,
+        input: { def, modules: p.modules, panel, anim },
+        posedFrom: had?.posedFrom ?? null,
+        glows: had?.glows ?? false,
+      });
+    });
+    if (!ready) return null;
+    const vehicle = craftOf(vessel, id)?.vehicleId ?? vessel.vehicleId;
+    const complete = wholeVehicles.get(vehicle) === list.map((p) => p.def).sort().join();
+    return { key, entries, vesselId: vessel.id, thing: { id, origin: v3.zero(), q: quat.identity(), centre: v3.zero(), radius: 1, parts: entries.map((e) => e.drawn), whole: complete ? { look: `vehicle:${vehicle}`, from: 2 } : null, tint: null, ground: '', fade: 1, inside: false } };
+  };
+
+  /** The craft of a vessel as they are now. */
+  const update = (frame: FrameContext, vessel: VesselSnapshot, at: { originRelCam: Vec3; q: Quat }, elapsed: number, fade: number, out: DrawnThing[]): void => {
+    const lists = new Map<string, PartSnapshot[]>();
+    for (const p of vessel.parts) {
+      const id = craftIdOf(vessel, p);
+      const list = lists.get(id);
+      if (list) list.push(p);
+      else lists.set(id, [p]);
+    }
+    for (const [id, list] of lists) {
+      const key = list.map((p) => p.instanceId).join();
+      let craft = crafts.get(id);
+      if (!craft || craft.key !== key) {
+        const made = make(frame.snapshot, vessel, id, list, key, craft);
+        if (!made) {
+          stats.waiting++;
+          continue;
+        }
+        crafts.set(id, (craft = made));
+      }
+      craft.vesselId = vessel.id;
+      place(craft, list, frame.realTime);
+      for (let i = 0; i < list.length; i++) {
+        const e = craft.entries[i]!;
+        if (e.visual && fade === 1) wearOn(e.anim, e.visual, list[i]!, vessel, e.engines, elapsed);
+        pose(e, list[i]!, frame.realTime);
+      }
+      const { thing } = craft;
+      thing.origin = v3.add(at.originRelCam, quat.rotate(at.q, list[0]!.localPos));
+      thing.q = quat.mul(at.q, list[0]!.localRot);
+      thing.fade = fade;
+      thing.inside = frame.camera.insideVesselId === vessel.id;
+      out.push(thing);
+      for (const e of craft.entries) shine(frame, thing, e);
+    }
+  };
+
+  /** Where the parts stand in the axes of the first one. */
+  const place = ({ thing, entries }: Craft, list: readonly PartSnapshot[], now: number): void => {
+    const first = list[0]!;
+    let changed = thing.radius === 1;
+    entries.forEach(({ drawn, def }, i) => {
+      const p = quat.rotateInv(first.localRot, v3.sub(list[i]!.localPos, first.localPos));
+      const q = quat.mul(quat.conj(first.localRot), list[i]!.localRot);
+      const apart = Math.abs(q.x - drawn.q.x) + Math.abs(q.y - drawn.q.y) + Math.abs(q.z - drawn.q.z) + Math.abs(q.w - drawn.q.w);
+      if (v3.dist(p, drawn.p) < 1e-3 && apart < 2e-4 && drawn.version > 0) return;
+      drawn.p = p;
+      drawn.q = q;
+      drawn.centre = v3.add(p, quat.rotate(q, { x: 0, y: (def.bounds.yMin + def.bounds.yMax) / 2, z: 0 }));
+      moved(drawn, now);
+      changed = true;
+    });
+    if (changed) Object.assign(thing, ballRound(thing.parts));
+  };
+
+  const pose = (e: Entry, part: PartSnapshot, now: number): void => {
+    const { drawn, anim, input } = e;
+    drawn.temperature = part.tempSkin;
+    drawn.soot = anim.soot;
+    drawn.frost = Math.max(anim.frost, 0);
+    if (part.tempSkin > GLOWS_FROM !== e.glows) {
+      e.glows = !e.glows;
+      moved(drawn, now);
+    }
+    const channels = Array.from(part.channels?.values ?? []);
+    if (e.posedFrom && posedAlike(e.posedFrom.modules, part.modules) && alike(e.posedFrom.anim, anim) && channels.every((c, i) => Math.abs(c - (e.posedFrom!.channels[i] ?? NaN)) < 1e-4)) return;
+    e.posedFrom = { modules: part.modules, anim: { ...anim }, channels };
+    input.modules = part.modules;
+    const posed: Posed[] = [];
+    if (e.visual) {
+      e.visual.pose(input, (joint, p, q, o = {}) =>
+        posed.push({ ...posedAt(joint, p, q, o.scale), temperature: o.temperature ?? 0, cold: o.cold === true, fade: o.fade ?? 1, emissive: o.emissive ?? null, soot: o.soot ?? null, frost: o.frost ?? null, casts: o.castShadow !== false, standIn: false }),
+      );
+    } else {
+      for (const { id } of e.def.form!.joints) {
+        const { p, q } = jointPose(e.def.form!, id, part.channels ?? null, { p: v3.zero(), q: quat.identity() });
+        posed.push({ ...posedAt(id, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w], undefined), temperature: 0, cold: false, fade: 1, emissive: null, soot: null, frost: null, casts: true, standIn: false });
+      }
+    }
+    setPose(drawn, posed, now);
+  };
+
+  /** The lamps of a part: also of a craft out of the picture, whose light may be in it. */
+  const shine = (frame: FrameContext, thing: DrawnThing, e: Entry): void => {
+    for (const l of e.visual?.lights?.(e.input) ?? []) {
+      const { drawn } = e;
+      const posRelCam = v3.add(thing.origin, quat.rotate(thing.q, v3.add(drawn.p, quat.rotate(drawn.q, v3.fromTuple(l.pos)))));
+      const common = { posRelCam, intensity: l.intensity, range: l.range, radius: l.radius ?? 0 };
+      if (l.dir) frame.lights.push({ kind: 'spot', ...common, dirRelCam: v3.normalize(quat.rotate(thing.q, quat.rotate(drawn.q, v3.fromTuple(l.dir)))), cone: l.cone ?? [0, Math.PI / 4] });
+      else frame.lights.push({ kind: 'point', ...common });
+    }
+  };
+
+  /** Craft that have expired go on as they went while they fade. */
+  const remember = (frame: FrameContext): void => {
+    const { snapshot, prevSnapshot } = frame;
+    const change = observeFrame(epochs, snapshot.frame);
+    if (change.kind === 'drop') ghosts = [];
+    else if (change.kind === 'rebase') {
+      for (const g of ghosts) {
+        const held = rebaseHeldAt(change.rebase, snapshot.ut - g.ut);
+        g.vessel = { ...g.vessel, rRoot: rebasePoint(g.vessel.rRoot, held), vRoot: rebaseVelocity(g.vessel.vRoot, held) };
+      }
+    }
+    if (prevSnapshot !== snapshot) for (const vessel of departedVessels(prevSnapshot, snapshot)) if (!ghosts.some((g) => g.vessel.id === vessel.id)) ghosts.push({ vessel, since: frame.realTime, ut: prevSnapshot.ut });
+    ghosts = ghosts.filter((g) => frame.realTime - g.since < FADE_SECONDS && !snapshot.vessels.some((v) => v.id === g.vessel.id));
+  };
+
+  return {
+    id: 'vehicle',
+    stats,
+    init: () => undefined,
+
+    async askTextures(vehicleId) {
+      const wanted = presentableVehicles(defs).filter((v) => vehicleId === undefined || v.id === vehicleId);
+      const ids = [...new Set(wanted.flatMap((v) => v.parts.map((p) => p.def)))];
+      const levels = vehicleId === undefined ? ([3] as const) : ([3, 2, 1] as const);
+      for (const id of ids) if (!byForm(defs.parts[id]!)) generated.poser(id);
+      await Promise.all(ids.flatMap((id) => levels.map((level) => drawer.mapsOf(id, level, ''))));
+    },
+
+    prepare(frame) {
+      const { snapshot } = frame;
+      const elapsed = Number.isFinite(lastUt) ? Math.max(0, snapshot.ut - lastUt) : 0;
+      lastUt = snapshot.ut;
+      looks.begin(frame.frameIndex);
+      generated.step(frame.frameIndex);
+      stats.notShown = 0;
+      const waiting = (stats.waiting = 0);
+      remember(frame);
+      const things: DrawnThing[] = [];
+      for (const vessel of snapshot.vessels) {
+        const at = frame.vesselPose(vessel.id);
+        if (!at) continue;
+        if (!isPresentableVessel(defs, vessel) && vessel.parts.some((p) => !defs.parts[p.def] || (!defs.parts[p.def]!.visual && !byForm(defs.parts[p.def]!)))) stats.notShown++;
+        else update(frame, vessel, at, elapsed, 1, things);
+      }
+      const there = new Set(things.map((t) => t.id));
+      for (const g of ghosts) {
+        const originRelCam = v3.sub(v3.addScaled(g.vessel.rRoot, g.vessel.vRoot, snapshot.ut - g.ut), frame.camera.positionRoot);
+        const left = { ...g.vessel, parts: g.vessel.parts.filter((p) => !there.has(craftIdOf(g.vessel, p)) && crafts.has(craftIdOf(g.vessel, p))) };
+        update(frame, left, { originRelCam, q: g.vessel.q }, 0, 1 - (frame.realTime - g.since) / FADE_SECONDS, things);
+      }
+      const unmade = stats.waiting - waiting;
+      drawer.draw(frame, things);
+      stats.waiting += unmade;
+      stats.building = looks.pending;
+      forget(snapshot, things);
+    },
+    drawShadow: (_frame, pass) => drawer.drawShadow(pass),
+    drawGBuffer: (_frame, pass) => drawer.drawPicture(pass),
+    isIdle: () => drawer.idle && stats.waiting === 0 && looks.pending === 0 && generated.idle,
+    dispose: () => drawer.dispose(),
+  };
+
+  /** What is no longer anywhere, when there is something to forget. */
+  function forget(snapshot: SimSnapshot, things: readonly DrawnThing[]): void {
+    const now = things.reduce((n, t) => n + t.parts.length, 0);
+    if (now === parts) return;
+    parts = now;
+    const there = new Set(things.map((t) => t.id));
+    for (const id of crafts.keys()) if (!there.has(id)) crafts.delete(id);
+    history.prune(snapshot, ghosts.map((g) => g.vessel));
+  }
+}
+
+/** A ball that holds all of the balls. */
+export function ballRound(balls: readonly { centre: Vec3; radius: number }[]): { centre: Vec3; radius: number } {
+  const lo = { x: Infinity, y: Infinity, z: Infinity };
+  const hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const { centre: c, radius: r } of balls) {
+    for (const a of ['x', 'y', 'z'] as const) {
+      lo[a] = Math.min(lo[a], c[a] - r);
+      hi[a] = Math.max(hi[a], c[a] + r);
+    }
+  }
+  const centre = v3.scale(v3.add(lo, hi), 0.5);
+  return { centre, radius: Math.max(...balls.map((b) => v3.dist(b.centre, centre) + b.radius), 1e-3) };
+}

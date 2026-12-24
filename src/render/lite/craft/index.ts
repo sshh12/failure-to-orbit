@@ -1,28 +1,40 @@
 /**
- * Craft, sites, flames and the cockpit for the lite renderer. A chunk of its own behind the first one: the generators of every part
- * are not needed for a sky, a ground and a sea, which can be on the screen while this arrives.
+ * Craft, sites, flames and the cockpit for the lite renderer. A chunk of its own behind the first one: how every part moves is not
+ * needed for a sky, a ground and a sea, which can be on the screen while this arrives.
  */
 import type { DefLibrary } from '@/core/contracts/defs';
-import type { RenderFeature } from '@/core/contracts/render';
+import type { PbrMaterialDef, RenderFeature } from '@/core/contracts/render';
 import type { MfdPainter } from '@/core/contracts/ui';
-import { createSiteFeature, type SiteFeature } from '../../vehicle/siteFeature';
-import { createVesselVisualFeature, type VesselVisualFeature } from '../../vehicle/vesselFeature';
+import type { Vec3Tuple } from '@/core/math/vec3';
+import { LookStore, type LookSource } from '../../shared/looks';
+import type { PlaceLimits } from '../../shared/placeThings';
+import { registerCoarseTextures } from '../../vehicle/materials';
+import { sharedModelSource, type ModelSource } from '../../vehicle/modelSource';
+import { coreOf } from '../../core/coreApi';
 import type { LiteRenderer } from '../renderer';
 import { createLiteCabinFeature, type CabinSource, type LiteCabinFeature } from './cabin';
 import { createLiteEffectsFeature, type EffectsOptions, type LiteEffectsFeature } from './effects';
-import { liteModelSource } from './models';
-import type { ModelSource } from '../../vehicle/modelSource';
+import { GeneratedLooks, materialOf } from './generated';
+import { createLitePads, onGround, type LitePads } from './pads';
+import { ThingDrawer } from './things';
+import { createLiteVessels, type LiteVessels } from './vessels';
+
+/** The most either is worth, where the ground leaves as much. A phone shows no more than a few things as near as one can stand. */
+const CRAFT: PlaceLimits = { nearest: 4, triangles: 115_000 };
+const PADS: PlaceLimits = { nearest: 3, triangles: 80_000 };
 
 export interface LiteCraftOptions extends EffectsOptions {
   painter: MfdPainter;
   /** Where geometry is built; default: workers. */
   models?: ModelSource;
   cabins?: CabinSource;
+  /** Where looks are had before one is made here: packs (`packLooks`). */
+  looks?: LookSource;
 }
 
 export interface LiteCraft {
-  vessels: VesselVisualFeature;
-  site: SiteFeature;
+  vessels: LiteVessels;
+  site: LitePads;
   effects: LiteEffectsFeature;
   cabin: LiteCabinFeature;
   /** In the order they are added. */
@@ -30,11 +42,28 @@ export interface LiteCraft {
 }
 
 export function createLiteCraft(renderer: LiteRenderer, defs: DefLibrary, options: LiteCraftOptions): LiteCraft {
-  const models = liteModelSource(defs, options.models);
-  const vessels = createVesselVisualFeature({ models });
-  const site = createSiteFeature({ models });
-  const effects = createLiteEffectsFeature(renderer, options);
+  const { meshes } = renderer;
+  const report = (message: string): void => coreOf(renderer.context).reportError(message);
+  registerCoarseTextures(meshes);
+  const generated = new GeneratedLooks(defs, options.models ?? sharedModelSource(defs), report);
+  const looks = new LookStore([...(options.looks ? [options.looks] : []), generated], report);
+  const tones = new Map<string, Vec3Tuple | null>();
+  const onSite = new Map<string, PbrMaterialDef>();
+  const material = (id: string, ground: string): PbrMaterialDef => {
+    if (ground === '') return materialOf(id);
+    const key = `${ground}|${id}`;
+    let def = onSite.get(key);
+    if (!def) onSite.set(key, (def = onGround(materialOf(id), tones.get(ground) ?? null)));
+    return def;
+  };
+  const drawer = (label: string, most: PlaceLimits, taken: () => number): ThingDrawer =>
+    new ThingDrawer(label, meshes, looks, generated, () => ({ ...most, triangles: Math.min(most.triangles, Math.max(meshes.room - taken(), 0)) }), material);
   const cabin = createLiteCabinFeature(renderer, defs, options.painter, options.cabins);
+  // Craft first: a pad's towers make do with what they leave.
+  const craft = drawer('vehicle', CRAFT, () => cabin.triangles);
+  const vessels = createLiteVessels(defs, looks, generated, craft);
+  const site = createLitePads(defs, renderer.context.assetsUrl, looks, generated, drawer('site', PADS, () => cabin.triangles + craft.load), meshes, tones, report);
+  const effects = createLiteEffectsFeature(renderer, options);
   return { vessels, site, effects, cabin, list: [vessels, site, effects, cabin] };
 }
 

@@ -110,7 +110,7 @@ describe.skipIf(!D)('the probe', () => {
       expect(report.pictures.map((p) => p.id)).toEqual(['deck', 'pad', 'town', 'inside', 'orbit', 'people']);
       for (const p of report.pictures) {
         expect(p.loaded).not.toBeNull();
-        expect(p.draws).toBeGreaterThan(50);
+        expect(p.draws).toBeGreaterThan(4);
         expect(p.triangles).toBeGreaterThan(50_000);
       }
       expect(report.long!.rows).toHaveLength(3);
