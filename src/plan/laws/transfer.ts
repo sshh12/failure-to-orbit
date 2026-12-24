@@ -10,7 +10,7 @@ import type { Capabilities, PlanState, PlanWorld } from '@/core/contracts/plan';
 import { timeFromPeriapsis } from '@/core/math/conic';
 import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodySystem } from '@/sim/bodies';
-import { hohmannTransferTime, synodicPeriod } from '@/sim/nav/transfer';
+import { hohmannTransferTime, phaseAngle } from '@/sim/nav/transfer';
 import { makeOrbit, nextApsisTime, predictPatchesWithOrbits, soiExitTime, type Orbit, type PatchWithOrbit } from '@/sim/orbit';
 import { solveLambert } from '@/sim/orbit/lambert';
 import { flown, inTime, planBurn, type Why } from './burn';
@@ -116,9 +116,10 @@ function flier(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbit, aim: 
   };
 }
 
-/** Good enough, m, and the most that is taken for having found it. */
+/** Good enough, m, and the most that is taken for having found it; or no more than so much of a push is wrong, m/s: over years even that leads far beside, and is set right on the way. */
 const CLOSE = 200;
 const FOUND = 5e3;
+const GRAIN = 0.1;
 const TRIES = 14;
 /** No burn is made that is smaller than this, and none ends nearer to what it should be, m/s. */
 const FINEST = 0.01;
@@ -153,8 +154,10 @@ function shoot(fly: (push: Push) => Flight, start: Push, aim: Aim, mu: number): 
       const tried = look(v3.addScaled(here.dv, change, share));
       if (tried !== null && tried.size < here.size) next = tried;
     }
-    // (No nearer: what is left is less than the end of a burn is off by.)
-    if (next === null) return here.size < FOUND || v3.len(change) < FINEST ? answer(here) : null;
+    const small = v3.len(change) < GRAIN;
+    if (next === null) return small || here.size < FOUND ? answer(here) : null;
+    // (Hardly nearer: what is left is less than the end of a burn is off by.)
+    if (small && next.size > here.size / 2) return answer(next);
     at = next;
   }
   return at !== null && at.size < FOUND ? answer(at) : null;
@@ -215,14 +218,18 @@ interface Course {
 interface Courses {
   /** Body the craft goes round on the way. */
   about: BodyId;
-  at(ut: number, x: readonly number[]): Course | null;
+  /** `given`: so much more of the speed it begins with, m/s. */
+  at(ut: number, x: readonly number[], given?: Vec3): Course | null;
   /** What to try for the rest when leaving at a moment, and the steps to refine it by, from and to. */
   tries(ut: number): number[][];
+  /** The same way begun so much later. */
+  later(x: readonly number[], by: number): number[];
   steps: number[];
   fine: number[];
-  /** After this long the bodies stand as they do now, s, and in how many parts of it they are looked at. */
+  /** So long the bodies take to stand as they do now, s; how far ahead ways are compared, and how often the bodies are looked at on the way. */
+  round: number;
   span: number;
-  looks: number;
+  look: number;
 }
 
 /** Speed at `r` on the hyperbola that leaves in the end with `away`, the short way round. */
@@ -255,10 +262,11 @@ const SHARES = [0.2, 0.4, 0.55, 0.7, 0.85, 1, 1.2, 1.4];
 const CLIMBS = [-0.6, -0.4, -0.25, -0.1, 0, 0.1];
 const TILTS = [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI];
 
-/** Rounds two orbits take to stand to each other as before; two that hardly move against each other are not waited for. */
+/** So long two orbits take to stand to each other as before, s; two that hardly move against each other are not waited for. */
 const again = (a: number, b: number): number => Math.min(1.1 / Math.abs(1 / a - 1 / b), 3 * Math.max(a, b));
 
 const periodOf = (system: BodySystem, id: BodyId, ut: number): number => system.orbitConic(id, ut)?.period ?? Infinity;
+const modulo = (x: number, n: number): number => x - n * Math.floor(x / n);
 
 /** Down to a body that goes round this one. */
 function down(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses {
@@ -270,7 +278,7 @@ function down(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses 
   const span = Math.max(0.55 * round, own.period === null ? 0 : Math.min(again(own.period, round), 3 * round), 3 * (own.period ?? 0));
   return {
     about: own.bodyId,
-    at(ut, [arrive]) {
+    at(ut, [arrive], given = v3.zero()) {
       if (arrive! < ut + 60) return null;
       const there = system.stateRelParent(aim.body, arrive!);
       const arc = (r: Vec3, from: number): { v1: Vec3; v2: Vec3 } | null => solveLambert(mu, r, there.r, arrive! - from, true, own.conic.W);
@@ -281,18 +289,23 @@ function down(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses 
           const found = arc(r, ut);
           if (found === null) return null;
           const dips = v3.dot(r, found.v1) < 0 || v3.dot(there.r, found.v2) > 0;
-          return dips && lowPoint(mu, r, found.v1) < floor ? null : { v: found.v1, after: paid(aim, pull, v3.sub(found.v2, there.v), arrive!) };
+          return dips && lowPoint(mu, r, found.v1) < floor ? null : { v: v3.add(found.v1, given), after: paid(aim, pull, v3.sub(found.v2, there.v), arrive!) };
         },
         need: (r, from) => arc(r, from)?.v1 ?? null,
       };
     },
     tries: (ut) => SHARES.map((x) => [ut + x * half]),
+    later: ([arrive], by) => [arrive! + by],
     steps: [0.06 * half],
     fine: [Math.min(60, 1e-4 * half)],
+    round: span,
     span,
-    looks: 30,
+    look: span / 30,
   };
 }
+
+/** Two bodies stand best for a way across once in a round. Until this share of a round after that moment only the ways about it are compared, later those about the next one too. */
+const PAST = 0.1;
 
 /** Across to a body that goes round the same one as this. */
 function across(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses {
@@ -302,16 +315,24 @@ function across(system: BodySystem, own: Orbit, aim: Aim, floor: number): Course
   const { mu: pull } = system.body(aim.body);
   const [r1, r2] = [own.bodyId, aim.body].map((id) => system.orbitConic(id, own.t0)?.a ?? v3.len(system.stateRelParent(id, own.t0).r)) as [number, number];
   const half = hohmannTransferTime(mu, r1, r2);
+  const [normal1, normal2] = [own.bodyId, aim.body].map((id) => system.orbitNormal(id, own.t0)) as [Vec3, Vec3];
+  const [n1, n2] = [(2 * Math.PI) / roundTime(mu, r1, r1), (Math.sign(v3.dot(normal1, normal2)) * 2 * Math.PI) / roundTime(mu, r2, r2)];
+  const turn = (2 * Math.PI) / Math.abs(n2 - n1);
+  // (Two that hardly move against each other are not waited for.)
+  const round = Math.min(turn, 3 * roundTime(mu, Math.max(r1, r2), Math.max(r1, r2)));
+  // (It ends at the same moment whenever it is asked: a craft that has waited for its moment would else find one of the next round cheaper and wait again.)
+  const past = round < turn ? 0.5 : modulo((phaseAngle(system, own.bodyId, aim.body, own.t0) - Math.PI + n2 * half) / (n2 - n1), round) / round;
+  const ahead = (past < PAST ? 0.5 : 1.5) - past;
   return {
     about,
-    at(ut, [arrive]) {
+    at(ut, [arrive], given = v3.zero()) {
       if (arrive! < ut + 60) return null;
       const from = system.stateRelParent(own.bodyId, ut);
       const there = system.stateRelParent(aim.body, arrive!);
       const normal = unit(v3.cross(from.r, from.v));
       const arc = solveLambert(mu, from.r, there.r, arrive! - ut, true, normal);
       if (arc === null) return null;
-      const away = v3.sub(arc.v1, from.v);
+      const away = v3.add(v3.sub(arc.v1, from.v), given);
       const after = paid(aim, pull, v3.sub(arc.v2, there.v), arrive!);
       return {
         arrive: arrive!,
@@ -324,11 +345,12 @@ function across(system: BodySystem, own: Orbit, aim: Aim, floor: number): Course
       };
     },
     tries: (ut) => SHARES.map((x) => [ut + x * half]),
+    later: ([arrive], by) => [arrive! + by],
     steps: [0.06 * half],
     fine: [1e-5 * half],
-    // (Less than a round: a craft that has waited for its moment would find the one after it cheaper and wait again.)
-    span: Math.min(0.9 * synodicPeriod(mu, r1, r2), again(roundTime(mu, r1, r1), roundTime(mu, r2, r2))),
-    looks: 72,
+    round,
+    span: ahead * round,
+    look: round / 80,
   };
 }
 
@@ -347,7 +369,7 @@ function up(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses {
   const span = 0.55 * periodOf(system, own.bodyId, own.t0);
   return {
     about: aim.body,
-    at(ut, [share, tilt]) {
+    at(ut, [share, tilt], given = v3.zero()) {
       const from = system.stateRelParent(own.bodyId, ut);
       const over = unit(from.r);
       const its = unit(v3.cross(from.r, from.v));
@@ -360,7 +382,7 @@ function up(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses {
       const wish = aim.wish(v3.neg(over), arrive, free);
       const normal = unit(v3.reject(wish ?? free, over));
       const v = falling(from.r, climb, normal)!;
-      const away = v3.sub(v, from.v);
+      const away = v3.add(v3.sub(v, from.v), given);
       const after = aim.after(Math.sqrt(v3.lenSq(v) + 2 * mu * (1 / aim.low - 1 / v3.len(from.r))), wish ? v3.angle(wish, normal) : 0);
       return {
         arrive,
@@ -373,10 +395,12 @@ function up(system: BodySystem, own: Orbit, aim: Aim, floor: number): Courses {
       };
     },
     tries: () => CLIMBS.flatMap((climb) => TILTS.map((tilt) => [climb, tilt])),
+    later: (x) => [...x],
     steps: [0.05, 0.4],
     fine: [1e-4, 1e-3],
-    span: Number.isFinite(span) ? span : (here.rotation.kind === 'none' ? 0 : 1) * 30 * 86400,
-    looks: 30,
+    round: span,
+    span,
+    look: span / 30,
   };
 }
 
@@ -391,7 +415,7 @@ interface Start {
 /** One way to get onto a course from a place of the own orbit; `lag`: s from its first push to the leaving. */
 interface Manner {
   lag(at: Place): number;
-  start(at: Place, course: Course): Start | null;
+  start(at: Place, course: Course | null): Start | null;
 }
 
 /** What one push more is worth avoiding, m/s. */
@@ -400,8 +424,8 @@ const PER_PUSH = 1;
 const direct: Manner = {
   lag: () => 0,
   start(at, course) {
-    const to = course.from(v3.scale(at.up, at.r));
-    if (to === null) return null;
+    const to = course?.from(v3.scale(at.up, at.r));
+    if (!to) return null;
     const dv = v3.sub(to.v, at.v);
     return { why: 'transfer', dv, cost: v3.len(dv) + to.after };
   },
@@ -417,7 +441,7 @@ function outOf(mu: number, low: Vec3, normal: Vec3, rp: number, ra: number, cour
 const raised = (mu: number, far: number): Manner => ({
   lag: (at) => roundTime(mu, at.r, far),
   start(at, course) {
-    if (at.r * 1.5 > far || course.away === null) return null;
+    if (at.r * 1.5 > far || !course?.away) return null;
     const normal = unit(v3.cross(at.up, course.away));
     const then = outOf(mu, at.up, normal, at.r, far, course);
     const dv = v3.sub(velocity(at, at.normal, 0, levelSpeed(mu, at.r, far, at.r)), at.v);
@@ -426,14 +450,15 @@ const raised = (mu: number, far: number): Manner => ({
   },
 });
 
-const modulo = (x: number, n: number): number => x - n * Math.floor(x / n);
-
-/** The turn at the high point of an oval orbit, and away from the low one. Null: no cheaper than to leave without it. */
+/**
+ * The turn of an oval orbit, cheapest far out, and away from the low point. Null: no cheaper than to leave without it. (No place is left out:
+ * where the best lay at the edge of what is looked at, it would be past it when the craft has come there, and wait for the next round.)
+ */
 const turned = (own: Orbit): Manner => ({
   lag: (at) => modulo(own.conic.tPeriapsis - at.ut, own.period!),
   start(at, course) {
+    if (!course?.away) return null;
     const { rp, ra } = apsesOf(own);
-    if (at.r < 0.99 * ra || course.away === null) return null;
     const normal = unit(v3.cross(course.away, at.up));
     // (The low point turns with the plane, about the place of the push.)
     const beside = v3.dot(own.conic.P, v3.cross(at.normal, at.up));
@@ -461,6 +486,8 @@ const LATER = [1, 2, 4, 8, 16];
 const LATE = [0, 20, 40, 80, 160, 320, 640];
 /** What that may cost, m/s; for more it goes round once more. */
 const MORE = 50;
+/** How exactly the first moment is found at which the craft is ready, s. */
+const READY = 5;
 
 interface Choice {
   manner: Manner;
@@ -469,13 +496,17 @@ interface Choice {
   cost: number;
 }
 
-/** Goes from `x` to where `f` is least, by steps that are halved until they are fine. */
+/**
+ * Goes from `x` to where `f` is least, by steps along one number at a time that are halved until they are fine; and farther the way they led
+ * together while that goes down: in a narrow valley that lies slantwise single steps get nowhere.
+ */
 function downhill(f: (x: readonly number[]) => number, x: readonly number[], steps: readonly number[], fine: readonly number[]): { x: number[]; cost: number } {
   let at = [...x];
   let cost = f(at);
   for (let share = 1; steps.some((h, i) => h * share > fine[i]!); share /= 2) {
     for (let k = 0, better = true; better && k < 8; k++) {
       better = false;
+      const was = at;
       for (const [i, h] of steps.entries()) {
         if (h * share <= fine[i]!) continue;
         for (const by of [-h * share, h * share]) {
@@ -484,6 +515,13 @@ function downhill(f: (x: readonly number[]) => number, x: readonly number[], ste
           const c = f(to);
           if (c < cost) [at, cost, better] = [to, c, true];
         }
+      }
+      const gained = at.map((v, i) => v - was[i]!);
+      for (let far = 1, on = better; on; far *= 2) {
+        const to = at.map((v, i) => v + far * gained[i]!);
+        const c = f(to);
+        on = c < cost;
+        if (on) [at, cost] = [to, c];
       }
     }
   }
@@ -508,7 +546,7 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
   const from = own.t0;
   const { period } = own;
   const { rp, ra } = apsesOf(own);
-  const patience = PATIENCE / courses.span;
+  const patience = PATIENCE / courses.round;
   const manners = [direct];
   if (period !== null && courses.about !== own.bodyId) {
     if (rp * 1.5 < far && ra < far / 1.05) manners.push(raised(own.mu, far));
@@ -525,7 +563,7 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
 
   // Every look at how the bodies stand, with the best place to leave from then.
   const rough: Choice[] = [];
-  const look = courses.span / courses.looks;
+  const { look } = courses;
   const keep = (list: Choice[]): void => void (list.length > 0 && rough.push(list.reduce((a, b) => (b.cost < a.cost ? b : a))));
   const places = period === null ? [] : Array.from({ length: PLACES }, (_, i) => (2 * Math.PI * i) / PLACES - Math.PI).map((nu) => {
     const ut = own.conic.tPeriapsis + timeFromPeriapsis(own.conic.e, own.conic.p, own.mu, nu);
@@ -535,7 +573,7 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
   if (period !== null) places.push(placeAt(own, from + SOON[0]!));
   if (period !== null && period < 2 * look) {
     // (It is everywhere on its orbit while the bodies hardly move.)
-    for (let i = 0; i <= courses.looks; i++) {
+    for (let i = 0; i * look <= courses.span; i++) {
       const leaves = from + i * look;
       const seen: Choice[] = [];
       for (const x of courses.tries(leaves)) {
@@ -572,24 +610,61 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
   rough.sort((a, b) => a.cost - b.cost);
   // (What it has come to is looked at in its own right and held on to: no two searches find the very same.)
   const due = manners.flatMap((m) => rough.find(({ manner, x }) => manner === m && x[0]! < from + DUE) ?? []).map((choice) => refine(choice, 0));
-  const found = [...due, ...rough.slice(0, BEST).map((choice) => refine(choice, passes))];
+  // (And of every manner the best: the looks are far apart, and what a turn saves shows only near its best place.)
+  const chosen = new Set([...rough.slice(0, BEST), ...manners.flatMap((m) => rough.find(({ manner }) => manner === m) ?? [])]);
+  const found = [...due, ...[...chosen].map((choice) => refine(choice, passes))];
   // (The low point is passed in a minute, days after a turn that is the same all day: a search by even steps does not find both.)
-  for (const { manner, x: [ut, ...x] } of [...found]) {
-    if (manner !== direct && period !== null) found.push(refine({ manner: direct, x: [ut! + manner.lag(placeAt(own, ut!)), ...x], cost: 0 }, 0, 1 / 8));
-  }
+  const atOnce = ({ manner, x: [ut, ...x] }: Choice): Choice => refine({ manner: direct, x: [ut! + manner.lag(placeAt(own, ut!)), ...x], cost: 0 }, 0, 1 / 8);
+  const without = new Map(period === null ? [] : found.filter(({ manner }) => manner !== direct).map((choice) => [choice, atOnce(choice)]));
+  found.push(...without.values());
   const best = found.reduce((a, b) => (b.cost < a.cost ? b : a));
+  const atHand = from + SOON[0]!;
   /** The same way `k` rounds later, at its best place there. */
-  const onPass = (k: number): Choice => refine({ ...best, x: [best.x[0]! + k * (period ?? 0), ...best.x.slice(1)] }, 0, 1 / 8);
+  const onPass = (k: number): Choice => {
+    const by = k * (period ?? 0);
+    const then = best.x[0]! + by;
+    // (A place it has only just passed is as good as reached.)
+    const ut = then < atHand && then > atHand - (period ?? 0) / 4 ? atHand : then;
+    const same = refine({ ...best, x: [ut, ...courses.later(best.x.slice(1), by)] }, 0, 1 / 8);
+    if (period === null || best.manner === direct) return same;
+    // (For this one it may have been turned already; to do it again for another would never end.)
+    const plain = atOnce(same);
+    return plain.cost < same.cost ? plain : same;
+  };
   let first = 0;
+  let least = best.cost;
   if (period !== null) {
-    for (let step = 1; step <= EARLIER; step *= 2) if (onPass(first - step).cost < best.cost + SAME) first -= step;
-    for (let step = EARLIER; step >= 1; step /= 2) if (onPass(first - step).cost < best.cost + SAME) first -= step;
+    // (The looks lie further apart than passes: the one beside it may be better.)
+    for (const by of [1, -1]) {
+      for (let next = onPass(first + by).cost; next < least - SAME; next = onPass(first + by).cost) [first, least] = [first + by, next];
+    }
+    for (let step = 1; step <= EARLIER; step *= 2) if (onPass(first - step).cost < least + SAME) first -= step;
+    for (let step = EARLIER; step >= 1; step /= 2) if (onPass(first - step).cost < least + SAME) first -= step;
+    // (On this very pass it may be a little dearer, a minute from the best place: to wait for the next would never end.)
+    const back = Math.floor((best.x[0]! - atHand) / period + first + 1 / 4);
+    const onThis = back > 0 ? onPass(first - back) : null;
+    if (onThis !== null && onThis.x[0]! < from + DUE) due.push(onThis);
   }
 
   const can = inTime(s, caps, w);
+  const fly = flier(s, caps, w, own, aim, 'transfer');
   /** The push of a choice, or the next moment at which it can be made for less than `most`; null: neither. */
   const ready = ({ manner, x: [ut, ...x] }: Choice, most: number): Leave | null => {
-    for (const late of LATE.filter((t) => t < (period ?? Infinity) / 8)) {
+    const lates = LATE.filter((t) => t < (period ?? Infinity) / 8);
+    const able = (late: number): boolean => {
+      const found = start(manner, [ut! + late, ...x]);
+      return found !== null && found.cost < most && can(ut! + late, round({ ut: ut! + late, dv: found.dv }).dv);
+    };
+    const first = lates.findIndex(able);
+    if (first < 0) return null;
+    // (As soon as it can: one that is put off to the next of these moments would be put off again when that has come.)
+    let [tooSoon, inGood] = [lates[first - 1] ?? 0, lates[first]!];
+    while (inGood - tooSoon > READY) {
+      const half = (tooSoon + inGood) / 2;
+      if (able(half)) inGood = half;
+      else tooSoon = half;
+    }
+    for (const late of first === 0 ? lates : [inGood + READY, ...lates.slice(first)]) {
       const at = [ut! + late, ...x];
       const found = start(manner, at);
       if (found === null || found.cost >= most) continue;
@@ -597,15 +672,21 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
       const part = round(push);
       // (Only the push that takes it away has to be exact.)
       const whole = manner === direct && part === push;
-      const made = whole ? exactly(s, caps, w, own, aim, floor, courses, push, at) : part;
-      if (made !== null && can(made.ut, made.dv)) return { why: found.why === 'transfer' && !whole ? 'raise' : found.why, push: made, cost: found.cost };
+      const lead = whole ? leading(fly, own, courses, push, at, found.cost) : part;
+      if (lead === null) continue;
+      const made = whole ? (shoot(fly, lead, aim, system.body(aim.body).mu)?.push ?? null) : part;
+      // (Where none leads there now none does some seconds later.)
+      if (made === null) return null;
+      if (can(made.ut, made.dv)) return { why: found.why === 'transfer' && !whole ? 'raise' : found.why, push: made, cost: found.cost };
     }
     return null;
   };
-  for (const choice of due.sort((a, b) => a.cost - b.cost)) {
-    if (choice.cost > best.cost + (choice.manner === best.manner ? HELD : 0)) continue;
+  // (A turn that saves nothing any more has been made.)
+  const worthwhile = (choice: Choice): boolean => (without.get(choice)?.cost ?? Infinity) > choice.cost;
+  for (const choice of due.filter(worthwhile).sort((a, b) => a.cost - b.cost)) {
+    if (choice.cost > least + (choice.manner === best.manner ? HELD : 0)) continue;
     // (Where a minute more or less is the same it does not wait for the best of them.)
-    const now = ready({ ...choice, x: [from + SOON[0]!, ...choice.x.slice(1)] }, choice.cost + SAME);
+    const now = ready({ ...choice, x: [atHand, ...choice.x.slice(1)] }, choice.cost + SAME);
     const then = ready(choice, choice.cost + MORE);
     if (now !== null || then !== null) return now !== null && !(then !== null && then.push.ut < now.push.ut) ? now : then;
   }
@@ -614,6 +695,11 @@ export function toBody(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbi
   for (const choice of later.sort((a, b) => Number(a.cost > soon) - Number(b.cost > soon) || a.x[0]! - b.x[0]!)) {
     const found = ready(choice, period === null ? Infinity : choice.cost + MORE);
     if (found !== null) return found;
+  }
+  // (One that leads just half way round lies in no plane of its own and cannot be set right: from another orbit it need not be that one.)
+  for (const choice of found.filter((other) => other.manner !== best.manner && worthwhile(other)).sort((a, b) => a.cost - b.cost)) {
+    const other = ready(choice, choice.cost + MORE);
+    if (other !== null) return other;
   }
   return null;
 }
@@ -630,38 +716,49 @@ function soonest(system: BodySystem, own: Orbit, span: number): number[] {
 const LEADS = 12;
 /** m/s beside the course at which it is left to the last step. */
 const NEAR = 0.5;
+/** Dearer than this against what it was to cost, as a share and m/s, it is not the same way any more. */
+const DEARER = [1.1, 100] as const;
+/** A step that led no nearer is taken again by half, down to this share of it. */
+const LEAST_SHARE = 1 / 8;
 
 /**
- * The push made exact. The search took the burn for a blow and the pull of a body for a point: what the craft then lacks where it has
- * come free is given to it at the start, until it comes by; and at last the push is changed until it arrives as it should.
+ * The push set nearly right. The search took the burn for a blow and the pull of a body for a point: what the craft then lacks where it has
+ * come free is given to it at the start, until it comes by. Of the courses that begin then the best is looked for each time: what is given
+ * may turn one out of the plane of the orbit, where it costs many times as much. Null: the way that was found cannot be had from there, as
+ * when it would now dip into the ground, and what is left is another that costs far more than `cost`.
  */
-function exactly(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbit, aim: Aim, floor: number, courses: Courses, start: Push, x: readonly number[]): Push | null {
-  const fly = flier(s, caps, w, own, aim, 'transfer');
-  const course = courses.at(start.ut, x.slice(1))!;
-  const at = placeAt(own, start.ut);
-  const r = v3.scale(at.up, at.r);
-  let { away } = course;
-  let push = start;
-  let last = Infinity;
-  for (let i = 0; i < LEADS; i++) {
-    const free = fly(push).about(courses.about);
-    const need = free && course.need(free.r0, free.t0);
-    if (free === null || need === null) {
-      // (It does not come free at all: a little more of it.)
-      push = { ut: push.ut, dv: v3.scale(push.dv, 1.01) };
-      if (away !== null) away = v3.scale(away, 1.03);
-      continue;
-    }
-    const lack = v3.sub(need, free.v0);
-    if (v3.len(lack) < NEAR || (i > 2 && v3.len(lack) > last)) break;
-    last = v3.len(lack);
-    if (away === null) push = { ut: push.ut, dv: v3.add(push.dv, lack) };
-    else {
-      away = v3.add(away, lack);
-      const v = toLeave(own.mu, r, away, floor);
-      if (v === null) return null;
-      push = { ut: push.ut, dv: v3.sub(v, at.v) };
-    }
+function leading(fly: (push: Push) => Flight, own: Orbit, courses: Courses, start: Push, x: readonly number[], cost: number): Push | null {
+  const { ut } = start;
+  const at = placeAt(own, ut);
+  let least = { size: Infinity, lack: v3.zero(), given: v3.zero(), rest: x.slice(1), dv: start.dv };
+  let { given } = least;
+  let share = 1;
+  let barred = false;
+  for (let i = 0; i < LEADS && share >= LEAST_SHARE; i++) {
+    const cheapest = (y: readonly number[]): Start | null => direct.start(at, courses.at(ut, y, given));
+    const rest = i === 0 ? least.rest : downhill((y) => cheapest(y)?.cost ?? Infinity, least.rest, courses.steps.map((h) => h / 8), courses.fine).x;
+    const next = cheapest(rest);
+    if (next !== null && next.cost <= DEARER[0] * cost + DEARER[1]) {
+      const { dv } = next;
+      const course = courses.at(ut, rest, given)!;
+      const { about, arrival } = fly({ ut, dv });
+      const free = about(courses.about);
+      const need = free && course.need(free.r0, free.t0);
+      if (!free || !need) {
+        // (It does not come free at all: a little more of it.)
+        given = course.away ? v3.addScaled(given, course.away, 0.03) : v3.addScaled(given, dv, 0.01);
+        least = { ...least, rest, dv };
+        continue;
+      }
+      const lack = v3.sub(need, free.v0);
+      const size = v3.len(lack);
+      // (A small body is missed by what would do for a large one.)
+      if (size < (arrival ? NEAR : FINEST)) return { ut, dv };
+      if (size < least.size) least = { size, lack, given, rest, dv };
+      else share /= 2;
+    } else if (least.size === Infinity) return null;
+    else [share, barred] = [share / 2, true];
+    given = v3.addScaled(least.given, least.lack, share);
   }
-  return shoot(fly, push, aim, systemOf(w).body(aim.body).mu)?.push ?? null;
+  return barred ? null : { ut, dv: least.dv };
 }

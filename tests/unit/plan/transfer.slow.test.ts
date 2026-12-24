@@ -48,13 +48,13 @@ function dice(seed: number): (from: number, to: number) => number {
 type Dice = ReturnType<typeof dice>;
 const anyWay = (d: Dice): Vec3 => v3.normalize({ x: d(-1, 1), y: d(-1, 1), z: d(-1, 1) });
 
-/** Any orbit a craft is left in near a body, some time in the first years. */
-function anyOrbit(body: string, d: Dice): Orbit {
+/** Any orbit a craft is left in near a body, some time in the first years; the high point up to `oval` m over the low one. */
+function anyOrbit(body: string, d: Dice, oval = 300e3): Orbit {
   const { mu, radius, def } = system.body(body);
   const W = anyWay(d);
   const P = quat.rotate(quat.fromAxisAngle(W, d(0, 6.28)), v3.normalize(v3.anyOrthogonal(W)));
   const rp = radius + floorOf(def) + d(10e3, 300e3);
-  const ra = rp + d(0, 300e3);
+  const ra = rp + d(0, oval);
   const e = (ra - rp) / (ra + rp);
   const c = { mu, p: rp * (1 + e), e, P, Q: v3.cross(W, P), W } as ConicElements;
   const nu = d(-Math.PI, Math.PI);
@@ -66,10 +66,12 @@ interface Ship {
   env: FakeEnv;
   caps: Capabilities;
 }
-/** The ship that goes to other bodies, in space. */
-function shipOn(o: Orbit): Ship {
-  const vessel = assembleVessel(defs, 'meridian-egret', { stagesAlreadyFired: 0 });
-  for (let k = 0; k < 5; k++) applyStageInstant(vessel, k);
+/** A ship that goes to other bodies, in space: by itself with its thrusters, or the last stage of a rocket that has only its engine. */
+const EXPLORER = { vehicle: 'meridian-egret', fired: 5 };
+const KICK_STAGE = { vehicle: 'azimuth-pathfinder', fired: 4 };
+function shipOn(o: Orbit, { vehicle, fired } = EXPLORER): Ship {
+  const vessel = assembleVessel(defs, vehicle, { stagesAlreadyFired: 0 });
+  for (let k = 0; k < fired; k++) applyStageInstant(vessel, k);
   vessel.hold = null;
   vessel.surface = 'none';
   computeMassProps(vessel);
@@ -182,16 +184,22 @@ const told = (j: Journey): string => `${j.why} ${j.legs.map((l) => l.say.next + 
 const percentile = (values: number[], q: number): number => [...values].sort((a, b) => a - b)[Math.ceil(q * values.length) - 1]!;
 const report = (what: string, values: number[]): void => console.log(what, 'p50 p95 max', [0.5, 0.95, 1].map((q) => percentile(values, q).toFixed(q === 1 ? 1 : 0)).join(' '));
 
-/** Fifty of them to an orbit of another body. */
-function toOrbits(from: string, to: string, times: number, seed: number): Journey[] {
+/** Many of them to an orbit of another body. */
+function toOrbits(from: string, to: string, times: number, seed: number, count = 50): Journey[] {
   const d = dice(seed);
-  const { radius, def } = system.body(to);
-  const journeys = Array.from({ length: 50 }, (_, i) => {
+  const { radius, def, parentId } = system.body(to);
+  // (From one that goes round neither the same body nor this one it comes to another first, and leaves that.)
+  const through = [parentId, to].includes(system.body(from).parentId) || parentId === from ? 1 : 2;
+  const journeys = Array.from({ length: count }, (_, i) => {
     const x = shipOn(anyOrbit(from, d));
     const pe = lowOf(def) + (i % 2 === 0 ? 0 : d(0, 300e3));
     const ap = pe + (i % 3 === 0 ? d(0, 1000e3) : 0);
     const goal: Goal = { kind: 'orbit', body: to, pe, ap, plane: i % 5 === 0 ? { incl: d(20, 160) * DEG } : 'any' };
-    const j = travel(plenty(stateOf(x), times), x.caps, nextLeg(LADDERS), goal, to, radius + pe, d);
+    const s = plenty(stateOf(x), times);
+    // (The player is told the whole of it before the first leg is flown.)
+    const a = plan(s, x.caps, world, goal, s.tick);
+    expect(a.ok ? '' : a.reason, `${i}: planned at once`).toBe('');
+    const j = travel(s, x.caps, nextLeg(LADDERS), goal, to, radius + pe, d);
     expect(j.why, `${i}: ${told(j)}`).toBe('');
     expect(j.end.body, `${i}: ${told(j)}`).toBe(to);
     expect(j.miss, `${i}: ${told(j)}`).toBeLessThan(10e3);
@@ -203,9 +211,15 @@ function toOrbits(from: string, to: string, times: number, seed: number): Journe
       expect(Math.abs(v3.angle(v3.cross(j.end.r, j.end.v), pole) - goal.plane.incl), `${i}: ${told(j)}`).toBeLessThan(0.2 * DEG);
     }
     // (It waits for one moment and takes that.)
-    expect(whys(j.legs).filter((why) => why === 'transfer').length, `${i}: ${told(j)}`).toBe(1);
+    expect(whys(j.legs).filter((why) => why === 'transfer').length, `${i}: ${told(j)}`).toBe(through);
+    // (What it has raised for the journey it does not lower again.)
+    const away = whys(j.legs).slice(0, whys(j.legs).indexOf('transfer'));
+    if (away.includes('raise')) expect(away.slice(away.indexOf('raise')), `${i}: ${told(j)}`).not.toContain('lower');
     return j;
   });
+  // (Some start badly placed, but none has to pay for a way nobody would take.)
+  const usual = percentile(journeys.map((j) => j.dv), 0.5);
+  for (const [i, j] of journeys.entries()) expect(j.dv, `${i}: ${told(j)}`).toBeLessThan(1.6 * usual);
   report(`${from} to ${to}, m off the low point`, journeys.map((j) => j.miss));
   report(`${from} to ${to}, m/s`, journeys.map((j) => j.dv));
   report(`${from} to ${to}, m/s of corrections on the way`, journeys.map((j) => j.legs.reduce((sum, l) => sum + (l.kind === 'burn' && l.params['why'] === 'correct' ? Number(l.params['dv']) : 0), 0)));
@@ -252,6 +266,53 @@ describe('from body to body', () => {
     expect(percentile(costs, 0.95)).toBeLessThan(1300);
   }, 300_000);
 
+  it.each([
+    { from: 'moon', to: 'earth', oval: 32e6, seed: 21, count: 200, times: 1, within: 40 },
+    // (It has to wait until the planets stand well: that may be the time after the next, but not later.)
+    { from: 'earth', to: 'mars', oval: 220e6, seed: 41, count: 150, times: 4, within: 2 * 780 },
+  ])('leaves $from for $to from any oval orbit, however it lies, and does not wait pass after pass', ({ from, to, oval, seed, count, times, within }) => {
+    const { def } = system.body(to);
+    const goal: Goal = { kind: 'orbit', body: to, pe: lowOf(def), ap: lowOf(def), plane: 'any' };
+    const d = dice(seed);
+    const days: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const x = shipOn(anyOrbit(from, d, oval));
+      let s = plenty(stateOf(x), times);
+      const began = s.tick;
+      const legs: LegDraft[] = [];
+      while (s.body === from && heldBy(s).period !== null && legs.length < 30) {
+        const next = nextLeg(LADDERS)(s, x.caps, world, goal, began);
+        if (next === null || next === 'done' || 'no' in next) break;
+        legs.push(next);
+        s = LEGS.get(next.kind)!.predict(s, { ...next, need: { dv: { mean: 0, sigma: 0 }, time: 0, ignitions: 0, kg: {} }, odds: 1 }, world).after;
+      }
+      expect(whys(legs), `${i}: ${legs.map((l) => l.say.next).join('; ')}`).toContain('transfer');
+      days.push((s.tick - began) / TICKS_PER_SECOND / DAY);
+      expect(days.at(-1), `${i}: ${legs.map((l) => l.say.next).join('; ')}`).toBeLessThan(within);
+    }
+    report(`days until it leaves an oval orbit of ${from} for ${to}`, days);
+  }, 300_000);
+
+  it('goes from a moon to another planet, and from that to the moon, by way of the planet between', () => {
+    toOrbits('moon', 'mars', 4, 13, 12);
+    toOrbits('mars', 'moon', 4, 17, 12);
+  }, 300_000);
+
+  it('answers at once for the smallest and farthest of places as well', () => {
+    const d = dice(19);
+    const { def } = system.body('pluto');
+    const goal: Goal = { kind: 'orbit', body: 'pluto', pe: lowOf(def), ap: lowOf(def), plane: 'any' };
+    for (let i = 0; i < 10; i++) {
+      const x = shipOn(anyOrbit('earth', d));
+      const s = plenty(stateOf(x), 12);
+      const began = performance.now();
+      const a = plan(s, x.caps, world, goal, s.tick);
+      expect(a.ok ? '' : a.reason, `${i}`).toBe('');
+      // (A tenth of that on a machine with nothing else to do.)
+      expect(performance.now() - began, `${i}`).toBeLessThan(2000);
+    }
+  }, 60_000);
+
   it('plans the whole way to the moon at once', () => {
     const x = shipOn(anyOrbit('earth', dice(5)));
     const s = stateOf(x);
@@ -262,13 +323,16 @@ describe('from body to body', () => {
     expect(whys(a.plan.legs)).toEqual(['transfer', 'capture']);
   });
 
-  it('is flown to an orbit of the moon by the engines of the ship', () => {
-    const d = dice(23);
+  it.each([
+    { with: 'its thrusters', ship: EXPLORER, seed: 23, count: 5 },
+    { with: 'nothing but its engine', ship: KICK_STAGE, seed: 99, count: 10 },
+  ])('is flown to an orbit of the moon by a craft with $with', ({ ship, seed, count }) => {
+    const d = dice(seed);
     const { radius, def } = system.body('moon');
     const low = lowOf(def);
     const goal: Goal = { kind: 'orbit', body: 'moon', pe: low, ap: low, plane: 'any' };
-    for (let i = 0; i < 5; i++) {
-      const x = shipOn(anyOrbit('earth', d));
+    for (let i = 0; i < count; i++) {
+      const x = shipOn(anyOrbit('earth', d), ship);
       const { legs, why, miss } = flyThere(x, goal, 'moon', radius + low);
       console.log(`${i}: ${miss.toFixed(0)} m off the low point; ${legs.join('; ')}`);
       expect(why, `${i}: ${legs.join('; ')}`).toBe('');
@@ -277,5 +341,5 @@ describe('from body to body', () => {
       const is = apsidesOf(stateOf(x), system.body('moon'));
       for (const h of [is.pe, is.ap]) expect(Math.abs(h - low), `${i}: ${legs.join('; ')}`).toBeLessThan(5e3);
     }
-  }, 300_000);
+  }, 600_000);
 });

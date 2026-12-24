@@ -6,7 +6,7 @@ import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import { makeOrbit, propagate } from '@/sim/orbit';
 import { bodyOf } from '../body';
 import { leg, type LegDraft } from '../ladder/rung';
-import { bestThrust, burning, flown, leadOf, missingTo, ontoOrbit, planBurn, SEPARATION, SMALL, steer, turnRate, turnTime, type BurnPlan, type Why } from '../laws/burn';
+import { bestThrust, burning, flown, leadOf, missingTo, ontoOrbit, planBurn, SEPARATION, SMALL, steer, TINY, turnRate, turnTime, type BurnPlan, type Why } from '../laws/burn';
 import { coastTo } from './coast';
 
 const SAY: Readonly<Record<Why, readonly [now: string, next: string]>> = {
@@ -59,8 +59,6 @@ const PATIENCE = 1;
 const ACTS = 4;
 /** Share of its thrust at which an engine that is dying away goes out. */
 const GOES_OUT = 0.01;
-/** Not worth the engine, m/s. */
-const TINY = 0.4;
 /** With less than this missing a burn is done, m/s. */
 const DONE = 0.05;
 /** Times the engine is lit again at most for more than the thrusters are meant for. */

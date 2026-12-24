@@ -355,7 +355,8 @@ export function toStay(own: Orbit, to: Shape, bounds: Bounds, far: number): Way 
       const level = Math.sqrt(Math.max(0, (2 * mu * to.rp + to.rp * to.rp * (at.climb * at.climb - (2 * mu) / at.r)) / (at.r * at.r - to.rp * to.rp)));
       dv = v3.sub(velocity(at, at.normal, at.climb, level), at.v);
     } else {
-      const ra = Math.max(far, to.ra, OUTWARD * at.r);
+      // (Near the edge of what the body holds that would lead out of it.)
+      const ra = Math.max(far, to.ra, Math.min(OUTWARD * at.r, (at.r + bounds.ceiling) / 2));
       const flat = (at.level * at.level) / v3.lenSq(at.v);
       const speed = Math.sqrt((2 * mu * ra * (ra / at.r - 1)) / (ra * ra - at.r * at.r * flat));
       const low = lowEnd(mu, at.r, speed, Math.sqrt(flat));

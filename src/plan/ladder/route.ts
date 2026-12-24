@@ -11,6 +11,7 @@ import { v3, type Vec3 } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit } from '@/sim/orbit';
 import { apsidesOf, bodyAt, bodyOf, floorOf, lowOf, nameOf } from '../body';
+import { leastPush } from '../laws/burn';
 import { apsesOf, levelSpeed, type Push } from '../laws/meet';
 import { arrivalOn, correct, pathTo, toBody, type Aim, type Arrival } from '../laws/transfer';
 import { toBurn } from '../legs/burn';
@@ -48,10 +49,11 @@ const nowOf = (s: PlanState): number => s.tick / TICKS_PER_SECOND;
 /** Lowest point an arrival is aimed at: an error of the path still leaves the orbit clear of the ground. */
 const least = (body: BodyInfo): number => body.radius + floorOf(body.def) + TOLERANCE;
 
-/** How far out a craft may go round a body with nothing else taking hold of it. */
-function reachOf(system: BodySystem, body: BodyInfo, ut: number): number {
+/** How far out a craft may go round a body with nothing else ever taking hold of it: by how near what goes round here comes, not by where it is now, or an orbit that was clear would not be some days later. */
+export function reachOf(system: BodySystem, body: BodyInfo, ut: number): number {
   const children = body.childIds.map((id) => {
-    const distance = v3.len(system.stateRelParent(id, ut).r);
+    const conic = system.orbitConic(id, ut);
+    const distance = conic ? conic.p / (1 + conic.e) : v3.len(system.stateRelParent(id, ut).r);
     const reach = system.body(id).soiRadius ?? 0;
     return reach > SLIGHT * distance ? CLEAR * distance - reach : Infinity;
   });
@@ -165,7 +167,10 @@ function aimOf(goal: Goal, s: PlanState, w: PlanWorld): Aim | null {
     const body = system.body(next);
     const low = body.radius + lowOf(body.def);
     const far = reachOf(system, body, nowOf(s));
-    aim = { body: next, low, wish: () => null, after: caught(body, low, far, far) };
+    const then = nextBody(system, next, aim.body);
+    // (To what goes round there it goes on in the plane of that and the same way round, or it would meet it head on.)
+    const normal = system.body(then).parentId === next ? system.orbitNormal(then, nowOf(s)) : null;
+    aim = { body: next, low, wish: () => normal, after: caught(body, low, far, far) };
   }
   if (next !== here.parentId) return aim;
   // (An orbit as far out as the body it comes from: it goes a little inside of that, or it would never be rid of it.)
@@ -183,7 +188,7 @@ function follow(s: PlanState, caps: Capabilities, w: PlanWorld, aim: Aim, arriva
     const push = correct(s, caps, w, aim);
     const dv = push === null ? Infinity : v3.len(push.dv);
     if (dv > ASTRAY && !unbound) return 'astray';
-    if (push !== null && dv >= WORTH) return toBurn(s, caps, w, { why: 'correct', ...push });
+    if (push !== null && dv >= Math.max(WORTH, leastPush(s, caps, w))) return toBurn(s, caps, w, { why: 'correct', ...push });
   }
   const check = CHECKS.find((before) => before < left - APART);
   if (check === undefined && s.body === aim.body) return null;
@@ -223,17 +228,17 @@ const settle: Rung = (s, caps, w, goal, began) => {
   const here = bodyOf(w, s.body)!;
   const { pe, ap } = apsidesOf(s, here);
   const low = lowOf(here.def);
-  const orbit = (high: number): ReturnType<Rung> => {
-    const next = climb(ORBIT, s, caps, w, { kind: 'orbit', body: here.id, pe: low, ap: high, plane: 'any' } satisfies GoalOf<'orbit'>, began);
+  const orbit = (pe: number, ap: number): ReturnType<Rung> => {
+    const next = climb(ORBIT, s, caps, w, { kind: 'orbit', body: here.id, pe, ap, plane: 'any' } satisfies GoalOf<'orbit'>, began);
     return next === 'done' ? null : next;
   };
-  if (s.landed || pe < floorOf(here.def)) return orbit(low);
+  if (s.landed || pe < floorOf(here.def)) return orbit(low, low);
   if (aim === null) return null;
   const down = system.body(aim.body).parentId === here.id;
   const far = reachOf(system, here, nowOf(s)) - here.radius;
-  if (Number.isFinite(ap)) return !down && ap > LOOSE * far ? orbit(far) : null;
+  if (Number.isFinite(ap)) return !down && ap > LOOSE * far ? orbit(Math.min(pe, far), far) : null;
   const comes = makeOrbit(here.id, here.mu, s.r, s.v, nowOf(s)).conic.tPeriapsis > nowOf(s);
-  return comes || down ? orbit(far) : null;
+  return comes || down ? orbit(low, far) : null;
 };
 
 const leave: Rung = (s, caps, w, goal) => {
@@ -243,8 +248,8 @@ const leave: Rung = (s, caps, w, goal) => {
   const here = bodyOf(w, s.body)!;
   const own = makeOrbit(here.id, here.mu, s.r, s.v, nowOf(s));
   const floor = here.radius + floorOf(here.def);
-  const round = (push: Push): Push => inRounds(s, own, push, floor);
-  const found = toBody(s, caps, w, own, aim, floor, reachOf(system, here, nowOf(s)), round);
+  const far = reachOf(system, here, nowOf(s));
+  const found = toBody(s, caps, w, own, aim, floor, far, (push) => inRounds(s, own, push, floor, far));
   const name = nameOf(w, aim.body);
   if (found === null) return cannotPush(caps, `I find no way to ${name} from here.`);
   const { why, push } = found;

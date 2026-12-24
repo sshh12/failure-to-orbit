@@ -36,6 +36,8 @@ export interface BurnPlan {
 
 /** Less than this is a matter for the thrusters, m/s. */
 export const SMALL = 1;
+/** Less than this is not worth lighting the engine for, m/s: it would be cut too late. */
+export const TINY = 0.4;
 /** After a stage is dropped the next engine waits until the empty one is out of its way, s. */
 export const SEPARATION = 8;
 /** Longest step the burn is reckoned in, s, and how many of them at most. */
@@ -126,6 +128,12 @@ function meansOf(s: PlanState, caps: Capabilities, w: PlanWorld): (dv: number) =
     return thrusters ? { by: 'rcs', resource, kg, seconds: kg <= aboard ? (dv * s.kg) / force : 0 } : { by: 'main', resource: null, kg: 0, seconds: burnTime(s, dv) };
   };
 }
+
+/**
+ * The smallest push this craft is sure to make, m/s: by thrusters any, by the engine a little more than it is lit for. (What is missing
+ * when the burn begins is never quite what was asked for; one that then comes to nothing would be asked for again and again.)
+ */
+export const leastPush = (s: PlanState, caps: Capabilities, w: PlanWorld): number => (meansOf(s, caps, w)(TINY).by === 'rcs' ? 0 : 1.25 * TINY);
 
 /** The push `dv` at `ut`, where the craft will then be at `r` with `v`, as a burn. */
 export function planBurn(s: PlanState, caps: Capabilities, w: PlanWorld, at: { why: Why; ut: number; mu: number; r: Vec3; v: Vec3; dv: Vec3 }): BurnPlan {

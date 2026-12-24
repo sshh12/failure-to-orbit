@@ -12,7 +12,7 @@ import { kilograms, some, speed } from './say';
 import { capsFrom, digestOf, dvLeft, parted } from './state';
 
 /** Legs of the longest journey there is, and some: a ladder that needs more goes in circles. */
-const MOST_LEGS = 24;
+const MOST_LEGS = 40;
 /** How near a ship is brought that cannot dock, m. */
 const BESIDE = 100;
 /** Under this share of what it had, the tanks are as good as empty on arrival. */

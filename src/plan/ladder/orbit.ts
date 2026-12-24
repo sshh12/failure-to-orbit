@@ -10,13 +10,13 @@ import { v3, type Vec3, type Vec3Tuple } from '@/core/math/vec3';
 import type { BodyInfo, BodySystem } from '@/sim/bodies';
 import { makeOrbit, nextRadiusCrossing, propagate, type Orbit } from '@/sim/orbit';
 import { apsidesOf, bodyOf, floorOf, lowOf } from '../body';
-import { burning, burnTime, flown, inTime, planBurn, turnTime, type Why } from '../laws/burn';
+import { burning, burnTime, flown, inTime, leastPush, planBurn, turnTime, type Why } from '../laws/burn';
 import { apsesOf, toOrbit, toStay, type Bounds, type Push, type Shape } from '../laws/meet';
 import { toBurn } from '../legs/burn';
 import { coastTo } from '../legs/coast';
 import { craftOf } from '../requirements';
 import { span } from '../say';
-import { INBOUND, ROUTE } from './route';
+import { INBOUND, reachOf, ROUTE } from './route';
 import { climb, leg, type GoalOf, type Ladder, type LegDraft, type No } from './rung';
 import { UNDOCK } from './stay';
 
@@ -148,24 +148,30 @@ function shareOf(v: Vec3, dv: Vec3, share: number): Vec3 {
   return v3.sub(v3.scale(way, from + share * (to - from)), v);
 }
 
-/** The push, or as much of it as one round should take: what is left is asked for again from the orbit that makes. */
-export function inRounds(s: PlanState, own: Orbit, push: Push, floor: number): Push {
+/** The push, or as much of it as one round should take: what is left is asked for again from the orbit that makes. A part leads no farther out than `far`. */
+export function inRounds(s: PlanState, own: Orbit, push: Push, floor: number, far = Infinity): Push {
   const at = propagate(own, push.ut);
   const dv = v3.len(push.dv);
   const around = v3.len(v3.cross(at.r, at.v)) / v3.lenSq(at.r);
   const wide = around * burnTime(s, dv);
   const engine = burning(s)?.stage;
-  if (!engine || wide <= WIDEST || (engine.ignitions !== null && engine.ignitions <= Math.ceil(wide / WIDEST))) return push;
-  const most = Math.max(WIDEST, wide / ROUNDS) / around;
+  const rounds = Math.ceil(wide / WIDEST);
+  if (!engine || rounds <= 1 || (engine.ignitions !== null && engine.ignitions <= rounds)) return push;
+  // (All of them alike: nearly the whole push in the first would lead far out, and the rest come days later.)
+  const most = burnTime(s, dv) / Math.min(rounds, ROUNDS);
+  const partOf = (share: number): { dv: Vec3; rp: number; ra: number } => {
+    const part = shareOf(at.v, push.dv, share);
+    return { dv: part, ...apsesOf(makeOrbit(own.bodyId, own.mu, at.r, v3.add(at.v, part), push.ut)) };
+  };
   let [low, high] = [0, 1];
   for (let i = 0; i < 20; i++) {
     const half = (low + high) / 2;
-    if (burnTime(s, half * dv) < most) low = half;
+    if (burnTime(s, half * dv) < most && partOf(half).ra <= far) low = half;
     else high = half;
   }
-  const part = shareOf(at.v, push.dv, low);
-  const after = makeOrbit(own.bodyId, own.mu, at.r, v3.add(at.v, part), push.ut);
-  return after.period !== null && apsesOf(after).rp >= floor ? { ut: push.ut, dv: part } : push;
+  const part = partOf(low);
+  // (One that has to end much sooner is not worth a round of its own.)
+  return Number.isFinite(part.ra) && part.rp >= floor && burnTime(s, low * dv) > most / 2 ? { ut: push.ut, dv: part.dv } : push;
 }
 
 /** So much of a long burn that the craft does not sink under the floor while it makes it. */
@@ -182,12 +188,6 @@ function aloft(s: PlanState, caps: Capabilities, w: PlanWorld, own: Orbit, push:
     dv = shareOf(at.v, dv, 0.5);
   }
   return { ut: push.ut, dv };
-}
-
-/** How far out an arc may lead before the body no longer holds it, or something that goes round it takes it. */
-function reachOf(w: PlanWorld, body: BodyInfo, ut: number): number {
-  const children = body.childIds.map((id) => v3.len(systemOf(w).stateRelParent(id, ut).r) * 0.8 - (systemOf(w).body(id).soiRadius ?? 0));
-  return Math.min((body.soiRadius ?? Infinity) / 2, ...children);
 }
 
 export const cannotPush = (caps: Capabilities, why: string): No => ({ no: Number.isFinite(turnTime(caps, Math.PI)) ? why : 'It has nothing to turn itself with.' });
@@ -226,7 +226,7 @@ export const ORBIT: Ladder<OrbitGoal> = [
     const { rp, ra } = apsesOf(own);
     const floor = body.radius + floorOf(body.def);
     const soi = body.soiRadius ?? Infinity;
-    const bounds: Bounds = { from: now, floor, ceiling: 1.001 * Math.max(to.ra, Math.min(ra, soi), reachOf(w, body, now)), slack: [room(goal.pe) / 4, room(goal.ap) / 4], patience: PATIENCE, can: inTime(s, caps, w) };
+    const bounds: Bounds = { from: now, floor, ceiling: 1.001 * Math.max(to.ra, Math.min(ra, soi), reachOf(systemOf(w), body, now)), slack: [room(goal.pe) / 4, room(goal.ap) / 4], patience: PATIENCE, can: inTime(s, caps, w) };
     if (own.period === null || ra >= soi) {
       const far = Number.isFinite(soi) ? CAUGHT * soi : 4 * Math.max(rp, to.ra);
       const way = toStay(own, to, bounds, far);
@@ -238,8 +238,10 @@ export const ORBIT: Ladder<OrbitGoal> = [
       // (Only the first round of a long burn has to be begun in time.)
       const round = (push: Push): Push => aloft(s, caps, w, own, inRounds(s, own, push, floor), floor);
       const can: Bounds['can'] = (ut, dv) => bounds.can(ut, round({ ut, dv }).dv);
-      const way = toOrbit(own, to, { ...bounds, can });
-      if (way === null) return cannotPush(caps, 'I find no way from here.');
+      const least = leastPush(s, caps, w);
+      const way = toOrbit(own, to, { ...bounds, can: (ut, dv) => v3.len(dv) >= least && can(ut, dv) });
+      // (A craft without thrusters comes no nearer than its engine can be measured out.)
+      if (way === null) return least > 0 && toOrbit(own, to, { ...bounds, can }) !== null ? 'done' : cannotPush(caps, 'I find no way from here.');
       const push = round(way.first);
       return toBurn(s, caps, w, { why: whyOf(own, push), ...push });
     }
