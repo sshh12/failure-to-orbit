@@ -4,12 +4,28 @@
  * of it: with this both are a disk read. It is an accelerator only. A key is a content address with its length in it, so
  * an entry is never stale and a file of another size (a write that was cut off) is a miss; every error is a miss.
  */
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { keyLength, type ByteCache } from '@/terrain/opfsCache';
 
 /** The cache shrinks to this share of its bound when it passes it, so that not every write evicts. */
 const KEEP = 0.9;
+
+/**
+ * What the system keeps in memory of the files under `paths` goes back to it: it is billed like the process's own memory,
+ * and a server that sleeps reads none of them. Node has no call for this, so `dd` makes it, one file at a time: a second or
+ * two for a full cache. Linux only; what is mapped or not written to the disk yet stays.
+ */
+export function dropPageCache(paths: readonly string[]): Promise<void> {
+  if (process.platform !== 'linux') return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    // (Without the image's LD_PRELOAD: two thousand short processes need no allocator with a thread of its own.)
+    const child = spawn('find', [...paths, '-type', 'f', '-exec', 'dd', 'if={}', 'iflag=nocache', 'count=0', 'status=none', ';'], { stdio: 'ignore', env: { PATH: process.env.PATH } });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`find ended with ${code}`))));
+  });
+}
 
 export async function openTileCache(dir: string, maxBytes: number): Promise<ByteCache> {
   await fs.mkdir(dir, { recursive: true });
