@@ -22,6 +22,7 @@ import { portLink } from '../link/port';
 import { ShardCore, type ShardSettings } from './core';
 import { homeGround, shardTerrainOptions } from './ground';
 import { shardTiles, type TileSupply } from './tiles';
+import { tellWhereabouts } from './whereabouts';
 
 export interface IsolateInit {
   kind: string;
@@ -104,6 +105,7 @@ export async function runIsolate(): Promise<void> {
       },
       log,
     });
+    tellWhereabouts(() => ({ ...core.whereabouts(), tileReadForMs: tiles.waitingMs() }));
     let wake: (() => void) | null = null;
     core.onWake = () => wake?.();
     link.onBatch((messages) => core.receive(messages));

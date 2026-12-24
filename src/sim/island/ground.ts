@@ -13,7 +13,7 @@ import type { IslandImpl } from './island';
 import type { Rec } from './members';
 import { posOf, velOf } from './reference';
 import { seatFor } from './seats';
-import { GROUND_LEAD, IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, type TerrainRefusal } from './terrainPolicy';
+import { FOLLOW_MAX_REACH, GROUND_LEAD, IMPACT_DISC_RADIUS, IMPACT_REFRESH_DISTANCE, type TerrainRefusal } from './terrainPolicy';
 
 /** Collision vertices warmed per control tick around the predicted touchdown point of a piloted member. */
 export const PREWARM_BUDGET = 48;
@@ -172,9 +172,9 @@ function groundVelocity(island: IslandImpl, rec: Rec, r: Vec3): Vec3 {
   return rec.vessel.hold !== null ? v3.zero() : v3.sub(velOf(island, rec, island.ut), v3.cross(island.frames.base(island.bodyId).info.spin, r));
 }
 
-/** How far around its place a member's next step reads the ground, m. */
+/** How far around its place a member's next step reads the ground, m. Nothing in the game is fast enough to come to the bound (over 100 km/s): it is there for a state that is wrong. */
 function groundReach(rec: Rec, speed: number): number {
-  return structureOf(rec.vessel).boundingRadius + 2 * PHYSICS_DT * speed + STEP_GROUND_MARGIN;
+  return Math.min(FOLLOW_MAX_REACH, structureOf(rec.vessel).boundingRadius + 2 * PHYSICS_DT * speed + STEP_GROUND_MARGIN);
 }
 
 /** Ask for the ground the member flies over, from where it will be in `after` seconds (`TerrainPolicy.follow`). */

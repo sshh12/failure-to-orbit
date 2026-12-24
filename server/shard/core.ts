@@ -162,6 +162,8 @@ const SLOW_VALUES = 24;
 const SLOW_PASSES_KEPT = 32;
 /** A wait of an island for ground is logged from this long, ms (a shorter one is a few frames of one flight). */
 const WAIT_WORTH_A_LINE_MS = 100;
+/** A pass that holds the isolate's thread is logged from this long, ms. */
+const PASS_WORTH_A_LINE_MS = 1000;
 /** How many vessel names a session's gateway is remembered to have been told are debris. */
 const DEBRIS_TOLD_KEPT = 4096;
 /** How many of an account's newest lever samples are remembered by the host's number (five seconds of sixty a second: the input buffer's span). */
@@ -280,6 +282,9 @@ export class ShardCore {
   private flushNows = 0;
   private passes = 0;
   private busyMs = 0;
+  /** What the pass under way is at, and since when it runs (`whereabouts`). */
+  private doing = 'before the first pass';
+  private passSince: number | null = null;
   private wake: (() => void) | null = null;
   private inputsRefused = 0;
   private refusalLoggedUp = -Infinity;
@@ -1248,7 +1253,7 @@ export class ShardCore {
     }
     for (const clock of this.port.clocks.values()) for (const id of clock.vessels) if (this.flies(id) && this.port.vessels.get(id)!.islandId === null) out.push(`${id} is ${this.port.vessels.get(id)!.status} on clock ${clock.id}`);
     if (this.groundWaits > 0 || this.padWaits.length > 0 || this.ready.length > 0) out.push('a request waits for ground');
-    return out.length === 0 ? 'nothing that has a name' : out.slice(0, 8).join('; ');
+    return out.length === 0 ? 'nothing that has a name' : [...out.slice(0, 8), ...(out.length > 8 ? [`and ${out.length - 8} more`] : [])].join('; ');
   }
 
   /**
@@ -1313,12 +1318,28 @@ export class ShardCore {
    */
   async pass(): Promise<number> {
     const t0 = this.deps.now();
+    this.passSince = t0;
     // (How late this pass begins against the boundary the pass before asked for: `ShardMetrics.lateMax`.)
     this.lateNow = this.dueAt === null ? 0 : Math.max(0, t0 - this.dueAt);
     if (this.lateNow > this.lateMax) this.lateMax = this.lateNow;
     const wait = await this.passOnce(t0);
     this.dueAt = Number.isFinite(wait) && !this.idle ? this.deps.now() + wait : null;
+    this.passSince = null;
+    this.doing = 'between passes';
     return wait;
+  }
+
+  /** What the shard is at, for whoever asks while a pass holds its thread (./whereabouts.ts). A read. */
+  whereabouts(): Record<string, unknown> {
+    const island = this.host?.underway ?? null;
+    return {
+      doing: this.doing,
+      passMs: this.passSince === null ? null : Math.round(this.deps.now() - this.passSince),
+      carried: [...this.carried],
+      island: island === null ? null : { id: island.id, tick: island.tick, bodies: island.members.length, vessels: island.members.slice(0, 12).map((m) => m.vessel.id) },
+      islands: this.host?.islands.size ?? 0,
+      groundAsked: (this.host?.terrainPending() ?? null) !== null,
+    };
   }
 
   private async passOnce(t0: number): Promise<number> {
@@ -1326,6 +1347,7 @@ export class ShardCore {
       const first = this.inbox.findIndex((m) => m.t === 'start');
       if (first < 0) return Infinity;
       const [m] = this.inbox.splice(first, 1) as [Extract<ToShard, { t: 'start' }>];
+      this.doing = 'the start';
       await this.start(m);
       this.flushOut();
       return 0;
@@ -1340,6 +1362,7 @@ export class ShardCore {
     // A RESTING SHARD HAS ITS GROUND BACK BEFORE ANYTHING IS CARRIED OUT OR STEPPED: for what arrived (a socket),
     // and ahead of the directory's earliest timer (6.2: "a worker and the terrain it needs are ready 60 s before it").
     if (!this.ground.awake) {
+      this.doing = 'waking the ground';
       const due = this.dir.nextDueUpMs();
       if (this.inbox.some((m) => m.t === 'open' || m.t === 'client' || m.t === 'lost' || m.t === 'seed') || (due !== null && due - up <= lead)) {
         await this.ground.wake();
@@ -1348,6 +1371,7 @@ export class ShardCore {
       }
     }
     if (this.groundWaits > 0) this.carried.add('loading');
+    this.doing = 'what arrived';
     for (const m of this.inbox.splice(0)) {
       if (m.t === 'open' || m.t === 'seed') this.carried.add(m.t);
       this.carryOut(m);
@@ -1363,6 +1387,7 @@ export class ShardCore {
     // (A resting shard steps nothing: no island, no session, no vessel on a clock and no timer within the lead.)
     if (!this.frozen && this.ground.awake) {
       const tStep = this.deps.now();
+      this.doing = 'the islands';
       // THE COMPACT CONTACT OUTCOME (`COMPACT_OUTCOMES`; contact-docking's 9788028f): the islands of this shard
       // report a contact that changed nothing but the member's state in the codec's state form. The island's
       // switch, set here on every island the host holds (a host's setting like `recordOps`; the universe's
@@ -1427,6 +1452,7 @@ export class ShardCore {
     const second = (s: Session): boolean => (up - s.secondAt >= 1000 ? ((s.secondAt = up), true) : false);
     const half = (s: Session): boolean => (up - s.halfAt >= 500 ? ((s.halfAt = up), true) : false);
     const tTell = this.deps.now();
+    this.doing = 'telling the sessions';
     // EVERY SESSION'S ISLAND PART IS MADE FIRST, THEN ALL ARE HANDED OVER IN ONE CALL (making a
     // session's documents writes no row, so the session after it finds nothing provisional that it left). THE
     // ACCOUNT'S SHIPS, when the directory's half finds a session's due: the two figures of a ship that only the
@@ -1439,6 +1465,7 @@ export class ShardCore {
     if (parts.length > 0) for (let due = this.dir.tellAll(parts); due !== null; due = this.dir.tellShips(due.session, shipFiguresOf(this.host, due.ids)));
     this.totals.tellMs += this.deps.now() - tTell;
     this.dir.tickLines(this.stream.takeNews());
+    this.doing = 'the rest and the store';
     if (this.sessions.size > 0) this.aloneSinceUp = null;
     else this.aloneSinceUp ??= up;
     if (this.ground.awake) this.restlessPutToRest(up);
@@ -1491,6 +1518,8 @@ export class ShardCore {
     this.busyMs += ms;
     this.passes++;
     this.totals.busyMs += ms;
+    // (One that holds the thread this long says so itself: past `ISOLATE_SILENCE_MS` the process ends for it.)
+    if (ms >= PASS_WORTH_A_LINE_MS) this.deps.log('pass-slow', { ms: Math.round(ms), what: [...this.carried].sort(), islands: this.host.islands.size, vessels: [...this.host.islands.values()].flatMap((h) => h.island.members.map((m) => m.vessel.id)).slice(0, 12) });
     // (A pass that was long or late by more than half a control tick is kept with what it carried out.)
     if (ms > CONTROL_MS / 2 || this.lateNow > CONTROL_MS / 2) {
       this.slow.push({ upMs: this.time.upMs(), passMs: ms, lateMs: this.lateNow, what: [...this.carried].sort() });
